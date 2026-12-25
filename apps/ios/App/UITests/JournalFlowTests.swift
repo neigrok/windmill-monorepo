@@ -47,9 +47,11 @@ import XCTest
     XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
     XCTAssertTrue(rooms.waitForNonExistence(timeout: 5), "While writing only Done stands")
     XCTAssertTrue(app.buttons["done-writing"].isHittable)
+    if #available(iOS 26, *) { XCTAssertFalse(write.exists, "Write leaves with the first press, its place in the bar kept") }
 
     app.buttons["done-writing"].tap()
     XCTAssertTrue(rooms.waitForHittable(timeout: 5))
+    XCTAssertTrue(write.waitForHittable(timeout: 5))
     let settled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in abs(editor.frame.maxY - standing.maxY) < 1 }, object: nil)
     XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: 5), .completed, "\(editor.frame) where \(standing) stood")
   }
@@ -99,10 +101,10 @@ import XCTest
     date.press(forDuration: 1.2)
     XCTAssertTrue(delete.waitForExistence(timeout: 5))
     XCTAssertTrue(app.buttons["Copy"].exists)
-    XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Share")).firstMatch.exists)
+    XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Share")).first.exists)
     delete.tap()
     XCTAssertTrue(final.waitForExistence(timeout: 5))
-    let question = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@", "Delete ", "25")).firstMatch
+    let question = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@", "Delete ", "25")).first
     XCTAssertTrue(question.exists, "The question names the day")
     app.cancelConfirmation()
     XCTAssertTrue(final.waitForNonExistence(timeout: 5))
@@ -152,7 +154,15 @@ import XCTest
     let page = "A page for tomorrow.\nAnother evening worth remembering."
     XCTAssertTrue(editor.waitForExistence(timeout: 10)); editor.tap(); editor.typeText(page)
     app.buttons["done-writing"].tap()
-    app.buttons["Keep it"].tap()
+    // The page glides to its foot as the writing ends, and a tap on the moving button would fall beside it.
+    let keep = app.buttons["Keep it"]
+    var stood = CGRect.null
+    XCTAssertTrue(keep.wait(timeout: 10) {
+      guard let frame = try? keep.snapshot().frame else { return false }
+      defer { stood = frame }
+      return frame == stood
+    })
+    keep.tap()
     app.buttons["email-sign-in"].tap()
     let email = app.textFields["email-address"]
     XCTAssertTrue(email.waitForExistence(timeout: 5)); email.tap(); email.typeText("flow@example.com")

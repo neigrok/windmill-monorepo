@@ -33,6 +33,16 @@ extension Locale {
   }
 }
 
+extension LocalizedStringResource {
+  // The message in a locale's language, its numbers and plurals as that locale writes them: the app's own, unless a test reads
+  // another.
+  nonisolated func text(in locale: Locale = .app) -> String {
+    var message = self
+    message.locale = locale
+    return String(localized: message)
+  }
+}
+
 // A locale read once and held, and read again only when it can have changed: at the system's notice, and as the app comes back
 // from where the person changes it.
 nonisolated final class HeldLocale: Sendable {

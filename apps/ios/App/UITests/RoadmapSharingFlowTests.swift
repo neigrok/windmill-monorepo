@@ -151,7 +151,7 @@ import XCTest
     app.openRoadmapMenu("Learn to cook")
     app.buttons["All Roadmaps…"].tap()
     let rows = app.buttons.matching(identifier: "roadmap-listed")
-    XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", "roadmap-listed", "Learn to sail, 3 of 8 done")).firstMatch
+    XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", "roadmap-listed", "Learn to sail, 3 of 8 done")).first
       .waitForExistence(timeout: 30))
     XCTAssertEqual(Set((0..<rows.count).map { rows.element(boundBy: $0).label }), ["Learn to cook, 0 of 1 done", "Learn to sail, 3 of 8 done"])
     app.navigationBars.buttons.firstMatch.tap()
@@ -168,10 +168,6 @@ import XCTest
     XCTAssertTrue(app.descendants(matching: .any)["roadmap-graph"].waitForExistence(timeout: 60))
     XCTAssertTrue(close.exists && fork.isEnabled && app.staticTexts["Shared roadmap · 3 of 8 done"].exists)
     XCTAssertFalse(app.buttons["roadmap-ask-coach"].exists || app.buttons["roadmap-new-step"].exists)
-    app.openRoadmapMenu("Learn to sail")
-    XCTAssertTrue(app.buttons["Share"].exists && !app.buttons["Select Steps"].exists && !app.buttons["Roadmap Details"].exists)
-    app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75)).tap()
-    XCTAssertTrue(app.buttons["Find a Step"].waitForNonExistence(timeout: 5))
 
     app.roadmapView("Board").tap()
     XCTAssertTrue(app.roadmapStep("Read the wind").waitForExistence(timeout: 10))
@@ -187,6 +183,24 @@ import XCTest
     XCTAssertTrue(app.roadmapStep("Choose a sailing course").exists)
   }
 
+  // F.37: a reader's title menu finds a step and shares, with nothing of the owner's. Share brings up the system's share
+  // sheet over the cover, whose Copy takes the roadmap's address, and the cover stands again.
+  func testAReaderHandsOnTheLinkFromTheTitlesMenu() {
+    let app = launch("roadmap-cover")
+    XCTAssertTrue(app.descendants(matching: .any)["roadmap-graph"].waitForExistence(timeout: 60))
+    app.openRoadmapMenu("Learn to sail")
+    XCTAssertFalse(app.buttons["Select Steps"].exists || app.buttons["Roadmap Details"].exists)
+
+    UIPasteboard.general.items = []
+    app.buttons["Share"].tap()
+    let shareSheetCopy = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Copy'")).first
+    XCTAssertTrue(shareSheetCopy.waitForExistence(timeout: 30), "the system's share sheet")
+    shareSheetCopy.tap()
+    XCTAssertTrue(shareSheetCopy.waitForNonExistence(timeout: 10))
+    XCTAssertTrue(UIPasteboard.general.hasURLs)
+    XCTAssertTrue(app.buttons["roadmap-cover-close"].waitForHittable())
+  }
+
   // Roadmap on iOS §4: the link to *Read the wind* in the person's own *Learn to sail*, handed while You stood over the
   // journal and the room was last on *Become a day skipper*, brings the Roadmap room forward with You gone and, once the
   // room has read the person's list, opens the step's page there; Back leads to Learn to sail's Board.
@@ -198,7 +212,7 @@ import XCTest
     let back = app.navigationBars.firstMatch.buttons.element(boundBy: 0)
     XCTAssertTrue(back.waitForHittable())
     back.tap()
-    let title = app.navigationBars.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Learn to sail")).firstMatch
+    let title = app.navigationBars.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Learn to sail")).first
     XCTAssertTrue(title.waitForExistence(timeout: 10) && app.roadmapStep("Tie a bowline").waitForExistence(timeout: 10))
     XCTAssertEqual(app.buttons["room-menu"].label, "Roadmap")
   }
@@ -225,7 +239,7 @@ import XCTest
     // The system's share sheet takes the address: its Copy hands it on, and the sheet goes.
     UIPasteboard.general.items = []
     app.buttons["roadmap-share-link"].tap()
-    let shareSheetCopy = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Copy'")).firstMatch
+    let shareSheetCopy = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Copy'")).first
     XCTAssertTrue(shareSheetCopy.waitForExistence(timeout: 30))
     shareSheetCopy.tap()
     XCTAssertTrue(shareSheetCopy.waitForNonExistence(timeout: 10))

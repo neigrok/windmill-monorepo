@@ -42,7 +42,7 @@ import XCTest
 
   // A row of the attach list by the roadmap's name.
   func attachRow(_ name: String, in app: XCUIApplication) -> XCUIElement {
-    app.buttons.matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@", "roadmap-attach-row", name)).firstMatch
+    app.buttons.matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@", "roadmap-attach-row", name)).first
   }
 
   // Roadmap · iOS S.6, 07.1, 07.3, 07.1b: *Learn to sail* says how far its roadmap is; its page says the same, with nothing
@@ -105,7 +105,7 @@ import XCTest
     XCTAssertTrue(back.waitForHittable())
     back.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
       .press(forDuration: 1.2, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.03)))
-    let root = app.buttons.matching(NSPredicate(format: "label == %@ AND identifier == %@", "Become a day skipper", "")).firstMatch
+    let root = app.buttons.matching(NSPredicate(format: "label == %@ AND identifier == %@", "Become a day skipper", "")).first
     XCTAssertTrue(root.waitForHittable())
     root.tap()
     XCTAssertTrue(app.buttons["room-menu"].waitForExistence(timeout: 10))

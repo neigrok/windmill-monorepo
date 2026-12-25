@@ -39,6 +39,7 @@ struct RoadmapCoverScreen: View {
     .onDisappear { app.roomSheetUp = false }
     .sheet(isPresented: Binding(get: { app.sheet != nil }, set: { if !$0 { app.closeSheet() } }),
            onDismiss: { app.dismissSheet() }) { AccountSheet(model: app) }
+    .modifier(RoadmapReaderShare(cover: cover))
     .onChange(of: cover.signingIn) { _, asked in
       if let asked { app.signIn(for: asked == .fork ? .fork : .link) }
     }
@@ -52,7 +53,7 @@ struct RoadmapCoverScreen: View {
     case .reading:
       ProgressView().controlSize(.large).tint(RoadmapPalette.inkDim).accessibilityIdentifier("roadmap-cover-reading")
     case .open:
-      if let open = cover.room.shown { RoadmapViews(roadmap: cover.room, open: open, link: cover.shared) }
+      if let open = cover.room.shown { RoadmapViews(roadmap: cover.room, open: open) }
     // 09.10a, 09.10b: the roadmap is private, gone or never was; signed out it may be the person's own, so Sign In.
     case .unopenable:
       ContentUnavailableView {

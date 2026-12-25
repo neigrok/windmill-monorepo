@@ -138,7 +138,7 @@ as in every room's chat (10q in [consistency](../consistency.md)), where F.11 dr
 - **Stock first.** Lists are `List`s; a form in a sheet commits from the bar, but New Step commits with *Create* at its
   foot, in the thumb's reach; questions are `.confirmationDialog`, which on iOS 26 is a small popover anchored
   to its source with no Cancel and no dimming; empty and unavailable states are `ContentUnavailableView`;
-  sharing, export and paste are `ShareLink`, `.fileExporter` and `PasteButton`. The one custom part is the
+  sharing, export and paste are the system's share sheet, `.fileExporter` and `PasteButton`. The one custom part is the
   Graph's `Canvas`.
 - **One filled control.** *Complete* on an Up next step page, *Open Roadmap* on a step that opens one, *Create* in New
   Step, the check while words are typed, and *Apply* in the review sheet. Every other button is glass on the canvas,
