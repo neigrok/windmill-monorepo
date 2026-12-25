@@ -157,13 +157,13 @@ It serves these paths, a service's own only while its secret is set, and the pub
 - `GET /health`, open: `200 {"status":"serving"}` while the process serves. It asks nothing of the database.
 - `POST /internal/credentials/resolve`: what a token is to the audience that asks, `app` or `mcp`. A session answers to
   either, and journal, which gives an owner more curations, is told whether its account is an owner's (`owner`,
-  `WINDMILL_OWNER_EMAILS`); a personal MCP key, and an OAuth token bound to the asking service's own MCP resource, to `mcp`
-  alone, with the grants on that service's product: `<WINDMILL_API_URL>/roadmap/mcp` for roadmap, `/gym/mcp` for gym, and
-  none for journal, which has no MCP. Beside the grants stands the agent's `name`, the key's or the one the OAuth client
-  registered, `""` for a client that gave none or is gone. Anything else answers `{"kind":"unknown"}`.
-  A resolution is a use: a session resolved for `app` rolls forward as the
-  platform's own requests roll it (one asked about for `mcp`, which MCP refuses, is only read), and a key or an OAuth
-  grant stamps its last use, at most once a minute.
+  `WINDMILL_OWNER_EMAILS`); a personal MCP key, and an OAuth token bound to `<WINDMILL_API_URL>/mcp`, to `mcp` alone,
+  with the grants on the asking service's product: `[]` where it holds none of them, so roadmap knows a connection for
+  gym alone and serves it nothing. For journal, which has no MCP, neither is known. Beside the grants stands the agent's
+  `name`, the key's or the one the OAuth client registered, `""` for a client that gave none or is gone. Anything else
+  answers `{"kind":"unknown"}`. A resolution is a use: a session resolved for `app` rolls forward as the platform's own
+  requests roll it (one asked about for `mcp`, which MCP refuses, is only read), and a key or an OAuth grant stamps its
+  last use, at most once a minute.
 - `PUT /internal/sessions/{sid}/replicas/<service>`, for the service that asks: records the replica a session pushed for,
   on `sessions.roadmap_replica`, `gym_replica` or `journal_replica`. `GET /v1/me` answers them as `roadmapReplica`,
   `gymReplica` and `journalReplica`, `null` until the service has reported one. `204`, or `404` when the session is gone,
@@ -542,7 +542,7 @@ curl -b wm_session=localdev -X DELETE -w '%{http_code}\n' localhost:8088/v1/sess
 ```
 
 That is the account. A roadmap, a workout or a page needs its product's service, which the local stack runs with the rest;
-`web/scripts/roadmap-rig/seed.mjs` plants a roadmap there over `/roadmap/mcp`
+`web/scripts/roadmap-rig/seed.mjs` plants a roadmap there over `/mcp`
 ([its README](../web/scripts/roadmap-rig/APPARATUS.md)).
 
 ## 6. Point the frontend at it

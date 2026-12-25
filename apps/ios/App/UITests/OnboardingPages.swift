@@ -25,11 +25,11 @@ import XCTest
   }
 
   func title(_ page: Int) -> XCUIElement {
-    app.staticTexts.matching(identifier: "onboarding-title").matching(NSPredicate(format: "label == %@", Self.titles[page])).firstMatch
+    app.staticTexts.matching(identifier: "onboarding-title").matching(NSPredicate(format: "label == %@", Self.titles[page])).first
   }
 
   func picture(_ page: Int) -> XCUIElement {
-    app.images.matching(identifier: "onboarding-picture").matching(NSPredicate(format: "label == %@", Self.scenes[page])).firstMatch
+    app.images.matching(identifier: "onboarding-picture").matching(NSPredicate(format: "label == %@", Self.scenes[page])).first
   }
 
   // A room's page names its room and no place; Skip stands on the first three, Done on every page of a replay.

@@ -260,10 +260,10 @@ INSERT INTO sessions (token_hash, user_id, expires_ms) VALUES ('erase-session', 
 INSERT INTO account_closures (operation_id, account_id, proof_hash, requested_ms, closes_ms, expires_ms) VALUES ('e7a50000-0000-4000-8000-000000000001', 'SAM', repeat('a',64), 1, 2, 3);
 INSERT INTO user_identities (provider, subject, user_id) VALUES ('google', 'erase-subject', 'SAM');
 INSERT INTO user_identities (provider, subject, user_id, seal_key, refresh_token_sealed) VALUES ('apple', 'erase-apple-subject', 'SAM', 'erase-pgtest-key', 'erase-pgtest-box');
-INSERT INTO mcp_keys (token_hash, user_id, created_ms) VALUES ('erase-key', 'SAM', 1);
-INSERT INTO oauth_grants (user_id, client_id, granted_ms) VALUES ('SAM', 'erase-client', 1);
-INSERT INTO oauth_codes (code_hash, client_id, user_id, redirect_uri, code_challenge, resource, expires_ms) VALUES ('erase-code', 'erase-client', 'SAM', 'https://a/cb', 'c', 'r', 1);
-INSERT INTO oauth_tokens (token_hash, client_id, user_id, resource, expires_ms) VALUES ('erase-token', 'erase-client', 'SAM', 'r', 1);
+INSERT INTO mcp_keys (token_hash, user_id, scope, created_ms) VALUES ('erase-key', 'SAM', 'gym:read', 1);
+INSERT INTO oauth_grants (user_id, client_id, scope, granted_ms) VALUES ('SAM', 'erase-client', 'gym:read', 1);
+INSERT INTO oauth_codes (code_hash, client_id, user_id, redirect_uri, code_challenge, resource, scope, expires_ms) VALUES ('erase-code', 'erase-client', 'SAM', 'https://a/cb', 'c', 'r', 'gym:read', 1);
+INSERT INTO oauth_tokens (token_hash, client_id, user_id, resource, scope, expires_ms) VALUES ('erase-token', 'erase-client', 'SAM', 'r', 'gym:read', 1);
 INSERT INTO events (user_id, name) VALUES ('SAM', 'erase_event');
 INSERT INTO feedback (user_id, message) VALUES ('SAM', 'erase note');
 INSERT INTO feedback (message, email) VALUES ('erase ghost note', 'Erase-Sam-PGTest@example.com');

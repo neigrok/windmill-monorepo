@@ -74,6 +74,12 @@ struct GeneratedSourcesTests {
         ]
       }
 
+      // The catalog's abilities by name. What the app says of each is a switch over them, so a new ability needs its words.
+      public enum GymAbilityName: String, CaseIterable, Sendable {
+        case listNotes = "list_notes"
+        case listTrees = "list_trees"
+      }
+
       """)
   }
 

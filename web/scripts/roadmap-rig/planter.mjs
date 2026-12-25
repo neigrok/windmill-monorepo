@@ -1,4 +1,4 @@
-// Roadmap fixtures planted in a local roadmap service through MCP: a roadmap with the fixture's legend, its steps under
+// Roadmap fixtures planted in a local Windmill over MCP: a roadmap with the fixture's legend, its steps under
 // their own ids with their order, prerequisites and links, and the caller's marks. A fixture has a get_tree reply's shape:
 // `{ title, kinds?, nodes: [{ id, label, color?, icon?, order?, prerequisites?, description?, links?, status?, outOfOrder? }] }`.
 const MARKS_PER_CALL = 200;
@@ -8,22 +8,22 @@ export class RoadmapPlanter {
   static async connect({ api, token, client }) {
     const planter = new RoadmapPlanter(api, token);
     const reply = await planter.send({ jsonrpc: '2.0', id: 1, method: 'initialize',
-      params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: client, version: '0' } } });
-    planter.session = reply.headers.get('mcp-session-id');
-    if (!planter.session) throw new Error(`MCP initialize answered ${reply.status}`);
+      params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: client, version: '0' } } });
+    if (!reply.ok) throw new Error(`MCP initialize answered ${reply.status}`);
+    planter.version = (await reply.json()).result.protocolVersion;
     return planter;
   }
 
   constructor(api, token) {
     this.api = api;
     this.token = token;
-    this.session = null;
+    this.version = null;
   }
 
   async send(message) {
-    return fetch(`${this.api}/roadmap/mcp`, {
+    return fetch(`${this.api}/mcp`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', Authorization: `Bearer ${this.token}`, ...(this.session && { 'Mcp-Session-Id': this.session }) },
+      headers: { 'content-type': 'application/json', Authorization: `Bearer ${this.token}`, ...(this.version && { 'MCP-Protocol-Version': this.version }) },
       body: JSON.stringify(message),
       signal: AbortSignal.timeout(CALL_MS),
     });

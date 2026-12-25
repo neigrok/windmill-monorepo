@@ -557,6 +557,7 @@ extension LoadedPart {
     case .spentIds: "spent_ids"
     case .entries: "entries"
     case .notices: "notices"
+    case .deviceRows: "device_rows"
     case .journal: "journal"
     }
   }

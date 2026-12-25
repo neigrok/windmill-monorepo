@@ -5,7 +5,7 @@ import GymDomain
 import SyncSchema
 
 // What one answer did, as its working line, its receipt and What Coach read say it (Coach §9.2): one step per call the
-// phone ran, in order, from its catalog phrase, with what it served or wrote read from the records now; the workouts
+// phone ran, in order, in the app's words for its ability, with what it served or wrote read from the records now; the workouts
 // counted by identity across the turn, plus the rows calls recorded as counts alone.
 struct CoachReading: Identifiable {
   struct Step: Equatable {
@@ -27,25 +27,26 @@ struct CoachReading: Identifiable {
     var steps: [Step] = []
     let ran = calls.filter { $0.outcome == .ok }
     for call in ran {
-      guard let ability = Catalog.gym.ability(named: call.name) else { continue }
+      // An ability a newer app ran, which this one has no words for, is no step.
+      guard let ability = GymAbilityName(rawValue: call.name) else { continue }
       switch call.read {
       case .ids(let read): served.saw(read)
       case .counts(let tally): counted = counted + tally
       }
-      steps.append(Self.step(call, phrase: ability.phrase, gym: gym))
+      steps.append(Self.step(call, ability, gym: gym))
     }
     self.steps = steps
     workouts = served.sessions.count + counted.sessions
     weeks = served.weeks.count + counted.weeks
-    readHistory = ran.contains { $0.name == "get_stats" }
+    readHistory = ran.contains { GymAbilityName(rawValue: $0.name) == .getStats }
 
     let noneRead = ran.allSatisfy { call in Catalog.gym.ability(named: call.name).map { $0.kind != .read } ?? false }
     madeWithoutReading = noneRead && ran.contains { !$0.created.isEmpty }
   }
 
   // One row of What Coach read: a read that served workouts says how many and over which weeks and days; every other
-  // call its phrase, with the names the records hold now under it.
-  static func step(_ call: AbilityCall, phrase: String, gym: GymModel) -> Step {
+  // call its ability's words, with the names the records hold now under them.
+  static func step(_ call: AbilityCall, _ ability: GymAbilityName, gym: GymModel) -> Step {
     let read: (sessions: Int, weeks: Int, days: [Instant]) = switch call.read {
     case .ids(let served): (served.sessions.count, served.weeks.count, served.sessions.compactMap { id in gym.sessions.first { $0.id == id }?.startedAt })
     case .counts(let tally): (tally.sessions, tally.weeks, [])
@@ -71,12 +72,12 @@ struct CoachReading: Identifiable {
       default: nil
       }
     }
-    let detail: String? = switch call.name {
-    case "list_notes": gym.notes.isEmpty ? nil : GymCount.of(gym.notes.count, .note)
-    case "list_routines": gym.routines.isEmpty ? nil : gym.routines.map(\.name).joined(separator: " · ")
+    let detail: String? = switch ability {
+    case .listNotes: gym.notes.isEmpty ? nil : GymCount.of(gym.notes.count, .note)
+    case .listRoutines: gym.routines.isEmpty ? nil : gym.routines.map(\.name).joined(separator: " · ")
     default: created.isEmpty ? nil : created.joined(separator: " · ")
     }
-    return Step(title: phrase.prefix(1).uppercased() + phrase.dropFirst(), detail: detail)
+    return Step(title: ability.words.text(), detail: detail)
   }
 
   // The receipt row, by the first that holds: the workouts by identity; the movement history; that it read nothing, where it

@@ -12,9 +12,9 @@ use reqwest::{Method, RequestBuilder};
 use serde_json::{Value, json};
 use server::config::Config;
 use server::service::Service;
+use service_process::environment::Variables;
 use service_shell::clock::WallClock;
 use service_shell::errors::RunError;
-use service_shell::settings::Variables;
 use sqlx::{AssertSqlSafe, PgConnection};
 use sync_conformance::scratch_database::ScratchDatabase;
 use sync_server::ports::clock::Clock;
@@ -110,7 +110,6 @@ impl Served {
             ("ROADMAP_INTERNAL_ADDRESS", "127.0.0.1:0"),
             ("ROADMAP_ENGINE_CONNECTIONS", connections),
             ("WINDMILL_APP_URL", "https://windmill.works"),
-            ("WINDMILL_API_URL", "https://api.windmill.works"),
             ("WINDMILL_ALLOWED_ORIGINS", "http://localhost:5173"),
             ("ROADMAP_PLATFORM_URL", platform_url),
             ("ROADMAP_PLATFORM_SECRET", "Big secret"),
@@ -149,6 +148,10 @@ impl Served {
 
     pub fn public_address(&self) -> SocketAddr {
         self.public
+    }
+
+    pub fn internal_address(&self) -> SocketAddr {
+        self.internal
     }
 
     pub fn public_url(&self, path: &str) -> String {

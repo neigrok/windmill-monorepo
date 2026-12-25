@@ -133,7 +133,7 @@ struct JournalScreen: View {
           do { try await Task.sleep(for: .milliseconds(2600)) } catch { return }
           echoHighlight = nil
         }
-        .modifier(JournalBar(model: model, talkKey: $talkKey, still: reduceMotion, tapOnly: typeSize.isAccessibilitySize,
+        .modifier(JournalBar(model: model, talkKey: $talkKey, still: reduceMotion, tapOnly: typeSize.isAccessibilitySize, writing: focused,
                              write: { write(scroll) }))
         // The room's band above the bar (02.2P): a page that could not be deleted, or what Talk says when no take runs, with at
         // most one control (03T.32).
@@ -335,6 +335,7 @@ struct JournalBar: ViewModifier {
   @Binding var talkKey: CGRect
   let still: Bool
   let tapOnly: Bool
+  let writing: Bool
   let write: () -> Void
   @State private var width: CGFloat = 0
 
@@ -353,7 +354,17 @@ struct JournalBar: ViewModifier {
         if model.stopShown {
           ToolbarItem(placement: .bottomBar) { TakeStop(stop: model.stopTalk) }
         } else {
-          ToolbarItemGroup(placement: .bottomBar) { trailing }
+          if model.talk != nil {
+            ToolbarItem(placement: .bottomBar) { talkButton }
+          }
+          // The glass of a pressed button still settles as the keyboard comes, and a launch's first keyboard can stop the app
+          // for good over it: Write goes as writing begins. Its place stays, so the bar and the page keep theirs, and Talk is
+          // the same item, so a hold on it goes on as its take ends the writing.
+          if writing {
+            ToolbarItem(placement: .bottomBar) { writeButton.hidden() }.sharedBackgroundVisibility(.hidden)
+          } else {
+            ToolbarItem(placement: .bottomBar) { writeButton }
+          }
         }
       }
     } else {
@@ -364,16 +375,20 @@ struct JournalBar: ViewModifier {
             TakeState(talk: talk, phase: line, still: still, large: false).frame(width: max(0, width - buttons - 3 * RoomSpace.inset))
           }
           Spacer()
-          if model.stopShown { TakeStop(stop: model.stopTalk) } else { trailing }
+          if model.stopShown {
+            TakeStop(stop: model.stopTalk)
+          } else {
+            if model.talk != nil { talkButton }
+            writeButton
+          }
         }
       }
     }
   }
 
-  @ViewBuilder var trailing: some View {
-    if model.talk != nil {
-      TalkKey(model: model, tapOnly: tapOnly) { talkKey = $0 }
-    }
+  var talkButton: some View { TalkKey(model: model, tapOnly: tapOnly) { talkKey = $0 } }
+
+  var writeButton: some View {
     Button(action: write) { Label("Write", systemImage: "square.and.pencil") }
       .labelStyle(.iconOnly).imageScale(.medium).disabled(!model.writable)
       .accessibilityHint("Opens the keyboard on today's page").accessibilityIdentifier("write-today")

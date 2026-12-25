@@ -5,6 +5,7 @@ set -euo pipefail
 # The shared packages' crates, the sync-server library's and what every product's service shares, governed beside the
 # service's own: an edge to one the table below does not name fails, test-only ones included.
 SHARED_CRATES='service_mcp
+service_process
 service_shell
 sync_core
 sync_server
@@ -36,6 +37,7 @@ server -> storage
 server -> actions
 server -> mcp
 server -> rest
+server -> service_process
 server -> service_shell
 server -> sync_core
 server -> sync_server

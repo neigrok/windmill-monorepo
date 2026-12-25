@@ -37,8 +37,7 @@ struct WorkoutScreen: View {
     _coach = State(initialValue: coach ?? CoachConversation(gym: gym))
   }
   var navigation: some View {
-    let dates = gym.dates
-    return NavigationStack {
+    NavigationStack {
       Group {
         if let session = workout.session {
           if session.isOpen { live.toolbarTitleMenu { menu(session) } }
@@ -58,8 +57,7 @@ struct WorkoutScreen: View {
       .sensoryFeedback(.success, trigger: workout.receipt?.session.id) { (old: ID<Session>?, new: ID<Session>?) in
         old == nil && new != nil
       }
-      .roomTitle(workout.session.map { $0.name ?? GymReadout.noRoutine } ?? "",
-                 subtitle: workout.session.flatMap { session in session.isOpen ? String(localized: "Started \(dates.time(session.startedAt))") : nil })
+      .navigationTitle(workout.session.map { $0.name ?? GymReadout.noRoutine } ?? "")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         if workout.session?.isOpen == true {

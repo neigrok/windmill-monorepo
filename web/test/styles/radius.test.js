@@ -9,7 +9,7 @@ const SCALE = 'src/styles/tokens/radius.css';
 
 // A room still to be redrawn on the scale keeps the legacy corners until its pass: its count of corners off the roles may
 // only fall. The gym room is the last.
-const CEILINGS = { 'src/products/gym/': 158 };
+const CEILINGS = { 'src/products/gym/': 155 };
 
 const ROLE = String.raw`var\(--radius-(?:pill|frame|surface|mark)\)`;
 const CORNER = new RegExp(String.raw`^(?:${ROLE}|0|\d+%|calc\(${ROLE} - \d+(?:\.\d+)?px\))$`);

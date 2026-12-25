@@ -5,6 +5,7 @@ use std::io;
 use axum::extract::rejection::BytesRejection;
 use axum::http::StatusCode;
 use service_mcp::tools::CatalogueError;
+use service_process::environment::{ListenAddress, VariableError};
 use sync_core::errors::{AccountNameError, IdError, StampError};
 use sync_core::limits::ByteCount;
 use sync_core::seq::FenceOrder;
@@ -24,49 +25,27 @@ use crate::internal::doors::InternalDoor;
 use crate::line::NoPlace;
 use crate::product::Product;
 use crate::running::Listener;
-use crate::settings::ListenAddress;
 
 // A variable the service cannot start by, named with what it must hold. No value is repeated: some are secrets.
 #[derive(Debug)]
 pub enum ConfigError {
-    Missing(String),
-    NotUnicode(String),
-    NotAListenAddress {
-        variable: String,
-        such_as: String,
-    },
+    Variable(VariableError),
     NotADatabaseUrl(String),
-    NotACount(String),
     HoldsNoWholeAnswer {
         variable: String,
         least: ByteCount,
         longest: ByteCount,
     },
-    NotAnOrigin(String),
-    NotAServiceUrl(String),
-    NotADsn(String),
 }
 
 impl fmt::Display for ConfigError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Missing(variable) => write!(formatter, "{variable} is not set"),
-            Self::NotUnicode(variable) => {
-                write!(formatter, "{variable} holds bytes that are not UTF-8")
-            }
-            Self::NotAListenAddress { variable, such_as } => {
-                write!(
-                    formatter,
-                    "{variable} is not a host and a port, such as {such_as}"
-                )
-            }
+            Self::Variable(error) => write!(formatter, "{error}"),
             Self::NotADatabaseUrl(variable) => write!(
                 formatter,
                 "{variable} is not a PostgreSQL URL, such as postgresql://user:password@host:5432/database"
             ),
-            Self::NotACount(variable) => {
-                write!(formatter, "{variable} is not a whole number above 0")
-            }
             Self::HoldsNoWholeAnswer {
                 variable,
                 least,
@@ -77,22 +56,17 @@ impl fmt::Display for ConfigError {
                 least.get().div_ceil(1_048_576),
                 longest.get().div_ceil(1_048_576)
             ),
-            Self::NotAnOrigin(variable) => write!(
-                formatter,
-                "{variable} names something other than an origin as a browser sends it: a scheme, a lowercase \
-                 host and a port at most, such as https://windmill.works"
-            ),
-            Self::NotAServiceUrl(variable) => write!(
-                formatter,
-                "{variable} is not a service beside this one as http or https, a host and a port at most, such \
-                 as http://server:8081"
-            ),
-            Self::NotADsn(variable) => write!(formatter, "{variable} is not a Sentry DSN"),
         }
     }
 }
 
 impl Error for ConfigError {}
+
+impl From<VariableError> for ConfigError {
+    fn from(error: VariableError) -> Self {
+        Self::Variable(error)
+    }
+}
 
 // Why a service never served: each step of its start that failed, with what failed it.
 #[derive(Debug)]
@@ -256,7 +230,7 @@ pub enum PlatformError {
     Unavailable(StatusCode),
     Refused(StatusCode),
     Misshapen,
-    Foreign { kind: McpKind, product: Product },
+    Foreign(McpKind),
 }
 
 impl PlatformError {
@@ -285,15 +259,14 @@ impl fmt::Display for PlatformError {
                 write!(formatter, "{door} answered {}", status.as_u16())
             }
             Self::Misshapen => write!(formatter, "{door} answered a body that is no resolution"),
-            Self::Foreign { kind, product } => {
+            Self::Foreign(kind) => {
                 let kind = match kind {
                     McpKind::Key => "an MCP key",
                     McpKind::OAuthToken => "an OAuth token",
                 };
                 write!(
                     formatter,
-                    "{door} answered the app's audience {kind}, which only {} takes",
-                    product.mcp_path()
+                    "{door} answered the app's audience {kind}, which only MCP takes"
                 )
             }
         }
@@ -310,9 +283,9 @@ impl From<PlatformError> for CredentialsFault {
             | PlatformError::Late
             | PlatformError::BrokenOff
             | PlatformError::Unavailable(_) => Self::Transient(report),
-            PlatformError::Refused(_)
-            | PlatformError::Misshapen
-            | PlatformError::Foreign { .. } => Self::Fault(report),
+            PlatformError::Refused(_) | PlatformError::Misshapen | PlatformError::Foreign(_) => {
+                Self::Fault(report)
+            }
         }
     }
 }

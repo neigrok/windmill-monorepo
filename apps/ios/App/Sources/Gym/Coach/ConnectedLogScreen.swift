@@ -20,6 +20,10 @@ nonisolated struct CoachConnection: Identifiable, Equatable {
     default: String(localized: "delete", comment: "A connected tool may delete from the log")
     }
   }
+  // What a key opens: every product an agent can reach, and never the journal.
+  static var everyProduct: String {
+    String(localized: "Roadmap and Gym", comment: "What an API key opens, in its row's meta line: API key · Roadmap and Gym · since Sep 23")
+  }
   struct Grant: Decodable { let clientId: String; let name: String?; let grantedMs: Int64; let scope: String? }
   struct Key: Decodable { let id: String; let name: String?; let createdMs: Int64 }
   struct Grants: Decodable { let grants: [Grant] }
@@ -33,12 +37,12 @@ nonisolated struct CoachConnection: Identifiable, Equatable {
       guard scope.isEmpty || !levels.isEmpty else { return nil }
       let name = (grant.name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
       return CoachConnection(id: "grant:" + grant.clientId, name: name.isEmpty ? String(localized: "A connected tool") : name,
-        created: grant.grantedMs, levels: scope.isEmpty ? String(localized: "whole account") : levels.map(level).joined(separator: " · "), key: false)
+        created: grant.grantedMs, levels: scope.isEmpty ? everyProduct : levels.map(level).joined(separator: " · "), key: false)
     }
     return approved + keys.map { key in
       let name = (key.name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
       return CoachConnection(id: "key:" + key.id, name: name.isEmpty ? String(localized: "A static key") : name,
-        created: key.createdMs, levels: String(localized: "whole account"), key: true)
+        created: key.createdMs, levels: everyProduct, key: true)
     }
   }
 }
@@ -187,7 +191,7 @@ struct ConnectedLogGuide: View {
           let lines = [String(localized: "One URL pasted into your tool. Your browser opens once to approve."),
                        String(localized: "A shared workout is public for 30 days, until you end it."),
                        String(localized: "No tool can apply a proposal or edit a logged set."),
-                       String(localized: "Delete is approved on its own, and a discard is permanent."),
+                       String(localized: "Allowing Gym includes deleting, and a discarded workout is gone for good."),
                        String(localized: "End a connection under Settings → Connected tools; a key under API keys.")]
           ForEach(lines.indices, id: \.self) { Text(lines[$0]) }
         }

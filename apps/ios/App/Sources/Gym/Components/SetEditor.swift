@@ -228,14 +228,14 @@ struct RestPicker: View {
 
   var noteBytes: Int { SetRules.note.measure(note) }
   var noteCounter: String? {
-    noteBytes >= SetRules.note.max * 4 / 5 ? String(localized: "\(noteBytes) of \(SetRules.note.max) bytes", locale: .app) : nil
+    noteBytes >= SetRules.note.max * 4 / 5 ? GymReadout.length(noteBytes, of: SetRules.note.max) : nil
   }
   var problem: String? {
     guard weightKg.isFinite else { return String(localized: "That is not a number yet.") }
     guard SetRules.loggedReps.contains(reps) else {
       return String(localized: "Whole reps, \(SetRules.loggedReps.lowerBound)–\(SetRules.loggedReps.upperBound).", locale: .app)
     }
-    guard noteBytes <= SetRules.note.max else { return String(localized: "A set note runs to \(SetRules.note.max) bytes.", locale: .app) }
+    guard noteBytes <= SetRules.note.max else { return String(localized: "This note is too long. Shorten it to save.") }
     return nil
   }
   var value: TrainingSet {

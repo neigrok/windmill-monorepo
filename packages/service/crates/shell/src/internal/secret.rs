@@ -60,10 +60,10 @@ impl InternalSecret {
 mod tests {
     use axum::body::Body;
     use axum::routing::{get, post};
+    use service_process::telemetry::CapturedLines;
     use tower::ServiceExt;
 
     use super::*;
-    use crate::telemetry::CapturedLines;
 
     // The doors a product mounts behind the secret, beside the one that is open.
     fn doors(own: Router) -> Router {

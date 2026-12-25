@@ -389,29 +389,33 @@ struct WhatCoachRead: View {
     var seen = Set<String>()
     return calls.filter { $0.outcome == "ok" }.flatMap { call -> [(title: String, detail: String)] in
       let treeId = call.treeId ?? ""
-      switch call.ability {
-      case CoachCall.context where call.treeId == nil, "list_trees":
-        return [(String(localized: "Your roadmaps"), String(localized: "\(call.steps ?? 0) roadmaps", locale: .app, comment: "What Coach Read: how many roadmaps"))]
-      case CoachCall.context,
-           "get_tree" where call.fresh == nil:
-        return [(roadmap.title(of: treeId), Self.steps(call.steps ?? 0, done: call.done))]
-      case "get_tree":
+      let roadmaps = (String(localized: "Your roadmaps"), String(localized: "\(call.steps ?? 0) roadmaps", locale: .app, comment: "What Coach Read: how many roadmaps"))
+      let whole = { (roadmap.title(of: treeId), Self.steps(call.steps ?? 0, done: call.done)) }
+
+      // What a turn from before Coach read for itself was told.
+      guard call.ability != CoachCall.context else { return [call.treeId == nil ? roadmaps : whole()] }
+      // An ability a newer app ran, which this one does not know, is no row.
+      guard let ability = RoadmapAbilityName(rawValue: call.ability) else { return [] }
+      switch ability {
+      case .listTrees: return [roadmaps]
+      case .getTree where call.fresh == nil: return [whole()]
+      case .getTree:
         guard seen.insert(treeId).inserted else { return [] }
         let answers = calls.filter { $0.ability == call.ability && $0.treeId == call.treeId && $0.outcome == "ok" }
         let pages = answers.contains { $0.steps == 0 } ? answers.filter { $0.steps != 0 } : answers.suffix(1)
         let done = pages.contains { $0.done == nil } ? nil : pages.reduce(0) { $0 + ($1.done ?? 0) }
         return [(roadmap.title(of: treeId), Self.steps(pages.reduce(0) { $0 + ($1.steps ?? 0) }, done: done))]
-      case "get_progress":
+      case .getProgress:
         return [(String(localized: "Your progress"), String(localized: "\(call.steps ?? 0) steps done", locale: .app, comment: "What Coach Read: how many steps the person has done"))]
-      case "find_nodes":
+      case .findNodes:
         return [(String(localized: "A search of your roadmap"), String(localized: "\(call.steps ?? 0) steps found", locale: .app, comment: "What Coach Read: how many steps a search found"))]
-      case "get_diagnostics":
+      case .getDiagnostics:
         return [(String(localized: "Problems in your roadmap"), String(localized: "Loops, missing links and smells"))]
-      case "get_nodes":
+      case .getNodes:
         return (call.nodeIds ?? []).filter { seen.insert($0).inserted }.compactMap { id in
           roadmap.label(of: id, in: treeId).map { ($0, Self.fields(call.fields)) }
         }
-      default: return []
+      case .setProgress, .updateNode, .createNode, .connect, .proposeRoadmapChange, .draftStep: return []
       }
     }
   }

@@ -11,6 +11,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 using namespace wm;
 using namespace wm::fake;
@@ -18,8 +19,8 @@ using namespace wm::fake;
 namespace {
 
 const std::string kRedirect = "https://client.example/cb";
-const std::string kResource = "https://api.windmill.works/roadmap/mcp";
-const std::string kGymResource = "https://api.windmill.works/gym/mcp";
+const std::string kResource = "https://api.windmill.works/mcp";
+const std::string kClosedResource = "https://api.windmill.works/gym/mcp";
 const std::string kIssuer = "https://api.windmill.works";
 const std::string kApp = "https://windmill.works";
 const std::string kConsent = "/#/oauth/authorize";
@@ -30,12 +31,11 @@ struct Harness {
   FakeTokens tokens;
   std::shared_ptr<FakeClock> clock = std::make_shared<FakeClock>();
   FakeOAuthRepository oauthRepo;
-  std::shared_ptr<OAuthService> oauth = std::make_shared<OAuthService>(oauthRepo, tokens, *clock);
+  std::shared_ptr<OAuthService> oauth = std::make_shared<OAuthService>(oauthRepo, tokens, *clock, mcpResource());
   FakeAccountFootprint footprint;
   std::shared_ptr<AuthService> auth = std::make_shared<AuthService>(
       authRepo, email, tokens, *clock, footprint, kApp);
-  OAuthApi api{oauth, auth, kIssuer, kApp, kConsent,
-               {{ProductService::roadmap, kResource}, {ProductService::gym, kGymResource}}};
+  OAuthApi api{oauth, auth, kIssuer, kApp, kConsent, mcpResource()};
 
   UserId signIn(const std::string& sessionSecret, const std::string& address = "sam@example.com") {
     User user = authRepo.createUser(Email{address}, "sam");
@@ -69,15 +69,17 @@ drogon::HttpRequestPtr postJson(const std::string& path, const std::string& body
 drogon::HttpResponsePtr authorize(Harness& h, const std::string& clientId,
                                   const std::string& redirectUri, const std::string& challenge,
                                   const std::string& method = "S256",
-                                  const std::string& responseType = "code") {
+                                  const std::string& responseType = "code",
+                                  const std::string& resource = kResource,
+                                  const std::string& scope = "roadmap:write") {
   auto req = get("/oauth/authorize");
   req->setParameter("client_id", clientId);
   req->setParameter("redirect_uri", redirectUri);
   req->setParameter("code_challenge", challenge);
   req->setParameter("code_challenge_method", method);
   req->setParameter("response_type", responseType);
-  req->setParameter("resource", kResource);
-  req->setParameter("scope", "roadmap:write");
+  req->setParameter("resource", resource);
+  req->setParameter("scope", scope);
   req->setParameter("state", "the state & more");
   drogon::HttpResponsePtr captured;
   h.api.authorize(req, [&](const drogon::HttpResponsePtr& r) { captured = r; });
@@ -85,14 +87,15 @@ drogon::HttpResponsePtr authorize(Harness& h, const std::string& clientId,
 }
 
 std::string decisionBody(const std::string& clientId, const std::string& redirectUri,
-                         const std::string& challenge, bool approve) {
+                         const std::string& challenge, bool approve,
+                         const std::string& resource = kResource, const std::string& scope = "roadmap:write") {
   Json::Value body(Json::objectValue);
   body["client_id"] = clientId;
   body["redirect_uri"] = redirectUri;
   body["code_challenge"] = challenge;
   body["code_challenge_method"] = "S256";
-  body["resource"] = kResource;
-  body["scope"] = "roadmap:write";
+  body["resource"] = resource;
+  body["scope"] = scope;
   body["state"] = "st8";
   body["approve"] = approve;
   return Json::writeString(Json::StreamWriterBuilder{}, body);
@@ -206,27 +209,24 @@ TEST(oauth_registration_needs_a_json_body_at_all) {
            std::string("invalid_client_metadata"));
 }
 
-// Until the redirect_uri is known-registered an error is answered on THIS host: bouncing to it would make this an open redirector (OAuth 2.1 §7.12).
-TEST(oauth_an_unregistered_redirect_is_answered_here_and_never_bounced_to) {
+// Until the redirect_uri is known-registered a refusal goes to our own page, whole and alone: bouncing to it would make this an open redirector (OAuth 2.1 §7.12), and so would a page told of it.
+TEST(oauth_an_unknown_app_or_return_address_is_led_to_our_own_page_with_nothing_of_the_request) {
   Harness h;
   const std::string clientId = h.registerClient();
   const std::string challenge = h.tokens.s256Challenge("v");
 
+  const drogon::HttpResponsePtr unknown = authorize(h, "cli_nobody", kRedirect, challenge);
+  CHECK_EQ(unknown->getStatusCode(), drogon::k302Found);
+  CHECK_EQ(location(unknown), kApp + kConsent + "?error=invalid_client");
+
   const drogon::HttpResponsePtr forged =
       authorize(h, clientId, "https://evil.example/steal", challenge);
-  CHECK_EQ(forged->getStatusCode(), drogon::k400BadRequest);
-  CHECK_EQ(std::string(forged->getBody()), std::string("invalid client_id or redirect_uri"));
-  CHECK_EQ(location(forged), std::string(""));
+  CHECK_EQ(forged->getStatusCode(), drogon::k302Found);
+  CHECK_EQ(location(forged), kApp + kConsent + "?error=invalid_redirect_uri");
 
   // A registered redirect with an extra path segment is still not that redirect (exact match only).
-  const drogon::HttpResponsePtr suffixed = authorize(h, clientId, kRedirect + "/../x", challenge);
-  CHECK_EQ(suffixed->getStatusCode(), drogon::k400BadRequest);
-  CHECK_EQ(location(suffixed), std::string(""));
-
-  const drogon::HttpResponsePtr unknown = authorize(h, "cli_nobody", kRedirect, challenge);
-  CHECK_EQ(unknown->getStatusCode(), drogon::k400BadRequest);
-  CHECK_EQ(std::string(unknown->getBody()), std::string("invalid client_id or redirect_uri"));
-  CHECK_EQ(location(unknown), std::string(""));
+  CHECK_EQ(location(authorize(h, clientId, kRedirect + "/../x", challenge)),
+           kApp + kConsent + "?error=invalid_redirect_uri");
 }
 
 // Loopback is port-agnostic (RFC 8252 §7.3): a native client binds a fresh ephemeral port each flow.
@@ -242,8 +242,8 @@ TEST(oauth_a_loopback_client_may_come_back_on_a_different_port_each_flow) {
   CHECK_EQ(location(moved).rfind(kApp + kConsent, 0), std::size_t{0});
 
   // A different loopback PATH is still a different redirect.
-  CHECK_EQ(authorize(h, clientId, "http://127.0.0.1:57391/other", challenge)->getStatusCode(),
-           drogon::k400BadRequest);
+  CHECK_EQ(location(authorize(h, clientId, "http://127.0.0.1:57391/other", challenge)),
+           kApp + kConsent + "?error=invalid_redirect_uri");
 }
 
 TEST(oauth_a_downgraded_or_absent_pkce_challenge_never_reaches_consent) {
@@ -287,8 +287,164 @@ TEST(oauth_a_valid_request_reaches_the_consent_screen_with_every_parameter_escap
            kApp + kConsent + "?client_id=" + clientId +
                "&redirect_uri=https%3A%2F%2Fclient.example%2Fcb"
                "&code_challenge=c%3Av&code_challenge_method=S256"
-               "&resource=https%3A%2F%2Fapi.windmill.works%2Froadmap%2Fmcp"
+               "&resource=https%3A%2F%2Fapi.windmill.works%2Fmcp"
                "&scope=roadmap%3Awrite&state=the+state+%26+more");
+}
+
+// The person is not asked to allow what no server answers to: RFC 6749 §4.1.2.1 sends the client the reason.
+TEST(oauth_a_request_for_no_scope_there_is_goes_back_to_the_client_and_its_consent_is_refused) {
+  Harness h;
+  const std::string clientId = h.registerClient();
+  h.signIn("s-live");
+  const std::string challenge = h.tokens.s256Challenge("v");
+
+  for (const std::string asked : {"openid offline_access", "journal:read", "roadmap:agent"}) {
+    const drogon::HttpResponsePtr response =
+        authorize(h, clientId, kRedirect, challenge, "S256", "code", kResource, asked);
+    CHECK_EQ(response->getStatusCode(), drogon::k302Found);
+    CHECK_EQ(location(response),
+             kRedirect + "?error=invalid_scope&error_description=a+scope+names+any+of+roadmap%3Aread+roadmap%3Awrite+"
+                         "roadmap%3Adelete+gym%3Aread+gym%3Awrite+gym%3Adelete&state=the+state+%26+more");
+
+    const drogon::HttpResponsePtr allowed =
+        decide(h, "s-live", decisionBody(clientId, kRedirect, challenge, true, kResource, asked));
+    CHECK_EQ(allowed->getStatusCode(), drogon::k400BadRequest);
+    CHECK_EQ(std::string(allowed->getBody()),
+             std::string(R"({"error":"invalid_scope","error_description":"a scope names any of roadmap:read roadmap:write )"
+                         R"(roadmap:delete gym:read gym:write gym:delete"})"));
+  }
+
+  CHECK(h.oauthRepo.codes.empty());
+}
+
+TEST(oauth_a_consent_whose_fields_are_not_what_they_must_be_is_refused_by_the_fields_name) {
+  Harness h;
+  const std::string clientId = h.registerClient();
+  h.signIn("s-live");
+  const std::string sound = decisionBody(clientId, kRedirect, h.tokens.s256Challenge("v"), true, kResource, "SCOPE");
+  const std::size_t at = sound.find("\"SCOPE\"");
+  REQUIRE(at != std::string::npos);
+
+  for (const std::string scope : {R"(["gym:read"])", "7", "null", R"({"a":1})", R"("gym:read\u0000 roadmap:delete")"}) {
+    const drogon::HttpResponsePtr response = decide(h, "s-live", std::string(sound).replace(at, 7, scope));
+    CHECK_EQ(response->getStatusCode(), drogon::k400BadRequest);
+    CHECK_EQ(std::string(response->getBody()),
+             std::string(R"({"error":"invalid_request","error_description":"scope must be a string with no NUL in it"})"));
+  }
+
+  const drogon::HttpResponsePtr unclear = decide(h, "s-live", R"({"client_id":")" + clientId + R"(","approve":"yes"})");
+  CHECK_EQ(unclear->getStatusCode(), drogon::k400BadRequest);
+  CHECK_EQ(std::string(unclear->getBody()),
+           std::string(R"({"error":"invalid_request","error_description":"approve must be true or false"})"));
+  CHECK_EQ(decide(h, "s-live", "[]")->getStatusCode(), drogon::k400BadRequest);
+  CHECK(h.oauthRepo.codes.empty());
+}
+
+// What the client left out stays out on its way to the consent screen, which then offers every product.
+TEST(oauth_a_request_that_names_no_resource_and_no_scope_reaches_the_consent_screen_naming_neither) {
+  Harness h;
+  const std::string clientId = h.registerClient();
+
+  const drogon::HttpResponsePtr response =
+      authorize(h, clientId, kRedirect, h.tokens.s256Challenge("v"), "S256", "code", "", "");
+  CHECK_EQ(location(response), kApp + kConsent + "?client_id=" + clientId +
+                                   "&redirect_uri=https%3A%2F%2Fclient.example%2Fcb"
+                                   "&code_challenge=c%3Av&code_challenge_method=S256"
+                                   "&resource=&scope=&state=the+state+%26+more");
+}
+
+// A client that still asks for an address since closed is told so before anybody is asked to allow it (RFC 8707 §2).
+TEST(oauth_a_request_for_another_resource_is_refused_at_every_door_that_takes_one) {
+  Harness h;
+  const std::string clientId = h.registerClient();
+  h.signIn("s-live");
+  const std::string challenge = h.tokens.s256Challenge("v");
+
+  const drogon::HttpResponsePtr asked =
+      authorize(h, clientId, kRedirect, challenge, "S256", "code", kClosedResource);
+  CHECK_EQ(asked->getStatusCode(), drogon::k302Found);
+  CHECK_EQ(location(asked), kRedirect + "?error=invalid_target&error_description="
+                                        "access+is+granted+to+https%3A%2F%2Fapi.windmill.works%2Fmcp+alone"
+                                        "&state=the+state+%26+more");
+
+  const std::string refusal =
+      R"({"error":"invalid_target","error_description":"access is granted to https://api.windmill.works/mcp alone"})";
+  const drogon::HttpResponsePtr allowed =
+      decide(h, "s-live", decisionBody(clientId, kRedirect, challenge, true, kClosedResource));
+  CHECK_EQ(allowed->getStatusCode(), drogon::k400BadRequest);
+  CHECK_EQ(std::string(allowed->getBody()), refusal);
+  CHECK(h.oauthRepo.codes.empty());
+
+  const std::string code = codeIn(
+      (*decide(h, "s-live", decisionBody(clientId, kRedirect, challenge, true))->getJsonObject())["redirect"].asString());
+  const drogon::HttpResponsePtr exchanged =
+      exchange(h, "authorization_code",
+               {{"code", code}, {"client_id", clientId}, {"redirect_uri", kRedirect}, {"code_verifier", "v"},
+                {"resource", kClosedResource}});
+  CHECK_EQ(exchanged->getStatusCode(), drogon::k400BadRequest);
+  CHECK_EQ(std::string(exchanged->getBody()), refusal);
+  CHECK(h.oauthRepo.access.empty());
+
+  // Refused before the code was looked at, so it still serves the resource it was given for.
+  const Json::Value connected =
+      *exchange(h, "authorization_code",
+                {{"code", code}, {"client_id", clientId}, {"redirect_uri", kRedirect}, {"code_verifier", "v"},
+                 {"resource", kResource}})
+           ->getJsonObject();
+  const drogon::HttpResponsePtr renewed =
+      exchange(h, "refresh_token",
+               {{"refresh_token", connected["refresh_token"].asString()}, {"client_id", clientId},
+                {"resource", kClosedResource}});
+  CHECK_EQ(renewed->getStatusCode(), drogon::k400BadRequest);
+  CHECK_EQ(std::string(renewed->getBody()), refusal);
+}
+
+TEST(oauth_every_accepted_spelling_of_the_resource_is_stored_as_the_server_writes_it) {
+  Harness h;
+  const std::string clientId = h.registerClient();
+  h.signIn("s-live");
+  const std::string challenge = h.tokens.s256Challenge("v");
+
+  std::vector<std::string> stored;
+  for (const std::string asked : {"https://api.windmill.works/mcp", "HTTPS://API.windmill.works/mcp/",
+                                  "https://api.windmill.works", ""}) {
+    h.oauthRepo.codes.clear();
+    CHECK_EQ(location(authorize(h, clientId, kRedirect, challenge, "S256", "code", asked)).rfind(kApp + kConsent, 0),
+             std::size_t{0});
+    decide(h, "s-live", decisionBody(clientId, kRedirect, challenge, true, asked));
+    for (const auto& [digest, code] : h.oauthRepo.codes) stored.push_back(code.resource);
+  }
+
+  CHECK_EQ(stored, std::vector<std::string>(4, kResource));
+}
+
+// A request need not come from the consent screen, so the server writes an empty scope out itself and keeps of any other
+// the scopes of the day. The token's answer names what was granted, which may be less than was asked (RFC 6749 §5.1).
+TEST(oauth_a_connection_is_given_scopes_of_the_day_by_name_and_told_which) {
+  Harness h;
+  const std::string clientId = h.registerClient();
+  h.signIn("s-live");
+  const auto connect = [&](const std::string& scope) {
+    const std::string body = decisionBody(clientId, kRedirect, h.tokens.s256Challenge("v"), true, kResource, scope);
+    const std::string code = codeIn((*decide(h, "s-live", body)->getJsonObject())["redirect"].asString());
+    return *exchange(h, "authorization_code",
+                     {{"code", code}, {"client_id", clientId}, {"redirect_uri", kRedirect}, {"code_verifier", "v"}})
+                ->getJsonObject();
+  };
+  const std::string everyScope = "roadmap:read roadmap:write roadmap:delete gym:read gym:write gym:delete";
+
+  const Json::Value everything = connect("");
+  CHECK_EQ(everything["scope"].asString(), everyScope);
+  CHECK_EQ(h.oauthRepo.grants.begin()->second.scope, everyScope);
+
+  const Json::Value renewed = *exchange(h, "refresh_token", {{"refresh_token", everything["refresh_token"].asString()},
+                                                             {"client_id", clientId}})->getJsonObject();
+  CHECK_EQ(renewed["scope"].asString(), everyScope);
+
+  CHECK_EQ(connect(" \t")["scope"].asString(), everyScope);
+  CHECK_EQ(connect("gym:read gym:write gym:delete")["scope"].asString(), std::string("gym:read gym:write gym:delete"));
+  CHECK_EQ(connect("gym:write journal:read openid gym:read gym:read")["scope"].asString(), std::string("gym:read gym:write"));
+  CHECK_EQ(h.oauthRepo.grants.begin()->second.scope, std::string("gym:read gym:write"));
 }
 
 TEST(oauth_the_consent_screen_reads_the_registered_client_and_never_a_supplied_one) {
@@ -401,7 +557,7 @@ TEST(oauth_an_approved_consent_yields_a_code_the_client_spends_once_for_that_acc
   // The scope the token actually carries, echoed at issue (RFC 6749 §5.1).
   CHECK_EQ(body["scope"].asString(), std::string("roadmap:write"));
 
-  const std::optional<AccessToken> used = h.oauth->useAccessToken(body["access_token"].asString(), kResource);
+  const std::optional<ActingToken> used = h.oauth->useAccessToken(body["access_token"].asString());
   REQUIRE(used.has_value());
   CHECK_EQ(used->token.user, user);
   CHECK_EQ(used->token.scope, std::string("roadmap:write"));
@@ -433,10 +589,6 @@ TEST(oauth_every_failed_grant_is_the_same_invalid_grant_and_carries_no_token) {
         std::map<std::string, std::string>{{"code", code}, {"client_id", clientId},
                                            {"redirect_uri", "https://evil.example/steal"},
                                            {"code_verifier", verifier}, {"resource", kResource}},
-        std::map<std::string, std::string>{{"code", code}, {"client_id", clientId},
-                                           {"redirect_uri", kRedirect},
-                                           {"code_verifier", verifier},
-                                           {"resource", "https://evil.example"}},
         std::map<std::string, std::string>{{"code", "not-a-code"}, {"client_id", clientId},
                                            {"redirect_uri", kRedirect},
                                            {"code_verifier", verifier}, {"resource", kResource}}}) {
@@ -504,26 +656,28 @@ TEST(oauth_the_connected_tools_list_is_the_caller_s_own_and_disconnecting_is_ide
   CHECK_EQ(disconnect("s-mine", "cli_never_existed")->getStatusCode(), drogon::k204NoContent);
 }
 
-// Each product is connected by itself: a tool reaches the ones its tokens are bound to, by the rule a token is admitted by.
+// A tool reaches the products its scope names while a token of it is bound to the one resource, by the rule a token is
+// admitted by: none for one that signed in at an address since closed.
 TEST(oauth_a_connected_tool_names_the_products_its_tokens_serve) {
   Harness h;
   const UserId mine = h.signIn("s-mine");
   const UserId theirs = h.signIn("s-theirs", "ada@example.com");
   int minted = 0;
-  const auto connect = [&](const std::string& clientId, const UserId& user, const std::string& resource) {
+  const auto connect = [&](const std::string& clientId, const UserId& user, const std::string& resource,
+                           const std::string& scope) {
     const std::string token = "token-" + std::to_string(++minted);
     REQUIRE(h.oauthRepo.insertToken(token, token + "-refresh",
-                                    StoredToken{clientId, user, resource, "", h.clock->now + 1'000, 0},
+                                    StoredToken{clientId, user, resource, scope, h.clock->now + 1'000, 0},
                                     h.clock->now + 2'000, h.clock->now));
   };
-  connect("a-roadmap", mine, kResource);
-  connect("b-gym", mine, kGymResource);
-  connect("b-gym", theirs, kResource);
-  connect("c-both", mine, kGymResource);
-  connect("c-both", mine, kResource);
-  connect("d-origin", mine, "https://api.windmill.works");
-  connect("e-elsewhere", mine, "https://api.windmill.works/mcp");
-  h.oauthRepo.recordGrant(mine, "f-signed-out", h.clock->now, "");
+  connect("a-both", mine, kResource, "roadmap:read gym:read");
+  connect("b-gym", mine, kResource, "gym:read gym:write gym:delete");
+  connect("b-gym", theirs, kResource, "roadmap:read");
+  connect("c-closed-address", mine, kClosedResource, "roadmap:read gym:read");
+  connect("d-again", mine, kClosedResource, "roadmap:read gym:read");
+  connect("d-again", mine, kResource, "roadmap:read gym:read");
+  connect("e-origin", mine, "https://api.windmill.works", "roadmap:read gym:read");
+  h.oauthRepo.recordGrant(mine, "f-signed-out", h.clock->now, "roadmap:read gym:read");
 
   drogon::HttpResponsePtr captured;
   auto req = get("/v1/oauth/grants");
@@ -535,8 +689,8 @@ TEST(oauth_a_connected_tool_names_the_products_its_tokens_serve) {
     for (const Json::Value& product : grant["products"]) reached += " " + product.asString();
     reached += "\n";
   }
-  CHECK_EQ(reached, std::string("a-roadmap: roadmap\nb-gym: gym\nc-both: roadmap gym\nd-origin: roadmap gym\n"
-                                "e-elsewhere:\nf-signed-out:\n"));
+  CHECK_EQ(reached, std::string("a-both: roadmap gym\nb-gym: gym\nc-closed-address:\nd-again: roadmap gym\n"
+                                "e-origin: roadmap gym\nf-signed-out:\n"));
 }
 
 // The two refusals are different facts and the door says which: a full burst ceiling is not invalid metadata.

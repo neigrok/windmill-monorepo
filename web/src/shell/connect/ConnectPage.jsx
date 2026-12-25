@@ -1,47 +1,36 @@
-// Connect AI tools: the setup page for the AI tools that reach the account through MCP. First which product: Roadmap and
-// Gym each answer at a server of their own, and everything under the choice is that server's. One row per client with its
-// one action (copy the address or the command, or install where the client takes a link) and its steps, which open in
-// place. The product chosen and the client last opened are kept in the address (/app/connect?product=gym#claude), and an
-// address that names either opens on it. Then a key for a tool that cannot sign in, what to try when a tool does not
-// connect, three things to ask, and the way to Settings, which lists the connected tools and keys and revokes them. Signed
-// out every row and step stands and Copy works, since the address is public; the page says to sign in first, and Create key
-// opens the sign-in door and waits for a press.
+// Connect AI tools: the setup page for the AI tools that reach the account through MCP. One row per client with its one
+// action (copy the address or the command, or install where the client takes a link) and its steps, which open in place;
+// the client last opened is kept in the address (/app/connect#claude), and an address that names one opens it. Then a key
+// for a tool that cannot sign in, what to try when a tool does not connect, three things to ask, and the way to Settings,
+// which lists the connected tools and keys and revokes them. Signed out every row and step stands and Copy works, since
+// the address is public; the page says to sign in first, and Create key opens the sign-in door and waits for a press.
 
-import React, { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, ExternalLink, KeyRound, LifeBuoy, LogIn } from 'lucide-react';
-import { Button, SegmentedControl, useMediaQuery } from '../../design-system';
+import { Button, useMediaQuery } from '../../design-system';
 import { track } from '../../telemetry/beacon.js';
 import { BackLink, useEscapeBack } from '../account/AccountChrome.jsx';
 import { useAuth } from '../auth/AuthProvider.jsx';
 import { listGrants } from '../auth/OAuthClient.js';
 import { useSignInDoor } from '../auth/SignInDoor.jsx';
 import { readNavigation, replaceLocation, subscribeNavigation } from '../navigation.js';
-import { productName } from '../products.js';
 import { relativeTime } from '../settings/format.js';
-import { clientsFor } from './clients.js';
+import { CLIENTS } from './clients.js';
 import { knownClientOf } from './knownClients.js';
 import { CodeBlock, CopyButton, CopyCard } from './Copy.jsx';
 import { KeyCreate } from './KeyCreate.jsx';
-import { MCP_SERVERS } from './mcpServers.js';
 import { t } from '../i18n/index.js';
 import './connect.css';
 
-const CLIENT_IDS = clientsFor(MCP_SERVERS[0]).map((client) => client.id); // the same for every server
-
-// Three things to ask a tool connected to each product, none of which needs the other.
-const PROMPTS = {
-  roadmap: [t('shell.connect.ask.roadmapNext'), t('shell.connect.ask.roadmapNew'), t('shell.connect.ask.roadmapSplit')],
-  gym: [t('shell.connect.ask.gymLog'), t('shell.connect.ask.gymPlan'), t('shell.connect.ask.gymLast')],
-};
+const PROMPTS = [t('shell.connect.ask.roadmap'), t('shell.connect.ask.log'), t('shell.connect.ask.plan')];
 
 export function ConnectPage() {
   const { user, status, refresh } = useAuth();
   const signedIn = status === 'signed-in' && Boolean(user);
   const openSignInDoor = useSignInDoor();
   const compact = useMediaQuery('(max-width: 743px)');
-  const [server, choose] = useChosenServer();
-  const connections = connectionsTo(server.product, useGrants(signedIn));
-  const [open, toggle] = useOpenClients(server.product);
+  const connections = useConnections(signedIn);
+  const [open, toggle] = useOpenClients();
   const [keysOpen, setKeysOpen] = useState(false);
   const [troubleOpen, setTroubleOpen] = useState(false);
   useEscapeBack();
@@ -75,13 +64,10 @@ export function ConnectPage() {
         </div>
       )}
 
-      <ProductChoice server={server} onChoose={choose} />
-
-      {/* Another server's rows are new ones: no Copied, and no text offered by hand, outlives the text it was said of. */}
-      <ul key={server.product} className="wm-cn-group wm-cn-clients">
-        {clientsFor(server).map((client) => (
-          <ClientRow key={client.id} client={client} product={server.product} connection={connections.get(client.id) ?? null}
-            compact={compact} open={open.has(client.id)} onToggle={() => toggle(client.id)} />
+      <ul className="wm-cn-group wm-cn-clients">
+        {CLIENTS.map((client) => (
+          <ClientRow key={client.id} client={client} connection={connections?.get(client.id) ?? null} compact={compact}
+            open={open.has(client.id)} onToggle={() => toggle(client.id)} />
         ))}
       </ul>
 
@@ -105,9 +91,9 @@ export function ConnectPage() {
       <section className="wm-cn-ask" aria-labelledby="connect-ask">
         <h2 id="connect-ask">{t('shell.connect.ask.title')}</h2>
         <div className="wm-cn-prompts">
-          {PROMPTS[server.product].map((prompt) => (
+          {PROMPTS.map((prompt) => (
             <CopyCard key={prompt} text={prompt} name={t('shell.connect.copyPrompt', { prompt })}
-              onCopied={() => track('connect_copied', { product: server.product, what: 'prompt' })} />
+              onCopied={() => track('connect_copied', { what: 'prompt' })} />
           ))}
         </div>
       </section>
@@ -121,28 +107,10 @@ export function ConnectPage() {
 
 export default ConnectPage;
 
-// Which product the page sets up, and that each is connected by itself.
-function ProductChoice({ server, onChoose }) {
-  const title = useId();
-  return (
-    <div className="wm-cn-group">
-      <div className="wm-cn-row is-note is-choice">
-        <span className="wm-cn-text">
-          <span id={title} className="wm-cn-name">{t('shell.connect.product.title')}</span>
-          <span className="wm-cn-facts">{t('shell.connect.product.servers')}</span>
-        </span>
-        <SegmentedControl labelledBy={title} value={server.product} onChange={onChoose}
-          options={MCP_SERVERS.map(({ product }) => ({ value: product, label: productName(product) }))} />
-      </div>
-    </div>
-  );
-}
-
-// A client's row: its mark, its name and what the account knows of it (connected to the product and when it was last used)
-// or what kind of tool it is, its one action, and the disclosure whose steps open under it. The whole head opens it but the
-// action. A clipboard that refuses the action's Copy opens the steps, where the block that holds the same text offers it by
-// hand.
-function ClientRow({ client, product, connection, compact, open, onToggle }) {
+// A client's row: its mark, its name and what the account knows of it (connected and when it was last used) or what kind of
+// tool it is, its one action, and the disclosure whose steps open under it. The whole head opens it but the action. A
+// clipboard that refuses the action's Copy opens the steps, where the block that holds the same text offers it by hand.
+function ClientRow({ client, connection, compact, open, onToggle }) {
   const ids = useId();
   const [refusals, setRefusals] = useState(0);
   const Mark = client.mark;
@@ -159,12 +127,12 @@ function ClientRow({ client, product, connection, compact, open, onToggle }) {
         </div>
         <span className="wm-cn-action">
           {client.action.kind === 'install'
-            ? <Button variant="secondary" size="sm" href={client.action.href} onClick={() => track('connect_install_opened', { product, client: client.id })}>
+            ? <Button variant="secondary" size="sm" href={client.action.href} onClick={() => track('connect_install_opened', { client: client.id })}>
               {t('shell.connect.install')}
             </Button>
             : <CopyButton text={client.action.text} compact={compact} name={copyName(client, client.action.what)}
               label={client.action.what === 'url' ? t('shell.connect.copyUrl') : t('shell.connect.copyCommand')}
-              onCopied={() => track('connect_copied', { product, client: client.id, what: client.action.what })}
+              onCopied={() => track('connect_copied', { client: client.id, what: client.action.what })}
               onRefused={() => {
                 if (!open) onToggle();
                 setRefusals((count) => count + 1);
@@ -178,7 +146,7 @@ function ClientRow({ client, product, connection, compact, open, onToggle }) {
       <div id={`${ids}-steps`} className="wm-cn-body" hidden={!open}>
         {open && <>
           {client.blocks.map((block, index) => (
-            <StepBlock key={index} client={client} product={product} block={block}
+            <StepBlock key={index} client={client} block={block}
               refusals={block === client.blocks.find((each) => each.kind === 'code' && each.text === client.action.text) ? refusals : 0} />
           ))}
           {client.guide && (
@@ -201,12 +169,12 @@ function copyName(client, what) {
 
 // One block of a client's steps. `refusals` reaches the block that holds the row action's text: each refused row Copy
 // offers it there by hand.
-function StepBlock({ client, product, block, refusals }) {
+function StepBlock({ client, block, refusals }) {
   switch (block.kind) {
     case 'steps': return <Steps list="ol" steps={block.steps} />;
     case 'install': return (
       <div className="wm-cn-install">
-        <Button variant="primary" size="sm" href={client.action.href} onClick={() => track('connect_install_opened', { product, client: client.id })}>
+        <Button variant="primary" size="sm" href={client.action.href} onClick={() => track('connect_install_opened', { client: client.id })}>
           {block.label}
         </Button>
         <span>{block.note}</span>
@@ -216,7 +184,7 @@ function StepBlock({ client, product, block, refusals }) {
     case 'code': return (
       <CodeBlock label={block.label} code={block.text} command={block.command} refusedElsewhere={refusals}
         copyLabel={block.what === 'url' ? t('shell.connect.copyUrl') : undefined} copyName={copyName(client, block.what)}
-        onCopied={() => track('connect_copied', { product, client: client.id, what: block.what })} />
+        onCopied={() => track('connect_copied', { client: client.id, what: block.what })} />
     );
     case 'line': return <p className="wm-cn-line">{block.text}</p>;
     default: return null;
@@ -259,18 +227,27 @@ function Disclosure({ mark: Mark, label, description = null, open, onToggle, chi
   );
 }
 
-// The account's connected tools, read for a signed-in account, and again whenever the window takes the focus, as a person
-// comes back from connecting one. A read that fails leaves the rows saying what kind of tool each is; Settings is where a
-// failure to list them is said.
-function useGrants(signedIn) {
-  const [grants, setGrants] = useState([]);
+// The account's connected tools by the known client each one is, the most recently used where several are, a tool by any
+// other name and one whose sign-in opens nothing any more left out: read for a signed-in account, and again whenever the
+// window takes the focus, as a person comes back from connecting one. A read that fails leaves the rows saying what kind
+// of tool each is; Settings is where a failure to list them is said.
+function useConnections(signedIn) {
+  const [connections, setConnections] = useState(null);
   useEffect(() => {
     if (!signedIn) {
-      setGrants([]);
+      setConnections(null);
       return undefined;
     }
     let alive = true;
-    const read = () => listGrants().then((rows) => { if (alive) setGrants(rows); }).catch(() => {});
+    const read = () => listGrants().then((grants) => {
+      if (!alive) return;
+      const byClient = new Map();
+      for (const grant of grants) {
+        const id = grant.products.length > 0 && knownClientOf(grant)?.id;
+        if (id && (grant.lastUsedMs ?? 0) >= (byClient.get(id)?.lastUsedMs ?? 0)) byClient.set(id, grant);
+      }
+      setConnections(byClient);
+    }).catch(() => {});
     read();
     window.addEventListener('focus', read);
     return () => {
@@ -278,44 +255,13 @@ function useGrants(signedIn) {
       window.removeEventListener('focus', read);
     };
   }, [signedIn]);
-  return grants;
-}
-
-// The tools connected to `product` by the known client each one is, the most recently used where several are, a tool by any
-// other name left out.
-function connectionsTo(product, grants) {
-  const byClient = new Map();
-  for (const grant of grants) {
-    const id = knownClientOf(grant)?.id;
-    if (!id || !grant.products.includes(product)) continue;
-    if ((grant.lastUsedMs ?? 0) >= (byClient.get(id)?.lastUsedMs ?? 0)) byClient.set(id, grant);
-  }
-  return byClient;
-}
-
-// The server the page sets up: the one of the product the address names (/app/connect?product=gym), and Roadmap's where it
-// names none. Choosing the other writes it into the address, in place, beside the client that stands open there, and tells
-// connect_product_chosen.
-function useChosenServer() {
-  const { search } = useSyncExternalStore(subscribeNavigation, readNavigation);
-  const named = new URLSearchParams(search).get('product');
-  const server = MCP_SERVERS.find(({ product }) => product === named) ?? MCP_SERVERS[0];
-
-  const choose = (product) => {
-    if (product === server.product) return;
-    const { pathname, hash } = readNavigation();
-    const params = new URLSearchParams(search);
-    params.set('product', product);
-    replaceLocation(`${pathname}?${params}${hash}`);
-    track('connect_product_chosen', { product });
-  };
-  return [server, choose];
+  return connections;
 }
 
 // Which clients stand open. An address that names a client (/app/connect#codex), on arrival or changed while the page stands,
 // opens it and brings it into view, telling nothing; opening one by hand writes its name into the address, in place, and
 // tells connect_client_opened; closing the one the address names takes it out again.
-function useOpenClients(product) {
+function useOpenClients() {
   const [open, setOpen] = useState(() => new Set([named(readNavigation().hash)].filter(Boolean)));
   const shown = useRef(open);
   shown.current = open;
@@ -341,7 +287,7 @@ function useOpenClients(product) {
     setOpen(next);
     const { pathname, search, hash } = readNavigation();
     if (opening) {
-      track('connect_client_opened', { product, client: id });
+      track('connect_client_opened', { client: id });
       replaceLocation(`${pathname}${search}#${id}`);
     } else if (hash === `#${id}`) {
       replaceLocation(`${pathname}${search}`);
@@ -353,5 +299,5 @@ function useOpenClients(product) {
 // The client an address's hash names, or null.
 function named(hash) {
   const id = hash.slice(1);
-  return CLIENT_IDS.includes(id) ? id : null;
+  return CLIENTS.some((client) => client.id === id) ? id : null;
 }

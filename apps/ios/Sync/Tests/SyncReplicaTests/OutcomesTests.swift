@@ -72,15 +72,15 @@ struct OutcomesTests {
     let start = Gesture(changes: [], command: Command(name: "probe.start", args: ["id": "runmine1", "startedAt": 5000, "join": true]),
       predict: [.create("run", id: .given("runmine1"), ["startedAt": 5000])], local: [DeviceWrite(key: "rack", value: ["deliveries": 0])], gestureId: "start")
     _ = try CommitPlanner(registry: Self.probe).commit(start, in: .product("probe"), to: &replica, as: instance, identities: identities, gestureIdTaken: false)
-    let planner = PushPlanner(registry: Self.probe, hooks: DeviceHooks(commandResultWrites: { _, result, _, rows in
+    let planner = PushPlanner(registry: Self.probe, hooks: DeviceHooks(commandResultWrites: { _, result, _, row in
       guard case .refused(let code) = result.verdict else { return [] }
-      return [DeviceWrite(key: "rack", value: ["deliveries": JSON(((try? rows["rack"]?["deliveries"]?.asInteger()) ?? 0) + 1), "code": code.json])]
+      return [DeviceWrite(key: "rack", value: ["deliveries": JSON(((try? row("rack")?["deliveries"]?.asInteger()) ?? 0) + 1), "code": code.json])]
     }))
     _ = try #require(try planner.number(&replica, at: 5000))
     try planner.apply(.refuseLocally(n: 1, malformed: malformed), to: &replica, instance: &instance,
       timing: .steady(send: 5000, recv: 5010), identities: identities)
     #expect(replica.outbox.isEmpty)
-    #expect(replica.deviceRows["probe"]?["rack"] == ["deliveries": 1, "code": (malformed ? RefusalCode.invalid : .tooLarge).json])
+    #expect(replica.deviceRows.row(DeviceRowKey("probe", "rack")) == ["deliveries": 1, "code": (malformed ? RefusalCode.invalid : .tooLarge).json])
     #expect(replica.notices.map(\.code) == [malformed ? .invalid : .tooLarge])
   }
 
@@ -107,7 +107,7 @@ struct OutcomesTests {
     var receiving = instance
     try Self.receive(.ok(joined), to: request, by: planner, in: &replica, instance: &receiving, timing: .steady(send: 5000, recv: 5010),
                      identities: identities)
-    #expect(replica.deviceRows["probe"]?["rack"] == ["run": "runtheir"])
+    #expect(replica.deviceRows.row(DeviceRowKey("probe", "rack")) == ["run": "runtheir"])
     #expect(replica.outbox.first?.predict.first?.key == RecordKey("run", "runtheir"))
 
     let end = Gesture(changes: [], command: Command(name: "probe.end", args: ["runId": "runtheir", "endedAt": 5020]),
@@ -124,7 +124,7 @@ struct OutcomesTests {
     let replayed = try PushResponse(json: ["serverTime": 5030, "epoch": "ep-2", "as": "A", "lastN": 1,
       "results": [["n": 1, "s": "ok", "seq": 1, "write": [["t": "run", "id": "runmine1", "born": "5030:0:srv"]]]]])
     try Self.receive(.ok(replayed), to: replayRequest, by: planner, in: &replica, instance: &receiving, timing: .steady(send: 5030, recv: 5030), identities: identities)
-    #expect(replica.deviceRows["probe"]?["rack"] == ["run": "runmine1"])
+    #expect(replica.deviceRows.row(DeviceRowKey("probe", "rack")) == ["run": "runmine1"])
     #expect(replica.entry("end/0")?.intent.command?.args["runId"] == "runmine1")
     #expect(replica.entry("end/0")?.writeTargets == [WriteTarget(key: RecordKey("run", "runmine1"), from: "runmine1")])
   }
@@ -156,7 +156,7 @@ struct OutcomesTests {
     var receiving = instance
     try Self.receive(.ok(joined), to: request, by: planner, in: &replica, instance: &receiving, timing: .steady(send: 5000, recv: 5010),
                      identities: identities)
-    #expect(replica.deviceRows["probe"]?["rack"] == ["run": "runtheir"])
+    #expect(replica.deviceRows.row(DeviceRowKey("probe", "rack")) == ["run": "runtheir"])
     #expect(replica.journal.act("act")?.local == [JournaledRow(product: "probe", key: "rack", before: .null, written: ["run": "runtheir"])])
   }
 
@@ -176,7 +176,7 @@ struct OutcomesTests {
     let replica = try Self.joinedStart(hooks: DeviceHooks(renameKey: rename), rows: [
       "picture:runmine1": ["lap": 2], "picture:runmine1-a": ["lap": 3], "picture:runmine1-b": ["lap": 4], "picture:runmine1-c": ["lap": 5],
       "picture:runtheir-c": ["lap": 1], "picture:other001": ["lap": 9]])
-    #expect(replica.deviceRows["probe"] == ["picture:runtheir": ["lap": 2], "picture:runtheir-c": ["lap": 1], "picture:other001": ["lap": 9]])
+    #expect(replica.deviceRows.all["probe"] == ["picture:runtheir": ["lap": 2], "picture:runtheir-c": ["lap": 1], "picture:other001": ["lap": 9]])
     #expect(replica.journal.act("act")?.local == [JournaledRow(product: "probe", key: "picture:runtheir", before: .null, written: ["lap": 2])])
   }
 
@@ -185,7 +185,7 @@ struct OutcomesTests {
     let hooks = DeviceHooks(renameKey: { _, key, _, from, to in key == "picture:\(from.description)" ? "picture:\(to.description)" : key },
                             mergeRow: { _, _, kept, moved in ["laps": [kept["lap"] ?? .null, moved["lap"] ?? .null]] })
     let replica = try Self.joinedStart(hooks: hooks, rows: ["picture:runmine1": ["lap": 2], "picture:runtheir": ["lap": 1]])
-    #expect(replica.deviceRows["probe"] == ["picture:runtheir": ["laps": [1, 2]]])
+    #expect(replica.deviceRows.all["probe"] == ["picture:runtheir": ["laps": [1, 2]]])
     #expect(replica.journal.act("act")?.local == [])
   }
 

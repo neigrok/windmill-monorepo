@@ -1,7 +1,7 @@
 @import '../gymTokens.css';
 
 /* Gym's pictures on its landing (LandingPictures.jsx), in the room's own tokens (.gym-skin). The three scenes and the
-   connect card keep the room's night stage, its raised step, by day too; the routine stands on the room's ground at
+   consent page keep the room's night stage, its raised step, by day too; the routine stands on the room's ground at
    the page's hour. A part the room answers under the pointer answers here with the room's own feedback, under a
    counted pointer (the frame's data-pointed). */
 :where(.gyScene, .gyConnect, .gyRoutine) { box-sizing: border-box; height: 100%; font-family: var(--font-text); color: var(--gym-ink); }
@@ -53,23 +53,25 @@
 [data-pointed] .gyLine-slot:hover .gyLine-ring { opacity: 1; }
 .gyLine-note { font-family: var(--font-text); font-size: 10.5px; }
 
-/* ---- the connect card an assistant is granted on ---- */
-.gyConnect { display: flex; align-items: center; justify-content: center; padding: 40px 16px; background: var(--gym-raised); }
-.gyConnect-card { width: 520px; box-sizing: border-box; padding: 16px 18px; border: 1px solid var(--gym-line); border-radius: 16px;
-                  background: var(--gym-raised); }
-.gyConnect-head { display: flex; justify-content: space-between; font-family: var(--font-text); font-size: 11px; color: var(--gym-ink-dim); }
-.gyConnect ul { display: flex; flex-direction: column; gap: 9px; margin-top: 12px; }
-.gyConnect li { display: flex; align-items: flex-start; gap: 10px; font-size: 13px; line-height: 19px; color: var(--gym-ink-dim); }
-.gyConnect li.is-granted { color: var(--gym-ink-dim); }
-.gyConnect li:not(.is-granted) { color: var(--gym-ink-faint); }
-.gyConnect-box { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 17px; height: 17px; margin-top: 1px;
-                 box-sizing: border-box; border: 1px solid var(--gym-line-strong); border-radius: 5px; color: var(--gym-on-accent); }
-.is-granted .gyConnect-box { border-color: var(--color-brand); background: var(--color-brand); }
-.gyConnect-scope { flex: none; min-width: 82px; font-family: var(--font-text); font-size: 12px; }
-.is-granted .gyConnect-scope { color: var(--gym-ink); }
-.gyConnect-foot { margin-top: 14px; font-size: 12px; line-height: 18px; color: var(--gym-ink-faint); }
-.gyConnect[data-stage="narrow"] .gyConnect-card { width: 324px; }
-.gyConnect[data-stage="narrow"] .gyConnect-scope { min-width: 70px; }
+/* ---- the page an assistant is allowed on ---- */
+.gyConnect { display: flex; align-items: center; justify-content: center; padding: 0 16px; background: var(--gym-raised); }
+.gyConnect-card { width: 440px; box-sizing: border-box; padding: 24px; border: 1px solid var(--gym-line); border-radius: var(--radius-frame);
+                  background: var(--neutral-300); }
+.gyConnect-title { font-weight: 500; font-size: 20px; line-height: 26px; letter-spacing: -.01em; }
+.gyConnect ul { margin-top: 16px; border: 1px solid var(--neutral-400); border-radius: var(--radius-surface); }
+.gyConnect li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 14px; }
+.gyConnect li + li { border-top: 1px solid var(--neutral-400); }
+.gyConnect-product { display: flex; flex-direction: column; font-size: 14px; line-height: 20px; }
+.gyConnect-product .gyCaption { font-size: 13px; line-height: 18px; }
+.gyConnect-switch { flex: none; display: flex; justify-content: flex-end; width: 40px; height: 24px; box-sizing: border-box; padding: 3px;
+                    border-radius: var(--radius-pill); background: var(--color-brand); }
+.gyConnect-switch::after { content: ''; width: 18px; border-radius: 50%; background: var(--switch-knob); }
+.gyConnect-effect { margin-top: 14px; font-size: 14px; line-height: 20px; text-wrap: pretty; }
+.gyConnect-answers { display: flex; gap: 12px; margin-top: 18px; }
+.gyConnect-answers span { flex: 1; box-sizing: border-box; padding: 9px 12px; border: 1px solid var(--neutral-400); border-radius: var(--radius-pill);
+                          font-weight: 500; font-size: 14px; line-height: 20px; text-align: center; }
+.gyConnect-answers .is-allow { border-color: var(--color-brand); background: var(--color-brand); color: var(--gym-on-accent); }
+.gyConnect[data-stage="narrow"] .gyConnect-card { width: 324px; padding: 20px; }
 
 /* ---- a routine as the room plans it ---- */
 .gyRoutine { display: flex; align-items: center; justify-content: center; padding: 48px 16px; background: var(--gym-canvas); }

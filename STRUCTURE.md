@@ -38,9 +38,13 @@ packages/
     agent/                  shared device Coach turn stories and their checker
   sync/                     Rust workspace of the sync engine's server half (docs/foundation/sync-server.md)
   service/                  Rust workspace of what every product's service shares around its product: the crates
-                            mcp, the MCP protocol, and shell, the credentials, internal doors, public layer,
-                            settings, telemetry, start and stop
+                            mcp, the MCP protocol, process, any process's variables, telemetry and limit on an
+                            address, and shell, the credentials, internal doors, public layer, settings, start and
+                            stop
 services/
+  agents-gateway/           The one address of agents, /mcp, in front of every product's service: one Rust crate,
+                            the binary windmill-agents-gateway, which joins their lists and sends each call on;
+                            functional tests against two made-up products in tests/api
   embedder/                 HTTP sidecar for journal passage vectors
   ai/                       Rust workspace for AI admission, provider calls and allowance accounting:
                             domain, providers, storage, server; test-only pass signer
@@ -72,8 +76,10 @@ tools/                     standalone operational tools
   web-e2e/                  drives the web app in Chromium on the local stack: signed-out work, sign-in, a second browser, sign-out
   roadmap-e2e/              drives the Roadmap room on the local stack, for the iPhone's suites
   gym-e2e/                  drives the gym on the local stack, for the iPhone's suites, with an account for each case
+  release-e2e/              drives the iPhone's Release build on the local stack over a full account, before every TestFlight upload
   coach-e2e/                drives Coach on the local stack, and the device engines through local pass and AI services
   talk-e2e/                 drives Journal Talk on the local stack, for the iPhone's suite and in Chromium
+  agents-e2e/               signs an agent in through the official MCP client, on the local stack or at any other Windmill
   reviewer-account/         makes and fills the account a store's reviewer signs in to
   mac-build-slots/          lets two builds at a time run on the Mac that every session shares, and sends iOS jobs to a second Mac
   products-copy/            moves the three products' data out of the C++ server's database, once
@@ -172,6 +178,9 @@ contents. Native acceptance and a same-key update check precede publication. See
   [ARCHITECTURE.md](services/gym/ARCHITECTURE.md) says how it is built.
   [Agents on the tree](docs/foundation/roadmap-agents.md), which lets agents take a roadmap's steps by themselves,
   is designed and not built.
+  [One address for agents](docs/foundation/agents-gateway.md), `/mcp` in front of every product's tools in place of an
+  address for each, is being built; the gateway's [ARCHITECTURE.md](services/agents-gateway/ARCHITECTURE.md) says how it
+  is made.
   [The Coach engine](docs/foundation/coach-engine.md) supplies product-neutral device turn libraries
   and AI clients, with shared stories under `packages/api-contract/agent`.
   [Roadmap Coach](docs/foundation/roadmap-coach.md), the roadmap's Coach whose

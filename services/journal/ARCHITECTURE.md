@@ -150,6 +150,9 @@ What journal adds to the host that every product's service starts by, composed i
   after a store that did not answer; the loop, the panic and the stop are the shell's.
 - **Owed watch** (`owed_watch.rs`): a `Worker` that tells every hour what is owed, and reports work that nobody did.
 - **Config** (`config.rs`): the shell's settings, and where the AI service and the embedder are.
+- **Connections:** the container bounds what the kernel holds of each to 64 KiB each way, so that the service's memory is a
+  sum ([RUNBOOK.md](RUNBOOK.md#memory)). That is safe because both ends of each are on one host, Sentry's short reports
+  aside: over a longer way a connection carries no more than its buffer at each round trip.
 
 ### `tools/copy`
 

@@ -68,7 +68,7 @@ On the `workout-inflight` boards, `-log-set-on-signal` logs a Pull-up set each t
 `-scenario <name> -report <absolute JSON path>` exercises anonymous writing, Keep, email sign-in,
 backup, session revocation, same-account reauthentication, sign-out Keep, and a second sign-in. A local
 server run supplies `-code-file <absolute path>` with development codes in its isolated database.
-Gym end-to-end tests use `-scenario gym-e2e` (signed in) or `gym-e2e-anonymous`; for Gym, `-code-file` names a JSON native session (`account`, `token`, `email`), as the local stack keeps one. Against the stack, `GymIntegrationFlowTests` reads the accounts, the loads, the proposal and the removal `tools/gym-e2e/drive_stack.py` prepared for it from the files `WM_GYM_E2E_IDENTITIES`, `WM_GYM_LOAD_CASES`, `WM_GYM_E2E_PROPOSAL` and `WM_GYM_E2E_REMOVAL` name, and what the server holds through gym's tools at `/gym/mcp`, and `TEST_RUNNER_WM_GYM_E2E_SENTRY` names the Sentry DSN those runs report to. These simulator-only fixtures use the real engine and native UI. `JournalIntegrationFlowTests` writes, waits offline and backs up against `tools/local-stack/local_stack.py`, reading `WM_STACK_ORIGIN` and `WM_STACK_SESSION`; without them it skips. `JournalTalkIntegrationFlowTests` runs five takes through the real pass door and AI service against `tools/talk-e2e/talk_stack.py` (a take that ends, one the allowance cuts, one whose cut connection goes on in a new session, one whose connection dies silently and one recovered after the app is ended), reading `WM_TALK_E2E_SERVER`, `WM_TALK_E2E_SESSION`, `WM_TALK_E2E_CONTROL` and `WM_TALK_E2E_SENTRY`, which its launches pass as `-sentry-dsn`; without them it skips. Its launches add `-talk-microphone played`, which in Debug simulator builds gives the driver `TalkDriver.make` composes the fixture's played microphone (`PlayedMicrophone`), saying a second of speech and pausing two, in place of the system's.
+Gym end-to-end tests use `-scenario gym-e2e` (signed in) or `gym-e2e-anonymous`; for Gym, `-code-file` names a JSON native session (`account`, `token`, `email`), as the local stack keeps one. Against the stack, `GymIntegrationFlowTests` reads the accounts, the loads, the proposal and the removal `tools/gym-e2e/drive_stack.py` prepared for it from the files `WM_GYM_E2E_IDENTITIES`, `WM_GYM_LOAD_CASES`, `WM_GYM_E2E_PROPOSAL` and `WM_GYM_E2E_REMOVAL` name, and what the server holds through gym's tools at `/mcp`, and `TEST_RUNNER_WM_GYM_E2E_SENTRY` names the Sentry DSN those runs report to. These simulator-only fixtures use the real engine and native UI. `JournalIntegrationFlowTests` writes, waits offline and backs up against `tools/local-stack/local_stack.py`, reading `WM_STACK_ORIGIN` and `WM_STACK_SESSION`; without them it skips. `JournalTalkIntegrationFlowTests` runs five takes through the real pass door and AI service against `tools/talk-e2e/talk_stack.py` (a take that ends, one the allowance cuts, one whose cut connection goes on in a new session, one whose connection dies silently and one recovered after the app is ended), reading `WM_TALK_E2E_SERVER`, `WM_TALK_E2E_SESSION`, `WM_TALK_E2E_CONTROL` and `WM_TALK_E2E_SENTRY`, which its launches pass as `-sentry-dsn`; without them it skips. Its launches add `-talk-microphone played`, which in Debug simulator builds gives the driver `TalkDriver.make` composes the fixture's played microphone (`PlayedMicrophone`), saying a second of speech and pausing two, in place of the system's.
 Without `WM_GYM_E2E_SERVER`, conflicting-workout adoption uses `-scenario gym-e2e-conflict`.
 A separate client seeds the model server through real Gym actions; atomic snapshots
 preserve server rows and email sessions across explicit app relaunches. A simulator-only accessibility
@@ -625,6 +625,8 @@ accessibility sizes its symbol leads the step's name alone and the lines under t
 `Components/RoadmapChrome.swift` is the foot the room's other screens stand on (`roadmapFoot`: the band over the screen's
 own control), the band's words, the popover a control says a refusal in, a menu's item that takes something away
 (`DestructiveItem`), and a sheet's close (`SheetClose`): the system's close button on iOS 26, and before it *Done*, or *Close* on Coach's sheets.
+A menu's row that opens something is a plain button, and the screen under the menu opens it (`CoachComposer`,
+`RoadmapReaderShare`): a `PhotosPicker` or a `ShareLink` in a menu goes with the menu as it closes, and nothing opens.
 
 `Graph/` is the Graph, the room's one custom part (boards F.2 to F.4 and 04.1 to 04.4; [Roadmap on
 iOS](../../../docs/foundation/roadmap-ios.md)
@@ -738,7 +740,8 @@ before what public means, and private *The link keeps opening until the change r
 no roadmap is open, the sheet claims nothing of Windmill. *Share Link* and *Copy Link* tell whether the link opens now.
 Otherwise the footer is the one sentence true now, naming subtrees where a step owns one. While the roadmap is public,
 with a connection or without, *Share Link* hands its share address (`/t/<id>` on the site,
-`RoadmapCover.Sources.address(of:)`) to the system's share sheet and *Copy Link* puts it on the pasteboard. Export
+`RoadmapCover.Sources.address(of:)`) to the system's share sheet and *Copy Link* puts it on the pasteboard. A reader's
+*Share* (`RoadmapReaderShare.swift`) opens that same sheet over the cover. Export
 (`RoadmapExport.swift`, 09.3), in Roadmap Details, writes the open roadmap by
 the domain's `PlanFile(_:in:)`, the plan grammar's file of the phone's copy as the room shows it, and hands it to the
 system's `.fileExporter` as `RoadmapMarkdown`, named as the roadmap and typed `net.daringfireball.markdown`, the
@@ -1568,6 +1571,9 @@ begins. A failed preflight stops the bundle before an app launch. Launches with 
 run without UIKit animations: an open iOS 26 menu never lets them settle, so XCTest would wait out its idle timeout
 after every menu tap.
 
+A flow never uses `XCTExpectFailure`. Every flow class stops at its first failure (`continueAfterFailure = false`), and
+there an expected one ends the test on the spot too, while the log and so the result check count the test as passed.
+
 The Live Activity UI test waits for published Island content and presses SpringBoard's Activity
 container to expand it. To check its minimal layout too, `WM_ACTIVITY_RENDER_MEDIA` can point to a local
 audio page whose Play QA tone button changes to QA tone is playing after playback starts. Audio must
@@ -1595,12 +1601,15 @@ the App Shortcut phrases alone stay in code and in English, since Siri's phrases
 `AppShortcuts.xcstrings`, which the app does not have. What the server sends stays as it comes. The gym draws its
 numbers and words — loads, schemes, units, *max*, *last*, *open*, *Free workout*, how long ago — through `GymReadout`
 (`Sources/Gym/Components/GymFormat.swift`), which reads in English exactly as GymDomain's `Readout`, the shared vectors'
-English, and in every other language as that language writes them; the other display strings the domains produce stay
-as they come. Each bundle has two catalogs: `Resources/Localizable.xcstrings` and `Resources/InfoPlist.xcstrings`
-for the app, `WorkoutActivityWidget/Localizable.xcstrings` and `WorkoutActivityWidget/InfoPlist.xcstrings` for the
-extension. `WorkoutActivityShared/` and `Sources/Theme/` compile into both bundles, so their strings stand in both
-catalogs. A key is its English text. An `InfoPlist.xcstrings` entry is kept by hand under the Info.plist key it
-localizes: the name under the icon, `CFBundleDisplayName`, and any `…UsageDescription` the app adds.
+English, and in every other language as that language writes them. A line of a proposal comes from the domain as values, and
+`ChangeField` words it; the English the shared vectors read of it is `package`, which the app cannot see. What Coach did
+with an ability is `GymAbilityName.words`, a switch over the names the catalog generates, so a new ability does not build
+until it has words; the catalog's phrase is the model's. The other display strings the domains produce stay as they come.
+Each bundle has two catalogs: `Resources/Localizable.xcstrings` and `Resources/InfoPlist.xcstrings` for the app,
+`WorkoutActivityWidget/Localizable.xcstrings` and `WorkoutActivityWidget/InfoPlist.xcstrings` for the extension.
+`WorkoutActivityShared/` and `Sources/Theme/` compile into both bundles, so their strings stand in both catalogs. A key
+is its English text. An `InfoPlist.xcstrings` entry is kept by hand under the Info.plist key it localizes: the name under
+the icon, `CFBundleDisplayName`, and any `…UsageDescription` the app adds.
 
 **The formatting locale.** `Locale.app` (`Sources/Theme/AppLocale.swift`) is the locale every number, date, time, list,
 duration and plural is written in: the app's language, with the phone's region, clock, first weekday, units and calendar
@@ -1900,6 +1909,24 @@ TestFlight releases run through [`.github/workflows/ios-release.yml`](../../../.
 The workflow uses the repository's signing credentials, builds with Xcode 27.3 (the iOS 27 SDK) and uploads to
 App Store Connect. Normal uploads do not require an interactive App Store Connect login. Separate
 Apple processing or distribution troubleshooting may require App Store Connect access.
+
+Before a dispatch, drive the app as it ships, on a Mac of ours, over the commit to be uploaded.
+`tools/release-e2e/drive_stack.py` starts the [local stack](../../../tools/local-stack/local_stack.py), fills an account with
+a year of work and runs `ReleaseFlowTests` over a Release build: it signs in on a fresh install, writes a line on today's
+page, shows every room and a roadmap's Graph, ends the app and opens it again, signs out and signs in again. The verify
+skill's *The iPhone's Release build* gives its commands, and it takes about eleven minutes once the app and the backend are
+built. The app is built for it with this machine's addresses inside, and the drive refuses one that would go to production
+when iOS starts it without arguments. Dispatch only when it exits 0. A Debug run does not stand in for it: build 71 passed
+every Debug test and stopped at each sign-in, through a fault of the optimiser. The workflow itself runs the engine's and the
+domains' tests optimised.
+
+Drive the update too, since a phone keeps its store through one: the same drive with `--older` and the app of the newest
+build in TestFlight, built from that build's commit. That app fills its store through its own screens, most of it away from
+the server: a line in the journal, a chat with a photo and an unsent question in Gym's Coach, a question with a photo of
+about 4 MB in Roadmap's, an open workout, and another account's page kept at its sign-out. The commit to be uploaded is
+installed over it, and all of that must stand before the phone has a connection and past an end, and reach the server once.
+A journal line is looked for on the page of the day it was written, so a drive may run past midnight. Both cases together
+take about half an hour.
 
 Check recent release runs for an existing upload and verify the intended commit is on remote `main`
 before dispatching. The workflow is manual and does not run on push:

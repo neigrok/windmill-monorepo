@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use reqwest::Method;
 use serde_json::{Value, json};
-use service_shell::telemetry::CapturedLines;
+use service_process::telemetry::CapturedLines;
 use sync_core::clock::EpochMs;
 use tokio::time::{sleep, timeout};
 

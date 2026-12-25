@@ -10,4 +10,3 @@ pub mod product;
 pub mod public;
 pub mod running;
 pub mod settings;
-pub mod telemetry;

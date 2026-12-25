@@ -105,7 +105,7 @@ mod tests {
     use std::sync::Mutex;
 
     use serde_json::{Value, json};
-    use service_shell::telemetry::CapturedLines;
+    use service_process::telemetry::CapturedLines;
 
     use super::*;
 

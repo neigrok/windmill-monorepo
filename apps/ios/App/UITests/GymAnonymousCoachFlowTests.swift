@@ -50,7 +50,7 @@ import XCTest
   // over the tabs.
   func assertTheSwapStands(_ app: XCUIApplication, capturedAs name: String) throws {
     app.tabBars.buttons["Routines"].tap()
-    let routine = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@", "routine-", "Full body B")).firstMatch
+    let routine = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@", "routine-", "Full body B")).first
     XCTAssertTrue(routine.waitForHittable(timeout: 20)); routine.tap()
     XCTAssertTrue(app.buttons["routine-start"].waitForExistence(timeout: 10))
     let movement = { (name: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", name)).first }
@@ -83,7 +83,7 @@ import XCTest
     XCTAssertTrue(tab.wait(for: \.isHittable, toEqual: true, timeout: 5))
     XCTAssertEqual(question.value as? String, "Build a short full body routine for three days each week")
     app.buttons["coach-send"].tap()
-    let created = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "coach-created-")).firstMatch
+    let created = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "coach-created-")).first
     XCTAssertTrue(created.waitForExistence(timeout: 60))
     XCTAssertTrue(app.buttons["coach-stop"].waitForNonExistence(timeout: 30))
     let copy = app.buttons["coach-copy"].firstMatch
@@ -107,7 +107,7 @@ import XCTest
     // The Coach tab opens on a fresh chat, so the conversation is taken up again from History.
     app.tabBars.buttons["Coach"].tap()
     app.buttons["coach-history"].tap()
-    let past = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Build a short full body routine")).firstMatch
+    let past = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Build a short full body routine")).first
     XCTAssertTrue(past.waitForHittable(timeout: 10))
     try capture(app, "anonymous-history")
     past.tap()
@@ -125,7 +125,7 @@ import XCTest
     question.tap(); question.typeText("How heavy should I start squats?")
     app.buttons["coach-send"].tap()
     let answer = server == nil ? "Choose a weight you can lift 8 times" : "Start with the empty bar"
-    XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", answer)).firstMatch.waitForExistence(timeout: 60),
+    XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", answer)).first.waitForExistence(timeout: 60),
                   "The conversation goes on signed in")
     XCTAssertTrue(app.buttons["coach-stop"].waitForNonExistence(timeout: 30))
     XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
@@ -157,7 +157,7 @@ import XCTest
     XCTAssertTrue(app.buttons["coach-send"].wait(for: \.isEnabled, toEqual: false, timeout: 5))
     XCTAssertNotEqual(question.value as? String, "A program for my next trip")
     app.buttons["coach-history"].tap()
-    let draft = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "A program for my next trip")).firstMatch
+    let draft = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "A program for my next trip")).first
     XCTAssertTrue(draft.waitForExistence(timeout: 5))
     XCTAssertTrue(draft.label.contains("Draft"))
     draft.tap()

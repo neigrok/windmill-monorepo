@@ -19,6 +19,7 @@ binding = { path = "../binding" }
 domain = { path = "../domain" }
 mcp = { path = "../mcp" }
 rest = { path = "../rest" }
+service_process = { path = "../../../../packages/service/crates/process" }
 service_shell = { path = "../../../../packages/service/crates/shell" }
 storage = { path = "../storage" }
 sync_core = { path = "../../../../packages/sync/crates/core" }
@@ -35,7 +36,7 @@ tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread"] }
 tokio-util = { version = "0.7.15", default-features = false }
 
 [dev-dependencies]
-service_shell = { path = "../../../../packages/service/crates/shell", features = ["testing"] }
+service_process = { path = "../../../../packages/service/crates/process", features = ["testing"] }
 sync_conformance = { path = "../../../../packages/sync/crates/conformance" }
 sync_memory = { path = "../../../../packages/sync/crates/memory" }
 

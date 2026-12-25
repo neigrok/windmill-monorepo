@@ -29,6 +29,7 @@ const tree = 't_0000000000000001';
 const { BrowserSyncEngine } = await fromWeb('src/platform/sync/engine.js');
 const { StoreName } = await fromWeb('src/platform/sync/store.js');
 const { FakeChannels, FakeLocks } = await fromWeb('test/platform/sync/fakes.js');
+const { signIn } = await fromWeb('test/platform/sync/signIn.js');
 const { Registry } = await fromWeb('../packages/api-contract/sync/reference/core/registry.js');
 const { IDBFactory, IDBKeyRange } = createRequire(resolve(web, 'package.json'))('fake-indexeddb');
 const registry = new Registry(createRequire(import.meta.url)(resolve(repo, 'packages/api-contract/roadmap/sync/roadmap.registry.json')));
@@ -116,7 +117,7 @@ try {
   const service = spawn(binary, [], { stdio: ['ignore', 'ignore', 'inherit'], env: { ...process.env,
     ROADMAP_DATABASE_URL: databaseUrl.href, ROADMAP_PUBLIC_ADDRESS: `127.0.0.1:${ports[0]}`,
     ROADMAP_INTERNAL_ADDRESS: `127.0.0.1:${ports[1]}`, WINDMILL_APP_URL: 'https://windmill.works',
-    WINDMILL_API_URL: 'https://api.windmill.works', WINDMILL_ALLOWED_ORIGINS: 'http://localhost:5173',
+    WINDMILL_ALLOWED_ORIGINS: 'http://localhost:5173',
     ROADMAP_PLATFORM_URL: `http://127.0.0.1:${platform.address().port}`,
     ROADMAP_PLATFORM_SECRET: 'Big secret', ROADMAP_INTERNAL_SECRET: 'Big internal secret',
     WINDMILL_WEB_ROOT: resolve(repo, 'services/roadmap/tests/api/web') } });
@@ -134,7 +135,7 @@ try {
   console.log('1. a browser signs in and creates a roadmap and a step');
   const profile = browser();
   const page = await openPage(profile, base);
-  const signedIn = await page.signIn(account);
+  const signedIn = await signIn(page, account);
   assert.equal(signedIn.complete, true);
   await page.commit('self/roadmap', [{ op: 'create', t: 'tree', id: tree }]);
   await page.commit(`tree/${tree}`, [{ op: 'create', t: 'node', id: 'big-task', f: { label: 'Big task' } }]);
@@ -150,7 +151,7 @@ try {
 
   console.log('3. another browser signs in to the account and pulls them back');
   const other = await openPage(browser(), base);
-  assert.equal((await other.signIn(account)).complete, true);
+  assert.equal((await signIn(other, account)).complete, true);
   await deadline(() => other.pulledSinceStart(`tree/${tree}`), 'the other browser pulls the step');
   const pulledBack = [...stored(other, 'self/roadmap'), ...stored(other, `tree/${tree}`)];
   other.close();

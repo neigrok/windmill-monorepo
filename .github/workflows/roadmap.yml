@@ -123,7 +123,7 @@ jobs:
   # The image from services/roadmap/Dockerfile, built for Linux in release mode with the library as its named
   # context, and run once beside a Postgres: it migrates and creates the empty store, becomes healthy, the
   # internal listener answers ready and its doors only to the internal secret, the public one answers a listed
-  # origin's preflight and no internal path, an anonymous MCP call is answered 401 naming its resource metadata,
+  # origin's preflight and no internal path, an anonymous MCP call is answered 401 inside and 404 outside,
   # the pages answer from the web root mounted read-only (the tests' fixture shells), one address past its rate is
   # answered 429, and SIGTERM stops it with exit code 0.
   image:
@@ -166,7 +166,7 @@ jobs:
         run: |
           docker run -d --name roadmap --network ci -p 8086:8086 -p 8087:8087 -e SENTRY_ENVIRONMENT=ci \
             -e ROADMAP_DATABASE_URL=postgresql://windmill_roadmap:ci@store:5432/windmill_roadmap \
-            -e WINDMILL_APP_URL=https://windmill.works -e WINDMILL_API_URL=https://api.windmill.works \
+            -e WINDMILL_APP_URL=https://windmill.works \
             -e ROADMAP_PLATFORM_URL=http://server:8081 -e ROADMAP_PLATFORM_SECRET=ci \
             -e ROADMAP_INTERNAL_SECRET=ci-internal \
             -v "$PWD/services/roadmap/tests/api/web:/srv/windmill-web:ro" -e WINDMILL_WEB_ROOT=/srv/windmill-web \
@@ -190,8 +190,8 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' -X OPTIONS -H 'Origin: https://windmill.works' \
             http://127.0.0.1:8086/roadmap/v1/sync/push)" = 204
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8086/health)" = 404
-          test "$(curl -s -o /dev/null -w '%{http_code} %header{www-authenticate}' -X POST \
-            http://127.0.0.1:8086/roadmap/mcp)" = '401 Bearer resource_metadata="https://api.windmill.works/.well-known/oauth-protected-resource/roadmap/mcp"'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8087/mcp)" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8086/mcp)" = 404
           curl -fsS http://127.0.0.1:8086/t/t_0000000000000001 | cmp - services/roadmap/tests/api/web/index.html
           curl -fsS http://127.0.0.1:8086/gallery | cmp - services/roadmap/tests/api/web/gallery.html
           test "$(curl -s -o /dev/null -w '%{http_code} %header{location}' \
