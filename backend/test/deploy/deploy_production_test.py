@@ -630,6 +630,7 @@ class DeployProductsTest(ModeledDeployTest):
             "".join(line for unit, line in LAST_KEPT.items() if unit != "roadmap") + PROVISIONED + "\n" + DEPLOYED, ""))
         commands = self.state()["commands"]
         self.assertEqual(commands[commands.index(trials[0]):commands.index(BACKEND_UP)], [*trials,
+            ["compose", "create", "--no-recreate", "--pull", "never", *PRODUCT_IMAGES, GATEWAY],
             ["compose", "exec", "-T", "caddy", "cat", "/etc/caddy/Caddyfile"]])
 
     def test_a_roadmap_service_that_does_not_start_turns_the_run_red_and_leaves_every_other_unit_deployed(self):
@@ -677,6 +678,18 @@ class DeployProductsTest(ModeledDeployTest):
                     "FAIL deploy: the agents gateway service did not pass; the backend is deployed and serving\n"))
                 self.assertEqual([command for command in self.state()["commands"] if command[:2] == ["compose", "up"]][-len(LAST_UP):],
                                  LAST_UP)
+
+    def test_a_first_agents_gateway_whose_deploy_ended_before_its_turn_does_not_stop_the_way_back(self):
+        self.state(serverHealth=["unhealthy"], withoutContainer=[GATEWAY])
+        ended = self.deploy()
+        self.assertEqual((ended.returncode, ended.stderr), (1, "FAIL running server was unhealthy after 0 s\n"))
+
+        self.upload_candidate()
+        self.state(**{"serverHealth": ["healthy"], "agents-gatewayImageMissing": True})
+        back = self.deploy()
+        self.assertEqual((back.returncode, back.stdout, back.stderr), (0,
+            "NOTE agents gateway service: no image could be pulled for this commit, so it keeps the one it runs, " +
+            GATEWAY_IMAGE + "\n" + PROVISIONED + "\n" + DEPLOYED, ""))
 
     def test_a_missing_roadmap_provisioning_candidate_refuses_before_any_change(self):
         shutil.rmtree(self.work / "roadmap-db.next")

@@ -340,6 +340,10 @@ if cmp -s Caddyfile.next Caddyfile; then
 else
   mv Caddyfile.next Caddyfile
 fi
+# A new product or the gateway gets its container here and starts at its turn below. Should this run end before that, the
+# container holds the image through the next run's prune, so a commit from before the service, which has no image of it,
+# can still be gone back to. The containers that exist stay as they are, and one that cannot be made fails at its turn.
+docker compose create --no-recreate --pull never "${products[@]}" agents-gateway || true
 # A prior deploy may have promoted the file before recreating Caddy. Inspect the
 # running mount so retrying the same candidate also repairs that interrupted deploy.
 caddy_changed=1

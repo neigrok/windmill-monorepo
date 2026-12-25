@@ -115,6 +115,9 @@ def compose(state, arguments):
         return 0, state.get("provisioningLine", PROVISIONED) + "\n"
     if command == SUBSCRIPTIONS_UP[1:]:
         return 1 if state.get("subscriptionsUpFails") else 0, ""
+    if command == ["create", "--no-recreate", "--pull", "never", *PRODUCT_IMAGES, GATEWAY]:
+        state.pop("withoutContainer", None)
+        return 0, ""
     if command == BACKEND_UP[1:] and state.get("backendUpFails"):
         return 1, "Error response from daemon: No such image: caddy:2.8"
     if command[0] == "up":
@@ -224,6 +227,10 @@ def docker_shim(arguments):
         status, output = 0, state.get("candidateImageId", "sha256:" + "a" * 64)
     elif arguments in (["image", "prune", "-af"], ["builder", "prune", "-af"]):
         status, output = 0, ""
+        # Of the images the live deployment is pinned to, it takes each that no container uses.
+        for service in state.get("withoutContainer", []):
+            if IMAGES[service] in Path(".env").read_text():
+                state.setdefault("absentImages", []).append(IMAGES[service])
     elif arguments[0] == "run":
         status, output = 0, ""
         for setting in state.get("refusedSettings", []):
