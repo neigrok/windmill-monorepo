@@ -2,7 +2,8 @@ import SwiftUI
 import AuthenticationServices
 import CryptoKit
 
-// The two ways into an account, Apple's where this build offers it, then email. Both wait for a connection.
+// The two ways into an account, Apple's where this build offers it, then email. Both wait for a connection, and for a
+// sign-in under way to finish.
 struct SignInDoors: View {
   let model: AppModel
 
@@ -19,17 +20,31 @@ struct EmailDoor: View {
   let model: AppModel
 
   var body: some View {
-    Button {
-      model.cancelAuthentication()
-      model.choose("email", screen: model.sheet?.telemetryName ?? "keep")
-      model.appleTicket = nil; model.appleAuthorization = nil; model.error = nil; model.sheet = .address
-    } label: {
+    let waits = model.signInTry == .slow
+    Button { model.useEmail() } label: {
       Text(model.runtime?.settings.appleEnabled == true ? "Use email instead" : "Continue with email")
-        .multilineTextAlignment(.center)
+        .multilineTextAlignment(.center).opacity(waits ? 0 : 1)
         .frame(maxWidth: .infinity, minHeight: RoomSpace.minimumTarget).contentShape(Rectangle())
     }
     .font(ShellType.action).foregroundStyle(ShellPalette.brand).buttonStyle(.plain)
-    .disabled(model.offline).accessibilityIdentifier("email-sign-in")
+    .disabled(model.offline || model.signInWaits || waits).accessibilityIdentifier("email-sign-in")
+    .modifier(SignInWait(shows: waits))
+  }
+}
+
+// A sign-in that takes its time shows in the place of a button's words, which the button hides itself, so nothing moves: of *Use
+// email instead* under Apple's door, as Apple's own button takes nothing over it, and of *Create account*. VoiceOver goes there
+// from the button that was pressed, and hears it once.
+struct SignInWait: ViewModifier {
+  let shows: Bool
+  @AccessibilityFocusState private var heard: Bool
+
+  func body(content: Content) -> some View {
+    content.accessibilityHidden(shows).overlay {
+      if shows {
+        ProgressView().tint(ShellPalette.brand).accessibilityLabel("Signing in…").accessibilityFocused($heard).onAppear { heard = true }
+      }
+    }
   }
 }
 
@@ -52,7 +67,7 @@ struct AppleDoor: View {
         } label: {
           HStack { Image(systemName: "apple.logo"); Text("Continue with Apple") }.font(ShellType.action).dynamicTypeSize(.large)
             .frame(maxWidth: .infinity).frame(height: 52).foregroundStyle(colorScheme == .dark ? .black : .white).background(colorScheme == .dark ? .white : .black, in: Capsule())
-        }.disabled(model.offline).opacity(model.offline ? 0.4 : 1).accessibilityIdentifier("apple-sign-in")
+        }.disabled(model.signInTry != .none || model.signInPending).disabled(model.offline).opacity(model.offline ? 0.4 : 1).accessibilityIdentifier("apple-sign-in")
       } else {
         SignInWithAppleButton(.continue) { request in
           nonce = UUID().uuidString + UUID().uuidString
@@ -76,7 +91,7 @@ struct AppleDoor: View {
             }
           }
         }.signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black).frame(height: 52).clipShape(Capsule())
-          .disabled(model.offline).opacity(model.offline ? 0.4 : 1)
+          .disabled(model.signInTry != .none || model.signInPending).disabled(model.offline).opacity(model.offline ? 0.4 : 1)
       }
     }
   }

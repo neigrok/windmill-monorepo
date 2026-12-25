@@ -22,7 +22,7 @@ struct YouSheet: View {
   var body: some View {
     NavigationStack(path: $path) {
       List {
-        if model.signInPending { finishSigningIn }
+        if model.signInWaits { finishSigningIn }
         person
         settings
       }
@@ -102,7 +102,7 @@ extension YouSheet {
     }.listRowBackground(ShellPalette.card).onAppear { model.screenViewed("auth_pending") }
   }
 
-  var signsIn: Bool { model.canSignIn && !model.signInPending && (model.account == nil || model.authPaused) }
+  var signsIn: Bool { model.canSignIn && !model.signInWaits && (model.account == nil || model.authPaused) }
   // What the doors under a signed-out phone wait for, said beneath them.
   var signInNote: LocalizedStringResource? { signsIn && model.account == nil && model.offline ? "Sign-in needs a connection." : nil }
 
