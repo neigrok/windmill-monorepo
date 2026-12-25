@@ -87,7 +87,7 @@ impl KeySet {
         )
     }
 
-    // The entries whose writing names or refers to a record, whichever scope they write: a referrer may be in another.
+    // The entries whose writing names or refers to a record of one type and id, whichever scope it lives in and whichever they write.
     pub fn touching(handle: &Handle, type_name: &str, id: &RecordId) -> Self {
         let touching = SearchKey::touching(handle, type_name, id);
         Self::search_range(Table::OutboxEntry, touching)

@@ -54,7 +54,7 @@ fn over_every_corpus_device_the_order_of_keys_and_of_search_keys_is_the_order_of
     let read_back =
         keys.iter().zip(&key_bytes).filter(|(key, bytes)| Key::read(bytes).as_ref() == Ok(*key));
     assert_eq!(read_back.count(), keys.len());
-    assert_eq!((keys.len(), search_keys.len()), (407, 436));
+    assert_eq!((keys.len(), search_keys.len()), (407, 407));
 }
 
 // The same store twice: through the calls it holds keys as parts, and through the door as bytes it never reads.
@@ -168,5 +168,5 @@ fn over_every_corpus_device_a_ranges_two_bounds_find_in_a_store_of_bytes_what_it
         }
     }
 
-    assert_eq!((ranges_asked, found, met_again), (103045, 354131, 19019));
+    assert_eq!((ranges_asked, found, met_again), (102808, 352325, 17887));
 }

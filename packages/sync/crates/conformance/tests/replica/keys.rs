@@ -284,10 +284,10 @@ fn an_entry_is_found_by_every_record_it_names_and_by_no_record_it_does_not_hold(
     }
 
     assert_eq!(names, 1259);
-    assert_eq!(touched, 1392);
+    assert_eq!(touched, 1343);
 }
 
-// The law's own vectors say what a record and a command refer to; here they hold the keys' types and ids, their scopes later.
+// The law's own vectors say what a record and a command refer to, and in which scope each lives; an entry that writes one is keyed by exactly those.
 #[test]
 fn an_entry_touches_the_records_the_laws_traversal_reads_in_what_it_writes() {
     let registry = load_probe_registry().unwrap();
@@ -320,25 +320,31 @@ fn an_entry_touches_the_records_the_laws_traversal_reads_in_what_it_writes() {
                 _,
                 KeyPart::Text(type_name),
                 KeyPart::Text(id),
-                _,
+                KeyPart::Text(scope),
             ] = search_key.parts()
             else {
                 return None;
             };
-            (&**kind == "touched").then(|| (type_name.to_string(), id.to_string()))
+            let named = (scope.to_string(), type_name.to_string(), id.to_string());
+            (&**kind == "touched").then_some(named)
         });
-        let touched: BTreeSet<(String, String)> = touched.collect();
+        let touched: BTreeSet<(String, String, String)> = touched.collect();
 
         let references = vector.get("expect").and_then(|expect| expect.get("references"));
         let read_by_the_law =
             references.and_then(Json::as_array).unwrap().iter().map(|reference| {
+                let scope = reference.get("scope").and_then(Json::as_str).unwrap();
                 let type_name = reference.get("t").and_then(Json::as_str).unwrap();
                 let id = Canonical::new(reference.get("id").unwrap());
-                (type_name.to_string(), id.as_str().to_string())
+                (
+                    scope.to_string(),
+                    type_name.to_string(),
+                    id.as_str().to_string(),
+                )
             });
         assert_eq!(
             touched,
-            read_by_the_law.collect::<BTreeSet<(String, String)>>(),
+            read_by_the_law.collect::<BTreeSet<(String, String, String)>>(),
             "{name}"
         );
 

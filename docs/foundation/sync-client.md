@@ -732,7 +732,7 @@ carries every key it will be looked for by:
 |---|---|---|
 | A confirmed record; an entry's writing, for each record it writes or predicts, in the scope it does so | the record's place: its type and its order field's value | the neighbours of an anchor (D-25) |
 | A confirmed record | its parent, which its `parent: true` reference names (engine.md §2.4) | a parent's children |
-| An entry's writing | each record its deltas, predictions or guards name or refer to, its command's arguments refer to or its bound targets name; and after the record, the scope that touches it | a record's overlay and a parent's queued children; the entries a receipt reaches, a refusal folds or a write map renames; by the record's range, its referrers in whichever scope they are |
+| An entry's writing | each record its deltas, predictions or guards name or refer to, its command's arguments name or its bound targets name; and after the record's type and id, the scope that record lives in: the scope that writes, for a record it writes, guards or binds, and for a reference the scope its leaf declares (engine.md D-10) | a record's overlay and a parent's queued children; the entries a receipt reaches, a refusal folds or a write map renames, and none that names another scope's record of the same id; by the range of a type and an id, the records of every scope |
 | An entry's writing | each scope it writes: its intent's, and each its command predicts in | what the queue holds for a scope, a command that names no record there and a prediction without deltas included |
 | An entry's standing | its state and commit order, and a held one's deadline | the sender's next entries, the holds due, the `sent` entries of a re-identify |
 | An entry's writing, a notice, a reversible act, an inverse request, a cancellation | each gesture id it holds, without the handle | whether a gesture id is taken on the device (engine.md §7.1) |
@@ -787,12 +787,15 @@ impl Batch {
 3. **A key has one source.** After the handle a confirmed record's keys name its *row set*, then its type and
    its id: the rows of one type in a row set are one range of keys, which ends with the type's name whole, as a
    text part ends, so a type whose name begins another's brings none of its rows. Those of an entry's writing
-   name the scope that writes: its intent's, or a prediction's own. Those of its standing name no scope:
-   the sender reads the queue across scopes. The cursor's record names the scope's current row set, and a staging
+   name the scope that writes: its intent's, or a prediction's own. Its key for a record it touches names the
+   scope that record lives in, as the law's one traversal resolves it (engine.md §2.4 References): for a record
+   it writes that is the same scope, and for a reference the target's own, so that a step's id, which each tree
+   derives for itself, finds the entries that name this tree's step and no other tree's. Those of its standing
+   name no scope: the sender reads the queue across scopes. The cursor's record names the scope's current row set, and a staging
    swap (engine.md §7.5) writes that one record and nothing else. A reference into another scope is kept under the
    row set of the scope that holds it, and a reader asks each scope whose records can refer to its target. The
-   queue is asked once: an entry's key for a record it touches names the record before the scope, so one range
-   finds a referrer in another tree (`node.branch`, `meta.root`, `pointer.opens`).
+   queue is asked once: an entry's key for a record it touches names the record's type and id before its scope,
+   so one key finds a referrer in another tree (`node.branch`, `meta.root`, `pointer.opens`).
 4. **A number is not a key.** Counting a range of 10,000 takes 35 ms in Chromium and 5–7 ms in WebKit, so
    the count a cap needs is kept: the cursor's record holds, beside the scope's digest, how many visible
    confirmed records each capped type has. The one method that writes or removes a confirmed row loads the row

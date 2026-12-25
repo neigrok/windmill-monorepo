@@ -53,6 +53,7 @@ pub enum Runner {
     FracindexDrop,
     ViewDrawn,
     ViewStored,
+    RefsTraversal,
 }
 
 impl Runner {
@@ -93,6 +94,7 @@ impl Runner {
             Self::FracindexDrop => families::fracindex::drops(file)?,
             Self::ViewDrawn => families::view::views(file, ViewKind::Drawn)?,
             Self::ViewStored => families::view::views(file, ViewKind::Stored)?,
+            Self::RefsTraversal => families::references::traversal(file)?,
         };
 
         let answers = answers.into_iter().map(|(entry, json)| Answer::new(entry, json));

@@ -1,13 +1,12 @@
 use std::iter;
 use std::sync::Arc;
 
-use sync_core::declarations::identity::{IdRule, Identity};
-use sync_core::declarations::leaves::{Found, Leaf, LeafBase};
+use sync_core::declarations::leaves::Role;
 use sync_core::declarations::registry::Registry;
 use sync_core::declarations::types::TypeDecl;
 use sync_core::delta::{Delta, TextWrite};
 use sync_core::errors::{RecordError, RecordFault};
-use sync_core::id::{GestureId, RecordId, ScopeRef, TypeId};
+use sync_core::id::{GestureId, RecordId, ScopeRef};
 use sync_core::json::{Json, Object, ObjectBuilder};
 use sync_core::order_key::OrderKey;
 use sync_core::record::{Born, Lattices, Life, Part, Register};
@@ -16,59 +15,26 @@ use sync_core::stamp::Stamp;
 use sync_core::versions::{Slot, SlotVersion};
 
 use crate::errors::BodyError;
+use crate::model::references::{RecordName, Reference, Traversal};
 use crate::store::body::Members;
 use crate::store::key::Table;
 
-// A record as bodies and keys name it: by its type's name and its id.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct RecordName {
-    type_name: Box<str>,
-    id: RecordId,
-}
-
-impl RecordName {
-    pub fn new(type_name: &str, id: RecordId) -> Self {
-        Self {
-            type_name: type_name.into(),
-            id,
-        }
-    }
-
-    // The record an id of one type names, where the value is an id at all.
-    pub fn named(registry: &Registry, target: TypeId, id: &Json) -> Option<Self> {
-        let id = RecordId::new(id).ok()?;
-        Some(Self::new(registry.type_decl_by_id(target).name(), id))
-    }
-
-    // The record a leaf of a field's value or of a command's arguments names, where it holds one.
-    pub fn at_leaf(registry: &Registry, leaf: &Leaf, root: &Json) -> Option<Self> {
-        match leaf.find(root) {
-            Found::Value(id) => Self::named(registry, leaf.target(), id),
-            Found::Absent | Found::OuterNull | Found::Null | Found::Malformed => None,
-        }
-    }
-
-    pub fn type_name(&self) -> &str {
-        &self.type_name
-    }
-
-    pub fn id(&self) -> &RecordId {
-        &self.id
-    }
-}
-
-// A delta of one record as an intent, a prediction or a notice holds it: kept as it came, and read where the registry declares it.
+// A delta of one record as an intent, a prediction or a notice holds it in its scope: kept as it came, and read where the registry declares it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RecordDelta {
     name: RecordName,
     written: Json,
     places: Vec<(Box<str>, OrderKey)>,
-    refers: Vec<RecordName>,
+    touched: Vec<Reference>,
 }
 
 impl RecordDelta {
-    // A delta by the wire's shape, whatever the registry declares: a queue may hold one written under another registry.
-    pub fn decode(registry: &Registry, delta: &Json) -> Result<Self, RecordError> {
+    // A delta of `scope` by the wire's shape, whatever the registry declares: a queue may hold one written under another registry.
+    pub fn decode(
+        registry: &Registry,
+        scope: &ScopeRef,
+        delta: &Json,
+    ) -> Result<Self, RecordError> {
         let Some(members) = delta.as_object() else {
             return Err(RecordError::new("", RecordFault::NotAnObject(delta.kind())));
         };
@@ -105,43 +71,17 @@ impl RecordDelta {
 
         // A type the registry does not declare is kept and pushed as it was committed, and names nothing but itself.
         let name = RecordName::new(type_name, id);
+        let own = Reference::new(Role::Identity, scope.clone(), name.clone());
         let Some(type_decl) = registry.type_decl(type_name) else {
             return Ok(Self {
                 name,
                 written: delta.clone(),
                 places: Vec::new(),
-                refers: Vec::new(),
+                touched: vec![own],
             });
         };
 
-        // What the id is made of: a keyed type's id names the records its key leads to.
-        let id_json = name.id().to_json();
-        let mut refers: Vec<RecordName> = match type_decl.identity() {
-            Identity::Keyed {
-                key: IdRule::Ref(target),
-                ..
-            } => RecordName::named(registry, *target, &id_json).into_iter().collect(),
-            Identity::Keyed {
-                key: IdRule::Tuple(parts),
-                ..
-            } => {
-                let ids = id_json.as_array().unwrap_or_default().iter();
-                let named = parts
-                    .iter()
-                    .zip(ids)
-                    .filter_map(|(part, id)| RecordName::named(registry, part.target(), id));
-                named.collect()
-            }
-            Identity::Keyed {
-                key: IdRule::Scalar(_),
-                ..
-            }
-            | Identity::Minted { .. }
-            | Identity::Derived { .. }
-            | Identity::Singleton { .. } => Vec::new(),
-        };
-
-        // What its declared fields hold: a place in a list, a reference's id, each path the registry marks as one.
+        // The place each order field it writes takes in its list.
         let mut places = Vec::new();
         for (field, register) in &registers {
             let Some(field) = type_decl.field(field) else {
@@ -150,24 +90,17 @@ impl RecordDelta {
 
             let place = OrderKey::placed(field, register.value());
             places.extend(place.map(|key| (Box::from(field.name()), key)));
-
-            let held = field.target().filter(|_| field.kind().holds_ids());
-            refers.extend(
-                held.and_then(|target| RecordName::named(registry, target, register.value())),
-            );
-
-            let leaves =
-                type_decl.leaves().iter().filter(|leaf| leaf.base() == LeafBase::Field(field.id()));
-            refers.extend(
-                leaves.filter_map(|leaf| RecordName::at_leaf(registry, leaf, register.value())),
-            );
         }
+
+        // What its id and its values refer to, as the law's one traversal reads them. Its own record stands first, a singleton's too, whose id no leaf holds.
+        let named = Traversal::new(registry, type_decl).references(scope, delta);
+        let referred = named.into_iter().filter(|reference| reference.role() != Role::Identity);
 
         Ok(Self {
             name,
             written: delta.clone(),
             places,
-            refers,
+            touched: iter::once(own).chain(referred).collect(),
         })
     }
 
@@ -175,9 +108,9 @@ impl RecordDelta {
         &self.name
     }
 
-    // Every record the delta touches: the one it writes, and each its id and values refer to.
-    pub fn touched(&self) -> Vec<RecordName> {
-        iter::once(&self.name).chain(&self.refers).cloned().collect()
+    // Every record the delta touches, each in the scope it lives in: first the one it writes, then each its id and values refer to.
+    pub fn touched(&self) -> &[Reference] {
+        &self.touched
     }
 
     // The place it writes in each list of its type: an order field's name and the key it sets.
@@ -292,29 +225,34 @@ impl Guard {
     }
 }
 
-// A command an intent calls, with the records its arguments refer to.
+// A command an intent calls, with the records its arguments name: those it refers to, and those it proposes to create.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Cmd {
     name: Box<str>,
     args: Json,
-    refers: Vec<RecordName>,
+    refers: Vec<Reference>,
 }
 
 impl Cmd {
-    // A command by the wire's shape: one its registry does not declare is kept as it came, and refers to nothing.
-    pub fn decode(table: Table, registry: &Registry, cmd: &Json) -> Result<Self, BodyError> {
+    // A command called from `scope`, by the wire's shape: one its registry does not declare is kept as it came, and refers to nothing.
+    pub fn decode(
+        table: Table,
+        registry: &Registry,
+        scope: &ScopeRef,
+        cmd: &Json,
+    ) -> Result<Self, BodyError> {
         let members = Members::new(table, "cmd", cmd, &["name", "args"])?;
         let name = members.text("name")?;
         let args = members.required("args")?;
 
-        let command = registry.command_id(name).map(|id| registry.command(id));
-        let leaves = command.iter().flat_map(|command| command.leaves());
-        let refers = leaves.filter_map(|leaf| RecordName::at_leaf(registry, leaf, args));
+        let declared = registry.command_id(name).map(|id| registry.command(id));
+        let refers =
+            declared.map(|declared| Traversal::command(registry, declared).references(scope, cmd));
 
         Ok(Self {
             name: name.into(),
             args: args.clone(),
-            refers: refers.collect(),
+            refers: refers.unwrap_or_default(),
         })
     }
 
@@ -339,9 +277,9 @@ impl Intent {
 
     pub fn decode(table: Table, registry: &Registry, intent: &Json) -> Result<Self, BodyError> {
         let members = Members::new(table, "intent", intent, &Self::MEMBERS)?;
-        let scope = ScopeRef::new(members.text("scope")?);
+        let scope = members.scope("scope")?;
         let deltas = match members.optional_items("d")? {
-            Some(deltas) => Some(Self::deltas(table, registry, deltas)?),
+            Some(deltas) => Some(Self::deltas(table, registry, &scope, deltas)?),
             None => None,
         };
         let guards = match members.optional_items("guard")? {
@@ -352,12 +290,12 @@ impl Intent {
             None => None,
         };
         let cmd = match members.get("cmd") {
-            Some(cmd) => Some(Cmd::decode(table, registry, cmd)?),
+            Some(cmd) => Some(Cmd::decode(table, registry, &scope, cmd)?),
             None => None,
         };
 
         Ok(Self {
-            scope: scope.map_err(|_| members.not_a("scope", "a scope"))?,
+            scope,
             gesture: GestureId::new(members.text("gestureId")?),
             deltas,
             guards,
@@ -365,13 +303,14 @@ impl Intent {
         })
     }
 
-    // A list of deltas, as an intent, a prediction and a notice each hold one.
+    // A list of deltas of one scope, as an intent, a prediction and a notice each hold one.
     pub fn deltas(
         table: Table,
         registry: &Registry,
+        scope: &ScopeRef,
         deltas: &[Json],
     ) -> Result<Vec<RecordDelta>, BodyError> {
-        let deltas = deltas.iter().map(|delta| RecordDelta::decode(registry, delta));
+        let deltas = deltas.iter().map(|delta| RecordDelta::decode(registry, scope, delta));
         let deltas: Result<Vec<RecordDelta>, RecordError> = deltas.collect();
         deltas.map_err(|error| BodyError::record(table, error))
     }
@@ -388,11 +327,13 @@ impl Intent {
         self.deltas.as_deref().unwrap_or_default()
     }
 
-    // Every record the intent names or refers to: through its deltas, its guards and its command's arguments.
-    pub fn touched(&self) -> Vec<RecordName> {
-        let written = self.written().iter();
-        let by_deltas = written.flat_map(RecordDelta::touched);
-        let by_guards = self.guards.iter().flatten().map(|guard| guard.name.clone());
+    // Every record the intent names or refers to, each in the scope it lives in: through its deltas, its guards and its command's arguments.
+    pub fn touched(&self) -> Vec<Reference> {
+        let by_deltas = self.written().iter().flat_map(|delta| delta.touched().to_vec());
+        let by_guards =
+            self.guards.iter().flatten().map(|guard| {
+                Reference::new(Role::Identity, self.scope.clone(), guard.name.clone())
+            });
         let by_command = self.cmd.iter().flat_map(|cmd| cmd.refers.clone());
 
         by_deltas.chain(by_guards).chain(by_command).collect()
@@ -445,11 +386,12 @@ impl ScopedPrediction {
     ) -> Result<Self, BodyError> {
         let written = Members::open(table, "predictions", written)?;
         let standing = Members::open(table, "predictions", standing)?;
-        let scope = ScopeRef::new(written.text("scope")?);
+        let scope = written.scope("scope")?;
+        let deltas = Intent::deltas(table, registry, &scope, written.items("d")?)?;
 
         Ok(Self {
-            scope: scope.map_err(|_| written.not_a("scope", "a scope"))?,
-            deltas: Intent::deltas(table, registry, written.items("d")?)?,
+            scope,
+            deltas,
             result_seq: standing.optional_count("resultSeq")?,
             covered: standing.mark("covered")?,
         })
@@ -484,5 +426,85 @@ impl ScopedPrediction {
         }
 
         prediction
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_delta_touches_its_own_record_once_and_first_then_each_record_its_id_and_values_name() {
+        let probe = include_bytes!("../../../../../api-contract/sync/probe.registry.json");
+        let registry = Registry::load(&Json::parse(probe).unwrap()).unwrap();
+        let named = |role: Role, scope: &str, type_name: &str, id: &str| {
+            let id = RecordId::new(&Json::parse(id.as_bytes()).unwrap()).unwrap();
+            Reference::new(
+                role,
+                ScopeRef::new(scope).unwrap(),
+                RecordName::new(type_name, id),
+            )
+        };
+        let touched = |scope: &str, delta: &str| {
+            let delta = Json::parse(delta.as_bytes()).unwrap();
+            let delta = RecordDelta::decode(&registry, &ScopeRef::new(scope).unwrap(), &delta);
+            delta.unwrap().touched().to_vec()
+        };
+
+        let link = touched(
+            "tree/b_00000001",
+            r#"{"t": "link", "id": ["big", "small"]}"#,
+        );
+        let mark = touched(
+            "self/overlay/b_00000001",
+            r#"{"t": "mark", "id": "big", "f": {"opens": ["b_00000002", "5:1:a"]}}"#,
+        );
+        let meta = touched("tree/b_00000001", r#"{"t": "meta", "id": "meta"}"#);
+        let undeclared = touched("tree/b_00000001", r#"{"t": "ghost", "id": "big"}"#);
+
+        assert_eq!(
+            link,
+            [
+                named(
+                    Role::Identity,
+                    "tree/b_00000001",
+                    "link",
+                    r#"["big", "small"]"#
+                ),
+                named(Role::Ordinary, "tree/b_00000001", "tag", r#""big""#),
+                named(Role::Ordinary, "tree/b_00000001", "tag", r#""small""#),
+            ]
+        );
+        assert_eq!(
+            mark,
+            [
+                named(
+                    Role::Identity,
+                    "self/overlay/b_00000001",
+                    "mark",
+                    r#""big""#
+                ),
+                named(Role::Ordinary, "tree/b_00000001", "tag", r#""big""#),
+                named(Role::Ordinary, "self/probe", "board", r#""b_00000002""#),
+            ]
+        );
+        assert_eq!(
+            meta,
+            [named(
+                Role::Identity,
+                "tree/b_00000001",
+                "meta",
+                r#""meta""#
+            )]
+        );
+        assert_eq!(
+            undeclared,
+            [named(
+                Role::Identity,
+                "tree/b_00000001",
+                "ghost",
+                r#""big""#
+            )]
+        );
     }
 }

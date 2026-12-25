@@ -79,8 +79,13 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     matcher steps in buffers it owns), `domain` (domains, bounds and quanta), `types` (types, their
     scopes, origins and dead rows), `identity` (D-8's identities, id rules and id spaces), `fields`
     (fields, their kinds and writers), `commands`, `products` (products, codes, devices and surfaces),
-    `leaves` (E-8's typed references, compiled once) and `values` (ids, field values and arguments
-    against the declarations).
+    `leaves` (E-8's typed references, compiled once: for a type its record's own id, what its key names, each
+    `ref` field and each `refPaths` leaf; for a command each `ref<t>` argument and each `refPaths` leaf.
+    Admission reads only the annotated ones, and a client's one traversal all of them. A leaf is made with its
+    scope, and one that names its record by origin from a product's holder to a tree's or an overlay's type is
+    refused at loading, a key part, a `ref` field and a `ref<t>` argument as a `refPaths` leaf: such a reference
+    would name no scope) and `values` (ids, field
+    values and arguments against the declarations).
   - `seq`: `Seq`, a scope's sequence number, a row's seq and a text's rev, a safe integer from 0,
     `Serial`, a serial field's value, a safe integer from 1, and `IntentNumber`, a replica's `n`.
     `clock` holds `EpochMs`, a row's `rc` and `ru`.
@@ -789,8 +794,12 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     predictions each projection no cursor covers yet, and before its own scope's what it wrote, at the versions
     its receipt accepted), `intent` (`Intent`, `RecordDelta`, `Guard`, `Cmd`, `ScopedPrediction`:
     each is read by the wire's shape and kept as it came, so a type, a field, a rank or a command that another
-    registry wrote is pushed as it was committed (engine.md §7.6), and each knows the records it names or refers to
-    as far as the registry declares them), `notice` (the law's form beside the position its store keeps for it; a
+    registry wrote is pushed as it was committed (engine.md §7.6), and a delta and a command are decoded in their
+    scope, so each knows the records it names or refers to, every one in the scope it lives in, as far as the
+    registry declares them), `references` (E-8's one traversal over a holder as the wire carries it: a
+    `Traversal` of a type's or a command's leaves answers each `Reference`, a record's name with its role and the
+    scope D-10 gives it, and the holder as a `RecordMap` renames it, ids of global types first and then the ids one
+    scope owns; `RecordName` stands here too), `notice` (the law's form beside the position its store keeps for it; a
     form its type does not read hides only itself, engine.md §7.6, so it is a notice still, kept as it came; its
     id is its form's, which its key is held to) and
     `device_row`. An entry's local id is its intent's gesture id and an index (engine.md §2.5): one that names
@@ -896,8 +905,8 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
   keeps; every table walked to each limit from both ends, where a stored key the walk did not reach is not loaded
   and never absent; an entry that wrote two cards of one list, met at both places, where a limit of two is that
   entry twice and says that the list goes on; a command bound to another id than it was called with, found by both.
-  `refs/traversal.json` holds the types and ids an entry is keyed under; it stays pending until step 4 claims it with
-  its scopes.
+  The ledger's `references` family runs `refs/traversal.json` through the traversal and the map themselves, and
+  `keys` holds an entry that writes each of its holders to exactly the law's references, scope, type and id.
 
   `scratch_database` holds `ScratchDatabase`, an empty database beside the one a variable names, for one test or
   one scenario: `lend` drops it once the test has passed or panicked. The library's are `sync_pg_test_*` beside

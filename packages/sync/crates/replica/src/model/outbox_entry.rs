@@ -7,7 +7,8 @@ use sync_core::stamp::Stamp;
 use sync_core::versions::SlotVersion;
 
 use crate::errors::{BodyError, BodyFault, KeyError};
-use crate::model::intent::{Intent, RecordDelta, RecordName, ScopedPrediction};
+use crate::model::intent::{Intent, RecordDelta, ScopedPrediction};
+use crate::model::references::RecordName;
 use crate::store::body::{Body, Members};
 use crate::store::entity::{Bodies, Entity, Stored, StoredRecord};
 use crate::store::key::{Handle, Key, KeyPart, SearchKey, Table};
@@ -349,9 +350,10 @@ impl OutboxEntry {
         stands: &Members<'_>,
     ) -> Result<Self, BodyError> {
         let table = Self::TABLE;
+        let intent = Intent::decode(table, registry, written.required("intent")?)?;
         let stamp = Stamp::decode(written.required("stamp")?);
         let predict = match written.optional_items("predict")? {
-            Some(deltas) => Some(Intent::deltas(table, registry, deltas)?),
+            Some(deltas) => Some(Intent::deltas(table, registry, intent.scope(), deltas)?),
             None => None,
         };
         let predictions = match written.optional_items("predictions")? {
@@ -386,7 +388,7 @@ impl OutboxEntry {
         Ok(Self {
             handle,
             local_id,
-            intent: Intent::decode(table, registry, written.required("intent")?)?,
+            intent,
             stamp: stamp.map_err(|_| written.not_a("stamp", "a stamp"))?,
             predict,
             predictions,
@@ -624,23 +626,31 @@ impl Stored for OutboxEntry {
         let mut writing_keys = vec![SearchKey::gesture(self.intent.gesture())];
         writing_keys.extend(scopes.map(|scope| SearchKey::written(handle, scope)));
 
-        // By each record it touches, from the scope that touches it: through its intent, a prediction or a bound target.
+        // By each record it touches, in the scope that record lives in: through its intent or a prediction.
         let predicted = self.predict.iter().flatten().map(|delta| (scope, delta));
         let scoped = predictions.flat_map(|prediction| {
             prediction.deltas().iter().map(move |delta| (prediction.scope(), delta))
         });
         let predicted: Vec<(&ScopeRef, &RecordDelta)> = predicted.chain(scoped).collect();
+        let touched = self.intent.touched();
+        let by_predictions = predicted.iter().flat_map(|(_, delta)| delta.touched());
+        for reference in touched.iter().chain(by_predictions) {
+            writing_keys.push(SearchKey::touched(
+                handle,
+                reference.name().type_name(),
+                reference.name().id(),
+                reference.scope(),
+            ));
+        }
+
+        // And by each record a target bound, under the id its command was called with and the one it resolved to, in the scope the command writes.
         let bound = self.write_targets.iter().flatten().flat_map(|target| {
             let type_name = target.get("t").and_then(Json::as_str);
             let ids = ["from", "id"].into_iter().filter_map(|member| target.get(member));
             let ids = ids.filter_map(|id| RecordId::new(id).ok());
             ids.filter_map(move |id| Some(RecordName::new(type_name?, id)))
         });
-        let own = self.intent.touched().into_iter().chain(bound).map(|name| (scope, name));
-        let by_predictions = predicted
-            .iter()
-            .flat_map(|(scope, delta)| delta.touched().into_iter().map(move |name| (*scope, name)));
-        for (scope, name) in own.chain(by_predictions) {
+        for name in bound {
             writing_keys.push(SearchKey::touched(
                 handle,
                 name.type_name(),

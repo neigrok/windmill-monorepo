@@ -8,6 +8,7 @@ pub mod intent;
 pub mod inverse_request;
 pub mod notice;
 pub mod outbox_entry;
+pub mod references;
 pub mod replica_meta;
 pub mod replica_tables;
 pub mod reversible_act;

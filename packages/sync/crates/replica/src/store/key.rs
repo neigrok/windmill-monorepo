@@ -430,7 +430,7 @@ impl SearchKey {
         Self(parts)
     }
 
-    // What the queue's keys for one record begin with, which then name each scope an entry touches it from.
+    // What the queue's keys for the records of one type and id begin with, which then name the scope each lives in.
     pub fn touching(handle: &Handle, type_name: &str, id: &RecordId) -> Self {
         Self(vec![
             KeyPart::text("touched"),
@@ -440,7 +440,7 @@ impl SearchKey {
         ])
     }
 
-    // A record an entry's writing names or refers to, and last the scope the entry writes it in.
+    // A record an entry's writing names or refers to, and last the scope that record lives in.
     pub fn touched(handle: &Handle, type_name: &str, id: &RecordId, scope: &ScopeRef) -> Self {
         Self::touching(handle, type_name, id).then(KeyPart::text(&scope.to_string()))
     }
