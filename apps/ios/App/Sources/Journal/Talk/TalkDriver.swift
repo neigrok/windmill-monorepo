@@ -7,6 +7,7 @@ import JournalDomain
 import SyncCore
 import SyncEngine
 import SyncIOS
+import SyncObservation
 import SyncSchema
 import SyncStore
 import WindmillPlatform
@@ -37,6 +38,7 @@ import WindmillPlatform
 // instant. A screen draws what it publishes, and plays what it is felt as. Nothing it holds or tells carries a word, a
 // level, audio, a callId or a pass (INV-1, INV-4).
 @MainActor @Observable final class TalkDriver {
+  @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
   // How the last take ended, as a screen tells it: the logic's end, and whether its first session said `started`, so that
   // what it heard reached the service.
   struct Ended: Equatable, Sendable {

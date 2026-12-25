@@ -5,6 +5,7 @@ import JournalDomain
 import SyncAPI
 import SyncCore
 import SyncEngine
+import SyncObservation
 import SyncReplica
 import SyncSchema
 import SyncStore
@@ -13,6 +14,7 @@ import WindmillPlatform
 
 @Observable @MainActor
 final class JournalModel {
+  @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
   let runner: ActionRunner
   let telemetry: any Telemetry
   let preferences: UserDefaults

@@ -6,7 +6,7 @@ import Testing
 import UIKit
 @testable import Windmill
 
-// The app's model tells its readers of a change once it is stored (`DidSetRegistrar`), so none is left with the value
+// The app's models tell their readers of a change once it is stored (`DidSetRegistrar`), so none is left with the value
 // before, though an older change still waits for its frame.
 @Suite(.serialized) @MainActor struct ToldOnceStoredTests {
   final class Drawn { var sheets = ["", "", ""] }
@@ -63,7 +63,7 @@ import UIKit
     #expect(asked == [["you", "you", "you"], ["keep", "keep", "keep"], ["you", "you", "you"]])
   }
 
-  // The macro writes the calls a class makes of its registrar, so this holds what it writes to the app's own model.
+  // The macro writes the calls a class makes of its registrar, so this holds what it writes to the app's own classes.
   @Test func aReaderToldOfAChangeReadsTheNewValue() throws {
     let (_, app) = try JournalModelTests().fixture()
     func told(of change: () -> Void, reading value: @escaping @MainActor @Sendable () -> String) -> [String] {
@@ -79,5 +79,6 @@ import UIKit
     #expect(told(of: { app.sheet = .you }, reading: { app.sheet?.rawValue ?? "none" }) == ["you"])
     #expect(told(of: { app.signInMethods.append(SignInMethod(kind: "email", email: "ada@example.com")) },
                  reading: { app.signInMethods.map(\.kind).joined(separator: ", ") }) == ["email"])
+    #expect(told(of: { app.journal.inkVisible = true }, reading: { "\(app.journal.inkVisible)" }) == ["true"])
   }
 }

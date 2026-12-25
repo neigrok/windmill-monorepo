@@ -42,6 +42,8 @@ targets:
         product: SyncCore
       - package: WindmillSync
         product: SyncEngine
+      - package: WindmillSync
+        product: SyncObservation
       - package: WindmillDomain
         product: RoadmapDomain
       - package: WindmillDomain

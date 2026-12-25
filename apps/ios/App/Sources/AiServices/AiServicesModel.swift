@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import SyncCore
 import SyncEngine
+import SyncObservation
 import WindmillPlatform
 
 // Where an answer was given, as `ai_consent_changed` names it.
@@ -12,6 +13,7 @@ enum AiChangePlace: String {
 // Whether Coach, Talk and Echoes may use an AI service (ai-consent.md): the phone's copy, kept across every account change, merged with the account's door.
 @Observable @MainActor
 final class AiServicesModel: AiServiceAnswersSource {
+  @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
   static let key = "aiServices"
 
   let door: any AiServicesDoor

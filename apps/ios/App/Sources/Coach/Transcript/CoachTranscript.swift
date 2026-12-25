@@ -1,8 +1,10 @@
 import SwiftUI
 import UIKit
+import SyncObservation
 
 // What the room asks of its transcript, whether the reader left the end, and what they opened in its rows.
 @Observable final class TranscriptReader {
+  @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
   fileprivate(set) var showsJump = false
   // Kept here since a row's cell, and any state in it, goes as the row leaves the screen.
   var opened: Set<String> = []

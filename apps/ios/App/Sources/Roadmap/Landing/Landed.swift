@@ -3,6 +3,7 @@ import Observation
 import DomainKit
 import RoadmapDomain
 import SyncCore
+import SyncObservation
 
 // What the room tells of the person's own changes that met another device's, and keeps of what could not land (Roadmap on
 // the sync engine §6; Roadmap · iOS 10.2 to 10.5c), kept by the root's room. A line is a step they made or linked that now
@@ -16,6 +17,7 @@ import SyncCore
 extension RoadmapModel {
   @Observable @MainActor
   final class Landed {
+    @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
     // The lines of the roadmaps on the stack: those told, which their steps' pages go on saying, and those read and
     // waiting to be told.
     var told: [Line] = []

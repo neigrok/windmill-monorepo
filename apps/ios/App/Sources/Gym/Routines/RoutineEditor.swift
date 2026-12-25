@@ -3,11 +3,13 @@ import Observation
 import DomainKit
 import GymDomain
 import SyncCore
+import SyncObservation
 
 // One visit to the routine editor: the routine as drafted, the movements it changes beside it, the picker pushed over it
 // and the movement form stacked over both. Nothing is written until Save, one atomic write.
 @Observable @MainActor
 final class RoutineEditingSession: Identifiable {
+  @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
   enum Page: Hashable { case picker }
   let id: DomainKit.ID<Routine>
   let account: String?

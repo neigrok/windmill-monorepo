@@ -118,6 +118,9 @@ targets:
       - name: Check copy literals
         basedOnDependencyAnalysis: false
         script: python3 "$SRCROOT/Tools/check_copy_literals.py"
+      - name: Check observed models
+        basedOnDependencyAnalysis: false
+        script: python3 "$SRCROOT/Tools/check_observed_models.py"
       - name: Prepare build metadata and capabilities
         basedOnDependencyAnalysis: false
         script: python3 "$SRCROOT/Tools/prepare_build.py"

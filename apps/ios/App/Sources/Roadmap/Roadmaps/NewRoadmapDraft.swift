@@ -3,6 +3,7 @@ import Observation
 import DomainKit
 import RoadmapDomain
 import SyncCore
+import SyncObservation
 
 // New Roadmap's draft (Roadmap · iOS 01.6, 01.8, 01.8b, 01.8c): a name, and a plan read from a copied text or a `.md` or
 // `.txt` file by the plan grammar, off the main actor, before anything is planted. Create plants a blank roadmap, or the
@@ -11,6 +12,7 @@ import SyncCore
 // returns to Start from.
 @Observable @MainActor
 final class NewRoadmapDraft: Identifiable {
+  @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
   // Where a plan came from, as its events name it: the system's Paste button, or a file the importer handed back.
   enum Source: String {
     case paste = "import", file
