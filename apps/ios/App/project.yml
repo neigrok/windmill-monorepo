@@ -16,6 +16,10 @@ packages:
   Sentry:
     url: https://github.com/getsentry/sentry-cocoa.git
     exactVersion: 9.29.0
+settings:
+  base:
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
 targets:
   Windmill:
     type: application
@@ -80,8 +84,6 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: works.windmill.app
-        MARKETING_VERSION: "0.2.0"
-        CURRENT_PROJECT_VERSION: "1"
         CODE_SIGN_STYLE: Manual
         SWIFT_VERSION: "6.0"
         SWIFT_TREAT_WARNINGS_AS_ERRORS: "YES"
@@ -181,8 +183,6 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: works.windmill.app.workout-activity
-        MARKETING_VERSION: "0.2.0"
-        CURRENT_PROJECT_VERSION: "1"
         CODE_SIGN_STYLE: Manual
         SWIFT_VERSION: "6.0"
         SWIFT_TREAT_WARNINGS_AS_ERRORS: "YES"

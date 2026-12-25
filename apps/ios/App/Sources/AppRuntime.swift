@@ -130,7 +130,7 @@ struct AppSettings {
   }
 
   // The version every store's engine reports as the app's.
-  static let appVersion = "0.2.0"
+  static let appVersion = TelemetryMetadata(info: Bundle.main.infoDictionary ?? [:]).version
 
   // How you sign in's footer: what adding Apple does, said to an account with email alone where this build offers Apple.
   func signInFooter(_ methods: [SignInMethod]) -> String? {
