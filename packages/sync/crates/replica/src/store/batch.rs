@@ -36,10 +36,6 @@ impl Batch {
     }
 
     // A delete names its records whole and walks nothing: one that stopped at a limit would take another record once a put before it went.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the first request that deletes takes this out")
-    )]
     pub fn delete(&mut self, key_set: KeySet) {
         self.writes.push(Some(StoreWrite::Delete(key_set)));
     }

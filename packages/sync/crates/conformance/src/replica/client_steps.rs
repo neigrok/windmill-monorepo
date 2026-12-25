@@ -1,6 +1,7 @@
 use sync_core::id::ScopeRef;
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
+use sync_replica::instance::open::OpenScope;
 use sync_replica::views::view::ViewKind;
 
 use crate::corpus::CorpusFile;
@@ -17,6 +18,12 @@ pub trait StepHost {
 
     // A scope's records in the active replica, as drawn or as stored, with the names of those the view shows.
     fn read_view(&self, scope: &ScopeRef, kind: ViewKind) -> Result<Canonical, HostError>;
+
+    // A product opens a scope in the host's one tab: one more holder of it. Answers as the corpus's step does, `gone` of a scope known gone and otherwise nothing.
+    fn subscribe(&mut self, scope: &OpenScope) -> Result<Canonical, HostError>;
+
+    // The scopes the active replica is subscribed to, with what the host's tab holds open, by their names.
+    fn read_subscriptions(&self) -> Result<Canonical, HostError>;
 }
 
 // Where the runner gets its hosts: a new one for each vector, whose store holds nothing.

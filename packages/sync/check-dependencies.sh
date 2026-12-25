@@ -69,6 +69,29 @@ base64'
 # a service serves, are not read.
 PRODUCT_SOURCES='crates/probe/src'
 
+# Inside sync_replica each folder of the calls names only itself and the modules under it, one `folder -> module`
+# per line: what an instance holds reads no store, nothing of a store or a model knows an instance, and a store
+# knows no model. A file's unit tests, from its `#[cfg(test)]` on, may name what they need.
+REPLICA_SOURCE='crates/replica/src'
+REPLICA_MODULE_EDGES='instance -> model
+views -> instance
+views -> model
+views -> store
+views -> errors
+heard -> instance
+heard -> outcome
+decisions -> instance
+decisions -> views
+decisions -> heard
+decisions -> outcome
+decisions -> model
+decisions -> store
+decisions -> errors
+model -> store
+model -> clock
+model -> errors
+store -> errors'
+
 # Run from the workspace so rustup picks the pinned toolchain and cargo finds the manifest.
 cd "$(dirname "${BASH_SOURCE[0]}")"
 metadata="$(cargo metadata --format-version 1 --no-deps)"
@@ -136,6 +159,23 @@ done <<<"$outside_edges"
 while IFS= read -r source; do
   perl check-product-source.pl "$source" || broken=1
 done <<<"$PRODUCT_SOURCES"
+
+while IFS= read -r folder; do
+  if [[ ! -d "$REPLICA_SOURCE/$folder" ]]; then
+    echo "check-dependencies.sh: $REPLICA_SOURCE has no folder $folder, so REPLICA_MODULE_EDGES checks nothing of it" >&2
+    broken=1
+    continue
+  fi
+  shipped="$(find "$REPLICA_SOURCE/$folder" -name '*.rs' -exec awk 'FNR == 1 { tests = 0 } /^#\[cfg\(test\)\]/ { tests = 1 } !tests' {} +)"
+  named="$(grep -oE 'crate::[a-z_]+' <<<"$shipped" | sed 's/^crate:://' | sort -u || true)"
+  while IFS= read -r module; do
+    [[ -n "$module" && "$module" != "$folder" ]] || continue
+    if ! grep -qxF "$folder -> $module" <<<"$REPLICA_MODULE_EDGES"; then
+      echo "check-dependencies.sh: sync_replica's $folder names crate::$module, but a folder names only the modules REPLICA_MODULE_EDGES puts under it" >&2
+      broken=1
+    fi
+  done <<<"$named"
+done <<<"$(cut -d' ' -f1 <<<"$REPLICA_MODULE_EDGES" | sort -u)"
 
 # Each comment in the crates is one line, none is a doc comment and none cites a section, as AGENTS.md has it.
 rust_sources="$(find crates -name '*.rs' | sort)"

@@ -165,6 +165,10 @@ impl KnownScope {
         &self.scope
     }
 
+    pub fn kind(&self) -> KnownKind {
+        self.kind
+    }
+
     pub fn canonical(&self) -> Canonical {
         Canonical::new(&Json::String(self.kind.name().into()))
     }

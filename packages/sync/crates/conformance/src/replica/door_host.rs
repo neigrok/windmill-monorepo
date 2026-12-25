@@ -3,10 +3,13 @@ use std::iter;
 
 use sync_core::id::ScopeRef;
 use sync_core::jcs::Canonical;
-use sync_core::json::{Json, ObjectBuilder};
+use sync_core::json::{Json, Object, ObjectBuilder};
 use sync_core::number::Number;
 use sync_replica::call::Query;
+use sync_replica::decisions::subscribe::Subscribe;
 use sync_replica::door::{Door, Frames};
+use sync_replica::instance::open::OpenScope;
+use sync_replica::instance::value::Instance;
 use sync_replica::views::view::ViewKind;
 
 use crate::errors::HostError;
@@ -42,6 +45,17 @@ impl DoorCall {
             slice: Vec::new(),
             named: Vec::new(),
         }
+    }
+
+    // The instance as the door last answered it, handed back unread: a frame of the call, named among its arguments.
+    pub fn with_instance(mut self, instance: &[u8]) -> Self {
+        self.named.push(instance.to_vec());
+        let index = Json::Number(Number::count(self.named.len() as u64));
+
+        let members = self.args.as_object().map(|args| args.members().to_vec());
+        let members = members.unwrap_or_default().into_iter().chain([("instance".into(), index)]);
+        self.args = Json::Object(Object::new(members.collect()));
+        self
     }
 
     // One answered selection: the frame its `Lacks` gave it as, handed back unread, with the key and body of every record the walk met, and the search key it met each at where the store gave one.
@@ -221,10 +235,12 @@ impl DoorOutcome {
     }
 }
 
-// A host of the door in memory, as the web's is: it packs frames, looks inside frame 0 only, and hands every key and body on unread.
+// A host of the door in memory, as the web's is: it packs frames, looks inside frame 0 only, and hands every key, body and instance on unread.
 pub struct DoorHost<'d> {
     door: &'d Door,
     store: ByteStore,
+    // The instance as a frame. No call of the door answers an engine's first one yet, so this host takes that from the library.
+    instance: Vec<u8>,
     // The most rounds a call of each name took.
     most_rounds: BTreeMap<&'static str, usize>,
 }
@@ -234,6 +250,7 @@ impl<'d> DoorHost<'d> {
         Self {
             door,
             store: ByteStore::new(),
+            instance: Instance::new().canonical().into_string().into_bytes(),
             most_rounds: BTreeMap::new(),
         }
     }
@@ -246,9 +263,9 @@ impl<'d> DoorHost<'d> {
         &self.most_rounds
     }
 
-    // One decision inside one transaction: the call grows by each round's answers, and the writes are read whole before one is applied.
-    pub fn decide(&mut self, request: &'static str, args: Json) -> Result<(), HostError> {
-        let mut call = DoorCall::request(request, args);
+    // One decision inside one transaction: the call grows by each round's answers, and the writes are read whole before one is applied. The instance it names is adopted once they are in.
+    pub fn decide(&mut self, mut call: DoorCall) -> Result<DoorOutcome, HostError> {
+        let request = call.name;
         let mut rounds = Rounds::new(request);
 
         let decided = loop {
@@ -270,16 +287,18 @@ impl<'d> DoorHost<'d> {
         };
 
         self.store.apply(decided.writes()?);
+        if let Some(instance) = decided.members.get("instance") {
+            self.instance = decided.frame("instance", Some(instance))?.to_vec();
+        }
 
         let most = self.most_rounds.entry(request).or_default();
         *most = rounds.count().max(*most);
-        Ok(())
+        Ok(decided)
     }
 
     // One query inside one read transaction, by the same loop. Its answer is a frame, which the host parses where it wants an object.
-    pub fn read(&self, query: &'static str, args: Json) -> Result<Vec<u8>, HostError> {
-        let mut call = DoorCall::query(query, args);
-        let mut rounds = Rounds::new(query);
+    pub fn read(&self, mut call: DoorCall) -> Result<Vec<u8>, HostError> {
+        let mut rounds = Rounds::new(call.name);
 
         loop {
             let outcome = DoorOutcome::new(&self.door.read(&call.frames()))?;
@@ -307,11 +326,13 @@ impl<'d> DoorHost<'d> {
 impl StepHost for DoorHost<'_> {
     fn seed_device(&mut self, device: &Json) -> Result<(), HostError> {
         let args = ObjectBuilder::new().json("device", device.clone()).object();
-        self.decide("seedDevice", args)
+        self.decide(DoorCall::request("seedDevice", args))?;
+        Ok(())
     }
 
     fn read_device(&self) -> Result<Canonical, HostError> {
-        let answer = self.read(Query::DEVICE, ObjectBuilder::new().object())?;
+        let call = DoorCall::query(Query::DEVICE, ObjectBuilder::new().object());
+        let answer = self.read(call)?;
         Canonical::parse(&answer).map_err(|_| HostError::OutcomeUnread { place: "answer" })
     }
 
@@ -324,7 +345,26 @@ impl StepHost for DoorHost<'_> {
         let args =
             ObjectBuilder::new().str("scope", &scope.to_string()).bool("withHeld", with_held);
 
-        let answer = self.read(Query::VIEW, args.object())?;
+        let answer = self.read(DoorCall::query(Query::VIEW, args.object()))?;
+        Canonical::parse(&answer).map_err(|_| HostError::OutcomeUnread { place: "answer" })
+    }
+
+    // An answer is a frame where the decision holds one, and the step answers nothing where it names none.
+    fn subscribe(&mut self, scope: &OpenScope) -> Result<Canonical, HostError> {
+        let args = ObjectBuilder::new().str("scope", &scope.scope().to_string()).object();
+        let call = DoorCall::request(Subscribe::NAME, args).with_instance(&self.instance);
+        let decided = self.decide(call)?;
+
+        let Some(answer) = decided.members.get("answer") else {
+            return Ok(Canonical::new(&Json::Null));
+        };
+        let answer = decided.frame("answer", Some(answer))?;
+        Canonical::parse(answer).map_err(|_| HostError::OutcomeUnread { place: "answer" })
+    }
+
+    fn read_subscriptions(&self) -> Result<Canonical, HostError> {
+        let call = DoorCall::query(Query::SUBSCRIPTIONS, ObjectBuilder::new().object());
+        let answer = self.read(call.with_instance(&self.instance))?;
         Canonical::parse(&answer).map_err(|_| HostError::OutcomeUnread { place: "answer" })
     }
 }

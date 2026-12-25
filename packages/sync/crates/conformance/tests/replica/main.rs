@@ -11,6 +11,7 @@ mod key_bytes;
 mod keys;
 mod pending;
 mod registries;
+mod subscriptions;
 mod undeclared_rows;
 mod undo_records;
 mod views;

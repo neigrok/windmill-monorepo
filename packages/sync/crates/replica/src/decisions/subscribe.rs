@@ -1,0 +1,92 @@
+use std::collections::BTreeSet;
+
+use sync_core::declarations::registry::Registry;
+use sync_core::id::ScopeRef;
+
+use crate::errors::{BodyError, Stopped};
+use crate::instance::open::OpenScope;
+use crate::instance::value::Instance;
+use crate::model::replica_meta::{ReplicaMeta, ReplicaState};
+use crate::model::scope_records::{KnownKind, KnownScope};
+use crate::outcome::{Decided, DecidedAnswer, Next, Outbound};
+use crate::store::batch::Batch;
+use crate::store::entity::Entity;
+use crate::store::key::{Key, Table};
+use crate::store::selection::{KeySet, Selection};
+use crate::store::slice::{Found, SliceReader};
+
+// A product opens a tree, or the account's overlay of one: one more holder of it in this tab, told to the others.
+#[derive(Debug)]
+pub struct Subscribe {
+    scope: OpenScope,
+    instance: Instance,
+}
+
+impl Subscribe {
+    pub const NAME: &'static str = "subscribe";
+
+    pub fn new(scope: OpenScope, instance: Instance) -> Self {
+        Self { scope, instance }
+    }
+
+    pub(crate) fn decide(
+        &self,
+        registry: &Registry,
+        reader: &mut SliceReader<'_>,
+        batch: &mut Batch,
+    ) -> Result<Decided, Stopped> {
+        // The holder is counted whatever the store knows of the scope: every subscribe is let go once.
+        let open = self.instance.open().clone().with_holder(&self.scope);
+        let told = Outbound::Scopes(open.held());
+        let instance = self.instance.clone().with_open(open);
+        let decided = Decided::new().with_instance(instance).with_next(Next::new().with_send(told));
+
+        let every_replica = Selection::new(KeySet::table(Table::ReplicaMeta));
+        let Some(metas) = reader.select(&every_replica) else {
+            return Err(Stopped::Lacking);
+        };
+        let metas = metas.iter().map(|meta| ReplicaMeta::read(meta, &[], registry));
+        let metas = metas.collect::<Result<Vec<ReplicaMeta>, BodyError>>()?;
+        let metas: Vec<&ReplicaMeta> = metas.iter().collect();
+        // A store of no active replica knows nothing of any scope.
+        let Some(active) = ReplicaMeta::active(&metas) else {
+            return Ok(decided);
+        };
+        let handle = active.handle();
+
+        // A bound replica that opens a tree opens its own overlay of it too. Both are asked after before either is read, so one load brings them.
+        let scope = self.scope.scope();
+        let overlay = match &self.scope {
+            OpenScope::Tree(tree) if active.state() == ReplicaState::Bound => {
+                Some(ScopeRef::Overlay(tree.clone()))
+            }
+            OpenScope::Tree(_) | OpenScope::Overlay(_) => None,
+        };
+        let asked = [Some(scope.clone()), overlay].into_iter().flatten();
+        let keys: Vec<Key> = asked.map(|asked| KnownScope::key(handle, &asked)).collect();
+        let found: Vec<Found<'_>> = keys.iter().map(|key| reader.find(key)).collect();
+
+        let mut known = Vec::new();
+        for found in found {
+            match found {
+                Found::Body(body) => known.push(KnownScope::read(body, &[], registry)?),
+                Found::Absent => {}
+                Found::Lacking => return Err(Stopped::Lacking),
+            }
+        }
+
+        // A scope known gone is gone for good: its subscribe changes nothing in the store.
+        if known.iter().any(|known| *known.scope() == scope && known.kind() == KnownKind::Gone) {
+            return Ok(decided.with_answer(DecidedAnswer::Gone));
+        }
+
+        // A scope not found is asked for again, so what was learned of it goes, and with a tree what was learned of its overlay. An overlay known gone stays so.
+        let not_found = known.iter().filter(|known| known.kind() == KnownKind::NotFound);
+        let forgotten: BTreeSet<Key> = not_found.flat_map(Entity::keys).collect();
+        if !forgotten.is_empty() {
+            batch.delete(KeySet::keys(forgotten));
+        }
+
+        Ok(decided)
+    }
+}
