@@ -204,6 +204,7 @@ function EditorStep({ node, roadmap, state, prerequisites, completedAt, history 
       <NodeAnnotation description={node.description} links={node.links} />
 
       <NodeWorkspace
+        key={node.id}
         nodeId={node.id}
         workspace={workspace}
         hue={hue}

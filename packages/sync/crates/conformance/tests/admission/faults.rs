@@ -474,9 +474,9 @@ fn a_panic_in_any_transaction_of_an_admission_is_the_fault_of_that_transaction()
     assert_eq!(
         told,
         [
-            "the admission faulted (fault: a panic: a panic injected at commit) and counting the fault failed too: fault: a panic: a panic injected at commit",
-            "the admission faulted (fault: a panic: a panic injected at commit) and counting the fault failed too: fault: a panic: a panic injected at commit",
-            "the admission faulted, 1 time(s) so far: fault: a panic: a panic injected at rows.lock",
+            "the admission faulted (fault: a panic) and counting the fault failed too: fault: a panic",
+            "the admission faulted (fault: a panic) and counting the fault failed too: fault: a panic",
+            "the admission faulted, 1 time(s) so far: fault: a panic",
         ]
     );
 }

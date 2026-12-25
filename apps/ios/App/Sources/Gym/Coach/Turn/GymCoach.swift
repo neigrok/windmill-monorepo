@@ -472,7 +472,7 @@ nonisolated enum CoachRecovery: Equatable, Sendable {
 
   // An answer of the Share door this phone cannot read, told as the Share sheet tells it.
   func shareUnreadable() {
-    telemetry.event("api_request_failed", properties: ["method": "POST", "route": "/v1/gym", "operation": "gym_rest", "failure_kind": "decode"])
+    telemetry.event("api_request_failed", properties: ["method": "POST", "route": "/gym/v1", "operation": "gym_rest", "failure_kind": "decode"])
     telemetry.failure("gym_rest", kind: "decode")
   }
 

@@ -5,6 +5,7 @@ use binding::audit::LogAudit;
 use binding::binding::GymTables;
 use binding::log_tables::{SetTable, WorkoutTable};
 use binding::receipts::ReceiptTable;
+use binding::share_tables::LogShareTable;
 use sync_conformance::corpus::{CorpusFile, Document, Vector};
 use sync_conformance::families::admit::{AdmitProduct, AdmitVector};
 use sync_conformance::families::corpus_engine::CorpusEngine;
@@ -81,14 +82,15 @@ impl Histories {
     }
 
     // Every history over a store of its own, its log audited at the end.
-    async fn replay<C, W, S, R, F>(&self, stores: &C, tables: F, log: (W, S)) -> Differed
+    async fn replay<C, W, S, R, G, F>(&self, stores: &C, tables: F, log: (W, S)) -> Differed
     where
         C: CorpusStore<GymSection>,
-        F: Fn() -> GymTables<W, S, R>,
+        F: Fn() -> GymTables<W, S, R, G>,
         W: WorkoutTable<<C::Store as Store>::ProductStorage>
             + WorkoutTable<<C::Store as Store>::Read>,
         S: SetTable<<C::Store as Store>::ProductStorage> + SetTable<<C::Store as Store>::Read>,
         R: ReceiptTable<<C::Store as Store>::ProductStorage>,
+        G: LogShareTable<<C::Store as Store>::ProductStorage>,
     {
         println!(
             "seeds {}..{}, {} writes each",
@@ -116,7 +118,7 @@ impl Histories {
     }
 
     // One history up to its first answer the reference did not give, then its state and its log.
-    async fn replay_one<C, W, S, R, F>(
+    async fn replay_one<C, W, S, R, G, F>(
         history: &Vector,
         stores: &C,
         tables: &F,
@@ -124,11 +126,12 @@ impl Histories {
     ) -> (usize, Option<String>)
     where
         C: CorpusStore<GymSection>,
-        F: Fn() -> GymTables<W, S, R>,
+        F: Fn() -> GymTables<W, S, R, G>,
         W: WorkoutTable<<C::Store as Store>::ProductStorage>
             + WorkoutTable<<C::Store as Store>::Read>,
         S: SetTable<<C::Store as Store>::ProductStorage> + SetTable<<C::Store as Store>::Read>,
         R: ReceiptTable<<C::Store as Store>::ProductStorage>,
+        G: LogShareTable<<C::Store as Store>::ProductStorage>,
     {
         let name = history.name().as_str();
         let state = history.input().get("state").unwrap();
@@ -208,7 +211,7 @@ impl Histories {
 async fn histories_are_admitted_as_the_reference_admits_them() {
     let histories = Histories::new(1, 200, 100).asked();
 
-    let tables = || GymTables::new(MemoryTables, MemoryTables, MemoryTables);
+    let tables = || GymTables::new(MemoryTables, MemoryTables, MemoryTables, MemoryTables);
     let differed = histories.replay(&InMemory, tables, (MemoryTables, MemoryTables)).await;
 
     let expected = Differed {

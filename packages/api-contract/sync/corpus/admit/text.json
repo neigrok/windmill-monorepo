@@ -413,7 +413,8 @@
               "id": "oak",
               "field": "memo",
               "rev": 1,
-              "text": "red blue"
+              "text": "red blue",
+              "archivedAt": 1000000
             }
           ]
         }
@@ -518,7 +519,8 @@
               "id": "oak",
               "field": "memo",
               "rev": 2,
-              "text": "red blue"
+              "text": "red blue",
+              "archivedAt": 2000
             }
           ]
         }
@@ -648,7 +650,8 @@
               "id": "oak",
               "field": "memo",
               "rev": 4,
-              "text": "red green blue"
+              "text": "red green blue",
+              "archivedAt": 1000000
             }
           ]
         }
@@ -753,7 +756,8 @@
               "id": "oak",
               "field": "memo",
               "rev": 2,
-              "text": "red blue"
+              "text": "red blue",
+              "archivedAt": 2000
             }
           ]
         }
@@ -883,7 +887,8 @@
               "id": "oak",
               "field": "memo",
               "rev": 2,
-              "text": "red blue"
+              "text": "red blue",
+              "archivedAt": 2000
             }
           ]
         }
@@ -1533,7 +1538,8 @@
               "id": "oak",
               "field": "memo",
               "rev": 3,
-              "text": "red green blue"
+              "text": "red green blue",
+              "archivedAt": 1000000
             }
           ]
         }
@@ -1757,7 +1763,8 @@
               "id": "oak",
               "field": "memo",
               "rev": 3,
-              "text": "red green blue"
+              "text": "red green blue",
+              "archivedAt": 1000000
             }
           ]
         }
@@ -1981,7 +1988,8 @@
               "id": "oak",
               "field": "memo",
               "rev": 3,
-              "text": "red green\n\ngold blue"
+              "text": "red green\n\ngold blue",
+              "archivedAt": 1000000
             }
           ]
         }
@@ -2086,7 +2094,8 @@
               "id": "oak",
               "field": "memo",
               "rev": 2,
-              "text": "red green blue"
+              "text": "red green blue",
+              "archivedAt": 2000
             }
           ]
         }
@@ -2216,7 +2225,8 @@
               "id": "oak",
               "field": "memo",
               "rev": 3,
-              "text": "red green\n\ngold blue"
+              "text": "red green\n\ngold blue",
+              "archivedAt": 1000000
             }
           ]
         }
@@ -2437,7 +2447,7 @@
     }
   },
   {
-    "name": "an empty base with mine extending the head takes mine",
+    "name": "an empty base with mine going on from the head takes mine",
     "input": {
       "state": {
         "epoch": "ep-1",
@@ -2653,7 +2663,8 @@
               "id": "oak",
               "field": "memo",
               "rev": 1,
-              "text": "red blue"
+              "text": "red blue",
+              "archivedAt": 1000000
             }
           ]
         }
@@ -2661,7 +2672,7 @@
     }
   },
   {
-    "name": "an empty base with the head extending mine keeps the head",
+    "name": "an empty base with the head going on from mine keeps the head",
     "input": {
       "state": {
         "epoch": "ep-1",
@@ -2874,7 +2885,7 @@
     }
   },
   {
-    "name": "an empty base extending neither side merges from empty",
+    "name": "an empty base with neither going on from the other holds both",
     "input": {
       "state": {
         "epoch": "ep-1",
@@ -3090,7 +3101,8 @@
               "id": "oak",
               "field": "memo",
               "rev": 1,
-              "text": "red blue"
+              "text": "red blue",
+              "archivedAt": 1000000
             }
           ]
         }
@@ -3121,7 +3133,7 @@
             "state": "alive",
             "seq": 3,
             "counters": {},
-            "digest": "b89ee0e31d1d93d46ab5a7457974f117ed5308e13a5548a065a8c05522077af0",
+            "digest": "844bdafd8db8c62b663f9246516fdf1af86288188a6220fdb790d3037554b3f7",
             "governedBy": "tree:b_00000001"
           },
           "acct:A/probe": {
@@ -3149,7 +3161,7 @@
               "id": "oak",
               "x": {
                 "memo": {
-                  "text": "aaaaaaaaaa bbbbbbbbbb",
+                  "text": "red aaaaaaaaaaaaaaaaaaaa",
                   "rev": 3,
                   "merged": false
                 }
@@ -3203,9 +3215,9 @@
             "id": "oak",
             "x": {
               "memo": {
-                "text": "cccccccccc dddddddddd",
+                "text": "bbbbbbbbbbbbbbbbbbbb red",
                 "base": {
-                  "text": "aaaaaaaaaa"
+                  "text": "red"
                 }
               }
             }
@@ -3240,7 +3252,7 @@
             "state": "alive",
             "seq": 3,
             "counters": {},
-            "digest": "b89ee0e31d1d93d46ab5a7457974f117ed5308e13a5548a065a8c05522077af0",
+            "digest": "844bdafd8db8c62b663f9246516fdf1af86288188a6220fdb790d3037554b3f7",
             "governedBy": "tree:b_00000001"
           },
           "acct:A/probe": {
@@ -3268,7 +3280,7 @@
               "id": "oak",
               "x": {
                 "memo": {
-                  "text": "aaaaaaaaaa bbbbbbbbbb",
+                  "text": "red aaaaaaaaaaaaaaaaaaaa",
                   "rev": 3,
                   "merged": false
                 }
@@ -3720,7 +3732,8 @@
               "id": "oak",
               "field": "memo",
               "rev": 1,
-              "text": "red"
+              "text": "red",
+              "archivedAt": 1000000
             }
           ]
         }
@@ -3825,7 +3838,8 @@
               "id": "oak",
               "field": "memo",
               "rev": 2,
-              "text": "red"
+              "text": "red",
+              "archivedAt": 2000
             }
           ]
         }
@@ -3959,7 +3973,8 @@
               "id": "oak",
               "field": "memo",
               "rev": 2,
-              "text": "red"
+              "text": "red",
+              "archivedAt": 2000
             }
           ]
         }
@@ -5285,7 +5300,8 @@
               "id": "oak",
               "field": "memo",
               "rev": 3,
-              "text": "red blue"
+              "text": "red blue",
+              "archivedAt": 1000000
             }
           ]
         }
@@ -5513,7 +5529,7 @@
     }
   },
   {
-    "name": "a replacement archives the head it replaces with the metadata its binding gives",
+    "name": "a replacement archives the head it replaces",
     "input": {
       "state": {
         "epoch": "ep-1",
@@ -5610,264 +5626,8 @@
               "id": "oak",
               "field": "memo",
               "rev": 2,
-              "text": "red"
-            }
-          ]
-        }
-      },
-      "origin": {
-        "kind": "server",
-        "account": "A"
-      },
-      "intent": {
-        "scope": "self/probe",
-        "cmd": {
-          "name": "probe.tick",
-          "args": {}
-        }
-      },
-      "serverNow": 1000000,
-      "effectPlan": {
-        "declared": [
-          "acct:A/overlay/b_00000001"
-        ],
-        "command": {
-          "acct:A/overlay/b_00000001": [
-            {
-              "t": "mark",
-              "id": "oak",
-              "x": {
-                "memo": {
-                  "text": "gold",
-                  "replace": true,
-                  "archive": {
-                    "archivedAt": 5000,
-                    "documentStamp": {
-                      "ms": 4000,
-                      "counter": 0,
-                      "actor": "r_a"
-                    }
-                  }
-                }
-              }
-            }
-          ]
-        }
-      }
-    },
-    "expect": {
-      "result": {
-        "s": "ok",
-        "seq": 1,
-        "write": []
-      },
-      "state": {
-        "epoch": "ep-1",
-        "clock": {
-          "ms": 0,
-          "counter": 0
-        },
-        "accounts": {
-          "A": {
-            "name": "Ann"
-          },
-          "B": {
-            "name": "Bob"
-          }
-        },
-        "scopes": {
-          "acct:A/overlay/b_00000001": {
-            "kind": "overlay",
-            "owner": "A",
-            "state": "alive",
-            "seq": 4,
-            "counters": {},
-            "digest": "e54c0d0e8b98143627ffba987048aa8af5f74f718ba7dac564dc677f0ad2275b",
-            "governedBy": "tree:b_00000001"
-          },
-          "acct:A/probe": {
-            "kind": "product",
-            "owner": "A",
-            "state": "alive",
-            "seq": 1,
-            "counters": {},
-            "digest": "ebc41c27fd23cc61823a43f3362722bf92a6ffea3191e96d1f20cf4b42c3e9e8"
-          },
-          "tree:b_00000001": {
-            "kind": "tree",
-            "owner": "A",
-            "state": "alive",
-            "seq": 1,
-            "counters": {},
-            "digest": "34cfa50c64a4ac819036783f44030d4905a8d034c662757d08ef0a00e7eb3d1a",
-            "governedBy": "acct:A/probe#board#b_00000001"
-          }
-        },
-        "rows": {
-          "acct:A/overlay/b_00000001": [
-            {
-              "t": "mark",
-              "id": "oak",
-              "x": {
-                "memo": {
-                  "text": "gold",
-                  "rev": 4,
-                  "merged": false
-                }
-              },
-              "seq": 4,
-              "rc": 3000,
-              "ru": 1000000
-            }
-          ],
-          "acct:A/probe": [
-            {
-              "t": "board",
-              "id": "b_00000001",
-              "life": [
-                "alive",
-                "2000:0:r_aaaaaaaaaaaa"
-              ],
-              "born": "2000:0:r_aaaaaaaaaaaa",
-              "seq": 1,
-              "rc": 1000,
-              "ru": 1000
-            }
-          ],
-          "tree:b_00000001": [
-            {
-              "t": "tag",
-              "id": "oak",
-              "life": [
-                "alive",
-                "2100:0:r_aaaaaaaaaaaa"
-              ],
-              "born": "2100:0:r_aaaaaaaaaaaa",
-              "seq": 1,
-              "rc": 1000,
-              "ru": 1000
-            }
-          ]
-        },
-        "revisions": {
-          "acct:A/overlay/b_00000001": [
-            {
-              "archivedAt": 5000,
-              "documentStamp": {
-                "ms": 4000,
-                "counter": 0,
-                "actor": "r_a"
-              },
-              "t": "mark",
-              "id": "oak",
-              "field": "memo",
-              "rev": 3,
-              "text": "red blue"
-            }
-          ]
-        }
-      }
-    }
-  },
-  {
-    "name": "a replacement archives an empty head unless it passes empty heads over",
-    "input": {
-      "state": {
-        "epoch": "ep-1",
-        "clock": {
-          "ms": 0,
-          "counter": 0
-        },
-        "accounts": {
-          "A": {
-            "name": "Ann"
-          },
-          "B": {
-            "name": "Bob"
-          }
-        },
-        "scopes": {
-          "acct:A/overlay/b_00000001": {
-            "kind": "overlay",
-            "owner": "A",
-            "state": "alive",
-            "seq": 3,
-            "counters": {},
-            "digest": "e63552b0075605deba4481769648bfb785bd46fc63d339695e482e078131daec",
-            "governedBy": "tree:b_00000001"
-          },
-          "acct:A/probe": {
-            "kind": "product",
-            "owner": "A",
-            "state": "alive",
-            "seq": 1,
-            "counters": {},
-            "digest": "ebc41c27fd23cc61823a43f3362722bf92a6ffea3191e96d1f20cf4b42c3e9e8"
-          },
-          "tree:b_00000001": {
-            "kind": "tree",
-            "owner": "A",
-            "state": "alive",
-            "seq": 1,
-            "counters": {},
-            "digest": "34cfa50c64a4ac819036783f44030d4905a8d034c662757d08ef0a00e7eb3d1a",
-            "governedBy": "acct:A/probe#board#b_00000001"
-          }
-        },
-        "rows": {
-          "acct:A/overlay/b_00000001": [
-            {
-              "t": "mark",
-              "id": "oak",
-              "x": {
-                "memo": {
-                  "text": "",
-                  "rev": 3,
-                  "merged": false
-                }
-              },
-              "seq": 3,
-              "rc": 3000,
-              "ru": 3000
-            }
-          ],
-          "acct:A/probe": [
-            {
-              "t": "board",
-              "id": "b_00000001",
-              "life": [
-                "alive",
-                "2000:0:r_aaaaaaaaaaaa"
-              ],
-              "born": "2000:0:r_aaaaaaaaaaaa",
-              "seq": 1,
-              "rc": 1000,
-              "ru": 1000
-            }
-          ],
-          "tree:b_00000001": [
-            {
-              "t": "tag",
-              "id": "oak",
-              "life": [
-                "alive",
-                "2100:0:r_aaaaaaaaaaaa"
-              ],
-              "born": "2100:0:r_aaaaaaaaaaaa",
-              "seq": 1,
-              "rc": 1000,
-              "ru": 1000
-            }
-          ]
-        },
-        "revisions": {
-          "acct:A/overlay/b_00000001": [
-            {
-              "t": "mark",
-              "id": "oak",
-              "field": "memo",
-              "rev": 2,
-              "text": "red"
+              "text": "red",
+              "archivedAt": 2000
             }
           ]
         }
@@ -6005,7 +5765,8 @@
               "id": "oak",
               "field": "memo",
               "rev": 3,
-              "text": ""
+              "text": "red blue",
+              "archivedAt": 1000000
             }
           ]
         }
@@ -6013,7 +5774,7 @@
     }
   },
   {
-    "name": "a replacement that passes empty heads over keeps no revision of one",
+    "name": "a replacement archives an empty head",
     "input": {
       "state": {
         "epoch": "ep-1",
@@ -6110,7 +5871,8 @@
               "id": "oak",
               "field": "memo",
               "rev": 2,
-              "text": "red"
+              "text": "red",
+              "archivedAt": 2000
             }
           ]
         }
@@ -6139,16 +5901,7 @@
               "x": {
                 "memo": {
                   "text": "gold",
-                  "replace": true,
-                  "archiveNonempty": true,
-                  "archive": {
-                    "archivedAt": 5000,
-                    "documentStamp": {
-                      "ms": 4000,
-                      "counter": 0,
-                      "actor": "r_a"
-                    }
-                  }
+                  "replace": true
                 }
               }
             }
@@ -6253,269 +6006,12 @@
         "revisions": {
           "acct:A/overlay/b_00000001": [
             {
-              "t": "mark",
-              "id": "oak",
-              "field": "memo",
-              "rev": 2,
-              "text": "red"
-            }
-          ]
-        }
-      }
-    }
-  },
-  {
-    "name": "a replacement that passes empty heads over archives a nonempty one",
-    "input": {
-      "state": {
-        "epoch": "ep-1",
-        "clock": {
-          "ms": 0,
-          "counter": 0
-        },
-        "accounts": {
-          "A": {
-            "name": "Ann"
-          },
-          "B": {
-            "name": "Bob"
-          }
-        },
-        "scopes": {
-          "acct:A/overlay/b_00000001": {
-            "kind": "overlay",
-            "owner": "A",
-            "state": "alive",
-            "seq": 3,
-            "counters": {},
-            "digest": "6c1f75b78450c2bf8bdac15e8be49f5c48b88719a2afc0100690cc69e2910da0",
-            "governedBy": "tree:b_00000001"
-          },
-          "acct:A/probe": {
-            "kind": "product",
-            "owner": "A",
-            "state": "alive",
-            "seq": 1,
-            "counters": {},
-            "digest": "ebc41c27fd23cc61823a43f3362722bf92a6ffea3191e96d1f20cf4b42c3e9e8"
-          },
-          "tree:b_00000001": {
-            "kind": "tree",
-            "owner": "A",
-            "state": "alive",
-            "seq": 1,
-            "counters": {},
-            "digest": "34cfa50c64a4ac819036783f44030d4905a8d034c662757d08ef0a00e7eb3d1a",
-            "governedBy": "acct:A/probe#board#b_00000001"
-          }
-        },
-        "rows": {
-          "acct:A/overlay/b_00000001": [
-            {
-              "t": "mark",
-              "id": "oak",
-              "x": {
-                "memo": {
-                  "text": "red blue",
-                  "rev": 3,
-                  "merged": false
-                }
-              },
-              "seq": 3,
-              "rc": 3000,
-              "ru": 3000
-            }
-          ],
-          "acct:A/probe": [
-            {
-              "t": "board",
-              "id": "b_00000001",
-              "life": [
-                "alive",
-                "2000:0:r_aaaaaaaaaaaa"
-              ],
-              "born": "2000:0:r_aaaaaaaaaaaa",
-              "seq": 1,
-              "rc": 1000,
-              "ru": 1000
-            }
-          ],
-          "tree:b_00000001": [
-            {
-              "t": "tag",
-              "id": "oak",
-              "life": [
-                "alive",
-                "2100:0:r_aaaaaaaaaaaa"
-              ],
-              "born": "2100:0:r_aaaaaaaaaaaa",
-              "seq": 1,
-              "rc": 1000,
-              "ru": 1000
-            }
-          ]
-        },
-        "revisions": {
-          "acct:A/overlay/b_00000001": [
-            {
-              "t": "mark",
-              "id": "oak",
-              "field": "memo",
-              "rev": 2,
-              "text": "red"
-            }
-          ]
-        }
-      },
-      "origin": {
-        "kind": "server",
-        "account": "A"
-      },
-      "intent": {
-        "scope": "self/probe",
-        "cmd": {
-          "name": "probe.tick",
-          "args": {}
-        }
-      },
-      "serverNow": 1000000,
-      "effectPlan": {
-        "declared": [
-          "acct:A/overlay/b_00000001"
-        ],
-        "command": {
-          "acct:A/overlay/b_00000001": [
-            {
-              "t": "mark",
-              "id": "oak",
-              "x": {
-                "memo": {
-                  "text": "gold",
-                  "replace": true,
-                  "archiveNonempty": true,
-                  "archive": {
-                    "archivedAt": 5000,
-                    "documentStamp": {
-                      "ms": 4000,
-                      "counter": 0,
-                      "actor": "r_a"
-                    }
-                  }
-                }
-              }
-            }
-          ]
-        }
-      }
-    },
-    "expect": {
-      "result": {
-        "s": "ok",
-        "seq": 1,
-        "write": []
-      },
-      "state": {
-        "epoch": "ep-1",
-        "clock": {
-          "ms": 0,
-          "counter": 0
-        },
-        "accounts": {
-          "A": {
-            "name": "Ann"
-          },
-          "B": {
-            "name": "Bob"
-          }
-        },
-        "scopes": {
-          "acct:A/overlay/b_00000001": {
-            "kind": "overlay",
-            "owner": "A",
-            "state": "alive",
-            "seq": 4,
-            "counters": {},
-            "digest": "e54c0d0e8b98143627ffba987048aa8af5f74f718ba7dac564dc677f0ad2275b",
-            "governedBy": "tree:b_00000001"
-          },
-          "acct:A/probe": {
-            "kind": "product",
-            "owner": "A",
-            "state": "alive",
-            "seq": 1,
-            "counters": {},
-            "digest": "ebc41c27fd23cc61823a43f3362722bf92a6ffea3191e96d1f20cf4b42c3e9e8"
-          },
-          "tree:b_00000001": {
-            "kind": "tree",
-            "owner": "A",
-            "state": "alive",
-            "seq": 1,
-            "counters": {},
-            "digest": "34cfa50c64a4ac819036783f44030d4905a8d034c662757d08ef0a00e7eb3d1a",
-            "governedBy": "acct:A/probe#board#b_00000001"
-          }
-        },
-        "rows": {
-          "acct:A/overlay/b_00000001": [
-            {
-              "t": "mark",
-              "id": "oak",
-              "x": {
-                "memo": {
-                  "text": "gold",
-                  "rev": 4,
-                  "merged": false
-                }
-              },
-              "seq": 4,
-              "rc": 3000,
-              "ru": 1000000
-            }
-          ],
-          "acct:A/probe": [
-            {
-              "t": "board",
-              "id": "b_00000001",
-              "life": [
-                "alive",
-                "2000:0:r_aaaaaaaaaaaa"
-              ],
-              "born": "2000:0:r_aaaaaaaaaaaa",
-              "seq": 1,
-              "rc": 1000,
-              "ru": 1000
-            }
-          ],
-          "tree:b_00000001": [
-            {
-              "t": "tag",
-              "id": "oak",
-              "life": [
-                "alive",
-                "2100:0:r_aaaaaaaaaaaa"
-              ],
-              "born": "2100:0:r_aaaaaaaaaaaa",
-              "seq": 1,
-              "rc": 1000,
-              "ru": 1000
-            }
-          ]
-        },
-        "revisions": {
-          "acct:A/overlay/b_00000001": [
-            {
-              "archivedAt": 5000,
-              "documentStamp": {
-                "ms": 4000,
-                "counter": 0,
-                "actor": "r_a"
-              },
               "t": "mark",
               "id": "oak",
               "field": "memo",
               "rev": 3,
-              "text": "red blue"
+              "text": "",
+              "archivedAt": 1000000
             }
           ]
         }
@@ -6523,7 +6019,7 @@
     }
   },
   {
-    "name": "a text one command replaces twice archives its committed head alone, as the first replacement gives it",
+    "name": "a text one command replaces twice archives its committed head alone",
     "input": {
       "state": {
         "epoch": "ep-1",
@@ -6620,7 +6116,8 @@
               "id": "oak",
               "field": "memo",
               "rev": 2,
-              "text": "red"
+              "text": "red",
+              "archivedAt": 2000
             }
           ]
         }
@@ -6649,15 +6146,7 @@
               "x": {
                 "memo": {
                   "text": "gold",
-                  "replace": true,
-                  "archive": {
-                    "archivedAt": 5000,
-                    "documentStamp": {
-                      "ms": 4000,
-                      "counter": 0,
-                      "actor": "r_a"
-                    }
-                  }
+                  "replace": true
                 }
               }
             },
@@ -6772,17 +6261,12 @@
         "revisions": {
           "acct:A/overlay/b_00000001": [
             {
-              "archivedAt": 5000,
-              "documentStamp": {
-                "ms": 4000,
-                "counter": 0,
-                "actor": "r_a"
-              },
               "t": "mark",
               "id": "oak",
               "field": "memo",
               "rev": 3,
-              "text": "red blue"
+              "text": "red blue",
+              "archivedAt": 1000000
             }
           ]
         }
@@ -6887,7 +6371,8 @@
               "id": "oak",
               "field": "memo",
               "rev": 2,
-              "text": "red"
+              "text": "red",
+              "archivedAt": 2000
             }
           ]
         }
@@ -7035,7 +6520,8 @@
               "id": "oak",
               "field": "memo",
               "rev": 3,
-              "text": "red blue"
+              "text": "red blue",
+              "archivedAt": 1000000
             }
           ]
         }
@@ -7355,7 +6841,8 @@
               "id": "oak",
               "field": "memo",
               "rev": 2,
-              "text": "red"
+              "text": "red",
+              "archivedAt": 2000
             }
           ]
         }
@@ -7384,15 +6871,7 @@
               "x": {
                 "memo": {
                   "text": "red blue",
-                  "replace": true,
-                  "archive": {
-                    "archivedAt": 5000,
-                    "documentStamp": {
-                      "ms": 4000,
-                      "counter": 0,
-                      "actor": "r_a"
-                    }
-                  }
+                  "replace": true
                 }
               }
             }
@@ -7501,7 +6980,8 @@
               "id": "oak",
               "field": "memo",
               "rev": 2,
-              "text": "red"
+              "text": "red",
+              "archivedAt": 2000
             }
           ]
         }
@@ -7606,7 +7086,8 @@
               "id": "oak",
               "field": "memo",
               "rev": 2,
-              "text": "red"
+              "text": "red",
+              "archivedAt": 2000
             }
           ]
         }
@@ -7635,15 +7116,7 @@
               "x": {
                 "memo": {
                   "text": "red blue",
-                  "replace": true,
-                  "archive": {
-                    "archivedAt": 5000,
-                    "documentStamp": {
-                      "ms": 4000,
-                      "counter": 0,
-                      "actor": "r_a"
-                    }
-                  }
+                  "replace": true
                 }
               },
               "f": {
@@ -7760,17 +7233,2872 @@
         "revisions": {
           "acct:A/overlay/b_00000001": [
             {
-              "archivedAt": 5000,
-              "documentStamp": {
-                "ms": 4000,
-                "counter": 0,
-                "actor": "r_a"
-              },
               "t": "mark",
               "id": "oak",
               "field": "memo",
               "rev": 3,
-              "text": "red blue"
+              "text": "red blue",
+              "archivedAt": 1000000
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a blank text forgets its field's older versions, the head it replaces among them",
+    "input": {
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 0,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/overlay/b_00000001": {
+            "kind": "overlay",
+            "owner": "A",
+            "state": "alive",
+            "seq": 3,
+            "counters": {},
+            "digest": "cbc8b339c1f8628c4917bcfb357444fad8f2887663980ac4903f109c8fd28b18",
+            "governedBy": "tree:b_00000001"
+          },
+          "acct:A/probe": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "ebc41c27fd23cc61823a43f3362722bf92a6ffea3191e96d1f20cf4b42c3e9e8"
+          },
+          "tree:b_00000001": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "34cfa50c64a4ac819036783f44030d4905a8d034c662757d08ef0a00e7eb3d1a",
+            "governedBy": "acct:A/probe#board#b_00000001"
+          }
+        },
+        "rows": {
+          "acct:A/overlay/b_00000001": [
+            {
+              "t": "mark",
+              "id": "oak",
+              "x": {
+                "diary": {
+                  "text": "Had tea. Read.",
+                  "rev": 3,
+                  "merged": false
+                },
+                "memo": {
+                  "text": "red",
+                  "rev": 1,
+                  "merged": false
+                }
+              },
+              "seq": 3,
+              "rc": 3000,
+              "ru": 3000
+            }
+          ],
+          "acct:A/probe": [
+            {
+              "t": "board",
+              "id": "b_00000001",
+              "life": [
+                "alive",
+                "2000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2000:0:r_aaaaaaaaaaaa",
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ],
+          "tree:b_00000001": [
+            {
+              "t": "tag",
+              "id": "oak",
+              "life": [
+                "alive",
+                "2100:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2100:0:r_aaaaaaaaaaaa",
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ]
+        },
+        "revisions": {
+          "acct:A/overlay/b_00000001": [
+            {
+              "t": "mark",
+              "id": "elm",
+              "field": "diary",
+              "rev": 2,
+              "text": "Had tea.",
+              "archivedAt": 2000
+            },
+            {
+              "t": "mark",
+              "id": "oak",
+              "field": "diary",
+              "rev": 2,
+              "text": "Had tea.",
+              "archivedAt": 2000
+            }
+          ]
+        }
+      },
+      "origin": {
+        "kind": "replica",
+        "account": "A",
+        "replica": "rp_0000000000000000000000000000000a",
+        "n": 1
+      },
+      "intent": {
+        "scope": "self/overlay/b_00000001",
+        "d": [
+          {
+            "t": "mark",
+            "id": "oak",
+            "x": {
+              "diary": {
+                "text": "",
+                "base": {
+                  "rev": 3
+                }
+              }
+            }
+          }
+        ]
+      },
+      "serverNow": 1000000
+    },
+    "expect": {
+      "result": {
+        "s": "ok",
+        "seq": 4
+      },
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 0,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/overlay/b_00000001": {
+            "kind": "overlay",
+            "owner": "A",
+            "state": "alive",
+            "seq": 4,
+            "counters": {},
+            "digest": "c12037d186d2bc2d7cf9c0119ff6666d1a3eb00cc8c8e1179d75702aa20c51cc",
+            "governedBy": "tree:b_00000001"
+          },
+          "acct:A/probe": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "ebc41c27fd23cc61823a43f3362722bf92a6ffea3191e96d1f20cf4b42c3e9e8"
+          },
+          "tree:b_00000001": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "34cfa50c64a4ac819036783f44030d4905a8d034c662757d08ef0a00e7eb3d1a",
+            "governedBy": "acct:A/probe#board#b_00000001"
+          }
+        },
+        "rows": {
+          "acct:A/overlay/b_00000001": [
+            {
+              "t": "mark",
+              "id": "oak",
+              "x": {
+                "diary": {
+                  "text": "",
+                  "rev": 4,
+                  "merged": false
+                },
+                "memo": {
+                  "text": "red",
+                  "rev": 1,
+                  "merged": false
+                }
+              },
+              "seq": 4,
+              "rc": 3000,
+              "ru": 1000000
+            }
+          ],
+          "acct:A/probe": [
+            {
+              "t": "board",
+              "id": "b_00000001",
+              "life": [
+                "alive",
+                "2000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2000:0:r_aaaaaaaaaaaa",
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ],
+          "tree:b_00000001": [
+            {
+              "t": "tag",
+              "id": "oak",
+              "life": [
+                "alive",
+                "2100:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2100:0:r_aaaaaaaaaaaa",
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ]
+        },
+        "revisions": {
+          "acct:A/overlay/b_00000001": [
+            {
+              "t": "mark",
+              "id": "elm",
+              "field": "diary",
+              "rev": 2,
+              "text": "Had tea.",
+              "archivedAt": 2000
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "whitespace alone is blank",
+    "input": {
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 0,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/overlay/b_00000001": {
+            "kind": "overlay",
+            "owner": "A",
+            "state": "alive",
+            "seq": 3,
+            "counters": {},
+            "digest": "cbc8b339c1f8628c4917bcfb357444fad8f2887663980ac4903f109c8fd28b18",
+            "governedBy": "tree:b_00000001"
+          },
+          "acct:A/probe": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "ebc41c27fd23cc61823a43f3362722bf92a6ffea3191e96d1f20cf4b42c3e9e8"
+          },
+          "tree:b_00000001": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "34cfa50c64a4ac819036783f44030d4905a8d034c662757d08ef0a00e7eb3d1a",
+            "governedBy": "acct:A/probe#board#b_00000001"
+          }
+        },
+        "rows": {
+          "acct:A/overlay/b_00000001": [
+            {
+              "t": "mark",
+              "id": "oak",
+              "x": {
+                "diary": {
+                  "text": "Had tea. Read.",
+                  "rev": 3,
+                  "merged": false
+                },
+                "memo": {
+                  "text": "red",
+                  "rev": 1,
+                  "merged": false
+                }
+              },
+              "seq": 3,
+              "rc": 3000,
+              "ru": 3000
+            }
+          ],
+          "acct:A/probe": [
+            {
+              "t": "board",
+              "id": "b_00000001",
+              "life": [
+                "alive",
+                "2000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2000:0:r_aaaaaaaaaaaa",
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ],
+          "tree:b_00000001": [
+            {
+              "t": "tag",
+              "id": "oak",
+              "life": [
+                "alive",
+                "2100:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2100:0:r_aaaaaaaaaaaa",
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ]
+        },
+        "revisions": {
+          "acct:A/overlay/b_00000001": [
+            {
+              "t": "mark",
+              "id": "elm",
+              "field": "diary",
+              "rev": 2,
+              "text": "Had tea.",
+              "archivedAt": 2000
+            },
+            {
+              "t": "mark",
+              "id": "oak",
+              "field": "diary",
+              "rev": 2,
+              "text": "Had tea.",
+              "archivedAt": 2000
+            }
+          ]
+        }
+      },
+      "origin": {
+        "kind": "replica",
+        "account": "A",
+        "replica": "rp_0000000000000000000000000000000a",
+        "n": 1
+      },
+      "intent": {
+        "scope": "self/overlay/b_00000001",
+        "d": [
+          {
+            "t": "mark",
+            "id": "oak",
+            "x": {
+              "diary": {
+                "text": " \n",
+                "base": {
+                  "rev": 3
+                }
+              }
+            }
+          }
+        ]
+      },
+      "serverNow": 1000000
+    },
+    "expect": {
+      "result": {
+        "s": "ok",
+        "seq": 4
+      },
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 0,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/overlay/b_00000001": {
+            "kind": "overlay",
+            "owner": "A",
+            "state": "alive",
+            "seq": 4,
+            "counters": {},
+            "digest": "2c07ebc916dfed79cc06046070c93beb9c0d97a0ca7ca0a7ad3be1fc01ecd9fc",
+            "governedBy": "tree:b_00000001"
+          },
+          "acct:A/probe": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "ebc41c27fd23cc61823a43f3362722bf92a6ffea3191e96d1f20cf4b42c3e9e8"
+          },
+          "tree:b_00000001": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "34cfa50c64a4ac819036783f44030d4905a8d034c662757d08ef0a00e7eb3d1a",
+            "governedBy": "acct:A/probe#board#b_00000001"
+          }
+        },
+        "rows": {
+          "acct:A/overlay/b_00000001": [
+            {
+              "t": "mark",
+              "id": "oak",
+              "x": {
+                "diary": {
+                  "text": " \n",
+                  "rev": 4,
+                  "merged": false
+                },
+                "memo": {
+                  "text": "red",
+                  "rev": 1,
+                  "merged": false
+                }
+              },
+              "seq": 4,
+              "rc": 3000,
+              "ru": 1000000
+            }
+          ],
+          "acct:A/probe": [
+            {
+              "t": "board",
+              "id": "b_00000001",
+              "life": [
+                "alive",
+                "2000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2000:0:r_aaaaaaaaaaaa",
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ],
+          "tree:b_00000001": [
+            {
+              "t": "tag",
+              "id": "oak",
+              "life": [
+                "alive",
+                "2100:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2100:0:r_aaaaaaaaaaaa",
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ]
+        },
+        "revisions": {
+          "acct:A/overlay/b_00000001": [
+            {
+              "t": "mark",
+              "id": "elm",
+              "field": "diary",
+              "rev": 2,
+              "text": "Had tea.",
+              "archivedAt": 2000
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "an older edit after the delete leaves only what the delete never saw",
+    "input": {
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 0,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/overlay/b_00000001": {
+            "kind": "overlay",
+            "owner": "A",
+            "state": "alive",
+            "seq": 3,
+            "counters": {},
+            "digest": "ec32c8667c898157d065d217ec177f6b0a975667c057b9cfb6b00b57b6873634",
+            "governedBy": "tree:b_00000001"
+          },
+          "acct:A/probe": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "ebc41c27fd23cc61823a43f3362722bf92a6ffea3191e96d1f20cf4b42c3e9e8"
+          },
+          "tree:b_00000001": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "34cfa50c64a4ac819036783f44030d4905a8d034c662757d08ef0a00e7eb3d1a",
+            "governedBy": "acct:A/probe#board#b_00000001"
+          }
+        },
+        "rows": {
+          "acct:A/overlay/b_00000001": [
+            {
+              "t": "mark",
+              "id": "oak",
+              "x": {
+                "diary": {
+                  "text": "",
+                  "rev": 3,
+                  "merged": false
+                },
+                "memo": {
+                  "text": "red",
+                  "rev": 1,
+                  "merged": false
+                }
+              },
+              "seq": 3,
+              "rc": 3000,
+              "ru": 3000
+            }
+          ],
+          "acct:A/probe": [
+            {
+              "t": "board",
+              "id": "b_00000001",
+              "life": [
+                "alive",
+                "2000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2000:0:r_aaaaaaaaaaaa",
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ],
+          "tree:b_00000001": [
+            {
+              "t": "tag",
+              "id": "oak",
+              "life": [
+                "alive",
+                "2100:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2100:0:r_aaaaaaaaaaaa",
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ]
+        },
+        "revisions": {
+          "acct:A/overlay/b_00000001": [
+            {
+              "t": "mark",
+              "id": "elm",
+              "field": "diary",
+              "rev": 2,
+              "text": "Had tea.",
+              "archivedAt": 2000
+            }
+          ]
+        }
+      },
+      "origin": {
+        "kind": "replica",
+        "account": "A",
+        "replica": "rp_0000000000000000000000000000000a",
+        "n": 1
+      },
+      "intent": {
+        "scope": "self/overlay/b_00000001",
+        "d": [
+          {
+            "t": "mark",
+            "id": "oak",
+            "x": {
+              "diary": {
+                "text": "Had tea. Walked.",
+                "base": {
+                  "text": "Had tea."
+                }
+              }
+            }
+          }
+        ]
+      },
+      "serverNow": 1000000
+    },
+    "expect": {
+      "result": {
+        "s": "ok",
+        "seq": 4
+      },
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 0,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/overlay/b_00000001": {
+            "kind": "overlay",
+            "owner": "A",
+            "state": "alive",
+            "seq": 4,
+            "counters": {},
+            "digest": "e701f844a0eeb1a082a0a869dfb5221550a155fa92914470031721997ba34043",
+            "governedBy": "tree:b_00000001"
+          },
+          "acct:A/probe": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "ebc41c27fd23cc61823a43f3362722bf92a6ffea3191e96d1f20cf4b42c3e9e8"
+          },
+          "tree:b_00000001": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "34cfa50c64a4ac819036783f44030d4905a8d034c662757d08ef0a00e7eb3d1a",
+            "governedBy": "acct:A/probe#board#b_00000001"
+          }
+        },
+        "rows": {
+          "acct:A/overlay/b_00000001": [
+            {
+              "t": "mark",
+              "id": "oak",
+              "x": {
+                "diary": {
+                  "text": "Walked.",
+                  "rev": 4,
+                  "merged": false
+                },
+                "memo": {
+                  "text": "red",
+                  "rev": 1,
+                  "merged": false
+                }
+              },
+              "seq": 4,
+              "rc": 3000,
+              "ru": 1000000
+            }
+          ],
+          "acct:A/probe": [
+            {
+              "t": "board",
+              "id": "b_00000001",
+              "life": [
+                "alive",
+                "2000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2000:0:r_aaaaaaaaaaaa",
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ],
+          "tree:b_00000001": [
+            {
+              "t": "tag",
+              "id": "oak",
+              "life": [
+                "alive",
+                "2100:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2100:0:r_aaaaaaaaaaaa",
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ]
+        },
+        "revisions": {
+          "acct:A/overlay/b_00000001": [
+            {
+              "t": "mark",
+              "id": "elm",
+              "field": "diary",
+              "rev": 2,
+              "text": "Had tea.",
+              "archivedAt": 2000
+            },
+            {
+              "t": "mark",
+              "id": "oak",
+              "field": "diary",
+              "rev": 3,
+              "text": "",
+              "archivedAt": 1000000
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a delete after an edit it never saw leaves only that, and forgets the older versions",
+    "input": {
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 0,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/overlay/b_00000001": {
+            "kind": "overlay",
+            "owner": "A",
+            "state": "alive",
+            "seq": 3,
+            "counters": {},
+            "digest": "a882b2de5c1d0e87d72fab9ca2750a6f8413305788a9233fe5e9de04e93e7e70",
+            "governedBy": "tree:b_00000001"
+          },
+          "acct:A/probe": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "ebc41c27fd23cc61823a43f3362722bf92a6ffea3191e96d1f20cf4b42c3e9e8"
+          },
+          "tree:b_00000001": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "34cfa50c64a4ac819036783f44030d4905a8d034c662757d08ef0a00e7eb3d1a",
+            "governedBy": "acct:A/probe#board#b_00000001"
+          }
+        },
+        "rows": {
+          "acct:A/overlay/b_00000001": [
+            {
+              "t": "mark",
+              "id": "oak",
+              "x": {
+                "diary": {
+                  "text": "Had tea. Walked.",
+                  "rev": 3,
+                  "merged": false
+                },
+                "memo": {
+                  "text": "red",
+                  "rev": 1,
+                  "merged": false
+                }
+              },
+              "seq": 3,
+              "rc": 3000,
+              "ru": 3000
+            }
+          ],
+          "acct:A/probe": [
+            {
+              "t": "board",
+              "id": "b_00000001",
+              "life": [
+                "alive",
+                "2000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2000:0:r_aaaaaaaaaaaa",
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ],
+          "tree:b_00000001": [
+            {
+              "t": "tag",
+              "id": "oak",
+              "life": [
+                "alive",
+                "2100:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2100:0:r_aaaaaaaaaaaa",
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ]
+        },
+        "revisions": {
+          "acct:A/overlay/b_00000001": [
+            {
+              "t": "mark",
+              "id": "elm",
+              "field": "diary",
+              "rev": 2,
+              "text": "Had tea.",
+              "archivedAt": 2000
+            },
+            {
+              "t": "mark",
+              "id": "oak",
+              "field": "diary",
+              "rev": 2,
+              "text": "Had tea.",
+              "archivedAt": 2000
+            }
+          ]
+        }
+      },
+      "origin": {
+        "kind": "replica",
+        "account": "A",
+        "replica": "rp_0000000000000000000000000000000a",
+        "n": 1
+      },
+      "intent": {
+        "scope": "self/overlay/b_00000001",
+        "d": [
+          {
+            "t": "mark",
+            "id": "oak",
+            "x": {
+              "diary": {
+                "text": "",
+                "base": {
+                  "rev": 2
+                }
+              }
+            }
+          }
+        ]
+      },
+      "serverNow": 1000000
+    },
+    "expect": {
+      "result": {
+        "s": "ok",
+        "seq": 4
+      },
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 0,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/overlay/b_00000001": {
+            "kind": "overlay",
+            "owner": "A",
+            "state": "alive",
+            "seq": 4,
+            "counters": {},
+            "digest": "e701f844a0eeb1a082a0a869dfb5221550a155fa92914470031721997ba34043",
+            "governedBy": "tree:b_00000001"
+          },
+          "acct:A/probe": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "ebc41c27fd23cc61823a43f3362722bf92a6ffea3191e96d1f20cf4b42c3e9e8"
+          },
+          "tree:b_00000001": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "34cfa50c64a4ac819036783f44030d4905a8d034c662757d08ef0a00e7eb3d1a",
+            "governedBy": "acct:A/probe#board#b_00000001"
+          }
+        },
+        "rows": {
+          "acct:A/overlay/b_00000001": [
+            {
+              "t": "mark",
+              "id": "oak",
+              "x": {
+                "diary": {
+                  "text": "Walked.",
+                  "rev": 4,
+                  "merged": false
+                },
+                "memo": {
+                  "text": "red",
+                  "rev": 1,
+                  "merged": false
+                }
+              },
+              "seq": 4,
+              "rc": 3000,
+              "ru": 1000000
+            }
+          ],
+          "acct:A/probe": [
+            {
+              "t": "board",
+              "id": "b_00000001",
+              "life": [
+                "alive",
+                "2000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2000:0:r_aaaaaaaaaaaa",
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ],
+          "tree:b_00000001": [
+            {
+              "t": "tag",
+              "id": "oak",
+              "life": [
+                "alive",
+                "2100:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2100:0:r_aaaaaaaaaaaa",
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ]
+        },
+        "revisions": {
+          "acct:A/overlay/b_00000001": [
+            {
+              "t": "mark",
+              "id": "elm",
+              "field": "diary",
+              "rev": 2,
+              "text": "Had tea.",
+              "archivedAt": 2000
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a delete of words that are gone from the head moves no head and forgets the older versions",
+    "input": {
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 0,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/overlay/b_00000001": {
+            "kind": "overlay",
+            "owner": "A",
+            "state": "alive",
+            "seq": 3,
+            "counters": {},
+            "digest": "fd183338e10e043498498f3aaf415a6733ce7c34683b7c0f12d429ad1f9dab34",
+            "governedBy": "tree:b_00000001"
+          },
+          "acct:A/probe": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "ebc41c27fd23cc61823a43f3362722bf92a6ffea3191e96d1f20cf4b42c3e9e8"
+          },
+          "tree:b_00000001": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "34cfa50c64a4ac819036783f44030d4905a8d034c662757d08ef0a00e7eb3d1a",
+            "governedBy": "acct:A/probe#board#b_00000001"
+          }
+        },
+        "rows": {
+          "acct:A/overlay/b_00000001": [
+            {
+              "t": "mark",
+              "id": "oak",
+              "x": {
+                "diary": {
+                  "text": "Lunch.",
+                  "rev": 3,
+                  "merged": false
+                },
+                "memo": {
+                  "text": "red",
+                  "rev": 1,
+                  "merged": false
+                }
+              },
+              "seq": 3,
+              "rc": 3000,
+              "ru": 3000
+            }
+          ],
+          "acct:A/probe": [
+            {
+              "t": "board",
+              "id": "b_00000001",
+              "life": [
+                "alive",
+                "2000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2000:0:r_aaaaaaaaaaaa",
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ],
+          "tree:b_00000001": [
+            {
+              "t": "tag",
+              "id": "oak",
+              "life": [
+                "alive",
+                "2100:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2100:0:r_aaaaaaaaaaaa",
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ]
+        },
+        "revisions": {
+          "acct:A/overlay/b_00000001": [
+            {
+              "t": "mark",
+              "id": "elm",
+              "field": "diary",
+              "rev": 2,
+              "text": "Had tea.",
+              "archivedAt": 2000
+            },
+            {
+              "t": "mark",
+              "id": "oak",
+              "field": "diary",
+              "rev": 2,
+              "text": "Had tea.",
+              "archivedAt": 2000
+            }
+          ]
+        }
+      },
+      "origin": {
+        "kind": "replica",
+        "account": "A",
+        "replica": "rp_0000000000000000000000000000000a",
+        "n": 1
+      },
+      "intent": {
+        "scope": "self/overlay/b_00000001",
+        "d": [
+          {
+            "t": "mark",
+            "id": "oak",
+            "x": {
+              "diary": {
+                "text": "",
+                "base": {
+                  "text": "Had tea."
+                }
+              }
+            }
+          }
+        ]
+      },
+      "serverNow": 1000000
+    },
+    "expect": {
+      "result": {
+        "s": "ok",
+        "seq": 3
+      },
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 0,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/overlay/b_00000001": {
+            "kind": "overlay",
+            "owner": "A",
+            "state": "alive",
+            "seq": 3,
+            "counters": {},
+            "digest": "fd183338e10e043498498f3aaf415a6733ce7c34683b7c0f12d429ad1f9dab34",
+            "governedBy": "tree:b_00000001"
+          },
+          "acct:A/probe": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "ebc41c27fd23cc61823a43f3362722bf92a6ffea3191e96d1f20cf4b42c3e9e8"
+          },
+          "tree:b_00000001": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "34cfa50c64a4ac819036783f44030d4905a8d034c662757d08ef0a00e7eb3d1a",
+            "governedBy": "acct:A/probe#board#b_00000001"
+          }
+        },
+        "rows": {
+          "acct:A/overlay/b_00000001": [
+            {
+              "t": "mark",
+              "id": "oak",
+              "x": {
+                "diary": {
+                  "text": "Lunch.",
+                  "rev": 3,
+                  "merged": false
+                },
+                "memo": {
+                  "text": "red",
+                  "rev": 1,
+                  "merged": false
+                }
+              },
+              "seq": 3,
+              "rc": 3000,
+              "ru": 3000
+            }
+          ],
+          "acct:A/probe": [
+            {
+              "t": "board",
+              "id": "b_00000001",
+              "life": [
+                "alive",
+                "2000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2000:0:r_aaaaaaaaaaaa",
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ],
+          "tree:b_00000001": [
+            {
+              "t": "tag",
+              "id": "oak",
+              "life": [
+                "alive",
+                "2100:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2100:0:r_aaaaaaaaaaaa",
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ]
+        },
+        "revisions": {
+          "acct:A/overlay/b_00000001": [
+            {
+              "t": "mark",
+              "id": "elm",
+              "field": "diary",
+              "rev": 2,
+              "text": "Had tea.",
+              "archivedAt": 2000
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "two edits that leave nothing between them forget the older versions",
+    "input": {
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 0,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/overlay/b_00000001": {
+            "kind": "overlay",
+            "owner": "A",
+            "state": "alive",
+            "seq": 3,
+            "counters": {},
+            "digest": "a3b734956ce261729c425cf418123ab3d88d81f5d6711c259cc3ddf2ba847cad",
+            "governedBy": "tree:b_00000001"
+          },
+          "acct:A/probe": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "ebc41c27fd23cc61823a43f3362722bf92a6ffea3191e96d1f20cf4b42c3e9e8"
+          },
+          "tree:b_00000001": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "34cfa50c64a4ac819036783f44030d4905a8d034c662757d08ef0a00e7eb3d1a",
+            "governedBy": "acct:A/probe#board#b_00000001"
+          }
+        },
+        "rows": {
+          "acct:A/overlay/b_00000001": [
+            {
+              "t": "mark",
+              "id": "oak",
+              "x": {
+                "diary": {
+                  "text": "tea.",
+                  "rev": 3,
+                  "merged": false
+                },
+                "memo": {
+                  "text": "red",
+                  "rev": 1,
+                  "merged": false
+                }
+              },
+              "seq": 3,
+              "rc": 3000,
+              "ru": 3000
+            }
+          ],
+          "acct:A/probe": [
+            {
+              "t": "board",
+              "id": "b_00000001",
+              "life": [
+                "alive",
+                "2000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2000:0:r_aaaaaaaaaaaa",
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ],
+          "tree:b_00000001": [
+            {
+              "t": "tag",
+              "id": "oak",
+              "life": [
+                "alive",
+                "2100:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2100:0:r_aaaaaaaaaaaa",
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ]
+        },
+        "revisions": {
+          "acct:A/overlay/b_00000001": [
+            {
+              "t": "mark",
+              "id": "elm",
+              "field": "diary",
+              "rev": 2,
+              "text": "Had tea.",
+              "archivedAt": 2000
+            },
+            {
+              "t": "mark",
+              "id": "oak",
+              "field": "diary",
+              "rev": 2,
+              "text": "Had tea.",
+              "archivedAt": 2000
+            }
+          ]
+        }
+      },
+      "origin": {
+        "kind": "replica",
+        "account": "A",
+        "replica": "rp_0000000000000000000000000000000a",
+        "n": 1
+      },
+      "intent": {
+        "scope": "self/overlay/b_00000001",
+        "d": [
+          {
+            "t": "mark",
+            "id": "oak",
+            "x": {
+              "diary": {
+                "text": "Had",
+                "base": {
+                  "rev": 2
+                }
+              }
+            }
+          }
+        ]
+      },
+      "serverNow": 1000000
+    },
+    "expect": {
+      "result": {
+        "s": "ok",
+        "seq": 4
+      },
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 0,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/overlay/b_00000001": {
+            "kind": "overlay",
+            "owner": "A",
+            "state": "alive",
+            "seq": 4,
+            "counters": {},
+            "digest": "c12037d186d2bc2d7cf9c0119ff6666d1a3eb00cc8c8e1179d75702aa20c51cc",
+            "governedBy": "tree:b_00000001"
+          },
+          "acct:A/probe": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "ebc41c27fd23cc61823a43f3362722bf92a6ffea3191e96d1f20cf4b42c3e9e8"
+          },
+          "tree:b_00000001": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "34cfa50c64a4ac819036783f44030d4905a8d034c662757d08ef0a00e7eb3d1a",
+            "governedBy": "acct:A/probe#board#b_00000001"
+          }
+        },
+        "rows": {
+          "acct:A/overlay/b_00000001": [
+            {
+              "t": "mark",
+              "id": "oak",
+              "x": {
+                "diary": {
+                  "text": "",
+                  "rev": 4,
+                  "merged": false
+                },
+                "memo": {
+                  "text": "red",
+                  "rev": 1,
+                  "merged": false
+                }
+              },
+              "seq": 4,
+              "rc": 3000,
+              "ru": 1000000
+            }
+          ],
+          "acct:A/probe": [
+            {
+              "t": "board",
+              "id": "b_00000001",
+              "life": [
+                "alive",
+                "2000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2000:0:r_aaaaaaaaaaaa",
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ],
+          "tree:b_00000001": [
+            {
+              "t": "tag",
+              "id": "oak",
+              "life": [
+                "alive",
+                "2100:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2100:0:r_aaaaaaaaaaaa",
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ]
+        },
+        "revisions": {
+          "acct:A/overlay/b_00000001": [
+            {
+              "t": "mark",
+              "id": "elm",
+              "field": "diary",
+              "rev": 2,
+              "text": "Had tea.",
+              "archivedAt": 2000
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a blank text of a field that forgets nothing keeps the head it replaces",
+    "input": {
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 0,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/overlay/b_00000001": {
+            "kind": "overlay",
+            "owner": "A",
+            "state": "alive",
+            "seq": 3,
+            "counters": {},
+            "digest": "6c1f75b78450c2bf8bdac15e8be49f5c48b88719a2afc0100690cc69e2910da0",
+            "governedBy": "tree:b_00000001"
+          },
+          "acct:A/probe": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "ebc41c27fd23cc61823a43f3362722bf92a6ffea3191e96d1f20cf4b42c3e9e8"
+          },
+          "tree:b_00000001": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "34cfa50c64a4ac819036783f44030d4905a8d034c662757d08ef0a00e7eb3d1a",
+            "governedBy": "acct:A/probe#board#b_00000001"
+          }
+        },
+        "rows": {
+          "acct:A/overlay/b_00000001": [
+            {
+              "t": "mark",
+              "id": "oak",
+              "x": {
+                "memo": {
+                  "text": "red blue",
+                  "rev": 3,
+                  "merged": false
+                }
+              },
+              "seq": 3,
+              "rc": 3000,
+              "ru": 3000
+            }
+          ],
+          "acct:A/probe": [
+            {
+              "t": "board",
+              "id": "b_00000001",
+              "life": [
+                "alive",
+                "2000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2000:0:r_aaaaaaaaaaaa",
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ],
+          "tree:b_00000001": [
+            {
+              "t": "tag",
+              "id": "oak",
+              "life": [
+                "alive",
+                "2100:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2100:0:r_aaaaaaaaaaaa",
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ]
+        },
+        "revisions": {
+          "acct:A/overlay/b_00000001": [
+            {
+              "t": "mark",
+              "id": "oak",
+              "field": "memo",
+              "rev": 2,
+              "text": "red",
+              "archivedAt": 2000
+            }
+          ]
+        }
+      },
+      "origin": {
+        "kind": "replica",
+        "account": "A",
+        "replica": "rp_0000000000000000000000000000000a",
+        "n": 1
+      },
+      "intent": {
+        "scope": "self/overlay/b_00000001",
+        "d": [
+          {
+            "t": "mark",
+            "id": "oak",
+            "x": {
+              "memo": {
+                "text": "",
+                "base": {
+                  "rev": 3
+                }
+              }
+            }
+          }
+        ]
+      },
+      "serverNow": 1000000
+    },
+    "expect": {
+      "result": {
+        "s": "ok",
+        "seq": 4
+      },
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 0,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/overlay/b_00000001": {
+            "kind": "overlay",
+            "owner": "A",
+            "state": "alive",
+            "seq": 4,
+            "counters": {},
+            "digest": "dc73408d19481a5c378cae60df197af9f3ef7ab67c8951a12119e9c70e3c8043",
+            "governedBy": "tree:b_00000001"
+          },
+          "acct:A/probe": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "ebc41c27fd23cc61823a43f3362722bf92a6ffea3191e96d1f20cf4b42c3e9e8"
+          },
+          "tree:b_00000001": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "34cfa50c64a4ac819036783f44030d4905a8d034c662757d08ef0a00e7eb3d1a",
+            "governedBy": "acct:A/probe#board#b_00000001"
+          }
+        },
+        "rows": {
+          "acct:A/overlay/b_00000001": [
+            {
+              "t": "mark",
+              "id": "oak",
+              "x": {
+                "memo": {
+                  "text": "",
+                  "rev": 4,
+                  "merged": false
+                }
+              },
+              "seq": 4,
+              "rc": 3000,
+              "ru": 1000000
+            }
+          ],
+          "acct:A/probe": [
+            {
+              "t": "board",
+              "id": "b_00000001",
+              "life": [
+                "alive",
+                "2000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2000:0:r_aaaaaaaaaaaa",
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ],
+          "tree:b_00000001": [
+            {
+              "t": "tag",
+              "id": "oak",
+              "life": [
+                "alive",
+                "2100:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2100:0:r_aaaaaaaaaaaa",
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ]
+        },
+        "revisions": {
+          "acct:A/overlay/b_00000001": [
+            {
+              "t": "mark",
+              "id": "oak",
+              "field": "memo",
+              "rev": 3,
+              "text": "red blue",
+              "archivedAt": 1000000
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a replacement by a blank text forgets the older versions",
+    "input": {
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 0,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/overlay/b_00000001": {
+            "kind": "overlay",
+            "owner": "A",
+            "state": "alive",
+            "seq": 3,
+            "counters": {},
+            "digest": "cbc8b339c1f8628c4917bcfb357444fad8f2887663980ac4903f109c8fd28b18",
+            "governedBy": "tree:b_00000001"
+          },
+          "acct:A/probe": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "ebc41c27fd23cc61823a43f3362722bf92a6ffea3191e96d1f20cf4b42c3e9e8"
+          },
+          "tree:b_00000001": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "34cfa50c64a4ac819036783f44030d4905a8d034c662757d08ef0a00e7eb3d1a",
+            "governedBy": "acct:A/probe#board#b_00000001"
+          }
+        },
+        "rows": {
+          "acct:A/overlay/b_00000001": [
+            {
+              "t": "mark",
+              "id": "oak",
+              "x": {
+                "diary": {
+                  "text": "Had tea. Read.",
+                  "rev": 3,
+                  "merged": false
+                },
+                "memo": {
+                  "text": "red",
+                  "rev": 1,
+                  "merged": false
+                }
+              },
+              "seq": 3,
+              "rc": 3000,
+              "ru": 3000
+            }
+          ],
+          "acct:A/probe": [
+            {
+              "t": "board",
+              "id": "b_00000001",
+              "life": [
+                "alive",
+                "2000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2000:0:r_aaaaaaaaaaaa",
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ],
+          "tree:b_00000001": [
+            {
+              "t": "tag",
+              "id": "oak",
+              "life": [
+                "alive",
+                "2100:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2100:0:r_aaaaaaaaaaaa",
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ]
+        },
+        "revisions": {
+          "acct:A/overlay/b_00000001": [
+            {
+              "t": "mark",
+              "id": "elm",
+              "field": "diary",
+              "rev": 2,
+              "text": "Had tea.",
+              "archivedAt": 2000
+            },
+            {
+              "t": "mark",
+              "id": "oak",
+              "field": "diary",
+              "rev": 2,
+              "text": "Had tea.",
+              "archivedAt": 2000
+            }
+          ]
+        }
+      },
+      "origin": {
+        "kind": "server",
+        "account": "A"
+      },
+      "intent": {
+        "scope": "self/probe",
+        "cmd": {
+          "name": "probe.tick",
+          "args": {}
+        }
+      },
+      "serverNow": 1000000,
+      "effectPlan": {
+        "declared": [
+          "acct:A/overlay/b_00000001"
+        ],
+        "command": {
+          "acct:A/overlay/b_00000001": [
+            {
+              "t": "mark",
+              "id": "oak",
+              "x": {
+                "diary": {
+                  "text": "",
+                  "replace": true
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "expect": {
+      "result": {
+        "s": "ok",
+        "seq": 1,
+        "write": []
+      },
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 0,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/overlay/b_00000001": {
+            "kind": "overlay",
+            "owner": "A",
+            "state": "alive",
+            "seq": 4,
+            "counters": {},
+            "digest": "c12037d186d2bc2d7cf9c0119ff6666d1a3eb00cc8c8e1179d75702aa20c51cc",
+            "governedBy": "tree:b_00000001"
+          },
+          "acct:A/probe": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "ebc41c27fd23cc61823a43f3362722bf92a6ffea3191e96d1f20cf4b42c3e9e8"
+          },
+          "tree:b_00000001": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "34cfa50c64a4ac819036783f44030d4905a8d034c662757d08ef0a00e7eb3d1a",
+            "governedBy": "acct:A/probe#board#b_00000001"
+          }
+        },
+        "rows": {
+          "acct:A/overlay/b_00000001": [
+            {
+              "t": "mark",
+              "id": "oak",
+              "x": {
+                "diary": {
+                  "text": "",
+                  "rev": 4,
+                  "merged": false
+                },
+                "memo": {
+                  "text": "red",
+                  "rev": 1,
+                  "merged": false
+                }
+              },
+              "seq": 4,
+              "rc": 3000,
+              "ru": 1000000
+            }
+          ],
+          "acct:A/probe": [
+            {
+              "t": "board",
+              "id": "b_00000001",
+              "life": [
+                "alive",
+                "2000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2000:0:r_aaaaaaaaaaaa",
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ],
+          "tree:b_00000001": [
+            {
+              "t": "tag",
+              "id": "oak",
+              "life": [
+                "alive",
+                "2100:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2100:0:r_aaaaaaaaaaaa",
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ]
+        },
+        "revisions": {
+          "acct:A/overlay/b_00000001": [
+            {
+              "t": "mark",
+              "id": "elm",
+              "field": "diary",
+              "rev": 2,
+              "text": "Had tea.",
+              "archivedAt": 2000
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a text written again after the blank one keeps no version from before it",
+    "input": {
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 0,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/overlay/b_00000001": {
+            "kind": "overlay",
+            "owner": "A",
+            "state": "alive",
+            "seq": 3,
+            "counters": {},
+            "digest": "fd183338e10e043498498f3aaf415a6733ce7c34683b7c0f12d429ad1f9dab34",
+            "governedBy": "tree:b_00000001"
+          },
+          "acct:A/probe": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "ebc41c27fd23cc61823a43f3362722bf92a6ffea3191e96d1f20cf4b42c3e9e8"
+          },
+          "tree:b_00000001": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "34cfa50c64a4ac819036783f44030d4905a8d034c662757d08ef0a00e7eb3d1a",
+            "governedBy": "acct:A/probe#board#b_00000001"
+          }
+        },
+        "rows": {
+          "acct:A/overlay/b_00000001": [
+            {
+              "t": "mark",
+              "id": "oak",
+              "x": {
+                "diary": {
+                  "text": "Lunch.",
+                  "rev": 3,
+                  "merged": false
+                },
+                "memo": {
+                  "text": "red",
+                  "rev": 1,
+                  "merged": false
+                }
+              },
+              "seq": 3,
+              "rc": 3000,
+              "ru": 3000
+            }
+          ],
+          "acct:A/probe": [
+            {
+              "t": "board",
+              "id": "b_00000001",
+              "life": [
+                "alive",
+                "2000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2000:0:r_aaaaaaaaaaaa",
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ],
+          "tree:b_00000001": [
+            {
+              "t": "tag",
+              "id": "oak",
+              "life": [
+                "alive",
+                "2100:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2100:0:r_aaaaaaaaaaaa",
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ]
+        },
+        "revisions": {
+          "acct:A/overlay/b_00000001": [
+            {
+              "t": "mark",
+              "id": "elm",
+              "field": "diary",
+              "rev": 2,
+              "text": "Had tea.",
+              "archivedAt": 2000
+            },
+            {
+              "t": "mark",
+              "id": "oak",
+              "field": "diary",
+              "rev": 2,
+              "text": "Had tea.",
+              "archivedAt": 2000
+            }
+          ]
+        }
+      },
+      "origin": {
+        "kind": "server",
+        "account": "A"
+      },
+      "intent": {
+        "scope": "self/probe",
+        "cmd": {
+          "name": "probe.tick",
+          "args": {}
+        }
+      },
+      "serverNow": 1000000,
+      "effectPlan": {
+        "declared": [
+          "acct:A/overlay/b_00000001"
+        ],
+        "command": {
+          "acct:A/overlay/b_00000001": [
+            {
+              "t": "mark",
+              "id": "oak",
+              "x": {
+                "diary": {
+                  "text": "",
+                  "base": {
+                    "text": "Had tea."
+                  }
+                }
+              }
+            },
+            {
+              "t": "mark",
+              "id": "oak",
+              "x": {
+                "diary": {
+                  "text": "Dinner.",
+                  "replace": true
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "expect": {
+      "result": {
+        "s": "ok",
+        "seq": 1,
+        "write": []
+      },
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 0,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/overlay/b_00000001": {
+            "kind": "overlay",
+            "owner": "A",
+            "state": "alive",
+            "seq": 4,
+            "counters": {},
+            "digest": "bb9eeea56f0635be6033128c80108dbb17f46a108c20c7c0141420c0610904c8",
+            "governedBy": "tree:b_00000001"
+          },
+          "acct:A/probe": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "ebc41c27fd23cc61823a43f3362722bf92a6ffea3191e96d1f20cf4b42c3e9e8"
+          },
+          "tree:b_00000001": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "34cfa50c64a4ac819036783f44030d4905a8d034c662757d08ef0a00e7eb3d1a",
+            "governedBy": "acct:A/probe#board#b_00000001"
+          }
+        },
+        "rows": {
+          "acct:A/overlay/b_00000001": [
+            {
+              "t": "mark",
+              "id": "oak",
+              "x": {
+                "diary": {
+                  "text": "Dinner.",
+                  "rev": 4,
+                  "merged": false
+                },
+                "memo": {
+                  "text": "red",
+                  "rev": 1,
+                  "merged": false
+                }
+              },
+              "seq": 4,
+              "rc": 3000,
+              "ru": 1000000
+            }
+          ],
+          "acct:A/probe": [
+            {
+              "t": "board",
+              "id": "b_00000001",
+              "life": [
+                "alive",
+                "2000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2000:0:r_aaaaaaaaaaaa",
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ],
+          "tree:b_00000001": [
+            {
+              "t": "tag",
+              "id": "oak",
+              "life": [
+                "alive",
+                "2100:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2100:0:r_aaaaaaaaaaaa",
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ]
+        },
+        "revisions": {
+          "acct:A/overlay/b_00000001": [
+            {
+              "t": "mark",
+              "id": "elm",
+              "field": "diary",
+              "rev": 2,
+              "text": "Had tea.",
+              "archivedAt": 2000
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a text written before the blank one is forgotten with the rest",
+    "input": {
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 0,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/overlay/b_00000001": {
+            "kind": "overlay",
+            "owner": "A",
+            "state": "alive",
+            "seq": 3,
+            "counters": {},
+            "digest": "cbc8b339c1f8628c4917bcfb357444fad8f2887663980ac4903f109c8fd28b18",
+            "governedBy": "tree:b_00000001"
+          },
+          "acct:A/probe": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "ebc41c27fd23cc61823a43f3362722bf92a6ffea3191e96d1f20cf4b42c3e9e8"
+          },
+          "tree:b_00000001": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "34cfa50c64a4ac819036783f44030d4905a8d034c662757d08ef0a00e7eb3d1a",
+            "governedBy": "acct:A/probe#board#b_00000001"
+          }
+        },
+        "rows": {
+          "acct:A/overlay/b_00000001": [
+            {
+              "t": "mark",
+              "id": "oak",
+              "x": {
+                "diary": {
+                  "text": "Had tea. Read.",
+                  "rev": 3,
+                  "merged": false
+                },
+                "memo": {
+                  "text": "red",
+                  "rev": 1,
+                  "merged": false
+                }
+              },
+              "seq": 3,
+              "rc": 3000,
+              "ru": 3000
+            }
+          ],
+          "acct:A/probe": [
+            {
+              "t": "board",
+              "id": "b_00000001",
+              "life": [
+                "alive",
+                "2000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2000:0:r_aaaaaaaaaaaa",
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ],
+          "tree:b_00000001": [
+            {
+              "t": "tag",
+              "id": "oak",
+              "life": [
+                "alive",
+                "2100:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2100:0:r_aaaaaaaaaaaa",
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ]
+        },
+        "revisions": {
+          "acct:A/overlay/b_00000001": [
+            {
+              "t": "mark",
+              "id": "elm",
+              "field": "diary",
+              "rev": 2,
+              "text": "Had tea.",
+              "archivedAt": 2000
+            },
+            {
+              "t": "mark",
+              "id": "oak",
+              "field": "diary",
+              "rev": 2,
+              "text": "Had tea.",
+              "archivedAt": 2000
+            }
+          ]
+        }
+      },
+      "origin": {
+        "kind": "server",
+        "account": "A"
+      },
+      "intent": {
+        "scope": "self/probe",
+        "cmd": {
+          "name": "probe.tick",
+          "args": {}
+        }
+      },
+      "serverNow": 1000000,
+      "effectPlan": {
+        "declared": [
+          "acct:A/overlay/b_00000001"
+        ],
+        "command": {
+          "acct:A/overlay/b_00000001": [
+            {
+              "t": "mark",
+              "id": "oak",
+              "x": {
+                "diary": {
+                  "text": "Dinner.",
+                  "replace": true
+                }
+              }
+            },
+            {
+              "t": "mark",
+              "id": "oak",
+              "x": {
+                "diary": {
+                  "text": "",
+                  "replace": true
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "expect": {
+      "result": {
+        "s": "ok",
+        "seq": 1,
+        "write": []
+      },
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 0,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/overlay/b_00000001": {
+            "kind": "overlay",
+            "owner": "A",
+            "state": "alive",
+            "seq": 4,
+            "counters": {},
+            "digest": "c12037d186d2bc2d7cf9c0119ff6666d1a3eb00cc8c8e1179d75702aa20c51cc",
+            "governedBy": "tree:b_00000001"
+          },
+          "acct:A/probe": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "ebc41c27fd23cc61823a43f3362722bf92a6ffea3191e96d1f20cf4b42c3e9e8"
+          },
+          "tree:b_00000001": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "34cfa50c64a4ac819036783f44030d4905a8d034c662757d08ef0a00e7eb3d1a",
+            "governedBy": "acct:A/probe#board#b_00000001"
+          }
+        },
+        "rows": {
+          "acct:A/overlay/b_00000001": [
+            {
+              "t": "mark",
+              "id": "oak",
+              "x": {
+                "diary": {
+                  "text": "",
+                  "rev": 4,
+                  "merged": false
+                },
+                "memo": {
+                  "text": "red",
+                  "rev": 1,
+                  "merged": false
+                }
+              },
+              "seq": 4,
+              "rc": 3000,
+              "ru": 1000000
+            }
+          ],
+          "acct:A/probe": [
+            {
+              "t": "board",
+              "id": "b_00000001",
+              "life": [
+                "alive",
+                "2000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2000:0:r_aaaaaaaaaaaa",
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ],
+          "tree:b_00000001": [
+            {
+              "t": "tag",
+              "id": "oak",
+              "life": [
+                "alive",
+                "2100:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2100:0:r_aaaaaaaaaaaa",
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ]
+        },
+        "revisions": {
+          "acct:A/overlay/b_00000001": [
+            {
+              "t": "mark",
+              "id": "elm",
+              "field": "diary",
+              "rev": 2,
+              "text": "Had tea.",
+              "archivedAt": 2000
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a forgotten version is no base in the same admission",
+    "input": {
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 0,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/overlay/b_00000001": {
+            "kind": "overlay",
+            "owner": "A",
+            "state": "alive",
+            "seq": 3,
+            "counters": {},
+            "digest": "cbc8b339c1f8628c4917bcfb357444fad8f2887663980ac4903f109c8fd28b18",
+            "governedBy": "tree:b_00000001"
+          },
+          "acct:A/probe": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "ebc41c27fd23cc61823a43f3362722bf92a6ffea3191e96d1f20cf4b42c3e9e8"
+          },
+          "tree:b_00000001": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "34cfa50c64a4ac819036783f44030d4905a8d034c662757d08ef0a00e7eb3d1a",
+            "governedBy": "acct:A/probe#board#b_00000001"
+          }
+        },
+        "rows": {
+          "acct:A/overlay/b_00000001": [
+            {
+              "t": "mark",
+              "id": "oak",
+              "x": {
+                "diary": {
+                  "text": "Had tea. Read.",
+                  "rev": 3,
+                  "merged": false
+                },
+                "memo": {
+                  "text": "red",
+                  "rev": 1,
+                  "merged": false
+                }
+              },
+              "seq": 3,
+              "rc": 3000,
+              "ru": 3000
+            }
+          ],
+          "acct:A/probe": [
+            {
+              "t": "board",
+              "id": "b_00000001",
+              "life": [
+                "alive",
+                "2000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2000:0:r_aaaaaaaaaaaa",
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ],
+          "tree:b_00000001": [
+            {
+              "t": "tag",
+              "id": "oak",
+              "life": [
+                "alive",
+                "2100:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2100:0:r_aaaaaaaaaaaa",
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ]
+        },
+        "revisions": {
+          "acct:A/overlay/b_00000001": [
+            {
+              "t": "mark",
+              "id": "elm",
+              "field": "diary",
+              "rev": 2,
+              "text": "Had tea.",
+              "archivedAt": 2000
+            },
+            {
+              "t": "mark",
+              "id": "oak",
+              "field": "diary",
+              "rev": 2,
+              "text": "Had tea.",
+              "archivedAt": 2000
+            }
+          ]
+        }
+      },
+      "origin": {
+        "kind": "server",
+        "account": "A"
+      },
+      "intent": {
+        "scope": "self/probe",
+        "cmd": {
+          "name": "probe.tick",
+          "args": {}
+        }
+      },
+      "serverNow": 1000000,
+      "effectPlan": {
+        "declared": [
+          "acct:A/overlay/b_00000001"
+        ],
+        "command": {
+          "acct:A/overlay/b_00000001": [
+            {
+              "t": "mark",
+              "id": "oak",
+              "x": {
+                "diary": {
+                  "text": "",
+                  "replace": true
+                }
+              }
+            },
+            {
+              "t": "mark",
+              "id": "oak",
+              "x": {
+                "diary": {
+                  "text": "Had tea. Walked.",
+                  "base": {
+                    "rev": 2
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "expect": {
+      "result": {
+        "s": "refused",
+        "code": "base-unknown"
+      },
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 0,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/overlay/b_00000001": {
+            "kind": "overlay",
+            "owner": "A",
+            "state": "alive",
+            "seq": 3,
+            "counters": {},
+            "digest": "cbc8b339c1f8628c4917bcfb357444fad8f2887663980ac4903f109c8fd28b18",
+            "governedBy": "tree:b_00000001"
+          },
+          "acct:A/probe": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "ebc41c27fd23cc61823a43f3362722bf92a6ffea3191e96d1f20cf4b42c3e9e8"
+          },
+          "tree:b_00000001": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "34cfa50c64a4ac819036783f44030d4905a8d034c662757d08ef0a00e7eb3d1a",
+            "governedBy": "acct:A/probe#board#b_00000001"
+          }
+        },
+        "rows": {
+          "acct:A/overlay/b_00000001": [
+            {
+              "t": "mark",
+              "id": "oak",
+              "x": {
+                "diary": {
+                  "text": "Had tea. Read.",
+                  "rev": 3,
+                  "merged": false
+                },
+                "memo": {
+                  "text": "red",
+                  "rev": 1,
+                  "merged": false
+                }
+              },
+              "seq": 3,
+              "rc": 3000,
+              "ru": 3000
+            }
+          ],
+          "acct:A/probe": [
+            {
+              "t": "board",
+              "id": "b_00000001",
+              "life": [
+                "alive",
+                "2000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2000:0:r_aaaaaaaaaaaa",
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ],
+          "tree:b_00000001": [
+            {
+              "t": "tag",
+              "id": "oak",
+              "life": [
+                "alive",
+                "2100:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "2100:0:r_aaaaaaaaaaaa",
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ]
+        },
+        "revisions": {
+          "acct:A/overlay/b_00000001": [
+            {
+              "t": "mark",
+              "id": "elm",
+              "field": "diary",
+              "rev": 2,
+              "text": "Had tea.",
+              "archivedAt": 2000
+            },
+            {
+              "t": "mark",
+              "id": "oak",
+              "field": "diary",
+              "rev": 2,
+              "text": "Had tea.",
+              "archivedAt": 2000
             }
           ]
         }

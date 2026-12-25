@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Reader, Views } from '../../../src/platform/domain-kit/reading.js';
 import { FixedZone, Instant, Moment } from '../../../src/platform/domain-kit/time.js';
-import { registry } from '../../../src/platform/sync/schema.js';
+import { registry } from '../../../src/products/gym/registry.js';
 import { Session } from '../../../src/products/gym/domain/training.js';
 import { TrainingHistory } from '../../../src/products/gym/domain/trainingHistory.js';
 import { useTrainingLog } from '../../../src/products/gym/useTrainingLog.js';

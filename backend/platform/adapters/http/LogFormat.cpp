@@ -11,7 +11,8 @@ namespace wm {
 namespace {
 constexpr char kHexDigits[] = "0123456789ABCDEF";
 
-// The routes whose NEXT path segment is a live credential.
+// The paths whose NEXT segment is a live credential: gym's share links as clients of the server that held gym ask for
+// them. No route here answers one, and the access log writes the path of a request no route answers.
 constexpr std::string_view kSecretSegmentAfter[] = {"/v1/gym/shared/", "/v1/gym/shared-logs/"};
 
 // A path is caller-supplied and unbounded, and this line is teed to Sentry as an event body.
@@ -77,16 +78,12 @@ std::string privacySafeLogSource(const std::string& source) {
 std::string privacySafeLogBody(const std::string& body, const std::string& source) {
   if (body.empty()) return {};
   static const std::set<std::string> ownedSources{
-      "WriteObservation.cpp", "WriteRoutes.cpp", "AccessLog.cpp", "VendorCall.cpp", "SentryClient.cpp",
-      "main.cpp", "HttpEmbedder.cpp",
-      "ReminderSweep.cpp", "SyncSocket.cpp", "AuthService.cpp",
-      "RetentionSweep.h", "ClosedAccountSweep.h", "ResendWebhookApi.cpp", "PgSweepMutex.h", "EventsApi.cpp",
-      "FeedbackApi.cpp", "OAuthApi.cpp", "ForkSignup.cpp", "EchoSweep.cpp", "NudgeSweep.cpp",
-      "EchoDerivations.cpp", "AppleOAuthClient.cpp", "OwnerFollows.cpp", "GalleryApi.cpp",
-      "DoorForks.cpp", "FeedFollower.cpp", "UnbindSweep.cpp", "AiServiceClient.cpp", "GrantSweep.cpp",
-      "ServerEventResender.cpp", "AppleRevokeSweep.cpp", "AuthApi.cpp", "InternalDoors.cpp",
-      "ServiceDoorsClient.cpp", "PgServiceOwing.cpp",
-      "CallAttempts.cpp", "CallSweep.cpp", "RoadmapSignupFork.cpp", "CarriedHttpAnswer.cpp"};
+      "AccessLog.cpp", "AppleOAuthClient.cpp", "AppleRevokeSweep.cpp", "AuthApi.cpp", "AuthService.cpp",
+      "CallAttempts.cpp", "CallSweep.cpp", "CarriedHttpAnswer.cpp", "ClosedAccountSweep.h", "EventsApi.cpp",
+      "FeedFollower.cpp", "FeedbackApi.cpp", "GrantSweep.cpp", "InternalDoors.cpp", "OAuthApi.cpp",
+      "PgServiceOwing.cpp", "PgSweepMutex.h", "RetentionSweep.h", "RoadmapSignupFork.cpp", "SentryClient.cpp",
+      "ServerEventResender.cpp", "ServiceDoorsClient.cpp", "UnbindSweep.cpp", "VendorCall.cpp", "WriteObservation.cpp",
+      "WriteRoutes.cpp", "main.cpp"};
   const std::string safeSource = privacySafeLogSource(source);
   const auto colon = safeSource.rfind(':');
   const std::string filename = safeSource.substr(0, colon);

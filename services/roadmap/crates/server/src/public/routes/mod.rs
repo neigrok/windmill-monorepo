@@ -1,7 +1,5 @@
 pub mod fork_tree;
 pub mod gallery;
-pub mod mcp;
-pub mod protected_resource;
 pub mod tree_activity;
 pub mod tree_progress;
 
@@ -9,56 +7,32 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use actions::calls::ServerCalls;
-use actions::edits::StoreEdits;
 use actions::fork_tree::ForkTree;
 use actions::read_activity::ReadActivity;
 use actions::read_gallery::ReadGallery;
 use actions::read_progress::ReadProgress;
-use actions::reads::StoreReads;
+use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use domain::ids::AccountId;
+use domain::reads::reader::Reader;
 use serde::Serialize;
+use service_shell::host::HostCredentials;
+use service_shell::public::app_admission::{AppAdmission, AppInadmissible};
+use service_shell::public::body::BodyReader;
+use service_shell::public::rest::{ErrorOut as FailureOut, RestRoute};
 use storage::activity::PgActivity;
 use storage::forks::PgForks;
 use storage::listings::PgListings;
 use sync_postgres::store::PgStore;
 
-use crate::credentials::admission::AppAdmission;
-use crate::credentials::cache::CredentialCache;
-use crate::credentials::platform::PlatformCredentials;
-use crate::engine_calls::ServedCalls;
 use crate::errors::ApiError;
-use crate::public::body::BodyReader;
-use crate::public::routes::mcp::McpRoute;
-use crate::public::routes::protected_resource::ProtectedResource;
+use crate::product::ROADMAP;
 
-// MCP over the service's store, its engine's calls and the platform's credentials, as the service serves it.
-pub type ServedMcp = McpRoute<
-    StoreReads<PgStore>,
-    StoreEdits<PgStore, ServedCalls>,
-    CredentialCache<PlatformCredentials>,
->;
-
-// The routes served beside the sync doors: MCP and its discovery, and the apps' REST.
-pub fn router<C: ServerCalls + 'static>(
-    mcp: Arc<ServedMcp>,
-    protected_resource: Arc<ProtectedResource>,
-    app: Arc<AppRoutes<C>>,
-) -> Router {
-    let mcp_routes = Router::new()
-        .route(
-            ServedMcp::PATH,
-            post(ServedMcp::post)
-                .get(ServedMcp::get)
-                .delete(ServedMcp::delete)
-                .options(ServedMcp::preflight),
-        )
-        .with_state(mcp);
-    let discovery = Router::new()
-        .route(ProtectedResource::PATH, get(ProtectedResource::get))
-        .with_state(protected_resource);
-    let app_routes = Router::new()
+// The REST the apps read and fork by, served beside the sync doors.
+pub fn router<C: ServerCalls + 'static>(app: AppRoutes<C>) -> Router {
+    Router::new()
         .route("/v1/trees/{id}/fork", post(fork_tree::fork_tree::<C>))
         .route(
             "/v1/trees/{id}/progress",
@@ -69,14 +43,12 @@ pub fn router<C: ServerCalls + 'static>(
             get(tree_activity::tree_activity::<C>),
         )
         .route("/v1/gallery", get(gallery::gallery::<C>))
-        .with_state(app);
-
-    mcp_routes.merge(discovery).merge(app_routes)
+        .with_state(Arc::new(app))
 }
 
 // What the apps' REST routes act through: the credential admission, the fork's bodies and one action each.
 pub struct AppRoutes<C> {
-    admission: AppAdmission<CredentialCache<PlatformCredentials>>,
+    admission: AppAdmission<HostCredentials>,
     fork_bodies: BodyReader,
     fork: ForkTree<PgStore, C>,
     progress: ReadProgress<PgStore>,
@@ -86,7 +58,7 @@ pub struct AppRoutes<C> {
 
 impl<C: ServerCalls> AppRoutes<C> {
     pub fn new(
-        admission: AppAdmission<CredentialCache<PlatformCredentials>>,
+        admission: AppAdmission<HostCredentials>,
         fork_bodies: BodyReader,
         fork: ForkTree<PgStore, C>,
         progress: ReadProgress<PgStore>,
@@ -103,8 +75,18 @@ impl<C: ServerCalls> AppRoutes<C> {
         }
     }
 
-    pub fn admission(&self) -> &AppAdmission<CredentialCache<PlatformCredentials>> {
+    pub fn admission(&self) -> &AppAdmission<HostCredentials> {
         &self.admission
+    }
+
+    // Whom a read answers: the account the request's credential names, or anyone.
+    pub async fn reader(&self, headers: &HeaderMap) -> Result<Reader, AppInadmissible> {
+        let Some(admitted) = self.admission.admit(headers).await? else {
+            return Ok(Reader::Anonymous);
+        };
+
+        let account = AccountId::new(admitted.account().as_str());
+        Ok(Reader::Account(account))
     }
 
     pub fn fork_bodies(&self) -> &BodyReader {
@@ -138,39 +120,34 @@ pub enum AppRoute {
 }
 
 impl AppRoute {
-    pub fn operation(self) -> &'static str {
-        match self {
-            Self::ForkTree => "roadmap.rest.fork_tree",
-            Self::TreeProgress => "roadmap.rest.tree_progress",
-            Self::TreeActivity => "roadmap.rest.tree_activity",
-            Self::Gallery => "roadmap.rest.gallery",
-        }
-    }
-
-    // The route's answer, logged once with its outcome, status and time; a failure reaches Sentry, and no body says it.
-    pub fn answer(self, began: Instant, answered: Result<Response, ApiError>) -> Response {
-        let operation = self.operation();
-        let micros = began.elapsed().as_micros();
-
-        let error = match answered {
-            Ok(response) => {
-                let status = response.status().as_u16();
-                tracing::info!(operation, outcome = "ok", status, micros);
-                return response;
-            }
-            Err(error) => error,
+    pub fn route(self) -> RestRoute {
+        let name = match self {
+            Self::ForkTree => "fork_tree",
+            Self::TreeProgress => "tree_progress",
+            Self::TreeActivity => "tree_activity",
+            Self::Gallery => "gallery",
         };
 
-        error.log(operation, micros);
-        (error.status(), Json(ErrorOut::from(&error))).into_response()
+        RestRoute::new(ROADMAP, name)
+    }
+
+    // The route's answer, logged once; a roadmap that had to be a root is told where it hangs.
+    pub fn answer(self, began: Instant, answered: Result<Response, ApiError>) -> Response {
+        match answered {
+            Ok(response) => self.route().answer(began, Ok(response)),
+            Err(error) => {
+                self.route().log(began, error.failure());
+                ErrorOut::from(&error).into_response()
+            }
+        }
     }
 }
 
 // A refusal or failure as the apps parse it (C++ JsonReply): its sentence and code, and where a non-root hangs.
 #[derive(Serialize)]
 pub struct ErrorOut {
-    error: String,
-    code: &'static str,
+    #[serde(flatten)]
+    failure: FailureOut,
     #[serde(skip_serializing_if = "Option::is_none")]
     parent: Option<ParentOut>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -185,23 +162,21 @@ pub struct ParentOut {
 
 impl From<&ApiError> for ErrorOut {
     fn from(error: &ApiError) -> Self {
-        let ApiError::NotARoot { place, root, .. } = error else {
-            return Self {
-                error: error.sentence().to_owned(),
-                code: error.code(),
-                parent: None,
-                root: None,
-            };
-        };
+        let parent = error.hangs().map(|hangs| ParentOut {
+            tree: hangs.parent().tree().text(),
+            step: hangs.parent().step().as_str().to_owned(),
+        });
 
         Self {
-            error: error.sentence().to_owned(),
-            code: error.code(),
-            parent: Some(ParentOut {
-                tree: place.tree().text(),
-                step: place.step().as_str().to_owned(),
-            }),
-            root: Some(root.text()),
+            failure: FailureOut::new(ROADMAP, error.failure()),
+            parent,
+            root: error.hangs().map(|hangs| hangs.root().text()),
         }
+    }
+}
+
+impl IntoResponse for ErrorOut {
+    fn into_response(self) -> Response {
+        (self.failure.status(), Json(self)).into_response()
     }
 }

@@ -9,6 +9,7 @@ use crate::intent::{Write, Written};
 use crate::movement::Movements;
 use crate::proposal::{RoutineProposal, WorkoutProposal};
 use crate::routine::{Routine, RoutineCreation};
+use crate::values::Words;
 use crate::workout::{Finish, LoggedSet, Workout};
 
 // The alive records an intent's rules may read, each found by its id, its parent or a reference to it.
@@ -236,7 +237,7 @@ impl<'a> Rows<'a> {
                         .clone()
                         .with_started_at(*started_at)
                         .with_finish(*finish)
-                        .with_display_name(name.clone());
+                        .with_display_name(name.clone().map(Words::into_text));
                 });
             }
             Change::WorkoutPlanned { workout, plan } => {

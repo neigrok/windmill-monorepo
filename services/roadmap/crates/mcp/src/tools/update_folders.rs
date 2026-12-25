@@ -10,10 +10,11 @@ use domain::plans::update_folders::{
 };
 use domain::values::GuideText;
 use serde_json::{Value, json};
+use service_mcp::arguments::{ArgumentRefusal, Arguments};
+use service_mcp::wire::WireText;
 
-use crate::arguments::{Arguments, Refusal, SentText};
+use crate::arguments::{Refusal, RoadmapArguments, SentText};
 use crate::catalogue::Tool;
-use crate::wire::WireText;
 
 // What one row of `update_folders` does, by the `op` it sends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,9 +65,10 @@ pub struct UpdateFolders {
 impl UpdateFolders {
     pub fn new(arguments: &Arguments<'_>) -> Result<UpdateFolders, Refusal> {
         let Some(sent_rows) = arguments.objects("rows", FolderRows::MAX_ROWS)? else {
-            return Err(Refusal::MissingArgument {
+            return Err(ArgumentRefusal::MissingArgument {
                 path: "rows".to_owned(),
-            });
+            }
+            .into());
         };
         let request = arguments.request_id()?;
 
@@ -81,9 +83,10 @@ impl UpdateFolders {
             let folder_row = match op {
                 FolderOp::Create => {
                     let Some(name) = UpdateFolders::name(row)? else {
-                        return Err(Refusal::MissingArgument {
+                        return Err(ArgumentRefusal::MissingArgument {
                             path: row.path("name"),
-                        });
+                        }
+                        .into());
                     };
                     FolderRow::Create(NewFolder::new(name, UpdateFolders::guide(row)?))
                 }
@@ -99,15 +102,17 @@ impl UpdateFolders {
                         tree: tree.to_owned(),
                     })?;
                     let Some(filing) = row.filing("folderId")? else {
-                        return Err(Refusal::MissingArgument {
+                        return Err(ArgumentRefusal::MissingArgument {
                             path: row.path("folderId"),
-                        });
+                        }
+                        .into());
                     };
                     FolderRow::File { tree, filing }
                 }
                 FolderOp::Delete => {
                     let folder = UpdateFolders::folder(row)?;
-                    let sent = row.ids("roadmaps", usize::MAX)?.unwrap_or_default();
+                    let sent =
+                        row.ids("roadmaps", usize::MAX, Arguments::ID_CHARS)?.unwrap_or_default();
                     let mut roadmaps = BTreeSet::new();
                     for tree in sent {
                         let tree = TreeId::new(tree).map_err(|_| Refusal::NoSuchTree {
@@ -145,9 +150,10 @@ impl UpdateFolders {
     pub fn folder(row: &Arguments<'_>) -> Result<FolderId, Refusal> {
         match row.filing("folderId")? {
             Some(Filing::Into(folder)) => Ok(folder),
-            Some(Filing::Out) | None => Err(Refusal::MissingArgument {
+            Some(Filing::Out) | None => Err(ArgumentRefusal::MissingArgument {
                 path: row.path("folderId"),
-            }),
+            }
+            .into()),
         }
     }
 

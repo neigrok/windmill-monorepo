@@ -1,0 +1,13 @@
+[package]
+name = "rest"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+domain = { path = "../domain" }
+
+serde = { version = "1.0", features = ["derive"] }
+
+[lints]
+workspace = true

@@ -13,10 +13,8 @@ import XCTest
 
   // The phone signed in to the stack's account, in the Roadmap room once the browser's roadmap has arrived by sync.
   func launch() throws -> XCUIApplication {
-    let environment = ProcessInfo.processInfo.environment
-    guard let server = environment["WM_COACH_E2E_SERVER"], let session = environment["WM_COACH_E2E_SESSION"] else {
-      throw XCTSkip("requires tools/coach-e2e/room_stack.py")
-    }
+    let told = try stackVariables("WM_COACH_E2E_SERVER", "WM_COACH_E2E_SESSION", from: "tools/coach-e2e/room_stack.py")
+    let server = told[0], session = told[1]
     let app = XCUIApplication()
     app.launchArguments = ["-scenario", "gym-e2e-roadmap-coach", "-server", server, "-telemetry", "-code-file", session,
                            "-band-stands", "600"]
@@ -33,12 +31,12 @@ import XCTest
 
   // The receipt of a direct write in the conversation, by what it says.
   func receipt(_ words: String, in app: XCUIApplication) -> XCUIElement {
-    app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "roadmap-coach-receipt", words)).firstMatch
+    app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "roadmap-coach-receipt", words)).first
   }
 
   // The card of a proposal applied.
   func applied(in app: XCUIApplication) -> XCUIElement {
-    app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "roadmap-coach-proposal", "Applied")).firstMatch
+    app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "roadmap-coach-proposal", "Applied")).first
   }
 
   func testAConversationBegunInABrowserOpensAndATurnRunsAgainstTheStack() throws {
@@ -46,7 +44,7 @@ import XCTest
     let field = app.descendants(matching: .any)["roadmap-coach-field"]
     app.openRoadmapCoach()
     field.typeText("What’s next?\n")
-    let answer = app.staticTexts.matching(identifier: "roadmap-coach-answer").firstMatch
+    let answer = app.staticTexts.matching(identifier: "roadmap-coach-answer").first
     XCTAssertTrue(answer.waitForExistence(timeout: 90), "the turn's answer streams into its chat")
     // The answer streams in word by word, so it is read once its words have come.
     let said = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "open now"), object: answer)
@@ -54,7 +52,7 @@ import XCTest
 
     app.buttons["roadmap-coach-history"].tap()
     let browsers = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "roadmap-coach-history-row",
-                                                                         "Which step is first?")).firstMatch
+                                                                         "Which step is first?")).first
     XCTAssertTrue(browsers.waitForExistence(timeout: 30), "the conversation begun in a browser is in History")
     browsers.tap()
     XCTAssertTrue(app.staticTexts["Choose a sailing course comes first."].waitForExistence(timeout: 10))
@@ -75,10 +73,10 @@ import XCTest
     app.openRoadmapCoach()
     app.buttons["roadmap-coach-history"].tap()
     let browsers = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "roadmap-coach-history-row",
-                                                                         "Plan a supervised sail")).firstMatch
+                                                                         "Plan a supervised sail")).first
     XCTAssertTrue(browsers.waitForHittable(timeout: 30), "the browser's conversation holding a proposal is in History")
     browsers.tap()
-    let card = app.descendants(matching: .any)["roadmap-coach-proposal"].firstMatch
+    let card = app.descendants(matching: .any).matching(identifier: "roadmap-coach-proposal").first
     XCTAssertTrue(card.waitForExistence(timeout: 10))
     XCTAssertTrue(app.staticTexts["2 suggested changes"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.buttons["roadmap-coach-review"].firstMatch.waitForHittable())
@@ -120,10 +118,10 @@ import XCTest
     app.openRoadmapCoach()
     app.buttons["roadmap-coach-history"].tap()
     let browsers = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "roadmap-coach-history-row",
-                                                                         "Plan a supervised sail")).firstMatch
+                                                                         "Plan a supervised sail")).first
     XCTAssertTrue(browsers.waitForHittable(timeout: 30))
     browsers.tap()
-    let card = app.descendants(matching: .any)["roadmap-coach-proposal"].firstMatch
+    let card = app.descendants(matching: .any).matching(identifier: "roadmap-coach-proposal").first
     XCTAssertTrue(card.waitForExistence(timeout: 10) && app.staticTexts["2 suggested changes"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.buttons["roadmap-coach-review"].firstMatch.waitForHittable())
     app.buttons["roadmap-coach-review"].firstMatch.tap()
@@ -161,7 +159,7 @@ import XCTest
     XCTAssertTrue(app.staticTexts["0 of 1 done"].waitForExistence(timeout: 10))
     app.openRoadmapCoach()
     field.typeText("What’s next?\n")
-    XCTAssertTrue(app.staticTexts.matching(identifier: "roadmap-coach-answer").firstMatch.waitForExistence(timeout: 90), "Coach answers signed out")
+    XCTAssertTrue(app.staticTexts.matching(identifier: "roadmap-coach-answer").first.waitForExistence(timeout: 90), "Coach answers signed out")
     app.closeRoadmapCoach()
 
     try stack.signIn(app)

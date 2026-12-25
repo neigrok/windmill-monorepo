@@ -13,6 +13,7 @@ use crate::errors::CodecError;
 use crate::log_tables::{SetRow, SetTable, WorkoutRow, WorkoutTable};
 use crate::receipts::{Receipt, ReceiptTable};
 use crate::records::{GymRecord, StoredRecord};
+use crate::share_tables::LogShareTable;
 
 // What one admission does to the log's tables: the rows it wrote, the ones that ended, the sets it answers for again.
 #[derive(Clone, Debug, PartialEq)]
@@ -67,25 +68,28 @@ impl LogWrites {
 }
 
 // Gym's read models over the workouts and the sets, and the receipt of every set, written in the admission's commit.
-pub struct GymProjection<W, S, C> {
+pub struct GymProjection<W, S, C, G> {
     declarations: Arc<Declarations>,
     workouts: Arc<W>,
-    sets: S,
+    sets: Arc<S>,
     receipts: Arc<C>,
+    log_shares: Arc<G>,
 }
 
-impl<W, S, C> GymProjection<W, S, C> {
+impl<W, S, C, G> GymProjection<W, S, C, G> {
     pub fn new(
         declarations: Arc<Declarations>,
         workouts: Arc<W>,
-        sets: S,
+        sets: Arc<S>,
         receipts: Arc<C>,
+        log_shares: Arc<G>,
     ) -> Self {
         Self {
             declarations,
             workouts,
             sets,
             receipts,
+            log_shares,
         }
     }
 
@@ -139,18 +143,19 @@ impl<W, S, C> GymProjection<W, S, C> {
     }
 }
 
-impl<W, S, C> ResolvedPart for GymProjection<W, S, C> {
+impl<W, S, C, G> ResolvedPart for GymProjection<W, S, C, G> {
     fn registry_fingerprint(&self) -> Option<RegistryFingerprint> {
         Some(self.declarations.registry_fingerprint())
     }
 }
 
-impl<T, W, S, C> Projection<T> for GymProjection<W, S, C>
+impl<T, W, S, C, G> Projection<T> for GymProjection<W, S, C, G>
 where
     T: Send,
     W: WorkoutTable<T>,
     S: SetTable<T>,
     C: ReceiptTable<T>,
+    G: LogShareTable<T>,
 {
     type Writes = Result<LogWrites, CodecError>;
 
@@ -184,6 +189,7 @@ where
     async fn account_erased(&self, account: &AccountId, storage: &mut T) -> Result<(), StoreFault> {
         self.workouts.erase(storage, account).await?;
         self.sets.erase(storage, account).await?;
-        self.receipts.erase(storage, account).await
+        self.receipts.erase(storage, account).await?;
+        self.log_shares.erase(storage, account).await
     }
 }

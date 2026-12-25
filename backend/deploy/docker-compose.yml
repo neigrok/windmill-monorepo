@@ -1,11 +1,10 @@
 # Windmill backend, one VPS. Postgres holds the data, a one-shot applies the schema, another
-# provisions each service ledger, and the server, embedder, subscriptions, AI, analytics and roadmap
-# services run from images Backend CI publishes for each commit; the backend's commit is BACKEND_TAG. A
-# deploy keeps an image whose inputs it does not change (README.md, "What a deploy replaces"), runs the
-# analytics service only while ANALYTICS_DB_PASSWORD is set, and the roadmap service only while its three
-# secrets are. Caddy terminates TLS and routes public doors.
+# provisions each service ledger, and the server, embedder, subscriptions, AI, analytics, roadmap, gym and
+# journal services run from images Backend CI publishes for each commit; the backend's commit is BACKEND_TAG. A
+# deploy keeps an image whose inputs it does not change (README.md, "What a deploy replaces") and runs the
+# analytics service only while ANALYTICS_DB_PASSWORD is set. Caddy terminates TLS and routes public doors.
 # Only Caddy is exposed to the internet; other services use the private compose network, except the
-# internal listeners of the subscription service, the roadmap service and the server, which stand on
+# internal listeners of the subscription service, each product's service and the server, which stand on
 # internal-doors alone.
 #
 # Values come from ./.env (rendered by the deploy workflow from GitHub secrets/vars).
@@ -20,8 +19,9 @@ services:
   db:
     image: *postgres
     # One admission may claim an id lock for each record a 2 MB push creates, about 30,000, and four run at once. The
-    # lock table holds about 190,000 at this setting, for 45 MB of shared memory.
-    command: ["postgres", "-c", "max_locks_per_transaction=1024"]
+    # lock table holds about 190,000 at this setting, for 45 MB of shared memory. A constraint that refuses a row names
+    # the row's values in the error's DETAIL: terse keeps them out of the server's log, and the client still gets them.
+    command: ["postgres", "-c", "max_locks_per_transaction=1024", "-c", "log_error_verbosity=terse"]
     restart: unless-stopped
     environment:
       POSTGRES_USER: windmill
@@ -137,10 +137,10 @@ services:
               "/analytics-db/pg_hba.conf", "ANALYTICS_READER_DB_PASSWORD", "ANALYTICS_TIME_ZONE",
               "/analytics-db/reader.pg_hba.conf", "/analytics-db/reader.sql"]
 
-  # The roadmap service's database, windmill_roadmap, and its role of the same name (README.md, "The roadmap service"),
-  # provisioned by the script subscriptions-db runs, with ROADMAP_DB_PASSWORD and the rules in roadmap-db/pg_hba.conf.
-  # HBA has one writer at a time: ai-db finishes before this one starts, the deploy starts it after analytics-db has
-  # exited, and the script's own lock holds a plain `up` to one.
+  # Each product service's database, windmill_<product>, and its role of the same name (README.md, "The product services"),
+  # provisioned by the script subscriptions-db runs, with <PRODUCT>_DB_PASSWORD and the rules in <product>-db/pg_hba.conf.
+  # HBA has one writer at a time: ai-db finishes before any of them starts, the deploy starts each after the one before it
+  # has exited, analytics-db ahead of the first, and the script's own lock holds a plain `up` to one.
   roadmap-db:
     image: *postgres
     restart: "no"
@@ -163,6 +163,50 @@ services:
     command: ["bash", "/subscriptions-db/provision.sh", "windmill_roadmap", "ROADMAP_DB_PASSWORD",
               "/roadmap-db/pg_hba.conf"]
 
+  gym-db:
+    image: *postgres
+    restart: "no"
+    user: postgres
+    init: true
+    depends_on:
+      ai-db:
+        condition: service_completed_successfully
+    environment:
+      PGHOST: db
+      PGUSER: windmill
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: windmill
+      PGCONNECT_TIMEOUT: "10"
+      GYM_DB_PASSWORD: ${GYM_DB_PASSWORD:-}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./subscriptions-db:/subscriptions-db:ro
+      - ./gym-db:/gym-db:ro
+    command: ["bash", "/subscriptions-db/provision.sh", "windmill_gym", "GYM_DB_PASSWORD",
+              "/gym-db/pg_hba.conf"]
+
+  journal-db:
+    image: *postgres
+    restart: "no"
+    user: postgres
+    init: true
+    depends_on:
+      ai-db:
+        condition: service_completed_successfully
+    environment:
+      PGHOST: db
+      PGUSER: windmill
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: windmill
+      PGCONNECT_TIMEOUT: "10"
+      JOURNAL_DB_PASSWORD: ${JOURNAL_DB_PASSWORD:-}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./subscriptions-db:/subscriptions-db:ro
+      - ./journal-db:/journal-db:ro
+    command: ["bash", "/subscriptions-db/provision.sh", "windmill_journal", "JOURNAL_DB_PASSWORD",
+              "/journal-db/pg_hba.conf"]
+
   server:
     image: ${SERVER_IMAGE:-ghcr.io/neigrok/windmill-monorepo:${BACKEND_TAG:-latest}}
     restart: unless-stopped
@@ -175,14 +219,6 @@ services:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
-      embedder:
-        condition: service_started
-    # Roadmap's switch onto the sync engine, ROADMAP_ENGINE_ENABLED, lives in a host file of its own that no deploy
-    # renders: deploy-production.sh keeps it as it finds it, creating it empty where it is missing (README.md,
-    # "Roadmap's switch onto the sync engine"). The server no longer reads it; an older image withholds roadmap's
-    # scopes where it is empty.
-    env_file:
-      - roadmap-engine.env
     environment:
       APPLE_NATIVE_ENABLED: ${APPLE_NATIVE_ENABLED:-0}
       APPLE_CLIENT_ID: ${APPLE_CLIENT_ID:-}
@@ -203,10 +239,6 @@ services:
       AI_PASS_KID: ${AI_PASS_KID:-}
       AI_PASS_MIN_VERSIONS: ${AI_PASS_MIN_VERSIONS:-}
       AI_PASS_ENVIRONMENT: production
-      # The AI service's public listener inside the deployment, never through Caddy. Journal echoes ask it as the
-      # writer's background work under a pass the backend signs with AI_PASS_PRIVATE_SEED; without that seed, echoes
-      # stay dark.
-      AI_SERVICE_URL: http://ai:8084
       # The AI service's internal listener and its grants door's bearer, which the server's grant sweep calls to fund
       # each paid period's grant there (docs/foundation/ai-service.md I-7). The URL is set only with the secret: with the
       # secret empty both arrive empty, which the server reads as unset, and each grant is recorded owed and waits.
@@ -217,44 +249,15 @@ services:
       AI_INSTALLATION_PROXY_MODE: cloudflare
       AI_INSTALLATION_ISSUES_PER_DAY: ${AI_INSTALLATION_ISSUES_PER_DAY:-10}
       AI_INSTALLATION_GENERATIONS_PER_HOUR: ${AI_INSTALLATION_GENERATIONS_PER_HOUR:-30}
-      # Journal echoes. BOTH boundaries must be wired or the nightly pass is a quiet no-op: the
-      # embedder sidecar below, and the AI service above (AI_SERVICE_URL with the pass seed). Unset URL →
-      # echoes stay dark, and nothing is written, so arming later costs a re-derivation and never a wrong row.
-      JOURNAL_EMBEDDER_URL: ${JOURNAL_EMBEDDER_URL:-http://embedder:8081}
-      # The operator's rehearsal door for one nightly pass. Unset → the route 403s, its resting state.
-      JOURNAL_ECHO_ADMIN_TOKEN: ${JOURNAL_ECHO_ADMIN_TOKEN:-}
-      # The people building this, comma-separated. They hold Windmill One (nothing can be BOUGHT —
-      # no surface holds a checkout, so without this the team is the one group guaranteed
-      # never to see the surfaces it ships) and the journal's 20-page corpus floor is waived for
-      # them. Empty → nobody is an owner and every gate behaves exactly as it did before.
+      # The people building this, comma-separated: they hold Windmill One. Empty → nobody is an owner.
       WINDMILL_OWNER_EMAILS: ${WINDMILL_OWNER_EMAILS:-}
+      # The account a store's reviewer signs in to and its code (AUTH.md, The reviewer's account). Both empty → none.
+      WINDMILL_REVIEWER_EMAIL: ${WINDMILL_REVIEWER_EMAIL:-}
+      WINDMILL_REVIEWER_CODE: ${WINDMILL_REVIEWER_CODE:-}
       # Windmill One (docs/foundation/subscriptions.md §5.3). The stores GET /v1/subscription offers a buy control for
       # (app_store, play_store); empty → the paid line is closed on every store, and any other name stays closed and is
       # reported at start.
       SUBSCRIPTIONS_PURCHASABLE_STORES: ${SUBSCRIPTIONS_PURCHASABLE_STORES:-}
-      # Resend's Svix signing secret for the delivery webhook: a permanent bounce or a spam complaint
-      # suppresses that address's weekly reminder. Empty → POST /v1/resend/webhook refuses every
-      # delivery, so the door is dark rather than forgeable.
-      RESEND_WEBHOOK_SECRET: ${RESEND_WEBHOOK_SECRET:-}
-      # The reminder engine's arming pair, plus the manual-sweep bearer. All three were MISSING here
-      # until 2026-08-02, so the engine could not be armed in prod at all — the allowlist was
-      # unreachable rather than empty. Defaults keep it dark: nothing sends while ENABLED is unset,
-      # and an empty ALLOWLIST means NOBODY by design, not by accident. Unset ADMIN_TOKEN 404s the
-      # manual sweep route, which is its resting state — the heartbeat does not need it.
-      REMINDERS_ENABLED: ${REMINDERS_ENABLED:-}
-      REMINDERS_ALLOWLIST: ${REMINDERS_ALLOWLIST:-}
-      REMINDERS_ADMIN_TOKEN: ${REMINDERS_ADMIN_TOKEN:-}
-      # Journal's nightly nudge — the same arming pair, its own rehearsal bearer, the same dark
-      # defaults, and the same rule: EMPTY ALLOWLIST MEANS NOBODY. ENABLED alone arms no one and a
-      # list alone sends nothing, so the two can be set in either order and neither can launch the
-      # feature by itself. Naming an id here is also what makes journal's nudge settings panel
-      # appear for that account at all — the panel renders on the `armed` flag this gate answers —
-      # so the allowlist is the whole distance between dark and launched, not just a mail filter.
-      # These three reached NO container until 2026-08-05: absent here AND absent from deploy.yml's
-      # render list, which is the same defect the reminder block above records. Both lists.
-      JOURNAL_NUDGE_ENABLED: ${JOURNAL_NUDGE_ENABLED:-}
-      JOURNAL_NUDGE_ALLOWLIST: ${JOURNAL_NUDGE_ALLOWLIST:-}
-      JOURNAL_NUDGE_ADMIN_TOKEN: ${JOURNAL_NUDGE_ADMIN_TOKEN:-}
       # Observability: uncaught server exceptions AND every LOG_* line ship to Sentry (empty DSN →
       # both no-op; stdout is never affected, so `docker logs` stays whole either way). LOG_LEVEL is
       # the volume knob, ENVIRONMENT keeps a non-prod run out of the environment you page on, and
@@ -268,8 +271,7 @@ services:
       AMPLITUDE_HOST: ${AMPLITUDE_HOST:-api2.amplitude.com}
       # How long the three telemetry tables keep a row (days). Empty ⇒ the binary's defaults —
       # events 180, feedback 365, server errors 180 — and a value of 0 or less keeps that table
-      # forever, skipping it whole. Nothing here reaches user content: trees, journal pages, gym
-      # rows and users are unreachable from the retention store by construction.
+      # forever, skipping it whole. No other table is within the retention store's reach.
       WINDMILL_EVENTS_RETENTION_DAYS: ${WINDMILL_EVENTS_RETENTION_DAYS:-}
       WINDMILL_FEEDBACK_RETENTION_DAYS: ${WINDMILL_FEEDBACK_RETENTION_DAYS:-}
       WINDMILL_SERVER_ERROR_RETENTION_DAYS: ${WINDMILL_SERVER_ERROR_RETENTION_DAYS:-}
@@ -282,28 +284,28 @@ services:
       # Every Domain the session cookie was set in before DOMAIN_APP, comma-separated: each sign-in and
       # sign-out expires the cookie there too (AUTH.md). None so far.
       WINDMILL_COOKIE_RETIRED_DOMAINS: ${WINDMILL_COOKIE_RETIRED_DOMAINS:-}
-      # Single origin: the app IS the API host. This is the OAuth issuer and, by default, the MCP
-      # resource audience — windmill_server serves REST + socket + /mcp in-process on this host.
+      # Single origin: the app IS the API host. This is the OAuth issuer, and the origin of each product's MCP resource.
       WINDMILL_API_URL: https://${DOMAIN_APP}
-      WINDMILL_MCP_ALLOWED_ORIGINS: ${WINDMILL_MCP_ALLOWED_ORIGINS:-}
-      WINDMILL_MCP_TOKEN: ${WINDMILL_MCP_TOKEN:-}
       # Windmill One's entitlement copy: the server follows the subscription service's feed on internal-doors
       # once SUBSCRIPTIONS_INTERNAL_TOKEN is set (README.md, "Windmill One: the entitlement copy"). The URL is
       # set only with the token: with the token empty both arrive empty, which the server reads as unset, and the
       # follower stays off.
       SUBSCRIPTIONS_INTERNAL_URL: ${SUBSCRIPTIONS_INTERNAL_TOKEN:+http://subscriptions-internal:8083}
       SUBSCRIPTIONS_INTERNAL_TOKEN: ${SUBSCRIPTIONS_INTERNAL_TOKEN:-}
-      # The server's own internal listener, where the roadmap service has credentials resolved (docs/foundation/
-      # roadmap-service.md §8.5). It binds the server's alias on internal-doors, so nothing on default reaches it, and
-      # its doors ask for ROADMAP_PLATFORM_SECRET. The address is set only with the secret: with the secret empty both
-      # arrive empty, and the server opens no such listener.
-      WINDMILL_INTERNAL_ADDRESS: ${ROADMAP_PLATFORM_SECRET:+server-internal:8081}
+      # The server's own internal listener, where the product services have credentials resolved. It binds the server's
+      # alias on internal-doors, so nothing on default reaches it.
+      WINDMILL_INTERNAL_ADDRESS: server-internal:8081
+      # Each product service (docs/foundation/roadmap-service.md §8.5): its internal listener, the secret the server
+      # presents there, and the secret the service presents at the server's own.
+      ROADMAP_INTERNAL_URL: http://roadmap-internal:8087
+      ROADMAP_INTERNAL_SECRET: ${ROADMAP_INTERNAL_SECRET:-}
       ROADMAP_PLATFORM_SECRET: ${ROADMAP_PLATFORM_SECRET:-}
-      # The /t/:id share pages read the built SPA shell from here (the same host dir Caddy
-      # serves) to splice in each shared tree's own unfurl meta for social scrapers.
-      WINDMILL_WEB_ROOT: /srv/windmill-web
-    volumes:
-      - ./web:/srv/windmill-web:ro
+      GYM_INTERNAL_URL: http://gym-internal:8089
+      GYM_INTERNAL_SECRET: ${GYM_INTERNAL_SECRET:-}
+      GYM_PLATFORM_SECRET: ${GYM_PLATFORM_SECRET:-}
+      JOURNAL_INTERNAL_URL: http://journal-internal:8091
+      JOURNAL_INTERNAL_SECRET: ${JOURNAL_INTERNAL_SECRET:-}
+      JOURNAL_PLATFORM_SECRET: ${JOURNAL_PLATFORM_SECRET:-}
     networks:
       default: {}
       internal-doors:
@@ -316,22 +318,10 @@ services:
       retries: 6
       start_period: 10s
 
-  # windmill_server serves REST, the sync engine and MCP from one process: no other service serves MCP.
-
-  # The journal echo embedder. Runs the SAME bge-small weights the browser downloads — the model
-  # is bind-mounted from ./web, the built site Caddy already serves, so the sidecar reads the exact
-  # bytes the device does. Measured server-vs-browser agreement is 0.999978 cosine against a float32
-  # ceiling of 0.9999995; reimplementing the pooling in C++ would have risked a silent divergence
-  # that raises no error and just makes retrieval quietly worse forever.
-  #
-  # Consequence worth knowing: on a fresh host the WEB deploy must land before this service starts,
-  # or the mount is empty and /health reports 503 naming the missing path (the container stays up).
-  #
-  # The code is an IMAGE built by Backend CI/CD from services/embedder — the same package as the
-  # server, tagged `embedder-<sha>`, pulled at the server's commit, BACKEND_TAG — since 2026-08-15. Until then this
-  # was `node:22-slim` with services/embedder bind-mounted from the host, a directory the deploy
-  # never copied to the VPS, so the sidecar could not start on any host nobody had hand-provisioned.
-  # A rollback to a sha older than that has no embedder image at its tag; dispatch with a newer one.
+  # The journal's embedder, which the journal service calls for Echoes (docs/foundation/journal-service.md §7.4). It
+  # reads its model's weights from the site in ./web, where the web's build puts them. On a fresh host the web deploy
+  # lands first: with the mount empty, /health answers 503 and names the missing path, and the container stays up. Its
+  # image, `embedder-<sha>`, is pulled at the server's commit, BACKEND_TAG.
   embedder:
     image: ghcr.io/neigrok/windmill-monorepo:embedder-${BACKEND_TAG:-latest}
     restart: unless-stopped
@@ -455,21 +445,19 @@ services:
       SENTRY_DSN: ${SENTRY_DSN:-}
       SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
 
-  # Roadmap's backend in Rust (services/roadmap/RUNBOOK.md), from the image Backend CI publishes as `roadmap-<sha>`,
-  # which also carries roadmap-copy. It stands dark until the cut-over: it runs on an empty database of its own, and
-  # Caddy sends it nothing while ROADMAP_ROUTES is off (README.md, "The roadmap service"). Its public listener is on
-  # every network it has; its internal one binds its alias on internal-doors, where it asks the server's internal
-  # listener whose each credential is.
+  # Roadmap's service (services/roadmap/RUNBOOK.md), from the image Backend CI publishes as `roadmap-<sha>`, which also
+  # carries roadmap-copy (tools/products-copy/README.md). Its public listener is on every network it has; its
+  # internal one binds its alias on internal-doors, where it asks the server's internal listener whose each credential is.
   roadmap:
     image: ${ROADMAP_IMAGE:-ghcr.io/neigrok/windmill-monorepo:roadmap-${IMAGE_TAG:-latest}}
     restart: unless-stopped
     # Its connections have 5 s to be answered, its database sessions and its reports about as long after that.
     stop_grace_period: 15s
-    # Room for the most it may hold with the two settings below, in MiB: 7 at rest, 128 held by the doors, 68 for an
-    # answer each of its 2 workers makes, 128 of connection buffers, 399 in all, and a quarter over
+    # Room for the most it may hold with the two settings below, in MiB: 7 at rest, 256 held by the doors, 68 for an
+    # answer each of its 4 workers makes, 128 of connection buffers, 663 in all, and 105 over
     # (services/roadmap/RUNBOOK.md, "Memory"). The three change together. Reaching the limit kills the process;
     # restart: unless-stopped starts it again.
-    mem_limit: 512m
+    mem_limit: 768m
     read_only: true
     tmpfs:
       - /tmp:noexec,nosuid,size=1m,mode=1777
@@ -483,8 +471,8 @@ services:
       roadmap-db:
         condition: service_completed_successfully
     environment:
-      ROADMAP_ENGINE_CONNECTIONS: "2"
-      ROADMAP_DOORS_HELD_MIB: "128"
+      ROADMAP_ENGINE_CONNECTIONS: "4"
+      ROADMAP_DOORS_HELD_MIB: "256"
       # ROADMAP_DB_PASSWORD is hex, so it sits in the URL unescaped.
       ROADMAP_DATABASE_URL: postgresql://windmill_roadmap:${ROADMAP_DB_PASSWORD:-}@db:5432/windmill_roadmap
       ROADMAP_PUBLIC_ADDRESS: 0.0.0.0:8086
@@ -506,6 +494,96 @@ services:
       internal-doors:
         aliases: [roadmap-internal]
 
+  # Gym's service (services/gym/RUNBOOK.md), from the image Backend CI publishes as `gym-<sha>`, on the networks as
+  # roadmap's is. It serves no page, so it mounts no web.
+  gym:
+    image: ${GYM_IMAGE:-ghcr.io/neigrok/windmill-monorepo:gym-${IMAGE_TAG:-latest}}
+    restart: unless-stopped
+    # As long as roadmap's, for the same work at the end.
+    stop_grace_period: 15s
+    # Room for the most it may hold with the two settings below, in MiB: 25 at rest, 96 held by the doors, 16 by
+    # answers to links, 68 for an answer each of its 2 workers makes, 128 of connection buffers, 401 in all, and 111 over
+    # for the logs agents and links read (services/gym/RUNBOOK.md, "Memory"). The three change together.
+    mem_limit: 512m
+    read_only: true
+    tmpfs:
+      - /tmp:noexec,nosuid,size=1m,mode=1777
+    ulimits:
+      core:
+        soft: 0
+        hard: 0
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    depends_on:
+      gym-db:
+        condition: service_completed_successfully
+    environment:
+      GYM_ENGINE_CONNECTIONS: "2"
+      GYM_DOORS_HELD_MIB: "96"
+      # GYM_DB_PASSWORD is hex, so it sits in the URL unescaped.
+      GYM_DATABASE_URL: postgresql://windmill_gym:${GYM_DB_PASSWORD:-}@db:5432/windmill_gym
+      GYM_PUBLIC_ADDRESS: 0.0.0.0:8088
+      GYM_INTERNAL_ADDRESS: gym-internal:8089
+      GYM_INTERNAL_SECRET: ${GYM_INTERNAL_SECRET:-}
+      GYM_PLATFORM_URL: http://server-internal:8081
+      GYM_PLATFORM_SECRET: ${GYM_PLATFORM_SECRET:-}
+      # The server's own origins, as the server reads them, so both answer the same browsers.
+      WINDMILL_APP_URL: https://${DOMAIN_APP}
+      WINDMILL_API_URL: https://${DOMAIN_APP}
+      WINDMILL_MCP_ALLOWED_ORIGINS: ${WINDMILL_MCP_ALLOWED_ORIGINS:-}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
+    networks:
+      default: {}
+      internal-doors:
+        aliases: [gym-internal]
+
+  # Journal's service (services/journal/RUNBOOK.md), from the image Backend CI publishes as `journal-<sha>`. Its listeners
+  # stand as roadmap's do. For Echoes it asks the server's internal listener for each pass, and on default the AI service
+  # and the embedder.
+  journal:
+    image: ${JOURNAL_IMAGE:-ghcr.io/neigrok/windmill-monorepo:journal-${IMAGE_TAG:-latest}}
+    restart: unless-stopped
+    # As roadmap's: 5 s for its connections and for a call of Echoes' under way, and about as long after that.
+    stop_grace_period: 15s
+    # Room for the most it may hold with the settings below, in MiB: 7 at rest, 128 held by the doors, 68 for an answer
+    # each of its 2 workers makes, 128 of connection buffers, 70 for the page that Echoes compares, 469 in all, and 43
+    # over (services/journal/RUNBOOK.md, "Memory"). They change together, as roadmap's do.
+    mem_limit: 512m
+    read_only: true
+    tmpfs:
+      - /tmp:noexec,nosuid,size=1m,mode=1777
+    ulimits:
+      core:
+        soft: 0
+        hard: 0
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    depends_on:
+      journal-db:
+        condition: service_completed_successfully
+    environment:
+      JOURNAL_ENGINE_CONNECTIONS: "2"
+      JOURNAL_DOOR_CONNECTIONS: "3"
+      JOURNAL_DOORS_HELD_MIB: "128"
+      # JOURNAL_DB_PASSWORD is hex, so it sits in the URL unescaped.
+      JOURNAL_DATABASE_URL: postgresql://windmill_journal:${JOURNAL_DB_PASSWORD:-}@db:5432/windmill_journal
+      JOURNAL_PUBLIC_ADDRESS: 0.0.0.0:8090
+      JOURNAL_INTERNAL_ADDRESS: journal-internal:8091
+      JOURNAL_INTERNAL_SECRET: ${JOURNAL_INTERNAL_SECRET:-}
+      JOURNAL_PLATFORM_URL: http://server-internal:8081
+      JOURNAL_PLATFORM_SECRET: ${JOURNAL_PLATFORM_SECRET:-}
+      JOURNAL_AI_SERVICE_URL: http://ai:8084
+      JOURNAL_EMBEDDER_URL: http://embedder:8081
+      JOURNAL_ADMIN_TOKEN: ${JOURNAL_ADMIN_TOKEN:-}
+      WINDMILL_APP_URL: https://${DOMAIN_APP}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
+    networks:
+      default: {}
+      internal-doors:
+        aliases: [journal-internal]
+
   caddy:
     image: caddy:2
     restart: unless-stopped
@@ -518,9 +596,6 @@ services:
       DOMAIN_API: ${DOMAIN_API}
       DOMAIN_APP: ${DOMAIN_APP:-app.localhost}
       ACME_EMAIL: ${ACME_EMAIL}
-      # Whether the Caddyfile sends the roadmap service its paths: `on`, or `off` as the deploy renders it until the
-      # cut-over (README.md, "The roadmap service").
-      ROADMAP_ROUTES: ${ROADMAP_ROUTES:-off}
       # Cloudflare's edge ranges — the allow-list for the Caddyfile's (cloudflare_only) gate, which
       # is the only thing making CF-Connecting-IP trustworthy. The deploy workflow fetches the live
       # list and renders it into .env; this default is what an unset variable falls back to, and it
@@ -542,8 +617,8 @@ services:
       - caddy_data:/data
       - caddy_config:/config
 
-# Every service is on default. internal-doors, which has no route off the host, holds beside it the three with an
-# internal listener: subscriptions and the server, and the server and roadmap, each asking the other's.
+# Every service is on default. internal-doors, which has no route off the host, holds beside it those with an internal
+# listener: subscriptions and the server, and the server and each product's service, the two asking each other's.
 networks:
   default: {}
   internal-doors:

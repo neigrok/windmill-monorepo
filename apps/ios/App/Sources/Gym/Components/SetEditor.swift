@@ -362,6 +362,7 @@ struct SetEditor: View {
         }
     }.modifier(GymPage())
       .presentationDetents(logged && !typeSize.isAccessibilitySize ? [.height(470), .large] : [.large], selection: $detent)
+      .holdsWords(draft.value != draft.original, discard: { dismiss() })
       .onAppear { if !logged || typeSize.isAccessibilitySize { detent = .large } }
       .onChange(of: loadFocused) { _, focused in if focused { detent = .large } }
       .sensoryFeedback(.success, trigger: saved)

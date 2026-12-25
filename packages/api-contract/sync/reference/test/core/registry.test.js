@@ -1,22 +1,17 @@
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { composeRegistry } from '../../core/composition.js';
 import { mintId, seededId } from '../../core/derive.js';
 import { Registry, RegistryError, isPortablePattern } from '../../core/registry.js';
 
-const CONTRACT = fileURLToPath(new URL('../../../', import.meta.url));
-const read = (name) => JSON.parse(readFileSync(`${CONTRACT}${name}`, 'utf8'));
-const SCHEMA = read('registry.schema.json');
-const PROBE = read('probe.registry.json');
-// The registries the products ship: every registry file but the test-only probe's.
-const PRODUCTS = readdirSync(CONTRACT).filter((name) => name.endsWith('.registry.json') && name !== 'probe.registry.json').sort().map(read);
-// The registries a deployment composes (§2.4): composition.json names them.
-const COMPOSITION = read('composition.json');
-const COMPOSED = COMPOSITION.registries.map(read);
-// A product's rails (roadmap-service.md and gym-service.md §6.1): their composition and its registry, beside its contract.
-const readRails = (product, name) => JSON.parse(readFileSync(`${CONTRACT}../${product}/sync/${name}`, 'utf8'));
+const CONTRACT = fileURLToPath(new URL('../../../../', import.meta.url));
+const read = (path) => JSON.parse(readFileSync(`${CONTRACT}${path}`, 'utf8'));
+const SCHEMA = read('sync/registry.schema.json');
+const PROBE = read('sync/probe.registry.json');
+// The registries the products ship, one a product, in its own contract folder.
+const PRODUCTS = readdirSync(CONTRACT).sort().filter((name) => existsSync(`${CONTRACT}${name}/sync`))
+  .flatMap((name) => readdirSync(`${CONTRACT}${name}/sync`).filter((file) => file.endsWith('.registry.json')).map((file) => read(`${name}/sync/${file}`)));
 
 // The JSON Schema 2020-12 keywords registry.schema.json uses, and no others: a failed keyword throws.
 function errorsOf(schema, value, path = '$', root = schema) {
@@ -120,6 +115,7 @@ test('registry.schema.json refuses broken registries', () => {
     'a whole put type with a server-written text field': broken((r) => { Object.assign(r.types.find((t) => t.type === 'fact').fields, { note: { kind: 'text', writer: 'server', unit: 'bytes', max: 40 } }); }),
     'a minted type without its mint': broken((r) => { delete card(r).mint; }),
     'a mint alphabet of one character': broken((r) => { card(r).mint.alphabet = 'a'; }),
+    'a register whose blank value forgets': broken((r) => { card(r).fields.title.blankForgets = true; }),
     'an opens field a client writes': broken((r) => { r.types.find((t) => t.type === 'meta').fields.visibility.writer = 'client'; }),
     'a beforePull command that is not server-internal': broken((r) => { command(r, 'probe.tick').serverInternal = false; }),
     'an order field on a keyed type': broken((r) => { r.types.find((t) => t.type === 'day').fields.ord = { kind: 'lww', writer: 'client', domain: { type: 'fracKey' } }; }),
@@ -149,6 +145,7 @@ test('the Registry refuses what the schema cannot express', () => {
     'a server-internal command a replica may call': broken((r) => { command(r, 'probe.tick').origins = ['replica', 'server']; }),
     'a mint whose ids miss idPattern': broken((r) => { card(r).mint.length = 4; }),
     'a mint alphabet outside idPattern': broken((r) => { card(r).mint.alphabet = 'ab!'; }),
+    'a register whose blank value forgets': broken((r) => { card(r).fields.title.blankForgets = true; }),
     'opens on a field of a product-scope type': broken((r) => { card(r).fields.claim.opens = ['x']; card(r).fields.claim.writer = 'server'; }),
     'opens values outside the domain': broken((r) => { r.types.find((t) => t.type === 'meta').fields.visibility.opens = ['secret']; }),
     'a default off the field\'s domain': broken((r) => { card(r).fields.size.default = 1.005; }),
@@ -220,85 +217,12 @@ test('the registry exposes the opening field and the before-pull commands', () =
   assert.deepEqual(registry.beforePullCommands('tree'), []);
 });
 
-test('the product registries are gym, journal and roadmap, each valid against registry.schema.json and the Registry', () => {
-  assert.deepEqual(PRODUCTS.map((registry) => registry.registry), ['gym', 'journal', 'roadmap']);
+test('gym, journal and roadmap each ship one registry that declares that product alone, valid against registry.schema.json and the Registry', () => {
+  assert.deepEqual(PRODUCTS.map((registry) => [registry.registry, Object.keys(registry.products)]), [['gym', ['gym']], ['journal', ['journal']], ['roadmap', ['roadmap']]]);
   for (const registry of PRODUCTS) {
     assert.deepEqual(errorsOf(SCHEMA, registry), [], registry.registry);
     assert.doesNotThrow(() => new Registry(registry), registry.registry);
   }
-});
-
-// A deployment composes the registries composition.json names into one registry: one version, the version every
-// request carries (§9.1), and no product, type, command or refusal code a second registry declares again. It names
-// gym, journal and roadmap (§2.4).
-test('composition.json names the composed registries: gym, journal and roadmap, each a product registry', () => {
-  assert.deepEqual(Object.keys(COMPOSITION).sort(), ['composition', 'registries']);
-  assert.deepEqual(COMPOSITION.registries, ['gym.registry.json', 'journal.registry.json', 'roadmap.registry.json']);
-  for (const name of COMPOSITION.registries) assert.ok(PRODUCTS.some((registry) => `${registry.registry}.registry.json` === name), name);
-});
-
-// So a product registry joins the composition without a rename, no two product registries, composed or not, declare a
-// name twice.
-test('the composed registries declare one version, and no product registry declares a name another does', () => {
-  assert.deepEqual(COMPOSED.map((registry) => [registry.version, registry.minVersion]), [[16, 16], [16, 16], [16, 16]]);
-  const names = (pick) => PRODUCTS.flatMap(pick);
-  const codes = names((r) => Object.values(r.products).flatMap((product) => product.codes ?? []));
-  for (const declared of [names((r) => Object.keys(r.products)), names((r) => r.types.map((t) => t.type)), names((r) => r.commands.map((c) => c.name)), codes]) {
-    assert.deepEqual(declared.filter((name, index) => declared.indexOf(name) !== index), []);
-  }
-});
-
-// Roadmap's rails compose roadmap's registry alone. It continues the shared numbering, at version 18 and minimum 17, so
-// every behaviour a client gates by version holds, and it is the shared roadmap registry with folders added (the `folder`
-// type, `tree.folder` and the restore of a folder) and the server's `roadmap.createRoadmap`, which no replica sends.
-test('roadmap\'s rails compose their registry alone at version 18, minimum 17: the shared roadmap registry with folders and the server\'s createRoadmap', () => {
-  const composition = readRails('roadmap', 'composition.json');
-  assert.deepEqual(composition, { composition: 'roadmap', registries: ['roadmap.registry.json'] });
-  const rails = readRails('roadmap', 'roadmap.registry.json');
-  assert.deepEqual(errorsOf(SCHEMA, rails), []);
-  assert.doesNotThrow(() => new Registry(composeRegistry(composition, { 'roadmap.registry.json': rails })));
-
-  const unfoldered = structuredClone(rails);
-  unfoldered.types = unfoldered.types.filter((type) => type.type !== 'folder');
-  delete unfoldered.types.find((type) => type.type === 'tree').fields.folder;
-  const restore = unfoldered.commands.find((command) => command.name === 'roadmap.restore');
-  restore.predicts = restore.predicts.filter((type) => type !== 'folder');
-  unfoldered.commands = unfoldered.commands.filter((command) => command.name !== 'roadmap.createRoadmap');
-  const shared = PRODUCTS.find((registry) => registry.registry === 'roadmap');
-  assert.deepEqual(unfoldered, { ...shared, $schema: '../../sync/registry.schema.json', version: 18, minVersion: 17 });
-
-  assert.deepEqual(rails.types.find((type) => type.type === 'folder'), {
-    type: 'folder', scope: 'product:roadmap', identity: 'minted', idSpace: 'scope', idPattern: '^f_[0-9a-f]{16}$',
-    mint: { prefix: 'f_', alphabet: '0123456789abcdef', length: 16 }, life: true, revivable: false, deadRows: 'keep', origins: ['replica', 'server'], cap: 200,
-    fields: {
-      name: { kind: 'lww', writer: 'client', unit: 'chars', min: 1, max: 200, domain: { type: 'string' } },
-      guide: { kind: 'lww', writer: 'client', unit: 'chars', max: 5000, domain: { type: 'string' }, default: '' },
-    },
-  });
-  assert.deepEqual(rails.types.find((type) => type.type === 'tree').fields.folder,
-    { kind: 'lww', writer: 'client', ref: 'folder', domain: { type: 'string', nullable: true }, default: null });
-  const created = rails.commands.find((command) => command.name === 'roadmap.createRoadmap');
-  assert.deepEqual([created.origins, Object.keys(created.args), created.predicts],
-    [['server'], ['tree', 'title', 'folder', 'kinds'], ['tree', 'meta', 'kind']]);
-});
-
-// Gym's rails compose gym's registry alone, at version 17 and minimum 17: the shared gym registry with the conversation a
-// proposal names declared a ref. It is no parent, so a proposal may name a conversation that no longer exists.
-test('gym\'s rails compose their registry alone at version 17, minimum 17: the shared gym registry with a proposal\'s threadId a ref and no parent', () => {
-  const composition = readRails('gym', 'composition.json');
-  assert.deepEqual(composition, { composition: 'gym', registries: ['gym.registry.json'] });
-  const rails = readRails('gym', 'gym.registry.json');
-  assert.deepEqual(errorsOf(SCHEMA, rails), []);
-  assert.doesNotThrow(() => new Registry(composeRegistry(composition, { 'gym.registry.json': rails })));
-
-  const unlinked = structuredClone(rails);
-  for (const name of ['proposal', 'workoutProposal']) {
-    const { threadId } = unlinked.types.find((type) => type.type === name).fields;
-    assert.deepEqual(threadId, { kind: 'lww', writer: 'server', ref: 'thread', domain: { type: 'string', pattern: '^[A-Za-z0-9_-]{8,64}$', nullable: true } });
-    delete threadId.ref;
-  }
-  const shared = PRODUCTS.find((registry) => registry.registry === 'gym');
-  assert.deepEqual(unlinked, { ...shared, $schema: '../../sync/registry.schema.json', version: 17, minVersion: 17 });
 });
 
 test('gym authoritative metadata preserves server writers, frozen values and unknown creation counts', () => {
@@ -362,7 +286,7 @@ test('every minted gym type is seeded', () => {
 });
 
 test('Unicode ID domains round-trip and mint whole scalar values', () => {
-  const document = read('corpus/registry/refusals.json').find((v) => v.name === 'a mint draws Unicode scalars within the id domain').input.registry;
+  const document = read('sync/corpus/registry/refusals.json').find((v) => v.name === 'a mint draws Unicode scalars within the id domain').input.registry;
   assert.deepEqual(errorsOf(SCHEMA, document), []);
   const registry = new Registry(document);
   const type = registry.type('node');

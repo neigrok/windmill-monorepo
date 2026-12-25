@@ -1,15 +1,13 @@
 // The order an account change takes across the device's replicas (`SyncReplicas`), each replica's own engine making its
-// part. A sign-in binds them in turn and stops at the first question still due; a sign-out begins in every bound replica
-// at once and finishes exactly the replicas its question asked of; a closure records itself in each. It remembers what
-// this document began, the replicas its sign-in bound and the sign-outs it opened, so a Cancel undoes that alone.
+// part. A sign-in asks every replica what signed-out work it holds, puts one question for all of it, and binds them only
+// once it is answered; a sign-out begins in every bound replica at once and finishes exactly the replicas its question
+// asked of; a closure records itself in each. Which session the browser holds the stores themselves say, so a Cancel in any
+// document stops the sign-in of it in every other; the sign-outs this document opened it remembers.
 
-// The sign-in decisions still due: those the answers leave open, and those answered for work that changed since, which
-// the engine asks again (an answer that pins no work is given to the question as it stands).
-function unanswered(result, answers) {
-  return (result.due ?? []).filter((question) => {
-    const pinned = answers.counted?.[question.product];
-    return !answers.decisions?.[question.product] || (pinned !== undefined && JSON.stringify(pinned) !== JSON.stringify(question.counted));
-  });
+// One sign-in question for the signed-out work of every replica that holds some: each replica's own question (`parts`,
+// `{ session, question }`), and all the work they count.
+export function joinedSignIn(parts) {
+  return { counted: parts.flatMap(({ question }) => question.counted), parts };
 }
 
 // One sign-out question for every replica a sign-out reaches: the unsent work they hold together, and each replica's own
@@ -30,34 +28,35 @@ export class ReplicaTransitions {
     this.seat = seat;
     this.questions = questions;
     this.room = room;
-    // The sign-in under way: who signs in, the answers given so far, the room's revision it settles, and the replicas it
-    // bound itself.
+    // The sign-in under way: who signs in, by which session of the browser, the room's revision it settles, and the person's
+    // `answers` so far, `{ choice, counted }` by product.
     this.pending = null;
     // The sign-out this document began: whose it is, and the replicas whose sign-out it opened.
     this.leaving = null;
   }
 
-  // A sign-in of `me` from its start, under the room's `revision`. It answers `{ complete: true, user, revision }` once
-  // every replica its rails let speak is bound, else `{ complete: false, question, failed }`: the question still due, in
-  // its product's words, or none, and whether the sign-in failed rather than asked.
-  async signIn(me, revision) {
-    this.pending = { user: me, decisions: {}, counted: {}, revision, bound: [] };
+  // A read of the account found `user` signed in by `sessionId`: the sign-in of that session under way goes on with its
+  // answers, else one begins. `heard` is whether every store took note of that session. It answers
+  // `{ complete: true, user, revision }` once every replica is bound, else `{ complete: false, question, failed }`: the one
+  // question still due, or none, and whether the sign-in failed rather than asked. One whose session a Cancel ended or
+  // another followed, in any tab, answers `{ complete: false, superseded: true }`: only a new read of the account says who
+  // is signed in.
+  async signIn({ user, sessionId, heard }, revision) {
+    const answers = this.pending?.sessionId === sessionId ? this.pending.answers : {};
+    this.pending = { user, sessionId, heard, revision, answers };
     return this.bind();
   }
 
-  // A read of the account found `me` signed in: the sign-in of `me` under way goes on with its answers, else one begins.
-  async continueSignIn(me, revision) {
-    if (this.pending?.user.id !== me.id) return this.signIn(me, revision);
-    this.pending = { ...this.pending, revision };
+  // The person answered a sign-in question with `choice`, for the work each of its parts counted.
+  async answerSignIn({ sessionId, parts }, choice) {
+    if (this.pending?.sessionId !== sessionId) return { complete: false, superseded: true };
+    this.answer(parts, choice);
     return this.bind();
   }
 
-  // The person answered a sign-in question with `choice`, for the work it counted.
-  async answerSignIn(question, choice) {
-    this.pending = { ...this.pending,
-      decisions: { ...this.pending.decisions, [question.product]: choice },
-      counted: { ...this.pending.counted, [question.product]: question.counted } };
-    return this.bind();
+  answer(parts, choice) {
+    const given = parts.map(({ question }) => [question.product, { choice, counted: question.counted }]);
+    this.pending.answers = { ...this.pending.answers, ...Object.fromEntries(given) };
   }
 
   // A read of the account found no one signed in: the sign-in under way has nothing left to bind.
@@ -65,63 +64,91 @@ export class ReplicaTransitions {
     this.pending = null;
   }
 
-  // Each replica binds in turn with the answers given so far, which name their products and so reach the replica that
-  // holds each; it stops at the first replica with a question still due. A replica whose rails serve another composition
-  // is left as it is (`compositionStop`): its own hello's retry clears the stop, and the shell's refresh binds it then.
+  // Every replica not bound yet is asked first, at once, and nothing binds before each has answered and the person has
+  // answered for all of them. Then they bind in turn, on this device alone, so no service holds one back.
   async bind() {
-    const { user } = this.pending;
-    const others = this.replicas.bound().filter((session) => session.boundAccount() !== user.id);
+    const { user, sessionId, heard, revision } = this.pending;
+    await this.readStores();
+    if (this.replicas.sessions.every((session) => session.boundAccount() === user.id)) return this.settled(user, revision);
+    if (!heard) return { complete: false, question: null, failed: true };
+    if (!this.holdsSession(sessionId)) return { complete: false, superseded: true };
+
     // A cookie replaced elsewhere cannot move another account's work to its successor.
+    const others = this.replicas.bound().filter((session) => session.boundAccount() !== user.id);
     if (others.length) await this.keepAndSignOut(others, user.id);
 
-    for (const session of this.replicas.sessions) {
-      const { engine } = session;
-      if (engine.compositionStop) continue;
-      // A refresh of the account the replica is bound to changes no seat.
-      const binding = !session.bound();
-      if (binding) await this.seat.willChange(session);
-      let result = await engine.signIn(user.id, this.answers());
-      if (result.compositionStop) continue;
+    const joining = this.replicas.sessions.filter((session) => !session.bound());
+    const asked = await Promise.all(joining.map(async (session) => {
+      await this.seat.willChange(session);
+      return { session, ...await session.engine.askSignIn(sessionId) };
+    }));
+    if (asked.some(({ superseded }) => superseded)) return { complete: false, superseded: true };
+    if (asked.some(({ due }) => !due)) return { complete: false, question: null, failed: asked.some(({ failed }) => failed) };
 
-      if (!result.complete) {
-        const automatic = (await Promise.all(unanswered(result, this.answers()).map(async (question) => {
-          const answer = await this.questions.adoptionAnswer(engine, question);
-          return answer ? [{ question, answer }] : [];
-        }))).flat();
-        if (automatic.length) {
-          this.pending = { ...this.pending,
-            decisions: { ...this.pending.decisions, ...Object.fromEntries(automatic.map(({ question, answer }) => [question.product, answer])) },
-            counted: { ...this.pending.counted, ...Object.fromEntries(automatic.map(({ question }) => [question.product, question.counted])) } };
-          result = await engine.signIn(user.id, this.answers());
-        }
-      }
-      if (!result.complete) {
-        const due = unanswered(result, this.answers())[0];
-        return { complete: false, question: due ? { ...due, words: await this.questions.signInWords(engine, due) } : null,
-          failed: !result.upgradeRequired && !result.due?.length };
-      }
-
-      if (binding && !this.pending.bound.includes(session)) this.pending = { ...this.pending, bound: [...this.pending.bound, session] };
+    const parts = asked.flatMap(({ session, due }) => due.map((question) => ({ session, question })));
+    const automatic = await Promise.all(parts.map(async (part) => ({ part, choice: await this.questions.adoptionAnswer(part) })));
+    for (const { part, choice } of automatic) if (choice) this.answer([part], choice);
+    const due = parts.filter((part) => !this.answered(part));
+    if (due.length) {
+      const unasked = asked.flatMap(({ session, joins }) => joins.map((question) => ({ session, question })));
+      const added = automatic.filter(({ choice }) => choice === 'add').map(({ part }) => part);
+      const words = await this.questions.signInWords(due, [...unasked, ...added]);
+      return { complete: false, question: { kind: 'signed-out', sessionId, joining, ...joinedSignIn(due), words }, failed: false };
     }
 
-    const { revision } = this.pending;
+    // Work that came to any of them since it was asked is asked about too, while a Cancel still leaves everything as it was.
+    const current = await Promise.all(asked.map(({ session, holdsRecords }) => session.engine.signInWork(holdsRecords)));
+    if (!current.flat().every((question) => this.answered({ question }))) return this.bind();
+
+    // Once the store that settles the sign-in is bound nothing more is asked, and work that comes to another joins the account.
+    const settling = this.replicas.settling(joining);
+    for (const { session, holdsRecords } of asked) {
+      const result = await session.engine.signIn(sessionId, { holdsRecords, ...this.decisions(), asks: session === settling });
+      if (result.superseded) return result;
+      if (!result.complete) return this.bind();
+    }
+    return this.settled(user, revision);
+  }
+
+  // Every replica is bound to `user`: the sign-in under way is over.
+  settled(user, revision) {
     this.pending = null;
     return { complete: true, user, revision };
   }
 
-  // A Cancel of the sign-in a question asks leaves the device as it was before it: every replica still holding it gives it
-  // up, keeping the work from before unsent, and owes the account's credential its deletion; every replica it bound itself
-  // signs out again, keeping what it took. Where no replica holds it any longer, another tab answered it first, and
-  // nothing changes: false.
-  async cancelSignIn() {
-    if (!this.pending) return false;
-    const { user, bound } = this.pending;
-    this.pending = null;
-    const gaveUp = await this.abandonSignIns(user.id);
-    if (!gaveUp) return false;
+  // Whether the person answered for the work this part of the question counts now.
+  answered({ question }) {
+    const answer = this.pending.answers[question.product];
+    return answer !== undefined && JSON.stringify(answer.counted) === JSON.stringify(question.counted);
+  }
 
-    await this.keepAndSignOut(bound.filter((session) => session.boundAccount() === user.id));
-    for (const { engine } of this.replicas.sessions) await engine.cleanupCredentials();
+  // The answers as an engine takes them: `{ decisions, counted }`, each by product.
+  decisions() {
+    const answers = Object.entries(this.pending.answers);
+    return { decisions: Object.fromEntries(answers.map(([product, { choice }]) => [product, choice])),
+      counted: Object.fromEntries(answers.map(([product, { counted }]) => [product, counted])) };
+  }
+
+  // Every store as it stands now, another tab's writes included.
+  async readStores() {
+    await Promise.all(this.replicas.sessions.map(({ engine }) => engine.refresh()));
+  }
+
+  // Whether every store still knows `sessionId` as the session the browser holds.
+  holdsSession(sessionId) {
+    return this.replicas.sessions.every(({ engine }) => engine.holdsSession(sessionId));
+  }
+
+  // The person cancels the sign-in a question asks about: every replica it would bind owes the session its end, and the
+  // browser's session ends. Where another tab's answer reached the store that settles it first, or the session ended already,
+  // it answers false and changes nothing.
+  async cancelSignIn({ sessionId, joining }) {
+    this.pending = null;
+    const settling = this.replicas.settling(joining);
+    if (!await settling.engine.cancelSignIn(sessionId)) return false;
+
+    for (const { engine } of joining.filter((session) => session !== settling)) await engine.cancelSignIn(sessionId);
+    for (const { engine } of joining) await engine.endOwedSession();
     return true;
   }
 
@@ -147,6 +174,8 @@ export class ReplicaTransitions {
   // changed since, or a replica bound to the account since was never asked, the joined question is asked again before any
   // replica signs out. It answers `{ complete: true }` or that question, in its products' words.
   async finishSignOut(choice, question, { next = null, navigation = null } = {}) {
+    await this.seatWillChange(this.replicas.bound());
+
     const account = this.leaving?.account;
     const bound = this.replicas.bound();
     if (!account || bound.some((session) => session.boundAccount() !== account)
@@ -176,7 +205,6 @@ export class ReplicaTransitions {
     }
     // A replica another tab signed out owes its cleanup too.
     for (const session of this.replicas.sessions) await this.room.cleanupDevice(session, next, navigation);
-    await this.abandonSignIns(account);
     this.leaving = null;
     return { complete: true };
   }
@@ -207,26 +235,44 @@ export class ReplicaTransitions {
   }
 
   // The closed `account` leaves every replica bound to it, its work discarded without a second question, and each replica
-  // deletes the credential it owes and forgets the closure asked by `sessionId`.
+  // ends the session it owes an end and forgets the closure asked by `sessionId`.
   async finishClosure(account, sessionId) {
     const leaving = this.replicas.bound().filter((session) => session.boundAccount() === account);
+    await this.seatWillChange(leaving);
     for (const session of leaving) await this.finish(session, 'discard', undefined);
-    await this.abandonSignIns(account);
     this.leaving = null;
     for (const { engine } of this.replicas.sessions) {
-      if (engine.device.meta.clearCredential !== account) continue;
-      await engine.cleanupCredentials();
-      if (engine.device.meta.clearCredential === account) throw new Error('account-closure-cleanup-unavailable');
+      await engine.endOwedSession();
+      if (engine.owedSession() !== null) throw new Error('account-closure-cleanup-unavailable');
     }
     for (const { engine } of this.replicas.sessions) await engine.clearAccountClosure(sessionId);
   }
 
-  // Every one of `sessions` signs out with Keep, which asks nothing: a cookie replaced or ended elsewhere leaves the
-  // account's work with its dormant replica. `next` is the account the browser holds now, or null.
+  // Finishes a sign-out, or a change to another account, its page did not live to finish: with the seat signed out, every
+  // replica still bound follows it, its work kept. It asks no server. Both take the seat's replica first, and so does the
+  // sign-in another tab may be making now, so the seat's store is read last: one that reads signed out then was signed out
+  // after the others were bound. It leaves a replica of the account whose session the seat's store holds, a sign-in under
+  // way, and one that has heard of a later session since it was read.
+  async finishCutSignOut() {
+    const { seat } = this.replicas;
+    const others = this.replicas.sessions.filter((session) => session !== seat);
+    await Promise.all(others.map(({ engine }) => engine.refresh()));
+    const bound = others.filter((session) => session.bound())
+      .map((session) => ({ session, account: session.boundAccount(), knownSession: session.engine.knownSession() }));
+    await seat.engine.refresh();
+
+    const { session: known } = seat.engine.device.meta;
+    if (seat.bound() || !known) return;
+    const leaving = bound.filter(({ account }) => known.state !== 'held' || known.account !== account);
+    await this.seatWillChange(leaving.map(({ session }) => session));
+    for (const { session, knownSession } of leaving) await this.finish(session, 'keep', undefined, { knownSession });
+  }
+
+  // Every one of `sessions` signs out with Keep, which asks nothing: a cookie replaced or ended elsewhere leaves
+  // the account's work with its dormant replica. `next` is the account the browser holds now, or null.
   async keepAndSignOut(sessions, next = null) {
-    const accounts = new Set(sessions.map((session) => session.boundAccount()));
+    await this.seatWillChange(sessions);
     for (const session of sessions) await this.finish(session, 'keep', undefined, { next });
-    for (const account of accounts) await this.abandonSignIns(account);
   }
 
   // Begins the sign-out of each of `sessions` at once, each after its products' `signOutBegins`, so their flushes wait
@@ -246,29 +292,31 @@ export class ReplicaTransitions {
     return begun;
   }
 
+  // The products of `sessions` hear that their seat changes (`DeviceSeat.willChange`), all of them before the first store
+  // leaves: another tab finishes the others as soon as one has.
+  async seatWillChange(sessions) {
+    await Promise.all(sessions.map((session) => this.seat.willChange(session)));
+  }
+
   // One replica's sign-out finishes with `choice` and the work its part pinned (`counted`, none for a Keep or a closure),
-  // after its products' `seatWillChange`, behind the document's fence, and owes its device cleanup.
-  async finish(session, choice, counted, { next = null, navigation = null } = {}) {
-    await this.seat.willChange(session);
+  // behind the document's fence, and owes its device cleanup. A Keep asks nothing more
+  // of a replica another tab signed out meanwhile, and one given the session the replica knew (`knownSession`) leaves a
+  // replica that has heard of another since.
+  async finish(session, choice, counted, { next = null, navigation = null, knownSession } = {}) {
+    const account = session.boundAccount();
+    if (choice === 'keep' && account === null) return { complete: true };
+
     const beforeSignOutCommit = this.room.signOutFence(next);
     const forgetDeviceRows = await this.questions.signOutForgets(session);
-    const result = await session.engine.finishSignOut({ choice, counted, deviceCleanup: true, forgetDeviceRows, beforeSignOutCommit });
+    const result = await session.engine.finishSignOut({ choice, counted, knownSession, deviceCleanup: true, forgetDeviceRows, beforeSignOutCommit }).catch(async (error) => {
+      await session.engine.refresh();
+      if (choice !== 'keep' || session.boundAccount() === account) throw error;
+      return { complete: true };
+    });
     if (!result.complete) return result;
 
     await this.room.cleanupDevice(session, next, navigation);
     if (this.leaving) this.leaving.sessions = this.leaving.sessions.filter((each) => each !== session);
     return result;
-  }
-
-  // Every replica that never bound gives up the sign-in of `account` it still holds, so no start of its engine resumes it
-  // once the account has left the device, and owes the deletion of its credential; it answers whether any held one.
-  async abandonSignIns(account) {
-    const given = await Promise.all(this.replicas.sessions.map(({ engine }) => engine.cancelSignIn(account)));
-    return given.includes(true);
-  }
-
-  // The answers the sign-in under way gave so far: `{ decisions, counted }`, each keyed by product.
-  answers() {
-    return { decisions: this.pending.decisions, counted: this.pending.counted };
   }
 }

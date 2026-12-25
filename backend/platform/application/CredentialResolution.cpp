@@ -28,7 +28,7 @@ std::optional<ResolvedCredential> CredentialResolution::resolve(ProductService a
     const std::optional<bool> owner = asker == ProductService::journal
                                           ? std::optional(entitlements_->isOwner(session->user.email.value))
                                           : std::nullopt;
-    return ResolvedCredential{ResolvedCredential::Kind::session, session->id, session->user.id, ToolScope{},
+    return ResolvedCredential{ResolvedCredential::Kind::session, session->id, session->user.id, ToolScope{}, "",
                               session->expiresAt, owner};
   }
 
@@ -46,14 +46,14 @@ std::optional<ResolvedCredential> CredentialResolution::resolve(ProductService a
     const std::optional<UnixMs> expiresAt =
         key->expiresMs ? std::optional(static_cast<UnixMs>(*key->expiresMs)) : std::nullopt;
     return ResolvedCredential{ResolvedCredential::Kind::mcpKey, key->id, key->user, parseToolScope(key->scope),
-                              expiresAt, std::nullopt};
+                              key->name, expiresAt, std::nullopt};
   }
 
   const std::optional<AccessToken> access = oauth_.useAccessToken(token, mcpResource->second);
   if (!access || !access->grantId) return std::nullopt;
   const StoredToken& issued = access->token;
   return ResolvedCredential{ResolvedCredential::Kind::oauthToken, *access->grantId, issued.user,
-                            parseToolScope(issued.scope), issued.expiresAt, std::nullopt};
+                            parseToolScope(issued.scope), access->clientName, issued.expiresAt, std::nullopt};
 }
 
 }

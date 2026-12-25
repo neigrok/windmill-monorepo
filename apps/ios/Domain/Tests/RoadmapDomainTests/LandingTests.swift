@@ -186,7 +186,7 @@ struct LandingTests {
     let notice = Notice(id: try json.member("id").asString(), product: "roadmap", scope: try ScopeRef(json.member("scope").asString()),
                         code: RefusalCode(try json.member("code").asString()), detail: json["detail"], content: try content(json.member("content")),
                         at: try json["at"]?.asInteger() ?? 0)
-    return DomainNotice(notice, registry: SyncSchema.registry)
+    return DomainNotice(notice, registry: Roadmap.registry)
   }
 }
 

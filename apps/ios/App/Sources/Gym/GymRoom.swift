@@ -143,6 +143,8 @@ struct GymRoom: View {
     }
     // Every number in the room, its sheets and the workout's cover takes the system face's monospaced digits.
     .monospacedDigit()
+    // Its sheets and the cover's tell the room the words they hold.
+    .environment(gym.forms)
   }
 
   // A stack whose front screen hides the tab bar takes the accessory away with it.

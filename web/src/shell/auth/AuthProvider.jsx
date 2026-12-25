@@ -1,9 +1,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { API_BASE } from '../apiBase.js';
-import { clearLapsedCookie, fetchMe, logout } from './AuthClient.js';
-import { closeAccount as requestAccountClosure, listSessions } from './AccountClient.js';
-import { DeviceSeat, DocumentDataScope, ProductQuestions } from './accountChange.js';
+import { AuthError, clearLapsedCookie, endSession, fetchMe } from './AuthClient.js';
+import { closeAccount as requestAccountClosure } from './AccountClient.js';
+import { DeviceSeat } from './deviceSeat.js';
+import { DocumentDataScope } from './documentDataScope.js';
+import { ProductQuestions } from './productQuestions.js';
 import { ReplicaTransitions } from './replicaTransitions.js';
 import { requestNavigation } from '../navigation.js';
 import { PRODUCTS } from '../products.js';
@@ -18,6 +20,9 @@ import { t } from '../i18n/entry/index.js';
 
 export const AuthContext = createContext(null);
 const HINT_KEY = 'windmill:auth-hint';
+// How often in a row a page another tab overtook reads the account again at once. After that it waits for the next read it
+// makes by itself, within 20 seconds.
+const OVERTAKEN_READS = 3;
 export function useAuth() {
   const value = useContext(AuthContext);
   if (!value) throw new Error('useAuth must be used within an AuthProvider');
@@ -62,6 +67,8 @@ export default function AuthProvider({ replicas, aiServices = pageAiServices(API
   const [updating, setUpdating] = useState(false);
   const [updateError, setUpdateError] = useState(false);
   const [deviceLineHolders, setDeviceLineHolders] = useState(0);
+  // How many of this page's reads and sign-ins another tab overtook in a row.
+  const [overtaken, setOvertaken] = useState(0);
   const roomStatus = useRoomStatus();
   const sessions = useSyncExternalStore(replicas.subscribe, replicas.getSnapshot, replicas.getSnapshot);
   const engines = useMemo(() => sessions.map(({ engine }) => engine).filter(Boolean), [sessions]);
@@ -72,6 +79,8 @@ export default function AuthProvider({ replicas, aiServices = pageAiServices(API
   const upgradeRequired = useSyncExternalStore(observeEngines, () => engines.some((engine) => engine.getSnapshot().upgradeRequired), () => false);
   // A newer bundle's upgrade closed this tab's store: what is typed now stays on the screen alone.
   const superseded = useSyncExternalStore(observeEngines, () => engines.some((engine) => engine.getSnapshot().superseded), () => false);
+  // Whether a sign-out stands in a store: this tab's, another's, or one whose tab closed, which its engine drops within a second.
+  const signingOut = useSyncExternalStore(observeEngines, () => engines.some((engine) => engine.signingOut), () => false);
   const online = sessions.every((session) => session.online);
   const openFailed = sessions.some((session) => session.error);
   const [seat] = useState(() => new DeviceSeat(PRODUCTS, replicas, {
@@ -80,6 +89,9 @@ export default function AuthProvider({ replicas, aiServices = pageAiServices(API
   }));
   const [productQuestions] = useState(() => new ProductQuestions(PRODUCTS,
     (question, product, error) => captureError('auth', 'auth-product-words', error?.stack ?? '', '/auth', { question, product })));
+  // The replicas of the products that keep data in this document, beside their stores (`routes.session`), whose stores alone
+  // say whose that data is: another product's store, bound to no one yet or out of order, never holds it back.
+  const [documentReplicas] = useState(() => PRODUCTS.filter((product) => product.session).map((product) => replicas.of(product.id)));
   const [dataScope] = useState(() => new DocumentDataScope({
     invalidate: () => {
       for (const product of PRODUCTS) {
@@ -105,18 +117,15 @@ export default function AuthProvider({ replicas, aiServices = pageAiServices(API
         const current = dataScope.read.getSnapshot();
         if (current !== captured && !(current.phase === 'changing' && dataScope.ticket === ticket && current.epoch === ticket?.epoch))
           throw new Error('stale document data transition');
-        if (current.phase !== 'changing') {
-          ticket = dataScope.begin(next ? { kind: 'account', id: next } : { kind: 'anonymous' });
-          roomOwnership.current.scopeTicket = ticket;
-        }
+        ticket = dataScope.turnTo(next ? { kind: 'account', id: next } : { kind: 'anonymous' });
+        roomOwnership.current.scopeTicket = ticket;
       };
     },
     cleanupDevice: async (session, next = null, navigation = null) => {
       const { engine } = session;
       const change = engine.device.meta.deviceCleanup;
       if (!change) return;
-      if (dataScope.read.getSnapshot().phase !== 'changing')
-        roomOwnership.current.scopeTicket = dataScope.begin(next ? { kind: 'account', id: next } : { kind: 'anonymous' });
+      roomOwnership.current.scopeTicket = dataScope.turnTo(next ? { kind: 'account', id: next } : { kind: 'anonymous' });
       roomOwnership.current.blocked = true;
       flushSync(() => setRoomChanging(true));
       const closed = engine.device.meta.closingAccount?.account === change.previous;
@@ -145,6 +154,8 @@ export default function AuthProvider({ replicas, aiServices = pageAiServices(API
     return roomOwnership.current.revision;
   }, [replicas, seat, dataScope]);
   const channel = useRef(null);
+  // Whether a standing sign-out put a read of the account off, which is then made as it goes.
+  const readPutOff = useRef(false);
   const signOutResult = useRef(null);
   const signOutRequest = useRef(null);
   const queue = useRef(Promise.resolve());
@@ -174,7 +185,8 @@ export default function AuthProvider({ replicas, aiServices = pageAiServices(API
       setRoomChanging(false);
     }
     if (revision === roomOwnership.current.revision)
-      dataScope.reconcile(replicas.sessions.map(({ engine }) => engine), roomOwnership.current.scopeTicket ?? dataScope.ticket);
+      dataScope.reconcile(documentReplicas.map(({ engine }) => engine), roomOwnership.current.scopeTicket ?? dataScope.ticket);
+    setOvertaken(0);
     replicas.publish({ signedIn: Boolean(value.account), account: value.account?.id ?? null });
     // The page's AI installation hears who holds the seat once it is settled, so a sign-in binds it only when the engine's
     // has completed, and one cancelled at its question binds nothing. It waits for nothing here and reports its own failures.
@@ -182,14 +194,24 @@ export default function AuthProvider({ replicas, aiServices = pageAiServices(API
     // Whether Coach, Talk and Echoes may use an AI service follows the same seat: an account that arrives is read and merged.
     aiServices.signedInAs(value.account?.id ?? null);
     if (value.confirmed) remember(value.user);
-  }, [replicas, seat, dataScope, aiServices]);
+  }, [replicas, documentReplicas, seat, dataScope, aiServices]);
+  // The browser's session ended and no sign-out was asked: a seat still bound lapses, any other is signed out.
+  const settleSessionEnded = useCallback(() => settle(null, { signedOut: !replicas.seat.bound() }), [replicas, settle]);
   const signedOut = useCallback(() => {
     transitions.forgetSignIn(); setQuestion(null); setError(false); settle(null, { signedOut: true });
     channel.current?.postMessage({ type: 'signed-out' });
     signOutResult.current?.resolve(true); signOutResult.current = null;
   }, [transitions, settle]);
-  // What a sign-in's turn across the replicas left: a question still due, in its product's words, or the account settled.
+  // What a sign-in's turn across the replicas left: a question still due, in its product's words, the account settled, or
+  // nothing yet, where another tab overtook it.
   const settleSignIn = useCallback((outcome) => {
+    if (outcome.superseded) {
+      setQuestion(null); setError(false);
+      setOvertaken((count) => count + 1);
+      return;
+    }
+
+    setOvertaken(0);
     if (!outcome.complete) { setQuestion(outcome.question); setError(outcome.failed); return; }
     setQuestion(null); setError(false); settle(outcome.user, undefined, outcome.revision);
   }, [settle]);
@@ -197,19 +219,15 @@ export default function AuthProvider({ replicas, aiServices = pageAiServices(API
     const { account, sessionId } = replicas.seat.engine.device.meta.closingAccount;
     if (replicas.seat.boundAccount() === account) {
       const revision = roomOwnership.current.revision;
-      const me = (await readAccount(replicas))?.user;
+      const read = await readAccount(replicas);
       if (revision !== roomOwnership.current.revision) throw new Error('account-changed-during-closure');
-      confirmRoom(me);
-      if (me === undefined) throw new Error('account-closure-unavailable');
-      if (me?.id === account) {
-        const current = (await listSessions()).find((session) => session.current);
-        if (!current?.id) throw new Error('account-closure-session-unavailable');
-        if (current.id === sessionId) {
-          try { await requestAccountClosure(account); }
-          catch (error) {
-            if (error.status && error.status !== 401) await transitions.refuseClosure(sessionId);
-            if (error.status !== 401) throw error;
-          }
+      confirmRoom(read?.user);
+      if (read === undefined) throw new Error('account-closure-unavailable');
+      if (read.user?.id === account && read.session === sessionId) {
+        try { await requestAccountClosure(account); }
+        catch (error) {
+          if (error.status && error.status !== 401) await transitions.refuseClosure(sessionId);
+          if (error.status !== 401) throw error;
         }
       }
     }
@@ -224,24 +242,32 @@ export default function AuthProvider({ replicas, aiServices = pageAiServices(API
     if (engines.some((each) => !each || each.closed)) return undefined;
     const engine = replicas.seat.engine;
     for (const session of replicas.sessions) await room.cleanupDevice(session);
-    seat.restoreHolder(engine);
     const owner = dataScope.read.getSnapshot();
     const replica = engine.device.activeReplica.meta;
     if (owner.phase === 'ready' && !engine.signingOut && !engine.device.meta.deviceCleanup) {
       const holder = replica.state === 'bound' ? { kind: 'account', id: replica.account } : { kind: 'anonymous' };
       if (!dataScope.sameOwner(owner.owner, holder)) roomOwnership.current.scopeTicket = dataScope.begin(holder);
     }
-    dataScope.reconcile(engines, roomOwnership.current.scopeTicket ?? dataScope.ticket);
+    dataScope.reconcile(documentReplicas.map((session) => session.engine), roomOwnership.current.scopeTicket ?? dataScope.ticket);
     if (engine.device.meta.closingAccount) {
       const lock = engine.device.meta.signOut?.lock;
       if (lock && !engine.releaseSignOut && (await navigator.locks.query()).held.some((held) => held.name === lock)) return undefined;
       await finishClosure();
+    }
+    if (engines.some((each) => each.signingOut) || signOutResult.current) {
+      readPutOff.current = true;
+      return undefined;
+    }
+    for (const each of engines) await each.endOwedSession();
+    await transitions.finishCutSignOut();
+    seat.restoreHolder(engine);
+    // A session still owed its end says the account left the browser.
+    if (engines.some((each) => each.owedSession() !== null)) {
+      transitions.forgetSignIn(); setQuestion(null); settleSessionEnded();
       return null;
     }
-    if (engines.some((each) => each.signingOut) || signOutResult.current) return undefined;
-    for (const each of engines) await each.cleanupCredentials();
-    if (engines.some((each) => each.device.meta.clearCredential)) { settle(null, { signedOut: true }); return null; }
     const revision = roomOwnership.current.revision;
+    const known = seat.knownSessions();
     let read = await readAccount(replicas);
     // The read that lapses the seat finds a cookie no live session holds: it goes, once a lapse, so no door refuses this
     // browser for it (AUTH.md). The read made under the cookie lock, a sign-in another tab made meanwhile included, is the
@@ -261,50 +287,64 @@ export default function AuthProvider({ replicas, aiServices = pageAiServices(API
     const confirmedRevision = confirmRoom(me);
     for (const each of engines) if (each.restoring) await each.restoring;
     if (engines.some((each) => each.closed || each.signingOut) || engine.device.meta.closingAccount || signOutResult.current) return undefined;
-    await seat.tellCredential(me);
+    const { heard, overtaken } = await seat.tellSession(read, known);
+    if (overtaken) {
+      setOvertaken((count) => count + 1);
+      return me;
+    }
+
+    // The account that held the seat left it in another tab.
+    const left = Boolean(seat.previousAccount && !replicas.seat.bound());
     if (me === undefined) {
       const cached = hint();
-      const meta = engine.device.activeReplica.meta;
-      if (meta.state === 'bound' && cached?.id === meta.account) settle(cached, undefined, confirmedRevision);
-      else if (!seat.confirmed) settle(undefined, undefined, confirmedRevision);
+      const holder = replicas.seat.boundAccount();
+      if (holder === null) settle(left ? null : undefined, { signedOut: left }, confirmedRevision);
+      // A seat bound to an account no hint names is a sign-in its page did not live to settle. What is typed goes to that
+      // account, so the page says neither that it is signed out nor who it is before a read tells.
+      if (holder !== null && cached?.id === holder) settle(cached, undefined, confirmedRevision);
       return undefined;
     }
     if (me) {
-      settleSignIn(await transitions.continueSignIn(me, confirmedRevision));
-      // Each store hears the replica the session last pushed for to its rails, and finds itself cleared by it.
-      for (const session of replicas.sessions) await session.engine.sessionReplica(me.id, read.pushedReplicas[session.pushedReplicaKey]);
+      settleSignIn(await transitions.signIn({ user: me, sessionId: read.session, heard }, confirmedRevision));
       return me;
     }
-    const ended = signedOut || Boolean(seat.previousAccount && engine.device.activeReplica.meta.state === 'anon');
-    if (ended && replicas.bound().length) await transitions.keepAndSignOut(replicas.bound());
+    const ended = signedOut || !replicas.seat.bound();
+    if (ended) await transitions.keepAndSignOut(replicas.bound());
     transitions.forgetSignIn(); setQuestion(null); settle(null, { signedOut: ended }, confirmedRevision);
     return null;
-  }), [replicas, room, transitions, enqueue, settle, settleSignIn, seat, finishClosure, confirmRoom, dataScope]);
-  const signIn = useCallback((me) => {
+  }), [replicas, room, transitions, enqueue, settle, settleSessionEnded, settleSignIn, seat, finishClosure, confirmRoom, documentReplicas, dataScope]);
+  // The person signed in as `me` on this page: the room of whoever was here goes at once, and the read of the account does the
+  // rest, in every replica. One the read finds no one signed in after, or that could not be read, says so, and the next read
+  // tries again.
+  const signIn = useCallback(async (me) => {
     aiServices.signInStarts();
-    const revision = confirmRoom(me);
-    return enqueue(async () => {
-      await Promise.all(replicas.sessions.map((session) => session.opening));
-      for (const session of replicas.sessions) await room.cleanupDevice(session);
-      seat.restoreHolder(replicas.seat.engine);
-      if (replicas.seat.engine.device.meta.closingAccount) await finishClosure();
-      settleSignIn(await transitions.signIn(me, revision));
-      channel.current?.postMessage({ type: 'signed-in' });
-    });
-  }, [replicas, room, transitions, enqueue, settleSignIn, finishClosure, seat, confirmRoom, aiServices]);
-  // A Cancel of the sign-in question: where the sign-in was given up, the browser holds no account; where another tab
-  // answered it first, nothing changed, and the read of the account settles what that tab bound.
-  const cancelSignIn = useCallback(async () => {
-    const gaveUp = await transitions.cancelSignIn();
+    confirmRoom(me);
+    const found = await refresh();
+    if (!found) setError(true);
+    channel.current?.postMessage({ type: 'signed-in' });
+  }, [refresh, confirmRoom, aiServices]);
+  // A Cancel of the sign-in question: where the sign-in was given up, the browser's session ended with it, so a seat bound
+  // before that sign-in lapses and any other is signed out, and other tabs read the account again. A tab that never hears
+  // it reads it within 20 seconds, and binds nothing till then: the stores refuse what it read before. Where another tab
+  // answered it first, the read of the account settles what that tab bound.
+  const cancelSignIn = useCallback(async (asked) => {
+    const gaveUp = await transitions.cancelSignIn(asked);
     setQuestion(null); setError(false);
     if (!gaveUp) {
       refresh().catch(() => {});
       return;
     }
 
-    settle(null, { signedOut: true });
-    channel.current?.postMessage({ type: 'signed-out' });
-  }, [transitions, settle, refresh]);
+    settleSessionEnded();
+    channel.current?.postMessage({ type: 'sign-in-cancelled' });
+  }, [transitions, settleSessionEnded, refresh]);
+  // Ends every session a store still owes its end, whichever tab left it. A sign-in whose cookie arrives on a navigation
+  // holds no cookie lock, so an end sent later could clear the cookie it brings. A store that cannot be read reports itself
+  // and holds no sign-in back.
+  const endOwedSessions = useCallback(() => Promise.allSettled(replicas.sessions.map(async ({ engine }) => {
+    await engine?.refresh();
+    await engine?.endOwedSession();
+  })), [replicas]);
   const signOut = useCallback(() => {
     if (signOutRequest.current) return signOutRequest.current;
     const admitted = requestNavigation({ key: 'auth:sign-out', context: { kind: 'sign-out' }, run: (navigation) => {
@@ -333,9 +373,11 @@ export default function AuthProvider({ replicas, aiServices = pageAiServices(API
       if (!account || (engine.device.meta.closingAccount?.account ?? engine.device.activeReplica.meta.account) !== account)
         throw new Error('account-changed-during-closure');
       if (!engine.device.meta.closingAccount) {
-        const current = (await listSessions()).find((session) => session.current);
-        if (!current?.id) throw new Error('account-closure-session-unavailable');
-        await transitions.beginClosure(account, current.id);
+        const read = await readAccount(replicas);
+        if (read === undefined) throw new AuthError('Network request failed', { code: 'unreachable', status: 0 });
+        if (read.user === null) throw new AuthError('Session lapsed', { code: 'unauthenticated', status: 401 });
+        if (read.user.id !== account) throw new Error('account-changed-during-closure');
+        await transitions.beginClosure(account, read.session);
         track('sync_signout', { outcome: 'pending' });
       }
       await finishClosure();
@@ -386,78 +428,42 @@ export default function AuthProvider({ replicas, aiServices = pageAiServices(API
     } catch {
       captureError('offline', 'offline-shell-update', '', '/app');
       track('sync_upgrade', { outcome: 'failed' });
-      setUpdateError(true); setUpdating(false);
+      setUpdateError(true);
+    } finally {
+      // The browser asks before it drops words not saved, and whoever stays reloads once they have copied them.
+      setUpdating(false);
     }
   };
+  // A page back from the back/forward cache restores every store at once; the seat's has the account read again, once.
+  useEffect(() => replicas.seat.engine?.onEvent(({ event }) => {
+    if (event === 'restored') refresh().catch(() => {});
+  }), [replicas, engines, refresh]);
   useEffect(() => {
-    const stops = engines.map((engine) => engine.onEvent(({ event }) => {
-      if (event === 'restored') refresh().catch(() => {});
-    }));
-    return () => { for (const stop of stops) stop(); };
-  }, [engines, refresh]);
-  // A replica its composition's stop held binds once its own hello names the composition again: the read of the account
-  // the clear prompts binds it then.
+    if (signingOut || !readPutOff.current) return;
+    readPutOff.current = false;
+    refresh().catch(() => {});
+  }, [signingOut, refresh]);
   useEffect(() => {
-    const held = new Map(engines.map((engine) => [engine, engine.getSnapshot()?.compositionStop ?? null]));
-    const stops = engines.map((engine) => engine.observeEngine(() => {
-      const stop = engine.getSnapshot()?.compositionStop ?? null;
-      const cleared = held.get(engine) !== null && stop === null;
-      held.set(engine, stop);
-      if (cleared) refresh().catch(() => {});
-    }));
-    return () => { for (const stop of stops) stop(); };
-  }, [engines, refresh]);
+    if (overtaken > 0 && overtaken <= OVERTAKEN_READS) refresh().catch(() => {});
+  }, [overtaken, refresh]);
   useEffect(() => {
     let alive = true;
-    // Each replica opens with the hooks of the products it serves. Its `clear` answers whether the browser holds no
-    // credential after it: another account's cookie, or a session it must keep, stays. Whose credential it holds every
-    // engine hears from every refresh (`tellCredential`).
+    // Each replica opens with its product's hooks. Which session the browser holds every engine hears from every refresh
+    // (`tellSession`).
     const opened = replicas.sessions.map((session) => {
-      const hooks = PRODUCTS.filter((product) => session.serves(product.id)).map((product) => product.sync ?? {});
-      return session.open({ credentials: { clear: async (account) => {
-        const revision = roomOwnership.current.revision;
-        const current = (await readAccount(replicas))?.user;
-        if (revision !== roomOwnership.current.revision) throw new Error('account-changed-during-cleanup');
-        if (current === undefined) throw new Error('cookie-cleanup-unavailable');
-        if (current?.id !== account) { confirmRoom(current); return current === null; }
-        const closure = session.engine.device.meta.closingAccount;
-        if (closure?.account === account) {
-          const held = (await listSessions()).find((each) => each.current);
-          if (!held?.id) throw new Error('cookie-cleanup-session-unavailable');
-          if (held.id !== closure.sessionId) return false;
-        }
-        await logout();
-        return true;
-      } },
-      prepare: async (engine) => {
-        try { await room.cleanupDevice(session); }
-        catch (error) {
-          captureError('auth', 'auth-session', error?.stack ?? new Error('auth-session').stack, '/auth');
-          throw error;
-        }
-        for (const each of hooks) await each.prepare?.(engine);
-        // A sign-in the engine resumes as it starts (its `pendingSignIn`) changes the seat too.
-        if (engine.device.meta.pendingSignIn) await seat.willChange(session);
-      },
-      onPushResult: (...args) => { for (const each of hooks) each.onPushResult?.(...args); },
-      pendingDeviceWork: (product, rows) => hooks.flatMap((each) => each.pendingDeviceWork?.(product, rows) ?? []),
-      adoptDeviceRows: (product, incoming, kept) => {
-        for (const each of hooks) {
-          const merged = each.adoptDeviceRows?.(product, incoming, kept);
-          if (merged !== undefined) return merged;
-        }
-        return undefined;
-      },
-      // Each product renames a write map's joined id in what it keeps of the value, in turn (engine.md §7.7).
-      rewriteDeviceValue: (product, key, value, type, from, to) => hooks.reduce((kept, each) =>
-        (each.rewriteDeviceValue ? each.rewriteDeviceValue(product, key, kept, type, from, to) : kept), value),
-      // and the key a row keyed by it is kept under, in turn, until one drops it.
-      renameDeviceKey: (product, key, type, from, to) => hooks.reduce((kept, each) =>
-        (kept !== null && each.renameDeviceKey ? each.renameDeviceKey(product, kept, type, from, to) : kept), key),
-      // and, where a row moves onto a key a row holds, what the two become, each product in turn.
-      mergeDeviceRow: (product, key, kept, moved) => hooks.reduce((merged, each) =>
-        (each.mergeDeviceRow ? each.mergeDeviceRow(product, key, merged, moved) : merged), kept),
-      liveHint: (replica) => hooks.some((each) => each.liveHint?.(session.engine, replica)),
+      const { prepare, liveHint = () => false, onPushResult, pendingDeviceWork, adoptDeviceRows, rewriteDeviceValue, renameDeviceKey, mergeDeviceRow } = seat.productOf(session)?.sync ?? {};
+      return session.open({
+        endSession,
+        prepare: async (engine) => {
+          try { await room.cleanupDevice(session); }
+          catch (error) {
+            captureError('auth', 'auth-session', error?.stack ?? new Error('auth-session').stack, '/auth');
+            throw error;
+          }
+          await prepare?.(engine);
+        },
+        liveHint: (replica) => liveHint(session.engine, replica),
+        onPushResult, pendingDeviceWork, adoptDeviceRows, rewriteDeviceValue, renameDeviceKey, mergeDeviceRow,
       });
     });
     Promise.all(opened).then(() => { if (alive) refresh().catch(() => {}); }).catch(() => {});
@@ -475,7 +481,7 @@ export default function AuthProvider({ replicas, aiServices = pageAiServices(API
     setDeviceLineHolders((holders) => holders + 1);
     return () => setDeviceLineHolders((holders) => holders - 1);
   }, []);
-  return <AuthContext.Provider value={{ dataScope: dataScope.read, user, status, account, confirmed, lapsed, roomChanging, signIn, signOut, closeAccount, refresh, holdDeviceLine }}>
+  return <AuthContext.Provider value={{ dataScope: dataScope.read, user, status, account, confirmed, lapsed, roomChanging, signIn, endOwedSessions, signOut, closeAccount, refresh, holdDeviceLine }}>
     <SyncReplicasContext.Provider value={replicas}>
       <div style={{ display: 'contents' }} inert={question && !upgradeRequired ? '' : undefined}>{children}</div>
       {!online && roomStatus?.status?.connectivity !== 'offline' && (
@@ -493,12 +499,12 @@ export default function AuthProvider({ replicas, aiServices = pageAiServices(API
         {updateError && <p>{t('shell.auth.updateFailed')}</p>}
       </div>}
       {error && !question && !upgradeRequired && <div role="alert">{t('shell.auth.accountChangeFailed')}</div>}
-      <SyncDecisions key={`${question?.product ?? 'signout'}:${question?.counted?.join('|') ?? ''}`} question={upgradeRequired ? null : question}
+      <SyncDecisions key={`${question?.kind ?? 'signout'}:${question?.counted?.join('|') ?? ''}`} question={upgradeRequired ? null : question}
         notices={question ? productQuestions.signOutNotices() : []} busy={busy} error={error} onDecision={decide}
         onCancel={async () => {
           setBusy(true); setError(false);
           try {
-            if (question.kind === 'signed-out') await enqueue(cancelSignIn);
+            if (question.kind === 'signed-out') await enqueue(() => cancelSignIn(question));
             else {
               await enqueue(() => transitions.cancelSignOut()); setQuestion(null);
               signOutResult.current?.resolve(false); signOutResult.current = null;

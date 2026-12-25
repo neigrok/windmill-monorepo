@@ -13,10 +13,10 @@ import SyncTesting
 @Suite(.serialized) @MainActor struct GuideSheetTests {
   // A phone's engine in step mode on the model server, the runner roadmap's actions take, and what the phone remembers.
   func phone(account: String? = "acct-1") -> (engine: SteppedEngine, runner: ActionRunner, memory: UserDefaults, suite: String) {
-    let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: account,
-                               rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
+    let engine = SteppedEngine(registry: Roadmap.registry, startMs: 1_790_424_000_000, account: account,
+                               rules: RoadmapServerRules())
     let suite = "guide-sheet-\(UUID().uuidString)"
-    return (engine, ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false),
+    return (engine, ActionRunner(replica: engine.replica, registry: Roadmap.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false),
             UserDefaults(suiteName: suite)!, suite)
   }
 
@@ -129,7 +129,7 @@ import SyncTesting
     #expect(sheet.written && sheet.text == "Sail on Sundays.")
 
     let other = engine.device()
-    let elsewhere = room(other, ActionRunner(replica: other.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false), memory)
+    let elsewhere = room(other, ActionRunner(replica: other.replica, registry: Roadmap.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false), memory)
     engine.sync()
     elsewhere.roomOpened()
     await shows(elsewhere, guide: "Sail on Sundays.", on: other)
@@ -211,7 +211,7 @@ import SyncTesting
     await shows(model, guide: RoadmapFixture.Guides.sail, on: engine)
 
     let other = engine.device()
-    let elsewhere = ActionRunner(replica: other.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
+    let elsewhere = ActionRunner(replica: other.replica, registry: Roadmap.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
     engine.sync()
     sheet.edit(via: .edit)
     try RoadmapFixture.write("Written on the other phone.", on: sail.tree, by: elsewhere)
@@ -259,7 +259,7 @@ import SyncTesting
     sheet.edit(via: .edit)
     sheet.type("Sundays only.")
 
-    let elsewhere = ActionRunner(replica: other.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
+    let elsewhere = ActionRunner(replica: other.replica, registry: Roadmap.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
     guard case .committed = try elsewhere.runAct(DeleteRoadmap(tree: sail.tree)) else {
       Issue.record("the other phone did not delete Learn to sail")
       return

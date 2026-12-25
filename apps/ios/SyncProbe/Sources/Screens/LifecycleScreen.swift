@@ -6,8 +6,8 @@ struct LifecycleScreen: View {
   let probe: Probe
   @State private var account: String
   @State private var token: String
-  @State private var signingIn: SignInSession?
-  @State private var signingOut: SignOutSession?
+  @State private var signingIn: JoinedSignIn?
+  @State private var signingOut: JoinedSignOut?
   @State private var lastStep = "Nothing done yet"
 
   init(probe: Probe) {
@@ -30,7 +30,7 @@ struct LifecycleScreen: View {
       .navigationTitle("Lifecycle")
       .sheet(isPresented: Binding(get: { signingIn != nil }, set: { if !$0 { signingIn = nil } })) {
         if let session = signingIn {
-          DecisionsSheet(session: session) { step in
+          DecisionsSheet(probe: probe, session: session) { step in
             signingIn = nil
             lastStep = step
           }
@@ -95,7 +95,7 @@ struct LifecycleScreen: View {
   func signIn() async {
     lastStep = "Signing in as \(account)"
     do {
-      let session = try await probe.engine.signIn(
+      let session = try await probe.replicas.signIn(
         account: account.trimmingCharacters(in: .whitespacesAndNewlines),
         token: SessionToken(token.trimmingCharacters(in: .whitespacesAndNewlines)))
       guard !session.isComplete else {
@@ -111,25 +111,26 @@ struct LifecycleScreen: View {
   func signOut() async {
     lastStep = "Signing out, flushing what is unsent"
     do {
-      signingOut = try await probe.engine.signOut()
+      signingOut = try await probe.replicas.signOut()
       lastStep = "Signing out: keep or discard what is unsent"
     } catch {
       lastStep = "Sign-out failed: \(error)"
     }
   }
 
-  func finishSignOut(_ session: SignOutSession, _ choice: SignOutChoice) async {
+  func finishSignOut(_ session: JoinedSignOut, _ choice: SignOutChoice) async {
     do {
-      let finished = try await session.finish(choice)
+      let (ready, sent) = (session.ready, session.sent)
+      try await session.finish(choice)
       signingOut = nil
-      lastStep = "Signed out, \(choice.rawValue): \(finished.ready) ready and \(finished.sent) sent"
+      lastStep = "Signed out, \(choice.rawValue): \(ready) ready and \(sent) sent"
     } catch {
       if (error as? EngineError) == .signOutEnded { signingOut = nil }
       lastStep = "Sign-out \(choice.rawValue) failed: \(error)"
     }
   }
 
-  func cancelSignOut(_ session: SignOutSession) async {
+  func cancelSignOut(_ session: JoinedSignOut) async {
     await session.cancel()
     signingOut = nil
     lastStep = "Sign-out cancelled, still signed in"
@@ -137,7 +138,7 @@ struct LifecycleScreen: View {
 
   func discardDormant(_ account: String) {
     do {
-      lastStep = try probe.engine.discardDormant(account: account)
+      lastStep = try probe.replicas.discardDormant(account: account)
         ? "Discarded what \(account) left unsent" : "\(account) left nothing to discard"
     } catch {
       lastStep = "Discard failed: \(error)"
@@ -147,7 +148,8 @@ struct LifecycleScreen: View {
 
 // The signed-out decisions due at a sign-in: each product's work made signed out, added to the account or discarded.
 private struct DecisionsSheet: View {
-  let session: SignInSession
+  let probe: Probe
+  let session: JoinedSignIn
   let ended: (String) -> Void
   @State private var answers: [String: LineageAnswer] = [:]
   @State private var failure: String?
@@ -174,13 +176,21 @@ private struct DecisionsSheet: View {
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
           Button("Cancel") {
-            session.cancel()
-            ended("Sign-in cancelled, still pending")
+            Task { await cancel() }
           }
         }
       }
     }
     .interactiveDismissDisabled()
+  }
+
+  func cancel() async {
+    do {
+      try await probe.replicas.cancelSignIn(account: session.account)
+      ended("Sign-in cancelled, signed out as before")
+    } catch {
+      failure = "Cancel failed: \(error)"
+    }
   }
 
   func complete() async {

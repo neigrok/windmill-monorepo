@@ -42,7 +42,7 @@ import XCTest
     stack.title("E2E", in: app).tap()
     app.buttons["All Roadmaps…"].tap()
     let rows = app.buttons.matching(identifier: "roadmap-listed")
-    XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", "roadmap-listed", "E2E Plan, 1 of 6 done")).firstMatch
+    XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", "roadmap-listed", "E2E Plan, 1 of 6 done")).first
       .waitForExistence(timeout: 60))
     XCTAssertEqual(Set((0..<rows.count).map { rows.element(boundBy: $0).label }), ["E2E Plan, 1 of 6 done", "E2E Signed out, 0 of 1 done"])
     try stack.end(words: ["E2E Signed out", "E2E Plan"], events: ["roadmap_room_opened", "birth", "room_adoption_answered", "roadmap_sheet"])
@@ -97,7 +97,7 @@ import XCTest
       return plan.step("Read the wind") == nil && plan.step("Reefing basics")?.follows == ["Name the boat parts"] && plan.step("Tie a reef knot") != nil
     }
     XCTAssertTrue(app.roadmapStep("Tie a reef knot").exists && !app.roadmapStep("Read the wind").exists)
-    XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Tie a reef knot is back")).firstMatch.exists)
+    XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Tie a reef knot is back")).first.exists)
     try stack.end(words: ["E2E Plan", "Tie a reef knot", "Reefing basics", "Name the boat parts", "Practise it on the dock"],
                   events: ["roadmap_board_step_action", "roadmap_board_create", "roadmap_step_edit", "roadmap_board_edit", "roadmap_landing"])
   }
@@ -163,7 +163,7 @@ import XCTest
     let app = stack.launch()
     stack.title("E2E", in: app).tap()
     app.buttons["All Roadmaps…"].tap()
-    let row = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", "roadmap-listed", "E2E Refit, 0 of 6 done")).firstMatch
+    let row = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", "roadmap-listed", "E2E Refit, 0 of 6 done")).first
     XCTAssertTrue(row.waitForExistence(timeout: 60))
     row.tap()
     XCTAssertTrue(app.staticTexts["0 of 6 done"].waitForExistence(timeout: 30))
@@ -192,7 +192,7 @@ import XCTest
     app.titleMenuLeadingWithSetAside("E2E Plan").tap()
     XCTAssertTrue(app.navigationBars["Set Aside"].waitForExistence(timeout: 10))
     let change = { (words: String) in
-      app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label == %@", "roadmap-set-aside-row", words)).firstMatch
+      app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label == %@", "roadmap-set-aside-row", words)).first
     }
     let anchor = change("Anchor at night, New step"), written = change("Read the wind, Note edited")
     XCTAssertTrue(anchor.waitForExistence(timeout: 10) && written.waitForExistence(timeout: 10), "each change is named by its step")
@@ -210,7 +210,7 @@ import XCTest
     app.buttons["Discard"].tap()
     XCTAssertTrue(anchor.waitForNonExistence(timeout: 10) && written.exists)
     app.buttons["roadmap-set-aside-discard-all"].tap()
-    let answer = app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@", "Discard All", "roadmap-set-aside-discard-all")).firstMatch
+    let answer = app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@", "Discard All", "roadmap-set-aside-discard-all")).first
     XCTAssertTrue(answer.waitForHittable())
     answer.tap()
     XCTAssertTrue(app.navigationBars["Set Aside"].waitForNonExistence(timeout: 10))
@@ -305,7 +305,7 @@ import XCTest
     app.openRoadmapDetails("E2E Plan", page: "activity")
     XCTAssertTrue(app.navigationBars["Activity"].waitForExistence(timeout: 10))
     let row = { (words: String) in
-      app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@", "roadmap-activity-row", words)).firstMatch
+      app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@", "roadmap-activity-row", words)).first
     }
     XCTAssertTrue(row("Completed Name the boat parts, ").waitForExistence(timeout: 10))
     XCTAssertTrue(row("Completed Choose a sailing course, ").exists)

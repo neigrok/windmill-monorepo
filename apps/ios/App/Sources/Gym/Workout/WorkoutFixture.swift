@@ -19,7 +19,7 @@ enum WorkoutFixture {
     if board == "workout-notice", let runtime = gym.runtime, let server = runtime.auth.fake {
       do {
         let identity = server.identity(email: "workout-notice-fixture@example.com")
-        _ = try await runtime.gymEngine.signIn(account: identity.account, token: identity.token)
+        _ = try await runtime.replicas.signIn(account: identity.account, token: identity.token)
         gym.refresh()
       } catch { gym.error = "Workout notice fixture could not sign in."; return true }
     }
@@ -77,7 +77,7 @@ enum WorkoutFixture {
     if upper { gym.workout.select(other ? ID("pull-up") : ID("dumbbell-bench-press")) }
     if board == "workout-notice", let runtime = gym.runtime, let server = runtime.auth.fake {
       await runtime.gymEngine.flushOnLeave(); gym.refresh(); gym.workout.reconcile()
-      server.state.withLock { $0.server.refuse(code: .cap, detail: ["type": .string(TrainingSet.type), "cap": 10]) }
+      server.state.withLock { $0.gym.refuse(code: .cap, detail: ["type": .string(TrainingSet.type), "cap": 10]) }
       gym.workout.logSet()
       await runtime.gymEngine.flushOnLeave(); gym.refresh(); gym.workout.reconcile()
       gym.workout.message = "Check the weight and reps before logging."
@@ -127,7 +127,7 @@ enum WorkoutFixture {
     if recorded {
       // The receipt offers Save once the log has said which revision of the routine the workout started from, which a pull
       // brings, and a board is prepared before the app starts the engine that pulls.
-      await runtime.gymEngine.start()
+      await runtime.replicas.start()
       for _ in 0..<50 where gym.workout.session?.routineRevision == nil { try? await Task.sleep(for: .milliseconds(100)); gym.refresh() }
       finishWithARecord(gym, id: id, now: now)
     }
@@ -146,7 +146,7 @@ enum WorkoutFixture {
     return true
   }
   // The rest of Upper A lifted, Pull-up's first set changed to a heavier one and the cable row's last cut short, then its
-  // finish, holding the review the server would answer for it.
+  // finish, holding the review the board draws.
   static func finishWithARecord(_ gym: GymModel, id: ID<Session>, now: Instant) {
     gym.workout.revise([.retarget(index: 2, set: 0, target: SetTarget(reps: 8, weightKg: 12.5))], against: gym.workout.session?.plan)
     let logged: [(movement: String, kg: Double, reps: Int)] = [

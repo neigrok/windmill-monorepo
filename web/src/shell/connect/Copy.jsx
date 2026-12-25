@@ -59,10 +59,15 @@ export function CodeBlock({ label, code, command = false, copyLabel, copyName = 
         <span>{label}</span>
         <CopyButton text={code} label={copyLabel} name={copyName} onCopied={onCopied} onRefused={byHand.offer} />
       </figcaption>
-      <pre className="wm-code-body">{command && <span className="wm-code-prompt" aria-hidden="true">❯</span>}<code ref={byHand.text}>{code}</code></pre>
+      <pre className="wm-code-body">{command && <span className="wm-code-prompt" aria-hidden="true">❯</span>}<code ref={byHand.text}>{words(code)}</code></pre>
       {byHand.offered && <p className="wm-code-refused" role="alert">{t('shell.copy.refused')}</p>}
     </figure>
   );
+}
+
+// The code with each word kept whole where a line has room for it: a browser would break `--url` after its hyphens.
+function words(code) {
+  return code.split(/(\s+)/).map((part, index) => (index % 2 ? part : <span key={index} className="wm-code-word">{part}</span>));
 }
 
 // A sentence to copy, such as a prompt to try in an AI tool: the sentence, and Copy under it, called `name`.

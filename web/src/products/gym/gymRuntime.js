@@ -13,7 +13,7 @@ import { Valid } from '../../platform/domain-kit/validation.js';
 import { Violation } from '../../platform/domain-kit/values.js';
 import { CommitError } from '../../../../packages/api-contract/sync/reference/client/commit.js';
 import { ReplicaChanged } from '../../platform/sync/engine.js';
-import { registry } from '../../platform/sync/schema.js';
+import { registry } from './registry.js';
 import { useSyncRecords, useSyncReplica } from '../../platform/sync/react.js';
 import { captureError } from '../../telemetry/sentry.js';
 import { track } from '../../telemetry/beacon.js';
@@ -348,10 +348,10 @@ export function gymWorkoutResult(answer) {
   });
 }
 
-// A receipt takes the answer's outcome; a refusal the engine recovers from itself (a skewed clock, an unknown base) leaves it waiting.
+// A receipt takes the answer's outcome; a refusal the engine recovers from itself (a skewed clock, an unknown base, a turn not yet come) leaves it waiting.
 function settleReceipt(receipt, result, accepted) {
   if (result.s === 'ok') receipt.status = accepted;
-  if (result.s === 'refused' && !['clock-skew', 'base-unknown'].includes(result.code)) {
+  if (result.s === 'refused' && !['clock-skew', 'base-unknown', 'out-of-turn'].includes(result.code)) {
     receipt.status = 'refused'; receipt.code = result.code; receipt.detail = result.detail ?? null;
   }
 }

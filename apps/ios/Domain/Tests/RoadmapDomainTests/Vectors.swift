@@ -126,7 +126,7 @@ extension Record {
   init(view: JSON, isPending: Bool = false) throws {
     let row = Row(key: try RecordKey(view: view), lattice: try Lattice(json: view), seq: 0, rc: try view["rc"]?.asInteger(),
                   ru: try view["ru"]?.asInteger())
-    let read = Record(confirmed: row, registry: SyncSchema.registry)
+    let read = Record(confirmed: row, registry: Roadmap.registry)
     self.init(type: read.type, id: read.id, life: read.life, born: read.born, values: read.values, stamps: read.stamps, texts: read.texts,
               serials: read.serials, seq: nil, rc: read.rc, ru: read.ru, isVisible: read.isVisible, isPending: isPending, isHeld: false)
   }

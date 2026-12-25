@@ -1,6 +1,7 @@
 use domain::plans::planned::Grant;
 use domain::records::Hue;
 use serde_json::{Value, json};
+use service_mcp::tools::Effect;
 
 use crate::shapes::{KindField, NodeField, NodePage, NodeView, ProgressField};
 use crate::tools::update_folders::FolderOp;
@@ -147,6 +148,33 @@ impl Tool {
         }
     }
 
+    // Whether a call changes anything, and by which read its caller sees what it changed.
+    pub fn effect(self) -> Effect {
+        match self {
+            Tool::GetNodes
+            | Tool::ListTrees
+            | Tool::GetTree
+            | Tool::GetDiagnostics
+            | Tool::GetProgress
+            | Tool::FindNodes => Effect::Read,
+            Tool::CreateTree | Tool::UpdateFolders | Tool::DeleteTree => Effect::Change {
+                shown_by: "list_trees",
+            },
+            Tool::UpdateNodes
+            | Tool::ChangeEdges
+            | Tool::CreateSubtree
+            | Tool::UpdateTree
+            | Tool::CreateNode
+            | Tool::DeleteNode
+            | Tool::AddKind
+            | Tool::RemoveKind
+            | Tool::UpdateKind
+            | Tool::ImportSubgraph => Effect::Change {
+                shown_by: "get_tree",
+            },
+        }
+    }
+
     // A tool that can remove what a roadmap holds.
     pub fn destructive(self) -> bool {
         match self {
@@ -206,7 +234,8 @@ impl Tool {
             }
             Tool::GetTree => {
                 "Read a roadmap: its title, guides, legend and a page of its nodes, with the `seq` it stands at. \
-                 Call it before editing to learn node ids, and read the guides before working the tree."
+                 Call it before editing to learn node ids, and read the guides before working the tree. A page ends \
+                 at `limit` nodes, or sooner past 4 MiB of them."
             }
             Tool::GetDiagnostics => {
                 "Report what is wrong with a roadmap's graph: cycles, dangling edges, self-edges and smells. Edits \
@@ -219,7 +248,8 @@ impl Tool {
             Tool::FindNodes => {
                 "Search a roadmap's nodes by hue, kind, state, text or owned subtree, best match first; every \
                  filter set must match. `state: \"available\"` answers what you can work on now. Use it to find \
-                 nodes without reading the whole roadmap."
+                 nodes without reading the whole roadmap. A page ends at `limit` nodes, or sooner past 4 MiB of \
+                 them."
             }
             Tool::UpdateNodes => {
                 "Edit existing nodes and set your own progress marks on them, many rows in one call. A field sent \
@@ -1226,7 +1256,6 @@ mod tests {
     use actions::edits::{AccountEdit, AccountReplies, Landed, Replies, TreeEdit};
 
     use super::*;
-    use crate::arguments::Arguments;
     use crate::tools::add_kind::AddKind;
     use crate::tools::change_edges::ChangeEdges;
     use crate::tools::create_node::CreateNode;
@@ -1247,6 +1276,7 @@ mod tests {
     use crate::tools::update_nodes::UpdateNodes;
     use crate::tools::update_tree::UpdateTree;
     use domain::addresses::AppOrigin;
+    use service_mcp::arguments::Arguments;
 
     // Each path where a value breaks the schema subset the output schemas use.
     fn violations(schema: &Value, value: &Value, path: &str) -> Vec<String> {

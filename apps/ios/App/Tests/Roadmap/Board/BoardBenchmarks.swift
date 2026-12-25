@@ -37,8 +37,8 @@ import SyncSchema
 
   // The handbook planted on a phone in memory, as the simulator's board plants it.
   func plantedHandbook() throws -> (phone: Harness, planted: CreateRoadmap.Result) {
-    let phone = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
-                        rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
+    let phone = Harness(registry: Roadmap.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
+                        rules: RoadmapServerRules())
     return (phone, try RoadmapFixture.plantHandbook(phone.runner))
   }
 
@@ -174,8 +174,8 @@ import SyncSchema
   // handbook it planted, a hundred steps and a thousand. The room writes on the main actor, so each is held to the two
   // seconds past which the App Hang report names the app frozen.
   @Test func anActOnSeveralOfFiveThousandStepsIsWrittenBeforeTheAppHangs() throws {
-    let phone = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
-                        rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
+    let phone = Harness(registry: Roadmap.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
+                        rules: RoadmapServerRules())
     let planted = try RoadmapFixture.plantHandbook(phone.runner)
     let steps = planted.steps.map(\.id)
     let write = { (acts: [AnyActAction<RoadmapRefusal>]) throws -> Double in
@@ -211,8 +211,8 @@ import SyncSchema
     let text = "## Harbour log\n" + (1...1_000).map { "- Log harbour \($0)" }.joined(separator: "\n")
     var holds: [Bool] = []
     for size in [1_000, 3_000, 5_000] {
-      let phone = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
-                          rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
+      let phone = Harness(registry: Roadmap.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
+                          rules: RoadmapServerRules())
       let steps = (0..<size).map { ImportedStep(key: "s\($0)", RoadmapStep.Changes(label: "Sail leg \($0 + 1)", color: "sky")) }
       let roadmap = CreateRoadmap(title: "Round the coast", steps: ImportedSteps(steps: steps, links: (1..<size).map { (from: "s\($0 - 1)", to: "s\($0)") }))
       guard case .committed(let planted, _) = try phone.runner.runAct(roadmap) else { throw AppFailure(message: "The roadmap was not planted.") }
@@ -235,8 +235,8 @@ import SyncSchema
   // A roadmap planted at the steps the registry lets it hold (10.6a's), in one `CreateRoadmap`, as a plan or a quest of
   // that size plants it. It is reported beside the App Hang report's two seconds, and held to none.
   @Test func aRoadmapAtItsCapIsPlanted() throws {
-    let phone = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
-                        rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
+    let phone = Harness(registry: Roadmap.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
+                        rules: RoadmapServerRules())
     let began = ContinuousClock.now
     let planted = try RoadmapFixture.plantFull(phone.runner)
     _ = report("Plant of \(planted.steps.count.formatted()) steps (reported, held to no budget)", [ms(ContinuousClock.now - began)], budgetMs: 2_000)

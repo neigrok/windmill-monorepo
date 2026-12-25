@@ -3,7 +3,6 @@ pub mod apply_workout_proposal;
 pub mod call_args;
 pub mod close_stale;
 pub mod correct_session;
-pub mod desk;
 pub mod dismiss_proposal;
 pub mod dismiss_workout_proposal;
 pub mod dispatch;

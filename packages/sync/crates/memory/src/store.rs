@@ -625,7 +625,7 @@ mod tests {
     use sync_core::errors::ForeignDeclaration;
     use sync_core::id::{ProductName, ReplicaId, TreeId};
     use sync_core::jcs::Canonical;
-    use sync_core::json::{Json, Object};
+    use sync_core::json::Json;
     use sync_core::seq::IntentNumber;
     use sync_server::access::Reader;
     use sync_server::errors::PositionError;
@@ -1244,7 +1244,7 @@ mod tests {
             |field: &TextField, rev: u64| RevisionKey::new(field.clone(), Seq::new(rev).unwrap());
         let revision = |field: &TextField, rev: u64, text: &str| {
             let archived_at = EpochMs::new(1000 * rev).unwrap();
-            Revision::new(key(field, rev), text, Object::default(), archived_at)
+            Revision::new(key(field, rev), text, archived_at)
         };
 
         let mut batch = Batch::new();

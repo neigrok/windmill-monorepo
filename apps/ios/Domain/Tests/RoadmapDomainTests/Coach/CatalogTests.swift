@@ -28,7 +28,7 @@ struct CatalogTests {
         continue
       }
       let registered = try limit.value.member("registry").asArray().map { try $0.asString() }
-      guard try limit.value.member("unit").asString() == "items", registered.count == 1, let type = SyncSchema.registry.type(registered[0]) else { continue }
+      guard try limit.value.member("unit").asString() == "items", registered.count == 1, let type = Roadmap.registry.type(registered[0]) else { continue }
       #expect(type.cap == max, "\(limit.key)")
     }
   }

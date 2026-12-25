@@ -637,7 +637,8 @@ mod tests {
 
     #[test]
     fn a_restore_names_the_slots_it_may_write_and_writes_one_back_once_in_each_record() {
-        let document = include_bytes!("../../../../../api-contract/sync/roadmap.registry.json");
+        let document =
+            include_bytes!("../../../../../api-contract/roadmap/sync/roadmap.registry.json");
         let registry = Registry::load(&Json::parse(document).unwrap()).unwrap();
         let declared = registry.command(registry.command_id("roadmap.restoreTree").unwrap());
         let skew = SkewBound::new(EpochMs::new(1_000_000).unwrap());

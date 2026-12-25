@@ -127,6 +127,23 @@ public struct SignedOutWorkout: Equatable, Sendable {
     for copy in copies { rows[copy.session.id.description] = copy.json }
     return rows.isEmpty ? nil : .object(rows)
   }
+
+  // Engine §7.10: the device row a sign-in or a sign-out counts as gym's work, while it holds a saved workout.
+  public static let pendingWork: PendingDeviceWork = { product, rows in
+    guard product == "gym", case .object(let saved)? = rows[key], !saved.isEmpty else { return [] }
+    return [key]
+  }
+
+  // Engine §7.10 Add: the workouts saved signed out join the account's, workout by workout, so neither seat's is lost, the
+  // account's copy standing where both hold one; every other row is the account's where it holds one.
+  public static let adoptDeviceRows: DeviceRowAdoption = { product, incoming, kept in
+    guard product == "gym" else { return nil }
+    var rows = incoming.members.reduce(into: kept) { rows, row in rows[row.key] = kept[row.key] ?? row.value }
+    if case .object(let added)? = incoming[key], case .object(let saved)? = kept[key] {
+      rows[key] = .object(added.members.reduce(into: saved) { copies, copy in copies[copy.key] = saved[copy.key] ?? copy.value })
+    }
+    return rows
+  }
 }
 
 // `prepare` turns a signed-out workout into one import, or a start, before the replica changes hands; a start an older

@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use actions::calls::{CallCeiling, CallPlace, ServerCalls};
+use actions::calls::ServerCalls;
 use actions::errors::{CallFailure, ForkFailure};
 use actions::fork_tree::ForkTree;
 use binding::binding::RoadmapBinding;
@@ -29,6 +29,7 @@ use sync_server::errors::{RuleError, StoreFault, TransientCause};
 use sync_server::ports::call::{Built, CallAdmits, FixedIntent, InOrder, Initial, IntentBuilder};
 use sync_server::ports::product::Locked;
 use sync_server::ports::store::{ReadTransaction, Store};
+use sync_server::threads::{CallCeiling, CallPlace};
 
 use crate::support::{
     Engine, EngineCalls, admit_as, anns_roadmap, engine, json, tree, with_postgres,

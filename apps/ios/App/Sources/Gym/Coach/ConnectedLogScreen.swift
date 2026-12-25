@@ -78,7 +78,7 @@ nonisolated struct CoachConnection: Identifiable, Equatable {
       guard account == gym.account, self.generation == generation, !(error is CancellationError) else { return }
       rows = nil; failed = true
       connectionRequired = GymRESTClient.needsConnection(error)
-      if error is DecodingError { gym.report("gym_read", error) }
+      if error is DecodingError { rest.telemetry.failure("account_connections", kind: "decode") }
     }
   }
 }

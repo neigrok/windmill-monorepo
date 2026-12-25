@@ -5,10 +5,9 @@ use std::io;
 use sync_core::clock::EpochMs;
 use sync_core::digest::RowHash;
 use sync_core::errors::{
-    AccountNameError, DigestError, FoundText, JsonError, RecordError, ValueError,
+    AccountNameError, DigestError, FoundName, JsonError, RecordError, ValueError,
 };
 use sync_core::id::{AccountId, ScopeKey};
-use sync_core::json::Json;
 use sync_core::limits::{IMPORT_LINE_BYTES, MAX_RECORD_BYTES};
 use sync_server::errors::StoreFault;
 
@@ -149,7 +148,7 @@ pub enum ImportRule {
     NotOneEntry(usize),
     AccountName(AccountNameError),
     Member(RecordError),
-    NotACount(&'static str, Json),
+    NotACount(&'static str, &'static str),
     NotADigest(DigestError),
     NotAState {
         state: Box<str>,
@@ -196,7 +195,6 @@ pub enum ImportRule {
     IdOffRule(ValueError),
     UnknownField {
         part: &'static str,
-        field: Box<str>,
     },
     Lifeless,
     Unborn,
@@ -249,6 +247,10 @@ pub enum ImportRule {
         field: Box<str>,
         rev: u64,
         below: u64,
+    },
+    RevisionForgotten {
+        field: Box<str>,
+        rev: u64,
     },
     RevisionAhead {
         archived_at: EpochMs,
@@ -305,14 +307,14 @@ impl fmt::Display for ImportRule {
             Self::Member(error) => write!(formatter, "{error}"),
             Self::NotACount(member, found) => write!(
                 formatter,
-                "{member}: {} is not a count from 0 to 2^53 - 1",
-                FoundText::new(found)
+                "{member}: {found} is not a count from 0 to 2^53 - 1"
             ),
             Self::NotADigest(error) => write!(formatter, "digest: {error}"),
             Self::NotAState { state, dated: true } => {
                 write!(
                     formatter,
-                    "state: {state:?} with a deadAt, where dead or purged has one"
+                    "state: {} with a deadAt, where dead or purged has one",
+                    FoundName::new(state)
                 )
             }
             Self::NotAState {
@@ -321,7 +323,8 @@ impl fmt::Display for ImportRule {
             } => {
                 write!(
                     formatter,
-                    "state: {state:?} without a deadAt, where alive alone has none"
+                    "state: {} without a deadAt, where alive alone has none",
+                    FoundName::new(state)
                 )
             }
             Self::WrittenOtherwise { at } => write!(
@@ -394,9 +397,9 @@ impl fmt::Display for ImportRule {
             ),
             Self::ForeignScopeKind => write!(formatter, "its type lives in scopes of another kind"),
             Self::IdOffRule(error) => write!(formatter, "id: {error}"),
-            Self::UnknownField { part, field } => write!(
+            Self::UnknownField { part } => write!(
                 formatter,
-                "{part}.{field}: the registry neither declares nor has retired the field"
+                "{part}: holds a field the registry does not declare"
             ),
             Self::Lifeless => write!(formatter, "no life, where its type has one"),
             Self::Unborn => write!(formatter, "alive without a born, which its type's ids have"),
@@ -455,6 +458,10 @@ impl fmt::Display for ImportRule {
             Self::RevisionOutside { field, rev, below } => write!(
                 formatter,
                 "a revision of {field} at rev {rev}, outside 1 to below {below}, where it was superseded"
+            ),
+            Self::RevisionForgotten { field, rev } => write!(
+                formatter,
+                "a revision of {field} at rev {rev}, whose text is blank and forgot its older versions"
             ),
             Self::RevisionAhead { archived_at, now } => write!(
                 formatter,

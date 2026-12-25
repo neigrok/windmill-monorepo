@@ -1,11 +1,13 @@
 use std::cmp::Ordering;
+use std::collections::BTreeMap;
+use std::ops::RangeInclusive;
 use std::time::Duration;
 
-use crate::errors::Refusal;
+use crate::errors::{Refusal, ValueError};
 use crate::ids::{MovementId, RoutineId, SetId, WorkoutId};
 use crate::plan::{Plan, PlanEntry};
 use crate::time::EpochMillis;
-use crate::values::{HeldLoad, Reps, Revision, SetNumber};
+use crate::values::{HeldLoad, Reps, Revision, SetNumber, Words};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ClosedBy {
@@ -68,7 +70,7 @@ pub struct Workout {
     history_routine: Option<RoutineId>,
     plan: Option<Plan>,
     plan_revision: Option<Revision>,
-    display_name: Option<String>,
+    display_name: Option<Words>,
 }
 
 impl Workout {
@@ -126,7 +128,7 @@ impl Workout {
     }
 
     pub fn display_name(&self) -> Option<&str> {
-        self.display_name.as_deref()
+        self.display_name.as_ref().map(Words::as_str)
     }
 
     // The name it is shown by: the one a correction gave it, a blank one included, else its plan's.
@@ -194,7 +196,7 @@ impl Workout {
 
     pub fn with_display_name(self, display_name: Option<String>) -> Workout {
         Workout {
-            display_name,
+            display_name: display_name.map(Words::new),
             ..self
         }
     }
@@ -288,11 +290,13 @@ pub struct LoggedSet {
     number: Option<SetNumber>,
     load: HeldLoad,
     reps: Reps,
-    note: String,
+    note: Words,
     completed_at: EpochMillis,
 }
 
 impl LoggedSet {
+    pub const NOTE_BYTES: RangeInclusive<usize> = 0..=4_000;
+
     pub fn new(
         id: SetId,
         workout: WorkoutId,
@@ -308,7 +312,7 @@ impl LoggedSet {
             number: None,
             load,
             reps,
-            note: String::new(),
+            note: Words::default(),
             completed_at,
         }
     }
@@ -339,7 +343,7 @@ impl LoggedSet {
     }
 
     pub fn note(&self) -> &str {
-        &self.note
+        self.note.as_str()
     }
 
     pub fn completed_at(&self) -> EpochMillis {
@@ -354,7 +358,18 @@ impl LoggedSet {
     }
 
     pub fn with_note(self, note: String) -> LoggedSet {
-        LoggedSet { note, ..self }
+        LoggedSet {
+            note: Words::new(note),
+            ..self
+        }
+    }
+
+    // A note a door is given, kept letter for letter, as every client keeps one.
+    pub fn with_entered_note(self, note: &str) -> Result<LoggedSet, ValueError> {
+        let note = Words::new(note.to_owned());
+        let note = note.within_bytes("a set's note", LoggedSet::NOTE_BYTES)?;
+
+        Ok(LoggedSet { note, ..self })
     }
 
     pub fn with_load(self, load: HeldLoad) -> LoggedSet {
@@ -391,6 +406,22 @@ impl LoggedWorkout {
         });
 
         LoggedWorkout { workout, sets }
+    }
+
+    // Every workout with the sets that are its own.
+    pub fn all(workouts: Vec<Workout>, sets: Vec<LoggedSet>) -> Vec<LoggedWorkout> {
+        let mut own_sets: BTreeMap<WorkoutId, Vec<LoggedSet>> = BTreeMap::new();
+        for set in sets {
+            own_sets.entry(set.workout.clone()).or_default().push(set);
+        }
+
+        workouts
+            .into_iter()
+            .map(|workout| {
+                let sets = own_sets.remove(&workout.id).unwrap_or_default();
+                LoggedWorkout::new(workout, sets)
+            })
+            .collect()
     }
 
     pub fn workout(&self) -> &Workout {

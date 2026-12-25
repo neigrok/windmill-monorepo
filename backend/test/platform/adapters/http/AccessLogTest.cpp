@@ -51,7 +51,7 @@ TEST(access_log_reads_an_expected_5xx_refusal_as_a_warning_and_keeps_failures_er
   CHECK(accessSeverity(written("ai.installation.issue"), answer(drogon::k503ServiceUnavailable, "ai_accounting_unavailable")) == Severity::error);
   // A route's own policy names the 503s it expects, as the pass door's does.
   const auto pass = request(drogon::Post, "/v1/test/access");
-  beginWriteRequest(pass, {"/v1/test/access", "ai.pass.sign", "platform", "rest", {drogon::Post}, false, kAiPassRoutePolicy});
+  beginWriteRequest(pass, {"/v1/test/access", "ai.pass.sign", "platform", "rest", {drogon::Post}, kAiPassRoutePolicy});
   CHECK(accessSeverity(pass, answer(drogon::k503ServiceUnavailable, "anonymous_ai_unavailable")) == Severity::warn);
   CHECK(accessSeverity(pass, answer(drogon::k503ServiceUnavailable, "ai_accounting_unavailable")) == Severity::error);
   CHECK(accessSeverity(unrouted, answer(drogon::k500InternalServerError, "unavailable")) == Severity::error);
@@ -59,7 +59,7 @@ TEST(access_log_reads_an_expected_5xx_refusal_as_a_warning_and_keeps_failures_er
   CHECK(accessSeverity(unrouted, answer(drogon::k404NotFound, "not_found")) == Severity::warn);
   CHECK(accessSeverity(unrouted, drogon::HttpResponse::newHttpResponse()) == Severity::info);
 
-  const auto failed = written("sync.push");
+  const auto failed = written("auth.verify");
   writeHttpFailure(failed, std::runtime_error("PRIVATE FAILURE"));
   CHECK(accessSeverity(failed, answer(drogon::k503ServiceUnavailable, "unavailable")) == Severity::error);
   const auto reported = written("platform.DELETE.v1.me");

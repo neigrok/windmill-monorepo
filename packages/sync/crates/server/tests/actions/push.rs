@@ -178,8 +178,8 @@ fn a_prune_and_a_session_that_fail_or_panic_after_the_intents_are_logged_and_cha
             "write",
             "write",
             "write",
-            "WARN a push's acknowledged results stay: pruning them failed fault=fault: a panic: write 4 is past the end of the pool",
-            "WARN a push's session does not name its replica fault=the session did not keep its replica (a panic: s_john is not Jane's)",
+            "WARN a push's acknowledged results stay: pruning them failed fault=fault: a panic",
+            "WARN a push's session does not name its replica fault=the session did not keep its replica (a panic)",
         ]
     );
 }
@@ -240,7 +240,7 @@ fn a_conflict_whose_binding_cannot_be_taken_back_is_still_answered() {
     );
     assert_eq!(
         panicked.log().events().last().unwrap(),
-        "WARN a refused push's binding stays: taking it back failed fault=fault: a panic: write 3 is past the end of the pool"
+        "WARN a refused push's binding stays: taking it back failed fault=fault: a panic"
     );
 }
 
@@ -272,9 +272,9 @@ fn an_intent_that_faults_or_panics_is_logged_with_its_cause_and_is_sent_again_at
         [
             "write",
             "write",
-            "ERROR an admission of a replica's intent faulted fault=fault: a panic: write 2 is past the end of the pool",
+            "ERROR an admission of a replica's intent faulted fault=fault: a panic",
             "write",
-            "WARN a push stopped at an intent n=1 error=the admission faulted, 1 time(s) so far: fault: a panic: write 2 is past the end of the pool",
+            "WARN a push stopped at an intent n=1 error=the admission faulted, 1 time(s) so far: fault: a panic",
         ]
     );
 }

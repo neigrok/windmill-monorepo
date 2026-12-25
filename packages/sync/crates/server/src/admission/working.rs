@@ -694,9 +694,13 @@ impl JoinedRecord {
         self
     }
 
-    // What this join makes of its texts' histories, in place of what an earlier one made of the same text's.
+    // What this join makes of its texts' histories, unless an earlier one has forgotten the text's.
     pub fn with_histories(mut self, histories: BTreeMap<TextField, HistoryChange>) -> Self {
-        self.histories.extend(histories);
+        for (text_field, change) in histories {
+            if self.histories.get(&text_field) != Some(&HistoryChange::Forgotten) {
+                self.histories.insert(text_field, change);
+            }
+        }
         self
     }
 

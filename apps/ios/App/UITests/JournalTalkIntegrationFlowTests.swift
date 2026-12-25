@@ -89,13 +89,10 @@ import XCTest
 
   // The case begun at the stack, and the app signed in to its account, in the Journal room with Talk on the bar.
   func begin(allowance: String = "funded", events: [[String: Any]]) throws -> (Control, XCUIApplication) {
-    let environment = ProcessInfo.processInfo.environment
-    guard let server = environment["WM_TALK_E2E_SERVER"], let session = environment["WM_TALK_E2E_SESSION"],
-          let url = environment["WM_TALK_E2E_CONTROL"].flatMap(URL.init(string:)), let sentry = environment["WM_TALK_E2E_SENTRY"] else {
-      throw XCTSkip("requires tools/talk-e2e/talk_stack.py")
-    }
-    (self.server, self.session, self.sentry) = (server, session, sentry)
-    let control = Control(url: url, name: String(name.split(separator: " ")[1].dropLast()))
+    let told = try stackVariables("WM_TALK_E2E_SERVER", "WM_TALK_E2E_SESSION", "WM_TALK_E2E_SENTRY", "WM_TALK_E2E_CONTROL",
+                                  from: "tools/talk-e2e/talk_stack.py")
+    (server, session, sentry) = (told[0], told[1], told[2])
+    let control = Control(url: try XCTUnwrap(URL(string: told[3])), name: String(name.split(separator: " ")[1].dropLast()))
     try control.begin(allowance: allowance, events: events)
     return (control, launch(restoring: false))
   }
@@ -180,7 +177,7 @@ import XCTest
     wait("The service ends the session", on: control, timeout: 120) { $0.sessions.count == 1 && $0.sessions[0].closed }
     XCTAssertTrue(band(app).waitForExistence(timeout: 20), "The take ends")
     XCTAssertFalse(app.buttons["talk-stop"].exists)
-    let used = band(app).staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Your AI allowance is used.")).firstMatch
+    let used = band(app).staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Your AI allowance is used.")).first
     XCTAssertTrue(used.exists, "The band says the allowance is used")
     let sentence = used.label
     XCTAssertEqual(app.buttons["talk-band-action"].label, "Dismiss")

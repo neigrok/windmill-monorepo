@@ -8,13 +8,12 @@ so reviews, code and roadmap nodes can cite them.
 
 **Status:** Approved by the owner on 2026-11-17. In production roadmap syncs through the
 [sync engine](engine.md), beside gym and journal: the registry is pinned
-(`packages/api-contract/sync/roadmap.registry.json`, composed beside gym's and journal's), the
-engine's JavaScript reference model server carries its rules ([engine](engine.md) Appendix A.1), the
-C++ server binds roadmap (`backend/products/roadmap/sync/`) and serves its scopes, and the web's room
+(`packages/api-contract/roadmap/sync/roadmap.registry.json`), the
+engine's JavaScript reference model server carries its rules ([engine](engine.md) Appendix A.1),
+[the roadmap service](roadmap-service.md) binds roadmap and serves its scopes, and the web's room
 reads the device's copy (§8.4). Production's roadmaps are in the engine, adopted by §8.1's rules. No change of a
-roadmap travels any other way (P-1): of roadmap's own sync the web keeps only the old stores' reader the carry-over
-uses (§8.2), and the server its old tables, which the demo seeder reads and an account's erasure clears, and the 410s
-its retired routes and socket answer (§8.3). The build order lives in the Roadmap on the engine roadmap tree, which the dogfood
+roadmap travels any other way (P-1): of roadmap's own sync the web keeps nothing (§8.2), and its old tables, routes
+and socket are gone from the server. The build order lives in the Roadmap on the engine roadmap tree, which the dogfood
 tree (`t_9362d9bc883e0a1e`) opens from the node `roadmap-on-the-engine`.
 
 **Scope:** Roadmap's move onto the sync engine and the [domain kit](domain-kit.md): the registry,
@@ -42,8 +41,8 @@ which do not change. Android, which carries no roadmap.
 - **P-5 The backend is called only for what is the server's by nature:** an account, a link a
   stranger opens, a model call, a mail it sends, a copy made of another person's roadmap, and what
   an outside assistant writes.
-- **P-6 Nothing a person made is lost in the move.** Every roadmap, mark and workspace, and every
-  change a browser holds unsent, arrives in the engine. (R-5)
+- **P-6 Nothing the server holds is lost in the move.** Every roadmap, mark and workspace of an account arrives in the
+  engine. (R-5) What only a browser held does not (§8.2).
 
 ## §2 Vocabulary
 
@@ -150,9 +149,8 @@ Roadmap Coach's records join this registry as [Roadmap Coach](roadmap-coach.md) 
   diagnostics report the other.
 - `guideInherited` is cleared by the server when the owner writes the guide.
 - The list of a person's roadmaps is their own `tree` records. A.1's `track` is not built.
-- The registry joins the composition beside gym's and journal's. The registry and the composition
-  are at version 16, minimum 16 (`packages/api-contract/sync/roadmap.registry.json`). Roadmap leaves
-  that composition for rails of its own at the cut-over ([roadmap-service.md](roadmap-service.md) §11).
+- The registry is roadmap's own (`packages/api-contract/roadmap/sync/roadmap.registry.json`), which its service serves
+  ([roadmap-service.md](roadmap-service.md) §6.1).
 
 **Commands**
 
@@ -269,19 +267,13 @@ Every gesture is an action on the domain kit, the same in each language.
   Coach](roadmap-coach.md)'s conversations, it names none: it counts, in one sentence, the device's own
   roadmaps, its conversations that still stand and, on the web, the changes to another's roadmaps, and
   its Discard asks again in the same count (Roadmap Coach 10.4 on the web, Roadmap · iOS 10.7 on the
-  iPhone). Either way its Discard takes all of the work, and the old stores (§8.2) of each roadmap the
-  carry-over carried into it, while their entries hold what they held as the question was asked. The
-  browser notes those roadmaps by id as the person answers, before the sign-in starts, so a tab that
-  closes before the sign-in completes has the next load take them; an Add or a cancel lets the note
-  go.
+  iPhone). Either way its Discard takes all of the work.
   Conversations and proposals are records of that work, so one answer takes them with the roadmaps
   they name, which keep their ids. A roadmap or a conversation made
   and deleted signed out stays deleted either way and goes uncounted, and work that changes no roadmap
   of the browser's own is added without asking, its conversations with it.
-  The sign-out question names, beside the replica's unsent changes, the account's roadmaps the
-  browser's old stores still hold (§8.2), each with its changes, and is asked where only those wait;
-  its Discard takes exactly those, while their entries hold what it counted. Work a question did not
-  name is never discarded.
+  The sign-out question names the roadmaps the replica's unsent changes are to, each with its changes. Work a question
+  did not name is never discarded.
 
 Other gestures are one intent per record.
 
@@ -313,8 +305,7 @@ What a device tells a person when a change of theirs met one made elsewhere.
 - **What still cannot land:** a change to a roadmap deleted on another device; one that would pass
   a cap another device filled first; one made after write access ended; a note whose two versions,
   merged, pass its bound. The engine keeps each as a notice with its content. The product lists
-  them in one place with the reason, with each record the carry-over set aside (§8.2), and the
-  person may copy what they hold or discard them.
+  them in one place with the reason, and the person may copy what they hold or discard them.
   Nothing else is ever shown as refused. (R-2)
 
 - **INV-1.** No gesture of a person's on a step is refused because the step, or a step it links,
@@ -325,7 +316,7 @@ What a device tells a person when a change of theirs met one made elsewhere.
 
 ## §7 The server
 
-- **The binding.** `backend/products/roadmap/sync/` binds the registry's types, commands and
+- **The binding.** The roadmap service (`services/roadmap/crates/binding`) binds the registry's types, commands and
   consequences to roadmap's tables, with the bounds and caps of §4.
 - **The door.** Every server write for a person goes through one door that admits server-origin
   intents (E-4): MCP's write tools, the fork of a roadmap, and the fork at sign-up. Each MCP write tool takes an optional `requestId`, so
@@ -346,11 +337,9 @@ What a device tells a person when a change of theirs met one made elsewhere.
 - **The activity feed** keeps `tree_ops`. The binding writes one row for each gesture that leaves a
   deed, with who made it.
 - **Other read models** are fed from the typed tables: the gallery and the share page; the owner's
-  progress shown to readers, which also answers what each subtree has come to; reminders'
-  readiness. None answers admission.
-- **Account emptiness and erasure** count and remove roadmap's new tables with its old ones.
-- **The public demo** is owned by a house account, seeded in the engine's shape when absent and
-  never rewritten by a deploy.
+  progress shown to readers, which also answers what each subtree has come to. None answers admission.
+- **Account emptiness and erasure** are asked of the service, which answers for all it holds.
+- **The public demo** is owned by a house account and never rewritten by a deploy.
 - **No presence and no remote cursors.** (R-6)
 
 **Routes**
@@ -360,20 +349,18 @@ What a device tells a person when a change of theirs met one made elsewhere.
 | `/v1/sync` | every read of a roadmap's records and every change a device makes |
 | `POST /v1/trees/{id}/fork` | stays, through the door |
 | `GET /v1/trees/{id}/activity`, `GET /v1/trees/{id}/progress` | stay as reads |
-| The share page, the gallery, the cards and their uploads, reminders | stay |
-| `GET /v1/trees`, `GET /v1/trees/{id}`, `GET /v1/trees/{id}/guides`, `GET /v1/trees/{id}/diagnostics` | answer `410` (§8.3): a device computes each from its copy, and the old tables do not change |
-| `POST /v1/trees`, `PATCH /v1/trees/{id}`, `DELETE /v1/trees/{id}`, `PUT /v1/trees/{tree}/steps/{step}/subtree` | answer `410` (§8.3); MCP reaches the same acts through the door |
-| `/v1/socket` | answers its upgrade and a plain `GET` `410` (§8.3) |
+| The share page, the gallery | stay |
+| `GET /v1/trees`, `GET /v1/trees/{id}`, `GET /v1/trees/{id}/guides`, `GET /v1/trees/{id}/diagnostics` | gone: a device computes each from its copy |
+| `POST /v1/trees`, `PATCH /v1/trees/{id}`, `DELETE /v1/trees/{id}`, `PUT /v1/trees/{tree}/steps/{step}/subtree` | gone; MCP reaches the same acts through the door |
+| `/v1/socket` | gone |
 
 ## §8 The move
 
 ### §8.1 Production's roadmaps
 
 Production's roadmaps moved in one planned cutover with a verified backup (R-5). The rules below turn roadmap's own
-tables into the engine's records; the demo seeder (`windmill_roadmap_seed_demo`,
-[its README](../../backend/products/roadmap/adoption/README.md)) keeps them, adopting the public demo on a database
-that does not hold it. The host's switch and floor, kept for images older than the floor, are in
-[the deploy runbook](../../backend/deploy/README.md#roadmaps-switch-onto-the-sync-engine).
+tables into the engine's records. [The adoption](https://github.com/neigrok/windmill-monorepo/blob/1780c92501de2a3894fee2aed021d0cc191c5d23/backend/products/roadmap/adoption/README.md) that did it is gone from the
+server; the records reach the service by [its copy](roadmap-service.md#9-the-copy).
 
 - Roadmap's tables take the engine's envelope: scope, `seq`, `rc`, `ru`, `born`, life and a stamp
   for each field.
@@ -429,112 +416,20 @@ that does not hold it. The host's switch and floor, kept for images older than t
 
 ### §8.2 What a browser holds
 
-The new bundle carries over what the old one kept. It runs under a browser lock, on every load
-while an old store still holds anything, again whenever another replica becomes active or the
-active one is bound to another account, and again when the connection returns to a run that left a
-roadmap waiting. A run writes only into the replica it started on, bound as it was: once a sign-in
-or a sign-out makes another active, the engine refuses its write, and the run ends with every old
-store whole for the next replica's run. It writes a ledger of what it carried in the replica it
-carried to: a device row a roadmap (`carry:<T>`), written in the act that carries, which records
-the roadmap the old one became and whether the carry-over created it, the changes and workspace
-items it carried, and each record it set aside for §6's one list.
-
-- **A roadmap made signed out** goes only to the replica it belongs to, so nothing reaches an
-  account but by the lineage rule: one whose index row names nobody to the `anon` replica, waiting
-  while an account is signed in; one whose row names an account to that account's. One whose claim
-  the server answered (its record holds what the server confirmed) goes only to the account whose
-  list holds it, or that deleted it. One whose claim landed and went unanswered, which an account's
-  list holds, is carried to that account as unsent changes to it. The browser first asks the server
-  whether the id exists. An id the server does not hold becomes a creation that keeps every id the
-  roadmap held. One the person's list holds, a claim cut short, is carried as unsent changes to it.
-  One the server serves for another account, or holds as spent, is created under a new id derived
-  from the old one, with the device's pointers moved to it. Signed out, the server answers only for
-  a roadmap anyone may read, so a private id reads as one it does not hold.
-- **A creation keeps its old stores until the server takes it.** The `anon` replica sends nothing,
-  so a roadmap carried there keeps them until a sign-in adds it to an account and the server takes
-  it, or a sign-in's Discard takes them with the work they were carried into (§5). Where the server
-  refuses its id as taken or spent, the sign-in's Add has brought the roadmap into that account, so
-  it is placed again there, from its old stores whole and, over them, the roadmap's own records the
-  notice holds (the carry's own creation and every edit made to it signed out since), once the
-  refusal has settled: no entry it made an orphan still awaits its result, so nothing the carry
-  writes is held back behind one and folds into the refusal's notice. Each of the notice's registers
-  is written where the notice wrote it later than the server's register at the roadmap's place: at a
-  new id the server holds none, so the notice's value stands over the old stores', even where a tab
-  still on the old bundle wrote that field after the carry, the two writes sharing no clock; at an
-  id the account holds, a later write from another device stands. A record the notice made is made
-  again, one it ended later than the server's life is removed, and a note's text goes after the note
-  the server holds, as the old stores' does, but where it goes on from that note it stands alone.
-  Where the notice also holds a subtree made under the roadmap, its records of a scope it does not
-  say are not written: the notice keeps them. One whose id the account's list holds is carried to it
-  as changes; any other is created under a new id derived from the old one, and the server is not
-  asked again. Where the roadmap is placed, the act that places it also writes again the [Roadmap
-  Coach](roadmap-coach.md) records the notice holds about it: the conversations and proposals that
-  name it, the messages of those conversations or carrying those proposals, and those messages'
-  write fates. Each is written register by register, only where the notice holds a register later
-  than the device's, so a later write the device drew stands; one the device holds in no way, which
-  the notice made and left alive, is made again; one the device draws and the notice ends later is
-  removed; and each conversation and proposal names the roadmap's new place. One the device holds
-  dead, spent or with its removal held is left so, and none an orphan the server took made is made
-  again. The ledger names the refusal, and its notice goes once that act has written the roadmap's
-  records and Coach's, on that run or on the next should that one end first, unless the notice also
-  holds Coach records of another roadmap that only it holds, or a subtree made under the roadmap:
-  then it stays, and also when a part of that act could not be written, which the ledger names. What
-  such a notice keeps is read part by part: each subtree made under the roadmap, each Coach
-  conversation about another roadmap that only it holds, and each part of the act that could not be
-  written. A kept subtree is added back under its step in one act that plants it as
-  `roadmap.createSubtree` does, writes its records into it as a refused roadmap's are written at a
-  new id, and writes again the Coach records about it; where its roadmap or its step is gone, the step
-  owns a subtree or opens a roadmap, or the depth limit is reached, it is added as a roadmap of its
-  own instead, in the same way. A step the device holds owning a subtree is taken, so Add back never
-  writes into the subtree it owns; neither act keeps an Undo. A subtree made under a subtree the
-  notice still keeps waits, with neither act, until that one is placed. The ledger records each part
-  so placed, and the notice settles once nothing of it is left, a part that could not be written
-  included. A notice written before dependents named their scope cannot tell a subtree's records from
-  its roadmap's, so neither act is offered for it. The one list shows none of these refusals, and none is a failure: the carry-over
-  reports what it cannot write again.
-- **Changes a signed-in browser had not sent** are committed to the bound replica as new gestures,
-  after the roadmap's first pull. They take the time of the carry-over, so one made days ago with no
-  connection counts as made now. They go only to the account the index row names, or whose list
-  holds the roadmap. A roadmap gone from that account's list keeps them for its §6 one list, as
-  changes to a deleted roadmap where the server holds it spent and as changes after access ended
-  otherwise. An account's roadmaps wait while the device keeps its replica. Its sign-out question
-  names those waiting with their changes (§5), and its Discard takes exactly those, while their
-  entries hold what it counted; one it did not name waits for the account's next sign-in. An
-  account's closure takes every one whose index row names it.
-- **Marks** a device roadmap holds, and marks left undrained from before roadmap's own sync,
-  are carried as marks; a step a claim would have marked from its seed is marked. A mark left
-  undrained or found on a seed stands only where the person holds no mark of the step.
-- **Workspaces** become `subtask`, `stepLink` and `stepNote` records, in the account the device's
-  index names for the roadmap, or the `anon` replica's. Each carried item's id is derived from the
-  old one's, so carrying twice writes nothing twice; a note goes after the note its step already
-  holds. A workspace of a roadmap the person does not own is not carried; one of the person's
-  roadmap deleted since goes to §6's one list. An item past a bound of §4, and a step or kind of a
-  roadmap made signed out past its bound or its type's cap, is not cut short: it goes to §6's one
-  list, where the person may copy it, set aside before the act that carries the rest is tried.
-- An old store's entry is deleted once the ledger shows it carried, and the server has taken a
-  roadmap the carry-over created, and only while it still holds what was carried: what a tab still
-  on the old bundle writes after the carry stays for the next load, which carries only what the
-  ledger does not record. A row of the device index that does not read is left unread on its own,
-  every other row read. A row whose record is not yet written waits a load, the old bundle writing
-  the row first, and goes as empty only once a later load finds it so too. The stores that are not
-  sync's stay for the carry-over: the last place, the view, the legend, the ledgers and the demo's
-  own workspace; an explicit sign-out, an account replacement and an account closure take the last
-  place, the legend and the ledgers of every roadmap but the anonymous ones.
-
-- **INV-4.** A browser deletes no old store while the ledger lacks an entry of it.
+Nothing an earlier bundle kept is carried over. The web's store of roadmap starts empty and pulls the account's roadmaps
+([roadmap-service.md](roadmap-service.md) §10); a change a browser never sent, and a roadmap made signed out and never added
+to an account, are lost (§11 there). As a page starts it deletes what earlier bundles left: the `windmill-sync` database with roadmap's own
+sync, the store all products shared (`wm-sync`), and the device index, workspaces, marks and notes roadmap kept in
+`localStorage` (`web/src/shell/oldStores.js`). The last place, the view, the legend and the ledgers of what the person saw
+stay, since the room reads them still.
 
 ### §8.3 Old bundles
 
 - An old bundle's roadmap room, from the release production served before the cutover on, knows what a retired build
   is told: it saves what it holds and reloads.
-- In production `/v1/socket` answers both its upgrade and a plain `GET` with `410` and the JSON
-  body code `client-update-required`, and so do the reads and writes §7's table retires, all before
-  authentication or parsing. A browser cannot read why an upgrade failed, so a room whose socket
-  never opens reads the plain `GET`: that answer is how it learns its build is retired. The server
-  answers so, and logs each refusal as one
-  line under the route's static operation, never as an Issue.
+- No server answers `/v1/socket` or the routes §7's table retires: each is a `404`, as any path no one serves.
 - A tab older than that release stays offline and keeps what it writes in the old store, which the
-  next load of the new bundle carries over (§8.2).
+  next load of the new bundle deletes unread (§8.2).
 
 ### §8.4 The web
 
@@ -543,8 +438,7 @@ items it carried, and each record it set aside for §6's one list.
 - A roadmap opens from the device's copy; the network is not waited on. The line that says Saving,
   Saved and Offline stays, read from the engine.
 - Export reads the replica.
-- The web holds no roadmap sync of its own. Of the old sync's stores only the carry-over's reader stays
-  (`carry/oldFormat/`, §8.2).
+- The web holds no roadmap sync of its own, and reads none of the old sync's stores (§8.2).
 - The room draws no presence, none of flow 43's refused-change states and no Restore offer for a hidden link; what it
   draws in their place is built from §9's boards.
 
@@ -573,12 +467,6 @@ What changes is built only from boards marked ✅ Ready for dev:
   one roadmap of 10,000 steps and 20,000 links; an account of several hundred roadmaps and
   subtrees; and a signed-out roadmap held wholly as unsent entries. For each: first pull, opening
   from the device's copy, one gesture, and sign-in. A budget it misses is fixed in the engine first.
-- **The move's rules** (§8.1) are tested on the server's adoption domain
-  (`backend/test/products/roadmap/adoption/`), and the demo seeder runs them on every local stack it seeds.
-- **The browser's carry-over** is tested from stores the old bundle's own code wrote, roadmap's own
-  sync, captured once from it into fixtures (`web/test/products/roadmap/carry/fixtures/`), as a
-  browser that last loaded before the cutover holds them: a claim cut short, two tabs at once, a tab
-  that never reloaded, and a second run.
 
 ## §11 Observability
 
@@ -586,16 +474,14 @@ What changes is built only from boards marked ✅ Ready for dev:
   failures to Sentry under static names.
 - Clients emit an event when a change of theirs landed by §6's rules and when one cannot land, with
   the rule or the refusal's code and no text of the person's.
-- The demo seeder (`windmill_roadmap_seed_demo`) logs its one completion and prints its counts.
-- The browser's carry-over emits how much it carried, as counts, and reports a store it could not
-  read.
+- The browser reports an old store it could not delete.
 
 ## §12 What retired
 
 - The backend's rooms, the roadmap socket, presence and the routes §7's table retires, which answer 410 (§8.3). The
   lattice stays as the domain the door plans an edit in (`TreeRoom`, built from a tree scope's rows); the old tables
   and their land-sequence columns stay, served by nothing, read by the demo seeder and cleared by an account's erasure.
-- The web's roadmap sync and its stores, but for the reader the carry-over uses (§8.2).
+- The web's roadmap sync and its stores (§8.2).
 - The graph sync document and `backend/test/golden`.
 
 ## §13 Values
@@ -615,7 +501,7 @@ What changes is built only from boards marked ✅ Ready for dev:
 | R-2 | A change that meets a change made elsewhere | It is never refused, on any surface: a changed step comes back, and a step follows past a deleted one. Limits are checked on the device before a change is made. (2026-11-17) |
 | R-3 | A step's workspace | It syncs across the owner's devices as private records. (2026-11-17) |
 | R-4 | Nested roadmaps and guides on the iPhone | Full parity with the web in the first version. (2026-11-17) |
-| R-5 | How the data moves | One planned cutover with a short maintenance window and a verified backup. What browsers hold is carried over at their next load. (2026-11-17) |
+| R-5 | How the data moves | One planned cutover with a short maintenance window and a verified backup. What browsers hold is carried over at their next load. (2026-11-17) That last part was replaced on 2026-12-23: a browser's store starts empty ([roadmap-service.md](roadmap-service.md) §10) |
 | R-6 | Presence and remote cursors | They end with the move. (2026-11-17) |
 | R-7 | Undo after a roadmap's delete window | A roadmap deletion is permanent once its 9-second hold ends. Undo is available only during that hold. (2026-11-17) |
 | R-8 | Undo creating a subtree | The connection is reversible: `node.branch` is nullable server LWW. Undo clears it and deletes the created subtree together only while the connection and subtree contents remain unchanged and no step of another roadmap opens the subtree or a subtree under it. Redo creates a fresh subtree. Approved by the owner on 2026-11-17. |

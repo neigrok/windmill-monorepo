@@ -26,11 +26,11 @@ import XCTest
     field.typeText(question + "\n")
   }
 
-  func answer(in app: XCUIApplication) -> XCUIElement { app.staticTexts.matching(identifier: "roadmap-coach-answer").firstMatch }
+  func answer(in app: XCUIApplication) -> XCUIElement { app.staticTexts.matching(identifier: "roadmap-coach-answer").first }
 
   // The bar's title over what the chat is about.
   func title(_ about: String, in app: XCUIApplication) -> Bool {
-    app.navigationBars["Coach"].staticTexts.matching(NSPredicate(format: "label CONTAINS %@", about)).firstMatch.waitForExistence(timeout: 10)
+    app.navigationBars["Coach"].staticTexts.matching(NSPredicate(format: "label CONTAINS %@", about)).first.waitForExistence(timeout: 10)
   }
 
   func testAQuestionFromTheBoardStreamsItsAnswerIntoItsChat() {
@@ -111,7 +111,7 @@ import XCTest
     XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
     field.typeText("Is this realistic?")
     app.keyboards.buttons["send"].tap()
-    let asked = app.staticTexts.matching(NSPredicate(format: "identifier == %@ AND label == %@", "roadmap-coach-asked", "Is this realistic?")).firstMatch
+    let asked = app.staticTexts.matching(NSPredicate(format: "identifier == %@ AND label == %@", "roadmap-coach-asked", "Is this realistic?")).first
     XCTAssertTrue(asked.waitForExistence(timeout: 30), "the keyboard's return sent the question")
   }
 
@@ -125,7 +125,7 @@ import XCTest
 
   // The receipt of a direct write in the conversation, by what it says.
   func receipt(_ words: String, in app: XCUIApplication) -> XCUIElement {
-    app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "roadmap-coach-receipt", words)).firstMatch
+    app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "roadmap-coach-receipt", words)).first
   }
 
   func testADirectWriteAskedFromABoardRowShowsItsReceipt() {
@@ -190,7 +190,7 @@ import XCTest
     let app = launch(asking: ["-coach-allowance", "spent"])
     app.openRoadmapCoach()
     ask("Should I add a night sail?", in: app)
-    let notice = app.staticTexts.matching(identifier: "roadmap-coach-notice").firstMatch
+    let notice = app.staticTexts.matching(identifier: "roadmap-coach-notice").first
     XCTAssertTrue(notice.waitForExistence(timeout: 30))
     XCTAssertTrue(notice.label.hasPrefix("You have used all of your AI allowance."))
     XCTAssertEqual(element("roadmap-coach-field", in: app).value as? String, "Should I add a night sail?")

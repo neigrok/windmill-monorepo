@@ -2,7 +2,6 @@
 // and re-identify, §7.3's engine start, §7.5 step 1's epoch change, and §7.12's `activeReplicaChanged`,
 // which announces every change of `activeReplica()` in `ctx.events`.
 
-import { helloNamesComposition } from '../core/composition.js';
 import { moveEntry, REPLICA_MACHINE, transition, TransitionError } from '../core/machines.js';
 import { hashText } from '../core/encoding.js';
 import { jcs } from '../core/jcs.js';
@@ -71,7 +70,7 @@ export function engineStart(device, ctx, options = {}) {
     releaseJournal(replica);
   }
   renewActor(ctx);
-  device.awaitsHello = helloNamesComposition(ctx.registry);
+  device.awaitsHello = true;
   let reidentified = false;
   if (Object.hasOwn(options, 'backupGuard')) {
     if (device.meta.forkGuard !== undefined && options.backupGuard !== device.meta.forkGuard) {
@@ -118,6 +117,25 @@ function pendingDeviceRows(ctx, replica, product) {
     `device:${product}:${key}:${hashText(jcs(rows[key]))}`);
 }
 
+// What a sign-in asks of the anon replica's work: one signed-out decision for each product in which the account holds
+// records (`holdsRecords`) and that work is some, with the entry ids and device-work bytes it counts. It first releases
+// every held entry, and changes nothing else.
+export function signInQuestions(device, ctx, holdsRecords) {
+  const { registry } = ctx;
+  const anon = device.anonReplica();
+  if (!anon) return [];
+  releaseAll(anon, registry, ctx.ended);
+
+  return Object.keys(registry.products).sort().flatMap((product) => {
+    if (!holdsRecords[product]) return [];
+    const entries = entriesOf(registry, anon, product);
+    const pending = pendingDeviceRows(ctx, anon, product);
+    if (!entries.length && !pending.length) return [];
+    return [{ kind: 'signed-out', product, count: anonCount(registry, anon, product),
+      counted: [...entries.map((entry) => entry.localId), ...pending], ...(pending.length ? { pending: pending.length } : {}) }];
+  });
+}
+
 // Sign-in as `account`, after a hello whose holdsRecords is given. `decisions[product]` is 'add' or
 // 'discard', answering the question whose entry ids and device-work bytes `counted[product]` pins.
 // An incomplete sign-in changes nothing past the release of holds; changed work is asked again.
@@ -125,15 +143,7 @@ export function signIn(device, ctx, { account, holdsRecords, decisions = {}, cou
   const { registry } = ctx;
   const previous = device.activeReplica?.id;
   const anon = device.anonReplica();
-  if (anon) releaseAll(anon, registry, ctx.ended);
-  const due = Object.keys(registry.products).sort().flatMap((product) => {
-    if (!anon || !holdsRecords[product]) return [];
-    const entries = entriesOf(registry, anon, product);
-    const pending = pendingDeviceRows(ctx, anon, product);
-    if (!entries.length && !pending.length) return [];
-    return [{ kind: 'signed-out', product, count: anonCount(registry, anon, product),
-      counted: [...entries.map((entry) => entry.localId), ...pending], ...(pending.length ? { pending: pending.length } : {}) }];
-  });
+  const due = signInQuestions(device, ctx, holdsRecords);
   const answered = (decision) => (decisions[decision.product] === 'add' || decisions[decision.product] === 'discard')
     && sameCounted(counted[decision.product], decision.counted);
   if (!due.every(answered)) {
@@ -222,11 +232,11 @@ export function signOutFinishes({ choice, counted }, question) {
 }
 
 // Sign-out after the caller's flush (at most SIGNOUT_FLUSH_MS). Without a finish (`choice` keep, the
-// confirm when nothing is left, or discard) it answers the question {unsent, ready, sent, counted},
-// the counted local ids of the ready and sent entries and the byte-pinned durable device work
-// (Discard cannot recall a sent entry that may have
-// landed). Keep covers every entry; a Discard whose pinned `counted` differs from the entries now is
-// asked again. The finish resolves acked entries, which the server holds, and makes the anon replica active,
+// confirm when nothing is left, or discard) it answers the question {unsent, ready, sent, counted}, with
+// `pending` and `refused` where there are any: the local ids of the ready and sent entries, the
+// byte-pinned durable device work and the ids of the refused saves' notices (Discard cannot recall a sent
+// entry that may have landed). Keep covers all of it; a Discard whose pinned `counted` differs from the
+// work now is asked again. The finish resolves acked entries, which the server holds, and makes the anon replica active,
 // unpaused: the credential that paused it goes with the account (§9.1).
 export function signOut(device, ctx, { choice, counted } = {}) {
   const bound = device.activeReplica;
@@ -237,12 +247,15 @@ export function signOut(device, ctx, { choice, counted } = {}) {
   // Discard asks again if typing changed after the question, even when its device key did not.
   const pending = Object.entries(bound.device).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
     .flatMap(([product]) => pendingDeviceRows(ctx, bound, product));
+  // A refused save has left the outbox and stands in its notice alone, as the person's work until they dismiss it.
+  const refused = bound.notices.filter((notice) => !notice.dismissed).map((notice) => notice.id).sort();
   const question = {
-    unsent: unsent.length + pending.length,
+    unsent: unsent.length + pending.length + refused.length,
     ready: unsent.filter((entry) => entry.state === 'ready').length,
     sent: unsent.filter((entry) => entry.state === 'sent').length,
-    counted: [...unsent.map((entry) => entry.localId), ...pending],
+    counted: [...unsent.map((entry) => entry.localId), ...pending, ...refused],
     ...(pending.length ? { pending: pending.length } : {}),
+    ...(refused.length ? { refused: refused.length } : {}),
   };
   if (!signOutFinishes({ choice, counted }, question)) return { complete: false, ...question };
   for (const entry of bound.entries()) if (entry.state === 'acked') moveEntry(bound, ctx.ended, entry, 'resolve');

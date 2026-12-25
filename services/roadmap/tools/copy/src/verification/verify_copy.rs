@@ -1,67 +1,35 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use domain::ids::AccountId;
-use domain::plans::planned::{Caller, Grant};
-use serde_json::Value;
 use storage::activity::PgActivity;
 use storage::forks::PgForks;
-use storage::listings::PgListings;
 use storage::refreshes::PgRefreshes;
 use sync_core::declarations::registry::Registry;
 use sync_postgres::store::PgWrite;
 use sync_postgres::tools::audit_digests::DigestAudit;
-use sync_server::ports::store::ScopeState;
 
-use crate::errors::{CopyError, CppRead};
+use crate::errors::CopyError;
 use crate::report::{AuditCounts, CopyReport, FindingPlace};
 use crate::source::SourceSnapshot;
-use crate::verification::activity_answer::ActivityAnswer;
-use crate::verification::cpp_answers::CppAnswers;
-use crate::verification::departures::Departures;
 use crate::verification::expected_tables::ExpectedTables;
-use crate::verification::service_reads::ServiceReads;
 use crate::verification::written_store::WrittenStore;
 
-// The verify step: the copy read back before it commits, held to the source and the C++ answers alone.
+// The verify step: the copy read back before it commits, held to the source alone.
 pub struct VerifyCopy<'c> {
     registry: &'c Arc<Registry>,
     snapshot: &'c SourceSnapshot,
-    answers: &'c CppAnswers,
-    reads: &'c ServiceReads,
 }
 
 impl<'c> VerifyCopy<'c> {
-    pub fn new(
-        registry: &'c Arc<Registry>,
-        snapshot: &'c SourceSnapshot,
-        answers: &'c CppAnswers,
-        reads: &'c ServiceReads,
-    ) -> VerifyCopy<'c> {
-        VerifyCopy {
-            registry,
-            snapshot,
-            answers,
-            reads,
-        }
+    pub fn new(registry: &'c Arc<Registry>, snapshot: &'c SourceSnapshot) -> VerifyCopy<'c> {
+        VerifyCopy { registry, snapshot }
     }
 
-    // Every check in turn; every read is compared before any difference stops it, so the report names them all.
     pub async fn run(&self, write: &mut PgWrite, report: &mut CopyReport) -> Result<(), CopyError> {
         self.audit_digests(write, report).await?;
         self.check_engine_store(write, report).await?;
         self.check_owners(write, report).await?;
-        self.check_own_tables(write, report).await?;
-
-        self.compare_get_tree(write, report).await?;
-        self.compare_list_trees(write, report).await?;
-        self.compare_activity(write, report).await?;
-        self.compare_gallery(write, report).await?;
-
-        report.check_compared(CppRead::GetTree)?;
-        report.check_compared(CppRead::ListTrees)?;
-        report.check_compared(CppRead::Activity)?;
-        report.check_compared(CppRead::Gallery)
+        self.check_own_tables(write, report).await
     }
 
     // The store's own audit over everything written: each head's digest, counters, clock and open beside its rows.
@@ -159,13 +127,13 @@ impl<'c> VerifyCopy<'c> {
         Ok(())
     }
 
-    // Roadmap's own tables read back through their repositories, held to the expectation built apart.
+    // Activity and forks read back and held to the source. A listing has no source: the service works it out again.
     pub async fn check_own_tables(
         &self,
         write: &mut PgWrite,
         report: &mut CopyReport,
     ) -> Result<(), CopyError> {
-        let expected = ExpectedTables::new(self.snapshot, self.answers);
+        let expected = ExpectedTables::new(self.snapshot);
 
         let activity = PgActivity::new().find_all(write.connection()).await?;
         expected.check_activity(&activity)?;
@@ -175,183 +143,12 @@ impl<'c> VerifyCopy<'c> {
         expected.check_forks(&forks)?;
         report.hold("roadmap.forks", forks.len());
 
-        let listings = PgListings::new().find_all(write.connection()).await?;
-        expected.check_listings(&listings)?;
-        report.hold("roadmap.listings", listings.len());
-
         let refreshes = PgRefreshes::new().count(write.connection()).await?;
         if refreshes > 0 {
             return Err(CopyError::ProjectedOtherwise {
                 table: "roadmap.refreshes",
                 key: refreshes.to_string().into(),
                 field: "row".into(),
-            });
-        }
-
-        Ok(())
-    }
-
-    // Each alive tree's `get_tree`, page by page, as its owner reads it over MCP.
-    pub async fn compare_get_tree(
-        &self,
-        write: &mut PgWrite,
-        report: &mut CopyReport,
-    ) -> Result<(), CopyError> {
-        let trees = self.snapshot.trees();
-        let alive: BTreeSet<&str> = trees
-            .iter()
-            .filter(|(_, scope)| scope.state() == ScopeState::Alive)
-            .map(|(tree, _)| *tree)
-            .collect();
-        VerifyCopy::check_answered(CppRead::GetTree, &alive, self.answers.get_tree())?;
-
-        for (tree, answer) in self.answers.get_tree() {
-            let Some(scope) = trees.get(tree.as_str()) else {
-                unreachable!("every tree answered is one the copy holds alive");
-            };
-            let caller = VerifyCopy::owner_caller(scope.owner().as_str());
-
-            let answered = self
-                .reads
-                .get_tree(&mut write.read_own(), &caller, tree, answer.arguments())
-                .await?;
-            let expected = Value::Array(answer.pages().to_vec());
-            let paths = CppAnswers::find_differences(&expected, &Value::Array(answered));
-            report.compare(CppRead::GetTree, tree, paths);
-        }
-
-        Ok(())
-    }
-
-    // Each owner's list_trees over MCP; a proven departure of the C++ answer is told apart.
-    pub async fn compare_list_trees(
-        &self,
-        write: &mut PgWrite,
-        report: &mut CopyReport,
-    ) -> Result<(), CopyError> {
-        let owners: BTreeSet<&str> = self
-            .snapshot
-            .trees()
-            .values()
-            .filter(|scope| scope.state() == ScopeState::Alive)
-            .map(|scope| scope.owner().as_str())
-            .collect();
-        VerifyCopy::check_answered(CppRead::ListTrees, &owners, self.answers.list_trees())?;
-
-        let departures = Departures::new(self.answers);
-
-        for (owner, answer) in self.answers.list_trees() {
-            let caller = VerifyCopy::owner_caller(owner);
-
-            let answered =
-                self.reads.list_trees(&mut write.read_own(), &caller, answer.arguments()).await?;
-            let expected = Value::Array(answer.pages().to_vec());
-            let answered = Value::Array(answered);
-
-            let mut differences = Vec::new();
-            for path in CppAnswers::find_differences(&expected, &answered) {
-                match departures.explain_list_trees(&path, &expected, &answered) {
-                    Some(reason) => report.depart(CppRead::ListTrees, owner, &path, reason),
-                    None => differences.push(path),
-                }
-            }
-            report.compare(CppRead::ListTrees, owner, differences);
-        }
-
-        Ok(())
-    }
-
-    // Each alive tree's activity as its owner reads it from the rows written, held to the C++ events.
-    pub async fn compare_activity(
-        &self,
-        write: &mut PgWrite,
-        report: &mut CopyReport,
-    ) -> Result<(), CopyError> {
-        let trees = self.snapshot.trees();
-        let alive: BTreeSet<&str> = trees
-            .iter()
-            .filter(|(_, scope)| scope.state() == ScopeState::Alive)
-            .map(|(tree, _)| *tree)
-            .collect();
-        VerifyCopy::check_answered(CppRead::Activity, &alive, self.answers.activity())?;
-
-        for (tree, answer) in self.answers.activity() {
-            let Some(scope) = trees.get(tree.as_str()) else {
-                unreachable!("every tree answered is one the copy holds alive");
-            };
-            let owner = AccountId::new(scope.owner().as_str());
-
-            let answered = self.reads.activity(&mut write.read_own(), &owner, tree).await?;
-            let paths = ActivityAnswer::new(tree, answer)?.find_differences(&answered);
-            report.compare(CppRead::Activity, tree, paths);
-        }
-
-        Ok(())
-    }
-
-    // The whole gallery as nobody and each owner saw it, its pages as one, walked by the service's own cursor.
-    pub async fn compare_gallery(
-        &self,
-        write: &mut PgWrite,
-        report: &mut CopyReport,
-    ) -> Result<(), CopyError> {
-        let mut askers: BTreeSet<&str> = self
-            .snapshot
-            .trees()
-            .values()
-            .filter(|scope| scope.state() == ScopeState::Alive)
-            .map(|scope| scope.owner().as_str())
-            .collect();
-        askers.insert(CppAnswers::ANONYMOUS);
-        VerifyCopy::check_answered(CppRead::Gallery, &askers, self.answers.gallery())?;
-
-        for (asker, pages) in self.answers.gallery() {
-            let count =
-                pages.first().and_then(|page| page.get("count")).cloned().unwrap_or(Value::Null);
-            let entries: Vec<Value> = pages
-                .iter()
-                .filter_map(|page| page.get("entries")?.as_array())
-                .flatten()
-                .cloned()
-                .collect();
-            let expected = serde_json::json!({"count": count, "entries": entries});
-
-            let asker_id = match asker.as_str() {
-                CppAnswers::ANONYMOUS => None,
-                account => Some(AccountId::new(account)),
-            };
-            let answered = self.reads.gallery(&mut write.read_own(), asker_id.as_ref()).await?;
-            let paths = CppAnswers::find_differences(&expected, &answered);
-            report.compare(CppRead::Gallery, asker, paths);
-        }
-
-        Ok(())
-    }
-
-    // The caller a roadmap's owner reads it as over MCP, with every grant a key of theirs holds.
-    pub fn owner_caller(owner: &str) -> Caller {
-        Caller::new(
-            AccountId::new(owner),
-            &[Grant::Read, Grant::Write, Grant::Delete],
-        )
-    }
-
-    // Refused where the answers lack one for a key the copy holds, or hold one for a key it does not.
-    pub fn check_answered<T>(
-        read: CppRead,
-        held: &BTreeSet<&str>,
-        answered: &BTreeMap<String, T>,
-    ) -> Result<(), CopyError> {
-        if let Some(unanswered) = held.iter().find(|key| !answered.contains_key(**key)) {
-            return Err(CopyError::NoAnswer {
-                read,
-                key: (*unanswered).into(),
-            });
-        }
-        if let Some(unasked) = answered.keys().find(|key| !held.contains(key.as_str())) {
-            return Err(CopyError::UnaskedAnswer {
-                read,
-                key: unasked.as_str().into(),
             });
         }
 

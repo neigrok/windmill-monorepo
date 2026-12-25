@@ -1,24 +1,25 @@
 import XCTest
 
 extension XCUIElement {
-  // XCTest returns once it has sent the keys; the app may still be inserting them when the next tap lands.
-  func waitForValue(_ expected: String, timeout: TimeInterval = 10) -> Bool {
-    let held = expected.isEmpty ? NSPredicate { _, _ in self.holdsNothing } : NSPredicate(format: "value == %@", expected)
-    let shown = XCTNSPredicateExpectation(predicate: held, object: self)
-    return XCTWaiter.wait(for: [shown], timeout: timeout) == .completed
+  // The wait holds no element: after a look that fails XCTest describes the one it holds, which has cost 28.5 of 30 seconds.
+  func wait(timeout: TimeInterval, until holds: @escaping () -> Bool) -> Bool {
+    let held = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in holds() }, object: nil)
+    return XCTWaiter.wait(for: [held], timeout: timeout) == .completed
   }
 
-  // Whether a field is empty: its snapshot then has no value, and on iOS 18 its placeholder for one. Both come from one
-  // snapshot: each reading of an element holds the app, which on a slow Mac still has keys to take.
-  var holdsNothing: Bool {
-    guard let shot = try? snapshot() else { return false }
-    let held = shot.value as? String ?? ""
-    return held.isEmpty || held == shot.placeholderValue
+  // XCTest returns once it has sent the keys; the app may still be inserting them when the next tap lands. An empty field's
+  // snapshot has no value or its placeholder for one, and a flow may ask for either. Both come from one snapshot: each reading
+  // of an element holds the app, which on a slow Mac still has keys to take.
+  func waitForValue(_ expected: String, timeout: TimeInterval = 10) -> Bool {
+    wait(timeout: timeout) {
+      guard let shot = try? self.snapshot() else { return false }
+      let held = shot.value as? String ?? "", empty = ["", shot.placeholderValue ?? ""]
+      return held == expected || empty.contains(held) && empty.contains(expected)
+    }
   }
 
   func waitForLabel(_ expected: String, timeout: TimeInterval = 10) -> Bool {
-    let shown = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", expected), object: self)
-    return XCTWaiter.wait(for: [shown], timeout: timeout) == .completed
+    wait(timeout: timeout) { (try? self.snapshot())?.label == expected }
   }
 
   // The words an element shows: what a field holds, or what a text says.
@@ -45,18 +46,16 @@ extension XCUIElement {
   // VoiceOver's own hit test finds it, so there it is asked for its place on the screen.
   func waitForPageMenu(timeout: TimeInterval = 15) -> Bool {
     if #available(iOS 26.0, *) { return waitForHittable(timeout: timeout) }
-    let placed = NSPredicate { _, _ in (try? self.snapshot()).map { $0.isEnabled && !$0.frame.isEmpty && Self.screen.contains($0.frame) } ?? false }
-    return XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: placed, object: self)], timeout: timeout) == .completed
+    return wait(timeout: timeout) {
+      (try? self.snapshot()).map { $0.isEnabled && !$0.frame.isEmpty && Self.screen.contains($0.frame) } ?? false
+    }
   }
 
   // A tap past the last word of a text whose last line leaves room there, which puts the caret after it.
   func tapPastItsWords() { coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.8)).tap() }
 
   // Exists, enabled and hittable: a screen whose first launch in a session is slow settles before a tap lands on it.
-  func waitForHittable(timeout: TimeInterval = 15) -> Bool {
-    let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in self.isReadyForTap }, object: self)
-    return XCTWaiter.wait(for: [ready], timeout: timeout) == .completed
-  }
+  func waitForHittable(timeout: TimeInterval = 15) -> Bool { wait(timeout: timeout) { self.isReadyForTap } }
 
   // XCTest fails the test, rather than answering, when it is asked the hittability of an element whose activation point
   // lies off the screen: one the app is rebuilding, which stands in the tree for a moment without a frame, or one a sheet
@@ -69,6 +68,12 @@ extension XCUIElement {
 
   // The screen, as the frame of SpringBoard, which covers it whatever app is in front; read once a run.
   static let screen = XCUIApplication(bundleIdentifier: "com.apple.springboard").frame
+}
+
+extension XCUIElementQuery {
+  // The first element found, taken from one snapshot. `firstMatch` walks the tree on the app's main thread instead: on a slow Mac
+  // that is up to twelve seconds a look, in which the app does nothing else and a wait of five seconds ends unanswered.
+  var first: XCUIElement { element(boundBy: 0) }
 }
 
 extension XCUIApplication {
@@ -133,12 +138,12 @@ extension XCUIApplication {
   // carries the current room's title, never is one.
   func roomItem(_ room: String) -> XCUIElement {
     buttons.matching(NSPredicate(format: "identifier == %@ OR (label == %@ AND identifier != %@)",
-                                 "room-" + room.lowercased(), room, "room-menu")).firstMatch
+                                 "room-" + room.lowercased(), room, "room-menu")).first
   }
 
   // You, the last item of the open room menu, by its `you` identifier or its title, which *Syncing paused* may follow.
   var youItem: XCUIElement {
-    buttons.matching(NSPredicate(format: "identifier == %@ OR label == %@ OR label BEGINSWITH %@", "you", "You", "You, ")).firstMatch
+    buttons.matching(NSPredicate(format: "identifier == %@ OR label == %@ OR label BEGINSWITH %@", "you", "You", "You, ")).first
   }
 
   // You, opened from the room in front through its room menu.
@@ -171,26 +176,26 @@ extension XCUIApplication {
   // with it, or on a page leads with its colour and then the name; another row's reason may hold the name too.
   func roadmapStep(_ name: String) -> XCUIElement {
     descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND (label == %@ OR label BEGINSWITH %@ OR label CONTAINS %@)",
-                                                     "roadmap-step", name, name + ", ", ", " + name + ", ")).firstMatch
+                                                     "roadmap-step", name, name + ", ", ", " + name + ", ")).first
   }
 
   // The ring that leads an Up next step's row on the Board, by the step's name: its value says whether it is filled.
   func roadmapRing(_ name: String) -> XCUIElement {
-    buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", "roadmap-ring", name)).firstMatch
+    buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", "roadmap-ring", name)).first
   }
 
   // The header of a group on the Board, by the group's name in the domain. Done has one only once it is all that stands.
-  func roadmapGroup(_ name: String) -> XCUIElement { descendants(matching: .any).matching(identifier: "roadmap-group-" + name).firstMatch }
+  func roadmapGroup(_ name: String) -> XCUIElement { descendants(matching: .any).matching(identifier: "roadmap-group-" + name).first }
 
   // The line the room's foot tells once: what a sync changed, or why nothing was pasted.
-  var roadmapBand: XCUIElement { descendants(matching: .any).matching(identifier: "roadmap-band").firstMatch }
+  var roadmapBand: XCUIElement { descendants(matching: .any).matching(identifier: "roadmap-band").first }
 
   // The Talk line, in the journal's bar or over it. iOS 18's bar gives the line's identifier to the view it stands the line in too.
-  var talkLine: XCUIElement { descendants(matching: .any).matching(identifier: "talk-line").firstMatch }
+  var talkLine: XCUIElement { descendants(matching: .any).matching(identifier: "talk-line").first }
 
   // The bar's one button, once it offers the view named: the Board or the Graph.
   func roadmapView(_ name: String) -> XCUIElement {
-    buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", "roadmap-view", "Show " + name)).firstMatch
+    buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", "roadmap-view", "Show " + name)).first
   }
 
   // That button takes a tap over the whole of the 44 pt circle the bar draws, while the frame it reports is its symbol's:
@@ -211,7 +216,7 @@ extension XCUIApplication {
     var kind = XCUIElement.ElementType.any
     if #unavailable(iOS 26.0) { kind = .staticText }
     let title = navigationBars.descendants(matching: kind)
-      .matching(NSPredicate(format: "label BEGINSWITH %@ AND identifier != %@", roadmap, "BackButton")).firstMatch
+      .matching(NSPredicate(format: "label BEGINSWITH %@ AND identifier != %@", roadmap, "BackButton")).first
     XCTAssertTrue(title.waitForHittable(), file: file, line: line)
     title.tap()
     XCTAssertTrue(buttons["Find a Step"].waitForExistence(timeout: 5), file: file, line: line)
@@ -265,7 +270,7 @@ extension XCUIApplication {
   // first and says nothing.
   func stepField(_ identifier: String) -> XCUIElement {
     descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND NOT (elementType == %d AND label == '')",
-                                                     identifier, XCUIElement.ElementType.other.rawValue)).firstMatch
+                                                     identifier, XCUIElement.ElementType.other.rawValue)).first
   }
 
   // Words typed as the description of a step that has none, on its page: the page has a place for one only while the
@@ -308,7 +313,7 @@ extension XCUIApplication {
 
   // A step in the Requires or Opens list, by its name, which its state's word leads.
   func roadmapChoice(_ name: String) -> XCUIElement {
-    buttons.matching(NSPredicate(format: "identifier == %@ AND label ENDSWITH %@", "roadmap-choice", ", " + name)).firstMatch
+    buttons.matching(NSPredicate(format: "identifier == %@ AND label ENDSWITH %@", "roadmap-choice", ", " + name)).first
   }
 
   // One step taken or dropped in the list a row pushes, and back.
@@ -338,7 +343,7 @@ extension XCUIApplication {
 
   // The ledger's logged row for a set number, its label *Set N, logged, …*.
   func loggedSet(_ number: Int) -> XCUIElement {
-    buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@", "workout-set-", "Set \(number),")).firstMatch
+    buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@", "workout-set-", "Set \(number),")).first
   }
 
   // Lands a load typed on the rack where it is: a tap on the page dots, outside the field and the rack.
@@ -346,7 +351,7 @@ extension XCUIApplication {
 
   // The workout's movement header: a menu VoiceOver hears as Movement options, its value the movement it stands on.
   func movementHeader(_ movement: String) -> XCUIElement {
-    buttons.matching(NSPredicate(format: "identifier == %@ AND value == %@", "workout-movement-menu", movement)).firstMatch
+    buttons.matching(NSPredicate(format: "identifier == %@ AND value == %@", "workout-movement-menu", movement)).first
   }
 
   // Types a load on the decimal pad into a load field, the rack's, Fix set's or Edit sets', focusing it first if it is not;
@@ -366,7 +371,7 @@ extension XCUIApplication {
   func chooseFromWorkoutTitle(_ item: String, within seconds: TimeInterval = 15, file: StaticString = #filePath, line: UInt = #line) {
     let bar = navigationBars.containing(.button, identifier: "workout-assembly").firstMatch
     XCTAssertTrue(bar.waitForExistence(timeout: seconds), "the workout's bar", file: file, line: line)
-    let name = bar.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", bar.identifier)).firstMatch
+    let name = bar.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", bar.identifier)).first
     XCTAssertTrue(tap({ name.tap() }, until: { buttons[item].waitForExistence(timeout: 3) }), "the workout's menu", file: file, line: line)
     buttons[item].tap()
   }
@@ -418,7 +423,7 @@ extension XCUIApplication {
       if cancel.exists { cancel.tap(); return }
     }
     let regions = otherElements.matching(identifier: "PopoverDismissRegion")
-    XCTAssertTrue(regions.firstMatch.waitForExistence(timeout: 5))
+    XCTAssertTrue(regions.first.waitForExistence(timeout: 5))
     regions.element(boundBy: regions.count - 1).coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.5)).tap()
   }
 }

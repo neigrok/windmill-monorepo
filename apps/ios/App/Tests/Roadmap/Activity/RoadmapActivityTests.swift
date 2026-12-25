@@ -12,10 +12,10 @@ import SyncTesting
 @Suite(.serialized) @MainActor struct RoadmapActivityTests {
   // A phone's engine in step mode on the model server, the runner roadmap's actions take, and what the phone remembers.
   func phone(account: String? = "acct-1") -> (engine: SteppedEngine, runner: ActionRunner, memory: UserDefaults, suite: String) {
-    let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: account,
-                               rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
+    let engine = SteppedEngine(registry: Roadmap.registry, startMs: 1_790_424_000_000, account: account,
+                               rules: RoadmapServerRules())
     let suite = "roadmap-activity-\(UUID().uuidString)"
-    return (engine, ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false),
+    return (engine, ActionRunner(replica: engine.replica, registry: Roadmap.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false),
             UserDefaults(suiteName: suite)!, suite)
   }
 
@@ -74,7 +74,7 @@ import SyncTesting
     #expect(Set(activity(model).dropFirst(3)) == Self.planted && activity(model).count == 11)
 
     let other = engine.device()
-    let elsewhere = ActionRunner(replica: other.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
+    let elsewhere = ActionRunner(replica: other.replica, registry: Roadmap.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
     engine.sync()
     engine.advance(ms: 60_000)
     try RoadmapFixture.complete("read", of: planted, by: elsewhere)
@@ -136,7 +136,7 @@ import SyncTesting
     model.path = [.step(tie, by: .card)]
     model.path.append(.history(of: tie))
     let other = engine.device()
-    let elsewhere = ActionRunner(replica: other.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
+    let elsewhere = ActionRunner(replica: other.replica, registry: Roadmap.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
     engine.sync()
     guard case .committed = try elsewhere.runAct(DeleteStep(tree: planted.tree, step: ID(RecordID(tie)))) else {
       Issue.record("Tie a bowline was not deleted on the other phone")
@@ -172,7 +172,7 @@ import SyncTesting
     model.details?.path = [.activity]
 
     let other = engine.device()
-    let elsewhere = ActionRunner(replica: other.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
+    let elsewhere = ActionRunner(replica: other.replica, registry: Roadmap.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
     engine.sync()
     guard case .committed = try elsewhere.runAct(DeleteRoadmap(tree: sail)) else {
       Issue.record("Learn to sail was not deleted on the other phone")

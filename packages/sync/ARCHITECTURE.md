@@ -3,8 +3,8 @@
 The server half of the sync engine as a Rust library. Its design is
 [sync-server.md](../../docs/foundation/sync-server.md), its behaviour is
 [engine.md](../../docs/foundation/engine.md), and the golden corpus
-([`packages/api-contract/sync/corpus`](../api-contract/sync/corpus/README.md)) is its proof. No service
-links it yet: the C++ server in `backend/platform` serves every product.
+([`packages/api-contract/sync/corpus`](../api-contract/sync/corpus/README.md)) is its proof. Each product's
+service links it (`services/roadmap`, `services/gym`).
 
 ## What exists
 
@@ -18,6 +18,9 @@ links it yet: the C++ server in `backend/platform` serves every product.
   - `number`: a finite `Number` that is never negative zero, its ECMAScript text through `ryu-js`, and
     the safe-integer check. A literal's errors (`LiteralError`) and a value's (`NumberError`) are
     apart.
+  - `order_key`: `OrderKey`, a list's base-62 key (D-25), and `OrderKey::after`, the one that follows the last. A product
+    calls it to put a new record last; the server never inserts between two, so it has no `between`. The corpus file is a
+    client's, and `tests/corpus/order_keys.rs` claims its vectors whose upper end is open.
   - `jcs`: `Canonical`, the RFC 8785 text of a value, written into one caller-owned `String`. Only
     `Canonical::new`, `Canonical::parse`, `Canonical::proven`, which takes a stored text with the
     `RowHash` kept for it, and a top-level `ObjectWriter`'s `finish` make one. The writer
@@ -69,9 +72,6 @@ links it yet: the C++ server in `backend/platform` serves every product.
     (fields, their kinds and writers), `commands`, `products` (products, codes, devices and surfaces),
     `leaves` (E-8's typed references, compiled once) and `values` (ids, field values and arguments
     against the declarations).
-  - `composition`: `Composition::load` reads a `composition.json` and the registries it lists, checks
-    them as the reference's `composition.js` does, and loads them joined under the composition's name.
-    It reads no file past `Composition::MAX_FILE_BYTES`.
   - `seq`: `Seq`, a scope's sequence number, a row's seq and a text's rev, a safe integer from 0,
     `Serial`, a serial field's value, a safe integer from 1, and `IntentNumber`, a replica's `n`.
     `clock` holds `EpochMs`, a row's `rc` and `ru`.
@@ -128,12 +128,12 @@ links it yet: the C++ server in `backend/platform` serves every product.
     by their canonical bytes without writing either, walking containers in step on an explicit stack.
     `Canonical::write` and `Json`'s derived clone, equality and drop recurse on depth, which
     `JSON_MAX_DEPTH` bounds: a join of values that deep runs on a 2 MiB thread, as a test pins.
-  - `text`: §6.11. `tokens` (ECMAScript `\s` runs), `script` (the least shortest edit script, traced
-    on demand, and each side's hunks, built as the trace goes and made nowhere else; `ScriptWork`
-    admits a script within `MERGE_WORK_CELLS` before any work, so no script is computed past it),
-    `diff3` (regions, and `Diff3::WholeConflict` past the bound; a conflict trims ECMAScript
-    whitespace, not Rust's) and `merge` (`MergedText`: the base, the merge and the merged flag,
-    tokenizing head and mine once; the cap and the store are admission's).
+  - `text`: §6.11. `tokens` (ECMAScript `\s` runs, and a text's words with the whitespace around them),
+    `script` (`EditScript` keeps the common ends, and `LeastScript` traces what is between them back from both,
+    none past `MERGE_CHANGES`), `edit` (one side's edit: which words it kept, and its hunks), `diff3` (the places
+    both edits' hunks contend for, the run that stands for both, and the result's words and whitespace) and
+    `merge` (`MergedText`: the base, the merge and the merged flag; the cap, the store and the forgetting are
+    admission's).
   - `digest`: §6.12. `RowHash` is the SHA-256 of a text a row stores, an alive row's page form among
     them, and `RowHash::sha256` that of any stored text; `Digest` is four `u64` limbs that
     `add_hash` and `sub_hash` modulo 2^256 and print as 64 lowercase hex characters. `PayloadDigest`
@@ -142,11 +142,16 @@ links it yet: the C++ server in `backend/platform` serves every product.
     cursor or that does not re-encode to itself.
   - `errors`: every error the crate answers, one variant per decision, each worded from the values
     that decided it: `NumberError`, `LiteralError`, `JsonError` and `CanonicalError`; `StampError` and
-    `IdError`; `PatternError`, `RegistryError` and `ValueError`; `CompositionError`; `RecordError` and
-    `JoinError`; `ScriptError` and `MergeError`; `DigestError` and `CursorError`. They are plain
-    data: the module imports no declaration or stamp, and a bound a refusal names travels in the
-    refusal. A value or a name an error found in what it was given prints through `FoundText`: whole up to
-    40 bytes of JCS, past that by its kind. Only a stored scope key that does not read back prints whole.
+    `IdError`; `PatternError`, `RegistryError` and `ValueError`; `RecordError` and
+    `JoinError`; `MergeError`; `DigestError` and `CursorError`. They are plain data: the module imports no
+    declaration or stamp, and a bound a refusal names travels in the refusal. An error's text reaches the log,
+    so a fault holds the kind of a value it found and the bound that broke, and never the value: it may be a
+    person's, number or text. A registry's own values print through `DeclaredValue`, whole where they are
+    scalars. A name prints through `FoundName` and a stored record's id through
+    `FoundId`: whole up to 40 bytes of JCS, past that by its kind. A stamp that does not read, and a member, a
+    field, a property or an argument no declaration names, may hold a person's words, so only their place and
+    what is wrong is told. A key an object repeats, and all a cursor holds, print by their place alone. Only a
+    stored scope key that does not read back prints whole.
 - **`sync_server`** holds the ports and the product binding (sync-server.md §6), admission, the live hub,
   and the actions built so far; the other doors' actions come with their nodes.
   - `ports::store`: `Store` names the registry its rows are read under, and opens a `WriteTransaction`, an
@@ -214,7 +219,7 @@ links it yet: the C++ server in `backend/platform` serves every product.
     from its dump reads it; or a spent id's thin form holding none, not visible and naming no
     parent, so a
     row read back cannot be written back without its record; only the corpus dump decodes a row read
-    back into one), `Revision` (a superseded text with its archive metadata and `archived_at`, the server time
+    back into one), `Revision` (a superseded text with `archived_at`, the server time
     of the admission that replaced it), `Replica`, `StoredResult`,
     `Request`, and `FeedPage`, the stored wire bytes of one page in feed order up to a byte budget,
     with the mark of its last row and the seq the scan stopped at. A store fills a `FeedPageBuilder`
@@ -270,8 +275,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
     `ServerDelta`s or a command's `CommandDelta`s, `CommandOutcome` with its D-20 `WriteEntry` list,
     `Change`, `Committed` (a projection's input) and `IdState`. Every
     stamp a `ServerDelta` or a `WriteEntry` names is a `WriteStamp`, `Minted` at step 9 or `Carried` as
-    stored, and a command replaces a text head with a `TextReplacement`, whose `HistoryWrite` archives the
-    head it replaces or forgets the text's whole history. A rule's `check` runs after a
+    stored, and a command replaces a text head with a `TextReplacement`, which archives the
+    head it replaces. A rule's `check` runs after a
     restore or an inverse that skipped as after any command, so it follows the `Change`s it is given and
     nothing the intent asked for.
   - `ports::inverse`: a product's inverse commands. `Inverses` answers three questions: the scopes a
@@ -281,7 +286,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
     neither writes an engine row past broken evidence nor leaves its outcome unsaid. What it writes to the
     product's own tables through `OwnScope::storage()` is outside that, and commits beside a `skipped`
     outcome. The inverses are a part of the `Binding`, so a product that forgets them does not compile, and
-    `NoInverses`, the part of a product that has none, is made only for a registry that declares none.
+    `NoInverses`, the part of a product that has none, is made only for a registry that declares none, as
+    `NoCommands` is. `NothingElsewhere` is the part of a product that holds no global id outside its scopes.
   - `ports::call`: what a server-origin call admits. An `IntentBuilder` opens an intent or a scope with
     its trees (`Initial`) and, under their locks, builds what it writes there (`Built`). `CallAdmits`
     gives a call's first builder and each later one from the results so far. `FixedIntent` is the
@@ -376,7 +382,7 @@ links it yet: the C++ server in `backend/platform` serves every product.
     over two registries (`BindingError::ForeignRegistry`, naming both fingerprints), whose records would
     join nothing, but takes two loads of one registry, and a registry whose widest hello passes
     `HELLO_RESPONSE_MAX_BYTES` (`BindingError::WideHello`).
-    `Engine::new` takes a `ServedStore`, the store with the epoch its composition read once it had the
+    `Engine::new` takes a `ServedStore`, the store with the epoch its service read once it had the
     store's claim, and `Engine::write` opens every account's write under that epoch, which the store proves.
   - `admission`: sync-server.md §7's stages, one file each. `sender` holds who sends an intent, a
     replica under its `n` or a call's part, and both go through one path, `Engine::admit_built`.
@@ -442,8 +448,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
     which the memory store runs and PostgreSQL's statement answers as.
   - `refusal`: `Refusal` and its `RefusalCode`, the closed list and a `ProductCode` checked against
     the registry's product codes. `errors`: `StoreFault` (transient or fault, each class of §6.6 with
-    the adapter's `AdapterReport`), `Panic` (the start of what a caught panic said, and `Panic::catch`, the one
-    place that catches one), `PositionError`, `BindingError`, `ProductCodeError`,
+    the adapter's `AdapterReport`), `Panic` (a caught panic, told as one and never by its message, and
+    `Panic::catch`, the one place that catches one), `PositionError`, `BindingError`, `ProductCodeError`,
     `CredentialsFault`, `SessionReplicaFault`, `RuleError`, the pull's `PullRequestError`, the push's
     `PushRequestError`, the live socket's `ClientFrameError`, `ResetCause` and
     `ActionFault` (a store or the sessions failing an endpoint, which its door answers `503`), and why
@@ -540,7 +546,7 @@ links it yet: the C++ server in `backend/platform` serves every product.
   comparison and a limit the planner sees, fetched row by row to the first past the budget; the
   store decodes only the last row's key). Each text a row stores has its sha256 beside it, `hash` of the
   wire and `body_hash` of the body, and `RowColumns` proves each text it reads by it: another text is a
-  `RowUnproven` fault naming the row and both hashes, to a page as to a lock. A revision's text and archive,
+  `RowUnproven` fault naming the row and both hashes, to a page as to a lock. A revision's text,
   a result, and a request's result and parts are proven the same way (`Column::proven`), by the hashes their
   own statements write and read: another text is an `Unproven` fault naming the column and both hashes. A page reads the wire
   alone (`RowColumns::decode_wire`), so it costs no body. Digests are taken as stored, and a record id,
@@ -576,7 +582,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
   fence, `sync.refuse_closed`, raising `SYE01` for an erased account and `SYE04` for a fenced one by it in
   place of `sync.refuse_erased`, and `sync.accounts.name_order`. `0013_revision_budget.sql` gives a kept text
   `archived_at`, when it was replaced (one stored before it at the migration's own time), and `text_bytes`, its
-  length, which PostgreSQL keeps itself, and has the table's key carry both in its index. An import refuses
+  length, which PostgreSQL keeps itself, and has the table's key carry both in its index. `0014_replaced_texts.sql`
+  drops what a kept text held besides. An import refuses
   the line of an account `sync.account_state` closes, erased or fenced (`PgRead::find_closed_accounts`).
   `PgStore::write(account, epoch)` and
   `maintain()` write the one BEGIN query, so its
@@ -599,7 +606,7 @@ links it yet: the C++ server in `backend/platform` serves every product.
     all their rows, and `RebuildVisibility`, whose `new` takes the store whole and whose `run` counts into a
     `RebuiltVisibility` its caller keeps. `rows.read_slice` walks every row by the primary key and takes no
     type, as a planner given some may look them up through the whole table for each slice. `database` reads
-    `DATABASE_URL` and a composition for the binaries, `sync-epoch`, `sync-digest` and `sync-visibility`, each a
+    `DATABASE_URL` and a registry's file for the binaries, `sync-epoch`, `sync-digest` and `sync-visibility`, each a
     thin `main` whose errors are `CommandError`s with their exit code. A fault that ends the audit or the rebuild
     is printed after what it found until then.
   - `import` fills an empty store (sync-server.md §9.6). `form` is the input: `ImportEntry` and its JSON,
@@ -613,7 +620,7 @@ links it yet: the C++ server in `backend/platform` serves every product.
   storage trait `ProbeTables` (`receipts`, `copies`, `branches`, `findings`) in `tables`, which `memory`
   implements for the memory store's `MemoryProductStorage` over `MemoryProbeTables`, the probe's part of the
   codec, its books named by `ProbeBook`, and `postgres` for `PgProductStorage` over `PgProbeTables`, in the
-  `probe` schema its own `MIGRATOR` creates. `rules`, `elsewhere` and `projection` each hold one port's
+  `probe` schema its own `MIGRATOR` creates. `rules` and `projection` each hold one port's
   implementation, and `commands` one file per command behind `dispatch`'s `ProbeCommands`;
   `unbranch` is its one inverse, behind `ProbeInverses`: it asks its evidence for the board and the
   tree the branch made, skips while its caller's overlay of that tree has moved, and writes the parent's
@@ -663,8 +670,7 @@ links it yet: the C++ server in `backend/platform` serves every product.
   `identity/seeded.json`, `join/`, `digest/`, `text/`, `envelope/`,
   `admit/`, `pull/serve.json` and `pull/hello.json` (the `pull`
   and `envelope` families run the actions over a store, a served account sent as a live
-  session's bearer token and an unresolved credential as a token no session holds; a hello that names
-  `composition: 'windmill'` is served under the contract's composition), `admit/requests.json` (the
+  session's bearer token and an unresolved credential as a token no session holds), `admit/requests.json` (the
   `requests` family runs each vector's calls over one store), `push/serve.json`, `live/`, and the server
   role of `protocol/`. `push`, `pull` and `protocol` send a `SentRequest` to one `ProbeServer`, an engine started over the state, whose every
   request finds what the last one left in the store; a script's lines are answered in order, every
@@ -680,15 +686,11 @@ links it yet: the C++ server in `backend/platform` serves every product.
   adds the vector's `effectPlan` to the probe's own rules and commands (`effect_plan`). An inverse has no
   detail of its own to plan, so the vector that plans one without outcomes is answered by the fixture as
   the technical fault it is. Its tests also
-  load every `composition.json` under `packages/api-contract` through the registries each lists.
+  load each product's registry in `packages/api-contract` and measure its widest hello.
   The `state` family finds every server state the corpus writes (a vector's `input.state` and
   `expect.state`, a script's `server` and `state`), and the corpus test seeds each into either store and
-  dumps it back, to equal it by JCS. A product's own vectors (`gym/`, `journal/`, `roadmap/`) read under its registry with its
-  section kept as written: a file's directory names its product when the contract holds that
-  directory's registry, and a vector that names `composition: 'windmill'` reads under the contract's
-  composition. It stands beside the ledger and changes no standing. A product's `PgSection` moves
-  its own section into PostgreSQL and back; a product whose tables are not built here has none
-  (`StateProduct::has_tables`), and the test counts those sections and puts each back beside the store.
+  dumps it back, to equal it by JCS. It stands beside the ledger and changes no standing. A product's
+  `PgSection` moves its own section into PostgreSQL and back.
   The `corpus` tests hold every file to its standing, serve the served ones over both stores, count what
   PostgreSQL is sent against `budgets.json`, break each statement of an admission and of a call in turn,
   and damage each text a row stores before every reader of it.
@@ -763,12 +765,12 @@ links it yet: the C++ server in `backend/platform` serves every product.
 
 | Crate | State |
 |---|---|
-| `sync_core` | built: `json`, `number`, `jcs`, `limits`, `errors`, `stamp`, `clock`, `id`, `declarations`, `composition`, `seq`, `record`, `versions`, `delta`, `row`, `join`, `text`, `digest`, `cursor` |
+| `sync_core` | built: `json`, `number`, `order_key`, `jcs`, `limits`, `errors`, `stamp`, `clock`, `id`, `declarations`, `seq`, `record`, `versions`, `delta`, `row`, `join`, `text`, `digest`, `cursor` |
 | `sync_server` | built: `ports` (`store`, `product`, `clock`, `publisher`, `principal`, `runtime`, `before_pull`, `call`, `inverse`), `admission`, `engine`, `runtimes`, `envelope`, `access`, `pages`, `push`, `hello`, `live`, `retention`, `erasure`, `fence`, `threads`, `revisions`, `actions` (`pull`, `push`, `hello`, `call`, `open_live`, `before_pull`, `sweep`, `erase_account`, `put_account`, `fence_account`, `release_fence`), `refusal`, `errors` |
 | `sync_postgres` | built: `store`, `meta`, `accounts`, `account_fences`, `erased_accounts`, `scopes`, `rows`, `revisions`, `replicas`, `results`, `requests`, `columns`, `errors`, `migrate`, `visibility`, `claims`, `import`, `tools` and the binaries `sync-epoch`, `sync-digest`, `sync-visibility` |
 | `sync_http` | built: `doors`, `actions`, `head`, `exchange`, `allowance`, `answer`, `line`, `connections`, `deadline`, `written`, `routes` (`hello`, `push`, `pull`, `live`), `live` (`handshake`, `socket`, `sockets`), `errors` |
 | `sync_memory` | built: `store`, `tables`, `state`, `gates`, `clock`, `publisher`, `credentials`, `errors` |
-| `sync_probe` | built: `binding`, `tables`, `memory`, `postgres`, `rules`, `commands`, `elsewhere`, `projection`, `fields`, `errors` |
+| `sync_probe` | built: `binding`, `tables`, `memory`, `postgres`, `rules`, `commands`, `projection`, `fields`, `errors` |
 | `sync_conformance` | built: the ledger, the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry`, `identity`, `join`, `digest`, `text`, `machine` and `envelope` runners, the `admit`, `requests`, `pull`, `push`, `live` and `protocol` runners over either store, the `state` round trip, `budgets.json`, the `differential` run against the reference, and the `latency` scenarios with their load test `latencies` and `criterion` suite |
 
 ## Dependency rule

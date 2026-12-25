@@ -4,6 +4,7 @@ import { track } from '../../../../telemetry/beacon.js';
 import { Checklist } from './Checklist.jsx';
 import { WORKSPACE } from '../../copy.js';
 import { Markdown } from '../../markdown/Markdown.jsx';
+import { useNoteField } from '../../step/useNoteField.js';
 import { t } from '../../i18n/index.js';
 
 export function LinkRow({ url, title, domain, onDelete }) {
@@ -37,13 +38,13 @@ const workspaceEvent = (action) => track('roadmap_board_workspace', { action, su
 
 export function NodeWorkspace({ nodeId, workspace, hue, onAddSubtask, onToggleSubtask, onEditSubtask, onDeleteSubtask, onSetNote, onAddLink, onDeleteLink }) {
   const subtasks = workspace?.subtasks ?? [];
-  const note = workspace?.note ?? '';
   const links = workspace?.links ?? [];
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [checklistBootstrap, setChecklistBootstrap] = useState(false);
-  const [noteEditing, setNoteEditing] = useState(false);
-  const [noteDraft, setNoteDraft] = useState('');
+  const field = useNoteField(workspace?.note ?? '', (written) => onSetNote(nodeId, written));
+  const { note } = field;
+  const noteEditing = field.text !== null;
   const [linkAdding, setLinkAdding] = useState(false);
   const [linkDraft, setLinkDraft] = useState('');
   const addRef = useRef(null);
@@ -68,16 +69,21 @@ export function NodeWorkspace({ nodeId, workspace, hue, onAddSubtask, onToggleSu
   const choose = (kind) => {
     setMenuOpen(false);
     if (kind === 'subtask') setChecklistBootstrap(true);
-    if (kind === 'note') { setNoteDraft(''); setNoteEditing(true); }
+    if (kind === 'note') field.open();
     if (kind === 'link') setLinkAdding(true);
   };
 
-  const commitNote = () => {
-    const markdown = noteDraft.trim();
-    setNoteEditing(false);
-    if (markdown === note) return;
+  // A note left open as the dock turns to another step keeps what was written, as leaving its field does.
+  const pendingNote = useRef(null);
+  pendingNote.current = field.changed ? () => {
     workspaceEvent('noteSave');
-    onSetNote(nodeId, markdown);
+    field.save();
+  } : null;
+  useEffect(() => () => pendingNote.current?.(), []);
+  const commitNote = () => {
+    pendingNote.current?.();
+    pendingNote.current = null;
+    field.close();
   };
 
   const commitLink = () => {
@@ -115,21 +121,20 @@ export function NodeWorkspace({ nodeId, workspace, hue, onAddSubtask, onToggleSu
             <textarea
               autoFocus
               className="st-note-edit"
-              value={noteDraft}
+              value={field.text}
               placeholder={t('roadmap.workspace.notePlaceholder')}
-              onChange={(event) => setNoteDraft(event.target.value)}
+              onChange={(event) => field.write(event.target.value)}
               onBlur={commitNote}
               onKeyDown={(event) => {
                 event.stopPropagation();
                 if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); commitNote(); }
-                if (event.key === 'Escape') { event.preventDefault(); setNoteEditing(false); }
+                if (event.key === 'Escape') { event.preventDefault(); field.close(); }
               }}
             />
           ) : (
             <div className="st-note-body" onClick={(event) => {
               if (event.target.closest('a, button')) return;
-              setNoteDraft(note);
-              setNoteEditing(true);
+              field.open();
             }}>
               <Markdown source={note} />
             </div>

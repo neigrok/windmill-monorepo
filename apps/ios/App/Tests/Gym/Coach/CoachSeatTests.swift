@@ -15,7 +15,7 @@ import Testing
 
   // A phone signed out, whose gym changes seats by what it reads of them.
   func phone() -> GymModel {
-    let h = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: nil)
+    let h = Harness(registry: Gym.registry, start: Instant(ms: 1_790_424_000_000), account: nil)
     return GymModel(runner: h.runner, aiServices: .answered(on: []),
                     coachArchives: CoachArchives(directory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)))
   }

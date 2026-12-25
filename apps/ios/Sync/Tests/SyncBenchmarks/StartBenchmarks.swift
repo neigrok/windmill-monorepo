@@ -60,7 +60,7 @@ extension Benchmarks {
         for _ in 0..<Self.runs + 2 {
           let before = Memory.now()
           let began = ContinuousClock.now
-          let phone = try open.time { try Phone.onDisk(path, registry: SyncSchema.registry, transport: history.network, keys: keys) }
+          let phone = try open.time { try Phone.onDisk(path, registry: Gym.registry, transport: history.network, keys: keys) }
           let listed = try routines.time { try phone.engine.read(Gym.scope) { try $0.drawn(Gym.Types.routine) } }
           let sets = try session.time {
             try phone.engine.read(Gym.scope) { reader in

@@ -1,8 +1,8 @@
-use crate::changes::{Change, Changes, ProposalBase};
+use crate::changes::{Change, Changes};
 use crate::errors::{RecordRef, Refusal};
 use crate::intent::{Guard, Origin};
 use crate::movement::Movements;
-use crate::proposal::{Diff, WorkoutProposal};
+use crate::proposal::{Diff, ProposalBase, WorkoutProposal};
 use crate::rules::entered_lines::EnteredLines;
 use crate::time::EpochMillis;
 use crate::workout::LoggedWorkout;
@@ -302,8 +302,8 @@ mod tests {
                 "the account has no movement unheard-of",
                 "the plan would name movement press once more than it did",
                 "movement squat has a logged set, so its lines stand",
-                "a load lies within 2000 kg either way, and 2000.01 does not",
-                "movement press is loaded with 0 kg or more, and -5 is not",
+                "a load lies within 2000 kg either way, and this one does not",
+                "movement press is loaded with 0 kg or more, and this load is below it",
             ]
         );
     }

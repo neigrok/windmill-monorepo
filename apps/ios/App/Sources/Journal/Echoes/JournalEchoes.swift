@@ -144,6 +144,8 @@ extension JournalEchoMatch {
     } catch {
       guard generation == mine, revision == version, !Task.isCancelled else { return }
       if error is CancellationError || (error as? URLError)?.code == .cancelled { return }
+      // A service that is busy takes nothing away: what is shown stands, and the next poll asks again.
+      if case .busy? = error as? JournalEchoFailure { return }
       // A failed read has no extra surface. Writing and its saved state belong to JournalModel.
       raw = []; firstEver = false; clearWalk(); validate()
     }

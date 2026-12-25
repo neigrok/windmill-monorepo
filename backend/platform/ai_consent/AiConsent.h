@@ -8,7 +8,6 @@
 #include <optional>
 #include <string_view>
 #include <utility>
-#include <vector>
 
 namespace wm {
 
@@ -33,7 +32,7 @@ struct FeatureAnswer {
   UnixMs answeredAtMs;
 };
 
-// An account's answers; a feature it holds no answer for is unasked, and an unasked feature is not on.
+// An account's answers; a feature it holds no answer for is unasked.
 class AiConsent {
 public:
   // An answer said to be given further ahead of the server's clock than this counts as given now.
@@ -43,13 +42,9 @@ public:
   explicit AiConsent(std::map<AiFeature, FeatureAnswer> answers) : answers_(std::move(answers)) {}
 
   std::optional<FeatureAnswer> answer(AiFeature feature) const;
-  bool isOn(AiFeature feature) const;
 
   // The answer `given` leaves standing at the server's `nowMs`, or none when an answer given no earlier stands.
   std::optional<FeatureAnswer> replacement(AiFeature feature, FeatureAnswer given, UnixMs nowMs) const;
-
-  // Whether storing `replacement` over these answers turns `feature` on.
-  bool turnsOn(AiFeature feature, const FeatureAnswer& replacement) const;
 
 private:
   std::map<AiFeature, FeatureAnswer> answers_;
@@ -61,14 +56,6 @@ struct AiConsentRepository {
   virtual AiConsent load(const UserId& account) = 0;
   // False when an answer given no earlier already stands, which a racing write may have stored since the load.
   virtual bool save(const UserId& account, AiFeature feature, const FeatureAnswer& answer, UnixMs storedAtMs) = 0;
-  // The accounts whose answer for `feature` is on and was stored at `sinceMs` or later.
-  virtual std::vector<UserId> turnedOnSince(AiFeature feature, UnixMs sinceMs) = 0;
-};
-
-// Told when an account turns on the one feature it watches; returns at once.
-struct AiConsentWatcher {
-  virtual ~AiConsentWatcher() = default;
-  virtual void turnedOn(const UserId& account) = 0;
 };
 
 }

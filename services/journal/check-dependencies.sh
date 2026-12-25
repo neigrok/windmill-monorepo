@@ -2,9 +2,11 @@
 # Fails, naming each offending edge or comment, unless the crates keep the dependency rule in ARCHITECTURE.md.
 set -euo pipefail
 
-# The sync-server library's crates, governed beside the service's own: an edge to one the
-# table below does not name fails, test-only ones included.
-SHARED_CRATES='sync_core
+# The shared packages' crates, the sync-server library's and what every product's service shares, governed beside the
+# service's own: an edge to one the table below does not name fails, test-only ones included.
+SHARED_CRATES='service_mcp
+service_shell
+sync_core
 sync_server
 sync_postgres
 sync_http
@@ -35,6 +37,7 @@ server -> binding
 server -> storage
 server -> models
 server -> actions
+server -> service_shell
 server -> sync_core
 server -> sync_server
 server -> sync_postgres
@@ -43,7 +46,6 @@ copy -> pages
 copy -> echoes
 copy -> binding
 copy -> storage
-copy -> actions
 copy -> sync_core
 copy -> sync_server
 copy -> sync_postgres'
@@ -56,8 +58,9 @@ DOMAIN_ALLOWED_CRATES='sha2'
 
 # The source of each crate whose code runs on the storage the engine lends the product, one per line, read by the
 # library's own product rules: no `sync.*` table, no advisory lock, no engine module of
-# sync_postgres. No crate holds the product's SQL yet; `binding` and `storage` join it as they land.
-PRODUCT_SOURCES=''
+# sync_postgres. A crate that comes to hold the product's SQL joins it.
+PRODUCT_SOURCES='crates/binding/src
+crates/storage/src'
 PRODUCT_RULES='../../packages/sync/check-product-source.pl'
 
 # The library's one-line comment rule, which the service's sources keep as the library's do.
@@ -112,10 +115,10 @@ while IFS= read -r source; do
   perl "$PRODUCT_RULES" "$source" || broken=1
 done <<<"$PRODUCT_SOURCES"
 
-# Each comment in the crates is one line, none is a doc comment and none cites a section.
-rust_sources="$(find crates -name '*.rs' | sort)"
+# Each comment in the crates, the tests and the tools is one line, none is a doc comment and none cites a section.
+rust_sources="$(find crates tests tools -name '*.rs' | sort)"
 if [[ -z "$rust_sources" ]]; then
-  echo "check-dependencies.sh: the crates hold no .rs file, so no comment is checked" >&2
+  echo "check-dependencies.sh: the crates, the tests and the tools hold no .rs file, so no comment is checked" >&2
   exit 1
 fi
 xargs awk -v place='the service' -f "$COMMENT_RULES" <<<"$rust_sources" >&2 || broken=1

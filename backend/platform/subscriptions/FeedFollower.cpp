@@ -166,7 +166,6 @@ void FeedFollower::watchForStall(FollowStep step, const FeedCursor& from, const 
 }
 
 void FeedFollower::run() {
-  BlockingThread::Mark blocking;
   while (!stopping_) {
     {
       std::lock_guard lock{mutex_};

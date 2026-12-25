@@ -81,7 +81,8 @@ final class TranscriptDevice {
     let forkGuard = InMemoryForkGuardStore(Transcripts.forkGuard)
     let ended = EventLog()
 
-    // An engine in step mode over a store holding `device`, given the fork guard whose copy is kept.
+    // An engine in step mode over a store holding `device`, given the fork guard whose copy is kept. A transcript opens on a
+    // service that has named its registry.
     func engine(holding device: LoadedDevice) throws -> (store: Store, engine: SyncEngine) {
       var meta = device.meta
       meta.forkGuard = meta.forkGuard ?? Transcripts.forkGuard
@@ -90,6 +91,7 @@ final class TranscriptDevice {
         config: EngineConfig(appVersion: "1", surface: .ios, drivesLoops: false), bindings: [], store: store, transport: transport,
         tokens: tokens, forkGuard: forkGuard, clock: clock.engineClock, random: NoJitter(), identities: identities,
         connectivity: SwitchedConnectivity(), tap: { [ended] in ended.append($0) })
+      engine.releaseStore()
       return (store, engine)
     }
   }
@@ -166,6 +168,7 @@ final class TranscriptDevice {
         try store.signIn(account: account, holdsRecords: try JSON.map(args["holdsRecords"]) { try $0.asBool() }, decisions: decisions,
                          counted: try JSON.map(args["counted"]) { try $0.asArray().map { try $0.asString() } }, identities: engine.identities)
       }
+      if !signIn.complete { try engine.write { store, _ in try store.beginSignIn(account: account) } }
       return Transcripts.compare(ClientSteps.json(signIn), returns, "\(place): signIn returned")
     case "release":
       let released = try engine.write { store, _ in try store.release(try args.member("localId").asString()) }
@@ -201,7 +204,8 @@ final class TranscriptDevice {
       readiness = time
       let hello: JSON = ["status": 200, "body": [
         "serverTime": JSON(time), "epoch": .string(epoch),
-        "as": .string(account), "schema": JSON(around.registry.version), "minSchema": JSON(around.registry.minVersion),
+        "as": .string(account), "registry": .string(around.registry.name), "schema": JSON(around.registry.version),
+        "minSchema": JSON(around.registry.minVersion),
       ]]
       around.transport.expect(.init(call: "hello", request: nil, response: hello, lost: false,
                                     place: "\(place) readiness", credential: Transcripts.token(for: account)))
@@ -238,8 +242,7 @@ final class TranscriptDevice {
     }
     let ordinary = try line["lost"]?.asBool() == true ? nil : line["response"]?["body"]?["serverTime"].map { try $0.asInteger() }
     let device = try store.read { try $0.device(rows: true) }
-    differences += offsets.record(device, before: before, readiness: readiness, ordinary: ordinary, reading: reading,
-                                  readinessSchema: readiness.map { _ in Int64(around.registry.version) }, heard: call == "hello")
+    differences += offsets.record(device, before: before, readiness: readiness, ordinary: ordinary, reading: reading)
       .map { "\(place): \($0)" }
     return around.transport.settle() + differences
   }
@@ -256,25 +259,20 @@ final class TranscriptDevice {
 }
 
 // The runtime's readiness exchange is additional to the kernel transcript. Both offset histories are modeled in call
-// order: every actual sample is checked, and only the modeled readiness samples augment the unchanged end fixture. A
-// readiness hello also records the server's schema (§9.2), which the end fixture takes until a transcript hello hears the
-// server again.
+// order: every actual sample is checked, and only the modeled readiness samples augment the unchanged end fixture.
 struct TranscriptOffsets {
   var kernel: [String: ServerOffset]
   var runtime: [String: ServerOffset]
-  var readinessSchema: [String: Int64] = [:]
 
   init(_ device: LoadedDevice) {
     kernel = Dictionary(uniqueKeysWithValues: device.replicas.map { ($0.id, $0.meta.offset) })
     runtime = kernel
   }
 
-  mutating func record(_ device: LoadedDevice, before: ReplicaMeta?, readiness: Int64?, ordinary: Int64?, reading: ClockReading,
-                       readinessSchema schema: Int64?, heard: Bool) -> [String] {
+  mutating func record(_ device: LoadedDevice, before: ReplicaMeta?, readiness: Int64?, ordinary: Int64?,
+                       reading: ClockReading) -> [String] {
     var differences: [String] = []
     if let before {
-      if heard { readinessSchema[before.replica] = nil }
-      if let schema { readinessSchema[before.replica] = schema }
       if kernel[before.replica] == nil {
         kernel[before.replica] = ServerOffset(); runtime[before.replica] = ServerOffset()
       }
@@ -310,7 +308,6 @@ struct TranscriptOffsets {
       if meta.offset != ordinary { differences.append("\(meta.replica) ordinary offset samples differ from the unchanged transcript") }
       var augmented = meta
       augmented.offset = actual
-      if let schema = readinessSchema[meta.replica] { augmented.serverSchema = schema }
       row["meta"] = augmented.json
       return .object(row)
     })

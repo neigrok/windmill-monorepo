@@ -11,9 +11,12 @@ import SyncTesting
 // (`rules/<read>.json`), run over the book that declares them.
 public struct ProductCorpus {
   let book: RuleBook
+  // The type of the records a scene's `saves` wrote, each keyed by its day; none of a product whose scenes list none.
+  let savedType: String?
 
-  public init(_ book: RuleBook) {
+  public init(_ book: RuleBook, savesOf savedType: String? = nil) {
     self.book = book
+    self.savedType = savedType
   }
 
   // `values.json`. A spec case is a value vector (§15.2) whose spec is one of the book's; an entity case, `{entity, id,
@@ -91,15 +94,27 @@ public struct ProductCorpus {
   // a derived read (§7.4) over a reader of the records in `scope` at the moment, the first pull complete unless the
   // vector says otherwise.
   public func read(_ vector: Vector, in scope: ScopeRef, _ body: (Reader) throws -> JSON) throws -> JSON {
+    ["result": try reading(vector, in: scope, body)]
+  }
+
+  // What a product reads of a vector's scene.
+  public func reading<T>(_ vector: Vector, in scope: ScopeRef, _ body: (Reader) throws -> T) throws -> T {
     let (context, moment) = try scene(of: vector, in: scope)
-    return ["result": try body(Reader(context, scope: scope, moment: moment, registry: book.registry))]
+    return try body(Reader(context, scope: scope, moment: moment, registry: book.registry))
   }
 
   // A vector's records as the engine's readers of `scope` answer them, at its moment, minting its `ids` in order: its
-  // `records`, or the scope's in a scene of several scopes, so every form reads a scene as `act` does.
+  // `records`, or the scope's in a scene of several scopes, so every form reads a scene as `act` does. A scene signed out may
+  // list its `saves`, `{gestureId, day}` each, oldest first: the queued gestures that wrote a day's record.
   func scene(of vector: Vector, in scope: ScopeRef) throws -> (VectorReader, Moment) {
     let input = vector.input
-    let records = try VectorRecords(input, in: scope, registry: book.registry)
+    var records = try VectorRecords(input, in: scope, registry: book.registry)
+    for save in try input["saves"]?.asArray() ?? [] {
+      guard let savedType else { throw ContractError("\(vector) lists saves of a product that names no type for them") }
+      let key = RecordKey(savedType, RecordID(try save.member("day").asString()))
+      records.unsentWrites[key, default: []].append(try save.member("gestureId").asString())
+    }
+
     let (moment, ids) = (try Moment(form: input), try (input["ids"]?.asArray() ?? []).map { try RecordID(json: $0) })
     let firstPullComplete = try input["firstPullComplete"]?.asBool() ?? true
     let reader = VectorReader(records: records, now: moment.now.ms, ids: ids, firstPullComplete: firstPullComplete,
@@ -139,6 +154,8 @@ package struct VectorRecords: Sendable {
   package var confirmed: [Record]
   package var device: JSON.Object
   package var spent: [RecordKey: (born: Stamp, seq: Int64?)]
+  // The queued gestures that wrote each record signed out, oldest first.
+  package var unsentWrites: [RecordKey: [String]] = [:]
 
   package init(drawn: JSON?, stored: JSON?, confirmed: JSON? = nil, device: JSON? = nil, spent: JSON? = nil, registry: Registry) throws {
     let stored = try VectorRecords.records(stored, registry: registry)
@@ -261,6 +278,11 @@ package final class VectorReader: CommitContext {
     JSON.Object(uniqueKeysWithValues: records.device.members.filter { $0.key.hasPrefix(prefix) }.map { ($0.key, $0.value) })
   }
   package func commands() throws -> [QueuedCommand] { [] }
+  package func unsentWrites(_ type: String, _ id: RecordID) throws -> [String] { records.unsentWrites[RecordKey(try lives(type), id)] ?? [] }
+
+  package func confirmedText(_ type: String, _ id: RecordID, _ field: String) throws -> TextState? {
+    throw CommitFailure.malformed("no vector gives the rev of a confirmed text")
+  }
 
   package func opaqueID() throws -> String {
     guard !ids.isEmpty else { throw CommitFailure.malformed("the vector lists no id left to mint an opaque identity") }

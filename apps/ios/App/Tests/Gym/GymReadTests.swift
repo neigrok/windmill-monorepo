@@ -5,18 +5,16 @@ import Testing
 import DomainKit
 import DomainKitTesting
 import GymDomain
-import JournalDomain
 import SyncAPI
 import SyncCore
 import SyncEngine
 import SyncModelServer
 import SyncSchema
 import SyncTesting
-import struct RoadmapDomain.OpenTurn
 @testable import Windmill
 
 // What Gym reads the training log for, and what one read of it costs. The log is read when its own records change and when
-// the log answers what this phone waits on; another room's write and a status that ticks leave it unread.
+// the log answers what this phone waits on; a status that ticks and a turn of its own Coach leave it unread.
 @Suite(.serialized) @MainActor struct GymReadTests {
   @MainActor struct Phone {
     let runtime: AppRuntime
@@ -49,12 +47,12 @@ import struct RoadmapDomain.OpenTurn
   func phone(clock: any WallClock = SystemClock()) async throws -> Phone {
     let transport = WorkoutFaultTransport(clock: clock), connectivity = SwitchedConnectivity()
     let runtime = try AppRuntime(settings: AppSettings(arguments: ["app"], bundle: .tests), directory: URL.temporaryDirectory.appending(path: UUID().uuidString),
-                                 service: "works.windmill.gym-read-tests.\(UUID())", transports: GivenTransports(shared: transport),
+                                 service: "works.windmill.gym-read-tests.\(UUID())", transports: transport,
                                  connectivity: connectivity, wall: clock)
     await runtime.replicas.start()
 
     let replica = ReadCountingReplica(runtime.gymEngine)
-    let runner = ActionRunner(replica: replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
+    let runner = ActionRunner(replica: replica, registry: Gym.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
     let gym = GymModel(runner: runner, aiServices: .answered(on: []), runtime: runtime)
     gym.start()
     try await turn()
@@ -62,8 +60,8 @@ import struct RoadmapDomain.OpenTurn
   }
 
   func signedInPhone() async throws -> Phone {
-    let phone = try await phone(), identity = phone.transport.model.identity(email: "john.doe@example.com")
-    #expect(try await phone.runtime.gymEngine.signIn(account: identity.account, token: identity.token).isComplete)
+    let phone = try await phone(), identity = phone.transport.base.identity(email: "john.doe@example.com")
+    #expect(try await phone.runtime.replicas.signIn(account: identity.account, token: identity.token).isComplete)
     await comes(to: Room(account: identity.account)) { room(phone.gym) }
     try await settle(phone)
     return phone
@@ -106,37 +104,13 @@ import struct RoadmapDomain.OpenTurn
 
     phone.connectivity.set(online: false)
     await comes(to: false) { status.online }
-    let page = SavePage(day: try phone.runtime.runner.moment().today, document: PageDocument(body: "Big day"))
-    #expect(try phone.runtime.runner.run(page).receipt != nil)
-    await comes(to: 1) { status.ready }
+    // Coach's conversation is kept beside the log: a turn's messages wait and are sent, and are no news of a workout.
+    #expect(try phone.runtime.gymRunner.run(GymDomain.OpenTurn(question: "Big question")).receipt != nil)
+    await comes(to: true) { status.ready > 0 }
 
     phone.connectivity.set(online: true)
     await comes(to: true) { status.online }
     try await settle(phone)
-    #expect(phone.replica.asked == ReadCountingReplica.Counts())
-  }
-
-  @Test func aCoachWriteOfAnotherRoomLeavesTheLogUnread() async throws {
-    let phone = try await signedInPhone()
-    defer { phone.leave() }
-    phone.replica.forget()
-
-    let turn = RoadmapDomain.OpenTurn(about: RoadmapDomain.OpenTurn.About(treeId: nil), question: "Big question")
-    #expect(try phone.runtime.runner.runAct(turn).refusal == nil)
-    try await settle(phone)
-
-    #expect(phone.replica.asked == ReadCountingReplica.Counts())
-  }
-
-  // Gym's own Coach keeps its conversation beside the log: a turn's messages are no news of a workout.
-  @Test func aCoachTurnOfThisRoomLeavesTheLogUnread() async throws {
-    let phone = try await signedInPhone()
-    defer { phone.leave() }
-    phone.replica.forget()
-
-    #expect(try phone.runtime.runner.run(GymDomain.OpenTurn(question: "Big question")).receipt != nil)
-    try await settle(phone)
-
     #expect(phone.replica.asked == ReadCountingReplica.Counts())
   }
 
@@ -155,7 +129,7 @@ import struct RoadmapDomain.OpenTurn
     #expect(gym.run(WorkoutStateTests.UnpredictedFinish(id: workout))?.receipt != nil)
     #expect(gym.queuedFinishes == [workout] && gym.openSession?.id == workout)
 
-    if !taken { phone.transport.model.state.withLock { $0.server.refuse(code: Gym.Codes.sessionOpen) } }
+    if !taken { phone.transport.base.state.withLock { $0.gym.refuse(code: Gym.Codes.sessionOpen) } }
     phone.connectivity.set(online: true)
     try await settle(phone)
     #expect(gym.queuedFinishes.isEmpty)
@@ -170,7 +144,7 @@ import struct RoadmapDomain.OpenTurn
     #expect(gym.run(ProposeRoutine(id: ID("big-removal"), routineId: routine.id, name: "", entries: [], summary: "Remove it.", removing: true))?.receipt != nil)
     try await settle(phone)
 
-    if !taken { phone.transport.model.state.withLock { $0.server.refuse(code: .invalid) } }
+    if !taken { phone.transport.base.state.withLock { $0.gym.refuse(code: .invalid) } }
     #expect(gym.coachDecideProposal(try #require(gym.proposals.first), apply: true))
     #expect(gym.coachRemovalReceipts.map(\.outcome) == [.pending] && gym.routines.isEmpty)
 
@@ -189,8 +163,8 @@ import struct RoadmapDomain.OpenTurn
 
     phone.connectivity.set(online: false)
     await comes(to: false) { phone.runtime.gymEngine.status.online }
-    #expect(try phone.runtime.runner.run(WorkoutStateTests.UnpredictedFinish(id: workout)).receipt != nil)
-    phone.transport.model.state.withLock { $0.server.refuse(code: Gym.Codes.sessionOpen) }
+    #expect(try phone.runtime.gymRunner.run(WorkoutStateTests.UnpredictedFinish(id: workout)).receipt != nil)
+    phone.transport.base.state.withLock { $0.gym.refuse(code: Gym.Codes.sessionOpen) }
     phone.connectivity.set(online: true)
 
     await comes(to: [workout.ref]) { gym.notices.map(\.subject) }
@@ -198,18 +172,18 @@ import struct RoadmapDomain.OpenTurn
   }
 
   @Test func signInAndSignOutAreRead() async throws {
-    let phone = try await phone(), gym = phone.gym, engine = phone.runtime.gymEngine
+    let phone = try await phone(), gym = phone.gym, replicas = phone.runtime.replicas
     defer { phone.leave() }
     _ = try bigRoutine(gym)
     #expect(gym.isAnonymous && gym.account == nil)
 
-    let identity = phone.transport.model.identity(email: "john.doe@example.com")
-    let signIn = try await engine.signIn(account: identity.account, token: identity.token)
+    let identity = phone.transport.base.identity(email: "john.doe@example.com")
+    let signIn = try await replicas.signIn(account: identity.account, token: identity.token)
     if !signIn.isComplete { try await signIn.complete(["gym": .add]) }
     await comes(to: Room(account: identity.account, routines: ["Big routine"])) { room(gym) }
     #expect(!gym.isAnonymous)
 
-    _ = try await engine.signOut().finish(.keep)
+    _ = try await replicas.signOut().finish(.keep)
     await comes(to: Room()) { room(gym) }
     #expect(gym.isAnonymous)
   }
@@ -225,15 +199,32 @@ import struct RoadmapDomain.OpenTurn
     #expect(coach.seat == "anonymous:" + replica && coach.replica == replica && !coach.allowed)
     #expect(phone.replica.asked == ReadCountingReplica.Counts())
 
-    let identity = phone.transport.model.identity(email: "john.doe@example.com")
-    #expect(try await engine.signIn(account: identity.account, token: identity.token).isComplete)
+    let identity = phone.transport.base.identity(email: "john.doe@example.com")
+    #expect(try await phone.runtime.replicas.signIn(account: identity.account, token: identity.token).isComplete)
     #expect(gym.seat == GymSeat(replica: try engine.activeReplica(), isAnonymous: false, account: identity.account))
+    #expect(coach.seat == identity.account)
+  }
+
+  // A sign-in binds the store when it will, also between the gym's read of the log and its read of the seat. One refresh over
+  // it gives the gym one whole seat, the account's, and Coach opens on it: nothing would ask again.
+  @Test func aStoreBoundInTheMiddleOfARefreshLeavesOneWholeSeat() async throws {
+    let phone = try await phone(), gym = phone.gym
+    defer { phone.leave() }
+    let coach = CoachConversation(gym: gym), identity = phone.transport.base.identity(email: "john.doe@example.com")
+    gym.stop()
+    #expect(try await phone.runtime.replicas.signIn(account: identity.account, token: identity.token).isComplete)
+
+    phone.replica.beforeBind.withLock { $0 = true }
+    gym.refresh()
+    phone.replica.beforeBind.withLock { $0 = false }
+
+    #expect(gym.account == identity.account && !gym.isAnonymous)
     #expect(coach.seat == identity.account)
   }
 
   // Signed out Coach's change and the edit that overtakes it are written beside the room, with no server to answer them.
   @Test func aChangeProposedSignedOutAndOvertakenIsRead() async throws {
-    let phone = try await phone(), gym = phone.gym, runner = phone.runtime.runner, routine = try bigRoutine(gym)
+    let phone = try await phone(), gym = phone.gym, runner = phone.runtime.gymRunner, routine = try bigRoutine(gym)
     defer { phone.leave() }
 
     let change = ProposeRoutine(id: ID("big-change"), routineId: routine.id, name: "Bigger routine", entries: routine.current.entries, summary: "Rename it.")
@@ -249,7 +240,7 @@ import struct RoadmapDomain.OpenTurn
 
   // A turn of Coach's writes beside the room: each kind of card it makes stands with nobody asking the room to read.
   @Test func whatCoachWritesIsRead() async throws {
-    let phone = try await phone(), gym = phone.gym, runner = phone.runtime.runner, routine = try bigRoutine(gym)
+    let phone = try await phone(), gym = phone.gym, runner = phone.runtime.gymRunner, routine = try bigRoutine(gym)
     defer { phone.leave() }
     let workout = try #require(gym.startWorkout(routineId: routine.id))
 
@@ -270,7 +261,7 @@ import struct RoadmapDomain.OpenTurn
   // One write holds the answer and the change it proposes. An answer drawn before the room has read that write finds its
   // proposal on the phone, and the room's own turn brings it.
   @Test func anAnswerDrawnBeforeItsProposalIsReadNeverSaysItIsGone() async throws {
-    let phone = try await signedInPhone(), gym = phone.gym, runner = phone.runtime.runner
+    let phone = try await signedInPhone(), gym = phone.gym, runner = phone.runtime.gymRunner
     defer { phone.leave() }
     let workout = try #require(gym.startWorkout(following: ID("bench-press")))
     try await settle(phone)
@@ -291,7 +282,7 @@ import struct RoadmapDomain.OpenTurn
   // Held as the answer was drawn and gone before the room read it: the room's list never changes, and its read still has the
   // answer ask again.
   @Test func aProposalGoneBeforeTheRoomReadsItIsSaidGone() async throws {
-    let phone = try await signedInPhone(), gym = phone.gym, runner = phone.runtime.runner, routine = try bigRoutine(gym)
+    let phone = try await signedInPhone(), gym = phone.gym, runner = phone.runtime.gymRunner, routine = try bigRoutine(gym)
     defer { phone.leave() }
     try await settle(phone)
     gym.stop()

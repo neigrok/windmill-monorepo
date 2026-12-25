@@ -10,7 +10,7 @@ void ResendEmailSender::sendMagicLink(const Email& to, const std::string& magicL
                                       std::function<void(bool)> done) {
   Json::Value variables(Json::objectValue);
   variables["magic_link"] = magicLinkUrl;
-  client_.send(to, "magic-link", variables, Json::Value(Json::objectValue), std::move(done));
+  client_.send(to, "magic-link", variables, std::move(done));
 }
 
 void ResendEmailSender::sendForkLink(const Email& to, const std::string& magicLinkUrl,
@@ -21,7 +21,7 @@ void ResendEmailSender::sendForkLink(const Email& to, const std::string& magicLi
   variables["magic_link"] = magicLinkUrl;
   variables["tree_title"] = emailSafeTitle(sourceTitle);
   variables["tree_meta"] = sourceMeta;
-  client_.send(to, "magic-link-fork", variables, Json::Value(Json::objectValue), std::move(done));
+  client_.send(to, "magic-link-fork", variables, std::move(done));
 }
 
 void ResendEmailSender::sendSignInCode(const Email& to, const std::string& signInCode,
@@ -30,7 +30,7 @@ void ResendEmailSender::sendSignInCode(const Email& to, const std::string& signI
   // never user text, so raw substitution holds. The subject lives on the template.
   Json::Value variables(Json::objectValue);
   variables["sign_in_code"] = signInCode;
-  client_.send(to, "magic-code", variables, Json::Value(Json::objectValue), std::move(done));
+  client_.send(to, "magic-code", variables, std::move(done));
 }
 
 }

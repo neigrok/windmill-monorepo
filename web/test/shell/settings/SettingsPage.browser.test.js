@@ -59,6 +59,7 @@ const rows = Array.from({ length: 14 }, (_, index) => React.createElement(Row, {
 const StandIn = ({ id, title }) => React.createElement(Section, { id, title, purpose: 'A product stand-in.' }, React.createElement(Group, null, rows));
 export const PRODUCTS = [{ id: 'stand-in', label: 'Stand-in', settingsSections: { section: StandIn, icon: Route, exports: true, signedOut: true } }];
 export const ALLOWANCE_USE = { name: 'gym.coach', version: 1 };
+export function productName(id) { return { roadmap: 'Roadmap', gym: 'Gym' }[id]; }
 export function joinLabels(labels) { return labels.join(' and '); }
 export function activeProduct() { return PRODUCTS[0]; }
 export function homeHash() { return '#/'; }
@@ -124,8 +125,9 @@ function account({ fails = [], refuses = [], lapsed = [], unread = [], slow = 0,
     answers: { coach: { answer: 'on', answeredAt: 1797000000000 }, talk: { answer: 'off', answeredAt: 1797000000000 },
       echoes: { answer: 'unasked', answeredAt: null } },
     grants: [
-      { clientId: 'client-claude', name: 'Claude', scope: 'roadmap:read roadmap:write gym:read', grantedMs: now - 3 * MINUTE, lastUsedMs: now - 120 * MINUTE },
-      { clientId: 'client-cursor', name: 'Cursor', scope: '', grantedMs: now - 3 * MINUTE, lastUsedMs: now - 3 * 1440 * MINUTE },
+      { clientId: 'client-claude', name: 'Claude', scope: 'roadmap:read roadmap:write gym:read', products: ['roadmap', 'gym'], grantedMs: now - 3 * MINUTE,
+        lastUsedMs: now - 120 * MINUTE },
+      { clientId: 'client-cursor', name: 'Cursor', scope: '', products: ['roadmap'], grantedMs: now - 3 * MINUTE, lastUsedMs: now - 3 * 1440 * MINUTE },
     ],
     keys: [
       { id: 'key-codex', name: 'Codex on my laptop', createdMs: now - 3 * 1440 * MINUTE, lastUsedMs: now - 60 * MINUTE },
@@ -150,7 +152,7 @@ function account({ fails = [], refuses = [], lapsed = [], unread = [], slow = 0,
     const { pathname } = new URL(request.url());
     const read = `${request.method()} ${pathname}`;
     if (slow && request.method() === 'GET' && pathname !== '/v1/me') await new Promise((done) => setTimeout(done, slow));
-    if (read === 'GET /v1/me') return answer(route, 200, { user: { id: 'account-A', name: 'Sam Tester', email: 'sam@example.com' }, signInMethods: methods, syncReplica: null });
+    if (read === 'GET /v1/me') return answer(route, 200, { user: { id: 'account-A', name: 'Sam Tester', email: 'sam@example.com' }, session: 's1', signInMethods: methods });
     if (read === 'GET /v1/subscription') return answer(route, 200, subscription);
     if (read === 'POST /v1/ai/passes') {
       state.ai.push({ read, use: request.postDataJSON() });
@@ -551,6 +553,38 @@ test('a tool is revoked behind the same confirm, which Cancel closes and says so
     { name: 'settings_confirm', props: { act: 'tool_revoke', step: 'opened' } },
     { name: 'connected_tool_disconnect', props: { outcome: 'disconnected' } },
   ] });
+});
+
+test('a tool connected to both products stands twice, each row and its confirm naming the product; one signed in to neither any more says it reaches nothing', async (t) => {
+  const server = account();
+  const connected = { scope: '', grantedMs: Date.now(), lastUsedMs: null };
+  server.state.grants = [
+    { ...connected, clientId: 'client-claude-one', name: 'Claude', products: ['roadmap'] },
+    { ...connected, clientId: 'client-claude-two', name: 'Claude', products: ['gym'] },
+    { ...connected, clientId: 'client-codex', name: 'Codex', products: ['gym'] },
+    { ...connected, clientId: 'client-codex-old', name: 'Codex', products: [] },
+    { ...connected, clientId: 'client-cursor-laptop', name: 'Cursor', products: ['gym'] },
+    { ...connected, clientId: 'client-cursor-desk', name: 'Cursor', products: ['gym'] },
+    { ...connected, clientId: 'client-vscode', name: 'Visual Studio Code', products: ['roadmap', 'gym'] },
+  ];
+  const page = await settings(t, server);
+  const tools = page.locator('.wm-settings-row').filter({ has: page.getByRole('button', { name: /^Revoke (?!Codex on|Build)/ }) });
+  assert.deepEqual((await tools.allInnerTexts()).map((text) => lines(text).split('\n').slice(0, 2)), [
+    ['Claude (Roadmap)', 'roadmaps: read, write, delete · Not used yet'],
+    ['Claude (Gym)', 'training log: read, write, delete · Not used yet'],
+    ['Codex (Gym)', 'training log: read, write, delete · Not used yet'],
+    ['Codex', 'Nothing — this grant reaches no product · Not used yet'],
+    ['Cursor', 'training log: read, write, delete · Not used yet'],
+    ['Cursor', 'training log: read, write, delete · Not used yet'],
+    ['Visual Studio Code', 'roadmaps: read, write, delete · training log: read, write, delete · Not used yet'],
+  ]);
+
+  await page.getByRole('button', { name: 'Revoke Claude (Gym)' }).click();
+  const confirm = confirmOf(page, 'Revoke Claude (Gym)?');
+  await confirm.getByText('Claude (Gym) loses access now. Connect it again any time.', { exact: true }).waitFor();
+  await confirm.getByRole('button', { name: 'Revoke', exact: true }).click();
+  await page.getByRole('button', { name: 'Revoke Claude', exact: true }).waitFor();
+  assert.deepEqual({ claude: await page.getByRole('button', { name: /^Revoke Claude/ }).count(), writes: server.state.writes }, { claude: 1, writes: ['disconnect'] });
 });
 
 test('Sessions open in place: this browser first, then the others, each signed out on its own or all together, every one asked first', async (t) => {

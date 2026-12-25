@@ -2,17 +2,16 @@ use std::sync::Arc;
 
 use sync_core::declarations::registry::Registry;
 use sync_core::json::Json;
-use sync_server::ports::product::{Binding, RevisionsKept};
+use sync_server::ports::product::{Binding, NothingElsewhere, RevisionsKept};
 
 use crate::commands::dispatch::{ProbeCommands, ProbeInverses};
-use crate::elsewhere::ProbeElsewhere;
 use crate::errors::ProbeError;
 use crate::projection::ProbeProjection;
 use crate::rules::ProbeRules;
 
 // The probe product bound to the engine, under the corpus's probe registry.
 pub struct ProbeBinding {
-    binding: Binding<ProbeRules, ProbeCommands, ProbeInverses, ProbeElsewhere, ProbeProjection>,
+    binding: Binding<ProbeRules, ProbeCommands, ProbeInverses, NothingElsewhere, ProbeProjection>,
 }
 
 impl ProbeBinding {
@@ -32,7 +31,7 @@ impl ProbeBinding {
             rules,
             commands,
             inverses,
-            ProbeElsewhere::new(),
+            NothingElsewhere,
             projection,
             Self::REVISIONS_KEPT,
         )
@@ -42,7 +41,7 @@ impl ProbeBinding {
 
     pub fn binding(
         &self,
-    ) -> &Binding<ProbeRules, ProbeCommands, ProbeInverses, ProbeElsewhere, ProbeProjection> {
+    ) -> &Binding<ProbeRules, ProbeCommands, ProbeInverses, NothingElsewhere, ProbeProjection> {
         &self.binding
     }
 
@@ -52,7 +51,7 @@ impl ProbeBinding {
 
     pub fn into_binding(
         self,
-    ) -> Binding<ProbeRules, ProbeCommands, ProbeInverses, ProbeElsewhere, ProbeProjection> {
+    ) -> Binding<ProbeRules, ProbeCommands, ProbeInverses, NothingElsewhere, ProbeProjection> {
         self.binding
     }
 }

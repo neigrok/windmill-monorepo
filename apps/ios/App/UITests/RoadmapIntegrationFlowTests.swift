@@ -25,17 +25,15 @@ import XCTest
 
   // The title of the open roadmap, once the roadmap named stands in the bar.
   func title(_ name: String, in app: XCUIApplication) -> XCUIElement {
-    let title = app.navigationBars.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+    let title = app.navigationBars.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", name)).first
     XCTAssertTrue(title.waitForExistence(timeout: 90))
     return title
   }
 
   func testARoadmapMadePublicIsExportedAndAnotherAccountForksItFromItsLink() throws {
-    let environment = ProcessInfo.processInfo.environment
-    guard let server = environment["WM_ROADMAP_E2E_SERVER"], let owner = environment["WM_ROADMAP_E2E_OWNER"],
-          let reader = environment["WM_ROADMAP_E2E_READER"], let roadmap = environment["WM_ROADMAP_E2E_ROADMAP"] else {
-      throw XCTSkip("requires the verify skill's isolated backend")
-    }
+    let told = try stackVariables("WM_ROADMAP_E2E_SERVER", "WM_ROADMAP_E2E_OWNER", "WM_ROADMAP_E2E_READER", "WM_ROADMAP_E2E_ROADMAP",
+                                  from: "tools/roadmap-e2e/drive_stack.py")
+    let server = told[0], owner = told[1], reader = told[2], roadmap = told[3]
     var app = launch(server, session: owner, scenario: "gym-e2e-roadmap-owner")
     let toggle = app.switches["roadmap-share-public"], footer = app.staticTexts["roadmap-share-footer"]
     XCTAssertTrue(title(roadmap, in: app).exists)
@@ -47,7 +45,7 @@ import XCTest
     XCTAssertTrue(footer.waitForLabel("Anyone with this link can view and fork this roadmap, and it can appear in the public gallery.", timeout: 30))
     app.buttons["roadmap-share-copy"].tap()
     app.buttons["roadmap-share-link"].tap()
-    let shareSheetCopy = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Copy'")).firstMatch
+    let shareSheetCopy = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Copy'")).first
     XCTAssertTrue(shareSheetCopy.waitForExistence(timeout: 30))
     shareSheetCopy.tap()
     XCTAssertTrue(shareSheetCopy.waitForNonExistence(timeout: 10))
@@ -80,7 +78,7 @@ import XCTest
     let fork = app.buttons["roadmap-attach-fork"]
     XCTAssertTrue(fork.waitForHittable() && fork.label == "Fork Roadmap")
     fork.tap()
-    let copy = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@", "roadmap-attach-row", roadmap)).firstMatch
+    let copy = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@", "roadmap-attach-row", roadmap)).first
     XCTAssertTrue(copy.waitForHittable(timeout: 90), "the copy arrives by sync among the reader's roadmaps")
     copy.tap()
     XCTAssertTrue(app.stepPlace("roadmap").waitForLabel("Roadmap, " + roadmap))

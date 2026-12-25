@@ -553,7 +553,7 @@ public struct RoutineRemovalReceipt: Equatable, Sendable {
     switch result.verdict {
     case .ok(let seq, _):
       receipt["status"] = "applied"; receipt["seq"] = JSON(seq); receipt["epoch"] = .string(epoch)
-    case .refused(let code) where code != .clockSkew && code != .baseUnknown:
+    case .refused(let code) where !RefusalCode.recovered.contains(code):
       receipt["status"] = "refused"; receipt["code"] = code.json
     case .refused: return []
     }

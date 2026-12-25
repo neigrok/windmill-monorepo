@@ -2,10 +2,10 @@ name: iOS CI
 
 # Tests the Swift packages under apps/ios — the sync engine (Sync), the domain kit (Domain), Coach (Agent and WindmillKit) and the engine's
 # public-surface test (SyncTestingSurface) — and builds the dev-only SyncProbe app and, on main, the product app in
-# Release for the simulator; a pull request that changes only the App's own files skips them. Beside it the App's tests and SyncProbe's run in lanes (ios-app-tests.yml): a pull request and main run
+# Release for the simulator and tests the engine, the domains and Coach optimised; a pull request that changes only the App's own files skips them. Beside it the App's tests and SyncProbe's run in lanes (ios-app-tests.yml): a pull request and main run
 # the unit tests and the UI smoke methods over one build; iOS nightly runs every UI class. Ships nothing. The corpus runners read
 # packages/api-contract/{sync,domain-kit,catalog,gym,journal,agent,ai}, roadmap's domain, layout and plan and its Coach's catalog, abilities and limits, roadmap-addresses.json and roadmap-link-urls.json by walking up from #filePath, and the
-# SyncSchema and RoadmapSchema targets are generated from the registries there and in roadmap/sync, so the whole repository is checked out and a
+# SyncSchema target is generated from the three products' registries (gym/sync, journal/sync and roadmap/sync), so the whole repository is checked out and a
 # change to any of those contracts runs this workflow too.
 
 on:
@@ -118,7 +118,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.packages == 'true'
     runs-on: xcode-27
-    timeout-minutes: 65
+    timeout-minutes: 100
     permissions:
       contents: read
       actions: write
@@ -187,7 +187,7 @@ jobs:
           key: ${{ steps.build-key.outputs.commit }}
           restore-keys: ${{ steps.build-key.outputs.family }}
 
-      # Sources/SyncSchema and Sources/RoadmapSchema are generated from the product registries and checked in; a stale file fails here.
+      # Sources/SyncSchema is generated from the product registries and checked in; a stale file fails here.
       - name: Check the generated registry
         run: swift run --explicit-target-dependency-import-check error SyncSchemaGen --check
 
@@ -322,6 +322,21 @@ jobs:
       - name: Check the App tools
         working-directory: apps/ios/App
         run: python3 -m unittest discover -s Tools/tests -v
+
+      # The engine, the domains and Coach as they ship: a fault of the optimiser once stopped every sign-in of a TestFlight
+      # build while each Debug test passed. The builds stay out of the kept ones, whose cache is full, and LayeringTests,
+      # which reads sources and projects, has run above.
+      - name: Test the engine, the domains and Coach optimised
+        if: github.event_name != 'pull_request'
+        timeout-minutes: 50
+        run: |
+          swift test -c release --scratch-path "$RUNNER_TEMP/optimised-sync" --explicit-target-dependency-import-check error
+          swift test -c release --scratch-path "$RUNNER_TEMP/optimised-domain" --explicit-target-dependency-import-check error \
+            --package-path ../Domain --skip LayeringTests
+          swift test -c release --scratch-path "$RUNNER_TEMP/optimised-agent" --explicit-target-dependency-import-check error \
+            --package-path ../Agent
+          swift test -c release --scratch-path "$RUNNER_TEMP/optimised-kit" --explicit-target-dependency-import-check error \
+            --package-path ../WindmillKit
 
       # The one Release compile before a TestFlight archive, on main: a pull request's unit lane holds the App's Debug build to
       # the same warning gate, and a String Catalog that drifts is caught here after merge. A cold build on a runner takes 7

@@ -1,13 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LegendStore } from '../../../../src/products/roadmap/persistence/LegendStore.js';
-import { LocalTreeRegistry } from '../../../../src/products/roadmap/persistence/LocalTreeRegistry.js';
 import { MilestoneLedger } from '../../../../src/products/roadmap/persistence/MilestoneLedger.js';
 import { PlaceStore } from '../../../../src/products/roadmap/persistence/PlaceStore.js';
-import { ProgressStore } from '../../../../src/products/roadmap/persistence/ProgressStore.js';
 import { ReturnLedger } from '../../../../src/products/roadmap/persistence/ReturnLedger.js';
 import { ViewPrefs, clearBorn, noteForked, notePlantedQuest, peekBorn, stampBorn, takePlantNote } from '../../../../src/products/roadmap/persistence/ViewPrefs.js';
-import { WorkspaceStore } from '../../../../src/products/roadmap/persistence/WorkspaceStore.js';
 
 function refuseStorage(t) {
   const refuse = () => { throw new DOMException('Access is denied for this document.', 'SecurityError'); };
@@ -38,28 +35,18 @@ test('every store opens where the browser refuses storage, reads nothing and kee
   returns.save('sail', { completed: new Set(['wind']), at: 1 });
   const milestones = new MilestoneLedger();
   milestones.markOffered('sail', 'first');
-  const registry = new LocalTreeRegistry();
-  registry.write({ sail: { title: 'Learn to sail', owner: null } });
-  const workspaces = new WorkspaceStore();
-  workspaces.save('sail', { wind: {} });
   assert.deepEqual({
     legend: legend.load('sail'), legendTrees: legend.treeIds(),
     place: place.load('bubble'),
     view: prefs.lastView('sail'),
     returned: returns.load('sail'), returnTrees: returns.treeIds(),
     offered: [...milestones.load('sail')], offeredFirst: milestones.has('sail', 'first'), milestoneTrees: milestones.treeIds(),
-    trees: registry.entries(),
-    workspace: workspaces.load('sail'), workspaceTrees: workspaces.treeIds(),
-    progressTrees: new ProgressStore().treeIds(),
   }, {
     legend: null, legendTrees: [],
     place: null,
     view: null,
     returned: null, returnTrees: [],
     offered: [], offeredFirst: false, milestoneTrees: [],
-    trees: {},
-    workspace: null, workspaceTrees: [],
-    progressTrees: [],
   });
 });
 

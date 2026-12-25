@@ -310,7 +310,7 @@ struct LiveChannelTests {
   // closes, and the next opens under the new token.
   @Test func aFrameServedAsAnotherToAReplacedTokenReopensUnderTheNewOne() async throws {
     let (rig, socket) = try await Self.open()
-    try rig.engine.reauthenticate(token: SessionToken("token-2"))
+    try rig.reauthenticate(SessionToken("token-2"))
     socket.deliver(.gone(Rig.scope, servedAs: "B"))
     #expect(await rig.engine.live.receiveNext())
     #expect(socket.isClosed)
@@ -454,7 +454,7 @@ struct LiveChannelTests {
     rig.transport.willRefuseLive(401)
     #expect(await rig.engine.live.step() == .paused)
     #expect(await rig.engine.puller.step() == .paused)
-    try rig.engine.reauthenticate(token: SessionToken("token-2"))
+    try rig.reauthenticate(SessionToken("token-2"))
     rig.transport.willOpenLive(FakeLiveConnection())
     #expect(await rig.engine.live.step() == .open(ms: 25_000))
     rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows(seq: 0)]))
@@ -473,7 +473,7 @@ struct LiveChannelTests {
     rig.clock.advance(ms: 2_000)
     rig.transport.willRefuseLive(401)
     #expect(await rig.engine.live.step() == .paused)
-    try rig.engine.reauthenticate(token: SessionToken("token-2"))
+    try rig.reauthenticate(SessionToken("token-2"))
     let socket = FakeLiveConnection()
     rig.transport.willOpenLive(socket)
     #expect(await rig.engine.live.step() == .open(ms: 25_000))
@@ -490,7 +490,7 @@ struct LiveChannelTests {
     let live = rig.engine.live
     let stepping = Task { await live.step() }
     await gate.arrival()
-    try rig.engine.reauthenticate(token: SessionToken("token-2"))
+    try rig.reauthenticate(SessionToken("token-2"))
     gate.open()
     #expect(await stepping.value == .again)
     #expect(try rig.meta().authPaused == false)

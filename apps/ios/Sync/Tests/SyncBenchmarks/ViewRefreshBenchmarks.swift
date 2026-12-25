@@ -119,7 +119,7 @@ extension Benchmarks {
         var refresh = Samples("view refresh · a session's 50 sets (narrowed view) after a set is logged in it, beside the first load of every set")
         var firstLoad = Samples("cold start · first RecordsView of sets (every set) beside the refresh, until loaded")
         for round in 0..<Self.rounds / 4 {
-          let relaunched = try Phone.onDisk(path, registry: SyncSchema.registry, transport: history.network, keys: keys)
+          let relaunched = try Phone.onDisk(path, registry: Gym.registry, transport: history.network, keys: keys)
           let sets = try relaunched.engine.records(Gym.scope, Gym.Types.set, where: "sessionId", is: session)
           await relaunched.engine.settle()
           let made = ContinuousClock.now

@@ -118,6 +118,10 @@ impl<'a> Atoms<'a> {
         Atoms { body, atoms }
     }
 
+    pub fn body(&self) -> &str {
+        self.body
+    }
+
     pub fn passages(&self) -> Vec<Passage> {
         self.atoms.iter().map(|atom| atom.passage()).collect()
     }

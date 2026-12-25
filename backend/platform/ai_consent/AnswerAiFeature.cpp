@@ -9,12 +9,7 @@ AnsweredConsent AnswerAiFeature::run(const UserId& account, AiFeature feature, c
   if (!replacement) return {stored, false};
 
   const bool changed = consent_.save(account, feature, *replacement, nowMs);
-  const AiConsent answered = consent_.load(account);
-  if (!changed) return {answered, false};
-
-  const auto watcher = watchers_.find(feature);
-  if (stored.turnsOn(feature, *replacement) && watcher != watchers_.end()) watcher->second.get().turnedOn(account);
-  return {answered, true};
+  return {consent_.load(account), changed};
 }
 
 }

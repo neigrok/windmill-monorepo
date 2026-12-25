@@ -9,7 +9,6 @@ use sync_memory::publisher::MemoryPublisher;
 use sync_memory::state::{ProductSection, ServerState, StateObject};
 use sync_probe::binding::ProbeBinding;
 use sync_probe::commands::dispatch::{ProbeCommands, ProbeInverses};
-use sync_probe::elsewhere::ProbeElsewhere;
 use sync_probe::memory::MemoryProbeTables;
 use sync_probe::projection::ProbeProjection;
 use sync_probe::rules::ProbeRules;
@@ -18,7 +17,7 @@ use sync_server::admission::gates::Gates;
 use sync_server::engine::{Engine, EngineClock, ServedStore};
 use sync_server::live::hub::LiveHub;
 use sync_server::ports::clock::Clock;
-use sync_server::ports::product::Binding;
+use sync_server::ports::product::{Binding, NothingElsewhere};
 use sync_server::ports::publisher::{Frame, Publisher};
 use sync_server::runtimes::InlineRuntime;
 
@@ -63,7 +62,7 @@ pub struct CorpusEngine<
     R,
     Cm,
     I,
-    E = ProbeElsewhere,
+    E = NothingElsewhere,
     Pj = ProbeProjection,
     P: ProductSection = MemoryProbeTables,
 > {

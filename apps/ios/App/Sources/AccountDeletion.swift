@@ -40,8 +40,9 @@ struct OwedDiscard: Codable, Equatable {
 }
 
 extension AppModel {
-  // What the engine has not had confirmed: entries ready to send and sent without an answer.
-  var unsentChanges: Int { runtime?.unsentChanges ?? 0 }
+  // What the account has not confirmed and its deletion takes with it: every unconfirmed change, and the workouts saved for
+  // a sign-in, which count as one, as they do at a sign-out.
+  var unsentChanges: Int { (runtime?.unsentChanges ?? 0) + (gym.adoptionWorkouts.isEmpty ? 0 : 1) }
 
   func openAccountDeletion() {
     deletion = .confirming
@@ -63,7 +64,7 @@ extension AppModel {
       defer { accountTransition = false }
       return await settleDeletion(owed)
     }
-    guard let token = runtime.replicas.primary.tokens.token(for: account) else { return failDeletion(reporting: "keychain") }
+    guard let token = runtime.replicas.tokens.token(for: account) else { return failDeletion(reporting: "keychain") }
     journal.editing = false
     guard flushRooms() else { return failDeletion(reporting: "flush") }
     beforeAccountChange()

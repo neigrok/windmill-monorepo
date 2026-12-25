@@ -1,12 +1,11 @@
 import SyncCore
 
-// A schema target's sources, from its composition's product registries: per registry, `<Product>.generated.swift` holding
-// its product's scope, the registry as a literal of SyncCore's JSON, its type and command names, its refusal codes, and
-// the default each field declares, typed; and `<Target>.swift`, composing them into the registry a replica of that
-// composition runs. Pure: main.swift reads the registry files and writes or checks what this answers.
+// The schema target's sources, one file for each product's registry: `<Product>.generated.swift` holds its product's scope,
+// the registry it decodes, its type and command names, its refusal codes, and the default each field declares, typed.
+// Pure: main.swift reads the registry files and writes or checks what this answers.
 
 struct RegistryFile {
-  let name: String
+  let path: String
   let json: JSON
 }
 
@@ -19,84 +18,29 @@ struct GenerationError: Error, CustomStringConvertible {
   let description: String
 }
 
-// A target the generator writes: its directory under Sources, which is also the enum composing its registries, and the
-// directory of the contract its composition and registries are read from, from the repository's root. The shared
-// composition's target, and one for each product on rails of its own (engine.md §2.4 Product rails).
-struct SchemaTarget: Equatable {
-  let name: String
-  let contract: String
-
-  static let shared = SchemaTarget(name: "SyncSchema", contract: "packages/api-contract/sync")
-  static let roadmap = SchemaTarget(name: "RoadmapSchema", contract: "packages/api-contract/roadmap/sync")
-  static let all = [shared, roadmap]
-}
-
-struct Composition {
-  let name: String
-  let registries: [String]
-
-  init(json: JSON) throws {
-    do {
-      let object = try json.asObject()
-      try object.expectKeys(required: ["composition", "registries"])
-      name = try object.member("composition").asString()
-      registries = try object.member("registries").asArray().map { try $0.asString() }
-    } catch {
-      throw GenerationError(description: "composition.json: \(error)")
-    }
-    guard !registries.isEmpty else { throw GenerationError(description: "composition.json declares no product registry") }
-    for (index, file) in registries.enumerated() {
-      guard file.wholeMatch(of: #/[a-z][a-z0-9-]*\.registry\.json/#) != nil else {
-        throw GenerationError(description: "composition.json: \(file) is not a product registry filename")
-      }
-      guard !registries[..<index].contains(file) else {
-        throw GenerationError(description: "composition.json declares \(file) twice")
-      }
-    }
-  }
-}
-
 enum SchemaSources {
   // Enum names neither a registry nor a type's defaults can take: they would shadow a name the generated sources use (a
-  // registry's enum shadows it for its whole target, as a target's own enum would), or one Swift reserves.
-  static let reservedEnumNames: Set<String> = Set(SchemaTarget.all.map(\.name)).union([
-    "SyncCore", "Registry", "ScopeRef", "RefusalCode", "JSON", "String", "Bool", "Int", "Double", "Optional", "Any", "Self",
-    "Type", "Protocol",
-  ])
+  // registry's enum shadows it for the whole target), or one Swift reserves.
+  static let reservedEnumNames: Set<String> = [
+    "SyncSchema", "SyncCore", "Registry", "ScopeRef", "RefusalCode", "JSON", "String", "Bool", "Int", "Double", "Optional", "Any",
+    "Self", "Type", "Protocol",
+  ]
 
   // A registry, decoded, the enum its sources declare, and the one product whose scope the enum names.
   struct Part {
-    let file: String
+    let path: String
     let enumName: String
     let product: String
     let registry: Registry
   }
 
-  // Every file of `target`, sorted by name. A registry must decode, and decode losslessly, so the literal written is the
-  // file itself; the registries must compose, so the composing file cannot fail when the app first reads it.
-  static func files(from registries: [RegistryFile], composition: Composition, target: SchemaTarget) throws -> [GeneratedFile] {
-    var documents: [String: RegistryFile] = [:]
-    for file in registries {
-      guard documents.updateValue(file, forKey: file.name) == nil else {
-        throw GenerationError(description: "registry inputs repeat \(file.name)")
-      }
-    }
-    let parts = try composition.registries.map { name in
-      guard let file = documents[name] else {
-        throw GenerationError(description: "composition.json names missing registry \(name)")
-      }
-      return try part(file)
-    }
-    do {
-      _ = try Registry(name: composition.name, composing: parts.map(\.registry))
-    } catch {
-      throw GenerationError(description: "the product registries do not compose: \(error)")
-    }
+  // One file for each registry, by name. A registry must decode losslessly, so the literal written is the file itself.
+  static func files(from registries: [RegistryFile]) throws -> [GeneratedFile] {
+    let parts = try registries.map(part)
     for (index, part) in parts.enumerated() where parts[..<index].contains(where: { $0.enumName == part.enumName }) {
-      throw GenerationError(description: "\(part.file) declares a second enum \(part.enumName)")
+      throw GenerationError(description: "\(part.path) declares a second enum \(part.enumName)")
     }
-    let products = try parts.map { try productFile($0, target: target) }
-    return (products + [schemaFile(parts, name: composition.name, target: target)]).sorted { $0.name < $1.name }
+    return try parts.map(productFile).sorted { $0.name < $1.name }
   }
 
   static func part(_ file: RegistryFile) throws -> Part {
@@ -104,33 +48,33 @@ enum SchemaSources {
     do {
       registry = try Registry(json: file.json)
     } catch {
-      throw GenerationError(description: "\(file.name): \(error)")
+      throw GenerationError(description: "\(file.path): \(error)")
     }
     var written = try file.json.asObject()
     written["$schema"] = nil
     guard registry.json == .object(written) else {
       throw GenerationError(
-        description: "\(file.name) does not round-trip through the registry decoder: it states a key the decoder drops, "
+        description: "\(file.path) does not round-trip through the registry decoder: it states a key the decoder drops, "
           + "such as a default value")
     }
     let enumName = registry.name.split(separator: "-").map { $0.prefix(1).uppercased() + String($0.dropFirst()) }.joined()
     guard !reservedEnumNames.contains(enumName) else {
-      throw GenerationError(description: "\(file.name): the registry \(registry.name) would declare the reserved enum \(enumName)")
+      throw GenerationError(description: "\(file.path): the registry \(registry.name) would declare the reserved enum \(enumName)")
     }
     guard registry.products.count == 1, let product = registry.products.first else {
       throw GenerationError(
-        description: "\(file.name) declares \(registry.products.count) products: a product registry declares one, whose scope its enum names")
+        description: "\(file.path) declares \(registry.products.count) products: a product registry declares one, whose scope its enum names")
     }
-    return Part(file: file.name, enumName: enumName, product: product.name, registry: registry)
+    return Part(path: file.path, enumName: enumName, product: product.name, registry: registry)
   }
 
-  static func productFile(_ part: Part, target: SchemaTarget) throws -> GeneratedFile {
+  static func productFile(_ part: Part) throws -> GeneratedFile {
     let commands = try uniqueMembers(part.registry.commands.map { (String($0.name.drop { $0 != "." }.dropFirst()), $0.name) },
                                      of: "commands", in: part)
     let codes = try uniqueMembers(part.registry.products.flatMap(\.codes).map { (camelCase($0.text), $0.text) },
                                   of: "refusal codes", in: part)
     var text = """
-      // Generated by SyncSchemaGen from \(target.contract)/\(part.file). Do not edit.
+      // Generated by SyncSchemaGen from \(part.path). Do not edit.
 
       import SyncCore
 
@@ -160,6 +104,7 @@ enum SchemaSources {
     }
     text += try defaults(of: part)
     let lead = "  static let registryFile: JSON = "
+    text += "\n  public static let registry = try! Registry(json: registryFile)\n"
     text += "\n\(lead)\(SwiftLiteral.render(part.registry.json, indent: 2, column: lead.count))\n}\n"
     return GeneratedFile(name: "\(part.enumName).generated.swift", text: text)
   }
@@ -168,7 +113,7 @@ enum SchemaSources {
   static func uniqueMembers(_ named: [(member: String, name: String)], of kind: String, in part: Part) throws
     -> [(member: String, name: String)] {
     for (index, entry) in named.enumerated() where named[..<index].contains(where: { $0.member == entry.member }) {
-      throw GenerationError(description: "\(part.file): two \(kind) are named \(entry.member)")
+      throw GenerationError(description: "\(part.path): two \(kind) are named \(entry.member)")
     }
     return named
   }
@@ -182,7 +127,7 @@ enum SchemaSources {
     for (index, type) in declaring.enumerated() {
       let enumName = type.name.prefix(1).uppercased() + type.name.dropFirst()
       guard !reservedEnumNames.contains(enumName) else {
-        throw GenerationError(description: "\(part.file): the type \(type.name) would declare the reserved enum \(enumName)")
+        throw GenerationError(description: "\(part.path): the type \(type.name) would declare the reserved enum \(enumName)")
       }
       text += (index == 0 ? "" : "\n") + "    public enum \(enumName) {\n"
       for field in type.fields {
@@ -217,22 +162,6 @@ enum SchemaSources {
   static func camelCase(_ code: String) -> String {
     let words = code.split(separator: "-")
     return words.prefix(1).joined() + words.dropFirst().map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined()
-  }
-
-  static func schemaFile(_ parts: [Part], name: String, target: SchemaTarget) -> GeneratedFile {
-    let decoded = parts.map { "    Registry(json: \($0.enumName).registryFile),\n" }.joined()
-    return GeneratedFile(name: "\(target.name).swift", text: """
-      // Generated by SyncSchemaGen from \(target.contract)/composition.json. Do not edit.
-
-      import SyncCore
-
-      public enum \(target.name) {
-        public static let registry = try! Registry(name: \(SwiftLiteral.string(name)), composing: [
-      \(decoded)  ])
-        public static let version = registry.version
-      }
-
-      """)
   }
 
   // The names of the target's files that differ from what the registries generate, byte for byte: changed, missing, or

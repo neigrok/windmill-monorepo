@@ -10,7 +10,7 @@ import GymDomain
   // An empty gym opens on Coach's first word: the routines it would leave at once are never seen, and the setup and the tab
   // are each told once an opening. A gym that holds a routine opens on its routines and offers nothing.
   @Test func anEmptyGymOpensOnCoachAndCountsNoOtherTab() async throws {
-    let recorder = TelemetryRecorder(), app = try LineageFlowTests().fixture(JournalModelTransport(), seed: 4_001, telemetry: recorder)
+    let recorder = TelemetryRecorder(), app = try LineageFlowTests().fixture(ModelBackend(), seed: 4_001, telemetry: recorder)
 
     let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
     let window = UIWindow(windowScene: scene)

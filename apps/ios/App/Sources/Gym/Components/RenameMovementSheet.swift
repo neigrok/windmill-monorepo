@@ -83,6 +83,7 @@ struct RenameMovementSheet: View {
       .accessibilityIdentifier("gym-rename-movement")
     }
     .modifier(GymPage()).presentationDetents([.medium, .large], selection: $detent)
+      .holdsWords(!MovementEdit(exercise, name: name, equipment: equipment, loadCount: loadCount).isEmpty, discard: { dismiss() })
   }
 
   func rename() {

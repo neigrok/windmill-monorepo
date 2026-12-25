@@ -9,6 +9,18 @@ public struct GymServerRules: ServerRules {
   static let writerTerminal: Set<JSON> = ["completed", "declined", "failed", "stopped"]
   static let coachRegisters: Set<String> = ["replica", "state", "truncated", "receipt", "calls"]
   static let finalRegisters: Set<String> = ["state", "text", "receipt", "calls"]
+  // A.2 "Whole creates": the registers gym reads a record by, which its create carries.
+  static let needed: [String: [String]] = [
+    "routine": ["name", "entries"],
+    "exercise": ["name", "pattern", "equipment", "stepKg"],
+    "session": ["startedAt"],
+    "set": ["sessionId", "exerciseId", "weightKg", "reps", "completedAt"],
+    "note": ["title"],
+    "proposal": ["routineId", "intent", "door", "changes"],
+    "workoutProposal": ["sessionId", "door", "changes"],
+    "thread": ["title"],
+    "message": ["threadId", "role", "at"],
+  ]
   // The shapes a Coach message's calls and receipt take, as every client writes them:
   // packages/api-contract/gym/domain/coach-message.schema.json, which GymServerRulesTests holds this copy to.
   static let coachMessageShapes = ShapeSchema(try! JSON(parsing: Array(#"""
@@ -421,6 +433,12 @@ public struct GymServerRules: ServerRules {
   }
 
   public func check(_ changes: [RecordChange], in context: inout RuleContext) throws(Refusal) -> [PlannedDelta] {
+    for change in changes where change.after.isAlive && !change.before.isAlive {
+      let unset = Self.needed[change.key.type]?.first { value(change.after, $0)?.isNull ?? true }
+      guard let unset else { continue }
+      throw Refusal(unset == "exerciseId" ? "unknown-exercise" : .invalid)
+    }
+
     let metadata = ["routine": ["revision", "createdEntries"], "proposal": ["baseRevision", "baseName", "changeCount"], "note": ["updatedAt"],
                     "session": ["planRevision", "routineRevision"], "workoutProposal": ["baseRevision", "changeCount"]]
     for delta in context.deltas {
@@ -874,7 +892,7 @@ public struct GymServerRules: ServerRules {
     return !change.before.isAlive || change.before.row?.lattice.fields[field] != change.after.lattice.fields[field]
   }
 
-  func isBlank(_ name: String) -> Bool { name.unicodeScalars.allSatisfy(TextMerge.isWhitespace) }
+  func isBlank(_ name: String) -> Bool { TextWhitespace.isBlank(name) }
 
   func renamed(_ aliases: JSON?, before: JSON, after: JSON) -> JSON {
     .array(Array(([before] + (aliases?.arrayValue ?? []).filter { $0 != before && $0 != after }).prefix(5)))

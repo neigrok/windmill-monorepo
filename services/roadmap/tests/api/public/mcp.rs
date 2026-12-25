@@ -1,15 +1,18 @@
 use std::iter;
+use std::ops::RangeInclusive;
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::Json;
 use axum::http::StatusCode;
 use axum::routing::{post, put};
 use serde_json::{Value, json};
-use server::clock::WallClock;
+use service_shell::clock::WallClock;
 use sync_core::clock::EpochMs;
 use sync_memory::clock::MemoryClock;
 use tokio::io::AsyncWriteExt;
 use tokio::net::{TcpListener, TcpStream};
+use tokio::time::{sleep, timeout};
 
 use crate::support::{Push, Served, roadmap, with_database};
 
@@ -24,6 +27,7 @@ async fn a_read_key_opens_a_session_reads_through_it_and_ends_it() {
                     "kind": "mcpKey",
                     "id": "k-john",
                     "account": "john-doe",
+                    "name": "Big laptop",
                     "grants": ["roadmap:read"],
                 })),
                 Some("john-doe-session") => Json(json!({
@@ -225,6 +229,7 @@ async fn a_write_key_edits_a_roadmap_through_the_tools_and_reads_it_back_whole()
                         "kind": "mcpKey",
                         "id": "k-john",
                         "account": "john-doe",
+                        "name": "Big laptop",
                         "grants": ["roadmap:read", "roadmap:write", "roadmap:delete"],
                     })),
                     Some("john-doe-session") => Json(json!({
@@ -511,6 +516,7 @@ async fn a_write_key_makes_files_branches_and_deletes_a_roadmap_through_the_tool
                     "kind": "mcpKey",
                     "id": "k-john",
                     "account": "john-doe",
+                    "name": "Big laptop",
                     "grants": ["roadmap:read", "roadmap:write", "roadmap:delete"],
                 })),
                 Some(_) | None => Json(json!({"kind": "unknown"})),
@@ -711,7 +717,7 @@ async fn a_write_key_makes_files_branches_and_deletes_a_roadmap_through_the_tool
 
 #[tokio::test]
 #[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
-async fn the_longest_import_lands_and_is_read_a_page_at_a_time_and_one_past_the_description_cap_is_refused()
+async fn the_longest_imports_land_and_are_read_a_page_at_a_time_and_one_past_the_description_cap_is_refused()
  {
     with_database("mcp_body_limit", async |database_url| {
         let platform = axum::Router::new()
@@ -722,6 +728,7 @@ async fn the_longest_import_lands_and_is_read_a_page_at_a_time_and_one_past_the_
                         "kind": "mcpKey",
                         "id": "k-john",
                         "account": "john-doe",
+                        "name": "Big laptop",
                         "grants": ["roadmap:read", "roadmap:write", "roadmap:delete"],
                     })),
                     Some("john-doe-session") => Json(json!({
@@ -775,7 +782,7 @@ async fn the_longest_import_lands_and_is_read_a_page_at_a_time_and_one_past_the_
                 "params": {"name": name, "arguments": arguments},
             });
             let mut sent = body.to_string();
-            sent.extend(iter::repeat_n(' ', 8 * 1024 * 1024 - sent.len()));
+            sent.extend(iter::repeat_n(' ', 1024 * 1024 - sent.len()));
             let answered = client
                 .post(&endpoint)
                 .bearer_auth("john-doe-key")
@@ -789,15 +796,21 @@ async fn the_longest_import_lands_and_is_read_a_page_at_a_time_and_one_past_the_
             let answer: Value = answered.json().await.unwrap();
             (status, answer)
         };
-        let import = |count: usize, description: &str| -> Value {
-            let nodes: Vec<Value> = (1..=count)
+        let import = |tasks: RangeInclusive<usize>, description: &str| -> Value {
+            let nodes: Vec<Value> = tasks
                 .map(|node| json!({"id": format!("task-{node:03}"), "label": "Big task", "description": description}))
                 .collect();
             json!({"treeId": "t_0000000000000001", "nodes": nodes})
         };
 
-        let landed = call(2, "roadmap_import_subgraph", import(393, &"x".repeat(16_000))).await;
-        let past_the_cap = call(3, "roadmap_import_subgraph", import(200, &"é".repeat(16_000))).await;
+        let landed = call(2, "roadmap_import_subgraph", import(1..=49, &"x".repeat(16_000))).await;
+        let past_the_cap = call(3, "roadmap_import_subgraph", import(1..=25, &"é".repeat(16_000))).await;
+        for part in 1..6 {
+            let tasks = 49 * part + 1..=49 * (part + 1);
+            let (_, next) = call(5, "roadmap_import_subgraph", import(tasks, &"x".repeat(16_000))).await;
+            assert_eq!(next["result"]["structuredContent"]["newNodes"], 49, "{next}");
+        }
+
         let page = json!({"treeId": "t_0000000000000001", "fields": ["id", "description"], "limit": 1000});
         let (read_status, read) = call(4, "roadmap_get_tree", page).await;
 
@@ -814,9 +827,9 @@ async fn the_longest_import_lands_and_is_read_a_page_at_a_time_and_one_past_the_
             "kindCollisions": [],
             "kinds": 0,
             "newKinds": 0,
-            "newNodes": 393,
+            "newNodes": 49,
             "nodeCollisions": [],
-            "nodes": 393,
+            "nodes": 49,
             "prerequisiteMode": "merge",
             "progressApplied": true,
             "seq": 3,
@@ -847,8 +860,8 @@ async fn the_longest_import_lands_and_is_read_a_page_at_a_time_and_one_past_the_
                     "result": {
                         "content": [{
                             "type": "text",
-                            "text": "roadmap_import_subgraph: nodes carries 6400000 bytes of description text, 108544 \
-                                     over the 6291456-byte cap one call may carry — split the import",
+                            "text": "roadmap_import_subgraph: nodes carries 800000 bytes of description text, 13568 \
+                                     over the 786432-byte cap one call may carry — split the import",
                         }],
                         "isError": true,
                     },
@@ -865,7 +878,8 @@ async fn the_longest_import_lands_and_is_read_a_page_at_a_time_and_one_past_the_
 
 #[tokio::test]
 #[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
-async fn agents_whose_messages_never_end_fill_a_room_of_their_own_and_every_push_still_lands() {
+async fn an_account_s_agents_have_four_messages_that_never_end_and_its_pushes_and_every_other_call_still_land()
+ {
     with_database("mcp_stalled", async |database_url| {
         let platform = axum::Router::new()
             .route(
@@ -877,6 +891,7 @@ async fn agents_whose_messages_never_end_fill_a_room_of_their_own_and_every_push
                             "kind": "mcpKey",
                             "id": format!("k-{name}"),
                             "account": name,
+                            "name": "Big laptop",
                             "grants": ["roadmap:read"],
                         })),
                         Some((name, _)) => Json(json!({
@@ -910,32 +925,29 @@ async fn agents_whose_messages_never_end_fill_a_room_of_their_own_and_every_push
                 .unwrap();
             answered.status().as_u16()
         };
-        let longest = 8 * 1024 * 1024;
+        let longest = 1024 * 1024;
         let unfinished = vec![b' '; longest - 1];
-        let stall_until_refused = async |name: &str| {
-            let mut stalled = Vec::new();
-            for _ in 0..8 {
-                let mut post = TcpStream::connect(served.public_address()).await.unwrap();
-                let head = format!(
-                    "POST /roadmap/mcp HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {name}-key\r\n\
-                     Content-Length: {longest}\r\n\r\n"
-                );
-                post.write_all(head.as_bytes()).await.unwrap();
-                // One past the bound is refused as it is sent, and its connection may be reset.
-                let _sent = post.write_all(&unfinished).await;
-                stalled.push(post);
 
-                if small_call(name).await == 503 {
-                    return stalled;
-                }
+        let mut stalled = Vec::new();
+        for _ in 0..4 {
+            let mut post = TcpStream::connect(served.public_address()).await.unwrap();
+            let head = format!(
+                "POST /roadmap/mcp HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer ann-key\r\n\
+                 Content-Length: {longest}\r\n\r\n"
+            );
+            post.write_all(head.as_bytes()).await.unwrap();
+            post.write_all(&unfinished).await.unwrap();
+            stalled.push(post);
+        }
+
+        // What is written is not yet read: her next call is asked, slower than the limiter, until it is refused.
+        let refusing = async {
+            while small_call("ann").await != 503 {
+                sleep(Duration::from_millis(250)).await;
             }
-            panic!("{name}'s agents hold {} unfinished messages and are not refused", stalled.len());
         };
-
-        let anns = stall_until_refused("ann").await;
+        let refused = timeout(Duration::from_secs(60), refusing).await;
         let carl_beside_ann = small_call("carl").await;
-        let bobs = stall_until_refused("bob").await;
-        let carl_beside_both = small_call("carl").await;
 
         let mut landed = Vec::new();
         for (account, replica, tree) in [
@@ -952,13 +964,14 @@ async fn agents_whose_messages_never_end_fill_a_room_of_their_own_and_every_push
                 .await;
             landed.extend(pushed.into_iter().map(|result| result["s"].clone()));
         }
-        let still_full = small_call("ann").await;
+        let still_refused = small_call("ann").await;
 
-        drop((anns, bobs));
+        drop(stalled);
         served.stop().await.unwrap();
 
         assert_eq!(landed, ["ok", "ok", "ok", "ok"]);
-        assert_eq!([carl_beside_ann, carl_beside_both, still_full], [200, 503, 503]);
+        assert_eq!(refused, Ok(()));
+        assert_eq!([carl_beside_ann, still_refused], [200, 503]);
     })
     .await;
 }

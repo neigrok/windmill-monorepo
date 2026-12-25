@@ -14,8 +14,7 @@ using namespace wm;
 namespace {
 struct Fixture {
   PgAuthRepository repo{pgTestPool(), std::make_shared<PgAccountFootprint>(pgTestPool(),
-      std::vector<OwnedTable>{{"trees", "owner_id"}, {"node_progress", "user_id", true}, {"journal_page", "user_id"}, {"gym_sessions", "user_id"},
-                              {"sync_replicas", "account"}})};
+      std::vector<OwnedTable>{{"feedback", "user_id"}, {"mcp_keys", "user_id"}})};
   User mine;
   User other;
   UnixMs now = 1'700'000'000'000;
@@ -32,9 +31,6 @@ struct Fixture {
   User create(const std::string& email) {
     PgLease lease{*pgTestPool()};
     pqxx::work txn{*lease};
-    txn.exec_params("DELETE FROM trees WHERE owner_id IN (SELECT id FROM users WHERE email=$1)", email);
-    txn.exec_params("DELETE FROM sync_replicas WHERE account IN (SELECT id FROM users WHERE email=$1)", email);
-    txn.exec_params("DELETE FROM node_progress WHERE user_id IN (SELECT id::text FROM users WHERE email=$1)", email);
     txn.exec_params("DELETE FROM feedback WHERE user_id IN (SELECT id FROM users WHERE email=$1)", email);
     txn.exec_params("DELETE FROM users WHERE email=$1", email);
     txn.commit();
@@ -43,12 +39,7 @@ struct Fixture {
   ~Fixture() {
     PgLease lease{*pgTestPool()};
     pqxx::work txn{*lease};
-    txn.exec("DELETE FROM trees WHERE owner_id IN (SELECT id FROM users WHERE email LIKE 'pg-apple-%')");
-    txn.exec("DELETE FROM sync_replicas WHERE account IN (SELECT id FROM users WHERE email LIKE 'pg-apple-%')");
-    txn.exec("DELETE FROM node_progress WHERE user_id IN (SELECT id::text FROM users WHERE email LIKE 'pg-apple-%')");
     txn.exec("DELETE FROM feedback WHERE user_id IN (SELECT id FROM users WHERE email LIKE 'pg-apple-%')");
-    txn.exec("DELETE FROM org_members WHERE user_id IN (SELECT id FROM users WHERE email LIKE 'pg-apple-%')");
-    txn.exec("DELETE FROM orgs WHERE id='00000000-0000-4000-8000-0000000000a9'");
     txn.exec("DELETE FROM users WHERE email LIKE 'pg-apple-%'");
     txn.exec("DELETE FROM magic_links WHERE token_hash LIKE 'pg-apple-%'");
     txn.exec("DELETE FROM apple_tickets WHERE token_hash LIKE 'pg-apple-%'");
@@ -168,7 +159,7 @@ TEST(pg_apple_distinct_tickets_cannot_bind_one_subject_to_different_accounts_con
   CHECK_EQ(f.repo.listSessions(f.mine.id).size() + f.repo.listSessions(f.other.id).size(), std::size_t{1});
 }
 
-TEST(pg_apple_takeover_deletes_empty_account_and_returns_only_its_revoked_sessions) {
+TEST(pg_apple_takeover_deletes_an_empty_account_and_ends_its_sessions_alone) {
   if (!std::getenv("WM_PG_TEST")) SKIP("needs WM_PG_TEST");
   Fixture f;
   CHECK(f.repo.tryBindIdentity(f.identity, f.other.id));
@@ -178,7 +169,6 @@ TEST(pg_apple_takeover_deletes_empty_account_and_returns_only_its_revoked_sessio
   changed.email = Email{"changed@example.com"}; changed.relayEmail = false;
   const auto revoked = f.repo.takeOverIdentity(changed, f.other.id, f.mine.id, f.now);
   REQUIRE(std::holds_alternative<AuthRepository::Folded>(revoked));
-  CHECK_EQ(std::get<AuthRepository::Folded>(revoked).revokedSessions, (std::vector<std::string>{"pg-apple-old"}));
   CHECK(!f.repo.findUserById(f.other.id));
   CHECK(!f.repo.findSession("pg-apple-old"));
   CHECK(f.repo.findSession("pg-apple-mine"));
@@ -189,17 +179,16 @@ TEST(pg_apple_takeover_deletes_empty_account_and_returns_only_its_revoked_sessio
   CHECK(methods[0].relay);
 }
 
-TEST(pg_apple_takeover_rechecks_product_and_replica_footprints_and_never_deletes_data) {
+TEST(pg_apple_takeover_rechecks_every_footprint_and_never_deletes_data) {
   if (!std::getenv("WM_PG_TEST")) SKIP("needs WM_PG_TEST");
-  for (const int state : {0, 1, 2}) {
+  for (const int state : {0, 1}) {
     Fixture f;
     CHECK(f.repo.tryBindIdentity(f.identity, f.other.id));
     f.repo.insertSession("pg-apple-old", f.other.id, sessionExpiry(f.now), "", f.now);
     {
       PgLease lease{*pgTestPool()}; pqxx::work txn{*lease};
-      if (state == 0) txn.exec_params("INSERT INTO trees(id,owner_id) VALUES('pg-apple-tree',$1::uuid)", f.other.id.str());
-      if (state == 1) txn.exec_params("INSERT INTO journal_page(user_id,day,body) VALUES($1::uuid,'2026-01-01','page')", f.other.id.str());
-      if (state == 2) txn.exec_params("INSERT INTO sync_replicas(replica,account,last_seen) VALUES('pg-apple-replica',$1::uuid,1)", f.other.id.str());
+      if (state == 0) txn.exec_params("INSERT INTO feedback(user_id,message) VALUES($1::uuid,'Feedback')", f.other.id.str());
+      if (state == 1) txn.exec_params("INSERT INTO mcp_keys(token_hash,user_id,created_ms) VALUES('pg-apple-key',$1::uuid,1)", f.other.id.str());
       txn.commit();
     }
     CHECK(std::holds_alternative<AuthRepository::FoldRefused>(
@@ -331,9 +320,9 @@ TEST(pg_apple_create_never_reuses_an_account_that_appeared_at_the_ticket_email) 
 }
 
 namespace {
-void preservesFootprint(const std::string& table, const std::string& insert, bool textOwner = false) {
+void preservesFootprint(const std::string& table, const std::string& insert) {
   Fixture f;
-  auto footprint = std::make_shared<PgAccountFootprint>(pgTestPool(), std::vector<OwnedTable>{{table,"user_id",textOwner}});
+  auto footprint = std::make_shared<PgAccountFootprint>(pgTestPool(), std::vector<OwnedTable>{{table,"user_id"}});
   PgAuthRepository repo{pgTestPool(), footprint};
   CHECK(repo.tryBindIdentity(f.identity, f.other.id));
   repo.insertSession("pg-apple-old", f.other.id, sessionExpiry(f.now), "", f.now);
@@ -349,83 +338,13 @@ void preservesFootprint(const std::string& table, const std::string& insert, boo
   CHECK(repo.findSession("pg-apple-old"));
   CHECK_EQ(repo.findIdentity(Provider::apple, f.identity.subject), std::optional<UserId>{f.other.id});
   PgLease lease{*pgTestPool()}; pqxx::work txn{*lease};
-  CHECK_EQ(txn.exec_params("SELECT count(*) FROM " + table + " WHERE user_id=" + (textOwner ? "$1::text" : "$1::uuid"), f.other.id.str())[0][0].as<int>(), 1);
+  CHECK_EQ(txn.exec_params("SELECT count(*) FROM " + table + " WHERE user_id=$1::uuid", f.other.id.str())[0][0].as<int>(), 1);
 }
-}
-
-TEST(pg_apple_takeover_preserves_node_progress_alone) {
-  if (!std::getenv("WM_PG_TEST")) SKIP("needs WM_PG_TEST");
-  preservesFootprint("node_progress", R"(INSERT INTO node_progress(tree_id,user_id,node_id,status) VALUES('t_9e407a96b5330ebe',$1,'public-node','complete'))", true);
 }
 
 TEST(pg_apple_takeover_preserves_feedback_alone) {
   if (!std::getenv("WM_PG_TEST")) SKIP("needs WM_PG_TEST");
   preservesFootprint("feedback", R"(INSERT INTO feedback(user_id,message) VALUES($1::uuid,'Feedback'))");
-}
-
-TEST(pg_apple_takeover_preserves_org_members_alone) {
-  if (!std::getenv("WM_PG_TEST")) SKIP("needs WM_PG_TEST");
-  preservesFootprint("org_members", R"(WITH org AS (INSERT INTO orgs(id,name,slug) VALUES('00000000-0000-4000-8000-0000000000a9','Org','pg-apple-org') RETURNING id) INSERT INTO org_members(org_id,user_id,role) SELECT id,$1::uuid,'member' FROM org)");
-}
-
-TEST(pg_apple_takeover_preserves_reminder_subscription_alone) {
-  if (!std::getenv("WM_PG_TEST")) SKIP("needs WM_PG_TEST");
-  preservesFootprint("reminder_subscription", R"(INSERT INTO reminder_subscription(user_id,enabled) VALUES($1::uuid,true))");
-}
-
-TEST(pg_apple_takeover_preserves_reminder_week_alone) {
-  if (!std::getenv("WM_PG_TEST")) SKIP("needs WM_PG_TEST");
-  preservesFootprint("reminder_week", R"(INSERT INTO reminder_week(user_id,slot_date,decision,reason) VALUES($1::uuid,'2026-01-01','sent','ok'))");
-}
-
-TEST(pg_apple_takeover_preserves_journal_page_revision_alone) {
-  if (!std::getenv("WM_PG_TEST")) SKIP("needs WM_PG_TEST");
-  preservesFootprint("journal_page_revision", R"(INSERT INTO journal_page_revision(user_id,day,body) VALUES($1::uuid,'2026-01-01','History'))");
-}
-
-TEST(pg_apple_takeover_preserves_journal_nudge_alone) {
-  if (!std::getenv("WM_PG_TEST")) SKIP("needs WM_PG_TEST");
-  preservesFootprint("journal_nudge", R"(INSERT INTO journal_nudge(user_id,enabled) VALUES($1::uuid,true))");
-}
-
-TEST(pg_apple_takeover_preserves_journal_nudge_day_alone) {
-  if (!std::getenv("WM_PG_TEST")) SKIP("needs WM_PG_TEST");
-  preservesFootprint("journal_nudge_day", R"(INSERT INTO journal_nudge_day(user_id,slot_day,decision,reason) VALUES($1::uuid,'2026-01-01','sent','ok'))");
-}
-
-TEST(pg_apple_takeover_preserves_journal_span_alone) {
-  if (!std::getenv("WM_PG_TEST")) SKIP("needs WM_PG_TEST");
-  preservesFootprint("journal_span", R"(INSERT INTO journal_span(user_id,span_id,day,ord,lo,hi,text,text_sha256,vector,embed_version) VALUES($1::uuid,1,'2026-01-01',0,0,1,'x','\x01','\x01','v1'))");
-}
-
-TEST(pg_apple_takeover_preserves_journal_echo_alone) {
-  if (!std::getenv("WM_PG_TEST")) SKIP("needs WM_PG_TEST");
-  preservesFootprint("journal_echo", R"(INSERT INTO journal_echo(user_id,trigger_day,trigger_span_id,match_day,match_span_id) VALUES($1::uuid,'2026-01-02',1,'2026-01-01',2))");
-}
-
-TEST(pg_apple_takeover_preserves_journal_echo_dismissal_alone) {
-  if (!std::getenv("WM_PG_TEST")) SKIP("needs WM_PG_TEST");
-  preservesFootprint("journal_echo_dismissal", R"(INSERT INTO journal_echo_dismissal(user_id,trigger_hash,match_hash) VALUES($1::uuid,'\x01','\x02'))");
-}
-
-TEST(pg_apple_takeover_preserves_journal_echo_signal_alone) {
-  if (!std::getenv("WM_PG_TEST")) SKIP("needs WM_PG_TEST");
-  preservesFootprint("journal_echo_signal", R"(INSERT INTO journal_echo_signal(user_id,trigger_day,trigger_span_id,match_day,match_span_id,kind) VALUES($1::uuid,'2026-01-02',1,'2026-01-01',2,'useful'))");
-}
-
-TEST(pg_apple_takeover_preserves_journal_echo_offer_dismissal_alone) {
-  if (!std::getenv("WM_PG_TEST")) SKIP("needs WM_PG_TEST");
-  preservesFootprint("journal_echo_offer_dismissal", R"(INSERT INTO journal_echo_offer_dismissal(user_id,day) VALUES($1::uuid,'2026-01-01'))");
-}
-
-TEST(pg_apple_takeover_preserves_journal_page_curation_alone) {
-  if (!std::getenv("WM_PG_TEST")) SKIP("needs WM_PG_TEST");
-  preservesFootprint("journal_page_curation", R"(INSERT INTO journal_page_curation(user_id,day,status) VALUES($1::uuid,'2026-01-01','ok'))");
-}
-
-TEST(pg_apple_takeover_preserves_gym_preferences_alone) {
-  if (!std::getenv("WM_PG_TEST")) SKIP("needs WM_PG_TEST");
-  preservesFootprint("gym_preferences", R"(INSERT INTO gym_preferences(user_id,units) VALUES($1::uuid,'lb'))");
 }
 
 TEST(pg_apple_takeover_preserves_oauth_codes_alone) {
@@ -438,7 +357,7 @@ TEST(pg_apple_takeover_preserves_oauth_tokens_alone) {
   preservesFootprint("oauth_tokens", R"(INSERT INTO oauth_tokens(token_hash,refresh_hash,client_id,user_id,resource,expires_ms,refresh_expires_ms) VALUES('pg-apple-access','pg-apple-refresh','client',$1::uuid,'resource',1,2))");
 }
 
-TEST(pg_apple_takeover_waits_for_a_first_progress_write_then_rechecks_the_committed_footprint) {
+TEST(pg_apple_takeover_waits_for_a_first_write_then_rechecks_the_committed_footprint) {
   if (!std::getenv("WM_PG_TEST")) SKIP("needs WM_PG_TEST");
   Fixture f;
   CHECK(f.repo.tryBindIdentity(f.identity, f.other.id));
@@ -446,7 +365,7 @@ TEST(pg_apple_takeover_waits_for_a_first_progress_write_then_rechecks_the_commit
   {
     PgLease lease{*pgTestPool()}; pqxx::work txn{*lease};
     txn.exec_params("SELECT id FROM users WHERE id=$1::uuid FOR KEY SHARE", f.other.id.str());
-    txn.exec_params("INSERT INTO node_progress(tree_id,user_id,node_id,status) VALUES('public-tree',$1,'node','complete')", f.other.id.str());
+    txn.exec_params("INSERT INTO feedback(user_id,message) VALUES($1::uuid,'Feedback')", f.other.id.str());
     takeover = std::async(std::launch::async, [&] {
       return f.repo.takeOverIdentity(f.identity, f.other.id, f.mine.id, f.now);
     });

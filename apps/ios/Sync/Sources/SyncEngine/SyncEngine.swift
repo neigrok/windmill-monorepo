@@ -79,8 +79,6 @@ public final class SyncEngine: Replica {
     let core = EngineCore(config: config, bindings: bindings, store: store, tokens: tokens, clock: clock, random: random,
                           identities: identities, connectivity: connectivity, telemetry: telemetry, writerObserver: writerObserver)
     if let tap { core.publisher.tap(tap) }
-    // A record the store's open could not decode was left as it stands; only how many is reported, never what.
-    if store.unreadAtOpen > 0 { telemetry.failure("storage_read", kind: "decode", properties: ["reads_failed": String(store.unreadAtOpen)]) }
     try core.launch(forkGuard: forkGuard)
 
     self.core = core
@@ -109,17 +107,12 @@ public final class SyncEngine: Replica {
   }
 
   // Engine start's network half (design §5.1): the hello, whose sample sets the offset, whose `minSchema` may require an
-  // upgrade, and which names the store's composition or stops the store (§2.4 Product rails); a pending sign-in resumes
-  // with it, completing when no decision is due any more; one a decision or a stop holds stays pending for
-  // `resumeSignIn()`. Then every subscribed scope is wanted, and the loops start, once. In step mode (`drivesLoops` false)
-  // the loops stay for the caller to step.
+  // upgrade, and which names the store's registry or stops the store (§2.4 One registry a product); a signed-out store
+  // says it with no session. Then every subscribed scope is wanted, and the loops start, once. In step mode (`drivesLoops`
+  // false) the loops stay for the caller to step.
   public func start() async {
     loops.withLock { $0.startRan = true }
-    if let pending = try? core.storageRead({ try $0.deviceMeta()?.meta.pendingSignIn }) {
-      _ = try? await continueSignIn(as: pending)
-    } else {
-      _ = try? await hello(token: core.seatToken())
-    }
+    _ = try? await hello(token: core.seatToken())
     core.pullWants.all()
     guard core.config.drivesLoops else { return }
     let (sender, releaser, puller, live, sweeper, prober) = (sender, releaser, puller, live, sweeper, prober)
@@ -314,9 +307,9 @@ public final class SyncEngine: Replica {
     try core.storageRead { try $0.activeReplica() }
   }
 
-  // The composition this engine syncs, its store, and the session tokens it keeps beside it.
+  // The registry this engine syncs, its store, and the phone's session tokens.
   public var registry: Registry { core.registry }
-  // The products of the composition this replica serves (`EngineConfig.products(of:)`); every product of it decodes.
+  // The products of the registry this replica serves (`EngineConfig.products(of:)`); every product of it decodes.
   public var servedProducts: [String] { core.config.products(of: core.registry) }
   public var store: Store { core.store }
   public var tokens: any TokenStore { core.tokens }
@@ -340,8 +333,8 @@ public final class SyncEngine: Replica {
     }
   }
 
-  // Why a hello stopped the store, until one names its composition (§2.4 Product rails), read off the main actor.
-  public var compositionStop: HelloStop? { core.compositionStop }
+  // Why a hello stopped the store, until one names its registry (§2.4 One registry a product), read off the main actor.
+  public var registryStop: HelloStop? { core.registryStop }
 
   // MARK: Observing (UI modules)
 
@@ -459,13 +452,16 @@ public final class SyncEngine: Replica {
 
   // MARK: The step-mode harness
 
+  // Opens the store as a hello that named its registry does (§2.4 One registry a product).
+  package func releaseStore() { core.releaseStore() }
+
   // One store Action as this instance, its changes and events published as the engine's own.
   package func write<Value>(_ action: (Store, inout Instance) throws -> Written<Value>) throws -> Value {
     try core.write(action)
   }
 
   // What `notices(product)` and `undoOffers` show, read from the store now rather than through the main-actor views.
-  package func currentNotices(_ product: String) throws -> [Notice] {
+  public func currentNotices(_ product: String) throws -> [Notice] {
     try core.storageRead { try ViewHub.loadNotices($0, of: product) }.notices
   }
 
@@ -522,7 +518,7 @@ final class EngineCore: Sendable {
   let seatTransitions = Mutex(0)
   let actor = Mutex(EngineCore.provisionalActor)
   let upgrade = Atomic(false)
-  let composition: Mutex<CompositionHold>
+  let registryHold = Mutex(RegistryHold())
   // The server answered none of the engine's last requests, as the status says (`SyncStatus.unreachable`).
   let unreachable = Atomic(false)
   let foreground = Atomic(true)
@@ -560,7 +556,6 @@ final class EngineCore: Sendable {
     self.telemetry = telemetry
     diagnostics = TransportDiagnostics(telemetry)
     slices = Mutex(WriterSlices(config.slicing))
-    composition = Mutex(CompositionHold(registry: store.registry))
     publisher.tap { event in
       switch event {
       case .digestMismatch(let kind, _):
@@ -575,7 +570,7 @@ final class EngineCore: Sendable {
                                                      "skip_reason": reason.rawValue])
       case .adoptionGaveUp(let targets):
         telemetry.event("sync_inverse", properties: ["outcome": "adopted", "given_up": String(targets)])
-      case .ended, .activeReplicaChanged, .compositionCleared: break
+      case .ended, .activeReplicaChanged, .registryCleared: break
       }
     }
   }
@@ -853,7 +848,7 @@ final class EngineCore: Sendable {
     try write { store, _ in try store.reconcile(subscriptions()) }
   }
 
-  // §7.9 the active replica's own subscription set: the products its build carries for its surface, the trees its
+  // §7.9 the active replica's own subscription set: the products of its registry for its surface, the trees its
   // governing records hold alive, and the scopes opened by hand. A transaction reads it against the replica as it then
   // stands.
   func subscriptions() -> SubscriptionSet {

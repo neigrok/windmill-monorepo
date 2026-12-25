@@ -3,29 +3,31 @@ import assert from 'node:assert/strict';
 
 import { provideReplicas, renderHook, settle } from '../../gym/harness.mjs';
 import { BrowserSyncEngine } from '../../../../src/platform/sync/engine.js';
-import { savePage } from '../../../../src/products/journal/pages.js';
+import { emptyPage, savePage } from '../../../../src/products/journal/pages.js';
+import { PageDocument } from '../../../../src/products/journal/domain/page.js';
+import { registry } from '../../../../src/products/journal/registry.js';
 import { MeaningModel, useSearch } from '../../../../src/products/journal/search/useSearch.js';
 import { environment, heldReplicas } from '../../../platform/sync/fakes.js';
-import { journalRegistry, journalProduct } from '../../../platform/sync/oracle-adapters/journal.js';
+import { JournalProduct } from '../../../../../packages/api-contract/sync/reference/journal/product.js';
 import { ServerState } from '../../../../../packages/api-contract/sync/reference/server/state.js';
 import { hello, pull } from '../../../../../packages/api-contract/sync/reference/server/pull.js';
 import { push } from '../../../../../packages/api-contract/sync/reference/server/push.js';
 
 const day = '2026-09-27';
-const page = (body) => ({ day, body, mood: null, energy: null, source: 'typed' });
+const page = (body) => ({ ...emptyPage(day), document: new PageDocument({ body }) });
 
 // A signed-out browser whose journal is a real engine's, opened as the shell opens it, with a server behind it.
 async function journalSeat(t) {
   const env = environment();
   env.timers.time = Date.parse(`${day}T12:00:00Z`);
   let state = ServerState.empty({ epoch: 'ep-1', accounts: { A: {} } });
-  env.options.registry = journalRegistry;
+  env.options.registry = registry;
   env.transport.request = async (endpoint, request) => {
     const at = env.timers.time;
     let response;
-    if (endpoint === 'hello') response = hello({ state, registry: journalRegistry, account: env.transport.account, serverTime: at });
+    if (endpoint === 'hello') response = hello({ state, registry, account: env.transport.account, serverTime: at });
     else {
-      const result = (endpoint === 'push' ? push : pull)({ state, registry: journalRegistry, product: journalProduct,
+      const result = (endpoint === 'push' ? push : pull)({ state, registry, product: new JournalProduct(),
         account: env.transport.account, request, serverNow: at });
       state = result.state; response = result.response;
     }

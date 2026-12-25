@@ -12,7 +12,7 @@ import Testing
 struct ProtectedStorageTests {
   @Test func theForkGuardsCopyIsAFileExcludedFromBackup() throws {
     try withDirectory { directory in
-      let storage = try ProtectedStorage(directory: directory.appending(path: "WindmillSync"))
+      let storage = try ProtectedStorage(directory: directory.appending(path: "roadmap"))
       let copy = storage.forkGuard
 
       #expect(copy.load() == nil)
@@ -22,7 +22,7 @@ struct ProtectedStorageTests {
       #expect(copy.load() == "fg_second")
       #expect(try isExcluded(copy.file))
       #expect(try FileManager.default.contentsOfDirectory(atPath: storage.directory.path) == ["fork-guard"])
-      #expect(storage.databasePath == directory.appending(path: "WindmillSync/sync.sqlite").path)
+      #expect(storage.databasePath == directory.appending(path: "roadmap/sync.sqlite").path)
     }
   }
 

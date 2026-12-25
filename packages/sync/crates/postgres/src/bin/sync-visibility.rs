@@ -6,7 +6,7 @@ use sync_postgres::errors::{CommandError, ToolError};
 use sync_postgres::tools::database::ToolDatabase;
 use sync_postgres::tools::rebuild_visibility::{RebuildVisibility, RebuiltVisibility};
 
-const USAGE: &str = "usage: DATABASE_URL=<url> sync-visibility rebuild --composition <directory>";
+const USAGE: &str = "usage: DATABASE_URL=<url> sync-visibility rebuild --registry <file>";
 
 fn main() -> ExitCode {
     match run() {
@@ -21,13 +21,13 @@ fn main() -> ExitCode {
 fn run() -> Result<(), CommandError> {
     let arguments: Vec<String> = env::args().skip(1).collect();
     let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
-    let ["rebuild", "--composition", composition] = arguments.as_slice() else {
+    let ["rebuild", "--registry", registry] = arguments.as_slice() else {
         return Err(CommandError::Usage(USAGE));
     };
     let database = ToolDatabase::new()?;
 
     ToolDatabase::block_on(async {
-        let store = database.store(Path::new(composition))?;
+        let store = database.store(Path::new(registry))?;
         let rebuild = RebuildVisibility::new(&store).await?;
         let mut rebuilt = RebuiltVisibility::new();
         let ran = rebuild.run(&mut rebuilt).await;

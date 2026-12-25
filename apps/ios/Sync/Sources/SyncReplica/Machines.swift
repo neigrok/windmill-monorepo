@@ -64,7 +64,7 @@ public enum IntentEvent: String, Sendable, Hashable, CaseIterable {
   case targetMerged = "target-merged"
   case ok, recover, refuse
   case transport, reidentify
-  case skewReturn = "skew-return"
+  case `return`
   case rewind, resolve, epoch, discard
   // §7.3 Undo of an act: an inverse slot materialized with nothing left to restore ends unnumbered.
   case vacate
@@ -100,7 +100,7 @@ public enum Machines {
     ([.sent], .refuse, [.ended(.refused)]),
     ([.sent], .transport, [.state(.sent)]),
     ([.sent], .reidentify, [.state(.ready)]),
-    ([.sent], .skewReturn, [.state(.ready)]),
+    ([.sent], .return, [.state(.ready)]),
     ([.sent], .rewind, [.state(.ready)]),
     ([.ready], .vacate, [.ended(.resolved)]),
     ([.acked], .resolve, [.ended(.resolved)]),

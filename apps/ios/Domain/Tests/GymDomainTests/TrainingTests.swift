@@ -14,7 +14,7 @@ struct TrainingTests {
   static let exerciseID = ID<Exercise>(RecordID("custom01"))
 
   static func phone(holdRemovals: Bool = true) -> Harness {
-    Harness(holdRemovals: holdRemovals, registry: SyncSchema.registry, start: Instant(ms: now), rules: GymServerRules())
+    Harness(holdRemovals: holdRemovals, registry: Gym.registry, start: Instant(ms: now), rules: GymServerRules())
   }
 
   static func exercise(_ h: Harness) throws {
@@ -649,13 +649,13 @@ struct TrainingTests {
   @Test func entitiesAgreeWithRegistryAndSerialNeverEntersClientWrites() throws {
     let sample = TrainingSet(id: ID(RecordID("set00001")), sessionId: Self.sessionID, exerciseId: Self.exerciseID,
                              weightKg: 80, reps: 5, completedAt: Instant(ms: Self.now), setNumber: 9)
-    try RegistryCheck.entity(TrainingSet.self, sample: sample, book: GymRules.book, registry: SyncSchema.registry)
+    try RegistryCheck.entity(TrainingSet.self, sample: sample, book: GymRules.book, registry: Gym.registry)
     #expect(sample.fields["setNumber"] == nil)
-    try RegistryCheck.entity(Session.self, registry: SyncSchema.registry)
-    try RegistryCheck.command(StartSessionCommand.self, book: GymRules.book, registry: SyncSchema.registry)
-    try RegistryCheck.command(FinishSessionCommand.self, book: GymRules.book, registry: SyncSchema.registry)
-    try RegistryCheck.command(ImportSessionCommand.self, book: GymRules.book, registry: SyncSchema.registry)
-    try RegistryCheck.command(CorrectSessionCommand.self, book: GymRules.book, registry: SyncSchema.registry)
+    try RegistryCheck.entity(Session.self, registry: Gym.registry)
+    try RegistryCheck.command(StartSessionCommand.self, book: GymRules.book, registry: Gym.registry)
+    try RegistryCheck.command(FinishSessionCommand.self, book: GymRules.book, registry: Gym.registry)
+    try RegistryCheck.command(ImportSessionCommand.self, book: GymRules.book, registry: Gym.registry)
+    try RegistryCheck.command(CorrectSessionCommand.self, book: GymRules.book, registry: Gym.registry)
   }
 
   @Test(arguments: try Contract.vectors("gym/domain/training-actions.json"))

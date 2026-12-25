@@ -22,7 +22,9 @@ export async function postDecision(decision) {
   throw await errorFrom(response);
 }
 
-// GET /v1/oauth/grants → one row per client: { clientId, name, grantedMs, lastUsedMs, scope }.
+// GET /v1/oauth/grants → one row per client: { clientId, name, grantedMs, lastUsedMs, scope, products }. `products` are the
+// ids of those whose MCP server its tokens serve now: both for a client that signed in to both under one id, none for one
+// whose sign-in ran out.
 export async function listGrants() {
   const response = await get('/v1/oauth/grants');
   if (response.ok) return (await response.json()).grants ?? [];

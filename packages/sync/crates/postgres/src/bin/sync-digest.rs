@@ -7,7 +7,7 @@ use sync_postgres::tools::audit_digests::DigestAudit;
 use sync_postgres::tools::database::ToolDatabase;
 use sync_server::ports::store::Store;
 
-const USAGE: &str = "usage: DATABASE_URL=<url> sync-digest audit --composition <directory>";
+const USAGE: &str = "usage: DATABASE_URL=<url> sync-digest audit --registry <file>";
 
 fn main() -> ExitCode {
     match run() {
@@ -22,13 +22,13 @@ fn main() -> ExitCode {
 fn run() -> Result<(), CommandError> {
     let arguments: Vec<String> = env::args().skip(1).collect();
     let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
-    let ["audit", "--composition", composition] = arguments.as_slice() else {
+    let ["audit", "--registry", registry] = arguments.as_slice() else {
         return Err(CommandError::Usage(USAGE));
     };
     let database = ToolDatabase::new()?;
 
     ToolDatabase::block_on(async {
-        let store = database.store(Path::new(composition))?;
+        let store = database.store(Path::new(registry))?;
         let read = store.read().await.map_err(ToolError::Store)?;
         let mut audit = DigestAudit::new(read);
         let walked = loop {

@@ -3,13 +3,15 @@ import XCTest
 @MainActor final class GymIntegrationFlowTests: XCTestCase {
   override func setUp() { continueAfterFailure = false }
   var server: String? { ProcessInfo.processInfo.environment["WM_GYM_E2E_SERVER"] }
+  // The accounts tools/gym-e2e/drive_stack.py minted, one a case, each with the file its launch signs in from (`session`) and the key
+  // the case reads the server with (`key`).
   var identities: [String: [String: String]] {
     guard let file = ProcessInfo.processInfo.environment["WM_GYM_E2E_IDENTITIES"],
           let data = try? Data(contentsOf: URL(fileURLWithPath: file)),
           let values = try? JSONSerialization.jsonObject(with: data) as? [String: [String: String]] else { return [:] }
     return values
   }
-  func launch(anonymous: Bool = false, appearance: String? = nil, conflict: Bool = false) -> XCUIApplication {
+  func launch(as account: String = "signed", anonymous: Bool = false, appearance: String? = nil, conflict: Bool = false) -> XCUIApplication {
     let app = XCUIApplication()
     app.launchArguments = ["-scenario", anonymous ? "gym-e2e-anonymous" : "gym-e2e"]
     if conflict, server == nil { app.launchArguments[1] = "gym-e2e-conflict" }
@@ -17,7 +19,7 @@ import XCTest
     if let server {
       app.launchArguments += ["-server", server, "-telemetry"]
       if let dsn = ProcessInfo.processInfo.environment["WM_GYM_E2E_SENTRY"] { app.launchArguments += ["-sentry-dsn", dsn] }
-      if !anonymous { app.launchArguments += ["-code-file", ProcessInfo.processInfo.environment["WM_GYM_E2E_SESSION"]!] }
+      if !anonymous { app.launchArguments += ["-code-file", identities[account]!["session"]!] }
     } else { app.launchArguments += ["-model-server", "-server", "http://127.0.0.1:1"] }
     app.launch()
     XCTAssertTrue(app.tabBars.buttons["Routines"].waitForExistence(timeout: 20)); app.tabBars.buttons["Routines"].tap()
@@ -34,53 +36,54 @@ import XCTest
     field.typeText(text)
   }
 
-  func gymRequest(_ path: String, identity: [String: String]) throws -> URLRequest {
-    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-      .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-    let data = try Data(contentsOf: root.appendingPathComponent("packages/api-contract/sync/gym.registry.json"))
-    let registry = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-    let schema = try XCTUnwrap(registry["version"] as? Int)
-    var request = URLRequest(url: try XCTUnwrap(URL(string: try XCTUnwrap(server) + "/v1/gym/" + path)))
-    request.setValue("Bearer " + (try XCTUnwrap(identity["token"])), forHTTPHeaderField: "Authorization")
-    request.setValue(String(schema), forHTTPHeaderField: "Sync-Schema")
-    return request
+  // What the server holds for an account, read as an agent of its reads it: the answer of one of gym's tools.
+  func read(_ tool: String, _ arguments: [String: String] = [:], as identity: [String: String]) async throws -> [String: Any] {
+    func post(_ method: String, _ params: [String: Any], session: String? = nil) async throws -> (HTTPURLResponse, Data) {
+      var request = URLRequest(url: try XCTUnwrap(URL(string: try XCTUnwrap(server) + "/gym/mcp")), timeoutInterval: 5)
+      request.httpMethod = "POST"
+      request.setValue("Bearer " + (try XCTUnwrap(identity["key"])), forHTTPHeaderField: "Authorization")
+      request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+      request.setValue(session, forHTTPHeaderField: "Mcp-Session-Id")
+      request.httpBody = try JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": 1, "method": method, "params": params])
+      let (data, response) = try await URLSession.shared.data(for: request)
+      return (try XCTUnwrap(response as? HTTPURLResponse), data)
+    }
+    let (opened, _) = try await post("initialize", ["protocolVersion": "2025-06-18", "capabilities": [String: String](),
+                                                    "clientInfo": ["name": "GymIntegrationFlowTests", "version": "1"]])
+    let session = try XCTUnwrap(opened.value(forHTTPHeaderField: "Mcp-Session-Id"))
+    let (_, data) = try await post("tools/call", ["name": tool, "arguments": arguments], session: session)
+    let answer = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    return try XCTUnwrap((answer["result"] as? [String: Any])?["structuredContent"] as? [String: Any], "\(tool) was refused")
   }
 
   func testFiniteLoadsKeepTheirValueOnThePadAndSyncBeyondTheOldLimitIncludingZero() async throws {
-    guard server != nil, let file = ProcessInfo.processInfo.environment["WM_GYM_LOAD_CASES"] else {
-      throw XCTSkip("requires the isolated schema10 load fixture")
-    }
-    let data = try Data(contentsOf: URL(fileURLWithPath: file))
+    let told = try stackVariables("WM_GYM_E2E_SERVER", "WM_GYM_LOAD_CASES", from: "tools/gym-e2e/drive_stack.py")
+    let data = try Data(contentsOf: URL(fileURLWithPath: told[1]))
     let cases = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
-    let identity = try XCTUnwrap(identities["signed"])
-    func get(_ path: String) async throws -> [String: Any] {
-      let (data, response) = try await URLSession.shared.data(for: gymRequest(path, identity: identity))
-      XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
-      return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-    }
+    let identity = try XCTUnwrap(identities["loads"])
     func shown(_ field: XCUIElement) throws -> Double {
       let value = try XCTUnwrap(field.value as? String)
       return try XCTUnwrap(Double(value.replacingOccurrences(of: ",", with: ".").replacingOccurrences(of: "−", with: "-")))
     }
     for item in cases {
       let load = try XCTUnwrap(item["weightKg"] as? Double), routine = try XCTUnwrap(item["routineId"] as? String)
-      let before = try await get("sessions")["sessions"] as? [[String: Any]] ?? []
+      let before = try await read("gym_list_sessions", as: identity)["sessions"] as? [[String: Any]] ?? []
       let earlier = Set(before.compactMap { $0["id"] as? String })
-      let app = launch()
+      let app = launch(as: "loads")
       let row = app.buttons["routine-" + routine]
       XCTAssertTrue(row.waitForExistence(timeout: 15)); row.tap()
       XCTAssertTrue(app.buttons["routine-start"].waitForExistence(timeout: 5)); app.buttons["routine-start"].tap()
       let field = app.textFields["workout-load"]
       XCTAssertTrue(field.waitForExistence(timeout: 10)); XCTAssertEqual(try shown(field), load)
       XCTAssertTrue(app.buttons["workout-log"].waitForExistence(timeout: 5)); app.buttons["workout-log"].tap()
-      XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "workout-set-")).firstMatch.waitForExistence(timeout: 5))
+      XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "workout-set-")).first.waitForExistence(timeout: 5))
       app.buttons["workout-finish"].tap()
       XCTAssertTrue(app.buttons["workout-done"].waitForExistence(timeout: 15)); app.buttons["workout-done"].tap()
       var confirmed = false
       for _ in 0..<80 {
-        let sessions = try await get("sessions")["sessions"] as? [[String: Any]] ?? []
+        let sessions = try await read("gym_list_sessions", as: identity)["sessions"] as? [[String: Any]] ?? []
         for session in sessions where session["finishedAt"] is NSNumber && !earlier.contains(session["id"] as? String ?? "") {
-          let detail = try await get("sessions/" + (try XCTUnwrap(session["id"] as? String)))
+          let detail = try await read("gym_get_session", ["sessionId": try XCTUnwrap(session["id"] as? String)], as: identity)
           let sets = detail["sets"] as? [[String: Any]] ?? []
           confirmed = sets.count == 1 && sets.first?["weightKg"] as? Double == load
           if confirmed { break }
@@ -88,19 +91,18 @@ import XCTest
         if confirmed { break }
         try await Task.sleep(for: .milliseconds(250))
       }
-      XCTAssertTrue(confirmed, "The installed app's exact finite load must reach the schema10 backend")
+      XCTAssertTrue(confirmed, "The load the phone trained must reach the server exactly")
       app.terminate()
     }
   }
   // A connected tool's proposal, made over MCP as the signed account, waits at the head of Routines; its row opens the
   // sheet, the toolbar's Apply lands once the log answers, and the server's routine carries the change.
   func testAConnectedToolsProposalAppliesFromItsRoutinesRow() async throws {
-    guard server != nil, let file = ProcessInfo.processInfo.environment["WM_GYM_E2E_PROPOSAL"] else {
-      throw XCTSkip("requires the isolated proposal fixture")
-    }
-    let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: file))) as? [String: Any])
+    let told = try stackVariables("WM_GYM_E2E_SERVER", "WM_GYM_E2E_PROPOSAL", from: "tools/gym-e2e/drive_stack.py")
+    let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: told[1]))) as? [String: Any])
     let routine = try XCTUnwrap(fixture["routineId"] as? String), load = try XCTUnwrap(fixture["proposedWeightKg"] as? Double)
-    let app = launch()
+    let identity = try XCTUnwrap(identities["proposal"])
+    let app = launch(as: "proposal")
     let row = app.buttons["routine-proposal"]
     XCTAssertTrue(row.waitForExistence(timeout: 30))
     XCTAssertTrue(row.label.contains("From "), row.label)
@@ -108,10 +110,8 @@ import XCTest
     let apply = app.buttons["coach-apply-proposal"]
     XCTAssertTrue(apply.waitForExistence(timeout: 10)); apply.tap()
     XCTAssertTrue(app.descendants(matching: .any)["coach-proposal-header"].waitForValue("Applied", timeout: 30))
-    let (data, response) = try await URLSession.shared.data(for: gymRequest("routines/" + routine, identity: try XCTUnwrap(identities["signed"])))
-    XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
-    let read = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-    let entries = try XCTUnwrap(((read["routine"] as? [String: Any]) ?? read)["entries"] as? [[String: Any]])
+    let routines = try await read("gym_list_routines", as: identity)["routines"] as? [[String: Any]] ?? []
+    let entries = try XCTUnwrap(routines.first { $0["id"] as? String == routine }?["entries"] as? [[String: Any]])
     let sets = try XCTUnwrap(entries.first?["sets"] as? [[String: Any]])
     XCTAssertEqual(sets.compactMap { $0["weightKg"] as? Double }, Array(repeating: load, count: sets.count))
     app.terminate()
@@ -119,19 +119,17 @@ import XCTest
   // A connected tool's removal, made over MCP, asks on its sheet in the name the tool's credential carries (02L.11P);
   // Cancel leaves it waiting, Remove routine removes the routine on the server, and its past workout stays in the log.
   func testAConnectedToolsRemovalAsksThenRemovesItsRoutine() async throws {
-    guard server != nil, let file = ProcessInfo.processInfo.environment["WM_GYM_E2E_REMOVAL"] else {
-      throw XCTSkip("requires the isolated removal fixture")
-    }
-    let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: file))) as? [String: String])
-    let routine = try XCTUnwrap(fixture["routineId"]), name = try XCTUnwrap(fixture["routineName"])
+    let told = try stackVariables("WM_GYM_E2E_SERVER", "WM_GYM_E2E_REMOVAL", from: "tools/gym-e2e/drive_stack.py")
+    let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: told[1]))) as? [String: String])
+    let name = try XCTUnwrap(fixture["routineName"])
     let workout = try XCTUnwrap(fixture["sessionId"]), agent = try XCTUnwrap(fixture["agent"])
-    let identity = try XCTUnwrap(identities["signed"])
-    let app = launch()
+    let identity = try XCTUnwrap(identities["removal"])
+    let app = launch(as: "removal")
     let rows = app.buttons.matching(identifier: "routine-proposal")
-    XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 30))
+    XCTAssertTrue(rows.first.waitForExistence(timeout: 30))
     XCTAssertEqual(rows.count, 1)
-    XCTAssertTrue(rows.firstMatch.label.hasPrefix("\(name) · a removal, From \(agent)"), rows.firstMatch.label)
-    rows.firstMatch.tap()
+    XCTAssertTrue(rows.first.label.hasPrefix("\(name) · a removal, From \(agent)"), rows.first.label)
+    rows.first.tap()
     let remove = app.buttons["coach-apply-proposal"], confirm = app.buttons["Remove routine"]
     XCTAssertTrue(remove.waitForExistence(timeout: 10)); remove.tap()
     XCTAssertTrue(confirm.waitForExistence(timeout: 5))
@@ -141,11 +139,9 @@ import XCTest
     remove.tap()
     XCTAssertTrue(confirm.waitForExistence(timeout: 5)); confirm.tap()
     XCTAssertTrue(app.descendants(matching: .any)["coach-proposal-header"].waitForValue("Removed", timeout: 30))
-    let (_, gone) = try await URLSession.shared.data(for: gymRequest("routines/" + routine, identity: identity))
-    XCTAssertEqual((gone as? HTTPURLResponse)?.statusCode, 404)
-    let (data, listed) = try await URLSession.shared.data(for: gymRequest("sessions", identity: identity))
-    XCTAssertEqual((listed as? HTTPURLResponse)?.statusCode, 200)
-    let sessions = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])["sessions"] as? [[String: Any]] ?? []
+    let routines = try await read("gym_list_routines", as: identity)["routines"] as? [[String: Any]]
+    XCTAssertEqual(routines?.count, 0)
+    let sessions = try await read("gym_list_sessions", as: identity)["sessions"] as? [[String: Any]] ?? []
     XCTAssertEqual(sessions.compactMap { $0["id"] as? String }, [workout])
     app.terminate()
   }
@@ -164,7 +160,7 @@ import XCTest
   func logAndFinish(_ app: XCUIApplication, close: Bool = true, count: Int = 4, logged: Int = 0, keep: Bool = false) {
     XCTAssertTrue(app.buttons["workout-log"].waitForExistence(timeout: 10))
     for _ in 0..<count { app.buttons["workout-log"].tap() }
-    let set = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "workout-set-")).firstMatch
+    let set = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "workout-set-")).first
     XCTAssertTrue(set.waitForExistence(timeout: 5)); set.tap()
     app.typeLoad("62.5", into: "workout-fix-load")
     app.buttons["workout-fix-save"].tap()
@@ -219,9 +215,9 @@ import XCTest
     app.buttons["gym-session-movement"].firstMatch.tap()
     XCTAssertTrue(app.descendants(matching: .any)["gym-movement-record"].waitForExistence(timeout: 5))
     back(app); back(app)
-    let session = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "gym-log-session-")).firstMatch
+    let session = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "gym-log-session-")).first
     XCTAssertTrue(session.waitForExistence(timeout: 10)); session.tap()
-    let first = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "gym-finished-set-")).firstMatch
+    let first = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "gym-finished-set-")).first
     XCTAssertTrue(first.waitForExistence(timeout: 10)); first.tap()
     XCTAssertTrue(app.buttons["gym-fix-save"].waitForExistence(timeout: 5))
     app.typeLoad("70", into: "gym-fix-load"); app.buttons["gym-fix-save"].tap()
@@ -245,7 +241,7 @@ import XCTest
     app.buttons["gym-weigh-in-save"].tap()
     app.tabBars.buttons["Routines"].tap()
     if !app.buttons["edit-routine"].exists {
-      let routine = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "routine-", "Integration A")).firstMatch
+      let routine = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "routine-", "Integration A")).first
       XCTAssertTrue(routine.waitForExistence(timeout: 5)); routine.tap()
     }
     XCTAssertTrue(app.buttons["edit-routine"].waitForExistence(timeout: 5)); app.buttons["edit-routine"].tap(); replace(app.textFields["routine-name"], "Integration B"); app.buttons["save-routine"].tap(); app.buttons["routine-close"].tap()
@@ -268,7 +264,7 @@ import XCTest
   // A past workout's discard asks first: Cancel leaves it in the log, and only the question's Discard takes it out.
   func discardAskingFirst(_ app: XCUIApplication) {
     app.tabBars.buttons["The log"].tap()
-    let session = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "gym-log-session-")).firstMatch
+    let session = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "gym-log-session-")).first
     XCTAssertTrue(session.waitForExistence(timeout: 10)); session.tap()
     let detail = app.descendants(matching: .any)["gym-session-detail"], question = app.alerts["Discard this workout?"]
     for answer in ["Cancel", "Discard"] {
@@ -290,7 +286,7 @@ import XCTest
     let accessory = app.buttons["gym-hidden-workout"]
     XCTAssertTrue(accessory.waitForExistence(timeout: 5))
     XCTAssertEqual(accessory.label, "Integration A, in progress")
-    let routine = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@", "routine-", "Integration A,")).firstMatch
+    let routine = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@", "routine-", "Integration A,")).first
     XCTAssertTrue(routine.waitForExistence(timeout: 5)); routine.tap()
     let close = app.buttons["routine-close"]
     XCTAssertTrue(close.waitForExistence(timeout: 5))
@@ -340,7 +336,7 @@ import XCTest
     XCTAssertTrue(app.buttons["routine-start"].waitForExistence(timeout: 5)); app.buttons["routine-start"].tap()
     logAndFinish(app, count: 2); back(app)
     app.tabBars.buttons["Routines"].tap()
-    let routine = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@", "routine-", "Training day,")).firstMatch
+    let routine = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@", "routine-", "Training day,")).first
     XCTAssertTrue(routine.waitForExistence(timeout: 5)); routine.tap()
     let start = app.buttons["routine-start"]
     XCTAssertTrue(start.waitForExistence(timeout: 5)); XCTAssertTrue(start.wait(for: \.isEnabled, toEqual: true, timeout: 10)); start.tap()
@@ -369,7 +365,7 @@ import XCTest
     XCTAssertTrue(app.alerts.buttons["Add"].waitForExistence(timeout: 15)); app.alerts.buttons["Add"].tap()
     let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "recovery-row-"))
     openLog(app)
-    let row = rows.firstMatch
+    let row = rows.first
     XCTAssertTrue(row.waitForExistence(timeout: 20))
     let recoveredID = String(row.identifier.dropFirst("recovery-row-".count))
     XCTAssertFalse(recoveredID.isEmpty); XCTAssertNotEqual(recoveredID, accountWorkout)
@@ -389,7 +385,7 @@ import XCTest
     let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in keep.isEnabled && keep.isHittable }, object: keep)
     XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 20), .completed); keep.tap()
     XCTAssertTrue(keep.waitForNonExistence(timeout: 10), "A queued Keep leaves the band")
-    let adding = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ AND label ENDSWITH %@", "Adding ", " to your log.")).firstMatch
+    let adding = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ AND label ENDSWITH %@", "Adding ", " to your log.")).first
     XCTAssertTrue(adding.waitForNonExistence(timeout: 30), "Inspect says the workout is on its way only until the log confirms it")
     back(app)
     XCTAssertTrue(restoredRow.waitForNonExistence(timeout: 30), "A kept workout's row leaves once the log confirms it")
@@ -445,7 +441,7 @@ import XCTest
     var setIDs = Set<String>()
     Task {
       do { setIDs = try await verifyConflictServerAsync(identity: identity, stage: stage, recoveryID: recoveryID) }
-      catch { XCTFail("Conflicting adoption REST verification failed: \(error)") }
+      catch { XCTFail("Conflicting adoption verification failed: \(error)") }
       confirmed.fulfill()
     }
     wait(for: [confirmed], timeout: 30)
@@ -453,19 +449,13 @@ import XCTest
   }
   func verifyConflictServerAsync(identity: [String: String], stage: String, recoveryID: String?) async throws -> Set<String> {
     let accountWorkout = try XCTUnwrap(identity["openSession"])
-    func get(_ path: String) async throws -> [String: Any] {
-      var request = try gymRequest(path, identity: identity); request.timeoutInterval = 5
-      let (data, response) = try await URLSession.shared.data(for: request)
-      XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
-      return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-    }
     let expectedSessions = recoveryID == nil ? 2 : 3
     for _ in 0..<100 {
-      let sessions = try await get("sessions")["sessions"] as? [[String: Any]] ?? []
+      let sessions = try await read("gym_list_sessions", as: identity)["sessions"] as? [[String: Any]] ?? []
       guard sessions.count == expectedSessions else { try await Task.sleep(for: .milliseconds(200)); continue }
       var details: [[String: Any]] = []
       for listed in sessions {
-        let id = try XCTUnwrap(listed["id"] as? String), detail = try await get("sessions/" + id)
+        let id = try XCTUnwrap(listed["id"] as? String), detail = try await read("gym_get_session", ["sessionId": id], as: identity)
         XCTAssertEqual((detail["session"] as? [String: Any])?["id"] as? String, id)
         details.append(detail)
       }
@@ -507,7 +497,7 @@ import XCTest
     if let recoveryID { XCTAssertTrue(sessions.contains { $0["id"] as? String == recoveryID }) }
     let data = try JSONSerialization.data(withJSONObject: ["stage": stage, "sessions": details], options: [.prettyPrinted, .sortedKeys])
     let evidence = XCTAttachment(data: data, uniformTypeIdentifier: "public.json")
-    evidence.name = (server == nil ? "conflict-model-" : "conflict-rest-") + stage; evidence.lifetime = .keepAlways; add(evidence)
+    evidence.name = (server == nil ? "conflict-model-" : "conflict-server-") + stage; evidence.lifetime = .keepAlways; add(evidence)
     return ids
   }
 
@@ -536,7 +526,7 @@ import XCTest
     let hidden = app.buttons["gym-hidden-workout"]
     XCTAssertTrue(hidden.waitForExistence(timeout: 10)); hidden.tap()
     XCTAssertTrue(app.buttons["workout-log"].waitForExistence(timeout: 10))
-    XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "workout-set-")).firstMatch.exists, "The hidden workout keeps its set")
+    XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "workout-set-")).first.exists, "The hidden workout keeps its set")
   }
 
   // Signed out, the receipt's Coach asks about the workout at once, and once, with no account.
@@ -564,7 +554,7 @@ import XCTest
     XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", "Check my last workout.")).count, 1)
   }
 
-  // The server's open workout holds a set at this load once the phone's push lands, read over REST.
+  // The server's open workout holds a set at this load once the phone's push lands.
   func waitForOpenWorkoutSet(weightKg: Double, kind: String) {
     let landed = expectation(description: "The server's open workout holds a set at \(weightKg) kg")
     Task {
@@ -576,14 +566,10 @@ import XCTest
   }
   func openWorkoutHoldsSet(weightKg: Double, kind: String) async throws {
     let identity = try XCTUnwrap(identities[kind])
-    func get(_ path: String) async throws -> [String: Any] {
-      let (data, _) = try await URLSession.shared.data(for: try gymRequest(path, identity: identity))
-      return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-    }
     for _ in 0..<100 {
-      let sessions = try await get("sessions")["sessions"] as? [[String: Any]] ?? []
+      let sessions = try await read("gym_list_sessions", as: identity)["sessions"] as? [[String: Any]] ?? []
       if let open = sessions.first(where: { !($0["finishedAt"] is NSNumber) }), let id = open["id"] as? String {
-        let sets = try await get("sessions/" + id)["sets"] as? [[String: Any]] ?? []
+        let sets = try await read("gym_get_session", ["sessionId": id], as: identity)["sets"] as? [[String: Any]] ?? []
         if sets.contains(where: { ($0["weightKg"] as? Double) == weightKg }) { return }
       }
       try await Task.sleep(for: .milliseconds(200))
@@ -591,7 +577,7 @@ import XCTest
     XCTFail("The server never held a set at \(weightKg) kg")
   }
   func verifyServer(_ kind: String, edited: Bool) {
-    let confirmed = expectation(description: "All UI changes confirmed through backend REST reads")
+    let confirmed = expectation(description: "All UI changes confirmed by what the server holds")
     Task {
       do { try await verifyServerAsync(kind, edited: edited) }
       catch { XCTFail("Backend verification failed: \(error)") }
@@ -601,17 +587,11 @@ import XCTest
   }
   func verifyServerAsync(_ kind: String, edited: Bool) async throws {
     let identity = try XCTUnwrap(identities[kind])
-    func get(_ path: String) async throws -> [String: Any] {
-      let request = try gymRequest(path, identity: identity)
-      let (data, response) = try await URLSession.shared.data(for: request)
-      XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
-      return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-    }
     for _ in 0..<100 {
-      let listing = try await get("sessions")
+      let listing = try await read("gym_list_sessions", as: identity)
       let sessions = listing["sessions"] as? [[String: Any]] ?? []
       if let session = sessions.first(where: { $0["finishedAt"] is NSNumber }), let id = session["id"] as? String {
-        let detail = try await get("sessions/" + id)
+        let detail = try await read("gym_get_session", ["sessionId": id], as: identity)
         let sets = detail["sets"] as? [[String: Any]] ?? []
         var confirmed = sets.count == 4 && sets.contains { ($0["weightKg"] as? Double) == (edited ? 70 : 62.5) }
         if edited {
@@ -620,7 +600,8 @@ import XCTest
           let targets = entries.first?["sets"] as? [[String: Any]] ?? []
           confirmed = confirmed && frozen["routine"] as? String == "Integration A" && targets.count == 4
           confirmed = confirmed && targets.allSatisfy { ($0["weightKg"] as? Double) == 60 && ($0["reps"] as? Int) == 8 }
-          let routines = try await get("routines"), weights = try await get("bodyweight"), notes = try await get("notes")
+          let routines = try await read("gym_list_routines", as: identity)
+          let weights = try await read("gym_list_bodyweight", as: identity), notes = try await read("gym_list_notes", as: identity)
           confirmed = confirmed && (routines["routines"] as? [[String: Any]] ?? []).contains { $0["name"] as? String == "Integration B" }
           confirmed = confirmed && (weights["entries"] as? [[String: Any]] ?? []).contains { ($0["weightKg"] as? Double) == 82.4 }
           confirmed = confirmed && (notes["notes"] as? [[String: Any]] ?? []).contains {

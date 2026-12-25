@@ -10,10 +10,10 @@ use sync_core::json::Json;
 use sync_postgres::store::PgStore;
 use sync_probe::binding::ProbeBinding;
 use sync_probe::commands::dispatch::{ProbeCommands, ProbeInverses};
-use sync_probe::elsewhere::ProbeElsewhere;
 use sync_probe::projection::ProbeProjection;
 use sync_probe::rules::ProbeRules;
 use sync_server::ports::call::{FixedIntent, InOrder};
+use sync_server::ports::product::NothingElsewhere;
 use sync_server::ports::publisher::Frame;
 use sync_server::runtimes::TokioRuntime;
 use tokio::sync::OwnedMutexGuard;
@@ -31,7 +31,7 @@ struct Caller {
             ProbeRules,
             ProbeCommands,
             ProbeInverses,
-            ProbeElsewhere,
+            NothingElsewhere,
             ProbeProjection,
             TokioRuntime,
         >,

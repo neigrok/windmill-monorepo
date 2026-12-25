@@ -431,10 +431,8 @@ export class SetVisibility {
 }
 
 // Where a subtree is planted: under the step `step` of the roadmap `tree`, as the device holds them, with its parent's
-// meta and the step's pointer. `taken` names what keeps a subtree from being planted there without reviving the step:
-// the roadmap gone from the list, the step not present, the step owning a subtree or opening a roadmap already, or the
-// depth limit. `planting` is `roadmap.createSubtree`, predicted: the subtree's record, its meta and genesis kinds, and
-// the step's `branch`; the device notes that it made the subtree, as it notes a roadmap.
+// meta and the step's pointer. `planting` is `roadmap.createSubtree`, predicted: the subtree's record, its meta and
+// genesis kinds, and the step's `branch`; the device notes that it made the subtree, as it notes a roadmap.
 export class SubtreePlace {
   /**
    * @param {{ inScope<T>(scope: string, body: (read: Reader) => T): T }} read
@@ -464,15 +462,6 @@ export class SubtreePlace {
     this.held = held;
     this.pointer = pointer;
     Object.freeze(this);
-  }
-
-  /** @returns {'roadmapGone' | 'stepGone' | 'stepTaken' | 'depthLimit' | null} */
-  get taken() {
-    if (this.roadmap === null) return 'roadmapGone';
-    if (this.held.state !== 'present') return 'stepGone';
-    if (this.held.value.branch !== null || this.pointer !== null) return 'stepTaken';
-    if (this.meta.depth + 1 > RoadmapLimits.maxDepth) return 'depthLimit';
-    return null;
   }
 
   get root() { return this.meta.root ?? this.tree; }

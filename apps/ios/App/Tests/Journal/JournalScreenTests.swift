@@ -138,7 +138,7 @@ import WindmillPlatform
   }
 
   func renderedInkBounds(_ text: String, size: Double, width: Double) throws -> CGRect {
-    let renderer = ImageRenderer(content: InkLabel(text: text, size: size, width: width, visible: true).lettering)
+    let renderer = ImageRenderer(content: InkLabel(text: text, size: size, width: width).lettering)
     renderer.proposedSize = ProposedViewSize(width: width, height: nil)
     renderer.scale = 3
     let image = try #require(renderer.cgImage)
@@ -153,7 +153,7 @@ import WindmillPlatform
     let window = UIWindow(windowScene: scene)
     window.frame = CGRect(x: 0, y: 0, width: 300, height: 180)
     window.backgroundColor = .clear
-    let host = UIHostingController(rootView: InkLabel(text: text, size: size, width: 240, visible: true).lettering
+    let host = UIHostingController(rootView: InkLabel(text: text, size: size, width: 240).lettering
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).ignoresSafeArea())
     host.view.backgroundColor = .clear
     host.view.isOpaque = false
@@ -356,26 +356,25 @@ import WindmillPlatform
     }
   }
 
-  // A pause in the middle of a composition saves the words as they stand and the account takes their claim: the page waits for
-  // the input method, then the finished words, or the marked ones accepted as they stand, are in the page they joined.
+  // A pause in the middle of a composition saves the words as they stand, and the account's page, which this phone had not
+  // read, takes them in: the editor waits for the input method, then the finished words, or the marked ones accepted as they
+  // stand, are in the page they joined.
   @Test(arguments: [nil, "\u{65E5}\u{672C}"]) func aPageJoinedWhileWordsAreComposedWaitsForThem(_ committed: String?) throws {
-    let elsewhere = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: "account-a",
-                                  rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
-                                  deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
-    let writer = ActionRunner(replica: elsewhere.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
+    let elsewhere = SteppedEngine(registry: Journal.registry, startMs: 1_790_424_000_000, account: "account-a",
+                                  rules: JournalServerRules())
+    let writer = ActionRunner(replica: elsewhere.replica, registry: Journal.registry, zone: FixedZone(offsetSeconds: 0))
     let today = try writer.moment().today
-    _ = try writer.run(SavePage(day: today, document: PageDocument(body: "Account words.")))
+    elsewhere.sync()
+    try writer.write(body: "Account words.", on: today)
+    elsewhere.sync()
 
     let here = elsewhere.device()
-    let written = PendingClaim(day: today, claimId: "early-words", document: PageDocument(body: "Early words. "), retirements: [:])
-    let claim = try ClaimPageCommand(day: today, document: written.latest, claimId: written.claimId)
-    _ = try here.replica.commit(Journal.scope, Gesture(changes: [], command: Command(name: ClaimPageCommand.name,
-      args: .object(JSON.Object(uniqueKeysWithValues: claim.args.map { ($0.key, $0.value) }))), local: [DeviceWrite(key: written.key, value: written.json)]))
+    let phone = ActionRunner(replica: here.replica, registry: Journal.registry, zone: FixedZone(offsetSeconds: 0))
+    try phone.write(body: "Early words. ", on: today)
 
     let preferences = UserDefaults(suiteName: UUID().uuidString)!
     AiServicesModel.keep(answeredOn: AiFeature.allCases, in: preferences)
-    let app = try AppModel(runner: ActionRunner(replica: here.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0)),
-                           preferences: preferences)
+    let app = try AppModel.overRooms(journal: phone, preferences: preferences)
     app.openJournal(); app.journal.editing = true
     #expect(app.journal.document.body == "Early words. ")
 
@@ -407,23 +406,22 @@ import WindmillPlatform
 
     if let committed { text.insertText(committed) } else { text.unmarkText() }
     #expect(app.journal.save())
+    elsewhere.sync(); app.journal.refresh()
     host.view.layoutIfNeeded()
     let joined = "Account words.\n\nEarly words. " + (committed ?? "\u{306B}")
     #expect(text.text == joined && app.journal.document.body == joined)
-    elsewhere.sync(); app.journal.refresh()
     #expect(app.journal.room?.days.map(\.document.body) == [joined] && app.journal.room?.days.first?.backup == .backedUp)
   }
 
   // The page takes other words in and the next keys come before the text view has drawn it: two changes in one turn, as an
   // autocorrected word and its space are, or a composition, which keeps the view from drawing until it ends. What the keys
-  // leave joins the page and never replaces it, whether the first key of the new day brought its page, the room's own read
-  // did, over yesterday's page left blank, or the day's page was only now read.
+  // leave replaces no page: words that go on yesterday's stay there, and the new day's opens as it stands; words over a page
+  // the view had yet to draw, the new day's after a blank one or a day's only now read, join it once the service has answered.
   @Test(arguments: ["the day turns", "the day turns on a composition", "the day turns on a blank page", "the page is read"])
   func keysBeforeAJoinedPageIsDrawnJoinItToo(_ order: String) throws {
-    let elsewhere = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: "account-a",
-                                  rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
-                                  deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
-    let account = ActionRunner(replica: elsewhere.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
+    let elsewhere = SteppedEngine(registry: Journal.registry, startMs: 1_790_424_000_000, account: "account-a",
+                                  rules: JournalServerRules())
+    let account = ActionRunner(replica: elsewhere.replica, registry: Journal.registry, zone: FixedZone(offsetSeconds: 0))
     elsewhere.sync()
     let phone = elsewhere.device()
     let turns = order != "the page is read", blank = order == "the day turns on a blank page"
@@ -431,7 +429,7 @@ import WindmillPlatform
 
     let preferences = UserDefaults(suiteName: UUID().uuidString)!
     AiServicesModel.keep(answeredOn: AiFeature.allCases, in: preferences)
-    let app = try AppModel(runner: ActionRunner(replica: phone.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0)),
+    let app = try AppModel.overRooms(journal: ActionRunner(replica: phone.replica, registry: Journal.registry, zone: FixedZone(offsetSeconds: 0)),
                            preferences: preferences)
     app.openJournal(); app.journal.editing = true
     if !blank { app.journal.type("Early words"); #expect(app.journal.save()) }
@@ -457,7 +455,7 @@ import WindmillPlatform
     text.selectedRange = NSRange(location: text.textStorage.length, length: 0)
 
     if turns { elsewhere.advance(ms: 43_260_000) }
-    _ = try account.run(SavePage(day: try account.moment().today, document: PageDocument(body: "Account words.")))
+    try account.write(body: "Account words.", on: try account.moment().today)
     elsewhere.sync()
     if blank || !turns { app.journal.refresh() }
 
@@ -476,12 +474,15 @@ import WindmillPlatform
       typed = "Early words and more"
     }
     #expect(app.journal.save())
+    elsewhere.sync(); app.journal.refresh()
     host.view.layoutIfNeeded()
 
-    let joined = "Account words.\n\n" + typed
-    #expect(text.text == joined && app.journal.document.body == joined)
-    elsewhere.sync(); app.journal.refresh(); elsewhere.sync()
-    #expect(try account.read(Journal.scope) { try JournalRoom($0).days.map(\.document.body) } == (turns && !blank ? ["Early words", joined] : [joined]))
+    let staysYesterday = turns && !blank
+    let shown = staysYesterday ? "Account words." : "Account words.\n\n" + typed
+    #expect(text.text == shown && app.journal.document.body == shown)
+
+    elsewhere.sync()
+    #expect(try account.pages().map(\.document.body) == (staysYesterday ? [typed, shown] : [shown]))
   }
 
   // A text view that leaves in the middle of a composition tells no end of it; the next one's session begins without it.

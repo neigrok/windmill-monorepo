@@ -26,6 +26,19 @@ public struct Reader {
     return try source.confirmed(E.type, id.record)
   }
 
+  // The server's copy of a text field, whose `rev` a write typed over that text names as its base (engine §6.11).
+  public func confirmedText<E: Entity>(_ id: ID<E>, _ field: String) throws -> TextState? {
+    try repository(E.self).checkScope()
+    return try source.confirmedText(E.type, id.record, field)
+  }
+
+  // The gestures that wrote a record signed out, oldest first, none of which was ever sent: a save that says them all
+  // supersedes them (engine §7.1 step 4). None once signed in.
+  public func unsentWrites<E: Entity>(_ id: ID<E>) throws -> [String] {
+    try repository(E.self).checkScope()
+    return isAnonymous ? try source.unsentWrites(E.type, id.record) : []
+  }
+
   public func repository<E: Entity>(_ type: E.Type) -> Repository<E> {
     Repository(source: source, registry: registry, scope: scope)
   }

@@ -14,8 +14,6 @@ public final class Store: Sendable {
   public let limits: Limits
   let crashPoints: CrashPoints
   let planners: Planners
-  // The records the open's reindex could not decode, left as they stand (`BatchWriter.reindex`); the engine reports them.
-  public let unreadAtOpen: Int
   // How an ACK restamps a later entry over this store's SQLite, settled at the open.
   public let restampWrite: RestampWrite
 
@@ -37,7 +35,7 @@ public final class Store: Sendable {
                   crashPoints: crashPoints, deviceHooks: deviceHooks, restampWrite: restampWrite)
   }
 
-  // The same schema, migrations and writer over one in-memory connection, for the step-mode harness.
+  // The same schema and writer over one in-memory connection, for the step-mode harness.
   public static func inMemory(registry: Registry, limits: Limits = Limits(), crashPoints: CrashPoints = .none,
                               deviceHooks: DeviceHooks = .none, restampWrite: RestampWrite? = nil) throws -> Store {
     try Store(writer: DatabaseQueue(configuration: Schema.configuration()), registry: registry, limits: limits, crashPoints: crashPoints,
@@ -53,14 +51,10 @@ public final class Store: Sendable {
     self.crashPoints = crashPoints
     planners = Planners(registry: registry, limits: limits, deviceHooks: deviceHooks)
     self.restampWrite = try restampWrite ?? RestampWrite.allowed(bySQLite: writer.read { try String.fetchOne($0, sql: "SELECT sqlite_version()") ?? "" })
-    try Schema.migrator(crashPoints: crashPoints).migrate(writer)
-    unreadAtOpen = try writer.write { db in
-      let batchWriter = BatchWriter(StoreTransaction(db: db, registry: registry))
-      let unread = try batchWriter.reindex()
+    try Schema.migrator().migrate(writer)
+    try writer.write { db in
       let built = try Int.fetchOne(db, sql: "SELECT ref_index_version FROM device")
-      if let built, built != registry.version { try batchWriter.rebuildDerivedColumns() }
-      try crashPoints.hit(.open("reindex"))
-      return unread
+      if let built, built != registry.version { try BatchWriter(StoreTransaction(db: db, registry: registry)).rebuildDerivedColumns() }
     }
   }
 
@@ -149,7 +143,7 @@ public struct Written<Value> {
 // The transactions of the design's §3.5 table, by name.
 public enum TxName: String, Sendable, Hashable, CaseIterable {
   case firstLaunch, commit, undo, release, engineStart, number, offset, results, localRefusal, authPause, authResume, reidentify
-  case epochChange, pullPage, liveFrame, subscriptions, signInBegin, signInComplete, signInCancel, signOutRelease, signOutCount
+  case epochChange, pullPage, liveFrame, subscriptions, signInBegin, signInAsk, signInComplete, signInCancel, signOutRelease, signOutCount
   case signOutFinish, discardDormant, dismissNotice, sweep, settle, inverse
 }
 
@@ -157,15 +151,12 @@ public enum CrashPoint: Sendable, Hashable {
   case beforeCommit(TxName)
   case afterCommit(TxName)
   case read
-  // The end of a step of opening the store, inside its transaction: a schema migration by its id (`Schema.migrator`), or
-  // `reindex`, the indexes brought up to what the store holds and to the registry.
-  case open(String)
 
-  // Each side of an Action's commit, which a process dies between; a read and the steps of opening are no such point.
+  // Each side of an Action's commit, which a process dies between; a read is no such point.
   public var isCommit: Bool {
     switch self {
     case .beforeCommit, .afterCommit: true
-    case .read, .open: false
+    case .read: false
     }
   }
 }

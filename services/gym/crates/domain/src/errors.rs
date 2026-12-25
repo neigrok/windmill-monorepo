@@ -5,29 +5,26 @@ use std::ops::RangeInclusive;
 use crate::body::BodyWeight;
 use crate::coach::{Message, MessageState, Tally, WeekInstant};
 use crate::ids::{
-    MessageId, MovementId, NoteId, RoutineId, RoutineProposalId, SetId, WorkoutId,
+    LogShareId, MessageId, MovementId, NoteId, RoutineId, RoutineProposalId, SetId, WorkoutId,
     WorkoutProposalId,
 };
 use crate::intent::ServerField;
 use crate::movement::Step;
+use crate::note::Note;
 use crate::proposal::Outdated;
 use crate::time::{Day, EpochMillis};
 use crate::values::{Load, SetNumber};
 
+// No error here holds what a person sent or stored: each tells the kind of thing it was and the bound it broke.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IdError {
     record: &'static str,
-    value: String,
     length: RangeInclusive<usize>,
 }
 
 impl IdError {
-    pub fn new(record: &'static str, value: &str, length: RangeInclusive<usize>) -> IdError {
-        IdError {
-            record,
-            value: value.to_owned(),
-            length,
-        }
+    pub fn new(record: &'static str, length: RangeInclusive<usize>) -> IdError {
+        IdError { record, length }
     }
 }
 
@@ -35,93 +32,111 @@ impl fmt::Display for IdError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             formatter,
-            "a {} id is {} to {} of A-Z, a-z, 0-9, _ and -, and {:?} is not",
+            "a {} id is {} to {} of A-Z, a-z, 0-9, _ and -, and this one is not",
             self.record,
             self.length.start(),
-            self.length.end(),
-            self.value
+            self.length.end()
         )
     }
 }
 
 impl Error for IdError {}
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ValueError {
-    NotFinite {
-        quantity: &'static str,
-        value: f64,
-    },
-    LoadBound {
-        kg: f64,
-    },
-    LoadCents {
-        kg: f64,
-    },
+    NotFinite(&'static str),
+    LoadBound,
+    LoadCents,
     Range {
         quantity: &'static str,
-        value: i64,
         range: RangeInclusive<u32>,
     },
-    Step {
-        kg: f64,
-    },
-    BodyWeight {
-        kg: f64,
-    },
-    Day {
-        text: String,
+    Step,
+    BodyWeight,
+    Day,
+    Instant,
+    EditEmpty,
+    Nul(&'static str),
+    TextLength {
+        text: &'static str,
+        unit: &'static str,
+        length: usize,
+        range: RangeInclusive<usize>,
     },
 }
 
 impl fmt::Display for ValueError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            ValueError::NotFinite { quantity, value } => {
+            ValueError::NotFinite(quantity) => {
                 write!(
                     formatter,
-                    "a {quantity} is a finite number, and {value} is not"
+                    "a {quantity} is a finite number, and this one is not"
                 )
             }
-            ValueError::LoadBound { kg } => write!(
+            ValueError::LoadBound => write!(
                 formatter,
-                "a load lies within {} kg either way, and {kg} does not",
+                "a load lies within {} kg either way, and this one does not",
                 Load::MAX_KG
             ),
-            ValueError::LoadCents { kg } => {
+            ValueError::LoadCents => {
                 write!(
                     formatter,
-                    "a load is whole cents of a kilogram, and {kg} is not"
+                    "a load is whole cents of a kilogram, and this one is not"
                 )
             }
-            ValueError::Range {
-                quantity,
-                value,
-                range,
-            } => write!(
+            ValueError::Range { quantity, range } => write!(
                 formatter,
-                "{quantity} must be a whole number from {} to {}, and {value} is not",
+                "{quantity} must be a whole number from {} to {}, and this one is not",
                 range.start(),
                 range.end()
             ),
-            ValueError::Step { kg } => write!(
+            ValueError::Step => write!(
                 formatter,
-                "a movement's step is {} to {} kg, and {kg} is not",
+                "a movement's step is {} to {} kg, and this one is not",
                 Step::MIN_KG,
                 Step::MAX_KG
             ),
-            ValueError::BodyWeight { kg } => write!(
+            ValueError::BodyWeight => write!(
                 formatter,
-                "a body weighs {} to {} kg, and {kg} is not",
+                "a body weighs {} to {} kg, and this one does not",
                 BodyWeight::MIN_KG,
                 BodyWeight::MAX_KG
             ),
-            ValueError::Day { text } => {
+            ValueError::Day => {
                 write!(
                     formatter,
-                    "a day is written as 2026-01-31, and {text:?} is not"
+                    "a day is one of the calendar's, written as 2026-01-31, and this one is not"
                 )
             }
+            ValueError::Instant => write!(
+                formatter,
+                "an instant is 1 to {} epoch milliseconds, and this one is not",
+                EpochMillis::MAX.millis()
+            ),
+            ValueError::EditEmpty => {
+                write!(
+                    formatter,
+                    "an edit names what it changes, and this one names nothing"
+                )
+            }
+            ValueError::Nul(text) => {
+                write!(
+                    formatter,
+                    "{text} holds no NUL character, and this one does"
+                )
+            }
+            ValueError::TextLength {
+                text,
+                unit,
+                length,
+                range,
+            } => write!(
+                formatter,
+                "{text} is {} to {} {unit}, and this one is {length}",
+                range.start(),
+                range.end()
+            ),
         }
     }
 }
@@ -132,32 +147,36 @@ impl Error for ValueError {}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ShapeError {
     Id(IdError),
-    Count { count: i64 },
-    Week { millis: u64 },
+    Count,
+    Week,
     Member { path: String },
+    UnknownMember { path: String },
 }
 
 impl fmt::Display for ShapeError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ShapeError::Id(error) => error.fmt(formatter),
-            ShapeError::Count { count } => {
+            ShapeError::Count => {
                 write!(
                     formatter,
-                    "a tally counts from 0 to {}, and {count} is not",
+                    "a tally counts from 0 to {}, and this one does not",
                     Tally::MAX_COUNT
                 )
             }
-            ShapeError::Week { millis } => write!(
+            ShapeError::Week => write!(
                 formatter,
-                "a week is an instant from {} to {}, and {millis} is not",
+                "a week is an instant from {} to {}, and this one is not",
                 WeekInstant::RANGE.start(),
                 WeekInstant::RANGE.end()
             ),
             ShapeError::Member { path } => write!(
                 formatter,
-                "{path} is missing, unknown or of another type than its shape gives it"
+                "{path} is missing or of another type than its shape gives it"
             ),
+            ShapeError::UnknownMember { path } => {
+                write!(formatter, "{path} holds a member its shape does not name")
+            }
         }
     }
 }
@@ -197,7 +216,7 @@ impl fmt::Display for QueryError {
             ),
             QueryError::Limit { limit, bounds } => write!(
                 formatter,
-                "a page holds {} to {} workouts, and {limit} is not",
+                "a page is {} to {} long, and {limit} is not",
                 bounds.start(),
                 bounds.end()
             ),
@@ -215,6 +234,8 @@ pub enum RecordRef {
     Workout(WorkoutId),
     RoutineProposal(RoutineProposalId),
     WorkoutProposal(WorkoutProposalId),
+    Set(SetId),
+    LogShare(LogShareId),
 }
 
 impl fmt::Display for RecordRef {
@@ -230,6 +251,8 @@ impl fmt::Display for RecordRef {
             RecordRef::WorkoutProposal(id) => {
                 write!(formatter, "workout proposal {}", id.as_str())
             }
+            RecordRef::Set(id) => write!(formatter, "set {}", id.as_str()),
+            RecordRef::LogShare(id) => write!(formatter, "log link {}", id.as_str()),
         }
     }
 }
@@ -290,10 +313,7 @@ pub enum Refusal {
     },
     BlankName(RecordRef),
     LoadBound(ValueError),
-    LoadFloor {
-        movement: MovementId,
-        load: Load,
-    },
+    LoadFloor(MovementId),
     UnknownRecord(RecordRef),
     RecordDead(RecordRef),
     UnknownMovement(MovementId),
@@ -331,10 +351,7 @@ pub enum Refusal {
 
     PlanUnguarded(WorkoutId),
     PlanAbsent(WorkoutId),
-    PlanRenamed {
-        held: String,
-        sent: String,
-    },
+    PlanRenamed(WorkoutId),
     PlanRepeats(MovementId),
     PlanLogged(MovementId),
 
@@ -345,6 +362,10 @@ pub enum Refusal {
         completed_at: EpochMillis,
         started_at: EpochMillis,
         finished_at: EpochMillis,
+    },
+    SetBeforeWorkout {
+        completed_at: EpochMillis,
+        started_at: EpochMillis,
     },
     SetNamedTwice(SetId),
     SetNumberTwice {
@@ -385,11 +406,36 @@ pub enum Refusal {
         day: Day,
         latest: Day,
     },
+
+    IdTaken(RecordRef),
+    EditRepeatDiffers(MovementId),
+    ClockAhead {
+        at: EpochMillis,
+        now: EpochMillis,
+    },
+    NotesFull {
+        count: usize,
+    },
+    ProposalChangesNothing(RoutineId),
+    SetRefused {
+        set: SetId,
+        because: Box<Refusal>,
+    },
+    LogShareOver(LogShareId),
 }
 
 impl Refusal {
     pub fn code(&self) -> &'static str {
         self.reason().code()
+    }
+
+    // What decided it: of a set's in a batch, the set's own.
+    pub fn cause(&self) -> &Refusal {
+        let mut cause = self;
+        while let Refusal::SetRefused { because, .. } = cause {
+            cause = because;
+        }
+        cause
     }
 
     pub fn reason(&self) -> Reason<'_> {
@@ -398,7 +444,7 @@ impl Refusal {
             | Refusal::MissingRegister { .. }
             | Refusal::BlankName(_)
             | Refusal::LoadBound(_)
-            | Refusal::LoadFloor { .. }
+            | Refusal::LoadFloor(_)
             | Refusal::RoutineEmpty(_)
             | Refusal::SchemeEmpty(_)
             | Refusal::RoutineUncounted(_)
@@ -410,7 +456,7 @@ impl Refusal {
             | Refusal::WorkoutSent(_)
             | Refusal::PlanUnguarded(_)
             | Refusal::PlanAbsent(_)
-            | Refusal::PlanRenamed { .. }
+            | Refusal::PlanRenamed(_)
             | Refusal::PlanRepeats(_)
             | Refusal::SetRedated(_)
             | Refusal::SetNumberSpent(_)
@@ -418,6 +464,8 @@ impl Refusal {
             | Refusal::SetNumberTwice { .. }
             | Refusal::SetMovementChanged { .. }
             | Refusal::CorrectionEmpty(_)
+            | Refusal::NotesFull { .. }
+            | Refusal::ProposalChangesNothing(_)
             | Refusal::ProposalSourceForeign
             | Refusal::ProposalUnguarded(_)
             | Refusal::ProposalLines { .. }
@@ -433,12 +481,18 @@ impl Refusal {
             Refusal::WorkoutOpen(_) => Reason::WorkoutOpen,
             Refusal::WorkoutOverlap { crossed } => Reason::WorkoutOverlap { crossed },
             Refusal::WorkoutHeld(_) => Reason::WorkoutHeld,
-            Refusal::WorkoutIdTaken(_) => Reason::IdTaken,
+            Refusal::WorkoutIdTaken(_)
+            | Refusal::IdTaken(_)
+            | Refusal::EditRepeatDiffers(_)
+            | Refusal::LogShareOver(_) => Reason::IdTaken,
             Refusal::FinishBeforeStart { .. }
             | Refusal::FinishAhead { .. }
             | Refusal::FinishUndated { .. }
             | Refusal::SetOutsideWorkout { .. }
+            | Refusal::ClockAhead { .. }
+            | Refusal::SetBeforeWorkout { .. }
             | Refusal::WeighInAhead { .. } => Reason::BadInstant,
+            Refusal::SetRefused { because, .. } => because.reason(),
             Refusal::PlanLogged(movement) => Reason::PlanLogged(movement),
             Refusal::ProposalSettled { state } => Reason::ProposalSettled { state },
             Refusal::ProposalSuperseded(outdated) => Reason::ProposalSuperseded(*outdated),
@@ -468,11 +522,10 @@ impl fmt::Display for Refusal {
             Refusal::LoadBound(error)
             | Refusal::RevisionSpent(error)
             | Refusal::SetNumberSpent(error) => error.fmt(formatter),
-            Refusal::LoadFloor { movement, load } => write!(
+            Refusal::LoadFloor(movement) => write!(
                 formatter,
-                "movement {} is loaded with 0 kg or more, and {} is not",
-                movement.as_str(),
-                load.kg()
+                "movement {} is loaded with 0 kg or more, and this load is below it",
+                movement.as_str()
             ),
             Refusal::UnknownRecord(record) => write!(formatter, "the account holds no {record}"),
             Refusal::RecordDead(record) => write!(formatter, "{record} is deleted"),
@@ -592,12 +645,11 @@ impl fmt::Display for Refusal {
                 "workout {} has no plan to revise, or would be left without one",
                 workout.as_str()
             ),
-            Refusal::PlanRenamed { held, sent } => {
-                write!(
-                    formatter,
-                    "a plan keeps its routine name {held:?}, and {sent:?} is another"
-                )
-            }
+            Refusal::PlanRenamed(workout) => write!(
+                formatter,
+                "the plan of workout {} keeps the routine name it has",
+                workout.as_str()
+            ),
             Refusal::PlanRepeats(movement) => write!(
                 formatter,
                 "the plan would name movement {} once more than it did",
@@ -711,6 +763,52 @@ impl fmt::Display for Refusal {
                 "a weigh-in is dated up to {}, and {} is after it",
                 latest.text(),
                 day.text()
+            ),
+
+            Refusal::IdTaken(named) => {
+                write!(
+                    formatter,
+                    "{named} is there already and is not the one sent"
+                )
+            }
+            Refusal::EditRepeatDiffers(movement) => write!(
+                formatter,
+                "the request id was used for another edit than this one of movement {}",
+                movement.as_str()
+            ),
+            Refusal::ClockAhead { at, now } => write!(
+                formatter,
+                "{} is {} ms after now, which is {}",
+                at.millis(),
+                at.since(*now).as_millis(),
+                now.millis()
+            ),
+            Refusal::NotesFull { count } => write!(
+                formatter,
+                "Coach keeps {} notes at most, and there are {count}",
+                Note::MOST
+            ),
+            Refusal::SetBeforeWorkout {
+                completed_at,
+                started_at,
+            } => write!(
+                formatter,
+                "{} is before the workout began, at {}",
+                completed_at.millis(),
+                started_at.millis()
+            ),
+            Refusal::ProposalChangesNothing(routine) => write!(
+                formatter,
+                "routine {} reads as the proposal would leave it",
+                routine.as_str()
+            ),
+            Refusal::SetRefused { set, because } => {
+                write!(formatter, "set {}: {because}", set.as_str())
+            }
+            Refusal::LogShareOver(share) => write!(
+                formatter,
+                "log link {} is over, and its id opens no other",
+                share.as_str()
             ),
         }
     }

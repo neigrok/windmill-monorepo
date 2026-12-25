@@ -25,6 +25,11 @@ impl<'a> Token<'a> {
         )
     }
 
+    // A text that holds no word.
+    pub fn is_blank(text: &str) -> bool {
+        text.chars().all(Self::is_whitespace_char)
+    }
+
     pub fn text(self) -> &'a str {
         self.0
     }
@@ -34,12 +39,9 @@ impl<'a> Token<'a> {
     }
 }
 
-// A text and its tokens.
+// A text's tokens, in order.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Tokens<'a> {
-    text: &'a str,
-    tokens: Vec<Token<'a>>,
-}
+pub struct Tokens<'a>(Vec<Token<'a>>);
 
 impl<'a> Tokens<'a> {
     pub fn new(text: &'a str) -> Self {
@@ -56,20 +58,70 @@ impl<'a> Tokens<'a> {
             rest = after;
         }
 
-        Self { text, tokens }
-    }
-
-    pub fn text(&self) -> &'a str {
-        self.text
+        Self(tokens)
     }
 
     pub fn tokens(&self) -> &[Token<'a>] {
-        &self.tokens
+        &self.0
+    }
+}
+
+// A text's words and the whitespace around them: gaps[k] stands before word k, the last one after the last word.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Words<'a> {
+    words: Vec<&'a str>,
+    gaps: Vec<&'a str>,
+}
+
+impl<'a> Words<'a> {
+    pub fn new(text: &'a str) -> Self {
+        let mut words = Vec::new();
+        let mut gaps = Vec::new();
+        let mut gap = "";
+        for token in Tokens::new(text).tokens() {
+            if token.is_whitespace() {
+                gap = token.text();
+                continue;
+            }
+
+            words.push(token.text());
+            gaps.push(gap);
+            gap = "";
+        }
+
+        gaps.push(gap);
+        Self { words, gaps }
     }
 
-    // `self` extends `other` when other's tokens are a prefix of its own.
-    pub fn extends(&self, other: &Tokens<'a>) -> bool {
-        self.tokens.starts_with(&other.tokens)
+    pub fn words(&self) -> &[&'a str] {
+        &self.words
+    }
+
+    // The whitespace the text opens with, all of it where it has no word.
+    pub fn leading(&self) -> &'a str {
+        self.gaps[0]
+    }
+
+    pub fn trailing(&self) -> &'a str {
+        self.gaps[self.words.len()]
+    }
+
+    // The whitespace between two words that are neighbours here; none where they are not, or one is not here.
+    pub fn gap_between(&self, before: Option<usize>, after: Option<usize>) -> Option<&'a str> {
+        let after = after.filter(|after| before.is_some_and(|before| before + 1 == *after))?;
+        Some(self.gaps[after])
+    }
+
+    // The whitespace before a word that does not open the text.
+    pub fn gap_before(&self, word: Option<usize>) -> Option<&'a str> {
+        let word = word.filter(|word| *word > 0)?;
+        Some(self.gaps[word])
+    }
+
+    // The whitespace after a word that does not close the text.
+    pub fn gap_after(&self, word: Option<usize>) -> Option<&'a str> {
+        let next = word.map(|word| word + 1).filter(|next| *next < self.words.len())?;
+        Some(self.gaps[next])
     }
 }
 

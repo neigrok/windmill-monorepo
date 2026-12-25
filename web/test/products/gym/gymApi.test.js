@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { API_BASE } from '../../../src/shell/apiBase.js';
 import { gymApi } from '../../../src/products/gym/gymApi.js';
-import { registry } from '../../../src/platform/sync/schema.js';
+import { registry } from '../../../src/products/gym/registry.js';
 
 const realFetch = global.fetch;
 let calls = [];
@@ -60,7 +60,7 @@ test('shareSession — the share link, minted on a tap, with no document to send
     expiresAt: 1_911_600_000_000,
   });
   assert.deepEqual(wireOf(calls[0]), {
-    path: '/v1/gym/sessions/ses_1/share',
+    path: '/gym/v1/sessions/ses_1/share',
     method: 'POST',
     credentials: 'include',
     contentType: 'application/json',
@@ -72,7 +72,7 @@ test('revokeShare — revoked is deleted, and 204 is read as a status and never 
   serve(nothing());
   assert.equal(await gymApi.revokeShare('ses_1'), null);
   assert.deepEqual(wireOf(calls[0]), {
-    path: '/v1/gym/sessions/ses_1/share',
+    path: '/gym/v1/sessions/ses_1/share',
     method: 'DELETE',
     credentials: 'include',
     contentType: 'application/json',
@@ -103,7 +103,7 @@ test('sharedSession — one workout, no ids in it, and one null for all three wa
   };
   serve(ok(reply));
   assert.deepEqual(await gymApi.sharedSession('JcQ8w-3n1SxT_0aZbYq5rPm7LkHfDgVeU2iOtN4sRw0'), reply);
-  assert.equal(wireOf(calls[0]).path, '/v1/gym/shared/JcQ8w-3n1SxT_0aZbYq5rPm7LkHfDgVeU2iOtN4sRw0');
+  assert.equal(wireOf(calls[0]).path, '/gym/v1/shared/JcQ8w-3n1SxT_0aZbYq5rPm7LkHfDgVeU2iOtN4sRw0');
   assert.equal(JSON.stringify(reply).includes('"id"'), false);
 
   serve(refusal(404, 'no such session'));

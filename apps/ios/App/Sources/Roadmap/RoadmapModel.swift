@@ -534,18 +534,25 @@ final class RoadmapModel {
 
   var raisesSheet: Bool { !raised.isEmpty }
 
-  // A guide is being written in Roadmap Details, whose words nothing but Save or Discard lets go.
-  var holdsWords: Bool { rooms.contains { $0.details?.holdsWords == true } }
+  // A guide is being written in Roadmap Details, or New Roadmap holds a name or a plan: words nothing but Save, Create or
+  // Discard lets go.
+  var holdsWords: Bool { newRoadmap?.holdsWords == true || rooms.contains { $0.details?.holdsWords == true } }
+
+  // The form holding them, which asks once everything the room raised is sent away.
+  var formToAsk: OpenForm? {
+    guard holdsWords else { return nil }
+    return OpenForm(id: "roadmap", holdsWords: true) { [weak self] in self?.sendSheetsAway() }
+  }
 
   // A link followed (Roadmap on iOS §4): what the room raised goes as its own Cancel or Close sends it away, an ask to turn
-  // Coach on unanswered and a delete question with it. A guide holding the person's words asks before it lets them go and
-  // stays until they answer; New Step and a step's Details go with their words kept on the phone. The cover is the link's to
+  // Coach on unanswered and a delete question with it. A guide or a New Roadmap holding the person's words asks before it lets
+  // them go and stays until they answer; New Step and a step's Details go with their words kept on the phone. The cover is the link's to
   // close or keep.
   func sendSheetsAway() {
     for room in rooms { room.answer(delete: false) }
     for sheet in raised {
       switch sheet {
-      case .newRoadmap: newRoadmap?.cancel()
+      case .newRoadmap: newRoadmap?.sendAway()
       case .share: share = nil
       case .setAside: landed.listOpen = false
       case .cover: break
@@ -1094,11 +1101,15 @@ final class RoadmapModel {
     stackBand = nil
   }
 
-  // The app leaves the front or the account changes: the phone keeps what is being written of any step on the stack and to
-  // Coach, and the band goes.
-  func flush() {
+  // The phone keeps what is being written of any step on the stack and to Coach.
+  func keepWriting() {
     for editor in rooms.flatMap(\.openEditors) { editor.keep() }
     root.coach?.keepChats()
+  }
+
+  // The app goes to the background or the account changes: what is being written is kept, and the band goes.
+  func flush() {
+    keepWriting()
     root.letBandGo()
   }
 

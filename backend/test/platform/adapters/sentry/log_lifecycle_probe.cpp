@@ -1,42 +1,25 @@
-#include "platform/adapters/mcp/CompositeToolHost.h"
-#include "platform/adapters/mcp/McpServer.h"
-#include "platform/adapters/sentry/ObservedTool.h"
+#include "platform/adapters/sentry/LogTee.h"
+#include "platform/application/ObservabilityLifetime.h"
+#include "platform/application/WriteObservation.h"
 
 #include <iostream>
+#include <memory>
 #include <string>
-#include <vector>
 
-// A process that logs the way a tool process does (installToolObservability, ObservabilityLifetime): MCP over stdio
-// whose one write tool, `probe_write`, refuses every call, so each call writes one completion line. It ends at stdin's
-// end, and log_lifecycle_test.py reads what its log kept.
-namespace {
-using namespace wm;
-
-struct RefusingHost : ToolHost {
-  std::vector<ToolDeclaration> declareTools() const override {
-    Json::Value descriptor(Json::objectValue);
-    descriptor["name"] = "write";
-    descriptor["description"] = "Refuses every call.";
-    descriptor["inputSchema"]["type"] = "object";
-    return {ToolDeclaration{descriptor, "probe", Access::write}};
-  }
-  ToolResult callTool(const std::string&, const Json::Value&, const ToolCaller&) override {
-    return ToolResult::failure("write: refused.");
-  }
-};
-}
-
+// A process that logs as the server does: every line of stdin is one refused write, so one completion line on stdout,
+// and is acknowledged on stderr once it is logged. It ends at stdin's end, and log_lifecycle_test.py reads what its log
+// kept.
 int main() {
   using namespace wm;
-  installToolObservability(true);
-  ObservabilityLifetime lifetime;
-  RefusingHost host;
-  CompositeToolHost surface({{host, ""}});
-  McpServer server(surface, windmillServerInfo(surface));
-  const ToolCaller caller{UserId{"probe"}, ToolScope::everything()};
+  installLogTee(std::make_shared<SentryClient>("", "production", ""), logLevelFromEnv(nullptr));
+  ObservabilityLifetime lifetime([] { stopLogTee(); });
   std::string line;
   while (std::getline(std::cin, line)) {
-    if (std::optional<Json::Value> response = server.handle(parse(line), caller)) std::cout << dump(*response) << "\n" << std::flush;
+    {
+      WriteObservation observation("probe.write", "platform", "probe");
+      observation.finish("refused");
+    }
+    std::cerr << line << "\n" << std::flush;
   }
   return 0;
 }

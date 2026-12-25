@@ -112,8 +112,8 @@ import SyncSchema
   // The other part of the first frame's work: the domain's read of the roadmap taken as the layout's steps, each with
   // what it follows. The handbook is planted through the domain on a phone in memory, as the simulator's board plants it.
   @Test func theDomainsReadOfFiveThousandStepsIsTakenForTheLayoutWithinTheFirstFramesSecond() throws {
-    let phone = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
-                        rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
+    let phone = Harness(registry: Roadmap.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
+                        rules: RoadmapServerRules())
     let id = try RoadmapFixture.plantHandbook(phone.runner).tree
     let tree = try RoadmapTree(id: id, listed: phone.runner.read(RoadmapEntry.scope) { try $0.repository(RoadmapEntry.self).record(id, in: .drawn) },
                                tree: phone.runner.read(id.tree) { try $0.records(in: .drawn) },

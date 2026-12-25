@@ -2,7 +2,7 @@
 enum Settings {
   static let memberImportVisibility = ["enableUpcomingFeature(MemberImportVisibility)"]
   static let memberImportVisibilityTargets: Set<String> = [
-    "Agent", "DomainKit", "GymDomain", "JournalDomain", "RoadmapDomain", "SyncCore", "SyncAPI", "SyncSchema", "RoadmapSchema",
+    "Agent", "DomainKit", "GymDomain", "JournalDomain", "RoadmapDomain", "SyncCore", "SyncAPI", "SyncSchema",
   ]
   static let userInterface = ["defaultIsolation(MainActor)", "treatAllWarnings(error)", "treatWarning(DeprecatedDeclaration, warning)"]
   static let userInterfacePackage = "WindmillKit"

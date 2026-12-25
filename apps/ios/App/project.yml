@@ -61,8 +61,6 @@ targets:
         product: SyncIOS
       - package: WindmillSync
         product: SyncModelServer
-      - package: WindmillSync
-        product: RoadmapSchema
       - package: WindmillDomain
         product: DomainKit
       - package: WindmillDomain
@@ -89,9 +87,6 @@ targets:
         SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
         TARGETED_DEVICE_FAMILY: "1"
         WM_SERVER_BASE_URL: https://windmill.works
-        # Where roadmap syncs, `shared` or `own` (Tools/prepare_build.py); only a dev build sets the roadmap service's base.
-        WM_ROADMAP_RAILS: shared
-        WM_ROADMAP_SERVER_BASE_URL: ""
         WM_APPLE_SIGN_IN_ENABLED: "NO"
         IOS_SENTRY_DSN: ""
         WM_SOURCE_REVISION: ""
@@ -112,6 +107,8 @@ targets:
           CODE_SIGN_STYLE: Automatic
           CODE_SIGN_IDENTITY[sdk=iphonesimulator*]: "-"
           CODE_SIGN_STYLE[sdk=iphonesimulator*]: Manual
+          # A phone's main thread has 1 MB of stack, a simulator's the Mac's 8: held to the phone's, it stops where a phone would.
+          OTHER_LDFLAGS[sdk=iphonesimulator*]: ["$(inherited)", "-Wl,-stack_size,0x100000"]
     preBuildScripts:
       - name: Check theme colour literals
         basedOnDependencyAnalysis: false
@@ -255,3 +252,12 @@ schemes:
     test:
       config: Debug
       targets: [WindmillTests]
+  # The app as it ships, under the one flow that opens it so (tools/release-e2e/drive_stack.py).
+  WindmillRelease:
+    build:
+      targets:
+        Windmill: all
+        WindmillUITests: [test]
+    test:
+      config: Release
+      targets: [WindmillUITests]

@@ -108,7 +108,7 @@ test('serves built files, directory landings and only known SPA paths, including
   const wasm = await request(site.port, '/assets/app.wasm');
   assert.equal(wasm.headers['content-type'], 'application/wasm');
   assert.deepEqual(wasm.body, Buffer.from([0, 97, 115, 109]));
-  for (const path of ['/missing', '/assets/missing.js', '/app/missing.js', '/v10', '/mcpx', '/t/id/extra']) {
+  for (const path of ['/missing', '/assets/missing.js', '/app/missing.js', '/v10', '/mcp', '/t/id/extra']) {
     const response = await request(site.port, path);
     assert.equal(response.status, 404, path);
     assert.equal(response.body.length, 0);
@@ -147,7 +147,8 @@ test('HTTP proxy preserves method, query, body, status and end-to-end headers', 
     });
     response.end('{"accepted":true}');
   } });
-  for (const path of ['/v1?exact=yes', '/v1/events?key=a%2Fb&key=c', '/mcp', '/mcp/session', '/oauth', '/oauth/token']) {
+  for (const path of ['/v1?exact=yes', '/v1/events?key=a%2Fb&key=c', '/oauth', '/oauth/token',
+    '/roadmap/v1/sync/hello', '/roadmap/mcp', '/gym/v1/sessions?limit=2', '/journal/v1/sync/push']) {
     const response = await request(site.port, path, {
       method: 'POST', body: '{"synthetic":true}',
       headers: { authorization: 'Bearer synthetic', cookie: 'session=synthetic', 'content-type': 'application/json',

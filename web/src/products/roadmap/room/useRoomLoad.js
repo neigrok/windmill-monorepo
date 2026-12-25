@@ -6,7 +6,7 @@ import { layoutNameFrom, loadLayoutEngine } from '../layout/index.js';
 import { Openings } from '../model/Opening.js';
 import { SkillTree } from '../model/SkillTree.js';
 import { domainReading } from '../model/domainReads.js';
-import { deviceOwner } from '../persistence/LocalTreeRegistry.js';
+import { deviceOwner } from '../persistence/deviceOwner.js';
 import { PlaceStore } from '../persistence/PlaceStore.js';
 import { ReturnLedger } from '../persistence/ReturnLedger.js';
 import { peekBorn, takePlantNote } from '../persistence/ViewPrefs.js';
@@ -154,8 +154,7 @@ export function useRoomLoad({ treeId, accountId, demo, shared, breakpoint, place
       setTreeMine(seed.mine ?? false);
       setTreePlace(sits);
       setGuides(read.guides ?? null);
-      if (read.workspace) workspace.adoptWorkspaces(read.workspace);
-      else workspace.hydrateWorkspaces(seed.id);
+      workspace.adoptWorkspaces(read.workspace ?? {});
       legend.hydrateLegend(seed.id, nextTree.nodes, seed.kinds ?? null);
       workspace.pushArcs();
       if (place.selection) setSelectedId(place.selection);

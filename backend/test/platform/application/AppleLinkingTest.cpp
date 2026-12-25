@@ -141,7 +141,7 @@ TEST(apple_subject_bound_during_question_refuses_code_attachment_and_creation_wi
   }
 }
 
-TEST(apple_attachment_moves_only_an_empty_account_and_reports_its_revoked_sessions) {
+TEST(apple_attachment_moves_only_an_empty_account_and_ends_its_sessions) {
   for (const bool data : {false, true}) {
     AppleLinkingFixture f;
     const auto mine = f.user();
@@ -154,12 +154,10 @@ TEST(apple_attachment_moves_only_an_empty_account_and_reports_its_revoked_sessio
       CHECK(result == AuthService::AttachOutcome::takenByAnother);
       CHECK(f.repo.findUserById(other.id));
       CHECK(f.repo.findSession(f.tokens.digestOf("s-old")));
-      CHECK(f.revocations.digests.empty());
     } else {
       CHECK(result == AuthService::AttachOutcome::attached);
       CHECK(!f.repo.findUserById(other.id));
       CHECK(!f.repo.findSession(f.tokens.digestOf("s-old")));
-      CHECK_EQ(f.revocations.digests, (std::vector<std::string>{f.tokens.digestOf("s-old")}));
       CHECK(f.auth->attachIdentity(mine.id, f.identity()).outcome == AuthService::AttachOutcome::alreadyMine);
     }
   }

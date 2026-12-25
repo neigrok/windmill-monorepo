@@ -4,22 +4,23 @@ import os
 import re
 
 
-# The skips a lane may hold, each with its one reason: a fixture the lane does not run.
+# The skips a lane may hold, each with its one reason: a stack the lane does not run. What its variables are the skip says after it.
 EXPECTED_SKIPS = {
     ("GymIntegrationFlowTests", "testFiniteLoadsKeepTheirValueOnThePadAndSyncBeyondTheOldLimitIncludingZero"):
-        "requires the isolated schema10 load fixture",
+        "requires tools/gym-e2e/drive_stack.py",
     ("GymIntegrationFlowTests", "testAConnectedToolsProposalAppliesFromItsRoutinesRow"):
-        "requires the isolated proposal fixture",
+        "requires tools/gym-e2e/drive_stack.py",
     ("GymIntegrationFlowTests", "testAConnectedToolsRemovalAsksThenRemovesItsRoutine"):
-        "requires the isolated removal fixture",
+        "requires tools/gym-e2e/drive_stack.py",
     ("JournalIntegrationFlowTests", "testAPageBacksUpWaitsWhileTheServerIsAwayAndBacksUpWhenItAnswers"):
-        "requires the verify skill's isolated backend",
+        "requires tools/local-stack/local_stack.py",
     ("RoadmapIntegrationFlowTests", "testARoadmapMadePublicIsExportedAndAnotherAccountForksItFromItsLink"):
-        "requires the verify skill's isolated backend",
+        "requires tools/roadmap-e2e/drive_stack.py",
     ("RoadmapCoachIntegrationFlowTests", "testAConversationBegunInABrowserOpensAndATurnRunsAgainstTheStack"):
         "requires tools/coach-e2e/room_stack.py",
     ("RoadmapCoachIntegrationFlowTests", "testAProposalMintedInABrowserAppliesOnThePhone"):
         "requires tools/coach-e2e/room_stack.py",
+    ("ReleaseFlowTests", "testAGrownAccountSignsInOpensAgainSignsOutAndSignsInAgain"): "requires tools/release-e2e/drive_stack.py",
     **{(suite, case): "requires tools/roadmap-e2e/drive_stack.py" for suite, case in (
         ("RoadmapIntegrationFlowTests", "testASharedLinkOpensOnACoverInTheAppSignedOut"),
         ("RoadmapIntegrationFlowTests", "testARoadmapMadePublicOnThePhoneOpensInABrowserSignedOut"),
@@ -35,6 +36,13 @@ EXPECTED_SKIPS = {
         ("RoadmapSyncIntegrationFlowTests", "testActivityShowsACompletionMadeInABrowserOnceItHasSynced"),
         ("RoadmapSyncIntegrationFlowTests", "testAPageHoldingWordsStaysWhenABrowserDeletesItsStep"),
         ("RoadmapSyncIntegrationFlowTests", "testASharedLinkSaysItNeedsAConnectionWhileTheServerDoesNotAnswer"),
+        ("RoomsIntegrationFlowTests", "testWriteTonightAsksEachChangedFormOfGymBeforeItClosesIt"),
+        ("RoomsIntegrationFlowTests", "testWriteTonightAsksAChangedRoutineUnderAMovementNotChanged"),
+        ("RoomsIntegrationFlowTests", "testADoorAsksANewRoadmapWithANameBeforeItClosesIt"),
+        ("RoomsIntegrationFlowTests", "testWriteTonightAsksAChangedGuideBeforeItClosesIt"),
+        ("RoomsIntegrationFlowTests", "testWordsTypedToCoachAndDiscardedAtTheSignInStayOutOfTheAccount"),
+        ("RoomsIntegrationFlowTests", "testTwoWorkoutsTheAccountRefusesStandOnThisPhoneAfterTheSecondSignIn"),
+        ("RoomsIntegrationFlowTests", "testJournalAndRoadmapSyncWhileGymAsksForAnUpdateAndWhileItIsGone"),
     )},
     **{("GymCoachIntegrationFlowTests", case): "requires tools/coach-e2e/gym_stack.py" for case in (
         "testAQuestionIsAnsweredAndItsCallsWriteOnThePhone",
@@ -90,7 +98,7 @@ def check_results(log, expected, *, load_fixture_requested=False):
     passed = Counter(re.findall(prefix + r"passed ", log))
     skipped = Counter(re.findall(prefix + r"skipped ", log))
     failed = Counter(re.findall(prefix + r"failed ", log))
-    reasons = Counter(re.findall(r"-\[WindmillUITests\.(\w+) (test\w+)\] : Test skipped - ([^\r\n]+)", log))
+    reasons = Counter(re.findall(r"-\[WindmillUITests\.(\w+) (test\w+)\] : Test skipped - ([^\r\n]+?)(?: for WM_[\w, ]+)?[\r\n]", log))
     assert started == expected, f"UI tests started differ from the selection: {differences(expected, started)}"
     assert not failed, f"UI failures: {failed}"
     assert passed + skipped == expected, f"UI tests passed or skipped differ from the selection: {differences(expected, passed + skipped)}"

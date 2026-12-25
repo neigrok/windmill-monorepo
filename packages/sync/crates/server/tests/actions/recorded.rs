@@ -17,7 +17,6 @@ use sync_memory::publisher::MemoryPublisher;
 use sync_memory::store::{MemoryStore, finished};
 use sync_probe::binding::ProbeBinding;
 use sync_probe::commands::dispatch::{ProbeCommands, ProbeInverses};
-use sync_probe::elsewhere::ProbeElsewhere;
 use sync_probe::memory::MemoryProbeTables;
 use sync_probe::projection::ProbeProjection;
 use sync_probe::rules::ProbeRules;
@@ -29,6 +28,7 @@ use sync_server::errors::{
 };
 use sync_server::ports::before_pull::BeforePull;
 use sync_server::ports::clock::{Clock, ClockFloor};
+use sync_server::ports::product::NothingElsewhere;
 use sync_server::ports::publisher::Publisher;
 use sync_server::ports::store::{
     Account, AccountState, BootPosition, Epoch, FeedMark, FeedPage, Footprint, OwnedRows,
@@ -170,7 +170,7 @@ pub struct RecordedProbe {
         ProbeRules,
         ProbeCommands,
         ProbeInverses,
-        ProbeElsewhere,
+        NothingElsewhere,
         ProbeProjection,
         InlineRuntime,
     >,
@@ -220,7 +220,7 @@ impl RecordedProbe {
         ProbeRules,
         ProbeCommands,
         ProbeInverses,
-        ProbeElsewhere,
+        NothingElsewhere,
         ProbeProjection,
         InlineRuntime,
     > {

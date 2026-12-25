@@ -176,7 +176,7 @@ struct ModelServerTests {
       state.scopes[key] = ScopeRecord(owner: owner, born: .governingCreate)
       return state
     }
-    let revision = { (text: String) in Revision(key: RecordKey("mark", "oak"), field: "memo", rev: 1, text: text) }
+    let revision = { (text: String) in Revision(key: RecordKey("mark", "oak"), field: "memo", rev: 1, text: text, archivedAt: 1_000) }
     #expect([
       ServerState(epoch: "caf\u{E9}") == ServerState(epoch: "cafe\u{301}"),
       owned("caf\u{E9}") == owned("cafe\u{301}"),

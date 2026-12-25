@@ -32,7 +32,7 @@ import XCTest
 
   // A subtask's row, the switch VoiceOver hears.
   func subtask(_ words: String, in app: XCUIApplication) -> XCUIElement {
-    app.switches.matching(NSPredicate(format: "identifier == %@ AND label == %@", "roadmap-subtask", words)).firstMatch
+    app.switches.matching(NSPredicate(format: "identifier == %@ AND label == %@", "roadmap-subtask", words)).first
   }
 
   // The subtasks on screen, in order, each with its check.
@@ -44,7 +44,7 @@ import XCTest
   // A link's row on a step's page, or in its Details, by its title.
   func link(_ title: String, in app: XCUIApplication, details: Bool = false) -> XCUIElement {
     app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label == %@", details ? "roadmap-place-link" : "roadmap-step-link", title))
-      .firstMatch
+      .first
   }
 
   // Roadmap · iOS S.1, S.2 and S.9, on a phone never signed in and on its copy alone: a bare step's card is one row, New
@@ -314,7 +314,7 @@ import XCTest
 
   func closeFind(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
     // The system's own button: a cross called Close since iOS 26, and the word Cancel before it.
-    let close = app.buttons.matching(NSPredicate(format: "label ==[c] %@ OR label == %@", "close", "Cancel")).firstMatch
+    let close = app.buttons.matching(NSPredicate(format: "label ==[c] %@ OR label == %@", "close", "Cancel")).first
     XCTAssertTrue(close.waitForExistence(timeout: 5), file: file, line: line)
     close.tap()
     XCTAssertTrue(app.searchFields.firstMatch.waitForNonExistence(timeout: 5) && app.buttons["roadmap-new-step"].waitForExistence(timeout: 5),
@@ -334,8 +334,8 @@ import XCTest
   func testAKindAddedStepsRecoloredAndFindByKindAndWordsAreFoundAfterARelaunch() {
     let app = launch("roadmap-many")
     XCTAssertTrue(app.roadmapGroup("locked").waitForExistence(timeout: 60))
-    let practice = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@", "roadmap-kinds-row", "Practice")).firstMatch
-    let worn = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", "roadmap-find-kind", "Practice")).firstMatch
+    let practice = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@", "roadmap-kinds-row", "Practice")).first
+    let worn = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", "roadmap-find-kind", "Practice")).first
     app.openRoadmapDetails("Learn to sail", page: "kinds")
     XCTAssertTrue(app.buttons["roadmap-kinds-add"].waitForExistence(timeout: 10))
     let listed = app.buttons.matching(identifier: "roadmap-kinds-row")
@@ -410,7 +410,7 @@ import XCTest
     XCTAssertTrue(delete.waitForLabel("Delete 2 Steps") && delete.isEnabled)
     delete.tap()
     XCTAssertTrue(app.staticTexts["Delete 2 steps?"].waitForExistence(timeout: 5) && app.staticTexts["You can’t undo this."].exists)
-    app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@", "Delete 2 Steps", "roadmap-delete-steps")).firstMatch.tap()
+    app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@", "Delete 2 Steps", "roadmap-delete-steps")).first.tap()
     XCTAssertTrue(app.staticTexts["3 of 6 done"].waitForExistence(timeout: 10) && app.buttons["roadmap-new-step"].waitForExistence(timeout: 5))
     XCTAssertFalse(delete.exists || app.roadmapStep("Tie a bowline").exists)
 
@@ -449,9 +449,9 @@ import XCTest
     app.buttons["roadmap-edit-kinds"].tap()
     XCTAssertTrue(app.buttons["roadmap-kinds-add"].waitForExistence(timeout: 10))
 
-    app.buttons.matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@", "roadmap-kinds-row", "Build")).firstMatch.tap()
+    app.buttons.matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@", "roadmap-kinds-row", "Build")).first.tap()
     XCTAssertTrue(app.navigationBars["Build"].waitForExistence(timeout: 5))
-    let olive = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Olive")).firstMatch
+    let olive = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Olive")).first
     XCTAssertTrue(olive.exists)
     XCTAssertEqual(olive.label, "Olive, In use by Learn")
     olive.tap()
@@ -463,12 +463,12 @@ import XCTest
     XCTAssertTrue(app.navigationBars["Brick"].waitForExistence(timeout: 5))
     app.navigationBars["Brick"].buttons.element(boundBy: 0).tap()
     // In edit mode a row says its delete control first since iOS 26: *Remove, Brick, 0*.
-    let brick = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "roadmap-kinds-row", "Brick")).firstMatch
+    let brick = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "roadmap-kinds-row", "Brick")).first
     XCTAssertTrue(brick.waitForExistence(timeout: 5))
     app.buttons["roadmap-kinds-edit"].tap()
     XCTAssertTrue(app.staticTexts["A kind that steps wear can’t be removed."].waitForExistence(timeout: 5))
     if #available(iOS 26.0, *) { XCTAssertTrue(brick.waitForLabel("Remove, Brick, 0")) }
-    let build = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "roadmap-kinds-row", "Build")).firstMatch
+    let build = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "roadmap-kinds-row", "Build")).first
     XCTAssertEqual(build.label, "Build, Things you make, 3")
     brick.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.5)).tap()
     let remove = app.buttons["Delete"]
@@ -499,12 +499,12 @@ import XCTest
 
   // The selected step at the foot, by what it says: the step's colour and its name.
   func bar(_ label: String, in app: XCUIApplication) -> XCUIElement {
-    app.buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", "roadmap-graph-step", label)).firstMatch
+    app.buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", "roadmap-graph-step", label)).first
   }
 
   // The canvas once it says so much of the roadmap is done.
   func graph(saying progress: String, in app: XCUIApplication) -> XCUIElement {
-    app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND value == %@", "roadmap-graph", progress)).firstMatch
+    app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND value == %@", "roadmap-graph", progress)).first
   }
 
   // A point of the screen so many points right of and under that centre.
@@ -666,7 +666,7 @@ import XCTest
   // A row of Activity, or of a step's History, whose label begins with the words given.
   func activityRow(_ words: String, in app: XCUIApplication, history: Bool = false) -> XCUIElement {
     app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@",
-                                                         history ? "roadmap-history-row" : "roadmap-activity-row", words)).firstMatch
+                                                         history ? "roadmap-history-row" : "roadmap-activity-row", words)).first
   }
 
   // Roadmap · iOS 01.13b and 03.12, on a phone never signed in and with no server: Activity in Roadmap Details reads the
@@ -677,7 +677,7 @@ import XCTest
     XCTAssertTrue(app.roadmapGroup("locked").waitForExistence(timeout: 30))
     app.openRoadmapDetails("Learn to sail", page: "activity")
     XCTAssertTrue(app.navigationBars["Activity"].waitForExistence(timeout: 10))
-    let folded = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@", "roadmap-activity-added", "Added 8 steps, ")).firstMatch
+    let folded = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@", "roadmap-activity-added", "Added 8 steps, ")).first
     XCTAssertTrue(activityRow("Completed Rig the boat, ", in: app).waitForExistence(timeout: 10))
     XCTAssertTrue(activityRow("Completed Name the boat parts, ", in: app).exists && activityRow("Completed Choose a sailing course, ", in: app).exists)
     XCTAssertTrue(folded.exists && !activityRow("Added Sail solo, ", in: app).exists)

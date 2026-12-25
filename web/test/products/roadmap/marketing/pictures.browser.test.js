@@ -18,7 +18,7 @@ import { createRoot } from 'react-dom/client';
 import { BrandLanding } from '/src/shell/marketing/BrandLanding.jsx';
 import { ProductLanding } from '/src/shell/marketing/ProductLanding.jsx';
 import { ProductSessions } from '/src/shell/ProductSessions.jsx';
-import { DocumentDataScope } from '/src/shell/auth/accountChange.js';
+import { DocumentDataScope } from '/src/shell/auth/documentDataScope.js';
 import { PRODUCTS } from '/src/shell/products.js';
 import { QuestShelf } from '/src/products/roadmap/quests/QuestShelf.jsx';
 import '/src/styles/global.css';

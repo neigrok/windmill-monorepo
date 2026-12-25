@@ -1,4 +1,6 @@
 import Foundation
+import SQLite3
+import SwiftUI
 import Testing
 import DomainKit
 import DomainKitTesting
@@ -6,6 +8,7 @@ import JournalDomain
 import SyncAPI
 import SyncCore
 import SyncEngine
+import enum SyncEngine.Reply
 import SyncModelServer
 import SyncSchema
 import SyncTesting
@@ -18,18 +21,16 @@ import WindmillPlatform
 @Suite @MainActor struct JournalModelTests {
   // The app over a fresh store, its AI features turned on past their asks but those left out of `answered`.
   func fixture(account: String? = nil, telemetry: any Telemetry = NoopTelemetry(), answered: [AiFeature] = AiFeature.allCases) throws -> (Harness, AppModel) {
-    let harness = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: account,
-                          rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
-                          deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
+    let harness = Harness(registry: Journal.registry, start: Instant(ms: 1_790_424_000_000), account: account,
+                          rules: JournalServerRules())
     let preferences = UserDefaults(suiteName: UUID().uuidString)!
     AiServicesModel.keep(answeredOn: answered, in: preferences)
-    return (harness, try AppModel(runner: harness.runner, preferences: preferences, telemetry: telemetry))
+    return (harness, try AppModel.overRooms(journal: harness.runner, preferences: preferences, telemetry: telemetry))
   }
 
   func inkFixture(account: String? = nil, telemetry: any Telemetry = NoopTelemetry()) throws -> (Harness, JournalModel) {
-    let harness = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: account,
-                          rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
-                          deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
+    let harness = Harness(registry: Journal.registry, start: Instant(ms: 1_790_424_000_000), account: account,
+                          rules: JournalServerRules())
     return (harness, try JournalModel(runner: harness.runner, preferences: UserDefaults(suiteName: UUID().uuidString)!, aiServices: .answered(on: []), telemetry: telemetry))
   }
 
@@ -140,7 +141,7 @@ import WindmillPlatform
     defer { preferences.removePersistentDomain(forName: suite) }
     AiServicesModel.keep(answeredOn: AiFeature.allCases, in: preferences)
     let recorder = TelemetryRecorder()
-    let app = try AppModel(runner: harness.runner, preferences: preferences, telemetry: recorder)
+    let app = try AppModel.overRooms(journal: harness.runner, preferences: preferences, telemetry: recorder)
     let first = app.journal
     #expect(app.welcome && preferences.object(forKey: "journalOpened") == nil && preferences.object(forKey: "inkShown") == nil)
     #expect(first.room?.firstRunKnown == true && first.room?.stance == .empty && first.room?.days.isEmpty == true && first.room?.isAnonymous == false)
@@ -160,12 +161,11 @@ import WindmillPlatform
   }
 
   @Test func priorWritingRetiresInkEligibilityEvenAfterHistoryIsClearedAndFlagsAreAbsent() throws {
-    let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: nil,
-                              rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
-                              deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
-    let runner = ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
-    let pending = PendingClaim(day: try runner.moment().today, claimId: "prior-ink-history", document: PageDocument(body: "Earlier writing."), retirements: [:])
-    _ = try engine.replica.commit(Journal.scope, Gesture(changes: [], local: [DeviceWrite(key: pending.key, value: pending.json)]))
+    let engine = SteppedEngine(registry: Journal.registry, startMs: 1_790_424_000_000, account: nil,
+                              rules: JournalServerRules())
+    let runner = ActionRunner(replica: engine.replica, registry: Journal.registry, zone: FixedZone(offsetSeconds: 0))
+    let day = try runner.moment().today
+    try runner.write(PageDocument(body: "Earlier writing."), on: day)
     let suite = "journal-ink-history-tests.\(UUID())", preferences = UserDefaults(suiteName: suite)!
     defer { preferences.removePersistentDomain(forName: suite) }
     #expect(preferences.object(forKey: "journalOpened") == nil && preferences.object(forKey: "inkShown") == nil)
@@ -173,9 +173,9 @@ import WindmillPlatform
     let model = try JournalModel(runner: runner, preferences: preferences, aiServices: .answered(on: []), telemetry: recorder)
     #expect(preferences.bool(forKey: "journalOpened") && preferences.object(forKey: "inkShown") == nil)
     #expect(model.room?.days.count == 1 && model.document.body == "Earlier writing.")
-    _ = try engine.replica.commit(Journal.scope, Gesture(changes: [], local: [DeviceWrite(key: pending.key, value: nil)]))
+    #expect(try runner.run(DeletePage(day: day)).refusal == nil)
     model.refresh(); model.refresh()
-    #expect(model.room?.stance == .empty && model.room?.days.isEmpty == true && model.room?.state.firstPage == "pending" && !model.document.isWritten)
+    #expect(model.room?.stance == .empty && model.room?.days.isEmpty == true && !model.document.isWritten)
     let reopened = try JournalModel(runner: runner, preferences: UserDefaults(suiteName: suite)!, aiServices: .answered(on: []), telemetry: recorder)
     #expect(!reopened.welcome && reopened.room?.days.isEmpty == true && !reopened.document.isWritten)
     reopened.automaticallyShowInk(); reopened.openJournal()
@@ -259,32 +259,18 @@ import WindmillPlatform
     #expect(model.inkVisible && model.preferences.bool(forKey: "inkShown"))
   }
 
-  @Test(arguments: [false, true]) func existingAnonymousWritingNeverShowsInkWhenPreferenceIsAbsent(saved: Bool) throws {
-    let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: nil,
-                              rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
-                              deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
-    let runner = ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
-    let model = try JournalModel(runner: runner, preferences: UserDefaults(suiteName: UUID().uuidString)!, aiServices: .answered(on: []))
-    model.preferences.set(true, forKey: "journalOpened")
-    if saved {
-      let pending = PendingClaim(day: model.today, claimId: "ink-existing-claim", document: PageDocument(body: "Writing already on this phone."),
-                                 retirements: ["placeholder": "retired", "privacyLine": "retired", "firstPage": "retired"])
-      let command = try ClaimPageCommand(day: pending.day, document: pending.base, claimId: pending.claimId)
-      _ = try engine.replica.commit(Journal.scope, Gesture(changes: [],
-        command: Command(name: ClaimPageCommand.name, args: .object(JSON.Object(uniqueKeysWithValues: command.args.map { ($0.key, $0.value) }))),
-        local: [DeviceWrite(key: pending.key, value: pending.json)]))
-    } else {
-      model.type("Writing already on this phone.")
-      model.saveTask?.cancel()
-    }
-    #expect(!model.preferences.bool(forKey: "inkShown"))
-    let reopened = try JournalModel(runner: runner, preferences: model.preferences, aiServices: .answered(on: []))
-    #expect(reopened.document.body == "Writing already on this phone.")
-    #expect(reopened.dirty == !saved && reopened.room?.stance == .empty)
-    if saved { #expect(reopened.room?.days.count == 1) }
+  @Test func existingAnonymousWritingNeverShowsInkWhenPreferenceIsAbsent() throws {
+    let (harness, _) = try inkFixture()
+    try harness.runner.write(PageDocument(body: "Writing already on this phone."), on: try harness.runner.moment().today)
+
+    let preferences = UserDefaults(suiteName: UUID().uuidString)!
+    preferences.set(true, forKey: "journalOpened")
+    let reopened = try JournalModel(runner: harness.runner, preferences: preferences, aiServices: .answered(on: []))
+    #expect(reopened.document.body == "Writing already on this phone." && !reopened.dirty)
+    #expect(reopened.room?.stance == .holding && reopened.room?.days.count == 1)
+
     reopened.automaticallyShowInk(); reopened.openJournal()
     #expect(!reopened.inkVisible && !reopened.preferences.bool(forKey: "inkShown"))
-    #expect(reopened.document.body == "Writing already on this phone.")
   }
 
   @Test func failedReadDoesNotConsumeInkFromPreviouslyKnownEmptyRoom() throws {
@@ -364,24 +350,30 @@ import WindmillPlatform
     #expect(model.journal.save()); #expect(!model.journal.dirty)
   }
 
-  // A save whose store failed is reported once, by the engine as `storage_write`; the room files nothing more.
+  // A save whose store failed is reported once, by the engine as `storage_write`; the room files nothing more. The phone is
+  // the app's own over a file that refuses the write, as only the store's own error names a failure of the store.
   @Test func aSaveWhoseStoreFailedReportsOnceByTheEngine() async throws {
-    let fault = GymStoreFault(), recorder = TelemetryRecorder()
-    let model = try LineageFlowTests().fixture(JournalModelTransport(), crashPoints: CrashPoints { point in
-      if fault.point.withLock({ $0 == point }) { throw StoreError.corrupt("private injected storage detail") }
-    }, telemetry: recorder)
+    let directory = URL.temporaryDirectory.appending(path: UUID().uuidString), recorder = TelemetryRecorder()
+    let runtime = try AppRuntime(settings: AppSettings(arguments: ["app"], bundle: .tests), telemetry: recorder, directory: directory,
+                                 service: "works.windmill.journal-tests.\(UUID())", transports: ModelBackend())
+    let model = try AppModel(runtime: runtime, preferences: UserDefaults(suiteName: UUID().uuidString)!, telemetry: recorder)
     defer { model.gym.stop() }
-    let failures = { recorder.entries.withLock { $0.filter { $0.name == "client_error" }.map(\.properties) } }
     model.journal.type("Still mine"); model.journal.saveTask?.cancel()
-    fault.point.withLock { $0 = .beforeCommit(.commit) }
+
+    var journal: OpaquePointer?
+    #expect(sqlite3_open(directory.appending(path: "journal/sync.sqlite").path, &journal) == SQLITE_OK)
+    #expect(sqlite3_exec(journal, "CREATE TRIGGER refuses BEFORE INSERT ON outbox BEGIN SELECT RAISE(ABORT, 'refused'); END", nil, nil, nil) == SQLITE_OK)
+    #expect(sqlite3_close(journal) == SQLITE_OK)
     #expect(!model.journal.save())
     #expect(model.journal.dirty && model.journal.document.body == "Still mine")
-    for _ in 0..<500 where !failures().contains(where: { $0["operation"] == "storage_write" }) { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(failures() == [["operation": "storage_write", "failure_kind": "storage"]])
+
+    let failures = { recorder.failures.withLock { $0.map { [$0.name, $0.properties["product"], $0.properties["failure_kind"]] } } }
+    #expect(await WorkoutStateTests.until { !failures().isEmpty })
+    #expect(failures() == [["storage_write", "journal", "sqlite"]])
   }
 
-  // Ratings written elsewhere ride along untouched when the phone saves the page's words.
-  // A rating another surface sets mid-sentence arrives through sync, and the next save of the words keeps it.
+  // Ratings written elsewhere ride along untouched when the phone saves the page's words: one set mid-sentence arrives
+  // through sync, and the next save of the words keeps it.
   @Test func aRatingThatArrivesMidEditSurvivesTheWordsSavedHere() throws {
     let (harness, model) = try fixture(account: "account-a")
     model.account = "account-a"
@@ -391,13 +383,14 @@ import WindmillPlatform
     model.journal.type("Morning."); #expect(model.journal.save())
     harness.sync()
     let day = model.journal.editorDay
-    _ = try web.runner.run(SavePage(day: day, document: PageDocument(body: "Morning.", mood: 7, energy: 3)))
+    model.journal.type("Morning. Eve"); model.journal.saveTask?.cancel()
+    try web.runner.write(PageDocument(body: "Morning.", mood: 7, energy: 3), on: day)
     harness.sync(); model.refresh()
-    #expect(model.journal.document.mood == nil, "The open editor still holds the page as it opened")
+    #expect(model.journal.document == PageDocument(body: "Morning. Eve"), "The editor keeps what is typed until it is saved")
     model.journal.type("Morning. Evening."); #expect(model.journal.save())
     harness.sync()
     for runner in [harness.runner, web.runner] {
-      let page = try runner.read(Journal.scope, JournalRoom.init).days.first { $0.day == day }?.document
+      let page = try runner.pages().first { $0.day == day }?.document
       #expect(page?.body == "Morning. Evening." && page?.mood == 7 && page?.energy == 3)
     }
   }
@@ -412,34 +405,34 @@ import WindmillPlatform
     model.journal.type("Morning."); #expect(model.journal.save())
     harness.sync()
     let day = model.journal.editorDay
-    _ = try talk.runner.run(SavePage(day: day, document: PageDocument(body: "Morning.\n\nSpoken words.", source: "spoken")))
+    try talk.runner.write(PageDocument(body: "Morning.\n\nSpoken words.", source: "spoken"), on: day)
     harness.sync(); model.refresh()
-    #expect(model.journal.document.source == "typed", "The open editor still holds the page as it opened")
+    #expect(model.journal.document.source == "spoken", "The open editor takes the page while nothing typed is unsaved")
     model.journal.type("Morning.\n\nSpoken words. Typed after."); #expect(model.journal.save())
     harness.sync()
     for runner in [harness.runner, talk.runner] {
-      let page = try runner.read(Journal.scope, JournalRoom.init).days.first { $0.day == day }?.document
+      let page = try runner.pages().first { $0.day == day }?.document
       #expect(page == PageDocument(body: "Morning.\n\nSpoken words. Typed after.", source: "spoken"))
     }
   }
 
-  // Another surface puts the page back to typed, as the web's Undo of a take does, while the editor still holds it spoken; typing saves it typed.
+  // Another surface puts the page back to typed, as the web's Undo of a take does, while the editor stands open on it spoken; typing saves it typed.
   @Test func typingAfterThePageIsTypedBackElsewhereSavesItTyped() throws {
     let (harness, model) = try fixture(account: "account-a")
     model.account = "account-a"
     let talk = harness.device()
     harness.sync(); model.refresh()
     let day = model.journal.editorDay
-    _ = try talk.runner.run(SavePage(day: day, document: PageDocument(body: "Morning.\n\nSpoken words.", source: "spoken")))
+    try talk.runner.write(PageDocument(body: "Morning.\n\nSpoken words.", source: "spoken"), on: day)
     harness.sync(); model.refresh()
     #expect(model.journal.document.source == "spoken", "The editor opens the page as Talk left it")
     model.journal.editing = true
-    _ = try talk.runner.run(SavePage(day: day, document: PageDocument(body: "Morning.", source: "typed")))
+    try talk.runner.write(PageDocument(body: "Morning.", source: "typed"), on: day)
     harness.sync(); model.refresh()
     model.journal.type("Morning. Typed."); #expect(model.journal.save())
     harness.sync()
     for runner in [harness.runner, talk.runner] {
-      let page = try runner.read(Journal.scope, JournalRoom.init).days.first { $0.day == day }?.document
+      let page = try runner.pages().first { $0.day == day }?.document
       #expect(page == PageDocument(body: "Morning. Typed.", source: "typed"))
     }
   }
@@ -451,19 +444,17 @@ import WindmillPlatform
     let web = harness.device()
     harness.sync(); model.refresh()
     model.journal.type("Morning."); #expect(model.journal.save()); harness.sync()
-    _ = try web.runner.run(SavePage(day: model.journal.editorDay, document: PageDocument(body: "Morning.", mood: 7)))
+    try web.runner.write(PageDocument(body: "Morning.", mood: 7), on: model.journal.editorDay)
     harness.sync(); model.refresh()
     model.journal.type(""); #expect(model.journal.save()); harness.sync()
-    #expect(try web.runner.read(Journal.scope, JournalRoom.init).days.isEmpty)
+    #expect(try web.runner.pages().isEmpty)
   }
 
-  // A blank body leaves no day and discards the editor's draft, so nothing waits unsaved.
-  @Test func aBlankBodyLeavesNoDayOrUnsavedDraft() throws {
+  @Test func aBlankBodyLeavesNoDayAndNothingUnsaved() throws {
     let (_, model) = try fixture()
     model.journal.type(" \n\u{a0}"); model.journal.saveTask?.cancel()
     #expect(model.journal.save())
     #expect(!model.journal.dirty && model.journal.error == nil && model.journal.room?.days.isEmpty == true && !model.journal.keepDue)
-    #expect(try model.runner.read(Journal.scope) { try $0.device(EditorDraft.key) } == nil)
   }
 
   @Test func closingKeepQuietsItsOffer() throws {
@@ -504,14 +495,16 @@ import WindmillPlatform
     #expect(model.journal.room?.days.first?.backup == .backedUp && !model.journal.keepDue)
   }
 
-  @Test func anonymousSnapshotCoalescesAndSurvivesModelRecreation() throws {
+  // Signed out a day is one write that waits for a sign-in, whatever its saves, and it outlives the app.
+  @Test func savesOfADayMadeSignedOutWaitAsOneWriteAndSurviveTheApp() throws {
     let (_, model) = try fixture()
     model.journal.type("Old"); model.journal.save(); model.journal.type("Latest"); model.journal.save()
-    let recreated = try AppModel(runner: model.runner, preferences: model.preferences)
+    let recreated = try AppModel.again(model)
     #expect(recreated.journal.document.body == "Latest")
     #expect(!recreated.welcome)
-    let commands = try model.runner.read(Journal.scope) { try $0.commands() }
-    #expect(commands.filter { $0.command.name == Journal.Commands.claimPage }.count == 1)
+    let today = ID<Page>(model.journal.today)
+    let waiting = try model.journal.runner.read(Journal.scope) { try $0.unsentWrites(today) }
+    #expect(waiting.count == 1)
   }
 
   // A save the log's rules refuse keeps the writing unsaved and is counted by its reason alone.
@@ -523,12 +516,6 @@ import WindmillPlatform
     #expect(model.journal.dirty && model.journal.error != nil && model.journal.document.body == "Writing\u{0}to retain")
     #expect(model.journal.room?.days.isEmpty == true)
     #expect(recorder.entries.withLock { $0.filter { $0.name == "journal_save_refused" }.map(\.properties) } == [["reason": "invalid"]])
-  }
-
-  @Test func pastDayDomainWriteRemainsReadOnly() throws {
-    let (_, model) = try fixture()
-    let result = try model.runner.run(SavePage(day: model.journal.today.adding(days: -1), document: PageDocument(body: "Past")))
-    #expect(result.refusal != nil && model.journal.room?.days.isEmpty == true)
   }
 
   // Delete Page removes an earlier page whole and today's words waiting unsaved stay; the menu's steps are told by label.
@@ -570,48 +557,129 @@ import WindmillPlatform
     #expect(!model.journal.deleteFailed)
   }
 
-  // Words the account refused hold their day until the person empties the page, a line break alone included: the account's own
-  // page then comes back under the keyboard, so the next words join it and nothing says it is not backed up.
-  @Test(arguments: ["", "\n"]) func emptyingAPageTheAccountRefusedGivesTheEditorTheAccountsPage(_ emptied: String) throws {
-    let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: "account-a",
-                               rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
-                               deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
-    let runner = ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
-    let model = try JournalModel(runner: runner, preferences: UserDefaults(suiteName: UUID().uuidString)!, aiServices: .answered(on: []))
-    model.type("Account words."); #expect(model.save())
-    engine.sync()
+  // Words the account refused stand in the page they were typed on, which says it is not backed up; the next save carries
+  // them, and once the account takes it nothing speaks of the refusal.
+  @Test func wordsTheAccountRefusedStandInThePageUntilTheNextSaveCarriesThem() async throws {
+    let server = ModelBackend(), model = try LineageFlowTests().fixture(server)
+    defer { model.gym.stop() }
+    let runtime = try #require(model.runtime)
+    try await model.signIn(server.identity(email: "refused-words@example.com"))
+    model.journal.type("Account words."); #expect(model.journal.save())
+    await runtime.replicas.start(); try await AppScenario.backedUp(model)
 
-    var refused = PendingClaim(day: model.today, claimId: "refused-claim", document: PageDocument(body: "Refused words."), retirements: [:])
-    refused.refusal = "too-large"
-    _ = try engine.replica.commit(Journal.scope, Gesture(changes: [], local: [DeviceWrite(key: refused.key, value: refused.json)]))
-    model.refresh()
-    #expect(model.document.body == "Refused words." && model.error != nil)
+    server.state.withLock { $0.journal.refuse(code: .tooLarge) }
+    model.journal.type("Account words. More."); #expect(model.journal.save())
+    for _ in 0..<500 where model.journal.room?.days.first?.backup != .refused {
+      try await Task.sleep(for: .milliseconds(10)); model.refresh()
+    }
+    #expect(model.journal.document.body == "Account words. More." && model.journal.room?.days.first?.backup == .refused)
+    #expect(model.journal.error == "Your writing is still on this phone. This page hasn't been backed up.")
 
-    model.editing = true
-    model.type(emptied); #expect(model.save())
-    #expect(model.document.body == "Account words." && model.error == nil)
-
-    model.type(model.document.body + " More."); #expect(model.save())
-    engine.sync(); model.refresh()
-    #expect(model.room?.days.map(\.document.body) == ["Account words. More."] && model.room?.days.first?.backup == .backedUp)
+    model.journal.type("Account words. Shorter."); #expect(model.journal.save())
+    #expect(model.journal.error == nil && model.journal.room?.days.first?.backup != .refused)
+    try await AppScenario.backedUp(model)
+    #expect(model.journal.document.body == "Account words. Shorter." && model.journal.error == nil)
   }
 
-  // A page that came while the editor was open and held its words stands once writing is done, and the next words go on over it.
-  @Test func doneTakesThePageThatStands() throws {
+  // The second save, typed over the first, waits as the account refuses the first, so the device draws the words of both. A
+  // letter typed and taken back saves the page as it stands, which writes none of them: the refusal goes on speaking, no words
+  // leave the page, and the next save carries them all. Taking refused words away ends their refusal.
+  @Test func refusedWordsTheDeviceStillDrawsOutliveASaveOfThePageAsItStands() async throws {
+    let server = ModelBackend(), pushes = JournalPushesInTurn(base: server)
+    let model = try LineageFlowTests().fixture(server, syncTransport: pushes)
+    defer { model.gym.stop() }
+    let runtime = try #require(model.runtime), journal = model.journal
+    func untilRefused() async throws {
+      for _ in 0..<500 where journal.room?.days.first?.backup != .refused {
+        try await Task.sleep(for: .milliseconds(10))
+        model.refresh()
+      }
+      #expect(journal.room?.days.first?.backup == .refused)
+    }
+    func words(_ page: PageDocument) -> Set<Substring> { Set(page.body.split(whereSeparator: \.isWhitespace)) }
+    func drawn() throws -> PageDocument { try journal.runner.read(Journal.scope) { try PageDocument.drawn($0, on: journal.editorDay) } }
+    try await model.signIn(server.identity(email: "refused-and-drawn@example.com"))
+    journal.type("Today."); #expect(journal.save())
+    await runtime.replicas.start(); try await AppScenario.backedUp(model)
+
+    pushes.hold()
+    server.state.withLock { $0.journal.refuse(code: .tooLarge) }
+    journal.type("Today. Morning."); #expect(journal.save())
+    try await pushes.untilWaiting()
+    journal.type("Today. Morning. Evening."); #expect(journal.save())
+    pushes.letOneThrough()
+    try await untilRefused()
+    #expect(journal.document.body == "Today. Morning. Evening.")
+
+    journal.type("Today. Morning. Evening."); #expect(journal.save())
+    #expect(journal.room?.days.first?.backup == .refused)
+    pushes.letAllThrough()
+    for _ in 0..<500 where try words(drawn()) != ["Today.", "Evening."] { try await Task.sleep(for: .milliseconds(10)) }
+    model.refresh()
+    #expect(try words(drawn()) == ["Today.", "Evening."])
+    #expect(words(journal.document) == ["Today.", "Morning.", "Evening."] && journal.room?.days.first?.backup == .refused)
+
+    journal.type("Today. Morning. Evening. Night."); #expect(journal.save())
+    try await AppScenario.backedUp(model)
+    #expect(journal.document.body == "Today. Morning. Evening. Night." && journal.error == nil)
+
+    server.state.withLock { $0.journal.refuse(code: .tooLarge) }
+    journal.type("Today. Morning. Evening. Night. Late."); #expect(journal.save())
+    try await untilRefused()
+    journal.type("Today. Morning. Evening. Night."); #expect(journal.save())
+    #expect(journal.room?.days.first?.backup == .backedUp && journal.error == nil)
+  }
+
+  // Words a save could not keep stay in the editor through another room, and nothing says meanwhile that they are kept: You does
+  // not say Backed up, and the line under them gives their own reason, though the account refuses an earlier page. A sign-out
+  // saves them first, and its question counts them beside the refused page, whose words stand in its notice alone.
+  @Test func wordsNoSaveCouldKeepOutliveTheRoomAndNothingCallsThemSaved() async throws {
+    let fault = GymStoreFault(), server = ModelBackend(), connectivity = SwitchedConnectivity()
+    let model = try LineageFlowTests().fixture(server, connectivity: connectivity, crashPoints: CrashPoints { point in
+      if fault.point.withLock({ $0 == point }) { throw AppFailure(message: "private-fault-marker") }
+    })
+    defer { model.gym.stop() }
+    let runtime = try #require(model.runtime)
+    try await model.signIn(server.identity(email: "unkept-words@example.com"))
+    // The first page's placeholder retires with the first letter, a change of its own that syncs.
+    model.journal.liftFirstRunNotes()
+    try await runtime.sendAll()
+
+    model.openJournal()
+    model.journal.type("Still mine")
+    fault.point.withLock { $0 = .beforeCommit(.commit) }
+    model.switchRoom(.gym)
+    model.journal.refresh()
+    model.switchRoom(.journal)
+    #expect(model.journal.document.body == "Still mine")
+    #expect(runtime.unsentChanges == 0 && model.identityStatus == "Not backed up yet")
+
+    fault.point.withLock { $0 = nil }
+    server.state.withLock { $0.journal.refuse(code: .tooLarge) }
+    try model.journal.runner.write(body: "An earlier page.", on: model.journal.today.adding(days: -1))
+    try await runtime.sendAll()
+    #expect(await WorkoutStateTests.until { model.refresh(); return model.journal.room?.days.map(\.backup) == [.refused] && runtime.unsentChanges == 1 })
+    #expect(model.journal.error == "Couldn't save on this phone. Your writing stays in the editor. Try again.")
+
+    connectivity.set(online: false)
+    await model.beginSignOut()
+    #expect(model.signOutSession?.unsent == 2 && model.signOutChanges == 2 && !model.journal.dirty)
+  }
+
+  // A page that came while the editor was open with nothing unsaved is the one the next words go on over; writing done, it stands.
+  @Test func anOpenEditorTakesThePageThatCameAndItsNextWordsGoOnOverIt() throws {
     let (harness, app) = try fixture()
     let model = app.journal
     app.openJournal()
     model.editing = true
     model.type("Typed here."); #expect(model.save())
-    _ = try harness.runner.run(SavePage(day: model.editorDay, document: PageDocument(body: "Written elsewhere.")))
+    try harness.runner.write(body: "Written elsewhere.", on: model.editorDay)
     model.refresh()
-    let whileWriting = model.document.body
+    #expect(model.document.body == "Written elsewhere.")
 
     model.done()
-    let done = model.document.body
-    model.type(done + " More."); model.done()
+    model.type(model.document.body + " More."); model.done()
 
-    #expect([whileWriting, done] == ["Typed here.", "Written elsewhere."])
     #expect(model.room?.days.map(\.document.body) == ["Written elsewhere. More."] && !model.dirty)
   }
 
@@ -634,19 +702,16 @@ import WindmillPlatform
   // What a read of the journal asks of the store does not grow with its pages.
   @Test func aJournalReadAsksAsOftenForTwoPagesAsForTwoHundred() throws {
     func asked(pages: Int) throws -> ReadCountingReplica.Counts {
-      let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: nil,
-                                 rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
-                                 deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
+      let engine = SteppedEngine(registry: Journal.registry, startMs: 1_790_424_000_000, account: nil, rules: JournalServerRules())
       let replica = ReadCountingReplica(engine.replica)
-      let runner = ActionRunner(replica: replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
+      let runner = ActionRunner(replica: replica, registry: Journal.registry, zone: FixedZone(offsetSeconds: 0))
       for _ in 0..<pages {
-        _ = try runner.run(SavePage(day: try runner.moment().today, document: PageDocument(body: "An earlier walk.")))
+        try runner.write(body: "An earlier walk.", on: try runner.moment().today)
         engine.advance(ms: 86_400_000)
       }
-      let claims = try runner.read(Journal.scope) { try $0.devices(prefix: "pendingClaim:").keys }
-      for claim in claims { _ = try engine.replica.commit(Journal.scope, Gesture(changes: [], local: [DeviceWrite(key: claim, value: nil)])) }
+
       replica.forget()
-      let room = try runner.read(Journal.scope, JournalRoom.init)
+      let room = try runner.read(Journal.scope) { try JournalRoom($0, refused: []) }
       #expect(room.days.count == pages)
       return replica.asked
     }
@@ -655,67 +720,31 @@ import WindmillPlatform
     #expect(few == many)
   }
 
-  // The account takes a claim while its page is being written: the editor goes on over the page its words have joined.
-  @Test func aClaimTheAccountTakesWhileItsPageIsWrittenGivesTheEditorTheJoinedPage() throws {
-    let elsewhere = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: "account-a",
-                                  rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
-                                  deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
-    let writer = ActionRunner(replica: elsewhere.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
-    let today = try writer.moment().today
-    _ = try writer.run(SavePage(day: today, document: PageDocument(body: "Account words.")))
-
-    let here = elsewhere.device()
-    let written = PendingClaim(day: today, claimId: "early-words", document: PageDocument(body: "Early words."), retirements: [:])
-    let claim = try ClaimPageCommand(day: today, document: written.latest, claimId: written.claimId)
-    _ = try here.replica.commit(Journal.scope, Gesture(changes: [], command: Command(name: ClaimPageCommand.name,
-      args: .object(JSON.Object(uniqueKeysWithValues: claim.args.map { ($0.key, $0.value) }))), local: [DeviceWrite(key: written.key, value: written.json)]))
-
-    let runner = ActionRunner(replica: here.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
-    let model = try JournalModel(runner: runner, preferences: UserDefaults(suiteName: UUID().uuidString)!, aiServices: .answered(on: []))
-    model.editing = true
-    #expect(model.document.body == "Early words.")
-
-    elsewhere.sync(); model.refresh()
-    #expect(model.document.body == "Account words.\n\nEarly words.")
-    model.type(model.document.body + " More."); #expect(model.save())
-    elsewhere.sync(); model.refresh()
-    #expect(model.room?.days.map(\.document.body) == ["Account words.\n\nEarly words. More."] && model.room?.days.first?.backup == .backedUp)
-  }
-
   // A phone signed in and not yet read: words written on today there join the page the account holds, once and account first,
-  // in whichever order they are saved and the page arrives, and across a relaunch.
-  @Test(arguments: ["saved, then read", "read, then saved", "saved while composed, then read", "read, then saved while composed", "unsaved at a relaunch, then read"])
+  // in whichever order they are saved and the page arrives. The service joins them, so the phone draws its own words until it
+  // has answered. Words an input method still holds stay as they are until they are finished.
+  @Test(arguments: ["saved, then read", "read, then saved", "saved while composed, then read", "read, then saved while composed"])
   func wordsOnADayThePhoneHasNotReadJoinTheAccountsPage(_ order: String) throws {
-    let elsewhere = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: "account-a",
-                                  rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
-                                  deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
-    let account = ActionRunner(replica: elsewhere.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
+    let elsewhere = SteppedEngine(registry: Journal.registry, startMs: 1_790_424_000_000, account: "account-a",
+                                  rules: JournalServerRules())
+    let account = ActionRunner(replica: elsewhere.replica, registry: Journal.registry, zone: FixedZone(offsetSeconds: 0))
     elsewhere.sync()
-    _ = try account.run(SavePage(day: try account.moment().today, document: PageDocument(body: "Account words.")))
+    try account.write(PageDocument(body: "Account words."), on: try account.moment().today)
     elsewhere.sync(); elsewhere.advance(ms: 60_000)
 
     let phone = elsewhere.device()
-    let here = ActionRunner(replica: phone.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
-    let preferences = UserDefaults(suiteName: UUID().uuidString)!
-    var model = try JournalModel(runner: here, preferences: preferences, aiServices: .answered(on: []))
+    let here = ActionRunner(replica: phone.replica, registry: Journal.registry, zone: FixedZone(offsetSeconds: 0))
+    let model = try JournalModel(runner: here, preferences: UserDefaults(suiteName: UUID().uuidString)!, aiServices: .answered(on: []))
     model.editing = true
     model.composing = order.contains("composed")
     model.type("Early words")
-    #expect(model.document.body == "Early words")
 
-    switch order {
-    case "saved, then read", "saved while composed, then read":
+    if order.hasPrefix("saved") {
       #expect(model.save())
       elsewhere.sync(); model.refresh()
-    case "read, then saved", "read, then saved while composed":
+    } else {
       elsewhere.sync()
       #expect(model.save())
-    default:
-      model.saveTask?.cancel()
-      model = try JournalModel(runner: here, preferences: preferences, aiServices: .answered(on: []))
-      model.editing = true
-      elsewhere.sync(); model.refresh()
-      #expect(model.document.body == "Early words" && model.save())
     }
 
     if model.composing {
@@ -723,95 +752,54 @@ import WindmillPlatform
       model.type("Early words, finished"); model.composing = false
       #expect(model.save())
     }
-    let joined = "Account words.\n\nEarly words" + (order.contains("composed") ? ", finished" : "")
+    let typed = "Early words" + (order.contains("composed") ? ", finished" : "")
+    let joined = "Account words.\n\n" + typed
+    elsewhere.sync(); model.refresh()
     #expect(model.document.body == joined)
 
     model.type(joined + ". More."); #expect(model.save())
     elsewhere.sync(); model.refresh()
     #expect(model.room?.days.map(\.document.body) == [joined + ". More."] && model.room?.days.first?.backup == .backedUp)
-    #expect(try account.read(Journal.scope) { try JournalRoom($0).days.map(\.document.body) } == [joined + ". More."])
+    #expect(try account.pages().map(\.document.body) == [joined + ". More."])
   }
 
-  // The day turns under a composition: the input method keeps its words, and finished they join what the new day holds, the
-  // account's page or a claim of this phone's own, written there before its clock was set back.
-  @Test(arguments: [false, true]) func wordsComposedAcrossMidnightJoinWhatTheNewDayHolds(claimStands: Bool) throws {
-    let elsewhere = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: "account-a",
-                                  rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
-                                  deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
-    let account = ActionRunner(replica: elsewhere.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
+  // The day turns under a composition: the input method keeps its words, and finished they are saved on the day they were
+  // typed; then the new day's page opens as it stands.
+  @Test func wordsComposedAcrossMidnightAreSavedOnTheDayTheyWereTyped() throws {
+    let elsewhere = SteppedEngine(registry: Journal.registry, startMs: 1_790_424_000_000, account: "account-a",
+                                  rules: JournalServerRules())
+    let account = ActionRunner(replica: elsewhere.replica, registry: Journal.registry, zone: FixedZone(offsetSeconds: 0))
     let phone = elsewhere.device()
-    let here = ActionRunner(replica: phone.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
+    let here = ActionRunner(replica: phone.replica, registry: Journal.registry, zone: FixedZone(offsetSeconds: 0))
     elsewhere.sync()
 
     let model = try JournalModel(runner: here, preferences: UserDefaults(suiteName: UUID().uuidString)!, aiServices: .answered(on: []))
+    let evening = model.editorDay
     model.editing = true; model.composing = true
     model.type("Evening \u{306B}"); #expect(model.save())
 
     elsewhere.advance(ms: 43_260_000)
-    if claimStands {
-      let written = PendingClaim(day: try here.moment().today, claimId: "morning-words", document: PageDocument(body: "Morning words."), retirements: [:])
-      _ = try phone.replica.commit(Journal.scope, Gesture(changes: [], local: [DeviceWrite(key: written.key, value: written.json)]))
-    } else {
-      _ = try account.run(SavePage(day: try account.moment().today, document: PageDocument(body: "Morning words.")))
-      elsewhere.sync()
-    }
-    model.refresh()
-    #expect(model.document.body == "Evening \u{306B}")
+    try account.write(PageDocument(body: "Morning words."), on: try account.moment().today)
+    elsewhere.sync(); model.refresh()
+    #expect(model.document.body == "Evening \u{306B}" && model.editorDay == evening)
 
     model.type("Evening \u{65E5}\u{672C}"); model.composing = false
     #expect(model.save())
-    #expect(model.document.body == "Morning words.\n\nEvening \u{65E5}\u{672C}")
-    #expect(model.room?.days.map(\.document.body) == ["Evening \u{306B}", "Morning words.\n\nEvening \u{65E5}\u{672C}"])
-  }
-
-  // The app ends before what is typed on a day it has not read is saved, and the account's page arrives before it is opened
-  // again: the draft says what it was typed over, so its words join that page and an emptied one leaves it as it is. A draft
-  // an older build kept does not say, and joins too.
-  @Test(arguments: ["Early words", ""], [false, true])
-  func aDraftFoundAtARelaunchJoinsTheAccountsPage(typed: String, olderBuild: Bool) throws {
-    let elsewhere = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: "account-a",
-                                  rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
-                                  deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
-    let account = ActionRunner(replica: elsewhere.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
-    elsewhere.sync()
-    _ = try account.run(SavePage(day: try account.moment().today, document: PageDocument(body: "Account words.", mood: 4)))
-    elsewhere.sync(); elsewhere.advance(ms: 60_000)
-
-    let phone = elsewhere.device()
-    let here = ActionRunner(replica: phone.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
-    let preferences = UserDefaults(suiteName: UUID().uuidString)!
-    let ended = try JournalModel(runner: here, preferences: preferences, aiServices: .answered(on: []))
-    ended.editing = true
-    ended.type("Early words"); ended.type(typed)
-    ended.saveTask?.cancel()
-    if olderBuild {
-      let draft: JSON = ["day": .string(ended.editorDay.text), "document": .object(JSON.Object(uniqueKeysWithValues: PageDocument(body: typed).fields.map { ($0.key, $0.value) }))]
-      _ = try phone.replica.commit(Journal.scope, Gesture(changes: [], local: [DeviceWrite(key: EditorDraft.key, value: draft)]))
-    }
-    elsewhere.sync()
-
-    let reopened = try JournalModel(runner: here, preferences: preferences, aiServices: .answered(on: []))
-    #expect(reopened.document.body == typed && reopened.dirty)
-    reopened.background()
-    elsewhere.sync(); reopened.refresh(); elsewhere.sync()
-
-    let kept = PageDocument(body: typed.isEmpty ? "Account words." : "Account words.\n\nEarly words", mood: 4)
-    #expect(reopened.document == kept && !reopened.dirty && reopened.room?.days.map(\.document) == [kept])
-    #expect(try account.read(Journal.scope) { try JournalRoom($0).days.map(\.document) } == [kept])
+    #expect(model.editorDay == model.today && model.document.body == "Morning words.")
+    #expect(model.room?.days.map(\.document.body) == ["Evening \u{65E5}\u{672C}", "Morning words."])
   }
 
   // Nobody clears a page this phone never showed: words written before the day was read and emptied again leave the account's.
   @Test(arguments: [true, false]) func emptyingADayThePhoneHasNotReadLeavesTheAccountsPage(_ savedFirst: Bool) throws {
-    let elsewhere = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: "account-a",
-                                  rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
-                                  deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
-    let account = ActionRunner(replica: elsewhere.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
+    let elsewhere = SteppedEngine(registry: Journal.registry, startMs: 1_790_424_000_000, account: "account-a",
+                                  rules: JournalServerRules())
+    let account = ActionRunner(replica: elsewhere.replica, registry: Journal.registry, zone: FixedZone(offsetSeconds: 0))
     elsewhere.sync()
-    _ = try account.run(SavePage(day: try account.moment().today, document: PageDocument(body: "Account words.", mood: 4)))
+    try account.write(PageDocument(body: "Account words.", mood: 4), on: try account.moment().today)
     elsewhere.sync(); elsewhere.advance(ms: 60_000)
 
     let phone = elsewhere.device()
-    let here = ActionRunner(replica: phone.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
+    let here = ActionRunner(replica: phone.replica, registry: Journal.registry, zone: FixedZone(offsetSeconds: 0))
     let model = try JournalModel(runner: here, preferences: UserDefaults(suiteName: UUID().uuidString)!, aiServices: .answered(on: []))
     model.editing = true
     model.type("Early words"); if savedFirst { #expect(model.save()) }
@@ -822,7 +810,7 @@ import WindmillPlatform
 
     let kept = PageDocument(body: "Account words.", mood: 4)
     #expect(model.document == kept && model.room?.days.map(\.document) == [kept])
-    #expect(try account.read(Journal.scope) { try JournalRoom($0).days.map(\.document) } == [kept])
+    #expect(try account.pages().map(\.document) == [kept])
   }
 
   // Write stands over a page the person can write now, and steps aside for a read-only page and an account sheet.
@@ -840,9 +828,9 @@ import WindmillPlatform
   @Test func accountWithPagesHasNoReonboarding() throws {
     let (harness, model) = try fixture(account: "returning")
     harness.sync()
-    _ = try harness.runner.run(SavePage(day: model.journal.today, document: PageDocument(body: "Existing"), retiring: ["scales"]))
+    _ = try harness.runner.run(SavePage(day: model.journal.today, document: PageDocument(body: "Existing"), typedOver: PageDocument()))
     harness.sync()
-    let reopened = try AppModel(runner: harness.runner, preferences: model.preferences)
+    let reopened = try AppModel.overRooms(journal: harness.runner, preferences: model.preferences)
     #expect(!reopened.journal.showPlaceholder && !reopened.journal.keepDue)
   }
 
@@ -854,78 +842,123 @@ import WindmillPlatform
     model.keep(); model.closeKeep(); model.dismissSheet()
     #expect(!model.journal.keepDue)
   }
-  @Test func midnightCarriesOpenDraftDurablyAndLeavesYesterdayReadOnly() throws {
+
+  // Words typed on a day are saved on it, though the day turned before the save.
+  @Test func whatWasTypedBeforeMidnightIsSavedOnItsDayAndTheNewDayOpensEmpty() throws {
     let (harness, model) = try fixture()
     model.journal.type("Saved prefix"); model.journal.save(); model.journal.editing = true
     let yesterday = model.journal.editorDay
     harness.advance(ms: 43_199_000)
     model.journal.type("Saved prefix plus unsaved words"); model.journal.saveTask?.cancel()
+
     harness.advance(ms: 2_000); model.refresh()
-    #expect(model.journal.editorDay == model.journal.today && !model.journal.dirty)
-    #expect(model.journal.document.body == "Saved prefix plus unsaved words")
-    #expect(model.journal.room?.days.first(where: { $0.day == yesterday })?.document.body == "Saved prefix")
-    let reopened = try AppModel(runner: model.runner, preferences: model.preferences)
-    #expect(reopened.journal.document.body == "Saved prefix plus unsaved words")
+    #expect(model.journal.editorDay == yesterday.adding(days: 1) && !model.journal.dirty && model.journal.document == PageDocument())
+    #expect(model.journal.room?.days.map(\.day) == [yesterday])
+    #expect(try AppModel.again(model).journal.room?.days.map(\.document.body) == ["Saved prefix plus unsaved words"])
   }
 
-  @Test func timezoneChangeCombinesOpenDraftWithDestinationAndBackgroundSaveSurvivesRelaunch() throws {
+  @Test func aChangeOfZoneLeavesWhatWasTypedOnItsDay() throws {
     let zone = ChangingZone()
-    let harness = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), zone: zone, account: nil,
-                          rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
-                          deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
-    let model = try AppModel(runner: harness.runner, preferences: UserDefaults(suiteName: UUID().uuidString)!)
-    model.journal.type("Destination page"); model.journal.save()
+    let harness = Harness(registry: Journal.registry, start: Instant(ms: 1_790_424_000_000), zone: zone, account: nil,
+                          rules: JournalServerRules())
+    let model = try AppModel.overRooms(journal: harness.runner)
+    model.journal.type("Page at home"); model.journal.save()
     zone.seconds.withLock { $0 = 14 * 3_600 }; model.refresh()
-    model.journal.editing = true; model.journal.type("Draft before zone change"); model.journal.saveTask?.cancel()
+    model.journal.editing = true; model.journal.type("Page where tomorrow has begun"); model.journal.saveTask?.cancel()
+
     zone.seconds.withLock { $0 = 0 }
     model.background()
-    #expect(!model.journal.dirty)
-    let reopened = try AppModel(runner: model.runner, preferences: model.preferences)
-    #expect(reopened.journal.document.body == "Destination page\n\nDraft before zone change")
-    #expect(!reopened.journal.dirty && reopened.journal.editorDay == reopened.journal.today)
+    #expect(!model.journal.dirty && model.journal.editorDay == model.journal.today && model.journal.document.body == "Page at home")
+    #expect(try AppModel.again(model).journal.room?.days.map(\.document.body) == ["Page at home", "Page where tomorrow has begun"])
   }
 
-  @Test(arguments: [false, true]) func diskDraftSurvivesTerminationAcrossMidnightAndBackground(background: Bool) throws {
+  // Nothing asks before the app leaves the front, so what was typed a moment before is saved as it does, and is there
+  // though the app never came back: the store here is a file, opened again by another launch a day later.
+  @Test(arguments: [ScenePhase.inactive, .background]) func whatWasTypedIsSavedAsTheAppLeavesTheFront(_ phase: ScenePhase) throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }
     let clock = SimClock(wallMs: 1_790_424_000_000), tokens = InMemoryTokenStore(), guardStore = InMemoryForkGuardStore()
     let preferences = UserDefaults(suiteName: UUID().uuidString)!
-    func reopen() throws -> AppModel {
-      let store = try Store(path: directory.appending(path: "sync.sqlite").path, registry: SyncSchema.registry,
-                            deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
-      let engine = try SyncEngine(config: EngineConfig(appVersion: "test", surface: .ios, drivesLoops: false), store: store, transport: JournalModelTransport(),
-                                  tokens: tokens, forkGuard: guardStore, clock: EngineClock(wall: clock, sleeper: ContinuousClock()),
-                                  random: SeededRandomSource(seed: 71), connectivity: SwitchedConnectivity())
-      return try AppModel(runner: ActionRunner(replica: engine, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0)), preferences: preferences)
+    func launch() throws -> AppModel {
+      let store = try Store(path: directory.appending(path: "sync.sqlite").path, registry: Journal.registry)
+      let engine = try SyncEngine(config: EngineConfig(appVersion: "test", surface: .ios, drivesLoops: false), store: store,
+                                  transport: ModelBackend().service("journal"), tokens: tokens, forkGuard: guardStore,
+                                  clock: EngineClock(wall: clock, sleeper: ContinuousClock()), random: SeededRandomSource(seed: 71),
+                                  connectivity: SwitchedConnectivity())
+      return try AppModel.overRooms(journal: ActionRunner(replica: engine, registry: Journal.registry, zone: FixedZone(offsetSeconds: 0)), preferences: preferences)
     }
-    var model: AppModel? = try reopen()
-    model?.journal.editing = true; model?.journal.type("Not yet autosaved"); model?.journal.saveTask?.cancel()
-    clock.advance(ms: 86_400_000)
-    if background { model?.background() }
+    var model: AppModel? = try launch()
+    model?.journal.editing = true; model?.journal.type("Typed a moment before"); model?.journal.saveTask?.cancel()
+    model?.scenePhaseChanged(phase)
     model = nil
-    let restored = try reopen()
-    #expect(restored.journal.document.body == "Not yet autosaved" && restored.journal.editorDay == restored.journal.today && !restored.journal.dirty)
+
+    clock.advance(ms: 86_400_000)
+    let reopened = try launch()
+    #expect(reopened.journal.room?.days.map(\.document.body) == ["Typed a moment before"])
+    #expect(reopened.journal.document == PageDocument() && !reopened.journal.dirty)
+  }
+}
+
+// What another device of the account does with its journal: a day's page saved over the one it draws, and the pages it draws.
+extension ActionRunner {
+  func write(_ document: PageDocument, on day: LocalDay) throws {
+    let drawn = try read(Journal.scope) { try JournalRoom($0, refused: []).page(on: day).document }
+    #expect(try run(SavePage(day: day, document: document, typedOver: drawn)).refusal == nil)
   }
 
-  @Test func oversizedDayCarryKeepsBothTextsDurablyUntilShortened() throws {
-    let zone = ChangingZone()
-    let harness = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), zone: zone, account: nil,
-                          rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
-                          deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
-    let model = try AppModel(runner: harness.runner, preferences: UserDefaults(suiteName: UUID().uuidString)!)
-    let destination = String(repeating: "A", count: 80_000), draft = String(repeating: "B", count: 80_000)
-    model.journal.type(destination); model.journal.save()
-    zone.seconds.withLock { $0 = 14 * 3_600 }; model.refresh()
-    model.journal.editing = true; model.journal.type(draft); model.journal.saveTask?.cancel()
-    zone.seconds.withLock { $0 = 0 }; model.background()
-    #expect(model.journal.dirty && model.journal.error != nil)
-    let reopened = try AppModel(runner: model.runner, preferences: model.preferences)
-    #expect(reopened.journal.document.body == destination + "\n\n" + draft && reopened.journal.dirty)
-    reopened.journal.type("Shortened with both memories"); #expect(reopened.journal.save())
-    #expect(try reopened.runner.read(Journal.scope) { try $0.device(EditorDraft.key) } == nil)
+  // The words of a day's page changed, whoever wrote it, and nothing else of it.
+  func write(body: String, on day: LocalDay) throws {
+    var page = try read(Journal.scope) { try JournalRoom($0, refused: []).page(on: day).document }
+    page.body = body
+    try write(page, on: day)
   }
 
+  func pages() throws -> [JournalRoom.Day] { try read(Journal.scope) { try JournalRoom($0, refused: []).days } }
+}
+
+// Journal's pushes wait at their service's door while a test holds them, and go on one at a time or all together.
+nonisolated final class JournalPushesInTurn: StagedServices {
+  struct Door {
+    var isHeld = false
+    var waiting = 0
+    var passes = 0
+  }
+
+  let base: ModelBackend
+  let door = Mutex(Door())
+
+  init(base: ModelBackend) { self.base = base }
+
+  func hold() { door.withLock { $0.isHeld = true } }
+  func letOneThrough() { door.withLock { $0.passes += 1 } }
+  func letAllThrough() { door.withLock { $0.isHeld = false } }
+
+  func untilWaiting() async throws {
+    for _ in 0..<500 where door.withLock({ $0.waiting == 0 }) { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(door.withLock { $0.waiting == 1 })
+  }
+
+  func push(_ product: String, _ request: PushRequest, token: SessionToken) async -> Reply<PushResponse> {
+    guard product == Journal.registry.name else { return await base.service(product).push(request, token: token) }
+
+    door.withLock { $0.waiting += 1 }
+    defer { door.withLock { $0.waiting -= 1 } }
+    while !passes() {
+      guard (try? await Task.sleep(for: .milliseconds(5))) != nil else { return .unreachable }
+    }
+    return await base.service(product).push(request, token: token)
+  }
+
+  func passes() -> Bool {
+    door.withLock { door in
+      guard door.isHeld else { return true }
+      guard door.passes > 0 else { return false }
+
+      door.passes -= 1
+      return true
+    }
+  }
 }
 
 nonisolated final class ChangingZone: Zone {
