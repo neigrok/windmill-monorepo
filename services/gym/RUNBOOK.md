@@ -70,10 +70,10 @@ and the container's `mem_limit`. The most they can take is a sum, in MiB:
 | held by the doors and by agents | 96 |
 | answers to links nobody has read yet | 16 |
 | an answer each worker makes, 68 each | 136, for 2 |
-| 512 public connections, 170 KiB each behind Caddy | 85 |
+| 384 of the 512 public connections, 170 KiB each behind Caddy | 64 |
+| the other 128 of them, live sockets of 330 KiB each, 4 MiB of what waits in them and 4 of the scopes they follow | 49 |
 | 819 internal ones, 120 KiB each behind the agents' gateway: the calls it has room for | 96 |
-| 128 live sockets, 330 KiB each, 4 MiB of what waits in them and 4 of the scopes they follow | 49 |
-| **the most** | **503** |
+| **the most** | **482** |
 | `mem_limit` | 512 |
 
 `backend/test/deploy/deploy_production_test.py` holds these to the compose file and the library's limits. What a connection
@@ -82,7 +82,7 @@ when live sockets run out.
 
 **What a read of the log takes is not in the sum.** The statistics, the last times, a page of the log and a live link
 each load every set the account holds, about 3 KiB a set, and let it go once they have answered. They take what the
-rest of the sum leaves free, 9 MiB with all of it at its most. So few work at once, whoever asks, and the next waits its
+rest of the sum leaves free, 30 MiB with all of it at its most. So few work at once, whoever asks, and the next waits its
 turn for 10 s, then is told `busy`, having done nothing:
 - two tools (`Service::TOOLS_AT_ONCE`);
 - one read by a link (`SharedReads::AT_ONCE`), in a line of its own, so a stranger never stands before the owner's agent.

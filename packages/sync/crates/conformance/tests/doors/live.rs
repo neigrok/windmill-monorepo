@@ -17,6 +17,7 @@ use sync_core::json::Json;
 use sync_core::number::Number;
 use sync_http::head::Peer;
 use sync_http::live::sockets::LiveSockets;
+use sync_http::places::ConnectionPlaces;
 use sync_memory::clock::MemoryClock;
 use sync_memory::credentials::MemoryCredentials;
 use sync_server::ports::principal::{Session, SessionId};
@@ -138,6 +139,7 @@ async fn open_valved_phone(
     let router = Served::doors(actions, "Epoch one", &engine);
     let router = router.layer(Extension(Peer::new([192, 0, 2, 10].into())));
     let router = router.layer(Extension(Arc::clone(sockets)));
+    let router = router.layer(Extension(ConnectionPlaces::new(1).take().unwrap()));
     let connection = hyper::server::conn::http1::Builder::new();
     let connection =
         connection.serve_connection(TokioIo::new(stream), TowerToHyperService::new(router));

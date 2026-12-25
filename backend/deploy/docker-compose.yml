@@ -457,8 +457,9 @@ services:
     # Its connections have 5 s to be answered, its database sessions and its reports about as long after that.
     stop_grace_period: 15s
     # Room for the most it may hold with the settings below, in MiB: 7 at rest, 256 held by the doors, 68 for an answer
-    # each of its 4 workers makes, 181 for its connections, 49 for its live sockets, 765 in all (services/roadmap/RUNBOOK.md,
-    # "Memory"). They change together. Reaching the limit kills the process; restart: unless-stopped starts it again.
+    # each of its 4 workers makes and 209 for its connections, its live sockets among them, 744 in all
+    # (services/roadmap/RUNBOOK.md, "Memory"). They change together. Reaching the limit kills the process;
+    # restart: unless-stopped starts it again.
     mem_limit: 768m
     # What the kernel holds of a connection counts in the container's memory: at most 64 KiB each way, given as the least,
     # the first and the most. Caddy, the database and the other services are on this host, so more would be no faster.
@@ -512,7 +513,7 @@ services:
     # As long as roadmap's, for the same work at the end.
     stop_grace_period: 15s
     # Room for the most it may hold with the settings below, in MiB: 25 at rest, 96 held by the doors, 16 by answers to
-    # links, 68 for an answer each of its 2 workers makes, 181 for its connections, 49 for its live sockets, 503 in all.
+    # links, 68 for an answer each of its 2 workers makes, 209 for its connections, live sockets among them, 482 in all.
     # The logs that agents and links read take what of it is free (services/gym/RUNBOOK.md, "Memory"). They change together.
     mem_limit: 512m
     # As roadmap's.
@@ -563,8 +564,8 @@ services:
     # As roadmap's: 5 s for its connections and for a call of Echoes' under way, and about as long after that.
     stop_grace_period: 15s
     # Room for the most it may hold with the settings below, in MiB: 7 at rest, 128 held by the doors, 68 for an answer
-    # each of its 2 workers makes, 85 for its connections, 105 for Echoes' pages and lists, 49 for its live sockets, 510 in all
-    # (services/journal/RUNBOOK.md, "Memory"). They change together, as roadmap's do.
+    # each of its 2 workers makes, 113 for its connections, its live sockets among them, and 105 for Echoes' pages and
+    # lists, 489 in all (services/journal/RUNBOOK.md, "Memory"). They change together, as roadmap's do.
     mem_limit: 512m
     # As roadmap's.
     sysctls:

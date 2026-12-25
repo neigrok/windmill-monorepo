@@ -19,12 +19,14 @@ use crate::line::Operation;
 use crate::live::handshake::Handshake;
 use crate::live::socket::LiveSocket;
 use crate::live::sockets::LiveSockets;
+use crate::places::ConnectionPlace;
 
 // Every refusal is an HTTP answer: bare for an unlisted origin or no WebSocket upgrade, the action's for no socket.
 pub async fn live<A: Actions>(
     State(doors): State<Arc<Doors<A>>>,
     Extension(peer): Extension<Peer>,
     Extension(sockets): Extension<Arc<LiveSockets>>,
+    Extension(place): Extension<ConnectionPlace>,
     mut request: Request,
 ) -> Response {
     let upgrade = hyper::upgrade::on(&mut request);
@@ -53,7 +55,8 @@ pub async fn live<A: Actions>(
         Ok((Upgrade::Open(inbox, subscriber, outbox), _share)) => {
             let actions = Arc::clone(doors.actions());
             let subscribing = Box::pin(async move { actions.carry_out(subscriber).await });
-            sockets.run(LiveSocket::new(inbox, outbox), upgrade, subscribing);
+            let socket = LiveSocket::new(inbox, outbox);
+            sockets.run(place, socket, upgrade, subscribing);
             let switched = exchange.answer_bare(StatusCode::SWITCHING_PROTOCOLS, "upgraded");
             return handshake.accept(switched);
         }

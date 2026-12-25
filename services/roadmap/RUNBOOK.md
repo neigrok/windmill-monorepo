@@ -76,13 +76,13 @@ So four numbers in [docker-compose.yml](../../backend/deploy/docker-compose.yml)
 | held by the doors: three quarters of the setting | 192 | 192 |
 | held by agents, their messages and then their answers: the other quarter | 64 | 64 |
 | an answer each worker makes, 68 each | 272, for 4 | 544, for 8 |
-| 512 public connections, 170 KiB each behind Caddy | 85 | 85 |
-| 819 internal ones, 120 KiB each behind the agents' gateway: the calls it has room for | 96 | 96 |
-| 128 live sockets, 330 KiB each | 41 | 41 |
+| 819 internal connections, 120 KiB each behind the agents' gateway: the calls it has room for | 96 | 96 |
+| 384 of the 512 public connections, 170 KiB each behind Caddy | 64 | 64 |
+| the other 128 of them, live sockets of 330 KiB each | 41 | 41 |
 | what waits in them, a change once for all who follow it | 4 | 4 |
 | the scopes they follow | 4 | 4 |
-| **the most** | **765** | **1 037** |
-| `mem_limit` | 768 | over 1 024 |
+| **the most** | **744** | **1 016** |
+| `mem_limit` | 768 | 1 024 |
 
 `backend/test/deploy/deploy_production_test.py` holds the deployed column to the compose file and the library's limits.
 
@@ -129,7 +129,8 @@ The third is a warning, as one client reaches it alone:
 **The host** has 3 814 MiB and no swap. On 2026-12-04 it had 2 394 MiB available with the AI service idle, so 1 114 MiB
 with that service at its limit of 1 280 MiB. Of those 1 114, this service's limit of 768 leaves 346 MiB, and at rest it
 takes about 10. Gym's and journal's limits are 512 each, so all four at their limits at once are 678 MiB more than the
-host has. The defaults need more than 1 GiB, so 8 workers do not fit beside the AI service at its limit.
+host has. The defaults need 1 GiB, so 8 workers do not fit beside the AI service and the other two at
+their limits.
 
 **The bodies of `/mcp` and the REST fork** are in the sums. A post's caller is known before its body is read; a
 refused one's body is thrown away as it arrives, and an admitted one's is held until it is answered: an agent's in the

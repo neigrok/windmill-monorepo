@@ -133,7 +133,7 @@ packages/sync/
                       0008_erased_accounts.sql 0009_held_epoch.sql 0010_refs.sql
                       0011_owned_refs.sql 0012_account_fences.sql 0013_revision_budget.sql 0014_replaced_texts.sql)
     http/src/        doors.rs actions.rs head.rs exchange.rs allowance.rs answer.rs line.rs
-                     connections.rs deadline.rs written.rs errors.rs
+                     connections.rs places.rs deadline.rs written.rs errors.rs
                      routes/      hello.rs push.rs pull.rs live.rs
                      live/        handshake.rs socket.rs sockets.rs
     memory/src/      store.rs tables.rs state.rs gates.rs clock.rs publisher.rs credentials.rs
@@ -1517,11 +1517,13 @@ gives to `EngineThreads::run`.
     of its answer has left the process's buffers, so a client that reads nothing holds neither its
     connection nor its share past that, and the requests it sends meanwhile put nothing off. An answer passed on
     piece by piece brings its share in its extensions, and keeps it until its last piece has left them too.
-  - **At `Connections::OPEN`** the next one is accepted and closed, once every connection that has ended by
-    then is off the count. Left unaccepted, its client would wait out
-    the whole request. Answered `503`, its head would have to be read first, from one more place that needs
-    a bound of its own. Closed, it makes the edge answer `502` at once, from which every client backs off as
-    from a `503`.
+  - **One place each.** A connection takes one of `Connections::OPEN` places as it is accepted
+    (`ConnectionPlace`), and its live socket keeps that place after the switch. It is free once neither has any
+    of the connection left, however it ended. So the bound is on every connection there is.
+  - **At `Connections::OPEN`** the next one is accepted and closed, whether it brings a request or an upgrade.
+    Left unaccepted, its client would wait out the whole request. Answered `503`, its head would have to be read
+    first, from one more place that needs a bound of its own. Closed, it makes the edge answer `502` at once,
+    from which every client backs off as from a `503`.
   - **The stop.** Nothing more is accepted, what waits for the engine or still sends its body is answered
     `503`, and what runs has `Connections::STOP` to end and be answered. What is left is cut, and its client
     sends it again: an admission that committed answers the same result (engine.md §6.2). Work that was cut
@@ -1736,7 +1738,7 @@ a socket that opens and closes.
   envelope read, the version from the query's last `schema` (`RequestHead::with_query_schema`), and
   `OpenLive` run, whose refusal is its own answer: `401`, or `503` past a bound. A fault resolving the
   credentials is answered and logged once by its level, as at every door. The upgrade takes a share of its
-  client's exchanges while it is answered, and its connection leaves `Connections::OPEN` once it switches.
+  client's exchanges while it is answered, and its socket keeps its connection's place (§8.3).
 - **The socket.** `LiveSocket::run` is one task on the doors' runtime, in `LiveSockets`, beside the
   subscriber that carries out what its client asks. It reads each message whole through `Inbox::while_open`
   and writes each text through `Outbox::while_open`, so every poll of the connection that may write a text
@@ -2308,7 +2310,9 @@ its `life`, its `visibleWhen`, or that it holds any register or text, whatever i
   - a request its door has no answer to: `warn` where its `StoreFault` or `CredentialsFault` is transient,
     `error` for any other fault and for a panic. It is written once, where the fault came to light and before
     anything more is waited for, so it is there though the client has left;
-  - a connection closed at `Connections::OPEN`: `warn`, how many are open;
+  - a connection closed at `Connections::OPEN`: `warn`, how many are open and how many live sockets are among them. The
+    edge answers `502` at once for what it brought. A request is sent again after its client's backoff; a device whose
+    upgrade it was sees changes at its pulls until it opens a socket;
   - a listener that accepts nothing: `error`, the system's error, and it is asked again;
   - the stop: `info` with `unanswered`, how much of the engine's work ended with its client gone, or `warn`
     with the connections and the work it cut.
@@ -2331,7 +2335,7 @@ resources. Each is a constant in `sync_core::limits` or on the type it bounds, a
 | `Allowance::CLIENT_EXCHANGES` | 16 for an account or an address: eight devices, each with a push and a pull | the door answers `503 unavailable` |
 | `Allowance::CLIENT_HELD` | `SCOPED_RESPONSE_MAX_BYTES`, 68 MiB of bodies and answers for an account or an address beside one exchange, which is served alone whatever its length. It is the longest answer engine.md bounds: a scoped push's, which stands alone in its batch, or a pull's of 64 pages with 64 KiB for what each has beside its rows | the door answers `503 unavailable` until some of it is written |
 | What the doors hold, and a room beside them | the service gives it, from its container's memory; 256 MiB for both is a reasoned start | the door answers `503 unavailable` |
-| `Connections::OPEN` | 512, unless a listener has another bound: not a guess, but what a service's sum of memory carries beside its rooms and its workers | the next connection is closed as it is accepted |
+| `Connections::OPEN` | 512, the live sockets among them, unless a listener has another bound: not a guess, but what a service's sum of memory carries beside its rooms and its workers | the next connection is closed as it is accepted |
 | `Connections::IDLE` | 150 s without a whole head, past the 2 minutes Caddy keeps an idle connection | the connection is dropped |
 | `REQUEST_TIMEOUT` | 60 s from a request's head to the last byte of its answer | the connection is dropped |
 | `Connections::HEAD_BYTES` / `HEAD_LINES` | 64 KiB read without a head's end, unless a listener has another bound / 100 header lines, each of which takes over a hundred bytes once it is parsed | a bare `431` |
@@ -2341,7 +2345,7 @@ resources. Each is a constant in `sync_core::limits` or on the type it bounds, a
 | `LIVE_ROOM_BYTES` | 4 MiB waiting in all sockets together, a change counted once: some 64 of the longest | the client that holds the most loses its fullest socket, until the rest fits |
 | `LIVE_FOLLOWED_BYTES` | 4 MiB for the scopes that all sockets follow, 432 bytes and its name twice for each that follows one: some 8 000, so 500 trees with their overlays on each of a person's 8 devices | the client that follows the most loses the socket that does, until the rest fits. An account of more has its sockets close in turn, each opening again after its backoff, and lives on its pulls between |
 | `LIVE_READS` | 1 socket's `sub` read for at once, 64 scopes at a time | the next waits its turn, and misses no change |
-| `LIVE_SOCKETS` | 128 per process, each until its connection is gone, which a service's sum of memory carries | the upgrade answers `503` |
+| `LIVE_SOCKETS` | 128 per process, a quarter of `Connections::OPEN`, each until its connection is gone | the upgrade answers `503` |
 | `LIVE_CLIENT_SOCKETS` | 8 for an account or an address: a person's devices, on each of which a browser's tabs share one | the upgrade answers `503`, and the client sees changes at its next pull |
 | `LIVE_ANONYMOUS_SOCKETS` | 64 for every anonymous client together, half of `LIVE_SOCKETS` | the upgrade answers `503`: past 64 readers of public trees at once, each further one sees changes by its pulls, at most `BACKOFF_LIVE_CEILING` apart |
 | `LIVE_SILENCE` | 70 s with nothing whole either way, twice a ping and its pong | the socket closes with `1001` |
@@ -2380,9 +2384,10 @@ stored results.
 - **A body as it grows.** Room is asked for what has just been read of it, so at most one body's growth is
   unheld for each exchange that reads.
 - **The live sockets.** `LIVE_SOCKETS` of 330 KiB each (§8.5), `LIVE_ROOM_BYTES` and `LIVE_FOLLOWED_BYTES`, 49 MiB in
-  all, beside the doors' connections, which a socket leaves as it opens. A followed scope takes some 500 bytes at
-  most, for an overlay whose tree nobody else follows, and 120 to 170 where many follow the same.
-- **The connections.** Behind such an edge as §8.1 describes, each takes up to 170 KiB beside its answer's share, as
+  all. A followed scope takes some 500 bytes at most, for an overlay whose tree nobody else follows, and 120 to 170
+  where many follow the same.
+- **The other connections,** 384 of `Connections::OPEN` while every socket is open. Behind such an edge as §8.1
+  describes, each takes up to 170 KiB beside its answer's share, as
   measured: a head as read and parsed, and 68 KiB that the kernel holds of an answer nobody reads. The kernel's part is
   that small only where the deployment bounds it. A container's `tcp_rmem` and `tcp_wmem` do, for every connection it
   has; 64 KiB each way is no slower between two containers of one host.

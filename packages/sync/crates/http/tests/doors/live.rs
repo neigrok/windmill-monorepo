@@ -20,7 +20,7 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 
-use crate::{Server, elapse, push, upgrade};
+use crate::{Server, elapse, hello, push, upgrade};
 
 // The close code a socket ends with, past every text before it, or none when its connection ends without one.
 async fn close_code(mut socket: WebSocketStream<TcpStream>) -> Option<u16> {
@@ -129,6 +129,74 @@ async fn a_client_past_its_8_sockets_and_anonymous_ones_past_their_share_are_ref
         ]
     );
     assert_eq!(server.hub.metrics().sockets(), 14);
+}
+
+#[tokio::test]
+async fn a_connection_and_its_socket_have_one_place_which_is_free_again_once_both_are_gone() {
+    let mut server = Server::start(ConnectionLimits::new().with_open(3)).await;
+    let at_start = server.running();
+    let john = [("Authorization", "Bearer John-Doe")];
+    let mut free = vec![("at the start", server.free_places().await)];
+
+    let socket = server.open_live("192.0.2.10", &john).await;
+    free.push(("beside an open socket", server.free_places().await));
+
+    let others = [
+        server.open_live("192.0.2.10", &john).await,
+        server.open_live("192.0.2.10", &john).await,
+    ];
+    let past_them = [
+        server.ask(&hello("")).await,
+        server.ask(&upgrade("Authorization: Bearer Jane-Doe\r\n")).await,
+    ];
+    drop((socket, others));
+    server.settled(at_start).await;
+    free.push(("after three sockets", server.free_places().await));
+
+    let panicked = server.open_live("192.0.2.10", &[("Authorization", "Bearer Panic-Doe")]).await;
+    close_code(panicked).await;
+    server.settled(at_start).await;
+    free.push(("after a socket that panicked", server.free_places().await));
+
+    server.ask(&upgrade("Authorization: Bearer nobody\r\n")).await;
+    server.settled(at_start).await;
+    free.push(("after a refused upgrade", server.free_places().await));
+
+    // Reset between its upgrade and the 101, which the server therefore cannot write, though the socket's task has begun.
+    let mut late = server.connect().await;
+    late.send(&upgrade("Authorization: Bearer Late-Doe\r\n")).await;
+    server.began.recv().await.unwrap();
+    late.stream.set_zero_linger().unwrap();
+    drop(late);
+    server.let_go.add_permits(1);
+    server.settled(at_start).await;
+    free.push(("after a switch that failed", server.free_places().await));
+
+    assert_eq!(past_them, ["", ""]);
+    assert_eq!(
+        free,
+        [
+            ("at the start", 3),
+            ("beside an open socket", 2),
+            ("after three sockets", 3),
+            ("after a socket that panicked", 3),
+            ("after a refused upgrade", 3),
+            ("after a switch that failed", 3),
+        ]
+    );
+    let lines = server.log.lines();
+    let ends = lines.iter().filter(|line| line.contains("a live socket ended reason="));
+    let ends: Vec<&str> = ends.map(|line| line.split(" sent=").next().unwrap()).collect();
+    assert_eq!(
+        ends,
+        [
+            "INFO a live socket ended reason=departed",
+            "INFO a live socket ended reason=departed",
+            "INFO a live socket ended reason=departed",
+            "INFO a live socket ended reason=panicked",
+            "INFO a live socket ended reason=departed",
+        ]
+    );
 }
 
 #[tokio::test]

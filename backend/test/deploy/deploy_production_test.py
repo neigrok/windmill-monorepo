@@ -1973,11 +1973,11 @@ esac
             workers = int(re.search(product.upper() + r'_ENGINE_CONNECTIONS: "(\d+)"', container)[1])
             doors = int(re.search(product.upper() + r'_DOORS_HELD_MIB: "(\d+)"', container)[1])
             limit = int(re.search(r"mem_limit: (\d+)m", container)[1])
-            connected = round((opened * 170 + agents * 120 + sockets * 330) / 1024)
+            connected = round(((opened - sockets) * 170 + sockets * 330 + agents * 120) / 1024)
             most = at_rest + doors + beside + workers * answer + connected + waiting + followed
             self.assertLess(most, limit, product)
             settings[product] = (workers, doors, most, limit)
-        self.assertEqual(settings, {"roadmap": (4, 256, 765, 768), "gym": (2, 96, 503, 512), "journal": (2, 128, 510, 512)})
+        self.assertEqual(settings, {"roadmap": (4, 256, 744, 768), "gym": (2, 96, 482, 512), "journal": (2, 128, 489, 512)})
 
         # The agents' gateway holds what its exchanges take, and has lower bounds on a head and on what the kernel holds of a
         # connection, so less for one (its ARCHITECTURE.md, "Bounds").
