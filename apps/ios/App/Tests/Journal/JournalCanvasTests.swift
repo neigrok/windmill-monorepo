@@ -91,6 +91,21 @@ import WindmillPlatform
       try await Task.sleep(for: .milliseconds(300))
     }
 
+    // Drags the canvas as a finger does, step by step, until `step` finds the place reached.
+    func drag(_ step: () -> CGFloat) async throws {
+      let scroll = try scroll()
+      scroll.delegate?.scrollViewWillBeginDragging?(scroll)
+      for _ in 0..<200 {
+        let distance = step()
+        if abs(distance) < 1 { break }
+        scroll.contentOffset.y += distance
+        try await Task.sleep(for: .milliseconds(20))
+      }
+      scroll.delegate?.scrollViewDidEndDragging?(scroll, willDecelerate: false)
+      try await settle()
+      #expect(abs(step()) < 1, "The drag ended at its place")
+    }
+
     // Waits until the canvas has stood still for a third of a second, ten seconds at most: the places it stood at on its way.
     @discardableResult func rest() async throws -> [CGFloat] {
       let scroll = try scroll()
@@ -279,21 +294,30 @@ import WindmillPlatform
     #expect(turned.isEmpty, "The canvas went down \(turned.count) times, \(turned.map { $1 - $0 }.reduce(0, +)) points in all")
   }
 
-  // What another device wrote on an older day comes in above the page being read, which stays where the reader has it.
+  // What another device wrote on an older day comes in above the page being read, which stays where the reader has it: today's at
+  // the foot of the canvas, and an earlier one in the middle of it, whether the new page is far above or the next one up.
   @Test func anOlderPageThatComesInLeavesTheReaderInPlace() async throws {
-    let (app, _) = try journal((1...60).map { String(repeating: "Earlier page \($0). ", count: 1 + $0 % 40) })
+    let (app, _) = try journal((1...60).map { $0 == 30 ? "" : String(repeating: "Earlier page \($0). ", count: 1 + $0 % 40) })
     let canvas = try Canvas(app)
     defer { canvas.close() }
     for _ in 0..<4 { try await canvas.settle() }
-    let first = try #require(app.journal.room?.days.first?.day)
+    let first = try #require(app.journal.earlierPages.first?.day), next = first.adding(days: 29)
+    let older = String(repeating: "An older page. ", count: 30)
 
-    let today = try #require(canvas.pages.last), stood = canvas.top(of: today)
-    try app.journal.runner.write(body: String(repeating: "An older page. ", count: 30), on: first.adding(days: -1))
-    app.journal.refresh()
+    let today = try #require(canvas.pages.last), foot = canvas.top(of: today)
+    try app.journal.runner.write(body: older, on: first.adding(days: -1)); app.journal.refresh()
     try await canvas.rest()
+    #expect(abs(canvas.top(of: today) - foot) < 1, "Today's page moved from \(foot) to \(canvas.top(of: today))")
 
-    #expect(app.journal.earlierPages.count == 61)
-    #expect(abs(canvas.top(of: today) - stood) < 1, "Today's page moved from \(stood) to \(canvas.top(of: today))")
+    let top = try canvas.scroll().adjustedContentInset.top + 20
+    try await canvas.drag { canvas.earlier.first { $0.text.hasPrefix("Earlier page 31.") }.map { canvas.top(of: $0) - top } ?? -400 }
+    let read = try #require(canvas.earlier.first { $0.text.hasPrefix("Earlier page 31.") }), stood = canvas.top(of: read)
+    for (day, place) in [(first.adding(days: -2), "far above"), (next, "just above")] {
+      try app.journal.runner.write(body: older, on: day); app.journal.refresh()
+      try await canvas.rest()
+      #expect(abs(canvas.top(of: read) - stood) < 1, "For a page \(place) the page being read moved from \(stood) to \(canvas.top(of: read))")
+    }
+    #expect(app.journal.earlierPages.count == 62)
   }
 
   // A fade beside the keyboard as it comes can stop the app for good, so the room's menu, the first run's note, the drawn caret
