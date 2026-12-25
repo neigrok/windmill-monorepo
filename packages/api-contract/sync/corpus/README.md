@@ -865,7 +865,9 @@ Input: `{device, ids?, actors?, forkGuards?, draws?, actor?, limits?, renameDevi
   nothing else holds (the device's `meta`, a replica's `meta`, `outbox`, `journal`, `inverses`, `cancellations`)
   stops the store's engine: every step answers `{corrupt: table}`, the name of the first such table by its §2.5
   type (`DeviceMeta`, `ReplicaMeta`, `OutboxEntry`, `ReversibleAct`, `InverseRequest`, `CancellationReceipt`), and
-  the device stays as it was. A notice that does not decode hides only itself (§7.6) and is neither.
+  the device stays as it was. A notice that does not decode hides only itself (§7.6) and is neither. Such a device
+  may name an `active` replica whose `meta` does not decode, because the harness states it; a store reads back
+  without it.
 - `steps`: applied in order to the active replica.
   - Every step may carry `deviceNow` (default 0), `actor` (default `r_aaaaaaaaaaaa`) and `appVersion`
     (default `"1"`).

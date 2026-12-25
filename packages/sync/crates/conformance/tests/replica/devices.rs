@@ -1,25 +1,26 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object};
-use sync_replica::model::device::Device;
 use sync_replica::model::replica_tables::ReplicaTables;
 
 use crate::corpus_devices::CorpusDevices;
 
 #[test]
-fn every_device_seeded_into_a_store_reads_back_from_its_bodies_as_itself() {
+fn every_device_seeded_through_decide_reads_back_through_read_as_itself() {
     let mut read_back = 0;
     let mut unread: BTreeMap<&str, usize> = BTreeMap::new();
     let mut hidden = 0;
     let mut named_active_by_no_state: Vec<&str> = Vec::new();
+    let mut rounds: BTreeSet<(&str, usize)> = BTreeSet::new();
 
     let corpora = CorpusDevices::all();
     for corpus in &corpora {
         for device in corpus.devices() {
-            let store = device.seeded(corpus.registry()).unwrap();
-            let read = Device::read(&store.bodies(), corpus.registry()).unwrap();
+            let host = device.seeded(corpus.replica());
+            let read = host.device().unwrap();
             read_back += 1;
+            rounds.extend(host.most_rounds().iter().map(|(request, most)| (*request, *most)));
 
             for table in read.unread_tables() {
                 *unread.entry(table).or_default() += 1;
@@ -43,6 +44,9 @@ fn every_device_seeded_into_a_store_reads_back_from_its_bodies_as_itself() {
     }
 
     assert_eq!(read_back, 1370);
+
+    // A device of any size is seeded in one round: every table is asked for its first record at once.
+    assert_eq!(rounds, BTreeSet::from([("seedDevice", 1)]));
 
     // A body its type does not read is kept as stored under its table's name, and a boot's staged row under `Staging`.
     let unread: Vec<(&str, usize)> = unread.into_iter().collect();

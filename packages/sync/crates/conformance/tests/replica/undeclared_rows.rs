@@ -6,10 +6,9 @@ use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_replica::model::confirmed_row::ConfirmedRow;
 use sync_replica::model::cursor_rec::Tally;
-use sync_replica::store::batch::{Batch, Stored};
+use sync_replica::store::batch::Stored;
 use sync_replica::store::key::{Handle, RowSet, SearchKey, Table};
 use sync_replica::store::selection::{KeySet, Selection};
-use sync_replica::store::slice::Slice;
 
 // A newer server may page a type this build's registry does not declare, which the device keeps and hashes as it came.
 #[test]
@@ -23,10 +22,7 @@ fn a_row_of_an_undeclared_type_is_kept_to_the_byte_counted_in_no_cap_and_found_o
     let row = ConfirmedRow::new(row_set.clone(), &registry, &Json::parse(paged).unwrap()).unwrap();
     let tally = Tally::new(0).confirmed(None, Some(&row));
 
-    let mut batch = Batch::new();
-    batch.put(&row);
-    let mut store = MemoryStore::new();
-    store.apply(&batch.into_writes(Slice::default()));
+    let store = MemoryStore::holding(row.stored());
 
     let found = store.load(&Selection::new(KeySet::row_set(&row_set)));
     let [body] = found.bodies() else {

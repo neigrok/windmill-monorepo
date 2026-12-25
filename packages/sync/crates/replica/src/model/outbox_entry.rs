@@ -602,7 +602,144 @@ impl Stored for OutboxEntry {
 
 #[cfg(test)]
 mod tests {
+    use sync_core::id::ReplicaId;
+
     use super::*;
+    use crate::store::batch::{Batch, StoreWrite};
+    use crate::store::selection::{KeySet, Selection};
+    use crate::store::slice::{Answered, Slice};
+
+    fn probe_registry() -> Registry {
+        let document = include_bytes!("../../../../../api-contract/sync/probe.registry.json");
+        Registry::load(&Json::parse(document).unwrap()).unwrap()
+    }
+
+    // One entry of the probe's queue, whose standing and writing members a test words itself.
+    fn queued(handle: &Handle, standing: &str, writing: &str) -> OutboxEntry {
+        let entry = format!(
+            r#"{{"localId":"g1/0","gestureId":"g1","scope":"self/probe","releaseAt":0,{standing},
+                "stamp":"5000:0:r_aaaaaaaaaaaa",{writing}
+                "intent":{{"scope":"self/probe","gestureId":"g1",
+                           "d":[{{"t":"card","id":"cardAAAA0001","f":{{"title":["Big task","5000:0:r_aaaaaaaaaaaa"]}}}}]}}}}"#
+        );
+        OutboxEntry::new(
+            handle.clone(),
+            &probe_registry(),
+            &Json::parse(entry.as_bytes()).unwrap(),
+        )
+        .unwrap()
+    }
+
+    // A slice of one answer: the whole queue of the entry's replica, which held this entry.
+    fn loaded(held: &OutboxEntry) -> Slice {
+        let whole_queue = Selection::new(KeySet::replica(Table::OutboxEntry, &held.handle));
+        let halves = held.stored().into_iter().map(|record| record.body().clone());
+        Slice::new(vec![Answered::new(whole_queue, halves.collect())])
+    }
+
+    // An entry's halves change apart: where it stands at each step, what it wrote only when the law rewrites it.
+    #[test]
+    fn an_entry_changed_and_put_is_written_by_the_half_that_changed() {
+        let handle = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());
+        let anon = r#""lineage":"anon","commitOrder":1"#;
+        let ready = queued(&handle, &format!(r#""state":"ready",{anon}"#), "");
+        let sent = queued(&handle, &format!(r#""state":"sent","n":1,{anon}"#), "");
+        let rebased = queued(
+            &handle,
+            &format!(r#""state":"ready",{anon}"#),
+            r#""baseTexts":{"card/cardAAAA0001/body":"First draft"},"#,
+        );
+
+        let halves_written = |held: &OutboxEntry, changed: &OutboxEntry| -> Vec<String> {
+            let mut batch = Batch::new();
+            batch.put(changed);
+
+            let halves = batch.into_writes(loaded(held)).into_iter().map(|write| match write {
+                StoreWrite::Put(record) => record.body().key().text(2, "a half").unwrap().into(),
+                StoreWrite::Delete(_) => "a delete".into(),
+            });
+            halves.collect()
+        };
+
+        assert_eq!(halves_written(&ready, &ready), [] as [&str; 0]);
+        assert_eq!(halves_written(&ready, &sent), ["standing"]);
+        assert_eq!(halves_written(&sent, &rebased), ["standing", "writing"]);
+        assert_eq!(halves_written(&rebased, &ready), ["writing"]);
+    }
+
+    // A sign-in moves the signed-out replica's work into the account's: the same writing under another key is another record.
+    #[test]
+    fn an_entry_moved_to_another_replica_is_put_whole_after_its_old_replica_goes_by_one_range() {
+        let signed_out =
+            Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());
+        let account = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000002").unwrap());
+        let queued_signed_out = queued(
+            &signed_out,
+            r#""state":"ready","lineage":"anon","commitOrder":1"#,
+            "",
+        );
+        let moved = queued(
+            &account,
+            r#""state":"ready","lineage":"John Doe","commitOrder":7"#,
+            "",
+        );
+        let old_queue = KeySet::replica(Table::OutboxEntry, &signed_out);
+
+        let mut batch = Batch::new();
+        batch.delete(old_queue.clone());
+        batch.put(&moved);
+
+        let [standing, writing] = moved.stored().try_into().unwrap();
+        assert_eq!(
+            batch.into_writes(loaded(&queued_signed_out)),
+            [
+                StoreWrite::Delete(old_queue),
+                StoreWrite::Put(standing),
+                StoreWrite::Put(writing)
+            ]
+        );
+    }
+
+    // What a decision did earlier in its batch decides whether an entry as the store held it must be written after all.
+    #[test]
+    fn an_entry_put_as_it_was_read_is_written_only_where_the_batch_changed_or_deleted_it_before() {
+        let handle = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());
+        let anon = r#""lineage":"anon","commitOrder":1"#;
+        let ready = queued(&handle, &format!(r#""state":"ready",{anon}"#), "");
+        let sent = queued(&handle, &format!(r#""state":"sent","n":1,{anon}"#), "");
+        let [standing, writing] = ready.stored().try_into().unwrap();
+        let whole_queue = KeySet::replica(Table::OutboxEntry, &handle);
+        let written_in_its_scope =
+            KeySet::touching_scope(&handle, &ScopeRef::new("self/probe").unwrap());
+
+        let mut changed_and_back = Batch::new();
+        changed_and_back.put(&sent);
+        changed_and_back.put(&ready);
+        let mut deleted_then_put = Batch::new();
+        deleted_then_put.delete(whole_queue.clone());
+        deleted_then_put.put(&ready);
+        let mut found_by_its_scope_then_put = Batch::new();
+        found_by_its_scope_then_put.delete(written_in_its_scope.clone());
+        found_by_its_scope_then_put.put(&ready);
+
+        assert_eq!(changed_and_back.into_writes(loaded(&ready)), []);
+        assert_eq!(
+            deleted_then_put.into_writes(loaded(&ready)),
+            [
+                StoreWrite::Delete(whole_queue),
+                StoreWrite::Put(standing),
+                StoreWrite::Put(writing.clone())
+            ]
+        );
+        // A delete by the scope finds an entry's writing and never its standing, which the store then still holds.
+        assert_eq!(
+            found_by_its_scope_then_put.into_writes(loaded(&ready)),
+            [
+                StoreWrite::Delete(written_in_its_scope),
+                StoreWrite::Put(writing)
+            ]
+        );
+    }
 
     #[test]
     fn a_local_id_is_read_from_the_one_text_it_is_written_as_and_from_no_other_spelling() {

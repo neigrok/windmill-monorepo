@@ -3,12 +3,11 @@ use std::path::Path;
 
 use sync_conformance::corpus::Corpus;
 use sync_conformance::probe::{CONTRACT, load_registry};
-use sync_conformance::replica::memory_store::MemoryStore;
+use sync_conformance::replica::memory_host::MemoryHost;
 use sync_core::declarations::registry::Registry;
 use sync_core::id::{GestureId, RecordId, ReplicaId, ScopeRef};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object};
-use sync_replica::errors::DeviceError;
 use sync_replica::model::cancellation_receipt::CancellationReceipt;
 use sync_replica::model::confirmed_row::ConfirmedRow;
 use sync_replica::model::cursor_rec::CursorRec;
@@ -18,9 +17,8 @@ use sync_replica::model::outbox_entry::{LocalId, OutboxEntry};
 use sync_replica::model::replica_tables::ReplicaTables;
 use sync_replica::model::reversible_act::ReversibleAct;
 use sync_replica::model::scope_records::{KnownScope, SpentId};
-use sync_replica::store::batch::Batch;
+use sync_replica::replica::Replica;
 use sync_replica::store::key::{Handle, Key, RowSet};
-use sync_replica::store::slice::Slice;
 
 // One device a corpus vector starts from or expects, named by where it stands.
 pub struct CorpusDevice {
@@ -239,21 +237,19 @@ impl CorpusDevice {
         replicas.collect()
     }
 
-    // A memory store seeded with the device through its entities and one batch.
-    pub fn seeded(&self, registry: &Registry) -> Result<MemoryStore, DeviceError> {
-        let device = Device::decode(&self.device, registry)?;
-        let mut batch = Batch::new();
-        device.seed(&mut batch);
+    // A host whose store holds the device, seeded as a vector's input is: through `decide`.
+    pub fn seeded<'r>(&self, replica: &'r Replica) -> MemoryHost<'r> {
+        let device = Device::decode(&self.device, replica.registry()).unwrap();
 
-        let mut store = MemoryStore::new();
-        store.apply(&batch.into_writes(Slice::default()));
-        Ok(store)
+        let mut host = MemoryHost::new(replica);
+        host.seed(device).unwrap();
+        host
     }
 }
 
-// Every device of one corpus, with the registry its vectors run under.
+// Every device of one corpus, with the replica its vectors run under.
 pub struct CorpusDevices {
-    registry: Registry,
+    replica: Replica,
     devices: Vec<CorpusDevice>,
 }
 
@@ -299,13 +295,18 @@ impl CorpusDevices {
                 }
             }
 
-            Self { registry, devices }
+            let replica = Replica::new(registry);
+            Self { replica, devices }
         });
         devices.into()
     }
 
+    pub fn replica(&self) -> &Replica {
+        &self.replica
+    }
+
     pub fn registry(&self) -> &Registry {
-        &self.registry
+        self.replica.registry()
     }
 
     pub fn devices(&self) -> &[CorpusDevice] {

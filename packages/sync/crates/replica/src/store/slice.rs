@@ -86,6 +86,12 @@ impl Slice {
         Self { answered, found }
     }
 
+    // The slice with the answers of one more round. A body an earlier answer found stands where it was found.
+    pub fn with(self, answered: Vec<Answered>) -> Self {
+        let earlier = self.answered.into_iter();
+        Self::new(earlier.chain(answered).collect())
+    }
+
     pub fn answered(&self) -> &[Answered] {
         &self.answered
     }
@@ -145,6 +151,13 @@ impl<'s> SliceReader<'s> {
         covered
     }
 
+    // The bodies of every selection of one level, or none where any of them is lacking: each is asked, so one load brings them all.
+    pub fn select_all(&mut self, selections: &[Selection]) -> Option<Vec<&'s [Body]>> {
+        let asked: Vec<Option<&'s [Body]>> =
+            selections.iter().map(|selection| self.select(selection)).collect();
+        asked.into_iter().collect()
+    }
+
     pub fn lack(&mut self, selection: Selection) {
         if !self.lacks.contains(&selection) {
             self.lacks.push(selection);
@@ -153,6 +166,11 @@ impl<'s> SliceReader<'s> {
 
     pub fn lacks(&self) -> &[Selection] {
         &self.lacks
+    }
+
+    // Every selection the run lacked. The slice it read is free again, to go back with them or to be spent.
+    pub fn into_lacks(self) -> Vec<Selection> {
+        self.lacks
     }
 }
 
@@ -334,5 +352,31 @@ mod tests {
             Selection::new(KeySet::keys(vec![second_key])),
         ];
         assert_eq!(reader.lacks(), lacks);
+    }
+
+    #[test]
+    fn a_level_asked_whole_keeps_every_lack_of_it_and_answers_once_none_is_lacking() {
+        let stored = device_row("stored");
+        let probe_rows = Selection::new(KeySet::key_range(
+            Table::DeviceRow,
+            Range::new(["replica", "probe"].map(KeyPart::text).to_vec()),
+        ));
+        let notices = Selection::new(KeySet::table(Table::Notice));
+        let acts = Selection::new(KeySet::table(Table::ReversibleAct));
+        let slice = Slice::new(vec![Answered::new(
+            probe_rows.clone(),
+            vec![stored.clone()],
+        )]);
+
+        let mut lacking = SliceReader::new(&slice);
+        let level = [notices.clone(), probe_rows.clone(), acts.clone()];
+        let answered = lacking.select_all(&level);
+        assert_eq!(answered, None);
+        assert_eq!(lacking.into_lacks(), [notices, acts]);
+
+        let mut loaded = SliceReader::new(&slice);
+        let answered = loaded.select_all(&[probe_rows]);
+        assert_eq!(answered, Some(vec![&[stored][..]]));
+        assert_eq!(loaded.into_lacks(), []);
     }
 }

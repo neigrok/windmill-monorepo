@@ -2,9 +2,9 @@ use std::collections::BTreeMap;
 
 use sync_replica::store::batch::{StoreWrite, StoredRecord};
 use sync_replica::store::body::Body;
-use sync_replica::store::key::{Key, Range, Table};
+use sync_replica::store::key::Key;
 use sync_replica::store::selection::{Direction, KeySet, Selection};
-use sync_replica::store::slice::{Answered, Slice};
+use sync_replica::store::slice::Answered;
 
 // The store port in memory, for the proof: bodies under their keys with their search keys, and nothing of what a key means.
 #[derive(Default)]
@@ -15,6 +15,14 @@ pub struct MemoryStore {
 impl MemoryStore {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    // A store as a test finds it: these records and no others, however they came to be there.
+    pub fn holding(records: Vec<StoredRecord>) -> Self {
+        let records = records.into_iter().map(|record| (record.body().key().clone(), record));
+        Self {
+            records: records.collect(),
+        }
     }
 
     // The key of every record a key set names as the store stands, upwards: under a range of search keys, at each of them it holds.
@@ -64,13 +72,7 @@ impl MemoryStore {
         )
     }
 
-    // Everything the store holds, as one transaction that asked each table whole would load it.
-    pub fn slice(&self) -> Slice {
-        let whole = |table: Table| Selection::new(KeySet::key_range(table, Range::new(Vec::new())));
-        Slice::new(Table::ALL.into_iter().map(|table| self.load(&whole(table))).collect())
-    }
-
-    // The writes of one batch, in their order: a delete takes every record its key set names as the store then stands.
+    // The writes of one decision, in their order: a delete takes every record its key set names as the store then stands.
     pub fn apply(&mut self, writes: &[StoreWrite]) {
         for write in writes {
             match write {
@@ -101,8 +103,8 @@ mod tests {
     use sync_core::id::ReplicaId;
     use sync_core::json::Json;
     use sync_replica::model::device_row::DeviceRow;
-    use sync_replica::store::batch::{Batch, Stored};
-    use sync_replica::store::key::Handle;
+    use sync_replica::store::batch::Stored;
+    use sync_replica::store::key::{Handle, Table};
 
     use super::*;
 
@@ -128,16 +130,12 @@ mod tests {
             Json::String("Stale note".into()),
         );
 
-        let mut store = MemoryStore::new();
-        let mut earlier = Batch::new();
-        earlier.put(&stale_note);
-        store.apply(&earlier.into_writes(Slice::default()));
-
-        let mut batch = Batch::new();
-        batch.put(&first_draft);
-        batch.delete(KeySet::replica(Table::DeviceRow, &handle));
-        batch.put(&second_draft);
-        store.apply(&batch.into_writes(store.slice()));
+        let mut store = MemoryStore::holding(stale_note.stored());
+        store.apply(&[
+            StoreWrite::Put(first_draft.stored().remove(0)),
+            StoreWrite::Delete(KeySet::replica(Table::DeviceRow, &handle)),
+            StoreWrite::Put(second_draft.stored().remove(0)),
+        ]);
 
         assert_eq!(store.records(), [&second_draft.stored()[0]]);
     }

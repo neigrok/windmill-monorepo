@@ -3,6 +3,7 @@ use std::fs;
 use std::path::Path;
 
 use sync_conformance::probe::{CONTRACT, load_probe_registry};
+use sync_conformance::replica::memory_host::MemoryHost;
 use sync_conformance::replica::memory_store::MemoryStore;
 use sync_core::declarations::domain::Shape;
 use sync_core::digest::Digest;
@@ -16,7 +17,7 @@ use sync_replica::model::confirmed_row::ConfirmedRow;
 use sync_replica::model::cursor_rec::CursorRec;
 use sync_replica::model::device::Device;
 use sync_replica::model::outbox_entry::{EntryState, OutboxEntry};
-use sync_replica::store::batch::{Batch, Stored, StoredRecord};
+use sync_replica::store::batch::{Stored, StoredRecord};
 use sync_replica::store::key::{Handle, Key, KeyPart, RowSet, SearchKey, Table};
 use sync_replica::store::selection::{Direction, KeySet, Selection};
 use sync_replica::store::slice::{Answered, Found, Slice, SliceReader};
@@ -41,7 +42,8 @@ fn a_list_and_the_member_next_above_an_anchor_are_found_by_their_places() {
         let order_fields: Vec<(&str, &str)> = order_fields.collect();
 
         for device in corpus.devices() {
-            let store = device.seeded(registry).unwrap();
+            let host = device.seeded(corpus.replica());
+            let store = host.store();
 
             for (handle, replica) in device.read_replicas(registry) {
                 let confirmed = replica.get("confirmed").and_then(Json::as_object);
@@ -114,7 +116,8 @@ fn the_children_of_a_parent_are_found_by_the_parent_they_name() {
         let registry = corpus.registry();
 
         for device in corpus.devices() {
-            let store = device.seeded(registry).unwrap();
+            let host = device.seeded(corpus.replica());
+            let store = host.store();
 
             for (handle, replica) in device.read_replicas(registry) {
                 let confirmed = replica.get("confirmed").and_then(Json::as_object);
@@ -186,7 +189,8 @@ fn an_entry_is_found_by_every_record_it_names_and_by_no_record_it_does_not_hold(
     let corpora = CorpusDevices::all();
     for corpus in &corpora {
         for device in corpus.devices() {
-            let store = device.seeded(corpus.registry()).unwrap();
+            let host = device.seeded(corpus.replica());
+            let store = host.store();
 
             for (handle, replica) in device.read_replicas(corpus.registry()) {
                 let outbox = replica.get("outbox").and_then(Json::as_array).unwrap_or_default();
@@ -345,7 +349,8 @@ fn the_entries_that_write_a_scope_are_found_by_it_whatever_they_name_there() {
     let corpora = CorpusDevices::all();
     for corpus in &corpora {
         for device in corpus.devices() {
-            let store = device.seeded(corpus.registry()).unwrap();
+            let host = device.seeded(corpus.replica());
+            let store = host.store();
 
             for (handle, replica) in device.read_replicas(corpus.registry()) {
                 let outbox = replica.get("outbox").and_then(Json::as_array).unwrap_or_default();
@@ -399,7 +404,8 @@ fn a_place_an_entry_writes_or_predicts_is_found_in_the_queue_of_its_list() {
         let registry = corpus.registry();
 
         for device in corpus.devices() {
-            let store = device.seeded(registry).unwrap();
+            let host = device.seeded(corpus.replica());
+            let store = host.store();
 
             for (handle, replica) in device.read_replicas(registry) {
                 let outbox = replica.get("outbox").and_then(Json::as_array).unwrap_or_default();
@@ -501,7 +507,8 @@ fn the_queue_is_found_by_state_in_commit_order_and_its_holds_by_their_deadlines(
     let corpora = CorpusDevices::all();
     for corpus in &corpora {
         for device in corpus.devices() {
-            let store = device.seeded(corpus.registry()).unwrap();
+            let host = device.seeded(corpus.replica());
+            let store = host.store();
 
             for (handle, replica) in device.read_replicas(corpus.registry()) {
                 let outbox = replica.get("outbox").and_then(Json::as_array).unwrap_or_default();
@@ -574,7 +581,8 @@ fn a_gesture_id_is_found_taken_in_whichever_replica_holds_it_and_free_where_none
     let corpora = CorpusDevices::all();
     for corpus in &corpora {
         for device in corpus.devices() {
-            let store = device.seeded(corpus.registry()).unwrap();
+            let host = device.seeded(corpus.replica());
+            let store = host.store();
 
             let mut walked: BTreeMap<&str, BTreeSet<Key>> = BTreeMap::new();
             for (handle, replica) in device.replicas() {
@@ -670,7 +678,8 @@ fn the_acts_that_read_a_record_before_they_wrote_it_are_found_by_that_record_in_
     let corpora = CorpusDevices::all();
     for corpus in &corpora {
         for device in corpus.devices() {
-            let store = device.seeded(corpus.registry()).unwrap();
+            let host = device.seeded(corpus.replica());
+            let store = host.store();
 
             for (handle, replica) in device.read_replicas(corpus.registry()) {
                 let journal = replica.get("journal").and_then(Json::as_array).unwrap_or_default();
@@ -736,7 +745,8 @@ fn the_count_under_a_cap_is_kept_as_a_walk_of_the_scope_counts_it_and_a_staging_
         let capped: Vec<&str> = capped.map(|type_decl| type_decl.name()).collect();
 
         for device in corpus.devices() {
-            let store = device.seeded(registry).unwrap();
+            let host = device.seeded(corpus.replica());
+            let store = host.store();
 
             for (handle, replica) in device.read_replicas(registry) {
                 let cursors = replica.get("cursors").and_then(Json::as_object);
@@ -849,10 +859,10 @@ fn a_scope_staged_whole_keeps_its_counts_with_its_staging_set_and_none_with_its_
                     staged_device.insert("active".into(), id);
                 }
 
-                let mut batch = Batch::new();
-                Device::decode(&object(staged_device), registry).unwrap().seed(&mut batch);
-                let mut store = MemoryStore::new();
-                store.apply(&batch.into_writes(Slice::default()));
+                let staged_device = Device::decode(&object(staged_device), registry).unwrap();
+                let mut host = MemoryHost::new(corpus.replica());
+                host.seed(staged_device).unwrap();
+                let store = host.store();
 
                 for (scope, staged_set) in &staging {
                     let key = CursorRec::key(&handle, &ScopeRef::new(scope).unwrap());
@@ -893,7 +903,8 @@ fn a_stored_key_a_limited_walk_did_not_reach_is_not_loaded_from_either_end_of_an
     let corpora = CorpusDevices::all();
     for corpus in &corpora {
         for device in corpus.devices() {
-            let store = device.seeded(corpus.registry()).unwrap();
+            let host = device.seeded(corpus.replica());
+            let store = host.store();
 
             for (handle, _) in device.replicas() {
                 for table in Table::ALL {
@@ -953,12 +964,12 @@ fn members_at_one_place_are_listed_by_their_ids_and_the_next_above_them_is_the_n
         .unwrap()
     };
 
-    let mut batch = Batch::new();
-    batch.put(&card("cardAAAA0003", "Small task", "a0"));
-    batch.put(&card("cardAAAA0002", "Original task", "a1"));
-    batch.put(&card("cardAAAA0001", "Big task", "a0"));
-    let mut store = MemoryStore::new();
-    store.apply(&batch.into_writes(Slice::default()));
+    let cards = [
+        card("cardAAAA0003", "Small task", "a0"),
+        card("cardAAAA0002", "Original task", "a1"),
+        card("cardAAAA0001", "Big task", "a0"),
+    ];
+    let store = MemoryStore::holding(cards.iter().flat_map(Stored::stored).collect());
 
     let list = SearchKey::list(&row_set, "card", "ord");
     let ids = |selection: Selection| {
@@ -1005,10 +1016,7 @@ fn a_command_called_with_one_id_and_bound_to_another_is_found_by_both() {
     )
     .unwrap();
 
-    let mut batch = Batch::new();
-    batch.put(&entry);
-    let mut store = MemoryStore::new();
-    store.apply(&batch.into_writes(Slice::default()));
+    let store = MemoryStore::holding(entry.stored());
 
     let halves_found = |id: &str| {
         let id = RecordId::new(&Json::String(id.into())).unwrap();

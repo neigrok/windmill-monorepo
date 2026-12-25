@@ -86,8 +86,8 @@ implementation to check it against (§9.4).
  │                                              │      │                                  │
  │ store: one writer's transaction              │      │                                  │
  │   call + slice ──────────────────────────────┼─────▶│ decide → Lacks | Refused |       │
- │   loads what it lacks, asks again          ◀─┼──────│   Decided: batch, instance, next │
- │   applies the batch, commits                 │      │                                  │
+ │   loads what it lacks, asks again          ◀─┼──────│   Decided: writes, instance, next│
+ │   applies the writes, commits                │      │                                  │
  │                                              │      │                                  │
  │ does what `next` says: runs, sends, arms     │      │                                  │
  │                                              │      │                                  │
@@ -109,16 +109,25 @@ A host makes five calls. They are named for where they run, because that is what
 | `mint(kind, entropy)` | anywhere | the kind of id and random bytes | a replica id, an actor, a fork guard or a gesture id | The alphabets and lengths of D-2 and D-3 stay in Rust, and the id still comes in as an argument (§3.3). |
 | `prepare(heard, instance)` | in the instance's queue, outside every transaction | what was heard from outside the store: an answer's status and body with the request it answers, a live frame, a failure, a timer, what the page saw | the new instance value and `next` | Parsing, checking and hashing an answer MUST NOT hold the writer (engine.md §2.5, which has each engine hash a chunk's rows before the chunk's transaction). |
 | `decide(call, slice)` | in the instance's queue, inside the writer's transaction | one request with its arguments, and the rows loaded for it | `Decided`, `Lacks`, `Refused` or `Corrupt` | One decision is one transaction: it reads and writes the same snapshot (engine.md §2.5). |
-| `read(query, slice)` | inside a read transaction, or the writer's | one query, the instance if it asks after it (`freshness`, `pulledSinceStart`, `status`), and the rows loaded for it | the records, or `Lacks` | A read has no batch and answers no instance, so it needs neither the writer nor the queue, and cannot write. |
+| `read(query, slice)` | inside a read transaction, or the writer's | one query, the instance if it asks after it (`freshness`, `pulledSinceStart`, `status`), and the rows loaded for it | the records, `Lacks` or `Corrupt` | A read has no writes and answers no instance, so it needs neither the writer nor the queue, and cannot write. |
 
 Every call is synchronous and holds no lock: a `Replica` has no method that takes `&mut self`.
 
 **The calls are the library's own types.** Each is a public method over them,
-`Replica::decide(&self, call: &Call, slice: &Slice) -> Decision`, and likewise `prepare`, `read` and `mint`. A
-host written in Rust (§5.4) makes them as they are: it packs no frame, and a `Lacks` never leaves the language.
+`Replica::decide(&self, call: &Call, loaded: Slice) -> Decision` and
+`Replica::read(&self, query: &Query, loaded: &Slice) -> Reading`, and likewise `prepare` and `mint`. A host
+written in Rust (§5.4) makes them as they are: it packs no frame, and a `Lacks` never leaves the language.
 `door.rs` is the byte form of exactly these five and of nothing more (§7.2): it reads a frame into the same
 `Call`, makes the same call and writes the same `Decision`. A host in another language, the web, has the door
 and nothing else. C-4 holds for both: the replica calls nobody.
+
+**`decide` owns the slice for one evaluation.** It takes the slice by value. Where it decides, the slice is spent
+with the writes that were held against it (§6.1), and `Decided` carries writes and never a batch. Where it lacks,
+the slice comes back beside the `Lacks`, and the host adds the round's answers to it for the next evaluation. So
+no host holds a decision's writes against a slice the decision did not read, and none evaluates over a slice whose
+writes are already out: neither call can be written. A `read` borrows its slice: it writes nothing, and a
+product's function makes many reads over one. The door builds the slice from each call's frames and drops the one
+a `Lacks` gives back, since its host keeps the bodies.
 
 ### §3.3 A call's arguments
 
@@ -141,22 +150,18 @@ written specification:
 ```rust
 pub enum Decision {
     Decided(Decided),
-    Lacks(Lacks),
+    Lacks(Lacks, Slice),
     Refused(Refusal),
     Corrupt(CorruptRow),
 }
 
 pub struct Decided {
-    batch: Batch,
-    answer: Answer,
-    instance: Instance,
-    next: Next,
-}
-
-pub struct Batch {
     writes: Vec<StoreWrite>,
     change: StoreChange,
     events: Vec<Event>,
+    answer: Answer,
+    instance: Instance,
+    next: Next,
 }
 
 pub struct Lacks {
@@ -190,10 +195,11 @@ pub struct Next {
     `moment` again and arms it anew if it has not come, a deadline on the monotonic clock as one on the wall
     clock (`releaseAt`, `pushRetryAt`). After a host says it is in front again, `next` names every timer of the
     list anew (§3.7), so a host needs no word for "look at them all".
-- **`Lacks`** names what the evaluation could not go on without.
+- **`Lacks`** names what the evaluation could not go on without. The slice it read comes back beside it (§3.2).
 - **`Refused`** is an expected refusal with its code (a commit engine.md §7.1 turns away, a request made
   under a binding that no longer stands). Nothing is written.
-- **`Corrupt`** names the table of a stored body that does not decode and that nothing else holds (§8).
+- **`Corrupt`** names the table of a stored body that does not decode and that nothing else holds (§8). A
+  `read` over such a store answers it too, as every step of the corpus does.
 
 ### §3.5 One decision inside one transaction
 
@@ -225,7 +231,7 @@ decide(call) {
       return;
     }
 
-    store.apply(transaction, decision.decided.batch.writes);
+    store.apply(transaction, decision.decided.writes);
   };
 
   const round = () => {
@@ -246,7 +252,8 @@ decide(call) {
   runs inside the success callback of the last load it asked for. `slice.load` with nothing to load
   calls `round` at once, in the same callback. Nothing in the loop awaits. In Chromium and WebKit 200 rounds
   committed once, at about 75 µs a round (Appendix T).
-- **SQLite.** The same loop inside one `BEGIN IMMEDIATE`, with nothing asynchronous in it.
+- **SQLite.** The same loop inside one `BEGIN IMMEDIATE`, with nothing asynchronous in it. A host in Rust hands
+  `decide` the slice and takes it back with a `Lacks`: `loaded = read.with(answered)` is its whole round (§3.2).
 - **A slice that lacks a row.** A slice is a list of *answered selections*: what was asked, and what was
   found. A read inside an answered selection that finds nothing is an absent row, and the decision goes
   on. A read outside every answered selection is a lack. The type that reads the slice has no method
@@ -266,7 +273,9 @@ decide(call) {
   measures it (§9.3).
 - **Bounded by progress.** Every `Lacks` MUST name a selection or a question that the call and the slice
   do not already hold. One that does not is the replica's bug: the host aborts the transaction and
-  reports it. The store and an answer are finite, so the loop ends. A decision that passes
+  reports it. A host holds each `Lacks` against what its transaction was asked for before, so a round of its
+  own that loaded nothing ends the same way, at the `Lacks` that comes again. The store and an answer are
+  finite, so the loop ends. A decision that passes
   `ROUNDS_ALARM` (64) rounds is reported once, with its request's kind and its count, and goes on: a
   fixed limit would refuse the same lawful decision every time it was tried.
 - **Only `oncomplete` adopts** the new instance value, `next`, the change and the events. An aborted
@@ -583,7 +592,7 @@ is rejected (X-13).
 | **Live channel** | Open and close when `next` says; hand each frame to `prepare`. | `transport.js`, `LiveChannel`: unchanged. Its reconnect and that backoff stay here, written once for each platform. |
 | **Leadership** | Say which engine instance is the leader, and carry what the tabs tell each other. Whether a leader pushes, pulls or follows is `next`'s. | `leadership.js`: Web Locks and `BroadcastChannel`, as engine.md §7.8 names them. Unchanged. A phone has one instance and no such port. |
 | **Observation** | Turn a `change` into the lists a screen draws. | `observation.js` and `react.js` (§6.2). |
-| **Telemetry** | Forward events and report failures. | `telemetry.js`: its allowlists stay, and its input becomes the `events` of a batch (§8). |
+| **Telemetry** | Forward events and report failures. | `telemetry.js`: its allowlists stay, and its input becomes the `events` of a decision (§8). |
 | **Clocks and entropy** | The `moment` and the random bytes of §3.3. | `performance.now`, `Date.now`, `crypto.getRandomValues`. |
 | **Product code** | Answer §3.6's questions, and lend a product's function its readers. | The hooks a product registers with its session (`session.js`), as today. |
 | **Wake-ups** | Arm each timer a `next` names and report when it fires; report visibility, connectivity and leaving. | The timers and page-lifecycle handlers of `engine.js`, without their conditions. A phone adds its background tasks here. |
@@ -671,7 +680,9 @@ impl Batch {
    value, since a slice tells of the store before these writes and serves no second batch: a put of a body the slice
    holds under the same key is left out, unless a delete that stands before it in the batch may take that record.
    So a record a decision read and left alone costs no write, one that moved to another key is written whole, and
-   a decision that forgets the slice writes too much and never too little. A put costs the logarithm of the batch;
+   a decision that forgets the slice writes too much and never too little. Only `decide` holds a batch and takes
+   that way out (§3.2): a host is handed writes, and the proof seeds its stores through `seedDevice`. A put costs
+   the logarithm of the batch;
    the way out is one pass over it, where a put the slice holds is held against the deletes before it.
 2. **A key names candidates, never an answer.** An entry may have moved a confirmed record, removed it or
    brought it back. So a record carries its keys visible or not, and the reader folds each candidate with the
@@ -764,7 +775,7 @@ entry's halves joined, so the corpus sees one entry.
 
 ### §6.2 The web's observation
 
-When a turn's outcome is adopted the host publishes the batch's `change`: to its own observers, and to the
+When a turn's outcome is adopted the host publishes the decision's `change`: to its own observers, and to the
 other tabs as engine.md §7.8's `changed`. Each observation of a scope asks `read` for the record ids the
 change names and replaces those records in its lists, so an unchanged record keeps its object and React
 keeps its node. `read` answers each record with the place it takes in the scope's order, as a text that
@@ -843,7 +854,7 @@ No panic takes a page down, and nothing a person wrote leaves through a failure.
 |---|---|---|---|
 | A call is refused (engine.md §7.1's refusals, a binding that no longer stands, a malformed request) | Answers `Refused` with a code. Writes nothing. | Aborts the transaction and gives the product the code, as today's `CommitError`. | One structured line: operation, product, door, the code, duration. Not an issue. |
 | A notice, a cursor or a receipt does not decode | What engine.md §7.6, §7.5 and §7.4 say. | Nothing of its own. | As the law says. |
-| A confirmed row, a staged row or a spent id does not decode | The server holds them: the decision resets that scope (engine.md §7.5), and `next` pulls it again. | Applies the batch like any other. | `sync-storage`, once, with the table's name and nothing of the row. |
+| A confirmed row, a staged row or a spent id does not decode | The server holds them: the decision resets that scope (engine.md §7.5), and `next` pulls it again. | Applies the writes like any other. | `sync-storage`, once, with the table's name and nothing of the row. |
 | An outbox entry, a meta row or a journal row does not decode, or half an entry is missing | Nothing else holds them: answers `Corrupt` with the table's name. Writes nothing. | Aborts the transaction, stops that store's engine and shows the status. It never drops the store by itself. | The same. |
 | The module traps (a panic compiles to an abort, which a host sees as `RuntimeError: unreachable`) | Nothing: it is gone. | The one wrapper that calls the module catches it, discards the module and builds a fresh one (about 1 ms). The turn fails as a transaction that did not commit: a gesture answers an error, the sender and the puller back off as for a hook that failed (engine.md §7.4). | `sync-replica`, a new operation, with the request's kind and the trap's stack, which holds function indices and no value. |
 | A call panics in a host of the same process (a phone's, §5.4) | Nothing: the stack unwound. `Replica` is immutable, so it is as good as before. | Its one entry catches the panic. The transaction ends with its connection and nothing was adopted, so the instance stays the host's as it was, as after a trap. The turn fails as a transaction that did not commit. Whether the host opens its store again, and what a second panic stops, are its own (android.md D-13). | `sync-replica`, with the request's kind and the panic's file and line. Never its message: C-8 cannot promise what a standard library's message quotes. |
@@ -914,7 +925,7 @@ answer the Rust replica, so both sides of every line are asserted in one process
 engine.md §11.2's properties that are a client's, and the boundary's own:
 
 - a decision is deterministic: the same call and slice answer the same bytes;
-- a decision evaluated over a larger slice than it needs answers the same batch;
+- a decision evaluated over a larger slice than it needs answers the same writes;
 - every body round-trips through its entity to the same bytes;
 - the order of two keys is the order of their bytes, and a key's bytes begin every longer key that it begins
   (§6.1);
@@ -928,7 +939,7 @@ engine.md §11.2's properties that are a client's, and the boundary's own:
 - a decision's rounds do not grow with its width: a commit of 1, 30 and 300 like changes takes the same
   number of rounds, and so does an answer of 1, 64 and 500 like results. The memory host counts each step's
   rounds and prints the most for each kind of request (§3.5);
-- a product's function run again is given the same ids, and its act decides the same batch.
+- a product's function run again is given the same ids, and its act decides the same writes.
 
 ### §9.4 The JS reference as the oracle
 
