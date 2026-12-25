@@ -1,42 +1,32 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BrowserSyncEngine } from '../../../src/platform/sync/engine.js';
+import { STORE_VERSION } from '../../../src/platform/sync/store.js';
 import { PageEditor } from '../../../src/products/journal/editor.js';
 import { emptyPage, pagesOf, savePage, SCOPE } from '../../../src/products/journal/pages.js';
 import { PageDocument } from '../../../src/products/journal/domain/page.js';
-import { journal as registry } from '../../platform/sync/registries.js';
-import { environment, leading, tick, until } from '../../platform/sync/fakes.js';
+import { readDevice } from '../../platform/sync/device.js';
+import { standIn } from '../../platform/sync/face.js';
+import { until } from '../../platform/sync/fakes.js';
 import { signIn } from '../../platform/sync/signIn.js';
-import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';
-import { hello } from '../../../../packages/api-contract/sync/reference/server/pull.js';
+import { Refusal } from '../../../../packages/api-contract/sync/reference/server/admit.js';
+import { accountPage, openJournal, queuedPages } from './harness.mjs';
 
-// One tab's editor over the web's engine, which reaches its server for a sign-in alone, with no room open: `type` and `answer`
-// change the page the tab's screen would draw, and `told` is each thing the editor said, as `words · phase · failure · landed`.
+// One tab's editor over the web's engine, whose saves reach no server, with no room open: `type` and `answer` change the page
+// the tab's screen would draw, and `told` is each thing the editor said, as `words · phase · failure · landed`.
 class Tab {
   static async opens(t, { account = null } = {}) {
-    const env = environment();
-    env.options.registry = registry;
-    env.transport.request = async (endpoint) => {
-      if (endpoint !== 'hello') throw new TypeError('offline');
-      const at = env.timers.time;
-      const response = hello({ state: ServerState.empty({ epoch: 'ep-1', accounts: { A: {}, B: {} } }), registry, account: env.transport.account, serverTime: at });
-      return { response, timing: { send: { wall: at, mono: at, boot: 'test' }, recv: { wall: at, mono: at, boot: 'test' } } };
-    };
-
     const tab = new Tab();
-    tab.env = env;
     tab.today = '2026-10-01';
-    tab.engine = await BrowserSyncEngine.open(env.options);
-    t.after(() => tab.engine.close());
-    await tab.engine.start();
-    await leading(tab.engine);
-    if (account) await tab.signsIn(account);
+    tab.phone = await openJournal(t, { day: tab.today, account });
+    tab.env = tab.phone.env;
+    tab.engine = standIn(tab.phone.engine, ['refresh']);
+    tab.env.transport.on('push', () => null);
 
     tab.window = new EventTarget();
     tab.document = Object.assign(new EventTarget(), { visibilityState: 'visible' });
     tab.dayWatchers = new Set();
     const watchDay = (onDay) => { tab.dayWatchers.add(onDay); return () => tab.dayWatchers.delete(onDay); };
-    tab.editor = new PageEditor(tab.engine, { timers: env.timers, window: tab.window, document: tab.document, watchDay });
+    tab.editor = new PageEditor(tab.engine, { timers: tab.env.timers, window: tab.window, document: tab.document, watchDay });
 
     tab.told = [];
     tab.editor.subscribe(() => tab.told.push(tab.says()));
@@ -61,23 +51,22 @@ class Tab {
     this.editor.change(field, value, drawn, { binding: this.engine.activeBinding(), state: this.engine.getSnapshot().state });
   }
 
-  async pause() {
-    this.env.timers.advance(600);
-    await this.rests();
-  }
+  async pause() { await this.env.pass(600); }
 
   // Until every save the store answers is answered.
-  async rests() {
-    for (let turn = 0; turn < 60; turn += 1) await tick();
-  }
+  async rests() { await this.env.pass(); }
 
   async signsIn(account, decisions = {}) {
+    this.phone.account = account;
     this.env.transport.account = account;
     assert.equal((await signIn(this.engine, account, { decisions })).complete, true);
   }
 
+  // The tab has no connection as the person signs out, so nothing is waited for.
   async signsOut() {
+    this.env.connect(false);
     await this.engine.finishSignOut({ choice: 'keep' });
+    this.env.connect(true);
     await this.rests();
   }
 
@@ -86,20 +75,11 @@ class Tab {
     for (const onDay of [...this.dayWatchers]) onDay(today);
   }
 
-  // The store refuses every write as `name`, or waits for `release()`, or takes them again.
-  storeRefuses(name) {
-    this.keeps ??= this.engine.store.transact.bind(this.engine.store);
-    this.engine.store.transact = async (change, options) => {
-      if (options?.readonly) return this.keeps(change, options);
-      throw new DOMException('test store', name);
-    };
-  }
-  storeHangs() {
-    this.keeps ??= this.engine.store.transact.bind(this.engine.store);
-    const released = new Promise((release) => { this.release = release; });
-    this.engine.store.transact = async (...args) => { await released; return this.keeps(...args); };
-  }
-  storeKeeps() { this.engine.store.transact = this.keeps; }
+  // The store refuses every write as `name` until it keeps them again, or has kept one and holds its word back until
+  // `release()`.
+  storeRefuses(name) { this.env.storage.on('readwrite', () => { throw new DOMException('test store', name); }); }
+  storeKeeps() { this.env.storage.on('readwrite', null); }
+  storeHangs() { this.release = this.env.storage.hold('readwrite').release; }
 
   // Whether the browser asks before this page goes.
   asksToLeave() {
@@ -110,41 +90,31 @@ class Tab {
     this.document.dispatchEvent(new Event('visibilitychange'));
   }
 
-  // The page writes that wait to be sent, oldest first: the day, the words with the text they were typed over, and the answers.
-  queued() {
-    return this.engine.device.activeReplica.entries(SCOPE).flatMap(({ intent, baseTexts }) => intent.d
-      .filter(({ t }) => t === 'page')
-      .map(({ id, f = {}, x }) => ({ day: id, ...(x && { body: x.body.text, over: Object.values(baseTexts)[0] }),
-        ...Object.fromEntries(Object.entries(f).map(([name, [value]]) => [name, value])) })));
-  }
+  // The page writes that wait to be sent.
+  async queued() { return queuedPages(await this.env.device()); }
 
   // The account's page of a day arrives, `seq` its order among the account's.
   async lands(seq, text, { day = this.today, source = 'typed' } = {}) {
-    const stamp = `${seq}:0:srv`;
-    await this.engine.write(null, ({ activeReplica }) => {
-      activeReplica.cursorOf(SCOPE).booted = true;
-      activeReplica.putConfirmed(SCOPE, { t: 'page', id: day, seq, rc: 1, ru: seq,
-        f: { mood: [null, stamp], energy: [null, stamp], source: [source, stamp] }, x: { body: { text, rev: seq, merged: false } } });
-    }, [SCOPE]);
+    await this.phone.land(accountPage(day, seq, text, { source }));
   }
 }
 
-test('a burst of typing is one save once it pauses, and nothing is said of it before a slow store has kept it', async (t) => {
+test('a burst of typing is one save once it pauses, and nothing is said of it before a slow store answers', async (t) => {
   const tab = await Tab.opens(t, { account: 'A' });
   await tab.lands(1, 'Account text.');
   tab.storeHangs();
   tab.type('Account text. F');
   tab.type('Account text. First');
   await tab.pause();
-  assert.deepEqual({ told: tab.told, asks: tab.asksToLeave(), queued: tab.queued() }, {
+  assert.deepEqual({ told: tab.told, asks: tab.asksToLeave() }, {
     told: ['Account text. F · staged · - · 0', 'Account text. First · staged · - · 0', 'Account text. First · sent · - · 0'],
-    asks: true, queued: [],
+    asks: true,
   });
 
   tab.release();
   await tab.rests();
   await tab.pause();
-  assert.deepEqual({ told: tab.told.slice(3), asks: tab.asksToLeave(), queued: tab.queued() }, {
+  assert.deepEqual({ told: tab.told.slice(3), asks: tab.asksToLeave(), queued: await tab.queued() }, {
     told: ['nothing · - · 1'], asks: false, queued: [{ day: '2026-10-01', body: 'Account text. First', over: 'Account text.' }],
   });
 });
@@ -165,7 +135,7 @@ test('words a full store refused are not saved while the person types on, until 
   tab.storeKeeps();
   tab.type('One. Two. Three.');
   await tab.pause();
-  assert.deepEqual({ told: tab.told.slice(6), asks: tab.asksToLeave(), queued: tab.queued() }, {
+  assert.deepEqual({ told: tab.told.slice(6), asks: tab.asksToLeave(), queued: await tab.queued() }, {
     told: ['One. Two. Three. · staged · noRoom · 0', 'One. Two. Three. · sent · noRoom · 0', 'nothing · - · 1'],
     asks: false, queued: [{ day: '2026-10-01', body: 'One. Two. Three.', over: '' }],
   });
@@ -183,7 +153,7 @@ test('a save that fails under words typed since says so of them, and they are sa
 
   tab.storeKeeps();
   await tab.pause();
-  assert.deepEqual({ says: tab.says(), queued: tab.queued() },
+  assert.deepEqual({ says: tab.says(), queued: await tab.queued() },
     { says: 'nothing · - · 1', queued: [{ day: '2026-10-01', body: 'Account text. Late words', over: 'Account text.' }] });
 });
 
@@ -203,11 +173,17 @@ test('a save that fails says why: the store broke, the page is too long, a newer
   await tab.pause();
   const shorter = tab.says();
 
-  tab.engine.store.close();
-  tab.engine.supersede();
+  const { env } = tab;
+  await new Promise((resolve, reject) => {
+    const newer = env.indexedDB.open(env.options.storeName.database(), STORE_VERSION + 1);
+    newer.onsuccess = () => { newer.result.close(); resolve(); };
+    newer.onerror = () => reject(newer.error);
+  });
+  await until(() => tab.engine.closed);
   tab.type('Shorter. Later.');
   await tab.pause();
-  assert.deepEqual({ broken, tooLong, shorter, closed: tab.says(), queued: tab.queued() }, {
+  const kept = await readDevice({ ...env.options, storeVersion: STORE_VERSION + 1 });
+  assert.deepEqual({ broken, tooLong, shorter, closed: tab.says(), queued: queuedPages(kept) }, {
     broken: 'Words. · failed · unsaved · 0', tooLong: 'tooLong', shorter: 'nothing · - · 1',
     closed: 'Shorter. Later. · failed · updated · 1', queued: [{ day: '2026-10-01', body: 'Shorter.', over: '' }],
   });
@@ -224,7 +200,7 @@ test('an answer is saved at once with the words before it, and words are saved a
   tab.type('One. Two. Three.');
   const asks = tab.asksToLeave();
   await tab.rests();
-  assert.deepEqual({ asks, says: tab.says(), queued: tab.queued() }, { asks: true, says: 'nothing · - · 3', queued: [
+  assert.deepEqual({ asks, says: tab.says(), queued: await tab.queued() }, { asks: true, says: 'nothing · - · 3', queued: [
     { day: '2026-10-01', body: 'One.', over: '', mood: 4 },
     { day: '2026-10-01', body: 'One. Two.', over: 'One.' },
     { day: '2026-10-01', body: 'One. Two. Three.', over: 'One. Two.' },
@@ -241,7 +217,7 @@ test('a key that comes after a save joined another tab\'s page, and before the s
 
   tab.type('New words and more', drawn);
   await tab.pause();
-  assert.deepEqual({ landed, queued: tab.queued() },
+  assert.deepEqual({ landed, queued: await tab.queued() },
     { landed: 'nothing · - · 1', queued: [{ day: '2026-10-01', body: 'Early words\n\nNew words and more', over: '' }] });
 });
 
@@ -256,28 +232,31 @@ test('typing after the page is typed back elsewhere leaves it typed, though the 
   await tab.lands(2, 'Typed.');
   tab.type('Typed. More.');
   await tab.pause();
-  assert.deepEqual(tab.queued(), [{ day: '2026-10-01', body: 'Typed. More.', over: 'Typed.\n\nSpoken.', mood: 4 }]);
+  assert.deepEqual(await tab.queued(), [{ day: '2026-10-01', body: 'Typed. More.', over: 'Typed.\n\nSpoken.', mood: 4 }]);
 });
 
 test('a save stands though the notice it answers could not be taken back, and the day it was typed on ends without it', async (t) => {
   const tab = await Tab.opens(t, { account: 'A' });
   await tab.lands(1, 'Account text.');
-  await tab.engine.write(null, ({ activeReplica }) => activeReplica.notices.push({ id: 'notice:refused/0', scope: SCOPE, code: 'too-large', at: 0,
-    content: { d: [{ t: 'page', id: tab.today, f: { mood: [9, '2:0:a'] } }] } }), [SCOPE]);
-  const transact = tab.engine.store.transact.bind(tab.engine.store);
-  let aborted = 0;
-  tab.engine.store.transact = (change, options) => transact((device) => {
-    const result = change(device);
-    if (options?.readonly || !device.activeReplica.notices[0].dismissed) return result;
-    aborted += 1;
-    throw new DOMException('test store', 'AbortError');
-  }, options);
+  const { transport, storage } = tab.env;
+  transport.product.check = () => { throw new Refusal('too-large'); };
+  transport.on('push', null);
+  tab.answer('mood', 9);
+  await tab.rests();
+  await tab.phone.send();
+  transport.on('push', () => null);
 
+  let written = 0;
+  storage.on('commit', () => {
+    written += 1;
+    if (written === 2) throw new DOMException('test store', 'AbortError');
+  });
   tab.type('Account text. Late.');
   await tab.pause();
   tab.turnsDay('2026-10-02');
   await tab.rests();
-  assert.deepEqual({ aborted, says: tab.says(), drawn: tab.drawn().document.body, queued: tab.queued() }, { aborted: 1, says: 'nothing · - · 1', drawn: '',
+  const speaking = tab.phone.published(SCOPE).notices.filter(({ dismissed }) => !dismissed).map(({ code }) => code);
+  assert.deepEqual({ speaking, says: tab.says(), drawn: tab.drawn().document.body, queued: await tab.queued() }, { speaking: ['too-large'], says: 'nothing · - · 2', drawn: '',
     queued: [{ day: '2026-10-01', body: 'Account text. Late.', over: 'Account text.', mood: 9 }] });
 });
 
@@ -304,7 +283,7 @@ test('a day that ends takes the words waiting on it, those whose save failed and
   underWay.release();
   await underWay.pause();
 
-  assert.deepEqual([waiting, failed, underWay].map((tab) => ({ drawn: tab.drawn().day, queued: tab.queued() })), [
+  assert.deepEqual(await Promise.all([waiting, failed, underWay].map(async (tab) => ({ drawn: tab.drawn().day, queued: await tab.queued() }))), [
     { drawn: '2026-10-02', queued: [{ day: '2026-10-01', body: 'Waiting.', over: '' }] },
     { drawn: '2026-10-02', queued: [{ day: '2026-10-01', body: 'Failed.', over: '' }] },
     { drawn: '2026-10-02', queued: [{ day: '2026-10-01', body: 'Late', over: '' }, { day: '2026-10-01', body: 'Late words', over: 'Late' }] },
@@ -325,7 +304,7 @@ test('a page too long stands on its own day, tried once as the day ends, until i
 
   tab.type('Shorter.');
   await tab.pause();
-  assert.deepEqual({ drawn: tab.drawn().day, queued: tab.queued() }, { drawn: '2026-10-02', queued: [{ day: '2026-10-01', body: 'Shorter.', over: '' }] });
+  assert.deepEqual({ drawn: tab.drawn().day, queued: await tab.queued() }, { drawn: '2026-10-02', queued: [{ day: '2026-10-01', body: 'Shorter.', over: '' }] });
 });
 
 test('words typed signed out go on to the account that signs in by themselves, once, with those typed as it did', async (t) => {
@@ -339,7 +318,7 @@ test('words typed signed out go on to the account that signs in by themselves, o
   // The refused save waits as it reads where the seat went, and the person types on.
   const typedOn = await Tab.opens(t);
   typedOn.type('One.');
-  const refresh = typedOn.engine.refresh.bind(typedOn.engine);
+  const { refresh } = typedOn.engine;
   let answer;
   const answered = new Promise((resolve) => { answer = resolve; });
   typedOn.engine.refresh = async (options) => {
@@ -352,7 +331,7 @@ test('words typed signed out go on to the account that signs in by themselves, o
   answer();
   await typedOn.pause();
 
-  assert.deepEqual([waiting, typedOn].map((tab) => ({ says: tab.says(), called: tab.told.filter((said) => said.includes('accountChanged')), queued: tab.queued() })), [
+  assert.deepEqual(await Promise.all([waiting, typedOn].map(async (tab) => ({ says: tab.says(), called: tab.told.filter((said) => said.includes('accountChanged')), queued: await tab.queued() }))), [
     { says: 'nothing · - · 2', called: [], queued: [{ day: '2026-10-01', body: 'One.', over: '' }, { day: '2026-10-01', body: 'One. Two.', over: 'One.' }] },
     { says: 'nothing · - · 1', called: [], queued: [{ day: '2026-10-01', body: 'One. Two.', over: '' }] },
   ]);
@@ -370,14 +349,14 @@ test('words of one account land in no other by themselves, past midnight and a s
   await tab.signsIn('B');
   await tab.pause();
   const settled = await tab.editor.settle();
-  assert.deepEqual({ signedOut, underB: tab.says(), settled, asks: tab.asksToLeave(), queued: tab.queued() }, {
+  assert.deepEqual({ signedOut, underB: tab.says(), settled, asks: tab.asksToLeave(), queued: await tab.queued() }, {
     signedOut: 'Saved under A. Not saved. · failed · accountChanged · 1', underB: 'Saved under A. Not saved. · failed · accountChanged · 1',
     settled: false, asks: true, queued: [],
   });
 
   tab.type('Saved under A. Not saved. By hand.');
   await tab.pause();
-  assert.deepEqual({ says: tab.says(), queued: tab.queued() },
+  assert.deepEqual({ says: tab.says(), queued: await tab.queued() },
     { says: 'nothing · - · 2', queued: [{ day: '2026-10-01', body: 'Saved under A. Not saved. By hand.', over: 'Saved under A.' }] });
 });
 
@@ -395,6 +374,6 @@ test('settling saves the words waiting, tries a failed save once more, and says 
 
   tab.type('x'.repeat(131_073));
   const tooLong = [await tab.editor.settle(), await tab.editor.settle()];
-  assert.deepEqual({ nothing, waiting, refused, again, tooLong, queued: tab.queued() },
+  assert.deepEqual({ nothing, waiting, refused, again, tooLong, queued: await tab.queued() },
     { nothing: true, waiting: true, refused: false, again: true, tooLong: [false, false], queued: [{ day: '2026-10-01', body: 'One. Two.', over: '' }] });
 });

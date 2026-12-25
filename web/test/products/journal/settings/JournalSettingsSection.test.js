@@ -4,49 +4,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { BrowserSyncEngine } from '../../../../src/platform/sync/engine.js';
 import { emptyPage, savePage, SCOPE } from '../../../../src/products/journal/pages.js';
 import { PageDocument } from '../../../../src/products/journal/domain/page.js';
-import { journal as registry } from '../../../platform/sync/registries.js';
-import { environment, heldReplicas, leading } from '../../../platform/sync/fakes.js';
-import { signIn } from '../../../platform/sync/signIn.js';
-import { JournalProduct } from '../../../../../packages/api-contract/sync/reference/journal/product.js';
-import { ServerState } from '../../../../../packages/api-contract/sync/reference/server/state.js';
-import { hello, pull } from '../../../../../packages/api-contract/sync/reference/server/pull.js';
-import { push } from '../../../../../packages/api-contract/sync/reference/server/push.js';
+import { heldReplicas } from '../../../platform/sync/face.js';
 import { elementsOf, loadScreen, provideReplicas, renderHook, settle, textOf } from '../../gym/harness.mjs';
+import { downloads, openJournal } from '../harness.mjs';
 
 const day = '2026-09-27';
 
-// A browser whose engine answers to the engine's reference server, signed in to `account` or signed out, and the section
-// drawn over it as the settings page draws it for that seat, its events and Sentry reports told to `told`; a `lapsed` seat
-// is signed out over the account's replica.
+// The journal's browser, signed out or just signed in as `account`, whose pages are still to come, and the section drawn over it as
+// the settings page draws it for that seat, its events and Sentry reports told to `told`; a `lapsed` seat is signed out over the
+// account's replica.
 async function section(t, { account = null, lapsed = false } = {}) {
-  const env = environment();
-  env.timers.time = Date.parse(`${day}T12:00:00Z`);
-  let state = ServerState.empty({ epoch: 'ep-1', accounts: { A: {} } });
-  env.options.registry = registry;
-  env.transport.request = async (endpoint, request) => {
-    const at = env.timers.time;
-    let response;
-    if (endpoint === 'hello') response = hello({ state, registry, account: env.transport.account, serverTime: at });
-    else {
-      const result = (endpoint === 'push' ? push : pull)({ state, registry, product: new JournalProduct(),
-        account: env.transport.account, request, serverNow: at });
-      state = result.state; response = result.response;
-    }
-    return { response, timing: { send: { wall: at, mono: at, boot: 'test' }, recv: { wall: at, mono: at, boot: 'test' } } };
-  };
-  const engine = await BrowserSyncEngine.open(env.options);
-  await engine.start();
-  t.after(() => engine.close());
-  if (account) {
-    env.transport.account = account;
-    await signIn(engine, account);
-    await leading(engine);
-  }
+  const phone = await openJournal(t, { day });
+  const { engine } = phone;
+  if (account) await phone.signIn(account);
   const seat = lapsed ? null : account;
-  provideReplicas(t, heldReplicas(engine, { signedIn: Boolean(seat), account: seat }));
+  provideReplicas(t, heldReplicas('journal', engine, { signedIn: Boolean(seat), account: seat }));
   const { JournalSettingsSection } = await loadScreen('products/journal/settings/JournalSettingsSection.jsx');
   const write = (body) => savePage(engine, { ...emptyPage(day), document: new PageDocument({ body, mood: 3 }) });
   const told = { events: [], reports: [] };
@@ -72,17 +46,7 @@ async function section(t, { account = null, lapsed = false } = {}) {
       redraw: () => view.redraw(),
     };
   };
-  return { engine, write, draw, told };
-}
-
-function downloads(t) {
-  const files = [];
-  t.mock.method(URL, 'createObjectURL', (blob) => { files.push(blob); return 'blob:journal'; });
-  t.mock.method(URL, 'revokeObjectURL', () => {});
-  const previous = globalThis.document;
-  globalThis.document = { createElement: () => ({ click() {}, remove() {} }), body: { appendChild() {} } };
-  t.after(() => { globalThis.document = previous; });
-  return files;
+  return { phone, write, draw, told };
 }
 
 test('signed out with nothing written, the section offers no export and says there is nothing to export', async (t) => {
@@ -127,20 +91,20 @@ test('an export the browser refuses to hand over says it failed, under the butto
 });
 
 test('signed in, the export stands in today\'s words until the first pull says the account holds no page', async (t) => {
-  const { engine, draw } = await section(t, { account: 'A' });
+  const { phone, draw } = await section(t, { account: 'A' });
   const screen = draw();
   await settle();
   assert.deepEqual({ button: screen.button(), words: screen.words() }, {
     button: { label: 'Export pages', disabled: false, busy: false },
     words: ['One Markdown file, oldest page first.'],
   });
-  await engine.pull();
+  await phone.hear();
   await settle();
   assert.deepEqual({ button: screen.button(), words: screen.words() }, { button: null, words: ['No pages to export yet.'] });
 });
 
 test('over an account\'s replica with no account settled, the section says the pages are the account\'s and its export tells signed_in', async (t) => {
-  const { engine, draw, told } = await section(t, { account: 'A', lapsed: true });
+  const { phone, draw, told } = await section(t, { account: 'A', lapsed: true });
   downloads(t);
   const screen = draw();
   await settle();
@@ -149,7 +113,7 @@ test('over an account\'s replica with no account settled, the section says the p
     words: ['One Markdown file, oldest page first.'],
   });
   screen.press();
-  await engine.pull();
+  await phone.hear();
   await settle();
   assert.deepEqual(told, { events: [['journal_export', { outcome: 'empty', seat: 'signed_in' }]], reports: [] });
 });
@@ -171,9 +135,9 @@ test('a double click on Export pages exports once, its second click after the fi
 });
 
 test('pages the section cannot count leave the export offered, and the count\'s failure is reported once', async (t) => {
-  const { engine, write, draw, told } = await section(t);
+  const { phone, write, draw, told } = await section(t);
   await write('written on this browser');
-  await engine.commit(SCOPE, [{ op: 'write', t: 'page', id: '2026-02-30', x: { body: { text: 'on no day', from: '' } } }]);
+  await phone.engine.commit(SCOPE, [{ op: 'write', t: 'page', id: '2026-02-30', x: { body: { text: 'on no day', from: '' } } }]);
   const screen = draw();
   await settle();
   screen.redraw();

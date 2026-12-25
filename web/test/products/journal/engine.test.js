@@ -1,386 +1,313 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BrowserSyncEngine, ReplicaChanged } from '../../../src/platform/sync/engine.js';
-import { emptyPage, pagesOf, retireInvitation, savePage, SCOPE } from '../../../src/products/journal/pages.js';
+import { ReplicaChanged } from '../../../src/platform/sync/engine.js';
 import { PageDocument } from '../../../src/products/journal/domain/page.js';
-import { journal as registry } from '../../platform/sync/registries.js';
-import { environment, leading, until } from '../../platform/sync/fakes.js';
+import { emptyPage, pagesOf, retireInvitation, savePage, SCOPE } from '../../../src/products/journal/pages.js';
 import { signIn } from '../../platform/sync/signIn.js';
-import { JournalProduct } from '../../../../packages/api-contract/sync/reference/journal/product.js';
 import { Refusal } from '../../../../packages/api-contract/sync/reference/server/admit.js';
-import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';
-import { hello, pull } from '../../../../packages/api-contract/sync/reference/server/pull.js';
-import { push } from '../../../../packages/api-contract/sync/reference/server/push.js';
+import { openJournal } from './harness.mjs';
 
 const day = '2026-09-27';
 
-// The web's engine over the reference server, which holds the accounts A and B; `product` judges what it admits.
-async function setup() {
-  const env = environment();
-  const product = new JournalProduct();
-  env.timers.time = Date.parse(`${day}T12:00:00Z`);
-  let state = ServerState.empty({ epoch: 'ep-1', accounts: { A: {}, B: {} } });
-  env.options.registry = registry;
-  env.transport.request = async (endpoint, request) => {
-    const at = env.timers.time;
-    let response;
-    if (endpoint === 'hello') response = hello({ state, registry, account: env.transport.account, serverTime: at });
-    else {
-      const result = (endpoint === 'push' ? push : pull)({ state, registry, product,
-        account: env.transport.account, request, serverNow: at });
-      state = result.state; response = result.response;
-    }
-    return { response, timing: { send: { wall: at, mono: at, boot: 'test' }, recv: { wall: at, mono: at, boot: 'test' } } };
-  };
-  const engine = await BrowserSyncEngine.open(env.options);
-  engine.observe(SCOPE);
-  await engine.start();
-  await leading(engine);
-  return { env, engine, product };
-}
-
-async function converge(engine) {
-  await leading(engine);
-  for (let i = 0; i < 12; i++) { await engine.send(); await engine.pull(); }
-  await until(() => engine.device.activeReplica.entries(SCOPE).length === 0);
-}
-
 // The day's page as an editor of this browser opens it, saved with what is typed or answered in it.
-const opened = (engine) => pagesOf(engine).find((page) => page.day === day) ?? emptyPage(day);
-const type = (engine, fields) => {
-  const page = opened(engine);
-  return savePage(engine, { ...page, document: new PageDocument({ ...page.document.fields(), ...fields }) });
+const opened = ({ engine }) => pagesOf(engine).find((page) => page.day === day) ?? emptyPage(day);
+const type = (phone, fields) => {
+  const page = opened(phone);
+  return savePage(phone.engine, { ...page, document: new PageDocument({ ...page.document.fields(), ...fields }) });
 };
-const accountsPage = (engine) => {
-  const row = engine.device.activeReplica.confirmedRow(SCOPE, 'page', day);
+const drawn = ({ engine }) => pagesOf(engine).map((page) => page.document.fields());
+const waiting = async ({ env }) => (await env.device()).activeReplica.entries(SCOPE);
+const accountsPage = ({ server }) => {
+  const row = server.row('acct:A/journal', 'page', day);
   return { body: row.x?.body.text ?? '', mood: row.f?.mood?.[0] ?? null, energy: row.f?.energy?.[0] ?? null, source: row.f?.source?.[0] ?? 'typed' };
 };
-const speaking = (engine) => engine.observe(SCOPE).getSnapshot().notices.filter((notice) => !notice.dismissed).map((notice) => notice.code);
+const speaking = (phone) => phone.published(SCOPE).notices.filter((notice) => !notice.dismissed).map((notice) => notice.code);
 
 // A save comes due after the seat moved, as one the back/forward cache held while another tab signed in: the sign-in that
 // binds the anon replica in place keeps its id, so only the binding tells that the words were typed under another seat.
-test('a save planned under the signed-out seat that comes due after a sign-in bound its replica in place lands in no seat', async () => {
-  const { env, engine } = await setup();
-  await type(engine, { body: 'typed earlier, signed out' });
-  const planned = { replica: engine.activeReplica(), binding: engine.activeBinding() };
-  env.transport.account = 'A';
-  assert.equal((await signIn(engine, 'A')).complete, true);
+test('a save planned under the signed-out seat that comes due after a sign-in bound its replica in place lands in no seat', async (t) => {
+  const phone = await openJournal(t, { day });
+  const { env, engine } = phone;
+  await type(phone, { body: 'typed earlier, signed out' });
+  const planned = { replica: engine.getSnapshot().replica, binding: engine.activeBinding() };
+  await phone.signIn('A');
 
   const told = env.events.length;
-  const late = { ...opened(engine), document: new PageDocument({ body: 'typed before the seat moved' }) };
+  const late = { ...opened(phone), document: new PageDocument({ body: 'typed before the seat moved' }) };
   await assert.rejects(savePage(engine, late, planned.binding), ReplicaChanged);
-  assert.deepEqual({ sameReplica: engine.activeReplica() === planned.replica, account: engine.getSnapshot().account,
-    owed: engine.device.activeReplica.entries(SCOPE).length, pages: pagesOf(engine).map((page) => page.document.body),
+  assert.deepEqual({ sameReplica: engine.getSnapshot().replica === planned.replica, account: engine.getSnapshot().account,
+    owed: (await waiting(phone)).length, pages: pagesOf(engine).map((page) => page.document.body),
     commits: env.events.slice(told).filter((event) => event.name === 'sync-commit'), failures: env.failures },
   { sameReplica: true, account: 'A', owed: 1, pages: ['typed earlier, signed out'],
     commits: [{ name: 'sync-commit', props: { outcome: 'not-writable' } }], failures: [] });
-  engine.close();
 });
 
-test('signed out, one write a day waits for a sign-in and keeps the latest page through a restart', async () => {
-  const { engine, env } = await setup();
-  await type(engine, { body: 'first' });
-  await type(engine, { body: 'latest', mood: 0 });
-  assert.equal(engine.device.activeReplica.entries(SCOPE).length, 1);
-  engine.close();
+test('signed out, one write a day waits for a sign-in and keeps the latest page through a restart', async (t) => {
+  const phone = await openJournal(t, { day });
+  await type(phone, { body: 'first' });
+  await type(phone, { body: 'latest', mood: 0 });
+  assert.equal((await waiting(phone)).length, 1);
 
-  env.options.navigator.onLine = false;
-  const reopened = await BrowserSyncEngine.open(env.options);
-  assert.deepEqual(pagesOf(reopened).map((page) => page.document.fields()), [{ body: 'latest', mood: 0, energy: null, source: 'typed' }]);
-  reopened.close();
+  phone.env.connect(false);
+  await phone.restart();
+  assert.deepEqual(drawn(phone), [{ body: 'latest', mood: 0, energy: null, source: 'typed' }]);
 });
 
-test('two tabs signed out keep both one\'s words and the other\'s, each typed over the page it held', async () => {
-  const { engine } = await setup();
-  await type(engine, { body: 'Morning.' });
-  const elsewhere = opened(engine);
-  await type(engine, { body: 'Morning.\n\nTyped here.' });
-  await savePage(engine, { ...elsewhere, document: new PageDocument({ body: 'Good Morning.', mood: 4 }) });
-  assert.deepEqual(pagesOf(engine).map((page) => page.document.fields()),
-    [{ body: 'Good Morning.\n\nTyped here.', mood: 4, energy: null, source: 'typed' }]);
-  assert.equal(engine.device.activeReplica.entries(SCOPE).length, 1);
-  engine.close();
+test('two tabs signed out keep both one\'s words and the other\'s, each typed over the page it held', async (t) => {
+  const phone = await openJournal(t, { day });
+  await type(phone, { body: 'Morning.' });
+  const elsewhere = opened(phone);
+  await type(phone, { body: 'Morning.\n\nTyped here.' });
+  await savePage(phone.engine, { ...elsewhere, document: new PageDocument({ body: 'Good Morning.', mood: 4 }) });
+  assert.deepEqual(drawn(phone), [{ body: 'Good Morning.\n\nTyped here.', mood: 4, energy: null, source: 'typed' }]);
+  assert.equal((await waiting(phone)).length, 1);
 });
 
-test('words typed behind a sent save join what the account holds once, through a restart', async () => {
-  const { engine, env } = await setup();
-  env.transport.account = 'A'; await signIn(engine, 'A'); await leading(engine);
-  await type(engine, { body: 'Sent words.' });
-  const transport = env.transport.request;
-  let release;
-  env.transport.request = async (endpoint, request) => {
-    const answer = await transport(endpoint, request);
-    return endpoint === 'push' && !release ? new Promise((resolve) => { release = () => resolve(answer); }) : answer;
-  };
-  const sending = engine.send(); await until(() => release !== undefined);
-  await type(engine, { body: 'Sent words. Typed since.' });
-  release(); await sending;
-  engine.close();
+test('words typed behind a sent save join what the account holds once, through a restart', async (t) => {
+  const phone = await openJournal(t, { day, account: 'A' });
+  await type(phone, { body: 'Sent words.' });
+  const answer = phone.env.transport.hold('push');
+  await phone.send();
+  await type(phone, { body: 'Sent words. Typed since.' });
+  answer.release();
+  await phone.pass();
 
-  const reopened = await BrowserSyncEngine.open(env.options);
-  reopened.observe(SCOPE);
-  await reopened.start(); await leading(reopened);
-  assert.equal(opened(reopened).document.body, 'Sent words. Typed since.');
-  await converge(reopened);
-  assert.equal(accountsPage(reopened).body, 'Sent words. Typed since.');
-  reopened.close();
+  await phone.restart();
+  assert.equal(opened(phone).document.body, 'Sent words. Typed since.');
+  await phone.sync();
+  assert.equal(accountsPage(phone).body, 'Sent words. Typed since.');
 });
 
-test('writing before the first account pull joins unseen prose instead of replacing it', async () => {
-  const { engine, env } = await setup();
-  env.transport.account = 'A'; await signIn(engine, 'A'); await converge(engine);
-  await type(engine, { body: 'already in the account', mood: 6 }); await converge(engine);
-  engine.setOnline(false); await engine.finishSignOut({ choice: 'discard' });
-  await signIn(engine, 'A');
-  assert.equal(engine.observe(SCOPE).getSnapshot().firstPullComplete, false);
-  assert.deepEqual(pagesOf(engine), []);
+test('writing before the first account pull joins unseen prose instead of replacing it', async (t) => {
+  const phone = await openJournal(t, { day, account: 'A' });
+  await type(phone, { body: 'already in the account', mood: 6 });
+  await phone.sync();
+  await phone.switchAccount('A', { choice: 'discard' });
+  assert.equal(phone.published(SCOPE).firstPullComplete, false);
+  assert.deepEqual(drawn(phone), []);
 
-  await type(engine, { body: 'written before the read' });
-  engine.setOnline(true); await converge(engine);
-  assert.deepEqual(accountsPage(engine), { body: 'already in the account\n\nwritten before the read', mood: 6, energy: null, source: 'typed' });
-  engine.close();
+  await type(phone, { body: 'written before the read' });
+  await phone.sync();
+  assert.deepEqual(accountsPage(phone), { body: 'already in the account\n\nwritten before the read', mood: 6, energy: null, source: 'typed' });
 });
 
-test('Keep hides an account\'s unsent pages from another account and resumes them only for their owner', async () => {
-  const { engine, env } = await setup();
-  await type(engine, { body: 'signed out' });
-  env.transport.account = 'A'; await signIn(engine, 'A');
-  await type(engine, { body: 'signed out, then edited by A' }); engine.setOnline(false);
+test('Keep hides an account\'s unsent pages from another account and resumes them only for their owner', async (t) => {
+  const phone = await openJournal(t, { day });
+  const { env, engine } = phone;
+  await type(phone, { body: 'signed out' });
+  await phone.signIn('A');
+  await type(phone, { body: 'signed out, then edited by A' });
+  env.connect(false);
   const question = await engine.beginSignOut();
   assert.equal(question.unsent, 2);
   await engine.finishSignOut({ choice: 'keep', counted: question.counted });
-  assert.deepEqual(pagesOf(engine), []);
+  assert.deepEqual(drawn(phone), []);
 
-  env.transport.account = 'B'; await signIn(engine, 'B');
-  assert.deepEqual(pagesOf(engine), []);
-  await engine.finishSignOut({ choice: 'keep' });
-  env.transport.account = 'A'; await signIn(engine, 'A');
-  assert.equal(opened(engine).document.body, 'signed out, then edited by A');
-  engine.close();
+  env.connect(true);
+  await phone.signIn('B');
+  assert.deepEqual(drawn(phone), []);
+  await phone.switchAccount('A');
+  assert.equal(opened(phone).document.body, 'signed out, then edited by A');
 });
 
 // The account's two saves were made before its first pull, and wait in its set-aside replica while the same day is written
 // signed out; the sign-in adds that page behind them.
-test('words saved under an account, kept at its sign-out, all stand beside those written signed out that day', async () => {
-  const { engine, env } = await setup();
-  env.transport.account = 'A'; await signIn(engine, 'A'); await converge(engine);
-  await type(engine, { body: 'Written on the phone.' }); await converge(engine);
-  engine.setOnline(false); await engine.finishSignOut({ choice: 'discard' });
+test('words saved under an account, kept at its sign-out, all stand beside those written signed out that day', async (t) => {
+  const phone = await openJournal(t, { day, account: 'A' });
+  const { env, engine } = phone;
+  await type(phone, { body: 'Written on the phone.' });
+  await phone.sync();
 
-  await signIn(engine, 'A');
-  await type(engine, { body: 'First word.' });
-  await type(engine, { body: 'First word. Second word.', mood: 7 });
+  await phone.switchAccount('A', { choice: 'discard' });
+  await type(phone, { body: 'First word.' });
+  await type(phone, { body: 'First word. Second word.', mood: 7 });
+  env.connect(false);
   await engine.finishSignOut({ choice: 'keep' });
-  await type(engine, { body: 'Signed-out word.' });
-  assert.deepEqual(pagesOf(engine).map((page) => page.document.body), ['Signed-out word.']);
+  env.connect(true);
+  await type(phone, { body: 'Signed-out word.' });
+  assert.deepEqual(drawn(phone).map(({ body }) => body), ['Signed-out word.']);
 
   assert.equal((await signIn(engine, 'A', { decisions: { journal: 'add' } })).complete, true);
-  engine.setOnline(true); await converge(engine);
-  assert.deepEqual({ page: accountsPage(engine), speaking: speaking(engine) },
+  await phone.sync();
+  assert.deepEqual({ page: accountsPage(phone), speaking: speaking(phone) },
     { page: { body: 'Written on the phone.\n\nFirst word. Second word.\n\nSigned-out word.', mood: 7, energy: null, source: 'typed' }, speaking: [] });
-  engine.close();
 });
 
 // Each of the two is within the page's bound and the page they join is past it, which only the server can tell.
-test('a page the server refused stands on the screen through a reload, and a corrected save takes its notice back', async () => {
-  const { engine, env } = await setup();
-  env.transport.account = 'A'; await signIn(engine, 'A'); await converge(engine);
-  const phone = 'a'.repeat(100_000), browser = 'b'.repeat(40_000);
-  await type(engine, { body: phone }); await converge(engine);
-  engine.setOnline(false); await engine.finishSignOut({ choice: 'discard' });
-  await signIn(engine, 'A');
-  await type(engine, { body: browser, mood: 2 });
-  engine.setOnline(true); await converge(engine);
-  assert.deepEqual({ speaking: speaking(engine), shown: opened(engine).document.fields(), account: accountsPage(engine).body },
-    { speaking: ['too-large'], shown: { body: `${phone}\n\n${browser}`, mood: 2, energy: null, source: 'typed' }, account: phone });
-  engine.close();
+test('a page the server refused stands on the screen through a reload, and a corrected save takes its notice back', async (t) => {
+  const phone = await openJournal(t, { day, account: 'A' });
+  const earlier = 'a'.repeat(100_000), later = 'b'.repeat(40_000);
+  await type(phone, { body: earlier });
+  await phone.sync();
+  await phone.switchAccount('A', { choice: 'discard' });
+  await type(phone, { body: later, mood: 2 });
+  await phone.sync();
+  assert.deepEqual({ speaking: speaking(phone), shown: opened(phone).document.fields(), account: accountsPage(phone).body },
+    { speaking: ['too-large'], shown: { body: `${earlier}\n\n${later}`, mood: 2, energy: null, source: 'typed' }, account: earlier });
 
-  const reopened = await BrowserSyncEngine.open(env.options);
-  reopened.observe(SCOPE);
-  await reopened.start(); await leading(reopened);
-  assert.equal(opened(reopened).document.body, `${phone}\n\n${browser}`);
-  await type(reopened, { body: `Shorter.\n\n${browser}` });
-  assert.deepEqual(speaking(reopened), []);
-  await converge(reopened);
-  assert.deepEqual(accountsPage(reopened), { body: `Shorter.\n\n${browser}`, mood: 2, energy: null, source: 'typed' });
-  reopened.close();
+  await phone.restart();
+  assert.equal(opened(phone).document.body, `${earlier}\n\n${later}`);
+  await type(phone, { body: `Shorter.\n\n${later}` });
+  assert.deepEqual(speaking(phone), []);
+  await phone.sync();
+  assert.deepEqual(accountsPage(phone), { body: `Shorter.\n\n${later}`, mood: 2, energy: null, source: 'typed' });
 });
 
-test('a sign-out counts a page the server refused, and a Discard that did not count it is asked again', async () => {
-  const { engine, env } = await setup();
-  env.transport.account = 'A'; await signIn(engine, 'A'); await converge(engine);
-  await type(engine, { body: 'a'.repeat(100_000) }); await converge(engine);
-  engine.setOnline(false); await engine.finishSignOut({ choice: 'discard' });
-  await signIn(engine, 'A');
-  await type(engine, { body: 'b'.repeat(40_000) });
-  engine.setOnline(true); await converge(engine);
+test('a sign-out counts a page the server refused, and a Discard that did not count it is asked again', async (t) => {
+  const phone = await openJournal(t, { day, account: 'A' });
+  const { engine } = phone;
+  await type(phone, { body: 'a'.repeat(100_000) });
+  await phone.sync();
+  await phone.switchAccount('A', { choice: 'discard' });
+  await type(phone, { body: 'b'.repeat(40_000) });
+  await phone.sync();
 
   const uncounted = await engine.finishSignOut({ choice: 'discard', counted: [] });
-  const [notice] = engine.observe(SCOPE).getSnapshot().notices;
+  const [notice] = phone.published(SCOPE).notices;
   assert.deepEqual(uncounted, { complete: false, unsent: 1, ready: 0, sent: 0, counted: [notice.id], refused: 1 });
 
   const counted = await engine.finishSignOut({ choice: 'discard', counted: uncounted.counted });
-  assert.deepEqual({ complete: counted.complete, state: engine.device.activeReplica.meta.state }, { complete: true, state: 'anon' });
-  engine.close();
+  assert.deepEqual({ complete: counted.complete, state: engine.getSnapshot().state }, { complete: true, state: 'anon' });
 });
 
 // Three saves of a page near its bound: the account refuses the first, and the second, typed over it, still stands in the device's
 // page as the person types the third. The refused words are in that page then, and the account has none of them.
-test('words of a refused save go with the next one, though a save typed over them still draws them as it is typed', async () => {
-  const { engine, env } = await setup();
-  const phone = environment();
-  phone.timers.time = env.timers.time;
-  Object.assign(phone.options, { registry, newActor: () => 'r_bbbbbbbbbbbb', newReplicaId: () => `rp_${'b'.repeat(32)}` });
-  phone.transport.request = (endpoint, request) => env.transport.request(endpoint, request);
-  const elsewhere = await BrowserSyncEngine.open(phone.options);
-  elsewhere.observe(SCOPE);
-  await elsewhere.start(); await leading(elsewhere);
-
-  env.transport.account = 'A';
-  for (const each of [engine, elsewhere]) { await signIn(each, 'A'); await converge(each); }
+test('words of a refused save go with the next one, though a save typed over them still draws them as it is typed', async (t) => {
+  const phone = await openJournal(t, { day, account: 'A' });
+  const elsewhere = await phone.device();
   const long = 'a'.repeat(130_850), cut = 'b'.repeat(100);
-  await type(engine, { body: `${cut} ${long}` }); await converge(engine);
-  elsewhere.kickPull(); await converge(elsewhere);
+  await type(phone, { body: `${cut} ${long}` });
+  await phone.sync();
 
-  engine.setOnline(false);
-  await type(engine, { body: `${cut} ${long} Refused.` });
-  await type(elsewhere, { body: `${cut} ${'c'.repeat(115)} ${long}` }); await converge(elsewhere);
-  engine.setOnline(true);
-  await type(engine, { body: `Second. ${long} Refused.` });
-  const transport = env.transport.request;
-  let isFirstAnswered = false;
-  env.transport.request = async (endpoint, request) => {
-    if (endpoint === 'push' && isFirstAnswered) throw new TypeError('offline');
-    isFirstAnswered = isFirstAnswered || endpoint === 'push';
-    return transport(endpoint, request);
-  };
-  await engine.send();
-  await until(() => speaking(engine).length === 1);
-  const waiting = engine.device.activeReplica.entries(SCOPE).length;
+  await type(elsewhere, { body: `${cut} ${'c'.repeat(115)} ${long}` });
+  await elsewhere.send();
 
-  await type(engine, { body: `Third. ${opened(engine).document.body}` });
-  env.transport.request = transport;
-  await converge(engine);
-  assert.deepEqual({ waiting, speaking: speaking(engine), account: accountsPage(engine).body.replace(/a{9,}/, 'a…').replace(/c{9,}/, 'c…') },
-    { waiting: 1, speaking: [], account: 'Third. Second. c… a… Refused.' });
-  for (const each of [engine, elsewhere]) each.close();
+  const { transport } = phone.env;
+  await type(phone, { body: `${cut} ${long} Refused.` });
+  await type(phone, { body: `Second. ${long} Refused.` });
+  transport.on('pull', () => { throw new TypeError('offline'); });
+  await phone.send();
+  const refused = { speaking: speaking(phone), waiting: (await waiting(phone)).length };
+
+  await type(phone, { body: `Third. ${opened(phone).document.body}` });
+  transport.on('pull', null);
+  await phone.sync();
+  assert.deepEqual({ refused, speaking: speaking(phone), account: accountsPage(phone).body.replace(/a{9,}/, 'a…').replace(/c{9,}/, 'c…') },
+    { refused: { speaking: ['too-large'], waiting: 1 }, speaking: [], account: 'Third. Second. c… a… Refused.' });
 });
 
 // The person typed on while the first save was on its way, so the second, typed over it, draws the words the account refused.
-test('a save that writes none of the words it shows leaves the refused one speaking, and the words typed next carry them all', async () => {
-  const { engine, env, product } = await setup();
-  env.transport.account = 'A'; await signIn(engine, 'A'); await converge(engine);
+test('a save that writes none of the words it shows leaves the refused one speaking, and the words typed next carry them all', async (t) => {
+  const phone = await openJournal(t, { day, account: 'A' });
+  const { engine, env } = phone;
+  const { product } = env.transport;
   product.check = () => { delete product.check; throw new Refusal('too-large'); };
-  const first = await type(engine, { body: 'Morning.' }); await converge(engine);
-  engine.setOnline(false);
+  const first = await type(phone, { body: 'Morning.' });
+  await phone.sync();
+  env.connect(false);
   await savePage(engine, { ...emptyPage(day), document: new PageDocument({ body: 'Morning. Evening.' }), typedOver: first });
 
-  await type(engine, {});
-  const asItStood = speaking(engine);
-  const typedOver = await type(engine, { mood: 4 });
-  const answered = speaking(engine);
-  engine.setOnline(true); await converge(engine);
-  assert.deepEqual({ asItStood, answered, shown: opened(engine).document.fields(), account: accountsPage(engine).body }, {
+  await type(phone, {});
+  const asItStood = speaking(phone);
+  const typedOver = await type(phone, { mood: 4 });
+  const answered = speaking(phone);
+  env.connect(true);
+  await phone.sync();
+  assert.deepEqual({ asItStood, answered, shown: opened(phone).document.fields(), account: accountsPage(phone).body }, {
     asItStood: ['too-large'], answered: ['too-large'],
     shown: { body: 'Evening.\n\nMorning.', mood: 4, energy: null, source: 'typed' }, account: 'Evening.' });
 
-  await savePage(engine, { ...opened(engine), document: new PageDocument({ body: 'Morning. Evening. Night.', mood: 4 }), typedOver });
-  await converge(engine);
-  assert.deepEqual({ speaking: speaking(engine), account: accountsPage(engine) },
+  await savePage(engine, { ...opened(phone), document: new PageDocument({ body: 'Morning. Evening. Night.', mood: 4 }), typedOver });
+  await phone.sync();
+  assert.deepEqual({ speaking: speaking(phone), account: accountsPage(phone) },
     { speaking: [], account: { body: 'Morning. Evening. Night.', mood: 4, energy: null, source: 'typed' } });
-  engine.close();
 });
 
-test('taking a refused save\'s words away takes its notice back, though the page left is the device\'s own', async () => {
-  const { engine, env, product } = await setup();
-  env.transport.account = 'A'; await signIn(engine, 'A'); await converge(engine);
-  await type(engine, { body: 'Morning.' }); await converge(engine);
+test('taking a refused save\'s words away takes its notice back, though the page left is the device\'s own', async (t) => {
+  const phone = await openJournal(t, { day, account: 'A' });
+  const { product } = phone.env.transport;
+  await type(phone, { body: 'Morning.' });
+  await phone.sync();
   product.check = () => { delete product.check; throw new Refusal('too-large'); };
-  await type(engine, { body: 'Morning. Evening.' }); await converge(engine);
-  const shown = { speaking: speaking(engine), body: opened(engine).document.body };
+  await type(phone, { body: 'Morning. Evening.' });
+  await phone.sync();
+  const shown = { speaking: speaking(phone), body: opened(phone).document.body };
 
-  await type(engine, { body: 'Morning.' });
-  assert.deepEqual({ shown, speaking: speaking(engine), left: opened(engine).document.body },
+  await type(phone, { body: 'Morning.' });
+  assert.deepEqual({ shown, speaking: speaking(phone), left: opened(phone).document.body },
     { shown: { speaking: ['too-large'], body: 'Morning. Evening.' }, speaking: [], left: 'Morning.' });
-  engine.close();
 });
 
-test('a page past its bound reaches no store and leaves the day\'s earlier save', async () => {
-  const { engine } = await setup();
-  await type(engine, { body: 'earlier words' });
-  const before = structuredClone(engine.device.activeReplica.entries(SCOPE));
-  await assert.rejects(type(engine, { body: 'x'.repeat(131_073) }), (error) => error.refusal.violation.reason.kind === 'tooLong');
-  assert.deepEqual(engine.device.activeReplica.entries(SCOPE), before);
-  assert.deepEqual(pagesOf(engine).map((page) => page.document.body), ['earlier words']);
-  engine.close();
+test('a page past its bound reaches no store and leaves the day\'s earlier save', async (t) => {
+  const phone = await openJournal(t, { day });
+  await type(phone, { body: 'earlier words' });
+  const before = await waiting(phone);
+  await assert.rejects(type(phone, { body: 'x'.repeat(131_073) }), (error) => error.refusal.violation.reason.kind === 'tooLong');
+  assert.deepEqual(await waiting(phone), before);
+  assert.deepEqual(drawn(phone).map(({ body }) => body), ['earlier words']);
 });
 
-test('keeping the first page leaves its scale invitation due until an answer or dismissal', async () => {
-  const { engine, env } = await setup();
+test('keeping the first page leaves its scale invitation due until an answer or dismissal', async (t) => {
+  const phone = await openJournal(t, { day });
   const state = () => {
-    const { f } = engine.observe(SCOPE).getSnapshot().drawn.find((row) => row.t === 'journalState');
+    const { f } = phone.published(SCOPE).drawn.find((row) => row.t === 'journalState');
     return Object.fromEntries(Object.entries(f).map(([name, [value]]) => [name, value]));
   };
-  env.transport.account = 'A'; await signIn(engine, 'A');
-  await type(engine, { body: 'first page' }); await converge(engine);
-  await type(engine, { body: 'more words' });
+  await phone.signIn('A');
+  await type(phone, { body: 'first page' });
+  await phone.sync();
+  await type(phone, { body: 'more words' });
   assert.deepEqual(state(), { placeholder: 'retired', privacyLine: 'retired', firstPage: 'retired' });
-  await type(engine, { mood: 0 }); await converge(engine);
+  await type(phone, { mood: 0 });
+  await phone.sync();
   assert.deepEqual(state(), { placeholder: 'retired', privacyLine: 'retired', firstPage: 'retired', scales: 'retired' });
-  engine.close();
 });
 
-test('the editor typing over a spoken page keeps it spoken, and an emptied page goes typed', async () => {
-  const { engine, env } = await setup();
-  env.transport.account = 'A'; await signIn(engine, 'A'); await converge(engine);
-  await type(engine, { body: 'Morning.\n\nSpoken words.', source: 'spoken' }); await converge(engine);
-  await type(engine, { body: 'Morning.\n\nSpoken words. Typed after.' }); await converge(engine);
-  const typedOver = accountsPage(engine);
-  await type(engine, { body: ' \n' }); await converge(engine);
-  const emptied = accountsPage(engine);
-  await type(engine, { body: 'New words.' }); await converge(engine);
-  assert.deepEqual({ typedOver, emptied, written: accountsPage(engine) }, {
+test('the editor typing over a spoken page keeps it spoken, and an emptied page goes typed', async (t) => {
+  const phone = await openJournal(t, { day, account: 'A' });
+  const saved = async (fields) => {
+    await type(phone, fields);
+    await phone.sync();
+    return accountsPage(phone);
+  };
+  await saved({ body: 'Morning.\n\nSpoken words.', source: 'spoken' });
+  const typedOver = await saved({ body: 'Morning.\n\nSpoken words. Typed after.' });
+  const emptied = await saved({ body: ' \n' });
+  const written = await saved({ body: 'New words.' });
+  assert.deepEqual({ typedOver, emptied, written }, {
     typedOver: { body: 'Morning.\n\nSpoken words. Typed after.', mood: null, energy: null, source: 'spoken' },
     emptied: { body: '', mood: null, energy: null, source: 'typed' },
     written: { body: 'New words.', mood: null, energy: null, source: 'typed' },
   });
-  engine.close();
 });
 
-for (const anonymous of [true, false]) test(`a save the store aborts leaves ${anonymous ? 'the signed-out day\'s save' : 'the account\'s page'} as it was, and is saved again whole`, async () => {
-  const { engine, env } = await setup();
-  if (!anonymous) { env.transport.account = 'A'; await signIn(engine, 'A'); await converge(engine); }
-  await type(engine, { body: 'durable page', mood: 5 });
-  if (!anonymous) await converge(engine);
-  engine.setOnline(false);
-  const stored = async () => {
-    const replica = (await engine.store.read()).device.activeReplica;
-    return { entries: structuredClone(replica.entries(SCOPE)), hlc: replica.meta.hlc };
+for (const anonymous of [true, false]) test(`a save the store aborts leaves ${anonymous ? 'the signed-out day\'s save' : 'the account\'s page'} as it was, and is saved again whole`, async (t) => {
+  const phone = await openJournal(t, { day, account: anonymous ? null : 'A' });
+  await type(phone, { body: 'durable page', mood: 5 });
+  if (!anonymous) await phone.sync();
+  phone.env.connect(false);
+  const kept = async () => {
+    const { activeReplica } = await phone.env.device();
+    return { entries: activeReplica.entries(SCOPE), hlc: activeReplica.meta.hlc };
   };
-  const before = await stored();
-  const transact = engine.store.transact.bind(engine.store);
-  engine.store.transact = (change, options) => {
-    engine.store.transact = transact;
-    return transact((device) => { change(device); throw new DOMException('quota', 'QuotaExceededError'); }, options);
-  };
+  const before = await kept();
+
+  phone.failNextCommit();
   const latest = { body: 'latest page', mood: null, energy: 0 };
-  await assert.rejects(type(engine, latest), (error) => error.kind === 'store');
-  assert.deepEqual(await stored(), before);
-  assert.equal(opened(engine).document.body, 'durable page');
+  await assert.rejects(type(phone, latest), (error) => error.kind === 'store');
+  assert.deepEqual(await kept(), before);
+  assert.equal(opened(phone).document.body, 'durable page');
 
-  await type(engine, latest);
-  assert.equal((await stored()).entries.length, 1);
-  engine.close();
-  const reopened = await BrowserSyncEngine.open(env.options);
-  assert.deepEqual(pagesOf(reopened).map((page) => page.document.fields()), [{ ...latest, source: 'typed' }]);
-  reopened.close();
+  await type(phone, latest);
+  assert.equal((await kept()).entries.length, 1);
+  await phone.restart();
+  assert.deepEqual(drawn(phone), [{ ...latest, source: 'typed' }]);
 });
 
-test('Not now retires only the invitation and writes no page', async () => {
-  const { engine } = await setup();
-  await retireInvitation(engine, 'scales');
-  assert.deepEqual(pagesOf(engine), []);
-  assert.deepEqual(engine.observe(SCOPE).getSnapshot().drawn.map((row) => [row.t, Object.entries(row.f).map(([name, [value]]) => `${name} ${value}`)]),
+test('Not now retires only the invitation and writes no page', async (t) => {
+  const phone = await openJournal(t, { day });
+  await retireInvitation(phone.engine, 'scales');
+  assert.deepEqual(drawn(phone), []);
+  assert.deepEqual(phone.published(SCOPE).drawn.map((row) => [row.t, Object.entries(row.f).map(([name, [value]]) => `${name} ${value}`)]),
     [['journalState', ['scales retired']]]);
-  engine.close();
 });
