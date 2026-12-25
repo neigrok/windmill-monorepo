@@ -514,8 +514,8 @@ services:
     # As long as roadmap's, for the same work at the end.
     stop_grace_period: 15s
     # Room for the most it may hold with the settings below, in MiB: 25 at rest, 96 held by the doors, 16 by answers to
-    # links, 68 for an answer each of its 2 workers makes, 181 for its connections, 454 in all, and 58 over for the logs
-    # agents and links read (services/gym/RUNBOOK.md, "Memory"). They change together.
+    # links, 68 for an answer each of its 2 workers makes, 181 for its connections and 52 for a whole log, 506 in all
+    # (services/gym/RUNBOOK.md, "Memory"). They change together.
     mem_limit: 512m
     # As roadmap's.
     sysctls:
