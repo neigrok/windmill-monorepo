@@ -16,6 +16,7 @@ use crate::model::head::Head;
 use crate::model::outbox_entry::LocalId;
 use crate::model::replica_meta::Binding;
 use crate::model::scope_records::SpentId;
+use crate::queries::notices::Notices;
 use crate::queries::room::Room;
 use crate::store::batch::StoreWrite;
 use crate::store::selection::Selection;
@@ -140,6 +141,8 @@ pub enum DecidedAnswer {
     Gone,
     Commit(CommitAnswer),
     Started(EngineStarted),
+    // Whether the active replica holds each notice a dismissal named, in the order it named them: one it holds is left dismissed, and one it does not hold or does not decode is left alone, which is no failure.
+    Dismissed(Vec<bool>),
 }
 
 impl DecidedAnswer {
@@ -148,6 +151,11 @@ impl DecidedAnswer {
             Self::Gone => Canonical::new(&Json::String("gone".into())),
             Self::Commit(answer) => answer.canonical(),
             Self::Started(started) => started.canonical(),
+            // What the corpus's step answers of its one notice, for each.
+            Self::Dismissed(held) => {
+                let held = held.iter().map(|held| Json::Bool(*held));
+                Canonical::new(&Json::Array(held.collect()))
+            }
         }
     }
 }
@@ -419,6 +427,7 @@ pub enum Answer {
     Room(Room),
     // The last member of a list in what is stored; none of an empty list.
     LastPlace(Option<ListMember>),
+    Notices(Notices),
 }
 
 impl Answer {
@@ -458,6 +467,7 @@ impl Answer {
                 Canonical::new(&last.object())
             }
             Self::LastPlace(None) => Canonical::new(&Json::Null),
+            Self::Notices(notices) => notices.canonical(),
         }
     }
 }

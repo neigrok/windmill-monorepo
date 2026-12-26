@@ -2,6 +2,7 @@ use sync_core::declarations::registry::Registry;
 use sync_core::json::Json;
 
 use crate::decisions::commit::Commit;
+use crate::decisions::dismiss::Dismiss;
 use crate::decisions::lifecycle::engine_start::EngineStart;
 use crate::decisions::seed_device::SeedDevice;
 use crate::decisions::subscribe::Subscribe;
@@ -14,6 +15,7 @@ use crate::queries::device::DeviceQuery;
 use crate::queries::device_rows::DeviceRowsQuery;
 use crate::queries::head::HeadQuery;
 use crate::queries::last_place::LastPlaceQuery;
+use crate::queries::notices::NoticesQuery;
 use crate::queries::record_id::RecordIdQuery;
 use crate::queries::records::RecordsQuery;
 use crate::queries::referring::ReferringQuery;
@@ -29,6 +31,7 @@ pub enum Request {
     Subscribe(Subscribe),
     Commit(Box<Commit>),
     EngineStart(EngineStart),
+    Dismiss(Dismiss),
 }
 
 impl Request {
@@ -38,6 +41,7 @@ impl Request {
             Self::Subscribe(_) => Subscribe::NAME,
             Self::Commit(_) => Commit::NAME,
             Self::EngineStart(_) => EngineStart::NAME,
+            Self::Dismiss(_) => Dismiss::NAME,
         }
     }
 
@@ -56,6 +60,7 @@ impl Request {
                 Self::Commit(Box::new(commit))
             }
             EngineStart::NAME => Self::EngineStart(EngineStart::decode(args, &mut given)?),
+            Dismiss::NAME => Self::Dismiss(Dismiss::decode(args)?),
             _ => return Err(FrameFault::shape("request", "a request of the closed list")),
         };
         given.finish()?;
@@ -84,7 +89,9 @@ impl Call {
         let request = match self.request {
             Request::Commit(commit) => Request::Commit(Box::new(commit.with_minted(minted))),
             Request::EngineStart(start) => Request::EngineStart(start.with_minted(minted)),
-            request @ (Request::SeedDevice(_) | Request::Subscribe(_)) => request,
+            request @ (Request::SeedDevice(_) | Request::Subscribe(_) | Request::Dismiss(_)) => {
+                request
+            }
         };
         Self::new(request)
     }
@@ -93,14 +100,16 @@ impl Call {
     pub fn with_draws(self, drawn: &[u8]) -> Self {
         let request = match self.request {
             Request::Commit(commit) => Request::Commit(Box::new(commit.with_draws(drawn))),
-            request
-            @ (Request::SeedDevice(_) | Request::Subscribe(_) | Request::EngineStart(_)) => request,
+            request @ (Request::SeedDevice(_)
+            | Request::Subscribe(_)
+            | Request::EngineStart(_)
+            | Request::Dismiss(_)) => request,
         };
         Self::new(request)
     }
 }
 
-// What `read` is asked for, of a closed list. A query that is one client step of the corpus has that step's name, and holds what it took of what its host gave. The rest are what a product's function reads through: the records it names, the spent ids among them, an id for a record it creates, its product's device rows, the records that name one, a capped type's room and a list's last member.
+// What `read` is asked for, of a closed list. A query that is one client step of the corpus has that step's name, and holds what it took of what its host gave. The rest are what a product's function reads through: the records it names, the spent ids among them, an id for a record it creates, its product's device rows, the records that name one, a capped type's room and a list's last member. A product's notices are a step of the corpus.
 #[derive(Debug)]
 pub enum Query {
     Device(DeviceQuery),
@@ -115,6 +124,7 @@ pub enum Query {
     Referring(ReferringQuery),
     Room(RoomQuery),
     LastPlace(LastPlaceQuery),
+    Notices(NoticesQuery),
 }
 
 impl Query {
@@ -132,6 +142,7 @@ impl Query {
             Self::Referring(_) => ReferringQuery::NAME,
             Self::Room(_) => RoomQuery::NAME,
             Self::LastPlace(_) => LastPlaceQuery::NAME,
+            Self::Notices(_) => NoticesQuery::NAME,
         }
     }
 
@@ -159,6 +170,7 @@ impl Query {
             ReferringQuery::NAME => Self::Referring(ReferringQuery::decode(registry, args)?),
             RoomQuery::NAME => Self::Room(RoomQuery::decode(registry, args)?),
             LastPlaceQuery::NAME => Self::LastPlace(LastPlaceQuery::decode(registry, args)?),
+            NoticesQuery::NAME => Self::Notices(NoticesQuery::decode(registry, args)?),
             _ => return Err(FrameFault::shape("query", "a query of the closed list")),
         };
         given.finish()?;

@@ -59,6 +59,7 @@ impl Replica {
                 commit.decide(&self.registry, &self.limits, &mut reader, &mut batch)
             }
             Request::EngineStart(start) => start.decide(&self.registry, &mut reader, &mut batch),
+            Request::Dismiss(dismiss) => dismiss.decide(&self.registry, &mut reader, &mut batch),
         };
 
         let rows = reader.into_lacks();
@@ -114,6 +115,7 @@ impl Replica {
             Query::Referring(referring) => referring.answer(&self.registry, &mut reader),
             Query::Room(room) => room.answer(&self.registry, &mut reader),
             Query::LastPlace(last_place) => last_place.answer(&self.registry, &mut reader),
+            Query::Notices(notices) => notices.answer(&self.registry, &mut reader),
         };
 
         // A reading ends as a decision does: nothing is answered, and nothing refused, over a body it did not load.
