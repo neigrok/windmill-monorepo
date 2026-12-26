@@ -21,6 +21,9 @@ pub struct NoticeContent {
 }
 
 impl NoticeContent {
+    // The containers a written delta lies under in the deepest form the law keeps one in, a notice's where the delta is a dependent's: the notice, its content, the dependents, the dependent's content and its deltas. An entry holds its deltas under fewer, so a written delta that fits here fits wherever it comes to lie. A prediction's delta lies deeper in the same form, and gets a number of its own with the commands. The number is the law's form's, so that every client takes or refuses one gesture alike: this store keeps that form one container down, beside its position, in a body its own parser reads.
+    pub const CONTAINERS_OVER_A_DELTA: usize = 5;
+
     // What was refused in `scope`, the notice's own or the content's above, unless this content names its own: a dependent's is its entry's.
     pub fn decode(
         registry: &Registry,
@@ -262,5 +265,41 @@ impl Stored for Notice {
         let gesture = local_id.map(|local_id| SearchKey::gesture(local_id.gesture()));
 
         vec![StoredRecord::new(body, gesture.into_iter().collect())]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sync_core::id::ReplicaId;
+
+    use super::*;
+
+    // The number a commit bounds a delta by is held to the form it counts: the law's form of a notice one of whose dependents holds the delta, which the store's body keeps one container down.
+    #[test]
+    fn a_dependents_delta_lies_as_many_containers_down_in_a_notice_as_a_commit_counts() {
+        let document = include_bytes!("../../../../../api-contract/sync/probe.registry.json");
+        let registry = Registry::load(&Json::parse(document).unwrap()).unwrap();
+        let handle = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());
+
+        let delta = r#"{"t":"card","id":"cardAAAA0001","born":"5000:0:r_aaaaaaaaaaaa",
+                        "f":{"title":["Big task","5000:0:r_aaaaaaaaaaaa"]}}"#;
+        let law = format!(
+            r#"{{"id":"notice:g1/0","scope":"self/probe","code":"invalid","at":1000,
+                 "content":{{"dependents":[{{"d":[{delta}]}}]}}}}"#
+        );
+        let law = Json::parse(law.as_bytes()).unwrap();
+        let notice = Notice::new(handle, 0, &registry, &law).unwrap();
+
+        let form = Json::parse(notice.canonical().as_str().as_bytes()).unwrap();
+        let stored = notice.stored();
+        let body = stored[0].body().json().unwrap();
+        let delta = Json::parse(delta.as_bytes()).unwrap();
+
+        assert!(!notice.is_hidden());
+        assert_eq!(
+            form.depth(),
+            delta.depth() + NoticeContent::CONTAINERS_OVER_A_DELTA
+        );
+        assert_eq!(body.depth(), form.depth() + 1);
     }
 }

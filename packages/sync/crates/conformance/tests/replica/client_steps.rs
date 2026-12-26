@@ -1,17 +1,19 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::PathBuf;
 
 use sync_conformance::corpus::{Corpus, GOLDEN_CORPUS};
-use sync_conformance::ledger::LEDGER;
+use sync_conformance::errors::HostError;
+use sync_conformance::ledger::{LEDGER, Standing};
 use sync_conformance::probe::{PROBE_REGISTRY, load_probe_registry};
 use sync_conformance::replica::client_steps::{StepHosts, StepRunner};
 use sync_replica::door::Door;
+use sync_replica::errors::Refusal;
 use sync_replica::replica::Replica;
 
 use crate::corpus_devices::{CorpusDevice, CorpusDevices};
 
-// The runner's frame: it takes its host, gives each vector one of its own, and runs no step yet.
+// The runner's frame: it takes its host and gives each vector one of its own, seeded from the vector's device.
 #[test]
 fn each_step_vectors_device_is_seeded_and_read_back_by_a_host_of_the_calls_and_by_one_of_the_door()
 {
@@ -31,8 +33,12 @@ fn each_step_vectors_device_is_seeded_and_read_back_by_a_host_of_the_calls_and_b
 
         let mut step_files = 0;
         let mut vectors = 0;
-        for (path, _) in LEDGER.pending(&corpus).unwrap() {
-            // A pending file whose vectors hold no steps is a pure family's, which another runner takes.
+        for path in corpus.files().unwrap() {
+            // A client's file that is not a pure family's is one of steps, run from its devices whether its vectors are claimed yet or wait.
+            let standing = LEDGER.standing(&path);
+            if !matches!(standing, Some(Standing::Pending | Standing::Stepped)) {
+                continue;
+            }
             let file = corpus.read(&path).unwrap();
             if file.vectors().unwrap().iter().any(|vector| vector.input().get("steps").is_none()) {
                 continue;
@@ -62,4 +68,104 @@ fn each_step_vectors_device_is_seeded_and_read_back_by_a_host_of_the_calls_and_b
         named_active_by_no_state,
         [a_meta_that_does_not_decode, a_meta_that_does_not_decode]
     );
+}
+
+// The corpus answers every throw alike, so a gesture refused for another reason than its vector's would pass. Each host says why each was, and both say the same.
+#[test]
+fn each_throw_of_a_claimed_vector_is_the_fault_its_vector_names() {
+    let corpus = Corpus::new(PathBuf::from(GOLDEN_CORPUS));
+    let replica = Replica::new(load_probe_registry().unwrap());
+    let door = Door::new(&fs::read(PROBE_REGISTRY).unwrap()).unwrap();
+    let waiting = LEDGER.waiting().unwrap();
+
+    // A host of the calls holds the library's own errors and a host of the door what frame 0 said. Both are told in the same words here.
+    let refused = |code: &str, reason: Option<&str>, change: Option<usize>| {
+        let change = change.map_or(String::new(), |change| format!(" at change {change}"));
+        format!("{code}, {}{change}", reason.unwrap_or("with no reason"))
+    };
+    let unreadable = |frame: usize, fault: &str, place: Option<&str>| {
+        format!(
+            "unreadable frame {frame}, {fault} at {}",
+            place.unwrap_or("no place")
+        )
+    };
+    let why = |error: &HostError| match error {
+        HostError::Refused(refusal) => {
+            let malformed = match refusal {
+                Refusal::Malformed(malformed) => Some(malformed),
+                Refusal::StoreNotEmpty { .. } | Refusal::NotWritable | Refusal::ReplicaChanged => {
+                    None
+                }
+            };
+            let reason = malformed.map(|malformed| malformed.reason().name());
+            refused(
+                refusal.code(),
+                reason,
+                malformed.and_then(|malformed| malformed.change()),
+            )
+        }
+        HostError::DoorRefused {
+            code,
+            reason,
+            change,
+        } => refused(code, reason.as_deref(), *change),
+        HostError::Arguments(fault) => unreadable(0, fault.code(), fault.place()),
+        HostError::DoorUnreadable {
+            frame,
+            fault,
+            place,
+        } => unreadable(*frame, fault, place.as_deref()),
+        HostError::Corrupt(_)
+        | HostError::NothingNew { .. }
+        | HostError::LacksIds { .. }
+        | HostError::Answer(_)
+        | HostError::DoorCorrupt { .. }
+        | HostError::OutcomeUnread { .. } => {
+            unreachable!("the runner keeps no such error as a throw")
+        }
+    };
+
+    let hosts: [&dyn StepHosts; 2] = [&replica, &door];
+    let thrown = hosts.map(|hosts| {
+        let runner = StepRunner::new(hosts);
+        let mut thrown = Vec::new();
+        for path in corpus.files().unwrap() {
+            if LEDGER.standing(&path) != Some(Standing::Stepped) {
+                continue;
+            }
+            let file = corpus.read(&path).unwrap();
+            let none = BTreeSet::new();
+            let waits = waiting.get(&path).unwrap_or(&none);
+
+            for stepped in runner.stepped(&file, waits).unwrap() {
+                let reasons = stepped.thrown().iter().map(&why);
+                thrown.extend(reasons.map(|why| format!("{} · {why}", stepped.vector().as_str())));
+            }
+        }
+        thrown
+    });
+
+    // A throw is one of two things: a gesture the replica refuses as malformed, with the change it stands at, or arguments its reader cannot read, at their place.
+    let named = [
+        "an update of a record absent from drawn throws · malformed, absent at change 0",
+        "a delete of a record absent from drawn throws · malformed, absent at change 0",
+        "a client change to a server-written field throws · unreadable frame 0, shape at args.changes.f",
+        "a client change to a serial field throws · unreadable frame 0, shape at args.changes.f",
+        "a revive with neither a drawn row nor a spent id throws · malformed, no-born at change 0",
+        "a listed text field throws: a text merges and is never guarded · unreadable frame 0, shape at args.opts.guard",
+        "a listed life throws · unreadable frame 0, shape at args.opts.guard",
+        "a guard on a type another scope holds throws · unreadable frame 0, shape at args.opts.guard",
+        "a listed field the type does not declare throws · unreadable frame 0, shape at args.opts.guard",
+        "two changes that give one record two deltas throw: an intent changes a record at most once · malformed, twice at change 1",
+        "a gestureId an outbox entry already carries throws · malformed, gesture-taken",
+        "a change holding U+0000 throws, as the server would refuse it · malformed, nul at change 0",
+        "an opts.gestureId holding U+0000 throws · malformed, nul",
+        "U+0000 throws before the cap check: a gesture over the cap holding it throws rather than answering cap · malformed, nul at change 0",
+        "a whole put that leaves out a client-written field throws · unreadable frame 0, shape at args.changes.f",
+        "a removing put of a whole fact that names a field value throws: a removal carries its life alone · unreadable frame 0, shape at args.changes.f",
+        "a delete of a whole fact that names a field value throws · unreadable frame 0, shape at args.changes.f",
+        "a throwing change leaves the gesture's earlier changes and the clock unwritten · malformed, absent at change 1",
+    ];
+    let named: Vec<String> = named.iter().map(|named| named.to_string()).collect();
+    assert_eq!(thrown, [named.clone(), named]);
 }

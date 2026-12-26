@@ -1,19 +1,21 @@
-use std::borrow::Cow;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::iter;
 use std::mem;
 
 use sync_core::declarations::registry::Registry;
+use sync_core::id::GestureId;
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object, ObjectBuilder};
 use sync_core::number::Number;
 
 use crate::call::{Call, Query, Request};
-use crate::errors::{FrameError, FrameFault, RegistryBytesError};
+use crate::clock::ClockReading;
+use crate::errors::{FrameError, FrameFault, Refusal, RegistryBytesError};
+use crate::given::Given;
 use crate::identity::IdKind;
 use crate::instance::value::Instance;
-use crate::outcome::{Decision, Next, Reading};
+use crate::outcome::{Decision, Lacks, Next, Reading};
 use crate::replica::Replica;
 use crate::store::batch::StoreWrite;
 use crate::store::body::Body;
@@ -148,16 +150,17 @@ impl Door {
     fn decision(&self, call: &Frames) -> Result<Frames, FrameError> {
         let shape = |place, expected| FrameError::new(0, FrameFault::shape(place, expected));
         let mut frames = CallFrames::new(call)?;
-        let directory = frames.directory(&["args", "request", "slice"])?;
+        let mut directory = frames.directory(&["args", "request", "slice"])?;
 
         // A request's arguments follow the corpus's step of its name, and hold no member the request does not read. The request reads them itself, as it does for a host that hands it no frames.
+        let args = directory.remove("args");
         let name = directory.get("request").and_then(Json::as_str);
         let name = name.ok_or(shape("request", "a request by its name"))?;
-        let (args, instance) = frames.arguments(&directory)?;
-        let request = Request::decode(self.replica.registry(), name, &args, instance);
+        let (args, given) = frames.arguments(args)?;
+        let request = Request::decode(self.replica.registry(), name, &args, given);
         let request = request.map_err(|fault| FrameError::new(0, fault))?;
 
-        let loaded = frames.slice(&directory)?;
+        let loaded = frames.slice(directory.get("slice"))?;
         frames.finish()?;
 
         let decision = self.replica.decide(&Call::new(request), loaded);
@@ -185,13 +188,8 @@ impl Door {
                 }
             }
             // The slice a `Lacks` gives back is dropped: its host keeps the frames it was read from.
-            Decision::Lacks(lacks, _) => {
-                let rows = outcome.rows(lacks.rows());
-                ObjectBuilder::new().str("outcome", "lacks").json("rows", rows)
-            }
-            Decision::Refused(refusal) => {
-                ObjectBuilder::new().str("outcome", "refused").str("code", refusal.code())
-            }
+            Decision::Lacks(lacks, _) => outcome.lacks(&lacks),
+            Decision::Refused(refusal) => OutcomeFrames::refused(&refusal),
             Decision::Corrupt(error) => {
                 ObjectBuilder::new().str("outcome", "corrupt").str("table", error.table().name())
             }
@@ -203,16 +201,17 @@ impl Door {
     fn reading(&self, query: &Frames) -> Result<Frames, FrameError> {
         let shape = |place, expected| FrameError::new(0, FrameFault::shape(place, expected));
         let mut frames = CallFrames::new(query)?;
-        let directory = frames.directory(&["args", "query", "slice"])?;
+        let mut directory = frames.directory(&["args", "query", "slice"])?;
 
         // A query's arguments follow the corpus's step of its name, and hold no member the query does not read.
+        let args = directory.remove("args");
         let name = directory.get("query").and_then(Json::as_str);
         let name = name.ok_or(shape("query", "a query by its name"))?;
-        let (args, instance) = frames.arguments(&directory)?;
-        let asked = Query::decode(name, &args, instance);
+        let (args, given) = frames.arguments(args)?;
+        let asked = Query::decode(name, &args, given);
         let asked = asked.map_err(|fault| FrameError::new(0, fault))?;
 
-        let loaded = frames.slice(&directory)?;
+        let loaded = frames.slice(directory.get("slice"))?;
         frames.finish()?;
 
         let reading = self.replica.read(&asked, &loaded);
@@ -224,13 +223,8 @@ impl Door {
                 let answer = outcome.canonical(answer.canonical());
                 ObjectBuilder::new().str("outcome", "answered").json("answer", answer)
             }
-            Reading::Lacks(lacks) => {
-                let rows = outcome.rows(lacks.rows());
-                ObjectBuilder::new().str("outcome", "lacks").json("rows", rows)
-            }
-            Reading::Refused(refusal) => {
-                ObjectBuilder::new().str("outcome", "refused").str("code", refusal.code())
-            }
+            Reading::Lacks(lacks) => outcome.lacks(&lacks),
+            Reading::Refused(refusal) => OutcomeFrames::refused(&refusal),
             Reading::Corrupt(error) => {
                 ObjectBuilder::new().str("outcome", "corrupt").str("table", error.table().name())
             }
@@ -254,15 +248,22 @@ impl<'f> CallFrames<'f> {
         Ok(Self { frames, named })
     }
 
-    // Frame 0: an object of the members its call reads, and of no other.
-    fn directory(&self, members: &[&str]) -> Result<Json, FrameError> {
+    // Frame 0: the members its call reads, and no other. They are owned, so that the door takes each out once and copies none: a call's arguments may hold all a person pasted.
+    fn directory(&self, members: &[&str]) -> Result<BTreeMap<Box<str>, Json>, FrameError> {
         let first = self.frames.first().ok_or(FrameError::new(0, FrameFault::Missing))?;
         let directory = Json::parse(first);
         let directory =
             directory.map_err(|error| FrameError::new(0, FrameFault::NotJson(error)))?;
 
-        Self::object(0, "frame 0", Some(&directory), members)?;
-        Ok(directory)
+        let no_directory = FrameFault::shape("frame 0", "an object of the members its call reads");
+        let Json::Object(directory) = directory else {
+            return Err(FrameError::new(0, no_directory));
+        };
+        if !directory.holds_only(members) {
+            return Err(FrameError::new(0, no_directory));
+        }
+
+        Ok(directory.into_members().into_iter().collect())
     }
 
     // An object that holds no member but these. The door is as strict as the wire: a member it does not read is a mistake, never passed over.
@@ -302,21 +303,45 @@ impl<'f> CallFrames<'f> {
         Ok((index, frame))
     }
 
-    // A call's arguments as its request or its query reads them, and the instance beside them. The instance rides among the arguments as a frame where its host hands one: it is taken out here, so that the arguments left are those of the corpus's step.
-    fn arguments<'d>(
-        &mut self,
-        directory: &'d Json,
-    ) -> Result<(Cow<'d, Json>, Option<Instance>), FrameError> {
-        let args = directory.get("args").unwrap_or(&Json::Null);
-        let Some(index) = args.get("instance") else {
-            return Ok((Cow::Borrowed(args), None));
+    // A call's arguments as its request or its query reads them, and what its host gave beside them. The host's members ride among the arguments, the instance as a frame: they are taken out here, so that the arguments left are those of the corpus's step.
+    fn arguments(&mut self, args: Option<Json>) -> Result<(Json, Given), FrameError> {
+        // Arguments that are no object hold nothing of the host's, and their reader faults them at its own place.
+        let mut members: BTreeMap<Box<str>, Json> = match args {
+            Some(Json::Object(args)) => args.into_members().into_iter().collect(),
+            Some(args) => return Ok((args, Given::new(None, None, None))),
+            None => return Ok((Json::Null, Given::new(None, None, None))),
         };
-        let instance = self.instance(Some(index))?;
 
-        let members = args.as_object().map(Object::members).unwrap_or_default();
-        let members = members.iter().filter(|(name, _)| &**name != "instance").cloned();
-        let args = Json::Object(Object::new(members.collect()));
-        Ok((Cow::Owned(args), Some(instance)))
+        let instance = match members.remove("instance") {
+            Some(index) => Some(self.instance(Some(&index))?),
+            None => None,
+        };
+        let moment = match members.remove("moment") {
+            Some(moment) => {
+                let clocks = ["boot", "mono", "wall"];
+                let read = moment.as_object().filter(|read| read.holds_only(&clocks));
+                let read = read.and_then(|_| ClockReading::parse(&moment));
+                let no_moment = FrameFault::shape("args.moment", "the clocks' reading");
+                Some(read.ok_or(FrameError::new(0, no_moment))?)
+            }
+            None => None,
+        };
+
+        let gesture_ids = match members.remove("gestureIds") {
+            Some(minted) => {
+                let ids = minted.as_array().map(|ids| ids.iter().map(Json::as_str));
+                let ids = ids.and_then(|ids| ids.collect::<Option<Vec<&str>>>());
+                let no_ids = FrameFault::shape("args.gestureIds", "a list of gesture ids");
+                let ids = ids.ok_or(FrameError::new(0, no_ids))?;
+                Some(ids.into_iter().map(GestureId::new).collect())
+            }
+            None => None,
+        };
+
+        Ok((
+            Json::Object(Object::new(members)),
+            Given::new(instance, moment, gesture_ids),
+        ))
     }
 
     // The instance, from the frame the door last answered it in, which its host hands back unread. A frame that holds no instance of this build is at fault, and is never read as a new instance.
@@ -441,9 +466,9 @@ impl<'f> CallFrames<'f> {
     }
 
     // The slice a call carries: each answered selection by its frame, with the key and the body of every record its walk met, each a frame, and under a range of search keys the search key it met the record at.
-    fn slice(&mut self, directory: &Json) -> Result<Slice, FrameError> {
+    fn slice(&mut self, answers: Option<&Json>) -> Result<Slice, FrameError> {
         let shape = |place, expected| FrameError::new(0, FrameFault::shape(place, expected));
-        let answers = directory.get("slice").and_then(Json::as_array);
+        let answers = answers.and_then(Json::as_array);
 
         let mut answered = Vec::new();
         for answer in answers.ok_or(shape("slice", "a list"))? {
@@ -614,6 +639,35 @@ impl OutcomeFrames {
         };
 
         Canonical::new(&written.str("by", by).object()).into_string().into_bytes()
+    }
+
+    // The outcome of an evaluation that lacks: the rows a store loads for it, and the ids its host mints for it, named only where it lacks one.
+    fn lacks(&mut self, lacks: &Lacks) -> ObjectBuilder {
+        let rows = self.rows(lacks.rows());
+        let members = ObjectBuilder::new().str("outcome", "lacks").json("rows", rows);
+        if lacks.ids().is_empty() {
+            return members;
+        }
+
+        let ids = lacks.ids().iter().map(|kind| Json::String(kind.name().into()));
+        members.json("ids", Json::Array(ids.collect()))
+    }
+
+    // The outcome of a refusal: its code, and of a malformed gesture why, by a word of a closed list, and the change it stands at where it stands at one. Nothing of what was typed.
+    fn refused(refusal: &Refusal) -> ObjectBuilder {
+        let members = ObjectBuilder::new().str("outcome", "refused").str("code", refusal.code());
+        let malformed = match refusal {
+            Refusal::Malformed(malformed) => malformed,
+            Refusal::StoreNotEmpty { .. } | Refusal::NotWritable | Refusal::ReplicaChanged => {
+                return members;
+            }
+        };
+
+        let members = members.str("reason", malformed.reason().name());
+        match malformed.change() {
+            Some(change) => members.count("change", change as u64),
+            None => members,
+        }
     }
 
     // What an evaluation lacks, each selection twice: in a store's terms, and as the frame that comes back with what the store found for it.
@@ -874,11 +928,11 @@ mod tests {
             );
         }
 
-        // A request and a query that take no instance are handed none, and the set's query takes nothing else.
+        // A request and a query that take no instance are handed none: the one they were handed is at fault, at its own place. The set's query takes nothing else.
         let seeded = br#"{"args":{"device":{"replicas":[]},"instance":1},"request":"seedDevice","slice":[]}"#;
         assert_eq!(
             said(&door.decide(&Frames::new(&[seeded.to_vec(), started.to_vec()]))),
-            r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"args"}"#
+            r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"args.instance"}"#
         );
         let asked = |query: &str, args: &str| {
             let query = format!(r#"{{"args":{args},"query":"{query}","slice":[]}}"#);
@@ -886,14 +940,14 @@ mod tests {
         };
         assert_eq!(
             asked("device", r#"{"instance":1}"#),
-            r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"args"}"#
+            r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"args.instance"}"#
         );
         assert_eq!(
             asked(
                 "view",
                 r#"{"instance":1,"scope":"self/probe","withHeld":true}"#
             ),
-            r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"args"}"#
+            r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"args.instance"}"#
         );
         assert_eq!(
             asked("subscriptions", r#"{"instance":1,"opened":[]}"#),
@@ -921,11 +975,30 @@ mod tests {
 
         // A binding is read from the store alone, and a head stamps with the instance's actor.
         let moment = r#""moment":{"boot":"first boot","mono":1000,"wall":5000}"#;
-        assert_eq!(asked("binding", r#"{"instance":1}"#), faulted("args"));
+        assert_eq!(
+            asked("binding", r#"{"instance":1}"#),
+            faulted("args.instance")
+        );
         assert_eq!(
             asked("head", &format!(r#"{{"binding":null,{moment}}}"#)),
             faulted("args.instance")
         );
+
+        // The clocks are the host's to give, as the instance is: a query that reads none is handed none, and one that is no reading is read by no query.
+        let unread = said(&door.read(&Frames::new(&[
+            format!(r#"{{"args":{{{moment}}},"query":"binding","slice":[]}}"#).into_bytes(),
+        ])));
+        assert_eq!(unread, faulted("args.moment"));
+        let no_reading = said(&door.read(&Frames::new(&[
+            br#"{"args":{"moment":5000},"query":"binding","slice":[]}"#.to_vec(),
+        ])));
+        assert_eq!(no_reading, faulted("args.moment"));
+
+        // The gesture ids are the host's too, and no query names a gesture: handed even none of them, it has been handed what it does not read.
+        let names_no_gesture = said(&door.read(&Frames::new(&[
+            br#"{"args":{"gestureIds":[]},"query":"binding","slice":[]}"#.to_vec(),
+        ])));
+        assert_eq!(names_no_gesture, faulted("args.gestureIds"));
 
         // Its arguments are the binding as it was answered and the clocks read once: each said, each whole, and nothing besides.
         let head = |args: &str| asked("head", &format!(r#"{{"instance":1,{args}}}"#));

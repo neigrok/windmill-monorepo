@@ -262,6 +262,8 @@ pub enum Refusal {
     NotWritable,
     // A write lands under the binding it was planned under, and the active replica's is another now.
     ReplicaChanged,
+    // A gesture that cannot be written as it was said, which a person's act can lead to: a second tap, a screen the store has moved under.
+    Malformed(Malformed),
 }
 
 impl Refusal {
@@ -271,6 +273,7 @@ impl Refusal {
             Self::StoreNotEmpty { .. } => "store-not-empty",
             Self::NotWritable => "not-writable",
             Self::ReplicaChanged => "replica-changed",
+            Self::Malformed(_) => "malformed",
         }
     }
 }
@@ -289,18 +292,101 @@ impl fmt::Display for Refusal {
             Self::ReplicaChanged => formatter.write_str(
                 "a write lands under the binding it was planned under, and the active replica's is another now",
             ),
+            Self::Malformed(malformed) => match malformed.change {
+                Some(change) => write!(
+                    formatter,
+                    "the gesture is malformed at its change {change}: {}",
+                    malformed.reason.name()
+                ),
+                None => write!(
+                    formatter,
+                    "the gesture is malformed: {}",
+                    malformed.reason.name()
+                ),
+            },
         }
     }
 }
 
 impl Error for Refusal {}
 
-// Why an evaluation ended before it decided: its level asked for what the slice lacks, its request is turned away, or a body it read does not decode.
+// Why a gesture cannot be written, of a closed list, and the place among its changes of the one it stands at, where it stands at one. It holds nothing of what was typed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Malformed {
+    reason: MalformedReason,
+    change: Option<usize>,
+}
+
+impl Malformed {
+    pub fn new(reason: MalformedReason) -> Self {
+        Self {
+            reason,
+            change: None,
+        }
+    }
+
+    pub fn at(reason: MalformedReason, change: usize) -> Self {
+        Self {
+            reason,
+            change: Some(change),
+        }
+    }
+
+    pub fn reason(&self) -> MalformedReason {
+        self.reason
+    }
+
+    pub fn change(&self) -> Option<usize> {
+        self.change
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MalformedReason {
+    // An update or a delete of a record that is not drawn.
+    Absent,
+    // A revive of an id that is not drawn and whose birth no spent id remembers.
+    NoBorn,
+    // A second change that writes a record an earlier change of the gesture wrote.
+    Twice,
+    // The gesture id its product gave is carried on the device already.
+    GestureTaken,
+    // A string of its intents holds U+0000.
+    Nul,
+    // A written delta nests deeper than the deepest form that can come to hold it may, which is a notice's.
+    TooDeep,
+    // The replica's clock has no stamp left at the commit's moment.
+    Clock,
+}
+
+impl MalformedReason {
+    // The word a host logs it by.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Absent => "absent",
+            Self::NoBorn => "no-born",
+            Self::Twice => "twice",
+            Self::GestureTaken => "gesture-taken",
+            Self::Nul => "nul",
+            Self::TooDeep => "too-deep",
+            Self::Clock => "clock",
+        }
+    }
+}
+
+// Why an evaluation ended before it decided: its level asked for what the slice lacks, it needs an id its host did not mint for it, its request is turned away, or a body it read does not decode.
 #[derive(Debug)]
 pub(crate) enum Stopped {
     Lacking,
+    LackingId(IdKind),
     Refused(Refusal),
     Corrupt(BodyError),
+}
+
+impl From<Malformed> for Stopped {
+    fn from(malformed: Malformed) -> Self {
+        Self::Refused(Refusal::Malformed(malformed))
+    }
 }
 
 impl From<BodyError> for Stopped {

@@ -141,9 +141,10 @@ written specification:
 |---|---|---|
 | `request` | One of the closed list of §3.7. | The product's gesture, or a step an outcome's `next` named. |
 | `moment` | The clock readings `{wall, mono, boot}` (engine.md §10.4). Read once for a decision. | The platform's clocks. `mono` is the one that counts sleep where the platform has it, since a clock that stands still makes every sleep a jump (engine.md §10.4). `boot` is any value that changes with each start of the machine: on Android the system's boot count. |
-| `ids`, `actors`, `forkGuards` | The replica ids, actors and fork guards the decision may take, in order. | `mint`, from the platform's CSPRNG. |
+| `ids`, `actors`, `forkGuards` | The replica ids, actors and fork guards the decision may take, in order. They come with the lifecycle (step 5). | `mint`, from the platform's CSPRNG. |
+| `gestureIds` | The gesture ids the host minted for a request that names a gesture: for a `commit` one, or none. A decision that is to write and was handed none names the kind in `Lacks` (§3.4). One the gesture did not take, because its product gave its own, is spent. | `mint`. |
 | `draws` | Random bytes. A draw below an alphabet's length takes a byte by rejection, so a corpus draw, an index below that length, is the same byte. | The platform's CSPRNG: 64 bytes cover every ordinary call. |
-| `instance` | The engine instance's value (§4). It rides in the request or the query that reads it, so one that reads none cannot be handed one. | The host's own variable, in its queue's turn. |
+| `instance` | The engine instance's value (§4). It is one member of what the host gives beside the arguments, as `moment` is (§7.2): the request or the query takes what it reads, and one that reads none cannot be handed one. | The host's own variable, in its queue's turn. |
 | `answers` | The product's answers to the questions asked so far. | The product's hooks. |
 | `binding` | The active binding the request was made under (engine.md §7.12): the active replica's handle and its account. With it a decision names its keys before it has loaded a row. | What the host last published. |
 
@@ -198,19 +199,30 @@ pub struct Next {
     clock (`releaseAt`, `pushRetryAt`). After a host says it is in front again, `next` names every timer of the
     list anew (§3.7), so a host needs no word for "look at them all".
 - **`Lacks`** names what the evaluation could not go on without. The slice it read comes back beside it (§3.2).
-- **`Refused`** is an expected refusal with its code (a commit engine.md §7.1 turns away, a request made
-  under a binding that no longer stands). Nothing is written.
+  Once every row is in, it names the ids its host mints for it (`ids`). A commit asks for its gesture id last,
+  where engine.md §7.1 mints it, so a gesture that is refused takes none; a host that gave one with the call
+  never sees that round.
+- **`Refused`** is what the law throws and a host must hear, with its code: a store that is not writable, a
+  request made under a binding that no longer stands, a malformed gesture (§8). Nothing is written. The law's
+  own `Refused` of a commit is a result and no failure (engine.md §7.1), so it is a decided answer, `{"refused":
+  code}`: `scope-dead` stands, and `cap` and `too-large` come with the caps. A typed leaf of a value a gesture
+  writes (engine.md §7.1 step 4) is not yet held to its rule: the check comes with the commands, whose
+  arguments it reads too. No corpus vector holds the rule for a value a change writes: the three that throw in
+  `write/references.json` are commands without a change, and the one field with typed leaves there is the
+  server's. So the check comes with a test of its own, under a registry where a client writes such a field.
+  Until then a commit takes such a value, and the server refuses it.
 - **`Corrupt`** carries the `BodyError` of a stored body that does not decode and that nothing else holds (§8):
   its table and why, and nothing of the body. A `read` over such a store answers the same type, as every step of
   the corpus does. An evaluation that met such a body and also lacks rows answers `Corrupt`: no further round
   mends it.
 
-**What stands of it** (step 3c). `Decided` holds `writes`, `answer`, `instance` and `next`, and `Next` holds
-`send`. `change` and `events` come with the first decision that moves a record a screen draws (step 4), and
-`run` and `wake` with the sender and the puller. A request that answers nothing has no `answer`. One that took
-no instance answers none, so a host adopts an instance only from a decision it handed one. A decision's answer
-is a closed list of its own, whose first member is `subscribe`'s `gone`, apart from what a reading answers: a
-request returns a word about what it did, and a query the records themselves.
+**What stands of it** (step 4's first piece). `Decided` holds `writes`, `answer`, `instance` and `next`, `Next`
+holds `send`, and `Lacks` holds `rows` and `ids`. `change` comes with step 4's next piece, `events` with the
+first decision that emits one, and `run` and `wake` with the sender and the puller. A request that answers
+nothing has no `answer`. One that took no instance answers none, and one that only read the instance it took,
+as a `commit` does, answers none either, so a host adopts an instance only from a decision it handed one. A decision's answer is a closed list of its own, `subscribe`'s `gone` and what a
+`commit` answers, apart from what a reading answers: a request returns a word about what it did, and a query the
+records themselves.
 
 ### §3.5 One decision inside one transaction
 
@@ -288,8 +300,12 @@ decide(call) {
   rows loaded so far lead to, and the standing of every writing among them (§6.1): joining an entry's two
   records costs one round a decision, never one a level. So rounds follow the depth of what a decision reads
   and never its width: a commit of thirty updates takes the rounds of a commit of one, where stopping at the
-  first missing row takes 32. By engine.md's steps a commit is decided in its second evaluation, or its third
-  or fourth where queued entries touch what it writes or an anchor's neighbours; an answer, whose entries the
+  first missing row takes 32. A commit is decided in its third evaluation: the binding it was planned under
+  names its keys before the replicas are in, so its first load brings the replicas with the scope's cursor,
+  what the replica knows of the scope, the last entry of each state and the ranges of the queue, and its second
+  the rows, whose keys the cursor names (§6.1), and the other half of each entry met. A commit in a scope that
+  was never pulled, with nothing queued for its records, is decided in its second; one that reaches an anchor's
+  neighbours takes a fourth. An answer, whose entries the
   sender names by key (§4), in its second, or by its fourth where it reaches other entries. The memory host
   measures it (§9.3).
 - **Bounded by progress.** Every `Lacks` MUST name a selection or a question that the call and the slice
@@ -746,7 +762,7 @@ carries every key it will be looked for by:
 | An entry's writing | each record its deltas, predictions or guards name or refer to, its command's arguments name or its bound targets name; and after the record's type and id, the scope that record lives in: the scope that writes, for a record it writes, guards or binds, and for a reference the scope its leaf declares (engine.md D-10) | a record's overlay and a parent's queued children; the entries a receipt reaches, a refusal folds or a write map renames, and none that names another scope's record of the same id; by the range of a type and an id, the records of every scope |
 | An entry's writing | each scope it writes: its intent's, and each its command predicts in | what the queue holds for a scope, a command that names no record there and a prediction without deltas included |
 | An entry's standing | its state and commit order, and a held one's deadline | the sender's next entries, the holds due, the `sent` entries of a re-identify |
-| An entry's writing, a notice, a reversible act, an inverse request, a cancellation | each gesture id it holds, without the handle | whether a gesture id is taken on the device (engine.md §7.1) |
+| An entry's writing, a notice, a reversible act, an inverse request, a cancellation | each gesture id it holds, without the handle | whether a gesture id is taken on the device (engine.md §7.1): the five ranges of an id its product gave, of which the commit reads no body, since that one is met is the answer. An id a host minted is asked of none (engine.md §7.1 step 7) |
 | A reversible act | each record its preimages name | the preimages a receipt moves (engine.md §7.3) |
 
 ```rust
@@ -1003,12 +1019,12 @@ compares bytewise or hands back, and never builds or reads.
 
 | Frame 0 of | Members |
 |---|---|
-| a call | `request` (for `decide`) or `query` (for `read`): its name. `args`: its arguments (§3.3), with `instance`, the frame of the instance, where it reads one. `slice`: each answered selection, `{"selection": s, "found": [{"key": k, "body": b}]}`, and under a range of search keys each record found with `"searchKey": k`, the search key it was met at |
+| a call | `request` (for `decide`) or `query` (for `read`): its name. `args`: its arguments (§3.3), with what its host gives where it reads it: `instance`, the frame of the instance, `moment` and `gestureIds`, a list of strings. `slice`: each answered selection, `{"selection": s, "found": [{"key": k, "body": b}]}`, and under a range of search keys each record found with `"searchKey": k`, the search key it was met at |
 | a `mint` | `kind`: `replica`, `actor`, `forkGuard` or `gesture`. `entropy`: the frame of random bytes |
 | `minted` | `id`: an id is nothing a person wrote, so it rides in frame 0 |
-| `decided` | `writes`, in order: a put, `{"write": "put", "table", "key": k, "body": b, "searchKeys": [k]}`, or a key set with `"write": "delete"`. `next`: `{"send": [f]}`, each the frame of a post as its channel carries it. `instance`: the frame of the instance to adopt, where the request took one. `answer`: a frame of canonical JSON, where the request answers one |
-| `lacks` | `rows`: each a key set with `"selection": s`, and for a range its `direction` and, where it has one, its `limit` |
-| `refused` | `code` (§8) |
+| `decided` | `writes`, in order: a put, `{"write": "put", "table", "key": k, "body": b, "searchKeys": [k]}`, or a key set with `"write": "delete"`. `next`: `{"send": [f]}`, each the frame of a post as its channel carries it. `instance`: the frame of the instance to adopt, where the request changed the one it took: a `commit` takes one and answers none. `answer`: a frame of canonical JSON, where the request answers one |
+| `lacks` | `rows`: each a key set with `"selection": s`, and for a range its `direction` and, where it has one, its `limit`. `ids`, where every row is in and the call lacks an id its host mints: the kinds, as `mint` names them |
+| `refused` | `code` (§8). For `malformed`, its `reason`, a word of a closed list (`absent`, `no-born`, `twice`, `gesture-taken`, `nul`, `too-deep`, `clock`), and `change`, the index of the change it stands at, where it stands at one |
 | `corrupt` | `table` (§8) |
 | `answered` | `answer`: a frame of canonical JSON, which a host parses where it wants an object |
 | `unreadable` | `frame`, the `fault`'s word, one of `cut`, `missing`, `named-twice`, `unnamed`, `json`, `shape`, `key`, `stray`, `device` and `entropy`, and, for a fault of shape, its `place` (§8) |
@@ -1041,17 +1057,26 @@ and answers `{"handle": …, "account": …}`, without `account` for a replica n
 in a store of no active replica. `head` takes that answer back as `binding`, the clocks as `moment`
 (`{"wall", "mono", "boot"}`) and `instance`, and answers `{"actor", "binding", "now", "replica"}`; refused, it
 answers `{"code": …, "outcome": "refused"}` as a decision does. Of the requests, `subscribe` takes `scope` and
-`instance`, and answers `"gone"` or nothing.
+`instance`, and answers `"gone"` or nothing. `commit` takes the step's `scope`, `changes` and `opts`, the
+`binding` as it was answered, and `instance`, `moment` and `gestureIds`; it answers `{"localIds", "retired",
+"stamp"}`, or `{"refused": code}` for the law's local refusal. Of a change and of `opts` it reads the members
+this build has built, and any other is a fault of shape at its place, so nothing a product says is passed over.
 
 **The instance is one opaque frame.** It is named by `instance` in a call's `args` and in `decided`. A host keeps
 the frame in memory, hands it back and never reads it. It has no version because no host may store it: it does
 not outlive its page (§4), and a door and its host are built together (§9.9). A frame that is no instance as
 this build answers one is a fault of its frame, `json`, or `shape` with the place `instance`, and never a fresh
-instance in silence: a host that lost its instance has a fault to report. A request or a query that reads no
-instance is handed none: `instance` among its `args` is a fault of shape there, like any member the door does
-not read. `engineStart` answers the first instance (step 5), and until then the proof's host of bytes takes the
-frame of `Instance::new(actor)` from the library. `prepare` has no frame yet: it gets one with the first host that
-calls it through the door (step 9).
+instance in silence: a host that lost its instance has a fault to report. `engineStart` answers the first
+instance (step 5), and until then the proof's host of bytes takes the frame of `Instance::new(actor)` from the
+library. `prepare` has no frame yet: it gets one with the first host that calls it through the door (step 9).
+
+**What a host gives beside the arguments is one value.** `instance`, `moment` and `gestureIds` are the host's
+and no step's: they ride among a call's `args`, where the door takes them out, so that the arguments left are
+those of the corpus's step. A request or a query is found by its name alone, and takes from that value what it
+reads. One it reads and was not handed is a fault of shape at that member's place, `args.instance`,
+`args.moment` or `args.gestureIds`, and so is one it was handed and does not read: the door refuses what nobody
+took, at the place of the member that was left, so a host cannot hand a call something that is passed by unread.
+A member of the wrong form is a fault of the same place, or of its own frame for the instance.
 
 **The door keeps nothing between two calls.** A `Lacks` gives each selection twice: as the key set its host asks
 the store for, and as a frame only Rust reads, the selection by its parts. The host hands that frame back with
@@ -1150,7 +1175,9 @@ No panic takes a page down, and nothing a person wrote leaves through a failure.
 
 | What happens | What the replica does | What the host does | Reported as |
 |---|---|---|---|
-| A call is refused (engine.md §7.1's refusals, a binding that no longer stands, a malformed request) | Answers `Refused` with a code. Writes nothing. | Aborts the transaction and gives the product the code, as today's `CommitError`. | One structured line: operation, product, door, the code, duration. Not an issue. |
+| A call is refused: a store that is not writable, a binding that no longer stands, or a gesture that is malformed, which is one a person's act can lead to (a second tap on an id that is taken, a record the store has moved from under a screen, U+0000 in what was typed, a value too deep to store) | Answers `Refused` with a code. A malformed gesture's is `malformed`, with a reason of a closed list and the index of the change it stands at, which cross the door beside the code (§7.2), and nothing of what was typed. Writes nothing. A value is too deep where the delta that writes it nests past what a store holds (128 containers, `STORED_MAX_DEPTH`) less what the deepest form lays over a written delta, which is the five a notice lays over a dependent's (engine.md §7.1 step 7): so whatever a refusal later folds a written delta into is a form every client's store takes. A prediction's delta lies deeper in that form and gets a number of its own with the commands. Depth is judged once no string holds U+0000, the gesture id's among them, and before the gesture takes an id. The count is the law's form's, so one gesture is taken or refused alike on every client; this store keeps a notice one container down, beside its position, in a body its own parser reads. Through the door such a value is `too-deep` as by the calls, until the frame that carries it nests past what the door's own parser reads (1,000 containers, `JSON_MAX_DEPTH`): there the call is `unreadable`, as frames the door cannot read are (below), which is the door's bound and no person's act through a screen. | Aborts the transaction and gives the product the code, as today's `CommitError`. | One structured line: operation, product, door, the code, duration. Not an issue. |
+| A commit answers the law's local refusal (engine.md §7.1) | Decides, with the refusal as its answer, and writes what the law says of it: nothing for `scope-dead`. | Applies the writes like any other, and gives the product the answer. | The same line, with the refusal as its outcome. |
+| A gesture's arguments are not of the shape its registry reads: an op its type does not take, a field no client writes, a member this build does not read | Never decides: its reader refuses it, at the door as `unreadable` with the place (§7.2). | As for frames it packed wrongly: the product's code made that gesture, and no person's act did. | `sync-replica`, with the request's kind and the place. |
 | A notice, a cursor or a receipt does not decode | What engine.md §7.6, §7.5 and §7.4 say. | Nothing of its own. | As the law says. |
 | A confirmed row, a staged row or a spent id does not decode | The server holds them: the decision resets that scope (engine.md §7.5), and `next` pulls it again. | Applies the writes like any other. | `sync-storage`, once, with the table's name and nothing of the row. |
 | An outbox entry, a meta row or a journal row does not decode, or a reading meets half an entry whose other half the store does not hold (§6.1 says which reading meets which) | Nothing else holds them: answers `Corrupt` with the table's name. Writes nothing. | Aborts the transaction, stops that store's engine and shows the status. It never drops the store by itself. | The same. |
@@ -1186,7 +1213,12 @@ The replica implements the engine for the client role (engine.md §11) when ever
 CI. §9.1 to §9.5 run through the door, on bytes, natively, so the codec is proven by the same runs. They
 prove the decisions and say nothing of a host's own code, which §9.6 to §9.9 prove.
 
-The client-step runner takes its host as a parameter. The host in memory goes through the door, as the web
+The client-step runner takes its host as a parameter, and names in one table what each call is handed beside
+its arguments, which a host hands and nothing else: a call the table gives too little or too much is found by
+the call. A decision that lacks a gesture id is handed the corpus's next, `g1`, `g2` and so on, with the same
+call again; the corpus's `ids` are replica ids, which come with step 5. A throw of the corpus is a request the
+replica refuses or a call it cannot read, and a test holds which of the two each claimed vector's is, and why.
+The runner takes its host as a parameter. The host in memory goes through the door, as the web
 does, and `sync_replica_sqlite` through the calls themselves, as a phone does (§5.4): every vector passes in
 both, so the two forms of a call are held to each other by the corpus. The parameter is the runner's own port, a
 named trait in `sync_conformance` that each host implements there.
@@ -1211,7 +1243,9 @@ are the server's.
 A vector is `pending` from the pull request that adds the ledger's client column until the one that
 claims it (§12). `pending` is not a pass: a test holds its count, for the library's corpus and for each product's
 `client.json`, so a claim changes a figure in the same change, and the gate of the whole replica is a ledger with
-none.
+none. A file of steps that is claimed in part is `stepped`: the runner runs it, on both hosts, but for the
+vectors a list beside the ledger names, each of which waits and counts as pending. A name on the list that its
+file does not hold is a finding, and a vector off it that the runner cannot run fails.
 
 ### §9.2 The transcripts
 
@@ -1510,7 +1544,7 @@ claimed and nothing is skipped in silence.
 | 3b | **The rest of the tables.** The Undo tables of engine.md §2.5 with their search keys, `EffectReceipt` as the core has it, and a body its type does not read, kept as stored under its table's name. | 3a's properties over every device of the corpora, nothing left out: all 1,370 are seeded and read back, 13 bodies kept as stored under seven of the law's table names and 24 notices hidden; by hand, the kinds of a slot's recipe, of a reference and of a result that the corpora do not hold, with `retained: false`, and a newer build's member at each level engine.md §7.8 opens and inside a shape it does not. | 2b |
 | 3c | **The replica's calls and their door.** The five calls over the library's own types (§3.2), and the door as their byte form, with a key as its bytes (§6.1). **These stand:** `Replica::new`, `Replica::tables` and `Replica::layout`; `decide` with `seedDevice`, and `read` with `device` and `view` (§6.2); `mint`, as `IdKind::mint`; `Door::new`, `Door::stores`, `Door::mint`, `Door::decide` and `Door::read` with the door's codec; the one way an entity leaves a store, `Entity::read` (§6.1); the answer of a range of search keys as the list of what its walk met, `Answered::met` (§6.1); the in-memory host and the host of bytes; and the frame of the client-step runner, which takes its host (§9): it seeds each vector's device and reads it back, and runs no step; `Replica::prepare`, which hears what another tab posts and has no frame at the door until a host reads one; the instance with its `open` part, one opaque frame at the door (§7.2); `subscribe`, and `read` with `subscriptions` (§3.7). **These are to come:** a notice's reading, its scope's product with it, and `dismiss`. | `view/{drawn,stored}`; every device of the 663 step vectors seeded and read back through the door; over every device of the corpora the order of a key's bytes is the order of the keys, and each body under the next key of its table is `corrupt` wherever it names its record; over every device of the corpora the door opens each tree and overlay the device names and answers the subscription set as the calls do, before and after. No corpus file runs `subscribe` or `subscriptions` alone, so none is claimed by them. | 3b |
 | 4 | **Commit, holds and Undo.** With the client-step runner's table of steps. Its `commit` is the first request a product makes, so it settles what the door answers an argument that does not parse: until then that is `unreadable` (§7.2), and §8 names a malformed request among the refusals. | 202 of the 663 step vectors; `refs/traversal`, which replaces 3a's bound from both sides on the records a delta refers to; over the corpus, a change of an entry's state alone puts one of its two records and a change of its writing alone the other. | 3c |
-| 5 | **The lifecycle.** Engine start, told whether anybody is present (§3.7), which makes the first instance with its actor (§4), with the store's mark of the registry its keys were made for and the putting again of §6.1; sign-in, sign-out and its phases, the session, re-identify, epoch change, the fork guard. The device row's search key by its kind, for this step's questions, the first to carry device rows, and for the reader of §3.6. | 283. A store keyed for another registry, older or newer, answers today's lists and caps once the start is done, and a start cut short begins again. No question carries a device row of a kind its hook did not name. | 4 |
+| 5 | **The lifecycle.** Engine start, told whether anybody is present (§3.7), which makes the first instance with its actor (§4), with the store's mark of the registry its keys were made for and the putting again of §6.1; sign-in, sign-out and its phases, the session, re-identify, epoch change, the fork guard. The device row's search key by its kind, for this step's questions, the first to carry device rows, and for the reader of §3.6. | 283. A store keyed for another registry, older or newer, answers today's lists and caps once the start is done, and a start cut short begins again. No question carries a device row of a kind its hook did not name. The replica's state takes its account into itself (`Bound(account)`, `Dormant(account)`), so a state that has an account and a record without one cannot be written apart. | 4 |
 | 5b | **One account change over several stores.** The order of engine.md §7.10 as one pure function in `sync_replica`: from where each store stands, and the order its host names, which is the browser's, the iPhone's or Android's, which store takes which request next. The law's vectors for it, which the reference generates (L-7). | A change cut short after each store goes on from where the stores stand, in each of the three orders. | 5 |
 | 6 | **The sender and recovery.** Numbering, results, the settling of what the cursor already covers, refusal, fold, the write map, restamp, the sender's part of the instance. The decision of an answer's last batch answers the scopes of the entries it acked, an opted command's the scope of each marker: once for an answer, never for an entry. It reads nothing of the socket (§4). | 473. | 5 |
 | 7 | **The puller and the live channel.** Pages, chunks, settling in slices, reset, frames, reconciling, doubts, the puller's part of the instance. `live`, whole, with the socket's two words for `prepare`, opened and closed (§4). `unsubscribe`, which lets one holder go, `reconcile`, and the pull a `subscribe` names; with them what a peer's `scopes(open)` and `bye` make a leader do (engine.md §7.8), which `prepare` then names in `next`. Whether the scopes a push's answer acked are pulled, once engine.md §7.5 has that trigger (after iPhone 1.0), and the pull a scope is owed after its `sub`: both need a host to send a `next`'s `send` before it runs its `run`, which this step states. The forgetting of a scope whose row, cursor or `KnownScope` does not decode (engine.md §2.5): until it stands, a read answers `corrupt` for one, `subscribe` and `subscriptions` for a `KnownScope` among them. A view may answer without an outbox entry that does not decode, which no search key finds, in a store the engine start has not yet judged. | All 663; `refusal/pull-faults`. | 6 |

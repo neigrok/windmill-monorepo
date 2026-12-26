@@ -84,6 +84,14 @@ views -> store
 views -> errors
 heard -> instance
 heard -> outcome
+gestures -> views
+gestures -> model
+gestures -> errors
+decisions -> given
+decisions -> gestures
+decisions -> queue
+decisions -> clock
+decisions -> identity
 decisions -> instance
 decisions -> views
 decisions -> heard
@@ -91,6 +99,7 @@ decisions -> outcome
 decisions -> model
 decisions -> store
 decisions -> errors
+queries -> given
 queries -> instance
 queries -> views
 queries -> queue

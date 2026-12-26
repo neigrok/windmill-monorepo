@@ -3,6 +3,7 @@
 mod bodies;
 mod calls;
 mod client_steps;
+mod commits;
 mod corpus_devices;
 mod devices;
 mod door;

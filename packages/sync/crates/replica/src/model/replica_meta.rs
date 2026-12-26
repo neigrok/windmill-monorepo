@@ -1,12 +1,14 @@
+use sync_core::clock::Hlc;
 use sync_core::declarations::registry::Registry;
+use sync_core::errors::StampError;
 use sync_core::id::{AccountId, ReplicaId};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, ObjectBuilder};
 use sync_core::number::Number;
-use sync_core::stamp::Stamp;
+use sync_core::stamp::{Actor, Stamp};
 
 use crate::clock::{ClockReading, OffsetSample, ServerOffset};
-use crate::errors::{BodyError, BodyFault};
+use crate::errors::{BodyError, BodyFault, FrameFault};
 use crate::store::body::{Body, Members};
 use crate::store::entity::{Bodies, Entity, Stored, StoredRecord};
 use crate::store::key::{Handle, Key, KeyPart, Table};
@@ -136,6 +138,21 @@ impl Binding {
             Some(account) => binding.str("account", account.as_str()).object(),
             None => binding.object(),
         }
+    }
+
+    // The binding a write was planned under, as the call for the write hands it back: what `binding` answered, null where it answered none. A call that says none at all has not said what it was planned under.
+    pub fn planned(binding: Option<&Json>) -> Result<Option<Self>, FrameFault> {
+        let no_binding = FrameFault::shape("args.binding", "a binding as it was answered");
+        match binding {
+            Some(Json::Null) => Ok(None),
+            Some(binding) => Self::decode(binding).map(Some).ok_or(no_binding),
+            None => Err(no_binding),
+        }
+    }
+
+    // The handle of the replica it names, under which every key of that replica stands: so a write names its keys before it has read a row.
+    pub fn handle(&self) -> &Handle {
+        &self.handle
     }
 
     // The binding its form holds. A form with a member more, or with an account that is no account, is no binding, and never one without an account.
@@ -291,8 +308,33 @@ impl ReplicaMeta {
         Binding::new(self.handle.clone(), self.account.clone())
     }
 
+    pub fn account(&self) -> Option<&AccountId> {
+        self.account.as_ref()
+    }
+
     pub fn server_offset(&self) -> &ServerOffset {
         &self.server_offset
+    }
+
+    // The replica's clock under the actor that stamps a write: its own, moved past the highest stamp the replica has seen.
+    pub fn clock(&self, actor: Actor) -> Result<Hlc, StampError> {
+        let counter = u32::try_from(self.hlc_counter).map_err(|_| StampError::CounterBeyond {
+            counter: self.hlc_counter.to_string().into(),
+        })?;
+
+        let mut clock = Hlc::new(self.hlc_ms, counter, actor)?;
+        clock.observe(&self.hlc_high);
+        Ok(clock)
+    }
+
+    // The record once a write under the stamp is accepted: its clock stands at the stamp, the highest the replica has seen.
+    pub fn with_clock_at(self, stamp: &Stamp) -> Self {
+        Self {
+            hlc_ms: stamp.ms(),
+            hlc_counter: u64::from(stamp.counter()),
+            hlc_high: *stamp,
+            ..self
+        }
     }
 
     pub fn canonical(&self) -> Canonical {

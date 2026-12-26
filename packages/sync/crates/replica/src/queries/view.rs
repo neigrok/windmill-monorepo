@@ -74,22 +74,20 @@ impl ViewQuery {
         };
         // A store of no active replica holds nothing a view draws.
         let Some(active) = replicas.active() else {
-            let nothing_queued = Queue::new(Vec::new());
-            let nothing = ViewSource::new(
-                self.scope.clone(),
-                self.part.clone(),
-                Vec::new(),
-                nothing_queued,
-            );
-            return Ok(Answer::View(View::new(registry, self.kind, &nothing)));
+            let nothing = ViewSource::new(self.scope.clone(), self.part.clone(), Vec::new());
+            let view = View::new(registry, self.kind, &nothing, &Queue::new(Vec::new()));
+            return Ok(Answer::View(view));
         };
+        let handle = active.handle();
 
-        let source = ViewSource::read(reader, registry, active.handle(), &self.scope, &self.part)?;
-        let Some(source) = source else {
+        // The scope's rows and what is queued for them are asked together, so one load brings both.
+        let source = ViewSource::read(reader, registry, handle, &self.scope, &self.part)?;
+        let queue = Queue::read(reader, registry, &self.part.writings(handle, &self.scope))?;
+        let (Some(source), Some(queue)) = (source, queue) else {
             return Err(Stopped::Lacking);
         };
 
-        let view = View::new(registry, self.kind, &source);
+        let view = View::new(registry, self.kind, &source, &queue);
         Ok(Answer::View(view))
     }
 }

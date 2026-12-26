@@ -3,6 +3,8 @@ pub mod clock;
 pub mod decisions;
 pub mod door;
 pub mod errors;
+pub mod gestures;
+pub mod given;
 pub mod heard;
 pub mod identity;
 pub mod instance;

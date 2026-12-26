@@ -2,6 +2,7 @@ use sync_core::declarations::registry::Registry;
 use sync_core::json::Json;
 
 use crate::errors::{FrameFault, Stopped};
+use crate::given::Given;
 use crate::instance::value::Instance;
 use crate::outcome::Answer;
 use crate::store::slice::SliceReader;
@@ -21,7 +22,8 @@ impl SubscriptionsQuery {
     }
 
     // It takes the instance, and no argument of the corpus's step.
-    pub fn decode(args: &Json, instance: Instance) -> Result<Self, FrameFault> {
+    pub fn decode(args: &Json, given: &mut Given) -> Result<Self, FrameFault> {
+        let instance = given.take_instance()?;
         if !args.as_object().is_some_and(|members| members.holds_only(&[])) {
             return Err(FrameFault::shape("args", "an object of no member"));
         }

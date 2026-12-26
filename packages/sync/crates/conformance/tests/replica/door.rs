@@ -11,6 +11,7 @@ use sync_conformance::replica::rounds::Rounds;
 use sync_core::id::{ReplicaId, ScopeRef};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, ObjectBuilder};
+use sync_core::stamp::Actor;
 use sync_replica::door::{Door, Frames};
 use sync_replica::store::key::{Handle, Key, KeyPart, SearchKey, Table};
 
@@ -187,7 +188,9 @@ fn a_second_seed_through_the_door_is_refused_by_its_code_and_leaves_the_store_as
     assert_eq!(
         second,
         Err(HostError::DoorRefused {
-            code: "store-not-empty".into()
+            code: "store-not-empty".into(),
+            reason: None,
+            change: None,
         })
     );
     assert_eq!(left, seeded);
@@ -225,7 +228,7 @@ fn a_binding_is_answered_and_a_head_under_it_and_under_another_the_write_is_refu
         );
         let another_tab = br#"{"actor":"r_bbbbbbbbbbbb","open":{"held":[],"peers":[]}}"#;
         let head = DoorCall::query("head", Json::parse(args.as_bytes()).unwrap());
-        answered(head.with_instance(another_tab))
+        answered(head.with_instance(Actor::new("r_bbbbbbbbbbbb").unwrap(), another_tab))
     };
     assert_eq!(
         head(&binding[1]),

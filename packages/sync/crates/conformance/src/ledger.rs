@@ -1,22 +1,28 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use sync_core::json::Json;
 use sync_probe::memory::MemoryProbeTables;
 use sync_probe::tables::ProbeTables;
+use sync_replica::replica::Replica;
 use sync_server::ports::store::Store;
 
 use crate::corpus::Corpus;
 use crate::errors::CorpusError;
 use crate::families::state::server_states;
 use crate::findings::Finding;
-use crate::names::CorpusPath;
+use crate::names::{CorpusPath, EntryName};
+use crate::probe::{load_probe_door, load_probe_registry};
+use crate::replica::client_steps::{StepHosts, StepRunner};
 use crate::roles::{Role, RoleTable};
-use crate::runner::{Run, Runner, StoreRunner, VectorFamily};
+use crate::runner::{Answer, Run, Runner, StoreRunner, VectorFamily};
 use crate::stores::CorpusStore;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Standing {
     Claimed(Runner),
     Served(StoreRunner),
+    // A file of client steps, run by the step runner through each host of the replica's calls, but for the vectors the ledger's waiting list names.
+    Stepped,
     Pending,
 }
 
@@ -24,7 +30,7 @@ impl Standing {
     // The roles whose files it may hold: a family that needs no store runs what the core holds, a client's rule included.
     pub fn roles(self) -> Vec<Role> {
         match self {
-            Self::Pending => vec![Role::Client],
+            Self::Pending | Self::Stepped => vec![Role::Client],
             Self::Served(_) => Role::server_side().to_vec(),
             Self::Claimed(_) => vec![Role::All, Role::Server, Role::Client],
         }
@@ -32,7 +38,7 @@ impl Standing {
 }
 
 pub const LEDGER: Ledger = {
-    use Standing::{Claimed, Pending, Served};
+    use Standing::{Claimed, Pending, Served, Stepped};
     use StoreRunner::{Script, Vectors};
     use VectorFamily::{Admit, Death, Hello, Pull, Push, Requests};
 
@@ -56,13 +62,13 @@ pub const LEDGER: Ledger = {
         ("admit/shape.json", Served(Vectors(Admit))),
         ("admit/text.json", Served(Vectors(Admit))),
         ("commit/acts.json", Pending),
-        ("commit/deltas.json", Pending),
-        ("commit/grouping.json", Pending),
-        ("commit/guards.json", Pending),
-        ("commit/ids.json", Pending),
+        ("commit/deltas.json", Stepped),
+        ("commit/grouping.json", Stepped),
+        ("commit/guards.json", Stepped),
+        ("commit/ids.json", Stepped),
         ("commit/retire.json", Pending),
         ("commit/supersede.json", Pending),
-        ("commit/throws.json", Pending),
+        ("commit/throws.json", Stepped),
         ("constants.json", Claimed(Runner::Constants)),
         ("derive/bounded.json", Claimed(Runner::DeriveIds)),
         ("derive/slug.json", Claimed(Runner::DeriveIds)),
@@ -110,7 +116,7 @@ pub const LEDGER: Ledger = {
         ("protocol/skew.jsonl", Served(Script)),
         ("protocol/whole.jsonl", Served(Script)),
         ("pull/hello.json", Served(Vectors(Hello))),
-        ("pull/pages.json", Pending),
+        ("pull/pages.json", Stepped),
         ("pull/serve.json", Served(Vectors(Pull))),
         ("push/response-bound.json", Served(Vectors(Push))),
         ("push/serve.json", Served(Vectors(Push))),
@@ -145,15 +151,28 @@ pub const LEDGER: Ledger = {
         ("write/references.json", Pending),
         ("write/scoped-predictions.json", Pending),
     ])
+    .with_waiting(include_str!("waiting_steps.json"))
 };
 
 pub struct Ledger {
     entries: &'static [(&'static str, Standing)],
+    // The vectors of the stepped files that still wait for the piece that claims them, by file: a JSON object of lists of names.
+    waiting: &'static str,
 }
 
 impl Ledger {
     pub const fn new(entries: &'static [(&'static str, Standing)]) -> Self {
-        Self { entries }
+        Self {
+            entries,
+            waiting: "{}",
+        }
+    }
+
+    pub const fn with_waiting(self, waiting: &'static str) -> Self {
+        Self {
+            entries: self.entries,
+            waiting,
+        }
     }
 
     pub fn standing(&self, path: &CorpusPath) -> Option<Standing> {
@@ -161,18 +180,49 @@ impl Ledger {
         entry.map(|(_, standing)| *standing)
     }
 
-    // Each file that still waits for the pull request that claims it, with how many vectors it holds: never a pass.
-    pub fn pending(&self, corpus: &Corpus) -> Result<Vec<(CorpusPath, usize)>, CorpusError> {
-        let mut pending = Vec::new();
-        for &(path, standing) in self.entries {
-            match standing {
-                Standing::Pending => {}
-                Standing::Claimed(_) | Standing::Served(_) => continue,
+    // The vectors that wait in each stepped file. A list for a file the ledger does not step, or one that is no list of names, is a ledger that says nothing clear, so it is refused whole.
+    pub fn waiting(&self) -> Result<BTreeMap<CorpusPath, BTreeSet<EntryName>>, CorpusError> {
+        let malformed = |reason| CorpusError::MalformedFile {
+            path: CorpusPath::new("waiting_steps.json"),
+            reason,
+        };
+        let document = Json::parse(self.waiting.as_bytes());
+        let document = document.map_err(|_| malformed("is not JSON"))?;
+        let files = document.as_object().ok_or(malformed("is no object of files"))?;
+
+        let mut waiting = BTreeMap::new();
+        for (path, names) in files.members() {
+            let path = CorpusPath::new(path);
+            if self.standing(&path) != Some(Standing::Stepped) {
+                return Err(malformed("names a file the ledger does not step"));
             }
 
+            let names = names.as_array().map(|names| names.iter().map(Json::as_str));
+            let names = names.and_then(|names| names.collect::<Option<Vec<&str>>>());
+            let names =
+                names.ok_or(malformed("holds a file whose vectors are no list of names"))?;
+            waiting.insert(path, names.into_iter().map(EntryName::new).collect());
+        }
+
+        Ok(waiting)
+    }
+
+    // Each file that still waits for the pull request that claims it, with how many vectors of it wait: never a pass.
+    pub fn pending(&self, corpus: &Corpus) -> Result<Vec<(CorpusPath, usize)>, CorpusError> {
+        let waiting = self.waiting()?;
+
+        let mut pending = Vec::new();
+        for &(path, standing) in self.entries {
             let path = CorpusPath::new(path);
-            let vectors = corpus.read(&path)?.vectors()?.len();
-            pending.push((path, vectors));
+            let vectors = match standing {
+                Standing::Pending => corpus.read(&path)?.vectors()?.len(),
+                Standing::Stepped => waiting.get(&path).map_or(0, BTreeSet::len),
+                Standing::Claimed(_) | Standing::Served(_) => continue,
+            };
+            // A stepped file none of whose vectors wait is claimed whole.
+            if vectors > 0 {
+                pending.push((path, vectors));
+            }
         }
 
         Ok(pending)
@@ -186,24 +236,56 @@ impl Ledger {
         let roles = RoleTable::new(&readme)?;
         let mut findings = self.reconcile(&files, &roles);
 
-        for &(path, standing) in self.entries {
-            let Standing::Claimed(runner) = standing else {
-                continue;
-            };
+        let waiting = self.waiting()?;
+        let replica = Replica::new(load_probe_registry()?);
+        let door = load_probe_door()?;
 
+        for &(path, standing) in self.entries {
             let Some(corpus_path) = files.iter().find(|file| file.as_str() == path) else {
                 continue;
             };
 
-            let file = corpus.read(corpus_path)?;
-            if !server_states(&file)?.is_empty() {
-                findings.push(Finding::ServedByNoStore {
-                    path: corpus_path.clone(),
-                });
-            }
+            match standing {
+                Standing::Claimed(runner) => {
+                    let file = corpus.read(corpus_path)?;
+                    if !server_states(&file)?.is_empty() {
+                        findings.push(Finding::ServedByNoStore {
+                            path: corpus_path.clone(),
+                        });
+                    }
 
-            let run = runner.run(&file)?;
-            findings.extend(run.findings(&file)?);
+                    let run = runner.run(&file)?;
+                    findings.extend(run.findings(&file)?);
+                }
+                // The steps are run twice: by a host that makes the replica's calls themselves, and by one that goes through the door.
+                Standing::Stepped => {
+                    let file = corpus.read(corpus_path)?;
+                    let none = BTreeSet::new();
+                    let waits = waiting.get(corpus_path).unwrap_or(&none);
+
+                    let expectations = file.expectations()?;
+                    let unknown = waits.iter().filter(|name| !expectations.contains_key(name));
+                    findings.extend(unknown.map(|name| Finding::NotInFile {
+                        path: corpus_path.clone(),
+                        entry: name.clone(),
+                    }));
+
+                    for hosts in [&replica as &dyn StepHosts, &door] {
+                        let stepped = StepRunner::new(hosts).stepped(&file, waits)?;
+                        let answers = stepped.iter().map(|stepped| {
+                            Answer::new(stepped.vector().clone(), stepped.answer().clone())
+                        });
+                        let run = Run::new(answers.collect());
+
+                        // A vector that waits is answered by nobody, which is what its place in the list says.
+                        let found = run.findings(&file)?.into_iter().filter(|finding| {
+                            !matches!(finding, Finding::Unanswered { entry, .. } if waits.contains(entry))
+                        });
+                        findings.extend(found);
+                    }
+                }
+                Standing::Served(_) | Standing::Pending => {}
+            }
         }
 
         Ok(findings)

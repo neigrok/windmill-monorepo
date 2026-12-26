@@ -5,6 +5,7 @@ use sync_core::id::ScopeRef;
 use sync_core::json::Json;
 
 use crate::errors::{FrameFault, Stopped};
+use crate::given::Given;
 use crate::instance::open::OpenScope;
 use crate::instance::value::Instance;
 use crate::model::replica_meta::{ReplicaState, Replicas};
@@ -31,7 +32,8 @@ impl Subscribe {
     }
 
     // The arguments of the corpus's step: the scope, a tree or an overlay. A product's scope and a device's are no scope anybody opens, and no act of a person names one here, so it is a fault of the call's shape and no refusal.
-    pub fn decode(args: &Json, instance: Instance) -> Result<Self, FrameFault> {
+    pub fn decode(args: &Json, given: &mut Given) -> Result<Self, FrameFault> {
+        let instance = given.take_instance()?;
         let members = args.as_object().filter(|members| members.holds_only(&["scope"]));
         let members = members.ok_or(FrameFault::shape("args", "a scope and nothing else"))?;
 

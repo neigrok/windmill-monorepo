@@ -119,12 +119,13 @@ impl SubscriptionSet {
             // A replica that follows no governing record reads no view, and lacks nothing for it.
             None => Some(None),
         };
+        // The queue is read once for both: what is queued for the governing records, and for a bound replica all of it.
+        let governed_writings =
+            governed.iter().flat_map(|(scope, part)| part.writings(handle, scope));
+        let whole_queue = bound.then(|| KeySet::replica(Table::OutboxEntry, handle));
+        let queued: Vec<KeySet> = governed_writings.chain(whole_queue).collect();
+        let queue = Queue::read(reader, registry, &queued)?;
         let known = reader.select(&Selection::new(KeySet::replica(Table::KnownScope, handle)));
-        let whole_queue = match bound {
-            true => vec![KeySet::replica(Table::OutboxEntry, handle)],
-            false => Vec::new(),
-        };
-        let queue = Queue::read(reader, registry, &whole_queue)?;
 
         let (Some(source), Some(known), Some(queue)) = (source, known, queue) else {
             return Ok(None);
@@ -132,8 +133,9 @@ impl SubscriptionSet {
 
         // Both views are folded from the one reading.
         let kinds = [ViewKind::Drawn, ViewKind::Stored];
-        let views =
-            source.iter().flat_map(|source| kinds.map(|kind| View::new(registry, kind, source)));
+        let views = source
+            .iter()
+            .flat_map(|source| kinds.map(|kind| View::new(registry, kind, source, &queue)));
         let views: Vec<View> = views.collect();
         let known = known.iter().map(|known| KnownScope::read(known, &[], registry));
         let known = known.collect::<Result<Vec<KnownScope>, BodyError>>()?;
@@ -204,9 +206,10 @@ mod tests {
         });
         let rows: Vec<ConfirmedRow> = rows.map(Result::unwrap).collect();
 
-        let source = ViewSource::new(scope, ViewPart::Whole, rows, Queue::new(entries.to_vec()));
+        let source = ViewSource::new(scope, ViewPart::Whole, rows);
+        let queue = Queue::new(entries.to_vec());
         let kinds = [ViewKind::Drawn, ViewKind::Stored];
-        kinds.map(|kind| View::new(registry, kind, &source)).to_vec()
+        kinds.map(|kind| View::new(registry, kind, &source, &queue)).to_vec()
     }
 
     // A held entry of the queue that writes one record's life in `self/probe`.
@@ -401,7 +404,7 @@ mod tests {
         let bound = asked_after(meta(r#""state":"bound","account":"A""#));
 
         assert_eq!(signed_out, slice::from_ref(&known));
-        assert_eq!(bound, [writings, known, queue, cursor]);
+        assert_eq!(bound, [writings, queue, known, cursor]);
     }
 
     // The product scope holds far more than its governing records: the set must read none of the rest.

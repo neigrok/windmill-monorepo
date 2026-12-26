@@ -1,9 +1,12 @@
 use std::collections::BTreeMap;
 use std::iter;
 
+use sync_core::id::GestureId;
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object, ObjectBuilder};
 use sync_core::number::Number;
+use sync_core::stamp::Actor;
+use sync_replica::clock::ClockReading;
 use sync_replica::door::{Door, Frames};
 use sync_replica::instance::value::Instance;
 
@@ -11,7 +14,7 @@ use crate::errors::HostError;
 use crate::replica::byte_store::{
     ByteMet, ByteRecord, ByteSelection, ByteSet, ByteStore, ByteWrite,
 };
-use crate::replica::client_steps::{StepCall, StepHost, StepHosts, starting_actor};
+use crate::replica::client_steps::{StepCall, StepHost, StepHosts};
 use crate::replica::rounds::Rounds;
 
 // One call as a host of the door holds it through a transaction: what it asks, and the slice its rounds loaded, each part a frame.
@@ -21,6 +24,8 @@ pub struct DoorCall {
     args: Json,
     slice: Vec<Json>,
     named: Vec<Vec<u8>>,
+    // The tab whose instance it carries, which adopts the one its decision answers.
+    tab: Option<Actor>,
 }
 
 impl DoorCall {
@@ -39,16 +44,34 @@ impl DoorCall {
             args,
             slice: Vec::new(),
             named: Vec::new(),
+            tab: None,
         }
     }
 
-    // The instance as the door last answered it, handed back unread: a frame of the call, named among its arguments.
-    pub fn with_instance(mut self, instance: &[u8]) -> Self {
+    // A tab's instance as the door last answered it, handed back unread: a frame of the call, named among its arguments.
+    pub fn with_instance(mut self, tab: Actor, instance: &[u8]) -> Self {
         self.named.push(instance.to_vec());
         let index = Json::Number(Number::count(self.named.len() as u64));
 
+        self.tab = Some(tab);
+        self.given("instance", index)
+    }
+
+    // The clocks' reading the host took for the call, among its arguments.
+    pub fn with_moment(self, moment: &ClockReading) -> Self {
+        self.given("moment", moment.to_json())
+    }
+
+    // The gesture ids the host minted for the call, among its arguments.
+    pub fn with_gesture_ids(self, minted: &[GestureId]) -> Self {
+        let minted = minted.iter().map(|id| Json::String(id.as_str().into()));
+        self.given("gestureIds", Json::Array(minted.collect()))
+    }
+
+    // One more member among the arguments, which the host gives beside what the call says.
+    fn given(mut self, name: &str, value: Json) -> Self {
         let members = self.args.as_object().map(|args| args.members().to_vec());
-        let members = members.unwrap_or_default().into_iter().chain([("instance".into(), index)]);
+        let members = members.unwrap_or_default().into_iter().chain([(name.into(), value)]);
         self.args = Json::Object(Object::new(members.collect()));
         self
     }
@@ -208,23 +231,26 @@ impl DoorOutcome {
 
     // The error a call ends with at this outcome, which decided nothing and answered nothing.
     pub fn ended<T>(&self) -> Result<T, HostError> {
+        let said = |member: &str| self.members.get(member).and_then(Json::as_str).map(String::from);
+        let counted = |member: &str| {
+            let count = self.members.get(member).and_then(Json::as_number);
+            count.and_then(Number::safe_count).and_then(|count| usize::try_from(count).ok())
+        };
+
         match self.text("outcome")? {
             "refused" => Err(HostError::DoorRefused {
                 code: self.text("code")?.into(),
+                reason: said("reason"),
+                change: counted("change"),
             }),
             "corrupt" => Err(HostError::DoorCorrupt {
                 table: self.text("table")?.into(),
             }),
-            "unreadable" => {
-                let frame = self.members.get("frame").and_then(Json::as_number);
-                let frame = frame
-                    .and_then(Number::safe_count)
-                    .and_then(|frame| usize::try_from(frame).ok());
-                Err(HostError::DoorUnreadable {
-                    frame: frame.ok_or(HostError::OutcomeUnread { place: "frame" })?,
-                    fault: self.text("fault")?.into(),
-                })
-            }
+            "unreadable" => Err(HostError::DoorUnreadable {
+                frame: counted("frame").ok_or(HostError::OutcomeUnread { place: "frame" })?,
+                fault: self.text("fault")?.into(),
+                place: said("place"),
+            }),
             _ => Err(HostError::OutcomeUnread { place: "outcome" }),
         }
     }
@@ -234,8 +260,8 @@ impl DoorOutcome {
 pub struct DoorHost<'d> {
     door: &'d Door,
     store: ByteStore,
-    // The instance as a frame. No call of the door answers an engine's first one yet, so this host takes that from the library.
-    instance: Vec<u8>,
+    // Each tab's instance as a frame, by the actor its engine started with. No call of the door answers an engine's first one yet, so this host takes that from the library.
+    tabs: BTreeMap<Actor, Vec<u8>>,
     // The most rounds a call of each name took.
     most_rounds: BTreeMap<&'static str, usize>,
 }
@@ -245,7 +271,7 @@ impl<'d> DoorHost<'d> {
         Self {
             door,
             store: ByteStore::new(),
-            instance: Instance::new(starting_actor()).canonical().into_string().into_bytes(),
+            tabs: BTreeMap::new(),
             most_rounds: BTreeMap::new(),
         }
     }
@@ -258,7 +284,13 @@ impl<'d> DoorHost<'d> {
         &self.most_rounds
     }
 
-    // One decision inside one transaction: the call grows by each round's answers, and the writes are read whole before one is applied. The instance it names is adopted once they are in.
+    // The frame of the instance a tab holds: what the door last answered its decision, and before any the one its engine started with.
+    pub fn tab(&self, actor: Actor) -> Vec<u8> {
+        let held = self.tabs.get(&actor).cloned();
+        held.unwrap_or_else(|| Instance::new(actor).canonical().into_string().into_bytes())
+    }
+
+    // One decision inside one transaction: the call grows by each round's answers, and the writes are read whole before one is applied. The instance it names is adopted by the call's tab once they are in.
     pub fn decide(&mut self, mut call: DoorCall) -> Result<DoorOutcome, HostError> {
         let request = call.name;
         let mut rounds = Rounds::new(request);
@@ -268,6 +300,17 @@ impl<'d> DoorHost<'d> {
             match outcome.text("outcome")? {
                 "decided" => break outcome,
                 "lacks" => {
+                    // This host mints no id: whoever made the call makes it again with the ids it lacks.
+                    if let Some(kinds) = outcome.members.get("ids") {
+                        let kinds = kinds.as_array().map(|kinds| kinds.iter().map(Json::as_str));
+                        let kinds = kinds.and_then(|kinds| kinds.collect::<Option<Vec<&str>>>());
+                        let kinds = kinds.ok_or(HostError::OutcomeUnread { place: "ids" })?;
+                        return Err(HostError::LacksIds {
+                            call: request,
+                            kinds: kinds.into_iter().map(String::from).collect(),
+                        });
+                    }
+
                     let rows = outcome.rows()?;
                     let lacked: Vec<Vec<u8>> =
                         rows.iter().map(|(frame, _)| frame.to_vec()).collect();
@@ -282,8 +325,9 @@ impl<'d> DoorHost<'d> {
         };
 
         self.store.apply(decided.writes()?);
-        if let Some(instance) = decided.members.get("instance") {
-            self.instance = decided.frame("instance", Some(instance))?.to_vec();
+        let answered = decided.members.get("instance");
+        if let (Some(tab), Some(instance)) = (call.tab, answered) {
+            self.tabs.insert(tab, decided.frame("instance", Some(instance))?.to_vec());
         }
 
         let most = self.most_rounds.entry(request).or_default();
@@ -318,14 +362,22 @@ impl<'d> DoorHost<'d> {
     }
 }
 
-// A call of the table crosses as its name and its arguments, and the instance as the frame the door last answered it in, where the call takes one.
+// A call of the table crosses as its name and its arguments, with what the table names among them: the instance as the frame the door last answered its tab, the clocks' reading and the gesture ids.
 impl StepHost for DoorHost<'_> {
     // An answer is a frame where the decision holds one, and the request answers nothing where it names none.
     fn request(&mut self, call: &StepCall) -> Result<Canonical, HostError> {
         let crossing = DoorCall::request(call.name(), call.args().clone());
-        let crossing = match call.takes_instance() {
-            true => crossing.with_instance(&self.instance),
-            false => crossing,
+        let crossing = match call.tab() {
+            Some(tab) => crossing.with_instance(tab, &self.tab(tab)),
+            None => crossing,
+        };
+        let crossing = match call.moment() {
+            Some(moment) => crossing.with_moment(moment),
+            None => crossing,
+        };
+        let crossing = match call.gesture_ids() {
+            Some(minted) => crossing.with_gesture_ids(minted),
+            None => crossing,
         };
         let decided = self.decide(crossing)?;
 
@@ -338,9 +390,17 @@ impl StepHost for DoorHost<'_> {
 
     fn query(&self, call: &StepCall) -> Result<Canonical, HostError> {
         let crossing = DoorCall::query(call.name(), call.args().clone());
-        let crossing = match call.takes_instance() {
-            true => crossing.with_instance(&self.instance),
-            false => crossing,
+        let crossing = match call.tab() {
+            Some(tab) => crossing.with_instance(tab, &self.tab(tab)),
+            None => crossing,
+        };
+        let crossing = match call.moment() {
+            Some(moment) => crossing.with_moment(moment),
+            None => crossing,
+        };
+        let crossing = match call.gesture_ids() {
+            Some(minted) => crossing.with_gesture_ids(minted),
+            None => crossing,
         };
 
         let answer = self.read(crossing)?;
