@@ -409,6 +409,26 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
     XCTAssertEqual(cards.map(\.fit), Array(repeating: CardFit(height: .room, endsOnTheLastRow: true), count: 3))
   }
 
+  // The rack is asked for its height before the band over it, so its keys stand where they stood as a band comes and goes.
+  func testTheRackStandsStillAsItsBandComesAndGoes() async throws {
+    for type in [DynamicTypeSize.large, .accessibility1, .accessibility5] {
+      let (_, gym) = try fixture(planned: false, count: 6)
+      let window = try host(WorkoutScreen(gym: gym).environment(\.dynamicTypeSize, type), appearance: .dark)
+      defer { window.isHidden = true; window.rootViewController = nil }
+
+      var loads: [CGRect] = [], pages: [CGFloat] = []
+      for message in [nil, "The workout changed. Check the current set.", nil] {
+        gym.workout.message = message
+        pages.append(try await settledLedgerCard(in: window).frame.height)
+        let load = try XCTUnwrap(views(window, UITextField.self).first)
+        loads.append(load.convert(load.bounds, to: window))
+      }
+
+      XCTAssertLessThan(pages[1], pages[0], "\(type): the band stands over the rack")
+      XCTAssertEqual(loads, Array(repeating: loads[0], count: 3), "\(type)")
+    }
+  }
+
   // Coach opens over a load being typed, whatever its text reads as: the field has let go of it by the time Coach stands, and going
   // back finds the load on the rack and in the field.
   func testCoachOpensOverALoadBeingTypedAndTheRackKeepsIt() async throws {
