@@ -148,6 +148,10 @@ written specification:
 | `answers` | The product's answers to the questions asked so far. | The product's hooks. |
 | `binding` | The active binding the request was made under (engine.md §7.12): the active replica's handle and its account. With it a decision names its keys before it has loaded a row. | What the host last published. |
 
+**An id its host mints is taken on trust.** That it is new is the random source's promise, and no decision asks: a
+gesture under a minted id that stands already would take the place of the one before it. Only a gesture id a product
+gave is looked for among those the device carries (engine.md §7.1).
+
 ### §3.4 What a decision answers
 
 ```rust
@@ -660,8 +664,11 @@ packages/sync/crates/replica_wasm/src/
   lib.rs      the exported class and its five methods
 packages/sync/crates/replica_sqlite/
   sqlite.toml the flags SQLite is compiled with, which each workspace that builds the crate includes
-  src/        file.rs  connections.rs  turn.rs  port.rs  errors.rs: the store and its one transaction (§5.4)
+  src/        file.rs  connections.rs  errors.rs: a file, whose it is, and the connections to it (§5.4)
+              lane.rs: one turn at a time, readings beside it, and what stops both
+              turn.rs  port.rs: the store and its one transaction
               engine.rs  asked.rs  entropy.rs: the engine over them, what it is asked and its random bytes
+              keyed_table.rs: the phone's own entries, which are no product's
   tests/      the proof's host over a file, and the corpus through it (§9)
 ```
 
@@ -744,21 +751,27 @@ above the products, and is not this document's.
   tables. A host reads them before it sets anything on the file, so a store of another layout (§6.1) or a file of
   another program is refused and holds what it held: SQLite may move a log that a killed process left behind into
   it, and no more. A file that holds nothing becomes a store, so a process killed while it made one leaves nothing
-  in the way.
+  in the way. Only the first opening of an engine makes one. A later one, after a panic or for another reading,
+  finds the file it had or fails, and never goes on over an empty one: whoever deletes a store closes its engine
+  first.
 - **What was removed is not in the file.** SQLite writes zeros over what it deletes (`secure_delete`): without
   that, 19,989 of 20,000 deleted texts still stood in the file's bytes. The log holds what earlier turns wrote
-  until it begins again, so a host that has removed what must not stay, an account's rows at a sign-out, says
-  so in a word, `empty_log`, once that turn has committed: the log is moved into the file and cut to nothing.
-  It is not done after every delete, since it waits for each reader's turn to end, and it answers `Busy` where
-  one outlasts the wait. This says what the files hold and not what the hardware does: a phone's flash writes a
-  page anew in another place and keeps the old one, below the file system, until it clears it. There only the
-  encryption of the phone's storage stands before it.
+  until it begins again, so a host that has removed what must not stay, an account's rows at a sign-out, says so
+  in a word, `empty_log`, once that turn has committed: the log is moved into the file and cut to nothing. It is
+  not done after every delete, since it waits for each reader's turn to end, and it answers `Busy` where one
+  outlasts the wait. An engine that is dropped closes the connection that writes last, and SQLite then takes the
+  log away. The log has no bound while readings overlap without a pause, which no phone does: under five that
+  never rest it grew to 609 MB in 20 s, and `empty_log` still emptied it. This says what the files hold and not
+  what the hardware does: a phone's flash writes a page anew in another place and keeps the old one, below the
+  file system, until it clears it. There only the encryption of the phone's storage stands before it.
 - **One engine for one store,** `Engine`, called from any thread. It holds what §4 gives a host: the one instance,
-  and the queue every call that may write passes, which here is a lock around the connection that writes. The lock
-  says that no two turns overlap; in which order they come is their callers' to say. The instance a decision
-  answers is adopted while the lock is held and once the transaction has committed, so a turn that ends any other
-  way leaves the store and the instance as they were. A reading takes the instance as the last turn left it and a
-  connection no other reading uses, and waits for no turn, however long one is.
+  and the queue every call that may write passes, which here is a lock around the connection that writes, `Lane`.
+  The lock says that no two turns overlap; in which order they come is their callers' to say. The instance a
+  decision answers is adopted while the lock is held and once the transaction has committed, so any other turn
+  leaves the instance as it was, and the store too but where its commit is unsettled (below). A reading takes the
+  instance as the last turn left it and a connection no other reading uses, and waits for no turn, however long
+  one is. So its instance may be one turn older than the store it then sees: only the subscription set reads the
+  instance, and whoever watches that asks again after a change.
 - **What it is asked lacks only what the engine gives.** `AskedRequest` and `AskedQuery` name the requests and the
   queries a product makes, each with its `moment` where it reads one, and hold no instance: the engine gives the
   one it holds, so nobody can hand it another. The ids a decision lacks are minted in its own turn, and the same
@@ -770,10 +783,32 @@ above the products, and is not this document's.
   ends in any other way between them parts them, and a reading does not: it runs beside the turns. A reading that
   panics closes its own connection alone and is not counted, since it held nothing that could be left half done.
 - **A stopped engine answers every call with why,** readings among them, until the process opens the store with
-  another. Two things stop one: the second panic, and a store that is `Corrupt` (§8), whether a turn met it or a
-  reading. The call that met it is told what it met, and each later one that the engine has stopped, so a host
-  reports it once. A file that failed otherwise, one that is full or busy or could not be opened, stops nothing:
-  the call was not written, and the next tries again.
+  another. Four things stop one: the second panic, a store that is `Corrupt` (§8), a file that is damaged, and a
+  commit whose end is not known. Corrupt and damaged do not mend by themselves, and it is the same whether a turn
+  met them, a reading, or an opening of the file. The call that met it is told what it met, and each later one
+  what stopped the engine, so a host reports it once. Until step 7 builds the forgetting of a scope (§12), a
+  confirmed row, a cursor or a `KnownScope` that does not decode stops it too.
+- **A turn that is not answered is refused, failed or unsettled.** Refused, or failed, it is not written, and a
+  file that is full or busy or could not be opened fails a call and stops nothing. A commit may fail with no such
+  answer. SQLite writes the turn into the log, marks its last page as committed, syncs the log and then enters the
+  turn in the log's index. Where the sync fails, or a full disk has no room for a longer index, the turn stands in
+  the log whole while SQLite reports an error, and a host that read it as not written would find it at its next
+  start. So a commit that failed is `Unsettled` whatever its code, but for the one of a page that found no room
+  (`SQLITE_FULL`): that page was not written whole. The code of any other statement decides nothing of the kind.
+- **The way out of an unsettled turn is one:** drop the engine, open the store again and ask it. The instance is not
+  adopted, and the engine has stopped. What the store shows then is what stands, whatever dies after it. For that the
+  engine closes each of its connections before it answers, once the readings that run have ended: connections share
+  one index of the log, which does not name the turn, and only the first to open the file reads the log itself, as
+  the first after a death does. On a full phone the opening may find no room itself. That is an opening that failed,
+  which stops nothing: a later one tries again.
+- **What is the phone's and no product's** stands in a file of its own, `KeyedTable`: entries, each a value under a
+  key, both bytes, whose names and forms are its caller's (android.md D-10). It goes through a lane of its own, so
+  turns, readings, panics and stops are as an engine's, and it holds no instance. It has its own letters in the
+  file's header and its own count of layouts, so neither a store nor an entries' file is ever opened as the other. It
+  answers one value, and the first entries whose keys begin alike, in the order of their bytes. It takes several
+  writes in one turn, all or none. One of them puts an entry in place of what stands there, one deletes, and one adds
+  an entry that must be new: where its key is taken nothing of the turn is written, so two callers that chose the
+  same next key cannot lose either's.
 - **The crate reads no clock.** Each reading of a `moment` is handed in by what stands above the products, and so
   is a word like `empty_log`. It decides nothing, names no product, and lets out no type of the database.
 
@@ -1537,24 +1572,39 @@ Chromium and WebKit.
 - A photo is not read for its neighbours' sake: with each page it spills into pointed past the file's end, the
   records before it and behind it are found from both ends, and only a walk that takes the photo fails.
 - What was removed, a photo among it, is searched for in the bytes of the file and of the log.
-- A turn that ends on a full disk, or in its commit, leaves the store as it was, and the next one runs. No
+- A turn that ends in the middle of its writes, or in its commit, leaves the store as it was, and the next one runs. No
   second writer begins while one writes, and a reader holds the one state it began with.
 - A closed file of another layout, of another program or of no database is left as it was, byte for byte.
 - A process is killed at each statement of a turn that adds records, writes a photo of 6 MB over another and
   deletes a device row, and once more after its commit. The store then holds, body for body and search key for
   search key, what it held before, or after the commit what the turn left; most of the photo stood in the log
   before that, and is no part of it. The next process writes the same gesture whole.
+- A file that is deleted or emptied under an engine is not made again by its next opening, and an engine that is
+  dropped leaves no log behind.
 - Two threads write through one engine and a third reads. Each gesture is met whole or not at all, no reading goes
-  back, and no turn's instance is lost. While a turn is held open in its middle no other begins, and readings answer.
+  back, and no turn's instance is lost. While a turn is stopped as it commits, and until its instance is adopted,
+  no other takes one. While a turn is held open in its middle no other begins, and readings answer.
+- Calls of the system fail under the log. A disk without room cuts a turn of five pages every 500 bytes, its last
+  page and the mark among them: each time the turn is said to be not written, the files as a death would leave
+  them do not hold it, and the same engine goes on. A sync fails, once or for good: the turn is said to be
+  unsettled, and what the next opening shows is what the files left by a death show, with the stopped engine still
+  there and with a reading that ran beside the turn. So it is where the log of a large turn outgrows its index. A
+  gesture that found no room, and one whose sync failed, are each followed by the death of their process: the
+  first is gone and the second stands.
 - A turn whose commit fails after every write is in leaves the instance as it was. So does one that panics, at the
   minting of its id, inside its transaction: the next opens the store again and goes on, and two in a row stop the
-  engine, as a body that does not decode does.
+  engine, as a body that does not decode does. So does a damaged file, met by a turn, by a reading, or as it is opened
+  again; one that is full or busy, or that did not open, stops nothing. Readings that panic in a row close their own
+  connections and stop nothing either.
+- Of the phone's entries: a process killed at each statement of a write of six leaves all of it or none. Two threads
+  that add under the same next keys, beside a third that takes from the front, lose and double none of 600. What was
+  replaced, deleted, or refused with its write stands in neither file once the log is emptied.
 
-No layer below SQLite is made to fail there, so what a failed sync or a read that fails in the middle of a turn
-leaves behind rests on SQLite's own proof and is not shown by this one. By SQLite's source one case is left open: a
-commit whose sync failed is answered as not written while the log holds it whole, so a process that dies before the
-next turn has written over it finds the gesture written at its next start. Nor is a reading made to panic, since
-nothing a reading runs can be handed to it.
+Only the calls that write the log and its index and sync the log are made to fail there. What a read that fails
+in the middle of a turn, or a file that cannot be locked, leaves behind rests on SQLite's own proof and is not
+shown by this one. Nor is a phone that loses its power: where the next opening shows a turn whose sync had
+failed, that turn may still not be on the disk, and those written into the log behind it stand no surer than it
+does until the log is moved into the file.
 
 ### §9.7 The web's suite as acceptance
 
@@ -1823,14 +1873,14 @@ step 4 has pieces of the same letters.
 | E | The session: heard, ended, a sign-in and a cancel by it, `formerReplicas`, `storeCleared`; `telemetry` (§3.4). | `lineage/session` 22. |
 
 **A phone's host is not a step here.** `sync_replica_sqlite` is android.md's step 7, begun once step 3c has the
-calls. Its store, its one transaction and the engine over them stand (§5.4), with every claimed vector through the
-transaction. Until `engineStart` stands the engine starts from `Instance::new`, under an actor it mints. With it
-come still a product's function inside the writer's transaction (§3.6), what changed, the report of a decision past
-`ROUNDS_ALARM`, `prepare` with the first thing a phone hears, a phone's `leaving`, and the law's vectors for a start
-with nobody present (L-6). No step of
-the web waits for any of it, and none of it changes a type a web step builds: `engineStart` is told who is
-present from step 5, and `due` answers what a store owes and whether its engine rests from the step that builds
-it. Step 5b serves the web as well, which takes it with step 12 or after.
+calls. Its store, its one transaction, the engine over them and the phone's own entries stand (§5.4), with every
+claimed vector through the transaction. Until `engineStart` stands the engine starts from `Instance::new`, under
+an actor it mints. With it come still a product's function inside the writer's transaction (§3.6), what changed,
+the report of a decision past `ROUNDS_ALARM`, `prepare` with the first thing a phone hears, a phone's `leaving`,
+and the law's vectors for a start with nobody present (L-6). No step of the web waits for any of it, and none of
+it changes a type a web step builds: `engineStart` is told who is present from step 5, and `due` answers what a
+store owes and whether its engine rests from the step that builds it. Step 5b serves the web as well, which takes
+it with step 12 or after.
 
 ## §13 Rejected shapes
 

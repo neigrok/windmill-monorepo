@@ -862,26 +862,34 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     its `FrameFault`. Each prints for a host's log: a table, a place by its position and this library's words,
     and no text it was handed (sync-client.md §9.8). A `DeviceError` holds places only, so a device's own texts
     are not in it to print.
-- **`sync_replica_sqlite`** hosts `sync_replica` over one SQLite file, for a phone. It names no product, decides
-  nothing, reads no clock, and lets no type of `rusqlite` out:
-  - `file`: `StoreFile`, a store by its path, and the two ways to open it. `open_writer` makes the store where the
-    file is not there or holds nothing, whole or not at all, and `open_reader` never does. Whose a file is stands in
-    its header, `application_id` and the layout in `user_version`, and is read before anything is set: a file of
-    another program or of another layout is left byte for byte as it was. Each connection is set by one list of
-    settings, each read back, since SQLite answers a word it does not take without an error.
+- **`sync_replica_sqlite`** hosts `sync_replica` over one SQLite file, for a phone, and keeps the phone's own entries
+  in another. It names no product, decides nothing, reads no clock, and lets no type of `rusqlite` out:
+  - `file`: `DatabaseFile` (its own), a file of ours by its path, and the ways to open it. `open_writer`, the
+    first, makes it where it is not there or holds nothing, whole or not at all, and `reopen_writer` and
+    `open_reader` never do. Whose a file is stands in its header, `application_id` and the layout in
+    `user_version`, and is read before anything is set: a file of another program, kind or layout is left byte for
+    byte as it was. Each connection is set by one list of settings, each read back, since SQLite answers a word it
+    does not take without an error. `FileKind` is what tells one kind from another: its letters, its layout and
+    its tables. `StoreFile` is a product's store.
   - `connections`: `Writer`, the one connection that writes, whose `turn` takes the store's one write as it begins
     and whose `empty_log` moves the log into the file and leaves it empty, for a host that has just removed what
     must not stay; and `Reader`, one query over one state of the store, whatever is written meanwhile.
   - `turn`: `Turn`, one transaction and the replica asked inside it. `read` answers a query. `decide` ends the
     turn: it evaluates again over what each `Lacks` names, with the ids it asks for minted in the same turn, applies
     the writes, commits, and answers only then, so an instance is adopted by its host after the store holds what it
-    stands for. A turn that ends any other way leaves the store as it found it. The `Rounds` are its host's, which can
+    stands for. A turn that ends any other way leaves the store as it found it, but for a commit that failed
+    otherwise than for want of room, which says that it does not know. The `Rounds` are its host's, which can
     tell of a call that took too many.
-  - `engine`: `Engine`, the one engine that runs over a store's file, called from any thread. A call that may write
-    takes the one writer out of its lock and puts it back once it has ended, so turns come one at a time, and one that
-    panics closes its connection as it unwinds and leaves the lock poisoned, which is how the next call knows. A
-    reading takes a connection no other reading uses and waits for no turn. `Held` is what it keeps between two
-    calls: the instance, whether the last turn panicked, and what stopped it.
+  - `lane` (its own): `Lane`, the one way to a file from any thread. A call that may write takes the one writer out of
+    its lock and puts it back once it has ended, so turns come one at a time, and one that panics closes its
+    connection as it unwinds and leaves the lock poisoned, which is how the next call knows. A reading takes a
+    connection no other reading uses and waits for no turn. `Standing` is what one call leaves for the next: whether
+    the last turn panicked, and what stopped the lane. A turn that stops it closes every connection before it answers,
+    so the next opening reads the file as the first after a death would.
+  - `engine`: `Engine`, the one engine that runs over a store: a lane to its file, the replica, and the instance, which
+    only a turn changes, once it has committed.
+  - `keyed_table`: `KeyedTable`, the entries of a phone that belong to no product, through a lane of their own. An
+    `Entry` is a value under a key, both bytes. An `EntryWrite` puts one, adds one whose key must be free, or deletes.
   - `asked`: `AskedRequest` and `AskedQuery`, the requests and the queries a product makes, without the instance,
     which is the engine's to give.
   - `entropy`: `Entropy`, where the random bytes of its ids come from, and `SystemEntropy`, the system's.
@@ -890,19 +898,26 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     key's entry hold no body. A range of search keys is walked by search key and then by key, over the keys alone,
     and each body the walk stops at is read after it: a photo that is not asked for is not read, not even to be
     sorted. A record written again changes the search keys that changed.
-  - `errors`: `FileFault`, `OpenError`, `TurnError`, and `EngineError` with the `Stop` a stopped engine answers. Of
-    SQLite's own report a fault keeps the code and none of the message, which may quote what it stumbled over.
+  - `errors`: `FileFault`, `OpenError`, `TurnError` and `WriteError` say how a call ended, and `Ending` (its own) which
+    of those ends stop the calls after it. `CallError` is what a caller hears: its file did not open; its call failed so
+    and nothing was written; its commit is unsettled, so that only the file, opened again, tells whether it was
+    written; or an earlier call met the `Stop`. Of SQLite's own report a fault keeps the code and none of the message,
+    which may quote what it stumbled over.
 
-  `sqlite.toml` holds the flags SQLite is compiled with, in one place: the cargo configuration of each workspace that
-  builds the crate includes it, a build without them stops, and a test holds the options SQLite then says it was
-  built with. Its unit tests put random writes of every record the corpus holds into a file and into the proof's
-  `MemoryStore`, and compare random selections of both after each batch; point every page a photo spills into past
-  the file's end, and find its neighbours; search the bytes of the file and of its log for words and a photo that
-  were removed; end a turn on a full disk and in its commit; kill a process at each statement of a turn; and run an
-  engine through a commit that fails, turns that panic, a corrupt store, and two threads that write beside one that
-  reads. Its `corpus` tests hold `SqliteHost`, a host of the
-  proof's runner over a file: every claimed step vector passes through it, and over every device of the three corpora
-  each scope opened and each query answers as over the store in memory, in as many rounds.
+  `sqlite.toml` holds the flags SQLite is compiled with, in one place: the cargo configuration of each workspace
+  that builds the crate includes it, a build without them stops, and a test holds the options SQLite then says it
+  was built with. Its unit tests put random writes of every record the corpus holds into a file and into the
+  proof's `MemoryStore`, and compare random selections of both after each batch; point every page a photo spills
+  into past the file's end, and find its neighbours; search the bytes of the file and of its log for words and a
+  photo that were removed; end a turn on a full disk and in its commit; and kill a process at each statement of a
+  turn and of a write of entries, which `killing` runs. They fail the calls that write the log and its index and
+  sync the log, in processes that `failing` starts with `failing_calls.c` before the system's own calls, and hold
+  what a call was told to what stands after a death. They hold a turn open beside readings, let turns and readings
+  panic, and damage files; run an engine through a commit that fails and a corrupt store; and have two threads
+  write beside one that reads, and two that append entries beside one that takes them. Its `corpus` tests hold
+  `SqliteHost`, a host of the proof's runner over a file: every claimed step vector passes through it, and over
+  every device of the three corpora each scope opened and each query answers as over the store in memory, in as
+  many rounds.
 - **`sync_probe`** (test-only) binds the probe product: its registry, its `ProbeCommand`s, and its
   storage trait `ProbeTables` (`receipts`, `copies`, `branches`, `findings`) in `tables`, which `memory`
   implements for the memory store's `MemoryProductStorage` over `MemoryProbeTables`, the probe's part of the
@@ -1107,7 +1122,7 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
 | `sync_http` | built: `doors`, `actions`, `head`, `exchange`, `allowance`, `answer`, `line`, `connections`, `deadline`, `written`, `routes` (`hello`, `push`, `pull`, `live`), `live` (`handshake`, `socket`, `sockets`), `errors` |
 | `sync_memory` | built: `store`, `tables`, `state`, `gates`, `clock`, `publisher`, `credentials`, `errors` |
 | `sync_replica` | at rest: `store` (`key`, `body`, `selection`, `slice`, `entity`, `batch`), `model` (the records of engine.md §2.5, `intent`, `unread`, `replica_tables`, `device`), `clock`, `errors`. Of the calls: `replica` with `decide`, `read` and `prepare`, `call`, `outcome`; of `instance` `value` and `open`; of `heard` `peer`; of `decisions` `seed_device` and `subscribe`; of `queries` `device`, `view` and `subscriptions`, which `views` answers (`view`, `subscription_set`); `identity` with `mint`; `door`, the byte form of all but `prepare` |
-| `sync_replica_sqlite` | built: the store and its one transaction, `file`, `connections`, `turn`, `port`, `errors`, and the engine over them, `engine`, `asked`, `entropy`. Not yet: a product's function inside the writer's transaction, what changed, and `phone.db` (sync-client.md §12) |
+| `sync_replica_sqlite` | built: a file and the way to it, `file`, `connections`, `lane`, `errors`; the store and its one transaction, `turn`, `port`; the engine over them, `engine`, `asked`, `entropy`; the phone's own entries, `keyed_table`. Not yet: a product's function inside the writer's transaction, and what changed (sync-client.md §12) |
 | `sync_probe` | built: `binding`, `tables`, `memory`, `postgres`, `rules`, `commands`, `projection`, `fields`, `errors` |
 | `sync_conformance` | built: the ledger, the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry`, `identity`, `join`, `digest`, `text`, `machine`, `envelope` and `fracindex` runners, the replica's `MemoryStore` and `MemoryHost`, the door's `ByteStore` and `DoorHost`, the client-step runner's frame, the `admit`, `requests`, `pull`, `push`, `live` and `protocol` runners over either store, the `state` round trip, `budgets.json`, the `differential` run against the reference, and the `latency` scenarios with their load test `latencies` and `criterion` suite |
 

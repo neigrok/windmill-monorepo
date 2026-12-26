@@ -37,4 +37,17 @@ mod tests {
 
         assert_eq!(minted.len(), 400);
     }
+
+    // A byte that stands at zero in a hundred draws is not random.
+    #[test]
+    fn each_byte_of_a_draw_is_random() {
+        let mut met = [0; 64];
+        for _ in 0..100 {
+            for (met, drawn) in met.iter_mut().zip(SystemEntropy.draw(64).unwrap()) {
+                *met |= drawn;
+            }
+        }
+
+        assert!(!met.contains(&0));
+    }
 }

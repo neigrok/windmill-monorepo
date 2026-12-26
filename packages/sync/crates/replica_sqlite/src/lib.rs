@@ -3,7 +3,13 @@ pub mod connections;
 pub mod engine;
 pub mod entropy;
 pub mod errors;
+#[cfg(test)]
+mod failing;
 pub mod file;
+pub mod keyed_table;
+#[cfg(test)]
+mod killing;
+mod lane;
 mod port;
 pub mod turn;
 

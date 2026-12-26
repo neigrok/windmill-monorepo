@@ -8,45 +8,31 @@ use sync_replica::replica::Replica;
 use sync_replica::rounds::Rounds;
 
 use crate::asked::{AskedQuery, AskedRequest};
-use crate::connections::{Reader, Writer};
 use crate::entropy::Entropy;
-use crate::errors::{EngineError, Stop, TurnError};
+use crate::errors::{CallError, FileFault, TurnError};
 use crate::file::StoreFile;
+use crate::lane::Lane;
 
-// The engine of one product's store on a phone, the only one that runs over its file. It is called from any thread: a call that may write waits for the turn before it, a reading waits for none, and in which order the turns come is for whoever calls to say.
+// The engine of one product's store on a phone, the only one that runs over its file, called from any thread.
 pub struct Engine {
     replica: Replica,
-    file: StoreFile,
+    lane: Lane,
     entropy: Box<dyn Entropy>,
-    // The one connection that writes. A turn takes it out and puts it back once it has ended, so one that panics closes it, and the next opens the store again.
-    idle_writer: Mutex<Option<Writer>>,
-    // Those that read, each while no reading uses it.
-    idle_readers: Mutex<Vec<Reader>>,
-    held: Mutex<Held>,
-}
-
-// What an engine holds between two calls. It is locked for a moment and never through a call, and only a turn, which holds the writer, changes the instance.
-struct Held {
-    instance: Instance,
-    // Whether the last turn panicked.
-    panicked: bool,
-    stopped: Option<Stop>,
+    // Locked for a moment and never through a call. Only a turn changes it, and the lane lets one run at a time.
+    instance: Mutex<Instance>,
 }
 
 impl Engine {
-    // More readings may run at once, each on its own connection, and no more connections than these are kept for the next.
-    const IDLE_READERS: usize = 3;
-
     // Opens the store, or makes it where its file holds nothing. The instance is a new one, under an actor of its own.
     pub fn new(
         file: StoreFile,
         replica: Replica,
         entropy: Box<dyn Entropy>,
-    ) -> Result<Self, EngineError> {
-        let writer = file.open_writer().map_err(EngineError::Open)?;
+    ) -> Result<Self, CallError<TurnError>> {
+        let lane = Lane::new(file.into_database()).map_err(CallError::Open)?;
 
         let Some(Minted::Actor(actor)) = entropy.mint(IdKind::Actor) else {
-            return Err(EngineError::Turn(TurnError::LacksIds {
+            return Err(CallError::Failed(TurnError::LacksIds {
                 call: "engineStart",
                 kinds: vec![IdKind::Actor],
             }));
@@ -54,123 +40,54 @@ impl Engine {
 
         Ok(Self {
             replica,
-            file,
+            lane,
             entropy,
-            idle_writer: Mutex::new(Some(writer)),
-            idle_readers: Mutex::new(Vec::new()),
-            held: Mutex::new(Held {
-                instance: Instance::new(actor),
-                panicked: false,
-                stopped: None,
-            }),
+            instance: Mutex::new(Instance::new(actor)),
         })
     }
 
     // One request, decided and written in one turn. The instance it answers is adopted once its writes are in.
-    pub fn decide(&self, asked: AskedRequest) -> Result<Decided, EngineError> {
-        self.write(|writer, instance| {
+    pub fn decide(&self, asked: AskedRequest) -> Result<Decided, CallError<TurnError>> {
+        self.lane.write(|writer| {
+            let instance = self.instance().clone();
             let call = Call::new(asked.request(instance));
             let mut rounds = Rounds::new(call.request().name());
             let turn = writer.turn(&self.replica).map_err(TurnError::File)?;
             let decided = turn.decide(call, &*self.entropy, &mut rounds)?;
 
             if let Some(instance) = decided.instance() {
-                self.held().instance = instance.clone();
+                *self.instance() = instance.clone();
             }
             Ok(decided)
         })
     }
 
-    // One query, over the store as the last turn before it left it. It waits for no turn.
-    pub fn read(&self, asked: AskedQuery) -> Result<Answer, EngineError> {
-        let query = asked.query(self.instance()?);
-
-        // Taken out while it reads, so a reading that panics closes its connection and no other's.
-        let idle = self.idle_readers().pop();
-        let mut reader = match idle {
-            Some(reader) => reader,
-            None => self.file.open_reader().map_err(EngineError::Open)?,
-        };
-        let answered = reader.read(&self.replica, &query);
-
-        let mut idle = self.idle_readers();
-        if idle.len() < Self::IDLE_READERS {
-            idle.push(reader);
-        }
-        drop(idle);
-
-        self.ended(answered)
+    // One query, over the store and the instance as the last turn before it left them. It waits for no turn.
+    pub fn read(&self, asked: AskedQuery) -> Result<Answer, CallError<TurnError>> {
+        let instance = self.instance().clone();
+        let query = asked.query(instance);
+        self.lane.read(|reader| reader.read(&self.replica, &query))
     }
 
-    // Leaves nothing in the store's log of what the turns before removed, which whoever removed what must not stay on the phone asks for (`Writer::empty_log`).
-    pub fn empty_log(&self) -> Result<(), EngineError> {
-        self.write(|writer, _| writer.empty_log().map_err(TurnError::File))
+    // Leaves nothing in the store's log of what the turns before removed, which whoever removed what must not stay on the phone asks for.
+    pub fn empty_log(&self) -> Result<(), CallError<FileFault>> {
+        self.lane.empty_log()
     }
 
-    // One use of the connection that writes: every call that may write passes here, one at a time.
-    fn write<Answer>(
-        &self,
-        work: impl FnOnce(&mut Writer, Instance) -> Result<Answer, TurnError>,
-    ) -> Result<Answer, EngineError> {
-        let mut idle = self.idle_writer.lock().unwrap_or_else(PoisonError::into_inner);
-        let instance = self.instance()?;
-        let mut writer = match idle.take() {
-            Some(writer) => writer,
-            None => self.file.open_writer().map_err(EngineError::Open)?,
-        };
-
-        let answered = work(&mut writer, instance);
-        *idle = Some(writer);
-        self.held().panicked = false;
-
-        self.ended(answered)
-    }
-
-    // The instance a call starts from, or what stopped the engine. A turn that panicked left the writer's lock poisoned, and the first call to come after it counts it.
-    fn instance(&self) -> Result<Instance, EngineError> {
-        let mut held = self.held();
-
-        if self.idle_writer.is_poisoned() {
-            self.idle_writer.clear_poison();
-            if held.panicked {
-                held.stopped.get_or_insert(Stop::Panicked);
-            }
-            held.panicked = true;
-        }
-
-        match &held.stopped {
-            Some(stop) => Err(EngineError::Stopped(stop.clone())),
-            None => Ok(held.instance.clone()),
-        }
-    }
-
-    // What a call answers of how its turn or its reading ended. A store that is corrupt stops the engine.
-    fn ended<Answer>(&self, answered: Result<Answer, TurnError>) -> Result<Answer, EngineError> {
-        if let Err(TurnError::Corrupt(error)) = &answered {
-            self.held().stopped.get_or_insert(Stop::Corrupt(error.clone()));
-        }
-
-        answered.map_err(EngineError::Turn)
-    }
-
-    // Nothing that can fail runs under either lock, so a poisoned one holds what it held.
-    fn held(&self) -> MutexGuard<'_, Held> {
-        self.held.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn idle_readers(&self) -> MutexGuard<'_, Vec<Reader>> {
-        self.idle_readers.lock().unwrap_or_else(PoisonError::into_inner)
+    // Nothing that can fail runs under this lock, so a poisoned one holds what it held.
+    fn instance(&self) -> MutexGuard<'_, Instance> {
+        self.instance.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
     use std::panic::{self, AssertUnwindSafe};
     use std::path::Path;
     use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
-    use std::sync::{Arc, Barrier};
-    use std::thread;
+    use std::sync::{Arc, mpsc};
+    use std::time::Duration;
+    use std::{env, fs, thread};
 
     use rusqlite::Connection;
     use sync_conformance::probe::load_probe_registry;
@@ -193,7 +110,9 @@ mod tests {
 
     use super::*;
     use crate::entropy::SystemEntropy;
-    use crate::errors::FileFault;
+    use crate::errors::Stop;
+    use crate::failing::FailingDisk;
+    use crate::killing::DoomedWrite;
 
     // The bytes 0, 1, 2 and on, from one further at each draw, so every id is known. A gesture's has 36 symbols to choose from, so the 37th is the first again. Where a test says so it has none to give, or panics, as any code a turn runs might.
     #[derive(Default)]
@@ -212,19 +131,6 @@ mod tests {
 
             let first = self.draws.fetch_add(1, Ordering::Relaxed);
             Some((first..=u8::MAX).cycle().take(count).collect())
-        }
-    }
-
-    // Bytes a turn waits for: until the test has met it there, and then until the test lets it go.
-    struct HeldBytes {
-        meeting: Arc<Barrier>,
-    }
-
-    impl Entropy for HeldBytes {
-        fn draw(&self, count: usize) -> Option<Vec<u8>> {
-            self.meeting.wait();
-            self.meeting.wait();
-            SystemEntropy.draw(count)
         }
     }
 
@@ -251,11 +157,12 @@ mod tests {
         Engine::new(file, Replica::new(load_probe_registry().unwrap()), entropy).unwrap()
     }
 
-    // The device an engine's store holds, read past the engine.
-    fn stored(engine: &Engine) -> String {
-        let device = Query::Device(DeviceQuery);
-        let answer = engine.file.open_reader().unwrap().read(&engine.replica, &device);
-        answer.unwrap().canonical().into_string()
+    // The device a store holds, read past its engine.
+    fn stored(path: &Path) -> String {
+        let replica = Replica::new(load_probe_registry().unwrap());
+        let mut reader = StoreFile::new(path).open_reader().unwrap();
+        let device = reader.read(&replica, &Query::Device(DeviceQuery));
+        device.unwrap().canonical().into_string()
     }
 
     fn subscribe() -> AskedRequest {
@@ -289,7 +196,7 @@ mod tests {
         commit(&create, "{}")
     }
 
-    fn answered(decided: Result<Decided, EngineError>) -> String {
+    fn answered(decided: Result<Decided, CallError<TurnError>>) -> String {
         decided.unwrap().answer().map(DecidedAnswer::canonical).unwrap().into_string()
     }
 
@@ -297,12 +204,11 @@ mod tests {
     fn an_instance_is_adopted_once_its_turn_has_committed() {
         let folder = ScratchFolder::new("adopted").unwrap();
         let path = folder.new_store();
-        let engine = engine(
+        let stopped = engine(
             seeded_store(&path),
             Box::new(Arc::new(KnownBytes::default())),
         );
-        let held = || engine.held().instance.canonical().into_string();
-        let before = stored(&engine);
+        let before = stored(&path);
 
         // What the turn deletes leaves a row that owes another, which SQLite asks after at the commit alone: every write is in, and the commit fails.
         let beside = Connection::open(&path).unwrap();
@@ -310,11 +216,17 @@ mod tests {
                      CREATE TABLE owing (owner INTEGER REFERENCES owner (id) DEFERRABLE INITIALLY DEFERRED); \
                      CREATE TRIGGER owes AFTER DELETE ON body BEGIN INSERT INTO owing VALUES (1); END;";
         beside.execute_batch(owing).unwrap();
-        let uncommitted = engine.decide(subscribe()).unwrap_err();
-        let held_after = held();
-        let stored_after = stored(&engine);
+        let uncommitted = stopped.decide(subscribe()).unwrap_err();
+        let held_after = stopped.instance().canonical().into_string();
+        let stored_after = stored(&path);
+        let later = stopped.read(AskedQuery::Subscriptions).unwrap_err();
 
+        // The next engine begins from the file.
         beside.execute_batch("DROP TRIGGER owes").unwrap();
+        let engine = engine(
+            StoreFile::new(&path),
+            Box::new(Arc::new(KnownBytes::default())),
+        );
         engine.decide(subscribe()).unwrap();
         engine.decide(subscribe()).unwrap();
         let subscriptions = engine.read(AskedQuery::Subscriptions).unwrap().canonical();
@@ -324,15 +236,16 @@ mod tests {
         });
         let head = gate.unwrap().canonical();
 
-        let failed = TurnError::File(FileFault::Failed { code: 787 });
-        assert_eq!(uncommitted, EngineError::Turn(failed));
+        let fault = FileFault::Unsettled { code: 787 };
+        assert_eq!(uncommitted, CallError::Unsettled(fault.clone()));
+        assert_eq!(later, CallError::Stopped(Stop::Unsettled(fault)));
         assert_eq!(
             held_after,
             r#"{"actor":"r_0123456789ab","open":{"held":[],"peers":[]},"presence":{"present":true}}"#
         );
         assert_eq!(stored_after, before);
         assert_eq!(
-            held(),
+            engine.instance().canonical().as_str(),
             r#"{"actor":"r_0123456789ab","open":{"held":[{"holders":2,"scope":"tree/b_00000001"}],"peers":[]},"presence":{"present":true}}"#
         );
         assert_eq!(
@@ -346,17 +259,61 @@ mod tests {
                 r#""now":5000,"replica":"rp_00000000000000000000000000000001"}"#
             )
         );
-        assert_ne!(stored(&engine), before);
+        assert_ne!(stored(&path), before);
+    }
+
+    // A turn is stopped as it commits and again before its instance is adopted, and then another as it commits, while a third waits to begin.
+    #[test]
+    fn no_other_turn_begins_between_a_turns_beginning_and_the_adoption_of_its_instance() {
+        let folder = ScratchFolder::new("adopting").unwrap();
+        let engine = engine(
+            seeded_store(&folder.new_store()),
+            Box::new(Arc::new(KnownBytes::default())),
+        );
+        let (commits, committing) = mpsc::channel();
+        let (go, goes_on) = mpsc::channel();
+        let stop_at_commit = move || {
+            commits.send(()).unwrap();
+            goes_on.recv().unwrap();
+            false
+        };
+        let hooked = engine.lane.write::<(), FileFault>(|writer| {
+            writer.connection().commit_hook(Some(stop_at_commit)).unwrap();
+            Ok(())
+        });
+        hooked.unwrap();
+
+        let turn_runs = thread::scope(|scope| {
+            scope.spawn(|| engine.decide(subscribe()).unwrap());
+            committing.recv().unwrap();
+            let instance = engine.instance();
+            go.send(()).unwrap();
+            thread::sleep(Duration::from_millis(50));
+            let turn_runs = engine.lane.runs_a_turn();
+            drop(instance);
+
+            scope.spawn(|| engine.decide(subscribe()).unwrap());
+            committing.recv().unwrap();
+            scope.spawn(|| engine.decide(subscribe()).unwrap());
+            thread::sleep(Duration::from_millis(50));
+            go.send(()).unwrap();
+            go.send(()).unwrap();
+            turn_runs
+        });
+
+        assert!(turn_runs);
+        assert_eq!(
+            engine.instance().canonical().as_str(),
+            r#"{"actor":"r_0123456789ab","open":{"held":[{"holders":3,"scope":"tree/b_00000001"}],"peers":[]},"presence":{"present":true}}"#
+        );
     }
 
     #[test]
     fn a_gesture_is_handed_the_id_it_lacks_and_one_that_takes_none_draws_no_byte() {
         let folder = ScratchFolder::new("minted").unwrap();
+        let path = folder.new_store();
         let bytes = Arc::new(KnownBytes::default());
-        let engine = engine(
-            seeded_store(&folder.new_store()),
-            Box::new(Arc::clone(&bytes)),
-        );
+        let engine = engine(seeded_store(&path), Box::new(Arc::clone(&bytes)));
 
         let minted = answered(engine.decide(create("card0001")));
         let named = commit(
@@ -368,10 +325,10 @@ mod tests {
         let refused = engine.decide(commit(absent, "{}")).unwrap_err();
         let draws = bytes.draws.load(Ordering::Relaxed);
 
-        let before = stored(&engine);
+        let before = stored(&path);
         bytes.empty.store(true, Ordering::Relaxed);
         let unminted = engine.decide(create("card0004")).unwrap_err();
-        let after = stored(&engine);
+        let after = stored(&path);
 
         assert_eq!(
             [minted, named],
@@ -381,7 +338,7 @@ mod tests {
             ]
         );
         let absent = Refusal::Malformed(Malformed::at(MalformedReason::Absent, 0));
-        assert_eq!(refused, EngineError::Turn(TurnError::Refused(absent)));
+        assert_eq!(refused, CallError::Failed(TurnError::Refused(absent)));
         // The engine's own actor and the first gesture's id.
         assert_eq!(draws, 2);
 
@@ -389,7 +346,7 @@ mod tests {
             call: "commit",
             kinds: vec![IdKind::Gesture],
         };
-        assert_eq!(unminted, EngineError::Turn(lacking));
+        assert_eq!(unminted, CallError::Failed(lacking));
         assert_eq!(after, before);
     }
 
@@ -398,19 +355,17 @@ mod tests {
     fn a_record_that_leaves_its_id_to_its_type_takes_one_of_the_engines_bytes() {
         let folder = ScratchFolder::new("drawn").unwrap();
         let bytes = Arc::new(KnownBytes::default());
-        let engine = engine(
-            seeded_store(&folder.new_store()),
-            Box::new(Arc::clone(&bytes)),
-        );
+        let path = folder.new_store();
+        let engine = engine(seeded_store(&path), Box::new(Arc::clone(&bytes)));
         let two_records = r#"[{"op":"create","t":"run"},{"op":"create","t":"board"}]"#;
 
         engine.decide(commit(two_records, "{}")).unwrap();
         let draws = bytes.draws.load(Ordering::Relaxed);
 
-        let before = stored(&engine);
+        let before = stored(&path);
         bytes.empty.store(true, Ordering::Relaxed);
         let unminted = engine.decide(commit(two_records, "{}")).unwrap_err();
-        let after = stored(&engine);
+        let after = stored(&path);
 
         let scope = ScopeRef::new("self/probe").unwrap();
         let view = ViewQuery::new(scope, ViewKind::Drawn, ViewPart::Whole);
@@ -429,7 +384,7 @@ mod tests {
             call: "commit",
             draws: 74,
         };
-        assert_eq!(unminted, EngineError::Turn(lacking));
+        assert_eq!(unminted, CallError::Failed(lacking));
         assert_eq!(after, before);
     }
 
@@ -446,20 +401,17 @@ mod tests {
             bytes.panics.store(false, Ordering::Relaxed);
             assert!(caught.is_err());
         };
-        let opened = || engine.idle_writer.lock().unwrap_or_else(PoisonError::into_inner).is_some();
         let binding = || engine.read(AskedQuery::Binding).map(|answer| answer.canonical());
 
-        // Its transaction is gone with its connection, and the next turn opens another and holds what the instance held.
+        // Its transaction is gone with its connection, and the next turn goes on from what the instance held.
         engine.decide(subscribe()).unwrap();
-        let before = stored(&engine);
+        let before = stored(&path);
         panics("card0001");
-        let closed = !opened();
-        let after = stored(&engine);
+        let after = stored(&path);
         engine.decide(subscribe()).unwrap();
-        assert!(closed && opened());
         assert_eq!(after, before);
         assert_eq!(
-            engine.held().instance.canonical().as_str(),
+            engine.instance().canonical().as_str(),
             r#"{"actor":"r_0123456789ab","open":{"held":[{"holders":2,"scope":"tree/b_00000001"}],"peers":[]},"presence":{"present":true}}"#
         );
 
@@ -467,11 +419,10 @@ mod tests {
         panics("card0001");
         assert!(binding().is_ok());
         panics("card0001");
-        let after = stored(&engine);
-        let stopped = EngineError::Stopped(Stop::Panicked);
+        let after = stored(&path);
+        let stopped = CallError::Stopped(Stop::Panicked);
         assert_eq!(binding().unwrap_err(), stopped);
         assert_eq!(engine.decide(create("card0001")).unwrap_err(), stopped);
-        assert_eq!(engine.empty_log().unwrap_err(), stopped);
         assert_eq!(after, before);
 
         // Nothing is wrong with the store: the next engine over it goes on.
@@ -492,55 +443,21 @@ mod tests {
 
         let by_a_turn = corrupt();
         let met = by_a_turn.decide(subscribe()).unwrap_err();
-        let EngineError::Turn(TurnError::Corrupt(error)) = met else {
+        let CallError::Failed(TurnError::Corrupt(error)) = met else {
             panic!("the turn ended otherwise: {met}");
         };
-        let stopped = EngineError::Stopped(Stop::Corrupt(error.clone()));
+        let stopped = CallError::Stopped(Stop::Corrupt(error.clone()));
         assert_eq!(by_a_turn.read(AskedQuery::Binding).unwrap_err(), stopped);
         assert_eq!(by_a_turn.decide(subscribe()).unwrap_err(), stopped);
         assert_eq!(
             stopped.to_string(),
-            "the engine has stopped: its store is corrupt: a ReplicaMeta body is not JSON at byte 0"
+            "no call is taken any more: the store is corrupt: a ReplicaMeta body is not JSON at byte 0"
         );
 
         let by_a_reading = corrupt();
         let met = by_a_reading.read(AskedQuery::Binding).unwrap_err();
-        assert_eq!(met, EngineError::Turn(TurnError::Corrupt(error)));
+        assert_eq!(met, CallError::Failed(TurnError::Corrupt(error)));
         assert_eq!(by_a_reading.decide(subscribe()).unwrap_err(), stopped);
-        assert_eq!(by_a_reading.empty_log().unwrap_err(), stopped);
-    }
-
-    #[test]
-    fn while_a_turn_runs_no_other_begins_and_readings_wait_for_none() {
-        let folder = ScratchFolder::new("readings").unwrap();
-        let mut engine = engine(seeded_store(&folder.new_store()), Box::new(SystemEntropy));
-        let meeting = Arc::new(Barrier::new(2));
-        engine.entropy = Box::new(HeldBytes {
-            meeting: Arc::clone(&meeting),
-        });
-
-        thread::scope(|scope| {
-            let turn = scope.spawn(|| engine.decide(create("card0001")));
-            meeting.wait();
-            let writer_is_held = engine.idle_writer.try_lock().is_err();
-            for _ in 0..5 {
-                engine.read(AskedQuery::Binding).unwrap();
-            }
-            meeting.wait();
-            turn.join().unwrap().unwrap();
-
-            assert!(writer_is_held);
-        });
-        let kept_of_one_at_a_time = engine.idle_readers().len();
-
-        let as_after_many_at_once = [(); 5].map(|()| engine.file.open_reader().unwrap());
-        engine.idle_readers().extend(as_after_many_at_once);
-        for _ in 0..5 {
-            engine.read(AskedQuery::Binding).unwrap();
-        }
-
-        assert_eq!(kept_of_one_at_a_time, 1);
-        assert_eq!(engine.idle_readers().len(), 3);
     }
 
     // Each gesture creates two runs, whose type has no cap, and opens the tree once more, from two threads at a time, while a third reads.
@@ -583,7 +500,7 @@ mod tests {
 
         assert!(met.is_sorted() && met.iter().all(|runs| runs % 2 == 0));
         assert_eq!(met.last(), Some(&160));
-        let instance = engine.held().instance.clone();
+        let instance = engine.instance().clone();
         let open = r#"{"held":[{"holders":80,"scope":"tree/b_00000001"}],"peers":[]}"#;
         assert_eq!(
             instance.canonical().as_str(),
@@ -598,5 +515,62 @@ mod tests {
             fs::metadata(path.with_extension("db-wal")).unwrap().len(),
             0
         );
+    }
+
+    #[test]
+    #[ignore = "its disk fails and it waits to be killed: the test below runs it, in processes of its own"]
+    fn a_gesture_whose_commit_fails_and_that_waits_to_be_killed() {
+        let doomed = DoomedWrite::new();
+        let disk = FailingDisk::new(doomed.store());
+        let engine = engine(StoreFile::new(doomed.store()), Box::new(SystemEntropy));
+        engine.decide(create("card0001")).unwrap();
+
+        match env::var("SYNC_ROOM") {
+            Ok(room) => disk.end_log_at(disk.log_size() + room.parse::<u64>().unwrap()),
+            Err(_) => disk.fail_syncs(),
+        }
+        let met = engine.decide(create("card0002")).unwrap_err();
+        println!("\nmet: {met}");
+        match engine.read(AskedQuery::Binding) {
+            Ok(_) => println!("later: answered"),
+            Err(error) => println!("later: {error}"),
+        }
+        DoomedWrite::wait();
+    }
+
+    #[test]
+    fn after_a_death_a_gesture_that_found_no_room_is_gone_and_one_that_was_not_synced_stands() {
+        let folder = ScratchFolder::new("died").unwrap();
+        let waiting = "engine::tests::a_gesture_whose_commit_fails_and_that_waits_to_be_killed";
+        let died = |room: Option<&str>| {
+            let path = folder.new_store();
+            seeded_store(&path);
+            let mut gesture = FailingDisk::command(waiting, &folder);
+            gesture.env("SYNC_KILLED_STORE", &path).env("SYNC_KILLED_AT", "0");
+            gesture.envs(room.map(|room| ("SYNC_ROOM", room)));
+            let said = DoomedWrite::kill(&mut gesture);
+            FailingDisk::new(&path).mend();
+
+            let next = engine(StoreFile::new(&path), Box::new(SystemEntropy));
+            next.decide(create("card0003")).unwrap();
+            let stored = stored(&path);
+            let cards = ["card0001", "card0002", "card0003"];
+            let stand = cards.into_iter().filter(|card| stored.contains(card));
+            (
+                said[said.len() - 2..].join("\n"),
+                stand.collect::<Vec<&str>>().join(" "),
+            )
+        };
+
+        let no_room = "met: the file has no room (SQLite's 13)\nlater: answered";
+        assert_eq!(
+            died(Some("5000")),
+            (no_room.into(), "card0001 card0003".into())
+        );
+
+        let unsettled = "it is not known whether this was written: the commit failed (SQLite's 1034), \
+                         and the file has to be opened again and asked";
+        let unsettled = format!("met: {unsettled}\nlater: no call is taken any more: {unsettled}");
+        assert_eq!(died(None), (unsettled, "card0001 card0002 card0003".into()));
     }
 }

@@ -8,6 +8,7 @@ use sync_replica::store::key::{Key, SearchKey};
 use sync_replica::store::selection::{Direction, KeySet, Selection};
 use sync_replica::store::slice::{Answered, Met};
 
+use crate::connections::Writer;
 use crate::errors::FileFault;
 
 // The store port over one transaction of a file: bodies by the bytes of their keys, each with its search keys beside it, and nothing of what a key means.
@@ -111,7 +112,7 @@ impl<'t> StorePort<'t> {
     }
 
     pub fn commit(self) -> Result<(), FileFault> {
-        self.transaction.commit().map_err(FileFault::new)
+        Writer::commit(self.transaction)
     }
 
     // A body under its key, whether one stood there or not, and beside it the search keys this record has and no other's: of those it had, one it keeps is not written again.
@@ -307,7 +308,7 @@ mod tests {
                     })
                     .collect();
                 in_memory.apply(&writes);
-                let port = writer.port().unwrap();
+                let port = StorePort::new(writer.transaction().unwrap());
                 port.apply(&writes).unwrap();
                 port.commit().unwrap();
 
@@ -328,7 +329,7 @@ mod tests {
                     });
                 }
 
-                let port = writer.port().unwrap();
+                let port = StorePort::new(writer.transaction().unwrap());
                 for selection in selections {
                     let answered = port.load(&selection).unwrap();
                     assert_eq!(
@@ -376,7 +377,7 @@ mod tests {
         let after = [card(4, "Fourth card", "a1"), card(5, "Fifth card", "a2")];
         let records = [&before[0], &before[1], &photo, &after[0], &after[1]];
         let mut writer = StoreFile::new(&path).open_writer().unwrap();
-        let port = writer.port().unwrap();
+        let port = StorePort::new(writer.transaction().unwrap());
         port.apply(&records.map(|record| StoreWrite::Put(record.clone()))).unwrap();
         port.commit().unwrap();
         drop(writer);
@@ -396,7 +397,7 @@ mod tests {
         fs::write(&path, bytes).unwrap();
 
         let mut writer = StoreFile::new(&path).open_writer().unwrap();
-        let port = writer.port().unwrap();
+        let port = StorePort::new(writer.transaction().unwrap());
         let found = |key_set: KeySet, limit: usize, direction: Direction| {
             let answered = port.load(&Selection::first(key_set, limit, direction));
             let titles = answered.map(|answered| {
@@ -424,7 +425,7 @@ mod tests {
 
         let first_two = Ok(vec!["First card".to_string(), "Second card".to_string()]);
         let last_two = Ok(vec!["Fifth card".to_string(), "Fourth card".to_string()]);
-        let read = Err("the store's file is damaged (SQLite's 11)".to_string());
+        let read = Err("the file is damaged (SQLite's 11)".to_string());
         assert_eq!(found(named(&before), 5, Direction::Ascending), first_two);
         assert_eq!(found(by_key(), 2, Direction::Ascending), first_two);
         assert_eq!(found(by_key(), 2, Direction::Descending), last_two);

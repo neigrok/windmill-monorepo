@@ -1,4 +1,4 @@
-use rusqlite::{Connection, TransactionBehavior, ffi};
+use rusqlite::{Connection, Transaction, TransactionBehavior, ffi};
 use sync_replica::call::Query;
 use sync_replica::outcome::Answer;
 use sync_replica::replica::Replica;
@@ -7,7 +7,7 @@ use crate::errors::{FileFault, TurnError};
 use crate::port::StorePort;
 use crate::turn::Turn;
 
-// The one connection that writes a store.
+// The one connection that writes a file.
 pub struct Writer {
     connection: Connection,
 }
@@ -17,20 +17,24 @@ impl Writer {
         Self { connection }
     }
 
-    // A turn that may decide.
+    // A turn that may decide, over a store.
     pub fn turn<'t>(&'t mut self, replica: &'t Replica) -> Result<Turn<'t>, FileFault> {
-        let port = self.port()?;
-        Ok(Turn::new(replica, port))
+        let transaction = self.transaction()?;
+        Ok(Turn::new(replica, StorePort::new(transaction)))
     }
 
-    // A transaction that takes the store's one write as it begins, so nothing it reads is changed by another before it commits.
-    pub(crate) fn port(&mut self) -> Result<StorePort<'_>, FileFault> {
+    // A transaction that takes the file's one write as it begins, so nothing it reads is changed by another before it commits.
+    pub(crate) fn transaction(&mut self) -> Result<Transaction<'_>, FileFault> {
         let immediate = TransactionBehavior::Immediate;
-        let transaction = self.connection.transaction_with_behavior(immediate);
-        transaction.map(StorePort::new).map_err(FileFault::new)
+        self.connection.transaction_with_behavior(immediate).map_err(FileFault::new)
     }
 
-    // Moves the log into the store's file and leaves the log empty. Until then the log holds what earlier turns wrote, so a host asks for this once a turn has removed what must not stay on the device. It waits for each reader's turn to end, and is `Busy` where one outlasts the wait.
+    // Commits a transaction: the one place a turn's writes come to stand, and its failure the one that may not know whether they do.
+    pub(crate) fn commit(transaction: Transaction<'_>) -> Result<(), FileFault> {
+        transaction.commit().map_err(FileFault::at_commit)
+    }
+
+    // Moves the log into the file and leaves the log empty. Until then the log holds what earlier turns wrote, so a host asks for this once a turn has removed what must not stay on the device. It waits for each reader's turn to end, and is `Busy` where one outlasts the wait.
     pub fn empty_log(&mut self) -> Result<(), FileFault> {
         let moved = "PRAGMA wal_checkpoint(TRUNCATE)";
         let blocked = self.connection.query_row(moved, [], |row| row.get(0));
@@ -55,25 +59,32 @@ impl Reader {
         Self { connection }
     }
 
-    // One query over one state of the store, whatever is written meanwhile.
+    // One query over one state of a store, whatever is written meanwhile.
     pub fn read(&mut self, replica: &Replica, query: &Query) -> Result<Answer, TurnError> {
-        let transaction = self.connection.transaction();
-        let port = transaction.map(StorePort::new).map_err(FileFault::new);
+        let transaction = self.transaction().map_err(TurnError::File)?;
+        Turn::new(replica, StorePort::new(transaction)).read(query)
+    }
 
-        Turn::new(replica, port.map_err(TurnError::File)?).read(query)
+    // A transaction that holds the state of the file as its first statement finds it.
+    pub(crate) fn transaction(&mut self) -> Result<Transaction<'_>, FileFault> {
+        self.connection.transaction().map_err(FileFault::new)
+    }
+}
+
+// A test may watch a connection from the module of whoever holds it.
+#[cfg(test)]
+impl Writer {
+    pub(crate) fn connection(&mut self) -> &mut Connection {
+        &mut self.connection
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::io::{self, BufRead, BufReader};
+    use std::fs;
     use std::path::Path;
-    use std::process::{self, Command, Stdio};
-    use std::sync::mpsc;
     use std::time::Duration;
-    use std::{env, fs};
 
-    use rusqlite::trace::{TraceEvent, TraceEventCodes};
     use sync_conformance::probe::load_probe_registry;
     use sync_conformance::scratch_folder::ScratchFolder;
     use sync_core::id::ReplicaId;
@@ -99,6 +110,7 @@ mod tests {
     use super::*;
     use crate::entropy::{Entropy, SystemEntropy};
     use crate::file::StoreFile;
+    use crate::killing::{DoomedWrite, KilledWrites};
 
     // A seed of a device that holds one draft.
     fn seed(replica: &Replica, draft: &str) -> Call {
@@ -182,7 +194,7 @@ mod tests {
         assert_eq!(full, Err(TurnError::File(FileFault::Full { code: 13 })));
         assert_eq!(
             uncommitted,
-            Err(TurnError::File(FileFault::Failed { code: 531 }))
+            Err(TurnError::File(FileFault::Unsettled { code: 531 }))
         );
         assert_eq!([&after_full, &after_uncommitted], [&empty, &empty]);
         assert_eq!((decided.writes().len(), rounds.count()), (5, 1));
@@ -206,7 +218,7 @@ mod tests {
         let turn = writer.turn(&replica).unwrap();
         let second_turn = second_writer.turn(&replica).err();
 
-        let reading = StorePort::new(reader.connection.transaction().unwrap());
+        let reading = StorePort::new(reader.transaction().unwrap());
         let reading = Turn::new(&replica, reading);
         let before = reading.read(&device).unwrap().canonical();
         turn.decide(first_draft, &SystemEntropy, &mut Rounds::new("seedDevice")).unwrap();
@@ -231,7 +243,7 @@ mod tests {
         let path = folder.new_store();
         let mut writer = StoreFile::new(&path).open_writer().unwrap();
         let mut apply = |writes: &[StoreWrite]| {
-            let port = writer.port().unwrap();
+            let port = StorePort::new(writer.transaction().unwrap());
             port.apply(writes).unwrap();
             port.commit().unwrap();
         };
@@ -281,7 +293,7 @@ mod tests {
         let mut put = |value: String| {
             let value = Json::String(value.into());
             let row = DeviceRow::new(handle.clone(), "probe", "draft", value);
-            let port = writer.port().unwrap();
+            let port = StorePort::new(writer.transaction().unwrap());
             port.apply(&[StoreWrite::Put(row.stored().remove(0))]).unwrap();
             port.commit().unwrap();
         };
@@ -337,25 +349,11 @@ mod tests {
     #[test]
     #[ignore = "it stops in the middle of a turn until it is killed: the test below runs it, in processes of its own"]
     fn a_turn_that_waits_to_be_killed() {
-        let path = env::var("SYNC_KILLED_STORE").unwrap();
-        let killed_at: usize = env::var("SYNC_KILLED_AT").unwrap().parse().unwrap();
-        // Where the test that kills it is gone itself, its end of the pipe closes and nothing is left waiting.
-        let wait = || {
-            println!("waits to be killed");
-            io::stdin().read_line(&mut String::new()).unwrap();
-            process::exit(1);
-        };
-
+        let doomed = DoomedWrite::new();
         let replica = Replica::new(load_probe_registry().unwrap());
-        let mut writer = StoreFile::new(Path::new(&path)).open_writer().unwrap();
-        let mut statements = 0;
-        let count = move |_: TraceEvent<'_>| {
-            statements += 1;
-            if statements == killed_at {
-                wait();
-            }
-        };
-        writer.connection.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(count)).unwrap();
+        let mut writer = StoreFile::new(doomed.store()).open_writer().unwrap();
+
+        doomed.count(&mut writer.connection);
         let turn = writer.turn(&replica).unwrap();
         turn.decide(
             photo_gesture(&replica),
@@ -363,7 +361,7 @@ mod tests {
             &mut Rounds::new("commit"),
         )
         .unwrap();
-        wait();
+        DoomedWrite::wait();
     }
 
     // Killed as each statement of the turn is about to run, the commit the last of them, and once more after it.
@@ -403,13 +401,7 @@ mod tests {
         let whole = folder.new_store();
         fs::copy(&seeded, &whole).unwrap();
         let mut writer = StoreFile::new(&whole).open_writer().unwrap();
-        let (counted, statements) = mpsc::channel();
-        let count = move |event: TraceEvent<'_>| {
-            if let TraceEvent::Stmt(_, statement) = event {
-                counted.send(statement.to_string()).unwrap();
-            }
-        };
-        writer.connection.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(count)).unwrap();
+        let statements = KilledWrites::watch_statements(&mut writer.connection);
         let turn = writer.turn(&replica).unwrap();
         turn.decide(
             photo_gesture(&replica),
@@ -418,41 +410,24 @@ mod tests {
         )
         .unwrap();
         drop(writer);
-        let statements: Vec<String> = statements.iter().collect();
         let after = bodies(&whole);
 
-        let mut killed = Vec::new();
-        let mut stood = Vec::new();
-        for killed_at in 1..=statements.len() + 1 {
-            let store = folder.new_store();
-            fs::copy(&seeded, &store).unwrap();
-            let waiting = "connections::tests::a_turn_that_waits_to_be_killed";
-            let mut turn = Command::new(env::current_exe().unwrap())
-                .args(["--exact", waiting, "--ignored", "--nocapture"])
-                .env("SYNC_KILLED_STORE", &store)
-                .env("SYNC_KILLED_AT", killed_at.to_string())
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .spawn()
-                .unwrap();
-            let mut said = BufReader::new(turn.stdout.take().unwrap()).lines();
-            assert!(said.any(|line| line.unwrap().ends_with("waits to be killed")));
-            turn.kill().unwrap();
-            turn.wait().unwrap();
+        let waiting = "connections::tests::a_turn_that_waits_to_be_killed";
+        let killed = KilledWrites::new(statements, waiting, &seeded, &folder);
+        let stood = killed.stores().iter().map(|(store, _)| {
+            let stands = bodies(store);
+            (stands == before, stands == after)
+        });
+        let stood: Vec<(bool, bool)> = stood.collect();
 
-            let log = fs::metadata(store.with_extension("db-wal")).unwrap().len();
-            let stands = bodies(&store);
-            stood.push((stands == before, stands == after));
-            killed.push((store, log));
-        }
-
-        let mut expected = vec![(true, false); statements.len()];
+        let turn_length = killed.statements().len();
+        let mut expected = vec![(true, false); turn_length];
         expected.push((false, true));
         assert_eq!(stood, expected);
 
         // The turn killed at its commit had left most of the photo in the log, and none of that is the store's. The next process writes the same gesture whole.
-        let (killed_at_commit, log) = &killed[statements.len() - 1];
-        assert_eq!(statements.last().unwrap(), "COMMIT");
+        let (killed_at_commit, log) = &killed.stores()[turn_length - 1];
+        assert_eq!(killed.statements().last().unwrap(), "COMMIT");
         assert!(*log > 4_000_000);
         let mut writer = StoreFile::new(killed_at_commit).open_writer().unwrap();
         let turn = writer.turn(&replica).unwrap();
