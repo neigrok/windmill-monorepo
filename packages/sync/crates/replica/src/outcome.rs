@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use sync_core::id::{AccountId, ReplicaId, ScopeRef};
+use sync_core::id::{AccountId, GestureId, ReplicaId, ScopeRef};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, ObjectBuilder};
 use sync_core::stamp::Stamp;
@@ -344,24 +344,40 @@ impl EngineStarted {
 // What a commit answers: the receipt of a gesture it wrote, or the law's local refusal, which is a result and no failure.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CommitAnswer {
-    // The entries the gesture was enqueued as, in order, none where it wrote nothing, and its stamp.
+    // The entries the gesture was enqueued as, in order, none where it wrote nothing, the gestures it retired and those it superseded, each list in the order they were committed, and its stamp.
     Committed {
         local_ids: Vec<LocalId>,
+        retired: Vec<GestureId>,
+        superseded: Vec<GestureId>,
         stamp: Stamp,
     },
     Refused(LocalRefusal),
 }
 
 impl CommitAnswer {
-    // The corpus's form of a commit's answer. `retired` names the held gestures a commit ended, which no commit ends yet.
+    // The corpus's form of a commit's answer. `retired` is always there, and `superseded` only where the gesture superseded any.
     pub fn canonical(&self) -> Canonical {
         let answer = match self {
-            Self::Committed { local_ids, stamp } => {
+            Self::Committed {
+                local_ids,
+                retired,
+                superseded,
+                stamp,
+            } => {
                 let local_ids = local_ids.iter().map(|id| Json::String(id.text().into()));
-                ObjectBuilder::new()
+                let gestures = |gestures: &[GestureId]| {
+                    let ids = gestures.iter().map(|gesture| Json::String(gesture.as_str().into()));
+                    Json::Array(ids.collect())
+                };
+                let answer = ObjectBuilder::new()
                     .json("localIds", Json::Array(local_ids.collect()))
-                    .json("retired", Json::Array(Box::new([])))
-                    .json("stamp", stamp.to_json())
+                    .json("retired", gestures(retired))
+                    .json("stamp", stamp.to_json());
+
+                match superseded.is_empty() {
+                    true => answer,
+                    false => answer.json("superseded", gestures(superseded)),
+                }
             }
             Self::Refused(refusal) => {
                 let refused = ObjectBuilder::new().str("refused", refusal.code());

@@ -8,6 +8,7 @@ use crate::instance::open::{Open, OpenScope};
 use crate::model::intent::ScopedPrediction;
 use crate::model::replica_meta::{ReplicaMeta, ReplicaState, Replicas};
 use crate::model::scope_records::KnownScope;
+use crate::queue::ending::Ending;
 use crate::queue::value::Queue;
 use crate::store::entity::Entity;
 use crate::store::key::Table;
@@ -127,7 +128,7 @@ impl SubscriptionSet {
         // The queue is read once, and of a bound replica whole. Only a bound replica follows governing records, so what is queued for them is in that one range and is asked for by no other.
         let whole_queue = bound.then(|| KeySet::replica(Table::OutboxEntry, handle));
         let queued: Vec<KeySet> = whole_queue.into_iter().collect();
-        let queue = Queue::read(reader, registry, &queued)?;
+        let queue = Queue::read(reader, registry, &queued, &Ending::none())?;
         let known = reader.select(&Selection::new(KeySet::replica(Table::KnownScope, handle)));
 
         let (Some(source), Some(known), Some(queue)) = (source, known, queue) else {

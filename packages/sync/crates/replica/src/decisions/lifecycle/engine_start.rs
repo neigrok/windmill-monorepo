@@ -14,6 +14,7 @@ use crate::model::device_meta::{BackupCopy, DeviceMeta, ForkGuard};
 use crate::model::outbox_entry::EntryState;
 use crate::model::replica_meta::{ReplicaMeta, Replicas};
 use crate::outcome::{Decided, DecidedAnswer, EngineStarted, Event, Next, StoreChange};
+use crate::queue::ending::Ending;
 use crate::queue::value::Queue;
 use crate::store::batch::Batch;
 use crate::store::entity::Entity;
@@ -137,8 +138,8 @@ impl EngineStart {
             .filter(|_| forked)
             .map(|handle| KeySet::standing(handle, EntryState::Sent.name()))
             .collect();
-        let held = Queue::read(reader, registry, &held)?;
-        let sent = Queue::read(reader, registry, &sent)?;
+        let held = Queue::read(reader, registry, &held, &Ending::none())?;
+        let sent = Queue::read(reader, registry, &sent, &Ending::none())?;
         let (Some(held), Some(sent)) = (held, sent) else {
             return Err(Stopped::Lacking);
         };

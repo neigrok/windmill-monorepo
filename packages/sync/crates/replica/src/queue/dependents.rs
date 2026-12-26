@@ -12,6 +12,13 @@ use crate::model::references::{RecordName, Reference};
 use crate::store::key::{Handle, SearchKey, Table};
 use crate::store::selection::KeySet;
 
+// What becomes of the entries a silent fold starts from. Taken back, as an undo and a retire take them, each later entry loses its dependent part. Replaced, as a supersede replaces them, it loses with that part its guards on the records they and their dependents created: the replacement is numbered after that entry, so no stamp of such a record can stand when the entry arrives.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fold {
+    TakenBack,
+    Replaced,
+}
+
 // What later entries of a replica's queue are held to once entries of it go, as the law's dependents have it: each record those created, each scope such a record governs, and each life they wrote. Each stands as the search key an entry that touches it is found by, so what is asked of the queue and what an entry is judged by are one value.
 #[derive(Clone, Debug)]
 pub struct Dependents {
@@ -86,8 +93,8 @@ impl Dependents {
         }
     }
 
-    // The part of an entry these reach as they stand. A delta is reached where its scope is governed by a record that goes, where it writes or refers to such a record, or where it carries a life one wrote. A command is reached where its scope is governed, where it refers to such a record, or where what it predicted is reached.
-    pub fn reached(&self, entry: &OutboxEntry) -> EntryPart {
+    // The part of an entry these reach as they stand. A delta is reached where its scope is governed by a record that goes, where it writes or refers to such a record, or where it carries a life one wrote. A command is reached where its scope is governed, where it refers to such a record, or where what it predicted is reached. A guard is reached only where what goes is replaced, and there where it guards a record that goes.
+    pub fn reached(&self, entry: &OutboxEntry, fold: Fold) -> EntryPart {
         let found_by = |scope: &ScopeRef, name: &RecordName| {
             SearchKey::touched(&self.handle, name.type_name(), name.id(), scope)
         };
@@ -127,16 +134,23 @@ impl Dependents {
             .cmd()
             .is_some_and(|cmd| governed(scope) || names(cmd.touched()) || scoped || predicted);
 
-        EntryPart::new(deltas, cmd)
+        let guarded = entry.intent().guards().iter().enumerate();
+        let guards = guarded.filter(|(_, guard)| match fold {
+            Fold::TakenBack => false,
+            Fold::Replaced => self.created.contains(&found_by(scope, guard.name())),
+        });
+        let guards: BTreeSet<usize> = guards.map(|(place, _)| place).collect();
+
+        EntryPart::new(deltas, cmd, guards)
     }
 
     // The part of a later entry that depends on what goes. The rest of the entry may depend on that part in turn, where it refers to a record the part creates or carries a life it wrote, so the part grows until it stands.
-    pub fn part(&self, registry: &Registry, entry: &OutboxEntry) -> EntryPart {
+    pub fn part(&self, registry: &Registry, entry: &OutboxEntry, fold: Fold) -> EntryPart {
         let mut within = self.clone();
         let mut part = EntryPart::default();
 
         loop {
-            let grown = within.reached(entry);
+            let grown = within.reached(entry, fold);
             if grown == part {
                 return part;
             }

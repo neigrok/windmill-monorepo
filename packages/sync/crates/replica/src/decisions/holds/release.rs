@@ -5,6 +5,7 @@ use crate::errors::{FrameFault, Stopped};
 use crate::model::outbox_entry::{EntryState, LocalId, OutboxEntry};
 use crate::model::replica_meta::Replicas;
 use crate::outcome::{Decided, DecidedAnswer, StoreChange};
+use crate::queue::ending::Ending;
 use crate::queue::value::Queue;
 use crate::store::batch::Batch;
 use crate::store::selection::KeySet;
@@ -50,7 +51,8 @@ impl Release {
         };
 
         let keys = OutboxEntry::keys(active.handle(), &self.local_id);
-        let Some(queue) = Queue::read(reader, registry, &[KeySet::keys(keys.into())])? else {
+        let named = [KeySet::keys(keys.into())];
+        let Some(queue) = Queue::read(reader, registry, &named, &Ending::none())? else {
             return Err(Stopped::Lacking);
         };
         let held = queue.entries().first().filter(|entry| entry.state() == EntryState::Held);

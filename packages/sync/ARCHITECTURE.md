@@ -708,7 +708,11 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     each once, with what its scope decides for it, the ids its creates left to a label or a mint (`TakenIds`), the
     places its anchors name (`ListDrop`) and the count of each capped type (`StoredCount`); the diff against what
     is drawn (`Diff`); the refusals in the law's order; one stamp; and the entries, the device rows and, for a
-    gesture too large, the notice, in one batch. A label asks for the rows, the spent ids and the queued writings
+    gesture too large, the notice, in one batch. What the gesture retires and supersedes (engine.md §7.1 step 4)
+    is planned before any of those readings, as `EndedGestures` and the `Ending` that starts from them, read
+    level by level until the plan names nothing unread; every reading after it is through that ending, and what
+    ended leaves the queue with the batch, the slots it held settled (`EndedSlots`). The record that governs the
+    gesture's tree alone is read with the queue as it stands: the scope is judged before anything ends. A label asks for the rows, the spent ids and the queued writings
     that begin as every id it derives does, each beginning once however many labels share it. `holds` holds the
     four requests of a hold (engine.md §7.3), a file each. `release` ends the hold of one entry of the active
     replica and answers whether it found it held. `release_all` and `release_due` end holds in every replica of
@@ -716,8 +720,7 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     (`OutboxEntry::released`), with its deadline. `undo` takes a gesture of the active replica back while every
     entry of it is held: it plans an `Ending` over the gesture's entries and reads the queue again by what the
     ending names until it names nothing unread, puts back each device row its act journaled that still reads as
-    the act left it, settles the slot of each inverse request an ended entry was, and, where a request settled,
-    reads the `Journal` whole and deletes what it keeps no longer. `lifecycle` holds the requests of a replica's
+    the act left it, and settles the slot of each inverse request an ended entry was (`EndedSlots`). `lifecycle` holds the requests of a replica's
     life, a file for each. `engine_start` holds `EngineStart`, the engine's first call in a process, which takes
     no instance and no clock: the host's copy of the fork guard (`BackupCopy`), whether anybody is present, and of
     what its host minted one actor, one guard and the replica ids it gives out. It reads the store's record and
@@ -768,11 +771,16 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
   - `queue`: a replica's queue as a value. `value` holds `Queue`, the entries one decision or one reading loaded,
     in commit order: a view folds from it and not from the slice. `dependents` holds `Dependents`, what later
     entries are held to once entries go (engine.md §7.3): each record those created, each scope such a record
-    governs and each life they wrote, as the search keys an entry that touches one is found by. `ending` holds
-    `Ending`, what a decision ends of the queue, planned before anything is written and handed to every reading
-    after it: the entries it ends itself, the silent fold of what depends on them, what is left changed, the
-    records no longer drawn as they were and the inverse requests a slot of which ended. An entry is ended by
-    itself, as the intent machine allows the event from its state (`OutboxEntry::ended`, an `EndedEntry`).
+    governs and each life they wrote, as the search keys an entry that touches one is found by. Its `Fold` says
+    how: as what was taken back, or as what is replaced, where a later entry also loses its guards on records
+    that went. `ending` holds `Ending`, what a decision ends of the queue, planned before anything is written and
+    handed to every reading of the queue, `Queue::read` among them, which takes the ending of nothing where a
+    decision ends none: the entries it ends itself, the silent fold of what depends on them, what is left
+    changed, the records no longer drawn as they were and the inverse requests a slot of which ended. An entry is
+    ended by itself, as the intent machine allows the event from its state (`OutboxEntry::ended`, an
+    `EndedEntry`). `ended_gestures` holds `EndedGestures`, the gestures a commit ends itself: those its retire
+    ends, each read whole before it is judged, and those its supersede names, each held to
+    `OutboxEntry::is_unsent`.
   - `gestures`: a gesture before it is entries. `gesture` holds `Gesture`, the changes of one scope with its
     guards, device rows and options, first of `SaidChange`s as its request said them, read by the registry alone,
     then of `Change`s once its commit chose each id and place. `ids` holds `TakenIds`, the ids a create may not
@@ -781,7 +789,9 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
   - `journal`: `value` holds `Journal`, a replica's Undo records as one decision loaded them whole, the acts, the
     inverse requests and the cancellations, and what of them it keeps no longer once a request settled. It is
     what a product's stack still holds, so it is small, and it is read by a decision that settles a request and
-    by no other.
+    by no other. `ended_slots` holds `EndedSlots`, the slots of inverse requests that entries a decision ended
+    were: each settles with its outcome, a request whose last slot settled closes, and only then is the journal
+    read whole and what it keeps no longer deleted. An `undo` and a commit that ends entries write the same.
   - `identity` holds the ids a host has minted for it, a closed list in `IdKind`: a replica id, an actor, a fork
     guard and a gesture id. `IdKind::mint` makes one from random bytes and answers it as `Minted`, of its own
     type, an actor as the instance's `EngineActor`. A symbol takes a byte by rejection, so each is as likely as another and a byte below its alphabet's
@@ -963,8 +973,8 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
   `changes`, what its decisions moved, in order. `MemoryHost` reads a call through `Request::decode` or `Query::decode` and hands it the instance
   as a value; `DoorHost` sends its name and arguments as frame 0 and the instance as the frame the door last
   answered. `StepHosts` opens a host for each vector, which `Replica` and `Door` implement, and `StepRunner`
-  seeds each vector's device and runs the steps that commit a gesture, open a scope, end a hold and take a held
-  gesture back; a vector with another step waits by name in `waiting_steps.json`. It holds every step to its
+  seeds each vector's device and runs the steps that commit a gesture, open a scope, end a hold, take a held
+  gesture back and read a view; a vector with another step waits by name in `waiting_steps.json`. It holds every step to its
   change: `shown`'s `Shown` is what the active replica shows whoever observes it, read through the queries before
   and after the step, and a record, a device row, an entry or a notice that moved unnamed fails the vector as
   `CorpusError::ChangeUnnamed`. The entries a vector's steps ended are those its changes named ended. The `replica` tests

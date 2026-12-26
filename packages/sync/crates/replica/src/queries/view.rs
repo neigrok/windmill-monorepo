@@ -8,6 +8,7 @@ use crate::errors::{FrameFault, Stopped};
 use crate::model::references::RecordName;
 use crate::model::replica_meta::Replicas;
 use crate::outcome::Answer;
+use crate::queue::ending::Ending;
 use crate::queue::value::Queue;
 use crate::store::slice::SliceReader;
 use crate::views::view::{View, ViewKind, ViewPart, ViewSource};
@@ -83,7 +84,7 @@ impl ViewQuery {
         // The scope's rows and what is queued for them are asked together, so one load brings both.
         let source = ViewSource::read(reader, registry, handle, &self.scope, &self.part)?;
         let writings = self.part.writings(handle, &self.scope);
-        let queue = Queue::read(reader, registry, &writings)?;
+        let queue = Queue::read(reader, registry, &writings, &Ending::none())?;
         let (Some(source), Some(queue)) = (source, queue) else {
             return Err(Stopped::Lacking);
         };

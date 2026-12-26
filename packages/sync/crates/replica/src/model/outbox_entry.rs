@@ -103,16 +103,21 @@ impl EndedEntry {
     }
 }
 
-// What a fold takes out of an entry: the deltas at these places in its intent, and whether its command goes, with what it predicted.
+// What a fold takes out of an entry: the deltas at these places in its intent, whether its command goes, with what it predicted, and the guards at these places in its intent, which go only where what the fold starts from is replaced.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EntryPart {
     deltas: BTreeSet<usize>,
     cmd: bool,
+    guards: BTreeSet<usize>,
 }
 
 impl EntryPart {
-    pub fn new(deltas: BTreeSet<usize>, cmd: bool) -> Self {
-        Self { deltas, cmd }
+    pub fn new(deltas: BTreeSet<usize>, cmd: bool, guards: BTreeSet<usize>) -> Self {
+        Self {
+            deltas,
+            cmd,
+            guards,
+        }
     }
 
     pub fn deltas(&self) -> &BTreeSet<usize> {
@@ -123,9 +128,13 @@ impl EntryPart {
         self.cmd
     }
 
+    pub fn guards(&self) -> &BTreeSet<usize> {
+        &self.guards
+    }
+
     // Whether it takes nothing out.
     pub fn is_none(&self) -> bool {
-        self.deltas.is_empty() && !self.cmd
+        self.deltas.is_empty() && !self.cmd && self.guards.is_empty()
     }
 }
 
@@ -658,7 +667,7 @@ impl OutboxEntry {
 
     // The entry as a fold leaves it: without a part of its intent, and without what a command that goes predicted and what the server accepted of it.
     pub fn without(self, part: &EntryPart) -> Self {
-        let intent = self.intent.without(part.deltas(), part.cmd());
+        let intent = self.intent.without(part.deltas(), part.cmd(), part.guards());
         if !part.cmd() {
             return Self { intent, ..self };
         }
@@ -672,14 +681,36 @@ impl OutboxEntry {
         }
     }
 
-    // Whether it is empty, as the law has it: no delta, and no command but a capture, which is its deltas' own. A fold that leaves an entry so ends it.
-    pub fn is_empty(&self, registry: &Registry) -> bool {
-        let own_command = self.intent.cmd().filter(|cmd| {
+    // The entry as a retire of records of a scope ends it: a held entry of the scope that runs no command of its own and whose deltas, of which it has one at least, are each the death of a record named. None of any other.
+    pub fn retired(
+        &self,
+        registry: &Registry,
+        scope: &ScopeRef,
+        names: &BTreeSet<RecordName>,
+    ) -> Option<EndedEntry> {
+        let written = self.intent.written();
+        let removes = written.iter().all(|delta| {
+            delta.life().is_some_and(|life| !life.is_alive()) && names.contains(delta.name())
+        });
+        let only_removes = !written.is_empty() && removes && self.own_command(registry).is_none();
+        if self.intent.scope() != scope || !only_removes {
+            return None;
+        }
+
+        self.ended(IntentEvent::Retire)
+    }
+
+    // The command it runs of its own: none of an entry without a command, and none of one whose command is a capture, which is its deltas' own.
+    pub fn own_command(&self, registry: &Registry) -> Option<&Cmd> {
+        self.intent.cmd().filter(|cmd| {
             let declared = registry.command_id(cmd.name()).map(|id| registry.command(id));
             declared.and_then(CommandDecl::engine) != Some(EngineCommand::Capture)
-        });
+        })
+    }
 
-        self.intent.written().is_empty() && own_command.is_none()
+    // Whether it is empty, as the law has it: no delta and no command of its own. A fold that leaves an entry so ends it.
+    pub fn is_empty(&self, registry: &Registry) -> bool {
+        self.intent.written().is_empty() && self.own_command(registry).is_none()
     }
 
     // Every record the entry touches, each in the scope it lives in and as often as it is named: those its intent's deltas, guards and command name, those its predictions name, and those its command's targets bound.
@@ -1273,6 +1304,35 @@ mod tests {
         });
 
         assert_eq!(unsent, [true, true, false, false, false]);
+    }
+
+    // The law's retire ends a gesture whose every delta removes a listed record, which means one delta at least: an entry that holds none is not retired, whether its intent holds an empty list or no list. No commit writes such an entry and a fold that leaves one ends it, so only the rule itself shows it.
+    #[test]
+    fn a_retire_ends_a_held_removal_of_a_listed_record_and_no_entry_that_holds_no_delta() {
+        let registry = probe_registry();
+        let handle = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());
+        let scope = ScopeRef::new("self/probe").unwrap();
+        let listed = BTreeSet::from([RecordName::new("day", RecordId::named("2026-09-01"))]);
+        let writings = [
+            r#","d":[{"t":"day","id":"2026-09-01","life":["dead","5000:0:r_aaaaaaaaaaaa"]}]"#,
+            r#","d":[]"#,
+            "",
+        ];
+
+        let retired = writings.map(|writing| {
+            let entry = format!(
+                r#"{{"localId":"g1/0","gestureId":"g1","lineage":"anon","scope":"self/probe","state":"held","commitOrder":1,
+                    "releaseAt":14000,"stamp":"5000:0:r_aaaaaaaaaaaa","intent":{{"scope":"self/probe","gestureId":"g1"{writing}}}}}"#
+            );
+            let entry = Json::parse(entry.as_bytes()).unwrap();
+            let entry = OutboxEntry::new(handle.clone(), &registry, &entry).unwrap();
+
+            let ended = entry.retired(&registry, &scope, &listed);
+            ended.map(|ended| Canonical::new(&ended.to_json()).into_string())
+        });
+
+        let by_the_retire = r#"{"event":"retire","localId":"g1/0","outcome":"undone"}"#;
+        assert_eq!(retired, [Some(by_the_retire.to_string()), None, None]);
     }
 
     #[test]

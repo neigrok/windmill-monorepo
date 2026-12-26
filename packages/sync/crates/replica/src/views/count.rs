@@ -6,6 +6,7 @@ use sync_core::id::ScopeRef;
 use crate::errors::BodyError;
 use crate::model::cursor_rec::CursorRec;
 use crate::model::references::RecordName;
+use crate::queue::ending::Ending;
 use crate::queue::value::Queue;
 use crate::store::entity::Entity;
 use crate::store::key::Handle;
@@ -18,17 +19,19 @@ use crate::views::view::{View, ViewKind, ViewPart, ViewSource};
 pub struct StoredCount(u64);
 
 impl StoredCount {
-    // What a slice holds of it; none where it lacks a body. Two levels: the scope's cursor and the entries that write the scope, then the rows of the records of the type those entries name. Each such record counts as what is stored shows it, in place of how its row counted.
+    // What a slice holds of it, the queue read as an ending leaves it; none where it lacks a body. Two levels: the scope's cursor and the entries that write the scope, then the rows of the records of the type those entries name. Each such record counts as what is stored shows it, in place of how its row counted.
     pub(crate) fn read(
         reader: &mut SliceReader<'_>,
         registry: &Registry,
         handle: &Handle,
         scope: &ScopeRef,
         type_name: &str,
+        ending: &Ending,
     ) -> Result<Option<Self>, BodyError> {
         // A scope without a cursor was never pulled: it holds no confirmed row to count.
         let cursor = reader.find(&CursorRec::key(handle, scope));
-        let scope_queue = Queue::read(reader, registry, &[KeySet::touching_scope(handle, scope)])?;
+        let writes_scope = [KeySet::touching_scope(handle, scope)];
+        let scope_queue = Queue::read(reader, registry, &writes_scope, ending)?;
         let confirmed = match cursor {
             Found::Body(cursor) => {
                 CursorRec::read(cursor, &[], registry)?.current().count(type_name)

@@ -355,6 +355,10 @@ pub enum MalformedReason {
     Id,
     // The gesture id its product gave is carried on the device already.
     GestureTaken,
+    // A supersede in a replica that is not anonymous: what it holds may have been sent.
+    SupersedeBound,
+    // A superseded gesture that the replica does not hold whole in the gesture's scope and unsent.
+    SupersedeGesture,
     // A string of its intents holds U+0000.
     Nul,
     // A written delta nests deeper than the deepest form that can come to hold it may, which is a notice's.
@@ -373,6 +377,8 @@ impl MalformedReason {
             Self::Anchor => "anchor",
             Self::Id => "id",
             Self::GestureTaken => "gesture-taken",
+            Self::SupersedeBound => "supersede-bound",
+            Self::SupersedeGesture => "supersede-gesture",
             Self::Nul => "nul",
             Self::TooDeep => "too-deep",
             Self::Clock => "clock",

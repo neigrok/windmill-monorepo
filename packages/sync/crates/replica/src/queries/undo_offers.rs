@@ -8,6 +8,7 @@ use crate::errors::{FrameFault, Stopped};
 use crate::model::outbox_entry::EntryState;
 use crate::model::replica_meta::Replicas;
 use crate::outcome::Answer;
+use crate::queue::ending::Ending;
 use crate::queue::value::Queue;
 use crate::store::key::Table;
 use crate::store::selection::KeySet;
@@ -55,14 +56,14 @@ impl UndoOffersQuery {
 
         // An offer stands on held entries, which are few: a hold lasts seconds. Whatever else their gestures queued is then read by the gestures' ids, since one entry released withdraws its gesture's offer.
         let held = KeySet::standing(handle, EntryState::Held.name());
-        let Some(held) = Queue::read(reader, registry, &[held])? else {
+        let Some(held) = Queue::read(reader, registry, &[held], &Ending::none())? else {
             return Err(Stopped::Lacking);
         };
         let held: BTreeSet<&GestureId> =
             held.entries().iter().map(|entry| entry.local_id().gesture()).collect();
         let gestures: Vec<KeySet> =
             held.iter().map(|gesture| KeySet::gesture(Table::OutboxEntry, gesture)).collect();
-        let Some(queue) = Queue::read(reader, registry, &gestures)? else {
+        let Some(queue) = Queue::read(reader, registry, &gestures, &Ending::none())? else {
             return Err(Stopped::Lacking);
         };
 

@@ -5,13 +5,13 @@ use sync_core::id::GestureId;
 use sync_core::json::Json;
 
 use crate::errors::{FrameFault, Stopped};
-use crate::journal::value::Journal;
+use crate::journal::ended_slots::EndedSlots;
 use crate::model::device_row::DeviceRow;
-use crate::model::inverse_request::InverseRequest;
 use crate::model::outbox_entry::{EndedEntry, EntryOutcome, IntentEvent, LocalId};
 use crate::model::replica_meta::Replicas;
 use crate::model::reversible_act::ReversibleAct;
 use crate::outcome::{Decided, DecidedAnswer, StoreChange};
+use crate::queue::dependents::Fold;
 use crate::queue::ending::Ending;
 use crate::queue::value::Queue;
 use crate::store::batch::Batch;
@@ -72,10 +72,10 @@ impl Undo {
             .map(|row| reader.find(&DeviceRow::key(handle, row.product(), row.key())))
             .collect();
 
-        // The ending is planned over the gesture's entries and whatever depends on them. What depends on a dependent is found only once that one is read, so the queue is read again by what the ending names, until it names nothing unread.
+        // The ending is planned over the gesture's entries and whatever depends on them, in the queue as it stands. What depends on a dependent is found only once that one is read, so the queue is read again by what the ending names, until it names nothing unread.
         let mut named = vec![KeySet::gesture(Table::OutboxEntry, &self.gesture)];
         let ending = loop {
-            let Some(queue) = Queue::read(reader, registry, &named)? else {
+            let Some(queue) = Queue::read(reader, registry, &named, &Ending::none())? else {
                 return Err(Stopped::Lacking);
             };
 
@@ -88,7 +88,7 @@ impl Undo {
                 return Ok(not_undone);
             };
 
-            let ending = Ending::new(registry, handle, &queue, &sources)?;
+            let ending = Ending::new(registry, handle, &queue, &sources, Fold::TakenBack)?;
             let unread: Vec<KeySet> =
                 ending.ranges().iter().filter(|range| !named.contains(range)).cloned().collect();
             if unread.is_empty() {
@@ -100,18 +100,23 @@ impl Undo {
             return Err(Stopped::Lacking);
         };
 
-        // Each inverse request a slot of which ended, by the id its entry names.
-        let requests: Vec<Found<'_>> = ending
-            .inverse_requests()
-            .iter()
-            .map(|request| reader.find(&InverseRequest::key(handle, request)))
-            .collect();
-        let lacking = rows.iter().chain(&requests).any(|found| *found == Found::Lacking);
-        if lacking {
+        // The slots of inverse requests that the ended entries were settle skipped, and a request that settles so lets the journal go of what only it kept.
+        let ended: Vec<&LocalId> = ending.ended().iter().map(EndedEntry::local_id).collect();
+        let requests = ending.inverse_requests();
+        let ended_slots = EndedSlots::read(
+            reader,
+            registry,
+            handle,
+            requests,
+            &ended,
+            EntryOutcome::Undone,
+        )?;
+        let (Some(ended_slots), false) = (ended_slots, rows.contains(&Found::Lacking)) else {
             return Err(Stopped::Lacking);
-        }
+        };
 
         ending.offload(batch);
+        ended_slots.offload(batch);
         let mut change = StoreChange::new().with_ended(ending.ended());
         for entry in ending.folded() {
             change = change.with_entry(entry.local_id());
@@ -147,37 +152,6 @@ impl Undo {
         }
         if !deleted_rows.is_empty() {
             batch.delete(KeySet::keys(deleted_rows));
-        }
-
-        // A slot whose entry ended settles skipped, and a request whose last slot settled settles with it. An entry that names a request the store does not hold settles nothing.
-        let ended: Vec<&LocalId> = ending.ended().iter().map(EndedEntry::local_id).collect();
-        let mut settled = Vec::new();
-        for found in requests {
-            let request = match found {
-                Found::Body(request) => InverseRequest::read(request, &[], registry)?,
-                Found::Absent => continue,
-                Found::Lacking => unreachable!("a lacking key ended the evaluation above"),
-            };
-            let waited = !request.is_settled();
-            let request = request.with_ended(&ended, EntryOutcome::Undone.name());
-            batch.put(&request);
-
-            if waited && request.is_settled() {
-                settled.push(request);
-            }
-        }
-
-        // A request that settles lets the journal go of what only it kept: the journal is read whole for that, and for nothing else.
-        if !settled.is_empty() {
-            let Some(journal) = Journal::read(reader, registry, handle)? else {
-                return Err(Stopped::Lacking);
-            };
-            let journal = settled.into_iter().fold(journal, Journal::with_request);
-
-            let collected = journal.collected();
-            if !collected.is_empty() {
-                batch.delete(KeySet::keys(collected));
-            }
         }
 
         Ok(Decided::new().with_change(change).with_answer(DecidedAnswer::Done(true)))

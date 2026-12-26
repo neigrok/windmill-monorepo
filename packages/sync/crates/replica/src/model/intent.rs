@@ -457,8 +457,13 @@ impl Intent {
         self.cmd.as_ref()
     }
 
-    // The intent as a fold leaves it: without the deltas at `places`, the guards on the records those wrote and, where it goes, its command. A list left with nothing is held no longer.
-    pub fn without(self, places: &BTreeSet<usize>, cmd_gone: bool) -> Self {
+    // The intent as a fold leaves it: without the deltas at `places`, the guards on the records those wrote, the guards at `guard_places` and, where it goes, its command. A list left with nothing is held no longer.
+    pub fn without(
+        self,
+        places: &BTreeSet<usize>,
+        cmd_gone: bool,
+        guard_places: &BTreeSet<usize>,
+    ) -> Self {
         let written = self.deltas.unwrap_or_default().into_iter().enumerate();
         let (removed, kept): (Vec<_>, Vec<_>) =
             written.partition(|(place, _)| places.contains(place));
@@ -466,8 +471,11 @@ impl Intent {
             removed.into_iter().map(|(_, delta)| delta.name).collect();
 
         let deltas: Vec<RecordDelta> = kept.into_iter().map(|(_, delta)| delta).collect();
-        let guards = self.guards.unwrap_or_default().into_iter();
-        let guards: Vec<Guard> = guards.filter(|guard| !removed.contains(&guard.name)).collect();
+        let guards = self.guards.unwrap_or_default().into_iter().enumerate();
+        let guards = guards.filter(|(place, guard)| {
+            !guard_places.contains(place) && !removed.contains(&guard.name)
+        });
+        let guards: Vec<Guard> = guards.map(|(_, guard)| guard).collect();
 
         Self {
             deltas: Some(deltas).filter(|deltas| !deltas.is_empty()),

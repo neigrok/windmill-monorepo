@@ -6,15 +6,15 @@ use sync_core::id::{GestureId, ScopeRef};
 use crate::errors::{BodyError, BodyFault};
 use crate::model::outbox_entry::{EndedEntry, IntentEvent, OutboxEntry};
 use crate::model::references::RecordName;
-use crate::queue::dependents::Dependents;
+use crate::queue::dependents::{Dependents, Fold};
 use crate::queue::value::Queue;
 use crate::store::batch::Batch;
 use crate::store::entity::Entity;
 use crate::store::key::{Handle, Key, Table};
 use crate::store::selection::KeySet;
 
-// What a decision ends of a replica's queue, planned before anything is written: the entries it ends itself and the law's silent fold of what depends on them, in which each later entry loses its dependent part with no notice and one left empty ends too. It is a value: what ended, what is left changed, the records no longer drawn as they were and the inverse requests whose slots ended are read from it, and it writes itself last.
-#[derive(Debug)]
+// What a decision ends of a replica's queue, planned before anything is written and before any other reading of the queue, which is through it: the entries it ends itself and the law's silent fold of what depends on them, in which each later entry loses its dependent part with no notice and one left empty ends too. It is a value: what ended, what is left changed, the records no longer drawn as they were and the inverse requests whose slots ended are read from it, and it writes itself last.
+#[derive(Debug, Default)]
 pub struct Ending {
     ended: Vec<EndedEntry>,
     ended_keys: BTreeSet<Key>,
@@ -25,12 +25,18 @@ pub struct Ending {
 }
 
 impl Ending {
+    // The ending of nothing: what a decision that ends no entry, and every query, reads the queue through.
+    pub fn none() -> Self {
+        Self::default()
+    }
+
     // The ending of `sources`, each as its event ends it, over the entries a queue holds of one replica: the sources, and what depends on them as far as it was read. One pass in the order they were committed: a source gives up everything it wrote and predicted, and each later entry is held to what went before it.
     pub fn new(
         registry: &Registry,
         handle: &Handle,
         queue: &Queue,
         sources: &[EndedEntry],
+        fold: Fold,
     ) -> Result<Self, BodyError> {
         let mut dependents = Dependents::new(handle.clone());
         let mut emptied = Vec::new();
@@ -50,7 +56,7 @@ impl Ending {
                 continue;
             }
 
-            let part = dependents.part(registry, entry);
+            let part = dependents.part(registry, entry, fold);
             if part.is_none() {
                 continue;
             }
@@ -102,6 +108,26 @@ impl Ending {
     // The entries the fold changed and left queued, as they now stand.
     pub fn folded(&self) -> &[OutboxEntry] {
         &self.folded
+    }
+
+    // Whether a body of the queue, by its key, is of an entry that left the outbox.
+    pub fn ends(&self, half: &Key) -> bool {
+        self.ended_keys.contains(half)
+    }
+
+    // An entry of the queue as the ending leaves it: none of one that left the outbox, what the fold left of one it changed, and any other as it was read.
+    pub fn left(&self, entry: OutboxEntry) -> Option<OutboxEntry> {
+        if entry.keys().iter().any(|half| self.ends(half)) {
+            return None;
+        }
+
+        let same = |folded: &&OutboxEntry| {
+            folded.handle() == entry.handle() && folded.local_id() == entry.local_id()
+        };
+        match self.folded.iter().find(same) {
+            Some(folded) => Some(folded.clone()),
+            None => Some(entry),
+        }
     }
 
     // Each record a delta that went had written or predicted, in its scope: what is no longer drawn as it was.

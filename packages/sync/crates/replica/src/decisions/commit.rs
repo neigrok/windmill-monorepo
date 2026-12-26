@@ -15,14 +15,19 @@ use crate::gestures::ids::TakenIds;
 use crate::given::Given;
 use crate::identity::IdKind;
 use crate::instance::value::Instance;
+use crate::journal::ended_slots::EndedSlots;
 use crate::model::device_row::DeviceRow;
 use crate::model::head::Head;
 use crate::model::notice::{Notice, NoticeContent};
-use crate::model::outbox_entry::{EntryState, LocalId, OutboxEntry};
+use crate::model::outbox_entry::{
+    EndedEntry, EntryOutcome, EntryState, Lineage, LocalId, OutboxEntry,
+};
 use crate::model::references::RecordName;
 use crate::model::replica_meta::{Binding, Replicas};
 use crate::model::scope_records::{KnownScope, SpentId};
 use crate::outcome::{CommitAnswer, Decided, DecidedAnswer, LocalRefusal, StoreChange};
+use crate::queue::ended_gestures::EndedGestures;
+use crate::queue::ending::Ending;
 use crate::queue::value::Queue;
 use crate::store::batch::Batch;
 use crate::store::entity::Entity;
@@ -62,7 +67,7 @@ impl Default for CommitLimits {
     }
 }
 
-// A product's gesture becomes entries of the queue: the changes of one scope, each under the id and at the place the gesture left to its scope, diffed against what is drawn, stamped once and enqueued in the replica's order, with the device rows of its product that it writes.
+// A product's gesture becomes entries of the queue: the changes of one scope, each under the id and at the place the gesture left to its scope, diffed against what is drawn once the held removals it retires and the gestures it supersedes are out of it, stamped once and enqueued in the replica's order, with the device rows of its product that it writes.
 #[derive(Debug)]
 pub struct Commit {
     planned: Option<Binding>,
@@ -162,7 +167,7 @@ impl Commit {
             known_scopes.iter().flatten().map(|scope| KnownScope::key(handle, scope)).collect();
         let known: Vec<Found<'_>> = known_keys.iter().map(|key| reader.find(key)).collect();
 
-        // The records the gesture names in its scope, and the record that governs its tree, in the product's scope where that record lives. One reading of the queue holds what is queued for all of them.
+        // The rows of the records the gesture names in its scope. And the record that governs its tree, in the product's scope where that record lives, with what is queued for it as the queue stands: the law judges the scope before the gesture ends anything.
         let named = ViewPart::Named(self.gesture.names());
         let source = ViewSource::read(reader, registry, handle, scope, &named)?;
         let governing = tree.zip(registry.governor()).map(|(tree, governor)| {
@@ -174,15 +179,15 @@ impl Commit {
                 name,
             )
         });
-        let governing_source = match &governing {
+        let governing_records = match &governing {
             Some((product_scope, part, _)) => {
-                ViewSource::read(reader, registry, handle, product_scope, part)?.map(Some)
+                let source = ViewSource::read(reader, registry, handle, product_scope, part)?;
+                let writings = part.writings(handle, product_scope);
+                let queue = Queue::read(reader, registry, &writings, &Ending::none())?;
+                source.zip(queue).map(Some)
             }
             None => Some(None),
         };
-        let governing_writings = governing
-            .iter()
-            .flat_map(|(product_scope, part, _)| part.writings(handle, product_scope));
 
         // A create that leaves its id to a label asks for the records and the spent ids of its type whose ids begin as every id its label derives does. For a label of Latin letters or digits those are the few ids that label gave, of a type of thousands. A label that holds none derives from its type's fallback, and they are then every id the fallback gave: in a tree whose titles are Russian, Bengali or Chinese, every step. So a beginning is asked once, however many labels of the gesture share it.
         let mut beginnings: BTreeMap<Box<str>, BTreeSet<Box<str>>> = BTreeMap::new();
@@ -201,15 +206,58 @@ impl Commit {
         let beginnings = ViewPart::Beginnings(beginnings);
         let beginning_source = ViewSource::read(reader, registry, handle, scope, &beginnings)?;
         let spent_beginnings = reader.select_all(&spent_beginnings);
-        let beginning_writings = beginnings.writings(handle, scope);
 
-        let writings: Vec<KeySet> = named
-            .writings(handle, scope)
-            .into_iter()
-            .chain(governing_writings)
-            .chain(beginning_writings)
-            .collect();
-        let queue = Queue::read(reader, registry, &writings)?;
+        // What the gesture ends of the queue before it is diffed, planned over the queue as it stands. The held removals it retires are found by the records it names and the gestures it supersedes by their ids. A gesture that may retire is then read whole, and what depends on what ends is read level by level, until the plan names nothing unread. A gesture that names neither ends nothing and asks nothing. A plan that still lacks rows is none: everything below is asked for as if nothing ended, so that the load which completes the plan brings it, and nothing is decided before the plan stands.
+        let retired = self.gesture.retired();
+        let superseded = self.gesture.superseded();
+        let removals = retired
+            .iter()
+            .map(|name| KeySet::touching_in(handle, name.type_name(), name.id(), scope));
+        let replaced =
+            superseded.iter().map(|gesture| KeySet::gesture(Table::OutboxEntry, gesture));
+        let mut ending_named: Vec<KeySet> = removals.chain(replaced).collect();
+        let (ended_gestures, ending) = loop {
+            let as_it_stands = Queue::read(reader, registry, &ending_named, &Ending::none())?;
+            let Some(as_it_stands) = as_it_stands else {
+                break (None, Ending::none());
+            };
+
+            let ended_gestures =
+                EndedGestures::new(registry, handle, scope, &as_it_stands, retired, superseded);
+            // A supersede the queue does not bear ends nothing, and is turned away where the law judges it, after the scope and the clock.
+            let ended_gestures = match ended_gestures {
+                Ok(ended_gestures) => ended_gestures,
+                Err(malformed) => break (Some(Err(malformed)), Ending::none()),
+            };
+            let gestures = ended_gestures.ranges().iter();
+            let unread: Vec<KeySet> =
+                gestures.filter(|range| !ending_named.contains(range)).cloned().collect();
+            if !unread.is_empty() {
+                ending_named.extend(unread);
+                continue;
+            }
+
+            let ending = Ending::new(
+                registry,
+                handle,
+                &as_it_stands,
+                ended_gestures.sources(),
+                ended_gestures.fold(),
+            )?;
+            let dependents = ending.ranges().iter();
+            let unread: Vec<KeySet> =
+                dependents.filter(|range| !ending_named.contains(range)).cloned().collect();
+            if unread.is_empty() {
+                break (Some(Ok(ended_gestures)), ending);
+            }
+            ending_named.extend(unread);
+        };
+
+        // Every reading of the queue from here on is through the ending: what is queued for the records the gesture names and for the ids its labels derive, the counts its caps are held against, and the last entries of each state, whose orders the gesture's follow.
+        let beginning_writings = beginnings.writings(handle, scope);
+        let writings: Vec<KeySet> =
+            named.writings(handle, scope).into_iter().chain(beginning_writings).collect();
+        let queue = Queue::read(reader, registry, &writings, &ending)?;
 
         // A gesture that may grow a capped type asks for that type's count from its first load on, so that its cap is judged with the diff and no load follows it. A record comes to show by a create, a revive, a put that leaves it present, or a write of a record without a life, and by no other change.
         let may_grow = self.gesture.changes().iter().filter(|change| match change.kind() {
@@ -225,11 +273,11 @@ impl Commit {
         let capped: BTreeSet<&str> = may_grow.map(|change| change.type_decl().name()).collect();
         let mut counts: BTreeMap<&str, Option<StoredCount>> = BTreeMap::new();
         for type_name in capped {
-            let count = StoredCount::read(reader, registry, handle, scope, type_name)?;
+            let count = StoredCount::read(reader, registry, handle, scope, type_name, &ending)?;
             counts.insert(type_name, count);
         }
 
-        // The birth a revive may need, the last entry of each state, whose orders the gesture's follow, and whatever carries the id its product gave.
+        // The birth a revive may need, the last entries of each state, and whatever carries the id its product gave. An entry the ending ends frees its order, so of each state as many of the last are asked as may have ended, and one more.
         let revived =
             self.gesture.changes().iter().filter(|change| change.kind() == ChangeKind::Revive);
         let spent_keys = revived.filter_map(|change| match change.id() {
@@ -237,9 +285,10 @@ impl Commit {
             SaidId::Derived(_) | SaidId::Minted(_) => None,
         });
         let spent: Vec<Found<'_>> = spent_keys.map(|key| reader.find(&key)).collect();
+        let ended: Vec<&LocalId> = ending.ended().iter().map(EndedEntry::local_id).collect();
         let last_standings = EntryState::ALL.map(|state| {
             let standing = KeySet::standing(handle, state.name());
-            Selection::first(standing, 1, Direction::Descending)
+            Selection::first(standing, ended.len() + 1, Direction::Descending)
         });
         let last_standings = reader.select_all(&last_standings);
         let carried = match self.gesture.gesture_id() {
@@ -252,13 +301,25 @@ impl Commit {
             None => Some(Vec::new()),
         };
 
+        // The slots of inverse requests that the ended entries were, which settle with the gesture.
+        let ended_slots = EndedSlots::read(
+            reader,
+            registry,
+            handle,
+            ending.inverse_requests(),
+            &ended,
+            EntryOutcome::Undone,
+        )?;
+
         let lacking = known.iter().chain(&spent).any(|found| *found == Found::Lacking);
-        let (Some(head), Some(source), Some(governing_source), Some(queue), false) =
-            (head, source, governing_source, queue, lacking)
+        let (Some(head), Some(source), Some(governing_records), Some(queue), false) =
+            (head, source, governing_records, queue, lacking)
         else {
             return Err(Stopped::Lacking);
         };
-        let (Some(last_standings), Some(carried)) = (last_standings, carried) else {
+        let (Some(last_standings), Some(carried), Some(ended_gestures), Some(ended_slots)) =
+            (last_standings, carried, ended_gestures, ended_slots)
+        else {
             return Err(Stopped::Lacking);
         };
         let (Some(beginning_source), Some(spent_beginnings)) = (beginning_source, spent_beginnings)
@@ -273,8 +334,8 @@ impl Commit {
 
         // What the gesture is diffed against, and the same of the record that governs its tree.
         let records = Records::new(registry, &source, &queue);
-        let governing_records =
-            governing_source.map(|source| Records::new(registry, &source, &queue));
+        let governing_records = governing_records
+            .map(|(source, as_it_stands)| Records::new(registry, &source, &as_it_stands));
 
         // The law's local refusal, which writes nothing: the scope is known gone or not found, or the record that governs its tree is dead in what is stored.
         let known_dead = known.iter().any(|found| matches!(found, Found::Body(_)));
@@ -289,6 +350,12 @@ impl Commit {
 
         let no_stamp = Malformed::new(MalformedReason::Clock);
         let stamp = head.stamp().map_err(|_| no_stamp)?;
+
+        // Only an anonymous replica supersedes: nothing it holds was ever sent. And each gesture it names is one the queue bears, as the plan found.
+        if !superseded.is_empty() && head.lineage() != Lineage::Anon {
+            return Err(Malformed::new(MalformedReason::SupersedeBound).into());
+        }
+        let ended_gestures = ended_gestures?;
 
         let mut spent_ids = Vec::new();
         for found in spent {
@@ -327,7 +394,7 @@ impl Commit {
             let minted_part = ViewPart::Named(minted.clone());
             let minted_source = ViewSource::read(reader, registry, handle, scope, &minted_part)?;
             let minted_writings = minted_part.writings(handle, scope);
-            let minted_queue = Queue::read(reader, registry, &minted_writings)?;
+            let minted_queue = Queue::read(reader, registry, &minted_writings, &ending)?;
             let lacking = minted_spent.contains(&Found::Lacking);
             let (Some(minted_source), Some(minted_queue), false) =
                 (minted_source, minted_queue, lacking)
@@ -357,7 +424,7 @@ impl Commit {
             let drop = drop.map_err(|_| Malformed::at(MalformedReason::Anchor, place))?;
             drops.push((place, drop));
         }
-        let keys = drops.iter().map(|(_, drop)| drop.key(reader, registry, handle, scope));
+        let keys = drops.iter().map(|(_, drop)| drop.key(reader, registry, handle, scope, &ending));
         let keys = keys.collect::<Result<Vec<Option<OrderKey>>, BodyError>>()?;
         let Some(keys) = keys.into_iter().collect::<Option<Vec<OrderKey>>>() else {
             return Err(Stopped::Lacking);
@@ -458,9 +525,11 @@ impl Commit {
             return Ok(Decided::new().with_change(change).with_answer(refused));
         }
 
-        // Each intent is one entry, numbered after the last the replica committed and held until its deadline where the gesture holds. A hold ends by the device's own clock, which its timer reads: what the replica knows of the server's moves the stamp and never the deadline.
+        // Each intent is one entry, numbered after the last that the ending leaves of those the replica committed, and held until its deadline where the gesture holds. A hold ends by the device's own clock, which its timer reads: what the replica knows of the server's moves the stamp and never the deadline.
         let mut last_order = 0;
-        for standing in last_standings.into_iter().flatten() {
+        let left =
+            last_standings.into_iter().flatten().filter(|standing| !ending.ends(standing.key()));
+        for standing in left {
             last_order = last_order.max(OutboxEntry::standing_order(standing)?);
         }
         let hold = u64::try_from(HOLD.as_millis()).unwrap_or(u64::MAX);
@@ -483,7 +552,9 @@ impl Commit {
             entries.push(entry);
         }
 
-        // The clock moves with every gesture that is accepted, with one that writes nothing too, and its device rows are written with it.
+        // What the gesture ended leaves the queue with it, and the slots those entries were settle. The clock moves with every gesture that is accepted, with one that writes nothing too, and its device rows are written with it.
+        ending.offload(batch);
+        ended_slots.offload(batch);
         for entry in &entries {
             batch.put(entry);
         }
@@ -495,8 +566,14 @@ impl Commit {
         }
         batch.put(&head.accepted(&stamp));
 
-        // What the gesture moved: each entry it queued with every record that entry draws, and each device row it named.
-        let mut change = StoreChange::new();
+        // What the gesture moved: each entry it ended, each the fold changed, and every record those no longer draw as they did; then each entry it queued with every record that entry draws, and each device row it named.
+        let mut change = StoreChange::new().with_ended(ending.ended());
+        for entry in ending.folded() {
+            change = change.with_entry(entry.local_id());
+        }
+        for (scope, name) in ending.moved() {
+            change = change.with_record(scope, name);
+        }
         for entry in &entries {
             change = change.with_entry(entry.local_id());
             for (scope, delta) in entry.effects() {
@@ -509,6 +586,8 @@ impl Commit {
 
         let committed = CommitAnswer::Committed {
             local_ids: entries.iter().map(|entry| entry.local_id().clone()).collect(),
+            retired: ended_gestures.retired().to_vec(),
+            superseded: ended_gestures.superseded().to_vec(),
             stamp,
         };
         Ok(Decided::new().with_change(change).with_answer(DecidedAnswer::Commit(committed)))

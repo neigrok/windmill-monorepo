@@ -385,7 +385,7 @@ impl Change {
     }
 }
 
-// One gesture: the changes of one scope in order, the registers it is held to, the device rows of its product it writes, and how it is grouped and named. Its request says it as a gesture of said changes, read by the argument and the registry alone, so what a decision refuses of it is what only the store can tell. Once its commit chose each id a create left to it and each place an anchor left to it, it is a gesture of changes, which a diff takes.
+// One gesture: the changes of one scope in order, the registers it is held to, the device rows of its product it writes, what it ends of the queue before it is diffed, and how it is grouped and named. Its request says it as a gesture of said changes, read by the argument and the registry alone, so what a decision refuses of it is what only the store can tell. Once its commit chose each id a create left to it and each place an anchor left to it, it is a gesture of changes, which a diff takes.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Gesture<C> {
     scope: ScopeRef,
@@ -393,6 +393,8 @@ pub struct Gesture<C> {
     changes: Vec<C>,
     guarded: Vec<(RecordName, Box<str>)>,
     device_rows: Vec<(Box<str>, Option<Json>)>,
+    retired: BTreeSet<RecordName>,
+    superseded: Vec<GestureId>,
     atomic: bool,
     hold: bool,
     gesture_id: Option<GestureId>,
@@ -444,10 +446,18 @@ impl Gesture<SaidChange> {
             ));
         }
 
-        let read = ["atomic", "gestureId", "guard", "hold", "local"];
+        let read = [
+            "atomic",
+            "gestureId",
+            "guard",
+            "hold",
+            "local",
+            "retire",
+            "supersede",
+        ];
         let no_opts = shape(
             "args.opts",
-            "guards, device rows, whether it is atomic or held, and a gesture id",
+            "guards, device rows, what it ends, whether it is atomic or held, and a gesture id",
         );
         let opts = match opts {
             Some(opts) => {
@@ -513,6 +523,40 @@ impl Gesture<SaidChange> {
             device_rows.push((key.clone(), value.cloned()));
         }
 
+        // A retire lists records, each by its type and id: one listed twice is listed, and one its scope does not hold names no entry's delta.
+        let no_retired = shape("args.opts.retire", "records, each a type and an id");
+        let listed = match member("retire") {
+            Some(retired) => retired.as_array().ok_or(no_retired.clone())?,
+            None => &[],
+        };
+        let mut retired = BTreeSet::new();
+        for record in listed {
+            let members = record.as_object().filter(|members| members.holds_only(&["id", "t"]));
+            let members = members.ok_or(no_retired.clone())?;
+
+            let type_name = members.get("t").and_then(Json::as_str);
+            let id = members.get("id").and_then(|id| RecordId::new(id).ok());
+            let (Some(type_name), Some(id)) = (type_name, id) else {
+                return Err(no_retired);
+            };
+            retired.insert(RecordName::new(type_name, id));
+        }
+
+        // A supersede lists gestures by their ids, each once: the law has them distinct.
+        let no_superseded = shape("args.opts.supersede", "gesture ids, each once");
+        let listed = match member("supersede") {
+            Some(superseded) => superseded.as_array().ok_or(no_superseded.clone())?,
+            None => &[],
+        };
+        let mut superseded: Vec<GestureId> = Vec::new();
+        for gesture in listed {
+            let gesture = GestureId::new(gesture.as_str().ok_or(no_superseded.clone())?);
+            if superseded.contains(&gesture) {
+                return Err(no_superseded);
+            }
+            superseded.push(gesture);
+        }
+
         let gesture_id = match member("gestureId") {
             Some(id) => {
                 let id = id.as_str().ok_or(shape("args.opts.gestureId", "a gesture id"))?;
@@ -527,6 +571,8 @@ impl Gesture<SaidChange> {
             changes,
             guarded,
             device_rows,
+            retired,
+            superseded,
             atomic: flag("atomic", "args.opts.atomic")?,
             hold: flag("hold", "args.opts.hold")?,
             gesture_id,
@@ -563,6 +609,8 @@ impl Gesture<SaidChange> {
             changes: changes.collect(),
             guarded: self.guarded.clone(),
             device_rows: self.device_rows.clone(),
+            retired: self.retired.clone(),
+            superseded: self.superseded.clone(),
             atomic: self.atomic,
             hold: self.hold,
             gesture_id: self.gesture_id.clone(),
@@ -592,6 +640,16 @@ impl<C> Gesture<C> {
     // The device rows it writes, each under its key: a value, or none where the row is deleted.
     pub fn device_rows(&self) -> &[(Box<str>, Option<Json>)] {
         &self.device_rows
+    }
+
+    // The records whose held removals it retires: a gesture that writes such a record again takes its removal back.
+    pub fn retired(&self) -> &BTreeSet<RecordName> {
+        &self.retired
+    }
+
+    // The gestures it replaces whole, by their ids, in the order it listed them.
+    pub fn superseded(&self) -> &[GestureId] {
+        &self.superseded
     }
 
     // Whether it is one intent: an atomic gesture is, and a held one, which is undone whole.
@@ -679,7 +737,7 @@ mod tests {
         // Its opts: a member this build does not read, a flag that is none, an id that is no string, and guards that are no list or say more than a register's name.
         let opts = |opts: &str| faulted("self/probe", renamed, opts);
         let opted = [
-            opts(r#"{"retire":["g_first"]}"#),
+            opts(r#"{"predict":[]}"#),
             opts(r#"{"atomic":1}"#),
             opts(r#"{"hold":"yes"}"#),
             opts(r#"{"gestureId":7}"#),
@@ -699,6 +757,31 @@ mod tests {
                 Some("args.opts.guard"),
             ]
         );
+
+        // What it ends: a retire that is no list, that names a gesture, or that says more of a record than its type and id, and a supersede that is no list, that names a record, or that names a gesture twice.
+        let ends = [
+            opts(r#"{"retire":{"t":"card","id":"card0001"}}"#),
+            opts(r#"{"retire":["g_first"]}"#),
+            opts(r#"{"retire":[{"t":"card","id":"card0001","field":"title"}]}"#),
+            opts(r#"{"supersede":"g_first"}"#),
+            opts(r#"{"supersede":[{"t":"card","id":"card0001"}]}"#),
+            opts(r#"{"supersede":["g_first","g_second","g_first"]}"#),
+        ];
+        assert_eq!(
+            ends,
+            [
+                Some("args.opts.retire"),
+                Some("args.opts.retire"),
+                Some("args.opts.retire"),
+                Some("args.opts.supersede"),
+                Some("args.opts.supersede"),
+                Some("args.opts.supersede"),
+            ]
+        );
+
+        // A record listed twice is listed, a record of a type its scope does not hold names nothing, and neither is at fault.
+        let listed = r#"{"retire":[{"t":"card","id":"card0001"},{"t":"card","id":"card0001"},{"t":"tag","id":"elm"}],"supersede":["g_first","g_second"]}"#;
+        assert_eq!(opts(listed), None);
     }
 
     // The corpus holds an anchor that neither view holds, a value beside an anchor and an update beside a move of its record. These are the rest of what a change may say wrong of the id or the place it leaves to its scope.
