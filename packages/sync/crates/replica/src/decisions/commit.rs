@@ -13,7 +13,7 @@ use crate::gestures::diff::Diff;
 use crate::gestures::gesture::{ChangeKind, Gesture, SaidChange, SaidId};
 use crate::gestures::ids::TakenIds;
 use crate::given::Given;
-use crate::identity::IdKind;
+use crate::identity::{IdKind, Minted};
 use crate::instance::value::Instance;
 use crate::model::device_row::DeviceRow;
 use crate::model::head::Head;
@@ -94,6 +94,23 @@ impl Commit {
             minted,
             draws,
         }
+    }
+
+    // The same commit with an id its host minted for it since. It takes a gesture id and no other.
+    pub(crate) fn with_minted(self, minted: Minted) -> Self {
+        match minted {
+            Minted::Gesture(gesture_id) => Self {
+                minted: Some(gesture_id),
+                ..self
+            },
+            Minted::Replica(_) | Minted::Actor(_) | Minted::ForkGuard(_) => self,
+        }
+    }
+
+    // The same commit with more random bytes, which follow those it was given: the ids those minted stay as they are.
+    pub(crate) fn with_draws(mut self, drawn: &[u8]) -> Self {
+        self.draws.extend_from_slice(drawn);
+        self
     }
 
     // The arguments of the corpus's step, the scope, the changes and the opts, and the binding the gesture was planned under, as the query for it answered it. It takes the instance, whose actor stamps the gesture, the clocks read once for it, and the gesture id its host minted, of which a commit takes one.

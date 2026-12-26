@@ -7,13 +7,14 @@ use sync_conformance::probe::PROBE_REGISTRY;
 use sync_conformance::replica::byte_store::{ByteRecord, ByteStore, ByteWrite};
 use sync_conformance::replica::client_steps::{StepCall, StepHost};
 use sync_conformance::replica::door_host::{DoorCall, DoorHost, DoorOutcome};
-use sync_conformance::replica::rounds::Rounds;
 use sync_core::id::{ReplicaId, ScopeRef};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, ObjectBuilder};
 use sync_core::stamp::Actor;
 use sync_replica::door::{Door, Frames};
+use sync_replica::errors::NothingNew;
 use sync_replica::instance::actor::EngineActor;
+use sync_replica::rounds::Rounds;
 use sync_replica::store::key::{Handle, Key, KeyPart, SearchKey, Table};
 
 use crate::corpus_devices::CorpusDevices;
@@ -290,10 +291,7 @@ fn answers_handed_back_in_another_order_read_the_same_and_an_answer_left_out_is_
     assert_eq!(rounds.open(&lacked), Ok(()));
     assert_eq!(
         rounds.open(&lacked_again),
-        Err(HostError::NothingNew {
-            call: "device",
-            round: 2
-        })
+        Err(NothingNew::new("device", 2))
     );
 }
 

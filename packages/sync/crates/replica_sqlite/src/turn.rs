@@ -1,0 +1,98 @@
+use sync_replica::call::{Call, Query};
+use sync_replica::outcome::{Answer, Decided, Decision, Reading};
+use sync_replica::replica::Replica;
+use sync_replica::rounds::Rounds;
+use sync_replica::store::selection::Selection;
+use sync_replica::store::slice::Slice;
+
+use crate::entropy::Entropy;
+use crate::errors::TurnError;
+use crate::port::StorePort;
+
+// One transaction of a store and the replica that is asked inside it. A turn that ends without its commit, dropped by an error or by a panic, leaves the store as it found it.
+pub struct Turn<'t> {
+    replica: &'t Replica,
+    port: StorePort<'t>,
+}
+
+impl<'t> Turn<'t> {
+    pub(crate) fn new(replica: &'t Replica, port: StorePort<'t>) -> Self {
+        Self { replica, port }
+    }
+
+    // One query over the store as the turn found it: evaluated again over what each `Lacks` names.
+    pub fn read(&self, query: &Query) -> Result<Answer, TurnError> {
+        let mut rounds = Rounds::new(query.name());
+        let mut loaded = Slice::default();
+
+        loop {
+            match self.replica.read(query, &loaded) {
+                Reading::Answered(answer) => return Ok(answer),
+                Reading::Lacks(lacks) => {
+                    rounds.open(lacks.rows()).map_err(TurnError::NothingNew)?;
+
+                    let answered = self.port.load_all(lacks.rows());
+                    loaded = loaded.with(answered.map_err(TurnError::File)?);
+                }
+                Reading::Refused(refusal) => return Err(TurnError::Refused(refusal)),
+                Reading::Corrupt(error) => return Err(TurnError::Corrupt(error)),
+            }
+        }
+    }
+
+    // The one decision of the turn, which ends it: evaluated again over what each `Lacks` names, with the ids and the random bytes it asks for, then written whole. It is answered once its writes are in, and its host adopts the instance it holds only then. The rounds are the host's, so it can tell of a call that took too many however it ended.
+    pub fn decide(
+        self,
+        mut call: Call,
+        entropy: &dyn Entropy,
+        rounds: &mut Rounds<Selection>,
+    ) -> Result<Decided, TurnError> {
+        let mut loaded = Slice::default();
+
+        let decided = loop {
+            let (lacks, read) = match self.replica.decide(&call, loaded) {
+                Decision::Decided(decided) => break decided,
+                Decision::Lacks(lacks, read) => (lacks, read),
+                Decision::Refused(refusal) => return Err(TurnError::Refused(refusal)),
+                Decision::Corrupt(error) => return Err(TurnError::Corrupt(error)),
+            };
+
+            if lacks.draws() > 0 {
+                let more = rounds.draw(lacks.draws()).map_err(TurnError::NothingNew)?;
+                let Some(drawn) = entropy.draw(more) else {
+                    return Err(TurnError::LacksDraws {
+                        call: call.request().name(),
+                        draws: more,
+                    });
+                };
+                call = call.with_draws(&drawn);
+                loaded = read;
+                continue;
+            }
+
+            if lacks.ids().is_empty() {
+                rounds.open(lacks.rows()).map_err(TurnError::NothingNew)?;
+
+                let answered = self.port.load_all(lacks.rows());
+                loaded = read.with(answered.map_err(TurnError::File)?);
+                continue;
+            }
+
+            rounds.mint().map_err(TurnError::NothingNew)?;
+            for kind in lacks.ids() {
+                let Some(minted) = entropy.mint(*kind) else {
+                    return Err(TurnError::LacksIds {
+                        call: call.request().name(),
+                        kinds: lacks.ids().to_vec(),
+                    });
+                };
+                call = call.with_minted(minted);
+            }
+            loaded = read;
+        };
+
+        self.port.apply(decided.writes()).map_err(TurnError::File)?;
+        self.port.commit().map_err(TurnError::File)?;
+        Ok(decided)
+    }
+}

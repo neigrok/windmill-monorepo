@@ -237,8 +237,6 @@ impl Ledger {
         let mut findings = self.reconcile(&files, &roles);
 
         let waiting = self.waiting()?;
-        let replica = Replica::new(load_probe_registry()?);
-        let door = load_probe_door()?;
 
         for &(path, standing) in self.entries {
             let Some(corpus_path) = files.iter().find(|file| file.as_str() == path) else {
@@ -257,38 +255,78 @@ impl Ledger {
                     let run = runner.run(&file)?;
                     findings.extend(run.findings(&file)?);
                 }
-                // The steps are run twice: by a host that makes the replica's calls themselves, and by one that goes through the door.
                 Standing::Stepped => {
                     let file = corpus.read(corpus_path)?;
-                    let none = BTreeSet::new();
-                    let waits = waiting.get(corpus_path).unwrap_or(&none);
-
                     let expectations = file.expectations()?;
-                    let unknown = waits.iter().filter(|name| !expectations.contains_key(name));
+                    let waits = waiting.get(corpus_path).into_iter().flatten();
+                    let unknown = waits.filter(|name| !expectations.contains_key(name));
                     findings.extend(unknown.map(|name| Finding::NotInFile {
                         path: corpus_path.clone(),
                         entry: name.clone(),
                     }));
-
-                    for hosts in [&replica as &dyn StepHosts, &door] {
-                        let stepped = StepRunner::new(hosts).stepped(&file, waits)?;
-                        let answers = stepped.iter().map(|stepped| {
-                            Answer::new(stepped.vector().clone(), stepped.answer().clone())
-                        });
-                        let run = Run::new(answers.collect());
-
-                        // A vector that waits is answered by nobody, which is what its place in the list says.
-                        let found = run.findings(&file)?.into_iter().filter(|finding| {
-                            !matches!(finding, Finding::Unanswered { entry, .. } if waits.contains(entry))
-                        });
-                        findings.extend(found);
-                    }
                 }
                 Standing::Served(_) | Standing::Pending => {}
             }
         }
 
+        // The steps are run by a host that makes the replica's calls themselves and by one that goes through the door. A host this crate does not hold runs them in its own.
+        let by_calls = self.step(corpus, &Replica::new(load_probe_registry()?))?;
+        let through_the_door = self.step(corpus, &load_probe_door()?)?;
+        findings.extend(by_calls.findings);
+        findings.extend(through_the_door.findings);
+
         Ok(findings)
+    }
+
+    // The vectors of client steps that wait for no claim, by file: what every kind of host runs.
+    pub fn claimed_steps(
+        &self,
+        corpus: &Corpus,
+    ) -> Result<BTreeMap<CorpusPath, BTreeSet<EntryName>>, CorpusError> {
+        let mut waiting = self.waiting()?;
+
+        let mut claimed = BTreeMap::new();
+        for path in corpus.files()? {
+            if self.standing(&path) != Some(Standing::Stepped) {
+                continue;
+            }
+            let waits = waiting.remove(&path).unwrap_or_default();
+            let file = corpus.read(&path)?;
+            let vectors = file.vectors()?.iter().map(|vector| vector.name().clone());
+            claimed.insert(path, vectors.filter(|name| !waits.contains(name)).collect());
+        }
+
+        Ok(claimed)
+    }
+
+    // Every stepped file, run through the hosts it is handed. A vector that waits is answered by nobody, which is what its place in the list says.
+    pub fn step(&self, corpus: &Corpus, hosts: &dyn StepHosts) -> Result<Service, CorpusError> {
+        let waiting = self.waiting()?;
+        let none = BTreeSet::new();
+        let runner = StepRunner::new(hosts);
+
+        let mut service = Service::default();
+        for path in corpus.files()? {
+            if self.standing(&path) != Some(Standing::Stepped) {
+                continue;
+            }
+            let file = corpus.read(&path)?;
+            let waits = waiting.get(&path).unwrap_or(&none);
+
+            let stepped = runner.stepped(&file, waits)?;
+            let answers = stepped
+                .iter()
+                .map(|stepped| Answer::new(stepped.vector().clone(), stepped.answer().clone()));
+            let run = Run::new(answers.collect());
+
+            let found = run.findings(&file)?.into_iter().filter(|finding| {
+                !matches!(finding, Finding::Unanswered { entry, .. } if waits.contains(entry))
+            });
+            service.findings.extend(found);
+            service.runs.insert(path, run);
+        }
+
+        Ok(service)
     }
 
     // Every file that holds server states, served over one of the stores.
@@ -359,7 +397,7 @@ impl Ledger {
     }
 }
 
-// The files one store served: each one's run, and what they found.
+// The files one store served, or one kind of host stepped: each one's run, and what they found.
 #[derive(Default)]
 pub struct Service {
     runs: BTreeMap<CorpusPath, Run>,
@@ -369,6 +407,12 @@ pub struct Service {
 impl Service {
     pub fn runs(&self) -> &BTreeMap<CorpusPath, Run> {
         &self.runs
+    }
+
+    // The entries of each file that were answered at all.
+    pub fn answered(&self) -> BTreeMap<CorpusPath, BTreeSet<EntryName>> {
+        let runs = self.runs.iter().map(|(path, run)| (path.clone(), run.entries()));
+        runs.collect()
     }
 
     pub fn findings(&self) -> &[Finding] {

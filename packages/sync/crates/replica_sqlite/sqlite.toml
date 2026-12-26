@@ -1,0 +1,17 @@
+# How SQLite is compiled for `sync_replica_sqlite`, in the one place it is said: the cargo configuration of each
+# workspace that builds the crate includes this file, so the SQLite its tests run over is the one that ships. The
+# bundled build turns on what no store here asks for, and each is turned off again, which takes about a fifth of
+# the library a phone carries. Cargo finds a configuration from the folder it runs in and not from the manifest
+# it is given, so a build runs inside its workspace. The crate's tests hold what SQLite then says it was built with.
+[env]
+LIBSQLITE3_FLAGS = """
+-DSQLITE_OMIT_LOAD_EXTENSION
+-USQLITE_ENABLE_LOAD_EXTENSION
+-USQLITE_ENABLE_COLUMN_METADATA
+-USQLITE_ENABLE_FTS3
+-USQLITE_ENABLE_FTS3_PARENTHESIS
+-USQLITE_ENABLE_FTS5
+-USQLITE_ENABLE_RTREE
+-USQLITE_ENABLE_STAT4
+-USQLITE_SOUNDEX
+"""

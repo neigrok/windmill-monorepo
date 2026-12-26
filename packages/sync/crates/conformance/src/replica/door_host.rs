@@ -11,6 +11,7 @@ use sync_replica::door::{Door, Frames};
 use sync_replica::instance::actor::EngineActor;
 use sync_replica::instance::value::Instance;
 use sync_replica::model::device_meta::ForkGuard;
+use sync_replica::rounds::Rounds;
 use sync_replica::store::key::Table;
 
 use crate::errors::HostError;
@@ -18,7 +19,6 @@ use crate::replica::byte_store::{
     ByteMet, ByteRecord, ByteSelection, ByteSet, ByteStore, ByteWrite,
 };
 use crate::replica::client_steps::{StepCall, StepHost, StepHosts};
-use crate::replica::rounds::Rounds;
 
 // One call as a host of the door holds it through a transaction: what it asks, and the slice its rounds loaded, each part a frame.
 pub struct DoorCall {

@@ -1,0 +1,20 @@
+pub mod asked;
+pub mod connections;
+pub mod engine;
+pub mod entropy;
+pub mod errors;
+#[cfg(test)]
+mod failing;
+pub mod file;
+pub mod keyed_table;
+#[cfg(test)]
+mod killing;
+mod lane;
+mod port;
+pub mod turn;
+
+// A workspace that does not include `sqlite.toml` would build another SQLite than the tests run over, so it builds none.
+const _: &str = env!(
+    "LIBSQLITE3_FLAGS",
+    "SQLite's flags are not set: build inside a workspace whose cargo configuration includes the sqlite.toml of sync_replica_sqlite"
+);

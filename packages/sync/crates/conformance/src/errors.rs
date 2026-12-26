@@ -10,7 +10,7 @@ use sync_core::errors::{
 };
 use sync_postgres::errors::MigrateError;
 use sync_probe::errors::ProbeError;
-use sync_replica::errors::{AnswerError, BodyError, FrameFault, Refusal};
+use sync_replica::errors::{AnswerError, BodyError, FrameFault, NothingNew, Refusal};
 use sync_server::errors::{ActionFault, BindingError, EpochError, StoreFault};
 
 use crate::latency::rounds::{Absence, Role};
@@ -348,11 +348,7 @@ impl Error for ServerFault {}
 pub enum HostError {
     Refused(Refusal),
     Corrupt(BodyError),
-    // A `Lacks` that names nothing its transaction was not asked before: the replica's bug or the host's own, and never a wait.
-    NothingNew {
-        call: &'static str,
-        round: usize,
-    },
+    NothingNew(NothingNew),
     // Every row is in and the call lacks ids its host mints, by their kinds: the host that mints none hands the call back to whoever made it.
     LacksIds {
         call: &'static str,
@@ -393,10 +389,7 @@ impl fmt::Display for HostError {
         match self {
             Self::Refused(refusal) => write!(formatter, "the replica refused: {refusal}"),
             Self::Corrupt(error) => write!(formatter, "the store is corrupt: {error}"),
-            Self::NothingNew { call, round } => write!(
-                formatter,
-                "round {round} of `{call}` lacks nothing that its transaction was not asked for before"
-            ),
+            Self::NothingNew(error) => write!(formatter, "{error}"),
             Self::LacksIds { call, kinds } => write!(
                 formatter,
                 "`{call}` lacks ids its host mints: {}",
@@ -452,6 +445,12 @@ impl fmt::Display for HostError {
 }
 
 impl Error for HostError {}
+
+impl From<NothingNew> for HostError {
+    fn from(error: NothingNew) -> Self {
+        Self::NothingNew(error)
+    }
+}
 
 // Why a scratch database was not made, or which one was made and is left behind.
 #[derive(Debug)]

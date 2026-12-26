@@ -13,5 +13,6 @@ pub mod outcome;
 pub mod queries;
 pub mod queue;
 pub mod replica;
+pub mod rounds;
 pub mod store;
 pub mod views;

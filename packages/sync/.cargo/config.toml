@@ -1,3 +1,5 @@
+include = ["../crates/replica_sqlite/sqlite.toml"]
+
 # A test may hold several admissions at once, and an unoptimized build copies each through its stack: some
 # reach the 2 MiB a test thread gets. The same tests fit in 384 KiB when optimized, so no server needs this.
 [env]

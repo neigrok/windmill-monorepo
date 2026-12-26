@@ -70,6 +70,23 @@ fn each_step_vectors_device_is_seeded_and_read_back_by_a_host_of_the_calls_and_b
     );
 }
 
+// A claim changes the figures here in the same change. Each kind of host runs what is claimed, and one that passed a vector over would fall behind the others unseen.
+#[test]
+fn every_claimed_vector_is_run_by_each_kind_of_host() {
+    let corpus = Corpus::new(PathBuf::from(GOLDEN_CORPUS));
+    let replica = Replica::new(load_probe_registry().unwrap());
+    let door = Door::new(&fs::read(PROBE_REGISTRY).unwrap()).unwrap();
+
+    let claimed = LEDGER.claimed_steps(&corpus).unwrap();
+    let by_calls = LEDGER.step(&corpus, &replica).unwrap();
+    let through_the_door = LEDGER.step(&corpus, &door).unwrap();
+
+    let vectors: usize = claimed.values().map(BTreeSet::len).sum();
+    assert_eq!((claimed.len(), vectors), (7, 100));
+    assert_eq!(by_calls.answered(), claimed);
+    assert_eq!(through_the_door.answered(), claimed);
+}
+
 // The corpus answers every throw alike, so a gesture refused for another reason than its vector's would pass. Each host says why each was, and both say the same.
 #[test]
 fn each_throw_of_a_claimed_vector_is_the_fault_its_vector_names() {
@@ -116,7 +133,7 @@ fn each_throw_of_a_claimed_vector_is_the_fault_its_vector_names() {
             place,
         } => unreadable(*frame, fault, place.as_deref()),
         HostError::Corrupt(_)
-        | HostError::NothingNew { .. }
+        | HostError::NothingNew(_)
         | HostError::LacksIds { .. }
         | HostError::LacksDraws { .. }
         | HostError::Answer(_)

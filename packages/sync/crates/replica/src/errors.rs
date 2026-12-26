@@ -448,6 +448,31 @@ impl fmt::Display for AnswerError {
 
 impl Error for AnswerError {}
 
+// A `Lacks` that names nothing its transaction was not asked for before, by the call's name and the round: this library's bug or its host's own, and never a wait.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NothingNew {
+    call: &'static str,
+    round: usize,
+}
+
+impl NothingNew {
+    pub fn new(call: &'static str, round: usize) -> Self {
+        Self { call, round }
+    }
+}
+
+impl fmt::Display for NothingNew {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self { call, round } = self;
+        write!(
+            formatter,
+            "round {round} of `{call}` lacks nothing that its transaction was not asked for before"
+        )
+    }
+}
+
+impl Error for NothingNew {}
+
 // Random bytes that ran out before an id was whole: how many of its symbols they gave. 64 bytes cover any id, so a host that gave fewer has a bug.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EntropyError {
