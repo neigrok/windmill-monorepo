@@ -101,7 +101,7 @@ struct RoadmapStepPage: View {
         }
       }.roomBar(.roadmap)
       .roadmapFoot(roadmap, typing: focused != nil) {
-        if let editor, focused != nil || editor.draft.isChanged {
+        if let editor, KeyboardProbe.swaps && focused != nil || editor.draft.isChanged {
           EditBar(editor: editor, saves: editor.draft.isReady) {
             cancel(editor)
           } save: {

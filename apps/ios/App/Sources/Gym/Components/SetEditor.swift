@@ -366,7 +366,7 @@ struct SetEditor: View {
       .presentationDetents(logged && !typeSize.isAccessibilitySize ? [.height(470), .large] : [.large], selection: $detent)
       .holdsWords(draft.value != draft.original, discard: { dismiss() })
       .onAppear { if !logged || typeSize.isAccessibilitySize { detent = .large } }
-      .onChange(of: loadFocused) { _, focused in if focused { detent = .large } }
+      .onChange(of: loadFocused) { _, focused in if focused, KeyboardProbe.ours { detent = .large } }
       .sensoryFeedback(.success, trigger: saved)
       .onChange(of: draft.value) { _, _ in draft.failure = nil }
       .onChange(of: gym.sets) { _, sets in

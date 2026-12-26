@@ -5,7 +5,6 @@ import SwiftUI
 struct SignInSheet: View {
   @Bindable var model: AppModel
   @FocusState var focusedInput: AppModel.Sheet?
-  @State var usingLink = false
   @State var signInLink = ""
   @Environment(\.accessibilityReduceMotion) var reduceMotion
   @Environment(\.dynamicTypeSize) var typeSize
@@ -39,8 +38,7 @@ struct SignInSheet: View {
     .presentationDetents(model.compactSignInStep && !typeSize.isAccessibilitySize ? [.medium] : [.large])
     .presentationBackground(ShellPalette.canvas)
     .onChange(of: model.sheet, initial: true) { _, step in
-      if step != .address { usingLink = false }
-      focusedInput = inputStep ? step : nil
+      focusedInput = inputStep && !(KeyboardProbe.shape == "today" && step == .link) ? step : nil
     }
   }
 
@@ -50,7 +48,7 @@ struct SignInSheet: View {
     case .keep: Text(verbatim: "")
     case .roomSignIn where model.signInFor == .again: Text(verbatim: "")
     case .appleQuestion, .appleAdded, .appleNoAccount, .appleExpired: Text("Apple")
-    case .roomSignIn, .address, .appleAddress, .code, .adoption, .discardAdoption, .you, nil: Text("Sign in")
+    case .roomSignIn, .address, .appleAddress, .code, .link, .adoption, .discardAdoption, .you, nil: Text("Sign in")
     }
   }
 
@@ -91,8 +89,7 @@ struct SignInSheet: View {
         switch model.sheet {
         case .keep: keep
         case .roomSignIn: if let reason = model.signInFor { signIn(for: reason) }
-        case .address, .appleAddress: address
-        case .code: code
+        case .address, .appleAddress, .code, .link: if let step = model.sheet { if KeyboardProbe.shape == "today" { fieldPage(step) } else { FieldPages(step: step, page: fieldPage) } }
         case .adoption, .discardAdoption: if model.appleLinkedReceipt { appleAdded } else { code }
         case .appleQuestion: appleQuestion
         case .appleAdded: appleAdded
@@ -217,29 +214,46 @@ struct SignInSheet: View {
     }
   }
 
-  var address: some View {
+  @ViewBuilder func fieldPage(_ step: AppModel.Sheet) -> some View {
+    switch step {
+    case .address, .appleAddress: address(step)
+    case .code: code
+    case .link: link
+    case .keep, .roomSignIn, .you, .adoption, .discardAdoption, .appleQuestion, .appleAdded, .appleNoAccount, .appleExpired: EmptyView()
+    }
+  }
+
+  // What is typed on a step. While the server is asked, and once the step has been left, its field takes nothing more.
+  func typed(_ text: Binding<String>, on step: AppModel.Sheet) -> Binding<String> {
+    Binding(get: { text.wrappedValue }, set: { if !model.working, model.sheet == step { text.wrappedValue = $0 } })
+  }
+
+  func address(_ step: AppModel.Sheet) -> some View {
     VStack(alignment: .leading, spacing: 18) {
       Image(systemName: "envelope").font(.system(size: 25)).foregroundStyle(brand)
-      if usingLink {
-        Text("Your sign-in link").font(ShellType.title)
-        Text("Works once and lasts 15 minutes.").font(ShellType.subheadline).foregroundStyle(dim)
-        TextField("Sign-in link or token", text: $signInLink).textInputAutocapitalization(.never).autocorrectionDisabled()
-          .padding(18).background(inputSurface, in: RoundedRectangle(cornerRadius: 18)).accessibilityIdentifier("sign-in-link")
-        Button { model.performAuthentication { await model.verifyLink(signInLink) } } label: {
-          Text("Sign in").frame(maxWidth: .infinity)
-        }.font(ShellType.action)
-          .buttonStyle(RoomPrimaryStyle(room: .shell)).disabled(model.working || signInLink.isEmpty).accessibilityIdentifier("sign-in-link-submit")
-        Button(model.runtime?.settings.appleEnabled == true ? "Use email instead" : "Continue with email") { model.cancelAuthentication(); usingLink = false; model.error = nil }.frame(minHeight: 44)
-      } else {
-      Text(model.sheet == .appleAddress ? "Your Windmill email" : "Sign in with email").font(ShellType.title)
-      Text(model.sheet == .appleAddress ? "We’ll send a code to confirm it’s yours." : "We'll send a six-digit code.").font(ShellType.subheadline).foregroundStyle(dim)
-      TextField("Email address", text: Binding(get: { model.email }, set: { if !model.working { model.email = $0 } })).keyboardType(.emailAddress).textContentType(.username).textInputAutocapitalization(.never).autocorrectionDisabled().focused($focusedInput, equals: model.sheet == .appleAddress ? .appleAddress : .address)
+      Text(step == .appleAddress ? "Your Windmill email" : "Sign in with email").font(ShellType.title)
+      Text(step == .appleAddress ? "We’ll send a code to confirm it’s yours." : "We'll send a six-digit code.").font(ShellType.subheadline).foregroundStyle(dim)
+      TextField("Email address", text: typed($model.email, on: step)).keyboardType(.emailAddress).textContentType(.username).textInputAutocapitalization(.never).autocorrectionDisabled().focused($focusedInput, equals: step)
         .padding(18).background(inputSurface, in: RoundedRectangle(cornerRadius: 18)).overlay(RoundedRectangle(cornerRadius: 18).stroke(brand)).accessibilityIdentifier("email-address")
       Button { model.performAuthentication { await model.sendCode() } } label: {
         Text("Send code").frame(maxWidth: .infinity)
       }.font(ShellType.action).buttonStyle(RoomPrimaryStyle(room: .shell)).disabled(model.working || !model.email.contains("@"))
       if let addressNote { Text(addressNote).font(ShellType.meta).foregroundStyle(dim) }
-      }
+    }
+  }
+
+  var link: some View {
+    VStack(alignment: .leading, spacing: 18) {
+      Image(systemName: "envelope").font(.system(size: 25)).foregroundStyle(brand)
+      Text("Your sign-in link").font(ShellType.title)
+      Text("Works once and lasts 15 minutes.").font(ShellType.subheadline).foregroundStyle(dim)
+      TextField("Sign-in link or token", text: typed($signInLink, on: .link)).textInputAutocapitalization(.never).autocorrectionDisabled().focused($focusedInput, equals: .link)
+        .padding(18).background(inputSurface, in: RoundedRectangle(cornerRadius: 18)).accessibilityIdentifier("sign-in-link")
+      Button { model.performAuthentication { await model.verifyLink(signInLink) } } label: {
+        Text("Sign in").frame(maxWidth: .infinity)
+      }.font(ShellType.action)
+        .buttonStyle(RoomPrimaryStyle(room: .shell)).disabled(model.working || signInLink.isEmpty).accessibilityIdentifier("sign-in-link-submit")
+      Button(model.runtime?.settings.appleEnabled == true ? "Use email instead" : "Continue with email") { model.cancelAuthentication(); model.error = nil; model.sheet = .address }.frame(minHeight: 44)
     }
   }
 
@@ -251,7 +265,7 @@ struct SignInSheet: View {
         Text("Sent to \(model.email)").font(ShellType.subheadline).foregroundStyle(dim)
         Button("Change") { model.cancelAuthentication(); model.choose("change_email", screen: "code"); model.error = nil; model.sheet = model.appleTicket == nil ? .address : .appleAddress }.font(ShellType.secondaryAction).foregroundStyle(brand)
       }
-      TextField("6-digit code", text: Binding(get: { model.code }, set: { if !model.working { model.code = String(TypedNumber.plain($0).filter { $0.isASCII && $0.isNumber }.prefix(6)) } })).keyboardType(.numberPad).textContentType(.oneTimeCode).focused($focusedInput, equals: .code)
+      TextField("6-digit code", text: typed(Binding(get: { model.code }, set: { model.code = String(TypedNumber.plain($0).filter { $0.isASCII && $0.isNumber }.prefix(6)) }), on: .code)).keyboardType(.numberPad).textContentType(.oneTimeCode).focused($focusedInput, equals: .code)
         .padding(18).frame(minHeight: 60).background(inputSurface, in: RoundedRectangle(cornerRadius: 18))
         .overlay(RoundedRectangle(cornerRadius: 18).stroke(brand, lineWidth: 1.5)).accessibilityIdentifier("email-code")
         .overlay(alignment: .trailing) { if model.signInTry == .slow { ProgressView().tint(brand).padding(.trailing, 18) } }
@@ -261,7 +275,7 @@ struct SignInSheet: View {
       if let error = model.error { errorText(error) }
       else { Text("It works once and lasts 15 minutes.").font(ShellType.meta).foregroundStyle(faint) }
       if model.appleTicket == nil {
-        Button("Use a sign-in link") { model.cancelAuthentication(); usingLink = true; model.code = ""; model.sheet = .address }
+        Button("Use a sign-in link") { model.cancelAuthentication(); model.code = ""; model.sheet = .link }
           .frame(minHeight: 44).accessibilityIdentifier("link-sign-in")
       }
       TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -271,5 +285,26 @@ struct SignInSheet: View {
           .font(ShellType.secondaryAction).foregroundStyle(remaining == 0 ? brand : faint).disabled(remaining > 0 || model.working).frame(minHeight: 44, alignment: .leading)
       }
     }
+  }
+}
+
+// The pages with a field, one after another. A field that leaves gives the keyboard up, and the phone would drop it and raise it
+// again for the next one: so the page left stays behind the new one, unseen, for as long as its field holds the keyboard.
+struct FieldPages<Page: View>: View {
+  let step: AppModel.Sheet
+  @ViewBuilder let page: (AppModel.Sheet) -> Page
+  // The step whose field holds the keyboard.
+  @State private var holder: AppModel.Sheet?
+  private var pages: [AppModel.Sheet] { holder == step ? [step] : [holder, step].compactMap { $0 } }
+
+  var body: some View {
+    ZStack(alignment: .topLeading) {
+      ForEach(pages) { stands in
+        page(stands).frame(height: stands == step ? nil : 0, alignment: .top).opacity(stands == step ? 1 : 0)
+          .allowsHitTesting(stands == step).accessibilityHidden(stands != step)
+      }
+    }
+    .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidEndEditingNotification)) { _ in if KeyboardProbe.shape != "stays" { holder = nil } }
+    .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { _ in if KeyboardProbe.shape != "stays" || holder == nil { holder = step } }
   }
 }

@@ -66,7 +66,7 @@ enum CoachFixture {
   #endif
   @discardableResult static func prepare(_ gym: GymModel, signIn: Bool = false) async -> Bool {
     #if DEBUG && targetEnvironment(simulator)
-    guard ProcessInfo.processInfo.arguments.contains("-coach-fixture"), let runtime = gym.runtime, let server = runtime.auth.fake else { return true }
+    guard KeyboardProbe.place == nil, ProcessInfo.processInfo.arguments.contains("-coach-fixture"), let runtime = gym.runtime, let server = runtime.auth.fake else { return true }
     if gym.isAnonymous, runtime.settings.scenario?.hasPrefix("gym-e2e-anonymous") == true {
       // Signed out, the phone's own reads (01.19): two workouts last week, Tuesday and Thursday, on the anonymous replica.
       guard CoachBoard.current?.situation == .signedOutWorkouts else { return false }

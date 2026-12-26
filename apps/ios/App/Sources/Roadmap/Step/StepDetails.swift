@@ -343,7 +343,7 @@ struct StepSheet: ViewModifier {
   @Environment(\.dynamicTypeSize) private var typeSize
 
   func body(content: Content) -> some View {
-    let rows = PresentationDetent.height(height.whole)
+    let rows = PresentationDetent.height(height.whole), isTyping = isTyping && KeyboardProbe.ours
     let isLarge = typeSize.isAccessibilitySize || isWhole && !isTyping
     content.tint(RoadmapPalette.accent)
       .presentationDetents(typeSize.isAccessibilitySize ? [.large] : isTyping ? [rows] : [rows, .large],

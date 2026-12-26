@@ -97,6 +97,7 @@ struct WindmillApp: App {
         try await OfflineFixture.prepare(created)
         await CoachFixture.prepare(created.gym, signIn: true)
         if settings.board == nil && settings.scenario == nil || OnboardingFixture.decides(settings.board) { launch.decide(preferences: preferences) }
+        await KeyboardProbe.prepare(created, restored: settings.restoreBoard)
         for url in handed { created.open(url) }
         handed = []
         WorkoutActivityIntentHandler.present(created)

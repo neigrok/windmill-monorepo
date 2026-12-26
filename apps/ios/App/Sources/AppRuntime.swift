@@ -244,7 +244,7 @@ final class AppRuntime {
       // board's server, as a real one does, so a launch again pulls the journal it left before a take's mark is recovered
       // (journal-talk.md §5.6).
       let persistsModel = settings.scenario == "gym-e2e-conflict" || ProcessInfo.processInfo.arguments.contains("-coach-fixture")
-        || settings.board?.hasPrefix("journal-talk-") == true
+        || settings.board?.hasPrefix("journal-talk-") == true || settings.board?.hasPrefix("probe-") == true
       let snapshotURL = persistsModel ? stores.appending(path: "model-backend.json") : nil
       let model = ModelBackend(wall: phoneWall, snapshotURL: snapshotURL)
       if snapshotURL != nil, settings.restoreBoard { try model.restore() }

@@ -21,7 +21,7 @@ struct AccountSheet: View {
       || model.subscription.isBusy)
     // A step with a field stands at once, with no page still fading beside it (`SignInSheet.steps`). SwiftUI draws a fade on a thread
     // of its own, and UIKit, sizing the keyboard's bar, asks the field's parents: each can hold the lock the other waits for, for good.
-    .animation(model.sheet?.takesKeyboard == true ? nil : .easeOut(duration: reduceMotion ? 0.2 : 0.28), value: model.sheet)
+    .animation(model.sheet?.takesKeyboard == true && !KeyboardProbe.fades ? nil : .easeOut(duration: reduceMotion ? 0.2 : 0.28), value: model.sheet)
     .sensoryFeedback(.success, trigger: model.authSuccess)
     .sensoryFeedback(.selection, trigger: model.authSelection)
     .onChange(of: model.sheet, initial: true) { _, sheet in

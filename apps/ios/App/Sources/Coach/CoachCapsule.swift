@@ -20,7 +20,7 @@ struct CoachCapsule<Draft: View, Attach: View, Words: View, Action: View>: View 
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading).roomGlass(in: shape).contentShape(shape)
-    .animation(reduceMotion ? nil : .spring(duration: 0.28, bounce: 0), value: isTyping)
+    .animation(reduceMotion || !KeyboardProbe.ours ? nil : .spring(duration: 0.28, bounce: 0), value: isTyping)
   }
 }
 

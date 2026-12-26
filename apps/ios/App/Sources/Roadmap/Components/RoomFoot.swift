@@ -22,7 +22,7 @@ struct RoomFoot: ViewModifier {
   func body(content: Content) -> some View {
     let selected = graph ? roadmap.selected : nil
     return content.reachBand(edge: graph ? .system : .soft) {
-      if !roadmap.reading.finds && roadmap.selection == nil {
+      if !(roadmap.reading.finds && KeyboardProbe.ours) && roadmap.selection == nil {
         VStack(spacing: RoomSpace.related) {
           if let cover, cover.forks, let line = cover.forkRefused { ForkRefused(line: line) }
           GlassRow { row }.padding(.horizontal, CapsuleLayout.margin(isTyping: false))

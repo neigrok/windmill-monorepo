@@ -1,0 +1,130 @@
+name: iOS probe, the sign-in's fields
+
+# Evidence from a runtime this repo's Macs do not have, on a branch that is never merged. The app is built with the iOS 27 SDK, on the
+# xcode-27 image, which carries no iOS 18 runtime, so the build travels to macos-15, whose Xcode 26.3 runs its iOS 18.6.
+
+on:
+  push:
+    branches: [ios-probe-signin]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: ios-probe-signin
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  TZ: UTC
+
+jobs:
+  build-27:
+    name: The iOS 27 SDK build
+    runs-on: xcode-27
+    timeout-minutes: 75
+    defaults:
+      run:
+        working-directory: apps/ios/App
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+      IOS_SENTRY_DSN: https://nonproduction@example.invalid/1
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Select Xcode 27.3
+        run: |
+          sudo xcode-select -s /Applications/Xcode_27.3.app
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+        run: brew install xcodegen
+
+      - name: Build the UI tests
+        timeout-minutes: 65
+        run: |
+          python3 Tools/check_observed_models.py
+          python3 Tools/generate_project.py
+          xcodebuild build-for-testing -project Windmill.xcodeproj -scheme Windmill \
+            -destination 'generic/platform=iOS Simulator' ARCHS=arm64 SWIFT_OPTIMIZATION_LEVEL=-O SWIFT_COMPILATION_MODE=wholemodule ENABLE_TESTABILITY=YES -derivedDataPath "$RUNNER_TEMP/app-build"
+          mkdir -p "$RUNNER_TEMP/handoff"
+          tar -C "$RUNNER_TEMP/app-build/Build/Products" -czf "$RUNNER_TEMP/handoff/signin.tgz" .
+
+      - name: Hand the builds to the iOS 18 job
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-27
+          path: ${{ runner.temp }}/handoff
+          retention-days: 3
+
+  ios18:
+    name: iOS 18
+    needs: build-27
+    runs-on: macos-15
+    timeout-minutes: 170
+    defaults:
+      run:
+        working-directory: apps/ios/App
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      OUT: ${{ github.workspace }}/evidence
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Select Xcode 26.3, which runs the iOS 18 runtime
+        run: |
+          echo "JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+          sudo xcode-select -s /Applications/Xcode_26.3.app
+          xcodebuild -version
+          xcrun simctl list runtimes
+
+      - name: Take the 27 SDK builds
+        uses: actions/download-artifact@v4
+        with:
+          name: build-27
+          path: ${{ runner.temp }}/handoff
+
+      - name: Unpack the builds
+        run: |
+          for tree in signin; do
+            mkdir -p "$RUNNER_TEMP/$tree/Build/Products"
+            tar -C "$RUNNER_TEMP/$tree/Build/Products" -xzf "$RUNNER_TEMP/handoff/$tree.tgz"
+            plutil -extract DTSDKName raw "$RUNNER_TEMP/$tree/Build/Products/Debug-iphonesimulator/Windmill.app/Info.plist" || true
+          done
+
+      - name: Stop Spotlight indexing
+        run: sudo mdutil -a -i off || true
+
+      - name: Every way from one field to the next, as it was and as it is
+        timeout-minutes: 120
+        run: |
+          RUNTIME=$(xcrun simctl list runtimes --json | python3 -c '
+          import json, sys
+          runtimes = [r for r in json.load(sys.stdin)["runtimes"] if r["platform"] == "iOS" and r["isAvailable"] and r["version"].split(".")[0] == "18"]
+          print(max(runtimes, key=lambda r: [int(part) for part in r["version"].split(".")])["identifier"])')
+          echo "Runtime: $RUNTIME"; mkdir -p "$OUT"
+          phone=$(xcrun simctl create "Sign-in" com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro "$RUNTIME")
+          xcrun simctl boot "$phone"; xcrun simctl bootstatus "$phone" -b
+          run=$(ls "$RUNNER_TEMP"/signin/Build/Products/*.xctestrun)
+          walk() {
+            TEST_RUNNER_WM_PROBE="$3 seconds=$2" perl -e 'alarm shift; exec @ARGV' $(($2 + 500)) xcodebuild test-without-building -xctestrun "$run" -destination "platform=iOS Simulator,id=$phone" \
+              -parallel-testing-enabled NO -testLanguage en -testRegion US -resultBundlePath "$OUT/$1.xcresult" -only-testing:"$4" > "$OUT/$1.log" 2>&1
+            echo "$1 ends with $?"; grep -aE "^WAY|^BEHIND|^PROBE|^SHAPE|error: -|recorded an issue|Test run with" "$OUT/$1.log" | cut -c1-260
+          }
+          walk hosted 600 "" WindmillTests/SignInSheetTests
+          walk ways 4200 "places=ways sides=today,product launches=8 keyboards=1" WindmillUITests/KeyboardProbeTests/testKeyboards
+
+      - name: Keep the logs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios18-signin
+          path: ${{ env.OUT }}/*.log
+          if-no-files-found: ignore
+          retention-days: 3

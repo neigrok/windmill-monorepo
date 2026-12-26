@@ -29,6 +29,6 @@ struct GrowsFromFoot: ViewModifier {
   @Environment(\.chatZoom) private var zoom
 
   @ViewBuilder func body(content: Content) -> some View {
-    if let zoom { content.navigationTransition(.zoom(sourceID: foot, in: zoom)) } else { content }
+    if let zoom, KeyboardProbe.ours { content.navigationTransition(.zoom(sourceID: foot, in: zoom)) } else { content }
   }
 }

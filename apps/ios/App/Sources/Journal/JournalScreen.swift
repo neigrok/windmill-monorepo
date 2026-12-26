@@ -53,7 +53,7 @@ struct JournalScreen: View {
           }
         }.roomBar(.journal)
         // What the keyboard's coming takes away goes at once: a fade beside it can stop the app for good (`AccountSheet`).
-        .animation(focused ? nil : reduceMotion ? .easeOut(duration: 0.2) : .default, value: wordsGoIn)
+        .animation(focused && !KeyboardProbe.fades ? nil : reduceMotion ? .easeOut(duration: 0.2) : .default, value: wordsGoIn)
     }
     // The lock rises 10 pt above the bar's capsule over Talk while a hold is down (03T.21).
     .overlay {
@@ -140,7 +140,7 @@ struct JournalScreen: View {
                             action: { act(on: band.control) }, dismiss: model.dismissTalkBand, type: .subheadline, actionWeight: .semibold)
                 .accessibilityIdentifier("talk-band").modifier(BoundedBand(limit: Self.bandLimit))
             }
-          }.roomMotion(model.talkBand).roomMotion(model.deleteFailed)
+          }.roomMotion(KeyboardProbe.ours ? model.talkBand : nil).roomMotion(model.deleteFailed)
         }
         .defaultScrollAnchor(model.talkHolds ? .bottom : nil, for: .sizeChanges)
         // The page whose count opened the sheet rises to stand above it, unless a passage holds the canvas.
@@ -225,7 +225,7 @@ struct JournalScreen: View {
     model.dismissTalkBand()
     writeRequest += 1
     let request = writeRequest
-    bring(Self.today, to: .bottom, by: scroll, .easeOut(duration: 0.48)) {
+    bring(Self.today, to: .bottom, by: scroll, KeyboardProbe.ours ? .easeOut(duration: 0.48) : nil) {
       if writeRequest == request && model.writable { focused = true }
     }
   }
