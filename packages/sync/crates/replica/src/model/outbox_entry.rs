@@ -376,7 +376,7 @@ impl OutboxEntry {
         Self { base_texts, ..self }
     }
 
-    // The entry once its hold is released (engine.md §7.3): ready, with the deadline it was held until. One that is not held stands as it was, as the intent machine has no release from any other state.
+    // The entry once its hold is released: ready, with the deadline it was held until. One that is not held stands as it was, as the intent machine has no release from any other state.
     pub fn released(self) -> Self {
         match self.state {
             EntryState::Held => Self {
