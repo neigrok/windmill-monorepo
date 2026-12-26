@@ -38,6 +38,7 @@ impl PeerPost {
 #[cfg(test)]
 mod tests {
     use sync_core::id::TreeId;
+    use sync_core::stamp::Actor;
 
     use super::*;
     use crate::instance::open::Open;
@@ -52,7 +53,8 @@ mod tests {
             .with_holder(&tree("b_00000002"))
             .with_holder(&tree("b_00000001"))
             .with_peer(&TabId::new("first tab"), &[tree("b_00000003")]);
-        let instance = Instance::new().with_open(open);
+        let actor = Actor::new("r_aaaaaaaaaaaa").unwrap();
+        let instance = Instance::new(actor).with_open(open);
 
         let greeted = PeerPost::Hello.prepare(instance.clone());
         let seen = PeerPost::Visible.prepare(instance.clone());
@@ -69,7 +71,7 @@ mod tests {
         );
 
         // A tab that holds nothing says so: the others drop what it held before.
-        let nothing_held = PeerPost::Hello.prepare(Instance::new());
+        let nothing_held = PeerPost::Hello.prepare(Instance::new(actor));
         assert_eq!(nothing_held.next().send(), [Outbound::Scopes(Vec::new())]);
     }
 
@@ -80,7 +82,8 @@ mod tests {
             tab: first_tab.clone(),
             scopes: scopes.to_vec(),
         };
-        let held = Instance::new().with_open(Open::new().with_holder(&tree("b_00000001")));
+        let actor = Actor::new("r_aaaaaaaaaaaa").unwrap();
+        let held = Instance::new(actor).with_open(Open::new().with_holder(&tree("b_00000001")));
 
         let heard = said(&[tree("b_00000002"), tree("b_00000003")]).prepare(held.clone());
         let closed_one = said(&[tree("b_00000003")]).prepare(heard.instance().clone());

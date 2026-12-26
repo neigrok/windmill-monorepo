@@ -5,6 +5,8 @@ use crate::errors::{BodyError, Refusal};
 use crate::instance::open::OpenScope;
 use crate::instance::value::Instance;
 use crate::model::device::Device;
+use crate::model::head::Head;
+use crate::model::replica_meta::Binding;
 use crate::store::batch::StoreWrite;
 use crate::store::selection::Selection;
 use crate::store::slice::Slice;
@@ -187,6 +189,8 @@ impl Lacks {
 pub enum Reading {
     Answered(Answer),
     Lacks(Lacks),
+    // The gate of a write turned away, as a decision is: nothing was to be written, and its caller hears the code.
+    Refused(Refusal),
     // A stored body no reading goes on past: its table and why, and nothing of the body.
     Corrupt(BodyError),
 }
@@ -197,15 +201,21 @@ pub enum Answer {
     Device(Box<Device>),
     View(View),
     Subscriptions(SubscriptionSet),
+    // None in a store of no active replica.
+    Binding(Option<Binding>),
+    Head(Head),
 }
 
 impl Answer {
-    // The answer as it leaves the library: the corpus's canonical device, or what the corpus's step of the query answers.
+    // The answer as it leaves the library: the corpus's canonical device, what the corpus's step of the query answers, or the form of a value no step answers.
     pub fn canonical(&self) -> Canonical {
         match self {
             Self::Device(device) => device.canonical(),
             Self::View(view) => view.canonical(),
             Self::Subscriptions(set) => set.canonical(),
+            Self::Binding(Some(binding)) => Canonical::new(&binding.to_json()),
+            Self::Binding(None) => Canonical::new(&Json::Null),
+            Self::Head(head) => head.canonical(),
         }
     }
 }

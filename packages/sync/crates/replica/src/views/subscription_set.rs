@@ -6,14 +6,14 @@ use sync_core::json::{Json, Object};
 use crate::errors::BodyError;
 use crate::instance::open::{Open, OpenScope};
 use crate::model::intent::ScopedPrediction;
-use crate::model::outbox_entry::OutboxEntry;
-use crate::model::replica_meta::{ReplicaMeta, ReplicaState};
+use crate::model::replica_meta::{ReplicaMeta, ReplicaState, Replicas};
 use crate::model::scope_records::KnownScope;
+use crate::queue::value::Queue;
 use crate::store::entity::Entity;
 use crate::store::key::Table;
 use crate::store::selection::{KeySet, Selection};
 use crate::store::slice::SliceReader;
-use crate::views::view::{View, ViewKind, ViewSource, ViewTypes};
+use crate::views::view::{View, ViewKind, ViewPart, ViewSource};
 
 // The scopes a replica is subscribed to, as the law resolves them: in its order, each once. The one set drives the pulls, the live channel and what counts as pulled.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -28,7 +28,7 @@ impl SubscriptionSet {
         meta: &ReplicaMeta,
         views: &[View],
         known: &[KnownScope],
-        entries: &[OutboxEntry],
+        queue: &Queue,
         open: &Open,
     ) -> Self {
         let bound = meta.state() == ReplicaState::Bound;
@@ -76,9 +76,7 @@ impl SubscriptionSet {
 
         // Every scope a command predicted in that no cursor covers yet, in the order the commands were committed.
         if bound {
-            let mut entries: Vec<&OutboxEntry> = entries.iter().collect();
-            entries.sort_by_key(|entry| entry.commit_order());
-            let predictions = entries.iter().flat_map(|entry| entry.predictions());
+            let predictions = queue.entries().iter().flat_map(|entry| entry.predictions());
             let uncovered = predictions.filter(|prediction| !prediction.covered());
             scopes.extend(uncovered.map(ScopedPrediction::scope).cloned());
         }
@@ -98,14 +96,10 @@ impl SubscriptionSet {
         registry: &Registry,
         open: &Open,
     ) -> Result<Option<Self>, BodyError> {
-        let every_replica = Selection::new(KeySet::table(Table::ReplicaMeta));
-        let Some(metas) = reader.select(&every_replica) else {
+        let Some(replicas) = Replicas::read(reader, registry)? else {
             return Ok(None);
         };
-        let metas = metas.iter().map(|meta| ReplicaMeta::read(meta, &[], registry));
-        let metas = metas.collect::<Result<Vec<ReplicaMeta>, BodyError>>()?;
-        let metas: Vec<&ReplicaMeta> = metas.iter().collect();
-        let Some(active) = ReplicaMeta::active(&metas) else {
+        let Some(active) = replicas.active() else {
             return Ok(Some(Self { scopes: Vec::new() }));
         };
         let handle = active.handle();
@@ -116,21 +110,21 @@ impl SubscriptionSet {
         let governed = governor.and_then(|governor| {
             let product = registry.type_decl_by_id(governor).scope().product()?;
             let product_scope = ScopeRef::Product(registry.product(product).name().clone());
-            Some((product_scope, ViewTypes::One(governor)))
+            Some((product_scope, ViewPart::OneType(governor)))
         });
         let source = match &governed {
-            Some((product_scope, types)) => {
-                ViewSource::read(reader, registry, product_scope, *types)?.map(Some)
+            Some((product_scope, part)) => {
+                ViewSource::read(reader, registry, handle, product_scope, part)?.map(Some)
             }
             // A replica that follows no governing record reads no view, and lacks nothing for it.
             None => Some(None),
         };
         let known = reader.select(&Selection::new(KeySet::replica(Table::KnownScope, handle)));
-        let queue = if bound {
-            reader.select(&Selection::new(KeySet::replica(Table::OutboxEntry, handle)))
-        } else {
-            Some(&[][..])
+        let whole_queue = match bound {
+            true => vec![KeySet::replica(Table::OutboxEntry, handle)],
+            false => Vec::new(),
         };
+        let queue = Queue::read(reader, registry, &whole_queue)?;
 
         let (Some(source), Some(known), Some(queue)) = (source, known, queue) else {
             return Ok(None);
@@ -143,16 +137,8 @@ impl SubscriptionSet {
         let views: Vec<View> = views.collect();
         let known = known.iter().map(|known| KnownScope::read(known, &[], registry));
         let known = known.collect::<Result<Vec<KnownScope>, BodyError>>()?;
-        // An entry is two bodies, which stand together under its handle and its local id.
-        let mut entries = Vec::new();
-        for halves in queue.chunk_by(|a, b| a.key().parts().get(..2) == b.key().parts().get(..2)) {
-            let [first, others @ ..] = halves else {
-                continue;
-            };
-            entries.push(OutboxEntry::read(first, others, registry)?);
-        }
 
-        let set = Self::new(registry, active, &views, &known, &entries, open);
+        let set = Self::new(registry, active, &views, &known, &queue, open);
         Ok(Some(set))
     }
 
@@ -178,6 +164,7 @@ mod tests {
     use crate::instance::open::TabId;
     use crate::model::confirmed_row::ConfirmedRow;
     use crate::model::cursor_rec::{CursorRec, Tally};
+    use crate::model::outbox_entry::OutboxEntry;
     use crate::store::entity::Stored;
     use crate::store::key::{Handle, RowSet};
     use crate::store::slice::{Answered, Slice};
@@ -217,7 +204,7 @@ mod tests {
         });
         let rows: Vec<ConfirmedRow> = rows.map(Result::unwrap).collect();
 
-        let source = ViewSource::new(scope, ViewTypes::Every, rows, entries.to_vec());
+        let source = ViewSource::new(scope, ViewPart::Whole, rows, Queue::new(entries.to_vec()));
         let kinds = [ViewKind::Drawn, ViewKind::Stored];
         kinds.map(|kind| View::new(registry, kind, &source)).to_vec()
     }
@@ -303,7 +290,8 @@ mod tests {
         );
 
         let bound = meta(r#""state":"bound","account":"A""#);
-        let set = SubscriptionSet::new(&registry, &bound, &views, &[], &entries, &open);
+        let queue = Queue::new(entries.to_vec());
+        let set = SubscriptionSet::new(&registry, &bound, &views, &[], &queue, &open);
 
         assert_eq!(
             names(&set),
@@ -345,7 +333,8 @@ mod tests {
             .with_peer(&TabId::new("first tab"), &[opened("tree/b_00000002")]);
 
         let anon = meta(r#""state":"anon""#);
-        let set = SubscriptionSet::new(&registry, &anon, &views, &[], &entries, &open);
+        let queue = Queue::new(entries.to_vec());
+        let set = SubscriptionSet::new(&registry, &anon, &views, &[], &queue, &open);
 
         assert_eq!(names(&set), ["tree/b_00000006", "tree/b_00000002"]);
     }
@@ -370,7 +359,8 @@ mod tests {
             .with_holder(&opened("tree/b_00000004"));
 
         let bound = meta(r#""state":"bound","account":"A""#);
-        let set = SubscriptionSet::new(&registry, &bound, &views, &known, &[], &open);
+        let nothing_queued = Queue::new(Vec::new());
+        let set = SubscriptionSet::new(&registry, &bound, &views, &known, &nothing_queued, &open);
 
         assert_eq!(
             names(&set),

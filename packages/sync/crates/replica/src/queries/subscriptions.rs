@@ -1,7 +1,7 @@
 use sync_core::declarations::registry::Registry;
 use sync_core::json::Json;
 
-use crate::errors::{BodyError, FrameFault};
+use crate::errors::{FrameFault, Stopped};
 use crate::instance::value::Instance;
 use crate::outcome::Answer;
 use crate::store::slice::SliceReader;
@@ -33,8 +33,8 @@ impl SubscriptionsQuery {
         &self,
         registry: &Registry,
         reader: &mut SliceReader<'_>,
-    ) -> Result<Option<Answer>, BodyError> {
+    ) -> Result<Answer, Stopped> {
         let set = SubscriptionSet::read(reader, registry, self.instance.open())?;
-        Ok(set.map(Answer::Subscriptions))
+        set.map(Answer::Subscriptions).ok_or(Stopped::Lacking)
     }
 }

@@ -74,7 +74,11 @@ PRODUCT_SOURCES='crates/probe/src'
 # knows no model. A file's unit tests, from its `#[cfg(test)]` on, may name what they need.
 REPLICA_SOURCE='crates/replica/src'
 REPLICA_MODULE_EDGES='instance -> model
+queue -> model
+queue -> store
+queue -> errors
 views -> instance
+views -> queue
 views -> model
 views -> store
 views -> errors
@@ -89,9 +93,11 @@ decisions -> store
 decisions -> errors
 queries -> instance
 queries -> views
+queries -> queue
 queries -> outcome
 queries -> model
 queries -> store
+queries -> clock
 queries -> errors
 model -> store
 model -> clock

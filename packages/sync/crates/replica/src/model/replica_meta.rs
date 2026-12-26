@@ -6,10 +6,12 @@ use sync_core::number::Number;
 use sync_core::stamp::Stamp;
 
 use crate::clock::{ClockReading, OffsetSample, ServerOffset};
-use crate::errors::BodyError;
+use crate::errors::{BodyError, BodyFault};
 use crate::store::body::{Body, Members};
 use crate::store::entity::{Bodies, Entity, Stored, StoredRecord};
 use crate::store::key::{Handle, Key, KeyPart, Table};
+use crate::store::selection::{KeySet, Selection};
+use crate::store::slice::SliceReader;
 
 // A replica's place in the lineage of its device.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,6 +71,14 @@ impl ReplicaState {
         }
     }
 
+    // Whether the law writes the state with an account: `bound(A)` is signed in as A and `dormant(A)` is A signed out, and `anon` has no account (engine.md D-3).
+    pub fn has_account(self) -> bool {
+        match self {
+            Self::Bound | Self::Dormant => true,
+            Self::Anon => false,
+        }
+    }
+
     // The replica machine: where an event may take a replica, the default first, from none for one not yet created.
     pub fn targets(from: Option<Self>, event: ReplicaEvent) -> &'static [ReplicaLife] {
         use ReplicaLife::{Deleted, Kept};
@@ -104,6 +114,42 @@ impl ReplicaState {
                 None => &[],
             },
         }
+    }
+}
+
+// The law's binding of a replica: its handle, and the account it is bound to, none while nobody is signed in. Two that are equal are one replica under one account, so a write planned under one lands only while it is the active replica's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Binding {
+    handle: Handle,
+    account: Option<AccountId>,
+}
+
+impl Binding {
+    pub fn new(handle: Handle, account: Option<AccountId>) -> Self {
+        Self { handle, account }
+    }
+
+    // The form it crosses in, which a host hands back as it was answered: the handle, and the account where it has one.
+    pub fn to_json(&self) -> Json {
+        let binding = ObjectBuilder::new().str("handle", self.handle.as_str());
+        match &self.account {
+            Some(account) => binding.str("account", account.as_str()).object(),
+            None => binding.object(),
+        }
+    }
+
+    // The binding its form holds. A form with a member more, or with an account that is no account, is no binding, and never one without an account.
+    pub fn decode(binding: &Json) -> Option<Self> {
+        let members =
+            binding.as_object().filter(|members| members.holds_only(&["account", "handle"]))?;
+
+        let handle = ReplicaId::new(members.get("handle")?.as_str()?).ok()?;
+        let account = match members.get("account") {
+            Some(account) => Some(AccountId::new(account.as_str()?).ok()?),
+            None => None,
+        };
+
+        Some(Self::new(Handle::new(&handle), account))
     }
 }
 
@@ -164,6 +210,13 @@ impl ReplicaMeta {
             }
             None => None,
         };
+        // A body that says a state without its account, or nobody's replica with one, says no state of a replica, and is not read as the nearest one.
+        if state.has_account() && account.is_none() {
+            return Err(members.fault(BodyFault::Missing { member: "account" }));
+        }
+        if !state.has_account() && account.is_some() {
+            return Err(members.not_a("account", "absent, as an anon replica's is"));
+        }
 
         let hlc = Members::new(
             Table::ReplicaMeta,
@@ -234,6 +287,10 @@ impl ReplicaMeta {
         self.state
     }
 
+    pub fn binding(&self) -> Binding {
+        Binding::new(self.handle.clone(), self.account.clone())
+    }
+
     pub fn server_offset(&self) -> &ServerOffset {
         &self.server_offset
     }
@@ -285,5 +342,117 @@ impl Stored for ReplicaMeta {
     fn stored(&self) -> Vec<StoredRecord> {
         let body = Body::new(Self::key(&self.handle), self.canonical());
         vec![StoredRecord::new(body, Vec::new())]
+    }
+}
+
+// A store's replicas as a slice holds them: the record of each, and the active one among them. Every decision and reading of the active replica begins with it.
+#[derive(Debug)]
+pub struct Replicas {
+    metas: Vec<ReplicaMeta>,
+}
+
+impl Replicas {
+    pub fn new(metas: Vec<ReplicaMeta>) -> Self {
+        Self { metas }
+    }
+
+    // Every replica's record as a slice holds them; none where it lacks them.
+    pub fn read(
+        reader: &mut SliceReader<'_>,
+        registry: &Registry,
+    ) -> Result<Option<Self>, BodyError> {
+        let every_replica = Selection::new(KeySet::table(Table::ReplicaMeta));
+        let Some(metas) = reader.select(&every_replica) else {
+            return Ok(None);
+        };
+
+        let metas = metas.iter().map(|meta| ReplicaMeta::read(meta, &[], registry));
+        let metas = metas.collect::<Result<Vec<ReplicaMeta>, BodyError>>()?;
+        Ok(Some(Self::new(metas)))
+    }
+
+    // The one that writes, by the law's one rule of it; none in a store whose replicas all lie dormant, or that holds none.
+    pub fn active(&self) -> Option<&ReplicaMeta> {
+        let metas: Vec<&ReplicaMeta> = self.metas.iter().collect();
+        ReplicaMeta::active(&metas)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_binding_crosses_as_its_handle_with_its_account_and_any_other_form_is_no_binding() {
+        let decoded = |binding: &str| Binding::decode(&Json::parse(binding.as_bytes()).unwrap());
+        let form = |binding: &Binding| Canonical::new(&binding.to_json()).as_str().to_owned();
+        let handle = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());
+
+        let nobodys = Binding::new(handle.clone(), None);
+        let johns = Binding::new(handle, Some(AccountId::new("John Doe").unwrap()));
+
+        assert_eq!(
+            form(&nobodys),
+            r#"{"handle":"rp_00000000000000000000000000000001"}"#
+        );
+        assert_eq!(
+            form(&johns),
+            r#"{"account":"John Doe","handle":"rp_00000000000000000000000000000001"}"#
+        );
+        assert_eq!(decoded(&form(&nobodys)), Some(nobodys));
+        assert_eq!(decoded(&form(&johns)), Some(johns));
+
+        // Without its handle, under a handle that names no replica, with an account that is no account, with a member more, and what is no object: none is read as some binding near it.
+        let no_bindings = [
+            r#"{"account":"John Doe"}"#,
+            r#"{"handle":"John Doe's replica"}"#,
+            r#"{"account":7,"handle":"rp_00000000000000000000000000000001"}"#,
+            r#"{"handle":"rp_00000000000000000000000000000001","state":"bound"}"#,
+            "null",
+        ];
+        for no_binding in no_bindings {
+            assert_eq!(decoded(no_binding), None);
+        }
+    }
+
+    #[test]
+    fn a_meta_is_read_in_a_state_with_the_account_the_law_writes_that_state_with() {
+        let replica = "rp_00000000000000000000000000000001";
+        let handle = Handle::new(&ReplicaId::new(replica).unwrap());
+        let read = |state_and_account: &str| {
+            let meta = format!(
+                r#"{{"replica":"{replica}",{state_and_account},"nextN":1,"hlc":{{"ms":0,"counter":0}},
+                    "hlcHigh":"0:0:","admittedHigh":"0:0:","serverOffsetMs":0,"offsetSamples":[],
+                    "serverEpoch":"ep-1","ackThrough":0,"authPaused":false}}"#
+            );
+            let meta = ReplicaMeta::new(handle.clone(), &Json::parse(meta.as_bytes()).unwrap());
+            meta.map(|meta| (meta.state(), meta.binding()))
+        };
+        let nobodys = Binding::new(handle.clone(), None);
+        let johns = Binding::new(handle.clone(), Some(AccountId::new("John Doe").unwrap()));
+
+        assert_eq!(read(r#""state":"anon""#), Ok((ReplicaState::Anon, nobodys)));
+        assert_eq!(
+            read(r#""state":"bound","account":"John Doe""#),
+            Ok((ReplicaState::Bound, johns.clone()))
+        );
+        assert_eq!(
+            read(r#""state":"dormant","account":"John Doe""#),
+            Ok((ReplicaState::Dormant, johns))
+        );
+
+        // A replica somebody is or was signed in to, without its account; and nobody's replica with one.
+        let no_account =
+            BodyError::new(Table::ReplicaMeta, BodyFault::Missing { member: "account" });
+        assert_eq!(read(r#""state":"bound""#), Err(no_account.clone()));
+        assert_eq!(read(r#""state":"dormant""#), Err(no_account));
+        let an_account = BodyFault::NotA {
+            member: "account",
+            expected: "absent, as an anon replica's is",
+        };
+        assert_eq!(
+            read(r#""state":"anon","account":"John Doe""#),
+            Err(BodyError::new(Table::ReplicaMeta, an_account))
+        );
     }
 }

@@ -4,6 +4,7 @@ pub mod cursor_rec;
 pub mod device;
 pub mod device_meta;
 pub mod device_row;
+pub mod head;
 pub mod intent;
 pub mod inverse_request;
 pub mod notice;

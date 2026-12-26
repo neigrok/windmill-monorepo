@@ -319,12 +319,18 @@ impl OutboxEntry {
         })
     }
 
-    // The keys of the entry one of its bodies belongs to, by that body's key: its standing's, then its writing's.
+    // The keys of the entry one of its bodies belongs to, by that body's key: its standing's, then its writing's. A key that is neither of the two is the key of no entry's body, whatever handle and local id it begins with: so a body met under its key is always one of the pair answered for it.
     pub fn pair(half: &Key) -> Result<[Key; 2], KeyError> {
         let local_id = LocalId::parse(half.text(1, "a local id")?);
         let local_id = local_id.ok_or(KeyError::new(Self::TABLE, 1, "a local id"))?;
 
-        Ok(Self::keys(&half.handle()?, &local_id))
+        let pair = Self::keys(&half.handle()?, &local_id);
+        if !pair.contains(half) {
+            let ends_the_key = "standing or writing, with no part after it";
+            return Err(KeyError::new(Self::TABLE, 2, ends_the_key));
+        }
+
+        Ok(pair)
     }
 
     // An entry not yet stored, from the law's form of it: both halves in one object.

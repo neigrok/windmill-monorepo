@@ -253,11 +253,15 @@ impl fmt::Display for DeviceError {
 
 impl Error for DeviceError {}
 
-// Why a request is turned away with nothing written: expected, and answered to its caller as it is.
+// Why a request, or the gate of a write, is turned away with nothing written: expected, and answered to its caller as it is.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refusal {
     // A device is seeded into a store that holds nothing, and this table answered a record.
     StoreNotEmpty { table: Table },
+    // A write needs a replica that writes, anon or bound, and the store holds none.
+    NotWritable,
+    // A write lands under the binding it was planned under, and the active replica's is another now.
+    ReplicaChanged,
 }
 
 impl Refusal {
@@ -265,6 +269,8 @@ impl Refusal {
     pub fn code(&self) -> &'static str {
         match self {
             Self::StoreNotEmpty { .. } => "store-not-empty",
+            Self::NotWritable => "not-writable",
+            Self::ReplicaChanged => "replica-changed",
         }
     }
 }
@@ -276,6 +282,12 @@ impl fmt::Display for Refusal {
                 formatter,
                 "a device is seeded into a store that holds nothing, and this one holds a {} record",
                 table.name()
+            ),
+            Self::NotWritable => formatter.write_str(
+                "a write needs a replica that writes, and the store holds none that is anon or bound",
+            ),
+            Self::ReplicaChanged => formatter.write_str(
+                "a write lands under the binding it was planned under, and the active replica's is another now",
             ),
         }
     }

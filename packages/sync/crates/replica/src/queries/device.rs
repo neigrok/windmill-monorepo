@@ -1,7 +1,7 @@
 use sync_core::declarations::registry::Registry;
 use sync_core::json::Json;
 
-use crate::errors::{BodyError, FrameFault};
+use crate::errors::{FrameFault, Stopped};
 use crate::model::device::Device;
 use crate::outcome::Answer;
 use crate::store::key::Table;
@@ -29,13 +29,13 @@ impl DeviceQuery {
         &self,
         registry: &Registry,
         reader: &mut SliceReader<'_>,
-    ) -> Result<Option<Answer>, BodyError> {
+    ) -> Result<Answer, Stopped> {
         let tables = Table::ALL.map(|table| Selection::new(KeySet::table(table)));
         let Some(tables) = reader.select_all(&tables) else {
-            return Ok(None);
+            return Err(Stopped::Lacking);
         };
 
         let device = Device::read(&tables.concat(), registry)?;
-        Ok(Some(Answer::Device(Box::new(device))))
+        Ok(Answer::Device(Box::new(device)))
     }
 }

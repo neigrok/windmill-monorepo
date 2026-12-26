@@ -13,7 +13,7 @@ use sync_replica::replica::Replica;
 use sync_replica::store::slice::{Answered, Slice};
 
 use crate::errors::HostError;
-use crate::replica::client_steps::{StepCall, StepHost, StepHosts};
+use crate::replica::client_steps::{StepCall, StepHost, StepHosts, starting_actor};
 use crate::replica::memory_store::MemoryStore;
 use crate::replica::rounds::Rounds;
 
@@ -31,7 +31,7 @@ impl<'r> MemoryHost<'r> {
         Self {
             replica,
             store: MemoryStore::new(),
-            instance: Instance::new(),
+            instance: Instance::new(starting_actor()),
             most_rounds: BTreeMap::new(),
         }
     }
@@ -91,6 +91,7 @@ impl<'r> MemoryHost<'r> {
                     let answered: Result<Vec<Answered>, AnswerError> = answered.collect();
                     loaded = loaded.with(answered.map_err(HostError::Answer)?);
                 }
+                Reading::Refused(refusal) => return Err(HostError::Refused(refusal)),
                 Reading::Corrupt(error) => return Err(HostError::Corrupt(error)),
             }
         }
@@ -107,7 +108,7 @@ impl<'r> MemoryHost<'r> {
     pub fn device(&self) -> Result<Device, HostError> {
         match self.read(&Query::Device(DeviceQuery))? {
             Answer::Device(device) => Ok(*device),
-            Answer::View(_) | Answer::Subscriptions(_) => {
+            Answer::View(_) | Answer::Subscriptions(_) | Answer::Binding(_) | Answer::Head(_) => {
                 unreachable!("a query for the device is answered the device")
             }
         }

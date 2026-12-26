@@ -4,16 +4,16 @@ use sync_core::declarations::registry::Registry;
 use sync_core::id::ScopeRef;
 use sync_core::json::Json;
 
-use crate::errors::{BodyError, FrameFault, Stopped};
+use crate::errors::{FrameFault, Stopped};
 use crate::instance::open::OpenScope;
 use crate::instance::value::Instance;
-use crate::model::replica_meta::{ReplicaMeta, ReplicaState};
+use crate::model::replica_meta::{ReplicaState, Replicas};
 use crate::model::scope_records::{KnownKind, KnownScope};
 use crate::outcome::{Decided, DecidedAnswer, Next, Outbound};
 use crate::store::batch::Batch;
 use crate::store::entity::Entity;
-use crate::store::key::{Key, Table};
-use crate::store::selection::{KeySet, Selection};
+use crate::store::key::Key;
+use crate::store::selection::KeySet;
 use crate::store::slice::{Found, SliceReader};
 
 // A product opens a tree, or the account's overlay of one: one more holder of it in this tab, told to the others.
@@ -55,15 +55,11 @@ impl Subscribe {
         let instance = self.instance.clone().with_open(open);
         let decided = Decided::new().with_instance(instance).with_next(Next::new().with_send(told));
 
-        let every_replica = Selection::new(KeySet::table(Table::ReplicaMeta));
-        let Some(metas) = reader.select(&every_replica) else {
+        let Some(replicas) = Replicas::read(reader, registry)? else {
             return Err(Stopped::Lacking);
         };
-        let metas = metas.iter().map(|meta| ReplicaMeta::read(meta, &[], registry));
-        let metas = metas.collect::<Result<Vec<ReplicaMeta>, BodyError>>()?;
-        let metas: Vec<&ReplicaMeta> = metas.iter().collect();
         // A store of no active replica knows nothing of any scope.
-        let Some(active) = ReplicaMeta::active(&metas) else {
+        let Some(active) = replicas.active() else {
             return Ok(decided);
         };
         let handle = active.handle();
