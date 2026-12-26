@@ -41,13 +41,15 @@ nonisolated struct PageStack: Layout {
 // Where the canvas stands over its pages: which of them are near the screen, and the page being read, which stays where the reader
 // has it while pages come in, grow or go above it. The end of the canvas is SwiftUI's to keep (`defaultScrollAnchor`).
 @MainActor @Observable final class CanvasStand {
-  // The pages within a screen of what shows, nil until the canvas first stands. It changes only as a page comes near or leaves.
+  private enum Read { case today, earlier(LocalDay) }
+
+  // The pages within a screen of what shows and the next one on either side, so whoever reads on from page to page always comes to one
+  // that is mounted. Nil until the canvas first stands. It changes only as a page comes near or leaves.
   private(set) var near: Set<LocalDay>?
   @ObservationIgnored let places = PageStack.Places()
-  private enum Read { case today, earlier(LocalDay) }
-  // How often a finger has taken the canvas, which ends any way it was on.
-  @ObservationIgnored private(set) var takes = 0
-  @ObservationIgnored var phase = ScrollPhase.idle { didSet { if isHeld { takes += 1 } } }
+  // How often the canvas has been taken, by a finger or by a way to a place. Each ends the way the canvas was on.
+  @ObservationIgnored private(set) var taken = 0
+  @ObservationIgnored var phase = ScrollPhase.idle { didSet { if isHeld { take() } } }
   @ObservationIgnored fileprivate weak var ground: CanvasGround.Ground?
   // The page being read, today's under all the others included, unless the canvas is at its end.
   @ObservationIgnored private var read: Read?
@@ -57,11 +59,18 @@ nonisolated struct PageStack: Layout {
 
   var isHeld: Bool { phase == .tracking || phase == .interacting }
 
+  @discardableResult func take() -> Int {
+    taken += 1
+    return taken
+  }
+
   func scrolled(to geometry: ScrollGeometry) {
     let top = geometry.contentOffset.y - JournalScreen.canvasTop, screen = geometry.containerSize.height
-    let pages = places.last.withLock { $0 }.lazy.filter { $0.bottom > top - screen && $0.top < top + 2 * screen }
-    let mounted = Set(pages.map(\.day))
-    if near != mounted { near = mounted }
+    let pages = places.last.withLock { $0 }
+    let first = pages.firstIndex { $0.bottom > top - screen } ?? pages.count
+    let last = pages.lastIndex { $0.top < top + 2 * screen } ?? -1
+    let near = Set(pages[max(0, first - 1)..<min(pages.count, last + 2)].map(\.day))
+    if self.near != near { self.near = near }
     ground?.setNeedsLayout()
   }
 

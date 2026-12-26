@@ -229,9 +229,14 @@ struct JournalScreen: View {
   static let today = "journal-today"
   static func place(of day: String) -> String { "journal-day-\(day)" }
 
-  // The one road to a place on the canvas, at once where it has no motion.
+  // The one road to a place on the canvas, at once where it has no motion. A page that comes in above on the way moves the place, so
+  // the last step is taken once more, unless a finger or another way has taken the canvas.
   func bring(_ place: String, to edge: UnitPoint, by scroll: ScrollViewProxy, _ motion: Animation?, then arrived: @escaping () -> Void = {}) {
-    withAnimation(reduceMotion ? nil : motion) { scroll.scrollTo(place, anchor: edge) } completion: { arrived() }
+    let taken = canvas.take()
+    withAnimation(reduceMotion ? nil : motion) { scroll.scrollTo(place, anchor: edge) } completion: {
+      if canvas.taken == taken { scroll.scrollTo(place, anchor: edge) }
+      arrived()
+    }
   }
 
   func validEchoDestination(_ destination: JournalEchoDestination) -> Bool {

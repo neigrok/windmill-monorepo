@@ -4,8 +4,9 @@ import UIKit
 // Words selected on a page the person only reads, which the canvas's next tap lets go of before it writes (J.11).
 @MainActor final class PageSelection {
   private weak var page: UITextView?
+  private var day: String?
   // The day of the page with words selected, which keeps its text view wherever it stands.
-  private(set) var day: String?
+  var heldDay: String? { (page?.selectedRange.length ?? 0) > 0 ? day : nil }
 
   func hold(_ page: UITextView, day: String?) {
     if page !== self.page { clear() }
@@ -17,7 +18,6 @@ import UIKit
     guard let page, page.selectedRange.length > 0, day == nil || day != self.day else { return false }
     page.selectedRange = NSRange(location: page.selectedRange.location, length: 0)
     page.resignFirstResponder()
-    self.day = nil
     return true
   }
 }

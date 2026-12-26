@@ -4,8 +4,8 @@ import JournalDomain
 import WindmillPlatform
 
 // The pages above today's, oldest first. Every page stands in its place at its whole height, which its words alone decide, so
-// nothing on the canvas is guessed or put right later. Only the pages near the screen have a text view: a journal of years costs
-// what its nearest pages cost.
+// nothing on the canvas is guessed or put right later. Only the pages near the screen have a text view, and the two that are kept
+// wherever they stand: the page with words selected, and the one an echo leads to. A journal of years costs what those cost.
 struct EarlierPages: View {
   let model: JournalModel
   let canvas: CanvasStand
@@ -26,10 +26,11 @@ struct EarlierPages: View {
         VStack(alignment: .leading, spacing: JournalScreen.pageSpacing) { asBefore }
       }
     } else if !model.earlierPages.isEmpty {
+      let kept = [selection.heldDay, destination?.day]
       PageStack(days: model.earlierPages.map(\.day), spacing: JournalScreen.pageSpacing, places: canvas.places) {
         ForEach(model.earlierPages, id: \.day) { page in
           EarlierPage(model: model, page: page, today: model.editorDay, echoesVisible: echoesVisible,
-                      isNear: YearProbe.value("bare") == nil && (canvas.near?.contains(page.day) == true || selection.day == page.day.text),
+                      isMounted: YearProbe.value("bare") == nil && (canvas.near?.contains(page.day) == true || kept.contains(page.day.text)),
                       destination: destination?.day == page.day.text ? destination : nil, still: still, selection: selection,
                       laidOut: $laidOut, echoDetent: $echoDetent, echoFocus: echoFocus)
             .id(JournalScreen.place(of: page.day.text))
@@ -42,7 +43,7 @@ struct EarlierPages: View {
 extension EarlierPages {
   var asBefore: some View {
     ForEach(model.earlierPages, id: \.day) { page in
-      EarlierPage(model: model, page: page, today: model.editorDay, echoesVisible: echoesVisible, isNear: true,
+      EarlierPage(model: model, page: page, today: model.editorDay, echoesVisible: echoesVisible, isMounted: true,
                   destination: destination?.day == page.day.text ? destination : nil, still: still, selection: selection,
                   laidOut: $laidOut, echoDetent: $echoDetent, echoFocus: echoFocus)
         .id(JournalScreen.place(of: page.day.text))
@@ -78,8 +79,8 @@ struct EarlierPage: View {
   let page: JournalRoom.Day
   let today: LocalDay
   let echoesVisible: Bool
-  // Whether the words have their text view. Off the screen they are spoken without one.
-  let isNear: Bool
+  // Whether the words have their text view. Without one they are still spoken.
+  let isMounted: Bool
   // Where an echo led, while it led to this page.
   let destination: JournalEchoDestination?
   let still: Bool
@@ -115,7 +116,7 @@ struct EarlierPage: View {
       destination.text.flatMap { JournalEchoMatch(day: destination.day, text: $0, occurrenceHint: destination.occurrenceHint).range(in: text) }
     }
     return WordsPlace(text: text, fontSize: bodySize) {
-      if isNear {
+      if isMounted {
         JournalBodyText(text: text, focused: .constant(false), fontSize: bodySize, editable: false,
                         didTapWords: {
                           withAnimation(.easeOut(duration: 0.2)) { model.canvasTapped() }
@@ -123,13 +124,13 @@ struct EarlierPage: View {
                         },
                         highlightedRange: passage.flatMap { echoesVisible && !model.echoes.hops.isEmpty ? $0 : nil },
                         day: page.day.text, selection: selection)
+          .accessibilityFocused(echoFocus, equals: page.day.text)
       } else {
         Color.clear.accessibilityElement().accessibilityAddTraits(.isStaticText)
           .accessibilityLabel(JournalBodyText.spokenName(day: page.day.text)).accessibilityValue(text)
           .accessibilityIdentifier("journal-body-\(page.day.text)")
       }
     }
-      .accessibilityFocused(echoFocus, equals: page.day.text)
       .overlay(alignment: .topLeading) {
         if destination != nil {
           GeometryReader { geo in
