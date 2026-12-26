@@ -193,11 +193,12 @@ mod tests {
     use sync_conformance::replica::memory_host::MemoryHost;
     use sync_conformance::replica::memory_store::MemoryStore;
     use sync_conformance::scratch_folder::ScratchFolder;
-    use sync_core::id::{ReplicaId, ScopeRef};
+    use sync_core::id::{RecordId, ReplicaId, ScopeRef};
     use sync_core::json::Json;
     use sync_replica::model::confirmed_row::ConfirmedRow;
     use sync_replica::model::device::Device;
     use sync_replica::model::device_row::DeviceRow;
+    use sync_replica::model::reversible_act::ReversibleAct;
     use sync_replica::replica::Replica;
     use sync_replica::store::entity::Stored;
     use sync_replica::store::key::{Handle, KeyPart, Range, RowSet, Table};
@@ -351,6 +352,87 @@ mod tests {
             (pool.len(), asked, found, stopped, met_again),
             (439, 26_400, 86_849, 1_992, 14_578)
         );
+    }
+
+    #[test]
+    fn a_delete_by_search_key_takes_every_record_it_finds_and_no_other() {
+        let folder = ScratchFolder::new("deleted_list").unwrap();
+        let registry = load_probe_registry().unwrap();
+        let handle = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());
+        let scope = ScopeRef::new("self/probe").unwrap();
+        let [emptied, kept] =
+            [0, 1].map(|generation| RowSet::new(handle.clone(), scope.clone(), generation));
+        let card = |row_set: &RowSet, number: usize| {
+            let card = format!(
+                r#"{{"t":"card","id":"card{number:04}","seq":1,"rc":1000,"ru":1000,"born":"1000:0:r_aaaaaaaaaaaa",
+                    "life":["alive","1000:0:r_aaaaaaaaaaaa"],"f":{{"ord":["a1","1000:0:r_aaaaaaaaaaaa"]}}}}"#
+            );
+            let card = Json::parse(card.as_bytes()).unwrap();
+            let card = ConfirmedRow::new(row_set.clone(), &registry, &card).unwrap();
+            StoreWrite::Put(card.stored().remove(0))
+        };
+        let list = SearchKey::list(&emptied, "card", "ord");
+
+        let mut writer = StoreFile::new(&folder.new_store()).open_writer().unwrap();
+        let port = StorePort::new(writer.transaction().unwrap());
+        let mut writes: Vec<StoreWrite> = (0..1000).map(|number| card(&emptied, number)).collect();
+        writes.push(card(&kept, 0));
+        port.apply(&writes).unwrap();
+        port.apply(&[StoreWrite::Delete(KeySet::list(
+            Table::ConfirmedRow,
+            list,
+            None,
+        ))])
+        .unwrap();
+
+        let left = port.load(&Selection::new(KeySet::table(Table::ConfirmedRow))).unwrap();
+        let left: Vec<&Key> = left.bodies().iter().map(Body::key).collect();
+        let StoreWrite::Put(kept) = card(&kept, 0) else {
+            unreachable!("a card is put");
+        };
+        assert_eq!(left, [kept.body().key()]);
+    }
+
+    // An act is found by each record it read before it changed it.
+    #[test]
+    fn a_record_that_is_put_again_is_found_by_none_of_the_search_keys_it_lost() {
+        let folder = ScratchFolder::new("lost_search_keys").unwrap();
+        let handle = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());
+        let scope = ScopeRef::new("self/probe").unwrap();
+        let act = |cards: usize| {
+            let preimages = (0..cards).map(|number| {
+                format!(
+                    r#"{{"target":{{"scope":"self/probe","t":"card","id":"card{number:04}","slot":{{"kind":"field","name":"title"}}}},
+                        "value":null,"rowSeq":null,"epoch":null}}"#
+                )
+            });
+            let preimages: Vec<String> = preimages.collect();
+            let act = format!(
+                r#"{{"version":1,"actId":"g_big_task","retained":true,"sourceEntries":[{{
+                    "localId":"g_big_task/0","originScope":"self/probe","recipes":[],"preimages":[{}],
+                    "written":[],"attempts":[]}}]}}"#,
+                preimages.join(",")
+            );
+            let act = ReversibleAct::new(handle.clone(), &Json::parse(act.as_bytes()).unwrap());
+            StoreWrite::Put(act.unwrap().stored().remove(0))
+        };
+
+        let mut writer = StoreFile::new(&folder.new_store()).open_writer().unwrap();
+        let port = StorePort::new(writer.transaction().unwrap());
+        let cards_it_is_found_by = || {
+            let found = (0..1000).filter(|number| {
+                let card = RecordId::named(&format!("card{number:04}"));
+                let preimages = KeySet::preimages(&handle, &scope, "card", &card);
+                !port.load(&Selection::new(preimages)).unwrap().bodies().is_empty()
+            });
+            found.collect::<Vec<i32>>()
+        };
+
+        port.apply(&[act(1000)]).unwrap();
+        assert_eq!(cards_it_is_found_by().len(), 1000);
+
+        port.apply(&[act(2)]).unwrap();
+        assert_eq!(cards_it_is_found_by(), [0, 1]);
     }
 
     // The proof that a body is not read is one that cannot be: each page a photo spills into points past the file's end.

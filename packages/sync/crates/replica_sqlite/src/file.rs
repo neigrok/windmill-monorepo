@@ -371,16 +371,17 @@ mod tests {
         assert_eq!(written, Err(FileFault::Failed { code: 8 }));
     }
 
-    // The SQLite the tests run over is the one that ships, so what it was built with is held here.
+    // The SQLite the tests run over is the one that ships, so what it was built with is held here. `POWERSAFE_OVERWRITE` is named only where it is off: a commit's last frame is then repeated up to the next sector, and a disk that is full by then fails a commit that stands.
     #[test]
-    fn sqlite_is_built_with_nothing_a_store_does_not_ask_for() {
+    fn sqlite_is_built_with_what_a_store_rests_on_and_nothing_it_does_not_ask_for() {
         let connection = Connection::open_in_memory().unwrap();
         let mut built = connection.prepare("PRAGMA compile_options").unwrap();
         let built = built.query_map([], |row| row.get(0)).unwrap();
         let built: Vec<String> = built.map(Result::unwrap).collect();
 
         let chosen = built.iter().filter(|option| {
-            ["ENABLE_", "OMIT_", "SOUNDEX"].iter().any(|chosen| option.starts_with(chosen))
+            let chosen = ["ENABLE_", "OMIT_", "POWERSAFE_", "SOUNDEX"];
+            chosen.iter().any(|chosen| option.starts_with(chosen))
         });
         assert_eq!(
             chosen.collect::<Vec<&String>>(),

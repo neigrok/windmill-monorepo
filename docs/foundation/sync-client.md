@@ -794,7 +794,9 @@ above the products, and is not this document's.
   turn in the log's index. Where the sync fails, or a full disk has no room for a longer index, the turn stands in
   the log whole while SQLite reports an error, and a host that read it as not written would find it at its next
   start. So a commit that failed is `Unsettled` whatever its code, but for the one of a page that found no room
-  (`SQLITE_FULL`): that page was not written whole. The code of any other statement decides nothing of the kind.
+  (`SQLITE_FULL`): the mark stands in the header of the last page's frame, which the SQLite locked here (3.55) writes
+  after the page, and once (`POWERSAFE_OVERWRITE`), so a frame that found no room bears none. The code of any other
+  statement decides nothing of the kind.
 - **The way out of an unsettled turn is one:** drop the engine, open the store again and ask it. The instance is not
   adopted, and the engine has stopped. What the store shows then is what stands, whatever dies after it. For that the
   engine closes each of its connections before it answers, once the readings that run have ended: connections share
