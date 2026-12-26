@@ -294,8 +294,7 @@ struct LogWorkoutSet: Action {
             value.weightKg == offer.weightKg, value.reps == offer.reps,
             SessionRules.autoCloseAt(session, sets: loaded.sets, now: loaded.moment.now) == nil else { return .refuse(.stale(session.id.ref, .predicted)) }
     }
-    guard loaded.drawn == session,
-          Self.matchesOfferedSets(current, previousSets) else {
+    guard let drawn = loaded.drawn, drawn.stands(with: current, as: session, with: previousSets) else {
       return .refuse(.stale(session.id.ref, .predicted))
     }
     switch try AppendSet(value).decide(loaded, ids: ids) {
@@ -373,6 +372,8 @@ struct LogWorkoutSet: Action {
   }
   @ObservationIgnored var offerSession: Session?
   @ObservationIgnored var offerSets: [TrainingSet] = []
+  // The room still shows the workout the rack was filled from; logging the set asks the same of the store.
+  var rackStands: Bool { session?.stands(with: sets, as: offerSession, with: offerSets) ?? false }
   @ObservationIgnored var drafts: [ID<Exercise>: Prefill] = [:]
   // The set whose rest last reached its target, so each rest is reached once; each reach the lifter may feel counts here.
   @ObservationIgnored var restReachedAfter: ID<TrainingSet>?
@@ -420,7 +421,7 @@ struct LogWorkoutSet: Action {
         record.offer = nil; revoke = record
         if canLog, !rackEditing, !gym.workoutHidden,
            weightKg.isFinite, SetRules.loggedReps.contains(reps),
-           let session, session.holdsRack(of: offerSession), LogWorkoutSet.matchesOfferedSets(sets, offerSets), let selected {
+           rackStands, let session, let selected {
           record.offer = WorkoutActivityOffer(ownerID: record.ownerID, sessionID: session.id.description,
             movementID: selected.description, weightKg: weightKg, reps: reps, setID: gym.runner.mint(TrainingSet.self).description)
           record.baseline = activityBaseline
@@ -540,7 +541,7 @@ struct LogWorkoutSet: Action {
             !rackFollows(from: previous, to: session) {
       // The plan changed and the rack's numbers stand: they are offered against the plan as it is now.
       offerSession = session; activityChanged()
-    } else if !session.holdsRack(of: offerSession) || !LogWorkoutSet.matchesOfferedSets(sets, offerSets) {
+    } else if !rackStands {
       let pending = rackBase.map { _ in Prefill(weightKg: weightKg, reps: reps) }
       prefill()
       if let pending { editRack(weightKg: pending.weightKg, reps: pending.reps) }
@@ -662,7 +663,7 @@ struct LogWorkoutSet: Action {
   @discardableResult func logSet(offered: WorkoutActivityOffer? = nil) -> Bool {
     guard flushRack() else { return false }
     guard canLog, let selected, let session else { message = String(localized: "Check the weight and reps before logging."); return false }
-    guard session.holdsRack(of: offerSession) && LogWorkoutSet.matchesOfferedSets(sets, offerSets) else { message = String(localized: "The workout changed. Check the current set."); prefill(); return false }
+    guard rackStands else { message = String(localized: "The workout changed. Check the current set."); prefill(); return false }
     guard weightKg.isFinite, SetRules.loggedReps.contains(reps) else { message = String(localized: "Check the weight and reps before logging."); return false }
     let offer = offered ?? activityOffer()
     let now: Instant
@@ -744,9 +745,11 @@ struct LogWorkoutSet: Action {
 }
 
 extension Session {
-  // The workout as the rack and its durable offer read it: what the phone writes, so the revisions the log stamps when it
-  // confirms a start or a plan edit move neither.
-  func holdsRack(of other: Session?) -> Bool { other?.id == id && other?.fields == fields }
+  // The workout and its sets as the rack, its durable offer and the act that logs from it read them: what the phone writes,
+  // so neither the revisions the log stamps as it confirms a start or a plan edit nor the numbers it gives the sets move them.
+  nonisolated func stands(with sets: [TrainingSet], as offered: Session?, with offeredSets: [TrainingSet]) -> Bool {
+    offered?.id == id && offered?.fields == fields && LogWorkoutSet.matchesOfferedSets(sets, offeredSets)
+  }
 }
 
 enum HiddenWorkoutDoor: String { case accessory, row }

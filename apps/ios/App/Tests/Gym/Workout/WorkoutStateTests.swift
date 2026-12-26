@@ -1135,9 +1135,9 @@ struct StorePastBound: Action {
     #expect(workout.sets.map(\.weightKg) == [85])
   }
 
-  // The log confirms the start, then a plan edit, while the room still shows them as the phone wrote them. Its stamps are no
-  // change of the workout, so a set logged from the rack in that moment lands.
-  @Test func aSetLoggedAsTheLogConfirmsTheWorkoutLands() throws {
+  // The log confirms the start while the room still shows it as the phone wrote it. The revision it stamps is no change of the
+  // workout, so a set logged from the rack in that moment lands.
+  @Test func aSetLoggedAsTheLogConfirmsTheStartLands() throws {
     let (harness, gym) = try fixture(anonymous: false)
     let workout = try begin(gym, routine: try routine(gym, planning: [2, 1, 0]))
     let started = try #require(workout.session)
@@ -1146,18 +1146,27 @@ struct StorePastBound: Action {
     let confirmed = try #require(try harness.drawn(Session.self).first)
     #expect(started.routineRevision == nil && confirmed.routineRevision == 1 && confirmed.fields == started.fields)
     #expect(workout.session == started)
+
     #expect(workout.logSet())
     #expect(workout.message == nil && workout.sets.map(\.weightKg) == [60])
+    #expect(try harness.notices(GymRefusal.self).isEmpty)
+  }
 
+  // The same of the revision the log stamps as it confirms a plan edit.
+  @Test func aSetLoggedAsTheLogConfirmsAPlanEditLands() throws {
+    let (harness, gym) = try fixture(anonymous: false)
+    let workout = try begin(gym, routine: try routine(gym, planning: [2, 1, 0]))
+    harness.sync(); gym.refresh(); workout.reconcile()
     #expect(workout.revise([.retarget(index: 1, set: 0, target: SetTarget(reps: 6, weightKg: 25))], against: workout.session?.plan))
-    let revised = try #require(workout.session)
+    let edited = try #require(workout.session)
 
     harness.sync()
-    let stamped = try #require(try harness.drawn(Session.self).first)
-    #expect(revised.planRevision == nil && stamped.planRevision == 2 && stamped.fields == revised.fields)
-    #expect(workout.session == revised)
+    let confirmed = try #require(try harness.drawn(Session.self).first)
+    #expect(edited.planRevision == nil && confirmed.planRevision == 2 && confirmed.fields == edited.fields)
+    #expect(workout.session == edited)
+
     #expect(workout.logSet())
-    #expect(workout.message == nil && workout.sets.map(\.weightKg) == [60, 60])
+    #expect(workout.message == nil && workout.sets.map(\.weightKg) == [60])
     #expect(try harness.notices(GymRefusal.self).isEmpty)
   }
 
