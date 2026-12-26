@@ -1,21 +1,24 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use sync_core::declarations::domain::Shape;
 use sync_core::declarations::fields::{FieldKind, Writer};
-use sync_core::declarations::identity::IdentityKind;
+use sync_core::declarations::identity::{Identity, IdentityKind};
 use sync_core::declarations::registry::Registry;
 use sync_core::declarations::types::TypeDecl;
-use sync_core::id::{GestureId, ProductName, RecordId, ScopeRef};
+use sync_core::id::{DerivedStem, GestureId, MintRecipe, ProductName, RecordId, ScopeRef};
 use sync_core::json::Json;
+use sync_core::order_key::OrderKey;
 
 use crate::errors::FrameFault;
 use crate::model::references::RecordName;
 
-// What a change does to its record. A delete of a keyed record is a put that removes it.
+// What a change does to its record. A delete of a keyed record is a put that removes it, and a move is dropped at its anchor and writes the one field that places it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChangeKind {
     Create,
     Update,
+    Move,
     Remove,
     Revive,
     Put { present: bool },
@@ -62,17 +65,43 @@ impl TextEdit {
     }
 }
 
-// One change of a gesture: a record of the gesture's scope, what is done to it, the values it names, each a client's lattice field of its type, rounded to that field's domain, and the texts it edits, each a client's text field of its type.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Change {
-    kind: ChangeKind,
-    name: RecordName,
-    type_decl: Arc<TypeDecl>,
-    fields: Vec<(Box<str>, Json)>,
-    texts: Vec<(Box<str>, TextEdit)>,
+// How a change names its record as its request says it: by the id it gives, or, a create that gives none, by the stem its type derives ids from the label it gives, or by its type's mint.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SaidId {
+    Given(RecordId),
+    Derived(DerivedStem),
+    Minted(MintRecipe),
 }
 
-impl Change {
+// Where a create or a move is dropped: an order field of its type, and the record it is dropped below, or none for the top of the list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Anchor {
+    field: Box<str>,
+    below: Option<RecordId>,
+}
+
+impl Anchor {
+    pub fn field(&self) -> &str {
+        &self.field
+    }
+
+    pub fn below(&self) -> Option<&RecordId> {
+        self.below.as_ref()
+    }
+}
+
+// One change as its request said it, before its scope is asked anything: what is done, to a record of which type, the values it names and the texts it edits, as a change has them, and what a change does not: a create may leave its id to its type, and a create or a move its place to an anchor.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SaidChange {
+    kind: ChangeKind,
+    type_decl: Arc<TypeDecl>,
+    id: SaidId,
+    fields: Vec<(Box<str>, Json)>,
+    texts: Vec<(Box<str>, TextEdit)>,
+    anchor: Option<Anchor>,
+}
+
+impl SaidChange {
     // A change of `scope` from the corpus's form of it. What the argument and the registry alone refuse is refused here, as a fault of the call's shape.
     pub fn decode(
         registry: &Registry,
@@ -80,11 +109,11 @@ impl Change {
         change: &Json,
     ) -> Result<Self, FrameFault> {
         let shape = FrameFault::shape;
-        let read = ["f", "id", "op", "present", "t", "x"];
+        let read = ["anchor", "f", "id", "label", "op", "present", "t", "x"];
         let members = change.as_object().filter(|members| members.holds_only(&read));
         let members = members.ok_or(shape(
             "args.changes",
-            "each an op, a type, an id, values, texts and a presence",
+            "each an op, a type, an id or a label, values, texts, a presence and an anchor",
         ))?;
 
         let declared = members.get("t").and_then(Json::as_str);
@@ -93,10 +122,7 @@ impl Change {
             declared.filter(|declared| Some(declared.scope()) == registry.scope_kind(scope));
         let type_decl = in_scope.ok_or(shape("args.changes.t", "a type its scope holds"))?;
 
-        let id = members.get("id").and_then(|id| RecordId::new(id).ok());
-        let id = id.ok_or(shape("args.changes.id", "a record id"))?;
-
-        // An op is one its type takes: a record with a birth is created, updated, deleted and revived, a keyed one with a life is put, and one without a life is written.
+        // An op is one its type takes: a record with a birth is created, updated, moved, deleted and revived, a keyed one with a life is put, and one without a life is written.
         let identity = type_decl.identity().kind();
         let born = matches!(identity, IdentityKind::Minted | IdentityKind::Derived);
         let keyed_with_life = identity == IdentityKind::Keyed && type_decl.life();
@@ -109,6 +135,7 @@ impl Change {
         let kind = match (members.get("op").and_then(Json::as_str), present) {
             (Some("create"), None) if born => ChangeKind::Create,
             (Some("update"), None) if born => ChangeKind::Update,
+            (Some("move"), None) if born => ChangeKind::Move,
             (Some("delete"), None) if born => ChangeKind::Remove,
             (Some("revive"), None) if born => ChangeKind::Revive,
             (Some("delete"), None) if keyed_with_life => ChangeKind::Put { present: false },
@@ -119,6 +146,49 @@ impl Change {
             (Some(_) | None, Some(_) | None) => {
                 return Err(shape("args.changes.op", "an op its type takes"));
             }
+        };
+
+        // A change names its record by its id. A create alone may give none: its type derives one from the label it gives in its place, or mints one. A label beside an id, or of a type that derives none, would be passed over, so it is at fault.
+        let no_id = shape(
+            "args.changes.id",
+            "a record id, which a create alone may leave out",
+        );
+        let no_label = shape(
+            "args.changes.label",
+            "a label its type derives an id from, on a create that gives no id",
+        );
+        let given_id = match members.get("id") {
+            Some(id) => Some(RecordId::new(id).map_err(|_| no_id.clone())?),
+            None => None,
+        };
+        let label = match members.get("label") {
+            Some(label) => Some(label.as_str().ok_or(no_label.clone())?),
+            None => None,
+        };
+        let creates = kind == ChangeKind::Create;
+        let id = match (given_id, label) {
+            (Some(id), None) => SaidId::Given(id),
+            (Some(_), Some(_)) => return Err(no_label),
+            (None, Some(_)) if !creates => return Err(no_label),
+            (None, None) if !creates => return Err(no_id),
+            (None, Some(label)) => match type_decl.identity() {
+                Identity::Derived { rule, .. } => {
+                    let stem = DerivedStem::new(rule, label).map_err(|_| no_label.clone())?;
+                    SaidId::Derived(stem)
+                }
+                Identity::Minted { .. } => return Err(no_label),
+                Identity::Keyed { .. } | Identity::Singleton { .. } => {
+                    unreachable!("a create is of a type whose records are born")
+                }
+            },
+            (None, None) => match type_decl.identity() {
+                Identity::Minted { mint, .. } | Identity::Derived { mint, .. } => {
+                    SaidId::Minted(mint.clone())
+                }
+                Identity::Keyed { .. } | Identity::Singleton { .. } => {
+                    unreachable!("a create is of a type whose records are born")
+                }
+            },
         };
 
         let no_values = shape(
@@ -141,25 +211,75 @@ impl Change {
             fields.push((name.clone(), rounded));
         }
 
-        // A removal carries its life alone, and a put that leaves a record of a whole-put type present names every field a client writes.
+        // An anchor drops a create or a move into a list: an order field of its type that a client writes, below a record or at the top. A move carries one, and no other op takes one.
+        let no_anchor = shape(
+            "args.changes.anchor",
+            "on a create or a move, an order field of its type and the record it is dropped below, or null",
+        );
+        let anchor = match members.get("anchor") {
+            Some(anchor) => {
+                let said = anchor.as_object().filter(|said| said.holds_only(&["below", "field"]));
+                let said = said.ok_or(no_anchor.clone())?;
+
+                let field = said.get("field").and_then(Json::as_str);
+                let field = field.and_then(|field| type_decl.field(field)).filter(|field| {
+                    let ordered = field
+                        .domain()
+                        .is_some_and(|domain| matches!(domain.shape(), Shape::FracKey));
+                    ordered && field.kind().is_lattice() && field.writer() == Writer::Client
+                });
+                let field = field.ok_or(no_anchor.clone())?;
+                let below = said.get("below").ok_or(no_anchor.clone())?;
+                let below = match below {
+                    Json::Null => None,
+                    Json::Bool(_)
+                    | Json::Number(_)
+                    | Json::String(_)
+                    | Json::Array(_)
+                    | Json::Object(_) => Some(RecordId::new(below).map_err(|_| no_anchor.clone())?),
+                };
+
+                Some(Anchor {
+                    field: field.name().into(),
+                    below,
+                })
+            }
+            None => None,
+        };
+        let anchor_fits = match kind {
+            ChangeKind::Create => true,
+            ChangeKind::Move => anchor.is_some(),
+            ChangeKind::Update
+            | ChangeKind::Remove
+            | ChangeKind::Revive
+            | ChangeKind::Put { .. }
+            | ChangeKind::Write => anchor.is_none(),
+        };
+        if !anchor_fits {
+            return Err(no_anchor);
+        }
+
+        // A removal carries its life alone and a move its anchor, a put that leaves a record of a whole-put type present names every field a client writes, and no change names a value for the field its anchor places.
         let client_fields = type_decl
             .fields()
             .iter()
             .filter(|field| field.kind().is_lattice() && field.writer() == Writer::Client);
         let names_them_all = client_fields.count() == fields.len();
         let values_fit = match kind {
-            ChangeKind::Remove => fields.is_empty(),
+            ChangeKind::Remove | ChangeKind::Move => fields.is_empty(),
             ChangeKind::Put { present: false } => !type_decl.whole_put() || fields.is_empty(),
             ChangeKind::Put { present: true } => !type_decl.whole_put() || names_them_all,
             ChangeKind::Create | ChangeKind::Update | ChangeKind::Revive | ChangeKind::Write => {
                 true
             }
         };
-        if !values_fit {
+        let placed_field = anchor.as_ref().map(|anchor| &*anchor.field);
+        let placed_twice = fields.iter().any(|(name, _)| Some(&**name) == placed_field);
+        if !values_fit || placed_twice {
             return Err(no_values);
         }
 
-        // A text merges and is no value, so it is edited by a member of its own. A removal carries its life alone and a revive its values: neither edits one.
+        // A text merges and is no value, so it is edited by a member of its own. A removal carries its life alone, a move its anchor and a revive its values: none of them edits one.
         let no_texts = shape(
             "args.changes.x",
             "the texts its op edits, each a client's text field of its type",
@@ -179,7 +299,7 @@ impl Change {
             texts.push((Box::from(field.name()), edit));
         }
         let edits_fit = match kind {
-            ChangeKind::Remove | ChangeKind::Revive => texts.is_empty(),
+            ChangeKind::Remove | ChangeKind::Revive | ChangeKind::Move => texts.is_empty(),
             ChangeKind::Create
             | ChangeKind::Update
             | ChangeKind::Put { .. }
@@ -191,13 +311,57 @@ impl Change {
 
         Ok(Self {
             kind,
-            name: RecordName::new(type_decl.name(), id),
             type_decl: Arc::clone(type_decl),
+            id,
             fields,
             texts,
+            anchor,
         })
     }
 
+    pub fn kind(&self) -> ChangeKind {
+        self.kind
+    }
+
+    pub fn type_decl(&self) -> &Arc<TypeDecl> {
+        &self.type_decl
+    }
+
+    pub fn id(&self) -> &SaidId {
+        &self.id
+    }
+
+    pub fn anchor(&self) -> Option<&Anchor> {
+        self.anchor.as_ref()
+    }
+
+    // The change the diff takes of it: the same under the name its record came to have, with the key it was dropped at as the value of its anchor's field. A key is given for a change that carries an anchor, and for no other.
+    pub fn settled(&self, name: RecordName, dropped: Option<OrderKey>) -> Change {
+        let placed = self.anchor.iter().zip(dropped);
+        let placed =
+            placed.map(|(anchor, key)| (anchor.field.clone(), Json::String(key.as_str().into())));
+
+        Change {
+            kind: self.kind,
+            name,
+            type_decl: Arc::clone(&self.type_decl),
+            fields: self.fields.iter().cloned().chain(placed).collect(),
+            texts: self.texts.clone(),
+        }
+    }
+}
+
+// One change of a gesture as its diff takes it: a record of the gesture's scope by its name, what is done to it, the values it names, each a client's lattice field of its type, rounded to that field's domain, and the texts it edits, each a client's text field of its type. A move names the one value its anchor placed.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Change {
+    kind: ChangeKind,
+    name: RecordName,
+    type_decl: Arc<TypeDecl>,
+    fields: Vec<(Box<str>, Json)>,
+    texts: Vec<(Box<str>, TextEdit)>,
+}
+
+impl Change {
     pub fn kind(&self) -> ChangeKind {
         self.kind
     }
@@ -221,12 +385,12 @@ impl Change {
     }
 }
 
-// One gesture as its request said it: the changes of one scope in order, the registers it is held to, the device rows of its product it writes, and how it is grouped and named. It is read by the argument and the registry alone, so what a decision refuses of it is what only the store can tell.
+// One gesture: the changes of one scope in order, the registers it is held to, the device rows of its product it writes, and how it is grouped and named. Its request says it as a gesture of said changes, read by the argument and the registry alone, so what a decision refuses of it is what only the store can tell. Once its commit chose each id a create left to it and each place an anchor left to it, it is a gesture of changes, which a diff takes.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Gesture {
+pub struct Gesture<C> {
     scope: ScopeRef,
     product: ProductName,
-    changes: Vec<Change>,
+    changes: Vec<C>,
     guarded: Vec<(RecordName, Box<str>)>,
     device_rows: Vec<(Box<str>, Option<Json>)>,
     atomic: bool,
@@ -234,7 +398,7 @@ pub struct Gesture {
     gesture_id: Option<GestureId>,
 }
 
-impl Gesture {
+impl Gesture<SaidChange> {
     // A gesture from the arguments of the corpus's `commit` step: its scope, its changes and its opts. No member is passed over: one this build does not read yet is a fault here.
     pub fn decode(
         registry: &Registry,
@@ -251,8 +415,34 @@ impl Gesture {
 
         let listed = changes.and_then(Json::as_array);
         let listed = listed.ok_or(shape("args.changes", "a list of changes"))?;
-        let changes = listed.iter().map(|change| Change::decode(registry, &scope, change));
-        let changes = changes.collect::<Result<Vec<Change>, FrameFault>>()?;
+        let changes = listed.iter().map(|change| SaidChange::decode(registry, &scope, change));
+        let changes = changes.collect::<Result<Vec<SaidChange>, FrameFault>>()?;
+
+        // A move and an update of one record are one change, and the field the move places is the move's to write: an update that names it says the field twice. Both name their record by an id they give.
+        let mut moved: BTreeSet<(&str, &RecordId, &str)> = BTreeSet::new();
+        for change in &changes {
+            if let (ChangeKind::Move, SaidId::Given(id), Some(anchor)) =
+                (change.kind, &change.id, &change.anchor)
+            {
+                moved.insert((change.type_decl.name(), id, &anchor.field));
+            }
+        }
+        let said_twice = changes.iter().any(|change| {
+            let SaidId::Given(id) = &change.id else {
+                return false;
+            };
+            let type_name = change.type_decl.name();
+            let mut named = change.fields.iter();
+
+            change.kind == ChangeKind::Update
+                && named.any(|(field, _)| moved.contains(&(type_name, id, &**field)))
+        });
+        if said_twice {
+            return Err(shape(
+                "args.changes.f",
+                "no value for the field a move of the same record places: that says it twice",
+            ));
+        }
 
         let read = ["atomic", "gestureId", "guard", "hold", "local"];
         let no_opts = shape(
@@ -343,6 +533,44 @@ impl Gesture {
         })
     }
 
+    // Every record it names: those it changes under an id it gives, those it guards, and those it drops a change below. A commit reads these, and of the scope's other records only what an id or a place it is left to choose asks.
+    pub fn names(&self) -> BTreeSet<RecordName> {
+        let changed = self.changes.iter().filter_map(|change| match &change.id {
+            SaidId::Given(id) => Some(RecordName::new(change.type_decl.name(), id.clone())),
+            SaidId::Derived(_) | SaidId::Minted(_) => None,
+        });
+        let dropped_below = self.changes.iter().filter_map(|change| {
+            let below = change.anchor.as_ref()?.below.clone()?;
+            Some(RecordName::new(change.type_decl.name(), below))
+        });
+        let guarded = self.guarded.iter().map(|(name, _)| name.clone());
+
+        changed.chain(dropped_below).chain(guarded).collect()
+    }
+
+    // The gesture a diff takes: each change under the name its record came to have and with the key it was dropped at, one of each for each change, in their order. A change that carries no anchor was dropped at no key.
+    pub fn settled(
+        &self,
+        names: Vec<RecordName>,
+        places: Vec<Option<OrderKey>>,
+    ) -> Gesture<Change> {
+        let settled = self.changes.iter().zip(names).zip(places);
+        let changes = settled.map(|((change, name), dropped)| change.settled(name, dropped));
+
+        Gesture {
+            scope: self.scope.clone(),
+            product: self.product.clone(),
+            changes: changes.collect(),
+            guarded: self.guarded.clone(),
+            device_rows: self.device_rows.clone(),
+            atomic: self.atomic,
+            hold: self.hold,
+            gesture_id: self.gesture_id.clone(),
+        }
+    }
+}
+
+impl<C> Gesture<C> {
     pub fn scope(&self) -> &ScopeRef {
         &self.scope
     }
@@ -352,7 +580,7 @@ impl Gesture {
         &self.product
     }
 
-    pub fn changes(&self) -> &[Change] {
+    pub fn changes(&self) -> &[C] {
         &self.changes
     }
 
@@ -364,13 +592,6 @@ impl Gesture {
     // The device rows it writes, each under its key: a value, or none where the row is deleted.
     pub fn device_rows(&self) -> &[(Box<str>, Option<Json>)] {
         &self.device_rows
-    }
-
-    // Every record it names: those it changes and those it guards. A commit reads these and no other record of the scope.
-    pub fn names(&self) -> BTreeSet<RecordName> {
-        let changed = self.changes.iter().map(|change| &change.name);
-        let guarded = self.guarded.iter().map(|(name, _)| name);
-        changed.chain(guarded).cloned().collect()
     }
 
     // Whether it is one intent: an atomic gesture is, and a held one, which is undone whole.
@@ -421,7 +642,7 @@ mod tests {
         // A change: a member this build does not read, a type of another scope, an id that is none, an op its type does not take, a presence no put says, values that are no object, and values beside a delete, which carries its life alone.
         let change = |change: &str| faulted("self/probe", &format!("[{change}]"), "{}");
         let changes = [
-            change(r#"{"op":"update","t":"card","id":"card0001","anchor":{"after":null}}"#),
+            change(r#"{"op":"update","t":"card","id":"card0001","stamp":"1000:0:r_aaaaaaaaaaaa"}"#),
             change(r#"{"op":"update","t":"tag","id":"urgent"}"#),
             change(r#"{"op":"update","t":"card","id":7}"#),
             change(r#"{"op":"put","t":"card","id":"card0001"}"#),
@@ -480,6 +701,83 @@ mod tests {
         );
     }
 
+    // The corpus holds an anchor that neither view holds, a value beside an anchor and an update beside a move of its record. These are the rest of what a change may say wrong of the id or the place it leaves to its scope.
+    #[test]
+    fn an_id_or_a_place_left_to_the_scope_is_at_fault_where_the_op_or_the_type_takes_none() {
+        let document = include_bytes!("../../../../../api-contract/sync/probe.registry.json");
+        let registry = Registry::load(&Json::parse(document).unwrap()).unwrap();
+        let faulted = |scope: &str, change: &str| {
+            let scope = Json::String(scope.into());
+            let changes = Json::parse(format!("[{change}]").as_bytes()).unwrap();
+            let opts = Json::parse(b"{}").unwrap();
+
+            let gesture = Gesture::decode(&registry, Some(&scope), Some(&changes), Some(&opts));
+            gesture.err().and_then(|fault| fault.place())
+        };
+        let card = |change: &str| faulted("self/probe", change);
+        let tag = |change: &str| faulted("tree/b_00000001", change);
+
+        // A create may leave its id to its type's mint, or to a label where its type derives ids, and its place to an anchor, as a move does.
+        let read = [
+            card(r#"{"op":"create","t":"card","f":{"title":"Big task"}}"#),
+            card(r#"{"op":"create","t":"card","anchor":{"field":"ord","below":null}}"#),
+            card(
+                r#"{"op":"move","t":"card","id":"card0001","anchor":{"field":"ord","below":"card0002"}}"#,
+            ),
+            tag(r#"{"op":"create","t":"tag","label":"Big task"}"#),
+            tag(r#"{"op":"create","t":"tag"}"#),
+        ];
+        assert_eq!(read, [None; 5]);
+
+        // No op but a create leaves its id out. A label is at fault on a type that derives none, beside an id, on an op that creates nothing, and where it is no text.
+        let ids = [
+            card(r#"{"op":"update","t":"card","f":{"title":"Big task"}}"#),
+            card(r#"{"op":"put","t":"day","f":{"score":100}}"#),
+            card(r#"{"op":"create","t":"card","label":"Big task"}"#),
+            tag(r#"{"op":"create","t":"tag","id":"urgent","label":"Big task"}"#),
+            tag(r#"{"op":"update","t":"tag","label":"Big task"}"#),
+            tag(r#"{"op":"create","t":"tag","label":7}"#),
+        ];
+        assert_eq!(
+            ids,
+            [
+                Some("args.changes.id"),
+                Some("args.changes.id"),
+                Some("args.changes.label"),
+                Some("args.changes.label"),
+                Some("args.changes.label"),
+                Some("args.changes.label"),
+            ]
+        );
+
+        // An anchor on an op that is dropped nowhere, a move without one, a field that orders no list, an anchor that says more or less than a field and what it is below, one below what is no id, and one that is no object.
+        let anchors = [
+            card(
+                r#"{"op":"update","t":"card","id":"card0001","anchor":{"field":"ord","below":null}}"#,
+            ),
+            card(
+                r#"{"op":"delete","t":"card","id":"card0001","anchor":{"field":"ord","below":null}}"#,
+            ),
+            card(r#"{"op":"move","t":"card","id":"card0001"}"#),
+            card(r#"{"op":"create","t":"card","anchor":{"field":"title","below":null}}"#),
+            card(r#"{"op":"create","t":"card","anchor":{"field":"ord"}}"#),
+            card(
+                r#"{"op":"create","t":"card","anchor":{"field":"ord","below":null,"above":null}}"#,
+            ),
+            card(r#"{"op":"create","t":"card","anchor":{"field":"ord","below":7}}"#),
+            card(r#"{"op":"create","t":"card","anchor":"ord"}"#),
+        ];
+        assert_eq!(anchors, [Some("args.changes.anchor"); 8]);
+
+        // A move carries its anchor alone: a value beside it is at fault. So is a text, where a card holds one, in the test below.
+        let moved =
+            r#"{"op":"move","t":"card","id":"card0001","anchor":{"field":"ord","below":null}"#;
+        assert_eq!(
+            card(&format!(r#"{moved},"f":{{"title":"Big task"}}}}"#)),
+            Some("args.changes.f")
+        );
+    }
+
     // The probe declares a text on a record without a life alone, and no text its server writes. Here a card holds notes a client writes and a log the server writes, so every op meets a text.
     #[test]
     fn a_text_is_edited_under_its_own_member_and_a_device_row_under_a_key_its_product_takes() {
@@ -514,7 +812,7 @@ mod tests {
         ];
         assert_eq!(read, [None, None, None, None]);
 
-        // Texts that are no object, a lattice field, a text the server writes, an edit that is no text, one that names no text or more than the text it was edited from, texts beside a delete and beside a revive, and a text of a type that is put whole, which declares none.
+        // Texts that are no object, a lattice field, a text the server writes, an edit that is no text, one that names no text or more than the text it was edited from, texts beside a delete, beside a revive and beside a move, and a text of a type that is put whole, which declares none.
         let edits = [
             change(r#"{"op":"update","t":"card","id":"card0001","x":["Big task"]}"#),
             change(r#"{"op":"update","t":"card","id":"card0001","x":{"title":"Big task"}}"#),
@@ -529,10 +827,13 @@ mod tests {
             change(r#"{"op":"delete","t":"card","id":"card0001","x":{"notes":"Big task"}}"#),
             change(r#"{"op":"revive","t":"card","id":"card0001","x":{"notes":"Big task"}}"#),
             change(
+                r#"{"op":"move","t":"card","id":"card0001","anchor":{"field":"ord","below":null},"x":{"notes":"Big task"}}"#,
+            ),
+            change(
                 r#"{"op":"put","t":"fact","id":"2025-01-31","f":{"value":100,"at":1000},"x":{"note":"Big task"}}"#,
             ),
         ];
-        assert_eq!(edits, [Some("args.changes.x"); 9]);
+        assert_eq!(edits, [Some("args.changes.x"); 10]);
 
         // A device row is its product's, in a tree's scope and in an overlay's too. Null deletes it.
         let rows = |scope: &str, opts: &str| faulted(scope, "[]", opts);

@@ -347,8 +347,12 @@ pub enum MalformedReason {
     Absent,
     // A revive of an id that is not drawn and whose birth no spent id remembers.
     NoBorn,
-    // A second change that writes a record an earlier change of the gesture wrote.
+    // A second change that writes a record an earlier change of the gesture wrote, other than a move and an update, which are one.
     Twice,
+    // The record a create or a move is dropped below is in the list neither as it is drawn nor as it is stored.
+    Anchor,
+    // No id its label derives fits the domain of its type's ids.
+    Id,
     // The gesture id its product gave is carried on the device already.
     GestureTaken,
     // A string of its intents holds U+0000.
@@ -366,6 +370,8 @@ impl MalformedReason {
             Self::Absent => "absent",
             Self::NoBorn => "no-born",
             Self::Twice => "twice",
+            Self::Anchor => "anchor",
+            Self::Id => "id",
             Self::GestureTaken => "gesture-taken",
             Self::Nul => "nul",
             Self::TooDeep => "too-deep",
@@ -374,11 +380,13 @@ impl MalformedReason {
     }
 }
 
-// Why an evaluation ended before it decided: its level asked for what the slice lacks, it needs an id its host did not mint for it, its request is turned away, or a body it read does not decode.
+// Why an evaluation ended before it decided: its level asked for what the slice lacks, it needs an id its host did not mint for it or more random bytes than its host gave, its request is turned away, or a body it read does not decode.
 #[derive(Debug)]
 pub(crate) enum Stopped {
     Lacking,
     LackingId(IdKind),
+    // How many random bytes the call is to come again with, those it was given among them.
+    LackingDraws(usize),
     Refused(Refusal),
     Corrupt(BodyError),
 }
@@ -392,6 +400,22 @@ impl From<Malformed> for Stopped {
 impl From<BodyError> for Stopped {
     fn from(error: BodyError) -> Self {
         Self::Corrupt(error)
+    }
+}
+
+// Why the creates of a gesture did not all come by an id: a label derives none that fits its type's ids, or the random bytes ran out before the last was minted, with how many the call is to come again with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unidentified {
+    Malformed(Malformed),
+    ShortOfDraws(usize),
+}
+
+impl From<Unidentified> for Stopped {
+    fn from(unidentified: Unidentified) -> Self {
+        match unidentified {
+            Unidentified::Malformed(malformed) => malformed.into(),
+            Unidentified::ShortOfDraws(draws) => Self::LackingDraws(draws),
+        }
     }
 }
 

@@ -1,5 +1,6 @@
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 use std::fmt;
+use std::slice;
 use std::sync::Arc;
 
 use crate::errors::{AccountNameError, IdError};
@@ -491,11 +492,24 @@ impl DeriveRule {
             max_chars,
         })
     }
+}
 
-    pub fn derive(&self, label: &str, taken: &HashSet<&str>) -> Result<String, IdError> {
+// What a label derives ids from under a rule: its letters and digits in lower case, joined by hyphens where anything else stood, or the rule's fallback, cut to the room the rule leaves an id. Every id it derives is the stem, or the stem cut for a number's sake with that number behind a hyphen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DerivedStem {
+    label: Box<str>,
+    stem: Box<str>,
+    max_chars: Option<usize>,
+}
+
+impl DerivedStem {
+    // The longest number an id ends with: a hyphen and the twenty digits of the greatest count.
+    pub const NUMBER_MAX_CHARS: usize = 21;
+
+    pub fn new(rule: &DeriveRule, label: &str) -> Result<Self, IdError> {
         let mut slug = String::new();
         for byte in label.bytes() {
-            if slug.len() == Self::BASE_MAX_CHARS {
+            if slug.len() == DeriveRule::BASE_MAX_CHARS {
                 break;
             }
             let alphanumeric = byte.is_ascii_alphanumeric();
@@ -508,19 +522,41 @@ impl DeriveRule {
         }
 
         let slug = slug.trim_end_matches('-');
-        let unbounded = Some(slug).filter(|slug| !slug.is_empty()).unwrap_or(&self.fallback);
-        let base = self.max_chars.map_or(unbounded, |max_chars| {
+        let unbounded = Some(slug).filter(|slug| !slug.is_empty()).unwrap_or(&rule.fallback);
+        let stem = rule.max_chars.map_or(unbounded, |max_chars| {
             let end = unbounded.char_indices().nth(max_chars).map_or(unbounded.len(), |(at, _)| at);
             unbounded[..end].trim_end_matches('-')
         });
-        if let Some(max_chars) = self.max_chars.filter(|_| base.is_empty()) {
+        if let Some(max_chars) = rule.max_chars.filter(|_| stem.is_empty()) {
             return Err(IdError::DeriveStem {
                 label: label.into(),
                 room: max_chars,
             });
         }
 
-        let mut id = base.to_owned();
+        Ok(Self {
+            label: label.into(),
+            stem: stem.into(),
+            max_chars: rule.max_chars,
+        })
+    }
+
+    // What every id it derives begins with: the stem whole where no number cuts it, and else the stem as the longest number the rule leaves room for cuts it. So the ids that can be taken from it are among those that begin so, and no other is read for it.
+    pub fn shared(&self) -> &str {
+        let Some(max_chars) = self.max_chars else {
+            return &self.stem;
+        };
+
+        // A number is refused where it leaves the stem no character, so the longest one leaves it at least one.
+        let longest_number = Self::NUMBER_MAX_CHARS.min(max_chars - 1);
+        let room = max_chars - longest_number;
+        let end = self.stem.char_indices().nth(room).map_or(self.stem.len(), |(at, _)| at);
+        self.stem[..end].trim_end_matches('-')
+    }
+
+    // The first id it derives that is not taken: the stem, then the stem numbered from 2, cut where the number needs its room.
+    pub fn first_free(&self, taken: &BTreeSet<Box<str>>) -> Result<String, IdError> {
+        let mut id = self.stem.to_string();
         for ordinal in 2_usize.. {
             if !taken.contains(id.as_str()) {
                 break;
@@ -528,7 +564,7 @@ impl DeriveRule {
 
             let suffix = format!("-{ordinal}");
             let Some(max_chars) = self.max_chars else {
-                id = format!("{base}{suffix}");
+                id = format!("{}{suffix}", self.stem);
                 continue;
             };
             if suffix.len() >= max_chars {
@@ -539,15 +575,15 @@ impl DeriveRule {
             }
 
             let room = max_chars - suffix.len();
-            let end = base.char_indices().nth(room).map_or(base.len(), |(at, _)| at);
-            let stem = base[..end].trim_end_matches('-');
-            if stem.is_empty() {
+            let end = self.stem.char_indices().nth(room).map_or(self.stem.len(), |(at, _)| at);
+            let cut = self.stem[..end].trim_end_matches('-');
+            if cut.is_empty() {
                 return Err(IdError::DeriveStem {
-                    label: label.into(),
+                    label: self.label.clone(),
                     room,
                 });
             }
-            id = format!("{stem}{suffix}");
+            id = format!("{cut}{suffix}");
         }
 
         Ok(id)
@@ -656,6 +692,9 @@ pub struct MintRecipe {
 }
 
 impl MintRecipe {
+    // The most symbols an alphabet holds: one drawn byte chooses one symbol, so a symbol past the 256th would never be drawn.
+    pub const ALPHABET_MAX: usize = 256;
+
     pub fn new(prefix: &str, alphabet: &str, length: u64) -> Result<Self, IdError> {
         if prefix.contains('\0') {
             return Err(IdError::MintNul("prefix"));
@@ -664,7 +703,7 @@ impl MintRecipe {
             return Err(IdError::MintNul("alphabet"));
         }
         let alphabet: Box<[char]> = alphabet.chars().collect();
-        if alphabet.len() < 2 {
+        if alphabet.len() < 2 || alphabet.len() > Self::ALPHABET_MAX {
             return Err(IdError::MintAlphabet(alphabet.len()));
         }
         if length == 0 {
@@ -688,6 +727,37 @@ impl MintRecipe {
 
     pub fn length(&self) -> u64 {
         self.length
+    }
+
+    // An id of the recipe from random bytes, read off the front of `draws`: the prefix, then one symbol for each byte that chooses one. A byte past the last whole run of the alphabet chooses none, so no symbol is likelier than another. None where the bytes run out before the id is whole.
+    pub fn mint(&self, draws: &mut slice::Iter<'_, u8>) -> Option<String> {
+        let symbols = self.alphabet.len();
+        let whole_runs = 256 - 256 % symbols;
+
+        let mut id = String::from(&*self.prefix);
+        let mut chosen = 0;
+        while chosen < self.length {
+            let byte = usize::from(*draws.next()?);
+            if byte < whole_runs {
+                id.push(self.alphabet[byte % symbols]);
+                chosen += 1;
+            }
+        }
+
+        Some(id)
+    }
+
+    // How many random bytes to ask for one id of the recipe, so that asking a second time is improbable. An alphabet whose runs fill a byte rejects none, and takes a byte a symbol. Any other rejects fewer than half, so it is asked twice the bytes an id takes on average and 32 more: an id of 200 symbols or fewer then falls short fewer than 5 times in 100,000 million askings, whatever its alphabet.
+    pub fn draws(&self) -> usize {
+        let symbols = self.alphabet.len();
+        let whole_runs = 256 - 256 % symbols;
+        let length = usize::try_from(self.length).unwrap_or(usize::MAX);
+        if whole_runs == 256 {
+            return length;
+        }
+
+        let on_average = length.saturating_mul(256).div_ceil(whole_runs);
+        on_average.saturating_mul(2).saturating_add(32)
     }
 }
 
@@ -1000,5 +1070,85 @@ mod tests {
             parsed,
             [Some(("ab-cd".to_string(), 12)), None, None, None, None]
         );
+    }
+
+    // The corpus holds the ids a label derives. What a store reads for them is the ids that begin as they all do, so every id a stem derives begins with what it says they share, however long its number.
+    #[test]
+    fn every_id_a_stem_derives_begins_with_what_the_stem_says_they_share() {
+        let unbounded = DeriveRule::new("tag", None).unwrap();
+        let roomy = DeriveRule::new("step", Some(128)).unwrap();
+        let tight = DeriveRule::new("node", Some(8)).unwrap();
+
+        let big_oak = DerivedStem::new(&unbounded, "Big Oak!").unwrap();
+        let unnamed = DerivedStem::new(&roomy, "!!!").unwrap();
+        let big_task = DerivedStem::new(&tight, "Big task one").unwrap();
+
+        // A hundred ids of the tight stem, each taken before the next: a number of one digit cuts it to six, of two to five, and of three to four, whose hyphen goes too.
+        let mut taken = BTreeSet::new();
+        let mut derived = Vec::new();
+        for _ in 0..100 {
+            let id = big_task.first_free(&taken).unwrap();
+            taken.insert(Box::from(id.as_str()));
+            derived.push(id);
+        }
+        let strays: Vec<&String> =
+            derived.iter().filter(|id| !id.starts_with(big_task.shared())).collect();
+
+        assert_eq!(big_oak.shared(), "big-oak");
+        assert_eq!(unnamed.shared(), "step");
+        assert_eq!(big_task.shared(), "b");
+        assert_eq!(
+            [&derived[0], &derived[1], &derived[9], &derived[99]],
+            ["big-task", "big-ta-2", "big-t-10", "big-100"]
+        );
+        assert_eq!(strays, Vec::<&String>::new());
+    }
+
+    // The corpus draws an index for each symbol, and an index is the byte that chooses it. A byte past the last whole run of the alphabet chooses none.
+    #[test]
+    fn a_mint_reads_a_symbol_for_each_byte_that_chooses_one_and_is_none_where_the_bytes_run_out() {
+        let board = MintRecipe::new("b_", "0123456789abcdef", 8).unwrap();
+        let of_three = MintRecipe::new("", "abc", 3).unwrap();
+
+        let drawn = [3_u8, 15, 10, 9, 12, 1, 14, 0, 7];
+        let mut draws = drawn.iter();
+        let minted = board.mint(&mut draws);
+        let left: Vec<u8> = draws.copied().collect();
+
+        // Three symbols run 85 times in a byte, to 255: that byte chooses none, and 4 chooses the second symbol.
+        let uneven = [255_u8, 0, 255, 4, 2];
+        let skipped = of_three.mint(&mut uneven.iter());
+        let short = [0_u8, 255, 1];
+        let ran_out = of_three.mint(&mut short.iter());
+
+        assert_eq!(minted.as_deref(), Some("b_3fa9c1e0"));
+        assert_eq!(left, [7]);
+        assert_eq!(skipped.as_deref(), Some("abc"));
+        assert_eq!(ran_out, None);
+    }
+
+    #[test]
+    fn a_mint_asks_a_byte_a_symbol_where_none_is_rejected_and_else_twice_its_average_and_32_more() {
+        let hex = MintRecipe::new("b_", "0123456789abcdef", 8).unwrap();
+        let alphanumeric = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+        let card = MintRecipe::new("", alphanumeric, 16).unwrap();
+
+        // Sixteen symbols run 16 times in a byte and reject none. Sixty-two run 4 times, to 248, so 16 symbols take 17 bytes on average, rounded up.
+        assert_eq!(hex.draws(), 8);
+        assert_eq!(card.draws(), 66);
+    }
+
+    // The corpus holds the alphabet too short. One byte chooses a symbol, so the 257th would never be drawn.
+    #[test]
+    fn a_mint_alphabet_of_more_symbols_than_a_byte_chooses_among_is_refused() {
+        let symbols = |count: u32| -> String {
+            (0..count).map(|at| char::from_u32(0x100 + at).unwrap()).collect()
+        };
+
+        let widest = MintRecipe::new("", &symbols(256), 1).map(|mint| mint.alphabet().len());
+        let too_wide = MintRecipe::new("", &symbols(257), 1).map(|mint| mint.alphabet().len());
+
+        assert_eq!(widest, Ok(256));
+        assert_eq!(too_wide, Err(IdError::MintAlphabet(257)));
     }
 }

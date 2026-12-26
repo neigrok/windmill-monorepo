@@ -568,6 +568,19 @@ impl Range {
         }
     }
 
+    // The run narrowed to the keys whose next part is the id of a string that begins with a text: past the opening of that id's canonical form, and through the same with the greatest character behind it. It leaves out an id that goes on with that character, which no id of letters, digits and hyphens does.
+    pub fn with_id_beginning(self, beginning: &str) -> Self {
+        let whole = RecordId::named(beginning);
+        let canonical = whole.canonical().as_str();
+        let opening = canonical.strip_suffix('"').unwrap_or(canonical);
+
+        Self {
+            after: Some(vec![KeyPart::text(opening)]),
+            through: Some(vec![KeyPart::text(&format!("{opening}\u{10FFFF}"))]),
+            ..self
+        }
+    }
+
     pub fn within(&self) -> &[KeyPart] {
         &self.within
     }

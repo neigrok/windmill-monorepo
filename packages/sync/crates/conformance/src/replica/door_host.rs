@@ -70,6 +70,14 @@ impl DoorCall {
         self.given("gestureIds", Json::Array(minted.collect()))
     }
 
+    // The random bytes the host drew for the call: a frame of the call, named among its arguments.
+    pub fn with_draws(mut self, drawn: &[u8]) -> Self {
+        self.named.push(drawn.to_vec());
+        let index = Json::Number(Number::count(self.named.len() as u64));
+
+        self.given("draws", index)
+    }
+
     // One more member among the arguments, which the host gives beside what the call says.
     fn given(mut self, name: &str, value: Json) -> Self {
         let members = self.args.as_object().map(|args| args.members().to_vec());
@@ -308,7 +316,7 @@ impl<'d> DoorHost<'d> {
             match outcome.text("outcome")? {
                 "decided" => break outcome,
                 "lacks" => {
-                    // This host mints no id: whoever made the call makes it again with the ids it lacks.
+                    // This host mints no id and draws no byte: whoever made the call makes it again with what it lacks.
                     if let Some(kinds) = outcome.members.get("ids") {
                         let kinds = kinds.as_array().map(|kinds| kinds.iter().map(Json::as_str));
                         let kinds = kinds.and_then(|kinds| kinds.collect::<Option<Vec<&str>>>());
@@ -316,6 +324,15 @@ impl<'d> DoorHost<'d> {
                         return Err(HostError::LacksIds {
                             call: request,
                             kinds: kinds.into_iter().map(String::from).collect(),
+                        });
+                    }
+                    if let Some(draws) = outcome.members.get("draws") {
+                        let draws = draws.as_number().and_then(Number::safe_count);
+                        let draws = draws.and_then(|draws| usize::try_from(draws).ok());
+                        let draws = draws.ok_or(HostError::OutcomeUnread { place: "draws" })?;
+                        return Err(HostError::LacksDraws {
+                            call: request,
+                            draws,
                         });
                     }
 
@@ -370,7 +387,7 @@ impl<'d> DoorHost<'d> {
     }
 }
 
-// A call of the table crosses as its name and its arguments, with what the table names among them: the instance as the frame the door last answered its tab, the clocks' reading and the gesture ids.
+// A call of the table crosses as its name and its arguments, with what the table names among them: the instance as the frame the door last answered its tab, the clocks' reading, the gesture ids and the random bytes as a frame.
 impl StepHost for DoorHost<'_> {
     // An answer is a frame where the decision holds one, and the request answers nothing where it names none.
     fn request(&mut self, call: &StepCall) -> Result<Canonical, HostError> {
@@ -385,6 +402,10 @@ impl StepHost for DoorHost<'_> {
         };
         let crossing = match call.gesture_ids() {
             Some(minted) => crossing.with_gesture_ids(minted),
+            None => crossing,
+        };
+        let crossing = match call.draws() {
+            Some(drawn) => crossing.with_draws(drawn),
             None => crossing,
         };
         let decided = self.decide(crossing)?;
@@ -408,6 +429,10 @@ impl StepHost for DoorHost<'_> {
         };
         let crossing = match call.gesture_ids() {
             Some(minted) => crossing.with_gesture_ids(minted),
+            None => crossing,
+        };
+        let crossing = match call.draws() {
+            Some(drawn) => crossing.with_draws(drawn),
             None => crossing,
         };
 

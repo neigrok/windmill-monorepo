@@ -128,26 +128,46 @@ impl CommitAnswer {
                     .json("retired", Json::Array(Box::new([])))
                     .json("stamp", stamp.to_json())
             }
-            Self::Refused(refusal) => ObjectBuilder::new().str("refused", refusal.code()),
+            Self::Refused(refusal) => {
+                let refused = ObjectBuilder::new().str("refused", refusal.code());
+                match refusal.detail() {
+                    Some(detail) => refused.json("detail", detail),
+                    None => refused,
+                }
+            }
         };
         Canonical::new(&answer.object())
     }
 }
 
 // Why a commit wrote nothing though its request was sound, of the law's closed list.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LocalRefusal {
     // The scope is a tree, or an overlay of one, that the store knows gone or not found, or whose governing record is dead in what is stored.
     ScopeDead,
+    // The gesture would leave more records of a type in what is stored than its cap, and more than were there. Nothing is written, and no notice.
+    Cap { type_name: Box<str>, cap: u64 },
     // An intent of the gesture would not fit a push alone. A notice holds what the gesture wrote, and nothing else is written.
     TooLarge,
 }
 
 impl LocalRefusal {
-    pub fn code(self) -> &'static str {
+    pub fn code(&self) -> &'static str {
         match self {
             Self::ScopeDead => "scope-dead",
+            Self::Cap { .. } => "cap",
             Self::TooLarge => "too-large",
+        }
+    }
+
+    // What a product words the refusal from, where there is more to say than its code: the capped type and its cap, both the registry's words, so nothing of a person's.
+    pub fn detail(&self) -> Option<Json> {
+        match self {
+            Self::Cap { type_name, cap } => {
+                let detail = ObjectBuilder::new().str("type", type_name).count("cap", *cap);
+                Some(detail.object())
+            }
+            Self::ScopeDead | Self::TooLarge => None,
         }
     }
 }
@@ -219,11 +239,12 @@ impl Prepared {
     }
 }
 
-// What an evaluation could not go on without: every selection of the level it reached, so that one load brings them all, or an id its host mints, asked for once every row is in.
+// What an evaluation could not go on without: every selection of the level it reached, so that one load brings them all, or what only its host makes, an id or random bytes, asked for once every row is in.
 #[derive(Debug, PartialEq)]
 pub struct Lacks {
     rows: Vec<Selection>,
     ids: Vec<IdKind>,
+    draws: usize,
 }
 
 impl Lacks {
@@ -231,12 +252,17 @@ impl Lacks {
         Self {
             rows,
             ids: Vec::new(),
+            draws: 0,
         }
     }
 
     pub(crate) fn with_id(mut self, kind: IdKind) -> Self {
         self.ids.push(kind);
         self
+    }
+
+    pub(crate) fn with_draws(self, draws: usize) -> Self {
+        Self { draws, ..self }
     }
 
     pub fn rows(&self) -> &[Selection] {
@@ -246,6 +272,11 @@ impl Lacks {
     // The ids its host mints and hands the same call again with, one of each kind named.
     pub fn ids(&self) -> &[IdKind] {
         &self.ids
+    }
+
+    // How many random bytes its host hands the same call again with, or more; none where it lacks none.
+    pub fn draws(&self) -> usize {
+        self.draws
     }
 }
 

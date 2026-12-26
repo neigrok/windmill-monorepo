@@ -4,6 +4,7 @@ use sync_core::declarations::registry::Registry;
 use sync_core::id::ScopeRef;
 use sync_core::jcs::{Canonical, ObjectWriter};
 use sync_core::json::{Json, ObjectBuilder};
+use sync_core::number::Number;
 
 use crate::errors::{BodyError, KeyError};
 use crate::model::intent::{Cmd, Intent, RecordDelta, ScopedPrediction};
@@ -226,12 +227,14 @@ impl Notice {
         }
     }
 
-    // The position a notice holds among its replica's, by the search key a walk of those positions met it at: the next one's follows the last. No body is read for it, so a notice that does not decode hides itself and nothing after it.
+    // The position a notice holds among its replica's, by the search key a walk of those positions met it at: the next one's follows the last. No body is read for it, so a notice that does not decode hides itself and nothing after it. A position is one whose next is a safe count still: no build writes a notice past that, which none could read back, so a number past it is no position, as a search key that ends with no number has none.
     pub fn met_position(met_at: &SearchKey) -> Result<u64, BodyError> {
         match met_at.parts() {
-            [_, _, KeyPart::Number(position)] => Ok(*position),
+            [_, _, KeyPart::Number(position)] if *position < Number::MAX_SAFE_COUNT => {
+                Ok(*position)
+            }
             [..] => {
-                let names = "a position, which the search key of a replica's notices ends with";
+                let names = "a position another notice can follow, which the search key of a replica's notices ends with";
                 Err(KeyError::new(Self::TABLE, 2, names).into())
             }
         }
@@ -331,7 +334,7 @@ mod tests {
 
     use super::*;
 
-    // A walk of a replica's positions meets a notice at the search key its position ends. One that ends with none is no notice's, and says so: the next notice is given no place after it.
+    // A walk of a replica's positions meets a notice at the search key its position ends. One that ends with none is no notice's, and says so: the next notice is given no place after it. Nor is it after the last safe count, where the next would be a number no build reads back, or after any number past that.
     #[test]
     fn a_notices_position_is_the_one_the_search_key_it_was_met_at_ends_with() {
         let handle = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());
@@ -341,12 +344,23 @@ mod tests {
         let of_no_position = Notice::met_position(&SearchKey::positions(&handle));
         let of_a_text = Notice::met_position(&at_a_text);
 
-        let names = "a position, which the search key of a replica's notices ends with";
+        let last_followed = SearchKey::position(&handle, 9_007_199_254_740_990);
+        let last_followed = Notice::met_position(&last_followed);
+        let last_safe_count = SearchKey::position(&handle, 9_007_199_254_740_991);
+        let last_safe_count = Notice::met_position(&last_safe_count);
+        let last_number = Notice::met_position(&SearchKey::position(&handle, u64::MAX));
+
+        let names = "a position another notice can follow, which the search key of a replica's notices ends with";
         let no_position = BodyError::from(KeyError::new(Table::Notice, 2, names));
-        assert_eq!(seventh, Ok(7));
+        assert_eq!([seventh, last_followed], [Ok(7), Ok(9_007_199_254_740_990)]);
         assert_eq!(
-            [of_no_position, of_a_text],
-            [Err(no_position.clone()), Err(no_position)]
+            [of_no_position, of_a_text, last_safe_count, last_number],
+            [
+                Err(no_position.clone()),
+                Err(no_position.clone()),
+                Err(no_position.clone()),
+                Err(no_position)
+            ]
         );
     }
 

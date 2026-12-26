@@ -31,6 +31,7 @@ pub struct StepCall {
     tab: Option<Actor>,
     moment: Option<ClockReading>,
     gesture_ids: Option<Vec<GestureId>>,
+    draws: Option<Vec<u8>>,
 }
 
 impl StepCall {
@@ -103,13 +104,14 @@ impl StepCall {
         }
     }
 
-    // The corpus's `commit` step as a tab asks it: every member of the step but the runner's own, with the binding it was planned under, at the clocks' one reading, with the gesture ids minted for it so far.
+    // The corpus's `commit` step as a tab asks it: every member of the step but the runner's own, with the binding it was planned under, at the clocks' one reading, with the gesture ids minted and the random bytes drawn for it so far.
     pub fn commit(
         step: &Json,
         binding: &Json,
         tab: Actor,
         moment: ClockReading,
         minted: &[GestureId],
+        drawn: &[u8],
     ) -> Self {
         let members = step.as_object().map(Object::members).unwrap_or_default().iter();
         let said = members.filter(|(name, _)| !Self::RUNNERS.contains(&&**name));
@@ -122,6 +124,7 @@ impl StepCall {
             tab: Some(tab),
             moment: Some(moment),
             gesture_ids: Some(minted.to_vec()),
+            draws: Some(drawn.to_vec()),
             ..Self::new(Commit::NAME, args.object())
         }
     }
@@ -137,6 +140,7 @@ impl StepCall {
             tab: None,
             moment: None,
             gesture_ids: None,
+            draws: None,
         }
     }
 
@@ -161,6 +165,11 @@ impl StepCall {
     // The gesture ids the call is handed; none where it names no gesture.
     pub fn gesture_ids(&self) -> Option<&[GestureId]> {
         self.gesture_ids.as_deref()
+    }
+
+    // The random bytes the call is handed; none where it mints no id.
+    pub fn draws(&self) -> Option<&[u8]> {
+        self.draws.as_deref()
     }
 }
 
@@ -310,6 +319,22 @@ impl<'h> StepRunner<'h> {
             None => self.hosts,
         };
 
+        // A vector's draws are indices, each below the length of the alphabet it chooses from. An index is the byte that chooses its symbol, so the queue is handed as bytes.
+        let mut draws: Vec<u8> = match vector.input().get("draws") {
+            Some(draws) => {
+                let indices = draws.as_array().map(|indices| indices.iter());
+                let bytes = indices.map(|indices| {
+                    indices.map(|index| {
+                        let index = index.as_number().and_then(Number::safe_count);
+                        index.and_then(|index| u8::try_from(index).ok())
+                    })
+                });
+                let bytes = bytes.and_then(|bytes| bytes.collect::<Option<Vec<u8>>>());
+                bytes.ok_or_else(|| file.malformed(vector, "draws are not indices below 256"))?
+            }
+            None => Vec::new(),
+        };
+
         let mut host = hosts.open();
         host.request(&StepCall::seed_device(device)).map_err(failed)?;
 
@@ -351,19 +376,30 @@ impl<'h> StepRunner<'h> {
                     // A product's function that decides no gesture passed the gate and read its views, and nothing more.
                     let commits = step.get("changes").is_some_and(|changes| *changes != Json::Null);
                     let mut minted = Vec::new();
+                    let mut drawn: Vec<u8> = Vec::new();
                     let ended = loop {
                         let ended = match commits {
                             true => {
                                 let moment = moment.clone();
                                 host.request(&StepCall::commit(
-                                    step, &binding, tab, moment, &minted,
+                                    step, &binding, tab, moment, &minted, &drawn,
                                 ))
                             }
                             false => host
                                 .query(&StepCall::head(&binding, tab, moment.clone()))
                                 .map(|_| Canonical::new(&Json::Null)),
                         };
-                        // The decision asks for a gesture id once it is to write: the next of the vector's, and the same call again.
+
+                        // The decision asks for random bytes once it is to mint: as many of the vector's as it asks, or all that are left, and the same call again. It asks for more than it takes, so a second commit that mints finds the queue short and fails its vector: no vector the runner runs has one.
+                        if let Err(HostError::LacksDraws { draws: asked, .. }) = &ended {
+                            let more = asked.saturating_sub(drawn.len()).min(draws.len());
+                            if more > 0 {
+                                drawn.extend(draws.drain(..more));
+                                continue;
+                            }
+                        }
+
+                        // And for a gesture id once it is to write: the next of the vector's, and the same call again.
                         let lacked = matches!(
                             &ended,
                             Err(HostError::LacksIds { kinds, .. }) if *kinds == [IdKind::Gesture.name()]
@@ -394,6 +430,7 @@ impl<'h> StepRunner<'h> {
                             error @ (HostError::Corrupt(_)
                             | HostError::NothingNew { .. }
                             | HostError::LacksIds { .. }
+                            | HostError::LacksDraws { .. }
                             | HostError::Answer(_)
                             | HostError::DoorCorrupt { .. }
                             | HostError::OutcomeUnread { .. }),

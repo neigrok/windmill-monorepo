@@ -1,15 +1,17 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use sync_core::declarations::registry::Registry;
 use sync_core::id::{GestureId, RecordId, ScopeRef};
 use sync_core::json::Json;
 use sync_core::limits::{ByteCount, HOLD, PUSH_MAX_BYTES, STORED_MAX_DEPTH};
 use sync_core::number::Number;
+use sync_core::order_key::OrderKey;
 
 use crate::clock::ClockReading;
-use crate::errors::{FrameFault, Malformed, MalformedReason, Stopped};
+use crate::errors::{BodyError, FrameFault, Malformed, MalformedReason, Stopped};
 use crate::gestures::diff::Diff;
-use crate::gestures::gesture::{ChangeKind, Gesture};
+use crate::gestures::gesture::{ChangeKind, Gesture, SaidChange, SaidId};
+use crate::gestures::ids::TakenIds;
 use crate::given::Given;
 use crate::identity::IdKind;
 use crate::instance::value::Instance;
@@ -27,7 +29,9 @@ use crate::store::entity::Entity;
 use crate::store::key::Table;
 use crate::store::selection::{Direction, KeySet, Selection};
 use crate::store::slice::{Found, SliceReader};
-use crate::views::view::{Records, ViewPart, ViewSource};
+use crate::views::count::StoredCount;
+use crate::views::list::ListDrop;
+use crate::views::view::{Records, View, ViewKind, ViewPart, ViewSource};
 
 // The bounds a commit holds a gesture to, each its constant unless a corpus vector shrinks it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,15 +62,17 @@ impl Default for CommitLimits {
     }
 }
 
-// A product's gesture becomes entries of the queue: the changes of one scope, diffed against what is drawn, stamped once and enqueued in the replica's order, with the device rows of its product that it writes.
+// A product's gesture becomes entries of the queue: the changes of one scope, each under the id and at the place the gesture left to its scope, diffed against what is drawn, stamped once and enqueued in the replica's order, with the device rows of its product that it writes.
 #[derive(Debug)]
 pub struct Commit {
     planned: Option<Binding>,
-    gesture: Gesture,
+    gesture: Gesture<SaidChange>,
     instance: Instance,
     moment: ClockReading,
     // The id its host minted for the gesture, where it has. One the gesture did not take is spent: a minted id is never offered twice.
     minted: Option<GestureId>,
+    // The random bytes its host drew, of which each create that leaves its id to its type's mint reads its own.
+    draws: Vec<u8>,
 }
 
 impl Commit {
@@ -74,10 +80,11 @@ impl Commit {
 
     pub fn new(
         planned: Option<Binding>,
-        gesture: Gesture,
+        gesture: Gesture<SaidChange>,
         instance: Instance,
         moment: ClockReading,
         minted: Option<GestureId>,
+        draws: Vec<u8>,
     ) -> Self {
         Self {
             planned,
@@ -85,6 +92,7 @@ impl Commit {
             instance,
             moment,
             minted,
+            draws,
         }
     }
 
@@ -116,7 +124,9 @@ impl Commit {
             ));
         }
 
-        Ok(Self::new(planned, gesture, instance, moment, first))
+        let draws = given.take_draws()?;
+
+        Ok(Self::new(planned, gesture, instance, moment, first, draws))
     }
 
     pub(crate) fn decide(
@@ -173,16 +183,58 @@ impl Commit {
         let governing_writings = governing
             .iter()
             .flat_map(|(product_scope, part, _)| part.writings(handle, product_scope));
-        let writings: Vec<KeySet> =
-            named.writings(handle, scope).into_iter().chain(governing_writings).collect();
+
+        // A create that leaves its id to a label asks for the records and the spent ids of its type whose ids begin as every id its label derives does. For a label of Latin letters or digits those are the few ids that label gave, of a type of thousands. A label that holds none derives from its type's fallback, and they are then every id the fallback gave: in a tree whose titles are Russian, Bengali or Chinese, every step. So a beginning is asked once, however many labels of the gesture share it.
+        let mut beginnings: BTreeMap<Box<str>, BTreeSet<Box<str>>> = BTreeMap::new();
+        for change in self.gesture.changes() {
+            let SaidId::Derived(stem) = change.id() else {
+                continue;
+            };
+            let type_name = change.type_decl().name();
+
+            beginnings.entry(type_name.into()).or_default().insert(stem.shared().into());
+        }
+        let spent_beginnings = beginnings.iter().flat_map(|(type_name, stems)| {
+            stems.iter().map(move |stem| KeySet::spent_beginning(handle, scope, type_name, stem))
+        });
+        let spent_beginnings: Vec<Selection> = spent_beginnings.map(Selection::new).collect();
+        let beginnings = ViewPart::Beginnings(beginnings);
+        let beginning_source = ViewSource::read(reader, registry, handle, scope, &beginnings)?;
+        let spent_beginnings = reader.select_all(&spent_beginnings);
+        let beginning_writings = beginnings.writings(handle, scope);
+
+        let writings: Vec<KeySet> = named
+            .writings(handle, scope)
+            .into_iter()
+            .chain(governing_writings)
+            .chain(beginning_writings)
+            .collect();
         let queue = Queue::read(reader, registry, &writings)?;
+
+        // A gesture that may grow a capped type asks for that type's count from its first load on, so that its cap is judged with the diff and no load follows it. A record comes to show by a create, a revive, a put that leaves it present, or a write of a record without a life, and by no other change.
+        let may_grow = self.gesture.changes().iter().filter(|change| match change.kind() {
+            ChangeKind::Create
+            | ChangeKind::Revive
+            | ChangeKind::Put { present: true }
+            | ChangeKind::Write => change.type_decl().cap().is_some(),
+            ChangeKind::Update
+            | ChangeKind::Move
+            | ChangeKind::Remove
+            | ChangeKind::Put { present: false } => false,
+        });
+        let capped: BTreeSet<&str> = may_grow.map(|change| change.type_decl().name()).collect();
+        let mut counts: BTreeMap<&str, Option<StoredCount>> = BTreeMap::new();
+        for type_name in capped {
+            let count = StoredCount::read(reader, registry, handle, scope, type_name)?;
+            counts.insert(type_name, count);
+        }
 
         // The birth a revive may need, the last entry of each state, whose orders the gesture's follow, and whatever carries the id its product gave.
         let revived =
             self.gesture.changes().iter().filter(|change| change.kind() == ChangeKind::Revive);
-        let spent_keys = revived.map(|change| {
-            let name = change.name();
-            SpentId::key(handle, scope, name.type_name(), name.id())
+        let spent_keys = revived.filter_map(|change| match change.id() {
+            SaidId::Given(id) => Some(SpentId::key(handle, scope, change.type_decl().name(), id)),
+            SaidId::Derived(_) | SaidId::Minted(_) => None,
         });
         let spent: Vec<Found<'_>> = spent_keys.map(|key| reader.find(&key)).collect();
         let last_standings = EntryState::ALL.map(|state| {
@@ -209,6 +261,10 @@ impl Commit {
         let (Some(last_standings), Some(carried)) = (last_standings, carried) else {
             return Err(Stopped::Lacking);
         };
+        let (Some(beginning_source), Some(spent_beginnings)) = (beginning_source, spent_beginnings)
+        else {
+            return Err(Stopped::Lacking);
+        };
 
         // An id its product gave names one gesture on the device. No body that carries it is read: that it is carried is all the check asks.
         if carried.iter().any(|bodies| !bodies.is_empty()) {
@@ -216,9 +272,9 @@ impl Commit {
         }
 
         // What the gesture is diffed against, and the same of the record that governs its tree.
-        let records = Records::new(registry, source, &queue);
+        let records = Records::new(registry, &source, &queue);
         let governing_records =
-            governing_source.map(|source| Records::new(registry, source, &queue));
+            governing_source.map(|source| Records::new(registry, &source, &queue));
 
         // The law's local refusal, which writes nothing: the scope is known gone or not found, or the record that governs its tree is dead in what is stored.
         let known_dead = known.iter().any(|found| matches!(found, Found::Body(_)));
@@ -242,14 +298,77 @@ impl Commit {
                 Found::Lacking => unreachable!("a lacking key ended the evaluation above"),
             }
         }
-        let diff = Diff::new(
-            registry,
-            &self.gesture,
-            &records,
-            &spent_ids,
-            stamp,
-            head.now(),
-        )?;
+
+        // The id each create left to its type. A derived one is the first its label derives that its scope neither draws nor spent, among the ids read for it above. A minted one is taken where its scope draws a record under it or spent it, which is asked by its name once it is minted: one that is taken is minted again, of the bytes that follow.
+        let begun = View::new(registry, ViewKind::Drawn, &beginning_source, &queue);
+        let begun = begun.records().iter().map(|record| record.name());
+        let mut taken = begun.fold(TakenIds::new(), TakenIds::with);
+        for body in spent_beginnings.into_iter().flatten() {
+            let spent = SpentId::read(body, &[], registry)?;
+            taken = taken.with(&RecordName::new(spent.type_name(), spent.id().clone()));
+        }
+        let names = loop {
+            let names = taken.names(&self.gesture, &self.draws)?;
+
+            let said = self.gesture.changes().iter().zip(&names);
+            let minted = said.filter_map(|(change, name)| match change.id() {
+                SaidId::Minted(_) => Some(name.clone()),
+                SaidId::Given(_) | SaidId::Derived(_) => None,
+            });
+            let minted: BTreeSet<RecordName> = minted.collect();
+            if minted.is_empty() {
+                break names;
+            }
+
+            let minted_spent: Vec<Found<'_>> = minted
+                .iter()
+                .map(|name| reader.find(&SpentId::key(handle, scope, name.type_name(), name.id())))
+                .collect();
+            let minted_part = ViewPart::Named(minted.clone());
+            let minted_source = ViewSource::read(reader, registry, handle, scope, &minted_part)?;
+            let minted_writings = minted_part.writings(handle, scope);
+            let minted_queue = Queue::read(reader, registry, &minted_writings)?;
+            let lacking = minted_spent.contains(&Found::Lacking);
+            let (Some(minted_source), Some(minted_queue), false) =
+                (minted_source, minted_queue, lacking)
+            else {
+                return Err(Stopped::Lacking);
+            };
+
+            let drawn = View::new(registry, ViewKind::Drawn, &minted_source, &minted_queue);
+            let drawn_names = drawn.records().iter().map(|record| record.name().clone());
+            let spent = minted.iter().zip(&minted_spent);
+            let spent = spent.filter(|(_, found)| matches!(found, Found::Body(_)));
+            let spent_names = spent.map(|(name, _)| name.clone());
+            let newly_taken: Vec<RecordName> = drawn_names.chain(spent_names).collect();
+            if newly_taken.is_empty() {
+                break names;
+            }
+            taken = newly_taken.iter().fold(taken, TakenIds::with);
+        };
+
+        // The place each anchor left to its list. The record a change is dropped below is one the gesture names, so every anchor is judged by what is in hand before any list is asked for the member that follows one.
+        let mut drops = Vec::new();
+        for (place, (change, name)) in self.gesture.changes().iter().zip(&names).enumerate() {
+            let Some(anchor) = change.anchor() else {
+                continue;
+            };
+            let drop = ListDrop::new(&records, name, anchor.field(), anchor.below());
+            let drop = drop.map_err(|_| Malformed::at(MalformedReason::Anchor, place))?;
+            drops.push((place, drop));
+        }
+        let keys = drops.iter().map(|(_, drop)| drop.key(reader, registry, handle, scope));
+        let keys = keys.collect::<Result<Vec<Option<OrderKey>>, BodyError>>()?;
+        let Some(keys) = keys.into_iter().collect::<Option<Vec<OrderKey>>>() else {
+            return Err(Stopped::Lacking);
+        };
+        let mut places: Vec<Option<OrderKey>> = vec![None; names.len()];
+        for ((place, _), key) in drops.iter().zip(keys) {
+            places[*place] = Some(key);
+        }
+
+        let gesture = self.gesture.settled(names, places);
+        let diff = Diff::new(registry, &gesture, &records, &spent_ids, stamp, head.now())?;
 
         // No store and no wire takes U+0000, in a value or in the id the product gave: every string is judged before any depth, as the law orders them. Then no store holds a written delta nested past what the deepest form of it leaves.
         if let Some(nul) = diff.nul() {
@@ -282,13 +401,36 @@ impl Commit {
             return Err(Malformed::new(MalformedReason::TooDeep).into());
         }
 
+        // The law's refusal of a gesture that would grow a capped type past its cap in what is stored, which writes nothing and takes no id. A type the gesture does not grow is held to no cap, and of several past their caps the one the gesture writes first is said.
+        let mut over_its_cap = None;
+        for (type_decl, grown) in diff.growth(registry, &records) {
+            let (Some(count), Some(cap)) = (counts.get(type_decl.name()), type_decl.cap()) else {
+                unreachable!("a capped type grows by a change that asked for its count");
+            };
+            let Some(stored) = count else {
+                return Err(Stopped::Lacking);
+            };
+
+            let past = stored.count().saturating_add(grown) > cap;
+            if past && over_its_cap.is_none() {
+                over_its_cap = Some(LocalRefusal::Cap {
+                    type_name: type_decl.name().into(),
+                    cap,
+                });
+            }
+        }
+        if let Some(cap) = over_its_cap {
+            let refused = CommitAnswer::Refused(cap);
+            return Ok(Decided::new().with_answer(DecidedAnswer::Commit(refused)));
+        }
+
         // The gesture's id is the one its product gave, or one its host mints, which is unique on the device without a check. It is asked for last, so a gesture that is refused takes none.
         let Some(gesture_id) = given.or(self.minted.as_ref()) else {
             return Err(Stopped::LackingId(IdKind::Gesture));
         };
 
         // The law's refusal of a gesture one intent of which would not fit a push alone. Nothing is enqueued and no clock moves: a notice holds what the gesture wrote, after the replica's last, under the gesture's id, which is spent. The last notice is asked for here, so a gesture that fits reads none, and by its place in the index alone, so one whose body does not decode still has the next after it.
-        let intents = diff.intents(&self.gesture, gesture_id);
+        let intents = diff.intents(&gesture, gesture_id);
         let widest = intents.iter().map(|intent| head.widest_alone(intent)).max();
         if widest.is_some_and(|widest| widest > limits.push_max_bytes()) {
             let last_notice = Selection::first(KeySet::notices(handle), 1, Direction::Descending);

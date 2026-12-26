@@ -82,7 +82,8 @@ impl ViewQuery {
 
         // The scope's rows and what is queued for them are asked together, so one load brings both.
         let source = ViewSource::read(reader, registry, handle, &self.scope, &self.part)?;
-        let queue = Queue::read(reader, registry, &self.part.writings(handle, &self.scope))?;
+        let writings = self.part.writings(handle, &self.scope);
+        let queue = Queue::read(reader, registry, &writings)?;
         let (Some(source), Some(queue)) = (source, queue) else {
             return Err(Stopped::Lacking);
         };
