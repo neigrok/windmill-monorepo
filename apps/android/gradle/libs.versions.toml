@@ -6,6 +6,9 @@ compose-bom = "2026.12.00"
 activity = "1.13.1"
 annotation = "1.11.0"
 coroutines = "1.11.0"
+# The stack of pages, with the system's preview of Back, and what writes the stack down for Android to keep.
+navigation = "1.2.2"
+serialization = "1.13.0"
 # Through which the library's generated Kotlin calls it.
 jna = "5.19.1"
 sentry = "8.69.1"
@@ -16,14 +19,18 @@ robolectric-android = "17-robolectric-16653203-i7"
 roborazzi = "1.81.0"
 
 [libraries]
+android-build = { module = "com.android.tools.build:gradle-api", version.ref = "agp" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity" }
 androidx-annotation = { module = "androidx.annotation:annotation", version.ref = "annotation" }
+androidx-navigation = { module = "androidx.navigation3:navigation3-ui", version.ref = "navigation" }
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "compose-bom" }
+compose-foundation = { module = "androidx.compose.foundation:foundation" }
 compose-material3 = { module = "androidx.compose.material3:material3" }
 compose-ui-test = { module = "androidx.compose.ui:ui-test-junit4" }
 jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
 junit = { module = "junit:junit", version.ref = "junit" }
 kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
+kotlinx-serialization = { module = "org.jetbrains.kotlinx:kotlinx-serialization-core", version.ref = "serialization" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 robolectric-android = { module = "org.robolectric:android-all-instrumented", version.ref = "robolectric-android" }
 roborazzi = { module = "io.github.takahirom.roborazzi:roborazzi", version.ref = "roborazzi" }
@@ -35,3 +42,5 @@ sentry-android-ndk = { module = "io.sentry:sentry-android-ndk", version.ref = "s
 android-application = { id = "com.android.application", version.ref = "agp" }
 android-library = { id = "com.android.library", version.ref = "agp" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }

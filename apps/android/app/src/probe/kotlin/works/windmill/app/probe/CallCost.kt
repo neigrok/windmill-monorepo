@@ -1,4 +1,4 @@
-package works.windmill.app
+package works.windmill.app.probe
 
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.nanoseconds

@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import works.windmill.design.R
 import works.windmill.design.acts.Button
 import works.windmill.design.state.LoadingPage
 import works.windmill.design.state.StatePage

@@ -12,6 +12,25 @@ LIBRARY_BUDGET=7000000
 PERMISSIONS='android.permission.INTERNET
 works.windmill.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'
 
+# English and the seven others, as Android names its folders for them, and as the app names them to Android's own page,
+# where Indonesian goes by its older code too.
+LANGUAGES='()
+(bn)
+(de)
+(es)
+(fr)
+(in)
+(pt-rBR)
+(ru)'
+OFFERED='bn
+de
+en
+es
+fr
+in
+pt-BR
+ru'
+
 # The places a building machine keeps its files, which no library may name.
 MACHINE_PATHS='(/Users/|/home/|/private/(tmp|var)/|/root/)'
 
@@ -105,6 +124,27 @@ expect_probe "the app holds the gallery" grep -aq 'works/windmill/gallery/Galler
 asked="$("$build_tools/aapt2" dump permissions "$apk" | sed -n "s/^uses-permission: name='\([^']*\)'.*/\1/p" | sort)"
 [[ "$asked" == "$(sort <<<"$PERMISSIONS")" ]] || fail "the app asks for ${asked//$'\n'/, }, and PERMISSIONS names what it may"
 
+# The shrinker takes out a sentence that nothing says, and whatever is left of ours has every language.
+"$build_tools/aapt2" dump resources "$apk" >"$opened/resources"
+spoken=0
+while IFS= read -r sentence; do
+  held="$(awk -v wanted="string/$sentence" \
+    '$1 == "resource" {here = $3 == wanted; next} here && /^ *\(/ {print $1}' "$opened/resources" | LC_ALL=C sort)"
+  [[ -n "$held" ]] || continue
+  spoken=$((spoken + 1))
+  [[ "$held" == "$LANGUAGES" ]] || fail "the app says $sentence in ${held//$'\n'/, } and not in its eight; () is English"
+done < <(sed -n 's/^ *<string name="\([a-z_]*\)">.*/\1/p' ./*/src/main/res/values/strings.xml)
+(( spoken > 0 )) || fail "no sentence of ours was found in the app, so nothing is known of its languages"
+
+pages="$(awk '$1 == "resource" {here = $3 ~ /^xml\/.*locale_config$/; next} here && $2 == "(file)" {print $3}' \
+  "$opened/resources")"
+[[ -n "$pages" ]] || fail "the app names no languages for Android's own page"
+for page in $pages; do
+  offered="$("$build_tools/aapt2" dump xmltree --file "$page" "$apk" \
+    | sed -n 's/.*android:name([^=]*="\([^"]*\)".*/\1/p' | LC_ALL=C sort)"
+  [[ "$offered" == "$OFFERED" ]] || fail "Android's own page offers the app in ${offered//$'\n'/, }"
+done
+
 "$build_tools/aapt2" dump xmltree --file AndroidManifest.xml "$apk" >"$opened/manifest"
 grep -q 'android:targetSdkVersion' "$opened/manifest" || fail "the app's manifest could not be read"
 expect_probe "the manifest names network rules of its own" grep -q 'android:networkSecurityConfig' "$opened/manifest"
@@ -115,4 +155,4 @@ fi
 if (( broken )); then
   exit 1
 fi
-echo "check-app.sh: $apk keeps its budget, its processors, its pages, its symbols and its permissions"
+echo "check-app.sh: $apk keeps its budget, its processors, its pages, its symbols, its permissions and its languages"

@@ -118,12 +118,17 @@ packages/
       testing/                 a device against the real services' rules in one process, scenes for pictures
 apps/android/
   README.md                    how to build, run, drive and release
-  app/                         one activity, the driver, the receiver, the tile, the job; the composition root
+  words.mjs  words.json        the iPhone's sentences in eight languages, and those that differ on purpose (D-23)
+  conventions/                 what the modules' build files have in common
+  app/                         one activity, the stack of pages, the driver, the receiver, the tile, the job; the
+                               composition root
   core/                        the binding's generated Kotlin and the library; nothing written by hand but its loading
   system/                      what the system and the network give: HTTP, sockets, keys, Google, Play, microphone, photos
-  design/                      theme, type, the stock controls dressed, the few controls of our own
-  gallery/                     all of design/ on one page, and its pictures; in the probe and in no release
-  shell/                       introduction, Where to start?, sign-in, You, AI services, Windmill One
+  design/                      theme, type, symbols, the stock controls dressed, the few controls of our own
+  gallery/                     all of design/ on one page; in the probe and in no release
+  pictures/                    takes a picture of what a module draws and holds it to the one kept; for tests alone
+  shell/                       introduction, Where to start?, sign-in, the menu of the rooms, You, AI services, Windmill
+                               One
   coach/                       a conversation on the screen: transcript, composer, photo
   roadmap/  gym/  journal/     the rooms' screens
   drive/                       the release drive (§11.3)
@@ -138,7 +143,7 @@ Rust    android -> app -> account, roadmap, gym, journal
         roadmap, gym, journal -> their own crate of packages/products
 Kotlin  app -> every other module; only its probe -> gallery
         roadmap, gym -> coach      shell, coach, roadmap, gym, journal -> design, core      system -> core
-        gallery -> design
+        gallery -> design          the tests of a module that draws -> pictures
 ```
 
 - A crate of `packages/device` is named `device_` and its folder, so none shares a name with a service's or a
@@ -383,6 +388,15 @@ What Android does, and what the design makes of it:
   outlives the activity, so turning the phone reads nothing again; what a screen keeps for itself is only what is not
   yet an act: an open menu, typed words, the place in a list. No framework for injection: `app` builds the parts by
   hand in one file.
+- **Back, and an app that Android has ended.** `app` holds one stack of pages, with a room at its foot, and one part of
+  `design` draws every stack: the system's Back takes the last page away, and its gesture shows the page beneath while
+  the finger is still down. In the gym the log and Coach stand on the routines, so Back leads there first. From a room
+  Back is the system's and leaves the app. What opens over a page closes at a whole tap beside it and not as the finger
+  comes down, where Material's own menu closes: that finger may be the beginning of Back, which would then find no menu
+  and take the page. The stack, and what a page keeps for itself, go into the state that Android holds for an app it has
+  ended, so a person comes back to the same page with the same ones beneath. An update may no longer know a page it finds
+  there; then the app opens as if nothing were kept. What must outlive a swipe out of the list of apps waits for
+  `phone.db`.
 - **D-15 The look.** Structure, flows, content, words and calm are the iPhone's. What the system owns is Android's,
   and wherever the iPhone uses a stock control the app uses Android's stock control. Glass is not imitated. The
   decisions themselves, colours, type, shapes, motion, the bars, live in Figma: the Design System file holds the
@@ -572,8 +586,9 @@ starts no second deletion.
   reports are a closed list of names, codes and counts. Every step of §12 ships with its events and its failures; there
   is no later step for telemetry. [ANDROID_OBSERVABILITY.md](../ANDROID_OBSERVABILITY.md), beside the iPhone's, lists them.
 - **D-23 The words are the iPhone's, in eight languages from the first screen.** Each Kotlin module holds its own
-  strings. A script fills them from the iPhone's catalog, and in CI lists every Android sentence whose English differs
-  from the iPhone's: each needs its reason in a short list (it names Google, a gesture, or *phone*). A string ships in
+  strings. A script fills them from the iPhone's catalog, and it stops at a sentence the iPhone does not say, unless
+  `words.json` holds it with its reason: it names Google, a gesture, or *phone*. A language needs one too where the
+  iPhone's names the iPhone itself, as German does in 49 sentences that say *this phone* in English. A string ships in
   all eight languages or not at all. Android's own page chooses the app's language, from Android 13 on [S20]. Numbers
   keep Latin digits, as on the iPhone. A time of day follows the phone's own 12- or 24-hour setting, which on Android is
   no part of the language [S46]; the zone, the clock and the language are read when the moment is drawn. In a typed
@@ -759,9 +774,9 @@ rows of the table of screens that must be drawn. A step waits for its own boards
 | 1 | **The old app goes.** Everything of Appendix A, first and alone. Done. | Every other workflow is green; no document or test names what is gone, and of the pages only those Appendix A names. | — | — |
 | 2 | **The products' rules get their home** (D-4). Done. | The services' own tests, their images, their dependency checks. No behaviour moves. | — | — |
 | 3 | **The bridge.** `packages/device` with `app` and `android`, `apps/android` with `app` and `core`, the Kotlin made at build time, CI. One page: it runs the products' read vectors on the phone and shows size, start and the cost of a call. Sentry catches a Kotlin crash, a Rust panic and a native crash. | That the line of §2 holds at its price. The figures decide between JNA and JNI, and whether anything of §4 must change, while there is nothing to change yet. | 2 | — |
-| 4 | **A place at Google Play.** The account, the app's entry and name, the keys, the site's file for links, `android-release.yml`, the first drive, the first upload to the internal test: the page of step 3, under the app's icon. | The way from a commit to a phone, before anything depends on it. | 3; what D-29 names for the account; the two phones | SH-03 |
+| 4 | **A place at Google Play.** The account, the app's entry and name, the keys, the site's file for links, `android-release.yml`, the first drive, the first upload to the internal test: the app as it stands by then. | The way from a commit to a phone, before anything depends on it. | 3; what D-29 names for the account; the two phones | — |
 | 5 | **The look.** `design/`: theme, type, the stock controls dressed, our few own, held to a file that a script reads out of Figma; `gallery/`, a page that shows them all. | Pictures of each control, light and dark, at 200 % text. That no colour is copied wrong, and none stands where it cannot be read. | 3 | the style and the components in the Design System file |
-| 6 | **The shell.** The introduction, Where to start?, the room menu, three empty rooms, You signed out, the appearance, the languages, wide windows, the stack of screens and Back. | The first thing that looks like Windmill, on a phone, through the internal test. From here the check of every bundle (§11.2) holds all eight languages, and its list of permissions grows with each step that asks for one. | 4, 5 | SH-01, SH-02, SH-04 to SH-12, SH-27, SH-31, SH-32, SH-36, SH-43, SH-94, SH-95 |
+| 6 | **The shell**, in three pull requests: the frame, which is the stack of pages and Back, the menu of the rooms, three empty rooms and the languages; the way in, which is the icon, the introduction and Where to start?; and You signed out, with the appearance. Each is drawn for wide windows too. You shows only what works, so a row of it comes with the step that gives it something to do. The probe stays until both phones have run it; a fourth pull request takes it away then. | The first thing that looks like Windmill, and on a phone as soon as step 4 has opened the internal test. From here the check of every bundle (§11.2) holds all eight languages, and its list of permissions grows with each step that asks for one. | 5 | SH-01, SH-03 to SH-12, SH-27, SH-31, SH-36, SH-43, SH-94, SH-95; SH-02 waits for `phone.db` |
 
 **The store.**
 
@@ -791,7 +806,7 @@ until a store holds a replica every gesture is answered `not-writable`.
 | # | Step | What it proves | Needs | Boards |
 |---|---|---|---|---|
 | 18 | **The driver and the network.** Push, pull, the live connection, leaving, the job behind, against the local stack with a session given by the test. `android` joins the surfaces of roadmap's and journal's registries. The driver relies on the live cookie coming first in an answer, or that rule and its test go (Appendix A). | Two phones in one test; a kill between every order and its answer; no network, bad network, a frozen process. | client 8; one room of 9, 11, 14 | JO-10, RM-017, RM-018, RM-030 |
-| 19a | **Signing in and out, by email.** The two questions, You and Account signed in, syncing paused, the update asked for. | The lineage rules over three stores, and every cut-short sign-in taken up again. | 18 | SH-13 to SH-15, SH-18 to SH-25, SH-28 to SH-30, SH-33 to SH-37, SH-40 to SH-42, SH-44, SH-45, GY-14 |
+| 19a | **Signing in and out, by email.** The two questions, You and Account signed in, syncing paused, the update asked for. | The lineage rules over three stores, and every cut-short sign-in taken up again. | 18 | SH-13 to SH-15, SH-18 to SH-25, SH-28 to SH-30, SH-32 to SH-37, SH-40 to SH-42, SH-44, SH-45, GY-14 |
 | 19b | **The door with Google**, with its two doors on the backend. | A nonce used twice; no Google account on the phone; a door added and removed. | 19a | SH-16, SH-17, SH-38, SH-39 |
 | 19c | **The door with Apple**, with what the server lacks for it (§7.1). | An account begun on the iPhone opens here; the app killed at each point of the walk; the link in another app's hands; each browser with and without an Auth Tab; a token revoked under its own identifier. | 19a | SH-26, SH-97 |
 | 20 | **The drive with a grown account** (§11.3), whole. | From here every upload carries a year of work over the version before it. | 19a | — |

@@ -7,17 +7,19 @@
 //
 // --built takes the app as it was last built. A figure over its aim is marked and fails nothing; anything else does.
 
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import { gunzipSync } from 'node:zlib';
 
-const APP = 'works.windmill.app';
-const COLLECTOR_PORT = 8971;
+import {
+  adb, allHolds, APP, COLLECTOR_PORT, installProbe, OPTIONS, outputs, phone, say, sdk, within,
+} from './phone.mjs';
+
 const REPORT_PATH = '/report';
 const PERSONS_WORDS = /J(ohn|ane) Doe/;
 const WORDS_OF_THE_PANIC = 'John Doe';
@@ -25,20 +27,11 @@ const CALL_AIM_US = 20;
 
 const { values: asked } = parseArgs({
   options: {
+    ...OPTIONS,
     starts: { type: 'string', default: '20' },
-    abi: { type: 'string', default: 'arm64-v8a' },
-    built: { type: 'boolean', default: false },
   },
 });
 
-const project = join(import.meta.dirname, '..');
-const sdk = process.env.ANDROID_HOME ?? join(homedir(), 'Library/Android/sdk');
-const outputs = join(project, 'app/build/outputs');
-
-// A phone's log is longer than the megabyte Node keeps of an answer by itself.
-const adb = (...command) =>
-  execFileSync(join(sdk, 'platform-tools/adb'), command, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
-const phone = (command) => adb('shell', command).trim();
 const frames = (event) => event.exception.values.flatMap((exception) => exception.stacktrace?.frames ?? []);
 
 // What a phone tells: its failures, as Sentry's own door would take them, and the probe's report.
@@ -68,19 +61,11 @@ class Collector {
   }
 
   event(matches, waitMs) {
-    return Collector.within(waitMs, () => this.#events.find(matches));
+    return within(waitMs, () => this.#events.find(matches));
   }
 
   report(waitMs) {
-    return Collector.within(waitMs, () => this.#report);
-  }
-
-  static async within(waitMs, look) {
-    for (const end = Date.now() + waitMs; Date.now() < end; await sleep(500)) {
-      const found = look();
-      if (found) return found;
-    }
-    return null;
+    return within(waitMs, () => this.#report);
   }
 
   // An envelope is a line of its own, then a line for each item and the item's bytes, as many as the line says.
@@ -145,38 +130,13 @@ class KeptNames {
   }
 }
 
-const found = [];
-const say = (holds, text) => {
-  found.push(holds);
-  console.log(`${holds ? '  ok   ' : '  FAIL '} ${text}`);
-};
 const share = (sorted, part) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * part))];
 
-if (!asked.built) {
-  const dsn = `http://probe@127.0.0.1:${COLLECTOR_PORT}/1`;
-  const built = spawnSync(
-    join(project, 'gradlew'),
-    [':app:assembleProbe', `-Pwindmill.sentryDsn=${dsn}`, `-Pwindmill.abis=${asked.abi}`],
-    { cwd: project, stdio: 'inherit' },
-  );
-  if (built.status !== 0) process.exit(1);
-}
-
-console.log('Waiting for a phone on the cable, with debugging allowed on it.');
-adb('wait-for-device');
-console.log(
-  `${phone('getprop ro.product.manufacturer')} ${phone('getprop ro.product.model')}, ` +
-    `Android ${phone('getprop ro.build.version.release')}, pages of ${phone('getconf PAGE_SIZE')} bytes`,
-);
-if (!phone('getprop ro.product.cpu.abilist').split(',').includes(asked.abi)) {
-  console.error(`This phone does not run ${asked.abi}. Name one of its own with --abi: ${phone('getprop ro.product.cpu.abilist')}`);
-  process.exit(1);
-}
+installProbe(asked);
 
 const collector = new Collector();
 await collector.listen();
 adb('reverse', `tcp:${COLLECTOR_PORT}`, `tcp:${COLLECTOR_PORT}`);
-adb('install', '-r', join(outputs, 'apk/probe/app-probe.apk'));
 
 console.log('\nThe start, cold, from the tap to the first frame');
 const starts = [];
@@ -278,4 +238,4 @@ say(!adb('logcat', '-d').includes(WORDS_OF_THE_PANIC), 'panic: its words are not
 names.forget();
 adb('reverse', '--remove', `tcp:${COLLECTOR_PORT}`);
 collector.close();
-process.exit(found.every(Boolean) ? 0 : 1);
+process.exit(allHolds() ? 0 : 1);

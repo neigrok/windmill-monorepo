@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym">Entraînement</string>
+    <string name="journal">Journal</string>
+    <string name="roadmap">Parcours</string>
+    <string name="you">Profil</string>
+</resources>

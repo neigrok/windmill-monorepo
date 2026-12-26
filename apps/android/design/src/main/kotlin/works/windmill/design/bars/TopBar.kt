@@ -3,6 +3,7 @@ package works.windmill.design.bars
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -33,10 +34,11 @@ import works.windmill.design.theme.Space
 import works.windmill.design.theme.largeText
 
 // Material's own bar has one height, and cuts words that outgrow it. This one has the same measures and grows.
-// The name is what gives way when there is no room, never an action. A name that opens a list wears a small arrow.
+// The name is what gives way when there is no room, never an action. A name that opens a list wears a small arrow, and
+// a page that has none is known by what leads the bar.
 @Composable
 fun TopBar(
-    title: String,
+    title: String? = null,
     modifier: Modifier = Modifier,
     line: String? = null,
     onTitle: (() -> Unit)? = null,
@@ -55,45 +57,55 @@ fun TopBar(
     ) {
         lead?.invoke()
 
-        Column(
-            verticalArrangement = Arrangement.Center,
-            modifier = Modifier
+        Box(
+            Modifier
                 .weight(1f)
-                .padding(start = if (lead == null) Space.line else Space.hair, end = Space.close)
-                .then(if (onTitle == null) Modifier else Modifier.opening(onTitle))
-                .semantics(mergeDescendants = true) { heading() },
+                .padding(start = if (lead == null) Space.line else Space.hair, end = Space.close),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    title,
-                    modifier = Modifier.weight(1f, fill = false),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    overflow = TextOverflow.Ellipsis,
-                    maxLines = 1,
-                    style = MaterialTheme.typography.titleLarge,
-                )
-                if (onTitle != null) {
-                    Icon(
-                        painterResource(R.drawable.keyboard_arrow_down),
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
+            if (title != null) Title(title, line, onTitle)
+        }
 
-            if (line != null) {
-                Text(
-                    line,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    overflow = TextOverflow.Ellipsis,
-                    maxLines = if (largeText) 2 else 1,
-                    style = MaterialTheme.typography.bodySmall,
+        actions()
+    }
+}
+
+@Composable
+private fun Title(title: String, line: String?, onTitle: (() -> Unit)?) {
+    Column(
+        verticalArrangement = Arrangement.Center,
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (onTitle == null) Modifier else Modifier.opening(onTitle))
+            .semantics(mergeDescendants = true) { heading() },
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                title,
+                modifier = Modifier.weight(1f, fill = false),
+                color = MaterialTheme.colorScheme.onSurface,
+                overflow = TextOverflow.Ellipsis,
+                maxLines = 1,
+                style = MaterialTheme.typography.titleLarge,
+            )
+            if (onTitle != null) {
+                Icon(
+                    painterResource(R.drawable.keyboard_arrow_down),
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
 
-        actions()
+        if (line != null) {
+            Text(
+                line,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                overflow = TextOverflow.Ellipsis,
+                maxLines = if (largeText) 2 else 1,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
     }
 }
 

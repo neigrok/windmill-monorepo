@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="coach">Coach</string>
+    <string name="routines">Комплексы</string>
+    <string name="the_log">Журнал</string>
+</resources>

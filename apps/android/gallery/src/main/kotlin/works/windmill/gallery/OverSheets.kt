@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import works.windmill.design.R
 import works.windmill.design.acts.Button
 import works.windmill.design.over.Answer
 import works.windmill.design.over.Dialog

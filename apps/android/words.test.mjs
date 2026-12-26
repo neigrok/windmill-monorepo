@@ -1,0 +1,140 @@
+import { strict as assert } from 'node:assert';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, test } from 'node:test';
+
+const LANGUAGES = ['bn', 'de', 'es', 'fr', 'id', 'pt-BR', 'ru'];
+const folders = [];
+after(() => folders.forEach((folder) => rmSync(folder, { recursive: true })));
+
+const said = (word) => ({
+  localizations: Object.fromEntries(LANGUAGES.map((language) => [language, { stringUnit: { value: word(language) } }])),
+});
+const named = (english, word) => {
+  const sentence = said(word);
+  sentence.localizations.en = { stringUnit: { value: english } };
+  return sentence;
+};
+
+// An app of two modules, whose English is given, beside an iPhone that says what is given.
+function app({ gym = {}, shell = {}, iphone, differing = [] }) {
+  const folder = mkdtempSync(join(tmpdir(), 'windmill-words-'));
+  folders.push(folder);
+
+  for (const [module, sentences] of Object.entries({ gym, shell })) {
+    const english = join(folder, module, 'src/main/res/values');
+    const lines = Object.entries(sentences).map(([name, text]) => `    <string name="${name}">${text}</string>\n`);
+    mkdirSync(english, { recursive: true });
+    writeFileSync(join(english, 'strings.xml'), `<resources>\n${lines.join('')}</resources>\n`);
+  }
+  writeFileSync(join(folder, 'words.json'), JSON.stringify(differing));
+  writeFileSync(join(folder, 'catalog.json'), JSON.stringify({ strings: iphone }));
+
+  return {
+    run(...options) {
+      const script = join(import.meta.dirname, 'words.mjs');
+      const here = ['--app', folder, '--catalog', join(folder, 'catalog.json')];
+      const { stderr } = spawnSync(process.execPath, [script, ...here, ...options], { encoding: 'utf8' });
+      return stderr.trim().split('\n').filter(Boolean);
+    },
+    spoken(module, language) {
+      const file = readFileSync(join(folder, module, `src/main/res/values-${language}/strings.xml`), 'utf8');
+      const sentences = file.matchAll(/name="(\w+)">(.*)<\/string>/g);
+      return Object.fromEntries([...sentences].map(([, name, text]) => [name, text]));
+    },
+  };
+}
+
+test('every sentence is the iPhone\'s, written as Android reads it', () => {
+  const it = app({
+    shell: { rest: 'Rest', undone: 'You can\\\'t undo this' },
+    iphone: {
+      Rest: said((language) => `"Pause" & <${language}>\n?`),
+      "You can't undo this": said(() => "@ l'instant"),
+    },
+  });
+
+  assert.deepEqual(it.run(), []);
+  assert.deepEqual(it.spoken('shell', 'pt-rBR'), {
+    rest: '\\"Pause\\" &amp; &lt;pt-BR>\\n?',
+    undone: "\\@ l\\'instant",
+  });
+  assert.deepEqual(it.run('--check'), []);
+});
+
+test('a sentence that differs on purpose takes its own words, and the iPhone\'s where the English is the same', () => {
+  const it = app({
+    shell: { only_device: 'Only on this device', only_phone: 'Only on this phone', next: 'Next' },
+    iphone: {
+      'Only on this phone': said((language) => (language === 'de' ? 'Nur auf diesem iPhone' : `phone, ${language}`)),
+      'graph.next': named('Next', (language) => `next, ${language}`),
+    },
+    differing: [
+      {
+        android: 'Only on this device',
+        iphone: 'Only on this phone',
+        why: 'A tablet is no phone',
+        words: Object.fromEntries(LANGUAGES.map((language) => [language, `device, ${language}`])),
+      },
+      {
+        android: 'Only on this phone',
+        iphone: 'Only on this phone',
+        why: 'German names the iPhone',
+        words: { de: 'Nur auf diesem Telefon' },
+      },
+      { android: 'Next', iphone: 'graph.next', why: 'The mark of a step' },
+    ],
+  });
+
+  assert.deepEqual(it.run(), []);
+  assert.deepEqual(it.spoken('shell', 'de'), {
+    only_device: 'device, de',
+    only_phone: 'Nur auf diesem Telefon',
+    next: 'next, de',
+  });
+  assert.deepEqual(it.spoken('shell', 'ru'), { only_device: 'device, ru', only_phone: 'phone, ru', next: 'next, ru' });
+});
+
+test('whatever would leave a language empty, wrong or naming an iPhone is told, and nothing is written', () => {
+  const it = app({
+    gym: { coach: 'Coach' },
+    shell: { coach: 'Coach', phone: 'On this phone', sets: 'Log sets', saved: 'Saved', way: 'Go' },
+    iphone: {
+      Coach: said(() => 'Coach'),
+      'On this phone': said((language) => (language === 'de' ? 'Auf diesem iPhone' : 'phone')),
+      'Log sets': said(() => 'Log %lld sets'),
+      Safe: said(() => 'safe'),
+      Go: { localizations: {} },
+    },
+    differing: [
+      { android: 'Saved', iphone: 'Safe', words: { de: 'gespeichert' } },
+      { android: 'Gone', iphone: 'Lost', why: 'Nobody says it' },
+    ],
+  });
+
+  const missing = (sentence, languages) =>
+    languages.map((language) => `words.mjs: "${sentence}" is not said in ${language}`);
+  assert.deepEqual(it.run().toSorted(), [
+    'words.mjs: "Log sets" has a part to fill in, which words.mjs cannot write yet',
+    'words.mjs: "On this phone" names an iPhone in de: Auf diesem iPhone',
+    ...missing('Go', LANGUAGES),
+    ...missing('Saved', LANGUAGES.filter((language) => language !== 'de')),
+    'words.mjs: gym and shell both have a sentence named coach',
+    'words.mjs: words.json: "Saved" gives no reason',
+    'words.mjs: words.json: nothing in the app says "Gone"',
+    'words.mjs: words.json: the iPhone\'s catalog no longer has "Lost"',
+  ].toSorted());
+  assert.throws(() => it.spoken('gym', 'de'), { code: 'ENOENT' });
+});
+
+test('a file that somebody has written by hand is told, and so is a sentence the iPhone does not say', () => {
+  const it = app({ shell: { you: 'You' }, iphone: { You: said((language) => language) } });
+  assert.deepEqual(it.run('--check').length, LANGUAGES.length);
+
+  const strange = app({ shell: { you: 'Yourself' }, iphone: { You: said((language) => language) } });
+  assert.deepEqual(strange.run(), [
+    'words.mjs: "Yourself" is not what the iPhone says, and words.json does not say why',
+  ]);
+});

@@ -1,8 +1,12 @@
 package works.windmill.design.over
 
+import android.view.WindowManager.LayoutParams
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.DropdownMenuGroup
@@ -15,10 +19,15 @@ import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.SelectableDropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import works.windmill.design.R
 import works.windmill.design.theme.Space
 
@@ -30,13 +39,29 @@ fun Menu(
     modifier: Modifier = Modifier,
     items: @Composable ColumnScope.() -> Unit,
 ) {
-    DropdownMenuPopup(open, onDismiss, modifier) {
+    if (open) Glass(onTap = onDismiss)
+
+    DropdownMenuPopup(open, onDismiss, modifier, properties = OverGlass) {
         DropdownMenuGroup(
             shapes = MenuDefaults.groupShapes(MaterialTheme.shapes.medium, MaterialTheme.shapes.medium),
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
             contentPadding = PaddingValues(vertical = Space.hair),
             content = items,
         )
+    }
+}
+
+// Material's menu closes as soon as a finger comes down beside it. Where that finger begins the gesture of Back, no menu
+// is left for it to close: it takes the page away too, and on Android 17 the app falls. So the menu leaves alone what is
+// beside it, and glass under it waits there for a whole tap.
+private val OverGlass = PopupProperties(flags = LayoutParams.FLAG_NOT_TOUCH_MODAL, dismissOnClickOutside = false)
+
+@Composable
+private fun Glass(onTap: () -> Unit) {
+    val tapped by rememberUpdatedState(onTap)
+
+    Popup {
+        Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { tapped() } })
     }
 }
 

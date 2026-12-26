@@ -8,17 +8,17 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 
-// A room is known by its colours, and by nothing else in here.
-enum class Room { Shell, Roadmap, Journal, Gym }
+// Whose colours a page wears: a room's, or those of the shell around the rooms.
+enum class Palette { Shell, Roadmap, Journal, Gym }
 
 private val LocalOwnColours = staticCompositionLocalOf<OwnColours> { error("no WindmillTheme stands around this") }
 
 // All that a part does not have to say, since its theme says it: colours, type, corners and how things move.
 @Composable
-fun WindmillTheme(room: Room, dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
+fun WindmillTheme(palette: Palette, dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalOwnColours provides ownColours(dark)) {
         MaterialTheme(
-            colorScheme = colourScheme(room, dark),
+            colorScheme = colourScheme(palette, dark),
             typography = WindmillType,
             shapes = WindmillShapes,
             motionScheme = MotionScheme.standard(),
