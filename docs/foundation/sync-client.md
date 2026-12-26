@@ -1575,7 +1575,7 @@ and it is a projection until step 9 of §12 builds the module.
 
 | What | Today's JS engine | The trial | Budget for the replica | Gate |
 |---|---|---|---|---|
-| Compressed size (brotli 11), stripped | 65.7 KB for the whole engine bundle | 117.7 KB for the core as the module ships it, and 2.6 KB of glue | **400 KB**. 324.8 KB measured with step 5's readers; 540 to 570 KB projected for the whole (below). | The built module's size, in CI. Passing 400 KB stops the work for the owner's decision (Q-1). |
+| Compressed size (brotli 11), stripped | 65.7 KB for the whole engine bundle | 117.7 KB for the core as the module ships it, and 2.6 KB of glue | **400 KB**. 325.4 KB measured with step 5's readers; 540 to 570 KB projected for the whole (below). | The built module's size, in CI. Passing 400 KB stops the work for the owner's decision (Q-1). |
 | Raw size | 236 KB minified | 332 KB | Within the offline shell's precache budget, of which it will take about a quarter | `offlineShell.js`'s own check. |
 | Load: fetch from cache, compile, start, read the registries, first call | 4.3–5.1 ms to import the bundle; 5.7–5.9 ms at 4× CPU throttle | 5.0–7.7 ms; 16.3–17.5 ms at 4× | **40 ms at 4×**, and never before first paint: the module is fetched beside the store's opening | The Chromium script of Appendix T, in CI, on the built module. |
 | A gesture in the largest scope, from the call to `oncomplete`: a create among 10,000 nodes and 10,766 edges | 29 ms for the reference's commit alone, in memory; 124 ms at 4×; 60 ms in WebKit | 0.5 ms for six keys read and one written durably; 2.8 ms at 4× | **8 ms** median and **30 ms at 4×**; until the swap, never more than the JS engine's in the same run | A browser script on the built module with the product's own function, in Chromium and WebKit, in CI. |
@@ -1600,8 +1600,9 @@ and it is a projection until step 9 of §12 builds the module.
   they draw from the core brought the module from the 100.7 KB of the registry's reader alone to its 306.5 KB:
   16 KB for each 1,000. Step 5's S, the engine's start, brought it to 313.7 KB. The module before it, built again
   by the same scripts, is 306.7 KB, so the start cost 7.1 KB for 742 lines outside tests: 10 KB for each
-  1,000, on one small piece. Step 5's readers brought it to 324.8 KB, 11.1 KB for 1,271 lines: 6.0 for the 749
-  that read by a name and by a key, and 5.1 for the 522 that read a key's candidates.
+  1,000, on one small piece. Step 5's readers brought it to 325.4 KB, 11.7 KB for 1,392 lines: 6.0 for the 749
+  that read by a name and by a key, 5.1 for the 522 that read a key's candidates, and 0.6 for what holds a
+  reader to its registry where it is made.
 - **The projection.** By the plan about 14,700 lines are still to write, 6,700 of step 4 and 8,000 of steps 5
   to 7b. At the replica's rate so far the whole module is about 540 KB, and at the rate of step 4's three
   pieces about 570: past the budget at either. One small piece is thin ground for a rate: the second stood at
