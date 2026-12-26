@@ -270,10 +270,12 @@ export function GraphDock({ open, top, tablet = false, tenant, children }) {
   const layerRef = useRef(null);
   useCoveredLayer(layerRef, !open);
   return (
-    <aside ref={layerRef} className={`st-detail-panel ${tablet ? 'st-detail-panel--tablet' : ''} ${open ? 'st-detail-panel--open' : ''}`}
-      style={{ width: tablet ? TABLET_PANEL_WIDTH : DOCK_WIDTH, top }}>
-      <div className="st-dock-tenant" key={tenant}>{children}</div>
-    </aside>
+    <div className="st-dock-seat">
+      <aside ref={layerRef} className={`st-detail-panel ${tablet ? 'st-detail-panel--tablet' : ''} ${open ? 'st-detail-panel--open' : ''}`}
+        style={{ width: tablet ? TABLET_PANEL_WIDTH : DOCK_WIDTH, top }}>
+        <div className="st-dock-tenant" key={tenant}>{children}</div>
+      </aside>
+    </div>
   );
 }
 
