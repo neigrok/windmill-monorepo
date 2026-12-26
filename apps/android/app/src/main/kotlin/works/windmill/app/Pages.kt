@@ -16,6 +16,14 @@ import works.windmill.shell.Room
 @Serializable
 sealed interface Page {
     @Serializable
+    @SerialName("introduction")
+    data object Introduction : Page
+
+    @Serializable
+    @SerialName("where-to-start")
+    data object WhereToStart : Page
+
+    @Serializable
     @SerialName("room")
     data class InRoom(val room: Room) : Page
 
@@ -24,10 +32,11 @@ sealed interface Page {
     data object You : Page
 }
 
-// The pages one on another. At the foot there is always a room, and Back from it leaves the app.
+// The pages one on another. At the foot stands a room, or the way in before one is chosen, and Back from it leaves the
+// app.
 @Stable
 class Pages private constructor(private val stack: SnapshotStateList<Page>) {
-    constructor(room: Room) : this(mutableStateListOf(Page.InRoom(room)))
+    constructor(first: Page) : this(mutableStateListOf(first))
 
     val all: List<Page>
         get() = stack
@@ -37,11 +46,12 @@ class Pages private constructor(private val stack: SnapshotStateList<Page>) {
         if (stack.last() != page) stack += page
     }
 
-    fun enter(room: Room) {
-        if (all == listOf(Page.InRoom(room))) return
+    // Nothing of what stood before stays under it.
+    fun replaceAll(page: Page) {
+        if (all == listOf(page)) return
 
         stack.clear()
-        stack += Page.InRoom(room)
+        stack += page
     }
 
     fun back() {

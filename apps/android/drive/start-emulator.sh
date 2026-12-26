@@ -53,7 +53,7 @@ echo 'hw.mainKeys=no' >>"$ANDROID_AVD_HOME/probe.avd/config.ini"
 
 # Android from 16 QPR2 on reads the screen through the two features, and its display dies without them: "Assertion failed:
 # !rcEnc->featureInfo()->hasReadColorBufferDma". An emulator that draws in software offers them only when told to.
-nohup "$ANDROID_HOME/emulator/emulator" -avd probe -no-window -no-audio -no-boot-anim -no-snapshot -memory 3072 \
+nohup "$ANDROID_HOME/emulator/emulator" -avd probe -no-window -no-audio -no-boot-anim -no-snapshot -memory 4096 \
   -gpu swiftshader_indirect -feature GLDirectMem,HasSharedSlotsHostMemoryAllocator >"$log" 2>&1 &
 emulator=$!
 

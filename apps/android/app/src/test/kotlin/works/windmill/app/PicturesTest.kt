@@ -38,14 +38,14 @@ class PicturesTest {
                 sameEverywhere = false,
                 lead = { press(hasContentDescription(words(room.title))) },
             ) {
-                Windmill(Pages(room))
+                Windmill(Pages(Page.InRoom(room)))
             }
         }
         val log = Picture(folder, "gym-the-log", phone, lead = { press(hasText(words(Gym.string.the_log))) }) {
-            Windmill(Pages(Room.Gym))
+            Windmill(Pages(Page.InRoom(Room.Gym)))
         }
         val you = Picture(folder, "you", phone) {
-            Windmill(Pages(Room.Journal).apply { open(Page.You) })
+            Windmill(Pages(Page.InRoom(Room.Journal)).apply { open(Page.You) })
         }
 
         return menus + log + you

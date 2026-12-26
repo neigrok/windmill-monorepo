@@ -1,5 +1,6 @@
 plugins {
     id("windmill.screens")
+    id("windmill.pictures")
 }
 
 android {
@@ -8,4 +9,5 @@ android {
 
 dependencies {
     implementation(project(":design"))
+    implementation(libs.androidx.activity.compose)
 }

@@ -1,6 +1,6 @@
-// Goes through the app on a phone as a person does, and says where it stands otherwise than it should: the rooms and
-// You by their menu; every way back, the gesture and its preview among them; the page and the one beneath it after
-// Android has ended the app; the app's own language; a phone turned on its side; and a wide window.
+// Goes through the app on a phone as a person does, and says where it stands otherwise than it should: the way in; the
+// rooms and You by their menu; every way back, the gesture and its preview among them; the page and the one beneath it
+// after Android has ended the app; the app's own language; a phone turned on its side; and a wide window.
 //
 //   node drive/app.mjs [--abi arm64-v8a] [--built]
 //
@@ -17,8 +17,10 @@ const GESTURES = 'com.android.internal.systemui.navbar.gestural';
 const BACK = 4;
 const HOME = 3;
 const ESCAPE = 111;
+const ALL_APPS = 284;
 
 // The first Android, by the number of its SDK, that has each.
+const LIFE_AFTER_BACK = 31;
 const OWN_LANGUAGE = 33;
 const PREVIEW_OF_BACK = 34;
 
@@ -27,10 +29,17 @@ const pictures = join(import.meta.dirname, '../build/drive');
 
 // What stands on the screen, as TalkBack would find it: its words, and where each is.
 function screen() {
-  phone('uiautomator dump /sdcard/windmill.xml');
+  const file = '/sdcard/windmill.xml';
   const attribute = (node, name) => new RegExp(`${name}="([^"]*)"`).exec(node)[1];
 
-  return [...phone('cat /sdcard/windmill.xml').matchAll(/<node [^>]*>/g)].flatMap(([node]) => {
+  // While something on the screen still moves Android writes nothing, and what it wrote before is of another screen.
+  let written = '';
+  for (let tries = 0; tries < 5 && !written; tries += 1) {
+    written = phone(`rm -f ${file}; uiautomator dump ${file} >/dev/null 2>&1; cat ${file} 2>/dev/null || true`);
+  }
+  if (!written) throw new Error('the screen has not come to rest');
+
+  return [...written.matchAll(/<node [^>]*>/g)].flatMap(([node]) => {
     const [left, top, right, bottom] = attribute(node, 'bounds').match(/\d+/g).map(Number);
     const said = attribute(node, 'text') || attribute(node, 'content-desc');
     return said ? [{ said, x: (left + right) / 2, y: (top + bottom) / 2 }] : [];
@@ -39,6 +48,7 @@ function screen() {
 
 const size = () => phone('wm size').match(/(\d+)x(\d+)/).slice(1).map(Number);
 const find = (said, where = () => true) => screen().find((part) => part.said === said && where(part));
+const words = () => screen().map((part) => part.said).join(', ');
 const inBar = ({ y }) => y < size()[1] * 0.15;
 const atSide = ({ x }) => x < size()[0] * 0.2;
 
@@ -49,25 +59,42 @@ async function shows(said, where) {
 async function tap(said, where) {
   const part = await within(10_000, () => find(said, where));
   if (part === null) {
-    throw new Error(`no ${said} on the screen, only: ${screen().map((other) => other.said).join(', ')}`);
+    throw new Error(`no ${said} on the screen, only: ${words()}`);
   }
   phone(`input tap ${part.x} ${part.y}`);
 }
 
 const press = (key) => phone(`input keyevent ${key}`);
 const inFront = () => new RegExp(`ResumedActivity.*${APP}/`).test(phone('dumpsys activity activities'));
-const openApp = () =>
-  phone(`am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n ${APP}/.MainActivity`);
+const openApp = () => phone(`am start -n ${APP}/.MainActivity`);
 
 // A finger in the middle of the left edge, and how far over the screen it goes, as a part of its width.
 const finger = (does, far) => {
   const [width, height] = size();
   phone(`input motionevent ${does} ${Math.max(1, Math.round(width * far))} ${Math.round(height / 2)}`);
 };
-const swipeBack = () => {
-  const [width, height] = size().map((side) => Math.round(side / 2));
-  phone(`input swipe 1 ${height} ${width} ${height} 300`);
+const swipe = (...ends) => {
+  const [width, height] = size();
+  const places = ends.flatMap(([across, down]) => [Math.max(1, Math.round(width * across)), Math.round(height * down)]);
+  phone(`input swipe ${places.join(' ')} 300`);
 };
+const swipeBack = () => swipe([0, 0.5], [0.5, 0.5]);
+
+// As a person does, out of the list of all apps. Android keeps an app after its last Back only where the home screen
+// has opened it. A home screen does not hear every swipe, so each second time the key for that list asks it, which
+// Android 11 does not have yet.
+async function openByIcon() {
+  press(HOME);
+  await sleep(1_000);
+  const atHome = words();
+
+  for (let tries = 0; tries < 10 && !find('Windmill'); tries += 1) {
+    if (tries % 2 === 1 && words() === atHome) press(ALL_APPS);
+    else swipe([0.5, 0.7], [0.5, 0.1]);
+    await sleep(3_000);
+  }
+  await tap('Windmill');
+}
 
 let taken = 0;
 async function keepPicture(name) {
@@ -76,11 +103,29 @@ async function keepPicture(name) {
   writeFileSync(join(pictures, `${taken}-${name}.png`), picture());
 }
 
+async function comeIn() {
+  console.log('\nThe way in');
+  await openByIcon();
+  say(await shows('Three ways to grow.'), 'the app opens on its introduction');
+  await keepPicture('introduction');
+
+  await tap('Next');
+  say(await shows('Map what you’re learning.'), 'Next turns a page');
+  swipe([0.8, 0.5], [0.2, 0.5]);
+  say(await shows('A page a night.'), 'and so does a finger');
+  swipeBack();
+  say((await shows('Map what you’re learning.')) && inFront(), 'the gesture of Back turns one back');
+
+  await tap('Skip');
+  say(await shows('Where to start?'), 'Skip leads to the choice of a room');
+  await keepPicture('where-to-start');
+  await tap('Journal');
+  say(await shows('Journal', inBar), 'and its window into the journal');
+  await keepPicture('journal');
+}
+
 async function goThroughRooms() {
   console.log('\nThe rooms and You');
-  openApp();
-  say(await shows('Journal', inBar), 'the app opens in the journal');
-  await keepPicture('journal');
 
   await tap('Journal', inBar);
   say(await shows('You'), 'the symbol of the room opens the menu');
@@ -150,30 +195,38 @@ async function comeBackAfterItsEnd() {
   });
   say(ended !== null, 'Android ends it once it is out of sight');
 
-  openApp();
+  await openByIcon();
   say(await shows('You', inBar), 'it stands on You again');
   press(BACK);
   say(await shows('Routines', inBar), 'with the gym beneath');
 
   swipeBack();
   say((await within(10_000, () => !inFront())) !== null, 'the last Back leaves the app');
+
+  await openByIcon();
+  if (version >= LIFE_AFTER_BACK) {
+    say(await shows('Routines', inBar), 'which stands in the gym still when it is opened again');
+  } else {
+    say(await shows('Three ways to grow.'), 'which begins anew when it is opened again');
+  }
 }
 
 async function speakItsOwnLanguage() {
   console.log('\nIts own language');
-  openApp();
-  await tap(find('Gym', inBar) ? 'Gym' : 'Journal', inBar);
+  await tap('Gym', inBar);
   await tap('You');
   await shows('You', inBar);
 
-  phone(`cmd locale set-app-locales ${APP} --locales de`);
-  say(await shows('Profil', inBar), 'the page in front stays, and speaks German');
-  await keepPicture('german');
   phone(`cmd locale set-app-locales ${APP} --locales id`);
-  say(await shows('Kamu', inBar), 'and Indonesian, whose code has changed');
+  say(await shows('Kamu', inBar), 'the page in front stays, and speaks Indonesian, whose code has changed');
+  phone(`cmd locale set-app-locales ${APP} --locales de`);
+  say(await shows('Profil', inBar), 'and German');
+  await keepPicture('german');
 
+  // Which of them is marked there is not asked: after its start Android 17 marks none for a while, whatever the app has
+  // done, and even before it was ever opened.
   phone(`am start -a android.settings.APP_LOCALE_SETTINGS -d package:${APP}`);
-  say(await shows('Indonesia'), "Android's own page has the app's languages, and says which one it speaks");
+  say(await shows('Deutsch'), "Android's own page offers the app's languages");
   await keepPicture('the-system-s-page');
   phone(`cmd locale set-app-locales ${APP} --locales ''`);
 }
@@ -181,14 +234,21 @@ async function speakItsOwnLanguage() {
 async function lieOnItsSide() {
   console.log('\nOn its side');
   phone(`am force-stop ${APP}`);
-  openApp();
-  await tap('Journal', inBar);
-  await tap('Gym');
-  await shows('Routines', inBar);
-
   phone('settings put system accelerometer_rotation 0');
   phone('settings put system user_rotation 1');
+  openApp();
   await sleep(3_000);
+  await shows('Three ways to grow.');
+  await keepPicture('introduction-on-its-side');
+
+  await tap('Skip');
+  await shows('Where to start?');
+  await keepPicture('where-to-start-on-its-side');
+  await tap('Roadmap');
+  say(await shows('Roadmap', inBar), 'the rooms are rows, and a row leads into its room');
+
+  await tap('Roadmap', inBar);
+  await tap('Gym');
   await tap('Coach');
   say(await shows('Coach', inBar), 'the gym is whole, and its last place can be reached');
   await keepPicture('on-its-side');
@@ -217,6 +277,7 @@ try {
   if (!byGesture) phone(`cmd overlay enable ${GESTURES}`);
   await sleep(3_000);
 
+  await comeIn();
   await goThroughRooms();
   await goBack();
   await comeBackAfterItsEnd();
@@ -233,7 +294,7 @@ try {
   phone(`settings put system accelerometer_rotation ${turns}`);
 }
 
-const fallen = phone('logcat -b crash -d -v raw');
-const stood = !fallen.includes(APP);
-say(stood, `the app has not fallen on the way${stood ? '' : `:\n${fallen}`}`);
+const crashes = phone('logcat -b crash -d -v raw');
+const whole = !crashes.includes(APP);
+say(whole, `the app has not crashed on the way${whole ? '' : `:\n${crashes}`}`);
 process.exit(allHolds() ? 0 : 1);

@@ -8,7 +8,7 @@ does below the screens is Rust, in [packages/device](../../packages/device/ARCHI
 | `core` | the Rust library for a phone and the Kotlin it is called through, both made by the build; nothing is written by hand |
 | `design` | the look: colours, type, corners, spaces, every symbol (Google's Material Symbols, rounded), the parts a screen is made of, and the stack that pages lie in |
 | `gallery` | every part of `design` on one page, with sample words, and a picture of each |
-| `shell` | the menu of the rooms, and the pages that belong to no room |
+| `shell` | the way in, the menu of the rooms, and the pages that belong to no room |
 | `journal`, `gym`, `roadmap` | a room each; so far its bar on its ground, and the gym's three places |
 | `app` | the one activity, the pages that can stand on it and the ways between them, and what fails told to Sentry |
 | `pictures` | takes a picture of what a module draws and holds it to the one kept; for tests alone |
@@ -35,6 +35,7 @@ else stand in `gradle/libs.versions.toml`, and Gradle's own in the wrapper.
 | `./gradlew :core:testProbeUnitTest` | the binding on the Mac: every shared case through it. It builds nothing for a phone |
 | `./gradlew :design:testDebugUnitTest` | the theme against what Figma says, and what may stand on each colour |
 | `./gradlew :gallery:testDebugUnitTest` | every part against its picture |
+| `./gradlew :shell:testDebugUnitTest` | the way in against its pictures, and how large its own may be |
 | `./gradlew :app:testProbeUnitTest` | the app's own tests on the Mac: Back, the pages after Android has ended the app, the frame against its pictures, and what a report of a failure holds |
 | `node words.mjs` | writes the seven languages beside English; with `--check` it says where they are not the iPhone's |
 | `./gradlew :app:assembleRelease` | the app that ships, unsigned |
@@ -55,13 +56,17 @@ says so.
 
 `gallery/pictures` holds each part by day, by night and at the largest text, and those that take another form at large
 text also as they start to. `app/pictures` holds the frame around the rooms, at half that scale: by day, by night, at
-the largest text, in German and in Bengali on a phone 360 dp wide, and in a wide window. A picture is held to the last
-step of a colour, since every machine draws the same one. A few may not come out quite the same on another processor:
-the menus, the dialogs, the fade and the snackbar. They are marked, and one pixel in a thousand may be a step off there,
-but none by two. To change a picture, take them all anew, and look at each that changed before it is committed:
+the largest text, in German and in Bengali on a phone 360 dp wide, and in a wide window. `shell/pictures` holds the way
+in likewise, with French in the place of German, since its name for the gym is the longest. Its stained glass is heavy,
+so three pictures have it, and stripes stand for it in the others.
+
+A picture is held to the last step of a colour, since every machine draws the same one. A few may not come out quite the
+same on another processor: the menus, the dialogs, the fade, the snackbar, and the round edges of the way in. They are
+marked, and one pixel in a thousand may be a step off there, but none by two. To change a picture, take them all anew,
+and look at each that changed before it is committed:
 
 ```sh
-./gradlew :gallery:testDebugUnitTest :app:testProbeUnitTest -Pwindmill.pictures=record
+./gradlew :gallery:testDebugUnitTest :shell:testDebugUnitTest :app:testProbeUnitTest -Pwindmill.pictures=record
 ```
 
 Where a test fails, `build/outputs/roborazzi` of the module shows the picture, what is drawn now and what lies between.

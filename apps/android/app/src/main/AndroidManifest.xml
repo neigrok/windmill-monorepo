@@ -7,7 +7,8 @@
         android:name=".WindmillApplication"
         android:allowBackup="false"
         android:enableOnBackInvokedCallback="true"
-        android:label="@string/app_name"
+        android:icon="@mipmap/icon"
+        android:label="@string/windmill"
         android:theme="@style/Theme.Windmill">
 
         <!-- Failures are reported as FailureReports sets it up, and never by the library's own start. -->
@@ -17,7 +18,8 @@
 
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:theme="@style/Theme.Windmill.Opening">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

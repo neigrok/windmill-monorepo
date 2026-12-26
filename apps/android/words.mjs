@@ -6,8 +6,8 @@
 //
 // English is written by hand, and is the iPhone's sentence to the letter. words.json holds every one that differs on
 // purpose: what Android says, which sentence of the iPhone's catalog it stands for, why, and its words in the languages
-// where the iPhone's do not serve. Whatever would leave a language empty, wrong or naming an iPhone stops it, and so
-// does a sentence with a part to fill in, until the first screen needs one.
+// where the iPhone's do not serve. Whatever would leave a language empty, wrong or naming an iPhone stops it. A sentence
+// may have parts to fill in: a number or a text, which each language puts where its grammar wants them.
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
@@ -39,13 +39,18 @@ const differing = JSON.parse(readFileSync(join(asked.app, 'words.json'), 'utf8')
 const broken = new Set();
 const fail = (reason) => broken.add(reason);
 
-// A text as a file of Android's holds it, with a mark before what XML or Android's own reader would take otherwise.
-const written = (text) =>
-  text
+// A text as a file of Android's holds it: a part to fill in has its place and its kind, and a mark stands before what
+// XML or Android's own reader would take otherwise. The iPhone names a place only where a language changes the order.
+function written(text) {
+  let place = 0;
+
+  return text
+    .replace(/%(?:(\d+)\$)?(lld|d|@)/g, (_, named, kind) => `%${named ?? ++place}$${kind === '@' ? 's' : 'd'}`)
     .replace(/[\\'"]|^[?@]/g, '\\$&')
     .replaceAll('\n', '\\n')
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;');
+}
 
 const file = (sentences) => `<?xml version="1.0" encoding="utf-8"?>
 <resources>
@@ -77,6 +82,9 @@ for (const { android, iphone, why, words } of differing) {
   sources.set(written(android), { key: alike ? iphone : null, words: words ?? {} });
 }
 
+// What a sentence leaves to be filled in, whatever the order.
+const parts = (words) => (words.match(/%(\d+\$\w|.?)/g) ?? []).sort().join(' ');
+
 function translated(english, language) {
   const source = sources.get(english);
   if (!source) {
@@ -87,9 +95,10 @@ function translated(english, language) {
   const text = source.words[language] ?? catalog[source.key]?.localizations?.[language]?.stringUnit?.value ?? '';
   if (text === '') fail(`"${english}" is not said in ${language}`);
   if (/iPhone|iPad|iOS/.test(text)) fail(`"${english}" names an iPhone in ${language}: ${text}`);
-  if (text.includes('%')) fail(`"${english}" has a part to fill in, which words.mjs cannot write yet`);
 
-  return written(text);
+  const words = written(text);
+  if (parts(words) !== parts(english)) fail(`"${english}" has other parts to fill in in ${language}: ${text}`);
+  return words;
 }
 
 const files = new Map();

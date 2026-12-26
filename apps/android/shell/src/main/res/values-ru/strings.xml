@@ -1,7 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="a_page_a_night">По странице каждый вечер.</string>
+    <string name="a_page_a_night_words">Заверши день строчкой или страницей — своими словами.</string>
+    <string name="dawn">Атлет поднимает штангу с пола на рассвете.</string>
+    <string name="deep_night">Человек пишет за столом при свече под луной.</string>
+    <string name="dusk">Женщина тянется к спелым плодам на дереве в сумерках.</string>
+    <string name="get_started">Начать</string>
+    <string name="golden_hour">Путница идёт по извилистой тропе к ветряной мельнице на закате.</string>
     <string name="gym">Тренировки</string>
     <string name="journal">Дневник</string>
+    <string name="kept_changes">Сохранённые изменения вернутся, когда ты войдёшь в тот же аккаунт.</string>
+    <string name="log_the_set">Запиши подход.</string>
+    <string name="log_the_set_words">Два нажатия на подход — и в следующий раз твои цифры уже на месте.</string>
+    <string name="map_what_you_learn">Нанеси на карту то, что изучаешь.</string>
+    <string name="map_what_you_learn_words">Посади цель как дерево шагов. Каждый завершённый шаг открывает следующий, и ты видишь, как оно растёт.</string>
+    <string name="next">Далее</string>
+    <string name="page_of_four">Страница %1$d из 4</string>
     <string name="roadmap">Карта</string>
+    <string name="sign_in">Войти</string>
+    <string name="skip">Пропустить</string>
+    <string name="three_ways">Три способа расти.</string>
+    <string name="three_ways_words">Дерево навыков, дневник и журнал тренировок под одной крышей. Начать можно и без аккаунта.</string>
+    <string name="where_to_start">С чего начать?</string>
+    <string name="where_to_start_words">Твоя карта, дневник и тренировки — без аккаунта.</string>
     <string name="you">Профиль</string>
 </resources>

@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.os.Parcel
 import androidx.activity.BackEventCompat
 import androidx.annotation.StringRes
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -12,7 +13,9 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runEmptyComposeUiTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -42,10 +45,20 @@ class BackTest {
         phone.close()
     }
 
-    // What stands on the screen: a room by the symbol that opens its menu, a bar by its title.
+    // What stands on the screen: a room by the symbol that opens its menu, a page by its title.
     private fun ComposeUiTest.shown(): List<String> {
         val rooms = listOf(Shell.string.journal, Shell.string.gym, Shell.string.roadmap).map(::words)
-        val titles = listOf(Shell.string.you, Gym.string.routines, Gym.string.the_log, Gym.string.coach).map(::words)
+        val titles = listOf(
+            Shell.string.three_ways,
+            Shell.string.map_what_you_learn,
+            Shell.string.a_page_a_night,
+            Shell.string.log_the_set,
+            Shell.string.where_to_start,
+            Shell.string.you,
+            Gym.string.routines,
+            Gym.string.the_log,
+            Gym.string.coach,
+        ).map(::words)
 
         return rooms.filter { exists(hasContentDescription(it)) } +
             titles.filter { exists(hasText(it) and isHeading()) }
@@ -66,16 +79,87 @@ class BackTest {
         waitForIdle()
     }
 
+    private fun ComposeUiTest.enter(@StringRes room: Int) {
+        tap(Shell.string.skip)
+        tap(room)
+    }
+
     private fun ComposeUiTest.pressBack() {
         runOnUiThread { back.onBackPressed() }
         waitForIdle()
     }
 
-    private fun gesture(progress: Float) =
-        BackEventCompat(touchX = 0f, touchY = 400f, progress, BackEventCompat.EDGE_LEFT)
+    private fun ComposeUiTest.dragBackHalfWay() {
+        fun finger(progress: Float) = BackEventCompat(0f, 400f, progress, BackEventCompat.EDGE_LEFT)
+
+        runOnUiThread {
+            back.dispatchOnBackStarted(finger(progress = 0f))
+            back.dispatchOnBackProgressed(finger(progress = 0.5f))
+        }
+        waitForIdle()
+    }
+
+    private fun ComposeUiTest.letGoEarly() {
+        runOnUiThread { back.dispatchOnBackCancelled() }
+        waitForIdle()
+    }
+
+    // The process has gone, and a person comes back to the app out of the list of the last ones.
+    private fun ComposeUiTest.endAndOpenAgain() {
+        val kept = Bundle()
+        phone.pause().stop().saveInstanceState(kept).destroy()
+        phone = Robolectric.buildActivity(MainActivity::class.java).setup(kept.throughTheSystem())
+        waitForIdle()
+    }
+
+    @Test
+    fun `Back turns the introduction back, shows the page before, and leaves the app from the first`() =
+        opened {
+            tap(Shell.string.next)
+            tap(Shell.string.next)
+            assertEquals(listOf("A page a night."), shown())
+
+            dragBackHalfWay()
+            assertEquals(listOf("Map what you’re learning.", "A page a night."), shown())
+            letGoEarly()
+            assertEquals(listOf("A page a night."), shown())
+
+            pressBack()
+            pressBack()
+            assertEquals(listOf("Three ways to grow."), shown())
+            assertFalse("Back is still ours", back.hasEnabledCallbacks())
+        }
+
+    @Test
+    fun `Back turns the introduction back also where its finger has begun to turn the page`() = opened {
+        tap(Shell.string.next)
+        onRoot().performTouchInput {
+            down(centerLeft)
+            repeat(4) { moveBy(Offset(width * 0.05f, 0f)) }
+        }
+
+        dragBackHalfWay()
+        onRoot().performTouchInput { cancel() }
+        pressBack()
+
+        assertEquals(listOf("Three ways to grow."), shown())
+    }
+
+    @Test
+    fun `the introduction leads to the rooms, and none of the way in lies under the one that is chosen`() = opened {
+        repeat(3) { tap(Shell.string.next) }
+        tap(Shell.string.get_started)
+        assertEquals(listOf("Where to start?"), shown())
+        assertFalse("Back is still ours", back.hasEnabledCallbacks())
+
+        tap(Shell.string.journal)
+        assertEquals(listOf("Journal"), shown())
+        assertFalse("Back is still ours", back.hasEnabledCallbacks())
+    }
 
     @Test
     fun `Back leads from You to the room beneath it, and from there out of the app`() = opened {
+        enter(Shell.string.journal)
         openMenu(Shell.string.journal)
         tap(Shell.string.roadmap)
         openMenu(Shell.string.roadmap)
@@ -89,8 +173,7 @@ class BackTest {
 
     @Test
     fun `Back leads from the log to the routines, and from there out of the app`() = opened {
-        openMenu(Shell.string.journal)
-        tap(Shell.string.gym)
+        enter(Shell.string.gym)
         tap(Gym.string.the_log)
         assertEquals(listOf("Gym", "The log"), shown())
 
@@ -102,33 +185,29 @@ class BackTest {
     @Test
     fun `the gesture shows what lies beneath while the finger is down, and takes nothing away if it is let go early`() =
         opened {
+            enter(Shell.string.journal)
             openMenu(Shell.string.journal)
             tap(Shell.string.you)
 
-            runOnUiThread {
-                back.dispatchOnBackStarted(gesture(progress = 0f))
-                back.dispatchOnBackProgressed(gesture(progress = 0.5f))
-            }
-            waitForIdle()
+            dragBackHalfWay()
             assertEquals(listOf("Journal", "You"), shown())
 
-            runOnUiThread { back.dispatchOnBackCancelled() }
-            waitForIdle()
+            letGoEarly()
             assertEquals(listOf("You"), shown())
         }
 
     @Test
     fun `after Android has ended the app it stands where it stood, with the same beneath it`() = opened {
-        openMenu(Shell.string.journal)
-        tap(Shell.string.gym)
+        repeat(2) { tap(Shell.string.next) }
+        endAndOpenAgain()
+        assertEquals(listOf("A page a night."), shown())
+
+        enter(Shell.string.gym)
         tap(Gym.string.coach)
         openMenu(Shell.string.gym)
         tap(Shell.string.you)
 
-        val kept = Bundle()
-        phone.pause().stop().saveInstanceState(kept).destroy()
-        phone = Robolectric.buildActivity(MainActivity::class.java).setup(kept.throughTheSystem())
-        waitForIdle()
+        endAndOpenAgain()
         assertEquals(listOf("You"), shown())
 
         pressBack()

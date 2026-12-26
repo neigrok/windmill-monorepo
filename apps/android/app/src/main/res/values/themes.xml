@@ -1,4 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.Windmill" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.Windmill" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/ground</item>
+    </style>
+
+    <!-- Until the first page is there, the system shows the mark in its circle. -->
+    <style name="Theme.Windmill.Opening" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/ground</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_mark</item>
+        <item name="postSplashScreenTheme">@style/Theme.Windmill</item>
+        <item name="android:windowLightStatusBar">@bool/dark_symbols</item>
+        <item name="android:windowLightNavigationBar">@bool/dark_symbols</item>
+    </style>
 </resources>

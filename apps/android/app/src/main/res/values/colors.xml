@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The shell's surface, for what Android draws before the app can. LaunchTest holds it to the palette. -->
+<resources>
+    <color name="ground">#F9F5EB</color>
+    <!-- The clock and the system's buttons on that ground. -->
+    <bool name="dark_symbols">true</bool>
+    <!-- An icon has one ground, by day and by night. -->
+    <color name="icon_ground">#F9F5EB</color>
+</resources>

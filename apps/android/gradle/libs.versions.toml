@@ -5,6 +5,8 @@ kotlin = "2.5.0"
 compose-bom = "2026.12.00"
 activity = "1.13.1"
 annotation = "1.11.0"
+# The system's splash, also on Android 11, which has none of its own.
+splashscreen = "1.2.0"
 coroutines = "1.11.0"
 # The stack of pages, with the system's preview of Back, and what writes the stack down for Android to keep.
 navigation = "1.2.2"
@@ -22,6 +24,7 @@ roborazzi = "1.81.0"
 android-build = { module = "com.android.tools.build:gradle-api", version.ref = "agp" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity" }
 androidx-annotation = { module = "androidx.annotation:annotation", version.ref = "annotation" }
+androidx-core-splashscreen = { module = "androidx.core:core-splashscreen", version.ref = "splashscreen" }
 androidx-navigation = { module = "androidx.navigation3:navigation3-ui", version.ref = "navigation" }
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "compose-bom" }
 compose-foundation = { module = "androidx.compose.foundation:foundation" }
