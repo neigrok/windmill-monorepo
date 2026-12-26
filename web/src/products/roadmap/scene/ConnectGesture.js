@@ -143,21 +143,28 @@ export class ConnectGesture {
 
   onUp = (event) => {
     if (!this.active || event.pointerId !== this.active.pointerId) return;
-    if (this.captureEl.hasPointerCapture(event.pointerId)) this.captureEl.releasePointerCapture(event.pointerId);
-    this.captureEl.removeEventListener('pointermove', this.onMove);
-    this.captureEl.removeEventListener('pointerup', this.onUp);
-    this.captureEl.removeEventListener('selectstart', this.onSelectStart);
     const { mode, edge, result } = this.active;
-    this.active = null;
-    this.svg.classList.remove('st-connect--on');
-    this.hideRing();
-    this.hideTip();
-    if (this.onRestoreNodes) this.onRestoreNodes();
+    this.end();
     if (!result) return;
     if (mode === 'create') { if (this.onConnect) this.onConnect(result.from, result.to); return; }
     if (result.from === edge.from && result.to === edge.to) return; // dropped back on its own end
     if (this.onReconnect) this.onReconnect(edge.from, edge.to, result.from, result.to);
   };
+
+  // The drag put down, with no link made: its ghost, its ring and the steps it dimmed go with it.
+  end() {
+    if (!this.active) return;
+    const { pointerId } = this.active;
+    this.active = null;
+    if (this.captureEl.hasPointerCapture(pointerId)) this.captureEl.releasePointerCapture(pointerId);
+    this.captureEl.removeEventListener('pointermove', this.onMove);
+    this.captureEl.removeEventListener('pointerup', this.onUp);
+    this.captureEl.removeEventListener('selectstart', this.onSelectStart);
+    this.svg.classList.remove('st-connect--on');
+    this.hideRing();
+    this.hideTip();
+    if (this.onRestoreNodes) this.onRestoreNodes();
+  }
 
   // The parents map with one edge removed, so a reconnect never counts the moving edge against itself.
   parentsWithout(from, to) {

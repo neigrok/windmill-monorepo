@@ -308,6 +308,7 @@ export class SkillTreeScene {
     this.marqueeOverlay = null;
     this.reorderSlot.dispose();
     this.reorderSlot = null;
+    this.affordanceLayer.connectGesture.end();
     this.affordanceLayer.clear();
     const retiring = [this.affordanceLayer, this.edgeChrome];
     this.affordanceLayer = null;

@@ -19,6 +19,11 @@ async function nodePosition(page, id) {
   }, id);
 }
 
+const dimmed = (page) => page.evaluate(() => {
+  const { idToIndex, faded } = window.scene.nodeBatch;
+  return [...idToIndex.keys()].filter((id) => faded[idToIndex.get(id)] === 1);
+});
+
 for (const width of [390, 744, 1440]) {
   hostTest(`Chromium: actual canvas tap at ${width}px opens the shared step and restores its canvas`, async () => {
     const { page, errors } = await openHost({ width, touch: width < 1000 });
@@ -172,6 +177,23 @@ for (const browserName of ['chromium', 'webkit']) {
       const dock = await nodePosition(page, 'dock');
       await canvas.tap({ position: dock });
       await page.waitForFunction(() => window.scene.renderModel.edges.some((edge) => edge.from === 'course' && edge.to === 'dock'));
+      assert.deepEqual(errors, []);
+    } finally { await page.close(); }
+  });
+
+  hostTest(`${browserName}: a tablet turned in the middle of dragging a link leaves no step dimmed`, async () => {
+    const { page, errors } = await openHost({ browserName, width: 1180, height: 820 });
+    try {
+      await page.locator('canvas[data-graph-focus]').click({ position: await nodePosition(page, 'wind') });
+      await page.getByRole('article', { name: 'Read the wind', exact: true }).waitFor();
+      await page.keyboard.press('Escape');
+      await page.locator('.st-affordances--on .st-port').first().hover();
+      await page.mouse.down();
+      assert.deepEqual(await dimmed(page), ['course']);
+
+      await turn(page, { width: 820, height: 1180 });
+      assert.deepEqual(await dimmed(page), []);
+      await page.mouse.up();
       assert.deepEqual(errors, []);
     } finally { await page.close(); }
   });
