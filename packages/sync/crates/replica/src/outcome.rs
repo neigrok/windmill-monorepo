@@ -16,6 +16,7 @@ use crate::model::head::Head;
 use crate::model::outbox_entry::LocalId;
 use crate::model::replica_meta::Binding;
 use crate::model::scope_records::SpentId;
+use crate::queries::room::Room;
 use crate::store::batch::StoreWrite;
 use crate::store::selection::Selection;
 use crate::store::slice::Slice;
@@ -415,8 +416,7 @@ pub enum Answer {
     RecordId(RecordId),
     // The device rows asked for that the store holds, in the order of their keys.
     DeviceRows(Vec<DeviceRow>),
-    // How many records of a capped type its scope shows in what is stored, and the cap.
-    Room { used: u64, cap: u64 },
+    Room(Room),
     // The last member of a list in what is stored; none of an empty list.
     LastPlace(Option<ListMember>),
 }
@@ -449,10 +449,7 @@ impl Answer {
                 });
                 Canonical::new(&rows.object())
             }
-            Self::Room { used, cap } => {
-                let room = ObjectBuilder::new().count("used", *used).count("cap", *cap);
-                Canonical::new(&room.object())
-            }
+            Self::Room(room) => room.canonical(),
             // The member's id and its key, or null of an empty list.
             Self::LastPlace(Some(last)) => {
                 let last = ObjectBuilder::new()

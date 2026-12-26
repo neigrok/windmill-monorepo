@@ -713,7 +713,8 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     draws no record, a dead one included; it asks for more bytes as a commit does), `referring` (`ReferringQuery`, the
     records of a type a view shows that name a record in a field: a parent's children by the key of their
     parent, the holders of another reference from the type's rows), `room` (`RoomQuery`, a capped type's count
-    in what is stored beside its cap) and `lastPlace` (`LastPlaceQuery`, the last member of a list in what is
+    in what is stored beside its cap, answered as a `Room`, which stands in the query's file with its
+    canonical form, as each answer that is a value of its own does) and `lastPlace` (`LastPlaceQuery`, the last member of a list in what is
     stored). `view` takes one `type` in place of names. `arguments` holds what several queries are asked of,
     each read once for all of them: `ScopeType`, a type with the scope a call names it in, `ScopeNames`, a
     scope with the names of records there, which `records` and `spent` take, and `ScopePart`, what a view is

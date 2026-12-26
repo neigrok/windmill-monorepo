@@ -1,5 +1,6 @@
 use sync_core::declarations::registry::Registry;
-use sync_core::json::Json;
+use sync_core::jcs::Canonical;
+use sync_core::json::{Json, ObjectBuilder};
 
 use crate::errors::{FrameFault, Stopped};
 use crate::model::cursor_rec::CursorRec;
@@ -50,7 +51,7 @@ impl RoomQuery {
         let cap = self.cap;
         // A store of no active replica shows no record.
         let Some(active) = replicas.active() else {
-            return Ok(Answer::Room { used: 0, cap });
+            return Ok(Answer::Room(Room::new(0, cap)));
         };
         let handle = active.handle();
         let scope = self.of_type.scope();
@@ -73,9 +74,34 @@ impl RoomQuery {
 
         let stored = queued.view(registry, ViewKind::Stored);
         let used = StoredCount::new(confirmed, queued.source(), &stored);
-        Ok(Answer::Room {
-            used: used.count(),
-            cap,
-        })
+        let room = Room::new(used.count(), cap);
+        Ok(Answer::Room(room))
+    }
+}
+
+// What `room` answers: how many records of a capped type its scope shows in what is stored, and the cap. One more has room while the first is below the second.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Room {
+    used: u64,
+    cap: u64,
+}
+
+impl Room {
+    pub fn new(used: u64, cap: u64) -> Self {
+        Self { used, cap }
+    }
+
+    pub fn used(&self) -> u64 {
+        self.used
+    }
+
+    pub fn cap(&self) -> u64 {
+        self.cap
+    }
+
+    // Its form where it leaves the library, which no step of the corpus answers: a host in Rust reads the value itself.
+    pub fn canonical(&self) -> Canonical {
+        let room = ObjectBuilder::new().count("used", self.used).count("cap", self.cap);
+        Canonical::new(&room.object())
     }
 }
