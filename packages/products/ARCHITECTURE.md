@@ -13,6 +13,8 @@ value. What puts a product on the sync engine, on PostgreSQL or on a screen belo
 | `product_gym` | routines, movements, workouts, proposals, and what a log says | [gym's service](../../services/gym/ARCHITECTURE.md) |
 | `product_journal` | a journal's day, and a page's words | [journal's service](../../services/journal/ARCHITECTURE.md) |
 
+Beside them stands `product_vectors`, which is no product: it puts the contract's shared cases to them ([below](#product_vectors)).
+
 ## `product_roadmap`
 
 Specified in [roadmap-service.md](../../docs/foundation/roadmap-service.md) §5, whose sections this part cites. It runs no
@@ -38,7 +40,7 @@ Outside its tests it depends only on `sha2`, a pure hash with no I/O.
   says which urls a person is shown and how added links join the held ones.
 - **Addresses** (`addresses.rs`): `AppOrigin`, the app's origin and the addresses on it that
   `packages/api-contract/roadmap-addresses.json` holds: a tree and a step, the owner's in the app and anyone else's
-  on its share page, encoded as the web's router decodes them; `tests/vectors/addresses.rs` claims the file. MCP's
+  on its share page, encoded as the web's router decodes them; `product_vectors` claims the file. MCP's
   answers and the pages link by it alike, one value the service builds once from `WINDMILL_APP_URL`.
 - **Intent** (`intent.rs`): what an intent says, as the rules read it: its `Origin` and what it writes. A `Write<R>` is a record and the registers written on it, an equal value included; `merge`
   folds a later write's registers onto it, `onto` lands it on the held record, `touched` reads it as the rules'
@@ -254,10 +256,27 @@ Specified in [journal-service.md](../../docs/foundation/journal-service.md) §5.
 
 A page's text, its ratings and its older versions are the engine's, and what a page echoes is the service's own.
 
+## `product_vectors`
+
+The shared vectors that a product's rules in Rust answer, as a library, so they run wherever the rules do: in this
+workspace's tests, and on a phone's own processor before an upload ([android.md](../../docs/foundation/android.md) §11.1).
+
+- **File** (`file.rs`): `VectorFile`, each file of the contract that a product answers a case of, with its text built in.
+  `VectorFile::answer_cases` puts its cases to the product.
+- **Verdict** (`verdict.rs`): how many cases of a file were claimed, and each answer that differs. Numbers are compared by
+  their value and everything else whole.
+- **Gym, roadmap** (`gym/`, `roadmap/`): a file's cases as they are written, the records built from them, and an answer in
+  the case's own shape. A case that is not shaped as read, or a read that nobody is named for, is a `CaseError` and never
+  a pass.
+
+It is data that no app ships. A service never depends on it, a product cannot (its types would exist twice), and of
+`packages/device` only the binding does, behind the feature `probe`.
+
 ## Tests
 
-Each rule, command and plan is pinned beside its code. `tests/vectors` in a crate claims the cases of the shared vectors
-that the server answers, and names every other a device's, so a case that nobody claims fails.
+Each rule, command and plan is pinned beside its code. `crates/vectors/tests/claims` holds every answer against its file,
+with the number of cases claimed of each, and names every other file of roadmap's corpus a device's, so a case that
+nobody claims fails.
 
 - **Roadmap:** every case of the files the
   [corpus README](../api-contract/roadmap/domain/README.md) marks as the server's, each compared whole; the step cases of
@@ -269,7 +288,8 @@ that the server answers, and names every other a device's, so a case that nobody
   `f64`: `serde_json` does so only with its `float_roundtrip` feature. That a door answers the same shape is proven at
   the door.
 
-A test here depends on no other crate of the repository either: what a service sends of a read is the service's to prove.
+A product's test depends on no other crate of the repository either: what a service sends of a read is the service's to
+prove.
 
 ## Dependency rule
 
@@ -278,9 +298,10 @@ A test here depends on no other crate of the repository either: what a service s
 | `product_roadmap` | `sha2` |
 | `product_gym` | `unicode-normalization` |
 | `product_journal` | nothing |
+| `product_vectors` | any product, `serde`, `serde_json` |
 
-No product names another. `check-dependencies.sh` enforces the table, and fails at a crate that is no product's, at any
-dependency on another crate of the repository, a test's included, at a line of `src` that reaches the environment, a
+No product names another. `check-dependencies.sh` enforces the table, and fails at a crate it does not name, at any other
+dependency on a crate of the repository, a test's included, at a line of `src` that reaches the environment, a
 file, a socket, a thread, a process or a clock, and at a comment that breaks the library's one-line rule.
 
 ## Checks

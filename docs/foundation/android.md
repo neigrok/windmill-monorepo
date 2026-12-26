@@ -97,6 +97,7 @@ packages/
   products/                    what each product is, for a service and a device alike: records, values, rules, reads
     crates/
       roadmap/  gym/  journal/ no I/O, no clock; moved out of services/ (D-4)
+      vectors/                 the contract's shared cases put to them, on a server's processor and on a phone's
   sync/crates/
     replica/                   the client's decisions (sync-client.md)
     replica_sqlite/            sync_replica_sqlite: the replica over SQLite: its file, its loop, its readers (§5)
@@ -226,10 +227,13 @@ before the order is made (sync-client.md C-10).
   the notification, and carries out the orders. A refusal, or *not written*, is drawn the same way: the rack as it is,
   with the reason.
 - **The binding is UniFFI's**, pinned to an exact version. Its Kotlin bindings call through JNA today; a JNI form with
-  less cost for each call is marked experimental [S2]. The app starts on the shipped one, and `core` is the one module
-  that would notice the change. JNA's cost for a call is in the order of a microsecond on a desktop JVM [S3]; a screen
-  makes a few calls, never one for each row. Step 3 measures it on a phone. The build of `core` runs Cargo for the
-  phone and for the Mac and makes the Kotlin from the built library, so nothing generated is kept in the repository.
+  less cost for each call is marked experimental [S2]. The app starts on the shipped one, for two reasons beside its
+  age. The JNI form lets go of an object only when the collector finds it, and a frozen picture (D-8) holds its memory
+  in Rust, where the collector does not see how large it is. And `core` would not be alone in noticing the change: the
+  binding crate gets a build script, a runtime of its own and a reading of its sources. JNA's cost for a call is in the
+  order of a microsecond on a desktop JVM [S3]; a screen makes a few calls, never one for each row. Step 3 measures it
+  on a phone. The build of `core` runs Cargo for the phone and for the Mac and makes the Kotlin from the built library,
+  so nothing generated is kept in the repository.
 
 ## §5 The client on a phone
 
@@ -325,11 +329,12 @@ What Android does, and what the design makes of it:
 ### §5.4 Failure
 
 - **D-13 A panic is a failed turn, never a crash and never a quiet one.** The binding is built to unwind; UniFFI turns
-  an unwinding panic into an exception, which a build that aborts cannot do [S8]. The one entry of the library catches
-  it first: the transaction is gone with the connection that held it, that store is closed and opened again from its
-  file, and the act answers `NotWritten`. The report holds the kind of the call and the file and line of the panic. It
-  never holds the panic's text, which might quote a person's words. A second panic in the same store in one run of the
-  process stops that store's engine and shows its status.
+  an unwinding panic into an exception, which a build that aborts cannot do [S8], but puts the panic's own words into
+  it. So the one entry of the library catches it first, and its panic hook keeps the file and the line and writes no
+  word: the transaction is gone with the connection that held it, that store is closed and opened again from its file,
+  and the act answers `NotWritten`. The report holds the kind of the call and the file and line of the panic. It never
+  holds the panic's text, which might quote a person's words. A second panic in the same store in one run of the process
+  stops that store's engine and shows its status.
 - `unwrap` and `expect` are refused by the workspace's lints, as they are in `packages/sync`; `packages/device`
   refuses `panic!` and unchecked indexing as well.
 - A full disk, or a store another program damaged, is a failure with a screen (GY-43, JO-09, SH-02), not a panic.
@@ -530,7 +535,7 @@ starts no second deletion.
   says of iOS. Events go through `POST /v1/events` as `android`, with the iPhone's names and values, queued in
   `phone.db`. An event names a failure by a word we wrote, never by a class's name, which the shrinker changes. Rust's
   reports are a closed list of names, codes and counts. Every step of §12 ships with its events and its failures; there
-  is no later step for telemetry. An `ANDROID_OBSERVABILITY` page beside the iPhone's lists them.
+  is no later step for telemetry. [ANDROID_OBSERVABILITY.md](../ANDROID_OBSERVABILITY.md), beside the iPhone's, lists them.
 - **D-23 The words are the iPhone's, in eight languages from the first screen.** Each Kotlin module holds its own
   strings. A script fills them from the iPhone's catalog, and in CI lists every Android sentence whose English differs
   from the iPhone's: each needs its reason in a short list (it names Google, a gesture, or *phone*). A string ships in
@@ -635,9 +640,20 @@ its name and its certificates, which stay.
 
 ### §11.2 What is checked of every bundle
 
-Its size against the budget; 16 KB alignment; the list of permissions, exactly (network, notifications and their
-promoted form, microphone, billing, and what WorkManager adds); no cleartext traffic; all eight languages; symbols
-kept; and that no text of a panic or a record's type names stands in the library.
+Its size against the budget; that it holds nothing of the probe, neither its page nor its calls nor a byte of the shared
+cases; 16 KB alignment; the list of permissions, exactly (network, notifications and their promoted form, microphone,
+billing, and what WorkManager adds); no cleartext traffic; all eight languages; symbols kept; and that the library
+names no folder of the machine that built it. What the app cannot hold yet is checked from the step of §12 that brings
+it, whose row says so.
+
+- **A panic's words never leave, whatever they say.** No search through the library and no rule of wording can promise
+  it: Rust's own panics quote, and one that cuts a text inside a character quotes the text. What is held is where the
+  words can go. They end at two doors: the one entry every call runs in, whose hook and whose catch drop them (D-13);
+  and the report, which carries no exception's text (D-22), for a panic UniFFI catches outside that entry, in a
+  constructor or in a call that only hands bytes over. Each door has a test, and the drive sends a panic with planted
+  words.
+  What Android itself notes of a crash is no door of ours: the text of a failure nobody caught stands in the phone's log
+  and in the record Android makes of it.
 
 ### §11.3 The release drive
 
@@ -702,11 +718,11 @@ rows of the table of screens that must be drawn. A step waits for its own boards
 | # | Step | What it proves | Needs | Boards |
 |---|---|---|---|---|
 | 1 | **The old app goes.** Everything of Appendix A, first and alone. Done. | Every other workflow is green; no document or test names what is gone, and of the pages only those Appendix A names. | — | — |
-| 2 | **The products' rules get their home** (D-4). | The services' own tests, their images, their dependency checks. No behaviour moves. | — | — |
+| 2 | **The products' rules get their home** (D-4). Done. | The services' own tests, their images, their dependency checks. No behaviour moves. | — | — |
 | 3 | **The bridge.** `packages/device` with `app` and `android`, `apps/android` with `app` and `core`, the Kotlin made at build time, CI. One page: it runs the products' read vectors on the phone and shows size, start and the cost of a call. Sentry catches a Kotlin crash, a Rust panic and a native crash. | That the line of §2 holds at its price. The figures decide between JNA and JNI, and whether anything of §4 must change, while there is nothing to change yet. | 2 | — |
 | 4 | **A place at Google Play.** The account, the app's entry and name, the keys, the site's file for links, `android-release.yml`, the first drive, the first upload to the internal test: the page of step 3, under the app's icon. | The way from a commit to a phone, before anything depends on it. | 3; what D-29 names for the account; the two phones | SH-03 |
 | 5 | **The look.** `design/`: theme, type, the stock controls dressed, our few own; a page that shows them all. | Pictures of each control, light and dark, at 200 % text. | 3 | the style and the components in the Design System file |
-| 6 | **The shell.** The introduction, Where to start?, the room menu, three empty rooms, You signed out, the appearance, the languages, wide windows, the stack of screens and Back. | The first thing that looks like Windmill, on a phone, through the internal test. | 4, 5 | SH-01, SH-02, SH-04 to SH-12, SH-27, SH-31, SH-32, SH-36, SH-43, SH-94, SH-95 |
+| 6 | **The shell.** The introduction, Where to start?, the room menu, three empty rooms, You signed out, the appearance, the languages, wide windows, the stack of screens and Back. | The first thing that looks like Windmill, on a phone, through the internal test. From here the check of every bundle (§11.2) holds all eight languages, and its list of permissions grows with each step that asks for one. | 4, 5 | SH-01, SH-02, SH-04 to SH-12, SH-27, SH-31, SH-32, SH-36, SH-43, SH-94, SH-95 |
 
 **The store.**
 
@@ -779,8 +795,9 @@ step 8.
 ## §13 What can go wrong
 
 1. **The boundary is dearer than it looks on a cheap phone.** Drawing 5,000 steps, or an answer that arrives word by
-   word, could spend its time copying values between two languages. *Noticed:* at step 3, before anything stands on
-   it, and at step 14 by the Board's budget. *Then:* JNI in place of JNA, wider windows, flat arrays for the Graph.
+   word, could spend its time copying values between two languages. *Noticed:* at step 3, before anything stands on it,
+   and at step 14 by the Board's budget. *Then:* wider windows, flat arrays for the Graph, and only after them JNI in
+   place of JNA, which costs more than a change of `core` (§4) and needs a frozen picture that can be let go at once.
    Moving rules back to Kotlin is not among the answers.
 2. **The Rust client comes late, or comes shaped for a browser.** The web is its first host, and a phone's needs (§14)
    can be found out only by a phone's host. *Noticed:* at step 7, which runs the same corpus through SQLite the day
@@ -882,7 +899,10 @@ assumes them: where one is refused, its own section in brackets at the end chang
 
 ## §16 What nobody knows yet
 
-- The library's size, its start and the cost of a call on a phone: step 3.
+- The library's start and the cost of a call on a phone: step 3's drive, when a phone is on the cable. Its size is known
+  so far without a store and without a room: 0.3 MB for the entry, UniFFI and what Rust itself brings; with the probe
+  2.4 MB, of which the shared cases' own text is 1 MB. Of the products' rules the library holds only what it calls, so
+  what only a server asks weighs nothing on a phone.
 - How much of the services' rules serves a phone without change. They were read; no phone's act has been written over
   them: step 10 is the first to know.
 - Whether Google asks for an organization's account because of Gym (D-29): the health declaration, in step 35.
@@ -905,7 +925,7 @@ its last code at the commit `5bc23ef0c`. One tool moved out: `web/scripts/combin
 **Where the new app writes its own lines.** What described the first app is out of these, and each waits for the step
 that makes a new line true.
 
-- `STRUCTURE.md`: the tree, the native rule, the workflows, the releases and the map; `.gitignore`.
+- `STRUCTURE.md`: the releases. Step 3 has written the tree, the native rule, the workflow and the map.
 - `docs/index.md`, `docs/figma-organization.md` and `docs/design/consistency.md`.
 - `packages/api-contract/`: the READMEs that say who reads a file and who claims a vector. Those of `domain-kit/`,
   `gym/domain/` and `sync/` name a runner in each language.

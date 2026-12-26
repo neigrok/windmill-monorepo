@@ -1,0 +1,30 @@
+name: Android's tools
+description: What a build of apps/android needs beside the SDK and NDK the runner already holds.
+
+inputs:
+  rust-target:
+    description: The processor the library is built for, as Rust names it.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@v5
+      with:
+        distribution: temurin
+        java-version: '21'
+
+    - uses: gradle/actions/setup-gradle@v5
+
+    # With no argument, rustup installs the toolchain rust-toolchain.toml pins.
+    - name: Rust, with the target
+      shell: bash
+      working-directory: packages/device
+      run: |
+        rustup toolchain install
+        rustup target add ${{ inputs.rust-target }}
+
+    - uses: Swatinem/rust-cache@v2
+      with:
+        workspaces: packages/device
+        key: ${{ inputs.rust-target }}

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Reports go to the Mac at the other end of the cable, which has no certificate. -->
+    <application android:networkSecurityConfig="@xml/network_security_config">
+
+        <!-- Opened by drive/probe.mjs alone, so it has no icon. -->
+        <activity
+            android:name=".probe.ProbeActivity"
+            android:exported="true" />
+    </application>
+</manifest>

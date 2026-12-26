@@ -156,7 +156,7 @@ The kinds a roadmap is born with when it is given none: build · learn · milest
 them from here: the web's `model/Legend.js` and the sync reference's roadmap product
 (`sync/reference/roadmap/product.js`, whose `GENESIS_KINDS` adds each kind's `ord`). Two keep a copy
 pinned to these bytes: the web domain's `GENESIS_KINDS` (`domain/roadmapRules.js`, by `rules.test.js`)
-and `BornLegend::genesis` of roadmap's rules in Rust (by `tests/vectors/genesis.rs` of `product_roadmap`).
+and `BornLegend::genesis` of roadmap's rules in Rust (by `tests/claims/genesis.rs` of `product_vectors`).
 
 ## `roadmap/sync/`
 
@@ -229,8 +229,8 @@ refused with.
 Where a roadmap and its steps open on the web, as what follows the app's origin: `/#/app/<treeId>` and
 `/#/app/<treeId>?step=<id>` for a tree the reader owns, `/t/<treeId>` and `/t/<treeId>#?step=<id>` for
 one they can only read. A tree id is always `t_` plus 16 hex and is written as it is; a step id is
-encoded as `encodeURIComponent` does. Roadmap's rules in Rust build every case (`tests/vectors/addresses.rs` of
-`product_roadmap`), `web/test/products/roadmap/addresses.test.js` proves the router opens each one, and the iPhone reads and writes
+encoded as `encodeURIComponent` does. Roadmap's rules in Rust build every case (`src/roadmap/addresses.rs` of
+`product_vectors`), `web/test/products/roadmap/addresses.test.js` proves the router opens each one, and the iPhone reads and writes
 each by `RoadmapAddress` (`apps/ios/Domain/Sources/RoadmapDomain/Addresses.swift`, run by `AddressesTests`).
 `localOrigin` is the origin a local stack serves the app on: the port `web/vite.config.js` pins the dev server to, held to
 it by the web's test, and the backend's default when `WINDMILL_APP_URL` is unset (`platform/infra/AppOrigin.h`).
@@ -239,7 +239,7 @@ it by the web's test, and the backend's default when `WINDMILL_APP_URL` is unset
 
 Which link urls a person is shown on a node: a url as the server stores it, trimmed of the whitespace
 around it, and whether the web shows it — `http:`, `https:` or `mailto:`, in any case. The roadmap service takes exactly
-the shown ones (`tests/vectors/link_urls.rs` of `product_roadmap`), and `web/test/products/roadmap/domain/rules.test.js` proves
+the shown ones (`src/roadmap/link_urls.rs` of `product_vectors`), and `web/test/products/roadmap/domain/rules.test.js` proves
 `SAFE_URL`, the web domain's rule the room and Roadmap Coach read, shows exactly those.
 
 ## `roadmap/quests/`

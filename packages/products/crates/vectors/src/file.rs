@@ -1,0 +1,117 @@
+use crate::errors::CaseError;
+use crate::gym::training_reads;
+use crate::roadmap::{addresses, link_urls, reads, slugs};
+use crate::verdict::Verdict;
+
+// A file of shared cases some of which a product answers, held as it stands in the contract.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VectorFile {
+    GymTrainingReads,
+    RoadmapAccount,
+    RoadmapDiagnostics,
+    RoadmapGraph,
+    RoadmapGuides,
+    RoadmapLegend,
+    RoadmapPointers,
+    RoadmapProgress,
+    RoadmapSearch,
+    RoadmapSlugs,
+    RoadmapAddresses,
+    RoadmapLinkUrls,
+}
+
+impl VectorFile {
+    pub fn all() -> [VectorFile; 12] {
+        [
+            VectorFile::GymTrainingReads,
+            VectorFile::RoadmapAccount,
+            VectorFile::RoadmapDiagnostics,
+            VectorFile::RoadmapGraph,
+            VectorFile::RoadmapGuides,
+            VectorFile::RoadmapLegend,
+            VectorFile::RoadmapPointers,
+            VectorFile::RoadmapProgress,
+            VectorFile::RoadmapSearch,
+            VectorFile::RoadmapSlugs,
+            VectorFile::RoadmapAddresses,
+            VectorFile::RoadmapLinkUrls,
+        ]
+    }
+
+    // Its place under packages/api-contract.
+    pub fn path(self) -> &'static str {
+        match self {
+            VectorFile::GymTrainingReads => "gym/domain/training-reads.json",
+            VectorFile::RoadmapAccount => "roadmap/domain/account.json",
+            VectorFile::RoadmapDiagnostics => "roadmap/domain/diagnostics.json",
+            VectorFile::RoadmapGraph => "roadmap/domain/graph.json",
+            VectorFile::RoadmapGuides => "roadmap/domain/guides.json",
+            VectorFile::RoadmapLegend => "roadmap/domain/legend.json",
+            VectorFile::RoadmapPointers => "roadmap/domain/pointers.json",
+            VectorFile::RoadmapProgress => "roadmap/domain/progress.json",
+            VectorFile::RoadmapSearch => "roadmap/domain/search.json",
+            VectorFile::RoadmapSlugs => "sync/corpus/derive/slug.json",
+            VectorFile::RoadmapAddresses => "roadmap-addresses.json",
+            VectorFile::RoadmapLinkUrls => "roadmap-link-urls.json",
+        }
+    }
+
+    pub fn text(self) -> &'static str {
+        match self {
+            VectorFile::GymTrainingReads => {
+                include_str!("../../../../api-contract/gym/domain/training-reads.json")
+            }
+            VectorFile::RoadmapAccount => {
+                include_str!("../../../../api-contract/roadmap/domain/account.json")
+            }
+            VectorFile::RoadmapDiagnostics => {
+                include_str!("../../../../api-contract/roadmap/domain/diagnostics.json")
+            }
+            VectorFile::RoadmapGraph => {
+                include_str!("../../../../api-contract/roadmap/domain/graph.json")
+            }
+            VectorFile::RoadmapGuides => {
+                include_str!("../../../../api-contract/roadmap/domain/guides.json")
+            }
+            VectorFile::RoadmapLegend => {
+                include_str!("../../../../api-contract/roadmap/domain/legend.json")
+            }
+            VectorFile::RoadmapPointers => {
+                include_str!("../../../../api-contract/roadmap/domain/pointers.json")
+            }
+            VectorFile::RoadmapProgress => {
+                include_str!("../../../../api-contract/roadmap/domain/progress.json")
+            }
+            VectorFile::RoadmapSearch => {
+                include_str!("../../../../api-contract/roadmap/domain/search.json")
+            }
+            VectorFile::RoadmapSlugs => {
+                include_str!("../../../../api-contract/sync/corpus/derive/slug.json")
+            }
+            VectorFile::RoadmapAddresses => {
+                include_str!("../../../../api-contract/roadmap-addresses.json")
+            }
+            VectorFile::RoadmapLinkUrls => {
+                include_str!("../../../../api-contract/roadmap-link-urls.json")
+            }
+        }
+    }
+
+    // Every claimed case put to its product.
+    pub fn answer_cases(self) -> Result<Verdict, CaseError> {
+        match self {
+            VectorFile::GymTrainingReads => training_reads::answer_cases(self.text()),
+            VectorFile::RoadmapAccount
+            | VectorFile::RoadmapDiagnostics
+            | VectorFile::RoadmapGraph
+            | VectorFile::RoadmapGuides
+            | VectorFile::RoadmapLegend
+            | VectorFile::RoadmapPointers
+            | VectorFile::RoadmapProgress
+            | VectorFile::RoadmapSearch => reads::answer_cases(self.text()),
+            VectorFile::RoadmapSlugs => slugs::answer_cases(self.text()),
+            VectorFile::RoadmapAddresses => addresses::answer_cases(self.text()),
+            VectorFile::RoadmapLinkUrls => link_urls::answer_cases(self.text()),
+        }
+    }
+}

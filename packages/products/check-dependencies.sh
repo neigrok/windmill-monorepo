@@ -3,14 +3,20 @@
 set -euo pipefail
 
 # The products' crates, one per line. None depends on another.
-CRATES='product_roadmap
+PRODUCTS='product_roadmap
 product_gym
 product_journal'
 
+# The one crate here that is no product: it puts the contract's shared cases to the products, so it alone may depend on
+# any of them, and nothing here may depend on it.
+VECTORS='product_vectors'
+
 # The crates from outside each may depend on outside its tests, one `crate -> dependency` per line. Each addition is a
-# reviewed decision: every one is built into the services and into the phone's app alike.
+# reviewed decision: a product's are built into the services and into the phone's app alike.
 ALLOWED_EDGES='product_roadmap -> sha2
-product_gym -> unicode-normalization'
+product_gym -> unicode-normalization
+product_vectors -> serde
+product_vectors -> serde_json'
 
 # What reads a clock, a zone, a file, a socket or the environment, or starts a thread or a process: a product's rules are
 # given what they need as a value.
@@ -24,19 +30,20 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 metadata="$(cargo metadata --format-version 1 --no-deps)"
 
 workspace_crates="$(jq -r '.packages[].name' <<<"$metadata" | sort)"
-if [[ "$workspace_crates" != "$(sort <<<"$CRATES")" ]]; then
-  echo "check-dependencies.sh: the workspace's crates are not those CRATES names, one a product: ${workspace_crates//$'\n'/, }" >&2
+if [[ "$workspace_crates" != "$(sort <<<"$PRODUCTS"$'\n'"$VECTORS")" ]]; then
+  echo "check-dependencies.sh: the workspace's crates are not PRODUCTS, one for each product, and $VECTORS: ${workspace_crates//$'\n'/, }" >&2
   exit 1
 fi
 
 # dev-dependencies build tests only, never a service or an app, so the first rule does not count them.
 edges="$(jq -r '
   [.packages[] | .name as $crate
-   | .dependencies[] | select(.kind != "dev")
+   | .dependencies[] | select(.kind != "dev" and .path == null)
    | "\($crate) -> \(.name)"]
   | unique[]' <<<"$metadata")"
 
-# A path leads to another crate of ours: a product, a service, the engine or a phone. No product knows one, in tests either.
+# A path leads to another crate of ours: a product, a service, the engine or a phone. No product knows one, in tests
+# either: a product that tested itself through the vectors' crate would stand there twice, as two types that differ.
 paths="$(jq -r '
   [.packages[] | .name as $crate
    | .dependencies[] | select(.path != null)
@@ -55,7 +62,10 @@ done <<<"$edges"
 
 while IFS= read -r edge; do
   [[ -n "$edge" ]] || continue
-  echo "check-dependencies.sh: $edge is another crate of this repository, and a product depends on none, its tests included" >&2
+  if [[ "${edge%% -> *}" == "$VECTORS" ]] && grep -qxF "${edge##* -> }" <<<"$PRODUCTS"; then
+    continue
+  fi
+  echo "check-dependencies.sh: $edge is another crate of this repository: $VECTORS may depend on a product, and a product on none, its tests included" >&2
   broken=1
 done <<<"$paths"
 

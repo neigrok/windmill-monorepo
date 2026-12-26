@@ -7,6 +7,7 @@ set -euo pipefail
 SHARED_CRATES='product_roadmap
 product_gym
 product_journal
+product_vectors
 service_mcp
 service_process
 service_shell
@@ -79,10 +80,11 @@ if ! jq -e 'any(.packages[]; .name == "echoes")' <<<"$metadata" >/dev/null; then
 fi
 
 # dev-dependencies build tests only, never the service, so neither rule counts them.
+# The products' shared cases are the exception: no service takes them, in its tests either.
 governed_edges="$(jq -r --arg shared "$SHARED_CRATES" '
   ([.packages[].name] + ($shared | split("\n"))) as $governed
   | [.packages[] | .name as $crate
-     | .dependencies[] | select(.kind != "dev" and (.name | IN($governed[])))
+     | .dependencies[] | select((.kind != "dev" or .name == "product_vectors") and (.name | IN($governed[])))
      | "\($crate) -> \(.name)"]
   | unique[]' <<<"$metadata")"
 

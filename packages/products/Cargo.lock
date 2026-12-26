@@ -135,7 +135,6 @@ dependencies = [
 name = "product_gym"
 version = "0.0.0"
 dependencies = [
- "serde_json",
  "unicode-normalization",
 ]
 
@@ -148,8 +147,17 @@ name = "product_roadmap"
 version = "0.0.0"
 dependencies = [
  "proptest",
- "serde_json",
  "sha2",
+]
+
+[[package]]
+name = "product_vectors"
+version = "0.0.0"
+dependencies = [
+ "product_gym",
+ "product_roadmap",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -221,6 +229,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9"
 dependencies = [
  "serde_core",
+ "serde_derive",
 ]
 
 [[package]]

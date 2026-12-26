@@ -1,0 +1,30 @@
+[workspace]
+members = ["crates/*"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.99.1"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+indexing_slicing = "warn"
+wildcard_enum_match_arm = "warn"
+match_wildcard_for_single_variants = "warn"
+self_named_module_files = "warn"
+redundant_else = "warn"
+manual_let_else = "warn"
+redundant_test_prefix = "warn"
+
+# A panic unwinds, so a call that fails answers. The lines are for reading a crash: the app's build keeps them beside it.
+[profile.release]
+panic = "unwind"
+lto = "fat"
+codegen-units = 1
+debug = "line-tables-only"

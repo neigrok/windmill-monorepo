@@ -1,10 +1,10 @@
 name: Products CI
 
 # Each product's rules (packages/products), which its service and the phone's app are built from alike: that they stand
-# alone and apart, formatting, Clippy with warnings denied and the tests. They claim the server's share of the read
-# vectors in packages/api-contract/roadmap/domain and packages/api-contract/gym/domain, hold gym's Coach to its shared
-# shape and a new roadmap to the contract's kinds, and answer the slug vectors, the roadmap's addresses and its link
-# urls. Backend CI publishes the services' images once this passes too.
+# alone and apart, formatting, Clippy with warnings denied and the tests. Their crate of vectors claims the server's share
+# of the read vectors in packages/api-contract/roadmap/domain and packages/api-contract/gym/domain, holds gym's Coach to
+# its shared shape and a new roadmap to the contract's kinds, and answers the slug vectors, the roadmap's addresses and
+# its link urls. Backend CI publishes the services' images once this passes too.
 
 on:
   push:

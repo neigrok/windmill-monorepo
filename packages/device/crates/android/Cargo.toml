@@ -1,0 +1,27 @@
+[package]
+name = "device_android"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+# Writes the Kotlin of the built library, pinned with it since both sides of one version alone understand each other.
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["bindgen"]
+
+[features]
+bindgen = ["uniffi/cargo-metadata", "uniffi/cli"]
+# What ARCHITECTURE.md calls the probe: off, so that no library we ship holds it.
+probe = ["dep:product_vectors"]
+
+[dependencies]
+device_app = { path = "../app" }
+product_vectors = { path = "../../../products/crates/vectors", optional = true }
+uniffi = { version = "=0.33.0", default-features = false, features = ["macro-scaffolding"] }
+
+[lints]
+workspace = true
