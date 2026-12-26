@@ -4,6 +4,7 @@ pub mod device;
 pub mod device_rows;
 pub mod head;
 pub mod last_place;
+pub mod notices;
 pub mod record_id;
 pub mod records;
 pub mod referring;

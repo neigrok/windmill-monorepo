@@ -13,6 +13,7 @@ mod downgrades;
 mod engine_start;
 mod key_bytes;
 mod keys;
+mod notices;
 mod pending;
 mod readers;
 mod registries;

@@ -85,7 +85,9 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     scope, and one that names its record by origin from a product's holder to a tree's or an overlay's type is
     refused at loading, a key part, a `ref` field and a `ref<t>` argument as a `refPaths` leaf: such a reference
     would name no scope) and `values` (ids, field
-    values and arguments against the declarations).
+    values and arguments against the declarations; and the product of a scope, two ways: `scope_product`, of a
+    scope the registry holds, which a gesture writes in, and `owning_product`, of a scope by its name alone,
+    which reads what outlives its scope, a stored notice).
   - `seq`: `Seq`, a scope's sequence number, a row's seq and a text's rev, a safe integer from 0,
     `Serial`, a serial field's value, a safe integer from 1, and `IntentNumber`, a replica's `n`.
     `clock` holds `EpochMs`, a row's `rc` and `ru`.
@@ -701,6 +703,10 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     forked, every sent entry; names what it lacks of its host's minting, each kind once for each id; and writes
     the store's record first, nobody's replica at a first launch, every hold released, and of a store that forked
     each replica under a new id with what it had sent ready again. It answers the first instance.
+    `dismiss` holds `Dismiss`, the ids of notices, each once: it reads the replicas' metas and then every notice it
+    names by its key, puts each one the active replica holds as dismissed, one dismissed already and one that
+    does not decode not at all, and answers for each whether the replica holds it (engine.md D-17). It reads no
+    binding and tells no event.
   - `queries`: one file for each query, as `decisions` has one for each request, which holds the query's own
     type, its arguments' reader and its answer over a `SliceReader`: `device` (`DeviceQuery`, every table asked at
     once), `view` (`ViewQuery`, a scope and drawn or stored) and `subscriptions` (`SubscriptionsQuery`, the
@@ -715,7 +721,10 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     parent, the holders of another reference from the type's rows), `room` (`RoomQuery`, a capped type's count
     in what is stored beside its cap, answered as a `Room`, which stands in the query's file with its
     canonical form, as each answer that is a value of its own does) and `lastPlace` (`LastPlaceQuery`, the last member of a list in what is
-    stored). `view` takes one `type` in place of names. `arguments` holds what several queries are asked of,
+    stored). `view` takes one `type` in place of names. `notices` (`NoticesQuery`, a product) is a step of the
+    corpus and a product's read alike (engine.md §7.6): every body the active replica keeps as a notice, by its
+    key, each through `Notice::decoded`. Its answer is a `Notices`, which holds the rule of what a product is
+    told: those shown, in the order of their positions, and how many do not decode. `arguments` holds what several queries are asked of,
     each read once for all of them: `ScopeType`, a type with the scope a call names it in, `ScopeNames`, a
     scope with the names of records there, which `records` and `spent` take, and `ScopePart`, what a view is
     asked of: a scope whole, a `ScopeType` or a `ScopeNames`. A reader is held to the registry where it is
@@ -859,7 +868,9 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     scope D-10 gives it, and the holder as a `RecordMap` renames it, ids of global types first and then the ids one
     scope owns; `RecordName` stands here too), `notice` (the law's form beside the position its store keeps for it; a
     form its type does not read hides only itself, engine.md §7.6, so it is a notice still, kept as it came; its
-    id is its form's, which its key is held to) and
+    id is its form's, which its key is held to; a scope of no product the registry declares is such a form;
+    `Notice::decoded` is what a read or a dismissal meets under a key, none where it is hidden or its bytes do
+    not parse, and `is_shown_to` and `dismissed` are a product's read of it and its dismissal) and
     `device_row` (a product's row under its key, with its kind: the name the registry declares its key's pattern
     under, which its search key is made of, `SearchKey::kind`, so the rows of one kind are one range,
     `KeySet::device_rows`; a row under a key no pattern takes carries none). An entry's local id is its intent's gesture id and an index (engine.md §2.5): one that names
@@ -874,7 +885,9 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     wire or the engine API carries strictly. Each is found by every gesture id it took, and an act by each record
     a preimage of it read, in that record's scope.
     `unread` holds `Unread`: a body its type does not read with the fault that says why, never guessed at,
-    repaired or deleted alone (engine.md §2.5), which a put writes again as the bytes it was stored as.
+    repaired or deleted alone (engine.md §2.5), which a put writes again as the bytes it was stored as. It is
+    kept as canonical text, but a notice, which is kept whatever its bytes are: one whose bytes do not parse
+    hides itself alone, so it ends no reading and has no place in the canonical device.
     `replica_tables` holds `ReplicaTables`, one replica's records with its unread bodies in one list beside them,
     and `device` holds `Device`, a whole local database in the corpus's canonical form: it is read from that form,
     seeds a store through the batch of a `seedDevice` and is read back from its records, each through

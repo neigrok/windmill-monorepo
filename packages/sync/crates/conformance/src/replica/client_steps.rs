@@ -8,6 +8,7 @@ use sync_core::number::Number;
 use sync_core::stamp::Actor;
 use sync_replica::clock::ClockReading;
 use sync_replica::decisions::commit::{Commit, CommitLimits};
+use sync_replica::decisions::dismiss::Dismiss;
 use sync_replica::decisions::lifecycle::engine_start::EngineStart;
 use sync_replica::decisions::seed_device::SeedDevice;
 use sync_replica::decisions::subscribe::Subscribe;
@@ -20,6 +21,7 @@ use sync_replica::queries::device::DeviceQuery;
 use sync_replica::queries::device_rows::DeviceRowsQuery;
 use sync_replica::queries::head::HeadQuery;
 use sync_replica::queries::last_place::LastPlaceQuery;
+use sync_replica::queries::notices::NoticesQuery;
 use sync_replica::queries::record_id::RecordIdQuery;
 use sync_replica::queries::records::RecordsQuery;
 use sync_replica::queries::referring::ReferringQuery;
@@ -185,6 +187,21 @@ impl StepCall {
             .str("field", field);
 
         Self::new(LastPlaceQuery::NAME, args.object())
+    }
+
+    // The query of the corpus's `notices` step: the notices of the active replica a product is shown, with how many that replica holds that do not decode.
+    pub fn notices(product: &str) -> Self {
+        let args = ObjectBuilder::new().str("product", product);
+
+        Self::new(NoticesQuery::NAME, args.object())
+    }
+
+    // The request by which a product dismisses notices, by their ids. It answers for each whether the active replica holds it; the corpus's `dismiss` step names one.
+    pub fn dismiss(notices: &[&str]) -> Self {
+        let notices = notices.iter().map(|id| Json::String((*id).into()));
+        let args = ObjectBuilder::new().json("notices", Json::Array(notices.collect()));
+
+        Self::new(Dismiss::NAME, args.object())
     }
 
     // The request by which a product opens a scope in the host's first tab: one more holder of it. It answers as the corpus's step does, `gone` of a scope known gone and otherwise nothing.
@@ -387,7 +404,7 @@ impl Stepped {
     }
 }
 
-// The client-step runner, as far as it is built: it gives each vector a host of its own, seeds its device, and runs the steps that commit a gesture, open a scope and start the engine.
+// The client-step runner, as far as it is built: it gives each vector a host of its own, seeds its device, and runs the steps that commit a gesture, open a scope, start the engine, read a product's notices and dismiss one.
 pub struct StepRunner<'h> {
     hosts: &'h dyn StepHosts,
 }
@@ -532,7 +549,36 @@ impl<'h> StepRunner<'h> {
         // The host's first tab: the one the corpus's engine starts with, until a step starts another.
         let mut first_tab = starting_actor();
 
-        // The corpus's gesture ids are `g1`, `g2` and so on, one for each commit that takes one. No vector the runner runs yet starts from a device that carries such an id, so none is passed over.
+        // The corpus's gesture ids are `g1`, `g2` and so on, one for each commit that takes one, but an id the device carries: a gesture id names one gesture of the device. What a device carries is read off it as the reference's runner reads its own: an entry's gesture, a notice's by its id, and an Undo record's.
+        let carried_gestures = |device: &Json| -> BTreeSet<String> {
+            let mut carried = BTreeSet::new();
+            for replica in device.get("replicas").and_then(Json::as_array).unwrap_or_default() {
+                let records = |part: &str| {
+                    replica.get(part).and_then(Json::as_array).unwrap_or_default().iter()
+                };
+                let named = |record: &Json, member: &str| {
+                    record.get(member).and_then(Json::as_str).map(str::to_owned)
+                };
+
+                carried.extend(records("outbox").filter_map(|entry| named(entry, "gestureId")));
+                carried.extend(records("notices").filter_map(|notice| {
+                    let local_id =
+                        notice.get("id").and_then(Json::as_str)?.strip_prefix("notice:")?;
+                    local_id.rsplit_once('/').map(|(gesture, _)| gesture.to_owned())
+                }));
+                carried.extend(records("journal").filter_map(|act| named(act, "actId")));
+                carried
+                    .extend(records("inverses").filter_map(|request| named(request, "requestId")));
+                carried.extend(
+                    records("inverses").filter_map(|request| named(request, "inverseActId")),
+                );
+                carried.extend(
+                    records("cancellations").filter_map(|receipt| named(receipt, "inverseActId")),
+                );
+            }
+
+            carried
+        };
         let mut gestures = 0;
         let mut returns = Vec::new();
         let mut thrown = Vec::new();
@@ -619,12 +665,31 @@ impl<'h> StepRunner<'h> {
                     }
                     parsed(started)?
                 }
+                Some("notices") => {
+                    let Some(product) = step.get("product").and_then(Json::as_str) else {
+                        return Err(file.malformed(vector, "a notices step names no product"));
+                    };
+
+                    parsed(host.query(&StepCall::notices(product)).map_err(failed)?)?
+                }
+                Some("dismiss") => {
+                    let Some(notice) = step.get("id").and_then(Json::as_str) else {
+                        return Err(file.malformed(vector, "a dismiss names no notice"));
+                    };
+
+                    // The step names one notice and answers for it alone; the request answers for each it is given.
+                    let dismiss = StepCall::dismiss(&[notice]);
+                    let held = parsed(host.request(&dismiss).map_err(failed)?)?;
+                    let held = held.as_array().and_then(|held| held.first());
+                    held.cloned().unwrap_or(Json::Null)
+                }
                 Some("commit") => {
                     let binding = parsed(host.query(&StepCall::binding()).map_err(failed)?)?;
 
                     // A product's function that decides no gesture passed the gate and read its views, and nothing more.
                     let commits = step.get("changes").is_some_and(|changes| *changes != Json::Null);
                     let mut minted = Vec::new();
+                    let mut passed = gestures;
                     let mut drawn: Vec<u8> = Vec::new();
                     let ended = loop {
                         let ended = match commits {
@@ -648,7 +713,7 @@ impl<'h> StepRunner<'h> {
                             }
                         }
 
-                        // And for a gesture id once it is to write: the next of the vector's, and the same call again.
+                        // And for a gesture id once it is to write: the next of the vector's that the device does not carry as its store holds it now, and the same call again.
                         let lacked = matches!(
                             &ended,
                             Err(HostError::LacksIds { kinds, .. }) if *kinds == [IdKind::Gesture.name()]
@@ -657,12 +722,19 @@ impl<'h> StepRunner<'h> {
                             break ended;
                         }
 
-                        minted.push(GestureId::new(&format!("g{}", gestures + 1)));
+                        let held = parsed(host.query(&StepCall::device()).map_err(failed)?)?;
+                        let carried = carried_gestures(&held);
+                        passed += 1;
+                        while carried.contains(&format!("g{passed}")) {
+                            passed += 1;
+                        }
+                        minted.push(GestureId::new(&format!("g{passed}")));
                     };
 
                     match ended {
+                        // The ids the commit passed are spent, the one it took among them.
                         Ok(answer) => {
-                            gestures += minted.len();
+                            gestures = passed;
                             parsed(answer)?
                         }
                         // A throw of the corpus is a request the replica refuses or a call it cannot read; it takes no gesture id.

@@ -419,6 +419,15 @@ yes or no. They run in the host, inside the writer's transaction, before the one
   them at once. Each names what it lacks in a view's three rounds at most: the replicas, then all that the
   active handle keys, then what the cursor's row set and the entries met name. Names by the thousand are asked
   as two are, their rows as one selection of keys, so 5,000 names cost work that grows in a line.
+- **A product's notices stand** (step 5's N). `notices` takes a product and answers what engine.md §7.6 says
+  it is told: every notice of the active replica whose scope is one of the product's, whole, in the order they
+  were written, but a dismissed one; and `unread`, how many notices that replica holds that do not decode,
+  whatever product they were of. It reads every body the replica keeps as a notice and no scope's rows, so a
+  notice outlives its scope: its product is read off its scope's name alone, which for a tree is the product of
+  the type that governs trees, whether or not the store holds the tree. A notice decodes when each part is of
+  its wire type and its scope is of a product the registry declares; one that does not, bytes that do not parse
+  among them, hides itself alone. A product the registry does not declare is a fault of the call. It is two
+  rounds: the replicas, then the active one's notices.
 - **The gate is the head.** Before the function runs the host asks `head` under the binding the write was
   planned under, at the write's one moment. It answers the replica's id, the binding, the instance's actor and
   the commit's `now`, or refuses as the write itself would (engine.md §7.1 step 1, §7.12): `not-writable` in a
@@ -473,7 +482,13 @@ hold, the sender's next entry and `pushRetryAt`, made when a `changed` arrives. 
 `prepare`, which only brings a wake forward: a stale answer wakes a tab early, and no tab takes the writer
 because another one wrote. A chunk takes the rows its request names, and the host sizes it from how long its
 last chunk held the writer: engine.md §2.5 leaves the count to the implementation.
-`dismiss` takes one notice or several.
+`dismiss` takes one notice or several, each once (as built, step 5's N), and answers for each, in the order it
+names them, whether the active replica holds it (engine.md D-17): true for one it holds, dismissed already or
+not, and false for one it does not hold or that does not decode, which is no failure. It writes the notices it
+newly dismisses and nothing else, in one transaction, and reads no binding: another replica's notice is one the
+active replica does not hold. A notice named twice is a fault of the call. The corpus's step names one, which
+is a list of one. That content folding into a dismissed notice shows it again is the fold's, with step 6's
+sender.
 
 **Holding a scope open** (as built, step 3c). `subscribe` takes a tree or an overlay. Its argument is a type that
 holds nothing else, `OpenScope`, made from a scope in one place, so no decision meets a product's scope or a
@@ -993,7 +1008,10 @@ names its row set as a boot's staging.
 
 - **A notice is the exception the law makes** (engine.md §7.6). Its body is the law's form beside the position
   its store keeps for it, and a form its type does not read is a notice still: hidden and kept as it came,
-  one of those the `notices` read counts as `unread`.
+  one of those the `notices` read counts as `unread`. So is one whose bytes do not parse, which no build wrote:
+  it is kept under its key, counted, and left out of the canonical device, which has no form for it. Every
+  other table's body is kept only as canonical text. A notice under a key its table does not write is no
+  notice, and ends every reading of its store.
 - **An Undo record is read as engine.md §7.8 has it.** A member a newer build adds at a level that paragraph
   names is passed over and goes when the record is next put. One inside a shape the wire or the engine API
   carries (a target, a receipt, a recipe, a reference, a result) makes the record one its type does not read,
@@ -1575,7 +1593,7 @@ and it is a projection until step 9 of §12 builds the module.
 
 | What | Today's JS engine | The trial | Budget for the replica | Gate |
 |---|---|---|---|---|
-| Compressed size (brotli 11), stripped | 65.7 KB for the whole engine bundle | 117.7 KB for the core as the module ships it, and 2.6 KB of glue | **400 KB**. 325.4 KB measured with step 5's readers; 540 to 570 KB projected for the whole (below). | The built module's size, in CI. Passing 400 KB stops the work for the owner's decision (Q-1). |
+| Compressed size (brotli 11), stripped | 65.7 KB for the whole engine bundle | 117.7 KB for the core as the module ships it, and 2.6 KB of glue | **400 KB**. 328.3 KB measured with step 5's readers and notices; 540 to 570 KB projected for the whole (below). | The built module's size, in CI. Passing 400 KB stops the work for the owner's decision (Q-1). |
 | Raw size | 236 KB minified | 332 KB | Within the offline shell's precache budget, of which it will take about a quarter | `offlineShell.js`'s own check. |
 | Load: fetch from cache, compile, start, read the registries, first call | 4.3–5.1 ms to import the bundle; 5.7–5.9 ms at 4× CPU throttle | 5.0–7.7 ms; 16.3–17.5 ms at 4× | **40 ms at 4×**, and never before first paint: the module is fetched beside the store's opening | The Chromium script of Appendix T, in CI, on the built module. |
 | A gesture in the largest scope, from the call to `oncomplete`: a create among 10,000 nodes and 10,766 edges | 29 ms for the reference's commit alone, in memory; 124 ms at 4×; 60 ms in WebKit | 0.5 ms for six keys read and one written durably; 2.8 ms at 4× | **8 ms** median and **30 ms at 4×**; until the swap, never more than the JS engine's in the same run | A browser script on the built module with the product's own function, in Chromium and WebKit, in CI. |
@@ -1602,7 +1620,8 @@ and it is a projection until step 9 of §12 builds the module.
   by the same scripts, is 306.7 KB, so the start cost 7.1 KB for 742 lines outside tests: 10 KB for each
   1,000, on one small piece. Step 5's readers brought it to 325.4 KB, 11.7 KB for 1,392 lines: 6.0 for the 749
   that read by a name and by a key, 5.1 for the 522 that read a key's candidates, and 0.6 for what holds a
-  reader to its registry where it is made.
+  reader to its registry where it is made. Step 5's N, a product's notices and their dismissal, brought it to
+  328.3 KB: 2.9 KB for 299 lines.
 - **The projection.** By the plan about 14,700 lines are still to write, 6,700 of step 4 and 8,000 of steps 5
   to 7b. At the replica's rate so far the whole module is about 540 KB, and at the rate of step 4's three
   pieces about 570: past the budget at either. One small piece is thin ground for a rate: the second stood at
@@ -1742,7 +1761,7 @@ claimed and nothing is skipped in silence.
 | 4 | **Commit, holds and Undo.** With the client-step runner's table of steps. Its `commit` is the first request a product makes, so it settles what the door answers an argument that does not parse: until then that is `unreadable` (§7.2), and §8 names a malformed request among the refusals. | 202 of the 663 step vectors; `refs/traversal`, which replaces 3a's bound from both sides on the records a delta refers to; over the corpus, a change of an entry's state alone puts one of its two records and a change of its writing alone the other. | 3c |
 | 5 | **The lifecycle.** Engine start, told whether anybody is present (§3.7), which makes the first instance with its actor (§4), with the store's mark of the registry its keys were made for and the putting again of §6.1; sign-in, sign-out and its phases, the session, re-identify, epoch change, the fork guard. The device row's search key by its kind comes with this step's readers (§3.6), the first to read by it, and this step's questions, the first to carry device rows, read it after. The `notices` read is this step's, whose sign-in vectors are the first to run it, and `dismiss` comes with it. A fault older than the read is mended with it: `device` answers `corrupt` where a notice's bytes do not parse, in either replica, though such a notice hides itself alone (engine.md §7.6). The step is built in pieces (below). | 284. A store keyed for another registry, older or newer, answers today's lists and caps once the start is done, and a start cut short begins again. No question carries a device row of a kind its hook did not name. The replica's state takes its account into itself (`Bound(account)`, `Dormant(account)`), so a state that has an account and a record without one cannot be written apart. | 4 |
 | 5b | **One account change over several stores.** The order of engine.md §7.10 as one pure function in `sync_replica`: from where each store stands, and the order its host names, which is the browser's, the iPhone's or Android's, which store takes which request next. The law's vectors for it, which the reference generates (L-7). | A change cut short after each store goes on from where the stores stand, in each of the three orders. | 5 |
-| 6 | **The sender and recovery.** Numbering, results, the settling of what the cursor already covers, refusal, fold, the write map, restamp, the sender's part of the instance. The decision of an answer's last batch answers the scopes of the entries it acked, an opted command's the scope of each marker: once for an answer, never for an entry. It reads nothing of the socket (§4). | 473. | 5 |
+| 6 | **The sender and recovery.** Numbering, results, the settling of what the cursor already covers, refusal, fold, the write map, restamp, the sender's part of the instance. Content that folds into a dismissed notice shows it again (engine.md D-17): step 5's N dismisses, and the fold that clears the mark is owed here, with the vector of `refusal/fold` that pins it. The decision of an answer's last batch answers the scopes of the entries it acked, an opted command's the scope of each marker: once for an answer, never for an entry. It reads nothing of the socket (§4). | 473. | 5 |
 | 7 | **The puller and the live channel.** Pages, chunks, settling in slices, reset, frames, reconciling, doubts, the puller's part of the instance. `live`, whole, with the socket's two words for `prepare`, opened and closed (§4). `unsubscribe`, which lets one holder go, `reconcile`, and the pull a `subscribe` names; with them what a peer's `scopes(open)` and `bye` make a leader do (engine.md §7.8), which `prepare` then names in `next`. Whether the scopes a push's answer acked are pulled, once engine.md §7.5 has that trigger (after iPhone 1.0), and the pull a scope is owed after its `sub`: both need a host to send a `next`'s `send` before it runs its `run`, which this step states. The forgetting of a scope whose row, cursor or `KnownScope` does not decode (engine.md §2.5): until it stands, a read answers `corrupt` for one, `subscribe` and `subscriptions` for a `KnownScope` among them. A view may answer without an outbox entry that does not decode, which no search key finds: a start decodes what it loads and walks no whole outbox (step 5's S). Whether one should is decided again here, on a phone's figures. | All 663; `refusal/pull-faults`. | 6 |
 | 7b | **The readers.** What a product's function reads through `read` (§3.6): a record by type and id, the records of a type and a scope's `view`, each through the act so far, which is step 4's act with fewer gestures: its request and the gestures returned so far. The records that refer to one, a type's count under its cap, an anchor's place, a spent id, the device rows of a kind, a scope's queued commands and unsent gestures, its first pull, its checkpoint and its freshness; `recordId`. Those the first room reads stand since step 5's readers, without the act, which this step adds to all of them at once. A view a function reads carries each record's `seq`, `rc` and `ru` and whether a queued entry still changes it, which a product's reading of a whole scope asks. **Its gate: `commitAct` takes the ids given.** Step 4 builds the request without them, and one rule reads them: an act that drew an identity in a scope not yet born creates the governing record before that scope's first segment (engine.md §7.1). Step 9's gesture runs a product's function through these. | Over every act of the corpus, the `view` through its first k gestures is the view after the act of those k segments is committed; each reader's answer is what the scope's whole view holds; the rule of the ids given by hand, since the corpus gives an act as data. | 7 |
 | 8 | **The whole replica.** The transcripts' client runner, the products' client files, the differential (§9.4), the replay fuzz (§9.5), the canary (§9.8), the latencies. | All seven transcripts, `roadmap` and `journal` `client.json`, a ledger with nothing pending. The replica implements the engine for its role. | 7 |
@@ -1766,7 +1785,7 @@ step 4 has pieces of the same letters.
 |---|---|---|
 | S | Engine start (§3.7): the first replica, the fork guard and its re-identify, the fresh actor, the first instance with who is present, the mark written (§6.1). The replica's state takes its account into itself, and an instance's actor is a type the server's cannot be (§4). **Stands.** | `lineage/start`, 4 of its 6: one waits for step 5's I1 and one for step 6's sender. 100 of the 663 are claimed with it. |
 | The readers | The readers of step 7b that need nothing of steps 5 to 7, which is what the first room of `packages/device`'s kit reads (§3.6): `records`, `view` by `type`, `spent`, `recordId`, `deviceRows` with the device row's search key by its kind (§6.1), `referring`, `room` and `lastPlace`. None takes an act, since the first room writes through none. **Stands.** | None: no vector asks a reader. Each is held, over every device of the corpora, to the scope's whole views and to the raw device. |
-| N | `notices` and `dismiss`, and the mend of `device`. | `refusal/fold` 1, and one each that I1 and O1 then claim. |
+| N | `notices` and `dismiss` (§3.6, §6.1), and the mend of `device`: a notice whose bytes do not parse ends no reading (§6.1). **Stands.** | `refusal/fold`, 1 of its 30: its three more that dismiss wait for step 6's sender. One of `lineage/signin` and one of `lineage/signout` read notices too, which I1 and O1 claim. 101 of the 663 are claimed with it. |
 | I1 | Sign-in: what is due, pins, Add and Discard, the bind, the join, lineage, `pendingSignIn`, the anon replica emptied. | `lineage/signin` 13, `lineage/start` 1, `lineage/binding` 1. |
 | O1 | Sign-out in one step, and `discardUnsent`. | `lineage/signout` 12, `lineage/binding` 2, `commit/throws` 1. |
 | K | A store keyed for another registry: the start compares the mark and puts again (§6.1). | None: properties of its own. |

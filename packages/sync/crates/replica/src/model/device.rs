@@ -84,7 +84,7 @@ impl Device {
         Ok(decoded)
     }
 
-    // A device from the bodies a store holds, and from nothing else: one its type does not read is kept as stored, where it is canonical text.
+    // A device from the bodies a store holds, and from nothing else: one its type does not read is kept as stored, where it is canonical text, and a notice whatever its bytes are.
     pub fn read(bodies: &[Body], registry: &Registry) -> Result<Self, BodyError> {
         let mut meta = Some(DeviceMeta::default());
         let mut unread = Vec::new();
@@ -155,10 +155,10 @@ impl Device {
             device.str("active", active.as_str());
         }
 
-        match (&self.meta, self.unread.first()) {
+        match (&self.meta, self.unread.first().and_then(Unread::text)) {
             (Some(meta), _) if !meta.is_empty() => device.canonical("meta", &meta.canonical()),
             (Some(_), _) | (None, None) => {}
-            (None, Some(kept)) => device.canonical("meta", kept.text()),
+            (None, Some(kept)) => device.canonical("meta", &kept),
         }
 
         // By the id each replica now has, and by its handle where no meta of it reads.
