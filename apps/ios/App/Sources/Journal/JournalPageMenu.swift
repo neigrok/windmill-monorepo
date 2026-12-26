@@ -84,7 +84,7 @@ struct JournalDateStamp: View {
     Text(Self.text(day)).font(JournalType.date).tracking(JournalType.dateTracking).foregroundStyle(JournalPalette.inkDim)
   }
 
-  static func text(_ day: LocalDay) -> String {
+  nonisolated static func text(_ day: LocalDay) -> String {
     let noon = noon(day)
     let style = Date.FormatStyle.app(in: .gmt)
     let weekday = noon.formatted(style.weekday(.abbreviated)), number = noon.formatted(style.day()), month = noon.formatted(style.month(.abbreviated))
@@ -93,7 +93,7 @@ struct JournalDateStamp: View {
       .uppercased(with: .app)
   }
 
-  static func noon(_ day: LocalDay) -> Date {
+  nonisolated static func noon(_ day: LocalDay) -> Date {
     Calendar(identifier: .gregorian).date(from: DateComponents(timeZone: .gmt, year: day.year, month: day.month, day: day.day, hour: 12))!
   }
 }

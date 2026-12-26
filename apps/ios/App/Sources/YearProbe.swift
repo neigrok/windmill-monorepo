@@ -163,6 +163,8 @@ import UIKit
 // Every frame of the canvas while it moves: where it stands, where the page being read stands on the screen, and the widest stretch of the
 // screen that stands without words. As `-year-film` asks, an older page comes in while a finger holds the canvas or it glides.
 @MainActor final class CanvasFilm: NSObject {
+  // Set where an older page comes in by itself, for the next frame to tell.
+  var came = false, stood = 0.0
   struct Frame { var at = 0.0, offset = 0.0, page = "", y = 0.0, gap = 0.0, held = false, glides = false, came = false }
 
   var model: AppModel?, frames: [Frame] = [], still = 0, walk = 0, since = 0.0, due: [Double] = []
@@ -224,8 +226,10 @@ import UIKit
     var frame = Frame(at: YearProbe.now(), offset: Double(scroll.contentOffset.y), page: words.first?.0 ?? "none", y: Double(top), gap: Double(gap),
                       held: scroll.isTracking, glides: scroll.isDecelerating)
     if frame.held != (frames.last?.held ?? false) || frame.glides != (frames.last?.glides ?? false) { since = frame.at; due = asked == "held" ? [800, 1_900] : [350] }
-    if (asked == "held" && frame.held) || (asked == "glides" && frame.glides), let next = due.first, frame.at - since > next { due.removeFirst(); older(); frame.came = true }
-    let rests = frames.last.map { $0.offset == frame.offset } ?? true
+    if (asked == "held" && frame.held) || (asked == "glides" && frame.glides), let next = due.first, frame.at - since > next { due.removeFirst(); older() }
+    if came { frame.came = true; came = false }
+    let rests = frame.offset == stood
+    stood = frame.offset
     still = rests && !frame.held ? still + 1 : 0
     if still < 60 { frames.append(frame) } else if still == 60 { tell() }
   }
@@ -233,7 +237,7 @@ import UIKit
   func older() {
     guard let model, let first = model.journal.earlierPages.first?.day else { return }
     let page = SavePage(day: first.adding(days: -1), document: PageDocument(body: String(repeating: "An older page came in. ", count: 40)), typedOver: PageDocument())
-    _ = try? model.journal.runner.run(page); model.journal.refresh()
+    _ = try? model.journal.runner.run(page); model.journal.refresh(); came = true
   }
 
   func tell() {
@@ -251,7 +255,11 @@ import UIKit
     }
     let widest = frames.map(\.gap).max() ?? 0, bare = frames.filter { $0.gap > 90 }.count
     YearProbe.say("WALK \(walk) frames \(frames.count) from \(Int(frames[0].offset)) to \(Int(frames.last!.offset)) longest \(Int(longest)) widest \(Int(widest)) bare \(bare) shifts \(shifts) unasked \(jumps)")
+    let holes = zip(frames, frames.dropFirst()).filter { $1.gap > 90 }.map { "\(Int($1.at)) after \(Int($1.at - $0.at)) ms, rolled \(Int($1.offset - $0.offset)), \(Int($1.gap)) above \($1.page.suffix(5))" }
+    if !holes.isEmpty { YearProbe.say("HOLES \(walk): \(holes.prefix(12).joined(separator: "; "))") }
     for (index, frame) in frames.enumerated() where frame.came {
+      let after = zip(frames, frames.dropFirst()).dropFirst(max(0, index - 1)).prefix(8).map { $1.at - $0.at }
+      YearProbe.say("ARRIVAL \(walk) \(frame.held ? "held" : frame.glides ? "glides" : "rests") longest \(Int(after.max() ?? 0)) of \(after.map { "\(Int($0))" }.joined(separator: " "))")
       let around = frames[max(0, index - 4)...min(frames.count - 1, index + 8)]
       YearProbe.say("CAME \(walk) \(frame.held ? "held" : "glides") at frame \(index): " + around.map { "\($0.page.suffix(5)) \(($0.y * 10).rounded() / 10)" }.joined(separator: ", "))
     }

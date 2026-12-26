@@ -16,11 +16,14 @@ struct EarlierPages: View {
   @Binding var laidOut: JournalEchoDestination?
   @Binding var echoDetent: PresentationDetent
   let echoFocus: AccessibilityFocusState<String?>.Binding
+  @Environment(\.dynamicTypeSize) private var typeSize
+  @ScaledMetric(relativeTo: .body) private var bodySize = JournalType.bodySize
+  @ScaledMetric(relativeTo: .caption) private var echoCapsule = PageRoom.echoCapsule
 
   var body: some View {
     if !model.earlierPages.isEmpty {
       if YearProbe.value("before") == nil {
-        PageStack(days: model.earlierPages.map(\.day), spacing: JournalScreen.pageSpacing, places: canvas.places) { pages }
+        PageStack(rooms: model.earlierPages.map(room), places: canvas.places) { pages }
       } else if #available(iOS 27, *) {
         LazyVStack(alignment: .leading, spacing: JournalScreen.pageSpacing) { pages }.scrollTargetLayout()
       } else {
@@ -36,12 +39,17 @@ struct EarlierPages: View {
             .id(JournalScreen.place(of: page.day.text))
         }
   }
+
+  func room(of page: JournalRoom.Day) -> PageRoom {
+    PageRoom(day: page.day, words: page.document.body, echoes: echoesVisible ? model.echoes.pages[page.day.text]?.matches.count : nil,
+             bodySize: bodySize, echoCapsule: echoCapsule, typeSize: typeSize)
+  }
 }
 
 // An earlier page as the canvas draws it, read-only: its date, which holds the page's menu, its echo count, and its words.
 // It holds values and takes no closure, so a word typed on today's page draws no earlier page again. A tap on it writes
-// nothing and lets go of words selected on another page. Away from the screen only its place is left, empty and as tall as the
-// page, which VoiceOver reads all the same. The page with words selected and the one an echo leads to stay mounted wherever they are.
+// nothing and lets go of words selected on another page. Away from the screen only its place is left, empty, which VoiceOver reads
+// all the same. The page with words selected and the one an echo leads to stay mounted wherever they are.
 struct EarlierPage: View {
   let model: JournalModel
   let page: JournalRoom.Day
@@ -64,41 +72,32 @@ struct EarlierPage: View {
   }
 
   var place: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      JournalDateRow(model: model, day: page.day, echoesVisible: false, echoDetent: $echoDetent) {
-        Text(verbatim: " ").font(JournalType.date).frame(minHeight: RoomSpace.minimumTarget).padding(.vertical, -11)
-      }
-      WordsPlace(text: page.document.body, fontSize: bodySize) {}
-    }.padding(.horizontal, 24)
-      .accessibilityElement().accessibilityAddTraits(.isStaticText).accessibilityIdentifier("journal-body-\(page.day.text)")
+    Color.clear.accessibilityElement().accessibilityAddTraits(.isStaticText).accessibilityIdentifier("journal-body-\(page.day.text)")
       .accessibilityLabel(JournalBodyText.spokenName(day: page.day.text)).accessibilityValue(page.document.body)
   }
 
   // The date's row with all it holds, and no words: what the rows cost by themselves.
   var rowAlone: some View {
-    VStack(alignment: .leading, spacing: 10) {
       JournalDateRow(model: model, day: page.day, echoesVisible: echoesVisible, echoDetent: $echoDetent) {
         JournalDateStamp(day: page.day).frame(maxWidth: .infinity, minHeight: RoomSpace.minimumTarget, alignment: .leading)
           .contentShape(Rectangle())
           .modifier(JournalPageMenu(model: model, page: page, today: today, still: still))
           .accessibilityIdentifier("journal-date-\(page.day.text)")
           .padding(.vertical, -11)
-      }
-      WordsPlace(text: page.document.body, fontSize: bodySize) {}
-    }.padding(.horizontal, 24)
+      }.padding(.horizontal, 24).frame(maxHeight: .infinity, alignment: .top)
   }
 
   var mounted: some View {
-    VStack(alignment: .leading, spacing: 10) {
+    VStack(alignment: .leading, spacing: PageRoom.rowSpacing) {
       JournalDateRow(model: model, day: page.day, echoesVisible: echoesVisible, echoDetent: $echoDetent) {
         JournalDateStamp(day: page.day).frame(maxWidth: .infinity, minHeight: RoomSpace.minimumTarget, alignment: .leading)
           .contentShape(Rectangle())
           .modifier(JournalPageMenu(model: model, page: page, today: today, still: still))
           .accessibilityIdentifier("journal-date-\(page.day.text)")
-          .padding(.vertical, -11)
+          .padding(.vertical, -PageRoom.overlap)
       }
       words
-    }.padding(.horizontal, 24)
+    }.padding(.horizontal, PageRoom.margin).fixedSize(horizontal: false, vertical: true)
       .contentShape(Rectangle())
       .onTapGesture(perform: letGoOfOtherWords)
       .accessibilityElement(children: .contain).accessibilityIdentifier("journal-day-\(page.day.text)")
@@ -134,20 +133,43 @@ struct EarlierPage: View {
   }
 }
 
-// The room a page's words take at this width, without the words.
-nonisolated struct WordsPlace: Layout {
-  let text: String
-  let fontSize: CGFloat
+// What an earlier page takes of the canvas, from its content alone, so it is as tall away from the screen as on it: the row with its
+// date and echo count, and its words.
+nonisolated struct PageRoom: Equatable, Sendable {
+  static let margin: CGFloat = 24
+  static let rowSpacing: CGFloat = 10
+  static let echoSpacing: CGFloat = 6
+  static let echoSide: CGFloat = 7
+  static let echoCapsule: CGFloat = 22
+  // How much of a finger's touch area lies outside the row, above it and as much under it.
+  static let overlap: CGFloat = 11
 
-  func makeCache(subviews: Subviews) -> WordsMeasure { WordsMeasure() }
-  func updateCache(_ cache: inout WordsMeasure, subviews: Subviews) {}
+  let day: LocalDay
+  let words: String
+  let echoes: Int?
+  let bodySize: CGFloat
+  let echoCapsule: CGFloat
+  let typeSize: DynamicTypeSize
 
-  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout WordsMeasure) -> CGSize {
-    let width = proposal.replacingUnspecifiedDimensions().width
-    return CGSize(width: width, height: cache.height(of: text, width: width, fontSize: fontSize))
+  func height(in width: CGFloat) -> CGFloat {
+    let width = width - 2 * Self.margin
+    return dateRow(in: width) + Self.rowSpacing + JournalBodyText.height(for: words, width: width, fontSize: bodySize)
   }
 
-  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout WordsMeasure) {}
+  // `JournalDateRow` as it lays itself out: the count takes what its figures need, the date wraps in what is left, and each is as tall
+  // as a finger needs, of which the row gives a part away to the space around it.
+  func dateRow(in width: CGFloat) -> CGFloat {
+    let count = echoes.map { drawn(JournalEchoTab.text($0), in: .greatestFiniteMagnitude) }
+    let countWidth = count.map { max(RoomSpace.minimumTarget, echoCapsule, $0.width + 2 * Self.echoSide) + Self.echoSpacing } ?? 0
+    let date = drawn(JournalDateStamp.text(day), in: width - countWidth, tracking: JournalType.dateTracking)
+    return max(RoomSpace.minimumTarget, date.height, count.map { max(echoCapsule, $0.height) } ?? 0) - 2 * Self.overlap
+  }
+
+  private func drawn(_ line: String, in width: CGFloat, tracking: CGFloat = 0) -> CGSize {
+    let size = (line as NSString).boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading],
+                                               attributes: [.font: JournalType.dateFont(at: typeSize), .tracking: tracking], context: nil).size
+    return CGSize(width: size.width.rounded(.up), height: size.height.rounded(.up))
+  }
 }
 
 // A day's date with its echo count trailing, while echoes stand and the day is not being written. The count opens the day's
@@ -161,15 +183,15 @@ struct JournalDateRow<Stamp: View>: View {
   @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
-    HStack(spacing: 6) {
+    HStack(spacing: PageRoom.echoSpacing) {
       stamp
       if echoesVisible && !(model.editing && day == model.editorDay) {
         JournalEchoTab(echoes: model.echoes, day: day.text, writing: model.editing || model.sheet != nil) {
           model.editing = false; model.liftInk()
           if model.echoes.sheetDay != day.text { echoDetent = typeSize.isAccessibilitySize ? .large : .medium }
           model.echoes.toggle(day.text, expanded: typeSize.isAccessibilitySize)
-        }.padding(.vertical, -11)
+        }.padding(.vertical, -PageRoom.overlap)
       }
-    }.frame(minHeight: 22)
+    }.frame(minHeight: RoomSpace.minimumTarget - 2 * PageRoom.overlap)
   }
 }

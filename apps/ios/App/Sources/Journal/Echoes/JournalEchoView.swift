@@ -11,7 +11,7 @@ struct JournalEchoTab: View {
   let writing: Bool
   let toggle: () -> Void
   @Environment(\.accessibilityReduceMotion) var reduceMotion
-  @ScaledMetric(relativeTo: .caption) var capsule = 22.0
+  @ScaledMetric(relativeTo: .caption) var capsule = PageRoom.echoCapsule
   @State private var visible = false
   var page: JournalEchoPage? { echoes.pages[day] }
 
@@ -19,8 +19,8 @@ struct JournalEchoTab: View {
     if let page {
       let kindled = echoes.arrivalDay == day
       Button(action: toggle) {
-        Text(page.matches.count.formatted(.number.locale(.app))).font(JournalType.date).monospacedDigit().foregroundStyle(JournalPalette.lamp)
-          .padding(.horizontal, 7).frame(minWidth: capsule, minHeight: capsule)
+        Text(Self.text(page.matches.count)).font(JournalType.date).monospacedDigit().foregroundStyle(JournalPalette.lamp)
+          .padding(.horizontal, PageRoom.echoSide).frame(minWidth: capsule, minHeight: capsule)
           .background(kindled ? JournalPalette.kindled : JournalPalette.lampSoft, in: Capsule())
           .animation(.easeOut(duration: reduceMotion ? 0.2 : 1.2), value: kindled)
           .frame(minWidth: RoomSpace.minimumTarget, minHeight: RoomSpace.minimumTarget).contentShape(Rectangle())
@@ -42,6 +42,7 @@ struct JournalEchoTab: View {
     }
   }
 
+  nonisolated static func text(_ count: Int) -> String { count.formatted(.number.locale(.app)) }
   static func label(_ count: Int) -> String { String(localized: "\(count) passages you wrote before", locale: .app, comment: "A day's echo count, spoken") }
 }
 

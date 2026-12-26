@@ -22,18 +22,6 @@ import UIKit
   }
 }
 
-// The height of a page's words, measured once for as long as neither the words, the width nor the size changes.
-nonisolated struct WordsMeasure {
-  private var last: (text: String, width: CGFloat, fontSize: CGFloat, height: CGFloat)?
-
-  mutating func height(of text: String, width: CGFloat, fontSize: CGFloat) -> CGFloat {
-    if let last, last.width == width, last.fontSize == fontSize, last.text.utf8.elementsEqual(text.utf8) { return last.height }
-    let height = JournalBodyText.height(for: text, width: width, fontSize: fontSize)
-    last = (text, width, fontSize, height)
-    return height
-  }
-}
-
 struct JournalBodyText: UIViewRepresentable {
   let text: String
   @Binding var focused: Bool
@@ -93,8 +81,13 @@ struct JournalBodyText: UIViewRepresentable {
   func sizeThatFits(_ proposal: ProposedViewSize, uiView: JournalEditorView, context: Context) -> CGSize? {
     guard let width = proposal.width, width.isFinite, width > 0 else { return nil }
     let text = minimumLines > 0 ? (self.text.isEmpty ? Self.placeholder : self.text + " ") : self.text
+    if let last = context.coordinator.measured, last.width == width, last.fontSize == fontSize, last.text.utf8.elementsEqual(text.utf8) {
+      return CGSize(width: width, height: last.height)
+    }
     let floor = (JournalType.bodyFont(size: fontSize).lineHeight + JournalType.lineSpacing) * CGFloat(minimumLines)
-    return CGSize(width: width, height: max(floor, context.coordinator.measure.height(of: text, width: width, fontSize: fontSize)))
+    let height = max(floor, Self.height(for: text, width: width, fontSize: fontSize))
+    context.coordinator.measured = (text, width, fontSize, height)
+    return CGSize(width: width, height: height)
   }
 
   func makeUIView(context: Context) -> JournalEditorView {
@@ -182,7 +175,8 @@ struct JournalBodyText: UIViewRepresentable {
 
     var parent: JournalBodyText
     var styling: Styling?
-    var measure = WordsMeasure()
+    // The last measure, so a layout pass that changes neither the words, the width nor the size measures nothing.
+    var measured: (text: String, width: CGFloat, fontSize: CGFloat, height: CGFloat)?
     var initialized = false
     // The text the view holds, as it was last set here or left by the change last told.
     var shown = ""

@@ -41,7 +41,7 @@ struct JournalScreen: View {
   static let compactSheetClearance: CGFloat = 406
   // While the first run's note stands, today stands this far above the bar, clear of Write (J.7).
   static let inkClearance: CGFloat = 120
-  static let pageSpacing: CGFloat = 40
+  nonisolated static let pageSpacing: CGFloat = 40
   // The room over the first page.
   static let canvasTop: CGFloat = 50
 
@@ -101,7 +101,7 @@ struct JournalScreen: View {
             .id(Self.today)
         }.padding(.top, Self.canvasTop).background { CanvasGround(canvas: canvas) }
       }.accessibilityIdentifier("journal-canvas")
-        .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { canvas.scrolled(to: $1) }
+        .onScrollGeometryChange(for: CGRect.self) { $0.visibleRect } action: { canvas.scrolled(to: $1) }
         .onScrollPhaseChange { canvas.phase = $1 }
         .defaultScrollAnchor(model.compactAccountSheet ? .top : .bottom)
         .defaultScrollAnchor(.bottom, for: .alignment)

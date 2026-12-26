@@ -43,13 +43,13 @@ import WindmillPlatform
     let window: UIWindow
     let host: UIViewController
 
-    init(_ app: AppModel, still: Bool = false) throws {
+    init(_ app: AppModel, still: Bool = false, of size: CGSize = CGSize(width: 390, height: 844), at typeSize: DynamicTypeSize = .large) throws {
       self.app = app
       let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
       window = UIWindow(windowScene: scene)
-      window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+      window.frame = CGRect(origin: .zero, size: size)
       host = UIHostingController(rootView: JournalScreen(model: app.journal, app: app)
-        .environment(\.scenePhase, .active).environment(\._accessibilityReduceMotion, still))
+        .environment(\.dynamicTypeSize, typeSize).environment(\.scenePhase, .active).environment(\._accessibilityReduceMotion, still))
       window.rootViewController = host
       window.makeKeyAndVisible()
       host.view.layoutIfNeeded()
@@ -79,6 +79,8 @@ import WindmillPlatform
     var earlier: [JournalTextView] { pages.filter { $0.accessibilityIdentifier?.hasPrefix("journal-body-") == true } }
 
     func top(of page: UIView) -> CGFloat { page.convert(page.bounds, to: window).minY }
+
+    var ground: CanvasGround.Ground? { descendants(host.view).compactMap { $0 as? CanvasGround.Ground }.first }
 
     // The widest stretch of the screen between one page's words and the next's. A page whose words are missing would stand in it.
     var widestGap: CGFloat {
@@ -237,6 +239,41 @@ import WindmillPlatform
     #expect(first.text == bodies.first && (50...100).contains(stands), "The first page's words stand \(stands) points under the canvas's top, its date above them")
   }
 
+  // A page is as tall on the screen as it was away from it: its words end where its room does. At the largest text a date wraps, and an
+  // echo count is taller than a line.
+  @Test(arguments: [DynamicTypeSize.large, .xxxLarge, .accessibility5]) func everyPageFillsItsRoom(_ typeSize: DynamicTypeSize) async throws {
+    let (app, _) = try journal((1...365).map { "Earlier page \($0)." })
+    app.account = "account-a"
+    let canvas = try Canvas(app, of: CGSize(width: 375, height: 667), at: typeSize)
+    for _ in 0..<4 { try await canvas.settle() }
+
+    let days = app.journal.earlierPages.map(\.day.text), service = JournalEchoServiceFake()
+    service.response = JournalEchoResponse(pages: days.enumerated().filter { $0.offset % 3 > 0 }.map { number, day in
+      JournalEchoPage(day: day, matches: (0..<(number % 3 == 1 ? 1 : 12)).map { JournalEchoMatch(day: days[$0], text: "Earlier page \($0 + 1).") })
+    })
+    let echoes = JournalEchoes(service: service, preferences: app.preferences)
+    app.journal.echoes = echoes
+    defer { canvas.close(); echoes.suspend() }
+    echoes.activate(JournalEchoAccess(account: app.account, today: app.journal.editorDay.text, available: true))
+    await echoes.reload()
+    try await canvas.settle()
+
+    let scroll = try canvas.scroll(), top = -scroll.adjustedContentInset.top, stand = try #require(canvas.ground?.canvas)
+    var off: [String: CGFloat] = [:]
+    try await canvas.drag {
+      let rooms = stand.places.last.withLock { $0 }
+      for page in canvas.earlier {
+        guard let room = rooms.first(where: { page.accessibilityIdentifier == "journal-body-\($0.day.text)" }) else { continue }
+        off[room.day.text] = page.convert(page.bounds, to: scroll).maxY - JournalScreen.canvasTop - room.bottom
+      }
+      return max(top - scroll.contentOffset.y, -600)
+    }
+    #expect(echoes.pages.count == 243 && Set(off.keys) == Set(days), "\(echoes.pages.count) pages have echoes, \(off.count) of 40 were met")
+    #expect(off.filter { abs($0.value) >= 1 } == [:], "These pages end off their rooms")
+    let rooms = Dictionary(grouping: stand.places.last.withLock { $0 }) { Int(($0.bottom - $0.top).rounded()) }.mapValues(\.count)
+    print("ROOMS \(Locale.app.identifier) \(typeSize) \(off.count) pages, off by \(off.values.min() ?? 0) to \(off.values.max() ?? 0), heights \(rooms.sorted { $0.key < $1.key }.map { "\($0.key)x\($0.value)" }), \(JournalDateStamp.text(app.journal.earlierPages[0].day))")
+  }
+
   // Tonight's echo of `passage`, which one of the journal's earlier pages holds, as the room's own model would have it.
   func echo(of passage: String, in app: AppModel) async throws -> (match: JournalEchoMatch, today: String) {
     let source = try #require(app.journal.earlierPages.first { $0.document.body.contains(passage) }), today = app.journal.editorDay.text
@@ -386,8 +423,7 @@ import WindmillPlatform
     let canvas = try Canvas(app)
     defer { canvas.close() }
     for _ in 0..<4 { try await canvas.settle() }
-    let ground = canvas.descendants(canvas.host.view).compactMap { $0 as? CanvasGround.Ground }.first
-    #expect(try ground?.scroll === canvas.scroll(), "The canvas finds the scroll view it holds the reader in")
+    #expect(try canvas.ground?.scroll === canvas.scroll(), "The canvas finds the scroll view it holds the reader in")
     let first = try #require(app.journal.earlierPages.first?.day), next = first.adding(days: 29)
     let older = String(repeating: "An older page. ", count: 30)
 
@@ -397,11 +433,12 @@ import WindmillPlatform
     #expect(abs(canvas.top(of: today) - foot) < 1, "Today's page moved from \(foot) to \(canvas.top(of: today))")
 
     try await canvas.drag { canvas.earlier.first { $0.text.hasPrefix("Earlier page 31.") }.map { canvas.top(of: $0) + 50 } ?? -400 }
-    let read = try #require(canvas.earlier.first { $0.text.hasPrefix("Earlier page 31.") }), stood = canvas.top(of: read)
+    let read = try #require(canvas.earlier.first { $0.text.hasPrefix("Earlier page 31.") }), stood = canvas.top(of: read), mounted = canvas.pages
     for (day, place) in [(first.adding(days: -2), "far above"), (next, "just above")] {
       try app.journal.runner.write(body: older, on: day); app.journal.refresh()
       try await canvas.rest()
       #expect(abs(canvas.top(of: read) - stood) < 1, "For a page \(place) the page being read moved from \(stood) to \(canvas.top(of: read))")
+      #expect(day == next || mounted.allSatisfy { $0.window != nil }, "A page far above mounts none of these anew")
     }
     #expect(app.journal.earlierPages.count == 62)
 

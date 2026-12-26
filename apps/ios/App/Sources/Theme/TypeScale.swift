@@ -20,6 +20,14 @@ nonisolated enum JournalType {
   static let body = Font.body
   static let date = Font.caption2.monospacedDigit()
 
+  // `date` as UIKit measures it.
+  static func dateFont(at size: DynamicTypeSize) -> UIFont {
+    let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(size))
+    let digits = [UIFontDescriptor.FeatureKey.type: kNumberSpacingType, .selector: kMonospacedNumbersSelector]
+    let font = UIFont.preferredFont(forTextStyle: .caption2, compatibleWith: traits)
+    return UIFont(descriptor: font.fontDescriptor.addingAttributes([.featureSettings: [digits]]), size: 0)
+  }
+
   static func bodyFont(size: CGFloat) -> UIFont {
     .systemFont(ofSize: size)
   }

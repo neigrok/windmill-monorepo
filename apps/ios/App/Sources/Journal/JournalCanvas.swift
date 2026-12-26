@@ -11,31 +11,42 @@ nonisolated struct PagePlace: Equatable, Sendable {
   let bottom: CGFloat
 }
 
-// The pages one under another, which leaves word of where it has put each of them.
+// The pages one under another, each in its room, which its content alone decides: so a page is as tall away from the screen as on it,
+// and none is asked for its size. It leaves word of where it has put them.
 nonisolated struct PageStack: Layout {
   final class Places: Sendable {
     let last = Mutex<[PagePlace]>([])
   }
+  // The room each page was last measured at.
+  typealias Measured = [LocalDay: (room: PageRoom, width: CGFloat, height: CGFloat)]
 
-  let days: [LocalDay]
-  let spacing: CGFloat
+  let rooms: [PageRoom]
   let places: Places
 
-  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-    let width = proposal.replacingUnspecifiedDimensions().width, page = ProposedViewSize(width: width, height: nil)
-    let heights = subviews.reduce(0) { $0 + $1.sizeThatFits(page).height }
-    return CGSize(width: width, height: heights + spacing * CGFloat(max(0, subviews.count - 1)))
+  func makeCache(subviews: Subviews) -> Measured { [:] }
+  func updateCache(_ measured: inout Measured, subviews: Subviews) {}
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Measured) -> CGSize {
+    let width = proposal.replacingUnspecifiedDimensions().width
+    return CGSize(width: width, height: placed(in: width, &cache).last?.bottom ?? 0)
   }
 
-  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-    let page = ProposedViewSize(width: bounds.width, height: nil)
-    var y: CGFloat = 0, placed: [PagePlace] = []
-    for (day, subview) in zip(days, subviews) {
-      subview.place(at: CGPoint(x: bounds.minX, y: bounds.minY + y), proposal: page)
-      placed.append(PagePlace(day: day, top: y, bottom: y + subview.sizeThatFits(page).height))
-      y = placed[placed.count - 1].bottom + spacing
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Measured) {
+    let pages = placed(in: bounds.width, &cache)
+    for (page, subview) in zip(pages, subviews) {
+      subview.place(at: CGPoint(x: bounds.minX, y: bounds.minY + page.top), proposal: ProposedViewSize(width: bounds.width, height: page.bottom - page.top))
     }
-    places.last.withLock { $0 = placed }
+    places.last.withLock { $0 = pages }
+  }
+
+  private func placed(in width: CGFloat, _ measured: inout Measured) -> [PagePlace] {
+    var top: CGFloat = 0
+    return rooms.map { room in
+      if measured[room.day].map({ $0.width != width || $0.room != room }) ?? true { measured[room.day] = (room, width, room.height(in: width)) }
+      let page = PagePlace(day: room.day, top: top, bottom: top + measured[room.day]!.height)
+      top = page.bottom + JournalScreen.pageSpacing
+      return page
+    }
   }
 }
 
@@ -62,6 +73,8 @@ nonisolated struct PageStack: Layout {
   fileprivate weak var ground: CanvasGround.Ground?
   // The page being read, today's under all the others included, unless the canvas is at its end.
   private var read: Read?
+  // What shows of the canvas.
+  private var shown = CGRect.zero
   // The places the canvas last stood over, and where.
   private var stoodOver: [PagePlace] = []
   private var stoodAt: CGFloat = 0
@@ -80,32 +93,44 @@ nonisolated struct PageStack: Layout {
     return first
   }
 
-  func scrolled(to geometry: ScrollGeometry) {
-    let top = geometry.contentOffset.y - JournalScreen.canvasTop, screen = geometry.containerSize.height
+  func scrolled(to shown: CGRect) {
+    self.shown = shown
+    ground?.setNeedsLayout()
+  }
+
+  // The canvas has scrolled, or its pages have come to other places. The page being read is held first, so the pages near the screen
+  // are those around the reader, not those an older page would have pushed there.
+  fileprivate func stands(in scroll: UIScrollView?) {
     let pages = places.last.withLock { $0 }
-    let first = pages.firstIndex { $0.bottom > top - screen } ?? pages.count
-    let last = pages.lastIndex { $0.top < top + 2 * screen } ?? -1
+    if let scroll { hold(pages, in: scroll) }
+    mount(pages)
+  }
+
+  // The canvas goes with the page being read, in the same frame. One grown too short for where it stood is at its end by now, SwiftUI's
+  // doing, so it goes from where it stood.
+  private func hold(_ pages: [PagePlace], in scroll: UIScrollView) {
+    let covered = scroll.adjustedContentInset, came = scroll.contentOffset.y
+    var isAtEnd: Bool { scroll.contentOffset.y + scroll.bounds.height - covered.bottom > scroll.contentSize.height - 1 }
+    if pages != stoodOver, let read, let stood = top(of: read, in: stoodOver), let stands = top(of: read, in: pages), stands != stood {
+      scroll.contentOffset.y = (isAtEnd ? stoodAt : scroll.contentOffset.y) + stands - stood
+    }
+    (stoodOver, stoodAt) = (pages, scroll.contentOffset.y)
+    shown.origin.y += stoodAt - came
+
+    let top = stoodAt + covered.top - JournalScreen.canvasTop
+    read = isAtEnd ? nil : pages.first { $0.bottom > top }.map { .earlier($0.day) } ?? .today
+  }
+
+  private func mount(_ pages: [PagePlace]) {
+    let shown = shown.offsetBy(dx: 0, dy: -JournalScreen.canvasTop).insetBy(dx: 0, dy: -shown.height)
+    let first = pages.firstIndex { $0.bottom > shown.minY } ?? pages.count
+    let last = pages.lastIndex { $0.top < shown.maxY } ?? -1
     let near = Set(pages[max(0, first - 1)..<min(pages.count, last + 2)].map(\.day))
     withTransaction(\.disablesAnimations, true) {
       for day in near.subtracting(self.near) { nearness(of: day).isNear = true }
       for day in self.near.subtracting(near) { nearness(of: day).isNear = false }
     }
     self.near = near
-    ground?.setNeedsLayout()
-  }
-
-  // The canvas has scrolled, or its pages have come to other places: then it goes with the page being read, in the same frame. A
-  // canvas grown too short for where it stood is at its end by now, SwiftUI's doing, so it goes from where it stood.
-  fileprivate func stands(in scroll: UIScrollView) {
-    let pages = places.last.withLock { $0 }, covered = scroll.adjustedContentInset
-    var isAtEnd: Bool { scroll.contentOffset.y + scroll.bounds.height - covered.bottom > scroll.contentSize.height - 1 }
-    if pages != stoodOver, let read, let stood = top(of: read, in: stoodOver), let stands = top(of: read, in: pages), stands != stood {
-      scroll.contentOffset.y = (isAtEnd ? stoodAt : scroll.contentOffset.y) + stands - stood
-    }
-    (stoodOver, stoodAt) = (pages, scroll.contentOffset.y)
-
-    let top = stoodAt + covered.top - JournalScreen.canvasTop
-    read = isAtEnd ? nil : pages.first { $0.bottom > top }.map { .earlier($0.day) } ?? .today
   }
 
   private func top(of page: Read, in pages: [PagePlace]) -> CGFloat? {
@@ -138,7 +163,7 @@ struct CanvasGround: UIViewRepresentable {
 
     override func layoutSubviews() {
       super.layoutSubviews()
-      if let scroll { canvas.stands(in: scroll) }
+      canvas.stands(in: scroll)
     }
   }
 

@@ -48,6 +48,12 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/app-build" > "$RUNNER_TEMP/build.log" 2>&1 || { grep -E "error:" "$RUNNER_TEMP/build.log" | sort -u | head -30; tail -5 "$RUNNER_TEMP/build.log"; exit 1; }
           grep -E "warning:.*(JournalCanvas|EarlierPage|JournalEchoWay|JournalEditor)|(JournalCanvas|EarlierPage|JournalEchoWay|JournalEditor).*warning:" "$RUNNER_TEMP/build.log" | sort -u | head || true
           mkdir -p "$RUNNER_TEMP/handoff"
+          # The test library the hosted tests are built with, its bridge and XCTest: an older Xcode has none that loads them.
+          FROM=$DEVELOPER_DIR/Platforms/iPhoneSimulator.platform/Developer; mkdir -p "$RUNNER_TEMP/library"
+          cp -R "$FROM"/Library/Frameworks/Testing.framework "$FROM"/Library/Frameworks/_Testing_*.framework "$FROM"/usr/lib/lib_TestingInterop.dylib \
+            "$FROM"/usr/lib/libXCTestSwiftSupport.dylib "$FROM"/Library/Frameworks/XCTest.framework "$FROM"/Library/Frameworks/XCUIAutomation.framework \
+            "$FROM"/Library/PrivateFrameworks/XCT*.framework "$RUNNER_TEMP/library"
+          tar -C "$RUNNER_TEMP/library" -czf "$RUNNER_TEMP/handoff/library.tgz" .
           tar -C "$RUNNER_TEMP/app-build/Build/Products" -czf "$RUNNER_TEMP/handoff/pages.tgz" --exclude '*.dSYM' --exclude '*.swiftmodule' .
       - uses: actions/upload-artifact@v4
         with:
@@ -85,7 +91,11 @@ jobs:
         timeout-minutes: 45
         run: |
           mkdir -p "$OUT" "$RUNNER_TEMP/build/Build/Products"
-          tar -C "$RUNNER_TEMP/build/Build/Products" -xzf "$RUNNER_TEMP/handoff/pages.tgz"; rm "$RUNNER_TEMP/handoff/pages.tgz"
+          tar -C "$RUNNER_TEMP/build/Build/Products" -xzf "$RUNNER_TEMP/handoff/pages.tgz"
+          # The hosted tests run from a copy with the library beside the app; the walks drive the app as it was built.
+          mkdir -p "$RUNNER_TEMP/hosted/Build/Products"
+          tar -C "$RUNNER_TEMP/hosted/Build/Products" -xzf "$RUNNER_TEMP/handoff/pages.tgz"; rm "$RUNNER_TEMP/handoff/pages.tgz"
+          if [ "${{ matrix.xcode }}" = 26.3 ]; then tar -C "$RUNNER_TEMP/hosted/Build/Products/Debug-iphonesimulator" -xzf "$RUNNER_TEMP/handoff/library.tgz"; fi
           phone=$(xcrun simctl create "Pages" "com.apple.CoreSimulator.SimDeviceType.${{ matrix.phone }}" "com.apple.CoreSimulator.SimRuntime.${{ matrix.system }}")
           (cd Tools && python3 -c '
           import sys
@@ -100,12 +110,13 @@ jobs:
           cat > "$RUNNER_TEMP/walk.sh" <<EOF
           # walk <name> <seconds> <WM_PROBE> <test>: a test, its lines, its film
           walk() {
+            case "\$4" in WindmillTests*) from=hosted ;; *) from=build ;; esac
             xcrun simctl io "$phone" recordVideo --codec h264 --force "$OUT/\$1.mp4" > /dev/null 2>&1 & film=\$!
-            TEST_RUNNER_WM_PROBE="\$3" perl -e 'alarm shift; exec @ARGV' \$2 xcodebuild test-without-building -xctestrun "\$(ls "$RUNNER_TEMP/build/Build/Products/"*.xctestrun)" \
-              -destination "platform=iOS Simulator,id=$phone" -parallel-testing-enabled NO -testLanguage en -testRegion US -resultBundlePath "$RUNNER_TEMP/\$1.xcresult" \$(printf -- '-only-testing:%s ' \$4) > "$OUT/\$1.log" 2>&1 && code=0 || code=\$?
+            TEST_RUNNER_WM_PROBE="\$3" perl -e 'alarm shift; exec @ARGV' \$2 xcodebuild test-without-building -xctestrun "\$(ls "$RUNNER_TEMP/\$from/Build/Products/"*.xctestrun)" \
+              -destination "platform=iOS Simulator,id=$phone" -parallel-testing-enabled NO -testLanguage \${LANGUAGE:-en} -testRegion \${REGION:-US} -resultBundlePath "$RUNNER_TEMP/\$1.xcresult" \$(printf -- '-only-testing:%s ' \$4) > "$OUT/\$1.log" 2>&1 && code=0 || code=\$?
             kill -INT \$film || true; wait \$film || true
             case "\$4" in *PagesProbeTests/testFlights*) ;; *) rm -f "$OUT/\$1.mp4" ;; esac
-            echo "== \$1 ends with \$code"; grep -aE "^YEAR|^LOG|^LEFT|^SPEAKS|^PAGES|error: -|recorded an issue|Lost connection|Test (Case )?.*(passed|failed)" "$OUT/\$1.log" | grep -av "LOG| TURN" | cut -c1-420 || true
+            echo "== \$1 ends with \$code"; grep -aE "^YEAR|^LOG|^LEFT|^ROOMS|widest →|^SPEAKS|^PAGES|error: -|recorded an issue|Lost connection|Test (Case )?.*(passed|failed)" "$OUT/\$1.log" | grep -av "LOG| TURN" | cut -c1-420 || true
           }
           EOF
 
@@ -114,7 +125,6 @@ jobs:
         run: |
           source "$RUNNER_TEMP/walk.sh"
           walk losing-board 3000 "days=3" WindmillUITests/PagesProbeTests/testLosingBoard
-          walk canvas-tests 1500 "days=3" WindmillTests/JournalCanvasTests
 
       - name: Fingers on the canvas
         if: matrix.part == 'fingers'
@@ -122,6 +132,9 @@ jobs:
           source "$RUNNER_TEMP/walk.sh"
           walk canvas-tests 1500 "days=3" "WindmillTests/JournalCanvasTests WindmillTests/JournalScreenTests"
           walk flows 1500 "days=3" "WindmillUITests/JournalEchoFlowTests WindmillUITests/JournalFlowTests"
+          for spoken in de:DE es:ES fr:FR pt-BR:BR ru:RU bn:BD id:ID; do
+            LANGUAGE=${spoken%:*} REGION=${spoken#*:} walk rooms-${spoken%:*} 600 "days=3" "WindmillTests/JournalCanvasTests/everyPageFillsItsRoom(_:)"
+          done
           walk speaks 900 "days=3" WindmillUITests/PagesProbeTests/testPlacesSpeak
           walk glide 1500 "days=365" WindmillUITests/PagesProbeTests/testAnOlderPageInAGlide
           walk held 1500 "days=365" WindmillUITests/PagesProbeTests/testAnOlderPageUnderAFinger
