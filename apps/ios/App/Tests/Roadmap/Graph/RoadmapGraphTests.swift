@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import SwiftUI
 import Testing
 import Synchronization
 import DomainKit
@@ -55,7 +56,7 @@ import SyncTesting
   // band's time nor a caption's ends unless a test ends it.
   func room(_ engine: SteppedEngine, _ runner: ActionRunner, _ memory: UserDefaults, telemetry: any Telemetry = NoopTelemetry(),
             clock: Clock = Clock(), crowd: Int = GraphDrawing.crowd, reducesMotion: Bool = false) -> RoadmapModel {
-    let graph = RoadmapGraph(telemetry: telemetry, now: { clock.seconds.withLock { $0 } }, wait: { _ in try await Task.sleep(for: .seconds(3_600)) },
+    let graph = RoadmapGraph(reports: GraphReports(telemetry), now: { clock.seconds.withLock { $0 } }, wait: { _ in try await Task.sleep(for: .seconds(3_600)) },
                              crowd: crowd, reducesMotion: { reducesMotion })
     graph.resize(Viewport(width: 402, height: 874), under: Insets(top: 158, bottom: 140))
     return RoadmapModel(records: { scope, type in try engine.records(scope, type, .drawn, visibleOnly: false) }, runner: runner, phone: memory,
@@ -490,7 +491,7 @@ import SyncTesting
     try RoadmapFixture.plantLearnToSail(runner)
     engine.sync()
     let (telemetry, clock, kept) = (Told(), Clock(), Kept())
-    let graph = RoadmapGraph(telemetry: telemetry, layout: Refusing(), now: { clock.seconds.withLock { $0 } },
+    let graph = RoadmapGraph(reports: GraphReports(telemetry), layout: Refusing(), now: { clock.seconds.withLock { $0 } },
                              wait: { _ in try await Task.sleep(for: .seconds(3_600)) }, measured: { measure in kept.measures.withLock { $0.append(measure) } })
     graph.resize(Viewport(width: 402, height: 874), under: Insets(top: 158, bottom: 140))
     let model = RoadmapModel(records: { scope, type in try engine.records(scope, type, .drawn, visibleOnly: false) }, runner: runner, phone: memory,
@@ -525,6 +526,42 @@ import SyncTesting
     clock.seconds.withLock { $0 = 9 }
     graph.drew()
     #expect(kept.measures.withLock { $0 }.count == 2)
+  }
+
+  // §11: steps that follow each other in a loop have no seats. Two phones make one where each adds the link the other did
+  // not know of. A proposal's review of the roadmap reports that as the room's Graph does, once a launch between them.
+  @Test func aReviewAndTheRoomReportARoadmapWithNoSeatsOnceALaunch() async throws {
+    let (engine, runner, memory, suite) = phone()
+    defer { memory.removePersistentDomain(forName: suite) }
+    let planted = try RoadmapFixture.plantLearnToSail(runner)
+    let other = engine.device()
+    engine.sync()
+    let elsewhere = ActionRunner(replica: other.replica, registry: Roadmap.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
+    let (rig, tie) = (try #require(planted.steps.first { $0.key == "rig" }?.id), try #require(planted.steps.first { $0.key == "tie" }?.id))
+    guard case .committed = try runner.runAct(ChangePrerequisites(tree: planted.tree, step: rig, add: [tie])),
+          case .committed = try elsewhere.runAct(ChangePrerequisites(tree: planted.tree, step: tie, add: [rig])) else {
+      Issue.record("the two phones did not link Rig the boat and Tie a bowline both ways")
+      return
+    }
+    engine.sync()
+
+    let telemetry = Told()
+    let model = room(engine, runner, memory, telemetry: telemetry)
+    model.roomOpened()
+    await opens(model, "Learn to sail", on: engine)
+    let reports = { telemetry.lines.withLock { $0 }.filter { $0.hasPrefix("report") } }
+    #expect(model.lens == .board && reports() == [])
+
+    let window = UIWindow(windowScene: try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
+    window.rootViewController = UIHostingController(rootView: ReviewGraph(review: nil, of: planted.tree.description, roadmap: model))
+    window.isHidden = false
+    defer { (window.isHidden, window.rootViewController) = (true, nil) }
+    for _ in 0..<1_000 where reports().isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(reports() == ["report roadmap_layout unseated"])
+
+    model.show(.graph)
+    for _ in 0..<1_000 where !model.graph.unseated { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(model.graph.unseated && reports() == ["report roadmap_layout unseated"])
   }
 
   // §5: the Graph pans and zooms at 60 frames a second. A gesture's frames miss that once more than a tenth of them

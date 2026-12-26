@@ -244,7 +244,7 @@ import SyncTesting
     links.follow(try link("/#/app/\(sail.tree)?step=\(wind)"), in: model)
     #expect(model.share == nil && !model.raisesSheet && model.path == [.step(wind, by: .link)])
 
-    model.edit(try #require(model.shown?.page(of: tie)), from: .menu)
+    model.edit(tie, from: .menu)
     model.stepDetails?.name = "Tie a bowline twice"
     links.follow(try link("/#/app/\(sail.tree)"), in: model)
     #expect(model.stepDetails == nil && model.path == [])

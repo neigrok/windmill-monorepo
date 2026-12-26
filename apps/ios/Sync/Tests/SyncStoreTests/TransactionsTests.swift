@@ -12,7 +12,7 @@ import Testing
 // transactions over partial loads, and the dumped store must equal the vector's device exactly. What a commit and a
 // push result read is named by key, so the same statements answer them whatever the store holds.
 
-struct TransactionsTests {
+@Suite(.overBothForms) struct TransactionsTests {
   static let probe = try! Corpus.probeRegistry()
 
   static let vectors = try! Corpus.files().filter { Corpus.clientStepFiles.contains($0.path) }.flatMap { try Corpus.vectors(in: $0) }
@@ -221,7 +221,7 @@ struct TransactionsTests {
       entry.digest = entry.intent.digest
       return entry
     }
-    let store = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
+    let store = try StoreMaker.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
       LoadedReplica(meta: meta, outbox: sent.map(IndexedEntry.init), confirmed: [scope: Rows(laps + [card])], wholeScopes: true),
     ]), registry: Self.probe)
     let taken = try Self.readsRecorded(by: store)
@@ -253,7 +253,7 @@ struct TransactionsTests {
     let hooks = DeviceHooks(commandResultWrites: { command, _, _, row in
       command.name == "probe.start" ? [DeviceWrite(key: "rack", value: ["after": row("rack") ?? .null])] : []
     })
-    let store = try Store.inMemory(registry: Self.probe, deviceHooks: hooks)
+    let store = try StoreMaker.inMemory(registry: Self.probe, deviceHooks: hooks)
     _ = try store.write(.firstLaunch) { _ in Planned((), try StoreTests.seed()) }
     let rows = [DeviceWrite(key: "picture:photo001", value: "a photo"), DeviceWrite(key: "rack", value: 1)]
     let gestures = [
@@ -320,7 +320,7 @@ struct TransactionsTests {
                   intent: Intent(scope: scope, deltas: [Delta(key: RecordKey("lap", RecordID("lap\(10_000 + index)")), lattice: life)]))
     }
     let card = Row(key: RecordKey("card", "card0001"), lattice: life, seq: 1)
-    let store = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
+    let store = try StoreMaker.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
       LoadedReplica(meta: meta, outbox: ready.map(IndexedEntry.init), confirmed: [scope: Rows([card])], wholeScopes: true),
     ]), registry: Self.probe)
     let instance = Instance(actor: try Stamp.Actor(ClientSteps.actor), deviceNow: 5000, appVersion: "1")
@@ -400,7 +400,7 @@ struct TransactionsTests {
                   releaseAt: 0, stamp: stamp,
                   intent: Intent(scope: scope, deltas: [Delta(key: RecordKey("card", RecordID(touched[index % touched.count])), lattice: life)]))
     }
-    let store = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
+    let store = try StoreMaker.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
       LoadedReplica(meta: meta, outbox: ready.map(IndexedEntry.init), confirmed: [scope: Rows([Row(key: RecordKey("card", "card0001"), lattice: life, seq: 1)])],
                     wholeScopes: true),
     ]), registry: Self.probe)
@@ -514,7 +514,7 @@ struct TransactionsTests {
     let booted = { (seq: Int64, rows: [Row]) in
       CursorRecord(cursor: Cursor(epoch: "ep-1", mode: .live, seq: seq).text, digest: ScopeDigest(rows: rows.map(\.json)), booted: true)
     }
-    let store = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
+    let store = try StoreMaker.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
       LoadedReplica(meta: meta, outbox: outbox.map(IndexedEntry.init), confirmed: [product: Rows([board])],
                     cursors: [product: booted(5, [board]), .tree("b_00000002"): booted(1, [])], wholeScopes: true),
     ]), registry: Self.probe)
@@ -573,12 +573,12 @@ struct TransactionsTests {
     let booted = { (seq: Int64, rows: [Row]) in
       CursorRecord(cursor: Cursor(epoch: "ep-1", mode: .live, seq: seq).text, digest: ScopeDigest(rows: rows.map(\.json)), booted: true)
     }
-    let bound = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(forkGuard: "fg-1"), active: "rp_1", replicas: [
+    let bound = try StoreMaker.inMemory(holding: LoadedDevice(meta: DeviceMeta(forkGuard: "fg-1"), active: "rp_1", replicas: [
       LoadedReplica(meta: meta, outbox: ([entry("a/0", 1, RecordKey("day", "2026-09-01"), 1), entry("b/0", 2, RecordKey("board", "b_00000001"), nil)]
                                          + laps).map(IndexedEntry.init),
                     confirmed: [product: Rows([board])], cursors: [product: booted(5, [board]), .tree("b_00000002"): booted(1, [])], wholeScopes: true),
     ]), registry: Self.probe)
-    let anon = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_2", replicas: [
+    let anon = try StoreMaker.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_2", replicas: [
       LoadedReplica(meta: ReplicaMeta(replica: "rp_2", state: .anon), outbox: laps.map(IndexedEntry.init), wholeScopes: true),
     ]), registry: Self.probe)
     let (fromBound, fromAnon) = (try Self.readsRecorded(by: bound), try Self.readsRecorded(by: anon))
@@ -639,7 +639,7 @@ struct TransactionsTests {
     }
     let coveredEntries: [OutboxEntry] = (0..<covered).map { (index: Int) -> OutboxEntry in entry("c\(index)/0", Int64(index + 1), true) }
     let outbox: [OutboxEntry] = coveredEntries + [entry("x/0", Int64(covered + 1), false)]
-    let store = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
+    let store = try StoreMaker.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
       LoadedReplica(meta: meta, outbox: outbox.map(IndexedEntry.init), cursors: [product: CursorRecord(cursor: Cursor(epoch: "ep-1", mode: .live, seq: 1).text, booted: true)],
                     wholeScopes: true),
     ]), registry: Self.probe)
@@ -668,7 +668,7 @@ struct TransactionsTests {
       return entry
     }
     let act = ReversibleAct(actId: "act", sourceEntries: [JournalSource(localId: "act/0", originScope: product, recipes: [], preimages: [])])
-    let store = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
+    let store = try StoreMaker.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
       LoadedReplica(meta: meta, outbox: [entry("act/0", 1, true), entry("x/0", 2, false)].map(IndexedEntry.init),
                     cursors: [product: CursorRecord(cursor: Cursor(epoch: "ep-1", mode: .live, seq: 1).text, booted: true)],
                     journal: .whole(Journal(acts: [act])), wholeScopes: true),
@@ -887,7 +887,7 @@ struct TransactionsTests {
       "slots": [["localId": "inv/0", "commitOrder": 4, "originScope": product.json, "recipe": ["kind": "withdrawn", "command": "probe.capture"], "state": "waiting"]],
     ])
     let journal = Journal(acts: [act], inverses: [request])
-    let store = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
+    let store = try StoreMaker.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
       LoadedReplica(meta: meta, outbox: [entry("a/0", 1, .acked), entry("b/0", 2, .acked), entry("h/0", 3, .held), inverse].map(IndexedEntry.init),
                     cursors: [product: CursorRecord(cursor: Cursor(epoch: "ep-1", mode: .live, seq: 5).text, booted: true)],
                     journal: .whole(journal), wholeScopes: true),
@@ -905,7 +905,7 @@ struct TransactionsTests {
   // more with every id it drew.
   @Test func aCommitMintingAnyNumberOfIdsLoadsTheReplicaTwice() throws {
     let loads = try [1, 5, 20].map { count -> Int in
-      let store = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
+      let store = try StoreMaker.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
         LoadedReplica(meta: ReplicaMeta(replica: "rp_1", state: .bound, account: "A"), wholeScopes: true),
       ]), registry: Self.probe)
       let taken = try Self.readsRecorded(by: store)
@@ -926,7 +926,7 @@ struct TransactionsTests {
     let scope = ScopeRef.product("probe")
     let stamp = try Stamp("1000:0:r_aaaaaaaaaaaa")
     let card = Row(key: RecordKey("card", "card0001"), lattice: Lattice(life: Life(.alive, stamp), born: stamp), seq: 1)
-    let store = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
+    let store = try StoreMaker.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
       LoadedReplica(meta: ReplicaMeta(replica: "rp_1", state: .bound, account: "A"), confirmed: [scope: Rows([card])], wholeScopes: true),
     ]), registry: Self.probe)
     let day = RecordAddress(scope: scope, key: RecordKey("day", "2026-09-01"))
@@ -953,7 +953,7 @@ struct TransactionsTests {
   @Test func anActEndsAgainWhatItsStagingEndedAndRolledBack() throws {
     let scope = ScopeRef.product("probe")
     let day: RecordID = "2026-09-01"
-    let store = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
+    let store = try StoreMaker.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
       LoadedReplica(meta: ReplicaMeta(replica: "rp_1", state: .bound, account: "A"), wholeScopes: true),
     ]), registry: Self.probe)
     let gestures = [Gesture(changes: [.put("day", day, present: true, ["score": 1])], gestureId: "made"),
@@ -985,7 +985,7 @@ struct TransactionsTests {
   // inside another drops only its own writes, and an outer one rolled back drops what an inner one kept.
   @Test func aSavepointRolledBackForgetsTheEntriesWrittenInsideIt() throws {
     let scope = ScopeRef.product("probe")
-    let store = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
+    let store = try StoreMaker.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
       LoadedReplica(meta: ReplicaMeta(replica: "rp_1", state: .bound, account: "A"), wholeScopes: true),
     ]), registry: Self.probe)
     for (index, day) in ["2026-09-01", "2026-09-02"].enumerated() {
@@ -1043,7 +1043,7 @@ struct TransactionsTests {
   // finds that entry's row once, however many loads read the type, and once more after the transaction writes it.
   @Test func aTransactionReadsAnEntrysRowOnceUntilItWritesIt() throws {
     let scope = ScopeRef.product("probe")
-    let store = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
+    let store = try StoreMaker.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
       LoadedReplica(meta: ReplicaMeta(replica: "rp_1", state: .bound, account: "A"), wholeScopes: true),
     ]), registry: Self.probe)
     let days = (1...5).map { Change.put("day", RecordID("2026-09-0\($0)"), present: true, ["score": 1]) }
@@ -1077,7 +1077,7 @@ struct TransactionsTests {
     var meta = ReplicaMeta(replica: "rp_1", state: .bound, account: "A")
     meta.hlc = HLC(ms: 1000)
     var whole = LoadedReplica(meta: meta, confirmed: [scope: Rows([card, day])], wholeScopes: true)
-    let store = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [whole]), registry: Self.probe)
+    let store = try StoreMaker.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [whole]), registry: Self.probe)
     let planner = CommitPlanner(registry: Self.probe)
     let naming = shape.hasSuffix("predicted run")
     let created: Change = naming ? .create("run", id: .given("run00009"), ["startedAt": 5000])
@@ -1112,7 +1112,7 @@ struct TransactionsTests {
     let scope = ScopeRef.product("probe")
     let alphabet = Array("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz")
     var whole = try Self.replicaOfRecords()
-    let store = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [whole]), registry: Self.probe)
+    let store = try StoreMaker.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [whole]), registry: Self.probe)
     var (folds, redraws, seq) = (0, 0, Int64(100))
     for step in 0..<300 {
       let deviceNow = 5000 + Int64(step) * 10
@@ -1291,7 +1291,7 @@ struct TransactionsTests {
     meta.hlc = HLC(ms: 1000)
     let day = Row(key: RecordKey("day", "2026-09-01"), lattice: Lattice(life: Life(.alive, stamp), fields: ["score": Register(1, stamp)]), seq: 1, rc: 1, ru: 1)
     var whole = LoadedReplica(meta: meta, confirmed: [.product("probe"): Rows([day])], wholeScopes: true)
-    let store = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [whole]), registry: Self.probe)
+    let store = try StoreMaker.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [whole]), registry: Self.probe)
     let gestures = [
       Gesture(changes: [.put("day", "2026-09-01", present: false)], hold: true, gestureId: "held"),
       Gesture(changes: [.put("day", "2026-09-01", present: nil, ["score": 5])], gestureId: "carrier"),
@@ -1326,7 +1326,7 @@ struct TransactionsTests {
     let replica = holder == "a notice"
       ? LoadedReplica(meta: meta, confirmed: [scope: Rows([run])], notices: [.read(notice)], wholeScopes: true)
       : LoadedReplica(meta: meta, outbox: [IndexedEntry(entry)], confirmed: [scope: Rows([run])], wholeScopes: true)
-    let store = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [replica]), registry: Self.probe)
+    let store = try StoreMaker.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [replica]), registry: Self.probe)
     let change: Change = holder == "an entry the commit loads" ? .update("run", "run00001", ["label": "Y"]) : .put("day", "2026-09-02", present: true, ["score": 3])
     let outcome = try store.commit(Gesture(changes: [change], hold: true), in: scope, instance: Self.instance(5000), identities: try QueuedIdentities([:])).value
     guard case .committed(let receipt) = outcome else { throw VectorError("\(outcome)") }
@@ -1346,7 +1346,7 @@ struct TransactionsTests {
         "state": "bound", "account": "A", "nextN": 1, "hlc": {"ms": 0, "counter": 0}, "hlcHigh": "0:0:", "admittedHigh": "0:0:",
         "serverOffsetMs": 0, "offsetSamples": [], "serverEpoch": "ep-1", "ackThrough": 0, "authPaused": false}}]}
       """), registry: Self.probe)
-    let store = try Store.inMemory(holding: device, registry: Self.probe)
+    let store = try StoreMaker.inMemory(holding: device, registry: Self.probe)
     let instance = Instance(actor: try Stamp.Actor(ClientSteps.actor), deviceNow: 1000, appVersion: "1")
     let identities = try QueuedIdentities([:])
     #expect(throws: Declined()) {
@@ -1364,7 +1364,7 @@ struct TransactionsTests {
         "state": "bound", "account": "A", "nextN": 1, "hlc": {"ms": 0, "counter": 0}, "hlcHigh": "0:0:", "admittedHigh": "0:0:",
         "serverOffsetMs": 0, "offsetSamples": [], "serverEpoch": "ep-1", "ackThrough": 0, "authPaused": false}}]}
       """), registry: Self.probe)
-    let store = try Store.inMemory(holding: device, registry: Self.probe)
+    let store = try StoreMaker.inMemory(holding: device, registry: Self.probe)
     let written = try store.dismissNotice("notice:g1/0")
     #expect(written.value == false)
     #expect(written.change == StoreChange())
@@ -1379,7 +1379,7 @@ struct TransactionsTests {
         "state": "bound", "account": "A", "nextN": 1, "hlc": {"ms": 0, "counter": 0}, "hlcHigh": "0:0:", "admittedHigh": "0:0:",
         "serverOffsetMs": 0, "offsetSamples": [], "serverEpoch": "ep-1", "ackThrough": 0, "authPaused": false}}]}
       """), registry: Self.probe)
-    let store = try Store.inMemory(holding: device, registry: Self.probe)
+    let store = try StoreMaker.inMemory(holding: device, registry: Self.probe)
 
     let hello = try HelloResponse(json: ["serverTime": 9000, "epoch": "ep-1", "as": "A", "schema": 1, "minSchema": 1, "registry": 17])
     let written = try store.hear(.ok(hello), timing: .steady(send: 5000, recv: 5010))
@@ -1423,7 +1423,7 @@ struct StoredDevice: ClientDevice {
 
   init(seeding device: LoadedDevice, registry: Registry, limits: Limits, deviceHooks: DeviceHooks = .none,
        settlesInSlicesAlone: Bool = false) throws {
-    store = try Store.inMemory(holding: device, registry: registry, limits: limits, deviceHooks: deviceHooks)
+    store = try StoreMaker.inMemory(holding: device, registry: registry, limits: limits, deviceHooks: deviceHooks)
     self.settlesInSlicesAlone = settlesInSlicesAlone
   }
 

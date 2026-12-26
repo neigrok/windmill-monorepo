@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import RoadmapDomain
 import SyncEngine
+import SyncObservation
 
 // What the Board shows of the open roadmap (Roadmap · iOS F.1, F.21 to F.23): its groups in the order Roadmap Details
 // chose, and while Find is up those that match its words and its kinds. Which steps a query keeps and in what order is the
@@ -11,6 +12,7 @@ import SyncEngine
 // shown, and a step an act made is brought into view once the phone's copy holds it and no chat stands over the Board.
 @Observable @MainActor
 final class BoardReading {
+  @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
   // The Board as it is drawn: every part of it reads this one value, so held, nothing on the Board moves (`BoardSettling`).
   struct Shown {
     let open: RoadmapModel.OpenRoadmap

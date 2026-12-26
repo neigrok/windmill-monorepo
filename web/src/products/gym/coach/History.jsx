@@ -36,6 +36,7 @@ export function deleteConversation(log, turns, id, open) {
 function lineOf(line) {
   if (line === null) return null;
   if (line.kind === 'created') return t('gym.coach.history.created', { count: line.count });
+  if (line.kind === 'removal') return `${line.routine || t('gym.proposals.routineFallback')} · ${t('gym.proposals.aRemoval')}`;
   if (line.kind === 'proposal') return t('gym.coach.history.proposal', { routine: line.routine, count: line.count });
   if (line.kind === 'workout') return t('gym.coach.history.workout', { count: line.count });
   return line.text;

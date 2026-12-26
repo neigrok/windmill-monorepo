@@ -156,14 +156,16 @@ import WindmillPlatform
     phone.telemetry.entries.withLock { $0 }.filter { $0.name == name }.map(\.properties)
   }
 
-  // A question asked and its turn ended. The room then holds what the turn wrote, as it does in the app, which follows its
-  // engine (GymReadTests); the test bundle's copy of the engine notifies no observer in the app's, so the read is asked for.
+  // A question asked, its turn ended and what the turn wrote shown. The app's room follows its engine (GymReadTests); the test
+  // bundle's copy of the engine notifies no observer in the app's, so the room's read is asked for. The conversation's own
+  // messages reach the screen a little after the store holds them.
   func send(_ phone: Phone, _ question: String) async throws {
     phone.conversation.edit(question); phone.conversation.send(from: .tab)
     let held = { "\((try? self.messages(phone).map { "\($0.role) \($0.state): \($0.text)" }) ?? []), \(phone.service.asked.count) rounds asked, \(phone.conversation.error ?? "no error")" }
     try await settle(held()) { !phone.conversation.sending }
     try await settle(held()) { phone.coach.running == nil }
     phone.gym.refresh()
+    try await settle(held()) { (try? self.messages(phone).filter { $0.threadId == phone.conversation.thread }) == phone.conversation.messages }
   }
 
   // The wire's own examples: a refusal by its code, carrying the named allowance where it is given, and a round's end with
@@ -925,12 +927,11 @@ import WindmillPlatform
     #expect(phone.conversation.messages.map(\.text) == ["First question", "First answer.", "From the other phone."])
     let drawn = phone.conversation.messages.last.map { [$0.calls.count, $0.receipt == nil ? 0 : 1] }
     #expect(drawn == [0, 0])
-    let history = CoachHistoryScreen(gym: phone.gym, coach: phone.conversation).rows.filter { $0.id == thread.description }.map(\.title)
-    #expect(history == ["First question"])
+    let listed = try await CoachTests().listed(CoachHistoryRead(gym: phone.gym))
+    #expect(listed?.filter { $0.thread.id == thread }.map(\.thread.title) == ["First question"])
     phone.coach.sweepMessages(); phone.coach.sweepMessages()
     #expect(events(phone, "client_error").map { "\($0["operation"] ?? "")/\($0["failure_kind"] ?? "")" } == ["gym_coach_turn/decode"])
     try await send(phone, "Second question")
-    try await settle { phone.conversation.messages.count == 5 }
     #expect(phone.conversation.messages.map(\.text).suffix(2) == ["Second question", "Second answer."])
     let asked = try #require(phone.service.asked.last).jcsText.contains("First answer.")
     #expect(asked)

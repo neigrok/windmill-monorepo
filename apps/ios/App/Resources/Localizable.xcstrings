@@ -25004,48 +25004,48 @@
         }
       }
     },
-    "Any agent you connect can read these too." : {
+    "Any agent you connect to Gym can read these too." : {
       "localizations" : {
         "bn" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "আপনি যে এজেন্টই যুক্ত করুন, সেটিও এগুলো পড়তে পারে।"
+            "value" : "আপনি জিমের সঙ্গে যে এজেন্টই যুক্ত করুন, সেটিও এগুলো পড়তে পারে।"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Jeder Agent, den du verbindest, kann sie auch lesen."
+            "value" : "Jeder Agent, den du mit Training verbindest, kann sie auch lesen."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cualquier agente que conectes también puede leerlas."
+            "value" : "Cualquier agente que conectes a Gimnasio también puede leerlas."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tout agent que tu connectes peut les lire aussi."
+            "value" : "Tout agent que tu connectes à Entraînement peut les lire aussi."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Agen apa pun yang kamu hubungkan juga bisa membacanya."
+            "value" : "Agen apa pun yang kamu hubungkan ke Gym juga bisa membacanya."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Qualquer agente que você conectar também pode ler."
+            "value" : "Qualquer agente que você conectar ao Treino também pode ler."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Их также может читать любой агент, которого ты подключишь."
+            "value" : "Их также может читать любой агент, которого ты подключишь к Тренировкам."
           }
         }
       }

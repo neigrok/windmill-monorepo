@@ -121,7 +121,7 @@
   "gym.runtime.workoutOverlap": "এই সময়ে লগে আগেই একটা ওয়ার্কআউট আছে।",
   "gym.notes.title": "নোট",
   "gym.notes.headLine": "Coach-এর জন্য যা লেখো",
-  "gym.notes.honestyLine": "তুমি যে এজেন্ট কানেক্ট করবে, সেও এগুলো পড়তে পারবে।",
+  "gym.notes.honestyLine": "জিমের সঙ্গে তুমি যে এজেন্ট কানেক্ট করবে, সেও এগুলো পড়তে পারবে।",
   "gym.notes.precedence": "দুটো নোট না মিললে ওপরেরটাই চলবে।",
   "gym.notes.add": "নোট লেখো",
   "gym.notes.full": "10টার মধ্যে 10টা নোটই হয়ে গেছে। আরেকটা রাখতে হলে একটা ডিলিট করো।",

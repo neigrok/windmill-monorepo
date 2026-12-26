@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import { illegalTargets, edgeFor } from './aim.js';
 import { GRAPH_TOAST } from '../../copy.js';
 
@@ -34,6 +34,7 @@ export function useTabletEditing({ tabletEditor, scene, tree, nodesById, selecte
     const named = projectionRef.current?.nodes.find((n) => n.id === id)?.label.trim();
     const written = handleRename(id, label);
     if (named) announce(written, 'rename', GRAPH_TOAST.renamed);
+    return written;
   }, [handleRename, announce]);
 
   const recolorStep = useCallback((id, kind) => {
@@ -57,7 +58,8 @@ export function useTabletEditing({ tabletEditor, scene, tree, nodesById, selecte
     setAim((current) => (current ? { ...current, direction: current.direction === 'unlocks' ? 'needs' : 'unlocks' } : current));
   }, []);
 
-  useEffect(() => {
+  // With the panel's own drawing, not after it: a tap goes by the tool on the screen, however soon it comes.
+  useLayoutEffect(() => {
     if (!scene) return undefined;
     if (!tabletEditor) { scene.setEditTap(null); return undefined; }
     scene.setEditTap((x, y, nodeId) => {
@@ -83,7 +85,7 @@ export function useTabletEditing({ tabletEditor, scene, tree, nodesById, selecte
     return () => scene.setEditTap(null);
   }, [scene, tabletEditor, multiMode, aim, tree, nodesById, handleConnect, announce, setSelectedId, toggleMember, onActivate]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!scene) return undefined;
     if (!tabletEditor) { scene.setLongPress(null); return undefined; }
     scene.setLongPress((id) => {

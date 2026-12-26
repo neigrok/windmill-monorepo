@@ -20,6 +20,7 @@ struct WorkoutScreen: View {
       }
     }
   }
+  enum Page: Hashable { case coach }
   let gym: GymModel
   @Bindable var workout: WorkoutState
   @State var coach: CoachConversation
@@ -27,8 +28,8 @@ struct WorkoutScreen: View {
   @State var activeSheet: Sheet?
   @FocusState var loadFocused: Bool
   @State var nextSheet: Sheet?
-  // Coach stands on the workout's stack (W.12), over the rack.
-  @State var coaching = false
+  // The pages over the rack, pushed as values for the reason `RoutineEditingSession.path` gives: Coach stands on this stack (W.12).
+  @State var path: [Page] = []
   // The workout the discard question asks about, whatever opens behind the question.
   @State var discarding: ID<Session>?
 
@@ -37,7 +38,7 @@ struct WorkoutScreen: View {
     _coach = State(initialValue: coach ?? CoachConversation(gym: gym))
   }
   var navigation: some View {
-    NavigationStack {
+    NavigationStack(path: $path) {
       Group {
         if let session = workout.session {
           if session.isOpen { live.toolbarTitleMenu { menu(session) } }
@@ -50,7 +51,11 @@ struct WorkoutScreen: View {
         }
       }
       .background(GymPalette.canvas)
-      .navigationDestination(isPresented: $coaching) { coachRoom }
+      .navigationDestination(for: Page.self) { page in
+        switch page {
+        case .coach: coachRoom
+        }
+      }
       .sensoryFeedback(.selection, trigger: workout.selected) { (old: ID<Exercise>?, new: ID<Exercise>?) in
         old != nil && new != nil && old != new
       }
@@ -132,7 +137,6 @@ struct WorkoutScreen: View {
     .onChange(of: loadFocused) { (_: Bool, typing: Bool) in workout.typingLoad = typing }
     .onChange(of: activeSheet == Sheet.wheel) { (_: Bool, open: Bool) in workout.wheelOpen = open }
     .onChange(of: activeSheet) { (_: Sheet?, destination: Sheet?) in if destination != nil { loadFocused = false } }
-    .onChange(of: coaching) { (_: Bool, open: Bool) in if open { loadFocused = false } }
     .onChange(of: workout.selected) { (_: ID<Exercise>?, _: ID<Exercise>?) in loadFocused = false }
     // The screen waits for the rest itself, so its end is felt on time whatever stands over the ledger's clock.
     .task(id: workout.restAhead) { await workout.awaitRest() }
@@ -154,10 +158,10 @@ struct WorkoutScreen: View {
     observedWorkout
     .onAppear(perform: appear)
     .onChange(of: gym.account) { _, _ in
-      nextSheet = nil; activeSheet = nil; coaching = false; workout.accountChanged(); updateAwake()
+      nextSheet = nil; activeSheet = nil; path = []; workout.accountChanged(); updateAwake()
     }
     .onChange(of: gym.accountTransition) { _, changing in
-      if changing { nextSheet = nil; activeSheet = nil; coaching = false; loadFocused = false }
+      if changing { nextSheet = nil; activeSheet = nil; path = []; loadFocused = false }
     }
     .onChange(of: scenePhase) { _, phase in
       if phase == .background { workout.flushRack() }
@@ -183,16 +187,17 @@ struct WorkoutScreen: View {
     let account = gym.account, session = workout.sessionId
     Task {
       coach.activate()
-      guard activeSheet == nil, !coaching, !workout.paging, workout.receipt == nil, gym.account == account, workout.sessionId == session,
+      guard activeSheet == nil, path.isEmpty, !workout.paging, workout.receipt == nil, gym.account == account, workout.sessionId == session,
             workout.session?.isOpen == true else { return }
+      loadFocused = false
       _ = coach.fresh(door: "workout")
-      coaching = true
+      path = [.coach]
     }
   }
   // Coach's doors to the rest of the gym, its account, Keep, a routine and a new one, go back to the rack and hide the workout
   // as Build my routine does; the room opens them once the cover has gone.
   func leave(for handoff: WorkoutHandoff) {
-    coaching = false
+    path = []
     gym.hideWorkout(handingOff: handoff)
   }
 
