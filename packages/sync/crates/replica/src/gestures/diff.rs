@@ -1,7 +1,10 @@
+use std::collections::{BTreeMap, BTreeSet};
+
 use sync_core::declarations::fields::{FieldKind, Writer};
 use sync_core::declarations::registry::Registry;
 use sync_core::id::GestureId;
 use sync_core::json::Json;
+use sync_core::limits::STORED_MAX_DEPTH;
 use sync_core::number::Number;
 use sync_core::record::{Born, Life, LifeState, Record, Register};
 use sync_core::stamp::Stamp;
@@ -9,6 +12,8 @@ use sync_core::stamp::Stamp;
 use crate::errors::{Malformed, MalformedReason};
 use crate::gestures::gesture::{ChangeKind, Gesture};
 use crate::model::intent::{Guard, Intent, RecordDelta};
+use crate::model::notice::NoticeContent;
+use crate::model::references::RecordName;
 use crate::model::scope_records::SpentId;
 use crate::views::view::View;
 
@@ -35,6 +40,7 @@ impl Diff {
         let dead = Life::new(LifeState::Dead, stamp);
 
         let mut deltas = Vec::new();
+        let mut written = BTreeSet::new();
         for (place, change) in gesture.changes().iter().enumerate() {
             let name = change.name();
             let type_decl = change.type_decl();
@@ -145,8 +151,8 @@ impl Diff {
                 }
             };
 
-            // An intent changes a record once: a second change of it that writes too is refused, and one that writes nothing is no change.
-            if deltas.iter().any(|(_, earlier): &(usize, RecordDelta)| earlier.name() == name) {
+            // An intent changes a record once: a second change of it that writes too is refused, and one that writes nothing is no change. The names written are a set, so a gesture of thousands is not read once for each of its changes.
+            if !written.insert(name) {
                 return Err(Malformed::at(MalformedReason::Twice, place));
             }
             deltas.push((place, delta));
@@ -183,6 +189,15 @@ impl Diff {
         guarded.then(|| Malformed::new(MalformedReason::Nul))
     }
 
+    // Why its deltas cannot all be stored: one nests past what the deepest form that can come to hold a delta leaves it, by the place of its change. That form is a notice's, where the delta is a dependent's, so the bound holds a delta wherever a refusal later folds it.
+    pub fn too_deep(&self) -> Option<Malformed> {
+        let bound = STORED_MAX_DEPTH - NoticeContent::CONTAINERS_OVER_A_DELTA;
+        let mut deltas = self.deltas.iter();
+        let (place, _) = deltas.find(|(_, delta)| delta.to_json().depth() > bound)?;
+
+        Some(Malformed::at(MalformedReason::TooDeep, *place))
+    }
+
     // The law's grouping under a gesture id: one intent of every delta, or one for each record with that record's guards, a guard on a record no delta writes going with the first. A gesture that writes nothing has no intent, and its guards go with none.
     pub fn intents(self, gesture: &Gesture, gesture_id: &GestureId) -> Vec<Intent> {
         let scope = gesture.scope();
@@ -199,14 +214,22 @@ impl Diff {
             )];
         }
 
-        let writes = |guard: &Guard| deltas.iter().any(|delta| delta.name() == guard.name());
-        let (placed, mut unplaced): (Vec<Guard>, Vec<Guard>) =
-            self.guards.iter().cloned().partition(writes);
+        // The guards by the record each is on, in the gesture's order, so that no delta reads them all.
+        let written: BTreeSet<&RecordName> = deltas.iter().map(RecordDelta::name).collect();
+        let mut placed: BTreeMap<RecordName, Vec<Guard>> = BTreeMap::new();
+        let mut unplaced = Vec::new();
+        for guard in self.guards {
+            if written.contains(guard.name()) {
+                placed.entry(guard.name().clone()).or_default().push(guard);
+            } else {
+                unplaced.push(guard);
+            }
+        }
 
         let mut intents = Vec::new();
         for delta in deltas {
-            let own = placed.iter().filter(|guard| guard.name() == delta.name()).cloned();
-            let guards: Vec<Guard> = own.chain(unplaced.drain(..)).collect();
+            let own = placed.remove(delta.name()).unwrap_or_default();
+            let guards: Vec<Guard> = own.into_iter().chain(unplaced.drain(..)).collect();
             intents.push(Intent::new(
                 scope.clone(),
                 gesture_id.clone(),

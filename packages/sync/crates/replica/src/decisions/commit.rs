@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use sync_core::declarations::registry::Registry;
 use sync_core::id::{GestureId, RecordId, ScopeRef};
 use sync_core::json::Json;
-use sync_core::limits::{HOLD, STORED_MAX_DEPTH};
+use sync_core::limits::HOLD;
 use sync_core::number::Number;
 
 use crate::clock::ClockReading;
@@ -161,8 +161,9 @@ impl Commit {
         let last_standings = reader.select_all(&last_standings);
         let carried = match self.gesture.gesture_id() {
             Some(given) => {
-                let holders = Table::gesture_holders();
-                let holders = holders.map(|table| Selection::new(KeySet::gesture(table, given)));
+                let holders = Table::gesture_holders().map(|table| {
+                    Selection::first(KeySet::gesture(table, given), 1, Direction::Ascending)
+                });
                 reader.select_all(&holders)
             }
             None => Some(Vec::new()),
@@ -218,9 +219,12 @@ impl Commit {
             head.now(),
         )?;
 
-        // No store and no wire takes U+0000, in a value or in the id the product gave.
+        // No store and no wire takes U+0000, in a value or in the id the product gave, and no store holds a delta nested past what the deepest form of it leaves.
         if let Some(nul) = diff.nul() {
             return Err(nul.into());
+        }
+        if let Some(too_deep) = diff.too_deep() {
+            return Err(too_deep.into());
         }
         let given = self.gesture.gesture_id();
         if given.is_some_and(|given| given.as_str().contains('\0')) {
@@ -253,9 +257,6 @@ impl Commit {
                 last_order + 1 + index,
                 held_until,
             );
-            if entry.depth() > STORED_MAX_DEPTH {
-                return Err(Malformed::new(MalformedReason::TooDeep).into());
-            }
             entries.push(entry);
         }
 

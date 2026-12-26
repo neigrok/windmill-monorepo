@@ -205,7 +205,10 @@ pub struct Next {
 - **`Refused`** is what the law throws and a host must hear, with its code: a store that is not writable, a
   request made under a binding that no longer stands, a malformed gesture (§8). Nothing is written. The law's
   own `Refused` of a commit is a result and no failure (engine.md §7.1), so it is a decided answer, `{"refused":
-  code}`: `scope-dead` stands, and `cap` and `too-large` come with the caps.
+  code}`: `scope-dead` stands, and `cap` and `too-large` come with the caps. A typed leaf of a value a gesture
+  writes (engine.md §7.1 step 4) is not yet held to its rule: the check comes with the commands, whose
+  arguments it reads too, and the corpus's three vectors of it are `write/references.json`'s, which wait whole.
+  Until then a commit takes such a value, and the server refuses it.
 - **`Corrupt`** carries the `BodyError` of a stored body that does not decode and that nothing else holds (§8):
   its table and why, and nothing of the body. A `read` over such a store answers the same type, as every step of
   the corpus does. An evaluation that met such a body and also lacks rows answers `Corrupt`: no further round
@@ -214,8 +217,8 @@ pub struct Next {
 **What stands of it** (step 4's first piece). `Decided` holds `writes`, `answer`, `instance` and `next`, `Next`
 holds `send`, and `Lacks` holds `rows` and `ids`. `change` comes with step 4's next piece, `events` with the
 first decision that emits one, and `run` and `wake` with the sender and the puller. A request that answers
-nothing has no `answer`. One that took no instance answers none, so a host adopts an instance only from a
-decision it handed one. A decision's answer is a closed list of its own, `subscribe`'s `gone` and what a
+nothing has no `answer`. One that took no instance answers none, and one that only read the instance it took,
+as a `commit` does, answers none either, so a host adopts an instance only from a decision it handed one. A decision's answer is a closed list of its own, `subscribe`'s `gone` and what a
 `commit` answers, apart from what a reading answers: a request returns a word about what it did, and a query the
 records themselves.
 
@@ -1017,7 +1020,7 @@ compares bytewise or hands back, and never builds or reads.
 | a call | `request` (for `decide`) or `query` (for `read`): its name. `args`: its arguments (§3.3), with what its host gives where it reads it: `instance`, the frame of the instance, `moment` and `gestureIds`, a list of strings. `slice`: each answered selection, `{"selection": s, "found": [{"key": k, "body": b}]}`, and under a range of search keys each record found with `"searchKey": k`, the search key it was met at |
 | a `mint` | `kind`: `replica`, `actor`, `forkGuard` or `gesture`. `entropy`: the frame of random bytes |
 | `minted` | `id`: an id is nothing a person wrote, so it rides in frame 0 |
-| `decided` | `writes`, in order: a put, `{"write": "put", "table", "key": k, "body": b, "searchKeys": [k]}`, or a key set with `"write": "delete"`. `next`: `{"send": [f]}`, each the frame of a post as its channel carries it. `instance`: the frame of the instance to adopt, where the request took one. `answer`: a frame of canonical JSON, where the request answers one |
+| `decided` | `writes`, in order: a put, `{"write": "put", "table", "key": k, "body": b, "searchKeys": [k]}`, or a key set with `"write": "delete"`. `next`: `{"send": [f]}`, each the frame of a post as its channel carries it. `instance`: the frame of the instance to adopt, where the request changed the one it took: a `commit` takes one and answers none. `answer`: a frame of canonical JSON, where the request answers one |
 | `lacks` | `rows`: each a key set with `"selection": s`, and for a range its `direction` and, where it has one, its `limit`. `ids`, where every row is in and the call lacks an id its host mints: the kinds, as `mint` names them |
 | `refused` | `code` (§8). For `malformed`, its `reason`, a word of a closed list (`absent`, `no-born`, `twice`, `gesture-taken`, `nul`, `too-deep`, `clock`), and `change`, the index of the change it stands at, where it stands at one |
 | `corrupt` | `table` (§8) |
@@ -1170,7 +1173,7 @@ No panic takes a page down, and nothing a person wrote leaves through a failure.
 
 | What happens | What the replica does | What the host does | Reported as |
 |---|---|---|---|
-| A call is refused: a store that is not writable, a binding that no longer stands, or a gesture that is malformed, which is one a person's act can lead to (a second tap on an id that is taken, a record the store has moved from under a screen, U+0000 in what was typed, a value too deep to store) | Answers `Refused` with a code. A malformed gesture's is `malformed`, with a reason of a closed list and the index of the change it stands at, which cross the door beside the code (§7.2), and nothing of what was typed. Writes nothing. | Aborts the transaction and gives the product the code, as today's `CommitError`. | One structured line: operation, product, door, the code, duration. Not an issue. |
+| A call is refused: a store that is not writable, a binding that no longer stands, or a gesture that is malformed, which is one a person's act can lead to (a second tap on an id that is taken, a record the store has moved from under a screen, U+0000 in what was typed, a value too deep to store) | Answers `Refused` with a code. A malformed gesture's is `malformed`, with a reason of a closed list and the index of the change it stands at, which cross the door beside the code (§7.2), and nothing of what was typed. Writes nothing. A value is too deep where its delta nests past what a store holds (128 containers, `STORED_MAX_DEPTH`) less what the deepest form lays over a delta, which is a notice's over a dependent's (engine.md §7.1 step 7): so whatever a refusal later folds the delta into is a form every client's store takes, and the gesture is judged before it takes an id. The count is the law's form's, so one gesture is taken or refused alike on every client; this store keeps a notice one container down, beside its position, in a body its own parser reads. Through the door such a value is `too-deep` as by the calls, until the frame that carries it nests past what the door's own parser reads (1,000 containers, `JSON_MAX_DEPTH`): there the call is `unreadable`, as frames the door cannot read are (below), which is the door's bound and no person's act through a screen. | Aborts the transaction and gives the product the code, as today's `CommitError`. | One structured line: operation, product, door, the code, duration. Not an issue. |
 | A commit answers the law's local refusal (engine.md §7.1) | Decides, with the refusal as its answer, and writes what the law says of it: nothing for `scope-dead`. | Applies the writes like any other, and gives the product the answer. | The same line, with the refusal as its outcome. |
 | A gesture's arguments are not of the shape its registry reads: an op its type does not take, a field no client writes, a member this build does not read | Never decides: its reader refuses it, at the door as `unreadable` with the place (§7.2). | As for frames it packed wrongly: the product's code made that gesture, and no person's act did. | `sync-replica`, with the request's kind and the place. |
 | A notice, a cursor or a receipt does not decode | What engine.md §7.6, §7.5 and §7.4 say. | Nothing of its own. | As the law says. |

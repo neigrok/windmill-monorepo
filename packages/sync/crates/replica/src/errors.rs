@@ -353,7 +353,7 @@ pub enum MalformedReason {
     GestureTaken,
     // A string of its intents holds U+0000.
     Nul,
-    // A value nests deeper than a stored entry may.
+    // A delta nests deeper than the deepest form that can come to hold it may, which is a notice's.
     TooDeep,
     // The replica's clock has no stamp left at the commit's moment.
     Clock,

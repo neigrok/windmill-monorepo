@@ -200,7 +200,9 @@ impl Gesture {
             Some(guards) => guards.as_array().ok_or(no_guard.clone())?,
             None => &[],
         };
+        // Each register is guarded once, in the order the gesture lists them. The ones met are a set, so a long list is not read once for each of its guards.
         let mut guarded: Vec<(RecordName, Box<str>)> = Vec::new();
+        let mut met = BTreeSet::new();
         for guard in listed {
             let members =
                 guard.as_object().filter(|members| members.holds_only(&["field", "id", "t"]));
@@ -218,7 +220,7 @@ impl Gesture {
 
             let name = RecordName::new(type_decl.name(), id.ok_or(no_guard.clone())?);
             let register = (name, Box::from(field.ok_or(no_guard.clone())?.name()));
-            if !guarded.contains(&register) {
+            if met.insert(register.clone()) {
                 guarded.push(register);
             }
         }

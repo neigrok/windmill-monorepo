@@ -480,11 +480,6 @@ impl OutboxEntry {
         &self.intent
     }
 
-    // The most containers its writing nests, which is the deeper of its two bodies: an intent's values lie under its deltas.
-    pub fn depth(&self) -> usize {
-        self.writing().object().depth()
-    }
-
     // A command's predictions, each in its own scope; none of an entry that is no opted command's.
     pub fn predictions(&self) -> &[ScopedPrediction] {
         self.predictions.as_deref().unwrap_or_default()
