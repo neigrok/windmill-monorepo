@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useId } from 'react';
 import { Icon, Card } from '../../../../design-system';
 import { NodeAnnotation, ReadOnlyStateChip, SheetStateFruit, SheetRelations } from '../StepPanel.jsx';
 import { KindChoice } from '../../board/BoardControls.jsx';
@@ -53,6 +53,10 @@ export function TabletEditor({ node, state, prerequisites = [], unlocks = [], co
   const blocker = state === 'locked' ? prerequisites.find((prerequisite) => !prerequisite.complete)?.label : null;
   const showChip = state === 'complete' || state === 'locked';
   const hasDag = prerequisites.length > 0 || unlocks.length > 0;
+  // What a delete takes or changes besides the step itself, null where that is nothing.
+  const ownsSubtree = Boolean(node.opening?.owned);
+  const deleteCost = ownsSubtree || unlocks.length > 0 ? deleteCostLine(unlocks.length, { subtree: ownsSubtree }) : null;
+  const deleteCostId = useId();
 
   return (
     <div {...name.panel}>
@@ -121,14 +125,20 @@ export function TabletEditor({ node, state, prerequisites = [], unlocks = [], co
       </div>
 
       {deletable && (
-        <button
-          type="button"
-          style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-2)', width: '100%', minHeight: 44, padding: '0 var(--space-3)', border: 0, borderRadius: 'var(--radius-pill)', background: 'none', fontFamily: 'var(--font-text)', fontSize: 'var(--text-sm)', fontWeight: 700, color: 'var(--color-bark)', cursor: 'pointer' }}
-          onClick={() => onDelete(node.id)}
-        >
-          <Icon name="trash-2" size={16} color="var(--color-bark)" />
-          {deleteCostLine(unlocks.length, { subtree: Boolean(node.opening?.owned) })}
-        </button>
+        <div>
+          <button
+            type="button"
+            aria-describedby={deleteCost ? deleteCostId : undefined}
+            style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-2)', width: '100%', minHeight: 44, padding: '0 var(--space-3)', border: 0, borderRadius: 'var(--radius-pill)', background: 'none', fontFamily: 'var(--font-text)', fontSize: 'var(--text-sm)', fontWeight: 700, color: 'var(--color-bark)', cursor: 'pointer' }}
+            onClick={() => onDelete(node.id)}
+          >
+            <Icon name="trash-2" size={16} color="var(--color-bark)" />
+            {STEP_DETAIL.deleteStep}
+          </button>
+          {deleteCost && (
+            <p id={deleteCostId} style={{ margin: 0, textAlign: 'center', fontSize: 'var(--text-sm)', color: 'var(--text-tertiary)' }}>{deleteCost}</p>
+          )}
+        </div>
       )}
 
       {hasDag && <div style={{ height: 1, background: 'var(--border-subtle)', margin: 'var(--space-1) 0' }} />}
