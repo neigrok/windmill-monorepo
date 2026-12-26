@@ -262,8 +262,6 @@ struct WorkoutLive: View {
                 .fill(GymPalette.card).ignoresSafeArea(edges: .bottom)
             }
             .padding(.top, RoomSpace.related)
-            // The band takes what the rack leaves it, so the keys stand still as it comes.
-            .layoutPriority(1)
         }
       }.frame(maxWidth: .infinity).background(GymPalette.canvas)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rackHeight = $0 }

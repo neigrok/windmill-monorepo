@@ -1,0 +1,234 @@
+#if DEBUG && targetEnvironment(simulator)
+import DomainKit
+import Foundation
+import JournalDomain
+import SwiftUI
+import SyncCore
+import Synchronization
+import UIKit
+
+// THROWAWAY, never merged. How long the main thread is held while a journal of `-year-days` pages, each of `-year-parts` paragraphs of
+// about 160 characters, opens, and from a tap on its page to the keyboard. Every time is in milliseconds from the start of the process. Nothing here ends the app.
+@MainActor enum YearProbe {
+  nonisolated static func value(_ name: String) -> String? {
+    let arguments = ProcessInfo.processInfo.arguments
+    guard let at = arguments.firstIndex(of: "-year-" + name), at + 1 < arguments.count else { return nil }
+    return arguments[at + 1]
+  }
+  nonisolated static let log = value("log")
+  nonisolated static func say(_ line: String) {
+    guard let log, let out = fopen(log, "a") else { return }
+    fputs(line + "\n", out); fclose(out)
+  }
+
+  nonisolated static func uptime() -> Double { Double(clock_gettime_nsec_np(CLOCK_UPTIME_RAW)) / 1e6 }
+  nonisolated static let born: Double = {
+    var info = kinfo_proc(), size = MemoryLayout<kinfo_proc>.stride, name = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
+    guard sysctl(&name, 4, &info, &size, nil, 0) == 0 else { return uptime() }
+    let start = info.kp_proc.p_starttime
+    return uptime() - (Date().timeIntervalSince1970 - Double(start.tv_sec) - Double(start.tv_usec) / 1e6) * 1_000
+  }()
+  static let film = CanvasFilm()
+  nonisolated static func now() -> Double { uptime() - born }
+  nonisolated static func memory() -> String {
+    var info = task_vm_info_data_t(), count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+    let read = withUnsafeMutablePointer(to: &info) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) } }
+    return read == KERN_SUCCESS ? "\(info.phys_footprint / 1_000_000) MB, at most \(info.ledger_phys_footprint_peak / 1_000_000) MB" : "memory unread"
+  }
+
+  static var woke = 0.0, longest = 0.0, held = 0.0, last = 0.0, lifted = 0.0
+  static var observers: [CFRunLoopObserver] = []
+  nonisolated static let answered = Atomic<UInt64>(0), phase = Atomic<Int>(0), told = Atomic<Int>(0)
+
+  final class Finger: UIGestureRecognizer, UIGestureRecognizerDelegate {
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {}
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+      YearProbe.lifted = (touches.first?.timestamp ?? 0) * 1_000 - YearProbe.born
+      YearProbe.say("FINGER lifted \(Int(YearProbe.lifted)) handled \(Int(YearProbe.now()))")
+      (YearProbe.longest, YearProbe.held) = (0, 0); YearProbe.phase.store(1, ordering: .relaxed)
+      state = .failed
+    }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { state = .failed }
+    func gestureRecognizer(_ one: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+  }
+
+  static func prepare(_ model: AppModel, restored: Bool) async {
+    guard let days = value("days").flatMap(Int.init) else { return }
+    say("STARTS at \(Int(now()))")
+    if !restored { do { try fill(model, days) } catch { say("FAILED \(error)") } }
+    model.openRoom(.journal)
+    meter()
+    if value("film") != nil { film.begin(model) }
+    Task {
+      while window == nil { try? await Task.sleep(for: .milliseconds(20)) }
+      let finger = Finger()
+      finger.cancelsTouchesInView = false; finger.delaysTouchesBegan = false; finger.delaysTouchesEnded = false; finger.delegate = finger
+      window?.addGestureRecognizer(finger)
+    }
+  }
+
+  static func fill(_ model: AppModel, _ days: Int) throws {
+    guard let runtime = model.runtime else { return }
+    let parts = value("parts").flatMap(Int.init) ?? 3, uneven = value("parts") == "uneven" ? [3, 40, 1, 12, 0, 25, 6, 18, 2, 30, 9] : []
+    model.journal.markInkShown(); model.keepDismissed = true; model.preferences.set(true, forKey: "keepDismissed")
+    let lines = ["I walked along the river in the morning and wrote down what I saw. ", "The baker had run out of rye, so I took the white loaf. ",
+                 "John Doe called about the big task and we moved it to Friday. ", "It rained for an hour and then the light came back. ",
+                 "I read two chapters before sleep. "]
+    var length = 0
+    for offset in 0..<days {
+      let body = !uneven.isEmpty ? "Earlier page \(offset)." + String(repeating: " Then it rained for an hour.", count: uneven[offset % uneven.count]) : (0..<parts).map { part in (0..<3).map { lines[(offset * 3 + part * 2 + $0) % lines.count] }.joined() }.joined(separator: "\n\n")
+      let saved = try runtime.journalRunner(daysAgo: offset).run(SavePage(day: model.journal.today.adding(days: -offset), document: PageDocument(body: body), typedOver: PageDocument()))
+      guard saved.refusal == nil else { throw AppFailure(message: "page \(offset) refused") }
+      length += body.count
+    }
+    say("FILLED \(days) pages, \(length) characters")
+  }
+
+  static func meter() {
+    let wakes = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.afterWaiting.rawValue, true, .min) { _, _ in MainActor.assumeIsolated { woke = now() } }
+    let sleeps = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, .max) { _, _ in
+      MainActor.assumeIsolated {
+        let at = now(), turn = at - woke
+        if turn > 100 { say("TURN from \(Int(woke)) to \(Int(at)) held \(Int(turn))"); longest = max(longest, turn); held += turn; last = at }
+        woke = at
+      }
+    }
+    woke = now(); observers = [wakes!, sleeps!]
+    for observer in observers { CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes) }
+    NotificationCenter.default.addObserver(forName: UIResponder.keyboardDidShowNotification, object: nil, queue: nil) { _ in
+      MainActor.assumeIsolated { say("KEYBOARD after \(Int(now() - lifted)) from the finger") }
+    }
+
+    answered.store(UInt64(now()), ordering: .relaxed)
+    Thread.detachNewThread {
+      var spoken = 0.0, still = now()
+      while true {
+        usleep(100_000)
+        DispatchQueue.main.async { answered.store(UInt64(now()), ordering: .relaxed) }
+        let silence = now() - Double(answered.load(ordering: .relaxed))
+        if silence > 500 { still = now() }
+        if silence > 2_000, now() - spoken > 2_000 { spoken = now(); say("SILENT for \(Int(silence)) at \(Int(now())), \(memory())") }
+        let phase = phase.load(ordering: .relaxed) + 1
+        if now() - still > 3_000, told.load(ordering: .relaxed) < phase, phase == 1 || now() - still > 5_000 {
+          told.store(phase, ordering: .relaxed)
+          DispatchQueue.main.async { MainActor.assumeIsolated { quiet(phase) } }
+        }
+      }
+    }
+  }
+
+  static func quiet(_ phase: Int) {
+    say("QUIET \(phase == 1 ? "opening" : "tap") last hold ended \(Int(last)) longest \(Int(longest)) held \(Int(held)) now \(Int(now())), \(memory())")
+    guard phase == 1, let window else { return }
+    let drawn = layers(in: window.layer).filter { $0.contents != nil }, scale = window.screen.scale
+    let pixels = drawn.reduce(0.0) { $0 + $1.bounds.width * $1.bounds.height * $1.contentsScale * $1.contentsScale }
+    say("DRAWN \(drawn.count) layers with \(Int(pixels / 1_000_000)) million pixels, tallest \(Int(drawn.map(\.bounds.height).max() ?? 0)) points, on a screen of \(Int(window.bounds.width)) by \(Int(window.bounds.height)) at \(Int(scale))x")
+    let pages = all(in: window) { $0.accessibilityIdentifier == "journal-editor" }
+    let shown = pages.map { $0.convert($0.bounds, to: nil).intersection(window.bounds.insetBy(dx: 40, dy: 160)) }.filter { !$0.isNull && $0.height > 8 }
+    guard let place = shown.max(by: { $0.maxY < $1.maxY }) else { return say("PLACE none of \(pages.count)") }
+    say("PLACE \(Int(place.midX)) \(Int(place.midY)) of \(pages.count) editors, \(all(in: window) { $0 is UITextView }.count) text views, views \(all(in: window) { _ in true }.count)")
+  }
+
+  static func layers(in layer: CALayer) -> [CALayer] { [layer] + (layer.sublayers ?? []).flatMap(layers) }
+  static func all(in view: UIView, _ met: (UIView) -> Bool) -> [UIView] { (met(view) ? [view] : []) + view.subviews.flatMap { all(in: $0, met) } }
+  static var window: UIWindow? { UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first }
+}
+
+// Every frame of the canvas while it moves: where it stands, where the page being read stands on the screen, and the widest stretch of the
+// screen that stands without words. As `-year-film` asks, an older page comes in while a finger holds the canvas or it glides.
+@MainActor final class CanvasFilm: NSObject {
+  struct Frame { var at = 0.0, offset = 0.0, page = "", y = 0.0, gap = 0.0, held = false, glides = false, came = false }
+
+  var model: AppModel?, frames: [Frame] = [], still = 0, walk = 0, since = 0.0, due: [Double] = []
+  var asked: String { YearProbe.value("film") ?? "" }
+  lazy var link = CADisplayLink(target: self, selector: #selector(take))
+  weak var scroll: UIScrollView?
+
+  func begin(_ model: AppModel) {
+    self.model = model
+    link.add(to: .main, forMode: .common)
+    // An older page comes in the very moment the keyboard starts to, and again as it goes.
+    for moment in [UIResponder.keyboardWillShowNotification, UIResponder.keyboardWillHideNotification] where asked == "keyboard" {
+      NotificationCenter.default.addObserver(forName: moment, object: nil, queue: nil) { _ in
+        MainActor.assumeIsolated {
+          self.older(); self.stands("KEYBOARD moves")
+          Task { try? await Task.sleep(for: .seconds(2)); self.stands("KEYBOARD stands") }
+        }
+      }
+    }
+  }
+
+  // The page being read, and today's page with the caret on it.
+  func stands(_ name: String) {
+    guard let window = YearProbe.window, let scroll else { return }
+    let words = YearProbe.all(in: scroll) { $0 is UITextView && ($0.accessibilityIdentifier ?? "").hasPrefix("journal-") }.compactMap { $0 as? UITextView }
+    let read = words.map { ($0.accessibilityIdentifier ?? "", $0.convert($0.bounds, to: window)) }.filter { $0.1.maxY > scroll.adjustedContentInset.top && $0.1.minY < window.bounds.height }.min { $0.1.minY < $1.1.minY }
+    let writes = words.first { $0.isFirstResponder }, caret = writes.flatMap { view in view.selectedTextRange.map { view.convert(view.caretRect(for: $0.end), to: window) } }
+    YearProbe.say("STANDS \(name): reads \(read?.0 ?? "none") at \(Int(read?.1.minY ?? 0)), caret from \(Int(caret?.minY ?? -1)) to \(Int(caret?.maxY ?? -1)), room ends at \(Int(window.bounds.height - scroll.adjustedContentInset.bottom)), offset \(Int(scroll.contentOffset.y)) of \(Int(scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height))")
+  }
+
+  // The text grows two sizes above and under the reader, and comes back.
+  func grows() {
+    guard let window = YearProbe.window else { return }
+    Task {
+      stands("SIZE as it was")
+      window.traitOverrides.preferredContentSizeCategory = .extraExtraExtraLarge
+      try? await Task.sleep(for: .seconds(2)); stands("SIZE larger")
+      window.traitOverrides.preferredContentSizeCategory = .large
+      try? await Task.sleep(for: .seconds(2)); stands("SIZE as it was")
+    }
+  }
+
+  @objc func take() {
+    guard let window = YearProbe.window else { return }
+    if scroll == nil {
+      guard let page = YearProbe.all(in: window, { $0.accessibilityIdentifier == "journal-editor" }).first else { return }
+      var above = page.superview
+      while above != nil, !(above is UIScrollView) { above = above?.superview }
+      scroll = above as? UIScrollView
+    }
+    guard let scroll else { return }
+    let words = YearProbe.all(in: scroll) { $0 is UITextView && ($0.accessibilityIdentifier ?? "").hasPrefix("journal-") }
+      .map { ($0.accessibilityIdentifier ?? "", $0.convert($0.bounds, to: window)) }.filter { $0.1.intersects(window.bounds) }.sorted { $0.1.minY < $1.1.minY }
+    let top: CGFloat = words.first?.1.minY ?? window.bounds.height
+    var gap: CGFloat = max(0, top - scroll.adjustedContentInset.top), end: CGFloat = words.first?.1.maxY ?? 0
+    for (_, place) in words.dropFirst() { gap = max(gap, place.minY - end); end = place.maxY }
+    if scroll.contentOffset.y < 0 { gap = min(gap, 72) }
+
+    var frame = Frame(at: YearProbe.now(), offset: Double(scroll.contentOffset.y), page: words.first?.0 ?? "none", y: Double(top), gap: Double(gap),
+                      held: scroll.isTracking, glides: scroll.isDecelerating)
+    if frame.held != (frames.last?.held ?? false) || frame.glides != (frames.last?.glides ?? false) { since = frame.at; due = asked == "held" ? [800, 1_900] : [350] }
+    if (asked == "held" && frame.held) || (asked == "glides" && frame.glides), let next = due.first, frame.at - since > next { due.removeFirst(); older(); frame.came = true }
+    let rests = frames.last.map { $0.offset == frame.offset } ?? true
+    still = rests && !frame.held ? still + 1 : 0
+    if still < 60 { frames.append(frame) } else if still == 60 { tell() }
+  }
+
+  func older() {
+    guard let model, let first = model.journal.earlierPages.first?.day else { return }
+    let page = SavePage(day: first.adding(days: -1), document: PageDocument(body: String(repeating: "An older page came in. ", count: 40)), typedOver: PageDocument())
+    _ = try? model.journal.runner.run(page); model.journal.refresh()
+  }
+
+  func tell() {
+    defer { frames = [] }
+    guard frames.count > 65 else { return }
+    walk += 1
+    if asked == "size" { grows() }
+    // The page's own motion on the screen from frame to frame, while the same page stands topmost, and how far it departs from the canvas's.
+    var jumps: [String] = [], shifts = 0, longest = 0.0
+    for (index, pair) in zip(frames, frames.dropFirst()).enumerated() {
+      longest = max(longest, pair.1.at - pair.0.at)
+      guard pair.0.page == pair.1.page, pair.0.page != "none" else { continue }
+      let moved = pair.1.y - pair.0.y, rolled = pair.1.offset - pair.0.offset, came = frames[max(0, index - 2)...min(frames.count - 1, index + 2)].contains { $0.came }
+      if abs(moved + rolled) > 1 { shifts += 1; if !came { jumps.append("\(Int(pair.1.at)):\(Int(moved + rolled))") } }
+    }
+    let widest = frames.map(\.gap).max() ?? 0, bare = frames.filter { $0.gap > 90 }.count
+    YearProbe.say("WALK \(walk) frames \(frames.count) from \(Int(frames[0].offset)) to \(Int(frames.last!.offset)) longest \(Int(longest)) widest \(Int(widest)) bare \(bare) shifts \(shifts) unasked \(jumps)")
+    for (index, frame) in frames.enumerated() where frame.came {
+      let around = frames[max(0, index - 4)...min(frames.count - 1, index + 8)]
+      YearProbe.say("CAME \(walk) \(frame.held ? "held" : "glides") at frame \(index): " + around.map { "\($0.page.suffix(5)) \(($0.y * 10).rounded() / 10)" }.joined(separator: ", "))
+    }
+  }
+}
+#endif

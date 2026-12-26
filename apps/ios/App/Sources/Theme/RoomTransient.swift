@@ -7,6 +7,8 @@ import SwiftUI
 //
 // At accessibility sizes it stands whole where it fits (`bandLimit`). Where it does not, its sentence scrolls over the
 // control, which stays in sight: a drag then reads the sentence, and the control alone sends the band away.
+//
+// In a column it takes what its neighbours leave it, so their keys and fields stand still as it comes and goes.
 struct RoomTransient: View {
   let message: String
   let room: RoomColors
@@ -49,6 +51,7 @@ struct RoomTransient: View {
     }.offset(y: pull)
       .gesture(swipe(motion), isEnabled: dismiss != nil && !reads)
       .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+      .layoutPriority(-1)
   }
 
   private func card(_ motion: Animation) -> some View {

@@ -3,17 +3,12 @@ import DomainKit
 import JournalDomain
 import WindmillPlatform
 
-// The pages above today's, oldest first. A lazy stack mounts only those near the screen, so a journal of years opens as fast as a
-// new one: the stack belongs to this view, for one around it would take the whole view for a single page.
+// The pages above today's, oldest first. Every page stands in its place at its whole height, which its words alone decide, so
+// nothing on the canvas is guessed or put right later. Only the pages near the screen have a text view: a journal of years costs
+// what its nearest pages cost.
 struct EarlierPages: View {
-  // On iOS 18.6 and 26.5 a lazy stack throws the reader off the page as an older one comes in, and an echo's way through it misses
-  // its passage. On 27.0 and 27.3 it holds, so below 27 every page is mounted.
-  static var mountsOnlyNearby: Bool {
-    if #available(iOS 27, *) { return true }
-    return false
-  }
-
   let model: JournalModel
+  let canvas: CanvasStand
   let echoesVisible: Bool
   // Where an echo led, while its light stands.
   let destination: JournalEchoDestination?
@@ -24,22 +19,54 @@ struct EarlierPages: View {
   let echoFocus: AccessibilityFocusState<String?>.Binding
 
   var body: some View {
-    if !model.earlierPages.isEmpty {
-      if Self.mountsOnlyNearby {
-        LazyVStack(alignment: .leading, spacing: JournalScreen.pageSpacing) { pages }.scrollTargetLayout()
+    if !model.earlierPages.isEmpty, YearProbe.value("before") != nil {
+      if #available(iOS 27, *) {
+        LazyVStack(alignment: .leading, spacing: JournalScreen.pageSpacing) { asBefore }.scrollTargetLayout()
       } else {
-        VStack(alignment: .leading, spacing: JournalScreen.pageSpacing) { pages }
+        VStack(alignment: .leading, spacing: JournalScreen.pageSpacing) { asBefore }
+      }
+    } else if !model.earlierPages.isEmpty {
+      PageStack(days: model.earlierPages.map(\.day), spacing: JournalScreen.pageSpacing, places: canvas.places) {
+        ForEach(model.earlierPages, id: \.day) { page in
+          EarlierPage(model: model, page: page, today: model.editorDay, echoesVisible: echoesVisible,
+                      isNear: YearProbe.value("bare") == nil && (canvas.near?.contains(page.day) == true || selection.day == page.day.text),
+                      destination: destination?.day == page.day.text ? destination : nil, still: still, selection: selection,
+                      laidOut: $laidOut, echoDetent: $echoDetent, echoFocus: echoFocus)
+            .id(JournalScreen.place(of: page.day.text))
+        }
       }
     }
   }
+}
 
-  var pages: some View {
+extension EarlierPages {
+  var asBefore: some View {
     ForEach(model.earlierPages, id: \.day) { page in
-      EarlierPage(model: model, page: page, today: model.editorDay, echoesVisible: echoesVisible,
+      EarlierPage(model: model, page: page, today: model.editorDay, echoesVisible: echoesVisible, isNear: true,
                   destination: destination?.day == page.day.text ? destination : nil, still: still, selection: selection,
                   laidOut: $laidOut, echoDetent: $echoDetent, echoFocus: echoFocus)
         .id(JournalScreen.place(of: page.day.text))
     }
+  }
+}
+
+// The place of a page's words, as tall as they are at this width, whether they have their text view or not: a page that comes near
+// the screen or leaves it moves nothing.
+nonisolated struct WordsPlace: Layout {
+  let text: String
+  let fontSize: CGFloat
+
+  func makeCache(subviews: Subviews) -> WordsMeasure { WordsMeasure() }
+  // What stands in the place decides nothing about its height.
+  func updateCache(_ cache: inout WordsMeasure, subviews: Subviews) {}
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout WordsMeasure) -> CGSize {
+    let width = proposal.replacingUnspecifiedDimensions().width
+    return CGSize(width: width, height: cache.height(of: text, width: width, fontSize: fontSize))
+  }
+
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout WordsMeasure) {
+    for subview in subviews { subview.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size)) }
   }
 }
 
@@ -51,6 +78,8 @@ struct EarlierPage: View {
   let page: JournalRoom.Day
   let today: LocalDay
   let echoesVisible: Bool
+  // Whether the words have their text view. Off the screen they are spoken without one.
+  let isNear: Bool
   // Where an echo led, while it led to this page.
   let destination: JournalEchoDestination?
   let still: Bool
@@ -85,13 +114,21 @@ struct EarlierPage: View {
     let passage = destination.flatMap { destination in
       destination.text.flatMap { JournalEchoMatch(day: destination.day, text: $0, occurrenceHint: destination.occurrenceHint).range(in: text) }
     }
-    return JournalBodyText(text: text, focused: .constant(false), fontSize: bodySize, editable: false,
-                           didTapWords: {
-                             withAnimation(.easeOut(duration: 0.2)) { model.canvasTapped() }
-                             letGoOfOtherWords()
-                           },
-                           highlightedRange: passage.flatMap { echoesVisible && !model.echoes.hops.isEmpty ? $0 : nil },
-                           day: page.day.text, selection: selection)
+    return WordsPlace(text: text, fontSize: bodySize) {
+      if isNear {
+        JournalBodyText(text: text, focused: .constant(false), fontSize: bodySize, editable: false,
+                        didTapWords: {
+                          withAnimation(.easeOut(duration: 0.2)) { model.canvasTapped() }
+                          letGoOfOtherWords()
+                        },
+                        highlightedRange: passage.flatMap { echoesVisible && !model.echoes.hops.isEmpty ? $0 : nil },
+                        day: page.day.text, selection: selection)
+      } else {
+        Color.clear.accessibilityElement().accessibilityAddTraits(.isStaticText)
+          .accessibilityLabel(JournalBodyText.spokenName(day: page.day.text)).accessibilityValue(text)
+          .accessibilityIdentifier("journal-body-\(page.day.text)")
+      }
+    }
       .accessibilityFocused(echoFocus, equals: page.day.text)
       .overlay(alignment: .topLeading) {
         if destination != nil {

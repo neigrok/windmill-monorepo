@@ -12,7 +12,7 @@ enum ShellType {
   static let caption = Font.caption
 }
 
-enum JournalType {
+nonisolated enum JournalType {
   static let bodySize: CGFloat = 17
   static let handSize: CGFloat = 24
   static let lineSpacing: CGFloat = 7

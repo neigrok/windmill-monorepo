@@ -80,6 +80,12 @@ import WindmillPlatform
 
     func top(of page: UIView) -> CGFloat { page.convert(page.bounds, to: window).minY }
 
+    // The widest stretch of the screen between one page's words and the next's. A page whose words are missing would stand in it.
+    var widestGap: CGFloat {
+      let words = pages.map { $0.convert($0.bounds, to: window) }.filter { $0.intersects(window.bounds) }
+      return zip(words, words.dropFirst()).map { $1.minY - $0.maxY }.max() ?? 0
+    }
+
     func scroll() throws -> UIScrollView {
       var above = try #require(pages.last).superview
       while above != nil && !(above is UIScrollView) { above = above?.superview }
@@ -202,9 +208,9 @@ import WindmillPlatform
     #expect(!canvas.earlier.isEmpty && canvas.earlier.filter { $0.accessibilityLabel != untouched }.count == 0)
   }
 
-  // A page nobody looks at costs nothing: of a year only the pages near the screen have a text view, wherever the reader stands,
-  // and none is missing on the way. Ten of these short pages fill a screen, and the stack keeps some more on either side.
-  @Test(.enabled(if: EarlierPages.mountsOnlyNearby)) func aYearMountsOnlyThePagesNearTheScreen() async throws {
+  // Of a year only the pages within a screen of what shows have a text view, wherever the reader stands, and none is missing on the
+  // way: between the words of two pages stand only a date and the space around it, 72 points. Ten of these short pages fill a screen.
+  @Test func aYearMountsOnlyThePagesNearTheScreen() async throws {
     let bodies = (1...365).map { "Earlier page \($0)." + String(repeating: " A walk by the river.", count: $0 % 30) }
     let (app, _) = try journal(bodies)
     let canvas = try Canvas(app)
@@ -214,15 +220,17 @@ import WindmillPlatform
     #expect(canvas.earlier.last?.text == bodies.last, "The canvas opens at today, the last pages above it")
     #expect(canvas.pages.count < 50, "\(canvas.pages.count) of 366 pages are mounted at the end")
 
-    var seen: Set<String> = []
+    var seen: Set<String> = [], widest: CGFloat = 0
     for (place, name) in [(scroll.contentOffset.y / 2, "in the middle"), (top, "at the first page")] {
       try await canvas.drag {
         seen.formUnion(canvas.earlier.map(\.text))
+        widest = max(widest, canvas.widestGap)
         return max(place - scroll.contentOffset.y, -600)
       }
       #expect(canvas.pages.count < 50, "\(canvas.pages.count) of 366 pages are mounted \(name)")
     }
     #expect(seen == Set(bodies), "\(bodies.count - seen.count) pages were not met on the way up")
+    #expect(widest < 73, "\(widest) points of the screen stood without words on the way up")
 
     let first = try #require(canvas.earlier.first), stands = first.convert(first.bounds, to: scroll).minY
     #expect(first.text == bodies.first && (50...100).contains(stands), "The first page's words stand \(stands) points under the canvas's top, its date above them")
@@ -299,8 +307,7 @@ import WindmillPlatform
     #expect(abs(scroll.contentOffset.y - foot) < 1, "The canvas stands at \(scroll.contentOffset.y), its foot at \(foot)")
   }
 
-  // Pages of a sentence and pages of several screens by turns, whose heights the canvas mostly guesses wrong before it mounts
-  // them, while something else holds the main thread for most of every frame.
+  // Pages of a sentence and pages of several screens by turns, while something else holds the main thread for most of every frame.
   @Test func echoesArriveAmongUnevenPagesOnASlowPhone() async throws {
     let load = Film { Thread.sleep(forTimeInterval: 0.04); return [:] }
     load.begin()
@@ -314,7 +321,7 @@ import WindmillPlatform
   }
 
   // A finger on the canvas has it: a way to a page far from the screen does not set out, nor once the finger has left.
-  @Test(.enabled(if: EarlierPages.mountsOnlyNearby)) func aFingerOnTheCanvasEndsAnEchosWay() async throws {
+  @Test func aFingerOnTheCanvasEndsAnEchosWay() async throws {
     let (canvas, matches) = try await echoes(over: Array(repeating: 10, count: 90), of: 20, then: 10)
     let echoes = canvas.app.journal.echoes, scroll = try canvas.scroll(), stands = scroll.contentOffset.y
     defer { canvas.close(); echoes.suspend() }
@@ -355,13 +362,31 @@ import WindmillPlatform
     #expect(turned.isEmpty, "The canvas went down \(turned.count) times, \(turned.map { $1 - $0 }.reduce(0, +)) points in all")
   }
 
+  // An older page that another device wrote comes in while the canvas glides to a passage, and moves it 900 points down on the way.
+  @Test func anEchoStillEndsAtItsPassageAsAnOlderPageComesIn() async throws {
+    let (canvas, matches) = try await echoes(over: Array(repeating: 10, count: 40), of: 37, then: 10)
+    let journal = canvas.app.journal, first = try #require(journal.earlierPages.first?.day)
+    defer { canvas.close(); journal.echoes.suspend() }
+
+    journal.echoes.walk(from: journal.editorDay.text, to: matches[0])
+    try await Task.sleep(for: .milliseconds(150))
+    try journal.runner.write(body: String(repeating: "An older page. ", count: 90), on: first.adding(days: -1)); journal.refresh()
+    try await canvas.rest()
+
+    let line = try canvas.place(of: matches[0].text), middle = try canvas.middle()
+    #expect(abs(line.midY - middle) < line.height, "The passage stands at \(line.midY), the middle of the screen at \(middle)")
+  }
+
   // What another device wrote on an older day comes in above the page being read, which stays where the reader has it: today's at
   // the foot of the canvas, and an earlier one that fills the top of the screen, whether the new page is far above or the next one up.
-  @Test(.enabled(if: EarlierPages.mountsOnlyNearby)) func anOlderPageThatComesInLeavesTheReaderInPlace() async throws {
+  // It stays as one far above goes too.
+  @Test func anOlderPageThatComesInLeavesTheReaderInPlace() async throws {
     let (app, _) = try journal((1...60).map { $0 == 30 ? "" : String(repeating: "Earlier page \($0). ", count: 1 + $0 % 40) })
     let canvas = try Canvas(app)
     defer { canvas.close() }
     for _ in 0..<4 { try await canvas.settle() }
+    let ground = canvas.descendants(canvas.host.view).compactMap { $0 as? CanvasGround.Ground }.first
+    #expect(try ground?.scroll === canvas.scroll(), "The canvas finds the scroll view it holds the reader in")
     let first = try #require(app.journal.earlierPages.first?.day), next = first.adding(days: 29)
     let older = String(repeating: "An older page. ", count: 30)
 
@@ -378,6 +403,10 @@ import WindmillPlatform
       #expect(abs(canvas.top(of: read) - stood) < 1, "For a page \(place) the page being read moved from \(stood) to \(canvas.top(of: read))")
     }
     #expect(app.journal.earlierPages.count == 62)
+
+    #expect(try app.journal.runner.run(DeletePage(day: first)).refusal == nil); app.journal.refresh()
+    try await canvas.rest()
+    #expect(app.journal.earlierPages.count == 61 && abs(canvas.top(of: read) - stood) < 1, "The page being read stands at \(canvas.top(of: read)), not at \(stood)")
   }
 
   // A fade beside the keyboard as it comes can stop the app for good, so the room's menu, the first run's note, the drawn caret

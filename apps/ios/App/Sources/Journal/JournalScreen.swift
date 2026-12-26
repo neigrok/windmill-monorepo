@@ -42,6 +42,8 @@ struct JournalScreen: View {
   // While the first run's note stands, today stands this far above the bar, clear of Write (J.7).
   static let inkClearance: CGFloat = 120
   static let pageSpacing: CGFloat = 40
+  // The room over the first page.
+  static let canvasTop: CGFloat = 50
 
   var body: some View {
     NavigationStack {
@@ -85,7 +87,7 @@ struct JournalScreen: View {
     return ScrollViewReader { scroll in
       ScrollView {
         VStack(alignment: .leading, spacing: Self.pageSpacing) {
-          EarlierPages(model: model, echoesVisible: echoesVisible, destination: echoNavigationAccount == app.account ? echoHighlight : nil,
+          EarlierPages(model: model, canvas: canvas, echoesVisible: echoesVisible, destination: echoNavigationAccount == app.account ? echoHighlight : nil,
                        still: reduceMotion, selection: selection, laidOut: $echoLaidOut, echoDetent: $echoDetent, echoFocus: $echoFocus)
           TodayPage(model: model, echoesVisible: echoesVisible, noteStands: noteStands, still: reduceMotion, selection: selection,
                     appendRequest: appendRequest, scroll: scroll, focused: $focused, inkCaret: $inkCaret, echoDetent: $echoDetent, echoFocus: $echoFocus)
@@ -97,10 +99,9 @@ struct JournalScreen: View {
               page.bounds(of: .scrollView)?.intersects(CGRect(origin: .zero, size: page.size)) == true
             } action: { todayOnScreen = $0 }
             .id(Self.today)
-        }.padding(.top, 50)
+        }.padding(.top, Self.canvasTop).background { CanvasGround(canvas: canvas) }
       }.accessibilityIdentifier("journal-canvas")
-        .onScrollGeometryChange(for: CGRect.self) { CGRect(origin: $0.contentOffset, size: $0.contentSize) } action: { canvas.place = $1 }
-        .onScrollTargetVisibilityChange(idType: String.self, threshold: 0) { canvas.shown = $0 }
+        .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { canvas.scrolled(to: $1) }
         .onScrollPhaseChange { canvas.phase = $1 }
         .defaultScrollAnchor(model.compactAccountSheet ? .top : .bottom)
         .defaultScrollAnchor(.bottom, for: .alignment)

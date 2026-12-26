@@ -4,7 +4,8 @@ import UIKit
 // Words selected on a page the person only reads, which the canvas's next tap lets go of before it writes (J.11).
 @MainActor final class PageSelection {
   private weak var page: UITextView?
-  private var day: String?
+  // The day of the page with words selected, which keeps its text view wherever it stands.
+  private(set) var day: String?
 
   func hold(_ page: UITextView, day: String?) {
     if page !== self.page { clear() }
@@ -16,7 +17,20 @@ import UIKit
     guard let page, page.selectedRange.length > 0, day == nil || day != self.day else { return false }
     page.selectedRange = NSRange(location: page.selectedRange.location, length: 0)
     page.resignFirstResponder()
+    self.day = nil
     return true
+  }
+}
+
+// The height of a page's words, measured once for as long as neither the words, the width nor the size changes.
+nonisolated struct WordsMeasure {
+  private var last: (text: String, width: CGFloat, fontSize: CGFloat, height: CGFloat)?
+
+  mutating func height(of text: String, width: CGFloat, fontSize: CGFloat) -> CGFloat {
+    if let last, last.width == width, last.fontSize == fontSize, last.text.utf8.elementsEqual(text.utf8) { return last.height }
+    let height = JournalBodyText.height(for: text, width: width, fontSize: fontSize)
+    last = (text, width, fontSize, height)
+    return height
   }
 }
 
@@ -51,14 +65,14 @@ struct JournalBodyText: UIViewRepresentable {
   var selection: PageSelection? = nil
   static let placeholder = String(localized: "Start anywhere.")
 
-  static func attributes(fontSize: CGFloat) -> [NSAttributedString.Key: Any] {
+  nonisolated static func attributes(fontSize: CGFloat) -> [NSAttributedString.Key: Any] {
     let paragraph = NSMutableParagraphStyle()
     paragraph.lineSpacing = JournalType.lineSpacing
     paragraph.paragraphSpacing = 10
     return [.font: JournalType.bodyFont(size: fontSize), .paragraphStyle: paragraph, .foregroundColor: JournalPalette.uiInk]
   }
 
-  static func height(for text: String, width: CGFloat, fontSize: CGFloat) -> CGFloat {
+  nonisolated static func height(for text: String, width: CGFloat, fontSize: CGFloat) -> CGFloat {
     (text as NSString).boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: attributes(fontSize: fontSize), context: nil).height + 8
   }
 
@@ -71,17 +85,16 @@ struct JournalBodyText: UIViewRepresentable {
     return layout.boundingRect(forGlyphRange: glyph, in: container).minY
   }
 
+  static func spokenName(day: String) -> String {
+    String(localized: "\(JournalEchoStamp.long(day)), read only", comment: "An earlier journal page, spoken: August 4, 2026, read only")
+  }
+
   // The page sizes itself to its words at the width it is offered.
   func sizeThatFits(_ proposal: ProposedViewSize, uiView: JournalEditorView, context: Context) -> CGSize? {
     guard let width = proposal.width, width.isFinite, width > 0 else { return nil }
     let text = minimumLines > 0 ? (self.text.isEmpty ? Self.placeholder : self.text + " ") : self.text
-    if let last = context.coordinator.measured, last.width == width, last.fontSize == fontSize, last.text.utf8.elementsEqual(text.utf8) {
-      return CGSize(width: width, height: last.height)
-    }
     let floor = (JournalType.bodyFont(size: fontSize).lineHeight + JournalType.lineSpacing) * CGFloat(minimumLines)
-    let height = max(floor, Self.height(for: text, width: width, fontSize: fontSize))
-    context.coordinator.measured = (text, width, fontSize, height)
-    return CGSize(width: width, height: height)
+    return CGSize(width: width, height: max(floor, context.coordinator.measure.height(of: text, width: width, fontSize: fontSize)))
   }
 
   func makeUIView(context: Context) -> JournalEditorView {
@@ -121,7 +134,7 @@ struct JournalBodyText: UIViewRepresentable {
     // loops SwiftUI's graph, at times for good. So a page that is no longer written on closes after the deferred resign.
     if writing || !view.isFirstResponder { setInput(of: editor) }
     view.inkVisible = inkVisible
-    view.accessibilityLabel = day.map { String(localized: "\(JournalEchoStamp.long($0)), read only", comment: "An earlier journal page, spoken: August 4, 2026, read only") }
+    view.accessibilityLabel = day.map(Self.spokenName)
       ?? (editable || talkHolds ? String(localized: "Today's page") : nil)
     view.accessibilityIdentifier = day.map { "journal-body-\($0)" } ?? (editable || talkHolds ? "journal-editor" : nil)
     view.savedText = unsettled.isEmpty ? nil : savedText
@@ -169,8 +182,7 @@ struct JournalBodyText: UIViewRepresentable {
 
     var parent: JournalBodyText
     var styling: Styling?
-    // The last measure, so a layout pass that changes neither the words, the width nor the size measures nothing.
-    var measured: (text: String, width: CGFloat, fontSize: CGFloat, height: CGFloat)?
+    var measure = WordsMeasure()
     var initialized = false
     // The text the view holds, as it was last set here or left by the change last told.
     var shown = ""

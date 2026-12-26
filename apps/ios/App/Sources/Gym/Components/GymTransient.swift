@@ -89,5 +89,7 @@ struct GymTransient: View {
           .accessibilityIdentifier(errorIdentifier)
       }
     }.roomMotion(shown)
+      // The stack stands without a band too, so that one comes and goes in motion. It keeps the band's priority to itself.
+      .layoutPriority(-1)
   }
 }

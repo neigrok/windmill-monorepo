@@ -1,0 +1,142 @@
+import XCTest
+
+// THROWAWAY, never merged. The canvas under a real finger: a year of uneven pages read from its end to its beginning, an older page coming in
+// while the finger holds and while the canvas glides, the flight to the beginning and back, and the page's end behind the taller band.
+@MainActor final class PagesProbeTests: XCTestCase {
+  var app = XCUIApplication(), log = ""
+  var asked: [String: String] {
+    Dictionary(uniqueKeysWithValues: (ProcessInfo.processInfo.environment["WM_PROBE"] ?? "").split(separator: " ").map { $0.split(separator: "=").map(String.init) }.filter { $0.count == 2 }.map { ($0[0], $0[1]) })
+  }
+
+  override func setUp() async throws { continueAfterFailure = true; executionTimeAllowance = 3_000 }
+
+  func opened(_ days: String, film: String, restores: Bool) {
+    log = NSTemporaryDirectory() + "pages-\(UUID().uuidString).log"
+    app = XCUIApplication()
+    app.launchArguments = ["-model-server", "-board", "probe-pages-\(days)-\(asked["parts"] ?? "uneven")-\(name.filter(\.isLetter).suffix(24))", "-onboarding-appearance", "light", "-AppleLocale", "en_US", "-AppleLanguages", "(en)",
+                           "-year-days", days, "-year-parts", asked["parts"] ?? "uneven", "-year-film", film, "-year-log", log] + (restores ? ["-restore-board"] : [])
+      + (asked["before"] == nil ? [] : ["-year-before", "yes"])
+    app.launch()
+  }
+  func text() -> String { (try? String(contentsOfFile: log, encoding: .utf8)) ?? "" }
+  func waits(_ seconds: Double, _ met: @escaping () -> Bool) -> Bool {
+    XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in met() }, object: nil)], timeout: seconds) == .completed
+  }
+  func tell(_ name: String) { print("LOG \(name)\n" + text().split(separator: "\n").filter { !$0.hasPrefix("TURN") }.map { "LOG| \($0)" }.joined(separator: "\n") + "\nLOG END") }
+  func rest(_ seconds: Double) { _ = XCTWaiter.wait(for: [XCTestExpectation(description: "rest")], timeout: seconds) }
+
+  // One finger along points at their times, by place alone, so the app is asked for none of its elements.
+  func finger(_ way: [(CGPoint, Double)]) {
+    typealias Begin = @convention(c) (AnyObject, Selector, CGPoint, Double) -> Unmanaged<AnyObject>
+    typealias Move = @convention(c) (AnyObject, Selector, CGPoint, Double) -> Void
+    typealias Lift = @convention(c) (AnyObject, Selector, Double) -> Void
+    typealias Send = @convention(c) (AnyObject, Selector, AutoreleasingUnsafeMutablePointer<NSError?>?) -> Bool
+    guard let pathKind = NSClassFromString("XCPointerEventPath"), let recordKind = NSClassFromString("XCSynthesizedEventRecord") else { return XCTFail("no events") }
+    let record = (recordKind.alloc() as AnyObject).perform(NSSelectorFromString("initWithName:"), with: "drag").takeUnretainedValue()
+    let begin = NSSelectorFromString("initForTouchAtPoint:offset:"), move = NSSelectorFromString("moveToPoint:atOffset:")
+    let lift = NSSelectorFromString("liftUpAtOffset:"), send = NSSelectorFromString("synthesizeWithError:")
+    let fresh = pathKind.alloc() as AnyObject
+    let path = unsafeBitCast(fresh.method(for: begin), to: Begin.self)(fresh, begin, way[0].0, way[0].1).takeUnretainedValue()
+    for (point, at) in way.dropFirst() { unsafeBitCast(path.method(for: move), to: Move.self)(path, move, point, at) }
+    unsafeBitCast(path.method(for: lift), to: Lift.self)(path, lift, way.last!.1 + 0.01)
+    _ = record.perform(NSSelectorFromString("addPointerEventPath:"), with: path)
+    var failure: NSError?
+    if !unsafeBitCast(record.method(for: send), to: Send.self)(record, send, &failure) { XCTFail("not sent: \(String(describing: failure))") }
+  }
+  // Down the screen in steps of a frame, so the canvas goes up: `points` in `seconds`, then held still for `holds`.
+  func drag(_ points: CGFloat, in seconds: Double, holds: Double = 0) {
+    let steps = max(2, Int(seconds * 60)), start = CGPoint(x: 190, y: points > 0 ? 190 : 560)
+    var way = [(start, 0.0)]
+    for step in 1...steps { way.append((CGPoint(x: start.x, y: start.y + points * CGFloat(step) / CGFloat(steps)), seconds * Double(step) / Double(steps))) }
+    if holds > 0 { way.append((CGPoint(x: start.x, y: start.y + points + 0.5), seconds + holds)) }
+    finger(way)
+  }
+
+  func filled(_ film: String) {
+    let days = asked["days"] ?? "365"
+    opened(days, film: "none", restores: false)
+    XCTAssertTrue(waits(400) { self.text().contains("QUIET opening") }); app.terminate()
+    opened(days, film: film, restores: true)
+    XCTAssertTrue(waits(240) { self.text().contains("QUIET opening") })
+  }
+  var walks: Int { text().split(separator: "\n").filter { $0.hasPrefix("WALK") }.count }
+  func rested(_ before: Int) { XCTAssertTrue(waits(30) { self.walks > before }); rest(0.5) }
+
+  // The finger flings, an older page of 1,000 characters coming in a third of a second into every glide.
+  func testAnOlderPageInAGlide() {
+    filled("glides")
+    for _ in 0..<12 { let before = walks; drag(420, in: 0.08); rested(before) }
+    tell("glides")
+  }
+
+  // The finger goes slowly, then rests on the canvas; a page comes in as it goes and another as it rests, and it lets go.
+  func testAnOlderPageUnderAFinger() {
+    filled("held")
+    var before = walks; drag(420, in: 0.08); rested(before)
+    for _ in 0..<5 { before = walks; drag(200, in: 1.6, holds: 1.2); rested(before) }
+    tell("held")
+  }
+
+  // The keyboard comes and goes with an older page in the same moment, writing at the page's end; then the text grows over a reader in the middle.
+  func testTheKeyboardAndTheTextSize() {
+    filled("keyboard")
+    app.buttons["write-today"].tap(); rest(5)
+    let before = walks; drag(420, in: 0.3); _ = waits(10) { self.walks > before }; rest(4)
+    tell("keyboard"); app.terminate()
+    opened(asked["days"] ?? "365", film: "size", restores: true)
+    XCTAssertTrue(waits(240) { self.text().contains("QUIET opening") })
+    let still = walks; drag(420, in: 0.08); rested(still); rest(7)
+    tell("size")
+  }
+
+  // To the beginning with the fastest flings; then home by Write, and to the top by the clock.
+  func testFlights() {
+    filled("none")
+    for _ in 0..<(Int(asked["whole"] ?? "") ?? 40) {
+      for _ in 0..<3 { drag(480, in: 0.05); rest(0.25) }
+      if let last = text().split(separator: "\n").last(where: { $0.hasPrefix("WALK") }), let at = last.range(of: " to "), (Double(last[at.upperBound...].split(separator: " ")[0]) ?? 1) < 0 { break }
+    }
+    rest(4); tell("whole")
+    app.buttons["write-today"].tap(); rest(4)
+    print("PAGES home: keyboard \(app.keyboards.firstMatch.exists), today's page \(app.textViews["journal-editor"].frame), the keyboard's top \(app.keyboards.firstMatch.frame.minY)")
+    tell("home"); app.terminate()
+    opened(asked["days"] ?? "365", film: "none", restores: true)
+    XCTAssertTrue(waits(240) { self.text().contains("QUIET opening") })
+    finger([(CGPoint(x: 60, y: 14), 0), (CGPoint(x: 60, y: 14.5), 0.05)]); rest(6); tell("clock")
+  }
+
+  // What VoiceOver is given for a page whose words are not mounted, and in what order it meets the pages.
+  func testPlacesSpeak() {
+    opened("40", film: "none", restores: false)
+    XCTAssertTrue(waits(200) { self.text().contains("QUIET opening") })
+    let words = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'journal-body-'")).allElementsBoundByIndex
+    print("SPEAKS \(words.count) pages")
+    for index in [0, 1, 20, words.count - 2, words.count - 1] where words.indices.contains(index) {
+      let page = words[index]
+      print("SPEAKS \(index) type \(page.elementType.rawValue) \(page.identifier) label \(page.label) value \((page.value as? String ?? "none").prefix(60)) of \((page.value as? String ?? "").count)")
+    }
+    let order = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'journal-body-' OR identifier BEGINSWITH 'journal-date-'")).allElementsBoundByIndex.map(\.identifier)
+    print("SPEAKS order \(order.prefix(6)) … \(order.suffix(4))")
+  }
+
+  // The page's end once the longest band stands at the largest text: eight launches a stack.
+  func testLosingBoard() {
+    for before in [true, false] {
+      for language in ["de", "ru"] {
+        for turn in 1...4 {
+          app = XCUIApplication()
+          app.launchArguments = ["-model-server", "-board", "journal-talk-limit", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL", "-AppleLanguages", "(\(language))"] + (before ? ["-year-before", "yes"] : [])
+          app.launch()
+          let name = "LEFT \(before ? "before" : "new") \(language) \(turn)"
+          guard app.buttons["talk"].waitForExistence(timeout: 40) else { print("\(name): no Talk"); continue }
+          rest(1); app.buttons["talk"].tap()
+          guard app.buttons["talk-band-action"].waitForExistence(timeout: 60) else { print("\(name): no band"); continue }
+          rest(2)
+          let band = Int(app.descendants(matching: .any)["talk-band"].frame.minY), end = Int(app.textViews["journal-editor"].frame.maxY)
+          print("\(name): band from \(band), page ends \(end), \(end > band ? "LOST" : "held")")
+          try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/year-left-\(before ? "before" : "new")-\(language)-\(turn).png"))
+        }
+      }
+    }
+  }
+}

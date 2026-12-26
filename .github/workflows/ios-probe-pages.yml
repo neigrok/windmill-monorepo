@@ -1,0 +1,157 @@
+name: iOS probe, the journal's pages
+
+# THROWAWAY, on a branch that is never merged: the journal's canvas with every page in its place and words only near the screen, beside
+# today's stack, on iOS 27.2 and on iOS 18.6. The app is built once, with the iOS 27 SDK.
+
+on:
+  push:
+    branches: [ios-probe-pages]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: ios-probe-pages
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+    working-directory: apps/ios/App
+
+env:
+  TZ: UTC
+  IOS_SENTRY_DSN: https://nonproduction@example.invalid/1
+  OUT: ${{ github.workspace }}/evidence
+
+jobs:
+  build:
+    name: Build, optimised, with the probe
+    runs-on: xcode-27
+    timeout-minutes: 75
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo xcode-select -s /Applications/Xcode_27.3.app
+      - name: Install XcodeGen
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+        run: brew install xcodegen
+      - name: Build the tests
+        timeout-minutes: 65
+        run: |
+          python3 Tools/generate_project.py
+          xcodebuild build-for-testing -project Windmill.xcodeproj -scheme Windmill -destination 'generic/platform=iOS Simulator' \
+            ARCHS=arm64 SWIFT_OPTIMIZATION_LEVEL=-O SWIFT_COMPILATION_MODE=wholemodule ENABLE_TESTABILITY=YES \
+            -derivedDataPath "$RUNNER_TEMP/app-build" > "$RUNNER_TEMP/build.log" 2>&1 || { grep -E "error:" "$RUNNER_TEMP/build.log" | sort -u | head -30; tail -5 "$RUNNER_TEMP/build.log"; exit 1; }
+          grep -E "warning:.*(JournalCanvas|EarlierPage|JournalEchoWay|JournalEditor)|(JournalCanvas|EarlierPage|JournalEchoWay|JournalEditor).*warning:" "$RUNNER_TEMP/build.log" | sort -u | head || true
+          mkdir -p "$RUNNER_TEMP/handoff"
+          tar -C "$RUNNER_TEMP/app-build/Build/Products" -czf "$RUNNER_TEMP/handoff/pages.tgz" --exclude '*.dSYM' --exclude '*.swiftmodule' .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pages-build
+          path: ${{ runner.temp }}/handoff
+          retention-days: 3
+
+  walks:
+    name: ${{ matrix.name }}
+    needs: build
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 170
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "27, the losing board", runner: xcode-27, xcode: "27.3", system: iOS-27-2, phone: iPhone-SE-3rd-generation, part: board, artifact: board-27 }
+          - { name: "27, fingers", runner: xcode-27, xcode: "27.3", system: iOS-27-2, phone: iPhone-17-Pro, part: fingers, artifact: fingers-27 }
+          - { name: "18.6, fingers", runner: macos-15, xcode: "26.3", system: iOS-18-6, phone: iPhone-16-Pro, part: fingers, artifact: fingers-18 }
+          - { name: "18.6, a year", runner: macos-15, xcode: "26.3", system: iOS-18-6, phone: iPhone-16-Pro, part: year, artifact: year-18 }
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          sudo xcode-select -s "/Applications/Xcode_${{ matrix.xcode }}.app"
+          sudo mdutil -a -i off || true
+          sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize
+      - uses: actions/download-artifact@v4
+        with:
+          name: pages-build
+          path: ${{ runner.temp }}/handoff
+
+      - name: Unpack the build and prepare a phone, Apple's keyboard lesson counted as shown
+        timeout-minutes: 45
+        run: |
+          mkdir -p "$OUT" "$RUNNER_TEMP/build/Build/Products"
+          tar -C "$RUNNER_TEMP/build/Build/Products" -xzf "$RUNNER_TEMP/handoff/pages.tgz"; rm "$RUNNER_TEMP/handoff/pages.tgz"
+          phone=$(xcrun simctl create "Pages" "com.apple.CoreSimulator.SimDeviceType.${{ matrix.phone }}" "com.apple.CoreSimulator.SimRuntime.${{ matrix.system }}")
+          (cd Tools && python3 -c '
+          import sys
+          from pathlib import Path
+          from prepare_simulator import prepare
+          prepare(sys.argv[1], Path.home() / "Library/Developer/CoreSimulator/Devices")' "$phone") || { echo "NOT prepared, booted plainly"; xcrun simctl bootstatus "$phone" -b > /dev/null; }
+          xcrun simctl spawn "$phone" defaults write NSGlobalDomain KeyboardContinuousPathEnabled -bool false
+          xcrun simctl spawn "$phone" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
+          start=$SECONDS
+          until load=$(sysctl -n vm.loadavg | awk '{print int($2)}'); [ "$load" -lt 60 ] || [ $((SECONDS - start)) -ge 900 ]; do sleep 15; done
+          echo "load $load after $((SECONDS - start)) s"
+          cat > "$RUNNER_TEMP/walk.sh" <<EOF
+          # walk <name> <seconds> <WM_PROBE> <test>: a test, its lines, its film
+          walk() {
+            xcrun simctl io "$phone" recordVideo --codec h264 --force "$OUT/\$1.mp4" > /dev/null 2>&1 & film=\$!
+            TEST_RUNNER_WM_PROBE="\$3" perl -e 'alarm shift; exec @ARGV' \$2 xcodebuild test-without-building -xctestrun "\$(ls "$RUNNER_TEMP/build/Build/Products/"*.xctestrun)" \
+              -destination "platform=iOS Simulator,id=$phone" -parallel-testing-enabled NO -testLanguage en -testRegion US -resultBundlePath "$RUNNER_TEMP/\$1.xcresult" -only-testing:"\$4" > "$OUT/\$1.log" 2>&1 && code=0 || code=\$?
+            kill -INT \$film || true; wait \$film || true
+            case "\$4" in *PagesProbeTests/testFlights*) ;; *) rm -f "$OUT/\$1.mp4" ;; esac
+            echo "== \$1 ends with \$code"; grep -aE "^YEAR|^LOG|^LEFT|^SPEAKS|^PAGES|error: -|recorded an issue|Lost connection|Test (Case )?.*(passed|failed)" "$OUT/\$1.log" | grep -av "LOG| TURN" | cut -c1-420 || true
+          }
+          EOF
+
+      - name: The losing board, eight launches of today's stack and eight of the new one
+        if: matrix.part == 'board'
+        run: |
+          source "$RUNNER_TEMP/walk.sh"
+          walk losing-board 3000 "days=3" WindmillUITests/PagesProbeTests/testLosingBoard
+          walk canvas-tests 1500 "days=3" WindmillTests/JournalCanvasTests
+
+      - name: Fingers on the canvas
+        if: matrix.part == 'fingers'
+        run: |
+          source "$RUNNER_TEMP/walk.sh"
+          walk canvas-tests 1500 "days=3" WindmillTests/JournalCanvasTests
+          walk speaks 900 "days=3" WindmillUITests/PagesProbeTests/testPlacesSpeak
+          walk glide 1500 "days=365" WindmillUITests/PagesProbeTests/testAnOlderPageInAGlide
+          walk held 1500 "days=365" WindmillUITests/PagesProbeTests/testAnOlderPageUnderAFinger
+          walk keyboard 1500 "days=365" WindmillUITests/PagesProbeTests/testTheKeyboardAndTheTextSize
+          walk flights 1800 "days=365" WindmillUITests/PagesProbeTests/testFlights
+          walk glide-before 1500 "days=365 before=yes" WindmillUITests/PagesProbeTests/testAnOlderPageInAGlide
+          walk held-before 1500 "days=365 before=yes" WindmillUITests/PagesProbeTests/testAnOlderPageUnderAFinger
+
+      - name: A year, half a year of long pages, a thousand days, and the date rows alone
+        if: matrix.part == 'year'
+        run: |
+          source "$RUNNER_TEMP/walk.sh"
+          year=WindmillUITests/YearProbeTests/testAYearOpens
+          walk year-365 1500 "days=365 parts=3 openings=3" $year
+          walk year-365-before 1500 "days=365 parts=3 openings=3 before=yes" $year
+          walk year-150-long 1500 "days=150 parts=24 openings=3" $year
+          walk year-150-long-before 1500 "days=150 parts=24 openings=3 before=yes" $year
+          walk rows-365 1500 "days=365 parts=3 openings=3 bare=yes" $year
+          walk year-1000 1500 "days=1000 parts=3 openings=3" $year
+          walk rows-1000 1500 "days=1000 parts=3 openings=3 bare=yes" $year
+          walk year-3 900 "days=3 parts=3 openings=3" $year
+
+      - name: Take the crash reports along
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p "$OUT/crashes"; cp ~/Library/Logs/DiagnosticReports/Windmill* "$OUT/crashes/" 2>/dev/null || true; ls "$OUT/crashes"; ls -la "$OUT"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            ${{ env.OUT }}
+            /tmp/year-*.png
+          retention-days: 3
