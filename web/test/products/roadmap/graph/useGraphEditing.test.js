@@ -53,7 +53,7 @@ async function room(t) {
   };
   const selection = {
     selectedIdRef, selectedIdsRef: { current: new Set() }, selectedEdgesRef: { current: new Set() },
-    setSelectedId: (id) => { selectedIdRef.current = id; }, leaveMulti() {}, enterMulti() {}, toggleMember() {}, multiMode: false,
+    setSelectedId: (id) => { selectedIdRef.current = id; }, leaveMulti() {}, enterMulti() {}, holdSteps() {}, endMulti() {}, toggleMember() {}, multiMode: false,
   };
   const editing = renderHook(t, () => useGraphEditing({
     room: { sessionRef, projectionRef, sceneRef: { current: scene }, treeRef, standingTreeRef },

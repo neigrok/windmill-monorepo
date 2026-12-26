@@ -13,7 +13,7 @@ export function activeSurface({ multiMode, aim, removing, selectedNode }) {
 
 // The tablet owner's Graph: tap to connect, tap a link to remove it, hold to select several; each write offers its own Undo.
 export function useTabletEditing({ tabletEditor, scene, tree, nodesById, selectedNode, projectionRef, selection, editing, onActivate }) {
-  const { multiMode, selectedIdRef, setSelectedId, enterMulti, toggleMember } = selection;
+  const { multiMode, selectedIdRef, setSelectedId, enterMulti, holdSteps, endMulti, toggleMember } = selection;
   const { announce, handleRename, handleCreateChild, handleConnect, handleDeleteEdge, handleSetKind } = editing;
   const [aim, setAim] = useState(null); // { sourceId, direction: 'unlocks'|'needs' } | null
   const [removing, setRemoving] = useState(null); // { from, to } | null
@@ -22,6 +22,16 @@ export function useTabletEditing({ tabletEditor, scene, tree, nodesById, selecte
     setAim(null);
     setRemoving(null);
   }, []);
+
+  // A tablet's tool ends with the tablet's editor. What is selected passes from the one editor to the other.
+  useLayoutEffect(() => {
+    if (!tabletEditor) return undefined;
+    holdSteps();
+    return () => {
+      stopEditing();
+      endMulti();
+    };
+  }, [tabletEditor, holdSteps, stopEditing, endMulti]);
 
   const removeLink = useCallback(() => {
     const { from, to } = removing;
@@ -102,12 +112,12 @@ export function useTabletEditing({ tabletEditor, scene, tree, nodesById, selecte
   }, [aim, tree, nodesById]);
 
   useEffect(() => {
-    if (!tabletEditor || !scene || !aim || !tree || !nodesById.has(aim.sourceId)) return undefined;
+    if (!scene || !aim || !tree || !nodesById.has(aim.sourceId)) return undefined;
     const illegal = illegalTargets(tree, aim.sourceId, aim.direction);
     illegal.delete(aim.sourceId); // never dim the anchor
     scene.setFaded(illegal);
     return () => scene.clearFaded();
-  }, [scene, tabletEditor, aim, tree, nodesById]);
+  }, [scene, aim, tree, nodesById]);
 
   return {
     aim, removing, stopEditing, setAim, setRemoving, surface: activeSurface({ multiMode, aim, removing, selectedNode }),
