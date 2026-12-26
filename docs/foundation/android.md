@@ -315,6 +315,21 @@ CREATE INDEX search_by_body ON search (body);
   [S33]; *assumed* until step 8 does it.
 - The first call builds the device off the main thread while the system's splash stands. A store that does not open
   shows SH-02 and is never deleted by itself.
+- **A store is opened by one request, `engineStart`** (sync-client.md §3.7). The host says whether anybody is present
+  and hands it the fork guard's file: its text, or null where the file is missing, and never nothing, since a phone
+  always keeps one. It hands no instance: the start answers the first, and the host keeps that one until the process
+  ends. What the start lacks of the host's minting it names by kind, all at once: an actor, always; a replica id for
+  a new store's first replica, or one for each replica of a restored store; a guard where the store takes one. The
+  host mints them and makes the same call again, inside the same transaction.
+- **A new store needs no call of its own.** The first start makes nobody's replica in its own transaction, so a new
+  phone opens signed out and can write at once.
+- **The guard's file is written from the answer, never from what was minted.** A start that made a guard the store's
+  own names it in `next.keep_guard`. The host writes the file after the commit, and writes nothing where the start
+  names none: a file that holds a guard the store did not take would make the next start treat the store as a copy. A
+  process killed between the commit and the file re-identifies once more at its next start and loses nothing (RC-10).
+- **What a start tells.** Of a store that was restored its answer says `reidentified`, and the active replica's new id
+  is an event of the decision, `activeReplicaChanged`, which `sync_replica_sqlite` passes on with what changed. A
+  sign-in that a process left incomplete comes back as `pendingSignIn`, for `account` to resume (§7.1).
 
 ### §5.3 Leaving, sleeping and dying
 
@@ -328,7 +343,7 @@ What Android does, and what the design makes of it:
 | The app leaves the front (`ON_STOP` of the process) | engine.md §7.3 releases what is held and flushes. | The driver says *behind*. What is ready is sent at once; the live connection closes; a take of Talk ends (journal-talk.md §5.4). |
 | Ten seconds or so later | A process with nothing on the screen is frozen, and its TCP connections are ended [S5]. | Nothing may depend on finishing. If something is still owed, one unique job of WorkManager, asked for at the moment of leaving, waits for a network, opens the stores with nobody present, sends, and ends when the replica says it owes nothing (RC-4). |
 | Doze, or a bucket for apps seldom used | No network, and jobs wait for a window [S6] [S7]. | The job waits. The work is in the store, and opening the app sends it. No screen ever claims that something was synced when it was not. |
-| The process is killed, at any instant | Whatever a call had answered is on the disk; whatever it had not is not. | The next start runs the engine's start. Requests in flight are lost and sent again under the same ids. A Coach turn or a take of Talk is found again by its mark (coach-engine.md D-6, journal-talk.md §5.6). |
+| The process is killed, at any instant | Whatever a call had answered is on the disk; whatever it had not is not. | The next start runs the engine's start (§5.2), which releases what was held, in every replica of the store, and takes a fresh actor. Requests in flight are lost and sent again under the same ids. A Coach turn or a take of Talk is found again by its mark (coach-engine.md D-6, journal-talk.md §5.6). |
 | The app comes back after hours | Timers did not run while it was frozen. | Every timer is compared again with the clock that counts sleep (RC-6), the live connection opens anew, and what changed elsewhere is pulled. |
 
 - **The live connection** is one socket for each product, open only while the app is in front, carried by OkHttp like
