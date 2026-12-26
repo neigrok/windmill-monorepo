@@ -376,6 +376,17 @@ impl OutboxEntry {
         Self { base_texts, ..self }
     }
 
+    // The entry once its hold is released (engine.md §7.3): ready, with the deadline it was held until. One that is not held stands as it was, as the intent machine has no release from any other state.
+    pub fn released(self) -> Self {
+        match self.state {
+            EntryState::Held => Self {
+                state: EntryState::Ready,
+                ..self
+            },
+            EntryState::Ready | EntryState::Sent | EntryState::Acked => self,
+        }
+    }
+
     // The place in its replica's order that a standing holds, read from that half alone: the next entry's order needs no writing.
     pub fn standing_order(standing: &Body) -> Result<u64, BodyError> {
         let standing = standing.json()?;
@@ -1056,5 +1067,48 @@ mod tests {
         let read: Vec<Option<LocalId>> =
             spelled_otherwise.iter().map(|text| LocalId::parse(text)).collect();
         assert_eq!(read, [None, None, None, None, None, None]);
+    }
+
+    #[test]
+    fn a_released_hold_is_ready_with_its_deadline_and_no_other_entry_is_moved() {
+        let registry = probe_registry();
+        let handle = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());
+        let standing_as = |standing: &str| {
+            let entry = format!(
+                r#"{{"localId":"g1/0","gestureId":"g1","scope":"self/probe","releaseAt":12000,{standing},
+                    "lineage":"anon","commitOrder":1,"stamp":"5000:0:r_aaaaaaaaaaaa",
+                    "intent":{{"scope":"self/probe","gestureId":"g1",
+                               "d":[{{"t":"card","id":"cardAAAA0001","f":{{"title":["Big task","5000:0:r_aaaaaaaaaaaa"]}}}}]}}}}"#
+            );
+            let entry = Json::parse(entry.as_bytes()).unwrap();
+            OutboxEntry::new(handle.clone(), &registry, &entry).unwrap()
+        };
+        let held = standing_as(r#""state":"held""#);
+        let ready = standing_as(r#""state":"ready""#);
+        let sent = standing_as(r#""state":"sent","n":1"#);
+        let acked = standing_as(r#""state":"acked","n":1,"resultSeq":10,"resultEpoch":"ep-1""#);
+
+        let released = held.clone().released();
+
+        // The entry a store reads ready under the same deadline: nothing but its state moved.
+        assert_eq!(released, ready);
+
+        // It is found among the ready entries and no longer among the holds, and a store that held it writes its standing half alone.
+        let [standing, _] = released.stored().try_into().unwrap();
+        let mut batch = Batch::new();
+        batch.put(&released);
+        assert_eq!(
+            standing.search_keys(),
+            [SearchKey::standing(&handle, "ready", 1)]
+        );
+        assert_eq!(
+            batch.into_writes(loaded(&held)),
+            [StoreWrite::Put(standing)]
+        );
+
+        // Nothing but a hold is released.
+        assert_eq!(ready.clone().released(), ready);
+        assert_eq!(sent.clone().released(), sent);
+        assert_eq!(acked.clone().released(), acked);
     }
 }
