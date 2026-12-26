@@ -21,7 +21,7 @@ pub struct NoticeContent {
 }
 
 impl NoticeContent {
-    // The containers a delta lies under in the deepest form the law keeps one in, a notice's where the delta is a dependent's: the notice, its content, the dependents, the dependent's content and its deltas. An entry holds its deltas under fewer, so a delta that fits here fits wherever it comes to lie. The number is the law's form's, so that every client takes or refuses one gesture alike: this store keeps that form one container down, beside its position, in a body its own parser reads.
+    // The containers a written delta lies under in the deepest form the law keeps one in, a notice's where the delta is a dependent's: the notice, its content, the dependents, the dependent's content and its deltas. An entry holds its deltas under fewer, so a written delta that fits here fits wherever it comes to lie. A prediction's delta lies deeper in the same form, and gets a number of its own with the commands. The number is the law's form's, so that every client takes or refuses one gesture alike: this store keeps that form one container down, beside its position, in a body its own parser reads.
     pub const CONTAINERS_OVER_A_DELTA: usize = 5;
 
     // What was refused in `scope`, the notice's own or the content's above, unless this content names its own: a dependent's is its entry's.

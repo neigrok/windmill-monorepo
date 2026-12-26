@@ -39,6 +39,13 @@ impl Diff {
         let alive = Life::new(LifeState::Alive, stamp);
         let dead = Life::new(LifeState::Dead, stamp);
 
+        // The births the spent ids remember, by the name of the record each was: a revive finds its own without reading the others.
+        let remembered = spent.iter().map(|spent| {
+            let name = RecordName::new(spent.type_name(), spent.id().clone());
+            (name, Born::new(spent.born()))
+        });
+        let remembered: BTreeMap<RecordName, Born> = remembered.collect();
+
         let mut deltas = Vec::new();
         let mut written = BTreeSet::new();
         for (place, change) in gesture.changes().iter().enumerate() {
@@ -96,11 +103,7 @@ impl Diff {
                 }
                 // A revive is born as the record it finds drawn, or as the spent id of a record that is gone.
                 ChangeKind::Revive => {
-                    let mut spent = spent.iter();
-                    let remembered = spent.find(|spent| {
-                        spent.type_name() == name.type_name() && spent.id() == name.id()
-                    });
-                    let born = born.or(remembered.map(|spent| Born::new(spent.born())));
+                    let born = born.or(remembered.get(name).copied());
                     let born = born.ok_or(Malformed::at(MalformedReason::NoBorn, place))?;
 
                     let registers = written_over(current);
@@ -189,7 +192,7 @@ impl Diff {
         guarded.then(|| Malformed::new(MalformedReason::Nul))
     }
 
-    // Why its deltas cannot all be stored: one nests past what the deepest form that can come to hold a delta leaves it, by the place of its change. That form is a notice's, where the delta is a dependent's, so the bound holds a delta wherever a refusal later folds it.
+    // Why its deltas cannot all be stored: one nests past what the deepest form that can come to hold a written delta leaves it, by the place of its change. That form is a notice's, where the delta is a dependent's, so the bound holds a written delta wherever a refusal later folds it.
     pub fn too_deep(&self) -> Option<Malformed> {
         let bound = STORED_MAX_DEPTH - NoticeContent::CONTAINERS_OVER_A_DELTA;
         let mut deltas = self.deltas.iter();

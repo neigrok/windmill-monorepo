@@ -156,6 +156,17 @@ fn a_commit_asks_for_its_gesture_id_once_every_row_is_in_and_takes_the_one_its_h
                 r#""stamp":"5100:1:r_aaaaaaaaaaaa","state":"ready"}"#
             )
         );
+
+        // Two registers of one record, the first listed again after the second: the repeat stands where it was first listed.
+        let body = r#"{"t":"card","id":"card0001","field":"body"}"#;
+        let opts = format!(r#"{{"guard":[{title},{body},{title}]}}"#);
+        host.request(&retitled(host, &small, &opts, &["g_third"])).unwrap();
+
+        let entry = Json::parse(last_entry(host).as_bytes()).unwrap();
+        let guards = entry.get("intent").and_then(|intent| intent.get("guard"));
+        let guards = guards.and_then(Json::as_array).unwrap();
+        let fields = guards.iter().map(|guard| guard.get("field").and_then(Json::as_str));
+        assert_eq!(fields.collect::<Vec<_>>(), [Some("title"), Some("body")]);
     }
 
     // A commit names one gesture, so two ids are one too many, at their own place.
@@ -270,6 +281,39 @@ fn a_record_put_again_is_written_whole_and_what_a_record_holds_is_not_written_ag
     );
 }
 
+// The corpus revives one spent id alone. Where a gesture revives several, each is born as the spent id of its own name.
+#[test]
+fn each_revive_of_a_gesture_is_born_as_the_spent_id_of_its_own_name() {
+    let replica = Replica::new(load_probe_registry().unwrap());
+    let mut host = MemoryHost::new(&replica);
+    let device = br#"{"active":"rp_00000000000000000000000000000001","replicas":[{
+        "meta":{"replica":"rp_00000000000000000000000000000001","state":"bound","account":"John Doe","nextN":1,
+                "hlc":{"ms":0,"counter":0},"hlcHigh":"0:0:","admittedHigh":"0:0:",
+                "serverOffsetMs":0,"offsetSamples":[],"serverEpoch":"ep-1","ackThrough":0,"authPaused":false},
+        "spentIds":{"tree/b_00000001":[{"t":"tag","id":"ash","born":"800:0:r_aaaaaaaaaaaa"},
+                                       {"t":"tag","id":"oak","born":"900:0:r_aaaaaaaaaaaa"}]}}]}"#;
+    host.request(&StepCall::seed_device(&Json::parse(device).unwrap())).unwrap();
+
+    let step = r#"{"op":"commit","scope":"tree/b_00000001","opts":{"atomic":true},
+                   "changes":[{"op":"revive","t":"tag","id":"oak"},{"op":"revive","t":"tag","id":"ash"}]}"#;
+    host.request(&asked(&host, step, &["g_first"])).unwrap();
+
+    let entry = Json::parse(last_entry(&host).as_bytes()).unwrap();
+    let deltas = entry.get("intent").and_then(|intent| intent.get("d")).and_then(Json::as_array);
+    let born = deltas.unwrap().iter().map(|delta| {
+        let id = delta.get("id").and_then(Json::as_str);
+        let born = delta.get("born").and_then(Json::as_str);
+        (id, born)
+    });
+    assert_eq!(
+        born.collect::<Vec<_>>(),
+        [
+            (Some("oak"), Some("900:0:r_aaaaaaaaaaaa")),
+            (Some("ash"), Some("800:0:r_aaaaaaaaaaaa")),
+        ]
+    );
+}
+
 #[test]
 fn a_gesture_no_store_takes_is_malformed_and_one_at_the_bound_of_depth_is_written() {
     let replica = Replica::new(load_probe_registry().unwrap());
@@ -277,24 +321,57 @@ fn a_gesture_no_store_takes_is_malformed_and_one_at_the_bound_of_depth_is_writte
     host.request(&StepCall::seed_device(&device())).unwrap();
     let small = Json::String("Small task".into());
 
-    // The bound is the delta's: what a store holds, less the containers the deepest form lays over a delta. A title lies three containers down in its delta: the delta, its registers and the register.
+    // The bound is the delta's: what a store holds, less the containers the deepest form lays over a written delta. A title lies three containers down in its delta: the delta, its registers and the register.
     let deepest = STORED_MAX_DEPTH - NoticeContent::CONTAINERS_OVER_A_DELTA - 3;
     // Neither gesture is handed an id, and neither is asked for one: a gesture that is refused takes none.
     let too_deep = host.request(&retitled(&host, &nested(deepest + 1), "{}", &[])).unwrap_err();
     // U+0000 in the id of a record the gesture only guards is in the entry all the same.
     let guard = r#"{"guard":[{"t":"card","id":"card\u0000001","field":"title"}]}"#;
     let nul = host.request(&retitled(&host, &small, guard, &[])).unwrap_err();
+    // Every string is judged before any depth, the id its product gave among them.
+    let nul_id = r#"{"gestureId":"a\u0000"}"#;
+    let nul_in_its_id =
+        host.request(&retitled(&host, &nested(deepest + 1), nul_id, &[])).unwrap_err();
+
+    // A change that writes nothing leaves no delta, and a fault stands at the place of its change among the changes: every delta is measured, and the third change is the one too deep. With U+0000 in a change after it the gesture is `nul`, there.
+    let unchanged = r#"{"op":"update","t":"card","id":"card0001","f":{"title":"Big task"}}"#;
+    let fine = r#"{"op":"create","t":"card","id":"card0002","f":{"title":"Small task"}}"#;
+    let deep = format!(
+        r#"{{"op":"create","t":"card","id":"card0003","f":{{"title":{}}}}}"#,
+        Canonical::new(&nested(deepest + 1)).as_str()
+    );
+    let with_nul = r#"{"op":"create","t":"card","id":"card0004","f":{"title":"Nul\u0000task"}}"#;
+    let three =
+        format!(r#"{{"op":"commit","scope":"self/probe","changes":[{unchanged},{fine},{deep}]}}"#);
+    let deep_at_its_change = host.request(&asked(&host, &three, &[])).unwrap_err();
+    let four = format!(
+        r#"{{"op":"commit","scope":"self/probe","changes":[{unchanged},{fine},{deep},{with_nul}]}}"#
+    );
+    let nul_before_depth = host.request(&asked(&host, &four, &[])).unwrap_err();
+
     let at_the_bound =
         host.request(&retitled(&host, &nested(deepest), "{}", &["g_first"])).unwrap();
 
     assert_eq!(
-        [too_deep, nul],
+        [
+            too_deep,
+            nul,
+            nul_in_its_id,
+            deep_at_its_change,
+            nul_before_depth
+        ],
         [
             HostError::Refused(Refusal::Malformed(Malformed::at(
                 MalformedReason::TooDeep,
                 0
             ))),
             HostError::Refused(Refusal::Malformed(Malformed::new(MalformedReason::Nul))),
+            HostError::Refused(Refusal::Malformed(Malformed::new(MalformedReason::Nul))),
+            HostError::Refused(Refusal::Malformed(Malformed::at(
+                MalformedReason::TooDeep,
+                2
+            ))),
+            HostError::Refused(Refusal::Malformed(Malformed::at(MalformedReason::Nul, 3))),
         ]
     );
     assert_eq!(

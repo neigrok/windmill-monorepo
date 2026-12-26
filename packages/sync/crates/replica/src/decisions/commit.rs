@@ -219,16 +219,16 @@ impl Commit {
             head.now(),
         )?;
 
-        // No store and no wire takes U+0000, in a value or in the id the product gave, and no store holds a delta nested past what the deepest form of it leaves.
+        // No store and no wire takes U+0000, in a value or in the id the product gave: every string is judged before any depth, as the law orders them. Then no store holds a written delta nested past what the deepest form of it leaves.
         if let Some(nul) = diff.nul() {
             return Err(nul.into());
-        }
-        if let Some(too_deep) = diff.too_deep() {
-            return Err(too_deep.into());
         }
         let given = self.gesture.gesture_id();
         if given.is_some_and(|given| given.as_str().contains('\0')) {
             return Err(Malformed::new(MalformedReason::Nul).into());
+        }
+        if let Some(too_deep) = diff.too_deep() {
+            return Err(too_deep.into());
         }
 
         // The gesture's id is the one its product gave, or one its host mints, which is unique on the device without a check. It is asked for last, so a gesture that is refused takes none.
