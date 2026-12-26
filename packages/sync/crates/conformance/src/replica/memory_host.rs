@@ -15,12 +15,12 @@ use sync_replica::model::device_meta::ForkGuard;
 use sync_replica::outcome::{Answer, Decided, DecidedAnswer, Decision, Event, Reading};
 use sync_replica::queries::device::DeviceQuery;
 use sync_replica::replica::Replica;
+use sync_replica::rounds::Rounds;
 use sync_replica::store::slice::{Answered, Slice};
 
 use crate::errors::HostError;
 use crate::replica::client_steps::{StepCall, StepHost, StepHosts, starting_actor};
 use crate::replica::memory_store::MemoryStore;
-use crate::replica::rounds::Rounds;
 
 // A host in memory that makes the replica's calls themselves, as a phone's does: one store, the instance each of its tabs holds between two calls, and the loop every host runs for a call.
 pub struct MemoryHost<'r> {

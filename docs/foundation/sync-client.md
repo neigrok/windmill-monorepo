@@ -331,7 +331,8 @@ decide(call) {
 - **Bounded by progress.** Every `Lacks` MUST name a selection or a question that the call and the slice
   do not already hold. One that does not is the replica's bug: the host aborts the transaction and
   reports it. A host holds each `Lacks` against what its transaction was asked for before, so a round of its
-  own that loaded nothing ends the same way, at the `Lacks` that comes again. The store and an answer are
+  own that loaded nothing ends the same way, at the `Lacks` that comes again. For hosts in Rust `sync_replica`
+  holds that rule once, as `Rounds`. The store and an answer are
   finite, so the loop ends. A decision that passes
   `ROUNDS_ALARM` (64) rounds is reported once, with its request's kind and its count, and goes on: a
   fixed limit would refuse the same lawful decision every time it was tried.
@@ -635,11 +636,13 @@ grew its memory past `MODULE_MEMORY_MAX`, since a module's memory never shrinks.
 | `sync_replica` | The replica: its model, its decisions, its views, its calls and the door that carries them as bytes. | `sync_core` |
 | `sync_replica_wasm` | The web's binding: `#[wasm_bindgen]` delegations to the door. No logic. | `sync_replica`, `wasm-bindgen` |
 | `sync_replica_sqlite` (android.md, its step 7) | A phone's host, in Rust (§5.4): one SQLite file, the loop of §3.5 inside one transaction, the readers it lends a product's functions, and what changed. It names no product, no screen and no binding. | `sync_core`, `sync_replica`, `rusqlite`, and `getrandom` for its random bytes |
-| `sync_conformance` | Gains `replica/`: the in-memory host, the client-step runner, which takes its host as a parameter, the differential and the simulator (§9). | every crate, as today |
+| `sync_conformance` | Gains `replica/`: the in-memory host, the client-step runner, which takes its host as a parameter, the differential and the simulator (§9). | every crate, as today, but `sync_replica_sqlite` |
 
 `check-dependencies.sh` gains these crates and edges. `sync_replica` MUST NOT depend on `sync_server`,
 `sync_memory`, `sync_postgres` or `sync_http`, and takes no crate from outside the workspace. Only
 `sync_replica_wasm` may name `wasm-bindgen`, and only `sync_replica_sqlite` may name `rusqlite` and `getrandom`.
+The tests of every service link `sync_conformance`, so it names no host with a store of its own: such a host
+proves itself, by tests of its own that take the runner from there (§9), and no server compiles a phone's store.
 No crate here names `uniffi`: a phone's binding stands above its products, in `packages/device` (android.md §3).
 
 ```
@@ -654,6 +657,10 @@ packages/sync/crates/replica/src/
   heard/      what `prepare` takes
 packages/sync/crates/replica_wasm/src/
   lib.rs      the exported class and its five methods
+packages/sync/crates/replica_sqlite/
+  sqlite.toml the flags SQLite is compiled with, which each workspace that builds the crate includes
+  src/        file.rs  connections.rs  turn.rs  port.rs  errors.rs: the store and its one transaction (§5.4)
+  tests/      the proof's host over a file, and the corpus through it (§9)
 ```
 
 `door.rs` is the calls over frames of bytes, the one codec (§7.2). `wire.rs` is the bodies a replica sends
@@ -725,8 +732,27 @@ above the products, and is not this document's.
 - **A phone's variant is an argument,** chosen by the host and never a `cfg`, wherever engine.md gives engines
   different behaviour (L-3): how a sign-in is remembered, the order of an account change over its stores
   (§12, step 5b), whether anybody is present at a start (§3.7).
-- **The store is the same port** (§6.1): one keyed table of bodies and a side table from each search key to its
-  record, both keyed by the bytes Rust composed.
+- **The store is the same port** (§6.1), over two tables. `body` holds each body under the bytes of its key, with
+  a number of its own, and `search` holds each search key beside the number of its record's body. So an index
+  never holds a body, which may be a photo. A walk over search keys sorts places alone, by the search key and
+  then by the record's key, and reads the bodies it stopped at once it has stopped; and a record written again
+  changes only the search keys that changed.
+- **A file says whose it is.** Its header holds a number of this library's (`application_id`) and the layout its
+  records are kept in (`user_version`, which is `Replica::layout`), both written in the transaction that makes the
+  tables. A host reads them before it sets anything on the file, so a store of another layout (§6.1) or a file of
+  another program is refused and holds what it held: SQLite may move a log that a killed process left behind into
+  it, and no more. A file that holds nothing becomes a store, so a process killed while it made one leaves nothing
+  in the way.
+- **What was removed is not in the file.** SQLite writes zeros over what it deletes (`secure_delete`): without
+  that, 19,989 of 20,000 deleted texts still stood in the file's bytes. The log holds what earlier turns wrote
+  until it begins again, so a host that has removed what must not stay, an account's rows at a sign-out, says
+  so in a word, `empty_log`, once that turn has committed: the log is moved into the file and cut to nothing.
+  It is not done after every delete, since it waits for each reader's turn to end, and it answers `Busy` where
+  one outlasts the wait. This says what the files hold and not what the hardware does: a phone's flash writes a
+  page anew in another place and keeps the old one, below the file system, until it clears it. There only the
+  encryption of the phone's storage stands before it.
+- **The crate reads no clock.** Each reading of a `moment` is handed in by what stands above the products, and so
+  is a word like the one above. It decides nothing, names no product, and lets out no type of the database.
 
 The iPhone keeps its Swift engine. Its store already runs load, plan, batch over planners that are pure and
 take the instance as a value (`apps/ios/Sync/Sources/SyncStore`), so this host would serve it too. Whether it
@@ -780,15 +806,15 @@ themselves: an index's first two entries are one record twice where two of its s
 host hands both back. So a host keeps no rule here. It does not drop a repeat, which would read as the range's
 end, and it does not count records. Rust holds each entry to the range, to the walk's order and to the limit by
 the search key it came with (§3.5), and a decision that reads such a range finds a record once for each search
-key it was met at. SQLite's side table gives an entry as its row. IndexedDB gives the search key through a
-cursor over the index, as its `key` beside `primaryKey` and `value`, or through `getAllRecords` where a browser
-has it; `getAll` answers the records without it. What a long range costs by a cursor is measured with the web's
-port (step 9). A delete names keys, or a
+key it was met at. That order is what every host keeps: a walk goes by the search key and then by the
+record's key. How a store reaches it, and what it keeps beside a body to do so, is the store's own (§5.4 has
+SQLite's). IndexedDB gives the search key through a cursor over the index, as its `key` beside `primaryKey`
+and `value`, or through `getAllRecords` where a browser has it; `getAll` answers the records without it.
+What a long range costs by a cursor is measured with the web's port (step 9). A delete names keys, or a
 range of keys or of search keys, and takes every record of it: it carries no limit and no direction, so no host
 has to end a walk where another does, and a decision that needs the first records of a range reads them and
 names their keys. The store knows nothing of what a key means: it does not order what it returns, compare
-versions, find what changed or keep a copy between transactions. A SQLite host is the same port over one keyed
-table and a side table from each search key to its record's key.
+versions, find what changed or keep a copy between transactions.
 
 **Keys.** Every key of a replica's row begins with the replica's *handle*, the store's own name for it,
 which a re-identify leaves alone (engine.md §2.5, §7.11). A handle is the id its replica was created with, and
@@ -1342,10 +1368,11 @@ vector's later steps run in is the one its last start made, as the reference's r
 What a vector answers names the events its decisions emitted, where there are any, as the corpus does. A throw
 of the corpus is a request the
 replica refuses or a call it cannot read, and a test holds which of the two each claimed vector's is, and why.
-The runner takes its host as a parameter. The host in memory goes through the door, as the web
-does, and `sync_replica_sqlite` through the calls themselves, as a phone does (§5.4): every vector passes in
-both, so the two forms of a call are held to each other by the corpus. The parameter is the runner's own port, a
-named trait in `sync_conformance` that each host implements there.
+Its host is the runner's own port, a named trait in `sync_conformance`, which holds two over a store in memory:
+one goes through the door, as the web does, and one through the calls themselves, as a phone does. So the two
+forms of a call are held to each other by the corpus. A host with a store of its own implements the trait beside
+that store, as `sync_replica_sqlite`'s tests do (§5.4). There is one ledger: a vector that is claimed is claimed
+of every host the runner is handed, and one a host did not answer is as red as one it answered wrongly.
 
 ### §9.1 The corpus
 
@@ -1367,7 +1394,7 @@ are the server's.
 A vector is `pending` from the pull request that adds the ledger's client column until the one that
 claims it (§12). `pending` is not a pass: a test holds its count, for the library's corpus and for each product's
 `client.json`, so a claim changes a figure in the same change, and the gate of the whole replica is a ledger with
-none. A file of steps that is claimed in part is `stepped`: the runner runs it, on both hosts, but for the
+none. A file of steps that is claimed in part is `stepped`: the runner runs it, on every host, but for the
 vectors a list beside the ledger names, each of which waits and counts as pending. A name on the list that its
 file does not hold is a finding, and a vector off it that the runner cannot run fails.
 
@@ -1476,6 +1503,24 @@ Chromium and WebKit.
 - After a cleanup no row belongs to a scope no replica holds: what a person read of a tree or an account they
   have left does not stay on the device.
 
+**A phone's host** is proven in Rust, over files on disk, by the tests of `sync_replica_sqlite` (§5.4):
+
+- Over every device of the three corpora, each scope opened and each query is answered as the host in memory
+  answers it and in as many rounds, the queries through a second connection that only reads.
+- The store port alone is held to the store in memory over random stores and random selections: every record the
+  corpus holds, rows that share a place and texts whose bytes order otherwise than their characters, put,
+  put again and deleted in random batches, and after each batch every table whole and twenty selections drawn
+  over each kind, limit and direction.
+- A photo is not read for its neighbours' sake: with each page it spills into pointed past the file's end, the
+  records before it and behind it are found from both ends, and only a walk that takes the photo fails.
+- What was removed, a photo among it, is searched for in the bytes of the file and of the log.
+- A turn that ends on a full disk, or in its commit, leaves the store as it was, and the next one runs. No
+  second writer begins while one writes, and a reader holds the one state it began with.
+- A closed file of another layout, of another program or of no database is left as it was, byte for byte.
+
+No layer below SQLite is made to fail there, so what a failed sync or a read that fails in the middle of a turn
+leaves behind rests on SQLite's own proof and is not shown by this one.
+
 ### §9.7 The web's suite as acceptance
 
 `web/test/platform/sync` is 20 test files and 388 tests, and it is the acceptance test for §11: it MUST
@@ -1524,8 +1569,9 @@ logs a library type by `Debug`.** A `Body` prints its key and how many bytes it 
 frame is, so a slice, an answered selection and a held write, which hold bodies, print no body either. But a key
 holds ids, and an id a person could type is one; and an entity, a call and an answer print what they hold, which
 tests need, so a device's `Debug` is a person's words. The rule is the guard, and the types only make a slip
-smaller. The check that no host formats one comes with the first host in Rust (§5.4), as the module's twin is
-checked for the web (§9.9).
+smaller. `check-dependencies.sh` holds what each host in Rust ships to it (§5.4), as the module's twin is checked
+for the web (§9.9). SQLite words its own errors and may quote what it stumbled over, so a phone's host keeps the
+code of one and none of its message.
 
 ### §9.9 The built module
 
@@ -1742,10 +1788,11 @@ step 4 has pieces of the same letters.
 | E | The session: heard, ended, a sign-in and a cancel by it, `formerReplicas`, `storeCleared`; `telemetry` (§3.4). | `lineage/session` 22. |
 
 **A phone's host is not a step here.** `sync_replica_sqlite` is android.md's step 7, begun once step 3c has the
-calls. With it come the panic's row of §8, a phone's `leaving`, and the law's vectors for a start with nobody
-present (L-6). No step of the web waits for any of it, and none of it changes a type a web step builds:
-`engineStart` is told who is present from step 5, and `due` answers what a store owes and whether its engine
-rests from the step that builds it. Step 5b serves the web as well, which takes it with step 12 or after.
+calls. Its store and its one transaction stand (§5.4), with every claimed vector through them. With it come the
+panic's row of §8, a phone's `leaving`, and the law's vectors for a start with nobody present (L-6). No step of
+the web waits for any of it, and none of it changes a type a web step builds: `engineStart` is told who is
+present from step 5, and `due` answers what a store owes and whether its engine rests from the step that builds
+it. Step 5b serves the web as well, which takes it with step 12 or after.
 
 ## §13 Rejected shapes
 
@@ -1869,8 +1916,8 @@ answer is written in its place above.
 
 | | Asked | Answer | Why, and where |
 |---|---|---|---|
-| RC-1 | A host written in Rust: the five calls public over the library's types, the door as their byte form, `sync_replica_sqlite` in the place of `sync_replica_ffi`, and a client-step runner that takes its host. | Taken, first. | A decision's rows then cross no language on a phone. §3.2, §5.1, §5.4, §9; step 3c. |
-| RC-2 | One encoding of a key to bytes, in `sync_core`, with corpus vectors. | Taken otherwise. | The encoding is `sync_replica`'s, since no code of the server names a store's key, and no host encodes one, so there is nothing for a vector to hold a second implementation to. It ends IndexedDB's other order for strings, so the web's port needs it too. §6.1; steps 3c and 9. |
+| RC-1 | A host written in Rust: the five calls public over the library's types, the door as their byte form, `sync_replica_sqlite` in the place of `sync_replica_ffi`, and a client-step runner that takes its host. | Taken, first. | A decision's rows then cross no language on a phone. The host over a file is proven beside its store and not in `sync_conformance`, which every service's tests link. §3.2, §5.1, §5.4, §9; step 3c. |
+| RC-2 | One encoding of a key to bytes, in `sync_core`, with corpus vectors. | Taken otherwise. | The encoding is `sync_replica`'s, since no code of the server names a store's key, and no host encodes one, so there is nothing for a vector to hold a second implementation to. It ends IndexedDB's other order for strings, so the web's port needs it too. What a host keeps is the order of a walk; how its store reaches it is the store's. §6.1; steps 3c and 9. |
 | RC-3 | A panic that unwinds: caught at the host's one entry, reported by kind, file and line, the instance dropped. | Taken, one point otherwise. | The instance is kept, as after a trap: a call takes it by reference and only a committed turn adopts another. §8. |
 | RC-4 | Nobody present, as the host's word at a start; and a `next` that says when nothing is left. | Taken, the law first; the second half otherwise. | What such a start does is the law's (L-6, engine.md §7.5). What is left is `due`'s to say, not `next`'s (X-15). §3.7. |
 | RC-5 | `due` answers whether a store owes anything, without the writer. | Taken. | Three limited ranges over keys the store already has. §3.7. |

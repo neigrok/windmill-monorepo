@@ -14,4 +14,5 @@ pub mod replica;
 pub mod roles;
 pub mod runner;
 pub mod scratch_database;
+pub mod scratch_folder;
 pub mod stores;

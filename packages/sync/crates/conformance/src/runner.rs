@@ -186,6 +186,10 @@ impl Run {
         Self { answers }
     }
 
+    pub fn entries(&self) -> BTreeSet<EntryName> {
+        self.answers.iter().map(|answer| answer.entry().clone()).collect()
+    }
+
     pub fn answer(&self, entry: &EntryName) -> Option<&Answer> {
         self.answers.iter().find(|answer| answer.entry() == entry)
     }

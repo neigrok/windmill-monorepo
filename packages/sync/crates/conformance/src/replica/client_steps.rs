@@ -475,7 +475,7 @@ impl<'h> StepRunner<'h> {
                                 | HostError::DoorRefused { .. }
                                 | HostError::DoorUnreadable { .. }
                                 | HostError::Corrupt(_)
-                                | HostError::NothingNew { .. }
+                                | HostError::NothingNew(_)
                                 | HostError::LacksDraws { .. }
                                 | HostError::Answer(_)
                                 | HostError::DoorCorrupt { .. }
@@ -568,7 +568,7 @@ impl<'h> StepRunner<'h> {
                         }
                         Err(
                             error @ (HostError::Corrupt(_)
-                            | HostError::NothingNew { .. }
+                            | HostError::NothingNew(_)
                             | HostError::LacksIds { .. }
                             | HostError::LacksDraws { .. }
                             | HostError::Answer(_)

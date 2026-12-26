@@ -4,8 +4,9 @@ The server half of the sync engine as a Rust library. Its design is
 [sync-server.md](../../docs/foundation/sync-server.md), its behaviour is
 [engine.md](../../docs/foundation/engine.md), and the golden corpus
 ([`packages/api-contract/sync/corpus`](../api-contract/sync/corpus/README.md)) is its proof. Each product's
-service links it (`services/roadmap`, `services/gym`). The client half grows beside it in `sync_replica`, whose
-design is [sync-client.md](../../docs/foundation/sync-client.md); no service links that crate.
+service links it (`services/roadmap`, `services/gym`). The client half grows beside it in `sync_replica`, and
+`sync_replica_sqlite` hosts it over one SQLite file, as a phone does. Their design is
+[sync-client.md](../../docs/foundation/sync-client.md), and no service links either.
 
 ## What exists
 
@@ -850,12 +851,46 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     This `Intent` is not `sync_server`'s: the server's is one admission's input, checked and never stored, and the
     replica's is what a gesture wrote, kept under a local id until its answer as the bytes it was read from.
   - `clock`: the server offset's samples and a clock reading's jump (engine.md §10.4).
+  - `rounds`: `Rounds`, which bounds the loop every host runs for a call (sync-client.md §3.5), over a selection in
+    whichever form its host holds one: a `Lacks` that names nothing its transaction was not asked for before ends it
+    as `NothingNew`, whether the replica asked again or the host loaded nothing. It counts the rounds besides.
   - `errors`: `KeyError`, `KeyBytesError`, `BodyError` with its `BodyFault`, `DeviceError`, `Refusal`, why a
-    request is turned away with nothing written, `AnswerError`, the record a store handed back that its selection
-    could not have found, `EntropyError`, random bytes that ran out before an id was whole, and the door's
-    `RegistryBytesError` and `FrameError` with its `FrameFault`. Each prints for a host's log: a table, a place by
-    its position and this library's words, and no text it was handed (sync-client.md §9.8). A `DeviceError`
-    holds places only, so a device's own texts are not in it to print.
+    request is turned away with nothing written, `AnswerError`, the record a store handed back that its
+    selection could not have found, `EntropyError`, random bytes that ran out before an id was whole,
+    `NothingNew`, a `Lacks` that names nothing new, and the door's `RegistryBytesError` and `FrameError` with
+    its `FrameFault`. Each prints for a host's log: a table, a place by its position and this library's words,
+    and no text it was handed (sync-client.md §9.8). A `DeviceError` holds places only, so a device's own texts
+    are not in it to print.
+- **`sync_replica_sqlite`** hosts `sync_replica` over one SQLite file, for a phone. It names no product, decides
+  nothing, reads no clock, and lets no type of `rusqlite` out:
+  - `file`: `StoreFile`, a store by its path, and the two ways to open it. `open_writer` makes the store where the
+    file is not there or holds nothing, whole or not at all, and `open_reader` never does. Whose a file is stands in
+    its header, `application_id` and the layout in `user_version`, and is read before anything is set: a file of
+    another program or of another layout is left byte for byte as it was. Each connection is set by one list of
+    settings, each read back, since SQLite answers a word it does not take without an error.
+  - `connections`: `Writer`, the one connection that writes, whose `turn` takes the store's one write as it begins
+    and whose `empty_log` moves the log into the file and leaves it empty, for a host that has just removed what
+    must not stay; and `Reader`, one query over one state of the store, whatever is written meanwhile.
+  - `turn`: `Turn`, one transaction and the replica asked inside it. `read` answers a query. `decide` ends the
+    turn: it evaluates again over what each `Lacks` names, applies the writes, commits, and answers only then, so an
+    instance is adopted by its host after the store holds what it stands for. A turn that ends any other way leaves
+    the store as it found it. The `Rounds` are its host's, which can tell of a call that took too many.
+  - `port` (its own): `StorePort`, the store port over a transaction. A body stands in `body` under the bytes of its
+    key and a number, and `search` holds each of its search keys beside that number, so a key's index and a search
+    key's entry hold no body. A range of search keys is walked by search key and then by key, over the keys alone,
+    and each body the walk stops at is read after it: a photo that is not asked for is not read, not even to be
+    sorted. A record written again changes the search keys that changed.
+  - `errors`: `FileFault`, `OpenError` and `TurnError`. Of SQLite's own report a fault keeps the code and none of the
+    message, which may quote what it stumbled over.
+
+  `sqlite.toml` holds the flags SQLite is compiled with, in one place: the cargo configuration of each workspace that
+  builds the crate includes it, a build without them stops, and a test holds the options SQLite then says it was
+  built with. Its unit tests put random writes of every record the corpus holds into a file and into the proof's
+  `MemoryStore`, and compare random selections of both after each batch; point every page a photo spills into past
+  the file's end, and find its neighbours; search the bytes of the file and of its log for words and a photo that
+  were removed; and end a turn on a full disk and in its commit. Its `corpus` tests hold `SqliteHost`, a host of the
+  proof's runner over a file: every claimed step vector passes through it, and over every device of the three corpora
+  each scope opened and each query answers as over the store in memory, in as many rounds.
 - **`sync_probe`** (test-only) binds the probe product: its registry, its `ProbeCommand`s, and its
   storage trait `ProbeTables` (`receipts`, `copies`, `branches`, `findings`) in `tables`, which `memory`
   implements for the memory store's `MemoryProductStorage` over `MemoryProbeTables`, the probe's part of the
@@ -889,27 +924,28 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
   every file that holds server states. `findings` holds `Finding`, `families` holds one runner per claimed
   family, and `errors` holds `CorpusError`.
 
-  `replica` holds the proof's side of the client half: `memory_store`'s `MemoryStore` is the store port in memory,
-  which answers a range of search keys as an index does, each entry by search key and then key with a limit that
-  counts entries, and applies a decision's writes in their order; `MemoryStore::holding` is a store as a test finds it, for a case that asks its keys and
-  makes no decision. `memory_host`'s `MemoryHost` is the host: one store and the loop of sync-client.md §3.5 over
-  the library's own calls. It evaluates a decision again over what each `Lacks` names and applies its writes whole
-  or not at all, reads by the same loop, and keeps the most rounds each kind of request took. `rounds`' `Rounds` is
-  the rule that bounds the loop, over a selection in whichever form its host holds one: a `Lacks` that names
-  nothing its transaction was not asked for before ends it as `HostError::NothingNew`, whether the replica asked
-  again or the host loaded nothing. `byte_store`'s `ByteStore` is the store port as a host of the door keeps it:
-  a table for each name, ordered by the bytes of its keys, which builds and reads no key, and whose `load` gives
-  each `ByteMet`, a record with the bytes of the search key it was met at under a range of those. `door_host` holds the
-  host of the door, as the web's will be: `DoorCall` packs a call and each round's answers, `DoorOutcome` reads
-  frame 0 and nothing else, and `DoorHost` runs the same loop over a `ByteStore`. `client_steps` holds the frame of
-  the client-step runner. `StepCall` is its table: one call by the name the replica knows it by, with the
-  arguments of the corpus's step of that name and whether its host hands it the instance, written once for every
-  host (`seed_device`, `device`, `view`, `subscribe`, `subscriptions`). Its port `StepHost` is two transports
-  and knows no call by its name: `request`, decided in one transaction, and `query`, answered in one read
-  transaction. `MemoryHost` reads a call through `Request::decode` or `Query::decode` and hands it the instance
-  as a value; `DoorHost` sends its name and arguments as frame 0 and the instance as the frame the door last
-  answered. `StepHosts` opens a host for each vector, which `Replica` and `Door` implement, and `StepRunner` so
-  far seeds each vector's device and runs no step. The `replica` tests
+  `replica` holds the proof's side of the client half: `memory_store`'s `MemoryStore` is the store port in
+  memory, which answers a range of search keys as an index does, each entry by search key and then key with a
+  limit that counts entries, and applies a decision's writes in their order; `MemoryStore::holding` is a store
+  as a test finds it, for a case that asks its keys and makes no decision. `memory_host`'s `MemoryHost` is the
+  host: one store and the loop of sync-client.md §3.5 over the library's own calls. It evaluates a decision
+  again over what each `Lacks` names and applies its writes whole or not at all, reads by the same loop, and
+  keeps the most rounds each kind of request took. `byte_store`'s `ByteStore` is the store port as a host of the
+  door keeps it: a table for each name, ordered by the bytes of its keys, which builds and reads no key, and
+  whose `load` gives each `ByteMet`, a record with the bytes of the search key it was met at under a range of
+  those. `door_host` holds the host of the door, as the web's will be: `DoorCall` packs a call and each round's
+  answers, `DoorOutcome` reads frame 0 and nothing else, and `DoorHost` runs the same loop over a `ByteStore`.
+  `client_steps` holds the frame of the client-step runner. `StepCall` is its table: one call by the name the
+  replica knows it by, with the arguments of the corpus's step of that name and whether its host hands it the
+  instance, written once for every host (`seed_device`, `device`, `view`, `subscribe`, `subscriptions`). Its
+  port `StepHost` is two transports and knows no call by its name: `request`, decided in one transaction, and
+  `query`, answered in one read transaction. `MemoryHost` reads a call through `Request::decode` or
+  `Query::decode` and hands it the instance as a value; `DoorHost` sends its name and arguments as frame 0 and
+  the instance as the frame the door last answered. `StepHosts` opens a host for each vector, which `Replica`
+  and `Door` implement here, and `StepRunner` seeds each vector's device and runs the steps built so far, those
+  that commit a gesture and open a scope. `Ledger::step` runs every claimed vector through the hosts it is
+  handed and answers what each file's run found: a claim claims every kind of host, one of another crate's too,
+  so a host with a store of its own is proven beside that store and no server's tests build it. The `replica` tests
   need no database: every device of the three corpora is seeded through `decide`, in one round, read back through
   `read` and compared with the corpus's form, every body is put again as the same bytes under the same search keys,
   a device read back and seeded into a second store leaves the same records, and each question of sync-client.md
@@ -934,6 +970,7 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
   The ledger's `references` family runs `refs/traversal.json` through the traversal and the map themselves, and
   `keys` holds an entry that writes each of its holders to exactly the law's references, scope, type and id.
 
+  `scratch_folder` holds `ScratchFolder`, a folder of one test's files that goes when the test ends, and
   `scratch_database` holds `ScratchDatabase`, an empty database beside the one a variable names, for one test or
   one scenario: `lend` drops it once the test has passed or panicked. The library's are `sync_pg_test_*` beside
   `SYNC_TEST_DATABASE_URL`'s, `sync_postgres`'s own tests' among them; a product's tests name their own variable.
@@ -1058,26 +1095,33 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
 | `sync_http` | built: `doors`, `actions`, `head`, `exchange`, `allowance`, `answer`, `line`, `connections`, `deadline`, `written`, `routes` (`hello`, `push`, `pull`, `live`), `live` (`handshake`, `socket`, `sockets`), `errors` |
 | `sync_memory` | built: `store`, `tables`, `state`, `gates`, `clock`, `publisher`, `credentials`, `errors` |
 | `sync_replica` | at rest: `store` (`key`, `body`, `selection`, `slice`, `entity`, `batch`), `model` (the records of engine.md §2.5, `intent`, `unread`, `replica_tables`, `device`), `clock`, `errors`. Of the calls: `replica` with `decide`, `read` and `prepare`, `call`, `outcome`; of `instance` `value` and `open`; of `heard` `peer`; of `decisions` `seed_device` and `subscribe`; of `queries` `device`, `view` and `subscriptions`, which `views` answers (`view`, `subscription_set`); `identity` with `mint`; `door`, the byte form of all but `prepare` |
+| `sync_replica_sqlite` | built: the store and its one transaction: `file`, `connections`, `turn`, `port`, `errors`. Not yet: the engine over it, with its lock, its gestures and its readers (sync-client.md §5.1) |
 | `sync_probe` | built: `binding`, `tables`, `memory`, `postgres`, `rules`, `commands`, `projection`, `fields`, `errors` |
 | `sync_conformance` | built: the ledger, the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry`, `identity`, `join`, `digest`, `text`, `machine`, `envelope` and `fracindex` runners, the replica's `MemoryStore` and `MemoryHost`, the door's `ByteStore` and `DoorHost`, the client-step runner's frame, the `admit`, `requests`, `pull`, `push`, `live` and `protocol` runners over either store, the `state` round trip, `budgets.json`, the `differential` run against the reference, and the `latency` scenarios with their load test `latencies` and `criterion` suite |
 
 ## Dependency rule
 
-sync-server.md §3's table. `check-dependencies.sh` reads `cargo metadata` and fails, naming the
-offence, on a crate outside the table, an edge between the crates outside `ALLOWED_EDGES`, a normal
-dependency of `sync_core` outside `CORE_ALLOWED_CRATES`, or one of another crate outside the workspace and
-`OUTSIDE_ALLOWED_EDGES` (`sqlx` for `sync_postgres` and `sync_probe`, `tokio` for `sync_postgres`, whose
-binaries start a runtime, and `futures-util`, whose stream an account read decodes row by row, `tokio` and
-`tracing` for `sync_server`, what serves HTTP/1.1 and its WebSocket on tokio for `sync_http`, `sqlx` and `tokio`
-for the test-only `sync_conformance`, whose relay stands between a store and its server). It reads each product crate's source in `PRODUCT_SOURCES` too, today `crates/probe/src`
-alone and its migrations aside, whole, through `check-product-source.pl`. That perl pass fails at the file and line
-that names a `sync.*` table in any case, an advisory lock, or one of the engine modules of `sync_postgres` it lists,
-by a path or a `use`, across lines and nested braces, a glob included. It also fails where a source is no directory,
-cannot be read whole or holds no `.rs` file. A product crate outside the workspace, as roadmap's is, runs the same
-file from its service's script (sync-server.md §5.3). Last, `check-comments.awk` fails at the file and line of a
-comment in `crates` that goes past one line, a doc comment or a `§` cite; the roadmap service runs the same file.
-Inside `sync_replica` it reads each folder `REPLICA_MODULE_EDGES` names and fails where one names a module of
-the crate, as `crate::<module>`, that the list does not put under it. A file's unit tests may name what they need.
+sync-server.md §3's table. `check-dependencies.sh` reads `cargo metadata` and fails, naming the offence, on a
+crate outside the table, an edge between the crates outside `ALLOWED_EDGES`, a normal dependency of `sync_core`
+outside `CORE_ALLOWED_CRATES`, or one of another crate outside the workspace and `OUTSIDE_ALLOWED_EDGES` (`sqlx`
+for `sync_postgres` and `sync_probe`, `tokio` for `sync_postgres`, whose binaries start a runtime, and
+`futures-util`, whose stream an account read decodes row by row, `tokio` and `tracing` for `sync_server`, what
+serves HTTP/1.1 and its WebSocket on tokio for `sync_http`, `sqlx` and `tokio` for the test-only
+`sync_conformance`, whose relay stands between a store and its server, and `rusqlite` for `sync_replica_sqlite`
+alone). `sync_conformance` may not name `sync_replica_sqlite`: every service's tests link it, so each would
+compile a phone's store. Nor does the lock file of a server name SQLite, but those `SQLITE_LOCKED_BY` lists,
+where the macros of `sqlx` bring it and nothing compiles it. It reads each product crate's source in
+`PRODUCT_SOURCES` too, today `crates/probe/src` alone and its migrations aside, whole, through
+`check-product-source.pl`. That perl pass fails at the file and line that names a `sync.*` table in any case, an
+advisory lock, or one of the engine modules of `sync_postgres` it lists, by a path or a `use`, across lines and
+nested braces, a glob included. It also fails where a source is no directory, cannot be read whole or holds no
+`.rs` file. A product crate outside the workspace, as roadmap's is, runs the same file from its service's script
+(sync-server.md §5.3). Last, `check-comments.awk` fails at the file and line of a comment in `crates` that goes
+past one line, a doc comment or a `§` cite; the roadmap service runs the same file. Inside `sync_replica` it
+reads each folder `REPLICA_MODULE_EDGES` names and fails where one names a module of the crate, as
+`crate::<module>`, that the list does not put under it. A file's unit tests may name what they need. In each
+folder of `HOST_SOURCES` it fails where shipped code formats by `Debug`, which prints what a key or an entity
+holds and so what a person wrote (sync-client.md §9.8).
 Past the workspace, it asks cargo (`cargo metadata --locked`, offline unless `CARGO_NET_OFFLINE=false`) of every
 workspace of the repository whose lock file names `sync_core`, the services' and `packages/service`'s, whether
 that lock file still holds: a crate or an edge added here leaves each behind, and the script names the one to
