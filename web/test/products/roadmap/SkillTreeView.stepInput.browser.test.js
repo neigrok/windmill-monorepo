@@ -321,6 +321,37 @@ for (const browserName of ['chromium', 'webkit']) {
       assert.deepEqual(errors, []);
     } finally { await page.close(); }
   });
+
+  hostTest(`${browserName}: a link drawn from a step deleted elsewhere is drawn on from the place it began at, and lands with its release`, async () => {
+    const { page, errors, device } = await openHost({ browserName, width: 1440, broad: true });
+    try {
+      await page.locator('canvas[data-graph-focus]').click({ position: await nodePosition(page, 'charts'), modifiers: ['Shift'] });
+      const charts = await page.evaluate(() => { const { x, y } = window.scene.nodesById.get('charts'); return { x, y }; });
+      await page.locator('.st-affordances--on .st-port').first().hover();
+      await page.mouse.down();
+      await page.locator('.st-connect--on').waitFor();
+
+      await device.run(new DeleteStep(TREE, 'charts'));
+      await pulled(page, gone, 'charts');
+      const box = await page.locator('canvas[data-graph-focus]').boundingBox();
+      const dock = await nodePosition(page, 'dock');
+      await page.mouse.move(box.x + dock.x, box.y + dock.y);
+      await page.locator('.st-connect-ring--on').waitFor({ timeout: 5000 });
+      const drawn = await page.evaluate(({ x, y }) => {
+        const start = window.scene.projectToScreen(x, y);
+        return { from: document.querySelector('.st-connect-ghost').getAttribute('d').split(' Q ')[0], began: `M ${start.x} ${start.y}` };
+      }, charts);
+      assert.equal(drawn.from, drawn.began);
+      await page.mouse.up();
+      await page.locator('.st-connect--on').waitFor({ state: 'detached' });
+
+      await landed(page, () => window.engine.device.activeReplica.outbox.length, 0);
+      await device.run(new ChangeStep(TREE, 'charts', { label: 'Read the new charts' }));
+      await pulled(page, stands, 'charts');
+      await landed(page, () => window.session.treeData().nodes.find(({ id }) => id === 'dock').prerequisites.sort(), ['charts', 'wind']);
+      assert.deepEqual(errors, []);
+    } finally { await page.close(); }
+  });
 }
 
 hostTest('Chromium: every step chosen while a delete is held leaves out the step it holds', async () => {
