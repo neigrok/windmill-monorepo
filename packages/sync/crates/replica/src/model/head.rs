@@ -1,12 +1,14 @@
 use sync_core::errors::StampError;
 use sync_core::id::ReplicaId;
 use sync_core::jcs::Canonical;
-use sync_core::json::ObjectBuilder;
+use sync_core::json::{Json, ObjectBuilder};
+use sync_core::limits::{ACCOUNT_ID_BYTES, ByteCount};
 use sync_core::number::Number;
 use sync_core::stamp::{Actor, Stamp};
 
 use crate::clock::ClockReading;
 use crate::errors::Refusal;
+use crate::model::intent::Intent;
 use crate::model::outbox_entry::Lineage;
 use crate::model::replica_meta::Binding;
 use crate::model::replica_meta::{ReplicaMeta, Replicas};
@@ -70,6 +72,25 @@ impl Head {
             Some(account) => Lineage::Account(account.clone()),
             None => Lineage::Anon,
         }
+    }
+
+    // The bytes of the push of its replica that carries an intent alone, at its widest: the intent's number and the acknowledgement beside it at the last safe count, under the replica's account, and under the longest an account may be where nobody is signed in, who may sign in before it is pushed.
+    pub fn widest_alone(&self, intent: &Intent) -> ByteCount {
+        let longest_account = "a".repeat(ACCOUNT_ID_BYTES.get());
+        let account = match self.active.account() {
+            Some(account) => account.as_str(),
+            None => longest_account.as_str(),
+        };
+        let widest = Number::MAX_SAFE_COUNT;
+
+        let intents = [intent.to_json(Some(widest))];
+        let push = ObjectBuilder::new()
+            .str("replica", self.active.replica().as_str())
+            .str("account", account)
+            .count("ackThrough", widest)
+            .json("intents", Json::Array(Box::new(intents)));
+
+        ByteCount::new(Canonical::new(&push.object()).as_str().len())
     }
 
     // The stamp of a write under it: the replica's clock, moved past the highest stamp it has seen, ticked at the write's one moment. It moves nothing: the clock is written back by what accepts the write.

@@ -11,6 +11,7 @@ use sync_core::number::Number;
 
 use crate::call::{Call, Query, Request};
 use crate::clock::ClockReading;
+use crate::decisions::commit::CommitLimits;
 use crate::errors::{FrameError, FrameFault, Refusal, RegistryBytesError};
 use crate::given::Given;
 use crate::identity::IdKind;
@@ -95,6 +96,13 @@ impl Door {
 
         let replica = Replica::new(registry);
         Ok(Self { replica })
+    }
+
+    // A door of the same registry under other bounds, for a host in Rust that runs the corpus's vectors. No frame carries a bound, so no other host shrinks one.
+    pub fn with_limits(&self, limits: CommitLimits) -> Self {
+        Self {
+            replica: self.replica.with_limits(limits),
+        }
     }
 
     // What a host makes its stores from, before its first call: the layout's version, and a store for each table, by its name.

@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use sync_core::declarations::registry::Registry;
 use sync_core::id::{GestureId, RecordId, ScopeRef};
 use sync_core::json::Json;
-use sync_core::limits::HOLD;
+use sync_core::limits::{ByteCount, HOLD, PUSH_MAX_BYTES, STORED_MAX_DEPTH};
 use sync_core::number::Number;
 
 use crate::clock::ClockReading;
@@ -13,8 +13,10 @@ use crate::gestures::gesture::{ChangeKind, Gesture};
 use crate::given::Given;
 use crate::identity::IdKind;
 use crate::instance::value::Instance;
+use crate::model::device_row::DeviceRow;
 use crate::model::head::Head;
-use crate::model::outbox_entry::{EntryState, OutboxEntry};
+use crate::model::notice::{Notice, NoticeContent};
+use crate::model::outbox_entry::{EntryState, LocalId, OutboxEntry};
 use crate::model::references::RecordName;
 use crate::model::replica_meta::{Binding, Replicas};
 use crate::model::scope_records::{KnownScope, SpentId};
@@ -25,9 +27,38 @@ use crate::store::entity::Entity;
 use crate::store::key::Table;
 use crate::store::selection::{Direction, KeySet, Selection};
 use crate::store::slice::{Found, SliceReader};
-use crate::views::view::{View, ViewKind, ViewPart, ViewSource};
+use crate::views::view::{Records, ViewPart, ViewSource};
 
-// A product's gesture becomes entries of the queue: the changes of one scope, diffed against what is drawn, stamped once and enqueued in the replica's order.
+// The bounds a commit holds a gesture to, each its constant unless a corpus vector shrinks it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CommitLimits {
+    push_max_bytes: ByteCount,
+}
+
+impl CommitLimits {
+    pub fn new() -> Self {
+        Self {
+            push_max_bytes: PUSH_MAX_BYTES,
+        }
+    }
+
+    pub fn with_push_max_bytes(self, push_max_bytes: ByteCount) -> Self {
+        Self { push_max_bytes }
+    }
+
+    // The most bytes a push that carries one intent alone may be.
+    pub fn push_max_bytes(&self) -> ByteCount {
+        self.push_max_bytes
+    }
+}
+
+impl Default for CommitLimits {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+// A product's gesture becomes entries of the queue: the changes of one scope, diffed against what is drawn, stamped once and enqueued in the replica's order, with the device rows of its product that it writes.
 #[derive(Debug)]
 pub struct Commit {
     planned: Option<Binding>,
@@ -91,6 +122,7 @@ impl Commit {
     pub(crate) fn decide(
         &self,
         registry: &Registry,
+        limits: &CommitLimits,
         reader: &mut SliceReader<'_>,
         batch: &mut Batch,
     ) -> Result<Decided, Stopped> {
@@ -123,15 +155,14 @@ impl Commit {
         // The records the gesture names in its scope, and the record that governs its tree, in the product's scope where that record lives. One reading of the queue holds what is queued for all of them.
         let named = ViewPart::Named(self.gesture.names());
         let source = ViewSource::read(reader, registry, handle, scope, &named)?;
-        let governing = tree.zip(registry.governor()).and_then(|(tree, governor)| {
+        let governing = tree.zip(registry.governor()).map(|(tree, governor)| {
             let governor = registry.type_decl_by_id(governor);
-            let product = registry.product(governor.scope().product()?);
             let name = RecordName::new(governor.name(), RecordId::named(tree.as_str()));
-            Some((
-                ScopeRef::Product(product.name().clone()),
+            (
+                ScopeRef::Product(self.gesture.product().clone()),
                 ViewPart::Named(BTreeSet::from([name.clone()])),
                 name,
-            ))
+            )
         });
         let governing_source = match &governing {
             Some((product_scope, part, _)) => {
@@ -184,12 +215,16 @@ impl Commit {
             return Err(Malformed::new(MalformedReason::GestureTaken).into());
         }
 
+        // What the gesture is diffed against, and the same of the record that governs its tree.
+        let records = Records::new(registry, source, &queue);
+        let governing_records =
+            governing_source.map(|source| Records::new(registry, source, &queue));
+
         // The law's local refusal, which writes nothing: the scope is known gone or not found, or the record that governs its tree is dead in what is stored.
         let known_dead = known.iter().any(|found| matches!(found, Found::Body(_)));
         let governed_dead =
-            governing.iter().zip(&governing_source).any(|((_, _, name), source)| {
-                let stored = View::new(registry, ViewKind::Stored, source, &queue);
-                stored.record(name).is_some_and(|record| !record.is_alive())
+            governing.iter().zip(&governing_records).any(|((_, _, name), records)| {
+                records.stored(name).is_some_and(|record| !record.is_alive())
             });
         if known_dead || governed_dead {
             let refused = CommitAnswer::Refused(LocalRefusal::ScopeDead);
@@ -207,13 +242,10 @@ impl Commit {
                 Found::Lacking => unreachable!("a lacking key ended the evaluation above"),
             }
         }
-        let drawn = View::new(registry, ViewKind::Drawn, &source, &queue);
-        let stored = View::new(registry, ViewKind::Stored, &source, &queue);
         let diff = Diff::new(
             registry,
             &self.gesture,
-            &drawn,
-            &stored,
+            &records,
             &spent_ids,
             stamp,
             head.now(),
@@ -231,10 +263,57 @@ impl Commit {
             return Err(too_deep.into());
         }
 
+        // The device rows the gesture names: a value is a row to put, and a row named without one is deleted by its key. A row is stored as it is written, so it nests no deeper than a store holds, and is judged with the deltas, before the gesture takes an id.
+        let product = self.gesture.product().as_str();
+        let mut rows = Vec::new();
+        let mut deleted_rows = BTreeSet::new();
+        for (row_key, value) in self.gesture.device_rows() {
+            match value {
+                Some(value) => {
+                    let row = DeviceRow::new(handle.clone(), product, row_key, value.clone());
+                    rows.push(row);
+                }
+                None => {
+                    deleted_rows.insert(DeviceRow::key(handle, product, row_key));
+                }
+            }
+        }
+        if rows.iter().any(|row| row.depth() > STORED_MAX_DEPTH) {
+            return Err(Malformed::new(MalformedReason::TooDeep).into());
+        }
+
         // The gesture's id is the one its product gave, or one its host mints, which is unique on the device without a check. It is asked for last, so a gesture that is refused takes none.
         let Some(gesture_id) = given.or(self.minted.as_ref()) else {
             return Err(Stopped::LackingId(IdKind::Gesture));
         };
+
+        // The law's refusal of a gesture one intent of which would not fit a push alone. Nothing is enqueued and no clock moves: a notice holds what the gesture wrote, after the replica's last, under the gesture's id, which is spent. The last notice is asked for here, so a gesture that fits reads none, and by its place in the index alone, so one whose body does not decode still has the next after it.
+        let intents = diff.intents(&self.gesture, gesture_id);
+        let widest = intents.iter().map(|intent| head.widest_alone(intent)).max();
+        if widest.is_some_and(|widest| widest > limits.push_max_bytes()) {
+            let last_notice = Selection::first(KeySet::notices(handle), 1, Direction::Descending);
+            let Some(last_met_at) = reader.met_at(&last_notice) else {
+                return Err(Stopped::Lacking);
+            };
+            let position = match last_met_at.first() {
+                Some(last_met_at) => Notice::met_position(last_met_at)? + 1,
+                None => 0,
+            };
+
+            let notice = Notice::refused(
+                handle.clone(),
+                position,
+                &LocalId::new(gesture_id.clone(), 0),
+                scope.clone(),
+                LocalRefusal::TooLarge.code(),
+                NoticeContent::new(diff.deltas()),
+                self.moment.wall(),
+            );
+            batch.put(&notice);
+
+            let refused = CommitAnswer::Refused(LocalRefusal::TooLarge);
+            return Ok(Decided::new().with_answer(DecidedAnswer::Commit(refused)));
+        }
 
         // Each intent is one entry, numbered after the last the replica committed and held until its deadline where the gesture holds. A hold ends by the device's own clock, which its timer reads: what the replica knows of the server's moves the stamp and never the deadline.
         let mut last_order = 0;
@@ -245,9 +324,9 @@ impl Commit {
         let deadline = self.moment.wall().saturating_add(hold).min(Number::MAX_SAFE_COUNT);
         let held_until = self.gesture.hold().then_some(deadline);
 
-        let intents = diff.intents(&self.gesture, gesture_id);
         let mut entries = Vec::new();
         for (index, intent) in (0..).zip(intents) {
+            let base_texts = diff.base_texts(&intent);
             let entry = OutboxEntry::committed(
                 head.handle().clone(),
                 head.lineage(),
@@ -257,12 +336,19 @@ impl Commit {
                 last_order + 1 + index,
                 held_until,
             );
+            let entry = entry.with_base_texts(base_texts);
             entries.push(entry);
         }
 
-        // The clock moves with every gesture that is accepted, with one that writes nothing too.
+        // The clock moves with every gesture that is accepted, with one that writes nothing too, and its device rows are written with it.
         for entry in &entries {
             batch.put(entry);
+        }
+        for row in &rows {
+            batch.put(row);
+        }
+        if !deleted_rows.is_empty() {
+            batch.delete(KeySet::keys(deleted_rows));
         }
         batch.put(&head.accepted(&stamp));
 

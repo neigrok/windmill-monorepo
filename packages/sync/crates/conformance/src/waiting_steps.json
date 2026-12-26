@@ -4,9 +4,6 @@
     "predicted keyed puts create, keep alive, remove, keep dead and revive without a born",
     "values round to the quantum half away from zero in IEEE doubles",
     "a keyed put that makes a record present again writes every field it names, though its dead row in drawn still shows the value, so one sync brings the record back whole",
-    "a text edited from the confirmed text bases on its rev and keeps the text it was edited from",
-    "a text edited from another text bases on that text",
-    "a first text bases on the empty text",
     "an anchored create takes the drop position below a drawn member",
     "an anchored create at the top goes before the first stored member",
     "an anchored create below a member inside its delete window, which only stored holds, takes the key after its stored place",
@@ -14,20 +11,14 @@
     "a move whose drop key is the key the member holds writes nothing",
     "an anchored create and a move in one gesture take the same key below the same anchor",
     "a move and a rename of one record in one gesture fold into one delta",
-    "a move below itself is its own anchor: a key between its drawn key and the next greater stored key keeps its place",
-    "a text equal to the drawn text writes nothing"
+    "a move below itself is its own anchor: a key between its drawn key and the next greater stored key keeps its place"
   ],
   "commit/grouping.json": [
-    "an intent over PUSH_MAX_BYTES is not enqueued: the commit answers too-large and writes one notice and no clock (limits shrink PUSH_MAX_BYTES)",
-    "an intent whose widest one-intent push body is one byte over PUSH_MAX_BYTES is refused too-large, though the intent alone fits",
-    "an intent whose widest one-intent push body is exactly PUSH_MAX_BYTES is enqueued",
     "a create beyond a cap is refused at commit: cap, with nothing written, no notice and no tick",
     "a held delete still occupies its slot: a create while it waits is refused cap",
     "once the delete is released and acked its slot is free: the create fits",
     "a command is one intent carrying its prediction on the entry",
     "a command with deltas is one intent",
-    "device rows commit with the gesture, a localOnly picture among them",
-    "a commit with only device rows enqueues nothing; null deletes a row",
     "a board death pulled from the product scope makes its tree and overlay known gone: commits refuse scope-dead and write nothing",
     "a released board delete makes its tree refuse scope-dead"
   ],
@@ -62,11 +53,8 @@
     "an anchored create of an id already in drawn checks its anchor before it is dropped: an absent anchor throws",
     "a value for the anchored field beside the anchor throws",
     "an update writing the field a move of the same record places throws",
-    "a gestureId a notice already carries throws: a too-large gesture's id is not reused",
     "a gestureId a dormant replica's outbox entry carries throws: gesture ids are unique on the device",
-    "a command argument holding U+0000 throws",
-    "a whole put carrying a text edit throws: a wholePut type has no text field",
-    "a device row whose key matches none of its product's rows throws"
+    "a command argument holding U+0000 throws"
   ],
   "pull/pages.json": [
     "a first boot goes straight into confirmed, turns the cursor live and checks the digest",

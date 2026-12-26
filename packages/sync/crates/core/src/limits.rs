@@ -62,7 +62,7 @@ pub const LAST_SEEN_STEP: Duration = Duration::from_secs(86_400);
 
 // The library's own bounds.
 pub const JSON_MAX_DEPTH: usize = 1_000;
-// The most containers the law's form of an entry or a notice a device stores may nest: what one device stores comes back to every device of its account, and a phone's parser reads no deeper.
+// The most containers the law's form of an entry or a notice a device stores may nest, or a device row: what one device stores comes back to every device of its account or to its product's own code, and a phone's parser reads no deeper.
 pub const STORED_MAX_DEPTH: usize = 128;
 pub const ADMISSION_ATTEMPTS: usize = 4;
 pub const ADMISSION_READS: usize = 3;

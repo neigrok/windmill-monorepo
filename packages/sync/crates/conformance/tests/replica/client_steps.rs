@@ -158,12 +158,15 @@ fn each_throw_of_a_claimed_vector_is_the_fault_its_vector_names() {
         "a listed field the type does not declare throws · unreadable frame 0, shape at args.opts.guard",
         "two changes that give one record two deltas throw: an intent changes a record at most once · malformed, twice at change 1",
         "a gestureId an outbox entry already carries throws · malformed, gesture-taken",
+        "a gestureId a notice already carries throws: a too-large gesture's id is not reused · malformed, gesture-taken",
         "a change holding U+0000 throws, as the server would refuse it · malformed, nul at change 0",
         "an opts.gestureId holding U+0000 throws · malformed, nul",
         "U+0000 throws before the cap check: a gesture over the cap holding it throws rather than answering cap · malformed, nul at change 0",
         "a whole put that leaves out a client-written field throws · unreadable frame 0, shape at args.changes.f",
         "a removing put of a whole fact that names a field value throws: a removal carries its life alone · unreadable frame 0, shape at args.changes.f",
         "a delete of a whole fact that names a field value throws · unreadable frame 0, shape at args.changes.f",
+        "a whole put carrying a text edit throws: a wholePut type has no text field · unreadable frame 0, shape at args.changes.x",
+        "a device row whose key matches none of its product's rows throws · unreadable frame 0, shape at args.opts.local",
         "a throwing change leaves the gesture's earlier changes and the clock unwritten · malformed, absent at change 1",
     ];
     let named: Vec<String> = named.iter().map(|named| named.to_string()).collect();

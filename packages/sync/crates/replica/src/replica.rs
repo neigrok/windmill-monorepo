@@ -1,6 +1,7 @@
 use sync_core::declarations::registry::Registry;
 
 use crate::call::{Call, Heard, Query, Request};
+use crate::decisions::commit::CommitLimits;
 use crate::errors::Stopped;
 use crate::instance::value::Instance;
 use crate::outcome::{Decision, Lacks, Prepared, Reading};
@@ -8,14 +9,26 @@ use crate::store::batch::Batch;
 use crate::store::key::Table;
 use crate::store::slice::{Slice, SliceReader};
 
-// One product's replica: the registry it decides under, and nothing that changes while its store is open.
+// One product's replica: the registry it decides under and the bounds it holds a gesture to, and nothing that changes while its store is open.
 pub struct Replica {
     registry: Registry,
+    limits: CommitLimits,
 }
 
 impl Replica {
     pub fn new(registry: Registry) -> Self {
-        Self { registry }
+        Self {
+            registry,
+            limits: CommitLimits::new(),
+        }
+    }
+
+    // A replica of the same registry under other bounds, which a corpus vector shrinks and no product sets.
+    pub fn with_limits(&self, limits: CommitLimits) -> Self {
+        Self {
+            registry: self.registry.clone(),
+            limits,
+        }
     }
 
     pub fn registry(&self) -> &Registry {
@@ -42,7 +55,9 @@ impl Replica {
             Request::Subscribe(subscribe) => {
                 subscribe.decide(&self.registry, &mut reader, &mut batch)
             }
-            Request::Commit(commit) => commit.decide(&self.registry, &mut reader, &mut batch),
+            Request::Commit(commit) => {
+                commit.decide(&self.registry, &self.limits, &mut reader, &mut batch)
+            }
         };
 
         let rows = reader.into_lacks();

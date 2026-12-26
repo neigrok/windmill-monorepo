@@ -484,6 +484,18 @@ impl SearchKey {
         Self::holds(handle).then(KeyPart::Number(release_at))
     }
 
+    // What the positions of a replica's notices begin with, which then order as the notices were written.
+    pub fn positions(handle: &Handle) -> Self {
+        Self(vec![
+            KeyPart::text("position"),
+            KeyPart::text(handle.as_str()),
+        ])
+    }
+
+    pub fn position(handle: &Handle, position: u64) -> Self {
+        Self::positions(handle).then(KeyPart::Number(position))
+    }
+
     // A gesture id a body holds, without the handle: an id is taken on the device, whichever replica holds it.
     pub fn gesture(gesture: &GestureId) -> Self {
         Self(vec![

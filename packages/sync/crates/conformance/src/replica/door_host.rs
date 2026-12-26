@@ -7,8 +7,10 @@ use sync_core::json::{Json, Object, ObjectBuilder};
 use sync_core::number::Number;
 use sync_core::stamp::Actor;
 use sync_replica::clock::ClockReading;
+use sync_replica::decisions::commit::CommitLimits;
 use sync_replica::door::{Door, Frames};
 use sync_replica::instance::value::Instance;
+use sync_replica::store::key::Table;
 
 use crate::errors::HostError;
 use crate::replica::byte_store::{
@@ -280,6 +282,12 @@ impl<'d> DoorHost<'d> {
         &self.store
     }
 
+    // A record no decision wrote, as a store that was damaged holds one: its test composes it, key and all.
+    pub fn hold(&mut self, table: Table, record: ByteRecord) {
+        let table = table.name().into();
+        self.store.apply(vec![ByteWrite::Put { table, record }]);
+    }
+
     pub fn most_rounds(&self) -> &BTreeMap<&'static str, usize> {
         &self.most_rounds
     }
@@ -412,5 +420,9 @@ impl StepHost for DoorHost<'_> {
 impl StepHosts for Door {
     fn open(&self) -> Box<dyn StepHost + '_> {
         Box::new(DoorHost::new(self))
+    }
+
+    fn shrunk(&self, limits: CommitLimits) -> Box<dyn StepHosts> {
+        Box::new(self.with_limits(limits))
     }
 }

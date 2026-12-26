@@ -105,7 +105,7 @@ A host makes five calls. They are named for where they run, because that is what
 
 | Call | Runs | Takes | Answers | Why there |
 |---|---|---|---|---|
-| `Replica::new(registry)` | once for each product's store, at open | the registry, loaded. The law's limits, which only a test shrinks, as the corpus's `limits` does, join it with the first decision that reads one (step 4) | the replica. The registry's refusal is its loading's, which the door's `Door::new` answers from the document's bytes (§7.2) | The registry is parsed once (0.1–1.1 ms, Appendix T) and never changes while the store is open (engine.md §2.4). |
+| `Replica::new(registry)` | once for each product's store, at open | the registry, loaded. The law's limits are the replica's and never a call's: `Replica::with_limits` gives a replica of the same registry under bounds a test shrinks, as the corpus's `limits` does, and `Door::with_limits` the same door, for a host in Rust alone, since no frame carries a bound. `CommitLimits` holds what a commit is held to and a vector shrinks, which is `PUSH_MAX_BYTES` | the replica. The registry's refusal is its loading's, which the door's `Door::new` answers from the document's bytes (§7.2) | The registry is parsed once (0.1–1.1 ms, Appendix T) and never changes while the store is open (engine.md §2.4). |
 | `mint(kind, entropy)` | anywhere | the kind of id and random bytes | a replica id, an actor, a fork guard or a gesture id | The alphabets and lengths of D-2 and D-3 stay in Rust, and the id still comes in as an argument (§3.3). A fork guard and a gesture id have D-3's forms, which were the iPhone's: `fg_` and 32 lowercase hex characters, and `g_` and 24 of `[0-9a-z]`, which is 124 bits where engine.md §7.1 asks for 122. |
 | `prepare(heard, instance)` | in the instance's queue, outside every transaction | what was heard from outside the store: an answer's status and body with the request it answers, a live frame, a failure, a timer, what the page saw | the new instance value and `next` | Parsing, checking and hashing an answer MUST NOT hold the writer (engine.md §2.5, which has each engine hash a chunk's rows before the chunk's transaction). |
 | `decide(call, slice)` | in the instance's queue, inside the writer's transaction | one request with its arguments, and the rows loaded for it | `Decided`, `Lacks`, `Refused` or `Corrupt` | One decision is one transaction: it reads and writes the same snapshot (engine.md §2.5). |
@@ -205,12 +205,13 @@ pub struct Next {
 - **`Refused`** is what the law throws and a host must hear, with its code: a store that is not writable, a
   request made under a binding that no longer stands, a malformed gesture (§8). Nothing is written. The law's
   own `Refused` of a commit is a result and no failure (engine.md §7.1), so it is a decided answer, `{"refused":
-  code}`: `scope-dead` stands, and `cap` and `too-large` come with the caps. A typed leaf of a value a gesture
-  writes (engine.md §7.1 step 4) is not yet held to its rule: the check comes with the commands, whose
-  arguments it reads too. No corpus vector holds the rule for a value a change writes: the three that throw in
-  `write/references.json` are commands without a change, and the one field with typed leaves there is the
-  server's. So the check comes with a test of its own, under a registry where a client writes such a field.
-  Until then a commit takes such a value, and the server refuses it.
+  code}`: `scope-dead` and `too-large` stand, and `cap` comes with the caps. A gesture too large writes its
+  notice and nothing else (engine.md §7.1 step 8). A typed leaf of a value a gesture writes (engine.md §7.1
+  step 4) is not yet held to its rule: the check comes with the commands, whose arguments it reads too. No
+  corpus vector holds the rule for a value a change writes: the three that throw in `write/references.json`
+  are commands without a change, and the one field with typed leaves there is the server's. So the check
+  comes with a test of its own, under a registry where a client writes such a field. Until then a commit
+  takes such a value, and the server refuses it.
 - **`Corrupt`** carries the `BodyError` of a stored body that does not decode and that nothing else holds (§8):
   its table and why, and nothing of the body. A `read` over such a store answers the same type, as every step of
   the corpus does. An evaluation that met such a body and also lacks rows answers `Corrupt`: no further round
@@ -763,6 +764,7 @@ carries every key it will be looked for by:
 | An entry's writing | each scope it writes: its intent's, and each its command predicts in | what the queue holds for a scope, a command that names no record there and a prediction without deltas included |
 | An entry's standing | its state and commit order, and a held one's deadline | the sender's next entries, the holds due, the `sent` entries of a re-identify |
 | An entry's writing, a notice, a reversible act, an inverse request, a cancellation | each gesture id it holds, without the handle | whether a gesture id is taken on the device (engine.md §7.1): the five ranges of an id its product gave, of which the commit reads no body, since that one is met is the answer. An id a host minted is asked of none (engine.md §7.1 step 7) |
+| A notice | its position among its replica's notices, after the handle | the replica's last notice, which the next one follows (engine.md §2.5). A commit that refuses a gesture as too large reads that one notice, and a gesture that fits reads none |
 | A reversible act | each record its preimages name | the preimages a receipt moves (engine.md §7.3) |
 
 ```rust
@@ -962,6 +964,14 @@ another type is loaded, and a view folded from them holds that type's records as
 a record is joined with the deltas of its own name alone, and a delta of another type is left out, since its
 confirmed row was not read. It is the reading a product's function wants when it asks for every record of a
 type (§10). The subscription set reads its governing type so (§3.7).
+
+**What a gesture is diffed against** is one value as well, `Records`: the records of a source as they are
+drawn, as they are stored and as their rows confirmed them, made once from the source and the queue. A change
+is diffed against the drawn record, a guard stands at the stored one, and a text is based on the confirmed one
+(engine.md §7.1). A commit makes one for the records its gesture names and a second for the record that
+governs its tree. The diff reads the value and never makes a view, so it knows nothing of the queue: an act,
+whose later segments are diffed against its tentative copy (engine.md §7.1), is another maker of the same
+value.
 
 **What a pending write draws** is what the registry declares of it (engine.md §7.6): a field, a text or a rank
 it does not declare is kept for the push and drawn nowhere, and likewise a `life` on a type without one, a `born`
@@ -1175,9 +1185,9 @@ No panic takes a page down, and nothing a person wrote leaves through a failure.
 
 | What happens | What the replica does | What the host does | Reported as |
 |---|---|---|---|
-| A call is refused: a store that is not writable, a binding that no longer stands, or a gesture that is malformed, which is one a person's act can lead to (a second tap on an id that is taken, a record the store has moved from under a screen, U+0000 in what was typed, a value too deep to store) | Answers `Refused` with a code. A malformed gesture's is `malformed`, with a reason of a closed list and the index of the change it stands at, which cross the door beside the code (§7.2), and nothing of what was typed. Writes nothing. A value is too deep where the delta that writes it nests past what a store holds (128 containers, `STORED_MAX_DEPTH`) less what the deepest form lays over a written delta, which is the five a notice lays over a dependent's (engine.md §7.1 step 7): so whatever a refusal later folds a written delta into is a form every client's store takes. A prediction's delta lies deeper in that form and gets a number of its own with the commands. Depth is judged once no string holds U+0000, the gesture id's among them, and before the gesture takes an id. The count is the law's form's, so one gesture is taken or refused alike on every client; this store keeps a notice one container down, beside its position, in a body its own parser reads. Through the door such a value is `too-deep` as by the calls, until the frame that carries it nests past what the door's own parser reads (1,000 containers, `JSON_MAX_DEPTH`): there the call is `unreadable`, as frames the door cannot read are (below), which is the door's bound and no person's act through a screen. | Aborts the transaction and gives the product the code, as today's `CommitError`. | One structured line: operation, product, door, the code, duration. Not an issue. |
-| A commit answers the law's local refusal (engine.md §7.1) | Decides, with the refusal as its answer, and writes what the law says of it: nothing for `scope-dead`. | Applies the writes like any other, and gives the product the answer. | The same line, with the refusal as its outcome. |
-| A gesture's arguments are not of the shape its registry reads: an op its type does not take, a field no client writes, a member this build does not read | Never decides: its reader refuses it, at the door as `unreadable` with the place (§7.2). | As for frames it packed wrongly: the product's code made that gesture, and no person's act did. | `sync-replica`, with the request's kind and the place. |
+| A call is refused: a store that is not writable, a binding that no longer stands, or a gesture that is malformed, which is one a person's act can lead to (a second tap on an id that is taken, a record the store has moved from under a screen, U+0000 in what was typed, a value too deep to store) | Answers `Refused` with a code. A malformed gesture's is `malformed`, with a reason of a closed list and the index of the change it stands at, which cross the door beside the code (§7.2), and nothing of what was typed. Writes nothing. A value is too deep where the delta that writes it nests past what a store holds (128 containers, `STORED_MAX_DEPTH`) less what the deepest form lays over a written delta, which is the five a notice lays over a dependent's (engine.md §7.1 step 7): so whatever a refusal later folds a written delta into is a form every client's store takes. A prediction's delta lies deeper in that form and gets a number of its own with the commands. Depth is judged once no string holds U+0000, the gesture id's among them, and before the gesture takes an id. The count is the law's form's, so one gesture is taken or refused alike on every client; this store keeps a notice one container down, beside its position, in a body its own parser reads. Through the door such a value is `too-deep` as by the calls, until the frame that carries it nests past what the door's own parser reads (1,000 containers, `JSON_MAX_DEPTH`): there the call is `unreadable`, as frames the door cannot read are (below), which is the door's bound and no person's act through a screen. A device row a gesture puts is stored as it is written, so it is held to the 128 containers whole. | Aborts the transaction and gives the product the code, as today's `CommitError`. | One structured line: operation, product, door, the code, duration. Not an issue. |
+| A commit answers the law's local refusal (engine.md §7.1) | Decides, with the refusal as its answer, and writes what the law says of it: nothing for `scope-dead`, and for `too-large` the notice that holds the gesture, with no entry, no device row and no clock. The notice follows its replica's last by the position the index holds for that one, whose body is not read: a last notice that does not decode hides itself (engine.md §7.6) and stops no gesture. | Applies the writes like any other, and gives the product the answer. | The same line, with the refusal as its outcome. |
+| A gesture's arguments are not of the shape its registry reads: an op its type does not take, a field no client writes, a text that is none of its type's or stands beside a delete or a revive, a device row under a key no row of its product takes, a member this build does not read | Never decides: its reader refuses it, at the door as `unreadable` with the place (§7.2). | As for frames it packed wrongly: the product's code made that gesture, and no person's act did. One act of a person could make such a call, a text cut inside an emoji, which leaves half a surrogate pair: no Rust string holds one and the law calls such a body malformed (engine.md §9.1). So it never reaches the door: a host makes each text a person typed well-formed before it packs the call, every lone half becoming U+FFFD, and mends no id and no key so. | `sync-replica`, with the request's kind and the place. |
 | A notice, a cursor or a receipt does not decode | What engine.md §7.6, §7.5 and §7.4 say. | Nothing of its own. | As the law says. |
 | A confirmed row, a staged row or a spent id does not decode | The server holds them: the decision resets that scope (engine.md §7.5), and `next` pulls it again. | Applies the writes like any other. | `sync-storage`, once, with the table's name and nothing of the row. |
 | An outbox entry, a meta row or a journal row does not decode, or a reading meets half an entry whose other half the store does not hold (§6.1 says which reading meets which) | Nothing else holds them: answers `Corrupt` with the table's name. Writes nothing. | Aborts the transaction, stops that store's engine and shows the status. It never drops the store by itself. | The same. |
@@ -1404,12 +1414,13 @@ through it in Node, seeded by `seedDevice` and read by `device`.
 
 ## §10 Budgets
 
-Measured on the trial module, which holds `sync_core` and none of the replica's decisions, so the size of the
-real module is an estimate until step 9 of §12 builds it.
+Measured on the trial module, which holds `sync_core` and none of the replica's decisions. The size is the
+exception: since the commit's first piece it is measured on the library itself, built as the module will be,
+and it is a projection until step 9 of §12 builds the module.
 
 | What | Today's JS engine | The trial | Budget for the replica | Gate |
 |---|---|---|---|---|
-| Compressed size (brotli 11), stripped | 65.7 KB for the whole engine bundle | 117.7 KB for the core as the module ships it, and 2.6 KB of glue | **400 KB**. Estimated 300–420 KB (below). | The built module's size, in CI. Passing 400 KB stops the work for the owner's decision (Q-1). |
+| Compressed size (brotli 11), stripped | 65.7 KB for the whole engine bundle | 117.7 KB for the core as the module ships it, and 2.6 KB of glue | **400 KB**. 284.0 KB measured with the commit's second piece; about 520 KB projected for the whole (below). | The built module's size, in CI. Passing 400 KB stops the work for the owner's decision (Q-1). |
 | Raw size | 236 KB minified | 332 KB | Within the offline shell's precache budget, of which it will take about a quarter | `offlineShell.js`'s own check. |
 | Load: fetch from cache, compile, start, read the registries, first call | 4.3–5.1 ms to import the bundle; 5.7–5.9 ms at 4× CPU throttle | 5.0–7.7 ms; 16.3–17.5 ms at 4× | **40 ms at 4×**, and never before first paint: the module is fetched beside the store's opening | The Chromium script of Appendix T, in CI, on the built module. |
 | A gesture in the largest scope, from the call to `oncomplete`: a create among 10,000 nodes and 10,766 edges | 29 ms for the reference's commit alone, in memory; 124 ms at 4×; 60 ms in WebKit | 0.5 ms for six keys read and one written durably; 2.8 ms at 4× | **8 ms** median and **30 ms at 4×**; until the swap, never more than the JS engine's in the same run | A browser script on the built module with the product's own function, in Chromium and WebKit, in CI. |
@@ -1420,14 +1431,24 @@ real module is an estimate until step 9 of §12 builds it.
 | A view's record, from the store to an object | 3.5 µs: 62 ms to load the largest scope's 20,766 rows as objects and 11 ms to fold them | 7 µs: 97 ms to load them as bytes, 30 ms for Rust to parse them, 25 ms for `JSON.parse` | **10 µs** a record; a first read in slices of 16 ms or less | The same, and `benchmark-board.mjs` on the swap. |
 | The module's memory | — | Not measured | Pinned with the web's module, with `MODULE_MEMORY_MAX` (§4) | A first pull of the largest fixture. |
 
-- **The size estimate.** The core without `Debug` text (C-8) and without the text merge (D-9) is 117.7 KB
-  compressed, 332 KB raw. The replica adds its decisions, 1.5 times its core by lines in Swift (9,023 to
-  6,020), 2.1 times by minified bytes in the JS bundle (101 KB to 49 KB), and 2.6 with a third of the web's own
-  84 KB, for the scheduling and the lifecycle this design moves into Rust. That is 500–860 KB more code and, at
-  the trial's ratio of 0.35, a module of 300–420 KB compressed. The top of the estimate passes the gate, and
-  the gate is where the work stops for a decision.
+- **The size, measured.** With each piece of step 4 the library is built as the module will be (`opt-level =
+  "s"`, fat LTO, one codegen unit, stripped, the door as plain exports without the 2.6 KB of glue) and
+  compressed with brotli 11. It was 256.3 KB before a gesture was decided (`095d447a9`), 279.5 KB with the
+  commit's first piece (`d27288205`), and 284.0 KB with texts, device rows and the bound of a push. The first
+  piece cost 23.2 KB for 1,350 lines outside tests, 17 KB for each 1,000, and the second 4.5 KB for 513, 9 KB
+  for each 1,000. Over all of it, the replica's 12,149 lines with what they draw from the core brought the
+  module from the 100.7 KB of the registry's reader alone to its 284.0 KB: 15 KB for each 1,000.
+- **The projection.** By the plan about 15,700 lines are still to write, 7,700 of step 4 and 8,000 of steps 5
+  to 7b. At the replica's rate so far the whole module is about 520 KB, and by the two pieces measured apart
+  between 420 and 550 KB: past the budget at every rate.
+- **The first estimate was too low.** It gave 300–420 KB: the core's 332 KB raw, and for the replica 1.5 times
+  its core by lines in Swift (9,023 to 6,020), 2.1 times by minified bytes in the JS bundle (101 KB to 49 KB),
+  and 2.6 with a third of the web's own 84 KB, so 500–860 KB more code at the trial's ratio of 0.35. The
+  library is 970 KB raw now, inside the 830–1,190 KB that estimate gave the whole, with more than half of the
+  replica's lines still to write. The budget stands. The question is the owner's at step 9, with the built
+  module's figure (Q-1), and nothing before it waits: the phone needs the library whatever the web's answer.
 - **What it replaces:** about 42 KB of today's 65.7 KB, of which 12.8 KB stays as the kit's values (§6.3). So
-  the web's sync engine grows five to seven times in transfer size.
+  the web's sync engine grows about eight times in transfer size, seven to nine by the two rates.
 - **Levers, unused.** The registry's loader with its checks is 42 % of the trial's compressed size, and CI
   already makes those checks on every registry a build ships. But most are woven into the reader, so leaving
   them out needs a second form of a registry, trusted by the module: two forms of one fact, which waits for the
@@ -1554,7 +1575,7 @@ claimed and nothing is skipped in silence.
 | 10 | **The web's suite off the engine's memory** (§9.7, step 1). In `web/` only, against today's engine. | The suite is green, reads and writes no engine memory and replaces no method. | — |
 | 11 | **The kit off the reference** (§6.3). In `web/` only, against today's engine. | No file outside `platform/sync` imports the reference; the kit's values claim their corpus files. No product's function reports from inside (§3.6). | — |
 | 11a | **The raw engine out of the web's other tests.** 46 test files outside `test/platform/sync` and 5 hosts beside them reach today's engine: 33 of the 51 open one, and the rest take the suite's fakes or its sign-in. The app comes first: `web/src` outside the engine's own files asks it by a name that says what is asked (§3.7) and reads none of its memory. The tests then hold it by its face, and `leading` and the write in `signIn.js`, which stand for them alone, go. The three tools that import the fakes move with them: `tools/local-stack/roadmapBrowser.mjs`, `services/roadmap/tools/web-sync.mjs` and `web/scripts/benchmark-pull-chunks.mjs`. | No file under `web/test` but `face.js` and `mechanisms.test.js` opens an engine itself, and none of `web/src` but the engine's own files reads its memory. | 10, 11 |
-| 12 | **The web on the replica** (§11), with engine.md §7.8's line on the store, which today says version 1 and one index, `type`, its sentence that the registry version keys no name, which the store's version now follows (§6.1), and with the shell's own note of a closure. The web's actors and gesture ids come from `mint` from here on, in D-2's alphabet and D-3's form: today's actors are drawn from 62 characters and its gesture ids are UUIDs, which the server takes, so nothing is migrated. A tab finishes only the sign-out it began (engine.md §7.10). Today's engine refuses a finish only while the tab has not heard of the other tab's sign-out, which is all the suite pins; the tab that has heard joins it here. The kit's reads outside a commit take their time from the engine's `physNow()` until then: this step reads the kit from the replica, and decides whether they take the `now` of an answer's head (§3.6). | The suite of step 10 with no assertion changed, and beside `web/test/platform/sync` two tests of the products, `web/test/products/gym/domain/coach/turn.test.js` and `web/test/products/roadmap/accountAnswers.test.js`, which alone notice an engine that ignores what a product wants forgotten at a sign-out; the benchmarks side by side. | 8, 9, 10, 11a |
+| 12 | **The web on the replica** (§11), with engine.md §7.8's line on the store, which today says version 1 and one index, `type`, its sentence that the registry version keys no name, which the store's version now follows (§6.1), and with the shell's own note of a closure. The web's actors and gesture ids come from `mint` from here on, in D-2's alphabet and D-3's form: today's actors are drawn from 62 characters and its gesture ids are UUIDs, which the server takes, so nothing is migrated. The host makes each text a person typed well-formed before it packs a call, a lone half of a surrogate pair becoming U+FFFD, and mends no id and no key so (§8). A tab finishes only the sign-out it began (engine.md §7.10). Today's engine refuses a finish only while the tab has not heard of the other tab's sign-out, which is all the suite pins; the tab that has heard joins it here. The kit's reads outside a commit take their time from the engine's `physNow()` until then: this step reads the kit from the replica, and decides whether they take the `now` of an answer's head (§3.6). | The suite of step 10 with no assertion changed, and beside `web/test/platform/sync` two tests of the products, `web/test/products/gym/domain/coach/turn.test.js` and `web/test/products/roadmap/accountAnswers.test.js`, which alone notice an engine that ignores what a product wants forgotten at a sign-out; the benchmarks side by side. | 8, 9, 10, 11a |
 
 Steps 4 to 7 may be written side by side: each owns its files under `decisions/`, `recovery/`, `heard/`
 or `instance/`. A vector is claimed when everything it runs exists, and the order was checked by tracing the
@@ -1678,8 +1699,8 @@ that brings its vectors. L-9 and L-10 are owed: engine.md does not say them yet,
 
 ### What only the owner can answer
 
-- **Q-1 The module's size.** Asked at step 9 of §12, with the measured figure in place of §10's
-  estimate. Nothing before that step depends on the answer. The alternative to accepting it is X-3: the
+- **Q-1 The module's size.** Asked at step 9 of §12, with the built module's figure in place of §10's
+  projection, which passes the budget. Nothing before that step depends on the answer. The alternative to accepting it is X-3: the
   web keeps the JS engine and Rust serves the phones only.
 - **Q-2 Which phone follows the web.** Answered on 2026-12-24: Android, built from nothing on the replica, with
   its host in Rust (android.md). Whether the iPhone moves onto it is open, and nothing here depends on it.

@@ -139,12 +139,15 @@ impl CommitAnswer {
 pub enum LocalRefusal {
     // The scope is a tree, or an overlay of one, that the store knows gone or not found, or whose governing record is dead in what is stored.
     ScopeDead,
+    // An intent of the gesture would not fit a push alone. A notice holds what the gesture wrote, and nothing else is written.
+    TooLarge,
 }
 
 impl LocalRefusal {
     pub fn code(self) -> &'static str {
         match self {
             Self::ScopeDead => "scope-dead",
+            Self::TooLarge => "too-large",
         }
     }
 }

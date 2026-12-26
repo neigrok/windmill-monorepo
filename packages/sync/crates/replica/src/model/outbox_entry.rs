@@ -258,7 +258,7 @@ pub struct OutboxEntry {
     stamp: Stamp,
     predict: Option<Vec<RecordDelta>>,
     predictions: Option<Vec<ScopedPrediction>>,
-    // What no decision reads yet is kept as it came: the texts it was edited from, and its bound targets.
+    // What no decision reads yet is kept as it came: the texts its deltas were edited from, each under `jcs([type, id, field])`, and its bound targets.
     base_texts: Option<Object>,
     write_targets: Option<Box<[Json]>>,
     accepted_effects: Option<Vec<EffectReceipt>>,
@@ -369,6 +369,11 @@ impl OutboxEntry {
             result_epoch: None,
             orphan_of: None,
         }
+    }
+
+    // The entry with the texts its deltas were edited from, which a commit that edits a text keeps beside them.
+    pub fn with_base_texts(self, base_texts: Option<Object>) -> Self {
+        Self { base_texts, ..self }
     }
 
     // The place in its replica's order that a standing holds, read from that half alone: the next entry's order needs no writing.

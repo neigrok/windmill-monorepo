@@ -54,7 +54,8 @@ fn over_every_corpus_device_the_order_of_keys_and_of_search_keys_is_the_order_of
     let read_back =
         keys.iter().zip(&key_bytes).filter(|(key, bytes)| Key::read(bytes).as_ref() == Ok(*key));
     assert_eq!(read_back.count(), keys.len());
-    assert_eq!((keys.len(), search_keys.len()), (407, 407));
+    // Of the search keys 18 are positions: a notice is found by its replica and its place among that replica's, and the corpora's devices hold 18 such places.
+    assert_eq!((keys.len(), search_keys.len()), (407, 425));
 }
 
 // The same store twice: through the calls it holds keys as parts, and through the door as bytes it never reads.
@@ -168,5 +169,6 @@ fn over_every_corpus_device_a_ranges_two_bounds_find_in_a_store_of_bytes_what_it
         }
     }
 
-    assert_eq!((ranges_asked, found, met_again), (102808, 352325, 17887));
+    // A notice's position is a search key beside the gesture id it carries: its ranges are asked with the others, and a range that holds both keys of a notice meets it at each.
+    assert_eq!((ranges_asked, found, met_again), (103699, 355202, 18275));
 }

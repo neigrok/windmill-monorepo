@@ -2,11 +2,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use sync_core::declarations::fields::{FieldKind, Writer};
 use sync_core::declarations::registry::Registry;
+use sync_core::delta::{TextBase, TextWrite};
 use sync_core::id::GestureId;
-use sync_core::json::Json;
+use sync_core::jcs::Canonical;
+use sync_core::json::{Json, Object};
 use sync_core::limits::STORED_MAX_DEPTH;
 use sync_core::number::Number;
-use sync_core::record::{Born, Life, LifeState, Record, Register};
+use sync_core::record::{Born, Life, LifeState, Record, Register, Text};
 use sync_core::stamp::Stamp;
 
 use crate::errors::{Malformed, MalformedReason};
@@ -15,22 +17,22 @@ use crate::model::intent::{Guard, Intent, RecordDelta};
 use crate::model::notice::NoticeContent;
 use crate::model::references::RecordName;
 use crate::model::scope_records::SpentId;
-use crate::views::view::View;
+use crate::views::view::Records;
 
-// What a gesture writes at its stamp: one delta for each record it changes, in the order of its changes and each beside the place of its change, and the guards it is held to.
+// What a gesture writes at its stamp: one delta for each record it changes, in the order of its changes and each beside the place of its change, the guards it is held to, and the text each text it edits was edited from, by its record and then by its field, so that an intent finds its own without reading the others.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Diff {
     deltas: Vec<(usize, RecordDelta)>,
     guards: Vec<Guard>,
+    edited_from: BTreeMap<RecordName, BTreeMap<Box<str>, Box<str>>>,
 }
 
 impl Diff {
-    // The law's diff of a gesture against what is drawn, with each register it lists guarded at the stamp it bears in what is stored. A change that would write nothing gives no delta. What only the store can refuse is refused here: a change of a record that is not drawn, a revive of an id whose birth nothing remembers, and two changes that write one record.
+    // The law's diff of a gesture against the records it names, as they are drawn. Each register it lists is guarded at the stamp it bears in what is stored, and each text it edits is based on what is confirmed. A change that would write nothing gives no delta. What only the store can refuse is refused here: a change of a record that is not drawn, a revive of an id whose birth nothing remembers, and two changes that write one record.
     pub fn new(
         registry: &Registry,
         gesture: &Gesture,
-        drawn: &View,
-        stored: &View,
+        records: &Records,
         spent: &[SpentId],
         stamp: Stamp,
         now: u64,
@@ -47,11 +49,13 @@ impl Diff {
         let remembered: BTreeMap<RecordName, Born> = remembered.collect();
 
         let mut deltas = Vec::new();
+        let mut edited_from = BTreeMap::new();
         let mut written = BTreeSet::new();
         for (place, change) in gesture.changes().iter().enumerate() {
             let name = change.name();
             let type_decl = change.type_decl();
-            let current = drawn.record(name);
+            let current = records.drawn(name);
+            let confirmed = records.confirmed(name);
             let born = current.and_then(|current| current.lattices().born().copied());
             let absent = Malformed::at(MalformedReason::Absent, place);
 
@@ -64,6 +68,28 @@ impl Diff {
                     let held = over.and_then(|record| record.lattices().register(declared));
                     let differs = held.is_none_or(|held| held.value() != value);
                     differs.then(|| (&**field, Register::new(value.clone(), stamp)))
+                });
+                named.collect()
+            };
+            // The texts the change edits over a record: each it names that is not the text drawn there. One edited from the confirmed head's text is based on that head's rev, and any other on the text it was edited from, which is the one drawn where the change names none.
+            let edited_over = |over: Option<&Record>| -> Vec<(&str, TextWrite)> {
+                let named = change.texts().iter().filter_map(|(field, edit)| {
+                    let Some(declared) = type_decl.field(field) else {
+                        unreachable!("a change names fields of its own type")
+                    };
+                    let shown =
+                        over.and_then(|record| record.text(declared)).map_or("", Text::text);
+                    if edit.text() == shown {
+                        return None;
+                    }
+
+                    let from = edit.edited_from().unwrap_or(shown);
+                    let head = confirmed.and_then(|record| record.text(declared));
+                    let base = match head.filter(|head| head.text() == from) {
+                        Some(head) => TextBase::Rev(head.rev()),
+                        None => TextBase::Text(from.into()),
+                    };
+                    Some((&**field, TextWrite::new(edit.text(), base)))
                 });
                 named.collect()
             };
@@ -87,19 +113,38 @@ impl Diff {
                     }
 
                     let born = Some(Born::new(stamp));
-                    RecordDelta::new(registry, scope, name.clone(), born, Some(alive), &registers)
+                    let texts = edited_over(None);
+                    RecordDelta::new(
+                        registry,
+                        scope,
+                        name.clone(),
+                        born,
+                        Some(alive),
+                        &registers,
+                        &texts,
+                    )
                 }
                 ChangeKind::Update => {
-                    let registers = written_over(Some(current.ok_or(absent)?));
-                    if registers.is_empty() {
+                    let current = current.ok_or(absent)?;
+                    let registers = written_over(Some(current));
+                    let texts = edited_over(Some(current));
+                    if registers.is_empty() && texts.is_empty() {
                         continue;
                     }
 
-                    RecordDelta::new(registry, scope, name.clone(), born, None, &registers)
+                    RecordDelta::new(
+                        registry,
+                        scope,
+                        name.clone(),
+                        born,
+                        None,
+                        &registers,
+                        &texts,
+                    )
                 }
                 ChangeKind::Remove => {
                     current.ok_or(absent)?;
-                    RecordDelta::new(registry, scope, name.clone(), born, Some(dead), &[])
+                    RecordDelta::new(registry, scope, name.clone(), born, Some(dead), &[], &[])
                 }
                 // A revive is born as the record it finds drawn, or as the spent id of a record that is gone.
                 ChangeKind::Revive => {
@@ -114,12 +159,21 @@ impl Diff {
                         Some(born),
                         Some(alive),
                         &registers,
+                        &[],
                     )
                 }
-                // A put that leaves a record of a whole-put type present writes every field it names, changed or not, under a fresh life.
+                // A put that leaves a record of a whole-put type present writes every field it names, changed or not, under a fresh life. Such a type declares no text.
                 ChangeKind::Put { present: true } if type_decl.whole_put() => {
                     let registers = written_over(None);
-                    RecordDelta::new(registry, scope, name.clone(), None, Some(alive), &registers)
+                    RecordDelta::new(
+                        registry,
+                        scope,
+                        name.clone(),
+                        None,
+                        Some(alive),
+                        &registers,
+                        &[],
+                    )
                 }
                 // A put that makes the record present diffs against no record: the server keeps no field of a dead keyed record.
                 ChangeKind::Put { present } => {
@@ -137,20 +191,39 @@ impl Diff {
                     };
 
                     let makes_present = present && !present_before;
-                    let registers = written_over(current.filter(|_| !makes_present));
-                    if registers.is_empty() && Some(life) == life_before {
+                    let over = current.filter(|_| !makes_present);
+                    let registers = written_over(over);
+                    let texts = edited_over(over);
+                    if registers.is_empty() && texts.is_empty() && Some(life) == life_before {
                         continue;
                     }
 
-                    RecordDelta::new(registry, scope, name.clone(), None, Some(life), &registers)
+                    RecordDelta::new(
+                        registry,
+                        scope,
+                        name.clone(),
+                        None,
+                        Some(life),
+                        &registers,
+                        &texts,
+                    )
                 }
                 ChangeKind::Write => {
                     let registers = written_over(current);
-                    if registers.is_empty() {
+                    let texts = edited_over(current);
+                    if registers.is_empty() && texts.is_empty() {
                         continue;
                     }
 
-                    RecordDelta::new(registry, scope, name.clone(), None, None, &registers)
+                    RecordDelta::new(
+                        registry,
+                        scope,
+                        name.clone(),
+                        None,
+                        None,
+                        &registers,
+                        &texts,
+                    )
                 }
             };
 
@@ -158,11 +231,31 @@ impl Diff {
             if !written.insert(name) {
                 return Err(Malformed::at(MalformedReason::Twice, place));
             }
+
+            // What a text was edited from is the text its write is based on, and the confirmed head's where it is based on that head's rev.
+            let mut bases = BTreeMap::new();
+            for (field, write) in delta.texts() {
+                let from = match write.base() {
+                    TextBase::Text(from) => from.clone(),
+                    TextBase::Rev(_) => {
+                        let declared = type_decl.field(field);
+                        let head = declared.and_then(|declared| confirmed?.text(declared));
+                        let Some(head) = head else {
+                            unreachable!("a text is based on a rev of the head it was edited from")
+                        };
+                        head.text().into()
+                    }
+                };
+                bases.insert(Box::from(field), from);
+            }
+            if !bases.is_empty() {
+                edited_from.insert(name.clone(), bases);
+            }
             deltas.push((place, delta));
         }
 
         let guards = gesture.guarded().iter().map(|(name, field)| {
-            let stands = stored.record(name).and_then(|record| {
+            let stands = records.stored(name).and_then(|record| {
                 let declared = record.type_decl().field(field)?;
                 record.lattices().register(declared)
             });
@@ -178,7 +271,13 @@ impl Diff {
         Ok(Self {
             deltas,
             guards: guards.collect(),
+            edited_from,
         })
+    }
+
+    // Every delta of the gesture, in the order of its changes: what a notice of a gesture refused whole holds.
+    pub fn deltas(&self) -> Vec<RecordDelta> {
+        self.deltas.iter().map(|(_, delta)| delta.clone()).collect()
     }
 
     // Why no string of it may be stored: a delta or a guard that holds U+0000, the delta's by the place of its change.
@@ -202,9 +301,9 @@ impl Diff {
     }
 
     // The law's grouping under a gesture id: one intent of every delta, or one for each record with that record's guards, a guard on a record no delta writes going with the first. A gesture that writes nothing has no intent, and its guards go with none.
-    pub fn intents(self, gesture: &Gesture, gesture_id: &GestureId) -> Vec<Intent> {
+    pub fn intents(&self, gesture: &Gesture, gesture_id: &GestureId) -> Vec<Intent> {
         let scope = gesture.scope();
-        let deltas: Vec<RecordDelta> = self.deltas.into_iter().map(|(_, delta)| delta).collect();
+        let deltas = self.deltas();
         if deltas.is_empty() {
             return Vec::new();
         }
@@ -213,7 +312,7 @@ impl Diff {
                 scope.clone(),
                 gesture_id.clone(),
                 deltas,
-                self.guards,
+                self.guards.clone(),
             )];
         }
 
@@ -221,11 +320,11 @@ impl Diff {
         let written: BTreeSet<&RecordName> = deltas.iter().map(RecordDelta::name).collect();
         let mut placed: BTreeMap<RecordName, Vec<Guard>> = BTreeMap::new();
         let mut unplaced = Vec::new();
-        for guard in self.guards {
+        for guard in &self.guards {
             if written.contains(guard.name()) {
-                placed.entry(guard.name().clone()).or_default().push(guard);
+                placed.entry(guard.name().clone()).or_default().push(guard.clone());
             } else {
-                unplaced.push(guard);
+                unplaced.push(guard.clone());
             }
         }
 
@@ -241,5 +340,25 @@ impl Diff {
             ));
         }
         intents
+    }
+
+    // The texts an intent's deltas were edited from, as its entry keeps them: each under the name of its record and its field, `jcs([type, id, field])`. None of an intent that edits no text.
+    pub fn base_texts(&self, intent: &Intent) -> Option<Object> {
+        let written = intent.written().iter().map(RecordDelta::name);
+        let kept = written.filter_map(|name| Some((name, self.edited_from.get(name)?)));
+        let kept = kept.flat_map(|(name, bases)| bases.iter().map(move |base| (name, base)));
+
+        let texts = kept.map(|(name, (field, from))| {
+            let type_name = Json::String(name.type_name().into());
+            let field = Json::String(field.clone());
+            let named = Json::Array(Box::new([type_name, name.id().to_json(), field]));
+            (
+                Canonical::new(&named).into_string().into_boxed_str(),
+                Json::String(from.clone()),
+            )
+        });
+        let texts: BTreeMap<Box<str>, Json> = texts.collect();
+
+        (!texts.is_empty()).then(|| Object::new(texts))
     }
 }

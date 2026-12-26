@@ -104,6 +104,11 @@ impl ProductDecl {
     pub fn codes(&self) -> &[Box<str>] {
         &self.codes
     }
+
+    // The device row a key is one of: the first of the product's whose pattern takes it.
+    pub fn device_row(&self, key: &str) -> Option<&DeviceRow> {
+        self.device.iter().find(|row| row.key_pattern.matches(key))
+    }
 }
 
 impl DeviceRow {
