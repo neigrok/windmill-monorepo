@@ -1,18 +1,18 @@
-name: iOS probe, the journal's pages
+name: iOS probe, the journal's pages on iOS 26
 
 # THROWAWAY, on a branch that is never merged: the journal's canvas with every page in its place and words only near the screen, beside
 # today's stack, on iOS 27.2 and on iOS 18.6. The app is built once, with the iOS 27 SDK.
 
 on:
   push:
-    branches: [ios-probe-pages]
+    branches: [ios-probe-pages-26]
 
 permissions:
   contents: read
   actions: read
 
 concurrency:
-  group: ios-probe-pages
+  group: ios-probe-pages-26
   cancel-in-progress: true
 
 defaults:
@@ -26,55 +26,15 @@ env:
   OUT: ${{ github.workspace }}/evidence
 
 jobs:
-  build:
-    name: Build, optimised, with the probe
-    runs-on: xcode-27
-    timeout-minutes: 75
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
-    steps:
-      - uses: actions/checkout@v5
-      - run: sudo xcode-select -s /Applications/Xcode_27.3.app
-      - name: Install XcodeGen
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-        run: brew install xcodegen
-      - name: Build the tests
-        timeout-minutes: 65
-        run: |
-          python3 Tools/generate_project.py
-          xcodebuild build-for-testing -project Windmill.xcodeproj -scheme Windmill -destination 'generic/platform=iOS Simulator' \
-            ARCHS=arm64 SWIFT_OPTIMIZATION_LEVEL=-O SWIFT_COMPILATION_MODE=wholemodule ENABLE_TESTABILITY=YES \
-            -derivedDataPath "$RUNNER_TEMP/app-build" > "$RUNNER_TEMP/build.log" 2>&1 || { grep -E "error:" "$RUNNER_TEMP/build.log" | sort -u | head -30; tail -5 "$RUNNER_TEMP/build.log"; exit 1; }
-          grep -E "warning:.*(JournalCanvas|EarlierPage|JournalEchoWay|JournalEditor)|(JournalCanvas|EarlierPage|JournalEchoWay|JournalEditor).*warning:" "$RUNNER_TEMP/build.log" | sort -u | head || true
-          mkdir -p "$RUNNER_TEMP/handoff"
-          # The test library the hosted tests are built with, its bridge and XCTest: an older Xcode has none that loads them.
-          FROM=$DEVELOPER_DIR/Platforms/iPhoneSimulator.platform/Developer; mkdir -p "$RUNNER_TEMP/library"
-          cp -R "$FROM"/Library/Frameworks/Testing.framework "$FROM"/Library/Frameworks/_Testing_*.framework "$FROM"/usr/lib/lib_TestingInterop.dylib \
-            "$FROM"/usr/lib/libXCTestSwiftSupport.dylib "$FROM"/Library/Frameworks/XCTest.framework "$FROM"/Library/Frameworks/XCUIAutomation.framework \
-            "$FROM"/Library/PrivateFrameworks/XCT*.framework "$RUNNER_TEMP/library"
-          tar -C "$RUNNER_TEMP/library" -czf "$RUNNER_TEMP/handoff/library.tgz" .
-          tar -C "$RUNNER_TEMP/app-build/Build/Products" -czf "$RUNNER_TEMP/handoff/pages.tgz" --exclude '*.dSYM' --exclude '*.swiftmodule' .
-      - uses: actions/upload-artifact@v4
-        with:
-          name: pages-build
-          path: ${{ runner.temp }}/handoff
-          retention-days: 3
-
   walks:
     name: ${{ matrix.name }}
-    needs: build
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 170
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: "27, the losing board", runner: xcode-27, xcode: "27.3", system: iOS-27-2, phone: iPhone-SE-3rd-generation, part: board, artifact: board-27 }
-          - { name: "27, fingers", runner: xcode-27, xcode: "27.3", system: iOS-27-2, phone: iPhone-17-Pro, part: fingers, artifact: fingers-27 }
           - { name: "26.5, fingers", runner: macos-26, xcode: "26.6", system: iOS-26-5, phone: iPhone-17-Pro, part: fingers, artifact: fingers-26 }
-          - { name: "18.6, fingers", runner: macos-15, xcode: "26.3", system: iOS-18-6, phone: iPhone-16-Pro, part: fingers, artifact: fingers-18 }
-          - { name: "18.6, a year", runner: macos-15, xcode: "26.3", system: iOS-18-6, phone: iPhone-16-Pro, part: year, artifact: year-18 }
     env:
       DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
     steps:
@@ -87,6 +47,8 @@ jobs:
         with:
           name: pages-build
           path: ${{ runner.temp }}/handoff
+          run-id: 52020942112
+          github-token: ${{ github.token }}
 
       - name: Unpack the build and prepare a phone, Apple's keyboard lesson counted as shown
         timeout-minutes: 45
