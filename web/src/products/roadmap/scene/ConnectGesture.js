@@ -78,7 +78,8 @@ export class ConnectGesture {
     this.captureEl.addEventListener('pointermove', this.onMove);
     this.captureEl.addEventListener('pointerup', this.onUp);
     this.captureEl.addEventListener('selectstart', this.onSelectStart);
-    this.active = { ...active, pointerId: event.pointerId, result: null };
+    // A step deleted elsewhere in the middle of the drag keeps the place the drag began at.
+    this.active = { ...active, anchor: this.nodesById.get(active.anchorId), pointerId: event.pointerId, result: null };
     if (this.onFadeNodes) this.onFadeNodes(active.cycleNodes);
     this.svg.classList.add('st-connect--on');
     this.onMove(event);
@@ -97,7 +98,7 @@ export class ConnectGesture {
     const rect = this.canvas.getBoundingClientRect();
     const px = event.clientX - rect.left;
     const py = event.clientY - rect.top;
-    const anchor = this.nodesById.get(this.active.anchorId);
+    const anchor = this.nodesById.get(this.active.anchorId) ?? this.active.anchor;
     const ax = (anchor.x - cam.x) * cam.zoom + cam.viewportWidth / 2;
     const ay = (anchor.y - cam.y) * cam.zoom + cam.viewportHeight / 2;
 
@@ -119,7 +120,7 @@ export class ConnectGesture {
         this.showRing(ex, ey, rim, 'invalid');
         this.showTip(ex, ey, rim, t('roadmap.connect.loop'));
       } else if (valid) {
-        const sameBranch = this.nodesById.get(from).branch === this.nodesById.get(to).branch;
+        const sameBranch = anchor.branch === node.branch;
         const redundant = this.active.mode === 'create' && this.active.sourceDescendants && this.active.sourceDescendants.has(to);
         const crossBranch = !sameBranch;
         if (redundant || crossBranch) {
