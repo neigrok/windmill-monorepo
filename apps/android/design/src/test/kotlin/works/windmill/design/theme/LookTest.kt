@@ -164,6 +164,19 @@ class LookTest {
         assertEquals(emptyList<String>(), unread)
     }
 
+    // The pale disc of a locked step is hard to see and may be so, since its ring says what it is.
+    @Test
+    fun `the lines of the map and the ring of every locked kind stand out from the page`() {
+        val kinds = listOf("build", "learn", "milestone", "sky", "brick", "plum")
+        val signs = kinds.map { "kind-locked/$it-ring" } + "map/connector" + "map/connector-lit"
+
+        val unseen = looks.filter { it.room == Room.Roadmap }.flatMap { look ->
+            look.under(3f, signs.associateWith { listOf("surface") })
+        }
+
+        assertEquals(emptyList<String>(), unseen)
+    }
+
     @Test
     fun `a tint is measured over what lies beneath it`() {
         val figma = mapOf("ink" to Color.Black, "veil" to Color(0x80000000), "paper" to Color.White)
