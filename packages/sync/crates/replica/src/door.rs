@@ -1116,8 +1116,9 @@ mod tests {
             r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"args"}"#
         );
 
-        // The names a view is asked by are each a type and an id, and each is said once: none is read as another, and none is dropped.
+        // The names a view is asked by are a list, each a type and an id, and each is said once: none is read as another, none is dropped, and names that are none are not the scope.
         let no_names = [
+            "null",
             r#""card""#,
             r#"[["card"]]"#,
             r#"[["card","cardAAAA0001","self/probe"]]"#,

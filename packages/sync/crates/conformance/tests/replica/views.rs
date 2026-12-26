@@ -162,6 +162,15 @@ fn over_every_corpus_device_each_record_read_by_its_name_is_the_record_its_whole
                     no_record,
                     "{place}"
                 );
+
+                // A list of no name asks for no record, and never for the scope.
+                let no_name = StepCall::named_records(scope, *kind, &[]);
+                assert_eq!(by_calls.query(&no_name).unwrap(), no_record, "{place}");
+                assert_eq!(
+                    through_the_door.query(&no_name).unwrap(),
+                    no_record,
+                    "{place}"
+                );
             }
         }
     }

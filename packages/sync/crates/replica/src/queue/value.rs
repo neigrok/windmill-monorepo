@@ -57,6 +57,7 @@ impl Queue {
                 }
                 (Found::Lacking, Found::Body(_) | Found::Absent | Found::Lacking)
                 | (Found::Body(_) | Found::Absent, Found::Lacking) => return Ok(None),
+                // A pair is answered only for a key that is one of its two, so the body met under that key is found by it.
                 (Found::Absent, Found::Absent) => {
                     unreachable!("a body the slice met stands under its own key")
                 }
@@ -74,8 +75,10 @@ mod tests {
     use sync_core::json::Json;
 
     use super::*;
+    use crate::errors::KeyError;
+    use crate::store::body::Body;
     use crate::store::entity::{Stored, StoredRecord};
-    use crate::store::key::Handle;
+    use crate::store::key::{Handle, KeyPart, Table};
     use crate::store::slice::{Answered, Met, Slice};
 
     #[test]
@@ -162,5 +165,63 @@ mod tests {
 
         assert_eq!(queue.entries(), [committed_first, committed_second]);
         assert_eq!(reader.into_lacks(), []);
+    }
+
+    // A store never held such a body by this library's hand. Alone, the two keys of its pair hold nothing; beside a sound entry they hold that entry, which would be read as if the body were not there.
+    #[test]
+    fn a_body_under_a_key_that_is_neither_half_of_an_entry_is_corrupt_alone_and_beside_a_sound_entry()
+     {
+        let document = include_bytes!("../../../../../api-contract/sync/probe.registry.json");
+        let registry = Registry::load(&Json::parse(document).unwrap()).unwrap();
+        let replica = "rp_00000000000000000000000000000001";
+        let handle = Handle::new(&ReplicaId::new(replica).unwrap());
+
+        let entry = r#"{"localId":"g1/0","gestureId":"g1","lineage":"A","scope":"self/probe","state":"ready",
+            "commitOrder":1,"releaseAt":0,"stamp":"5000:0:r_aaaaaaaaaaaa",
+            "intent":{"scope":"self/probe","gestureId":"g1","d":[{"t":"card","id":"cardAAAA0001"}]}}"#;
+        let sound = OutboxEntry::new(
+            handle.clone(),
+            &registry,
+            &Json::parse(entry.as_bytes()).unwrap(),
+        );
+        let sound: Vec<Body> =
+            sound.unwrap().stored().iter().map(|half| half.body().clone()).collect();
+
+        // The whole queue of the replica, as the store walks it: every body under the handle, in the order of the keys.
+        let whole_queue = [KeySet::replica(Table::OutboxEntry, &handle)];
+        let read = |stray: &[&str], beside: &[Body]| {
+            let parts = [&[replica][..], stray].concat().into_iter().map(KeyPart::text);
+            let stray = Body::new(
+                Key::new(Table::OutboxEntry, parts.collect()),
+                sound[1].canonical().unwrap(),
+            );
+            let mut bodies: Vec<Body> = beside.iter().cloned().chain([stray]).collect();
+            bodies.sort_by_key(|body| body.key().bytes());
+
+            let answered = Answered::new(Selection::new(whole_queue[0].clone()), bodies).unwrap();
+            let loaded = Slice::new(vec![answered]);
+            Queue::read(&mut SliceReader::new(&loaded), &registry, &whole_queue)
+        };
+        let no_half = KeyError::new(
+            Table::OutboxEntry,
+            2,
+            "standing or writing, with no part after it",
+        );
+
+        // Under the name of no half, without the name of a half, and with a part after it.
+        for stray in [
+            &["g2/0", "third"][..],
+            &["g2/0"],
+            &["g2/0", "writing", "more"],
+        ] {
+            assert_eq!(read(stray, &[]), Err(BodyError::from(no_half.clone())));
+        }
+        for stray in [
+            &["g1/0", "third"][..],
+            &["g1/0"],
+            &["g1/0", "writing", "more"],
+        ] {
+            assert_eq!(read(stray, &sound), Err(BodyError::from(no_half.clone())));
+        }
     }
 }

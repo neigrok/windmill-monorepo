@@ -347,9 +347,11 @@ yes or no. They run in the host, inside the writer's transaction, before the one
   under its cap (INV-8);
   where an anchor puts a record (D-25); a spent id's `born` and `seq`; the product's device rows of a kind;
   the scope's queued commands and the unsent gestures that write a record; whether its first pull is complete,
-  its checkpoint and its freshness. All but the visible records of a type are keys and short ranges (§6.1): a
-  record read by its name is its row's key and the range of the queue's entries that touch it in its scope, so
-  no scope is loaded for it.
+  its checkpoint and its freshness. All but the visible records of a type are keys and ranges (§6.1). A record
+  read by its name loads its row, by its key, and every queued entry that names it or refers to it, both halves
+  of each. So no other row of its scope is loaded for it, while a record that 5,000 queued entries refer to is
+  read with those 5,000, as its scope's whole view is. Such an entry may be another scope's: one of them
+  damaged answers the read by name `Corrupt` where the scope's whole view answers (§6.1).
 - **The gate is the head.** Before the function runs the host asks `head` under the binding the write was
   planned under, at the write's one moment. It answers the replica's id, the binding, the instance's actor and
   the commit's `now`, or refuses as the write itself would (engine.md §7.1 step 1, §7.12): `not-writable` in a
@@ -511,7 +513,9 @@ phase are stored (§3.7). The replica stores what one of its decisions reads, or
 everything else is the host's, an account's closure among it (§11).
 
 **A part arrives with the step that first reads it.** `open` stands (step 3c). `engineStart` makes the first
-value, with its actor (step 5); until then a host in Rust starts from `Instance::new(actor)`.
+value, with its actor (step 5); until then a host in Rust starts from `Instance::new(actor)`. Until then, too,
+an instance's actor is held only to an actor's grammar, which the server's `srv` passes: that no instance bears
+the server's actor is `engineStart`'s to hold, where the actor is minted.
 
 **`live` is `Closed` or `Open(Following)`,** and comes whole with step 7. A socket the server refused at its
 bound, one the network dropped and one nobody asked for are one state, `Closed`, with no reason beside it. No
@@ -825,8 +829,22 @@ changes at each step.
 batch leaves out the half the store holds as it is (rule 1): the writing of an entry that moved a step, and both
 of one a decision read and left alone. An entry moved into another replica at a sign-in has other keys, so both of
 its halves are written there. So no decision chooses a half, or remembers which steps rewrite one. One decision
-creates the pair and one deletes it, by the one range their keys share, and a half without the other is `Corrupt`
-(§8).
+creates the pair and one deletes it, by the one range their keys share, each in one transaction.
+
+So a half without the other is a damaged store, and it is `Corrupt` (§8) to the reading that meets it. The keys
+that find an entry by what it wrote (a scope, a record it names, its gesture, a place in a list) stand on its
+writing, and those that find it by where it stands (its state in commit order, its deadline) on its standing:
+
+- a view, of a scope or of records named, meets writings and finds a standing missing. An entry whose writing
+  is lost it does not meet, and it answers without that entry;
+- a reading by state or by deadline meets standings and finds a writing missing;
+- a reading of the whole queue meets every body and finds either. The set of a bound replica answers
+  `Corrupt`; `device`, the proof's reading of a store as it is, answers the store with the lone half among the
+  bodies it kept as stored (below).
+
+No search key stands on the standing for the first case: the two are written together, and a store that lost
+one body is not made whole by a key on the other. A body in the queue's table under a key that is neither half
+of an entry is `Corrupt` to every reading that meets it.
 
 **A queued write under another registry.** A store may hold what another registry wrote (engine.md §2.4, §7.6): a
 newer tab's under an older leader, or an older build's after an update. So an entry's deltas, guards and command,
@@ -1135,7 +1153,7 @@ No panic takes a page down, and nothing a person wrote leaves through a failure.
 | A call is refused (engine.md §7.1's refusals, a binding that no longer stands, a malformed request) | Answers `Refused` with a code. Writes nothing. | Aborts the transaction and gives the product the code, as today's `CommitError`. | One structured line: operation, product, door, the code, duration. Not an issue. |
 | A notice, a cursor or a receipt does not decode | What engine.md §7.6, §7.5 and §7.4 say. | Nothing of its own. | As the law says. |
 | A confirmed row, a staged row or a spent id does not decode | The server holds them: the decision resets that scope (engine.md §7.5), and `next` pulls it again. | Applies the writes like any other. | `sync-storage`, once, with the table's name and nothing of the row. |
-| An outbox entry, a meta row or a journal row does not decode, or half an entry is missing | Nothing else holds them: answers `Corrupt` with the table's name. Writes nothing. | Aborts the transaction, stops that store's engine and shows the status. It never drops the store by itself. | The same. |
+| An outbox entry, a meta row or a journal row does not decode, or a reading meets half an entry whose other half the store does not hold (§6.1 says which reading meets which) | Nothing else holds them: answers `Corrupt` with the table's name. Writes nothing. | Aborts the transaction, stops that store's engine and shows the status. It never drops the store by itself. | The same. |
 | The module traps (a panic compiles to an abort, which a host sees as `RuntimeError: unreachable`) | Nothing: it is gone. | The one wrapper that calls the module catches it, discards the module and builds a fresh one (about 1 ms). The turn fails as a transaction that did not commit: a gesture answers an error, the sender and the puller back off as for a hook that failed (engine.md §7.4). | `sync-replica`, a new operation, with the request's kind and the trap's stack, which holds function indices and no value. |
 | A call panics in a host of the same process (a phone's, §5.4) | Nothing: the stack unwound. `Replica` is immutable, so it is as good as before. | Its one entry catches the panic. The transaction ends with its connection and nothing was adopted, so the instance stays the host's as it was, as after a trap. The turn fails as a transaction that did not commit. Whether the host opens its store again, and what a second panic stops, are its own (android.md D-13). | `sync-replica`, with the request's kind and the panic's file and line. Never its message: C-8 cannot promise what a standard library's message quotes. |
 | A `Lacks` names nothing new | — | As for a trap, but keeps the module. | `sync-replica`, with the request's kind. |
@@ -1228,8 +1246,8 @@ engine.md §11.2's properties that are a client's, and the boundary's own:
   tells of every one of them: 5,000 keys are one selection, and the next evaluation lacks none (§10);
 - a record read by its name is the record its scope's whole view holds: over every device of the corpora and
   every scope it names, drawn and stored, each record alone, all of them at once, and a name the view holds no
-  record of, through the calls and through the door. Reading it loads its row and the entries that touch it in
-  its scope, and no other (§3.6);
+  record of, through the calls and through the door. Reading it loads its row and the entries that name it or
+  refer to it, and no other row or entry (§3.6);
 - the device is read back from the stored bodies after every step, never from an entity in memory, so a part
   of an entry that changed and was not put is a wrong device;
 - after every vector and every step of the fuzz, each question of §6.1 has one answer, found through the keys

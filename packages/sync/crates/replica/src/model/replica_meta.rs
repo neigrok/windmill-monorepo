@@ -6,7 +6,7 @@ use sync_core::number::Number;
 use sync_core::stamp::Stamp;
 
 use crate::clock::{ClockReading, OffsetSample, ServerOffset};
-use crate::errors::BodyError;
+use crate::errors::{BodyError, BodyFault};
 use crate::store::body::{Body, Members};
 use crate::store::entity::{Bodies, Entity, Stored, StoredRecord};
 use crate::store::key::{Handle, Key, KeyPart, Table};
@@ -68,6 +68,14 @@ impl ReplicaState {
             Self::Anon => "anon",
             Self::Bound => "bound",
             Self::Dormant => "dormant",
+        }
+    }
+
+    // Whether the law writes the state with an account: `bound(A)` is signed in as A and `dormant(A)` is A signed out, and `anon` has no account (engine.md D-3).
+    pub fn has_account(self) -> bool {
+        match self {
+            Self::Bound | Self::Dormant => true,
+            Self::Anon => false,
         }
     }
 
@@ -202,6 +210,13 @@ impl ReplicaMeta {
             }
             None => None,
         };
+        // A body that says a state without its account, or nobody's replica with one, says no state of a replica, and is not read as the nearest one.
+        if state.has_account() && account.is_none() {
+            return Err(members.fault(BodyFault::Missing { member: "account" }));
+        }
+        if !state.has_account() && account.is_some() {
+            return Err(members.not_a("account", "absent, as an anon replica's is"));
+        }
 
         let hlc = Members::new(
             Table::ReplicaMeta,
@@ -398,5 +413,46 @@ mod tests {
         for no_binding in no_bindings {
             assert_eq!(decoded(no_binding), None);
         }
+    }
+
+    #[test]
+    fn a_meta_is_read_in_a_state_with_the_account_the_law_writes_that_state_with() {
+        let replica = "rp_00000000000000000000000000000001";
+        let handle = Handle::new(&ReplicaId::new(replica).unwrap());
+        let read = |state_and_account: &str| {
+            let meta = format!(
+                r#"{{"replica":"{replica}",{state_and_account},"nextN":1,"hlc":{{"ms":0,"counter":0}},
+                    "hlcHigh":"0:0:","admittedHigh":"0:0:","serverOffsetMs":0,"offsetSamples":[],
+                    "serverEpoch":"ep-1","ackThrough":0,"authPaused":false}}"#
+            );
+            let meta = ReplicaMeta::new(handle.clone(), &Json::parse(meta.as_bytes()).unwrap());
+            meta.map(|meta| (meta.state(), meta.binding()))
+        };
+        let nobodys = Binding::new(handle.clone(), None);
+        let johns = Binding::new(handle.clone(), Some(AccountId::new("John Doe").unwrap()));
+
+        assert_eq!(read(r#""state":"anon""#), Ok((ReplicaState::Anon, nobodys)));
+        assert_eq!(
+            read(r#""state":"bound","account":"John Doe""#),
+            Ok((ReplicaState::Bound, johns.clone()))
+        );
+        assert_eq!(
+            read(r#""state":"dormant","account":"John Doe""#),
+            Ok((ReplicaState::Dormant, johns))
+        );
+
+        // A replica somebody is or was signed in to, without its account; and nobody's replica with one.
+        let no_account =
+            BodyError::new(Table::ReplicaMeta, BodyFault::Missing { member: "account" });
+        assert_eq!(read(r#""state":"bound""#), Err(no_account.clone()));
+        assert_eq!(read(r#""state":"dormant""#), Err(no_account));
+        let an_account = BodyFault::NotA {
+            member: "account",
+            expected: "absent, as an anon replica's is",
+        };
+        assert_eq!(
+            read(r#""state":"anon","account":"John Doe""#),
+            Err(BodyError::new(Table::ReplicaMeta, an_account))
+        );
     }
 }

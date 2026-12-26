@@ -84,7 +84,7 @@ mod tests {
             r#"{"actor":"r_bbbbbbbbbbbb","open":{"held":[],"peers":[]}}"#
         );
 
-        // Nothing stands for a new instance: not an empty object, not one without its actor or with an actor that is none, not a part this build does not hold, not another value.
+        // Nothing stands for a new instance: not an empty object, not one without its actor or with an actor that is none, not a part this build does not hold or one under another name, not another value.
         assert_eq!(decoded("{}"), None);
         assert_eq!(decoded("null"), None);
         assert_eq!(decoded(r#"{"open":{"held":[],"peers":[]}}"#), None);
@@ -98,6 +98,10 @@ mod tests {
         );
         assert_eq!(
             decoded(r#"{"actor":"r_aaaaaaaaaaaa","opened":{"held":[],"peers":[]}}"#),
+            None
+        );
+        assert_eq!(
+            decoded(r#"{"agent":"r_aaaaaaaaaaaa","open":{"held":[],"peers":[]}}"#),
             None
         );
     }

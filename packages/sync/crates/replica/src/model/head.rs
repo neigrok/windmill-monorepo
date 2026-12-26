@@ -117,16 +117,25 @@ mod tests {
             )
         );
 
-        // Planned before a sign-in bound the replica in place, under the account of another, or under the dormant replica: each is another binding than the active replica's.
+        // Planned before a sign-in bound the replica in place, under the account of another, under John's account in another replica, or under the dormant replica: each is another binding than the active replica's.
         let planned =
             |binding: &str| Binding::decode(&Json::parse(binding.as_bytes()).unwrap()).unwrap();
         let before_sign_in = planned(r#"{"handle":"rp_00000000000000000000000000000001"}"#);
         let as_jane =
             planned(r#"{"account":"Jane","handle":"rp_00000000000000000000000000000001"}"#);
-        for other in [before_sign_in, as_jane, jane.binding()] {
+        let johns_elsewhere =
+            planned(r#"{"account":"John","handle":"rp_00000000000000000000000000000004"}"#);
+        for other in [before_sign_in, as_jane, johns_elsewhere, jane.binding()] {
             let turned_away = Head::new(&replicas, Some(&other), actor, &moment);
             assert_eq!(turned_away, Err(Refusal::ReplicaChanged));
         }
+        // The handle is half of a binding while nobody is signed in too: nobody's replica is not another replica of nobody.
+        let nobodys = "rp_00000000000000000000000000000005";
+        let signed_out = Replicas::new(vec![meta(nobodys, nobodys, r#""state":"anon""#, 0)]);
+        let nobodys_elsewhere = planned(r#"{"handle":"rp_00000000000000000000000000000004"}"#);
+        let turned_away = Head::new(&signed_out, Some(&nobodys_elsewhere), actor, &moment);
+        assert_eq!(turned_away, Err(Refusal::ReplicaChanged));
+
         // Planned under none, while no binding stood: a replica has become active since.
         let planned_under_none = Head::new(&replicas, None, actor, &moment);
         assert_eq!(planned_under_none, Err(Refusal::ReplicaChanged));
