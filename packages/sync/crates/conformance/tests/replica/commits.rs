@@ -652,7 +652,8 @@ fn a_commit_passes_the_gate_of_the_binding_it_was_planned_under_and_says_what_it
     };
     let given =
         r#","moment":{"boot":"first boot","mono":1000,"wall":5000},"gestureIds":["g_first"]"#;
-    let started = br#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[],"peers":[]}}"#;
+    let started =
+        br#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[],"peers":[]},"presence":{"present":true}}"#;
     let mut refused = Vec::new();
     for planned in [
         r#"{"handle":"rp_00000000000000000000000000000001"}"#,

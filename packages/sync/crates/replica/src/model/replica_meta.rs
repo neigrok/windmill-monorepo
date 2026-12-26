@@ -15,9 +15,35 @@ use crate::store::key::{Handle, Key, KeyPart, Table};
 use crate::store::selection::{KeySet, Selection};
 use crate::store::slice::SliceReader;
 
-// A replica's place in the lineage of its device.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+// A replica's place in the lineage of its device, as the law writes it (engine.md D-3): nobody's, signed in as an account, or that account signed out. The account is part of the state, so no record holds one without the other.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ReplicaState {
+    Anon,
+    Bound(AccountId),
+    Dormant(AccountId),
+}
+
+impl ReplicaState {
+    pub fn name(&self) -> ReplicaStateName {
+        match self {
+            Self::Anon => ReplicaStateName::Anon,
+            Self::Bound(_) => ReplicaStateName::Bound,
+            Self::Dormant(_) => ReplicaStateName::Dormant,
+        }
+    }
+
+    // Whose replica it is or was; nobody's while nobody is signed in to it.
+    pub fn account(&self) -> Option<&AccountId> {
+        match self {
+            Self::Anon => None,
+            Self::Bound(account) | Self::Dormant(account) => Some(account),
+        }
+    }
+}
+
+// A state without the account the law writes it with: what a body's `state` says, and what the replica machine moves a replica between.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReplicaStateName {
     Anon,
     Bound,
     Dormant,
@@ -26,7 +52,7 @@ pub enum ReplicaState {
 // Where a replica is after an event: still in the store in a state, or deleted from it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReplicaLife {
-    Kept(ReplicaState),
+    Kept(ReplicaStateName),
     Deleted,
 }
 
@@ -62,7 +88,7 @@ impl ReplicaEvent {
     }
 }
 
-impl ReplicaState {
+impl ReplicaStateName {
     pub const ALL: [Self; 3] = [Self::Anon, Self::Bound, Self::Dormant];
 
     pub fn name(self) -> &'static str {
@@ -73,18 +99,10 @@ impl ReplicaState {
         }
     }
 
-    // Whether the law writes the state with an account: `bound(A)` is signed in as A and `dormant(A)` is A signed out, and `anon` has no account (engine.md D-3).
-    pub fn has_account(self) -> bool {
-        match self {
-            Self::Bound | Self::Dormant => true,
-            Self::Anon => false,
-        }
-    }
-
     // The replica machine: where an event may take a replica, the default first, from none for one not yet created.
     pub fn targets(from: Option<Self>, event: ReplicaEvent) -> &'static [ReplicaLife] {
         use ReplicaLife::{Deleted, Kept};
-        use ReplicaState::{Anon, Bound, Dormant};
+        use ReplicaStateName::{Anon, Bound, Dormant};
 
         match event {
             ReplicaEvent::FirstLaunch => match from {
@@ -176,7 +194,6 @@ pub struct ReplicaMeta {
     handle: Handle,
     replica: ReplicaId,
     state: ReplicaState,
-    account: Option<AccountId>,
     next_n: u64,
     hlc_ms: u64,
     hlc_counter: u64,
@@ -217,9 +234,9 @@ impl ReplicaMeta {
 
         let replica = ReplicaId::new(members.text("replica")?)
             .map_err(|_| members.not_a("replica", "a replica id"))?;
-        let state = members.text("state")?;
-        let state = ReplicaState::ALL.into_iter().find(|known| known.name() == state);
-        let state = state.ok_or_else(|| members.not_a("state", "anon, bound or dormant"))?;
+        let name = members.text("state")?;
+        let name = ReplicaStateName::ALL.into_iter().find(|known| known.name() == name);
+        let name = name.ok_or_else(|| members.not_a("state", "anon, bound or dormant"))?;
         let account = match members.optional_text("account")? {
             Some(account) => {
                 let account = AccountId::new(account);
@@ -227,13 +244,18 @@ impl ReplicaMeta {
             }
             None => None,
         };
-        // A body that says a state without its account, or nobody's replica with one, says no state of a replica, and is not read as the nearest one.
-        if state.has_account() && account.is_none() {
-            return Err(members.fault(BodyFault::Missing { member: "account" }));
-        }
-        if !state.has_account() && account.is_some() {
-            return Err(members.not_a("account", "absent, as an anon replica's is"));
-        }
+        // The one place a body's two members become a state. A body that says a state without its account, or nobody's replica with one, says no state of a replica, and is not read as the nearest one.
+        let state = match (name, account) {
+            (ReplicaStateName::Anon, None) => ReplicaState::Anon,
+            (ReplicaStateName::Bound, Some(account)) => ReplicaState::Bound(account),
+            (ReplicaStateName::Dormant, Some(account)) => ReplicaState::Dormant(account),
+            (ReplicaStateName::Bound | ReplicaStateName::Dormant, None) => {
+                return Err(members.fault(BodyFault::Missing { member: "account" }));
+            }
+            (ReplicaStateName::Anon, Some(_)) => {
+                return Err(members.not_a("account", "absent, as an anon replica's is"));
+            }
+        };
 
         let hlc = Members::new(
             Table::ReplicaMeta,
@@ -272,7 +294,6 @@ impl ReplicaMeta {
             handle,
             replica,
             state,
-            account,
             next_n: members.count("nextN")?,
             hlc_ms: hlc.count("ms")?,
             hlc_counter: hlc.count("counter")?,
@@ -286,10 +307,40 @@ impl ReplicaMeta {
         })
     }
 
+    // The replica a first launch makes, and the one a store with nobody signed in comes back to: nobody's, under the handle its id gives it, with nothing numbered, no clock moved and no epoch.
+    pub fn first(replica: ReplicaId) -> Self {
+        Self {
+            handle: Handle::new(&replica),
+            replica,
+            state: ReplicaState::Anon,
+            next_n: 1,
+            hlc_ms: 0,
+            hlc_counter: 0,
+            hlc_high: Stamp::UNSET,
+            admitted_high: Stamp::UNSET,
+            server_offset: ServerOffset::new(Vec::new(), 0, None),
+            server_epoch: None,
+            ack_through: 0,
+            auth_paused: false,
+            push_retry_at: None,
+        }
+    }
+
+    // The record once its replica is re-identified: a new id, numbered from one again with nothing acknowledged. Its handle and its state stand, so nothing keyed by it moves.
+    pub fn reidentified(self, replica: ReplicaId) -> Self {
+        Self {
+            replica,
+            next_n: 1,
+            ack_through: 0,
+            ..self
+        }
+    }
+
     // The active replica among a store's, as the law names it: the bound one while an account is signed in, and otherwise the anon one.
     pub fn active<'m>(metas: &[&'m Self]) -> Option<&'m Self> {
-        let in_state = |state: ReplicaState| metas.iter().copied().find(|meta| meta.state == state);
-        in_state(ReplicaState::Bound).or_else(|| in_state(ReplicaState::Anon))
+        let in_state =
+            |name: ReplicaStateName| metas.iter().copied().find(|meta| meta.state.name() == name);
+        in_state(ReplicaStateName::Bound).or_else(|| in_state(ReplicaStateName::Anon))
     }
 
     pub fn handle(&self) -> &Handle {
@@ -300,16 +351,12 @@ impl ReplicaMeta {
         &self.replica
     }
 
-    pub fn state(&self) -> ReplicaState {
-        self.state
+    pub fn state(&self) -> &ReplicaState {
+        &self.state
     }
 
     pub fn binding(&self) -> Binding {
-        Binding::new(self.handle.clone(), self.account.clone())
-    }
-
-    pub fn account(&self) -> Option<&AccountId> {
-        self.account.as_ref()
+        Binding::new(self.handle.clone(), self.state.account().cloned())
     }
 
     pub fn server_offset(&self) -> &ServerOffset {
@@ -345,7 +392,7 @@ impl ReplicaMeta {
 
         let mut meta = ObjectBuilder::new()
             .str("replica", self.replica.as_str())
-            .str("state", self.state.name())
+            .str("state", self.state.name().name())
             .count("nextN", self.next_n)
             .json("hlc", hlc.object())
             .json("hlcHigh", self.hlc_high.to_json())
@@ -355,7 +402,7 @@ impl ReplicaMeta {
             .json("serverEpoch", epoch)
             .count("ackThrough", self.ack_through)
             .bool("authPaused", self.auth_paused);
-        if let Some(account) = &self.account {
+        if let Some(account) = self.state.account() {
             meta = meta.str("account", account.as_str());
         }
         if let Some(reading) = self.server_offset.clock_reading() {
@@ -396,6 +443,11 @@ pub struct Replicas {
 impl Replicas {
     pub fn new(metas: Vec<ReplicaMeta>) -> Self {
         Self { metas }
+    }
+
+    // Each replica's record, in the order of their handles.
+    pub fn metas(&self) -> &[ReplicaMeta] {
+        &self.metas
     }
 
     // Every replica's record as a slice holds them; none where it lacks them.
@@ -468,19 +520,20 @@ mod tests {
                     "serverEpoch":"ep-1","ackThrough":0,"authPaused":false}}"#
             );
             let meta = ReplicaMeta::new(handle.clone(), &Json::parse(meta.as_bytes()).unwrap());
-            meta.map(|meta| (meta.state(), meta.binding()))
+            meta.map(|meta| (meta.state().clone(), meta.binding()))
         };
+        let john = AccountId::new("John Doe").unwrap();
         let nobodys = Binding::new(handle.clone(), None);
-        let johns = Binding::new(handle.clone(), Some(AccountId::new("John Doe").unwrap()));
+        let johns = Binding::new(handle.clone(), Some(john.clone()));
 
         assert_eq!(read(r#""state":"anon""#), Ok((ReplicaState::Anon, nobodys)));
         assert_eq!(
             read(r#""state":"bound","account":"John Doe""#),
-            Ok((ReplicaState::Bound, johns.clone()))
+            Ok((ReplicaState::Bound(john.clone()), johns.clone()))
         );
         assert_eq!(
             read(r#""state":"dormant","account":"John Doe""#),
-            Ok((ReplicaState::Dormant, johns))
+            Ok((ReplicaState::Dormant(john), johns))
         );
 
         // A replica somebody is or was signed in to, without its account; and nobody's replica with one.

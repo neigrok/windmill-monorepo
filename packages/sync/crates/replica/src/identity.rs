@@ -2,6 +2,7 @@ use sync_core::id::{GestureId, ReplicaId};
 use sync_core::stamp::Actor;
 
 use crate::errors::EntropyError;
+use crate::instance::actor::EngineActor;
 use crate::model::device_meta::ForkGuard;
 
 // The ids a host has minted for it, of a closed list. A record's id is none of them: its type says how that is minted.
@@ -57,9 +58,11 @@ impl IdKind {
                 Ok(replica) => Ok(Minted::Replica(replica)),
                 Err(_) => unreachable!("a replica id is minted in its own form"),
             },
-            Self::Actor => match Actor::new(&id) {
-                Ok(actor) => Ok(Minted::Actor(actor)),
-                Err(_) => unreachable!("an actor is minted in its own form"),
+            Self::Actor => match Actor::new(&id).ok().and_then(EngineActor::new) {
+                Some(actor) => Ok(Minted::Actor(actor)),
+                None => {
+                    unreachable!("an actor is minted in its own form, which is not the server's")
+                }
             },
             Self::ForkGuard => Ok(Minted::ForkGuard(ForkGuard::new(&id))),
             Self::Gesture => Ok(Minted::Gesture(GestureId::new(&id))),
@@ -71,7 +74,7 @@ impl IdKind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Minted {
     Replica(ReplicaId),
-    Actor(Actor),
+    Actor(EngineActor),
     ForkGuard(ForkGuard),
     Gesture(GestureId),
 }
@@ -109,7 +112,7 @@ mod tests {
         );
         assert_eq!(
             minted[1],
-            Minted::Actor(Actor::new("r_0123456789ab").unwrap())
+            Minted::Actor(EngineActor::new(Actor::new("r_0123456789ab").unwrap()).unwrap())
         );
     }
 

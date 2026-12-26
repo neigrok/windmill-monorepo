@@ -384,7 +384,8 @@ impl MalformedReason {
 #[derive(Debug)]
 pub(crate) enum Stopped {
     Lacking,
-    LackingId(IdKind),
+    // The ids the call is to come again with beside those it was given, one for each kind named.
+    LackingIds(Vec<IdKind>),
     // How many random bytes the call is to come again with, those it was given among them.
     LackingDraws(usize),
     Refused(Refusal),

@@ -1,16 +1,21 @@
-use sync_core::id::GestureId;
+use sync_core::id::{GestureId, ReplicaId};
 
 use crate::clock::ClockReading;
 use crate::errors::FrameFault;
+use crate::instance::actor::EngineActor;
 use crate::instance::value::Instance;
+use crate::model::device_meta::ForkGuard;
 
-// What a host gives a call beside its arguments: the instance of its tab, the clocks read once for the call, the gesture ids it minted for it, and random bytes. A request or a query takes from it what it reads, and what none of them took is a fault of the call: nothing a host hands over is passed by unread.
+// What a host gives a call beside its arguments: the instance of its tab, the clocks read once for the call, the gesture ids it minted for it, random bytes, and for the lifecycle the replica ids, actors and fork guards it minted. A request or a query takes from it what it reads, and what none of them took is a fault of the call: nothing a host hands over is passed by unread.
 #[derive(Debug)]
 pub struct Given {
     instance: Option<Instance>,
     moment: Option<ClockReading>,
     gesture_ids: Option<Vec<GestureId>>,
     draws: Option<Vec<u8>>,
+    replica_ids: Option<Vec<ReplicaId>>,
+    actors: Option<Vec<EngineActor>>,
+    fork_guards: Option<Vec<ForkGuard>>,
 }
 
 impl Given {
@@ -25,6 +30,24 @@ impl Given {
             moment,
             gesture_ids,
             draws,
+            replica_ids: None,
+            actors: None,
+            fork_guards: None,
+        }
+    }
+
+    // With the replica ids, the actors and the fork guards its host minted for a call of the lifecycle, each in the order it may take them.
+    pub fn with_minted(
+        self,
+        replica_ids: Option<Vec<ReplicaId>>,
+        actors: Option<Vec<EngineActor>>,
+        fork_guards: Option<Vec<ForkGuard>>,
+    ) -> Self {
+        Self {
+            replica_ids,
+            actors,
+            fork_guards,
+            ..self
         }
     }
 
@@ -58,6 +81,21 @@ impl Given {
         self.draws.take().ok_or(missing)
     }
 
+    // The replica ids its host minted, for a call that may make or re-identify a replica: none where its host gave none and waits to be asked.
+    pub fn take_replica_ids(&mut self) -> Vec<ReplicaId> {
+        self.replica_ids.take().unwrap_or_default()
+    }
+
+    // The actors its host minted, for a call whose instance takes a new one.
+    pub fn take_actors(&mut self) -> Vec<EngineActor> {
+        self.actors.take().unwrap_or_default()
+    }
+
+    // The fork guards its host minted, for a call that may give the store a new one.
+    pub fn take_fork_guards(&mut self) -> Vec<ForkGuard> {
+        self.fork_guards.take().unwrap_or_default()
+    }
+
     // Whether the call read all it was given: the first member nobody took is at fault, at its own place.
     pub fn finish(self) -> Result<(), FrameFault> {
         if self.instance.is_some() {
@@ -82,6 +120,24 @@ impl Given {
             return Err(FrameFault::shape(
                 "args.draws",
                 "no random bytes: its call mints no id",
+            ));
+        }
+        if self.replica_ids.is_some() {
+            return Err(FrameFault::shape(
+                "args.ids",
+                "no replica ids: its call makes no replica and re-identifies none",
+            ));
+        }
+        if self.actors.is_some() {
+            return Err(FrameFault::shape(
+                "args.actors",
+                "no actors: its call gives no instance a new one",
+            ));
+        }
+        if self.fork_guards.is_some() {
+            return Err(FrameFault::shape(
+                "args.forkGuards",
+                "no fork guards: its call gives the store none",
             ));
         }
 

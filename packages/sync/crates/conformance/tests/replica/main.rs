@@ -10,6 +10,7 @@ mod corpus_devices;
 mod devices;
 mod door;
 mod downgrades;
+mod engine_start;
 mod key_bytes;
 mod keys;
 mod pending;

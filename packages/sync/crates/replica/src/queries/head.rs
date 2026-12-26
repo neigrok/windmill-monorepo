@@ -50,7 +50,7 @@ impl HeadQuery {
             return Err(Stopped::Lacking);
         };
 
-        let actor = *self.instance.actor();
+        let actor = self.instance.actor().get();
         let head = Head::new(&replicas, self.planned.as_ref(), actor, &self.moment);
         let head = head.map_err(Stopped::Refused)?;
 

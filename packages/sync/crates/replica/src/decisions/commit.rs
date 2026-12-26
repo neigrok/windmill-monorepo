@@ -137,7 +137,7 @@ impl Commit {
         batch: &mut Batch,
     ) -> Result<Decided, Stopped> {
         // The gate, as soon as the replicas are in: a gesture it turns away costs no further load.
-        let actor = *self.instance.actor();
+        let actor = self.instance.actor().get();
         let head = match Replicas::read(reader, registry)? {
             Some(replicas) => {
                 let head = Head::new(&replicas, self.planned.as_ref(), actor, &self.moment);
@@ -426,7 +426,7 @@ impl Commit {
 
         // The gesture's id is the one its product gave, or one its host mints, which is unique on the device without a check. It is asked for last, so a gesture that is refused takes none.
         let Some(gesture_id) = given.or(self.minted.as_ref()) else {
-            return Err(Stopped::LackingId(IdKind::Gesture));
+            return Err(Stopped::LackingIds(vec![IdKind::Gesture]));
         };
 
         // The law's refusal of a gesture one intent of which would not fit a push alone. Nothing is enqueued and no clock moves: a notice holds what the gesture wrote, after the replica's last, under the gesture's id, which is spent. The last notice is asked for here, so a gesture that fits reads none, and by its place in the index alone, so one whose body does not decode still has the next after it.

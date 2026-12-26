@@ -103,7 +103,7 @@ pub const LEDGER: Ledger = {
         ("lineage/signin.json", Pending),
         ("lineage/signout-session.json", Pending),
         ("lineage/signout.json", Pending),
-        ("lineage/start.json", Pending),
+        ("lineage/start.json", Stepped),
         ("live/death.json", Served(Vectors(Death))),
         ("machine/intent.json", Claimed(Runner::MachineIntent)),
         ("machine/replica.json", Claimed(Runner::MachineReplica)),

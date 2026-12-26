@@ -1,6 +1,6 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
 
-use sync_core::id::{GestureId, ScopeRef};
+use sync_core::id::{GestureId, ReplicaId, ScopeRef};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object, ObjectBuilder};
 use sync_core::limits::ByteCount;
@@ -8,10 +8,13 @@ use sync_core::number::Number;
 use sync_core::stamp::Actor;
 use sync_replica::clock::ClockReading;
 use sync_replica::decisions::commit::{Commit, CommitLimits};
+use sync_replica::decisions::lifecycle::engine_start::EngineStart;
 use sync_replica::decisions::seed_device::SeedDevice;
 use sync_replica::decisions::subscribe::Subscribe;
 use sync_replica::identity::IdKind;
+use sync_replica::instance::actor::EngineActor;
 use sync_replica::instance::open::OpenScope;
+use sync_replica::model::device_meta::ForkGuard;
 use sync_replica::queries::binding::BindingQuery;
 use sync_replica::queries::device::DeviceQuery;
 use sync_replica::queries::head::HeadQuery;
@@ -28,10 +31,13 @@ pub struct StepCall {
     name: &'static str,
     args: Json,
     // The tab whose instance the call is handed, by the actor that tab's engine started with.
-    tab: Option<Actor>,
+    tab: Option<EngineActor>,
     moment: Option<ClockReading>,
     gesture_ids: Option<Vec<GestureId>>,
     draws: Option<Vec<u8>>,
+    replica_ids: Option<Vec<ReplicaId>>,
+    actors: Option<Vec<EngineActor>>,
+    fork_guards: Option<Vec<ForkGuard>>,
 }
 
 impl StepCall {
@@ -94,8 +100,30 @@ impl StepCall {
         Self::new(BindingQuery::NAME, ObjectBuilder::new().object())
     }
 
+    // The corpus's `engineStart` step as a host with somebody before it asks it: every member of the step but the runner's own, which is its copy of the fork guard where it keeps one, with the replica ids, the actors and the fork guards minted for it so far. It is handed no instance: it answers the first.
+    pub fn engine_start(
+        step: &Json,
+        replica_ids: &[ReplicaId],
+        actors: &[EngineActor],
+        fork_guards: &[ForkGuard],
+    ) -> Self {
+        let members = step.as_object().map(Object::members).unwrap_or_default().iter();
+        let said = members.filter(|(name, _)| !Self::RUNNERS.contains(&&**name));
+        let present = ObjectBuilder::new().bool("present", true);
+        let args = said.fold(present, |args, (name, value)| {
+            args.json(name, value.clone())
+        });
+
+        Self {
+            replica_ids: Some(replica_ids.to_vec()),
+            actors: Some(actors.to_vec()),
+            fork_guards: Some(fork_guards.to_vec()),
+            ..Self::new(EngineStart::NAME, args.object())
+        }
+    }
+
     // The gate of a write planned under a binding, asked by a tab at the clocks' one reading.
-    pub fn head(binding: &Json, tab: Actor, moment: ClockReading) -> Self {
+    pub fn head(binding: &Json, tab: EngineActor, moment: ClockReading) -> Self {
         let args = ObjectBuilder::new().json("binding", binding.clone());
         Self {
             tab: Some(tab),
@@ -108,7 +136,7 @@ impl StepCall {
     pub fn commit(
         step: &Json,
         binding: &Json,
-        tab: Actor,
+        tab: EngineActor,
         moment: ClockReading,
         minted: &[GestureId],
         drawn: &[u8],
@@ -141,6 +169,17 @@ impl StepCall {
             moment: None,
             gesture_ids: None,
             draws: None,
+            replica_ids: None,
+            actors: None,
+            fork_guards: None,
+        }
+    }
+
+    // The same call as another tab asks it: the one an engine start made, once a vector ran one.
+    pub fn with_tab(self, tab: EngineActor) -> Self {
+        Self {
+            tab: Some(tab),
+            ..self
         }
     }
 
@@ -153,7 +192,7 @@ impl StepCall {
     }
 
     // The tab whose instance the call is handed; none where it takes no instance.
-    pub fn tab(&self) -> Option<Actor> {
+    pub fn tab(&self) -> Option<EngineActor> {
         self.tab
     }
 
@@ -171,13 +210,28 @@ impl StepCall {
     pub fn draws(&self) -> Option<&[u8]> {
         self.draws.as_deref()
     }
+
+    // The replica ids the call is handed; none where it makes no replica and re-identifies none.
+    pub fn replica_ids(&self) -> Option<&[ReplicaId]> {
+        self.replica_ids.as_deref()
+    }
+
+    // The actors the call is handed; none where it gives no instance a new one.
+    pub fn actors(&self) -> Option<&[EngineActor]> {
+        self.actors.as_deref()
+    }
+
+    // The fork guards the call is handed; none where it gives the store none.
+    pub fn fork_guards(&self) -> Option<&[ForkGuard]> {
+        self.fork_guards.as_deref()
+    }
 }
 
-// The actor a vector's engine instance starts with where the vector names none, as the corpus's README has it.
-pub fn starting_actor() -> Actor {
-    match Actor::new("r_aaaaaaaaaaaa") {
-        Ok(actor) => actor,
-        Err(_) => unreachable!("the corpus's starting actor is an actor"),
+// The actor a vector's engine instance starts with where the vector names none and runs no start, as the corpus's README has it.
+pub fn starting_actor() -> EngineActor {
+    match Actor::new("r_aaaaaaaaaaaa").ok().and_then(EngineActor::new) {
+        Some(actor) => actor,
+        None => unreachable!("the corpus's starting actor is an engine's actor"),
     }
 }
 
@@ -188,6 +242,9 @@ pub trait StepHost {
 
     // A query answered inside one read transaction.
     fn query(&self, call: &StepCall) -> Result<Canonical, HostError>;
+
+    // What the requests it decided told whoever observes the engine, in order, each as the corpus names it.
+    fn events(&self) -> &[Canonical];
 }
 
 // Where the runner gets its hosts: a new one for each vector, whose store holds nothing.
@@ -221,7 +278,7 @@ impl Stepped {
     }
 }
 
-// The client-step runner, as far as it is built: it gives each vector a host of its own, seeds its device, and runs the steps that commit a gesture and open a scope.
+// The client-step runner, as far as it is built: it gives each vector a host of its own, seeds its device, and runs the steps that commit a gesture, open a scope and start the engine.
 pub struct StepRunner<'h> {
     hosts: &'h dyn StepHosts,
 }
@@ -335,8 +392,36 @@ impl<'h> StepRunner<'h> {
             None => Vec::new(),
         };
 
+        // The ids a vector gives its steps of the lifecycle to take: replica ids, actors and fork guards, each a queue taken from its front.
+        let listed = |member: &str| match vector.input().get(member) {
+            Some(listed) => {
+                let texts = listed.as_array().map(|texts| texts.iter().map(Json::as_str));
+                texts.and_then(|texts| texts.collect::<Option<Vec<&str>>>())
+            }
+            None => Some(Vec::new()),
+        };
+        let replica_ids = listed("ids").and_then(|ids| {
+            ids.into_iter().map(|id| ReplicaId::new(id).ok()).collect::<Option<VecDeque<_>>>()
+        });
+        let actors = listed("actors").and_then(|actors| {
+            let actor = |actor: &str| Actor::new(actor).ok().and_then(EngineActor::new);
+            actors.into_iter().map(actor).collect::<Option<VecDeque<EngineActor>>>()
+        });
+        let fork_guards = listed("forkGuards");
+        let (Some(mut replica_ids), Some(mut actors), Some(fork_guards)) =
+            (replica_ids, actors, fork_guards)
+        else {
+            let not_ids = "gives ids, actors or forkGuards that are no list of them";
+            return Err(file.malformed(vector, not_ids));
+        };
+        let mut fork_guards: VecDeque<ForkGuard> =
+            fork_guards.into_iter().map(ForkGuard::new).collect();
+
         let mut host = hosts.open();
         host.request(&StepCall::seed_device(device)).map_err(failed)?;
+
+        // The host's first tab: the one the corpus's engine starts with, until a step starts another.
+        let mut first_tab = starting_actor();
 
         // The corpus's gesture ids are `g1`, `g2` and so on, one for each commit that takes one. No vector the runner runs yet starts from a device that carries such an id, so none is passed over.
         let mut gestures = 0;
@@ -353,11 +438,14 @@ impl<'h> StepRunner<'h> {
             };
             let moment = ClockReading::new(now, now, "boot-1");
             let tab = match step.get("actor") {
-                Some(actor) => actor.as_str().and_then(|actor| Actor::new(actor).ok()),
-                None => Some(starting_actor()),
+                Some(actor) => {
+                    let actor = actor.as_str().and_then(|actor| Actor::new(actor).ok());
+                    actor.and_then(EngineActor::new)
+                }
+                None => Some(first_tab),
             };
             let Some(tab) = tab else {
-                return Err(file.malformed(vector, "a step's actor is no actor"));
+                return Err(file.malformed(vector, "a step's actor is no actor of an engine"));
             };
 
             let returned = match step.get("op").and_then(Json::as_str) {
@@ -368,7 +456,59 @@ impl<'h> StepRunner<'h> {
                         return Err(file.malformed(vector, "a subscribe names no tree or overlay"));
                     };
 
-                    parsed(host.request(&StepCall::subscribe(&scope)).map_err(failed)?)?
+                    let subscribe = StepCall::subscribe(&scope).with_tab(first_tab);
+                    parsed(host.request(&subscribe).map_err(failed)?)?
+                }
+                Some("engineStart") => {
+                    let mut given_ids = Vec::new();
+                    let mut given_actors = Vec::new();
+                    let mut given_guards = Vec::new();
+                    let started = loop {
+                        let start =
+                            StepCall::engine_start(step, &given_ids, &given_actors, &given_guards);
+                        let kinds = match host.request(&start) {
+                            Ok(started) => break started,
+                            Err(HostError::LacksIds { kinds, .. }) => kinds,
+                            Err(
+                                error @ (HostError::Refused(_)
+                                | HostError::Arguments(_)
+                                | HostError::DoorRefused { .. }
+                                | HostError::DoorUnreadable { .. }
+                                | HostError::Corrupt(_)
+                                | HostError::NothingNew { .. }
+                                | HostError::LacksDraws { .. }
+                                | HostError::Answer(_)
+                                | HostError::DoorCorrupt { .. }
+                                | HostError::OutcomeUnread { .. }),
+                            ) => return Err(failed(error)),
+                        };
+
+                        // The start names what it lacks of its host's minting, once all its rows are in: the vector's next of each kind, and the same call again. A vector that gives fewer than its start takes fails: the runner makes up none.
+                        for kind in &kinds {
+                            let handed = match IdKind::named(kind) {
+                                Some(IdKind::Replica) => {
+                                    replica_ids.pop_front().map(|id| given_ids.push(id))
+                                }
+                                Some(IdKind::Actor) => {
+                                    actors.pop_front().map(|actor| given_actors.push(actor))
+                                }
+                                Some(IdKind::ForkGuard) => {
+                                    fork_guards.pop_front().map(|guard| given_guards.push(guard))
+                                }
+                                Some(IdKind::Gesture) | None => None,
+                            };
+                            if handed.is_none() {
+                                let too_few = "gives its engine start fewer ids than it takes";
+                                return Err(file.malformed(vector, too_few));
+                            }
+                        }
+                    };
+
+                    // The tab the start made is the host's first from here on.
+                    if let [started] = given_actors.as_slice() {
+                        first_tab = *started;
+                    }
+                    parsed(started)?
                 }
                 Some("commit") => {
                     let binding = parsed(host.query(&StepCall::binding()).map_err(failed)?)?;
@@ -444,12 +584,18 @@ impl<'h> StepRunner<'h> {
             returns.push(returned);
         }
 
-        // No step the runner runs yet ends an entry.
+        // No step the runner runs yet ends an entry. The events are named only where a step emitted one, as the corpus names them.
         let device = parsed(host.query(&StepCall::device()).map_err(failed)?)?;
+        let events = host.events().iter().cloned().map(parsed);
+        let events = events.collect::<Result<Vec<Json>, CorpusError>>()?;
         let answer = ObjectBuilder::new()
             .json("returns", Json::Array(returns.into()))
             .json("device", device)
             .json("ended", Json::Array(Box::new([])));
+        let answer = match events.as_slice() {
+            [] => answer,
+            [_, ..] => answer.json("events", Json::Array(events.into())),
+        };
 
         Ok(Stepped {
             vector: vector.name().clone(),

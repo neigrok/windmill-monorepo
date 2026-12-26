@@ -1,0 +1,224 @@
+use std::iter;
+
+use sync_core::declarations::registry::Registry;
+use sync_core::id::ReplicaId;
+use sync_core::json::Json;
+
+use crate::errors::{FrameFault, Stopped};
+use crate::given::Given;
+use crate::identity::IdKind;
+use crate::instance::actor::EngineActor;
+use crate::instance::presence::Presence;
+use crate::instance::value::Instance;
+use crate::model::device_meta::{BackupCopy, DeviceMeta, ForkGuard};
+use crate::model::outbox_entry::EntryState;
+use crate::model::replica_meta::{ReplicaMeta, Replicas};
+use crate::outcome::{Decided, DecidedAnswer, EngineStarted, Event, Next};
+use crate::queue::value::Queue;
+use crate::store::batch::Batch;
+use crate::store::entity::Entity;
+use crate::store::selection::KeySet;
+use crate::store::slice::{Found, SliceReader};
+
+// A process opens a store: the engine's first call, which makes the instance every later call takes. It reads no instance and no clock, so it stands before either.
+#[derive(Debug)]
+pub struct EngineStart {
+    presence: Presence,
+    backup: BackupCopy,
+    actor: Option<EngineActor>,
+    replica_ids: Vec<ReplicaId>,
+    fork_guard: Option<ForkGuard>,
+}
+
+impl EngineStart {
+    pub const NAME: &'static str = "engineStart";
+
+    pub fn new(
+        presence: Presence,
+        backup: BackupCopy,
+        actor: Option<EngineActor>,
+        replica_ids: Vec<ReplicaId>,
+        fork_guard: Option<ForkGuard>,
+    ) -> Self {
+        Self {
+            presence,
+            backup,
+            actor,
+            replica_ids,
+            fork_guard,
+        }
+    }
+
+    // The arguments of the corpus's step, and whether anybody is before the engine. `backupGuard` is the host's copy of the fork guard: absent where the host keeps none, null where its copy is missing. Of what the host minted the start takes one actor and one fork guard at most, and replica ids in the order it gives them out.
+    pub fn decode(args: &Json, given: &mut Given) -> Result<Self, FrameFault> {
+        let members = args.as_object().filter(|args| args.holds_only(&["backupGuard", "present"]));
+        let no_members =
+            "whether anybody is present, the host's copy of the fork guard, and nothing else";
+        let members = members.ok_or(FrameFault::shape("args", no_members))?;
+
+        let presence = match members.get("present") {
+            Some(Json::Bool(present)) => Presence::new(*present),
+            Some(
+                Json::Null | Json::Number(_) | Json::String(_) | Json::Array(_) | Json::Object(_),
+            )
+            | None => {
+                return Err(FrameFault::shape(
+                    "args.present",
+                    "whether anybody is before the engine",
+                ));
+            }
+        };
+        let backup = match members.get("backupGuard") {
+            None => BackupCopy::NotKept,
+            Some(Json::Null) => BackupCopy::Missing,
+            Some(Json::String(copy)) => BackupCopy::Held(ForkGuard::new(copy)),
+            Some(Json::Bool(_) | Json::Number(_) | Json::Array(_) | Json::Object(_)) => {
+                return Err(FrameFault::shape(
+                    "args.backupGuard",
+                    "a fork guard, or null where the copy is missing",
+                ));
+            }
+        };
+
+        let actor = match given.take_actors().as_slice() {
+            [] => None,
+            [actor] => Some(*actor),
+            [_, _, ..] => {
+                return Err(FrameFault::shape(
+                    "args.actors",
+                    "one actor at most: an instance bears one",
+                ));
+            }
+        };
+        let replica_ids = given.take_replica_ids();
+        let fork_guard = match given.take_fork_guards().as_slice() {
+            [] => None,
+            [guard] => Some(guard.clone()),
+            [_, _, ..] => {
+                return Err(FrameFault::shape(
+                    "args.forkGuards",
+                    "one fork guard at most: a store holds one",
+                ));
+            }
+        };
+
+        Ok(Self::new(presence, backup, actor, replica_ids, fork_guard))
+    }
+
+    pub(crate) fn decide(
+        &self,
+        registry: &Registry,
+        reader: &mut SliceReader<'_>,
+        batch: &mut Batch,
+    ) -> Result<Decided, Stopped> {
+        // What the store says of itself and of each of its replicas, asked together.
+        let device = reader.find(&DeviceMeta::key());
+        let replicas = Replicas::read(reader, registry)?;
+        let (device, replicas) = match (device, replicas) {
+            (Found::Body(device), Some(replicas)) => {
+                (DeviceMeta::read(device, &[], registry)?, replicas)
+            }
+            (Found::Absent, Some(replicas)) => (DeviceMeta::default(), replicas),
+            (Found::Lacking, Some(_)) | (Found::Body(_) | Found::Absent | Found::Lacking, None) => {
+                return Err(Stopped::Lacking);
+            }
+        };
+
+        // What the start is of: the first launch of a store that holds no replica, and of a store that differs from its host's copy of the guard, a restore or a clone, which re-identifies every replica.
+        let first_launch = replicas.metas().is_empty();
+        let forked = device.forked(&self.backup);
+        let lacks_guard = device.lacks_guard(&self.backup);
+
+        // The entries a start moves, whole: every held one of every replica, and of a store that forked every sent one. Both are asked before either is read, so one load brings them.
+        let handles = || replicas.metas().iter().map(ReplicaMeta::handle);
+        let held: Vec<KeySet> =
+            handles().map(|handle| KeySet::standing(handle, EntryState::Held.name())).collect();
+        let sent: Vec<KeySet> = handles()
+            .filter(|_| forked)
+            .map(|handle| KeySet::standing(handle, EntryState::Sent.name()))
+            .collect();
+        let held = Queue::read(reader, registry, &held)?;
+        let sent = Queue::read(reader, registry, &sent)?;
+        let (Some(held), Some(sent)) = (held, sent) else {
+            return Err(Stopped::Lacking);
+        };
+
+        // Every row is in. Of its host's minting the start takes an actor, always; a replica id for the first replica, or for each replica of a store that forked; and a guard where the store is to hold a new one. What it lacks of them it names at once, and the same call comes again with them.
+        let new_replicas = match (first_launch, forked) {
+            (true, true | false) => 1,
+            (false, true) => replicas.metas().len(),
+            (false, false) => 0,
+        };
+        let fork_guard = self.fork_guard.clone().filter(|_| lacks_guard);
+        let lacked_actors = usize::from(self.actor.is_none());
+        let lacked_replicas = new_replicas.saturating_sub(self.replica_ids.len());
+        let lacked_guards = usize::from(lacks_guard && fork_guard.is_none());
+        let lacked: Vec<IdKind> = iter::repeat_n(IdKind::Actor, lacked_actors)
+            .chain(iter::repeat_n(IdKind::Replica, lacked_replicas))
+            .chain(iter::repeat_n(IdKind::ForkGuard, lacked_guards))
+            .collect();
+        let (Some(actor), []) = (self.actor, lacked.as_slice()) else {
+            return Err(Stopped::LackingIds(lacked));
+        };
+
+        // The store's own record, before any replica's: a first launch says which registry the store's keys are made for, and a new guard is the store's own from this transaction on, of which its host keeps its copy once the writes are in. A record the start changed in nothing is put as it stood, which a store that holds it does not write.
+        let pending_sign_in = device.pending_sign_in().cloned();
+        let first_replica = self.replica_ids.first().filter(|_| first_launch);
+        let device = match first_replica {
+            Some(_) => device.with_keyed_for(registry.version()),
+            None => device,
+        };
+        let device = match &fork_guard {
+            Some(guard) => device.with_fork_guard(guard.clone()),
+            None => device,
+        };
+        batch.put(&device);
+
+        // A first launch makes nobody's replica, which writes at once. Nobody is told: no replica was active before it.
+        if let Some(replica) = first_replica {
+            batch.put(&ReplicaMeta::first(*replica));
+        }
+
+        // Every hold is released, in every replica: a hold lasts no longer than the process that made it.
+        for entry in held.entries() {
+            let released = entry.clone().released();
+            batch.put(&released);
+        }
+
+        // A store that forked: each replica takes a new id, in the order of their handles, and what it had sent goes again under it.
+        let stale = replicas.metas().iter().filter(|_| forked);
+        let renamed: Vec<(&ReplicaMeta, ReplicaMeta)> = stale
+            .zip(&self.replica_ids)
+            .map(|(meta, replica)| (meta, meta.clone().reidentified(*replica)))
+            .collect();
+        for (_, reidentified) in &renamed {
+            batch.put(reidentified);
+        }
+        for entry in sent.entries() {
+            let reidentified = entry.clone().reidentified();
+            batch.put(&reidentified);
+        }
+
+        // Whoever observes the engine is told of the active replica alone, and only where its id is another.
+        let active = replicas.active().map(ReplicaMeta::handle);
+        let events: Vec<Event> = renamed
+            .iter()
+            .filter(|(stale, _)| Some(stale.handle()) == active)
+            .filter(|(stale, reidentified)| stale.replica() != reidentified.replica())
+            .map(|(stale, reidentified)| Event::ActiveReplicaChanged {
+                previous: *stale.replica(),
+                replica: *reidentified.replica(),
+            })
+            .collect();
+
+        // The instance every later call takes: a fresh actor, nothing open, and who is before the engine as the host said it.
+        let instance = Instance::new(actor).with_presence(self.presence);
+        let started = EngineStarted::new(actor, forked, pending_sign_in);
+        let decided = Decided::new()
+            .with_instance(instance)
+            .with_answer(DecidedAnswer::Started(started))
+            .with_events(events)
+            .with_next(Next::new().with_keep_guard(fork_guard));
+        Ok(decided)
+    }
+}

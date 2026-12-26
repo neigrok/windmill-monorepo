@@ -41,6 +41,7 @@ mod tests {
     use sync_core::stamp::Actor;
 
     use super::*;
+    use crate::instance::actor::EngineActor;
     use crate::instance::open::Open;
 
     fn tree(id: &str) -> OpenScope {
@@ -53,7 +54,7 @@ mod tests {
             .with_holder(&tree("b_00000002"))
             .with_holder(&tree("b_00000001"))
             .with_peer(&TabId::new("first tab"), &[tree("b_00000003")]);
-        let actor = Actor::new("r_aaaaaaaaaaaa").unwrap();
+        let actor = EngineActor::new(Actor::new("r_aaaaaaaaaaaa").unwrap()).unwrap();
         let instance = Instance::new(actor).with_open(open);
 
         let greeted = PeerPost::Hello.prepare(instance.clone());
@@ -82,7 +83,7 @@ mod tests {
             tab: first_tab.clone(),
             scopes: scopes.to_vec(),
         };
-        let actor = Actor::new("r_aaaaaaaaaaaa").unwrap();
+        let actor = EngineActor::new(Actor::new("r_aaaaaaaaaaaa").unwrap()).unwrap();
         let held = Instance::new(actor).with_open(Open::new().with_holder(&tree("b_00000001")));
 
         let heard = said(&[tree("b_00000002"), tree("b_00000003")]).prepare(held.clone());

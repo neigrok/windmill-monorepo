@@ -58,6 +58,7 @@ impl Replica {
             Request::Commit(commit) => {
                 commit.decide(&self.registry, &self.limits, &mut reader, &mut batch)
             }
+            Request::EngineStart(start) => start.decide(&self.registry, &mut reader, &mut batch),
         };
 
         let rows = reader.into_lacks();
@@ -69,14 +70,14 @@ impl Replica {
             | Err(
                 Stopped::Refused(_)
                 | Stopped::Lacking
-                | Stopped::LackingId(_)
+                | Stopped::LackingIds(_)
                 | Stopped::LackingDraws(_),
             ) if !rows.is_empty() => Decision::Lacks(Lacks::new(rows), loaded),
             Ok(decided) => Decision::Decided(decided.with_writes(batch.into_writes(loaded))),
             Err(Stopped::Refused(refusal)) => Decision::Refused(refusal),
-            // Every row is in, and the decision needs an id its host mints: the same call comes again with it.
-            Err(Stopped::LackingId(kind)) => {
-                Decision::Lacks(Lacks::new(rows).with_id(kind), loaded)
+            // Every row is in, and the decision needs ids its host mints: the same call comes again with them.
+            Err(Stopped::LackingIds(kinds)) => {
+                Decision::Lacks(Lacks::new(rows).with_ids(kinds), loaded)
             }
             // Or random bytes, more than its host gave: the same call comes again with as many.
             Err(Stopped::LackingDraws(draws)) => {
@@ -116,12 +117,12 @@ impl Replica {
             | Err(
                 Stopped::Refused(_)
                 | Stopped::Lacking
-                | Stopped::LackingId(_)
+                | Stopped::LackingIds(_)
                 | Stopped::LackingDraws(_),
             ) if !rows.is_empty() => Reading::Lacks(Lacks::new(rows)),
             Ok(answer) => Reading::Answered(answer),
             Err(Stopped::Refused(refusal)) => Reading::Refused(refusal),
-            Err(Stopped::LackingId(kind)) => Reading::Lacks(Lacks::new(rows).with_id(kind)),
+            Err(Stopped::LackingIds(kinds)) => Reading::Lacks(Lacks::new(rows).with_ids(kinds)),
             Err(Stopped::LackingDraws(draws)) => Reading::Lacks(Lacks::new(rows).with_draws(draws)),
             // Stopped as lacking with no lack kept: a `Lacks` that names nothing, which a host reports as this library's bug.
             Err(Stopped::Lacking) => Reading::Lacks(Lacks::new(rows)),

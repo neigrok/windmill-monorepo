@@ -4,10 +4,11 @@ use std::iter;
 use std::mem;
 
 use sync_core::declarations::registry::Registry;
-use sync_core::id::GestureId;
+use sync_core::id::{GestureId, ReplicaId};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object, ObjectBuilder};
 use sync_core::number::Number;
+use sync_core::stamp::Actor;
 
 use crate::call::{Call, Query, Request};
 use crate::clock::ClockReading;
@@ -15,7 +16,9 @@ use crate::decisions::commit::CommitLimits;
 use crate::errors::{FrameError, FrameFault, Refusal, RegistryBytesError};
 use crate::given::Given;
 use crate::identity::IdKind;
+use crate::instance::actor::EngineActor;
 use crate::instance::value::Instance;
+use crate::model::device_meta::ForkGuard;
 use crate::outcome::{Decision, Lacks, Next, Reading};
 use crate::replica::Replica;
 use crate::store::batch::StoreWrite;
@@ -190,9 +193,20 @@ impl Door {
                     }
                     None => members,
                 };
-                match decided.answer() {
+                let members = match decided.answer() {
                     Some(answer) => members.json("answer", outcome.canonical(answer.canonical())),
                     None => members,
+                };
+
+                // What the host tells whoever observes the engine, each event a frame, named only where the decision emits one.
+                let events: Vec<Json> = decided
+                    .events()
+                    .iter()
+                    .map(|event| outcome.canonical(event.canonical()))
+                    .collect();
+                match events.as_slice() {
+                    [] => members,
+                    [_, ..] => members.json("events", Json::Array(events.into())),
                 }
             }
             // The slice a `Lacks` gives back is dropped: its host keeps the frames it was read from.
@@ -355,9 +369,46 @@ impl<'f> CallFrames<'f> {
             None => None,
         };
 
+        // What a host minted for the lifecycle rides as texts, each list in the order its ids may be taken: they are ids and nothing of a person's. A replica id and an actor are read in their form, and an actor that is the server's is none an engine bears. A fork guard is any text, as a gesture id is.
+        let replica_ids = match members.remove("ids") {
+            Some(minted) => {
+                let replica = |id: &Json| id.as_str().and_then(|id| ReplicaId::new(id).ok());
+                let ids = minted.as_array().map(|ids| ids.iter().map(replica));
+                let ids = ids.and_then(|ids| ids.collect::<Option<Vec<ReplicaId>>>());
+                let no_ids = FrameFault::shape("args.ids", "a list of replica ids");
+                Some(ids.ok_or(FrameError::new(0, no_ids))?)
+            }
+            None => None,
+        };
+        let actors = match members.remove("actors") {
+            Some(minted) => {
+                let actor = |actor: &Json| {
+                    let actor = actor.as_str().and_then(|actor| Actor::new(actor).ok());
+                    actor.and_then(EngineActor::new)
+                };
+                let actors = minted.as_array().map(|actors| actors.iter().map(actor));
+                let actors = actors.and_then(|actors| actors.collect::<Option<Vec<EngineActor>>>());
+                let no_actors =
+                    FrameFault::shape("args.actors", "a list of actors, none the server's");
+                Some(actors.ok_or(FrameError::new(0, no_actors))?)
+            }
+            None => None,
+        };
+        let fork_guards = match members.remove("forkGuards") {
+            Some(minted) => {
+                let guard = |guard: &Json| guard.as_str().map(ForkGuard::new);
+                let guards = minted.as_array().map(|guards| guards.iter().map(guard));
+                let guards = guards.and_then(|guards| guards.collect::<Option<Vec<ForkGuard>>>());
+                let no_guards = FrameFault::shape("args.forkGuards", "a list of fork guards");
+                Some(guards.ok_or(FrameError::new(0, no_guards))?)
+            }
+            None => None,
+        };
+
+        let given = Given::new(instance, moment, gesture_ids, draws);
         Ok((
             Json::Object(Object::new(members)),
-            Given::new(instance, moment, gesture_ids, draws),
+            given.with_minted(replica_ids, actors, fork_guards),
         ))
     }
 
@@ -570,11 +621,16 @@ impl OutcomeFrames {
         self.add(canonical.into_string().into_bytes())
     }
 
-    // What the engine does now: each thing to send is a frame, in order.
+    // What the engine does now: each thing to send is a frame, in order, and the fork guard to keep a copy of is its text, named only where there is one.
     fn next(&mut self, next: &Next) -> Json {
         let send: Vec<Json> =
             next.send().iter().map(|outbound| self.canonical(outbound.canonical())).collect();
-        ObjectBuilder::new().json("send", Json::Array(send.into())).object()
+        let members = ObjectBuilder::new().json("send", Json::Array(send.into()));
+
+        match next.keep_guard() {
+            Some(guard) => members.str("keepGuard", guard.as_str()).object(),
+            None => members.object(),
+        }
     }
 
     // A key set in a store's terms: the name of each table, and each key or bound as a frame, which a host hands to its store unread.
@@ -844,7 +900,8 @@ mod tests {
             &[0, 0, 0, 0, 0, 0, 0, 0x79][..],
             br#"{"next":{"send":[]},"outcome":"decided","writes":[{"body":2,"key":1,"searchKeys":[],"table":"DeviceMeta","write":"put"}]}"#,
             &[0, 0, 0, 0, 0, 0, 0, 0x01, 0x01],
-            &[0, 0, 0, 0, 0, 0, 0, 0x02, b'{', b'}'],
+            &[0, 0, 0, 0, 0, 0, 0, 0x0E][..],
+            br#"{"keyedFor":6}"#,
         ]
         .concat();
         assert_eq!(decided.bytes(), written);
@@ -855,7 +912,7 @@ mod tests {
     fn a_tree_is_opened_with_the_instance_as_a_frame_each_way_and_the_post_as_another_held_to_the_byte()
      {
         let door = probe_door();
-        let started = br#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[],"peers":[]}}"#;
+        let started = br#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[],"peers":[]},"presence":{"present":true}}"#;
 
         let first = br#"{"args":{"instance":1,"scope":"tree/b_00000001"},"request":"subscribe","slice":[]}"#;
         let lacks = door.decide(&Frames::new(&[first.to_vec(), started.to_vec()]));
@@ -883,7 +940,7 @@ mod tests {
             Frames::new(&[
                 br#"{"instance":2,"next":{"send":[1]},"outcome":"decided","writes":[]}"#.to_vec(),
                 br#"{"scopes":["tree/b_00000001"],"type":"scopes"}"#.to_vec(),
-                br#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[{"holders":1,"scope":"tree/b_00000001"}],"peers":[]}}"#
+                br#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[{"holders":1,"scope":"tree/b_00000001"}],"peers":[]},"presence":{"present":true}}"#
                     .to_vec(),
             ])
         );
@@ -893,7 +950,7 @@ mod tests {
     fn a_scope_nobody_opens_and_a_frame_that_holds_no_instance_are_faults_of_the_call_and_nothing_is_decided()
      {
         let door = probe_door();
-        let started = br#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[],"peers":[]}}"#;
+        let started = br#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[],"peers":[]},"presence":{"present":true}}"#;
         let subscribe = |args: &str, named: &[&[u8]]| {
             let call = format!(r#"{{"args":{args},"request":"subscribe","slice":[]}}"#);
             let named = named.iter().map(|frame| frame.to_vec());
@@ -934,11 +991,13 @@ mod tests {
             subscribe(r#"{"instance":1,"scope":"tree/b_00000001"}"#, &[b""]),
             r#"{"fault":"json","frame":1,"outcome":"unreadable"}"#
         );
-        let no_instances: [&[u8]; 4] = [
+        let no_instances: [&[u8]; 6] = [
             b"{}",
             b"null",
-            br#"{"open":{"held":[],"peers":[]}}"#,
-            br#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[]}}"#,
+            br#"{"open":{"held":[],"peers":[]},"presence":{"present":true}}"#,
+            br#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[]},"presence":{"present":true}}"#,
+            br#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[],"peers":[]}}"#,
+            br#"{"actor":"srv","open":{"held":[],"peers":[]},"presence":{"present":true}}"#,
         ];
         for no_instance in no_instances {
             assert_eq!(
@@ -981,12 +1040,180 @@ mod tests {
         );
     }
 
+    // An engine's first call, in a store that holds nothing, on a phone whose copy of the guard is missing: the rows, then the ids by their kinds, then the first instance as a frame, with the guard to keep a copy of.
+    #[test]
+    fn an_engine_starts_in_three_calls_and_is_answered_the_first_instance_each_held_to_the_byte() {
+        let door = probe_door();
+
+        let first =
+            br#"{"args":{"backupGuard":null,"present":true},"request":"engineStart","slice":[]}"#;
+        let lacks_rows = door.decide(&Frames::new(&[first.to_vec()]));
+
+        let every_replica = br#"{"by":"keyRange","table":"ReplicaMeta","within":[]}"#;
+        let the_devices_record = br#"{"by":"keys","keys":[{"parts":[],"table":"DeviceMeta"}]}"#;
+        assert_eq!(
+            said(&lacks_rows),
+            concat!(
+                r#"{"outcome":"lacks","rows":["#,
+                r#"{"by":"keyRange","direction":"ascending","lower":2,"selection":1,"table":"ReplicaMeta","upper":3},"#,
+                r#"{"by":"keys","keys":[{"key":5,"table":"DeviceMeta"}],"selection":4}]}"#
+            )
+        );
+        assert_eq!(
+            lacks_rows.frames().unwrap()[1..],
+            [
+                &every_replica[..],
+                &[0x02],
+                &[0x02, 0xFF],
+                &the_devices_record[..],
+                &[0x01]
+            ]
+        );
+
+        // The store holds neither. Every row is in, so the start names what it lacks of its host's minting, each by its kind.
+        let second = concat!(
+            r#"{"args":{"backupGuard":null,"present":true},"request":"engineStart","#,
+            r#""slice":[{"found":[],"selection":1},{"found":[],"selection":2}]}"#
+        );
+        let answered = [every_replica.to_vec(), the_devices_record.to_vec()];
+        let asked: Vec<Vec<u8>> =
+            iter::once(second.as_bytes().to_vec()).chain(answered.clone()).collect();
+        assert_eq!(
+            said(&door.decide(&Frames::new(&asked))),
+            r#"{"ids":["actor","replica","forkGuard"],"outcome":"lacks","rows":[]}"#
+        );
+
+        // The same call again with them, each list among the arguments as texts.
+        let third = concat!(
+            r#"{"args":{"actors":["r_cccccccccccc"],"backupGuard":null,"#,
+            r#""forkGuards":["fg_000000000000000000000000000000f1"],"#,
+            r#""ids":["rp_000000000000000000000000000000c1"],"present":true},"request":"engineStart","#,
+            r#""slice":[{"found":[],"selection":1},{"found":[],"selection":2}]}"#
+        );
+        let asked: Vec<Vec<u8>> = iter::once(third.as_bytes().to_vec()).chain(answered).collect();
+        let decided = door.decide(&Frames::new(&asked));
+
+        let started = decided.frames().unwrap();
+        let texts: Vec<&str> =
+            [0, 2, 4, 5, 6].map(|frame| str::from_utf8(started[frame]).unwrap()).to_vec();
+        assert_eq!(
+            texts,
+            [
+                concat!(
+                    r#"{"answer":6,"instance":5,"next":{"keepGuard":"fg_000000000000000000000000000000f1","send":[]},"#,
+                    r#""outcome":"decided","writes":["#,
+                    r#"{"body":2,"key":1,"searchKeys":[],"table":"DeviceMeta","write":"put"},"#,
+                    r#"{"body":4,"key":3,"searchKeys":[],"table":"ReplicaMeta","write":"put"}]}"#
+                ),
+                r#"{"forkGuard":"fg_000000000000000000000000000000f1","keyedFor":6}"#,
+                concat!(
+                    r#"{"ackThrough":0,"admittedHigh":"0:0:","authPaused":false,"hlc":{"counter":0,"ms":0},"hlcHigh":"0:0:","#,
+                    r#""nextN":1,"offsetSamples":[],"replica":"rp_000000000000000000000000000000c1","serverEpoch":null,"#,
+                    r#""serverOffsetMs":0,"state":"anon"}"#
+                ),
+                r#"{"actor":"r_cccccccccccc","open":{"held":[],"peers":[]},"presence":{"present":true}}"#,
+                r#"{"actor":"r_cccccccccccc","reidentified":false}"#,
+            ]
+        );
+        // Each record's key is a frame of its own: the store's one record under its table alone, and the replica's under the handle its id gives it.
+        let the_first_replicas_key = [
+            &[0x02, 0x02][..],
+            b"rp_000000000000000000000000000000c1",
+            &[0x00],
+        ]
+        .concat();
+        assert_eq!(started[1], [0x01]);
+        assert_eq!(started[3], the_first_replicas_key);
+        assert_eq!(started.len(), 7);
+    }
+
+    #[test]
+    fn a_start_reads_no_instance_and_no_clock_and_takes_no_actor_that_is_the_servers() {
+        let door = probe_door();
+        let started = br#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[],"peers":[]},"presence":{"present":true}}"#;
+        let start = |args: &str| {
+            let call = format!(r#"{{"args":{args},"request":"engineStart","slice":[]}}"#);
+            said(&door.decide(&Frames::new(&[call.into_bytes(), started.to_vec()])))
+        };
+        let faulted = |place: &str| {
+            format!(r#"{{"fault":"shape","frame":0,"outcome":"unreadable","place":"{place}"}}"#)
+        };
+
+        // Its own arguments: whether anybody is present, always, and the host's copy of the guard as a text, as null or not at all.
+        assert_eq!(start("{}"), faulted("args.present"));
+        assert_eq!(start(r#"{"present":"yes"}"#), faulted("args.present"));
+        assert_eq!(
+            start(r#"{"present":true,"backupGuard":7}"#),
+            faulted("args.backupGuard")
+        );
+        assert_eq!(
+            start(r#"{"present":true,"deviceNow":4000}"#),
+            faulted("args")
+        );
+
+        // What its host mints: an actor the server's is none of, one actor and one guard at most, and ids that are a replica's.
+        assert_eq!(
+            start(r#"{"present":true,"actors":["srv"]}"#),
+            faulted("args.actors")
+        );
+        assert_eq!(
+            start(r#"{"present":true,"actors":[""]}"#),
+            faulted("args.actors")
+        );
+        assert_eq!(
+            start(r#"{"present":true,"actors":["r_cccccccccccc","r_dddddddddddd"]}"#),
+            faulted("args.actors")
+        );
+        assert_eq!(
+            start(
+                r#"{"present":true,"forkGuards":["fg_000000000000000000000000000000f1","fg_000000000000000000000000000000f2"]}"#
+            ),
+            faulted("args.forkGuards")
+        );
+        assert_eq!(
+            start(r#"{"present":true,"forkGuards":[7]}"#),
+            faulted("args.forkGuards")
+        );
+        assert_eq!(
+            start(r#"{"present":true,"ids":["r_cccccccccccc"]}"#),
+            faulted("args.ids")
+        );
+
+        // It is the engine's first call: it is handed no instance, and it reads no clock, no gesture id and no random byte.
+        assert_eq!(
+            start(r#"{"present":true,"instance":1}"#),
+            faulted("args.instance")
+        );
+        assert_eq!(
+            start(r#"{"present":true,"moment":{"boot":"first boot","mono":1000,"wall":5000}}"#),
+            faulted("args.moment")
+        );
+        assert_eq!(
+            start(r#"{"present":true,"gestureIds":[]}"#),
+            faulted("args.gestureIds")
+        );
+
+        // And a request that makes no replica and starts no instance is handed none of what a start takes.
+        let subscribe = |given: &str| {
+            let call = format!(
+                r#"{{"args":{{"instance":1,"scope":"tree/b_00000001"{given}}},"request":"subscribe","slice":[]}}"#
+            );
+            said(&door.decide(&Frames::new(&[call.into_bytes(), started.to_vec()])))
+        };
+        assert_eq!(subscribe(r#","ids":[]"#), faulted("args.ids"));
+        assert_eq!(
+            subscribe(r#","actors":["r_cccccccccccc"]"#),
+            faulted("args.actors")
+        );
+        assert_eq!(subscribe(r#","forkGuards":[]"#), faulted("args.forkGuards"));
+    }
+
     // No vector asks for a head. Its arguments are held here, each with one wrong form since their own forms are held where each is read, and its round trip in a store of no replica; a head answered over a device, with the proof's host of bytes.
     #[test]
     fn a_head_takes_the_binding_as_it_was_answered_and_in_a_store_of_no_replica_no_write_passes_the_gate()
      {
         let door = probe_door();
-        let started = br#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[],"peers":[]}}"#;
+        let started = br#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[],"peers":[]},"presence":{"present":true}}"#;
         let asked = |query: &str, args: &str| {
             let query = format!(r#"{{"args":{args},"query":"{query}","slice":[]}}"#);
             said(&door.read(&Frames::new(&[query.into_bytes(), started.to_vec()])))

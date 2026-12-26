@@ -30,6 +30,10 @@
     "a gestureId a dormant replica's outbox entry carries throws: gesture ids are unique on the device",
     "a command argument holding U+0000 throws"
   ],
+  "lineage/start.json": [
+    "a missing backup-excluded copy re-identifies every replica under a new forkGuard",
+    "engine start answers a pending sign-in for the caller to resume"
+  ],
   "pull/pages.json": [
     "a first boot goes straight into confirmed, turns the cursor live and checks the digest",
     "a boot records a thin dead derived row as a spent id and keeps it out of confirmed",

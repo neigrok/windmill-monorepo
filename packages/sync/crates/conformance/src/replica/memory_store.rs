@@ -9,7 +9,7 @@ use sync_replica::store::selection::{Direction, KeySet, Selection};
 use sync_replica::store::slice::{Answered, Met};
 
 // The store port in memory, for the proof: bodies under their keys with their search keys, and nothing of what a key means.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct MemoryStore {
     records: BTreeMap<Key, StoredRecord>,
 }

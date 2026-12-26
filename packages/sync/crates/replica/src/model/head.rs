@@ -11,7 +11,7 @@ use crate::errors::Refusal;
 use crate::model::intent::Intent;
 use crate::model::outbox_entry::Lineage;
 use crate::model::replica_meta::Binding;
-use crate::model::replica_meta::{ReplicaMeta, Replicas};
+use crate::model::replica_meta::{ReplicaMeta, ReplicaState, Replicas};
 use crate::store::key::Handle;
 
 // The head of a write: the active replica that writes, as its record stood at the gate, under the binding the write was planned under, with the actor that stamps it and its one moment. It is made here and nowhere else, so a product's function and the commit that follows it pass the same gate.
@@ -68,18 +68,20 @@ impl Head {
 
     // Whose work a write under it is: the account's the replica is bound to, and nobody's yet in a replica nobody is signed in to.
     pub fn lineage(&self) -> Lineage {
-        match self.active.account() {
-            Some(account) => Lineage::Account(account.clone()),
-            None => Lineage::Anon,
+        match self.active.state() {
+            ReplicaState::Bound(account) | ReplicaState::Dormant(account) => {
+                Lineage::Account(account.clone())
+            }
+            ReplicaState::Anon => Lineage::Anon,
         }
     }
 
     // The bytes of the push of its replica that carries an intent alone, at its widest: the intent's number and the acknowledgement beside it at the last safe count, under the replica's account, and under the longest an account may be where nobody is signed in, who may sign in before it is pushed.
     pub fn widest_alone(&self, intent: &Intent) -> ByteCount {
         let longest_account = "a".repeat(ACCOUNT_ID_BYTES.get());
-        let account = match self.active.account() {
-            Some(account) => account.as_str(),
-            None => longest_account.as_str(),
+        let account = match self.active.state() {
+            ReplicaState::Bound(account) | ReplicaState::Dormant(account) => account.as_str(),
+            ReplicaState::Anon => longest_account.as_str(),
         };
         let widest = Number::MAX_SAFE_COUNT;
 

@@ -1,15 +1,16 @@
 use std::collections::BTreeMap;
 use std::iter;
 
-use sync_core::id::GestureId;
+use sync_core::id::{GestureId, ReplicaId};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object, ObjectBuilder};
 use sync_core::number::Number;
-use sync_core::stamp::Actor;
 use sync_replica::clock::ClockReading;
 use sync_replica::decisions::commit::CommitLimits;
 use sync_replica::door::{Door, Frames};
+use sync_replica::instance::actor::EngineActor;
 use sync_replica::instance::value::Instance;
+use sync_replica::model::device_meta::ForkGuard;
 use sync_replica::store::key::Table;
 
 use crate::errors::HostError;
@@ -26,8 +27,8 @@ pub struct DoorCall {
     args: Json,
     slice: Vec<Json>,
     named: Vec<Vec<u8>>,
-    // The tab whose instance it carries, which adopts the one its decision answers.
-    tab: Option<Actor>,
+    // The tab that adopts the instance its decision answers: the one whose instance it carries, or the one it starts.
+    tab: Option<EngineActor>,
 }
 
 impl DoorCall {
@@ -51,7 +52,7 @@ impl DoorCall {
     }
 
     // A tab's instance as the door last answered it, handed back unread: a frame of the call, named among its arguments.
-    pub fn with_instance(mut self, tab: Actor, instance: &[u8]) -> Self {
+    pub fn with_instance(mut self, tab: EngineActor, instance: &[u8]) -> Self {
         self.named.push(instance.to_vec());
         let index = Json::Number(Number::count(self.named.len() as u64));
 
@@ -68,6 +69,25 @@ impl DoorCall {
     pub fn with_gesture_ids(self, minted: &[GestureId]) -> Self {
         let minted = minted.iter().map(|id| Json::String(id.as_str().into()));
         self.given("gestureIds", Json::Array(minted.collect()))
+    }
+
+    // The replica ids the host minted for the call, among its arguments.
+    pub fn with_replica_ids(self, minted: &[ReplicaId]) -> Self {
+        let minted = minted.iter().map(|id| Json::String(id.as_str().into()));
+        self.given("ids", Json::Array(minted.collect()))
+    }
+
+    // The actors the host minted for the call, among its arguments. A call that carries no instance starts one, which the door answers as a frame its host cannot read: the tab that adopts it is the one of the first actor given.
+    pub fn with_actors(mut self, minted: &[EngineActor]) -> Self {
+        self.tab = self.tab.or(minted.first().copied());
+        let minted = minted.iter().map(|actor| Json::String(actor.as_str().into()));
+        self.given("actors", Json::Array(minted.collect()))
+    }
+
+    // The fork guards the host minted for the call, among its arguments.
+    pub fn with_fork_guards(self, minted: &[ForkGuard]) -> Self {
+        let minted = minted.iter().map(|guard| Json::String(guard.as_str().into()));
+        self.given("forkGuards", Json::Array(minted.collect()))
     }
 
     // The random bytes the host drew for the call: a frame of the call, named among its arguments.
@@ -270,8 +290,10 @@ impl DoorOutcome {
 pub struct DoorHost<'d> {
     door: &'d Door,
     store: ByteStore,
-    // Each tab's instance as a frame, by the actor its engine started with. No call of the door answers an engine's first one yet, so this host takes that from the library.
-    tabs: BTreeMap<Actor, Vec<u8>>,
+    // Each tab's instance as a frame, by the actor its engine started with. A vector that runs no engine start has a tab that never asked for one, so this host takes that tab's first from the library.
+    tabs: BTreeMap<EngineActor, Vec<u8>>,
+    // What its decisions told whoever observes the engine, in order.
+    events: Vec<Canonical>,
     // The most rounds a call of each name took.
     most_rounds: BTreeMap<&'static str, usize>,
 }
@@ -282,7 +304,16 @@ impl<'d> DoorHost<'d> {
             door,
             store: ByteStore::new(),
             tabs: BTreeMap::new(),
+            events: Vec::new(),
             most_rounds: BTreeMap::new(),
+        }
+    }
+
+    // A host over a store as another left it: what a process finds that opens a store again, with no instance of the one before.
+    pub fn reopened(door: &'d Door, store: ByteStore) -> Self {
+        Self {
+            store,
+            ..Self::new(door)
         }
     }
 
@@ -301,7 +332,7 @@ impl<'d> DoorHost<'d> {
     }
 
     // The frame of the instance a tab holds: what the door last answered its decision, and before any the one its engine started with.
-    pub fn tab(&self, actor: Actor) -> Vec<u8> {
+    pub fn tab(&self, actor: EngineActor) -> Vec<u8> {
         let held = self.tabs.get(&actor).cloned();
         held.unwrap_or_else(|| Instance::new(actor).canonical().into_string().into_bytes())
     }
@@ -353,6 +384,13 @@ impl<'d> DoorHost<'d> {
         let answered = decided.members.get("instance");
         if let (Some(tab), Some(instance)) = (call.tab, answered) {
             self.tabs.insert(tab, decided.frame("instance", Some(instance))?.to_vec());
+        }
+
+        // An event is a frame where the decision emitted one, and the outcome names none where it emitted none.
+        let emitted = decided.members.get("events").and_then(Json::as_array);
+        for event in emitted.unwrap_or_default() {
+            let event = Canonical::parse(decided.frame("events", Some(event))?);
+            self.events.push(event.map_err(|_| HostError::OutcomeUnread { place: "events" })?);
         }
 
         let most = self.most_rounds.entry(request).or_default();
@@ -408,6 +446,18 @@ impl StepHost for DoorHost<'_> {
             Some(drawn) => crossing.with_draws(drawn),
             None => crossing,
         };
+        let crossing = match call.replica_ids() {
+            Some(minted) => crossing.with_replica_ids(minted),
+            None => crossing,
+        };
+        let crossing = match call.actors() {
+            Some(minted) => crossing.with_actors(minted),
+            None => crossing,
+        };
+        let crossing = match call.fork_guards() {
+            Some(minted) => crossing.with_fork_guards(minted),
+            None => crossing,
+        };
         let decided = self.decide(crossing)?;
 
         let Some(answer) = decided.members.get("answer") else {
@@ -438,6 +488,10 @@ impl StepHost for DoorHost<'_> {
 
         let answer = self.read(crossing)?;
         Canonical::parse(&answer).map_err(|_| HostError::OutcomeUnread { place: "answer" })
+    }
+
+    fn events(&self) -> &[Canonical] {
+        &self.events
     }
 }
 

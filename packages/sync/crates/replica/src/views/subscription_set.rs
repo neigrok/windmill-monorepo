@@ -31,7 +31,10 @@ impl SubscriptionSet {
         queue: &Queue,
         open: &Open,
     ) -> Self {
-        let bound = meta.state() == ReplicaState::Bound;
+        let bound = match meta.state() {
+            ReplicaState::Bound(_) => true,
+            ReplicaState::Anon | ReplicaState::Dormant(_) => false,
+        };
         let is_known = |scope: &ScopeRef| known.iter().any(|known| known.scope() == scope);
         let mut scopes = Vec::new();
 
@@ -103,7 +106,10 @@ impl SubscriptionSet {
             return Ok(Some(Self { scopes: Vec::new() }));
         };
         let handle = active.handle();
-        let bound = active.state() == ReplicaState::Bound;
+        let bound = match active.state() {
+            ReplicaState::Bound(_) => true,
+            ReplicaState::Anon | ReplicaState::Dormant(_) => false,
+        };
 
         // What only a bound replica follows is asked of the store for it alone: the governing type's records in the product scope they live in, and its whole queue. That scope may hold far more than them, so nothing of another type is read. A signed-out replica's queue only grows, and nothing of it is followed. All of it is asked for together with what the replica knows of scopes.
         let governor = registry.governor().filter(|_| bound);

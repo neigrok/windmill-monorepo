@@ -2,6 +2,7 @@ use sync_core::declarations::registry::Registry;
 use sync_core::json::Json;
 
 use crate::decisions::commit::Commit;
+use crate::decisions::lifecycle::engine_start::EngineStart;
 use crate::decisions::seed_device::SeedDevice;
 use crate::decisions::subscribe::Subscribe;
 use crate::errors::FrameFault;
@@ -19,6 +20,7 @@ pub enum Request {
     SeedDevice(SeedDevice),
     Subscribe(Subscribe),
     Commit(Box<Commit>),
+    EngineStart(EngineStart),
 }
 
 impl Request {
@@ -27,6 +29,7 @@ impl Request {
             Self::SeedDevice(_) => SeedDevice::NAME,
             Self::Subscribe(_) => Subscribe::NAME,
             Self::Commit(_) => Commit::NAME,
+            Self::EngineStart(_) => EngineStart::NAME,
         }
     }
 
@@ -44,6 +47,7 @@ impl Request {
                 let commit = Commit::decode(registry, args, &mut given)?;
                 Self::Commit(Box::new(commit))
             }
+            EngineStart::NAME => Self::EngineStart(EngineStart::decode(args, &mut given)?),
             _ => return Err(FrameFault::shape("request", "a request of the closed list")),
         };
         given.finish()?;
