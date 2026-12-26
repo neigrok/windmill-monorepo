@@ -17,6 +17,7 @@ import { gunzipSync } from 'node:zlib';
 
 const APP = 'works.windmill.app';
 const COLLECTOR_PORT = 8971;
+const REPORT_PATH = '/report';
 const PERSONS_WORDS = /J(ohn|ane) Doe/;
 const WORDS_OF_THE_PANIC = 'John Doe';
 const CALL_AIM_US = 20;
@@ -33,20 +34,24 @@ const project = join(import.meta.dirname, '..');
 const sdk = process.env.ANDROID_HOME ?? join(homedir(), 'Library/Android/sdk');
 const outputs = join(project, 'app/build/outputs');
 
-const adb = (...command) => execFileSync(join(sdk, 'platform-tools/adb'), command, { encoding: 'utf8' });
+// A phone's log is longer than the megabyte Node keeps of an answer by itself.
+const adb = (...command) =>
+  execFileSync(join(sdk, 'platform-tools/adb'), command, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
 const phone = (command) => adb('shell', command).trim();
 const frames = (event) => event.exception.values.flatMap((exception) => exception.stacktrace?.frames ?? []);
 
-// The events a phone reports, as Sentry's own door would take them.
+// What a phone tells: its failures, as Sentry's own door would take them, and the probe's report.
 class Collector {
   #events = [];
+  #report = null;
   #server = createServer((request, response) => {
     const chunks = [];
     request.on('data', (chunk) => chunks.push(chunk));
     request.on('end', () => {
       const body = Buffer.concat(chunks);
       const text = request.headers['content-encoding'] === 'gzip' ? gunzipSync(body) : body;
-      this.#events.push(...Collector.events(text));
+      if (request.url === REPORT_PATH) this.#report = JSON.parse(text);
+      else this.#events.push(...Collector.events(text));
       response.writeHead(200, { 'content-type': 'application/json' }).end('{}');
     });
   });
@@ -61,9 +66,17 @@ class Collector {
     this.#server.close();
   }
 
-  async event(matches, waitMs) {
+  event(matches, waitMs) {
+    return Collector.within(waitMs, () => this.#events.find(matches));
+  }
+
+  report(waitMs) {
+    return Collector.within(waitMs, () => this.#report);
+  }
+
+  static async within(waitMs, look) {
     for (const end = Date.now() + waitMs; Date.now() < end; await sleep(500)) {
-      const found = this.#events.find(matches);
+      const found = look();
       if (found) return found;
     }
     return null;
@@ -102,14 +115,15 @@ class KeptNames {
   #run(tool, words) {
     const host = process.platform === 'darwin' ? 'darwin-x86_64' : 'linux-x86_64';
     const tools = join(sdk, 'ndk/30.0.16248370/toolchains/llvm/prebuilt', host, 'bin');
-    return execFileSync(join(tools, tool), words, { encoding: 'utf8' });
+    return execFileSync(join(tools, tool), words, { encoding: 'utf8', stdio: 'pipe' });
   }
 
   kotlinClasses(event) {
     return frames(event).map((frame) => this.#classes.get(frame.module) ?? frame.module);
   }
 
-  rustFunctions(event) {
+  // Where in Rust the frames stand. A function that is inlined has a frame of its own here, by its short name.
+  rustPlaces(event) {
     const buildId = /Build ID: (\w+)/.exec(this.#run('llvm-readelf', ['--notes', this.#library]))[1];
     const library = event.debug_meta.images.find((image) => image.code_id === buildId);
     if (!library) return [];
@@ -120,8 +134,9 @@ class KeptNames {
       .map((frame) => BigInt(frame.instruction_addr))
       .filter((address) => address >= first && address < last)
       .map((address) => `0x${(address - first).toString(16)}`);
-    const named = this.#run('llvm-symbolizer', [`--obj=${this.#library}`, '--demangle', ...addresses]);
-    return named.split('\n').filter((line) => line.includes('::'));
+    const named = this.#run('llvm-symbolizer', [`--obj=${this.#library}`, '--output-style=JSON', ...addresses]);
+    const places = named.trim().split('\n').flatMap((line) => JSON.parse(line)).flatMap((address) => address.Symbol);
+    return places.map((place) => `${place.FunctionName} in ${place.FileName}:${place.Line}`);
   }
 
   forget() {
@@ -173,14 +188,8 @@ starts.sort((one, other) => one - other);
 console.log(`         ${starts.length} starts: ${share(starts, 0.5)} ms, one in twenty over ${share(starts, 0.95)} ms`);
 
 console.log('\nThe library on this processor');
-const handed = `/sdcard/Android/data/${APP}/files/probe.json`;
-phone(`rm -f ${handed}`);
-phone(`am start -S -n ${APP}/.probe.ProbeActivity`);
-let report = null;
-for (const end = Date.now() + 120_000; report === null && Date.now() < end; await sleep(1_000)) {
-  const text = phone(`cat ${handed} 2>/dev/null || true`);
-  if (text) report = JSON.parse(text);
-}
+phone(`am start -S -n ${APP}/.probe.ProbeActivity --es report http://127.0.0.1:${COLLECTOR_PORT}${REPORT_PATH}`);
+const report = await collector.report(120_000);
 if (report === null) {
   say(false, 'the probe handed over no report within two minutes');
 } else {
@@ -223,23 +232,24 @@ const failures = [
   {
     way: 'kotlin',
     told: (event) => event.exception?.values.some((exception) => exception.type === 'IllegalStateException'),
-    named: (event) => names.kotlinClasses(event).includes(`${APP}.probe.ProbeActivity`),
+    places: (event) => names.kotlinClasses(event),
+    where: (place) => place === `${APP}.probe.ProbeActivity`,
   },
   {
     way: 'panic',
     told: (event) => event.exception?.values.some((exception) => exception.type === 'RustPanic'),
-    named: (event) =>
-      frames(event).some((frame) => frame.function === 'probe.fail') &&
-      frames(event).some((frame) => frame.filename === 'crates/android/src/probe.rs' && frame.lineno > 0),
+    places: (event) => [frames(event).map((frame) => frame.function ?? `${frame.filename}:${frame.lineno}`).join(' in ')],
+    where: (place) => /^probe\.fail in crates\/android\/src\/probe\.rs:\d+$/.test(place),
   },
   {
     way: 'native',
     told: (event) => event.exception?.values.some((exception) => exception.type === 'SIGABRT'),
-    named: (event) => names.rustFunctions(event).some((name) => name.includes('Probe::crash')),
+    places: (event) => names.rustPlaces(event),
+    where: (place) => /(?:^|::)crash in .*crates\/android\/src\/probe\.rs:\d+$/.test(place),
   },
 ];
 adb('logcat', '-c');
-for (const { way, told, named } of failures) {
+for (const { way, told, places, where } of failures) {
   phone(`am start -S -n ${APP}/.probe.ProbeActivity --es fail ${way}`);
   await sleep(3_000);
   phone(`am start -S -W -n ${APP}/.MainActivity`);
@@ -248,8 +258,10 @@ for (const { way, told, named } of failures) {
   say(event !== null, `${way}: it is told`);
   if (event === null) continue;
 
+  const named = places(event);
+  say(named.some(where), `${way}: it names where${named.some(where) ? '' : `, and here only ${named.join(', ') || 'nothing'}`}`);
+
   const extra = unwanted(event);
-  say(named(event), `${way}: it names where`);
   say(!PERSONS_WORDS.test(JSON.stringify(event)), `${way}: it repeats no words of the failure`);
   say(extra.length === 0, `${way}: it holds only what may leave${extra.length ? `, and here also ${extra.join(', ')}` : ''}`);
 }

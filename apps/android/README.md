@@ -8,7 +8,8 @@ does below the screens is Rust, in [packages/device](../../packages/device/ARCHI
 | `core` | the Rust library for a phone and the Kotlin it is called through, both made by the build; nothing is written by hand |
 | `app` | the one activity, what fails told to Sentry, and until step 6 of android.md §12 a page that says what the library costs |
 
-`drive/` holds the programs that run the app on a phone from the Mac.
+`drive/` holds the program that runs the app on a phone from the Mac, and the one that starts an emulator for it on
+GitHub's machines.
 
 ## What a build needs
 

@@ -9,7 +9,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
-import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -39,12 +40,13 @@ class ProbeActivity : ComponentActivity() {
         }
     }
 
-    // To the folder that a program on the cable may read, whole or not at all.
-    private fun hand(found: JSONObject) {
-        val folder = getExternalFilesDir(null)
-        val written = File(folder, "probe.part")
-        written.writeText(found.toString())
-        check(written.renameTo(File(folder, "probe.json"))) { "probe.json could not be written to $folder" }
+    // To the program on the cable, the way the failures go: on Android 11 it may not read a file of the app's.
+    private fun hand(found: JSONObject, address: String) {
+        val door = URL(address).openConnection() as HttpURLConnection
+        door.doOutput = true
+        door.outputStream.use { it.write(found.toString().toByteArray()) }
+
+        check(door.responseCode == HttpURLConnection.HTTP_OK) { "$address answered ${door.responseCode}" }
     }
 
     private fun report() {
@@ -55,7 +57,7 @@ class ProbeActivity : ComponentActivity() {
             }
 
             shown.value = found.toString(2)
-            withContext(Dispatchers.IO) { hand(found) }
+            intent.getStringExtra("report")?.let { address -> withContext(Dispatchers.IO) { hand(found, address) } }
         }
     }
 }

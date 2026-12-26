@@ -728,7 +728,7 @@ rows of the table of screens that must be drawn. A step waits for its own boards
 
 | # | Step | What it proves | Needs | Boards |
 |---|---|---|---|---|
-| 7 | **`sync_replica_sqlite`.** The replica on SQLite: the store, the loop, the readers, what changed, the panic's path, `phone.db`. | The client's corpus through SQLite; a kill at every step over real files; a photo beside a key's neighbours; no `WITHOUT ROWID` under a value. | client 3c to begin, client 4 to end | — |
+| 7 | **`sync_replica_sqlite`.** The replica on SQLite: the store, the loop, the readers, what changed, the panic's path, `phone.db`. | The client's corpus through SQLite; a kill at every step over real files; a photo beside a key's neighbours; no `WITHOUT ROWID` under a value. Every exported function runs in the one entry ([the binding's rule](../../packages/device/ARCHITECTURE.md)), and a check says so: the entry alone can make what a call answers, and the library's own list of its functions holds none that answers anything else. | client 3c to begin, client 4 to end | — |
 | 8 | **`kit`.** Drafts, acts, refusals, ids, local days and zones. | The kit's vectors. | 7 | — |
 
 **Signed out: each room whole on one phone.** The three strings, 9, 10 to 13 and 14 to 17, can go side by side after
@@ -736,7 +736,7 @@ step 8.
 
 | # | Step | What it proves | Needs | Boards |
 |---|---|---|---|---|
-| 9 | **Journal: the page.** Tonight, writing, earlier pages, the menu, a page deleted. | **The first version worth keeping on a phone.** One person, one room, no account, and nothing written is lost when the phone kills the app. Every layer of §3 is used once. | 6, 8 | JO-01 to JO-12, JO-35, JO-37 |
+| 9 | **Journal: the page.** Tonight, writing, earlier pages, the menu, a page deleted. | **The first version worth keeping on a phone.** One person, one room, no account, and nothing written is lost when the phone kills the app. Every layer of §3 is used once. To settle with it: what an exception of Kotlin's own may quote of a page, as one does of a number it cannot read, since Android writes the text of a failure nobody caught into its own record (§11.2). | 6, 8 | JO-01 to JO-12, JO-35, JO-37 |
 | 10 | **Gym: routines and movements.** | Forms, dragging, pickers; the catalogue; routine and movement vectors. | 6, 8 | GY-09 to GY-11, GY-13, GY-15 to GY-21, GY-23, GY-85 |
 | 11 | **Gym: the workout.** | The rack, sets, rest, swaps, the receipt; killed in the middle and found again. | 10 | GY-12, GY-24 to GY-37, GY-39 to GY-44 |
 | 12 | **Gym: outside the app.** The notification, the tile, the shortcuts of all rooms. | A set logged with the process dead: on a locked screen that shows everything, and after unlocking on one that hides it (D-18). | 11 | GY-45 to GY-49, SH-92 |

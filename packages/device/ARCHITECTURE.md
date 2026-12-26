@@ -15,10 +15,9 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
 
 - **Entry** (`entry.rs`): `Entry::run` is the one way into the library. A panic inside it unwinds, and the call answers
   the `Report` of it (D-13). The panic hook keeps the file and the line and says no word, since a panic's words may
-  quote a person's and Rust's own hook writes them to stderr, which a host may put into its log. Outside a call a phone's
-  build is as silent; a debug build hands such a panic to the hook that stood before, so a failed test says why.
-- **Report** (`report.rs`): the call's name and the panic's place, and nothing else. UniFFI catches a panic too, but
-  hands its words to Kotlin, so no call may go round the entry.
+  quote a person's and Rust's own hook writes them to stderr, which a host may put into its log. Outside a call a
+  phone's build is as silent; a debug build hands such a panic to the hook that stood before, so a failed test says why.
+- **Report** (`report.rs`): the call's name and the panic's place, and nothing else.
 - **Turn** (`turn.rs`): what came of a call. It holds the reports of what failed; what changed, the orders and the lanes
   with more to do join it with the steps that make them.
 - **Device** (`device.rs`): it holds no store yet, so its one call, `step`, finds nothing to do. That is the call whose
@@ -28,6 +27,15 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
 
 It holds no decision: each call here is one call of `device_app`, and each value has a `From`. A type whose Rust name
 ends in `Out` goes to Kotlin without it. `uniffi.toml` names the Kotlin package, `works.windmill.core`.
+
+**Every exported function runs in the entry**, one that makes an object and one that only hands bytes over included.
+UniFFI catches a panic too, but hands its words to Kotlin as an exception's text, and nothing after that can promise
+where they end. What cannot answer a `Turn` answers a failure that holds the call's name and the place, and no word.
+The texts of UniFFI's own exceptions are then about the wire, and quote nobody. Two things run outside a call's body, so
+neither may hold anything that can fail: a conversion of ours for an argument, and what an object does as it is let go.
+
+The rule binds from step 7 of android.md §12 on, whose calls are the first to hold a person's words. `Device::new` and
+the probe's calls that only hand values over still go round the entry.
 
 | Feature | What it adds | Who turns it on |
 |---|---|---|
