@@ -223,7 +223,7 @@ import SyncTesting
     editor.description = "The bowline, then the cleat hitch."
     editor.note = "Practise with **cold** hands."
 
-    model.edit(try #require(model.shown?.page(of: tie.id)), from: .page)
+    model.edit(tie.id, from: .page)
     #expect(model.stepDetails === editor)
     editor.take(.kind("plum"))
     editor.toggle(try row("Name the boat parts", in: model), in: .requires)
@@ -623,7 +623,7 @@ import SyncTesting
     let wind = try row("Read the wind", in: model)
     model.path = [.step(wind.id, by: .card)]
     try #require(model.editor(of: wind.id)).note = "Gusts show as dark patches."
-    model.askDelete(wind, by: .page)
+    model.askDelete(wind.id, by: .page)
     model.answer(delete: true)
     #expect(model.path.isEmpty && model.editors.isEmpty && model.keptDrafts(of: sail.tree)?.drafts.isEmpty == true)
     await shows(model, board: ["3 of 6", "upNext: Leave the dock", "locked: Sail a triangle, Sail solo",
@@ -783,7 +783,7 @@ import SyncTesting
     let tie = try row("Tie a bowline", in: model)
     model.path = [.step(tie.id, by: .card)]
     let editor = try #require(model.editor(of: tie.id))
-    model.edit(try #require(model.shown?.page(of: tie.id)), from: .page)
+    model.edit(tie.id, from: .page)
     editor.startLine(.shared)
     editor.line = "rya.org.uk/kno"
     editor.leaveLine()
@@ -889,7 +889,7 @@ import SyncTesting
     await shows(model, board: ["3 of 8", "upNext: Read the wind, Tie a bowline", "locked: Leave the dock, Sail a triangle, Sail solo",
                                "done: Rig the boat, Name the boat parts, Choose a sailing course"], on: engine)
     let tie = try row("Tie a bowline", in: model)
-    model.edit(try #require(model.shown?.page(of: tie.id)), from: .menu)
+    model.edit(tie.id, from: .menu)
     let editor = try #require(model.stepDetails)
 
     engine.failNextCommit()
@@ -921,7 +921,7 @@ import SyncTesting
     model.path = [.step(tie.id, by: .card)]
     #expect(asked() == "You can’t undo this.")
     try #require(model.editor(of: tie.id)).description = "Tied with my eyes closed."
-    model.askDelete(tie, by: .page)
+    model.askDelete(tie.id, by: .page)
     #expect(asked() == "Your unsaved words go too. You can’t undo this.")
     model.answer(delete: false)
 

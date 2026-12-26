@@ -86,9 +86,9 @@ hostTest('Chromium: tablet Connect leaves the document for the existing aim tool
     await page.evaluate(() => window.editTap(10, 10, 'wind'));
     await page.getByRole('button', { name: STEP_DETAIL.more, exact: true }).click();
     await page.getByRole('menuitem', { name: 'Add step', exact: true }).click();
-    await page.locator('.st-step-name-input').waitFor();
-    await page.locator('.st-step-name-input').fill('Watch the water');
-    await page.locator('.st-step-name-input').press('Enter');
+    await page.locator('.st-step-name').waitFor();
+    await page.locator('.st-step-name').fill('Watch the water');
+    await page.locator('.st-step-name').press('Enter');
     await landed(page, () => window.session.treeData().nodes.filter((node) => node.label === 'Watch the water').map((node) => node.prerequisites), [['wind']]);
     assert.deepEqual(errors, []);
   } finally { await page.close(); }

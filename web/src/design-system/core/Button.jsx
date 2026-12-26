@@ -55,8 +55,8 @@ export function Button({
       background: 'var(--color-danger)',
       color: 'var(--text-on-accent)',
       border: '1px solid transparent',
-      hoverBg: 'var(--accent-brick-600)',
-      activeBg: 'var(--accent-brick-600)',
+      hoverBg: 'var(--color-danger-hover)',
+      activeBg: 'var(--color-danger-hover)',
       shadow: 'var(--shadow-sm)',
     },
   };

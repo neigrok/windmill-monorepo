@@ -83,8 +83,9 @@ import XCTest
     XCTAssertTrue(app.textViews["journal-editor"].waitForValue(Self.taken + " Home by six.", timeout: 30), "The typed words and the take's are saved together")
   }
 
-  // A hold slid up past the lock runs hands-free once the finger lifts, Stop in Talk's place (D-6); once it has ended, the
-  // next touch of Talk is a press of its own, no finger of the lock left holding it.
+  // A hold slid up past the lock runs hands-free once the finger lifts, Stop in Talk's place (D-6). The same hold slid short of the
+  // lock ends with its lift, so what ran on was the lock and no tap. Once a take has ended, the next touch of Talk is a press of its
+  // own, no finger of an earlier one left holding it.
   func testAHoldLockedRunsUntilStopAndTheNextTouchPresses() {
     let app = launch("words")
     let talk = app.buttons["talk"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
@@ -94,8 +95,27 @@ import XCTest
                   "The page holds \((app.textViews["journal-editor"].value as? String)?.count ?? 0) characters")
     app.buttons["talk-stop"].tap()
     ended(app)
+
+    talk.press(forDuration: 0.8, thenDragTo: talk.withOffset(CGVector(dx: 0, dy: -30)))
+    XCTAssertFalse(app.buttons["talk-stop"].waitForExistence(timeout: 2), "Short of the lock the take ends as the finger lifts")
+    ended(app)
     app.buttons["talk"].tap()
     XCTAssertTrue(app.buttons["talk-stop"].waitForExistence(timeout: 10), "One tap presses Talk again")
+  }
+
+  // A hold goes on under the finger and ends as it lifts (D-6): no Stop is left standing, the Talk line leaves by itself, and the page
+  // holds the take's words and is there to write on.
+  func testAHoldOnTalkKeepsItsWordsAndTheAppAnswers() {
+    let app = launch("words")
+    app.buttons["talk"].press(forDuration: 8)
+    XCTAssertFalse(app.buttons["talk-stop"].exists,
+                   "Once the finger has lifted Stop still stands, and the Talk line says \(app.talkLine.exists ? app.talkLine.label : "nothing")")
+    ended(app)
+    XCTAssertTrue(app.textViews["journal-editor"].waitForValue(Self.taken))
+
+    XCTAssertTrue(app.buttons["write-today"].waitForHittable(timeout: 5))
+    app.buttons["write-today"].tap()
+    XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
   }
 
   // The app ended while a take listens: launched again, the page holds the words saved as they arrived, and once the
@@ -217,5 +237,21 @@ import XCTest
     XCTAssertGreaterThanOrEqual(control.frame.minY, sentence.frame.maxY - 1, "The control stands on its own line under the sentence")
     XCTAssertGreaterThanOrEqual(control.frame.height, 44)
     XCTAssertTrue(control.isHittable)
+  }
+
+  // The frames are held below iOS 26 only: from there on the system reports every key of the bar 38 points high, Write too, so a frame
+  // tells nothing of touch there.
+  func testAtTheLargestTextTalkAndStopKeepRoomForAFinger() {
+    let app = launch("words", arguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+    let talk = app.buttons["talk"].frame
+    if #unavailable(iOS 26) { XCTAssertTrue(talk.width >= 44 && talk.height >= 44, "Talk is \(talk.width) by \(talk.height) points") }
+
+    app.buttons["talk"].tap()
+    XCTAssertTrue(app.buttons["talk-stop"].waitForExistence(timeout: 10))
+    let stop = app.buttons["talk-stop"].frame
+    if #unavailable(iOS 26) { XCTAssertTrue(stop.width >= 44 && stop.height >= 44, "Stop is \(stop.width) by \(stop.height) points") }
+
+    app.buttons["talk-stop"].tap()
+    ended(app)
   }
 }

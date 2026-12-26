@@ -142,7 +142,7 @@ without leaving them better informed.**
 > **So "it reads clearly" is not evidence a disclosure landed. Test recall, or test behaviour.**
 
 The mitigation that fits this brand: keep the surprising part **concrete and second-person** — *"any
-agent you connect can read these too"*, not *"notes may be accessible to connected integrations"* —
+agent you connect to Gym can read these too"*, not *"notes may be accessible to connected integrations"* —
 because concreteness is the property that actually moved comprehension in the trial above, and it is
 the one that survives being short.
 

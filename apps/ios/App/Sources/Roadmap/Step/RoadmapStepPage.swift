@@ -97,7 +97,7 @@ struct RoadmapStepPage: View {
           }
         }
         if roadmap.owns && !isGone {
-          ToolbarItem(placement: .topBarTrailing) { StepMenu(roadmap: roadmap, page: page) }
+          ToolbarItem(placement: .topBarTrailing) { StepMenu(roadmap: roadmap, offers: page.offers) }
         }
       }.roomBar(.roadmap)
       .roadmapFoot(roadmap, typing: focused != nil) {
@@ -338,35 +338,37 @@ struct OpenedRow: View {
 
 // The step page's … menu (S.4, S.11): what a person does to a step once in a while. A Done step has Reset with what it
 // costs, a step other people can see the copy of its address, and every step but the one the roadmap keeps its delete.
+// It reads nothing of the phone's copy: a menu drawn anew under a finger lets the press go, and the page is drawn anew at
+// every reading of the copy. An act takes the step as it is by then.
 struct StepMenu: View {
   let roadmap: RoadmapModel
-  let page: RoadmapModel.OpenStep
+  let offers: RoadmapModel.OpenStep.Offers
 
   var body: some View {
-    let row = page.row
-    let cost = page.relocks > 0
-      ? String(localized: "Returns \(page.relocks) steps to Locked", locale: .app, comment: "Under Reset in a Done step's menu: how many steps it locks again")
-      : nil
+    let step = offers.step
     Menu("More", systemImage: "ellipsis") {
-      if row.resets {
-        Button { roadmap.reset(row, by: .page) } label: {
+      if let relocks = offers.resetRelocks {
+        let cost = relocks > 0
+          ? String(localized: "Returns \(relocks) steps to Locked", locale: .app, comment: "Under Reset in a Done step's menu: how many steps it locks again")
+          : nil
+        Button { roadmap.reset(step, by: .page) } label: {
           Text("Reset")
           if let cost { Text(cost) }
           Image(systemName: "arrow.counterclockwise")
         }.heard(as: String(localized: "Reset"), over: cost).accessibilityIdentifier("roadmap-reset")
       }
-      Button("Add Next Step", systemImage: "plus") { roadmap.newStep(from: .page, after: row.id) }.accessibilityIdentifier("roadmap-add-next")
-      Button("Edit Details", systemImage: "pencil") { roadmap.edit(page, from: .page) }.accessibilityIdentifier("roadmap-step-details")
-      Button("Open in Graph", systemImage: "point.3.connected.trianglepath.dotted") { roadmap.openInGraph(row.id, from: .page) }
-      Button("History", systemImage: "clock.arrow.circlepath") { roadmap.path.append(.history(of: row.id)) }.accessibilityIdentifier("roadmap-step-history")
-      if roadmap.isPublic {
-        Button("Copy Link", systemImage: "link") { roadmap.copyLink(of: row.id) }
+      Button("Add Next Step", systemImage: "plus") { roadmap.newStep(from: .page, after: step) }.accessibilityIdentifier("roadmap-add-next")
+      Button("Edit Details", systemImage: "pencil") { roadmap.edit(step, from: .page) }.accessibilityIdentifier("roadmap-step-details")
+      Button("Open in Graph", systemImage: "point.3.connected.trianglepath.dotted") { roadmap.openInGraph(step, from: .page) }
+      Button("History", systemImage: "clock.arrow.circlepath") { roadmap.path.append(.history(of: step)) }.accessibilityIdentifier("roadmap-step-history")
+      if offers.isPublic {
+        Button("Copy Link", systemImage: "link") { roadmap.copyLink(of: step) }
       }
-      if row.deletes {
+      if offers.deletes {
         Divider()
-        DestructiveItem(word: "Delete Step") { roadmap.askDelete(row, by: .page) }
+        DestructiveItem(word: "Delete Step") { roadmap.askDelete(step, by: .page) }
       }
-    }.modifier(DeleteQuestion(roadmap: roadmap, step: row.id, by: [.page])).accessibilityIdentifier("roadmap-step-more")
+    }.modifier(DeleteQuestion(roadmap: roadmap, step: step, by: [.page])).accessibilityIdentifier("roadmap-step-more")
   }
 }
 

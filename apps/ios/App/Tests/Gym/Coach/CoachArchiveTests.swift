@@ -1,7 +1,10 @@
+import DomainKit
 import DomainKitTesting
 import Foundation
 import GymDomain
 import Observation
+import SyncCore
+import SyncSchema
 import Synchronization
 import Testing
 import UIKit
@@ -192,6 +195,63 @@ extension CoachTests {
     }
     #expect(redrawn == ["\(coach.textLimit + 1) letters", "\(coach.textLimit + 2) letters", "14 letters"])
     #expect(coach.words == "And deadlifts?" && coach.saved.text == "And deadlifts?")
+  }
+
+  // The conversation on screen asks the engine for its own words alone. What was said in the others is asked for as History
+  // opens, and it lists nothing until it can say the day of each.
+  @Test func openingAConversationAsksForNoOthersWordsAndHistoryListsOnceItHasThem() async throws {
+    let (gym, _, _) = try await authed(.stalled)
+    defer { try? FileManager.default.removeItem(at: gym.coachArchives.directory) }
+    let now = gym.dates.moment.now.ms, hour: Int64 = 3_600_000
+    for (index, title) in ["Is my bench stalling?", "How heavy should I squat?", "Do I need a rest week?"].enumerated() {
+      let seed = SeedConversation(id: ID(RecordID("conversation-\(index)")), title: title, at: Instant(ms: now - Int64(index + 1) * hour), calls: [],
+                                  state: index == 1 ? .stopped : .completed)
+      #expect(try gym.runner.run(seed).refusal == nil)
+    }
+    let coach = CoachConversation(gym: gym)
+    coach.activate()
+    #expect(coach.open("conversation-2"))
+    try await settle { !coach.isReading }
+    #expect(coach.messages.map(\.text) == ["Do I need a rest week?", "Here is what I found."])
+
+    // The engine answers a view it already holds as it stands, so one asked for before would not begin here.
+    let engine = try #require(gym.runtime?.gymEngine)
+    #expect(try engine.records(Gym.scope, Gym.Types.message, .drawn).state == .loading)
+    #expect(try engine.records(Gym.scope, Gym.Types.thread, .drawn).state == .loading)
+
+    let history = CoachHistoryRead(gym: gym)
+    #expect(history.answer == .reading)
+    let listed = try await listed(history).map { conversations in
+      CoachHistoryScreen(gym: gym, coach: coach).rows(conversations).map { [$0.title, $0.meta ?? ""] }
+    }
+    #expect(listed == [["Is my bench stalling?", ""], ["How heavy should I squat?", "Stopped"], ["Do I need a rest week?", ""]])
+  }
+
+  // A store that cannot be read is said on the page, never as no conversations, and the list comes once it can be read.
+  @Test func aHistoryThatCannotBeReadSaysSoUntilItCan() async throws {
+    let fault = GymStoreFault(), runtime = try GymModelTests().runtime(failing: fault)
+    let gym = GymModel(runner: runtime.gymRunner, aiServices: .answered(on: []), runtime: runtime, coachArchives: store())
+    defer { fault.point.withLock { $0 = nil }; gym.stop(); try? FileManager.default.removeItem(at: gym.coachArchives.directory) }
+    let seed = SeedConversation(id: ID("conversation"), title: "Is my bench stalling?", at: gym.dates.moment.now, calls: [])
+    #expect(try gym.runner.run(seed).refusal == nil)
+
+    fault.point.withLock { $0 = .read }
+    let history = CoachHistoryRead(gym: gym), screen = CoachHistoryScreen(gym: gym, coach: CoachConversation(gym: gym))
+    try await settle { history.answer != .reading }
+    #expect(history.answer == .unreadable)
+    #expect(screen.message(beside: history.answer) == "Gym could not be read from this phone. Try again.")
+
+    fault.point.withLock { $0 = nil }
+    try await settle { history.answer != .unreadable }
+    #expect(try await listed(history)?.map(\.thread.title) == ["Is my bench stalling?"])
+    #expect(screen.message(beside: history.answer) == nil)
+  }
+
+  // What History lists once it is read, none where it cannot be.
+  func listed(_ history: CoachHistoryRead) async throws -> [CoachHistoryRead.Conversation]? {
+    try await settle { history.answer != .reading }
+    guard case .read(let conversations) = history.answer else { return nil }
+    return conversations
   }
 
   // A write this phone refuses loses nothing it holds: the words stay in the field and it says so, the photo it kept stays

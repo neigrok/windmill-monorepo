@@ -9,10 +9,15 @@ import XCTest
     continueAfterFailure = false
   }
 
-  // A pushed screen hides the tab bar and the accessory; back at the log's end, its last row and total stand where they stood.
+  // A pushed screen hides the tab bar and the accessory; back at the log's end, its last row and total stand where they stood,
+  // and once a fling has folded the bar there, another tab is still a tap away.
   func testTheLogsEndStaysClearOfTheTabBarAfterAPushedScreenPops() {
     let app = launchLog()
     assertTheEndHoldsAcrossAPush(above: app.tabBars.firstMatch, app)
+
+    app.swipeUp(velocity: .fast)
+    app.openTab("Routines")
+    XCTAssertTrue(app.descendants(matching: .any)["gym-routines"].waitForExistence(timeout: 10))
   }
 
   func testTheLogsEndStaysClearOfTheAccessoryAfterAPushedScreenPops() {
@@ -52,7 +57,8 @@ import XCTest
     app.launch()
     XCTAssertTrue(app.buttons["room-menu"].waitForExistence(timeout: 10)); app.buttons["room-menu"].tap()
     XCTAssertTrue(app.roomItem("Gym").waitForExistence(timeout: 5)); app.roomItem("Gym").tap()
-    openTab("Coach", app)
+    XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 30))
+    app.openTab("Coach")
     let composer = app.descendants(matching: .any)["coach-question"]
     XCTAssertTrue(composer.waitForExistence(timeout: 15)); composer.tap(); composer.typeText("Is Push A still doing anything?")
     app.buttons["coach-send"].tap()
@@ -75,9 +81,9 @@ import XCTest
     let returned = settledFrame(review)
     XCTAssertEqual(returned.minY, atEnd.minY, accuracy: 1, "The decisions \(returned) stands where it stood \(atEnd)")
     XCTAssertLessThanOrEqual(returned.maxY, composer.frame.minY + 1, "The decisions \(returned) clears \(composer.frame)")
-    openTab("Routines", app)
+    app.openTab("Routines")
     XCTAssertTrue(app.descendants(matching: .any)["gym-routines"].waitForExistence(timeout: 10))
-    openTab("Coach", app)
+    app.openTab("Coach")
     XCTAssertFalse(review.exists, "A deliberate Coach tab entry starts fresh")
     app.buttons["coach-history"].tap()
     let previous = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Is Push A still doing anything?")).first
@@ -133,6 +139,7 @@ import XCTest
     let footer = app.staticTexts["gym-log-end"]
     for _ in 0..<40 where !(footer.exists && footer.isHittable) { app.swipeUp(velocity: .fast) }
     for _ in 0..<2 { app.swipeUp(velocity: .fast) }
+    app.bringBackTabBar()
     let sessions = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "gym-log-session-"))
     let last = app.buttons[sessions.allElementsBoundByIndex.last { $0.isHittable }?.identifier ?? "none"]
     let atEnd = (row: settledFrame(last), footer: settledFrame(footer))
@@ -143,16 +150,11 @@ import XCTest
     XCTAssertFalse(foot.isHittable, "A pushed screen hides the bar's foot")
     back(app)
     XCTAssertTrue(app.buttons["gym-weigh-in"].waitForExistence(timeout: 10))
+    app.bringBackTabBar()
     let back = (row: settledFrame(last), footer: settledFrame(footer))
     XCTAssertEqual(back.row.minY, atEnd.row.minY, accuracy: 1, "The last row \(back.row) stands where it stood \(atEnd.row)")
     XCTAssertEqual(back.footer.minY, atEnd.footer.minY, accuracy: 1, "The footer \(back.footer) stands where it stood \(atEnd.footer)")
     XCTAssertLessThanOrEqual(back.footer.maxY, foot.frame.minY + 1, "The footer \(back.footer) clears \(foot.frame)")
-  }
-  // Scrolling minimizes the tab bar to its selected tab; tapping that tab brings the other tabs back.
-  func openTab(_ name: String, _ app: XCUIApplication) {
-    let tab = app.tabBars.buttons[name]
-    if !tab.waitForExistence(timeout: 2) || !tab.isHittable { app.tabBars.buttons.firstMatch.tap() }
-    XCTAssertTrue(tab.wait(for: \.isHittable, toEqual: true, timeout: 10)); tab.tap()
   }
   func settledFrame(_ element: XCUIElement) -> CGRect {
     var frame = element.frame

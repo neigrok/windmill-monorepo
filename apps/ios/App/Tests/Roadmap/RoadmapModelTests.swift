@@ -105,7 +105,7 @@ import SyncTesting
     let offers = "\(page.row.completes ? " completes" : "")\(page.row.resets ? " resets" : "")\(page.row.deletes ? " deletes" : "")"
     return ["\(told(page.row)) [\(page.row.kind?.label ?? page.row.step.color)]\(offers)",
             "requires: " + page.requires.map(told).joined(separator: ", "), "opens: " + page.opens.map(told).joined(separator: ", "),
-            "relocks \(page.relocks)"]
+            page.offers.resetRelocks.map { "Reset relocks \($0)" } ?? "no Reset"]
   }
 
   // The delete question the model holds, as its parts tell it.
@@ -520,12 +520,12 @@ import SyncTesting
                   "done: Rig the boat, Name the boat parts, Choose a sailing course"]
     await shows(model, board: atRest, on: engine)
 
-    model.askDelete(try row("Read the wind", in: model), by: .swipe)
+    model.askDelete(try row("Read the wind", in: model).id, by: .swipe)
     #expect(asked(model) == "step Read the wind by swipe")
     model.answer(delete: false)
     #expect(model.question == nil && engine.undoOffers().isEmpty)
 
-    model.askDelete(try row("Read the wind", in: model), by: .menu)
+    model.askDelete(try row("Read the wind", in: model).id, by: .menu)
     model.answer(delete: true)
     #expect(model.band == nil && engine.undoOffers().isEmpty)
     let deleted = ["3 of 7", "upNext: Leave the dock, Tie a bowline", "locked: Sail a triangle, Sail solo",
@@ -616,17 +616,17 @@ import SyncTesting
     guard case .open(let open) = model.phase else { return }
 
     #expect(try page("Read the wind", in: model) == [
-      "Read the wind upNext [sky] completes deletes", "requires: Name the boat parts done", "opens: Leave the dock locked 1 to go", "relocks 0",
+      "Read the wind upNext [sky] completes deletes", "requires: Name the boat parts done", "opens: Leave the dock locked 1 to go", "no Reset",
     ])
     #expect(try page("Sail solo", in: model) == [
-      "Sail solo locked 4 to go [Milestone] deletes", "requires: Sail a triangle locked 2 to go, Tie a bowline upNext", "opens: ", "relocks 0",
+      "Sail solo locked 4 to go [Milestone] deletes", "requires: Sail a triangle locked 2 to go, Tie a bowline upNext", "opens: ", "no Reset",
     ])
     #expect(try page("Name the boat parts", in: model) == [
       "Name the boat parts done [sky] resets deletes", "requires: Choose a sailing course done",
-      "opens: Rig the boat done, Read the wind upNext, Tie a bowline upNext", "relocks 2",
+      "opens: Rig the boat done, Read the wind upNext, Tie a bowline upNext", "Reset relocks 2",
     ])
     #expect(try page("Choose a sailing course", in: model) == [
-      "Choose a sailing course done [Build] resets", "requires: ", "opens: Name the boat parts done", "relocks 0",
+      "Choose a sailing course done [Build] resets", "requires: ", "opens: Name the boat parts done", "Reset relocks 0",
     ])
     let listed = open.groups.flatMap(\.rows)
     #expect(listed.map { (row: RoadmapModel.Row) -> String in open.step(row.id)?.step.label ?? "" } == listed.map(\.step.label))
@@ -696,27 +696,27 @@ import SyncTesting
     await shows(model, board: ["4 of 8", "upNext: Leave the dock, Tie a bowline", "locked: Sail a triangle, Sail solo",
                                "done: Read the wind, Rig the boat, Name the boat parts, Choose a sailing course"], on: engine)
     #expect(try page("Read the wind", in: model) == [
-      "Read the wind done [sky] resets deletes", "requires: Name the boat parts done", "opens: Leave the dock upNext", "relocks 1",
+      "Read the wind done [sky] resets deletes", "requires: Name the boat parts done", "opens: Leave the dock upNext", "Reset relocks 1",
     ])
     #expect(model.path == [read] && model.band == nil && model.reading.settling.completed.count == 1)
 
-    model.reset(try row("Read the wind", in: model), by: .page)
+    model.reset(try row("Read the wind", in: model).id, by: .page)
     await shows(model, board: atRest, on: engine)
     #expect(try page("Read the wind", in: model) == [
-      "Read the wind upNext [sky] completes deletes", "requires: Name the boat parts done", "opens: Leave the dock locked 1 to go", "relocks 0",
+      "Read the wind upNext [sky] completes deletes", "requires: Name the boat parts done", "opens: Leave the dock locked 1 to go", "no Reset",
     ])
     #expect(model.path == [read])
 
     let named = RoadmapModel.Visit.step(try row("Name the boat parts", in: model).id, by: .card)
     model.path = []
     model.path = [named]
-    model.reset(try row("Name the boat parts", in: model), by: .page)
+    model.reset(try row("Name the boat parts", in: model).id, by: .page)
     let reset = ["2 of 8", "upNext: Name the boat parts", "locked: Read the wind, Tie a bowline, Leave the dock, Sail a triangle, Sail solo",
                  "done: Rig the boat, Choose a sailing course"]
     await shows(model, board: reset, on: engine)
     #expect(try page("Name the boat parts", in: model) == [
       "Name the boat parts upNext [sky] completes deletes", "requires: Choose a sailing course done",
-      "opens: Rig the boat done, Read the wind locked 1 to go, Tie a bowline locked 1 to go", "relocks 0",
+      "opens: Rig the boat done, Read the wind locked 1 to go, Tie a bowline locked 1 to go", "no Reset",
     ])
     #expect(model.path == [named])
 
@@ -730,6 +730,107 @@ import SyncTesting
       "roadmap_board_step_action action=complete surface=document", "roadmap_board_step_action action=reset surface=document",
       "roadmap_board_step_open column=done door=card surface=document", "roadmap_board_step_action action=reset surface=document",
     ])
+  }
+
+  // S.4, S.11: a step's … menu reads nothing of the phone's copy, so one that stands open is not drawn anew under a finger
+  // as the copy is read again with another step changed; what it offers is another value once the menu says more.
+  @Test func aReadingThatChangesAnotherStepLeavesAStepsMenuAsItWasDrawn() async throws {
+    let (engine, runner, memory, suite) = phone()
+    defer { memory.removePersistentDomain(forName: suite) }
+    let sail = try learnToSail(on: engine, runner)
+    let other = engine.device()
+    let elsewhere = ActionRunner(replica: other.replica, registry: Roadmap.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
+    let model = room(engine, runner, memory)
+    model.roomOpened()
+    await shows(model, "open Learn to sail", on: engine)
+    let (parts, tie) = (try row("Name the boat parts", in: model).id, try row("Tie a bowline", in: model).id)
+    let drawn = try #require(model.shown?.page(of: parts)).offers
+    #expect(drawn == RoadmapModel.OpenStep.Offers(step: parts, resetRelocks: 2, isPublic: false, deletes: true))
+
+    let isDrawnAnew = Mutex(false)
+    withObservationTracking { _ = StepMenu(roadmap: model, offers: drawn).body } onChange: { isDrawnAnew.withLock { $0 = true } }
+    engine.sync()
+    guard case .committed = try elsewhere.runAct(ChangeStep(tree: sail.tree, step: ID(RecordID(tie)), changes: .init(label: "Tie a bowline twice"))) else {
+      Issue.record("the other phone did not rename Tie a bowline")
+      return
+    }
+    engine.sync()
+    await shows(model, board: ["3 of 8", "upNext: Read the wind, Tie a bowline twice", "locked: Leave the dock, Sail a triangle, Sail solo",
+                               "done: Rig the boat, Name the boat parts, Choose a sailing course"], on: engine)
+    #expect(!isDrawnAnew.withLock { $0 } && model.shown?.page(of: parts)?.offers == drawn)
+
+    guard case .committed = try elsewhere.runAct(SetVisibility(tree: sail.tree, visibility: "public")) else {
+      Issue.record("the other phone did not make the roadmap public")
+      return
+    }
+    engine.sync()
+    for _ in 0..<100 where !model.isPublic {
+      await engine.settleViews()
+      model.observe()
+    }
+    #expect(model.shown?.page(of: parts)?.offers == RoadmapModel.OpenStep.Offers(step: parts, resetRelocks: 2, isPublic: true, deletes: true))
+  }
+
+  // A … menu left open says what its step was as it opened, and an act takes the step as it is by then. Reset on a step
+  // reset elsewhere has nothing to write and says nothing; on one that now opens a roadmap the domain refuses it, and the
+  // refusal is told. Delete Step asks of what is now the one starting step, and the band says why its answer is refused. On
+  // a step that is gone Reset, Delete Step and Edit Details do nothing.
+  @Test func anActOfAMenuLeftOpenTakesItsStepAsItIsByThen() async throws {
+    let (engine, runner, memory, suite) = phone()
+    defer { memory.removePersistentDomain(forName: suite) }
+    let sail = try learnToSail(on: engine, runner, done: ["choose", "parts", "rig", "read"])
+    let step = { (key: String) throws -> ID<RoadmapStep> in try #require(sail.steps.first { $0.key == key }).id }
+    let (choose, parts, rig, read) = (try step("choose"), try step("parts"), try step("rig"), try step("read"))
+    let berth = ImportedSteps(steps: [ImportedStep(key: "berth", RoadmapStep.Changes(label: "Find a berth"))])
+    guard case .committed = try runner.runAct(ChangePrerequisites(tree: sail.tree, step: rig, remove: [parts])),
+          case .committed(let harbour, _) = try runner.runAct(CreateRoadmap(title: "Harbour days", steps: berth)) else {
+      Issue.record("the roadmaps were not planted")
+      return
+    }
+    memory.set(sail.tree.description, forKey: RoadmapModel.lastOpen)
+    let other = engine.device()
+    let elsewhere = ActionRunner(replica: other.replica, registry: Roadmap.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
+    engine.sync()
+    let telemetry = TelemetryRecorder()
+    let model = room(engine, runner, memory, telemetry: telemetry)
+    model.roomOpened()
+    await shows(model, "open Learn to sail", on: engine)
+    let menus = try [choose, parts, rig, read].map { step in try #require(model.shown?.page(of: step.description)).offers }
+    #expect(menus.map { "\($0.resetRelocks != nil) \($0.deletes)" } == ["true true", "true true", "true true", "true true"])
+
+    guard case .committed = try elsewhere.runAct(MarkStep.reset(tree: sail.tree, step: read)),
+          case .committed = try elsewhere.runAct(PointStep.set(tree: sail.tree, step: parts, opens: harbour.tree)),
+          case .committed = try elsewhere.runAct(DeleteStep(tree: sail.tree, step: rig)) else {
+      Issue.record("the other phone did not change the three steps")
+      return
+    }
+    engine.sync()
+    for _ in 0..<100 where model.shown?.step(rig.description) != nil {
+      await engine.settleViews()
+      model.observe()
+    }
+    let changed = board(model)
+    #expect(try row("Read the wind", in: model).resets == false && row("Name the boat parts", in: model).opening != nil)
+
+    model.reset(read.description, by: .page)
+    model.reset(rig.description, by: .page)
+    model.askDelete(rig.description, by: .page)
+    model.edit(rig.description, from: .page)
+    #expect(model.question == nil && model.stepDetails == nil && told(telemetry) == ["roadmap_room_opened "])
+
+    model.reset(parts.description, by: .page)
+    #expect(model.band == nil)
+    model.askDelete(choose.description, by: .page)
+    #expect(asked(model) == "step Choose a sailing course by page")
+    model.answer(delete: true)
+    #expect(model.band == .refused(.keepsStartingStep))
+    #expect(told(telemetry) == [
+      "roadmap_room_opened ", "roadmap_write_refused refusal=invalid write=mark", "roadmap_board_step_action action=delete surface=document",
+      "roadmap_board_delete step=confirm view=board", "roadmap_write_refused refusal=startingStep write=DeleteNode",
+    ])
+    await engine.settleViews()
+    model.observe()
+    #expect(board(model) == changed)
   }
 
   // Roadmap · iOS 03.7 to 03.9: Delete Step on a step's page asks there; answered, the step goes and the room stands on the
@@ -749,12 +850,12 @@ import SyncTesting
     let visit = RoadmapModel.Visit.step(read.id, by: .card)
     model.path = [visit]
 
-    model.askDelete(read, by: .page)
+    model.askDelete(read.id, by: .page)
     #expect(asked(model) == "step Read the wind by page")
     model.answer(delete: false)
     #expect(model.question == nil && model.path == [visit])
 
-    model.askDelete(read, by: .page)
+    model.askDelete(read.id, by: .page)
     model.answer(delete: true)
     #expect(model.path.isEmpty && model.band == nil && engine.undoOffers().isEmpty)
     await shows(model, board: ["3 of 7", "upNext: Leave the dock, Tie a bowline", "locked: Sail a triangle, Sail solo",

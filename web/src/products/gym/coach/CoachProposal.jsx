@@ -4,8 +4,8 @@ import { Button } from '../../../design-system/index.js';
 import { Id } from '../../../platform/domain-kit/entities.js';
 import { useSyncRecords } from '../../../platform/sync/react.js';
 import { Catalogue } from '../domain/catalogue.js';
-import { Proposal, ProposalApplication } from '../domain/proposals.js';
-import { ProposalDiff } from '../domain/proposalDiff.js';
+import { Proposal, ProposalApplication, proposalOrReceipt } from '../domain/proposals.js';
+import { ProposalDiff, ProposalDiffField } from '../domain/proposalDiff.js';
 import { Routine } from '../domain/routines.js';
 import { Session } from '../domain/training.js';
 import { TrainingLog } from '../domain/trainingReads.js';
@@ -31,16 +31,21 @@ function pairs(read, changes) {
 
 // A routine proposal as its card reads it (08.2P in web form): the shared `ProposalDiff`'s blocks against the routine, its
 // name, whether Apply would still be taken (out of date when the routine changed, floored when the copy's rules refuse a
-// load under a movement's floor), and whether a workout is open, so the routine waits for its next one (08.56P).
+// load under a movement's floor), and whether a workout is open, so the routine waits for its next one (08.56P). One that
+// removes the routine is one block, as the iPhone draws it: the routine itself, and how many movements go with it.
 function routineCard(read, record) {
-  const proposal = read.repository(Proposal).find(new Id(record, Proposal), 'drawn');
+  const proposal = proposalOrReceipt(read, new Id(record, Proposal));
   if (proposal === null) return null;
   const routine = read.repository(Routine).find(proposal.routineId, 'drawn');
   const application = ProposalApplication.of(read, proposal.id);
   const outOfDate = application.state.outOfDate === true;
-  return { diff: ProposalDiff.ofRoutine(proposal, routine, GymUnits.reading(weightUnit()), pairs(read, proposal.changes)), state: proposal.state,
-    name: proposal.baseName ?? routine?.name ?? proposal.proposedName ?? '', outOfDate, floored: !outOfDate && application.underFloor,
-    nextTime: new TrainingLog(read).open !== null };
+  const removal = proposal.intent === 'remove';
+  const diff = removal
+    ? { blocks: [{ kind: 'removed', exerciseId: null, fields: [new ProposalDiffField(t('gym.routines.movementsHeading'), String(proposal.changes.length), null)] }] }
+    : ProposalDiff.ofRoutine(proposal, routine, GymUnits.reading(weightUnit()), pairs(read, proposal.changes));
+  return { diff, removal, state: proposal.state,
+    name: proposal.baseName ?? routine?.name ?? (proposal.proposedName || t('gym.proposals.routineFallback')), outOfDate,
+    floored: !outOfDate && application.underFloor, nextTime: new TrainingLog(read).open !== null };
 }
 
 // Coach's change to the open workout as its card reads it from the copy (WD7): its blocks against the workout's plan, how
@@ -72,7 +77,8 @@ function FieldLine({ field }) {
 }
 
 // A card's changes: one block per changed movement, its lines that change, two blocks until the disclosure opens the rest in
-// place (08.27P). A line whose two sides read the same is left out.
+// place (08.27P). A line whose two sides read the same is left out. `name` titles a block that is no movement's: a new name's
+// or a removed routine's.
 function Changes({ diff, movements, name }) {
   const [open, setOpen] = useState(false);
   const blocks = open ? diff.blocks : diff.blocks.slice(0, SHOWN);
@@ -121,15 +127,18 @@ function useDecision(run) {
 
 // Reject | Apply. In the room the card closes on its pills (08W.25); over a workout on design-system Buttons (WD7.1). Apply is
 // the prominent one but a routine's while a workout is open: this workout's card then holds the one prominent Apply (08.56P).
-function Decision({ busy, failure, quiet, onDecide }) {
+// A removal's is the destructive *Remove routine*, on design-system Buttons wherever it stands.
+function Decision({ busy, failure, quiet, removal = false, onDecide }) {
   const form = useContext(CoachForm);
-  const apply = busy === 'apply' ? t('gym.coach.proposal.applying') : failure ? t('gym.coach.access.tryAgain') : t('gym.coach.proposal.apply');
+  const applying = removal ? t('gym.coach.proposal.removing') : t('gym.coach.proposal.applying');
+  const verb = removal ? t('gym.coach.proposal.remove') : t('gym.coach.proposal.apply');
+  const apply = busy === 'apply' ? applying : failure ? t('gym.coach.access.tryAgain') : verb;
   return <>
     {failure && <p className="gym-coach-proposal-failure" role="alert">{failure}</p>}
-    {form === 'workout'
-      ? <div className="gym-coach-proposal-decide">
+    {form === 'workout' || removal
+      ? <div className={`gym-coach-proposal-decide${removal ? ' is-removal' : ''}`}>
         <Button variant="secondary" full disabled={Boolean(busy)} onClick={() => onDecide('dismiss')}>{t('gym.coach.proposal.reject')}</Button>
-        <Button variant={quiet ? 'secondary' : 'primary'} full disabled={Boolean(busy)} onClick={() => onDecide('apply')}>{apply}</Button>
+        <Button variant={removal ? 'danger' : quiet ? 'secondary' : 'primary'} full disabled={Boolean(busy)} onClick={() => onDecide('apply')}>{apply}</Button>
       </div>
       : <div className="gym-coach-proposal-decide">
         <button type="button" className="gym-coach-proposal-reject" disabled={Boolean(busy)} onClick={() => onDecide('dismiss')}>{t('gym.coach.proposal.reject')}</button>
@@ -140,8 +149,9 @@ function Decision({ busy, failure, quiet, onDecide }) {
 
 // A routine proposal under the answer whose call made it (08W.25–08W.28): pending with Reject and Apply, applied,
 // rejected, or out of date, its sentence saying why: the routine changed, or this copy's rules would refuse its Apply for a
-// load under a movement's floor; while a workout is open it waits for next time (WD7). Apply and Reject are the lifter's
-// gestures and the server's commands; no ability decides one.
+// load under a movement's floor; while a workout is open it waits for next time (WD7). One that removes the routine says so
+// instead of a count, open workout or not, and strikes the routine out. Apply and Reject are the lifter's gestures and the
+// server's commands; no ability decides one.
 export function CoachProposalCard({ id, movements }) {
   const api = useGymApi();
   const card = useDomainRead((read) => routineCard(read, id), [id]).data;
@@ -150,7 +160,7 @@ export function CoachProposalCard({ id, movements }) {
     else await api.dismissProposal(id);
   });
   if (!card) return null;
-  const { diff, name, state } = card;
+  const { diff, name, removal, state } = card;
   if (state === 'dismissed') {
     return <p ref={settled} tabIndex={-1} className="gym-coach-proposal-rejected"><CircleSlash size={18} aria-hidden="true" />{t('gym.coach.proposal.rejected', { name })}</p>;
   }
@@ -158,19 +168,22 @@ export function CoachProposalCard({ id, movements }) {
   const pending = state === 'pending' && !card.outOfDate && !card.floored;
   const outOfDate = !applied && !pending;
   const Symbol = applied ? CircleCheck : outOfDate ? AlertCircle : List;
-  const waiting = card.nextTime ? t('gym.coach.proposal.nextTime', { count: diff.blocks.length }) : t('gym.coach.proposal.suggested', { count: diff.blocks.length });
+  const appliedTitle = removal ? t('gym.proposals.receiptRemoved', { name }) : t('gym.coach.proposal.applied', { name });
+  const appliedLine = removal ? null : t('gym.coach.proposal.changes', { count: diff.blocks.length });
+  const waiting = removal ? t('gym.coach.proposal.removal')
+    : card.nextTime ? t('gym.coach.proposal.nextTime', { count: diff.blocks.length }) : t('gym.coach.proposal.suggested', { count: diff.blocks.length });
   return <section className={`gym-coach-proposal-card${outOfDate ? ' is-out-of-date' : ''}`} aria-label={name}>
     <header ref={applied ? settled : undefined} tabIndex={applied ? -1 : undefined}>
       <Symbol size={22} aria-hidden="true" className={outOfDate ? undefined : 'gym-coach-made-check'} />
       <span>
-        <strong>{applied ? t('gym.coach.proposal.applied', { name }) : outOfDate ? t('gym.coach.proposal.outOfDate', { name }) : name}</strong>
+        <strong>{applied ? appliedTitle : outOfDate ? t('gym.coach.proposal.outOfDate', { name }) : name}</strong>
         {outOfDate ? <span ref={settled} tabIndex={-1} className="gym-coach-proposal-reason">
           {card.floored ? t('gym.coach.proposal.belowFloor') : t('gym.coach.proposal.outOfDateLine', { name })}</span>
-          : applied ? t('gym.coach.proposal.changes', { count: diff.blocks.length }) : waiting}
+          : applied ? appliedLine : waiting}
       </span>
     </header>
-    <Changes diff={diff} movements={movements} name={name} />
-    {pending && <Decision busy={busy} failure={failure} quiet={card.nextTime} onDecide={decide} />}
+    <Changes diff={diff} movements={movements} name={removal ? <s>{name}</s> : name} />
+    {pending && <Decision busy={busy} failure={failure} quiet={card.nextTime} removal={removal} onDecide={decide} />}
   </section>;
 }
 

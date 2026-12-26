@@ -77,11 +77,19 @@ export class ConnectGesture {
     this.captureEl.setPointerCapture(event.pointerId);
     this.captureEl.addEventListener('pointermove', this.onMove);
     this.captureEl.addEventListener('pointerup', this.onUp);
+    this.captureEl.addEventListener('selectstart', this.onSelectStart);
     this.active = { ...active, pointerId: event.pointerId, result: null };
     if (this.onFadeNodes) this.onFadeNodes(active.cycleNodes);
     this.svg.classList.add('st-connect--on');
     this.onMove(event);
   }
+
+  // A press starts a text selection, which WebKit stretches over the whole page as the pointer moves. It is refused here,
+  // and one that stood before goes as with any press. The press itself stands: it still takes the focus off a field.
+  onSelectStart = (event) => {
+    event.preventDefault();
+    getSelection().removeAllRanges();
+  };
 
   onMove = (event) => {
     if (!this.active || event.pointerId !== this.active.pointerId) return;
@@ -138,6 +146,7 @@ export class ConnectGesture {
     if (this.captureEl.hasPointerCapture(event.pointerId)) this.captureEl.releasePointerCapture(event.pointerId);
     this.captureEl.removeEventListener('pointermove', this.onMove);
     this.captureEl.removeEventListener('pointerup', this.onUp);
+    this.captureEl.removeEventListener('selectstart', this.onSelectStart);
     const { mode, edge, result } = this.active;
     this.active = null;
     this.svg.classList.remove('st-connect--on');

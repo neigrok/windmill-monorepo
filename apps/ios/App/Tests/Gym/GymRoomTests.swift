@@ -4,13 +4,20 @@ import UIKit
 import DomainKit
 import DomainKitTesting
 import GymDomain
+import SyncEngine
 @testable import Windmill
 
 @Suite @MainActor struct GymRoomTests {
   // An empty gym opens on Coach's first word: the routines it would leave at once are never seen, and the setup and the tab
-  // are each told once an opening. A gym that holds a routine opens on its routines and offers nothing.
+  // are each told once an opening, whatever the open room hears after it: the log's first lists, or a routine written beside
+  // it. A gym that holds a routine opens on its routines and offers nothing. The app builds the runtime: the test bundle links
+  // its own copy of the engine, whose changes no room of the app observes.
   @Test func anEmptyGymOpensOnCoachAndCountsNoOtherTab() async throws {
-    let recorder = TelemetryRecorder(), app = try LineageFlowTests().fixture(ModelBackend(), seed: 4_001, telemetry: recorder)
+    let directory = URL.temporaryDirectory.appending(path: UUID().uuidString), service = "works.windmill.gym-room-tests.\(UUID())"
+    let preferences = try #require(UserDefaults(suiteName: service)), recorder = TelemetryRecorder()
+    defer { preferences.removePersistentDomain(forName: service); try? FileManager.default.removeItem(at: directory) }
+    let runtime = try AppRuntime(settings: AppSettings(arguments: ["app", "-model-server"], bundle: .tests), directory: directory, service: service)
+    let app = try AppModel(runtime: runtime, preferences: preferences, telemetry: recorder)
 
     let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
     let window = UIWindow(windowScene: scene)
@@ -18,11 +25,13 @@ import GymDomain
     window.isHidden = false
     defer { window.isHidden = true; window.rootViewController = nil; app.gym.stop() }
 
-    // What one opening of the room tells: its tab, and then nothing more.
-    func opening() async throws -> [String] {
+    func open() {
       window.rootViewController = UIViewController()
       recorder.entries.withLock { $0.removeAll() }
       window.rootViewController = UIHostingController(rootView: GymRoom(gym: app.gym, app: app))
+    }
+    // What the room has told since it opened, its views having had their turn with what it heard last.
+    func told() async throws -> [String] {
       #expect(await WorkoutStateTests.until { recorder.entries.withLock { $0.contains { $0.name == "gym_screen_viewed" } } })
       try await Task.sleep(for: .milliseconds(500))
       return recorder.entries.withLock { entries in
@@ -32,16 +41,26 @@ import GymDomain
     }
 
     #expect(app.gym.historyKnown && !app.gym.hasData)
-    let first = try await opening()
-    let second = try await opening()
+    open()
+    let first = try await told()
+    app.gym.start()
+    #expect(app.gym.scopeViews.contains { $0.state == .loading })
+    #expect(await WorkoutStateTests.until { app.gym.scopeViews.allSatisfy { $0.state != .loading } })
+    let listed = try await told()
     #expect(first == ["gym_setup_step coach shown", "gym_screen_viewed coach "])
-    #expect(second == ["gym_setup_step coach shown", "gym_screen_viewed coach "])
+    #expect(listed == ["gym_setup_step coach shown", "gym_screen_viewed coach "])
 
+    open()
+    let second = try await told()
     var routine = Draft(new: Routine(id: ID("big-routine"), name: "Big routine", entries: [RoutineEntry(exerciseId: ID("bench-press"))]))
-    #expect(saved(app.gym.save(&routine)))
-    #expect(app.gym.hasData)
+    #expect(saved(runtime.gymRunner.save(&routine, SaveRoutine.self)))
+    #expect(await WorkoutStateTests.until { app.gym.hasData })
+    let heard = try await told()
+    #expect(second == ["gym_setup_step coach shown", "gym_screen_viewed coach "])
+    #expect(heard == ["gym_setup_step coach shown", "gym_screen_viewed coach "])
 
-    let holding = try await opening()
+    open()
+    let holding = try await told()
     #expect(holding == ["gym_screen_viewed routines "])
   }
 

@@ -4,6 +4,7 @@ import DomainKit
 import RoadmapDomain
 import SyncAPI
 import SyncCore
+import SyncObservation
 
 // The guide's page in Roadmap Details (Roadmap · iOS 08.1 to 08.5): the open roadmap's guide, read with the guides of the
 // roadmaps above it, which the domain reads from the phone's copy, and written on the same page from one draft. The draft
@@ -12,6 +13,7 @@ import SyncCore
 // another device, until Save or Discard.
 @Observable @MainActor
 final class GuideSheet: Identifiable {
+  @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
   // The gesture that started a draft, as its event names it: the bar's Edit, or Add Guide on a roadmap with none.
   enum Via: String {
     case edit, add

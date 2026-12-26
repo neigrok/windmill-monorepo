@@ -59,7 +59,8 @@ extension RoadmapModel {
   // tells going in, as a subtree where that step owns it and as a roadmap where its pointer opens it, a subtree included.
   func wentIn(_ tree: String, through step: String, by door: Visit.Door) {
     let subtree = shown?.step(step)?.opening?.owned == true
-    let room = RoadmapModel(records: records, runner: runner, phone: phone, telemetry: telemetry, wait: wait, role: .inside(tree, subtree: subtree))
+    let room = RoadmapModel(records: records, runner: runner, phone: phone, telemetry: telemetry, wait: wait, graph: RoadmapGraph(reports: graph.reports),
+                            role: .inside(tree, subtree: subtree))
     room.outside = self
     inside = room
     let view = shown.map { self.view(of: $0).rawValue } ?? Lens.board.rawValue

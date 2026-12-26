@@ -3,6 +3,7 @@ import UIKit
 import Observation
 import DomainKit
 import GymDomain
+import SyncObservation
 
 // A load as typed (`TypedNumber`), with a leading minus where the basis is signed, rounded to the hundredth and within the
 // load bound (`LoadBound`); nil for anything else, an empty field included.
@@ -211,6 +212,7 @@ struct RestPicker: View {
 }
 
 @Observable nonisolated final class SetFixDraft {
+  @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
   private(set) var original: TrainingSet
   let account: String?
   var exerciseId: ID<Exercise>

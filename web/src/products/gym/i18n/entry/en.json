@@ -121,7 +121,7 @@
   "gym.runtime.workoutOverlap": "These times cross a workout already in the log.",
   "gym.notes.title": "Notes",
   "gym.notes.headLine": "what you write for Coach",
-  "gym.notes.honestyLine": "Any agent you connect can read these too.",
+  "gym.notes.honestyLine": "Any agent you connect to Gym can read these too.",
   "gym.notes.precedence": "Top note wins.",
   "gym.notes.add": "Add a note",
   "gym.notes.full": "10 of 10 notes. Delete one to add another.",

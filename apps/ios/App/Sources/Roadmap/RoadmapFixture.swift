@@ -12,11 +12,13 @@ import SyncStore
 // (all eight), roadmap-no-steps (*Night sailing*, with no step), roadmap-several (*Learn to sail* over two more, the most
 // recent first), roadmap-workspace (*Learn to sail* with the workspace the boards draw on *Read the wind*),
 // roadmap-two-phones (*Learn to sail*, where the account's other phone adds a subtask to the first step whose page is
-// opened), roadmap-first-read (*Learn to sail*, each pull of the signed-in phone answered three seconds late, so the
-// room's first read runs long) and roadmap-long-name (*Learn to sail*'s steps under a name too long for a 320 pt bar,
-// 12.5). Of Share (`holdShare`): roadmap-share-pending (*Learn to sail*, whose server answers none of what the phone
-// sends once the room holds it, 09.1d), roadmap-share-pending-offline (the same, which loses its connection once Share
-// has made it public, 09.1e), roadmap-share-pending-public (the same made public on Windmill, 09.1f) and
+// opened), roadmap-busy (*Learn to sail*, whose *Leave the dock* the phone itself renames ten times a second, by the room's
+// own runner, while a step's page stands with no Details over it, from the second page opened on), roadmap-first-read
+// (*Learn to sail*, each pull of the signed-in phone answered three seconds late, so the room's first read runs long) and
+// roadmap-long-name (*Learn to sail*'s steps under a name too long for a 320 pt bar, 12.5). Of Share (`holdShare`):
+// roadmap-share-pending (*Learn to sail*, whose server answers none of what the phone sends once the room holds it, 09.1d),
+// roadmap-share-pending-offline (the same, which loses its connection once Share has made it public, 09.1e),
+// roadmap-share-pending-public (the same made public on Windmill, 09.1f) and
 // roadmap-share-unheard (the same whose server takes what the phone sends but holds every pull, so the phone never hears
 // it). Of the Guide: roadmap-guide (*Learn to sail* with its guide, 08.1), roadmap-guide-long (a guide 15 characters
 // short of the limit, 08.3 and 08.4) and roadmap-guide-above (roadmap-several, with *Learn to sail*'s guide and *Become a
@@ -43,7 +45,7 @@ import SyncStore
 // roadmap-sync-offline, a step made with no connection (10.1); roadmap-sync-landed, one that lands following past a step
 // deleted elsewhere (10.2, 10.3); roadmap-sync-came-back, a step an edit brought back (10.4); and roadmap-sync-set-aside,
 // two changes to a roadmap deleted elsewhere (10.5a to 10.5c). A launch can also name where the Graph's measures go and
-// past how many steps in view a pinch holds its picture (`graph(telemetry:)`), where the Board's go (`boardFrames()`),
+// past how many steps in view a pinch holds its picture (`graph(reports:)`), where the Board's go (`boardFrames()`),
 // how long a band and a completed row stand (`wait()`), text the app copies itself before Paste Steps reads it
 // (`clipboard()`), and the file New Roadmap's A File is handed in place of the system's importer (`chosenFile()`).
 enum RoadmapFixture {
@@ -70,9 +72,10 @@ enum RoadmapFixture {
     #endif
   }
 
-  // The Graph the room holds. A simulator launch has it append its measures to the file `-graph-measures` names, one
-  // JSON line each, and hold a pinch's picture past the steps in view `-graph-crowd` counts.
-  static func graph(telemetry: any Telemetry) -> RoadmapGraph {
+  // The Graph the room holds, and a proposal's review its own. A simulator launch has them append their measures to the
+  // file `-graph-measures` names, one JSON line each, and hold a pinch's picture past the steps in view `-graph-crowd`
+  // counts.
+  static func graph(reports: GraphReports) -> RoadmapGraph {
     #if DEBUG && targetEnvironment(simulator)
     let arguments = ProcessInfo.processInfo.arguments
     let asked = { (name: String) -> String? in
@@ -86,6 +89,7 @@ enum RoadmapFixture {
         case .firstFrame(let ms, let layoutMs, let steps): line = ["measure": "firstFrame", "ms": ms, "layoutMs": layoutMs, "steps": steps]
         case .frames(let gapsMs, let workMs, let zoom, let steps):
           line = ["measure": "frames", "gapsMs": gapsMs, "workMs": workMs, "zoom": zoom, "steps": steps]
+        case .reviewRead(let steps): line = ["measure": "reviewRead", "steps": steps]
         }
         guard let data = try? JSONSerialization.data(withJSONObject: line, options: [.sortedKeys]) else { return }
         if !FileManager.default.fileExists(atPath: file.path) { FileManager.default.createFile(atPath: file.path, contents: nil) }
@@ -95,9 +99,9 @@ enum RoadmapFixture {
         try? handle.close()
       }
     }
-    return RoadmapGraph(telemetry: telemetry, measured: measured, crowd: asked("-graph-crowd").flatMap { Int($0) } ?? GraphDrawing.crowd)
+    return RoadmapGraph(reports: reports, measured: measured, crowd: asked("-graph-crowd").flatMap { Int($0) } ?? GraphDrawing.crowd)
     #else
-    return RoadmapGraph(telemetry: telemetry)
+    return RoadmapGraph(reports: reports)
     #endif
   }
 
@@ -248,7 +252,8 @@ enum RoadmapFixture {
     // The steps of *Learn to sail* each board's account completed, the oldest first.
     let completed = ["roadmap-learn-to-sail": ["choose", "parts", "rig"], "roadmap-several": ["choose", "parts", "rig"],
                      "roadmap-workspace": ["choose", "parts", "rig"], "roadmap-two-phones": ["choose", "parts", "rig"],
-                     "roadmap-first-read": ["choose", "parts", "rig"], "roadmap-guide": ["choose", "parts", "rig"],
+                     "roadmap-first-read": ["choose", "parts", "rig"], "roadmap-busy": ["choose", "parts", "rig"],
+                     "roadmap-guide": ["choose", "parts", "rig"],
                      "roadmap-guide-long": ["choose", "parts", "rig"], "roadmap-guide-above": ["choose", "parts", "rig"],
                      "roadmap-sign-in": ["choose", "parts", "rig"], "roadmap-unconfirmed": ["choose", "parts", "rig"],
                      "roadmap-coach-history": ["choose", "parts", "rig"], "roadmap-coach-proposal": ["choose", "parts", "rig"],
@@ -416,6 +421,19 @@ enum RoadmapFixture {
             return NSLog("Roadmap fixture: the other phone's change to Rig the boat was not written.")
           }
           try? await remote.sendAll()
+        }
+      }
+      if board == "roadmap-busy", let sail = planted, let leave = sail.steps.first(where: { $0.key == "leave" })?.id, let runner = model.runtime?.roadmapRunner {
+        Task { @MainActor in
+          _ = await openedStep(in: model)
+          while model.roadmap?.path.isEmpty == false { try? await Task.sleep(for: .milliseconds(20)) }
+          for turn in 1...20_000 {
+            while model.roadmap?.path.isEmpty != false || model.roadmap?.stepDetails != nil { try? await Task.sleep(for: .milliseconds(20)) }
+            guard case .committed? = try? runner.runAct(ChangeStep(tree: sail.tree, step: leave, changes: .init(label: "Leave the dock \(turn)"))) else {
+              return NSLog("Roadmap fixture: Leave the dock was not renamed.")
+            }
+            try? await Task.sleep(for: .milliseconds(100))
+          }
         }
       }
       if board == "roadmap-two-phones", let tree = planted?.tree {

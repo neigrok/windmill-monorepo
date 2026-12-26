@@ -278,7 +278,7 @@ refusal shows nothing. Facts the model reads or settles itself, as the web's roo
 domain's `EffectsRead` (`OpenRoadmap.effects(of:)`, which the web's room reads through `readEffects`), what a delete, a
 Reset, a paste or a new link would do: the one starting step a roadmap keeps, which offers no Delete; that steps holding every step the
 roadmap starts from cannot be deleted; the steps outside them that follow one of them, which a step's page lists under
-*Opens*; and what Reset would return to Locked (`OpenStep.relocks`), the steps a Done
+*Opens*; and what Reset would return to Locked (`OpenStep.Offers.resetRelocks`), the steps a Done
 step opened that stand Up next; where a paste lands (`under`); the steps a Done mark set aside while its step opens a
 roadmap holds Locked, which the step's page counts (`OpenRoadmap.setAside(of:)`); and the steps a new link
 of a step would close a loop with (`StepDraftFields.blocked`), which Requires and Opens keep behind their last line. From the domain's read of
@@ -467,9 +467,11 @@ is no door. The person's own card is `Step/StepCard.swift`. The foot (`StepFoot`
 complete; for the moment the Board keeps a completed row, *Reset* stands in Complete's place. The … menu (`StepMenu`)
 holds *Reset* on a Done step with how many steps it returns to Locked, *Add Next Step*, *Edit Details*, *Open in Graph*,
 *History*, *Copy Link* where other people can see the roadmap, and *Delete Step*, which asks on the … button and,
-answered, returns to the Board; the roadmap's one starting step has no *Delete Step*. At the accessibility sizes the
-foot's act has a row of its own with the Coach circle under it (12.2). A reader's page is the same without the card, the
-fields and the menu.
+answered, returns to the Board; the roadmap's one starting step has no *Delete Step*. The menu takes one value of what
+it offers (`OpenStep.Offers`) and reads nothing of the phone's copy: every reading of it draws the page anew, and a menu
+drawn anew under a finger lets the press go. Its acts name the step by its id and take it as it is by then. At the
+accessibility sizes the foot's act has a row of its own with the Coach circle under it (12.2). A reader's page is the
+same without the card, the fields and the menu.
 
 `Nested/` is a step that opens a roadmap ([Roadmap on iOS](../../../docs/foundation/roadmap-ios.md) §6, boards 04.6,
 07.1 to 07.12b and 14.1 to 14.13). `OpenedRoadmap.swift` is what a row holds of the roadmap its step opens (`RoadmapModel.Opened`, from the
@@ -802,7 +804,9 @@ then *Spanish B1* with the steps 01.11 draws, and *Become a day skipper*, whose 
 by its pointer; `-board roadmap-workspace` is *Learn to sail* with the workspace the boards draw on *Read the wind*, two
 subtasks, the first checked, a note and one link, planted by the account's other phone; `-board roadmap-two-phones` is
 *Learn to sail* whose account's other phone stays on the model server until the room has a step's page open, then adds
-the subtask *Ask about the tide table* to that step;
+the subtask *Ask about the tide table* to that step; `-board roadmap-busy` is *Learn to sail* whose *Leave the dock* the
+phone itself renames ten times a second, by the room's own runner, while a step's page stands with no Details over it, from
+the second page opened on;
 `-board roadmap-guide` is *Learn to sail* with the guide 08.1 draws, `-board roadmap-guide-long` with a guide 15
 characters short of its limit, which ends as 08.3 draws it, and `-board roadmap-guide-above` is `roadmap-several` with
 that guide and *Become a day skipper*'s; `-board roadmap-sign-in` leaves the phone signed out, its room holding no
@@ -852,8 +856,8 @@ brings it back (10.4); and `-board roadmap-sync-set-aside` holds *Winter refit* 
 *Coastal navigation handbook*, which the other phone deletes while the phone, offline, adds *Anchor at night* to it and
 writes the note of its *Plan the watch rota*, and gives the connection back, so neither lands (10.5a to 10.5c). A
 simulator launch with
-`-graph-measures <path>` appends what the Graph measures of itself to that file, and with `-board-measures <path>` what
-the Board measures, one JSON line a measure; and with
+`-graph-measures <path>` appends what the Graph measures of itself to that file, a proposal's review's Graph and each
+reading of the review with it, and with `-board-measures <path>` what the Board measures, one JSON line a measure; and with
 `-graph-crowd <count>` a pinch holds its picture past that many steps in view, so it holds on a board of eight steps. With
 `-band-stands <seconds>` a line at the foot stands that long in place of its six seconds, and a completed row in place of
 its two (`RoadmapFixture.wait()`): the flows that act on either launch with it, so a slow runner cannot outlast them, and
@@ -1199,16 +1203,28 @@ version markers to keep older offline writing from returning.
 Native editing writes today's page only; past days are read-only. While today is on the screen, a tap on the canvas
 outside the earlier pages opens the keyboard with the caret at the end; with words selected on an earlier page the tap
 lets go of them instead (`JournalScreen.writeOnTheCanvas`, `PageSelection`), and once an earlier page fills the screen
-only Write writes. Holding an earlier page's date opens its menu (`JournalPageMenu`): Copy, and Delete Page, which asks
+only Write writes. The canvas is two views, one under the other (`JournalScreen.journal`): the earlier pages
+(`EarlierPages`), in a lazy stack of their own that mounts only those near the screen, and today's (`TodayPage`), always
+mounted, which alone reads what is written on it, so a letter draws today's page and no other.
+`JournalModel.earlierPages` changes only where an earlier page does. `JournalScreen.bring` glides to a page that is laid
+out: today's, always, and an earlier one once it is mounted. An echo's way and the trail's back are
+`JournalScreen.follow` (`JournalEchoWay.swift`), which glides there too, but reaches a page far from the screen without
+motion: the lazy stack does not know the heights of pages it has not mounted, so the canvas goes from the page nearest to
+the goal, a step a frame, until the goal is mounted and the canvas rests, a finger takes the canvas, or sixty steps are
+done. The lazy stack stands from iOS 27 on (`EarlierPages.mountsOnlyNearby`); below it every page is mounted, so
+`follow` always glides. Words selected on an earlier page are let go once it is far from the screen. Holding an earlier
+page's date opens its menu (`JournalPageMenu`): Copy, and Delete Page, which asks
 once above the date, naming the day, and removes the page whole with no Undo (`DeletePage`); VoiceOver has both as the
-date's actions. A delete the phone's store does not take leaves the page and says so in the room's band. The body reserves at least three lines at the current
-text size. An empty, unfocused page shows a still lamp caret. The iOS journal draws no mood or energy:
+date's actions. A delete the phone's store does not take leaves the page and says so in the room's band. The body
+reserves at least three lines at the current text size. An empty, unfocused page shows a still lamp caret.
+The iOS journal draws no mood or energy:
 no scale rows and no ratings on earlier pages; the stored values, the domain and sync keep them, and
 the Keep offer follows the first kept page. The room (`JournalScreen`, Journal · iOS 05) is one
 `NavigationStack` with no tab bar: Talk and Write stand at the trailing end of the system's bottom bar, in one glass
 capsule on iOS 26 and the classic bar on iOS 18, Write disabled during read-only transitions, account sheets and while Talk
-holds the page. The room menu, the top bar's one item, leaves while the person writes or a take runs and comes back after
-(`JournalScreen.wordsGoIn`); the bar itself stays, empty, so the foot of the page stands still. From anywhere in the canvas Write brings today into view and opens the keyboard at its end. Search (05.7P)
+holds the page. iOS 18's bar stands its buttons anew as an item joins them, so there the Talk line has its place from the
+start and a hold on Talk keeps its finger (`JournalBar`). The room menu, the top bar's one item, leaves while the person
+writes or a take runs and comes back after (`JournalScreen.wordsGoIn`); the bar itself stays, empty, so the foot of the page stands still. From anywhere in the canvas Write brings today into view and opens the keyboard at its end. Search (05.7P)
 is not built. The room counts no words and draws no saved state: while saving works nothing
 shows. While writing, the keyboard's own bar, UIKit's toolbar since SwiftUI's keyboard toolbar never
 reaches the UIKit editor, holds Done alone, trailing. A save the phone could not make says so in ink
@@ -1221,7 +1237,9 @@ its place in the text, so no save goes over a page that is not on the screen. Th
 text it held before it (`JournalBodyText.didType`): where that is not the page's, as before it has drawn a page that
 came, the change is an edit of the words it shows, which join the page once. Words an input method still holds marked
 count as typing unsaved (`JournalModel.typingUnsaved`), though a save has taken them as they stood: the page waits until
-they are finished. A page the account refused stands in the editor with its words, the room says it is not backed up, and
+they are finished. A page that turns read-only while it is written on keeps its keyboard through SwiftUI's update and
+resigns in the turn after it (`JournalBodyText.updateUIView`), since inside the update the keyboard's leaving can loop
+SwiftUI's graph for good. A page the account refused stands in the editor with its words, the room says it is not backed up, and
 the next save carries them (`JournalRoom.Day.refusals`); a save of words the phone's own page draws already leaves them to
 the one after it (`PageEdit.isDrawn(in:)`), since the engine sends none of what it draws. A page over its limit is not saved, and the room says to shorten
 it: *This page is full. Shorten it to save what you typed.*
@@ -1559,6 +1577,11 @@ an alias, and a view `opacity` with a constant other than 0 or 1. Its allowlist 
 and why, the check prints every allowed line with its reason, and an entry that no longer matches fails
 the check. Project generation and both target builds run the check;
 `python3 -m unittest discover -s Tools/tests -v` includes its rejection cases.
+
+Every `@Observable` class of the app and of the sync engine tells its readers of a change once it is stored, through
+`SyncObservation`'s `DidSetRegistrar`: its body opens with
+`@ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()`. `python3 Tools/check_observed_models.py`,
+which the app's build runs, names each class without that line.
 
 Telemetry uses Sentry Cocoa for failures and first-party `/v1/events` for product events. Debug
 telemetry is off unless `WM_DEBUG_TELEMETRY=YES` is supplied; simulator verification can use
