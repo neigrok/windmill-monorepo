@@ -8,6 +8,7 @@ use sync_conformance::replica::door_host::DoorHost;
 use sync_conformance::replica::memory_host::MemoryHost;
 use sync_core::declarations::registry::Registry;
 use sync_core::id::{GestureId, ReplicaId, ScopeRef};
+use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_core::order_key::OrderKey;
 use sync_replica::call::{Call, Request};
@@ -22,7 +23,7 @@ use sync_replica::replica::Replica;
 use sync_replica::store::key::{Handle, KeyPart, RowSet, Table};
 use sync_replica::store::slice::Slice;
 
-// What the corpus pins of the ids, the places and the caps a gesture leaves to its scope no test here repeats. These hold what no claimed vector reaches: how few rows a label loads, what a host that draws too many bytes or too few hears, an id taken by a spent id and by a queued create, the member a drop comes before where the list's rows do not stand where they are confirmed, the count a cap is held against, a third change of one record, and which of two faults is said.
+// What the corpus pins of the ids, the places and the caps a gesture leaves to its scope no test here repeats. These hold what no claimed vector reaches: how few rows a label loads and that labels of one beginning load them once, what a host that draws too many bytes or too few hears, an id taken by a spent id, by a queued create and by a held one, the member a drop comes before where the list's rows do not stand where they are confirmed, the count a cap is held against and what grows it, a fold that keeps a text, a third change of one record, and which of two faults is said. One line they do not hold: no type of the probe declares two order fields, so a drop that read a member's place of another field than its anchor's would pass them.
 
 // John Doe's replica of the probe, whose clock is the server's, with the parts of a replica a test gives it.
 fn device(parts: &str) -> Json {
@@ -168,7 +169,7 @@ fn a_create_by_label_loads_the_rows_and_the_spent_ids_that_begin_as_its_label_do
     assert_eq!(host.most_rounds().get("commit"), Some(&2));
 }
 
-// A gesture of several labels reads one range of rows for each stem, and each label is held to the rows of its own.
+// A gesture of several labels reads one range of rows for each stem, and each label is held to the rows of its own. Two stems of which one begins as the other read ranges that overlap: the row both bring is one record.
 #[test]
 fn each_label_of_a_gesture_takes_the_first_id_that_no_row_of_its_own_stem_holds() {
     let registry = load_probe_registry().unwrap();
@@ -177,7 +178,7 @@ fn each_label_of_a_gesture_takes_the_first_id_that_no_row_of_its_own_stem_holds(
             r#"{{"t":"tag","id":"{id}","life":["alive","1000:0:r_aaaaaaaaaaaa"],"born":"1000:0:r_aaaaaaaaaaaa","f":{{"label":["Big task","1000:0:r_aaaaaaaaaaaa"]}},"seq":1,"rc":1000,"ru":1000}}"#
         )
     };
-    let rows = [tag("oak"), tag("pine"), tag("pine-2")];
+    let rows = [tag("oak"), tag("pine"), tag("pine-2"), tag("pine-x")];
     let parts = confirmed(&registry, "tree/b_00000001", &rows);
 
     let replica = Replica::new(registry);
@@ -186,15 +187,93 @@ fn each_label_of_a_gesture_takes_the_first_id_that_no_row_of_its_own_stem_holds(
 
     let created = concat!(
         r#"{"op":"commit","scope":"tree/b_00000001","opts":{"atomic":true},"changes":["#,
-        r#"{"op":"create","t":"tag","label":"Pine"},{"op":"create","t":"tag","label":"Oak"}]}"#,
+        r#"{"op":"create","t":"tag","label":"Pine"},{"op":"create","t":"tag","label":"Oak"},"#,
+        r#"{"op":"create","t":"tag","label":"Pine x"}]}"#,
     );
     let by_labels = asked(&host, created, &["g_first"], &[]);
     host.request(&by_labels).unwrap();
 
-    assert_eq!(
-        last_written(&host),
-        [("pine-3".to_string(), None), ("oak-2".to_string(), None)]
+    let ids: Vec<String> = last_written(&host).into_iter().map(|(id, _)| id).collect();
+    assert_eq!(ids, ["pine-3", "oak-2", "pine-x-2"]);
+}
+
+// A title with no Latin letter or digit derives its id from its type's fallback. So in a tree whose titles are Russian, Bengali or Chinese every label shares one beginning, and what begins so is every id the fallback gave. A gesture of many such labels reads that range once: the store hands each row and each spent id that begins so once, in the loads one label takes.
+#[test]
+fn labels_that_share_a_beginning_read_its_rows_and_its_spent_ids_once() {
+    let registry = load_probe_registry().unwrap();
+    let tag = |id: &str| {
+        format!(
+            r#"{{"t":"tag","id":"{id}","life":["alive","1000:0:r_aaaaaaaaaaaa"],"born":"1000:0:r_aaaaaaaaaaaa","f":{{"label":["Big task","1000:0:r_aaaaaaaaaaaa"]}},"seq":1,"rc":1000,"ru":1000}}"#
+        )
+    };
+    // Forty tags the fallback named and one a label named, and five spent ids of the fallback's.
+    let numbered = (2..=40).map(|n| tag(&format!("tag-{n}")));
+    let rows: Vec<String> = [tag("oak"), tag("tag")].into_iter().chain(numbered).collect();
+    let spent =
+        (41..=45).map(|n| format!(r#"{{"t":"tag","id":"tag-{n}","born":"800:0:r_aaaaaaaaaaaa"}}"#));
+    let spent = format!(
+        r#","spentIds":{{"tree/b_00000001":[{}]}}"#,
+        spent.collect::<Vec<String>>().join(",")
     );
+    let parts = format!("{}{spent}", confirmed(&registry, "tree/b_00000001", &rows));
+
+    let replica = Replica::new(registry);
+    let mut host = MemoryHost::new(&replica);
+    host.request(&StepCall::seed_device(&device(&parts))).unwrap();
+
+    let titles = ["Шаг", "Ещё шаг", "ধাপ", "আরেক ধাপ", "步骤", "下一步"];
+    let creates = titles.map(|title| format!(r#"{{"op":"create","t":"tag","label":"{title}"}}"#));
+    let pasted = format!(
+        r#"{{"op":"commit","scope":"tree/b_00000001","opts":{{"atomic":true}},"changes":[{}]}}"#,
+        creates.join(",")
+    );
+    let by_labels = asked(&host, &pasted, &["g_first"], &[]);
+    let given = Given::new(
+        Some(host.tab(starting_actor())),
+        by_labels.moment().cloned(),
+        by_labels.gesture_ids().map(<[GestureId]>::to_vec),
+        by_labels.draws().map(<[u8]>::to_vec),
+    );
+    let request = Request::decode(
+        replica.registry(),
+        by_labels.name(),
+        by_labels.args(),
+        given,
+    );
+    let call = Call::new(request.unwrap());
+
+    // How many bodies of each table the store hands the decision, over all its loads: a body handed twice counts twice.
+    let mut rows_handed = 0;
+    let mut spent_handed = 0;
+    let mut loaded = Slice::default();
+    loop {
+        match replica.decide(&call, loaded) {
+            Decision::Lacks(lacks, read) => {
+                let answered: Vec<_> =
+                    lacks.rows().iter().map(|row| host.store().load(row).unwrap()).collect();
+                let handed = || answered.iter().flat_map(|answered| answered.bodies());
+                rows_handed +=
+                    handed().filter(|body| body.key().table() == Table::ConfirmedRow).count();
+                spent_handed +=
+                    handed().filter(|body| body.key().table() == Table::SpentId).count();
+                loaded = read.with(answered);
+            }
+            Decision::Decided(_) => break,
+            Decision::Refused(_) | Decision::Corrupt(_) => {
+                panic!("the gesture is one its store takes")
+            }
+        }
+    }
+    host.request(&by_labels).unwrap();
+
+    // Forty rows of forty-one and the five spent ids, once each, whatever the six labels are. Each label takes the first number that is free after the one before it.
+    assert_eq!((rows_handed, spent_handed), (40, 5));
+    let ids: Vec<String> = last_written(&host).into_iter().map(|(id, _)| id).collect();
+    assert_eq!(
+        ids,
+        ["tag-46", "tag-47", "tag-48", "tag-49", "tag-50", "tag-51"]
+    );
+    assert_eq!(host.most_rounds().get("commit"), Some(&2));
 }
 
 // A commit's loads follow what it reads and never how much. Two bring the records it names. An id it mints is found free in a load of its own once those are in, so a gesture that names nothing has it in its second. A drop below a record asks for the places past that record, and where a member stands there, for what is queued for that member.
@@ -311,6 +390,35 @@ fn a_minted_id_that_a_spent_id_or_a_queued_create_holds_is_minted_again() {
         last_written(&host),
         [("cccccccccccccccc".to_string(), None)]
     );
+}
+
+// A create that is held is no part of what is stored, and its id is taken all the same: an id is free where nothing is drawn under it. A label passes over an id that a held create alone holds, and bytes that mint such an id are minted again.
+#[test]
+fn an_id_that_a_held_create_alone_holds_is_passed_over_by_a_label_and_minted_again() {
+    let replica = Replica::new(load_probe_registry().unwrap());
+    let mut host = MemoryHost::new(&replica);
+    host.request(&StepCall::seed_device(&device(""))).unwrap();
+    let held = |scope: &str, type_name: &str, id: &str| {
+        format!(
+            r#"{{"op":"commit","scope":"{scope}","opts":{{"hold":true}},"changes":[{{"op":"create","t":"{type_name}","id":"{id}"}}]}}"#
+        )
+    };
+
+    let held_tag = held("tree/b_00000001", "tag", "oak");
+    host.request(&asked(&host, &held_tag, &["g_first"], &[])).unwrap();
+    let by_label = r#"{"op":"commit","scope":"tree/b_00000001","changes":[{"op":"create","t":"tag","label":"Oak"}]}"#;
+    host.request(&asked(&host, by_label, &["g_second"], &[])).unwrap();
+    let labelled = last_written(&host);
+
+    let held_run = held("self/probe", "run", "aaaaaaaaaaaaaaaa");
+    host.request(&asked(&host, &held_run, &["g_third"], &[])).unwrap();
+    let by_bytes = r#"{"op":"commit","scope":"self/probe","changes":[{"op":"create","t":"run"}]}"#;
+    let drawn = [[36; 16], [37; 16]].concat();
+    host.request(&asked(&host, by_bytes, &["g_fourth"], &drawn)).unwrap();
+    let minted = last_written(&host);
+
+    assert_eq!(labelled, [("oak-2".to_string(), None)]);
+    assert_eq!(minted, [("bbbbbbbbbbbbbbbb".to_string(), None)]);
 }
 
 // A list's rows do not all stand where they are confirmed: a queued move took one elsewhere, a queued delete took others out, and a delete that is held took none out of what is stored. A record is dropped before the first member that stands past its anchor in what is stored, however many rows lie between, and though only the queue holds that member there. And a record whose delete is held is one to drop below still, at the place it is stored at.
@@ -603,6 +711,133 @@ fn a_cap_holds_a_record_that_a_put_a_revive_or_a_write_brings_to_show() {
     );
 }
 
+// The cursor counts the rows a view shows, so a dead row was never counted. Where the queue revives one, the record counts once: it is not taken off the cursor's count as a row that was counted. Here tags are capped at two.
+#[test]
+fn a_dead_row_that_the_queue_revives_counts_once_against_its_types_cap() {
+    let probe = fs::read_to_string(PROBE_REGISTRY).unwrap();
+    let of_a_tag = r#""derive": { "fallback": "tag" },"#;
+    let capped = probe.replacen(of_a_tag, &format!(r#"{of_a_tag} "cap": 2,"#), 1);
+    let registry = Registry::load(&Json::parse(capped.as_bytes()).unwrap()).unwrap();
+
+    let tag = |id: &str, life: &str| {
+        format!(
+            r#"{{"t":"tag","id":"{id}","life":["{life}","1000:0:r_aaaaaaaaaaaa"],"born":"1000:0:r_aaaaaaaaaaaa","f":{{"label":["Big task","1000:0:r_aaaaaaaaaaaa"]}},"seq":1,"rc":1000,"ru":1000}}"#
+        )
+    };
+    let rows = [tag("ash", "alive"), tag("oak", "dead")];
+    let parts = confirmed(&registry, "tree/b_00000001", &rows);
+
+    let replica = Replica::new(registry);
+    let mut host = MemoryHost::new(&replica);
+    host.request(&StepCall::seed_device(&device(&parts))).unwrap();
+    let commit = |change: &str| {
+        format!(r#"{{"op":"commit","scope":"tree/b_00000001","changes":[{change}]}}"#)
+    };
+
+    // The dead tag is brought back beside the one alive, which fills the cap, and a third has no slot.
+    let revived = commit(r#"{"op":"revive","t":"tag","id":"oak"}"#);
+    let revived = host.request(&asked(&host, &revived, &["g_first"], &[])).unwrap();
+    let third = commit(r#"{"op":"create","t":"tag","id":"elm"}"#);
+    let third = host.request(&asked(&host, &third, &[], &[])).unwrap();
+
+    assert_eq!(
+        [revived, third].map(|answer| answer.into_string()),
+        [
+            r#"{"localIds":["g_first/0"],"retired":[],"stamp":"5000:0:r_aaaaaaaaaaaa"}"#,
+            r#"{"detail":{"cap":2,"type":"tag"},"refused":"cap"}"#,
+        ]
+    );
+}
+
+// A gesture grows a capped type by the records it brings to show less those it takes from showing, each judged by what is stored. One queued entry that creates two records took two slots. A swap at the cap grows nothing, and neither does a gesture that hides more than it shows. A day whose delete is held still shows in what is stored, so putting it again grows nothing, though nothing is drawn of it. Here days are capped at one.
+#[test]
+fn a_gesture_grows_a_capped_type_by_what_it_shows_less_what_it_hides_in_what_is_stored() {
+    let probe = fs::read_to_string(PROBE_REGISTRY).unwrap();
+    let of_a_day = r#""idPattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$","#;
+    let capped = probe.replacen(of_a_day, &format!(r#"{of_a_day} "cap": 1,"#), 1);
+    let registry = Registry::load(&Json::parse(capped.as_bytes()).unwrap()).unwrap();
+
+    let a_day = r#"{"t":"day","id":"2025-01-30","life":["alive","1000:0:r_aaaaaaaaaaaa"],"f":{"score":[10,"1000:0:r_aaaaaaaaaaaa"]},"seq":1,"rc":1000,"ru":1000}"#;
+    let rows = [card("card0001", "a0"), a_day.to_string()];
+    let parts = confirmed(&registry, "self/probe", &rows);
+
+    let replica = Replica::new(registry);
+    let mut host = MemoryHost::new(&replica);
+    host.request(&StepCall::seed_device(&device(&parts))).unwrap();
+    let commit = |changes: &[String], opts: &str| {
+        format!(
+            r#"{{"op":"commit","scope":"self/probe","changes":[{}],"opts":{opts}}}"#,
+            changes.join(",")
+        )
+    };
+    let created = |id: &str| format!(r#"{{"op":"create","t":"card","id":"{id}"}}"#);
+    let deleted = |id: &str| format!(r#"{{"op":"delete","t":"card","id":"{id}"}}"#);
+
+    // One card is confirmed and three is the cap. One entry creates two more, and a fourth card has no slot.
+    let two_more = commit(
+        &[created("card0002"), created("card0003")],
+        r#"{"atomic":true}"#,
+    );
+    let two_more = host.request(&asked(&host, &two_more, &["g_first"], &[])).unwrap();
+    let fourth = commit(&[created("card0004")], "{}");
+    let fourth = host.request(&asked(&host, &fourth, &[], &[])).unwrap();
+
+    // At the cap one is swapped for another, and then two for one.
+    let swapped = commit(&[deleted("card0001"), created("card0004")], "{}");
+    let swapped = host.request(&asked(&host, &swapped, &["g_second"], &[])).unwrap();
+    let two_for_one = [
+        deleted("card0002"),
+        deleted("card0003"),
+        created("card0005"),
+    ];
+    let two_for_one = commit(&two_for_one, "{}");
+    let two_for_one = host.request(&asked(&host, &two_for_one, &["g_third"], &[])).unwrap();
+
+    // Two cards stand, so one for two fits: it grows the type by one.
+    let one_for_two = [
+        deleted("card0004"),
+        created("card0006"),
+        created("card0007"),
+    ];
+    let one_for_two = commit(&one_for_two, "{}");
+    let one_for_two = host.request(&asked(&host, &one_for_two, &["g_fourth"], &[])).unwrap();
+
+    // The one day is deleted under a hold and put again, and a second day has no slot: the held delete freed none.
+    let day_deleted = r#"{"op":"delete","t":"day","id":"2025-01-30"}"#.to_string();
+    let day_deleted = commit(&[day_deleted], r#"{"hold":true}"#);
+    let day_deleted = host.request(&asked(&host, &day_deleted, &["g_fifth"], &[])).unwrap();
+    let put_again = r#"{"op":"put","t":"day","id":"2025-01-30","f":{"score":5}}"#.to_string();
+    let put_again = commit(&[put_again], "{}");
+    let put_again = host.request(&asked(&host, &put_again, &["g_sixth"], &[])).unwrap();
+    let second_day = r#"{"op":"put","t":"day","id":"2025-01-31","f":{"score":5}}"#.to_string();
+    let second_day = commit(&[second_day], "{}");
+    let second_day = host.request(&asked(&host, &second_day, &[], &[])).unwrap();
+
+    let answers = [
+        two_more,
+        fourth,
+        swapped,
+        two_for_one,
+        one_for_two,
+        day_deleted,
+        put_again,
+        second_day,
+    ];
+    assert_eq!(
+        answers.map(|answer| answer.into_string()),
+        [
+            r#"{"localIds":["g_first/0"],"retired":[],"stamp":"5000:0:r_aaaaaaaaaaaa"}"#,
+            r#"{"detail":{"cap":3,"type":"card"},"refused":"cap"}"#,
+            r#"{"localIds":["g_second/0","g_second/1"],"retired":[],"stamp":"5000:1:r_aaaaaaaaaaaa"}"#,
+            r#"{"localIds":["g_third/0","g_third/1","g_third/2"],"retired":[],"stamp":"5000:2:r_aaaaaaaaaaaa"}"#,
+            r#"{"localIds":["g_fourth/0","g_fourth/1","g_fourth/2"],"retired":[],"stamp":"5000:3:r_aaaaaaaaaaaa"}"#,
+            r#"{"localIds":["g_fifth/0"],"retired":[],"stamp":"5000:4:r_aaaaaaaaaaaa"}"#,
+            r#"{"localIds":["g_sixth/0"],"retired":[],"stamp":"5000:5:r_aaaaaaaaaaaa"}"#,
+            r#"{"detail":{"cap":1,"type":"day"},"refused":"cap"}"#,
+        ]
+    );
+}
+
 // The corpus folds a move and a rename of one record into one delta. A third change of that record is one too many, though any two of the three would be one change.
 #[test]
 fn a_third_change_of_a_record_that_a_move_and_an_update_changed_is_one_too_many() {
@@ -625,6 +860,44 @@ fn a_third_change_of_a_record_that_a_move_and_an_update_changed_is_one_too_many(
 
     let twice = Malformed::at(MalformedReason::Twice, 2);
     assert_eq!(refused, HostError::Refused(Refusal::Malformed(twice)));
+}
+
+// The corpus folds a move with an update that writes a value. An update that edits a text folds as well, and its text stands in the one delta beside the place. The probe's cards hold no text: here they hold notes.
+#[test]
+fn a_move_and_an_update_that_edits_a_text_fold_into_one_delta_that_keeps_the_text() {
+    let probe = fs::read_to_string(PROBE_REGISTRY).unwrap();
+    let ord = r#""ord": { "kind": "lww", "writer": "client", "domain": { "type": "fracKey" } },"#;
+    let notes = r#""notes": { "kind": "text", "writer": "client", "unit": "bytes", "max": 40 },"#;
+    let with_notes = probe.replacen(ord, &format!("{ord} {notes}"), 1);
+    let registry = Registry::load(&Json::parse(with_notes.as_bytes()).unwrap()).unwrap();
+    let rows = [card("card0001", "a0"), card("card0002", "a1")];
+    let parts = confirmed(&registry, "self/probe", &rows);
+
+    let replica = Replica::new(registry);
+    let mut host = MemoryHost::new(&replica);
+    host.request(&StepCall::seed_device(&device(&parts))).unwrap();
+
+    let moved =
+        r#"{"op":"move","t":"card","id":"card0001","anchor":{"field":"ord","below":"card0002"}}"#;
+    let edited = r#"{"op":"update","t":"card","id":"card0001","x":{"notes":{"text":"Small task","from":"Big task"}}}"#;
+    let both = format!(r#"{{"op":"commit","scope":"self/probe","changes":[{moved},{edited}]}}"#);
+    host.request(&asked(&host, &both, &["g_first"], &[])).unwrap();
+
+    let device = host.query(&StepCall::device()).unwrap();
+    let device = Json::parse(device.as_str().as_bytes()).unwrap();
+    let replicas = device.get("replicas").and_then(Json::as_array).unwrap();
+    let outbox = replicas[0].get("outbox").and_then(Json::as_array).unwrap();
+    let written = outbox.iter().map(|entry| entry.get("intent").and_then(|intent| intent.get("d")));
+    let written: Vec<String> =
+        written.map(|deltas| Canonical::new(deltas.unwrap()).into_string()).collect();
+
+    assert_eq!(
+        written,
+        [concat!(
+            r#"[{"born":"1000:0:r_aaaaaaaaaaaa","f":{"ord":["a2","5000:0:r_aaaaaaaaaaaa"]},"id":"card0001","t":"card","#,
+            r#""x":{"notes":{"base":{"text":"Big task"},"text":"Small task"}}}]"#,
+        )]
+    );
 }
 
 // The reference goes change by change, and a commit here chooses every id, then every place, and then diffs. Whether a gesture is refused is the same; which of two faults is said is not, so it is held. The probe's ids are of any length and its tree orders no list: here a tag's id is of three characters at most, and tags are ordered.

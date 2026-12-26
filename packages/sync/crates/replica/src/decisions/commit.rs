@@ -184,19 +184,20 @@ impl Commit {
             .iter()
             .flat_map(|(product_scope, part, _)| part.writings(handle, product_scope));
 
-        // A create that leaves its id to a label asks for the records and the spent ids of its type whose ids begin as every id its label derives does: the few its id may not be, of a type of thousands.
+        // A create that leaves its id to a label asks for the records and the spent ids of its type whose ids begin as every id its label derives does. For a label of Latin letters or digits those are the few ids that label gave, of a type of thousands. A label that holds none derives from its type's fallback, and they are then every id the fallback gave: in a tree whose titles are Russian, Bengali or Chinese, every step. So a beginning is asked once, however many labels of the gesture share it.
         let mut beginnings: BTreeMap<Box<str>, BTreeSet<Box<str>>> = BTreeMap::new();
-        let mut spent_beginnings = Vec::new();
         for change in self.gesture.changes() {
             let SaidId::Derived(stem) = change.id() else {
                 continue;
             };
-            let type_decl = change.type_decl();
+            let type_name = change.type_decl().name();
 
-            beginnings.entry(type_decl.name().into()).or_default().insert(stem.shared().into());
-            let spent = KeySet::spent_beginning(handle, scope, type_decl.name(), stem.shared());
-            spent_beginnings.push(Selection::new(spent));
+            beginnings.entry(type_name.into()).or_default().insert(stem.shared().into());
         }
+        let spent_beginnings = beginnings.iter().flat_map(|(type_name, stems)| {
+            stems.iter().map(move |stem| KeySet::spent_beginning(handle, scope, type_name, stem))
+        });
+        let spent_beginnings: Vec<Selection> = spent_beginnings.map(Selection::new).collect();
         let beginnings = ViewPart::Beginnings(beginnings);
         let beginning_source = ViewSource::read(reader, registry, handle, scope, &beginnings)?;
         let spent_beginnings = reader.select_all(&spent_beginnings);
