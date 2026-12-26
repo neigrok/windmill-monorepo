@@ -125,8 +125,13 @@ impl ProductService {
         self.heard.lock().unwrap().clone()
     }
 
-    // A port where nobody listens, until someone starts there.
-    pub async fn no_one() -> SocketAddr {
+    // Where nobody listens: no system hands port 1 out, so no other test can come to stand there.
+    pub fn no_one() -> SocketAddr {
+        SocketAddr::from(([127, 0, 0, 1], 1))
+    }
+
+    // A port of its own for a service that starts later.
+    pub async fn free_port() -> SocketAddr {
         TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap()
     }
 }
