@@ -988,6 +988,12 @@ mod tests {
             first(r#"{"args":{"device":{"replicas":{}}},"request":"seedDevice","slice":[]}"#),
             r#"{"fault":"device","frame":0,"outcome":"unreadable"}"#
         );
+        assert_eq!(
+            first(
+                r#"{"args":{"device":{"replicas":[]},"store":"main"},"request":"seedDevice","slice":[]}"#
+            ),
+            r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"args"}"#
+        );
 
         // A query's arguments are its own, and none besides: the device takes none, and a view its scope and whether it draws the held.
         let asked = |call: &str| said(&door.read(&Frames::new(&[call.as_bytes().to_vec()])));

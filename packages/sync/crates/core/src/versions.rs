@@ -471,6 +471,15 @@ mod tests {
                 )],
             ),
             (
+                "a stamp with a rev beside it",
+                "mark",
+                "1",
+                vec![at(
+                    r#""field", "name": "done""#,
+                    r#""stamp", "stamp": "1000:0:srv", "revision": 1"#,
+                )],
+            ),
+            (
                 "a rev of no kind",
                 "mark",
                 "1",

@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::iter;
 
 use sync_core::declarations::commands::CommandDecl;
 use sync_core::declarations::identity::IdSpace;
@@ -45,6 +46,23 @@ impl Reference {
         Self { role, scope, name }
     }
 
+    // Every record a delta or a guard of `name` touches as `scope` holds it: first its own, which a singleton has though no leaf holds its id and a type nobody declares has alone, then each record its id and its values name, where that one lives.
+    pub fn touched(
+        registry: &Registry,
+        scope: &ScopeRef,
+        name: &RecordName,
+        holder: &Json,
+    ) -> Vec<Self> {
+        let own = Self::new(Role::Identity, scope.clone(), name.clone());
+        let Some(declared) = registry.type_decl(name.type_name()) else {
+            return vec![own];
+        };
+
+        let named = Traversal::new(registry, declared).references(scope, holder);
+        let referred = named.into_iter().filter(|reference| reference.role != Role::Identity);
+        iter::once(own).chain(referred).collect()
+    }
+
     pub fn role(&self) -> Role {
         self.role
     }
@@ -58,16 +76,16 @@ impl Reference {
     }
 }
 
-// One id a map renames: a record by the id it had, the id it takes, and the scope it is renamed in where a scope owns its type's ids.
+// One id a map renames: a record by the id it had, the id it takes, and the scope of the command that renamed it. An id a scope owns is renamed in that scope alone, and an id of a global type in every scope.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Mapping {
     from: RecordName,
     id: RecordId,
-    scope: Option<ScopeRef>,
+    scope: ScopeRef,
 }
 
 impl Mapping {
-    pub fn new(from: RecordName, id: RecordId, scope: Option<ScopeRef>) -> Self {
+    pub fn new(from: RecordName, id: RecordId, scope: ScopeRef) -> Self {
         Self { from, id, scope }
     }
 }
@@ -113,10 +131,7 @@ impl RecordMap {
             governors,
         };
         for mapping in mappings.iter().filter(|mapping| !is_global(mapping)) {
-            let Some(scope) = &mapping.scope else {
-                continue;
-            };
-            let owner = map.scope(scope);
+            let owner = map.scope(&mapping.scope);
             let renamed_in = map.scoped.entry(mapping.from.clone()).or_default();
             renamed_in.push((owner, mapping.id.clone()));
         }
@@ -463,16 +478,16 @@ mod tests {
         let redirected_to = ScopeRef::new("tree/b_00000002").unwrap();
         let product = ScopeRef::new("self/probe").unwrap();
 
-        let mapping = |type_name: &str, from: &str, id: &str, scope: Option<&ScopeRef>| {
+        let mapping = |type_name: &str, from: &str, id: &str, scope: &ScopeRef| {
             let from = RecordName::new(type_name, RecordId::named(from));
-            Mapping::new(from, RecordId::named(id), scope.cloned())
+            Mapping::new(from, RecordId::named(id), scope.clone())
         };
         let mappings = [
-            mapping("board", "b_00000001", "b_00000002", None),
-            mapping("tag", "big", "first", Some(&redirected)),
-            mapping("tag", "big", "last", Some(&redirected_to)),
-            mapping("run", "run_0001", "run_first", None),
-            mapping("run", "run_0001", "run_last", None),
+            mapping("board", "b_00000001", "b_00000002", &product),
+            mapping("tag", "big", "first", &redirected),
+            mapping("tag", "big", "last", &redirected_to),
+            mapping("run", "run_0001", "run_first", &product),
+            mapping("run", "run_0001", "run_last", &product),
         ];
         let map = RecordMap::new(&registry, &mappings);
         let renamed = |command: &str, scope: &ScopeRef, cmd: &str| {
@@ -496,5 +511,171 @@ mod tests {
         let ended_as = br#"{"name": "probe.end", "args": {"runId": "run_last", "endedAt": 1000}}"#;
         assert_eq!(adopted, Json::parse(adopted_as).unwrap());
         assert_eq!(ended, Json::parse(ended_as).unwrap());
+    }
+
+    // A registry of its own for the shapes the probe has none of: a global record keyed by a board, an overlay's records keyed by a board and by a tree's record, two fields that hold the same paths, and a command that creates a tree's record.
+    fn small_registry() -> Registry {
+        let document = r#"{
+            "registry": "small", "version": 1, "minVersion": 1,
+            "products": { "small": {} },
+            "types": [
+                { "type": "board", "scope": "product:small", "identity": "minted", "idSpace": "global", "governs": "tree",
+                  "idPattern": "^b[0-9a-f]{1,8}$", "mint": { "prefix": "b", "alphabet": "0123456789abcdef", "length": 4 },
+                  "life": true, "revivable": false, "deadRows": "keep", "origins": ["replica"], "fields": {} },
+                { "type": "alias", "scope": "product:small", "identity": "keyed", "key": { "ref": "board" }, "idSpace": "global",
+                  "life": true, "deadRows": "keep", "origins": ["replica"], "fields": {} },
+                { "type": "node", "scope": "tree", "identity": "minted", "idSpace": "scope",
+                  "idPattern": "^n[0-9a-f]{1,8}$", "mint": { "prefix": "n", "alphabet": "0123456789abcdef", "length": 4 },
+                  "life": true, "revivable": false, "deadRows": "keep", "origins": ["replica"],
+                  "fields": {
+                      "far": { "kind": "lww", "writer": "client", "domain": { "type": "json" }, "refPaths": [
+                          { "path": ["board"], "type": "board", "scope": { "kind": "origin" } },
+                          { "path": ["node"], "type": "node", "scope": { "kind": "treeFrom", "path": ["board"] } } ] },
+                      "near": { "kind": "lww", "writer": "client", "domain": { "type": "json" }, "refPaths": [
+                          { "path": ["board"], "type": "board", "scope": { "kind": "origin" } },
+                          { "path": ["node"], "type": "node", "scope": { "kind": "treeFrom", "path": ["board"] } } ] } } },
+                { "type": "mark", "scope": "overlay", "identity": "keyed", "key": { "ref": "node" },
+                  "life": true, "deadRows": "keep", "origins": ["replica"], "fields": {} },
+                { "type": "seen", "scope": "overlay", "identity": "keyed", "key": { "ref": "board" },
+                  "life": true, "deadRows": "keep", "origins": ["replica"], "fields": {} }
+            ],
+            "commands": [
+                { "name": "small.touch", "scope": "tree", "origins": ["replica"], "serverInternal": false, "predicts": ["node"],
+                  "args": { "node": { "type": "ref<node>" }, "more": { "type": "json", "optional": true } },
+                  "refPaths": [ { "path": ["more", "new"], "type": "node", "scope": { "kind": "origin" }, "role": "creation" } ] }
+            ]
+        }"#;
+        Registry::load(&Json::parse(document.as_bytes()).unwrap()).unwrap()
+    }
+
+    // No vector of refs/traversal holds these shapes yet: this test and the next go when the seven the law's list names for that file stand.
+    #[test]
+    fn a_place_two_leaves_share_is_renamed_once_by_its_first_leaf_and_a_proposed_record_keeps_its_id()
+     {
+        let registry = small_registry();
+        let json = |text: &str| Json::parse(text.as_bytes()).unwrap();
+        let mapping = |type_name: &str, from: &str, id: &str, renamed_in: &str| {
+            let from = RecordName::new(type_name, RecordId::named(from));
+            Mapping::new(
+                from,
+                RecordId::named(id),
+                ScopeRef::new(renamed_in).unwrap(),
+            )
+        };
+        let renamed = |type_name: &str, held_in: &str, record: &str, mappings: &[Mapping]| {
+            let declared = registry.type_decl(type_name).unwrap();
+            let map = RecordMap::new(&registry, mappings);
+            let held_in = ScopeRef::new(held_in).unwrap();
+            Traversal::new(&registry, declared).renamed(&held_in, &json(record), &map)
+        };
+
+        // An alias is its own record and names its board at one place, both ids global: its own mapping stands, the first leaf's.
+        let of_two_global_ids = [
+            mapping("alias", "b1", "b7", "self/small"),
+            mapping("board", "b1", "b2", "self/small"),
+        ];
+        let alias = renamed(
+            "alias",
+            "self/small",
+            r#"{"t": "alias", "id": "b1"}"#,
+            &of_two_global_ids,
+        );
+        assert_eq!(alias, json(r#"{"t": "alias", "id": "b7"}"#));
+
+        // A mark is its own record and names its node at one place, both ids a scope's: again its own mapping stands.
+        let of_two_scoped_ids = [
+            mapping("mark", "n1", "n7", "self/overlay/b1"),
+            mapping("node", "n1", "n2", "tree/b1"),
+        ];
+        let mark = renamed(
+            "mark",
+            "self/overlay/b1",
+            r#"{"t": "mark", "id": "n1"}"#,
+            &of_two_scoped_ids,
+        );
+        assert_eq!(mark, json(r#"{"t": "mark", "id": "n7"}"#));
+
+        // A place the global pass wrote is not written again, though the id it took has a mapping in its scope.
+        let of_the_id_taken = [
+            mapping("board", "b1", "b2", "self/small"),
+            mapping("seen", "b2", "b3", "self/overlay/b4"),
+        ];
+        let seen = renamed(
+            "seen",
+            "self/overlay/b4",
+            r#"{"t": "seen", "id": "b1"}"#,
+            &of_the_id_taken,
+        );
+        assert_eq!(seen, json(r#"{"t": "seen", "id": "b2"}"#));
+
+        // A record a command proposes keeps the id it proposed, where the same id of a record that exists is renamed.
+        let declared = registry.command(registry.command_id("small.touch").unwrap());
+        let map = RecordMap::new(&registry, &[mapping("node", "n1", "n2", "tree/b1")]);
+        let touch =
+            json(r#"{"name": "small.touch", "args": {"node": "n1", "more": {"new": "n1"}}}"#);
+        let touched = Traversal::command(&registry, declared).renamed(
+            &ScopeRef::new("tree/b1").unwrap(),
+            &touch,
+            &map,
+        );
+        assert_eq!(
+            touched,
+            json(r#"{"name": "small.touch", "args": {"node": "n2", "more": {"new": "n1"}}}"#)
+        );
+    }
+
+    #[test]
+    fn an_overlay_moves_with_its_tree_a_leafs_tree_is_read_in_its_own_field_and_no_other_types_id_moves_a_tree()
+     {
+        let registry = small_registry();
+        let json = |text: &str| Json::parse(text.as_bytes()).unwrap();
+        let mapping = |type_name: &str, from: &str, id: &str, renamed_in: &str| {
+            let from = RecordName::new(type_name, RecordId::named(from));
+            Mapping::new(
+                from,
+                RecordId::named(id),
+                ScopeRef::new(renamed_in).unwrap(),
+            )
+        };
+        let renamed = |type_name: &str, held_in: &str, record: &str, mappings: &[Mapping]| {
+            let declared = registry.type_decl(type_name).unwrap();
+            let map = RecordMap::new(&registry, mappings);
+            let held_in = ScopeRef::new(held_in).unwrap();
+            Traversal::new(&registry, declared).renamed(&held_in, &json(record), &map)
+        };
+
+        // A mark in the overlay of a redirected tree names its node in the tree the redirect leads to, where the node's mapping stands.
+        let of_a_redirected_tree = [
+            mapping("board", "b1", "b2", "self/small"),
+            mapping("node", "n1", "n2", "tree/b1"),
+        ];
+        let mark = renamed(
+            "mark",
+            "self/overlay/b1",
+            r#"{"t": "mark", "id": "n1"}"#,
+            &of_a_redirected_tree,
+        );
+        assert_eq!(mark, json(r#"{"t": "mark", "id": "n2"}"#));
+
+        // Two fields hold the same paths: each names its node in the tree its own board names, so the nearer alone is renamed.
+        let node = r#"{"t": "node", "id": "n5", "f": {
+            "far": [{"board": "b5", "node": "n1"}, "1000:0:r_aaaaaaaaaaaa"],
+            "near": [{"board": "b6", "node": "n1"}, "1000:0:r_aaaaaaaaaaaa"]}}"#;
+        let nearer_renamed = json(
+            r#"{"t": "node", "id": "n5", "f": {
+            "far": [{"board": "b5", "node": "n1"}, "1000:0:r_aaaaaaaaaaaa"],
+            "near": [{"board": "b6", "node": "n2"}, "1000:0:r_aaaaaaaaaaaa"]}}"#,
+        );
+        let of_the_nearer_tree = [mapping("node", "n1", "n2", "tree/b6")];
+        let by_its_own_field = renamed("node", "tree/b1", node, &of_the_nearer_tree);
+        assert_eq!(by_its_own_field, nearer_renamed);
+
+        // An alias bears its board's id and governs no tree: its mapping moves no scope, so the node's mapping stands where it was made.
+        let beside_an_alias = [
+            mapping("alias", "b6", "b7", "self/small"),
+            mapping("node", "n1", "n2", "tree/b6"),
+        ];
+        let by_the_governor_alone = renamed("node", "tree/b1", node, &beside_an_alias);
+        assert_eq!(by_the_governor_alone, nearer_renamed);
     }
 }

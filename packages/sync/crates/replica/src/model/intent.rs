@@ -1,7 +1,5 @@
-use std::iter;
 use std::sync::Arc;
 
-use sync_core::declarations::leaves::Role;
 use sync_core::declarations::registry::Registry;
 use sync_core::declarations::types::TypeDecl;
 use sync_core::delta::{Delta, TextWrite};
@@ -69,15 +67,15 @@ impl RecordDelta {
         }
         Part::Serials.members(members)?;
 
-        // A type the registry does not declare is kept and pushed as it was committed, and names nothing but itself.
+        // A type the registry does not declare is kept and pushed as it was committed: it touches nothing but itself and writes no place.
         let name = RecordName::new(type_name, id);
-        let own = Reference::new(Role::Identity, scope.clone(), name.clone());
+        let touched = Reference::touched(registry, scope, &name, delta);
         let Some(type_decl) = registry.type_decl(type_name) else {
             return Ok(Self {
                 name,
                 written: delta.clone(),
                 places: Vec::new(),
-                touched: vec![own],
+                touched,
             });
         };
 
@@ -92,15 +90,11 @@ impl RecordDelta {
             places.extend(place.map(|key| (Box::from(field.name()), key)));
         }
 
-        // What its id and its values refer to, as the law's one traversal reads them. Its own record stands first, a singleton's too, whose id no leaf holds.
-        let named = Traversal::new(registry, type_decl).references(scope, delta);
-        let referred = named.into_iter().filter(|reference| reference.role() != Role::Identity);
-
         Ok(Self {
             name,
             written: delta.clone(),
             places,
-            touched: iter::once(own).chain(referred).collect(),
+            touched,
         })
     }
 
@@ -184,17 +178,23 @@ impl RecordDelta {
     }
 }
 
-// What a write is held to: the stamp a field of a record must still bear, or none for a field never written.
+// What a write is held to in its scope: the stamp a field of a record must still bear, or none for a field never written.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Guard {
     name: RecordName,
     field: Box<str>,
     stamp: Option<Stamp>,
+    touched: Vec<Reference>,
 }
 
 impl Guard {
-    // A guard by the wire's shape: a type or a field its registry does not declare is kept as it came.
-    pub fn decode(table: Table, guard: &Json) -> Result<Self, BodyError> {
+    // A guard of `scope` by the wire's shape: a type or a field its registry does not declare is kept as it came.
+    pub fn decode(
+        table: Table,
+        registry: &Registry,
+        scope: &ScopeRef,
+        guard: &Json,
+    ) -> Result<Self, BodyError> {
         let members = Members::new(table, "guard", guard, &["t", "id", "field", "stamp"])?;
         let id = RecordId::new(members.required("id")?);
         let stamp = match members.nullable("stamp")? {
@@ -203,15 +203,23 @@ impl Guard {
             }
             None => None,
         };
+        let type_name = members.text("t")?;
+        let id = id.map_err(|_| members.not_a("id", "a record id"))?;
+
+        let name = RecordName::new(type_name, id);
+        let touched = Reference::touched(registry, scope, &name, guard);
 
         Ok(Self {
-            name: RecordName::new(
-                members.text("t")?,
-                id.map_err(|_| members.not_a("id", "a record id"))?,
-            ),
+            name,
             field: members.text("field")?.into(),
             stamp,
+            touched,
         })
+    }
+
+    // Every record the guard touches, each in the scope it lives in: first the one it guards, then each that one's id names, as a delta's.
+    pub fn touched(&self) -> &[Reference] {
+        &self.touched
     }
 
     pub fn to_json(&self) -> Json {
@@ -230,11 +238,11 @@ impl Guard {
 pub struct Cmd {
     name: Box<str>,
     args: Json,
-    refers: Vec<Reference>,
+    touched: Vec<Reference>,
 }
 
 impl Cmd {
-    // A command called from `scope`, by the wire's shape: one its registry does not declare is kept as it came, and refers to nothing.
+    // A command called from `scope`, by the wire's shape: one its registry does not declare is kept as it came, and touches nothing.
     pub fn decode(
         table: Table,
         registry: &Registry,
@@ -246,14 +254,19 @@ impl Cmd {
         let args = members.required("args")?;
 
         let declared = registry.command_id(name).map(|id| registry.command(id));
-        let refers =
+        let touched =
             declared.map(|declared| Traversal::command(registry, declared).references(scope, cmd));
 
         Ok(Self {
             name: name.into(),
             args: args.clone(),
-            refers: refers.unwrap_or_default(),
+            touched: touched.unwrap_or_default(),
         })
+    }
+
+    // Every record its arguments name, each in the scope it lives in.
+    pub fn touched(&self) -> &[Reference] {
+        &self.touched
     }
 
     pub fn to_json(&self) -> Json {
@@ -284,7 +297,8 @@ impl Intent {
         };
         let guards = match members.optional_items("guard")? {
             Some(guards) => {
-                let guards = guards.iter().map(|guard| Guard::decode(table, guard));
+                let guards =
+                    guards.iter().map(|guard| Guard::decode(table, registry, &scope, guard));
                 Some(guards.collect::<Result<Vec<Guard>, BodyError>>()?)
             }
             None => None,
@@ -327,16 +341,12 @@ impl Intent {
         self.deltas.as_deref().unwrap_or_default()
     }
 
-    // Every record the intent names or refers to, each in the scope it lives in: through its deltas, its guards and its command's arguments.
-    pub fn touched(&self) -> Vec<Reference> {
-        let by_deltas = self.written().iter().flat_map(|delta| delta.touched().to_vec());
-        let by_guards =
-            self.guards.iter().flatten().map(|guard| {
-                Reference::new(Role::Identity, self.scope.clone(), guard.name.clone())
-            });
-        let by_command = self.cmd.iter().flat_map(|cmd| cmd.refers.clone());
+    pub fn guards(&self) -> &[Guard] {
+        self.guards.as_deref().unwrap_or_default()
+    }
 
-        by_deltas.chain(by_guards).chain(by_command).collect()
+    pub fn cmd(&self) -> Option<&Cmd> {
+        self.cmd.as_ref()
     }
 
     // The intent as the wire carries it, numbered once its entry is.
@@ -431,6 +441,8 @@ impl ScopedPrediction {
 
 #[cfg(test)]
 mod tests {
+    use sync_core::declarations::leaves::Role;
+
     use super::*;
 
     #[test]

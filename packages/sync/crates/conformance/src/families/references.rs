@@ -73,12 +73,17 @@ pub fn traversal(file: &CorpusFile) -> Result<Vec<(EntryName, Json)>, CorpusErro
                 let Some((from, id)) = from.zip(id) else {
                     return Err(file.malformed(vector, "a mapping holds no t, from and id"));
                 };
-                let scope = mapping.get("scope").map(|scope| {
-                    let scope = scope.as_str().and_then(|scope| ScopeRef::new(scope).ok());
-                    scope.ok_or_else(|| file.malformed(vector, "a mapping's scope names no scope"))
-                });
+                // A mapping names the scope its command renamed it in; the vectors leave it out of a global type's, which the holder's scope stands for.
+                let Some(named) = mapping.get("scope") else {
+                    mappings.push(Mapping::new(from, id, scope.clone()));
+                    continue;
+                };
+                let renamed_in = named.as_str().and_then(|named| ScopeRef::new(named).ok());
+                let Some(renamed_in) = renamed_in else {
+                    return Err(file.malformed(vector, "a mapping's scope names no scope"));
+                };
 
-                mappings.push(Mapping::new(from, id, scope.transpose()?));
+                mappings.push(Mapping::new(from, id, renamed_in));
             }
 
             let map = RecordMap::new(&registry, &mappings);

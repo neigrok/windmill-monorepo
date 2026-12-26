@@ -435,12 +435,13 @@ mod tests {
     }
 
     #[test]
-    fn a_limited_range_walked_downwards_knows_from_its_top_down_to_its_last_body() {
+    fn a_limited_range_walked_downwards_knows_from_its_top_down_and_answers_no_walk_upwards() {
         let cherry = device_row("cherry");
         let damson = device_row("damson");
         let under_probe = Range::new(["replica", "probe"].map(KeyPart::text).to_vec());
         let probe_rows = KeySet::key_range(Table::DeviceRow, under_probe);
 
+        let first_two = Selection::first(probe_rows.clone(), 2, Direction::Ascending);
         let last_two = Selection::first(probe_rows, 2, Direction::Descending);
         let slice = loaded(last_two, vec![damson.clone(), cherry.clone()]);
         let mut reader = SliceReader::new(&slice);
@@ -449,6 +450,7 @@ mod tests {
         assert_eq!(reader.find(device_row("elder").key()), Found::Absent);
         assert_eq!(reader.find(device_row("cranberry").key()), Found::Absent);
         assert_eq!(reader.find(device_row("banana").key()), Found::Lacking);
+        assert_eq!(reader.select(&first_two), None);
     }
 
     #[test]

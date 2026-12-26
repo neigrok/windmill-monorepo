@@ -325,8 +325,7 @@ impl<'a> LeafCompiler<'a> {
 
                 let base = LeafBase::Field(field.id());
                 let held = Leaf::new(field.name(), base, Box::default(), target, scope);
-                let nullable = field.domain().is_some_and(|domain| domain.nullable());
-                leaves.push(held.with_nullable(nullable));
+                leaves.push(held);
             }
 
             let ref_paths = document
