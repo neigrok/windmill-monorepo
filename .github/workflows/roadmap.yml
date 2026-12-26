@@ -1,15 +1,14 @@
 name: Roadmap CI
 
 # The roadmap service (services/roadmap), roadmap's backend rewritten in Rust: the crates' dependency rule,
-# formatting, Clippy with warnings denied and the tests, the Postgres ones included, which claim the server's
-# read vectors in packages/api-contract/roadmap/domain, the rails corpus, the sync corpus's credentials and slug
-# vectors, the roadmap's addresses and link urls, and the MCP transcript with the service's own answers beside it,
-# whose changes the contract's README names; then the image, built and run once beside a Postgres and once as the
-# production compose runs it, on the database the deploy provisions for it. Backend CI publishes the image once
-# every job passes. The service builds against packages/sync and packages/service. The differential runs the JS
-# reference's roadmap product under Node: it draws cases from the rails corpus over a fixed list of seeds and admits
-# each, and the engine with roadmap's binding must answer each as it does, on the memory store and on Postgres, but
-# for the cases the test lists.
+# formatting, Clippy with warnings denied and the tests, the Postgres ones included, which claim the rails corpus,
+# the sync corpus's credentials and the MCP transcript with the service's own answers beside it, whose changes the
+# contract's README names; then the image, built and run once beside a Postgres and once as the production compose
+# runs it, on the database the deploy provisions for it. Backend CI publishes the image once every job passes. The
+# service builds against packages/sync, packages/service and roadmap's rules in packages/products, whose tests are
+# Products CI's. The differential runs the JS reference's roadmap product under Node: it draws cases from the rails
+# corpus over a fixed list of seeds and admits each, and the engine with roadmap's binding must answer each as it
+# does, on the memory store and on Postgres, but for the cases the test lists.
 
 on:
   push:
@@ -18,13 +17,11 @@ on:
       - 'services/roadmap/**'
       - 'packages/sync/**'
       - 'packages/service/**'
+      - 'packages/products/Cargo.toml'
+      - 'packages/products/crates/roadmap/**'
       - 'packages/api-contract/roadmap/**'
       - 'packages/api-contract/sync/reference/**'
-      - 'packages/api-contract/genesis.js'
       - 'packages/api-contract/sync/corpus/envelope/credentials.json'
-      - 'packages/api-contract/sync/corpus/derive/slug.json'
-      - 'packages/api-contract/roadmap-addresses.json'
-      - 'packages/api-contract/roadmap-link-urls.json'
       - 'backend/deploy/docker-compose.yml'
       - 'backend/deploy/roadmap-db/**'
       - 'backend/deploy/subscriptions-db/provision.sh'
@@ -41,13 +38,11 @@ on:
       - 'services/roadmap/**'
       - 'packages/sync/**'
       - 'packages/service/**'
+      - 'packages/products/Cargo.toml'
+      - 'packages/products/crates/roadmap/**'
       - 'packages/api-contract/roadmap/**'
       - 'packages/api-contract/sync/reference/**'
-      - 'packages/api-contract/genesis.js'
       - 'packages/api-contract/sync/corpus/envelope/credentials.json'
-      - 'packages/api-contract/sync/corpus/derive/slug.json'
-      - 'packages/api-contract/roadmap-addresses.json'
-      - 'packages/api-contract/roadmap-link-urls.json'
       - 'backend/deploy/docker-compose.yml'
       - 'backend/deploy/roadmap-db/**'
       - 'backend/deploy/subscriptions-db/provision.sh'
@@ -144,6 +139,7 @@ jobs:
           build-contexts: |
             sync=packages/sync
             service=packages/service
+            products=packages/products
             contract=packages/api-contract
           load: true
           tags: windmill-roadmap:ci
