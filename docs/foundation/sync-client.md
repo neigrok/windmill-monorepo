@@ -109,7 +109,7 @@ A host makes five calls. They are named for where they run, because that is what
 | `mint(kind, entropy)` | anywhere | the kind of id and random bytes | a replica id, an actor, a fork guard or a gesture id | The alphabets and lengths of D-2 and D-3 stay in Rust, and the id still comes in as an argument (§3.3). A fork guard and a gesture id have D-3's forms, which were the iPhone's: `fg_` and 32 lowercase hex characters, and `g_` and 24 of `[0-9a-z]`, which is 124 bits where engine.md §7.1 asks for 122. |
 | `prepare(heard, instance)` | in the instance's queue, outside every transaction | what was heard from outside the store: an answer's status and body with the request it answers, a live frame, a failure, a timer, what the page saw | the new instance value and `next` | Parsing, checking and hashing an answer MUST NOT hold the writer (engine.md §2.5, which has each engine hash a chunk's rows before the chunk's transaction). |
 | `decide(call, slice)` | in the instance's queue, inside the writer's transaction | one request with its arguments, and the rows loaded for it | `Decided`, `Lacks`, `Refused` or `Corrupt` | One decision is one transaction: it reads and writes the same snapshot (engine.md §2.5). |
-| `read(query, slice)` | inside a read transaction, or the writer's | one query, the instance if it asks after it (`freshness`, `pulledSinceStart`, `status`), and the rows loaded for it | the records, `Lacks` or `Corrupt` | A read has no writes and answers no instance, so it needs neither the writer nor the queue, and cannot write. |
+| `read(query, slice)` | inside a read transaction, or the writer's | one query, the instance if it asks after it (`freshness`, `pulledSinceStart`, `status`), and the rows loaded for it | the records, `Lacks`, `Refused` or `Corrupt` | A read has no writes and answers no instance, so it needs neither the writer nor the queue, and cannot write. One query refuses: `head`, the gate of a write (§3.6). |
 
 Every call is synchronous and holds no lock: a `Replica` has no method that takes `&mut self`.
 
@@ -347,9 +347,15 @@ yes or no. They run in the host, inside the writer's transaction, before the one
   under its cap (INV-8);
   where an anchor puts a record (D-25); a spent id's `born` and `seq`; the product's device rows of a kind;
   the scope's queued commands and the unsent gestures that write a record; whether its first pull is complete,
-  its checkpoint and its freshness. Every answer's head carries the replica's id, the binding, the actor,
-  whether the replica is anonymous and the commit's `now`. All but the visible records of a type are keys and
-  short ranges (§6.1).
+  its checkpoint and its freshness. All but the visible records of a type are keys and short ranges (§6.1): a
+  record read by its name is its row's key and the range of the queue's entries that touch it in its scope, so
+  no scope is loaded for it.
+- **The gate is the head.** Before the function runs the host asks `head` under the binding the write was
+  planned under, at the write's one moment. It answers the replica's id, the binding, the instance's actor and
+  the commit's `now`, or refuses as the write itself would (engine.md §7.1 step 1, §7.12): `not-writable` in a
+  store of no replica that writes, `replica-changed` under a binding that no longer stands. Whether the replica
+  is anonymous is the binding's account. `binding` answers what `activeBinding()` does, which the host
+  publishes.
 - **The act so far is an argument.** A segment reads through every segment before it (engine.md §7.1). The
   host passes the gestures returned so far with each query, and `read` evaluates them over the slice before it
   answers. Nothing tentative is written, so a refused act has nothing to roll back. A read through a segment
@@ -504,7 +510,7 @@ phase are stored (§3.7). The replica stores what one of its decisions reads, or
 everything else is the host's, an account's closure among it (§11).
 
 **A part arrives with the step that first reads it.** `open` stands (step 3c). `engineStart` makes the first
-value, with its actor (step 5); until then a host in Rust starts from `Instance::new()`.
+value, with its actor (step 5); until then a host in Rust starts from `Instance::new(actor)`.
 
 **`live` is `Closed` or `Open(Following)`,** and comes whole with step 7. A socket the server refused at its
 bound, one the network dropped and one nobody asked for are one state, `Closed`, with no reason beside it. No
@@ -1009,8 +1015,13 @@ A store of a greater layout than the door answers is refused by the host that op
 **A query's arguments are its corpus step's** (§3.7). `device` takes none. `view` takes `scope` and `withHeld`,
 as the corpus's `view` step does, and its answer is `{"records": […], "visible": [[t, id], …]}`: every record
 of the scope as a row carries it, with each text plain and nothing of its place in the scope, and the name of
-each record the view shows. A cap's count is the number of those names of its type. `subscriptions` takes
-`instance` and answers the names of the set's scopes, in its order. Of the requests, `subscribe` takes `scope` and
+each record the view shows. A cap's count is the number of those names of its type. With `names`, a list of
+`[t, id]` that says each once, it answers those records alone, in the same form, and loads no other.
+`subscriptions` takes `instance` and answers the names of the set's scopes, in its order. `binding` takes none
+and answers `{"handle": …, "account": …}`, without `account` for a replica nobody is signed in to, or `null`
+in a store of no active replica. `head` takes that answer back as `binding`, the clocks as `moment`
+(`{"wall", "mono", "boot"}`) and `instance`, and answers `{"actor", "binding", "now", "replica"}`; refused, it
+answers `{"code": …, "outcome": "refused"}` as a decision does. Of the requests, `subscribe` takes `scope` and
 `instance`, and answers `"gone"` or nothing.
 
 **The instance is one opaque frame.** It is named by `instance` in a call's `args` and in `decided`. A host keeps
@@ -1020,7 +1031,7 @@ this build answers one is a fault of its frame, `json`, or `shape` with the plac
 instance in silence: a host that lost its instance has a fault to report. A request or a query that reads no
 instance is handed none: `instance` among its `args` is a fault of shape there, like any member the door does
 not read. `engineStart` answers the first instance (step 5), and until then the proof's host of bytes takes the
-frame of `Instance::new()` from the library. `prepare` has no frame yet: it gets one with the first host that
+frame of `Instance::new(actor)` from the library. `prepare` has no frame yet: it gets one with the first host that
 calls it through the door (step 9).
 
 **The door keeps nothing between two calls.** A `Lacks` gives each selection twice: as the key set its host asks
@@ -1066,12 +1077,14 @@ record of each table, the store finds none, and the second writes the device's o
 ```text
 decide ←  frame 0   {"args":{"instance":1,"scope":"tree/b_00000001"},"request":"subscribe","slice":[
                      {"found":[],"selection":2}]}
-          frame 1   {"open":{"held":[],"peers":[]}}             the instance, as the door last answered it
+          frame 1   {"actor":"r_aaaaaaaaaaaa","open":{"held":[],"peers":[]}}
+                    the instance, as the door last answered it
           frame 2   the selection of every replica's meta, as the first round lacked it
 
        →  frame 0   {"instance":2,"next":{"send":[1]},"outcome":"decided","writes":[]}
           frame 1   {"scopes":["tree/b_00000001"],"type":"scopes"}
-          frame 2   {"open":{"held":[{"holders":1,"scope":"tree/b_00000001"}],"peers":[]}}
+          frame 2   {"actor":"r_aaaaaaaaaaaa","open":{"held":[{"holders":1,"scope":"tree/b_00000001"}],
+                     "peers":[]}}
 ```
 
 That is a tree opened in a store of no replica, in its second round: the holder is counted, nothing is written,
@@ -1212,6 +1225,10 @@ engine.md §11.2's properties that are a client's, and the boundary's own:
   Where a body names its record it is `corrupt`; where it does not, the count says so and §6.1 says why;
 - what a decision lacks by name leaves as one selection, however many keys it is, and the one answer to it
   tells of every one of them: 5,000 keys are one selection, and the next evaluation lacks none (§10);
+- a record read by its name is the record its scope's whole view holds: over every device of the corpora and
+  every scope it names, drawn and stored, each record alone, all of them at once, and a name the view holds no
+  record of, through the calls and through the door. Reading it loads its row and the entries that touch it in
+  its scope, and no other (§3.6);
 - the device is read back from the stored bodies after every step, never from an entity in memory, so a part
   of an entry that changed and was not put is a wrong device;
 - after every vector and every step of the fuzz, each question of §6.1 has one answer, found through the keys

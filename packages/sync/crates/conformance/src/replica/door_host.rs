@@ -11,7 +11,7 @@ use crate::errors::HostError;
 use crate::replica::byte_store::{
     ByteMet, ByteRecord, ByteSelection, ByteSet, ByteStore, ByteWrite,
 };
-use crate::replica::client_steps::{StepCall, StepHost, StepHosts};
+use crate::replica::client_steps::{StepCall, StepHost, StepHosts, starting_actor};
 use crate::replica::rounds::Rounds;
 
 // One call as a host of the door holds it through a transaction: what it asks, and the slice its rounds loaded, each part a frame.
@@ -245,7 +245,7 @@ impl<'d> DoorHost<'d> {
         Self {
             door,
             store: ByteStore::new(),
-            instance: Instance::new().canonical().into_string().into_bytes(),
+            instance: Instance::new(starting_actor()).canonical().into_string().into_bytes(),
             most_rounds: BTreeMap::new(),
         }
     }

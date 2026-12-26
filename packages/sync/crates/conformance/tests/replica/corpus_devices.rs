@@ -252,6 +252,29 @@ impl CorpusDevice {
         replicas.collect()
     }
 
+    // Every scope a replica of the device pulled, confirmed a row of, or queued a write or a projection for, by its name.
+    pub fn named_scopes(&self) -> Vec<ScopeRef> {
+        let mut scopes: BTreeSet<&str> = BTreeSet::new();
+        for (_, replica) in self.replicas() {
+            for by_scope in ["cursors", "confirmed"] {
+                let held = replica.get(by_scope).and_then(Json::as_object);
+                let held = held.into_iter().flat_map(|held| held.members());
+                scopes.extend(held.map(|(scope, _)| &**scope));
+            }
+
+            let queued = replica.get("outbox").and_then(Json::as_array).unwrap_or_default();
+            for entry in queued {
+                let projections = entry.get("predictions").and_then(Json::as_array);
+                let writers = [entry].into_iter().chain(projections.unwrap_or_default());
+                let named = writers.filter_map(|writer| writer.get("scope"));
+                scopes.extend(named.filter_map(Json::as_str));
+            }
+        }
+
+        // A name that is no scope is one no view is asked of.
+        scopes.into_iter().filter_map(|scope| ScopeRef::new(scope).ok()).collect()
+    }
+
     // A host whose store holds the device, seeded as a vector's input is: through `decide`.
     pub fn seeded<'r>(&self, replica: &'r Replica) -> MemoryHost<'r> {
         let device = Device::decode(&self.device, replica.registry()).unwrap();

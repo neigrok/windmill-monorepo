@@ -10,6 +10,8 @@ use crate::errors::BodyError;
 use crate::store::body::{Body, Members};
 use crate::store::entity::{Bodies, Entity, Stored, StoredRecord};
 use crate::store::key::{Handle, Key, KeyPart, Table};
+use crate::store::selection::{KeySet, Selection};
+use crate::store::slice::SliceReader;
 
 // A replica's place in the lineage of its device.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -104,6 +106,42 @@ impl ReplicaState {
                 None => &[],
             },
         }
+    }
+}
+
+// The law's binding of a replica: its handle, and the account it is bound to, none while nobody is signed in. Two that are equal are one replica under one account, so a write planned under one lands only while it is the active replica's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Binding {
+    handle: Handle,
+    account: Option<AccountId>,
+}
+
+impl Binding {
+    pub fn new(handle: Handle, account: Option<AccountId>) -> Self {
+        Self { handle, account }
+    }
+
+    // The form it crosses in, which a host hands back as it was answered: the handle, and the account where it has one.
+    pub fn to_json(&self) -> Json {
+        let binding = ObjectBuilder::new().str("handle", self.handle.as_str());
+        match &self.account {
+            Some(account) => binding.str("account", account.as_str()).object(),
+            None => binding.object(),
+        }
+    }
+
+    // The binding its form holds. A form with a member more, or with an account that is no account, is no binding, and never one without an account.
+    pub fn decode(binding: &Json) -> Option<Self> {
+        let members =
+            binding.as_object().filter(|members| members.holds_only(&["account", "handle"]))?;
+
+        let handle = ReplicaId::new(members.get("handle")?.as_str()?).ok()?;
+        let account = match members.get("account") {
+            Some(account) => Some(AccountId::new(account.as_str()?).ok()?),
+            None => None,
+        };
+
+        Some(Self::new(Handle::new(&handle), account))
     }
 }
 
@@ -216,6 +254,20 @@ impl ReplicaMeta {
         })
     }
 
+    // Every replica's record as a slice holds them; none where it lacks them. What every decision and reading of the active replica begins with.
+    pub fn every(
+        reader: &mut SliceReader<'_>,
+        registry: &Registry,
+    ) -> Result<Option<Vec<Self>>, BodyError> {
+        let every_replica = Selection::new(KeySet::table(Table::ReplicaMeta));
+        let Some(metas) = reader.select(&every_replica) else {
+            return Ok(None);
+        };
+
+        let metas = metas.iter().map(|meta| Self::read(meta, &[], registry));
+        metas.collect::<Result<Vec<Self>, BodyError>>().map(Some)
+    }
+
     // The active replica among a store's, as the law names it: the bound one while an account is signed in, and otherwise the anon one.
     pub fn active<'m>(metas: &[&'m Self]) -> Option<&'m Self> {
         let in_state = |state: ReplicaState| metas.iter().copied().find(|meta| meta.state == state);
@@ -232,6 +284,10 @@ impl ReplicaMeta {
 
     pub fn state(&self) -> ReplicaState {
         self.state
+    }
+
+    pub fn binding(&self) -> Binding {
+        Binding::new(self.handle.clone(), self.account.clone())
     }
 
     pub fn server_offset(&self) -> &ServerOffset {

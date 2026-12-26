@@ -228,6 +228,9 @@ impl Door {
                 let rows = outcome.rows(lacks.rows());
                 ObjectBuilder::new().str("outcome", "lacks").json("rows", rows)
             }
+            Reading::Refused(refusal) => {
+                ObjectBuilder::new().str("outcome", "refused").str("code", refusal.code())
+            }
             Reading::Corrupt(error) => {
                 ObjectBuilder::new().str("outcome", "corrupt").str("table", error.table().name())
             }
@@ -776,7 +779,7 @@ mod tests {
     fn a_tree_is_opened_with_the_instance_as_a_frame_each_way_and_the_post_as_another_held_to_the_byte()
      {
         let door = probe_door();
-        let started = br#"{"open":{"held":[],"peers":[]}}"#;
+        let started = br#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[],"peers":[]}}"#;
 
         let first = br#"{"args":{"instance":1,"scope":"tree/b_00000001"},"request":"subscribe","slice":[]}"#;
         let lacks = door.decide(&Frames::new(&[first.to_vec(), started.to_vec()]));
@@ -804,7 +807,7 @@ mod tests {
             Frames::new(&[
                 br#"{"instance":2,"next":{"send":[1]},"outcome":"decided","writes":[]}"#.to_vec(),
                 br#"{"scopes":["tree/b_00000001"],"type":"scopes"}"#.to_vec(),
-                br#"{"open":{"held":[{"holders":1,"scope":"tree/b_00000001"}],"peers":[]}}"#
+                br#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[{"holders":1,"scope":"tree/b_00000001"}],"peers":[]}}"#
                     .to_vec(),
             ])
         );
@@ -814,7 +817,7 @@ mod tests {
     fn a_scope_nobody_opens_and_a_frame_that_holds_no_instance_are_faults_of_the_call_and_nothing_is_decided()
      {
         let door = probe_door();
-        let started = br#"{"open":{"held":[],"peers":[]}}"#;
+        let started = br#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[],"peers":[]}}"#;
         let subscribe = |args: &str, named: &[&[u8]]| {
             let call = format!(r#"{{"args":{args},"request":"subscribe","slice":[]}}"#);
             let named = named.iter().map(|frame| frame.to_vec());
@@ -855,7 +858,13 @@ mod tests {
             subscribe(r#"{"instance":1,"scope":"tree/b_00000001"}"#, &[b""]),
             r#"{"fault":"json","frame":1,"outcome":"unreadable"}"#
         );
-        for no_instance in [&b"{}"[..], b"null", br#"{"open":{"held":[]}}"#] {
+        let no_instances: [&[u8]; 4] = [
+            b"{}",
+            b"null",
+            br#"{"open":{"held":[],"peers":[]}}"#,
+            br#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[]}}"#,
+        ];
+        for no_instance in no_instances {
             assert_eq!(
                 subscribe(
                     r#"{"instance":1,"scope":"tree/b_00000001"}"#,
@@ -893,6 +902,111 @@ mod tests {
         assert_eq!(
             asked("subscriptions", "{}"),
             r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"args.instance"}"#
+        );
+    }
+
+    // No vector asks for a head. Its arguments and its two ends in a store of no replica are held here, and a head answered over a device with the proof's host of bytes.
+    #[test]
+    fn a_head_is_asked_under_a_binding_at_one_moment_and_in_a_store_of_no_replica_no_write_passes_the_gate()
+     {
+        let door = probe_door();
+        let started = br#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[],"peers":[]}}"#;
+        let asked = |query: &str, args: &str| {
+            let query = format!(r#"{{"args":{args},"query":"{query}","slice":[]}}"#);
+            said(&door.read(&Frames::new(&[query.into_bytes(), started.to_vec()])))
+        };
+
+        // A binding is read from the store alone, and a head stamps with the instance's actor.
+        let planned = r#""binding":{"handle":"rp_00000000000000000000000000000001"}"#;
+        let moment = r#""moment":{"boot":"first boot","mono":1000,"wall":5000}"#;
+        assert_eq!(
+            asked("binding", r#"{"instance":1}"#),
+            r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"args"}"#
+        );
+        assert_eq!(
+            asked("head", &format!("{{{planned},{moment}}}")),
+            r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"args.instance"}"#
+        );
+
+        // Its arguments are the binding as it was answered and the clocks read once, each whole and nothing besides.
+        let head = |args: &str| asked("head", &format!(r#"{{"instance":1,{args}}}"#));
+        assert_eq!(
+            head(&format!(r#"{planned},{moment},"now":5000"#)),
+            r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"args"}"#
+        );
+        assert_eq!(
+            head(moment),
+            r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"args.binding"}"#
+        );
+        assert_eq!(
+            head(planned),
+            r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"args.moment"}"#
+        );
+        let no_bindings = [
+            r#""binding":null"#,
+            r#""binding":{"account":"John Doe"}"#,
+            r#""binding":{"handle":"John Doe's replica"}"#,
+            r#""binding":{"account":7,"handle":"rp_00000000000000000000000000000001"}"#,
+            r#""binding":{"handle":"rp_00000000000000000000000000000001","state":"bound"}"#,
+        ];
+        for no_binding in no_bindings {
+            assert_eq!(
+                head(&format!("{no_binding},{moment}")),
+                r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"args.binding"}"#
+            );
+        }
+        let no_moments = [
+            r#""moment":5000"#,
+            r#""moment":{"boot":"first boot","mono":1000}"#,
+            r#""moment":{"boot":"first boot","mono":1000,"wall":-1}"#,
+            r#""moment":{"boot":"first boot","mono":1000,"now":5000,"wall":5000}"#,
+        ];
+        for no_moment in no_moments {
+            assert_eq!(
+                head(&format!("{planned},{no_moment}")),
+                r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"args.moment"}"#
+            );
+        }
+
+        // Read whole, a head first asks every replica's meta, as each query of the active replica does.
+        let whole = format!(r#"{{"instance":1,{planned},{moment}}}"#);
+        let first = format!(r#"{{"args":{whole},"query":"head","slice":[]}}"#);
+        let lacks = door.read(&Frames::new(&[first.into_bytes(), started.to_vec()]));
+
+        let every_replica = br#"{"by":"keyRange","table":"ReplicaMeta","within":[]}"#;
+        assert_eq!(
+            lacks,
+            Frames::new(&[
+                br#"{"outcome":"lacks","rows":[{"by":"keyRange","direction":"ascending","lower":2,"selection":1,"table":"ReplicaMeta","upper":3}]}"#.to_vec(),
+                every_replica.to_vec(),
+                vec![0x02],
+                vec![0x02, 0xFF],
+            ])
+        );
+
+        // In a store of no replica no write passes the gate, whatever it was planned under, and no binding stands.
+        let again =
+            format!(r#"{{"args":{whole},"query":"head","slice":[{{"found":[],"selection":2}}]}}"#);
+        let refused = door.read(&Frames::new(&[
+            again.into_bytes(),
+            started.to_vec(),
+            every_replica.to_vec(),
+        ]));
+        assert_eq!(
+            refused,
+            Frames::new(&[br#"{"code":"not-writable","outcome":"refused"}"#.to_vec()])
+        );
+
+        let no_binding = door.read(&Frames::new(&[
+            br#"{"args":{},"query":"binding","slice":[{"found":[],"selection":1}]}"#.to_vec(),
+            every_replica.to_vec(),
+        ]));
+        assert_eq!(
+            no_binding,
+            Frames::new(&[
+                br#"{"answer":1,"outcome":"answered"}"#.to_vec(),
+                b"null".to_vec()
+            ])
         );
     }
 
@@ -1019,6 +1133,29 @@ mod tests {
             asked(r#"{"args":{},"query":"notices","slice":[]}"#),
             r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"query"}"#
         );
+        assert_eq!(
+            asked(r#"{"args":{"scope":"self/probe"},"query":"binding","slice":[]}"#),
+            r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"args"}"#
+        );
+
+        // The names a view is asked by are each a type and an id, and each is said once: none is read as another, and none is dropped.
+        let no_names = [
+            r#""card""#,
+            r#"[["card"]]"#,
+            r#"[["card","cardAAAA0001","self/probe"]]"#,
+            r#"[[7,"cardAAAA0001"]]"#,
+            r#"[["card",{"id":"cardAAAA0001"}]]"#,
+            r#"[["card","cardAAAA0001"],["card","cardAAAA0002"],["card","cardAAAA0001"]]"#,
+        ];
+        for no_name in no_names {
+            let by_name = format!(
+                r#"{{"args":{{"names":{no_name},"scope":"self/probe","withHeld":true}},"query":"view","slice":[]}}"#
+            );
+            assert_eq!(
+                asked(&by_name),
+                r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"args.names"}"#
+            );
+        }
 
         // The frames frame 0 names: each is there, and named once.
         assert_eq!(

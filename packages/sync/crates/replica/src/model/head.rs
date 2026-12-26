@@ -1,0 +1,161 @@
+use sync_core::id::ReplicaId;
+use sync_core::jcs::Canonical;
+use sync_core::json::ObjectBuilder;
+use sync_core::number::Number;
+use sync_core::stamp::Actor;
+
+use crate::clock::ClockReading;
+use crate::errors::Refusal;
+use crate::model::replica_meta::{Binding, ReplicaMeta};
+
+// The head of a write: the active replica that writes, under the binding the write was planned under, with the actor that stamps it and its one moment. It is made here and nowhere else, so a product's function and the commit that follows it pass the same gate.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Head {
+    replica: ReplicaId,
+    binding: Binding,
+    actor: Actor,
+    now: u64,
+}
+
+impl Head {
+    // The gate of the law's commit. A store that holds no replica that writes is not writable, whatever was planned; a write planned under another binding than the active replica's lands nothing.
+    pub fn new(
+        metas: &[&ReplicaMeta],
+        planned: &Binding,
+        actor: Actor,
+        moment: &ClockReading,
+    ) -> Result<Self, Refusal> {
+        let Some(active) = ReplicaMeta::active(metas) else {
+            return Err(Refusal::NotWritable);
+        };
+        let binding = active.binding();
+        if binding != *planned {
+            return Err(Refusal::ReplicaChanged);
+        }
+
+        // The law's physical now: the device's wall clock moved by what the replica knows of the server's. It is held to the times the wire carries: no earlier than zero, and no later than the last safe count. The moment's other two clocks tell a jump of the wall clock, which is the stamp's to read and not the gate's.
+        let offset = active.server_offset().server_offset_ms();
+        let now = moment.wall().saturating_add_signed(offset).min(Number::MAX_SAFE_COUNT);
+
+        Ok(Self {
+            replica: *active.replica(),
+            binding,
+            actor,
+            now,
+        })
+    }
+
+    // The id of the replica the write goes to.
+    pub fn replica(&self) -> &ReplicaId {
+        &self.replica
+    }
+
+    pub fn actor(&self) -> &Actor {
+        &self.actor
+    }
+
+    pub fn now(&self) -> u64 {
+        self.now
+    }
+
+    // The form a host reads it in, to hand a product's function what the law lends it.
+    pub fn canonical(&self) -> Canonical {
+        let head = ObjectBuilder::new()
+            .str("actor", self.actor.as_str())
+            .json("binding", self.binding.to_json())
+            .count("now", self.now)
+            .str("replica", self.replica.as_str());
+        Canonical::new(&head.object())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sync_core::json::Json;
+
+    use super::*;
+    use crate::store::key::Handle;
+
+    // A replica's meta under the handle of the id it was created with: the id it has now, its state with its account, and the offset it knows of the server's clock.
+    fn meta(created_as: &str, replica: &str, state_and_account: &str, offset: i64) -> ReplicaMeta {
+        let handle = Handle::new(&ReplicaId::new(created_as).unwrap());
+        let meta = format!(
+            r#"{{"replica":"{replica}",{state_and_account},"nextN":1,
+                "hlc":{{"ms":0,"counter":0}},"hlcHigh":"0:0:","admittedHigh":"0:0:","serverOffsetMs":{offset},
+                "offsetSamples":[],"serverEpoch":"ep-1","ackThrough":0,"authPaused":false}}"#
+        );
+        ReplicaMeta::new(handle, &Json::parse(meta.as_bytes()).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_write_passes_the_gate_under_the_binding_it_was_planned_under_and_under_no_other() {
+        let actor = Actor::new("r_aaaaaaaaaaaa").unwrap();
+        let moment = ClockReading::new(5000, 100, "first boot");
+        // John's replica was re-identified since it was created, and Jane's lies dormant beside it.
+        let john = meta(
+            "rp_00000000000000000000000000000001",
+            "rp_00000000000000000000000000000003",
+            r#""state":"bound","account":"John""#,
+            -2000,
+        );
+        let jane = meta(
+            "rp_00000000000000000000000000000002",
+            "rp_00000000000000000000000000000002",
+            r#""state":"dormant","account":"Jane""#,
+            0,
+        );
+        let metas = [&jane, &john];
+
+        let head = Head::new(&metas, &john.binding(), actor, &moment).unwrap();
+
+        assert_eq!(
+            head.canonical().as_str(),
+            concat!(
+                r#"{"actor":"r_aaaaaaaaaaaa","binding":{"account":"John","handle":"rp_00000000000000000000000000000001"},"#,
+                r#""now":3000,"replica":"rp_00000000000000000000000000000003"}"#
+            )
+        );
+
+        // Planned before a sign-in bound the replica in place, under the account of another, or under the dormant replica: each is another binding than the active replica's.
+        let planned =
+            |binding: &str| Binding::decode(&Json::parse(binding.as_bytes()).unwrap()).unwrap();
+        let before_sign_in = planned(r#"{"handle":"rp_00000000000000000000000000000001"}"#);
+        let as_jane =
+            planned(r#"{"account":"Jane","handle":"rp_00000000000000000000000000000001"}"#);
+        for other in [before_sign_in, as_jane, jane.binding()] {
+            let turned_away = Head::new(&metas, &other, actor, &moment);
+            assert_eq!(turned_away, Err(Refusal::ReplicaChanged));
+        }
+
+        // A binding crosses as its handle, with its account where it has one, and is read back as itself.
+        let nobodys = planned(r#"{"handle":"rp_00000000000000000000000000000002"}"#);
+        assert_eq!(Binding::decode(&nobodys.to_json()), Some(nobodys));
+        assert_eq!(
+            Binding::decode(&jane.binding().to_json()),
+            Some(jane.binding())
+        );
+
+        // A store of no replica that writes is not writable, whatever was planned: a dormant one alone, or none.
+        let dormant_alone = Head::new(&[&jane], &jane.binding(), actor, &moment);
+        assert_eq!(dormant_alone, Err(Refusal::NotWritable));
+        let no_replica = Head::new(&[], &john.binding(), actor, &moment);
+        assert_eq!(no_replica, Err(Refusal::NotWritable));
+    }
+
+    #[test]
+    fn now_is_the_wall_clock_moved_by_the_servers_offset_and_stays_a_time_the_wire_carries() {
+        let actor = Actor::new("r_aaaaaaaaaaaa").unwrap();
+        let replica = "rp_00000000000000000000000000000001";
+        let now = |wall: u64, offset: i64| {
+            let anon = meta(replica, replica, r#""state":"anon""#, offset);
+            let moment = ClockReading::new(wall, 100, "first boot");
+            Head::new(&[&anon], &anon.binding(), actor, &moment).unwrap().now()
+        };
+
+        assert_eq!(now(5000, 250), 5250);
+        assert_eq!(now(5000, -250), 4750);
+        // An offset that would carry the clock before its zero, or past the last safe count, leaves it at that end.
+        assert_eq!(now(1000, -2000), 0);
+        assert_eq!(now(9_007_199_254_740_000, 5000), 9_007_199_254_740_991);
+    }
+}

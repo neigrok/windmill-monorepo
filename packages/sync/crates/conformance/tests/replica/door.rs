@@ -194,6 +194,57 @@ fn a_second_seed_through_the_door_is_refused_by_its_code_and_leaves_the_store_as
     assert_eq!(seeded.len(), 5);
 }
 
+// The design's page on the door gives these: what a host publishes, what it plans a write under, and what turns the write away once the replica changed hands.
+#[test]
+fn a_binding_is_answered_and_a_head_under_it_and_under_another_the_write_is_refused_each_held_to_the_byte()
+ {
+    let door = probe_door();
+    let mut host = DoorHost::new(&door);
+    host.request(&StepCall::seed_device(&probe_device())).unwrap();
+    let answered = |call: DoorCall| {
+        let read = crossed(&door, Through::Read, host.store(), call);
+        let (_, answered) = read.last().unwrap();
+        let frames = answered.frames().unwrap();
+        let frames = frames.iter().map(|frame| String::from_utf8(frame.to_vec()).unwrap());
+        frames.collect::<Vec<String>>()
+    };
+
+    let binding = answered(DoorCall::query("binding", ObjectBuilder::new().object()));
+    assert_eq!(
+        binding,
+        [
+            r#"{"answer":1,"outcome":"answered"}"#,
+            r#"{"account":"John Doe","handle":"rp_00000000000000000000000000000001"}"#
+        ]
+    );
+
+    // The device's clock stands at 5000 and the server's is 100 ahead of it. The actor is the instance's, which is not the one that queued the entry.
+    let head = |planned: &str| {
+        let args = format!(
+            r#"{{"binding":{planned},"moment":{{"boot":"first boot","mono":1000,"wall":5000}}}}"#
+        );
+        let another_tab = br#"{"actor":"r_bbbbbbbbbbbb","open":{"held":[],"peers":[]}}"#;
+        let head = DoorCall::query("head", Json::parse(args.as_bytes()).unwrap());
+        answered(head.with_instance(another_tab))
+    };
+    assert_eq!(
+        head(&binding[1]),
+        [
+            r#"{"answer":1,"outcome":"answered"}"#,
+            concat!(
+                r#"{"actor":"r_bbbbbbbbbbbb","binding":{"account":"John Doe","handle":"rp_00000000000000000000000000000001"},"#,
+                r#""now":5100,"replica":"rp_00000000000000000000000000000001"}"#
+            )
+        ]
+    );
+
+    // Planned while the replica was nobody's: John Doe signed in since.
+    assert_eq!(
+        head(r#"{"handle":"rp_00000000000000000000000000000001"}"#),
+        [r#"{"code":"replica-changed","outcome":"refused"}"#]
+    );
+}
+
 #[test]
 fn answers_handed_back_in_another_order_read_the_same_and_an_answer_left_out_is_asked_for_again() {
     let door = probe_door();

@@ -1,6 +1,7 @@
 use sync_core::id::ScopeRef;
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, ObjectBuilder};
+use sync_core::stamp::Actor;
 use sync_replica::decisions::seed_device::SeedDevice;
 use sync_replica::decisions::subscribe::Subscribe;
 use sync_replica::instance::open::OpenScope;
@@ -55,6 +56,24 @@ impl StepCall {
         }
     }
 
+    // The same query for the records named alone, each `[type, id]` as a view's `visible` names one. No step of the corpus asks it: it is what a decision reads of a scope, held by the proof.
+    pub fn named_records(scope: &ScopeRef, kind: ViewKind, names: &[Json]) -> Self {
+        let with_held = match kind {
+            ViewKind::Drawn => true,
+            ViewKind::Stored => false,
+        };
+        let args = ObjectBuilder::new()
+            .str("scope", &scope.to_string())
+            .bool("withHeld", with_held)
+            .json("names", Json::Array(names.into()));
+
+        Self {
+            name: ViewQuery::NAME,
+            args: args.object(),
+            takes_instance: false,
+        }
+    }
+
     // The request by which a product opens a scope in the host's one tab: one more holder of it. It answers as the corpus's step does, `gone` of a scope known gone and otherwise nothing.
     pub fn subscribe(scope: &OpenScope) -> Self {
         Self {
@@ -83,6 +102,14 @@ impl StepCall {
 
     pub fn takes_instance(&self) -> bool {
         self.takes_instance
+    }
+}
+
+// The actor a vector's engine instance starts with where the vector names none, as the corpus's README has it.
+pub fn starting_actor() -> Actor {
+    match Actor::new("r_aaaaaaaaaaaa") {
+        Ok(actor) => actor,
+        Err(_) => unreachable!("the corpus's starting actor is an actor"),
     }
 }
 

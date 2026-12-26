@@ -93,6 +93,12 @@ impl KeySet {
         Self::search_range(Table::OutboxEntry, touching)
     }
 
+    // The entries whose writing names or refers to a record in the one scope it lives in: what a read of that record by its name asks of the queue.
+    pub fn touching_in(handle: &Handle, type_name: &str, id: &RecordId, scope: &ScopeRef) -> Self {
+        let touched = SearchKey::touched(handle, type_name, id, scope);
+        Self::search_range(Table::OutboxEntry, touched)
+    }
+
     // The entries that write a scope: by their intent, or by a prediction of their command.
     pub fn touching_scope(handle: &Handle, scope: &ScopeRef) -> Self {
         Self::search_range(Table::OutboxEntry, SearchKey::written(handle, scope))

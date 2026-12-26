@@ -70,21 +70,27 @@ impl Replica {
     pub fn read(&self, query: &Query, loaded: &Slice) -> Reading {
         let mut reader = SliceReader::new(loaded);
 
-        // What the slice answers so far: nothing where the evaluation lacked a body, and the error of a body that does not decode.
-        let answered = match query {
+        let ended = match query {
             Query::Device(device) => device.answer(&self.registry, &mut reader),
             Query::View(view) => view.answer(&self.registry, &mut reader),
             Query::Subscriptions(subscriptions) => {
                 subscriptions.answer(&self.registry, &mut reader)
             }
+            Query::Binding(binding) => binding.answer(&self.registry, &mut reader),
+            Query::Head(head) => head.answer(&self.registry, &mut reader),
         };
 
-        // A reading that lacked anything is run again over what it named, as a decision is: nothing is answered over a body it did not load.
+        // A reading ends as a decision does: nothing is answered, and nothing refused, over a body it did not load.
         let rows = reader.into_lacks();
-        match answered {
-            Err(error) => Reading::Corrupt(error),
-            Ok(Some(answer)) if rows.is_empty() => Reading::Answered(answer),
-            Ok(Some(_) | None) => Reading::Lacks(Lacks::new(rows)),
+        match ended {
+            Err(Stopped::Corrupt(error)) => Reading::Corrupt(error),
+            Ok(_) | Err(Stopped::Refused(_) | Stopped::Lacking) if !rows.is_empty() => {
+                Reading::Lacks(Lacks::new(rows))
+            }
+            Ok(answer) => Reading::Answered(answer),
+            Err(Stopped::Refused(refusal)) => Reading::Refused(refusal),
+            // Stopped as lacking with no lack kept: a `Lacks` that names nothing, which a host reports as this library's bug.
+            Err(Stopped::Lacking) => Reading::Lacks(Lacks::new(rows)),
         }
     }
 }

@@ -6,7 +6,9 @@ use crate::decisions::subscribe::Subscribe;
 use crate::errors::FrameFault;
 use crate::heard::peer::PeerPost;
 use crate::instance::value::Instance;
+use crate::queries::binding::BindingQuery;
 use crate::queries::device::DeviceQuery;
+use crate::queries::head::HeadQuery;
 use crate::queries::subscriptions::SubscriptionsQuery;
 use crate::queries::view::ViewQuery;
 
@@ -78,6 +80,8 @@ pub enum Query {
     Device(DeviceQuery),
     View(ViewQuery),
     Subscriptions(SubscriptionsQuery),
+    Binding(BindingQuery),
+    Head(HeadQuery),
 }
 
 impl Query {
@@ -86,6 +90,8 @@ impl Query {
             Self::Device(_) => DeviceQuery::NAME,
             Self::View(_) => ViewQuery::NAME,
             Self::Subscriptions(_) => SubscriptionsQuery::NAME,
+            Self::Binding(_) => BindingQuery::NAME,
+            Self::Head(_) => HeadQuery::NAME,
         }
     }
 
@@ -104,11 +110,18 @@ impl Query {
                 let subscriptions = SubscriptionsQuery::decode(args, instance)?;
                 Ok(Self::Subscriptions(subscriptions))
             }
-            (DeviceQuery::NAME | ViewQuery::NAME, Some(_)) => Err(FrameFault::shape(
-                "args",
-                "the arguments of a query that reads no instance",
-            )),
-            (SubscriptionsQuery::NAME, None) => Err(FrameFault::shape(
+            (BindingQuery::NAME, None) => {
+                let binding = BindingQuery::decode(args)?;
+                Ok(Self::Binding(binding))
+            }
+            (HeadQuery::NAME, Some(instance)) => {
+                let head = HeadQuery::decode(args, instance)?;
+                Ok(Self::Head(head))
+            }
+            (DeviceQuery::NAME | ViewQuery::NAME | BindingQuery::NAME, Some(_)) => Err(
+                FrameFault::shape("args", "the arguments of a query that reads no instance"),
+            ),
+            (SubscriptionsQuery::NAME | HeadQuery::NAME, None) => Err(FrameFault::shape(
                 "args.instance",
                 "the instance its host holds",
             )),

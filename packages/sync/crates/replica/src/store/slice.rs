@@ -239,6 +239,11 @@ impl<'s> SliceReader<'s> {
 
     // The bodies of a selection in its order; none where no answer reached as far as it asks, and the lack is kept. Under a range of search keys a record stands once for each search key it was met at.
     pub fn select(&mut self, selection: &Selection) -> Option<&'s [Body]> {
+        // A list of no key names no record: it is answered here, and no store is asked for nothing.
+        if matches!(selection.key_set(), KeySet::Keys(keys) if keys.is_empty()) {
+            return Some(&[]);
+        }
+
         let slice = self.slice;
         let asked = slice.asked.get(selection.key_set()).into_iter().flatten();
         let mut answers = asked.filter_map(|answer| slice.answered.get(*answer));
@@ -663,6 +668,16 @@ mod tests {
 
         assert_eq!(reader.select(&asked), Some(&[][..]));
         assert_eq!(reader.select(&never_asked), None);
+    }
+
+    #[test]
+    fn a_list_of_no_key_is_answered_nothing_and_is_never_lacked() {
+        let no_key = Selection::new(KeySet::keys(BTreeSet::new()));
+        let nothing_loaded = Slice::default();
+        let mut reader = SliceReader::new(&nothing_loaded);
+
+        assert_eq!(reader.select(&no_key), Some(&[][..]));
+        assert_eq!(reader.into_lacks(), []);
     }
 
     #[test]
