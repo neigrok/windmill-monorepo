@@ -1664,6 +1664,7 @@ dependencies = [
 name = "sync_replica_sqlite"
 version = "0.0.0"
 dependencies = [
+ "getrandom 0.4.4",
  "rusqlite",
  "sync_conformance",
  "sync_core",

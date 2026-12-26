@@ -6,10 +6,11 @@ publish.workspace = true
 
 [dependencies]
 sync_replica = { path = "../replica" }
+getrandom = "0.4.4"
 rusqlite = { version = "0.44.0", default-features = false, features = ["bundled", "cache"] }
 
 [dev-dependencies]
-rusqlite = { version = "0.44.0", default-features = false, features = ["hooks"] }
+rusqlite = { version = "0.44.0", default-features = false, features = ["hooks", "trace"] }
 sync_conformance = { path = "../conformance" }
 sync_core = { path = "../core" }
 

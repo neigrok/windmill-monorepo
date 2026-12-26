@@ -8,6 +8,7 @@ use crate::decisions::subscribe::Subscribe;
 use crate::errors::FrameFault;
 use crate::given::Given;
 use crate::heard::peer::PeerPost;
+use crate::identity::Minted;
 use crate::queries::binding::BindingQuery;
 use crate::queries::device::DeviceQuery;
 use crate::queries::head::HeadQuery;
@@ -69,6 +70,26 @@ impl Call {
 
     pub fn request(&self) -> &Request {
         &self.request
+    }
+
+    // The same call with an id its host minted for it since, which its `Lacks` named. One its request takes none of is spent, and the next evaluation lacks it as the last did.
+    pub fn with_minted(self, minted: Minted) -> Self {
+        let request = match self.request {
+            Request::Commit(commit) => Request::Commit(Box::new(commit.with_minted(minted))),
+            request
+            @ (Request::SeedDevice(_) | Request::Subscribe(_) | Request::EngineStart(_)) => request,
+        };
+        Self::new(request)
+    }
+
+    // The same call with random bytes its host drew for it since, beside those it had. A request that reads none leaves them.
+    pub fn with_draws(self, drawn: &[u8]) -> Self {
+        let request = match self.request {
+            Request::Commit(commit) => Request::Commit(Box::new(commit.with_draws(drawn))),
+            request
+            @ (Request::SeedDevice(_) | Request::Subscribe(_) | Request::EngineStart(_)) => request,
+        };
+        Self::new(request)
     }
 }
 

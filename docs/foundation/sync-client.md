@@ -331,8 +331,9 @@ decide(call) {
 - **Bounded by progress.** Every `Lacks` MUST name a selection or a question that the call and the slice
   do not already hold. One that does not is the replica's bug: the host aborts the transaction and
   reports it. A host holds each `Lacks` against what its transaction was asked for before, so a round of its
-  own that loaded nothing ends the same way, at the `Lacks` that comes again. For hosts in Rust `sync_replica`
-  holds that rule once, as `Rounds`. The store and an answer are
+  own that loaded nothing ends the same way, at the `Lacks` that comes again. The ids a decision lacks it names
+  all at once, when every row is in, so one that names ids again was handed them and did not take them, and ends
+  the same way too. For hosts in Rust `sync_replica` holds that rule once, as `Rounds`. The store and an answer are
   finite, so the loop ends. A decision that passes
   `ROUNDS_ALARM` (64) rounds is reported once, with its request's kind and its count, and goes on: a
   fixed limit would refuse the same lawful decision every time it was tried.
@@ -660,6 +661,7 @@ packages/sync/crates/replica_wasm/src/
 packages/sync/crates/replica_sqlite/
   sqlite.toml the flags SQLite is compiled with, which each workspace that builds the crate includes
   src/        file.rs  connections.rs  turn.rs  port.rs  errors.rs: the store and its one transaction (§5.4)
+              engine.rs  asked.rs  entropy.rs: the engine over them, what it is asked and its random bytes
   tests/      the proof's host over a file, and the corpus through it (§9)
 ```
 
@@ -751,8 +753,29 @@ above the products, and is not this document's.
   one outlasts the wait. This says what the files hold and not what the hardware does: a phone's flash writes a
   page anew in another place and keeps the old one, below the file system, until it clears it. There only the
   encryption of the phone's storage stands before it.
+- **One engine for one store,** `Engine`, called from any thread. It holds what §4 gives a host: the one instance,
+  and the queue every call that may write passes, which here is a lock around the connection that writes. The lock
+  says that no two turns overlap; in which order they come is their callers' to say. The instance a decision
+  answers is adopted while the lock is held and once the transaction has committed, so a turn that ends any other
+  way leaves the store and the instance as they were. A reading takes the instance as the last turn left it and a
+  connection no other reading uses, and waits for no turn, however long one is.
+- **What it is asked lacks only what the engine gives.** `AskedRequest` and `AskedQuery` name the requests and the
+  queries a product makes, each with its `moment` where it reads one, and hold no instance: the engine gives the
+  one it holds, so nobody can hand it another. The ids a decision lacks are minted in its own turn, and the same
+  call is evaluated again over the rows it has (`Call::with_minted`). The random bytes come from the `Entropy` the
+  engine was opened with, the system's but in a test. A source that has none ends the turn, with nothing written.
+- **A panic is not caught here.** It unwinds to the one entry of the process, which reports it (§8). As it passes,
+  the transaction is rolled back and the connection it ran on is closed, and the next turn opens the store again and
+  goes on from the instance the engine held. Two turns that panic one after the other stop the engine. One that
+  ends in any other way between them parts them, and a reading does not: it runs beside the turns. A reading that
+  panics closes its own connection alone and is not counted, since it held nothing that could be left half done.
+- **A stopped engine answers every call with why,** readings among them, until the process opens the store with
+  another. Two things stop one: the second panic, and a store that is `Corrupt` (§8), whether a turn met it or a
+  reading. The call that met it is told what it met, and each later one that the engine has stopped, so a host
+  reports it once. A file that failed otherwise, one that is full or busy or could not be opened, stops nothing:
+  the call was not written, and the next tries again.
 - **The crate reads no clock.** Each reading of a `moment` is handed in by what stands above the products, and so
-  is a word like the one above. It decides nothing, names no product, and lets out no type of the database.
+  is a word like `empty_log`. It decides nothing, names no product, and lets out no type of the database.
 
 The iPhone keeps its Swift engine. Its store already runs load, plan, batch over planners that are pure and
 take the instance as a value (`apps/ios/Sync/Sources/SyncStore`), so this host would serve it too. Whether it
@@ -1326,7 +1349,7 @@ No panic takes a page down, and nothing a person wrote leaves through a failure.
 | A confirmed row, a staged row or a spent id does not decode | The server holds them: the decision resets that scope (engine.md §7.5), and `next` pulls it again. | Applies the writes like any other. | `sync-storage`, once, with the table's name and nothing of the row. |
 | An outbox entry, a meta row or a journal row does not decode, or a reading meets half an entry whose other half the store does not hold (§6.1 says which reading meets which) | Nothing else holds them: answers `Corrupt` with the table's name. Writes nothing. | Aborts the transaction, stops that store's engine and shows the status. It never drops the store by itself. | The same. |
 | The module traps (a panic compiles to an abort, which a host sees as `RuntimeError: unreachable`) | Nothing: it is gone. | The one wrapper that calls the module catches it, discards the module and builds a fresh one (about 1 ms). The turn fails as a transaction that did not commit: a gesture answers an error, the sender and the puller back off as for a hook that failed (engine.md §7.4). | `sync-replica`, a new operation, with the request's kind and the trap's stack, which holds function indices and no value. |
-| A call panics in a host of the same process (a phone's, §5.4) | Nothing: the stack unwound. `Replica` is immutable, so it is as good as before. | Its one entry catches the panic. The transaction ends with its connection and nothing was adopted, so the instance stays the host's as it was, as after a trap. The turn fails as a transaction that did not commit. Whether the host opens its store again, and what a second panic stops, are its own (android.md D-13). | `sync-replica`, with the request's kind and the panic's file and line. Never its message: C-8 cannot promise what a standard library's message quotes. |
+| A call panics in a host of the same process (a phone's, §5.4) | Nothing: the stack unwound. `Replica` is immutable, so it is as good as before. | Its one entry catches the panic. The transaction ends with its connection and nothing was adopted, so the instance stays the host's as it was, as after a trap. The turn fails as a transaction that did not commit. It opens its store again, and a second panic in a row stops that store's engine (§5.4). | `sync-replica`, with the request's kind and the panic's file and line. Never its message: C-8 cannot promise what a standard library's message quotes. |
 | A `Lacks` names nothing new | — | As for a trap, but keeps the module. | `sync-replica`, with the request's kind. |
 | A host lets a `prepare` in between two rounds of a decision, which §4's queue forbids | Nothing: each evaluation answers from the instance its call carried. | Loses what was prepared when it adopts the decision's instance: what a peer said it holds open is gone until that tab says it again. A test holds what breaking the queue costs. | Nothing: no call can see it. |
 | The door cannot read a call's frames: the bytes end inside one, frame 0 is not the members it reads, a frame is named twice or by nothing, a key is no key, a selection is not one it wrote, an instance is not one it answered, a record came back with a selection that could not have found it, or out of its walk's order, or the random bytes of a `mint` ran out | Answers `unreadable` with the frame's index and the fault's word, of a closed list (§7.2). Evaluates nothing. | As for a `Lacks` that names nothing new: the host's own code packed those frames. | `sync-replica`, with the request's kind, the frame's index and the fault's word. |
@@ -1517,9 +1540,21 @@ Chromium and WebKit.
 - A turn that ends on a full disk, or in its commit, leaves the store as it was, and the next one runs. No
   second writer begins while one writes, and a reader holds the one state it began with.
 - A closed file of another layout, of another program or of no database is left as it was, byte for byte.
+- A process is killed at each statement of a turn that adds records, writes a photo of 6 MB over another and
+  deletes a device row, and once more after its commit. The store then holds, body for body and search key for
+  search key, what it held before, or after the commit what the turn left; most of the photo stood in the log
+  before that, and is no part of it. The next process writes the same gesture whole.
+- Two threads write through one engine and a third reads. Each gesture is met whole or not at all, no reading goes
+  back, and no turn's instance is lost. While a turn is held open in its middle no other begins, and readings answer.
+- A turn whose commit fails after every write is in leaves the instance as it was. So does one that panics, at the
+  minting of its id, inside its transaction: the next opens the store again and goes on, and two in a row stop the
+  engine, as a body that does not decode does.
 
 No layer below SQLite is made to fail there, so what a failed sync or a read that fails in the middle of a turn
-leaves behind rests on SQLite's own proof and is not shown by this one.
+leaves behind rests on SQLite's own proof and is not shown by this one. By SQLite's source one case is left open: a
+commit whose sync failed is answered as not written while the log holds it whole, so a process that dies before the
+next turn has written over it finds the gesture written at its next start. Nor is a reading made to panic, since
+nothing a reading runs can be handed to it.
 
 ### §9.7 The web's suite as acceptance
 
@@ -1788,8 +1823,11 @@ step 4 has pieces of the same letters.
 | E | The session: heard, ended, a sign-in and a cancel by it, `formerReplicas`, `storeCleared`; `telemetry` (§3.4). | `lineage/session` 22. |
 
 **A phone's host is not a step here.** `sync_replica_sqlite` is android.md's step 7, begun once step 3c has the
-calls. Its store and its one transaction stand (§5.4), with every claimed vector through them. With it come the
-panic's row of §8, a phone's `leaving`, and the law's vectors for a start with nobody present (L-6). No step of
+calls. Its store, its one transaction and the engine over them stand (§5.4), with every claimed vector through the
+transaction. Until `engineStart` stands the engine starts from `Instance::new`, under an actor it mints. With it
+come still a product's function inside the writer's transaction (§3.6), what changed, the report of a decision past
+`ROUNDS_ALARM`, `prepare` with the first thing a phone hears, a phone's `leaving`, and the law's vectors for a start
+with nobody present (L-6). No step of
 the web waits for any of it, and none of it changes a type a web step builds: `engineStart` is told who is
 present from step 5, and `due` answers what a store owes and whether its engine rests from the step that builds
 it. Step 5b serves the web as well, which takes it with step 12 or after.

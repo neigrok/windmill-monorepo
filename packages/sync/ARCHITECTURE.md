@@ -853,7 +853,8 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
   - `clock`: the server offset's samples and a clock reading's jump (engine.md §10.4).
   - `rounds`: `Rounds`, which bounds the loop every host runs for a call (sync-client.md §3.5), over a selection in
     whichever form its host holds one: a `Lacks` that names nothing its transaction was not asked for before ends it
-    as `NothingNew`, whether the replica asked again or the host loaded nothing. It counts the rounds besides.
+    as `NothingNew`, whether the replica asked again or the host loaded nothing, and so does one that names ids a
+    second time. It counts the rounds besides.
   - `errors`: `KeyError`, `KeyBytesError`, `BodyError` with its `BodyFault`, `DeviceError`, `Refusal`, why a
     request is turned away with nothing written, `AnswerError`, the record a store handed back that its
     selection could not have found, `EntropyError`, random bytes that ran out before an id was whole,
@@ -872,23 +873,34 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     and whose `empty_log` moves the log into the file and leaves it empty, for a host that has just removed what
     must not stay; and `Reader`, one query over one state of the store, whatever is written meanwhile.
   - `turn`: `Turn`, one transaction and the replica asked inside it. `read` answers a query. `decide` ends the
-    turn: it evaluates again over what each `Lacks` names, applies the writes, commits, and answers only then, so an
-    instance is adopted by its host after the store holds what it stands for. A turn that ends any other way leaves
-    the store as it found it. The `Rounds` are its host's, which can tell of a call that took too many.
+    turn: it evaluates again over what each `Lacks` names, with the ids it asks for minted in the same turn, applies
+    the writes, commits, and answers only then, so an instance is adopted by its host after the store holds what it
+    stands for. A turn that ends any other way leaves the store as it found it. The `Rounds` are its host's, which can
+    tell of a call that took too many.
+  - `engine`: `Engine`, the one engine that runs over a store's file, called from any thread. A call that may write
+    takes the one writer out of its lock and puts it back once it has ended, so turns come one at a time, and one that
+    panics closes its connection as it unwinds and leaves the lock poisoned, which is how the next call knows. A
+    reading takes a connection no other reading uses and waits for no turn. `Held` is what it keeps between two
+    calls: the instance, whether the last turn panicked, and what stopped it.
+  - `asked`: `AskedRequest` and `AskedQuery`, the requests and the queries a product makes, without the instance,
+    which is the engine's to give.
+  - `entropy`: `Entropy`, where the random bytes of its ids come from, and `SystemEntropy`, the system's.
   - `port` (its own): `StorePort`, the store port over a transaction. A body stands in `body` under the bytes of its
     key and a number, and `search` holds each of its search keys beside that number, so a key's index and a search
     key's entry hold no body. A range of search keys is walked by search key and then by key, over the keys alone,
     and each body the walk stops at is read after it: a photo that is not asked for is not read, not even to be
     sorted. A record written again changes the search keys that changed.
-  - `errors`: `FileFault`, `OpenError` and `TurnError`. Of SQLite's own report a fault keeps the code and none of the
-    message, which may quote what it stumbled over.
+  - `errors`: `FileFault`, `OpenError`, `TurnError`, and `EngineError` with the `Stop` a stopped engine answers. Of
+    SQLite's own report a fault keeps the code and none of the message, which may quote what it stumbled over.
 
   `sqlite.toml` holds the flags SQLite is compiled with, in one place: the cargo configuration of each workspace that
   builds the crate includes it, a build without them stops, and a test holds the options SQLite then says it was
   built with. Its unit tests put random writes of every record the corpus holds into a file and into the proof's
   `MemoryStore`, and compare random selections of both after each batch; point every page a photo spills into past
   the file's end, and find its neighbours; search the bytes of the file and of its log for words and a photo that
-  were removed; and end a turn on a full disk and in its commit. Its `corpus` tests hold `SqliteHost`, a host of the
+  were removed; end a turn on a full disk and in its commit; kill a process at each statement of a turn; and run an
+  engine through a commit that fails, turns that panic, a corrupt store, and two threads that write beside one that
+  reads. Its `corpus` tests hold `SqliteHost`, a host of the
   proof's runner over a file: every claimed step vector passes through it, and over every device of the three corpora
   each scope opened and each query answers as over the store in memory, in as many rounds.
 - **`sync_probe`** (test-only) binds the probe product: its registry, its `ProbeCommand`s, and its
@@ -1095,7 +1107,7 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
 | `sync_http` | built: `doors`, `actions`, `head`, `exchange`, `allowance`, `answer`, `line`, `connections`, `deadline`, `written`, `routes` (`hello`, `push`, `pull`, `live`), `live` (`handshake`, `socket`, `sockets`), `errors` |
 | `sync_memory` | built: `store`, `tables`, `state`, `gates`, `clock`, `publisher`, `credentials`, `errors` |
 | `sync_replica` | at rest: `store` (`key`, `body`, `selection`, `slice`, `entity`, `batch`), `model` (the records of engine.md §2.5, `intent`, `unread`, `replica_tables`, `device`), `clock`, `errors`. Of the calls: `replica` with `decide`, `read` and `prepare`, `call`, `outcome`; of `instance` `value` and `open`; of `heard` `peer`; of `decisions` `seed_device` and `subscribe`; of `queries` `device`, `view` and `subscriptions`, which `views` answers (`view`, `subscription_set`); `identity` with `mint`; `door`, the byte form of all but `prepare` |
-| `sync_replica_sqlite` | built: the store and its one transaction: `file`, `connections`, `turn`, `port`, `errors`. Not yet: the engine over it, with its lock, its gestures and its readers (sync-client.md §5.1) |
+| `sync_replica_sqlite` | built: the store and its one transaction, `file`, `connections`, `turn`, `port`, `errors`, and the engine over them, `engine`, `asked`, `entropy`. Not yet: a product's function inside the writer's transaction, what changed, and `phone.db` (sync-client.md §12) |
 | `sync_probe` | built: `binding`, `tables`, `memory`, `postgres`, `rules`, `commands`, `projection`, `fields`, `errors` |
 | `sync_conformance` | built: the ledger, the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry`, `identity`, `join`, `digest`, `text`, `machine`, `envelope` and `fracindex` runners, the replica's `MemoryStore` and `MemoryHost`, the door's `ByteStore` and `DoorHost`, the client-step runner's frame, the `admit`, `requests`, `pull`, `push`, `live` and `protocol` runners over either store, the `state` round trip, `budgets.json`, the `differential` run against the reference, and the `latency` scenarios with their load test `latencies` and `criterion` suite |
 
@@ -1107,10 +1119,10 @@ outside `CORE_ALLOWED_CRATES`, or one of another crate outside the workspace and
 for `sync_postgres` and `sync_probe`, `tokio` for `sync_postgres`, whose binaries start a runtime, and
 `futures-util`, whose stream an account read decodes row by row, `tokio` and `tracing` for `sync_server`, what
 serves HTTP/1.1 and its WebSocket on tokio for `sync_http`, `sqlx` and `tokio` for the test-only
-`sync_conformance`, whose relay stands between a store and its server, and `rusqlite` for `sync_replica_sqlite`
-alone). `sync_conformance` may not name `sync_replica_sqlite`: every service's tests link it, so each would
-compile a phone's store. Nor does the lock file of a server name SQLite, but those `SQLITE_LOCKED_BY` lists,
-where the macros of `sqlx` bring it and nothing compiles it. It reads each product crate's source in
+`sync_conformance`, whose relay stands between a store and its server, and `rusqlite` and `getrandom` for
+`sync_replica_sqlite` alone). `sync_conformance` may not name `sync_replica_sqlite`: every service's tests link it,
+so each would compile a phone's store. Nor does the lock file of a server name SQLite, but those `SQLITE_LOCKED_BY`
+lists, where the macros of `sqlx` bring it and nothing compiles it. It reads each product crate's source in
 `PRODUCT_SOURCES` too, today `crates/probe/src` alone and its migrations aside, whole, through
 `check-product-source.pl`. That perl pass fails at the file and line that names a `sync.*` table in any case, an
 advisory lock, or one of the engine modules of `sync_postgres` it lists, by a path or a `use`, across lines and

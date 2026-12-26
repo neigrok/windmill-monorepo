@@ -5,6 +5,7 @@ use sync_replica::rounds::Rounds;
 use sync_replica::store::selection::Selection;
 use sync_replica::store::slice::Slice;
 
+use crate::entropy::Entropy;
 use crate::errors::TurnError;
 use crate::port::StorePort;
 
@@ -39,34 +40,55 @@ impl<'t> Turn<'t> {
         }
     }
 
-    // The one decision of the turn, which ends it: evaluated again over what each `Lacks` names, then written whole. It is answered once its writes are in, and its host adopts the instance it holds only then. The rounds are the host's, so it can tell of a call that took too many however it ended.
-    pub fn decide(self, call: &Call, rounds: &mut Rounds<Selection>) -> Result<Decided, TurnError> {
+    // The one decision of the turn, which ends it: evaluated again over what each `Lacks` names, with the ids and the random bytes it asks for, then written whole. It is answered once its writes are in, and its host adopts the instance it holds only then. The rounds are the host's, so it can tell of a call that took too many however it ended.
+    pub fn decide(
+        self,
+        mut call: Call,
+        entropy: &dyn Entropy,
+        rounds: &mut Rounds<Selection>,
+    ) -> Result<Decided, TurnError> {
         let mut loaded = Slice::default();
 
         let decided = loop {
-            match self.replica.decide(call, loaded) {
+            let (lacks, read) = match self.replica.decide(&call, loaded) {
                 Decision::Decided(decided) => break decided,
-                Decision::Lacks(lacks, read) => {
-                    if !lacks.ids().is_empty() {
-                        return Err(TurnError::LacksIds {
-                            call: call.request().name(),
-                            kinds: lacks.ids().to_vec(),
-                        });
-                    }
-                    if lacks.draws() > 0 {
-                        return Err(TurnError::LacksDraws {
-                            call: call.request().name(),
-                            draws: lacks.draws(),
-                        });
-                    }
-                    rounds.open(lacks.rows()).map_err(TurnError::NothingNew)?;
-
-                    let answered = self.port.load_all(lacks.rows());
-                    loaded = read.with(answered.map_err(TurnError::File)?);
-                }
+                Decision::Lacks(lacks, read) => (lacks, read),
                 Decision::Refused(refusal) => return Err(TurnError::Refused(refusal)),
                 Decision::Corrupt(error) => return Err(TurnError::Corrupt(error)),
+            };
+
+            if lacks.draws() > 0 {
+                let more = rounds.draw(lacks.draws()).map_err(TurnError::NothingNew)?;
+                let Some(drawn) = entropy.draw(more) else {
+                    return Err(TurnError::LacksDraws {
+                        call: call.request().name(),
+                        draws: more,
+                    });
+                };
+                call = call.with_draws(&drawn);
+                loaded = read;
+                continue;
             }
+
+            if lacks.ids().is_empty() {
+                rounds.open(lacks.rows()).map_err(TurnError::NothingNew)?;
+
+                let answered = self.port.load_all(lacks.rows());
+                loaded = read.with(answered.map_err(TurnError::File)?);
+                continue;
+            }
+
+            rounds.mint().map_err(TurnError::NothingNew)?;
+            for kind in lacks.ids() {
+                let Some(minted) = entropy.mint(*kind) else {
+                    return Err(TurnError::LacksIds {
+                        call: call.request().name(),
+                        kinds: lacks.ids().to_vec(),
+                    });
+                };
+                call = call.with_minted(minted);
+            }
+            loaded = read;
         };
 
         self.port.apply(decided.writes()).map_err(TurnError::File)?;

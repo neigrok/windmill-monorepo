@@ -19,6 +19,7 @@ use sync_replica::outcome::{DecidedAnswer, Event};
 use sync_replica::replica::Replica;
 use sync_replica::rounds::Rounds;
 use sync_replica_sqlite::connections::{Reader, Writer};
+use sync_replica_sqlite::entropy::Entropy;
 use sync_replica_sqlite::errors::TurnError;
 use sync_replica_sqlite::file::StoreFile;
 
@@ -98,7 +99,7 @@ impl StepHost for SqliteHost<'_> {
 
         let mut rounds = Rounds::new(call.name());
         let turn = self.writer.turn(self.replica).unwrap();
-        let decided = turn.decide(&request, &mut rounds).map_err(Self::told)?;
+        let decided = turn.decide(request, &NoBytes, &mut rounds).map_err(Self::told)?;
 
         if let Some(instance) = decided.instance() {
             self.tabs.insert(*instance.actor(), instance.clone());
@@ -121,6 +122,15 @@ impl StepHost for SqliteHost<'_> {
 
     fn events(&self) -> &[Canonical] {
         &self.events
+    }
+}
+
+// The ids and the random bytes of a vector are the corpus's own, which come with the call: a decision that lacks some is told so, and is asked again with them.
+struct NoBytes;
+
+impl Entropy for NoBytes {
+    fn draw(&self, _count: usize) -> Option<Vec<u8>> {
+        None
     }
 }
 

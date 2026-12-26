@@ -129,12 +129,12 @@ pub enum TurnError {
     Refused(Refusal),
     Corrupt(BodyError),
     NothingNew(NothingNew),
-    // Every row is in and the call lacks ids: whoever made it mints them and makes it again.
+    // Every row is in, the call lacks ids, and the random source it was handed gave none to mint them from.
     LacksIds {
         call: &'static str,
         kinds: Vec<IdKind>,
     },
-    // Or this many random bytes, which whoever made it draws.
+    // Or it lacks this many random bytes more, and the source gave none.
     LacksDraws {
         call: &'static str,
         draws: usize,
@@ -152,14 +152,14 @@ impl fmt::Display for TurnError {
                 let kinds: Vec<&str> = kinds.iter().map(|kind| kind.name()).collect();
                 write!(
                     formatter,
-                    "`{call}` lacks ids its host mints: {}",
+                    "`{call}` lacks ids, and no random bytes were given to mint them from: {}",
                     kinds.join(", ")
                 )
             }
             Self::LacksDraws { call, draws } => {
                 write!(
                     formatter,
-                    "`{call}` lacks {draws} random bytes its host draws"
+                    "`{call}` lacks {draws} random bytes, and none were given"
                 )
             }
         }
@@ -167,6 +167,47 @@ impl fmt::Display for TurnError {
 }
 
 impl Error for TurnError {}
+
+// What stopped an engine, which answers nothing more until a new one opens the store.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Stop {
+    // The store holds a body no call goes on past and nobody else holds.
+    Corrupt(BodyError),
+    // Two turns panicked, one after the other.
+    Panicked,
+}
+
+impl fmt::Display for Stop {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Corrupt(error) => write!(formatter, "its store is corrupt: {error}"),
+            Self::Panicked => formatter.write_str("two turns panicked, one after the other"),
+        }
+    }
+}
+
+// Why an engine did not answer a call. Nothing was written, and it holds the instance it held.
+#[derive(Clone, Debug, PartialEq)]
+pub enum EngineError {
+    // The store's file did not open. A later call opens it again.
+    Open(OpenError),
+    // This call's own turn, or its reading, ended so.
+    Turn(TurnError),
+    // An earlier call stopped the engine, and this one was not begun.
+    Stopped(Stop),
+}
+
+impl fmt::Display for EngineError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Open(error) => write!(formatter, "the store did not open: {error}"),
+            Self::Turn(error) => write!(formatter, "{error}"),
+            Self::Stopped(stop) => write!(formatter, "the engine has stopped: {stop}"),
+        }
+    }
+}
+
+impl Error for EngineError {}
 
 #[cfg(test)]
 mod tests {
