@@ -33,6 +33,11 @@ export function useTabletEditing({ tabletEditor, scene, tree, nodesById, selecte
     };
   }, [tabletEditor, holdSteps, stopEditing, endMulti]);
 
+  // The question to remove a link goes with the link, once the Graph draws the roadmap without it.
+  const follow = (drawn) => {
+    if (removing && drawn && !drawn.edges.some(({ from, to }) => from === removing.from && to === removing.to)) setRemoving(null);
+  };
+
   const removeLink = useCallback(() => {
     const { from, to } = removing;
     setRemoving(null);
@@ -120,7 +125,7 @@ export function useTabletEditing({ tabletEditor, scene, tree, nodesById, selecte
   }, [scene, aim, tree, nodesById]);
 
   return {
-    aim, removing, stopEditing, setAim, setRemoving, surface: activeSurface({ multiMode, aim, removing, selectedNode }),
+    aim, removing, follow, stopEditing, setAim, setRemoving, surface: activeSurface({ multiMode, aim, removing, selectedNode }),
     renameStep, recolorStep, addStepUnder, enterAim, flipAimDirection, removeLink,
   };
 }

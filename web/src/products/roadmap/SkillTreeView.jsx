@@ -314,6 +314,11 @@ export function SkillTreeView({ treeId, demo = false }) {
   }, [breakpoint, phone, boardHeld, showToast]);
   const boardTree = useMemo(() => (boardHeld && tree ? boardHeld.projected(tree) : tree), [boardHeld, tree]);
   room.standingTreeRef.current = boardTree;
+  const drawnTree = canvasView ? boardTree : tree;
+  useLayoutEffect(() => {
+    selection.follow(drawnTree);
+    tablet.follow(drawnTree);
+  }, [drawnTree]);
   const heldGraphModel = useMemo(() => {
     if (!canvasView || !boardHeld || !boardTree || !renderModel) return renderModel;
     const positions = new Map(renderModel.nodes.map((node) => [node.id, { x: node.x, y: node.y }]));
@@ -460,7 +465,7 @@ export function SkillTreeView({ treeId, demo = false }) {
     toggleShortcuts: () => setShortcutsOpen((visible) => !visible),
     toggleOverlay: (overlay) => overlays.toggle(overlay, 'key'),
     openComposer,
-    selectEveryStep: () => selectAll(projectionRef.current?.nodes.map((node) => node.id) ?? []),
+    selectEveryStep: () => selectAll(boardTree?.nodes.map((node) => node.id) ?? []),
     focusFind: () => {
       const find = identityRef.current?.querySelector('.st-board-find-input');
       const folded = identityRef.current?.querySelector('.st-board-find-toggle');
