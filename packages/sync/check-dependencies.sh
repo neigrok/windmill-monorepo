@@ -220,7 +220,8 @@ while IFS= read -r source; do
     broken=1
     continue
   fi
-  by_debug="$(find "$source" -name '*.rs' -exec awk 'FNR == 1 { tests = 0 } /^#\[cfg\(test\)\]/ { tests = 1 } !tests && /\{[^{}]*\?\}|dbg!|fmt::Debug/ { print FILENAME ":" FNR }' {} +)"
+  # By xargs: GNU find takes the `{}` inside this pattern for the place of a file.
+  by_debug="$(find "$source" -name '*.rs' -print0 | xargs -0 awk 'FNR == 1 { tests = 0 } /^#\[cfg\(test\)\]/ { tests = 1 } !tests && /\{[^{}]*\?\}|dbg!|fmt::Debug/ { print FILENAME ":" FNR }')"
   while IFS= read -r place; do
     [[ -n "$place" ]] || continue
     echo "check-dependencies.sh: $place formats by Debug, but a host prints an error's Display and nothing a person may have written" >&2
