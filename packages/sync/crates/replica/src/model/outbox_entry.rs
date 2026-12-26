@@ -559,6 +559,14 @@ impl OutboxEntry {
         self.state
     }
 
+    // Whether the entry was never sent: held or ready, and under no number. A supersede takes a gesture whose entries all are, so what reads the queue for one and what replaces it ask this one question.
+    pub fn is_unsent(&self) -> bool {
+        match self.state {
+            EntryState::Held | EntryState::Ready => self.n.is_none(),
+            EntryState::Sent | EntryState::Acked => false,
+        }
+    }
+
     pub fn commit_order(&self) -> u64 {
         self.commit_order
     }
@@ -1246,6 +1254,25 @@ mod tests {
         let read: Vec<Option<LocalId>> =
             spelled_otherwise.iter().map(|text| LocalId::parse(text)).collect();
         assert_eq!(read, [None, None, None, None, None, None]);
+    }
+
+    #[test]
+    fn an_entry_is_unsent_while_it_is_held_or_ready_under_no_number() {
+        let handle = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());
+        let standings = [
+            r#""state":"held""#,
+            r#""state":"ready""#,
+            r#""state":"ready","n":1"#,
+            r#""state":"sent","n":1"#,
+            r#""state":"acked","n":1,"resultSeq":10,"resultEpoch":"ep-1""#,
+        ];
+
+        let unsent = standings.map(|standing| {
+            let standing = format!(r#"{standing},"lineage":"anon","commitOrder":1"#);
+            queued(&handle, &standing, "").is_unsent()
+        });
+
+        assert_eq!(unsent, [true, true, false, false, false]);
     }
 
     #[test]
