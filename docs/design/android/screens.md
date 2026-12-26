@@ -62,7 +62,8 @@ source file. A path in the source column starts at `apps/ios/App/Sources/`.
     wider window. A rail stands only where a phone has the bar at the foot. The Graph alone takes the whole window.
     From a smallest width of 600 dp the words say *device* for *phone*.
 11. **Large text**: from a text scale of 1.3 a row puts everything but its symbol and name on lines of their own,
-    buttons stand under one another, and a bar's second line may take two lines. A count that does not fit stands
+    buttons stand under one another, and a bar's second line may take two lines. Answers that stand under one another
+    in a dialog end at its right edge, and so does each line of one that breaks. A count that does not fit stands
     alone as its number. The labels of the bar at the foot stay whole and break only at a space, and the rail widens
     with them. With the keyboard up a sheet ends under the status bar and scrolls inside, its button in sight.
 12. The sample phone speaks English (United States): "Nov 3", "6:20 PM".

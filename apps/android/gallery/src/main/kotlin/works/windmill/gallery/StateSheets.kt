@@ -13,7 +13,7 @@ internal val stateSheets = listOf(
     Sheet("State") {
         Column {
             StatePage(R.drawable.flag, "No roadmaps yet") { Button("New roadmap", {}) }
-            StatePage(StateSymbol.Unread, "Couldn’t read this page", words = "Its words are safe on this phone.") {
+            StatePage(StateSymbol.Unread, "Couldn’t read this page", words = "Its words are saved on this phone.") {
                 Button("Try again", {})
             }
             StatePage(StateSymbol.Offline, "No connection", words = "This needs one.")

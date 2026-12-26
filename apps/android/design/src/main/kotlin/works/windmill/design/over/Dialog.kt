@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import works.windmill.design.acts.Button
@@ -73,7 +74,7 @@ fun Dialog(
 }
 
 // The yes stands at the end of one line. Three answers stand under one another, as two do where they do not fit, and
-// then the yes is above.
+// then the yes is above, and one that breaks ends at the edge where the others do.
 @Composable
 private fun Answers(answers: List<Answer>) {
     val large = largeText
@@ -82,7 +83,7 @@ private fun Answers(answers: List<Answer>) {
         content = {
             for (answer in answers) {
                 val style = if (answer.destroys) ButtonStyle.Danger else ButtonStyle.Text
-                Button(answer.words, onClick = answer.act, style = style, size = ButtonSize.Small)
+                Button(answer.words, answer.act, style = style, size = ButtonSize.Small, textAlign = TextAlign.End)
             }
         },
         modifier = Modifier.padding(horizontal = Space.group, vertical = 20.dp),

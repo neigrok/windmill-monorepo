@@ -39,6 +39,7 @@ fun Button(
     style: ButtonStyle = ButtonStyle.Neutral,
     size: ButtonSize = ButtonSize.Large,
     state: ButtonState = ButtonState.Enabled,
+    textAlign: TextAlign = TextAlign.Center,
 ) {
     val ground = style.ground
     val ink = style.ink
@@ -64,7 +65,7 @@ fun Button(
             Spacer(Modifier.width(Space.close))
         }
 
-        Text(words, textAlign = TextAlign.Center, style = size.type)
+        Text(words, textAlign = textAlign, style = size.type)
     }
 }
 
