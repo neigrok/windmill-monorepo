@@ -271,6 +271,23 @@ source file. A path in the source column starts at `apps/ios/App/Sources/`.
 | RM-023 | Pinched in; *Fit* | both | [04.4](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1466-47925), [04.5](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1466-48066) | `Roadmap/Graph/RoadmapGraphCanvas.swift` | **Same** |  |
 | RM-024 | A step that opens a roadmap; a roadmap with no steps | both | [04.6](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1466-48141), [04.7](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1466-48288) | `Roadmap/Graph/RoadmapGraph.swift` | **Same** |  |
 
+**Lines of the map.** A line that leaves a step that is Done is lit: `map/connector-lit`, 2 dp. Any other line rests:
+`map/connector`, 1.5 dp. Both scale with the zoom; a resting line is never under 1 dp, a lit one never under 1.5 dp.
+Where they meet, the lit one is on top.
+
+**A locked step.** A pale disc in a ring of its kind, 1.5 dp, drawn inside the disc's edge. The ring scales with the
+zoom and is never under 1.25 dp. When the step is drawn under 18 dp, its inner dot is left out; Done and Up next keep
+theirs. Each of the six kinds has its own locked colours: `kind-locked/<kind>-fill`, `-ring` and `-glyph`. Disc and dot
+are the iPhone's; the ring is Android's own, a tone of the kind that stands at 3:1 or more against `surface`.
+
+**An Up next step.** Its ring is `primary`, 2 dp; it scales with the zoom and is never under 1.25 dp.
+
+**Coach's review** draws its graph with the same lines and steps. A link that Coach removes is dotted in `outline`, with
+a minus in its middle, at every width; one it adds is dashed in `primary`. No other line is broken.
+
+**Contrast.** Lines and locked rings stand at 3:1 or more against `surface`. The pale disc does not, and is not meant
+to: the ring carries the meaning.
+
 ### 3 · Titles, lists and Activity
 
 | | Screen or state | Signed | iPhone board | iPhone source | On Android | How, where it differs |

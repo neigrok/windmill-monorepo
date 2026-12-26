@@ -78,23 +78,29 @@ colour	Every room	kind/sky	0xFF5F8494	0xFF7BA6B8
 colour	Every room	kind/brick	0xFFA84E35	0xFFC86B50
 colour	Every room	kind/plum	0xFF8D4F83	0xFFB06FA6
 colour	Every room	kind-locked/build-fill	0xFFECD7C6	0xFF3F2A1D
-colour	Every room	kind-locked/build-ring	0xFFDFBBA4	0xFF5F3B26
+colour	Every room	kind-locked/build-ring	0xFFC47D58	0xFF825237
 colour	Every room	kind-locked/build-glyph	0xFFD7AA8E	0xFF74462C
 colour	Every room	kind-locked/learn-fill	0xFFDEDEC6	0xFF31311D
-colour	Every room	kind-locked/learn-ring	0xFFC5C9A4	0xFF454827
+colour	Every room	kind-locked/learn-ring	0xFF869450	0xFF5B6234
 colour	Every room	kind-locked/learn-glyph	0xFFB5BB8F	0xFF51572D
 colour	Every room	kind-locked/milestone-fill	0xFFEDE0C2	0xFF413318
-colour	Every room	kind-locked/milestone-ring	0xFFE3CE9C	0xFF634D1E
+colour	Every room	kind-locked/milestone-ring	0xFFAE8839	0xFF745B23
 colour	Every room	kind-locked/milestone-glyph	0xFFDCC184	0xFF785D22
 colour	Every room	kind-locked/sky-fill	0xFFD7DCD8	0xFF2B2F2F
-colour	Every room	kind-locked/sky-ring	0xFFB8C6C6	0xFF384549
+colour	Every room	kind-locked/sky-ring	0xFF73939F	0xFF4B6169
 colour	Every room	kind-locked/sky-glyph	0xFFA4B7BB	0xFF41535A
-colour	Every room	map/connector	0xFFD3C2A0	0xFF2E2E32
-colour	Every room	map/connector-lit	0xFF9C6B44	0xFF7E7C77
+colour	Every room	map/connector	0xFF9E8C6B	0xFF5F5E5C
+colour	Every room	map/connector-lit	0xFF845230	0xFFAAA8A2
 colour	Every room	system/keyboard	0xFFE3E5E9	0xFF1B1C1E
 colour	Every room	system/key	0xFFFFFFFF	0xFF36383B
 colour	Every room	system/key-special	0xFFCFD3D9	0xFF292B2E
 colour	Every room	system/on-key	0xFF1F2124	0xFFE6E8EB
+colour	Every room	kind-locked/brick-fill	0xFFE7D0C3	0xFF3B231A
+colour	Every room	kind-locked/brick-ring	0xFFBF7E6A	0xFF8C4C3A
+colour	Every room	kind-locked/brick-glyph	0xFFCC9987	0xFF693525
+colour	Every room	kind-locked/plum-fill	0xFFE1D0D4	0xFF35232B
+colour	Every room	kind-locked/plum-ring	0xFFAD80A2	0xFF7B4F74
+colour	Every room	kind-locked/plum-glyph	0xFFBE9AB2	0xFF5A3650
 type	Display Large	700	57	64	-0.50
 type	Headline Large	700	32	40	-0.30
 type	Title Large Emphasized	700	22	28	-0.10
