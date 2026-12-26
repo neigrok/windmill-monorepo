@@ -247,7 +247,7 @@ final class AppRuntime {
         || settings.board?.hasPrefix("journal-talk-") == true || settings.board?.hasPrefix("probe-") == true
       let snapshotURL = persistsModel ? stores.appending(path: "model-backend.json") : nil
       let model = ModelBackend(wall: phoneWall, snapshotURL: snapshotURL)
-      if snapshotURL != nil, settings.restoreBoard { try model.restore() }
+      if let snapshotURL, settings.restoreBoard, settings.board?.hasPrefix("probe-") != true || FileManager.default.fileExists(atPath: snapshotURL.path) { try model.restore() }
       model.state.withLock { state in
         if settings.appleFixture != nil || settings.board?.hasPrefix("23") == true || settings.board?.hasPrefix("24") == true {
           state.appleEmail = "sam@privaterelay.appleid.com"
