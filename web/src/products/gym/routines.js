@@ -61,7 +61,7 @@ export function withEntrySet(entries, index, entry) {
 }
 
 // Save is inert until the routine has a name, in the editor and on the finish card's offer alike,
-// and this is the sentence that says why. Two sites, one string; each phone holds its own copy.
+// and this is the sentence that says why. Two sites, one string; the iPhone holds its own copy.
 export const NAME_IT_TO_SAVE_IT = t('gym.routines.nameItToSaveIt');
 
 // The open row names itself `open` in its own target column — that word says WHICH row. The sentence
@@ -245,7 +245,7 @@ export function rampDisabled(fields) {
 
 // The pyramid in two typed ends and one tap: reps and load interpolated from set 1 to set n, the
 // ends left exactly as typed and each load between them snapped onto the plate grid — the band's
-// small step, half away from zero — the same rule on all three surfaces. A column with an empty end
+// small step, half away from zero — the same rule on every surface. A column with an empty end
 // is left as it stands.
 export function withRampUp(fields) {
   const rows = ladderOf(fields);

@@ -18,7 +18,7 @@ import SyncTesting
     return (harness, GymModel(runner: harness.runner, aiServices: .answered(on: [])))
   }
 
-  @Test func nameRefusalsNoChangeAndCounterMatchAndroidCodePoints() {
+  @Test func nameRefusalsNoChangeAndCounterCountCodePoints() {
     #expect(NameField.movement.problem(" \n\t ") == "Name it to save it.")
     #expect(NameField.movement.problem(String(repeating: "a", count: 61)) == "Use 60 characters or fewer.")
     #expect(NameField.movement.problem("  Row \n") == nil)

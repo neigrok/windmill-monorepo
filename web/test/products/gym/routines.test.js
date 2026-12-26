@@ -445,7 +445,7 @@ test('Ramp up — two typed ends and one tap: 60 × 5 to 100 × 1 over five sets
   assert.deepEqual(ramped.rows.map((each) => each.weight), ['60', '70', '80', '90', '100']);
   assert.equal(ramped.sets, '5');
   // Each load between the ends snaps onto the PLATE grid — the band's small step, half away from
-  // zero — the same rule on all three surfaces: 21.25 sits in the 2.5 band and goes up to 22.5; 61
+  // zero — the same rule on every surface: 21.25 sits in the 2.5 band and goes up to 22.5; 61
   // sits in the 2.5 band and goes down to 60. The ends stay exactly as typed.
   const fine = withRampUp(fields({ sets: '3', rows: [row('5', '20'), row('', ''), row('3', '22.5')] }));
   assert.deepEqual(fine.rows.map((each) => each.weight), ['20', '22.5', '22.5']);

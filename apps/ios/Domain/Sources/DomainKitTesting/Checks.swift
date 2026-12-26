@@ -444,7 +444,7 @@ public enum RuleBookCheck {
 }
 
 public enum RuleBookParity {
-  // The book's JSON equals the pinned file by JCS, so Swift and Kotlin cannot drift. `file` is under `packages/api-contract/`.
+  // The book's JSON equals the pinned file by JCS, so Swift and the web cannot drift. `file` is under `packages/api-contract/`.
   public static func check(_ book: RuleBook, file: String) throws {
     let pinned = try Contract.json(file)
     guard pinned == book.json else {

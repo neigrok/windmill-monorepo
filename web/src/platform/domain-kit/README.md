@@ -1,9 +1,9 @@
 # Domain kit
 
 The web implementation of [the domain kit](../../../../docs/foundation/domain-kit.md): the pure-logic
-layer a product's feature domains are declared on, beside the Swift `DomainKit` and the Kotlin
-`:domain-kit`. It names no product. Every behaviour §15 lists reproduces the shared vectors under
-`packages/api-contract/domain-kit/` byte for byte (`test/platform/domain-kit/corpus.test.js`).
+layer a product's feature domains are declared on, beside the Swift `DomainKit`. It names no product.
+Every behaviour §15 lists reproduces the shared vectors under `packages/api-contract/domain-kit/` byte
+for byte (`test/platform/domain-kit/corpus.test.js`).
 
 ## The layer rule
 
@@ -124,7 +124,7 @@ and reopening.
 ## Ability catalogs
 
 `abilities.js` reads plain catalog data with `Ability` and `Catalog`; `JsonSchema` implements the
-same recursive subset as Kotlin's domain-kit `Abilities.kt`. Required fields keep their declared
+same recursive subset as the Swift `DomainKit`'s `Abilities.swift`. Required fields keep their declared
 order; object members use canonical key order. String lengths count Unicode scalars and patterns
 match the whole value. Unknown schema keywords pass. Platform tests load the shared gym catalog as
 data, with no product-code dependency.

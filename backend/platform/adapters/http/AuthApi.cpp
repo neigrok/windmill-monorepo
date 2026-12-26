@@ -53,7 +53,7 @@ void writeSessionCookies(const drogon::HttpResponsePtr& response, const std::vec
 
 // §9.1 Session cookie scopes: a response that sets the session cookie writes the live cookie in the live scope first,
 // then expires it in every other scope the deployment has set it in, so a variant a change of Domain left behind never
-// outlives the next sign-in. Each app lifts the first wm_session a response sets, so it lifts the live one.
+// outlives the next sign-in. A client that takes the first wm_session a response sets gets the live one.
 void setSessionCookie(const drogon::HttpResponsePtr& response, const std::string& secret, bool secure, const SessionCookieScopes& scopes) {
   std::vector<drogon::Cookie> cookies{sessionCookie(secret, 7776000, secure, scopes.live())};  // 90 days
   for (const std::string& scope : scopes.others()) cookies.push_back(sessionCookie("", 0, secure, scope));

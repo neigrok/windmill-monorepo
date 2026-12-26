@@ -27,16 +27,13 @@ cmake-build-*/
 # Native build outputs
 .build/
 .swiftpm/
-.gradle/
-apps/android/local.properties
 
 # Drogon's upload scratch tree. It is created eagerly at startup — 256 empty hex-named directories
 # under uploads/tmp/ — whether or not the server ever accepts a file, and it lands wherever the
 # binary was run from, which is usually the checkout.
 uploads/
 
-# Secrets stay local: environment files, Apple private keys and the retained Android signing key.
-# Android CI receives no private signing key; release signing happens locally.
+# Secrets stay local: environment files, Apple private keys and the old Android app's signing key.
 # Example environment files contain placeholders and remain tracked.
 .env
 .env.*
