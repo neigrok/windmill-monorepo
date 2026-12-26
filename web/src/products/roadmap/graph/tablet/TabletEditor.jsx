@@ -128,7 +128,7 @@ export function TabletEditor({ node, state, prerequisites = [], unlocks = [], co
               onUnmarkDone(node.id);
             }}
           >
-            <Icon name={progress === 'complete' ? 'check' : 'rotate-ccw'} size={16} color={progress === 'complete' ? '#fff' : undefined} />
+            <Icon name={progress === 'complete' ? 'check' : 'rotate-ccw'} size={16} />
             {progress === 'complete' ? t('roadmap.tablet.markDone') : t('roadmap.tablet.markNotDone')}
           </button>
         )}
