@@ -203,8 +203,6 @@ artwork. Child node `9:108` is the standalone mark.
 | `web/public/brand-mark-night.svg` | [Night mark](https://www.figma.com/design/uWLMdVmzTcobOh8hbeem81?node-id=267-3491) for night grounds: the compact mark with the hub `#211B13` → `#E8D9C5` and the door `#4D2E12` → `#8A5A34`; every other shape and colour is the same. |
 | `web/public/favicon.svg`, `favicon-32.png`, `favicon.ico` | Browser identity derived from the mark. |
 | `web/public/icon-192.png`, `icon-512.png`, `apple-touch-icon.png` | Install icons derived from the mark on a cream ground. |
-| `apps/android/app/src/main/res/drawable/ic_launcher_foreground.xml` | Adaptive-icon foreground keeping the mark's seven paths, colours and circular hub. |
-| `apps/android/app/src/main/res/values/colors.xml` | Launcher background `ic_launcher_background = #F9F5EB`. |
 
 - Use the exact Figma-exported vectors; preserve their shapes, colours and aspect ratio. Never
   redraw, recolour or animate the sails independently. The night mark is the one approved variant;
@@ -223,11 +221,11 @@ artwork. Child node `9:108` is the standalone mark.
   background of its own.
 - Derive every raster icon from the compact SVG so geometry cannot drift between sizes.
 - Email keeps a real-text wordmark so the header reads with images blocked.
-- Android's adaptive icon is a 108 × 108dp vector foreground over a full-bleed cream background, one
-  group at uniform scale `0.142` and translation `(23.044, 10.974)`, keeping the windmill and hill
-  inside the centred 66dp safe circle. It supplies no monochrome layer; system themed icons may
-  still recolour it. Launcher masks, small sizes and appearance variants need on-device review:
-  tracking `windmill-native-logo` in tree `t_9362d9bc883e0a1e`.
+- On Android the icon is adaptive: a 108 × 108dp vector foreground, which keeps the mark's seven paths,
+  colours and circular hub, over a full-bleed cream background `#F9F5EB`. One group at uniform scale
+  `0.142` and translation `(23.044, 10.974)` keeps the windmill and hill inside the centred 66dp safe
+  circle. The one-colour layer for themed icons is the new app's to draw
+  ([SH-03](android/screens.md)).
 
 
 ## Product principles
@@ -299,17 +297,17 @@ re-onboarding. The first run's only job is to get one page written and be worth 
   bodyweight, at any grant level: a weigh-in is a fact only the lifter observed. Bodyweight is
   read-only to Coach.
 - **Coach waits to be asked.** Beyond its first-open greeting it never speaks first: no check-in, no
-  unread badge, count or notification. On iOS it answers during a workout from a sheet over it,
-  and the routine changes it proposes there apply next time; Android and web refuse it mid-workout. No grades, no streaks; factual progress stays
+  unread badge, count or notification. It answers during a workout, on iOS from a sheet over it,
+  and the routine changes it proposes there apply next time. No grades, no streaks; factual progress stays
   apart from supportive conversation.
 - **A set note is a record; a note is directive.** Lifter-typed set notes are data, never
   instruction. Notes are written for Coach, and Coach follows them.
 - **The read receipt says only what its words name**, under four rules: counts are by identity, so one
   workout read twice is one workout; a summary claims only what it named; a refused read counts
   nothing; and *Read nothing from your log*, never *read 0 sets*, stands only where Coach asked for no
-  read. On iOS and the web that answer must also have made or proposed something: words alone have no
+  read. That answer must also have made or proposed something: words alone have no
   receipt, and neither has an answer whose only reads those words do not name, such as Notes and the
-  program. Android names such reads by their catalog phrases, and every answer there has a receipt.
+  program.
 - **A limit is said once**, with the server's accurate reason and the recovery that exists; the draft
   is kept, and there is no countdown.
 - **Progress refuses every number it lacks.** No line across a gap, no moving average, fitted trend,

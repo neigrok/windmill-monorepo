@@ -204,10 +204,9 @@ and nothing tells the person (R-7; [open problems](local-first-open-problems.md)
 
 ## §10 Observability
 
-- The web emits for a workout what the phones emit, with no name or id of a workout, a routine or
-  a movement: a workout started, a set logged, a workout finished, a plan changed, a rest target
-  reached, a workout hidden. The two phones name some of these differently today; the web takes the
-  iPhone's names.
+- The web emits for a workout what the iPhone emits, under its names, with no name or id of a workout, a
+  routine or a movement: a workout started, a set logged, a workout finished, a plan changed, a rest target
+  reached, a workout hidden.
 - It also emits: gym's sign-in decision, with its count as a bucket; how a signed-out workout's
   recovery ended; a plan edit refused as stale; and a cleared store the backend reported.
 - It reports to Sentry, under static names, a write that failed during a workout.
@@ -222,14 +221,13 @@ Each is corrected in the change that makes it false:
   gate;
 - [Gym Coach on the AI service](gym-coach-on-ai-service.md) where it withholds the workout proposal
   from the web and keeps Coach closed during a workout;
-- the design ledger's entry that the web's mirror has no rack, and the Android task for the
-  mirror's planned rows.
+- the design ledger's entry that the web's mirror has no rack.
 
 ## §12 Gaps found beside this work
 
-Three places a phone is behind the web, for the phones' own trees: the iPhone reads a workout's
+Three places the iPhone is behind the web, for its own tree: it reads a workout's
 review and whether a routine exists from the backend, where the web computes both on its copy; and
-the iPhone's gym offers no Undo for a delete, where Android and the web hold one.
+its gym offers no Undo for a delete, where the web holds one.
 
 ## §13 Rulings
 

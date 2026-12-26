@@ -206,12 +206,12 @@ an opening, a cancel or a failure, which a count by name cannot tell from a chan
 | `roadmap_coach_turn` | roadmap | a turn asked of the roadmap Coach | web, iOS |
 | `journal_line_saved` | journal | a page with text saved | iOS |
 | `journal_talk_started` | journal | a Talk take begun | iOS |
-| `gym_session_started` | gym | a workout started | web, iOS, Android |
-| `gym_set_logged` | gym | a set logged | web, iOS, Android |
-| `gym_session_finished` | gym | a workout finished | web, iOS, Android |
-| `gym_routine_saved` | gym | a routine saved | iOS, Android |
-| `gym_bodyweight_saved` | gym | a weigh-in saved | Android |
-| `gym_ask_started` | gym | a question put to the gym Coach | web, iOS, Android |
+| `gym_session_started` | gym | a workout started | web, iOS |
+| `gym_set_logged` | gym | a set logged | web, iOS |
+| `gym_session_finished` | gym | a workout finished | web, iOS |
+| `gym_routine_saved` | gym | a routine saved | iOS |
+| `gym_bodyweight_saved` | gym | a weigh-in saved | no client today |
+| `gym_ask_started` | gym | a question put to the gym Coach | web, iOS |
 
 A reading the backend answered keeps, in one transaction, only while the lock is held in the term it began in:
 

@@ -38,7 +38,7 @@ caption names what) or 🗄 Archived (superseded).
 
 The library has three variable collections: Brand (Roadmap, Journal, Gym), Theme (Light, Dark),
 and Scale (one Value mode). Theme colour values alias Brand. Theme `ios/*` roles hold iOS
-colours; Android uses shared roles with the room's Brand mode. Theme `illustration/*` roles hold
+colours; Android boards use shared roles with the room's Brand mode. Theme `illustration/*` roles hold
 product glimpses. Scale `ios/font/*` roles hold the editable font stand-ins. Product-only colours and metrics remain in their product files.
 
 ## Verification

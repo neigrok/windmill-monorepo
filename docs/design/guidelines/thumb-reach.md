@@ -30,7 +30,7 @@ tired, one-handed, sits below it.
   move when the body scrolls.
 - **A mid-task action in a top corner.** With a phone in one hand there is no top-right while a
   set is being logged, a value typed or a step taken. A **destination** is not an action: the room menu,
-  which on iOS also holds You, and Android's account button live there. So does a **form's commit**: on iOS a routine, a movement, a
+  which on iOS also holds You, lives there. So does a **form's commit**: on iOS a routine, a movement, a
   weigh-in or a settings screen is filled sitting down and commits through the toolbar's Cancel and
   Save, the system's own shape (`ios/ios-redesign.md` §1.6), with no full-width button beneath.
 - **A destructive action above the reach band** — it belongs at the bottom too, but as the

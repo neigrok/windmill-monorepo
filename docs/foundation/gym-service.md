@@ -146,8 +146,8 @@ on things the C++ code gets from its order of reading, so they are written down 
 
 The 64 seed movements move to one file, `packages/api-contract/gym/movements.json`, with id, name, pattern,
 equipment, step and load count. The service compiles it in. The binding's `Elsewhere` answers with its ids, so no
-account can take one. The web reads the same file, the iPhone's list is generated from it, and a test holds Android's
-list to it, and `schema.sql` until the C++ gym goes. The load count is stated on dumbbell movements alone. This stands on its own and lands first.
+account can take one. The web reads the same file, the iPhone's list is generated from it, and a test holds
+`schema.sql` to it until the C++ gym goes. The load count is stated on dumbbell movements alone. This stands on its own and lands first.
 
 ### §5.4 Reads
 

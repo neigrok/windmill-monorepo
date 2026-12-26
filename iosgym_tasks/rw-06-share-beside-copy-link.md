@@ -13,6 +13,6 @@
 - Share is a `ShareLink` whose item is the link alone: no routine name, no summary.
 - After copying, the capsule shows a checkmark and no word; VoiceOver keeps "Copy link" with the value "Link copied", announced once.
 
-**Done when:** 05.23–05.25 match in Dark and Daylight; `gym_action` with `screen: session_share` records the sheet opening and the copy (Android sends `session/share_link` and `session/copy_link`); nothing about the target is sent.
+**Done when:** 05.23–05.25 match in Dark and Daylight; `gym_action` with `screen: session_share` records the sheet opening and the copy (`session/share_link` and `session/copy_link`); nothing about the target is sent.
 
 **Depends on:** nothing. Tree: `ios-rw-06-share-beside-copy`, under `ios-review-wave-parity`.

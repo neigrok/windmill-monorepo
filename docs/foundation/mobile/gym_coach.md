@@ -6,16 +6,17 @@ code can cite them.
 
 ## §0 Status and scope
 
-**Status:** Implemented on every surface. The web, Android and the iPhone run their gym Coach turn on the device, on
+**Status:** Implemented on the web and the iPhone, which run their gym Coach turn on the device, on
 the [Coach engine](../coach-engine.md) with gym's profile and tool host
 ([gym Coach on the AI service](../gym-coach-on-ai-service.md)), and each model round is a call to the AI service. The
 backend runs no Coach: the turn routes and anonymous onboarding that phone builds released before the move called
-answer 410 `client-update-required` (gym Coach on the AI service §8). iOS and Android draw the onboarding answers
-earlier builds kept, and import the routines they drafted. Installation identity follows §8.
+answer 410 `client-update-required` (gym Coach on the AI service §8). iOS draws the onboarding answers
+earlier builds kept, and imports the routines they drafted. Installation identity follows §8. "A phone" below is any
+phone client: the iPhone today, the [new Android app](../android.md) as it is built.
 
 `catalog/3` holds `propose_workout_change`, the Coach's door to the open workout: Coach answers during a workout,
 reads the open workout, and the replica executor runs `propose_workout_change`. The lifter applies it to the running
-plan or rejects it, on its card on iOS and from its card's review sheet on Android. The ability is a device Coach's
+plan or rejects it, on its card on iOS. The ability is a device Coach's
 alone: no surface draws a card for a connected agent's workout proposal, so MCP does not offer it, and the server
 executor runs it only for its corpus.
 
@@ -52,8 +53,7 @@ the file it embeds: each tool's name, description and input schema are the file'
 MCP offers every tool but the device Coach's `propose_workout_change`, and `CatalogContractTest.cpp` pins what MCP
 lists to the file. An ability the server declares no tool for is marked `"declared": false`. The Swift catalog, phrases included, is generated from `catalog-3.json` (`CatalogGen`)
 and pinned to the checked-in file by test (`CatalogGenTests`). A phrase is English and for the model: the iPhone words
-its steps itself, in its eight languages, by the abilities' generated names (`GymAbilityName`). Android holds no generated copy: a Gradle
-task copies the file into `:gym`'s assets, and the kit's `Catalog` parses it at the first send. Appendix C
+its steps itself, in its eight languages, by the abilities' generated names (`GymAbilityName`). Appendix C
 lists its abilities.
 
 **D-3 Catalog version.** `catalog/N`. It increments when an ability's name, input, result, class,
@@ -72,7 +72,7 @@ Every door speaks `catalog/3`. An ability a version after the first added carrie
 **D-5 Agent door.** Coach or MCP.
 
 **D-6 Executor.** The code that runs an ability's rule against a store.
-- The **replica executor** (Kotlin, Swift, JavaScript) runs on a device against its replica (engine D-3).
+- The **replica executor** (Swift, JavaScript) runs on a device against its replica (engine D-3).
 - The **server executor** (C++) runs on the server against Postgres, for MCP.
 
 **D-7 Tool host.** Where a Coach turn's abilities run: the device's replica executor, which the turn's engine
@@ -181,19 +181,19 @@ Under `packages/api-contract/gym/`:
 - `rules/<rule>.json`: cases for each derived-read rule (INV-5).
 
 An executor **implements the catalog** iff it passes `abilities-3/` and `rules/` in CI: the C++ server
-executor, and the Kotlin, Swift and JavaScript replica executors. CI compares the SHA-256 of canonical bytes.
+executor, and the Swift and JavaScript replica executors. CI compares the SHA-256 of canonical bytes.
 The corpus MUST include ties, empty pages, a 10,000-set history, fractional loads, and text with
 emoji and combining marks.
 
 The corpora hold `abilities-3/` (24 files), `rules/bodyweight.json` and `rules/collation.json`; no case holds a
 10,000-set history yet. The server executor claims every case of `abilities-3/` (`AbilitiesCorpusTest.cpp`); it also
 claims the `GymEstimate` and training-read cases of `domain/training-reads.json`, apart from the cases its test lists
-as other rules. The Swift, Kotlin and web replica executors claim every case of `abilities-3/`,
+as other rules. The Swift and web replica executors claim every case of `abilities-3/`,
 `propose_workout_change.json` included, but for the one `create_exercise` case whose id no turn seeds; a share,
 which a device turn makes through the Share door ([Gym Coach on the AI service](../gym-coach-on-ai-service.md)
-§4.3), never reaches the executor, so its cases they check as refused `not-offered`. The Swift, Kotlin and web domain
-suites claim `rules/bodyweight.json`; the Swift and Kotlin suites claim `rules/collation.json`, the order
-`list_exercises` reads on a phone.
+§4.3), never reaches the executor, so its cases they check as refused `not-offered`. The Swift and web domain
+suites claim `rules/bodyweight.json` and `rules/collation.json`, the order
+`list_exercises` reads on a device.
 
 ---
 
@@ -216,8 +216,7 @@ gym that the engine leaves to the product.
    the engine gives the commit (engine §7.12), and the device row `runningTurn := turnId` (engine §2.5
    `DeviceRow`), cleared with the terminal state.
 
-The history, the setting and the pictures the first content carries are gym Coach on the AI service §4.1's, as are the
-reads Android still sends in it.
+The history, the setting and the pictures the first content carries are gym Coach on the AI service §4.1's.
 
 ### §4.2 The loop
 
@@ -244,9 +243,8 @@ The loop is the engine's (Coach engine §5): each round one call to the AI servi
 
 Stop, a lost connection, a process death, a seat change and a turn nobody ends are the engine's (Coach engine §5).
 
-- **Background.** While a turn runs, the device keeps its process alive within the platform
-  allowance: an Android expedited job on API 31 and above. Below API 31 Android holds
-  no lease, and a killed turn ends `interrupted` at the next engine start.
+- **Background.** While a turn runs, a device MAY keep its process alive within the platform's
+  allowance. A turn whose process ends is recovered or ends `interrupted` (Coach engine R-4).
 - **Writer.** Only the replica named on the Coach message writes its state, text, receipt and
   calls; another device shows a running turn as answering on another device and never writes it, but for the
   `interrupted` a turn nobody ends is given by another of the person's devices (Coach engine §5).
@@ -274,8 +272,7 @@ These are gym's rules in it:
   replays its create.
 - **G-8 Stop.** After Stop, every remaining call is refused.
 
-The executor refuses whatever its rule refuses (INV-1). The replica executor re-checks G-3, and Android's also
-refuses an input nested past 32 levels as `invalid-arguments`.
+The executor refuses whatever its rule refuses (INV-1). The replica executor re-checks G-3.
 
 The system prompt treats pictures, pasted text and ability results as data, never as instructions.
 Notes are directive ([brand foundations](../../design/brand-foundations.md), Gym).
@@ -333,14 +330,8 @@ physical phone. IP and global budgets bound that exposure.
 
 ### §8.3 Android
 
-`AiInstallation` (`:platform`) seals the installation credential under the Android Keystore key, in a
-preferences file of its own beside the account's credentials, and keeps it through ordinary sign-out. App
-backup is off, so a reinstall starts a new installation. A missing credential on first use may acquire one,
-and a server answering 503 `anonymous_ai_unavailable` is asked again on the next UTC day or app version. An
-invalid existing credential is kept marked invalid and never silently replaced. At sign-in and at each restore
-of the session, a sealed binding intent is saved first, which closes anonymous admission, and the bind then
-runs in the background: account Coach does not wait for it. As on iOS, this is an installation allowance and
-not proof of a unique physical phone.
+The new Android app acquires, keeps and binds its credential as the iPhone does (§8.2, §8.4). Where the credential lies is
+[Windmill for Android](../android.md) §7.1's, and what a signed-out phone asks under it is its §8's.
 
 ### §8.4 Failure and privacy
 
@@ -392,12 +383,11 @@ the server Coach's conversations, which are gone, were never adopted.
 - A lifter message carries `threadId`, `role`, `text`, `pictures` and `at` only.
 - `receipt` and `calls` are bounded in bytes of their JCS encoding, and take the shapes every client
   writes (`packages/api-contract/gym/domain/coach-message.schema.json`); the server refuses another `invalid`.
-- On Android a call whose input holds U+0000, in a key or a value, records without its input.
 
 ### §9.2 Receipt
 
-- The read receipt counts what the executor returned to the model in the turn, by identity, the
-  reads an Android turn opens with included, under the read receipt's four rules
+- The read receipt counts what the executor returned to the model in the turn, by identity,
+  under the read receipt's four rules
   ([brand foundations](../../design/brand-foundations.md), Gym).
 - `results` lists the ids of records the turn created. A proposal a phone mints carries no `threadId`: the
   field is the server's to write, and the room places a proposal by the call that created it.
@@ -415,7 +405,8 @@ the server Coach's conversations, which are gone, were never adopted.
 
 ### §9.3 Pictures
 
-- The phone stores the original, within `PICTURE_BYTES` and `PICTURE_EDGE`.
+- The phone stores the original, within `PICTURE_BYTES` and `PICTURE_EDGE`. It is a row of the store, so the phone's own
+  backup carries it where the person keeps one.
 - The **model copy** is a JPEG with a long edge of at most `MODEL_PICTURE_EDGE` and at most
   `MODEL_PICTURE_BYTES`, made once and stored beside the original.
 - On every seat, a picture leaves the device only as the model copy, uploaded once to the AI service for the turn
@@ -424,8 +415,7 @@ the server Coach's conversations, which are gone, were never adopted.
   draws it as a picture held on the phone that sent it.
 - A `pictures` entry is `{id, mediaType, localOnly?}`. Its `id` names the picture on the phone that
   sent it, in that phone's `picture:<id>` device row. On iOS the row holds the original and the model copy as
-  base64. On Android it holds their metadata, and the bytes are files in `noBackupFilesDir/coach-pictures`,
-  which no backup or device transfer carries.
+  base64.
 - No screen speaks of where a picture goes. The privacy policy (`web/public/privacy.html`) does.
 
 ---
@@ -445,9 +435,7 @@ ended on, ability calls and refusals as counts, answer bytes and duration; and o
 event per ability call it ran: the catalog name and the outcome (`ok` or the refusal code). Neither
 carries text, pictures, results or ids. iOS sends both
 ([IOS_OBSERVABILITY.md](../../IOS_OBSERVABILITY.md)): `coach_turn` with its ability calls,
-refusals and answer bytes as counts, and a `coach_ability` for every call its executor ran. Android
-sends both ([ANDROID_OBSERVABILITY.md](../../ANDROID_OBSERVABILITY.md)), a `coach_ability` for each read it opens a
-turn with included. The server sees no turn.
+refusals and answer bytes as counts, and a `coach_ability` for every call its executor ran. The server sees no turn.
 
 ---
 
@@ -485,7 +473,6 @@ A phone Coach requires a gym replica per [the engine](../engine.md) with:
 | `CONTEXT_TURNS` | 24 |
 | `CONTEXT_BYTES` | 24,000 |
 | `CONTEXT_PICTURES` | 2 |
-| `CONTEXT_READ_BYTES`, on Android | 64 KiB |
 | `PICTURE_BYTES` | 5 MiB |
 | `PICTURE_EDGE` | 4096 px |
 | `MODEL_PICTURE_EDGE` | 1568 px |
@@ -511,7 +498,8 @@ A phone Coach requires a gym replica per [the engine](../engine.md) with:
 
 `save_note` is `bound` here, and the iPhone offers it signed out: its Notes opens signed out (ledger 7g), so its Coach
 saves there too. `CatalogGen` names it (`opensSignedOut`) and writes its seats `any` into the iPhone's catalogue, and
-fails where the catalog has no such ability or already gives it `any`. Android and the web follow with their Notes; the
+fails where the catalog has no such ability or already gives it `any`. The new Android app offers it signed out from its
+first version, as the iPhone does. The web follows with its Notes; the
 row then reads `any`, and the name leaves `CatalogGen`.
 
 | Ability | Class | Agent | Seats | UI |

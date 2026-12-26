@@ -29,10 +29,6 @@ apps/
                             Domain/ (the domain kit, the gym, journal and roadmap domains on it),
                             Agent/ (the Coach engine), WindmillKit/ (its AI client and runtime),
                             SyncTestingSurface/ and the dev-only SyncProbe/ app
-  android/                  Kotlin/Compose gym app; :app, :platform, :gym (its presentation package
-                            projects :gym:domain for the screens) and :gym:domain, the sync engine
-                            (:sync-*), the domain kit (:domain-kit, :domain-kit-testing) and the
-                            product-neutral agent turn (:agent)
 packages/
   api-contract/             shared wire contracts, executable golden fixtures and the JS sync core/client
     agent/                  shared device Coach turn stories and their checker
@@ -100,12 +96,11 @@ room machinery.
   and marketing surfaces consume that registry, and `shell/replicas.js` builds the browser's sync stores
   from the rails each product declares there. Showcase reaches a product only through its
   `showcase.js` entry point; `test/shell-boundaries` checks those imports.
-- **Native:** Android products depend on `:platform`; Android implements gym. Each phone holds a
+- **Native:** iOS implements roadmap, journal and gym in one app (`apps/ios/App`). It holds a
   sync engine client, which names no product, and the domain kit with the product domains on it.
-  iOS implements roadmap, journal and gym in one app (`apps/ios/App`).
 
-Raw design tokens are mirrored in `web/src/styles/tokens/` and
-`apps/android/platform/src/main/kotlin/works/windmill/platform/design/Tokens.kt`. Edit them together.
+The web's raw design tokens live in `web/src/styles/tokens/`, the iPhone's colours in
+`apps/ios/App/Sources/Theme/Theme.xcassets`.
 
 ## CI and deployment
 
@@ -115,7 +110,6 @@ Raw design tokens are mirrored in `web/src/styles/tokens/` and
 | `web.yml` | install, test and build web; rsync trusted builds to the VPS |
 | `ios.yml` | parallel packages/builds and the App's test lanes (`ios-app-tests.yml`: unit tests and UI smoke on a pull request and on main; every UI class in `ios-nightly.yml`); Sync, Domain, Agent, WindmillKit, SyncTestingSurface and SyncProbe tests, engine/SyncProbe simulator builds, and App Debug/Release builds with Xcode 27.3 |
 | `ios-release.yml` | archive the app and upload it to App Store Connect, dispatched by hand |
-| `android.yml` | off, while the app speaks a sync protocol nothing serves: a versioned dispatch by hand builds, tests and produces unpublished signing inputs |
 | `embedder.yml` | check pinned vectors and the sidecar HTTP process |
 | `ai.yml` | dependency boundaries, formatting, Clippy, fixture and Postgres tests; hardened image smoke and AI database isolation |
 | `sync.yml` | check the sync server library's crate dependency rule, formatting, Clippy with warnings denied and tests, which run the golden corpus files it claims and give every other one a standing |
@@ -143,11 +137,6 @@ The web deploy must land first on a fresh host because the embedder mounts its w
 served web directory. See [deployment](backend/deploy/README.md) and
 [embedder operations](services/embedder/README.md).
 
-Android CI holds no private signing key and publishes no release. The local release helper verifies
-source/run identities, signs with the retained key and checks the certificate and application
-contents. Native acceptance and a same-key update check precede publication. See
-[Android releases](apps/android/README.md#ci-and-releases).
-
 ## Documentation map
 
 - [Backend rules](backend/CLAUDE.md), [local setup](backend/RUNNING.md),
@@ -155,11 +144,11 @@ contents. Native acceptance and a same-key update check precede publication. See
 - `docs/foundation/` holds specifications that apply to more than one product or platform:
   [the sync engine](docs/foundation/engine.md) for every product and surface, built in the server library
   (`packages/sync`) each product's service stands on and the JS (`packages/api-contract/sync/reference/core` and `client`,
-  with the browser runtime in `web/src/platform/sync`), Swift (`apps/ios/Sync`) and Kotlin
-  (`apps/android/sync-*`) clients; [the sync client in Rust](docs/foundation/sync-client.md), a design not yet
+  with the browser runtime in `web/src/platform/sync`) and Swift (`apps/ios/Sync`) clients;
+  [the sync client in Rust](docs/foundation/sync-client.md), a design not yet
   built, which writes the client's decisions once, as a library in `packages/sync` that the web hosts first;
-  [the domain kit](docs/foundation/domain-kit.md), the pure-logic layer every Swift and Kotlin feature
-  domain is declared on, built in Swift (`apps/ios/Domain`) and Kotlin (`apps/android/domain-kit`); and
+  [the domain kit](docs/foundation/domain-kit.md), the pure-logic layer every feature domain on a device is
+  declared on, built in Swift (`apps/ios/Domain`) and JS (`web/src/platform/domain-kit`); and
   [phone-hosted Coach abilities](docs/foundation/mobile/gym_coach.md), the ability catalog, executors and records
   every gym Coach surface shares.
   [The subscription service](docs/foundation/subscriptions.md) for Windmill One is being built; what
@@ -177,8 +166,9 @@ contents. Native acceptance and a same-key update check precede publication. See
   echoes and the worker that finds them; its [ARCHITECTURE.md](services/journal/ARCHITECTURE.md) says how it is built.
   [The gym service](docs/foundation/gym-service.md), gym's backend, serves gym's sync, share links and MCP; its
   [ARCHITECTURE.md](services/gym/ARCHITECTURE.md) says how it is built.
-  [Windmill for Android](docs/foundation/android.md), a new app that stands on the Rust client, is designed and not built;
-  [the table of its screens](docs/design/android/screens.md) says what becomes of each of the iPhone's.
+  [Windmill for Android](docs/foundation/android.md), a new app that stands on the Rust client, is being built; the app
+  before it is removed, and no code of the new one is in the repository yet.
+  [The table of its screens](docs/design/android/screens.md) says what becomes of each of the iPhone's.
   [Agents on the tree](docs/foundation/roadmap-agents.md), which lets agents take a roadmap's steps by themselves,
   is designed and not built.
   [One address for agents](docs/foundation/agents-gateway.md) serves `/mcp` in front of every product's tools; the
@@ -188,7 +178,7 @@ contents. Native acceptance and a same-key update check precede publication. See
   [Roadmap Coach](docs/foundation/roadmap-coach.md), the roadmap's Coach whose
   abilities run on the device's copy of a roadmap, is open on the web and in the iPhone's room.
   [Gym Coach on the AI service](docs/foundation/gym-coach-on-ai-service.md), which moves gym Coach onto
-  that engine on every surface, is built on the web, on Android and on the iPhone, and the server's Coach is closed
+  that engine on every surface, is built on the web and on the iPhone, and the server's Coach is closed
   and deleted.
   [Roadmap on the sync engine](docs/foundation/roadmap-on-the-engine.md), which moves roadmap's records and rules
   onto the engine and the domain kit, is built, and production's roadmaps sync through the engine. Of [Roadmap on iOS](docs/foundation/roadmap-ios.md), the iPhone's Roadmap room on
@@ -204,6 +194,6 @@ contents. Native acceptance and a same-key update check precede publication. See
   own copy and Coach during a workout are built; the web's writing of the rest settings is not. [Echoes on the AI service](docs/foundation/echoes-on-ai-service.md), which
   moves the journal's two background model calls there, is built.
 - [The iOS app](apps/ios/App/README.md) documents signed-in routine onboarding.
-- [Web rules](web/CLAUDE.md), [iOS](apps/ios/README.md) and [Android](apps/android/README.md).
+- [Web rules](web/CLAUDE.md) and [iOS](apps/ios/README.md).
 - [Product direction](docs/PRODUCT_LOG.md) and [design consistency gaps](docs/design/consistency.md).
   `docs/design/` holds written canon; Figma holds the drawings.

@@ -1,7 +1,7 @@
 # Sync conformance contract
 
 The conformance contract of the sync engine ([engine.md](../../../docs/foundation/engine.md) §11). Every
-implementation of the engine — the C++ server, and the JS, Swift and Kotlin clients — passes the golden
+implementation of the engine — the server library in Rust, and the JS and Swift clients — passes the golden
 corpus for its role.
 
 | Path | What it is |

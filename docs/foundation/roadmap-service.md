@@ -1116,7 +1116,8 @@ socket. All send the same session credential.
   store bind. A Cancel leaves all of them as they were. Sign-out and an account switch drive all of them.
 - **Stores start empty.** The release that brings them carries nothing over from the store before it: it deletes that store
   and pulls everything from the services.
-- **Android** is not built. Its code stays in the tree, to be rebuilt after the iPhone release.
+- **Android** has no app on the services yet. The app before them is removed, and the new one is built on them from its
+  first line ([android.md](android.md)).
 
 ## §11 The switch
 

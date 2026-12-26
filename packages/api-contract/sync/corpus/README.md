@@ -55,8 +55,8 @@ model servers, the server's test doubles for client tests, keep its file pending
 Seven client files run what the JS reference alone holds as pure steps: `lineage/signout-session.json`,
 `lineage/session.json`, `lineage/binding.json`, `refusal/server-wait.json`, `refusal/upgrade.json`,
 `refusal/undecodable.json` and `write/push-answers.json`. The JS reference claims them, and the web's runner with it.
-The Swift and Kotlin runners keep each pending with a reason: their engines are alone on their stores and keep in
-memory what these files store as rows, hold no browser session, take a product's hooks as callbacks, and are the
+The Swift runner keeps each pending with a reason: its engine is alone on its store and keeps in
+memory what these files store as rows, holds no browser session, takes a product's hooks as callbacks, and is the
 subject of no row that does not decode. The Rust library's ledger lists each as a client file. They are claimed with
 the client library ([sync-client.md](../../../../docs/foundation/sync-client.md) §12).
 

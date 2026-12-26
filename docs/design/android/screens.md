@@ -23,7 +23,7 @@ source file. A path in the source column starts at `apps/ios/App/Sources/`.
 
 | File | Same | Android's way | Android only | Later | Not at all | Rows |
 |---|---:|---:|---:|---:|---:|---:|
-| Shell | 58 | 31 | 3 | 2 | 3 | 97 |
+| Shell | 57 | 32 | 3 | 2 | 3 | 97 |
 | Roadmap | 84 | 20 | 1 | 2 | 7 | 114 |
 | Gym | 57 | 23 | 4 | 2 | 3 | 89 |
 | Journal | 25 | 6 | 2 | 2 | 2 | 37 |
@@ -146,7 +146,7 @@ source file. A path in the source column starts at `apps/ios/App/Sources/`.
 | SH-49 | With changes not yet confirmed | in | [27f](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=91-5187), [27g](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=91-5256) | `AccountDeletion.swift` | **Same** |  |
 | SH-50 | With a subscription: reading the plan, it keeps charging, renewal off, plan not loaded, two of them | in | [35e](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=761-9927), [35a](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=311-7598), [35c](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=761-9770), [35d](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=761-9847), [35b](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=761-9691) | `AccountDeletion.swift`, `WindmillOne/DeletionPlanFact.swift` | **Android's way** | The sentence names the store that charges: Google Play, the App Store or the web. Draw the Google Play one. |
 | SH-51 | Deleting…, then deleted | in, then out | [27c](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=47-4071), [27d](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=47-4149) | `AccountDeletion.swift` | **Same** |  |
-| SH-52 | Couldn't delete; and the answer was lost, so the phone asks again | in | [27e](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=47-4179) | `AccountDeletion.swift` | **Same** |  |
+| SH-52 | Couldn't delete; and the answer was lost, so the phone asks again | in | [27e](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=47-4179) | `AccountDeletion.swift` | **Android's way** | Two states more, in which the phone can prove that nothing was deleted: its date and time are wrong, with a way to the date settings, and the request reached Windmill too late (android.md §7.3). Draw both. |
 
 ### 7 · Turning on an AI feature
 
@@ -448,8 +448,8 @@ source file. A path in the source column starts at `apps/ios/App/Sources/`.
 
 | | Screen or state | Signed | iPhone board | iPhone source | On Android | How, where it differs |
 |---|---|---|---|---|---|---|
-| GY-45 | The notification of a workout under way, folded and open | both | [04.7](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1723-15733), [Daylight](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1723-15759), [04.4](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=175-29) | `WorkoutActivityWidget/WorkoutActivityWidget.swift`, `Gym/Workout/WorkoutActivity.swift` | **Android's way** | An ongoing notification: the movement, the set and its target, the time since the last set, *Log set* and *Open*. Android draws it; we choose words, icon and actions. |
-| GY-46 | The same on the lock screen and in the status bar | both | [04.3](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=171-29), [04.6](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1713-14930) | `WorkoutActivityWidget/WorkoutActivityWidget.swift` | **Android's way** | Android 16 and later may show it as a live update with a chip in the status bar; earlier ones as an ordinary notification. Draw both. |
+| GY-45 | The notification of a workout under way, folded and open | both | [04.7](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1723-15733), [Daylight](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1723-15759), [04.4](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=175-29) | `WorkoutActivityWidget/WorkoutActivityWidget.swift`, `Gym/Workout/WorkoutActivity.swift` | **Android's way** | An ongoing notification: the movement, the set and its target, the time since the last set, *Log set* and *Open*. Android draws it; we choose words, icon and actions. Swiped away, it is only turned off: the workout says *Notification off*, with *Show*. |
+| GY-46 | The same on the lock screen and in the status bar | both | [04.3](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=171-29), [04.6](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1713-14930) | `WorkoutActivityWidget/WorkoutActivityWidget.swift` | **Android's way** | Android 16 and later may show it as a live update with a chip in the status bar; earlier ones as an ordinary notification. Draw both, and the card of a phone set to hide sensitive content: the routine and the clock alone (android.md D-18). |
 | GY-47 | The first Start asks to show it | both | — | — | **Android only** | Android asks before an app may notify. One line of ours on the workout, then the system's question. *No* loses nothing but the notification. |
 | GY-48 | Log set from the notification: logged, and could not be logged | both | [04.4](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=175-29) | `WorkoutActivityShared/*` | **Android's way** |  |
 | GY-49 | The Quick Settings tile | both | [04.1](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1138-2636), [Daylight](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1138-2724) | `WorkoutActivityWidget/WorkoutActivityWidget.swift` | **Android's way** | Stands where Control Center's control stands: *Log set*, *Open workout*, *Start workout*. Draw its icon in the three states. |

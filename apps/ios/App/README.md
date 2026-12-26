@@ -1092,7 +1092,7 @@ the rack's numbers, *Open workout*, or *Start workout*. The Home Screen's quick 
 are *Write tonight*, which opens tonight's page with the keyboard up, and *Start ‹routine›* for the routine last trained
 (else the first in Routines; none without a routine), which starts its workout, or *Open workout* while one runs. The
 items follow the gym as it changes; one that launches Windmill waits for the first screen and opens past the
-introduction. Parity with Android is tracked in `PARITY.md`.
+introduction.
 
 Every room and the shell follow Appearance in You (Light · Dark · System, System by default): Gym
 answers with Instrument or Daylight, Journal with Night or Day. The choice is the hosting window's interface style,

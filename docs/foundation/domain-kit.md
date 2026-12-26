@@ -7,25 +7,25 @@ client's design, whose public API the kit binds to.
 
 ## §0 Status and scope
 
-**Status:** Built in Swift (`apps/ios/Domain`); Kotlin implements it from this spec. Each
+**Status:** Built in Swift (`apps/ios/Domain`) and in JavaScript for the browser (`web/src/platform/domain-kit`). Each
 implementation passes the shared vectors of §15. `WindmillKit` supplies the product-neutral AI
 client and Coach runtime; the shipped app lives in `apps/ios/App` and keeps its product UI there. Undo of an act (§9.6)
-is built in the web, Swift and Kotlin kits over their engines, with the held-only `undo` named `cancelHeld`,
-each passing `run/undo.json`; an Undo's checks (`UndoCheck`) and the Undo handle receipts carry (`UndoHandle`) are built
-in the web and Swift kits.
+is built in both kits over their engines, with the held-only `undo` named `cancelHeld`,
+each passing `run/undo.json`, and so are an Undo's checks (`UndoCheck`) and the Undo handle receipts carry (`UndoHandle`).
+The new Android app's kit is written in Rust: the crate `kit` of `packages/device` ([android.md](android.md) §3).
 
 **The kit is pure logic.** It is the layer every Windmill feature's domain logic is declared on, on iOS
-and Android: §3–§15 and the layering tests of §2. It provides base interfaces and base implementations;
+and the web: §3–§15 and the layering tests of §2. It provides base interfaces and base implementations;
 each product declares its own entities, value objects, aggregates, repositories, rules and actions. The
 kit names no product concept. Appendices A–C illustrate it; they are not kit content.
 
-**Consumers.** Gym (iOS, Android, web), journal (iOS, web), with the phone Coach, and roadmap (iOS, web), whose
+**Consumers.** Gym, with its Coach on the device, journal and roadmap, each on iOS and the web; roadmap's
 domain (`RoadmapDomain`, `web/src/products/roadmap/domain`) declares its entities in tree and overlay scopes and its actions as acts (§9.5). An entity can bind to a
 product, tree or overlay scope (engine D-4). An ordinary
 reader, action and plan addresses one scope; an act composes ordered scoped plans in one local transaction (§9.5).
 
 **Outside the kit:**
-- **UI, absolutely.** No SwiftUI, UIKit, AppKit, Combine, Observation, Compose or `android.*`; no
+- **UI, absolutely.** No SwiftUI, UIKit, AppKit, Combine or Observation; no
   presentation state, navigation, view models or copy. A product refusal is a value; the UI turns it
   into words.
 - **Persistence and networking.** The kit reaches storage and the server only through the engine's
@@ -42,11 +42,11 @@ reader, action and plan addresses one scope; an act composes ordered scoped plan
 
 ## §1 Definitions
 
-**D-1 Kit.** The Swift targets `DomainKit` and `DomainKitNFC` and the Kotlin module `:domain-kit`,
-with their test support `DomainKitTesting` and `:domain-kit-testing`.
+**D-1 Kit.** The Swift targets `DomainKit` and `DomainKitNFC`,
+with their test support `DomainKitTesting`.
 
-**D-2 Engine API.** The product-facing surface of the sync engine: Swift `SyncAPI` and Kotlin
-`:sync-api` (ER-1) hold `RecordID`, `RecordRef`, `RegisterRef`, `OrderAnchor`, `NewID`, `TextEdit`,
+**D-2 Engine API.** The product-facing surface of the sync engine: `SyncAPI`
+(ER-1) holds `RecordID`, `RecordRef`, `RegisterRef`, `OrderAnchor`, `NewID`, `TextEdit`,
 `Change`, `Command`, `DeviceWrite`, `Gesture`, `CommitOutcome`, `CommitReceipt`, `ViewMode`,
 `Record`, `Notice`, `UndoOffer`, the `Replica` port and the readers `ScopeReader` and
 `CommitContext`. `SyncCore` holds `JSON`, `Stamp`, `ScopeRef`, `Registry`, `RefusalCode`, `Quantum`,
@@ -102,7 +102,7 @@ field (engine §3.2). The kit has no aggregate base type.
 prediction refuses only a write the server would refuse (INV-6).
 
 **D-15 Rule book.** A product's rules and entity facts, declared in code and pinned byte for byte
-across Swift and Kotlin by one JSON file (§6.3).
+across the implementations by one JSON file (§6.3).
 
 **D-16 Decider and action.** A decider is a scope, a load phase over a `Reader`, and a pure decide
 phase that returns a decision (§9.1). An action is a decider the runner runs: a use case. A draft's
@@ -172,53 +172,43 @@ closed by package identity; the checked-in `Package.resolved` pins their revisio
 The app injects each product's registry (`Roadmap.registry`, `Gym.registry`, `Journal.registry`, engine §2.4) into its
 runner and its UI modules, which do not import `SyncSchema`.
 
-The Kotlin modules `:sync-core`, `:sync-api`, `:sync-schema`, `:sync-model-server`, `:sync-testing`
-(ER-10), `:domain-kit`, `:domain-kit-testing`, `:gym:domain` and `:agent` are `jvm` modules;
-`:sync-engine`, `:platform`, `:gym` and `:app` are `android` modules. Each depends as its Swift twin
-above does, with `:sync-testing` for `SyncEngine` and `SyncTesting`; `:sync-engine`,
-`:sync-model-server` and `:platform`, with no twin above, follow §2.2. `:agent` and Swift's `Agent`
-hold the product-neutral [Coach engine](coach-engine.md). Kotlin's existing server-wire driver for
-[the phone Coach](mobile/gym_coach.md) (§4) stays beside it: `:agent` depends on `:sync-core` and
-kotlinx-coroutines-core, so it is neither kit nor domain and §2.3's class rules do not read it. The
-conversation's records, its receipts and context reads, and every screen stay gym's. `:gym:domain` holds the
-actions of a turn's records (`StreamTurnText`, `WithdrawTurn`, `KeepPicture`, `DeleteConversation`). Swift's
-`GymDomain` holds the same actions but `KeepPicture`, which it keeps in the app target
-(`Gym/Coach/Turn/CoachTurnRecords.swift`). A
-Kotlin module `:a:b` lives at `apps/android/a/b`. `settings.gradle.kts` includes exactly these modules
-and no other build. A `jvm` module applies exactly the plugin set `{org.jetbrains.kotlin.jvm}`.
+`Agent` holds the product-neutral [Coach engine](coach-engine.md), so it is neither kit nor domain. The
+conversation's records, its receipts and context reads, and every screen stay gym's. `GymDomain` holds the
+actions of a turn's records (`StreamTurnText`, `WithdrawTurn`, `DeleteConversation`), and the app target holds
+`KeepPicture` (`Gym/Coach/Turn/CoachTurnRecords.swift`).
 
 ### §2.2 The layer rules, in test code
 
 The rules live in the layering tests' code, not in a data file a change could edit beside the
 manifest. A test target is in the test layer. Every other module is in the one row that lists it:
 
-| Layer | Swift modules | Kotlin modules | May depend on |
-|---|---|---|---|
-| composition | the app target | `:app` | anything |
-| engine API | `SyncCore`, `SyncAPI`, `SyncSchema` | `:sync-core`, `:sync-api`, `:sync-schema` | engine API |
-| engine runtime | `SyncObservation`, `SyncReplica`, `SyncStore`, `SyncModelServer`, `SyncEngine`, `SyncIOS`, `SyncSchemaGen`; `GRDB` | `:sync-engine`, `:sync-model-server` | engine API, engine runtime; `GRDB` from `SyncStore` only |
-| engine test support | `SyncTesting` | `:sync-testing` | engine API, engine runtime |
-| kit | `DomainKit`, `DomainKitNFC` | `:domain-kit` | engine API, kit |
-| kit test support | `DomainKitTesting` | `:domain-kit-testing` | kit, engine API, `SyncEngine`, `SyncTesting` |
-| product domain | `GymDomain`, `JournalDomain`, `RoadmapDomain` | `:gym:domain` | kit, engine API |
-| picture | `RoadmapLayout` | — | nothing |
-| agent | `Agent` | `:agent` | `SyncCore` / `:sync-core` |
-| platform | `WindmillPlatform` | `:platform` | kit, engine API, `SyncEngine`, agent |
-| product UI | `WindmillGym`, `WindmillJournal` | `:gym` | its own product domain, kit, engine API, `SyncEngine`, platform, agent |
-| test | test targets; the modules of the package whose identity is `swift-syntax` | test source sets | anything but platform, product UI and composition; `<M>Tests` also `<M>` |
+| Layer | Modules | May depend on |
+|---|---|---|
+| composition | the app target | anything |
+| engine API | `SyncCore`, `SyncAPI`, `SyncSchema` | engine API |
+| engine runtime | `SyncObservation`, `SyncReplica`, `SyncStore`, `SyncModelServer`, `SyncEngine`, `SyncIOS`, `SyncSchemaGen`; `GRDB` | engine API, engine runtime; `GRDB` from `SyncStore` only |
+| engine test support | `SyncTesting` | engine API, engine runtime |
+| kit | `DomainKit`, `DomainKitNFC` | engine API, kit |
+| kit test support | `DomainKitTesting` | kit, engine API, `SyncEngine`, `SyncTesting` |
+| product domain | `GymDomain`, `JournalDomain`, `RoadmapDomain` | kit, engine API |
+| picture | `RoadmapLayout` | nothing |
+| agent | `Agent` | `SyncCore` |
+| platform | `WindmillPlatform` | kit, engine API, `SyncEngine`, agent |
+| product UI | `WindmillGym`, `WindmillJournal` | its own product domain, kit, engine API, `SyncEngine`, platform, agent |
+| test | test targets; the modules of the package whose identity is `swift-syntax` | anything but platform, product UI and composition; `<M>Tests` also `<M>` |
 
 - No product domain depends on another product domain. Platform never depends on a product module,
   and a product UI on no other product's modules.
-- No kit or product-domain module depends on `Agent` or `:agent`, and neither depends on a product. Their sources
+- No kit or product-domain module depends on `Agent`, and `Agent` depends on no product. Its sources
   name no product either: `LayeringTests` scans kit and domain sources, and `AgentTests` checks the
-  Swift agent's imports and product vocabulary. Only the frozen `coach-…`
+  agent's imports and product vocabulary. Only the frozen `coach-…`
   wire codes of `TurnRefusal.codes`, quoted whole, may say that word.
 - The transitive closure of every kit and product-domain module stays inside kit and engine API. A
   dependency on a library product counts as a dependency on every target the product bundles.
 
 ### §2.3 What kit, domain and engine-API sources may contain
 
-**Swift.** `LayeringTests` parses each file `dump-package` assigns to a module (§2.4 item 5) with
+`LayeringTests` parses each file `dump-package` assigns to a module (§2.4 item 5) with
 swift-syntax's `SwiftParser`, whose major version the test checks is at least the compiler's (604 for
 6.4), and applies these rules to its syntax and tokens. Comments and the text inside string and regex
 literals are not tokens.
@@ -268,36 +258,14 @@ public func nfc(_ s: String) -> String { s.precomposedStringWithCanonicalMapping
 public func nfd(_ s: String) -> String { s.decomposedStringWithCanonicalMapping }
 ```
 
-**Kotlin.** The layering task reads the compiled classes of kit, domain and engine-API modules, both
-the Kotlin and the Java output of each main source set. An
-*owner* is a class named by a `CONSTANT_Class` entry of a class file's constant pool, or as the owner
-of a `Fieldref`, `Methodref` or `InterfaceMethodref` entry, except the `java/lang/invoke/` classes an
-`invokedynamic` bootstrap method names, as its owner or in its descriptor (string templates,
-lambdas). Descriptors, signatures and annotations name no owner. A member is matched by its owner,
-name and descriptor. The task fails on an owner outside this list, a member it denies, a
-`monitorenter` instruction, or a `native` method. The owner list enforces the layers; the member
-denials, `monitorenter` and `native` are the determinism lint:
-
-| Owner | Allowed | Members denied |
-|---|---|---|
-| `kotlin/**` | except `kotlin/io`, `kotlin/concurrent`, `kotlin/system`, `kotlin/random`, `kotlin/time`, `kotlin/reflect`, `kotlin/uuid`, `kotlin/coroutines` | `kotlin/math/MathKt`: `pow`, `exp`, `ln`, `log`, `log10`, `log2`; `kotlin/collections/*` and `kotlin/sequences/*`: `shuffled`, `shuffle`, `random`, `randomOrNull` |
-| `java/lang/` | `Object`, `String`, `CharSequence`, `StringBuilder`, `Comparable`, `Enum`, `Iterable`, `Number`, the boxed primitives, `Math`, `Class`, `Throwable` and the `*Exception` and `*Error` classes; `Thread` in the kit's `Draft` and `ActionRunner` classes only | every `Thread` member but `currentThread`; `Object.wait`, `notify`, `notifyAll`; `String.format`, `formatted`, and `toUpperCase` and `toLowerCase` with descriptor `()Ljava/lang/String;` (the `(Ljava/util/Locale;)` forms that `uppercase()` and `lowercase()` emit pass); the boxed types' `getInteger`, `getLong`, `getBoolean`; `Throwable.printStackTrace`; every member of `Class`; every `Math` member but `abs`, `min`, `max`, `floor`, `ceil`, `rint`, `round`, `sqrt`, `signum`, `copySign`, `floorDiv`, `floorMod` and the `*Exact` family |
-| `java/util/` | the collection interfaces, `ArrayList`, `LinkedHashMap`, `LinkedHashSet`, `Comparator`, `Locale` | every member of `Locale` but the field `ROOT` |
-| `java/text/Normalizer`, `java/text/Normalizer$Form` | in the kit's `Nfc` class only, which declares `normalise` and `nfd` and no other method | — |
-| the module's own packages and its allowed dependencies' | yes | — |
-
-Kotlin does not check global mutable state (an `object` holding a `var`); a domain holds none
-(§9.1).
-
 ### §2.4 Enforcement
 
 1. **Declared edges (compile time).** Every `swift build` and `swift test` of `WindmillSync`,
    `WindmillDomain`, `WindmillAgent`, `WindmillKit` and `SyncTestingSurface` runs with
    `--explicit-target-dependency-import-check error`, in CI and in each package's README command. It
    checks only that an import lies in the module's transitive closure; §2.3's import rule checks the
-   edge. A domain's own UI module is a dependency cycle and never compiles.
-2. **Plain JVM (compile time).** Kit, domain and engine-API Kotlin modules are `jvm` modules, so
-   `android.*` does not compile in them.
+   edge.
+2. **No cycle (compile time).** A domain's own UI module is a dependency cycle and never compiles.
 3. **Settings (compile time).** The five packages of §2.1 declare tools version 6.2 or later and
    Swift language mode 6 only, so global mutable state is a compile error. Every non-test target's
    settings are exactly these, with no condition and no plugin:
@@ -334,19 +302,14 @@ Kotlin does not check global mutable state (an `object` holding a `var`); a doma
      passes only build settings the test lists, no `-xcconfig` and no `-Xswiftc`, and no step sets
      `XCODE_XCCONFIG_FILE`. A developer's own build environment is out of scope.
 
-   Kotlin's `layering` task is a dependency of `check` and of every variant's `preBuild`, so it reads
-   the project model of each build that ships: every project, its directory and its dependencies. It
-   fails when a project is not §2.1's or lives elsewhere; when the build includes another build or a
-   `sourceControl` source (a `pluginManagement` build of convention plugins is allowed); when a
-   project edge breaks §2.2; when a plugin set differs from `{org.jetbrains.kotlin.jvm}`; or when the
-   resolved compile or runtime classpath of a kit or domain module holds anything but listed projects,
-   `kotlin-stdlib` and `org.jetbrains:annotations`, so no prebuilt jar or class directory.
-5. **Source and class scans.** `LayeringTests` applies §2.3's Swift rules to the files `dump-package`
+5. **Source scans.** `LayeringTests` applies §2.3's rules to the files `dump-package`
    assigns to each module (its `path`, `sources` and `exclude`), pins `DomainKitNFC`, and runs its
-   fixtures; a module §2.3 names that the scan did not read fails. The `layering` task applies §2.3's
-   class rules to what a kit or domain module ships (`runtimeElements`), not only to what it compiles.
-6. **CI.** The layering tests are part of `swift test` and `./gradlew check`. `ios.yml` runs the first on every
-   push and pull request touching `apps/ios/` or `packages/api-contract/`; `android.yml` is off and runs the second by hand.
+   fixtures; a module §2.3 names that the scan did not read fails.
+6. **CI.** The layering tests are part of `swift test`, which `ios.yml` runs on every
+   push and pull request touching `apps/ios/` or `packages/api-contract/`.
+
+The web's kit and domains hold their own rules in `test/domain-layering.test.js`
+([its README](../../web/src/platform/domain-kit/README.md)).
 
 ---
 
@@ -386,38 +349,12 @@ public struct ID<E: Entity>: Hashable, Comparable, Sendable {
 }
 ```
 
-```kotlin
-interface Entity<E : Entity<E>> { val id: Id<E> }
-interface Writable<E : Writable<E>> : Entity<E> { fun fields(): Map<String, Json> }
-interface EntityType<E : Entity<E>> {                             // the entity's companion object
-    val type: String
-    val scope: ScopeRef? get() = null             // null requires an explicit actual scope
-    fun decode(f: Fields): E
-}
-interface WritableType<E : Writable<E>> : EntityType<E> { val checks: List<Check<E>> }
-interface RemovableType<E : Entity<E>> : EntityType<E> { val heldRemoval: Boolean }
-interface OrderedType<E : Entity<E>> : EntityType<E> { val orderField: String }
-interface DraftType<E : Writable<E>> : WritableType<E> {
-    val savesGuarded: Boolean
-    val savesReversibly: Boolean get() = false    // §10.2
-}
-interface TimestampedType<E : Writable<E>> : DraftType<E> { val timestampField: String }
-@JvmInline value class Id<E>(val record: RecordId) { constructor(day: LocalDay) : this(RecordId(day.text)) }
-```
-
-Kotlin follows every Swift signature in this spec by these conventions: static requirements are
-members of the entity's companion object; a typed `throws(Violation)` is a thrown `Violation`; an
-optional is a nullable type, and an overload that differs from another only in that carries its own
-`@JvmName`; `inout` is a returned copy. `Plan` is a value in Swift and mutable in Kotlin, so a decider that
-may refuse after building one leaves the plan a refusal path reuses untouched. `Decider.decision` turns only a
-`Violation` into a refusal, so a decider reading untrusted JSON turns `DecodeError` and `JsonError` into its own.
-
 **The developer declares** per entity: its registry type, its fixed scope when it has one, its stored properties, its constructor
 from `Fields`, and when written, `fields` and `checks`.
 
 A tree or overlay entity declares its type once, with no placeholder tree id. Swift's base `Entity`
-has no scope; `ProductEntity` adds the fixed-scope requirement used by gym and journal. Kotlin's
-`EntityType.scope` and JavaScript's `EntityType.scope` are nullable fixed scopes. A null scope requires
+has no scope; `ProductEntity` adds the fixed-scope requirement used by gym and journal. JavaScript's
+`EntityType.scope` is a nullable fixed scope. A null scope requires
 an explicit actual scope; it never means the current tree or every scope.
 
 The action or reader supplies that actual scope. `Registry.lives(type, actualScope)` must hold (on
@@ -429,13 +366,11 @@ by scope as well as type and id. Standard deciders also require their load reade
 the scope they were constructed with; composition cannot load one tree and write another.
 
 On web, a fixed declaration is annotated `EntityType<Value, string>` so its static `scope`
-remains a string; a dynamic declaration has `scope: null`. Kotlin
-`runner.open(type, id, scope = actual)`, `runner.open(type, id, blank, scope = actual)`,
-`runner.mint(type, scope = actual)` and draft/standard-action constructors accept the same
-explicit `scope`. Both languages retain fixed-scope defaults for existing callers.
+remains a string; a dynamic declaration has `scope: null`. Both languages retain fixed-scope defaults
+for existing callers.
 
 Rules:
-- An entity is a value type (Swift `struct`, Kotlin `data class`) whose stored properties are values.
+- An entity is a value type (a Swift `struct`) whose stored properties are values.
   Two entities are compared by their `fields` (JCS); synthesized `Equatable` is not used.
 - `fields` lists client-written fields only: registry `writer: client`, kind `lww`, `ranked`, `fww`,
   `const`, `time` or `text`, never `serial`, and never the order field of an `Ordered` entity. A nil
@@ -556,11 +491,6 @@ extension JSON {
 }
 ```
 
-```kotlin
-interface ValueObject<V : ValueObject<V>> { fun json(): Json; fun validated(at: Path): V }
-interface ValueType<V : ValueObject<V>> { fun decode(f: Fields): V }          // its companion object
-```
-
 `validated` returns a normalised copy or throws. An absent optional member of a value object is
 omitted from its JSON unless the registry domain states `null`.
 
@@ -616,13 +546,13 @@ Each `apply` is an ordered, fail-fast pipeline; the first failing step throws.
 
 **Text.**
 1. `nfc` → Unicode Normalization Form C, by `DomainKitNFC.nfc` (Swift: Foundation's
-   `precomposedStringWithCanonicalMapping`; Kotlin: `java.text.Normalizer`, form NFC).
+   `precomposedStringWithCanonicalMapping`; JavaScript: `normalize('NFC')`).
 2. `trim` → remove leading and trailing whitespace. Whitespace is exactly U+0009–U+000D, U+0020,
    U+00A0, U+1680, U+2000–U+200A, U+2028, U+2029, U+202F, U+205F, U+3000 and U+FEFF: ECMAScript `\s`,
    the set the engine's text merge splits words at (engine §6.11). No platform predicate is used.
 3. A U+0000 anywhere → `nul`: the engine refuses it in every string (engine §6.1 step 2).
 4. Measure with `MeasureUnit.chars.length(of:)` (Unicode scalars) or `MeasureUnit.bytes.length(of:)`
-   (UTF-8 bytes) (ER-11). Never `String.count` or Kotlin `String.length`.
+   (UTF-8 bytes) (ER-11). Never Swift's `String.count` or JavaScript's `length`.
 5. Measured 0 and `min ≥ 1` → `blank`.
 6. Measured below `min` → `tooShort`.
 7. Measured above `max` → `tooLong`, carrying the measured count.
@@ -644,8 +574,8 @@ at construction.
 **Count.**
 1. Fewer than `min` items → `tooFew`; more than `max` → `tooMany`.
 2. Validate each item in order with `item.validated(at: path + index)`; the first violation throws. Items that hold no
-   spec of their own, plain JSON such as a proposal's changes, are counted alone, without validating each: the web and
-   Kotlin pass `apply` a validator that returns each item as it is, and Swift's `apply` over `[JSON]` checks the count
+   spec of their own, plain JSON such as a proposal's changes, are counted alone, without validating each: the web
+   passes `apply` a validator that returns each item as it is, and Swift's `apply` over `[JSON]` checks the count
    and nothing more.
 3. Return the validated items.
 
@@ -721,16 +651,15 @@ public struct Valid<E: Writable>: Sendable {
 ### §4.6 Collation
 
 `Collation` lists names as a database's `en_US.UTF-8` collation does, by three levels over the scalars of each name's
-NFD (`DomainKitNFC.nfd`, Kotlin `Nfc.nfd`): first the scalars of canonical combining class 0, each by its lowercase
+NFD (`DomainKitNFC.nfd`): first the scalars of canonical combining class 0, each by its lowercase
 mapping; then every scalar by its lowercase mapping; then lowercase before uppercase, scalar by scalar. Levels compare
 by scalar value, never by UTF-16 unit. Spaces and punctuation count as the characters they are at every level, and two
 names equal at all three levels are equal, and a caller breaks the tie. A mark of class 0
 (U+FE0F, U+0E31, U+0941) stays at the first level, so no general-category test stands in for the class. Swift reads the
-class from `Unicode.Scalar.Properties`; the JDK has no API for it, so Kotlin carries the non-zero ranges as a table in
-`Collation`, generated by `apps/android/tools/combining_ranges.py` from the UCD's `DerivedCombiningClass.txt`, and holds
-Other_Uppercase itself, since `Character.isUpperCase` reads it on the JVM and not on Android. The web's `collation.js`
-carries Kotlin's table and reads case through `\p{Uppercase}`, which holds Other_Uppercase.
-`packages/api-contract/gym/rules/collation.json` holds Swift, Kotlin and the web to one order, the table's edges included.
+class from `Unicode.Scalar.Properties`; JavaScript has no API for it, so the web's `collation.js` carries the non-zero
+ranges as a table, printed by `web/scripts/combining_ranges.py` from the UCD's `DerivedCombiningClass.txt`, and reads case
+through `\p{Uppercase}`, which holds Other_Uppercase.
+`packages/api-contract/gym/rules/collation.json` holds Swift and the web to one order, the table's edges included.
 
 ---
 
@@ -753,8 +682,6 @@ public struct LocalDay: Hashable, Comparable, Sendable {
 public protocol Zone: Sendable { func offsetSeconds(at instant: Instant) -> Int }
 public struct FixedZone: Zone { public init(offsetSeconds: Int); public func offsetSeconds(at instant: Instant) -> Int }
 ```
-
-Kotlin declares the same types as the kit's own, not `java.time`'s.
 
 ### §5.2 Algorithms
 
@@ -859,7 +786,7 @@ public struct RuleBook: Sendable {
   `timestamp` naming a `Timestamped` entity's field. It is checked in as
   `packages/api-contract/<product>/domain/rules.json`. Each implementation's tests encode its book
   and compare it with that file by JCS (`RuleBookParity`), so a spec, a hold, a guard or a
-  timestamp declared in Swift and Kotlin cannot drift.
+  timestamp declared in two languages cannot drift.
 - A LOCAL rule written as code MAY declare the code its server half refuses with: a weigh-in's
   "today or earlier" is a key check here, and `bad-instant` from the server (engine A.2).
 - `RuleBookCheck` fails unless names are unique, every LOCAL rule has a vector, every code of every
@@ -893,7 +820,7 @@ signed out (`isAnonymous`), which no server feeds, or one whose first pull has e
 (`firstPullComplete()`) and whose log stands clean (`checkpoint().cleanSeq` set). A sweep that forgets
 what no record names any more, a Coach picture or the mark of a turn whose message is gone, asks it
 first and forgets nothing while it is false. The web kit's `Reader.caughtUpWithItsLog()` answers the
-same, and the Kotlin kit's gym domain keeps it as `Reader.caughtUpWithItsLog`.
+same.
 
 `unsentWrites(id)` answers, oldest first, the gestures that wrote the record signed out and were never sent, a held one
 among them: a save that says all they said takes their place, by `Plan.supersede` in the same commit (engine §7.1 step 4), so one write waits for a
@@ -944,10 +871,9 @@ extension Repository where E: Ordered {
 - `spentBorn` is the born of the scope's spent id of the record (engine §2.5 `SpentId`): what the device
   keeps of a derived record deleted elsewhere once its row is gone (engine §7.5), nil for any other id. Such a
   record is in neither view, and a revival (§8.1) takes this born; an id the device never knew has neither.
-  On the web and in Swift the repository also answers `spentSeq(id)`, the `seq` of the dead row the spent id came
+  The repository also answers `spentSeq(id)`, the `seq` of the dead row the spent id came
   from (engine §2.5), null where it keeps none, and a confirmed record (`Reader.confirmed`) keeps its row's `seq`:
-  the server's order of a delete and of a write the device holds. Kotlin's repository carries no `spentSeq`, and its
-  record no `seq`.
+  the server's order of a delete and of a write the device holds.
 - A record that fails to decode throws `DecodeError`: a schema fault, surfaced, never skipped.
 - A product declares an aggregate's repository as a function composing these.
 
@@ -1219,8 +1145,7 @@ public final class ActionRunner: Sendable {
 `run(action)` is one ordered, fail-fast pipeline:
 
 1. **No nesting.** A run entered in an execution context already inside a run traps (Swift
-   `preconditionFailure` over a `@TaskLocal` flag; Kotlin `check` over a coroutine-context
-   element in the runner, never a `ThreadLocal`). A nested run
+   `preconditionFailure` over a `@TaskLocal` flag). A nested run
    reached through a port that hops threads and waits deadlocks on the store's writer instead.
 2. `replica.commit(action.scope) { ctx in … }`: one local transaction (engine §7.1, read-and-commit
    form). Steps 3–6 run in it. A `CommitFailure` of kind `malformed` traps (ER-14); `run` rethrows
@@ -1250,7 +1175,7 @@ public final class ActionRunner: Sendable {
 with the runner's zone.
 
 `run` is synchronous and not cancellable (engine §7.1). The UI calls it from a non-cancellable
-context: on iOS any thread; on Android `withContext(NonCancellable)` on the caller's thread.
+context, on iOS from any thread.
 
 ### §9.3 Composition
 
@@ -1268,7 +1193,7 @@ into one act through `runComposed` (§9.7).
 ### §9.4 Abilities
 
 An ability is one operation of a product's catalog, reached from every door its seat allows (gym Coach §2). The kit
-holds what one is, in Kotlin's `Abilities.kt` and Swift's `Abilities.swift`: `Ability` with its
+holds what one is, in Swift's `Abilities.swift` and the web's `abilities.js`: `Ability` with its
 `AbilityClass`, `AgentRule` and `AbilitySeats`, `Seat`, `Catalog` and `JsonSchema` (Swift's `JSONSchema`) with its
 `SchemaFault`; none names a product, and a product's domain reaches them through the kit alone, never through another
 product's domain (§2.2).
@@ -1332,11 +1257,11 @@ Remote admission remains separate for each intent. Existing `Action`, `Plan`, `r
 
 `runAct` takes the engine's `activeBinding()` (engine §7.12) a product read when it planned the act, before the
 awaits of a multi-step write, and hands it to `commitAct` (JS `runAct(act, {binding})`, Swift
-`runAct(_:binding:)`, Kotlin `runAct(action, binding)`). The engine commits the act only while that binding stands,
+`runAct(_:binding:)`). The engine commits the act only while that binding stands,
 and otherwise rejects the run with its `ReplicaChanged` before the act loads, so nothing of it is written: a sign-in
 or a sign-out in between cannot carry the act into another replica or account (engine §7.1 Ordered local acts). The
 runner passes the rejection through; the product decides what the act becomes. Without `binding` the engine checks
-the one standing when the run reaches it, as it does for every commit. Swift's and Kotlin's `run` take the same
+the one standing when the run reaches it, as it does for every commit. Swift's `run` takes the same
 `binding` for a single action, through the engine's `commit` or the act path.
 
 ### §9.6 Undo of an act (K-3)
@@ -1386,7 +1311,7 @@ public struct Receipt<Engine: Sendable>: Sendable {    // what every outcome and
   recipes}], local}`, so the engine journals the act (engine §7.3 Undo of an act). `local` names each device row a
   plan writes with `device(key, value, reversible: true)`: the act's Undo takes it back and its Redo writes it again
   (engine §7.3 Device rows). A single action declares
-  `reversible: true` (JS `reversible`, Swift and Kotlin the `Decider` requirement of the same name) and then runs
+  `reversible: true` (JS `reversible`, Swift the `Decider` requirement of the same name) and then runs
   through the same one-segment act path, its loads, decision, `firstGone` and result unchanged, its receipt the
   one segment's. A plan that opts into Undo from any other single action is a `PlanError` (rule 10).
 - **Undo** is `undo(act)`, `act` the handle the act's receipt carries (`receipt.undo`, every committed outcome's and
@@ -1547,37 +1472,9 @@ field refuses `stale` against this device's write.
   sources but a deprecation, reading the compiler's serialized diagnostics. A copy rebuilt
   elsewhere from the draft's entities is the copy case. `nonisolated`, `@unchecked Sendable` and
   `nonisolated(unsafe)` opt out deliberately, and are out of scope.
-- Kotlin: `Draft` is immutable, and each edit returns a new draft, which Compose state or a
-  `StateFlow` holds. `save` hands the draft after the save to a write-back the caller must pass, so it
-  cannot be dropped by omission, and returns the result:
-
-  ```kotlin
-  class Draft<E : Writable<E>> {                            // immutable; carries its opening thread
-      val id: Id<E>; val base: E; val current: E; val isNew: Boolean; val placement: Placement?
-      val touched: List<String>; val isDirty: Boolean
-      fun edit(change: (E) -> E): Draft<E>
-      fun rebased(onto: E): Draft<E>
-      companion object {
-          fun <E : Writable<E>> new(blank: E, placed: Placement? = null): Draft<E>  // placed: Ordered only
-          fun <E : Writable<E>> opening(value: E): Draft<E>
-      }
-  }
-  sealed interface Placement                                 // Top, Below(id: RecordId), Bottom
-  sealed interface SaveResult<out R>      // Saved(receipt: CommitReceipt?), Refused(refusal), Failed(error)
-  interface Refusals<R> { fun of(v: Violation): R; fun of(r: Refused): R; fun isGeneric(f: R): Boolean }
-  fun <E : Writable<E>> ActionRunner.open(type: DraftType<E>, id: Id<E>): Draft<E>?
-  fun <E : Writable<E>> ActionRunner.open(type: DraftType<E>, id: Id<E>, orNew: E): Draft<E>
-  fun <E : Writable<E>, R> ActionRunner.save(draft: Draft<E>, type: DraftType<E>, refusals: Refusals<R>,
-                                             writeBack: (Draft<E>) -> Unit): SaveResult<R>
-  ```
-
-  `runner.save(draft, Routine, GymRefusals) { draft = it }` is an editor's save. The write-back runs
-  once, before `save` returns, with the draft after the save, whatever the result. `save` traps on a
-  thread other than the one the draft was opened on, which the draft carries, and `edit` traps on a
-  change that returns another id. `mint`, `run`, `cancelHeld` and `moment` follow §9.2.
-- An Android editor opens, edits and saves its draft on the main thread, so its commit runs there: one
+- An iOS editor opens, edits and saves its draft on the main thread, so its commit runs there: one
   local commit that never awaits the network (engine §7.1). The Swift engine budgets 8 ms p95 (Swift
-  engine §4.6); the Kotlin engine's budget is owed (ER-10).
+  engine §4.6).
 - A record with a text field has one open draft per device, and no other local writer of its text:
   two unsent writes from one base merge against each other on the server (engine §6.11).
 - A `Timestamped` entity's field belongs to the save: each save of it writes the commit's `now`
@@ -1783,9 +1680,9 @@ public struct DomainNotice<R: ProductRefusal>: Identifiable, Sendable {
 product-domain module depends on exactly the modules §2.1 lists, its closure stays in kit and engine
 API, and its imports obey §2.3.
 
-*Mechanism.* §2.4 items 1–5: declared edges, plain JVM modules and member visibility at compile time;
-the closed world and the dependency matrix with rules in code, and the import and owner scans, in
-`swift test` and `./gradlew check`.
+*Mechanism.* §2.4 items 1–5: declared edges and member visibility at compile time;
+the closed world and the dependency matrix with rules in code, and the import scan, in
+`swift test`.
 
 **INV-2 One gesture per run.** `run` commits at most one gesture, in the same local transaction as
 every read its decision used.
@@ -1851,18 +1748,18 @@ evasion; an effect that changes an output fails the shared vectors (INV-13).
 **INV-12 Registry agreement.** Every entity agrees with its registry type, and every spec stays
 within its registry bounds. *Mechanism.* `RegistryCheck` (§3.4).
 
-**INV-13 Parity.** Every behaviour §15 lists produces the same bytes in Swift and Kotlin.
+**INV-13 Parity.** Every behaviour §15 lists produces the same bytes in every implementation.
 
 *Mechanism.* The shared vectors in CI, and `RuleBookParity` (§6.3).
 
 **INV-14 One save at a time.** A draft's saves run one after another, no edit interleaves with one,
 and a refused or failed save changes nothing in the draft; a failed one committed no gesture.
 
-*Mechanism.* `save` is synchronous, takes the draft `inout` (Kotlin: hands it to a write-back the
-caller passes) and is a draft's only door, since no action returns a `Saved`; Swift UI code is
+*Mechanism.* `save` is synchronous, takes the draft `inout`
+and is a draft's only door, since no action returns a `Saved`; Swift UI code is
 main-actor code in language mode 6 with warnings as errors, the warning gate refusing what a
-`@preconcurrency` downgrade leaves a warning (§10.1), and a Kotlin save traps off its draft's
-thread; `commit` throws only before its transaction commits, and the runner's dismissal only after a
+`@preconcurrency` downgrade leaves a warning (§10.1);
+`commit` throws only before its transaction commits, and the runner's dismissal only after a
 refusal (§10.1, §9.2 step 7, engine §7.1).
 
 ---
@@ -1904,14 +1801,14 @@ public func unchanged<Result, Refusal>(_ outcome: Outcome<Result, Refusal>) -> R
 ```
 
 `Harness` wraps the engine's `SteppedEngine`; `ServerRules`, `ModelServerHandle` and `SimClock` are
-the engine's test support (ER-9). Kotlin's `Harness` has the same members over `:sync-testing`.
+the engine's test support (ER-9).
 
 - **Deterministic.** No engine loop starts; `sync`, `advance` and `leave` call step functions on one
   thread of control. The clock is `SimClock`, ids come from a seeded random source, the zone is fixed.
 - **Reads.** `drawn` and `stored` list in `Repository.all` order. An `UndoOffer`'s `id` is its gesture
   id, which `runner.cancelHeld` takes; `advance(ms: Constants.holdMs)` (`SyncCore`, engine Appendix B
   `HOLD_MS`) releases every hold committed before it.
-- **The store** is the engine's real store held in memory (ER-9, ER-10).
+- **The store** is the engine's real store held in memory (ER-9).
 - **The server** is the engine's `ModelServer`. Its generic core passes the engine's server corpus.
   A product's `ServerRules` is a double its team writes; the real server's product rules are checked
   by the engine's nightly differential run (Swift engine §9.4).
@@ -2050,7 +1947,7 @@ run. Records are engine §9.1 `Row`s listed per view (`drawn`, `stored`), which 
 |---|---|
 | `domain/rules.json` | the rule book and entity facts, pinned (§6.3) |
 | `domain/values.json` | each LOCAL rule: spec cases, the kit's value-vector forms (§15.2) over a spec of the book, and entity cases (`{entity, id, fields, now, offsetSeconds}` → `{fields}` or `{violation}`) pinning check order |
-| `domain/<feature>-actions.json` | each action and draft save of a feature: `{action, input, records: {drawn, stored?, device?}, ids, firstPullComplete?, anonymous?, checkpoint?, now, offsetSeconds}` → `{decision}`: the action's `load` and `decision` over the records and the device keys, `stored` defaulting to `drawn`, minting `ids` in order, opaque ones included; a draft save's decision over the draft its editor opens there. Each scope's reader answers `firstPullComplete` (true by default), and in the Swift and web kits `isAnonymous` from `anonymous` (false by default), the copy being the device's own signed out, and `checkpoint()` from `checkpoint`, `{epoch, cleanSeq}`, each part null where the case gives none; the Kotlin kit, whose gym cases state neither, fails a case that states either. A scene signed out may list `saves`, `{gestureId, day}` each, oldest first: what `unsentWrites` answers of the record keyed by that day, whose type the product's runner names |
+| `domain/<feature>-actions.json` | each action and draft save of a feature: `{action, input, records: {drawn, stored?, device?}, ids, firstPullComplete?, anonymous?, checkpoint?, now, offsetSeconds}` → `{decision}`: the action's `load` and `decision` over the records and the device keys, `stored` defaulting to `drawn`, minting `ids` in order, opaque ones included; a draft save's decision over the draft its editor opens there. Each scope's reader answers `firstPullComplete` (true by default), `isAnonymous` from `anonymous` (false by default), the copy being the device's own signed out, and `checkpoint()` from `checkpoint`, `{epoch, cleanSeq}`, each part null where the case gives none. A scene signed out may list `saves`, `{gestureId, day}` each, oldest first: what `unsentWrites` answers of the record keyed by that day, whose type the product's runner names |
 | `domain/README.md` | each action's and read's `input` and result, and the forms of the product refusal |
 | `rules/<read>.json` | each derived read (§7.4; for gym, gym Coach §3.5 `rules/`): `{read, input?, records: {drawn, stored?}, firstPullComplete?, anonymous?, checkpoint?, now, offsetSeconds}` → `{result}`, the read over a reader of the records in its scope at the moment, which answers the scene as an action's does; a read of plain values names them and no records (`collation.json`, §4.6) |
 
@@ -2093,13 +1990,13 @@ makes expressible, where the product still has to use what the kit gives:
 
 ## §17 Requirements on the engine API
 
-The kit binds to the Swift engine's public API (Swift engine §5.2) and requires the following of it,
-and the same of the Kotlin engine. The engine API owner accepted ER-1 to ER-9 and ER-11 to ER-18 as
-stated here; ER-10 is the Kotlin engine owner's.
+The kit binds to the Swift engine's public API (Swift engine §5.2) and requires the following of it.
+The engine API owner accepted ER-1 to ER-9 and ER-11 to ER-18 as
+stated here. There is no ER-10.
 
 | ER | Requirement | Engine text it relies on |
 |---|---|---|
-| ER-1 | `SyncAPI` (Kotlin `:sync-api`, plain JVM) holds the values of D-2, the `Replica` port and the readers, and depends only on `SyncCore`. Every value type has a public memberwise initialiser. | Swift engine §5.2 |
+| ER-1 | `SyncAPI` holds the values of D-2, the `Replica` port and the readers, and depends only on `SyncCore`. Every value type has a public memberwise initialiser. | Swift engine §5.2 |
 | ER-2 | `Replica.commit<T>(scope, body) -> (outcome: CommitOutcome?, value: T)`: the body may return no gesture, which writes nothing and ticks no clock. It throws only before its transaction commits. | engine §7.1, the read-and-commit form |
 | ER-3 | `ScopeReader` and `CommitContext` offer `stored(type)` and `drawn(type)` (visible records), lookups by id (the folded record, visible or not), the born of the scope's spent id of a record (nil where it keeps none), `device(key)` and `firstPullComplete()`. Swift's also offer `records(type, in: view)`, every folded record of a type, visible or not, in id-byte order, which a `RecordsView` asked with `visibleOnly: false` observes, and `spentSeq(type, id)`, the `seq` that spent id keeps; `unsentWrites(type, id)`, the gestures signed out that wrote a record, oldest first; and `confirmedText(type, id, field)`, a confirmed text with its `rev`; and a Swift `Record` carries the stamp of each lattice register (`stamps`) and its confirmed row's `seq`. | engine §7.6, §7.9, §7.5, §7.1 step 4, §6.11, §2.5 `DeviceRow` and `SpentId`, §9.1 |
 | ER-4 | `Change.create(…, anchor: OrderAnchor?)` and `Change.move(t, id, to: OrderAnchor)`; the anchor may be a member only `stored` holds. | engine D-25, §7.1 step 4 |
@@ -2108,15 +2005,14 @@ stated here; ER-10 is the Kotlin engine owner's.
 | ER-7 | `CommitOutcome.refused` carries the code and a `detail`, `cap`'s being `{type, cap}`. | engine §7.1 step 8, §6.1 step 12 |
 | ER-8 | `Replica.physNow()`; `CommitContext.now` is the commit's one `physNow()` read. | engine §7.1 step 4; Swift engine §5.2 |
 | ER-9 | `SyncTesting` publicly offers `SteppedEngine` over an in-memory store, `ModelServer` with the `ServerRules` plug-in and scripted refusals, `SimClock`, a second device on the same server and account, and a way to make the next `commit` throw at the store's before-commit point, whether or not its body returns a gesture, so its transaction rolls back. | Swift engine §1.3, §3.1, §3.6, §9.4, §9.5 |
-| ER-10 | Kotlin: `:sync-testing` runs the engine's algorithms and an in-memory store on the plain JVM, and `commit` runs on Android's main thread within a stated budget (owed). `:sync-engine` keeps its store `internal`, so no UI or platform module reaches it. | — |
 | ER-11 | `SyncCore` makes public `Quantum`, built from a step (`Quantum(step)`, nil for a step that is neither an integer nor `1/k`), with `rounded(_:)` and `holds(_:)`; `MeasureUnit.chars` and `MeasureUnit.bytes` with `length(of:)`; and `Constants.holdMs`. | engine §7.1 step 4, §6.1 step 2, D-9, Appendix B |
 | ER-12 | Both readers offer `drawn(type, where: field, is: id)` and `stored(…)`: the visible records of a type whose top-level `ref` field names `id`, in id-byte order, from an index, at a cost that follows the result and the scope's outbox, not the type. Any other `field` throws. The same narrowed read is offered as an observable view (a `RecordsView`), whose first load runs off the main thread and whose refresh follows the changed records, not the type. | engine D-10; Swift engine §3.3 (the ref index) |
 | ER-13 | `SyncCore`, `SyncAPI` and `SyncSchema` follow §2.3's rules for the engine API: their settings, their imports, no `@_` attribute, no `#if` or availability branch. The determinism lint does not apply to them. | Swift engine §1.1 |
-| ER-14 | `SyncAPI` and `:sync-api` declare `CommitFailure`, whose `kind` is one of the three failures engine §7.1 defines: `malformed`, `notWritable` or `storeFailure`. The kit traps on `malformed` and on no other kind. | engine §7.1 |
+| ER-14 | `SyncAPI` declares `CommitFailure`, whose `kind` is one of the three failures engine §7.1 defines: `malformed`, `notWritable` or `storeFailure`. The kit traps on `malformed` and on no other kind. | engine §7.1 |
 | ER-15 | The engine's package meets §2.1–§2.4 as the layering tests read it: its modules and their kinds, its package dependency, each module's imports, tools 6.2 and language mode 6, its targets' settings, a constant-data manifest, no symbolic link, and `GRDB` from `SyncStore` only. | Swift engine §1.1 |
 | ER-16 | `Registry` makes public what the kit reads: per type, its identity class, life, cap and each field's kind, writer, domain, quantum and `parent`; per command, its arguments with their domains, and `predicts`. | engine §2.4 |
 | ER-17 | `SyncTesting` publicly offers `Record(confirmed: Row, registry:)`: a confirmed row that no outbox entry touches, as the engine's readers hand it to a product (visible by the registry's rule, nothing pending or held, each text merged as the row says), so a product's tests build a vector's records from the modules `<P>DomainTests` may import (§2.1). | engine §7.6, §9.1 |
-| ER-18 | `CommitOutcome.refused(code, detail:, notice:)`: `notice` names the notice a commit wrote while refusing its gesture (`too-large`), and is nil for every other refusal. The `Replica` port offers `dismissNotice(_ id:)`, which answers whether the active replica held the notice; one it does not hold is no failure. The web's port also offers `dismissNotices(scope, ids, when)`, which dismisses several in one write only while `when` holds over the scope's metadata as that write reads it; the phones have no caller for it. | engine §7.1 step 8, D-17 |
+| ER-18 | `CommitOutcome.refused(code, detail:, notice:)`: `notice` names the notice a commit wrote while refusing its gesture (`too-large`), and is nil for every other refusal. The `Replica` port offers `dismissNotice(_ id:)`, which answers whether the active replica held the notice; one it does not hold is no failure. The web's port also offers `dismissNotices(scope, ids, when)`, which dismisses several in one write only while `when` holds over the scope's metadata as that write reads it; iOS has no caller for it. | engine §7.1 step 8, D-17 |
 | ER-19 | `ActRequest.undo` journals an act; the `Replica` port offers `cancelHeld(gestureId) -> Bool` (the engine's held-only `undo`), `requestInverse(actId, slots:) -> InverseResult`, `readInverseResult(requestId)` and `releaseReversibleAct(actId)`. | engine §7.3 Undo of an act |
 
 ## Appendix A: Example: the gym routine editor
@@ -2276,47 +2172,6 @@ What the kit guarantees:
 - A routine an agent named with 80 characters, within the registry's 240 bytes, still saves an edit
   of its entries: only touched fields are checked.
 
-### A.2 Kotlin sketch
-
-```kotlin
-data class Routine(override val id: Id<Routine>, val name: String = "", val entries: List<Entry> = emptyList()) : Writable<Routine> {
-    override fun fields() = mapOf("name" to Json.of(name), "entries" to Json.array(entries.map { it.json() }))
-    companion object : DraftType<Routine>, RemovableType<Routine> {
-        override val type = Gym.Types.ROUTINE
-        override val scope = Gym.SCOPE
-        override val savesGuarded = true
-        override val heldRemoval = true
-        override fun decode(f: Fields) = Routine(Id(f.id), f.string("name"), f.list("entries", Entry))
-        override val checks = listOf(
-            Check<Routine>("name") { r, _ -> r.copy(name = RoutineRules.name.apply(r.name, Path("name"))) },
-            Check<Routine>("entries") { r, _ -> r.copy(entries = RoutineRules.movements.apply(r.entries, Path("entries"))) },
-        )
-    }
-}
-
-// Entry, SetTarget, RoutineRules and GymRefusal mirror Swift; rules.json pins both surfaces.
-
-fun deleteRoutine(id: Id<Routine>) = Remove(Routine, id, GymRefusals)
-```
-
-The editor (UI layer, main thread) holds its draft in Compose state, so a screen recomposes on an
-edit and on a save:
-
-```kotlin
-class RoutineEditor(private val runner: ActionRunner, opened: Routine) {
-    var draft by mutableStateOf(Draft.opening(opened)); private set
-    var notSaved by mutableStateOf<Any?>(null); private set
-    fun rename(name: String) { draft = draft.edit { it.copy(name = name) } }
-    fun save() {
-        notSaved = when (val result = runner.save(draft, Routine, GymRefusals) { draft = it }) {
-            is SaveResult.Saved -> null
-            is SaveResult.Refused -> result.refusal
-            is SaveResult.Failed -> result.error
-        }
-    }
-}
-```
-
 ---
 
 ## Appendix B: Example: gym notes
@@ -2393,8 +2248,7 @@ What the kit guarantees:
 
 Illustrative. The canon is engine A.3 and Journal's principles in
 [brand foundations](../design/brand-foundations.md).
-Web and iOS write pages through the engine, over the same adopted rows. Journal has no Android
-surface.
+Web and iOS write pages through the engine, over the same adopted rows.
 
 ### C.1 The page and its save
 

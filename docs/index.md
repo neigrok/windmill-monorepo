@@ -1,8 +1,8 @@
 # Flow index
 
 Where each user flow is drawn. Each section reads left to right; every board's caption names the code
-that ships it. Status lives in the Figma layer names. Roadmap and Journal on the web and iOS, and Gym on the web, iOS
-and Android are indexed here, with the public pages.
+that ships it. Status lives in the Figma layer names. Roadmap, Journal and Gym on the web and iOS are indexed here, with
+the public pages; the new Android app's screens have [a table of their own](design/android/screens.md).
 
 ## Roadmap · Web
 
@@ -183,8 +183,7 @@ Current delivery status is on each linked Figma flow.
 The human-approved [iOS Other compatibility states](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1572-7844)
 are ✅ Ready for dev on the canonical iOS page. Dark/Light rack, signed load/Fix wheels and existing
 Other equipment fields use plain headings and kg; Name/Equipment footers are removed. This does not
-add an Other picker option or a target sign button. [Task 20](../androidgym_tasks/20-edit-exercise.md)
-owns implementation and native acceptance.
+add an Other picker option or a target sign button.
 
 Five sections beside the journeys draw rulings that span flows:
 [R · one iOS card radius](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1811-64816), 22 pt
@@ -193,42 +192,11 @@ continuous, with the Journal file's
 [C · Coach card decisions in system glass](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1803-10580);
 [W · the weigh-in as a native grouped Form](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1806-11105);
 [U · a machine's load reads kg](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1814-13077) on
-iOS, Android and web; and 🚀 In production (PR #86)
+iOS and web; and 🚀 In production (PR #86)
 [L · the ledger takes the height it is given](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=2074-52825)
-on iOS (L.1–L.3) and Android (L.5–L.7): the ledger grows with its rows up to the room above the
+(L.1–L.3): the ledger grows with its rows up to the room above the
 rack, then scrolls with the current set in view; L.4, the card always filling to the rack, is ❌.
-Build tasks: `iosgym_tasks/done-71-ledger-takes-its-height.md`, `androidgym_tasks/118-ledger-takes-its-height.md`.
-
-## Gym · Android
-
-Figma: Gym file, page [Android](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=56-2).
-Code: `apps/android/gym/src/main/kotlin/works/windmill/gym/`. Components: Design System library,
-Android page. Journeys follow the iOS page and no number names two different screens across
-the phone pages; the page is the
-target ([consistency.md](design/consistency.md) 11a–11aa, 12a–12s); build tasks: `androidgym_tasks/`.
-
-| Flow | Section | Entry → exit |
-|---|---|---|
-| 00 · The room — read me, map, anatomy | [`1224:13091`](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1224-13091) | Three tabs (Routines · The log · Coach) under one top app bar; colour roles, transient band, native parts, navigation motion and predictive back; the workout bar above the tabs while a workout runs; the rail from 600 dp (00.9–00.10) |
-| 01 · First open — Coach-led setup | [`1224:13095`](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1224-13095) | Empty Gym → Coach greeting → screenshot or talk → routines created at once, each on its card → Start (03); Build my own → 02 |
-| 02 · Routines | [`1224:13099`](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1224-13099) | Routines tab → summary → Start (03); FAB → editor → picker → targets |
-| 03 · Workout | [`1224:13103`](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1224-13103) | Start a routine (or the workout bar) → rack (steppers) → Fix set → Hide or Finish → receipt → workout detail (05) or Coach (08). 🚀 In production (2026-11-07): 03.34 open rows read the plan, never today’s set — [1942:53327](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1942-53327) |
-| 04 · Outside the app | [`1224:13107`](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1224-13107) | Quick Settings tile (opens Routines when no workout runs), ongoing notification, Live Update chip, lock screen → workout (03) |
-| 05 · The log, past workouts & progress | [`1224:13111`](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1224-13111) | The log tab → workout detail, share, discard (asks once); a movement or new-best moment → Record → Edit movement |
-| 06 · Bodyweight | [`1224:13115`](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1224-13115) | Weigh in, the Bodyweight row or a weigh-in moment on The log → weigh-in sheet (decimal keyboard); Bodyweight → correct or swipe-delete |
-| 07 · On this phone | [`1224:13119`](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1224-13119) | On this phone at the head of The log → list → Inspect → fix, retry, keep or discard; sign in with training on the phone → Add or Discard |
-| 08 · Coach | [`1224:13123`](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1224-13123) | Coach tab → conversation → proposal opened from its card, applied or turned down on its review sheet; every change type and situation (08.15–08.31) |
-| 09 · Notes & Connected log | [`1224:13127`](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1224-13127) | You → Notes / Connected log |
-
-🚀 In production (2026-11-08) · Android nativeness wave: boards suffixed N (02.1N–02.6N, 02.5Nb, 03.1N–03.3Nk, 05.1N,
-05.10N, 06.1N–06.2N, 09.1N, 09.2N) stand beside their before pictures in sections 02, 03, 05, 05.9b–05.10b, 06 and 09, each section
-with a NOTE; the wave NOTE is in 03
-([`2040:38794`](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=2040-38794)). The owner rejected 09.6N
-and 06.9N on 2026-11-08 to keep the thumb-reach bottom action, and by the same ruling the commits stay at the bottom:
-Fix set, the movement form, Edit movement, the weigh-in, the routine editor and the Note editor commit from a
-full-width 56 dp stock pill button at their foot under a ✕ Close head, as their redrawn N boards show; signed-out Notes keeps its full-width **Sign in**.
-
-Sign in, You, sign out and Delete account: Shell file, page [Android](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=1-6), section `33:1568`; deletion recovery D1–D6, section `116:754`.
+Build task: `iosgym_tasks/done-71-ledger-takes-its-height.md`.
 
 ## Shell · Web
 

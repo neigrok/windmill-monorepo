@@ -30,7 +30,7 @@ person is told. Then the retirement of the backend's transcription route.
 
 **Out of scope:** The live door itself and its metering (AI service §6.6, §5). The pass door
 ([Coach engine](coach-engine.md) §4.1). Buying Windmill One and the door a person without it meets
-([subscriptions](subscriptions.md)). Echoes. Android, which has no journal.
+([subscriptions](subscriptions.md)). Echoes. Talk on Android ([android.md](android.md)).
 
 **Depends on:**
 

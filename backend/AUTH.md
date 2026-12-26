@@ -89,7 +89,7 @@ then runs the identical `mintSessionFor` tail (find-or-create, revival in grace 
 90-day rolling session). Every failure collapses to the one 410 body, so the endpoint cannot be
 probed for which addresses hold pending codes or accounts.
 
-Only the exact string `"bearer"` opts in. Web and Android requests without it retain their exact
+Only the exact string `"bearer"` opts in. A request without it, as the web's is, keeps its exact
 serialized response body and cookie lines, covered by `AuthApiTest`. The secret in the native body
 is the live cookie's secret; store it in Keychain and send `Authorization: Bearer <secret>`.
 Native clients discard the cookies, including the expiry lines for retired cookie scopes.
@@ -688,10 +688,10 @@ its session secret; an insert failure rolls back the binding and revival.
 - Each token's session is looked up with nothing written. A request served as an account rolls
   forward, and heals the user agent of, the one session it is served through; a request whose
   credentials fail writes no session. A session keeps no address a request came from.
-- The Android app signs in by code: mint with `door: "app"`, post the typed digits to
-  `/v1/auth/verify-code`, capture the session from `Set-Cookie`. A pasted magic link still works through `/v1/auth/verify`
+- A native app signs in by code: mint with `door: "app"`, post the typed digits to
+  `/v1/auth/verify-code`. A pasted magic link still works through `/v1/auth/verify`
   (sign-in) or `/v1/auth/link` (the merge above).
-- The iOS client uses the same `door: "app"` mint, adds `sessionTransport: "bearer"` to
+- The iOS client adds `sessionTransport: "bearer"` to
   `/v1/auth/verify-code` or `/v1/auth/verify`, and captures `session` from the response body.
 - App Store guideline 5.1.1(v) requires in-app account deletion wherever Sign in with Apple ships;
   settings has close-with-grace.
@@ -718,10 +718,11 @@ its session secret; an insert failure rolls back the binding and revival.
   in every scope. A variant left in another scope would ride beside the live cookie, and two session
   cookies serve no account at any door; this way it never outlives the next sign-in or sign-out, which
   clears the cookie whatever the request sends.
-- The live cookie is written first because the Android app lifts the first `wm_session` a response
-  sets. Where the `Domain` equals the host that answers sign-in, as in production (`windmill.works`),
+- The live cookie is written first so that a client that takes the first `wm_session` a response
+  sets gets the live one; no client of ours reads it so today. Where the `Domain` equals the host that
+  answers sign-in, as in production (`windmill.works`),
   every client must keep a host-only and a `Domain` cookie apart, as Chrome does for a host under a
-  registrable domain, read the first `wm_session` of a response, as the Android app does, or keep no
+  registrable domain, read the first `wm_session` of a response, or keep no
   cookie, as the iOS sync engine's transport does, which sends its token as `Authorization: Bearer`. A
   store that took the two as one cookie would lose the live one to the expiry after it.
 - A host with no registrable domain configures no `Domain`: at `localhost` Chrome files

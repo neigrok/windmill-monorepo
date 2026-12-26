@@ -11,18 +11,17 @@ matching the container does not establish that its inherited text is current.
 ## Shared system
 
 - **Bengali has no brand face.** The apps speak Bengali, but Inter (web) and Caveat (journal ink on iOS) carry no
-  Bengali glyphs, so Bengali text draws in the platform's own Bengali face — Kohinoor Bangla on Apple platforms, the
-  system Bengali face on Android, whatever the OS offers on Windows and Linux. It renders without missing glyphs on
-  macOS web, the iOS simulator and Android API 34; no Figma board draws Bengali. Owner: name a Bengali companion face
-  (self-hosted beside Inter) or accept the platform face as canon.
+  Bengali glyphs, so Bengali text draws in the platform's own Bengali face — Kohinoor Bangla on Apple platforms, whatever
+  the OS offers on Windows and Linux. It renders without missing glyphs on macOS web and the iOS simulator; no Figma board
+  draws Bengali. Owner: name a Bengali companion face (self-hosted beside Inter) or accept the platform face as canon.
 - **One typeface (owner ruling, 2026-11-30).** Every surface sets its text in one face: Inter on web, the system face
   on iOS and Android, with tabular figures for gym's numerals; code and keys keep a system mono and the journal keeps
   Caveat (`brand-foundations.md`, Type). The six Figma files draw web and iOS boards in Inter (iOS's SF stand-in) and
   Android boards in Roboto; code specimens are Roboto Mono. Three gaps remain:
   - *Library update.* The Design System library is published re-faced (`Mono/sm` is `Figures/sm`, Inter with
     tabular figures), but the Gym, Roadmap and Shell files hold the old versions of its styles, so text bound to them
-    there still draws Nunito, Baloo 2 and JetBrains Mono (the Android rack's load among them) until each file accepts
-    the update. Shell also binds `Gym/Web/*` styles in their old faces from the Windmill · Gym library, whose
+    there still draws Nunito, Baloo 2 and JetBrains Mono until each file accepts the update. Shell also binds
+    `Gym/Web/*` styles in their old faces from the Windmill · Gym library, whose
     publish lags its file (Figma reconciliation, below).
   - *Tabular figures.* The Plugin API cannot set OpenType features, so no board has `tnum` on. Switch on Tabular figures
     in the numeral styles — Design System `Figures/*`, Roadmap `Figures/*`, Journal `Tabular/*`, Gym's numeral `Gym/*`
@@ -61,8 +60,7 @@ matching the container does not establish that its inherited text is current.
     `web/src/styles/tokens/radius.css` with it. The roadmap room draws the roles in Roadmap Coach's panel, sheet, page
     and proposal review too, while their boards on the Roadmap Coach page draw the corners from before the scale. For
     the designer: redraw those boards on the roles.
-  - *iOS and Android.* Both apps draw their own corners until their radius pass (dogfood node
-    `radius-scale-native`).
+  - *iOS.* The app draws its own corners until its radius pass (dogfood node `radius-scale-native`).
 - **The roadmap Board against the Instrument boards.** The web differs from I.01 and I.02 (Roadmap file `1755:5287`) in
   four places:
   - Locked's outline is `--neutral-500`: the drawn border/subtle measures 1.28:1 by day and fails 3:1.
@@ -205,12 +203,12 @@ matching the container does not establish that its inherited text is current.
 
 ### Sync engine
 
-Spec: [Windmill sync engine](../foundation/engine.md), built in the server and the web, iOS and
-Android clients; every gym and journal surface writes through it. Canon states the owner's rulings
+Spec: [Windmill sync engine](../foundation/engine.md), built in the server and the web and iOS
+clients; every gym and journal surface writes through it. Canon states the owner's rulings
 of 2026-09-26 on its lifecycle; the entries below are where an app still differs from them.
 
-- **7a · Leaving the app.** Canon (engine §7.3; owner ruling 2026-09-26): a held delete is stored on the device. Leaving the app — Android to the background,
-  on the web no Windmill tab visible past a short debounce or
+- **7a · Leaving the app.** Canon (engine §7.3; owner ruling 2026-09-26): a held delete is stored on the device. Leaving
+  the app — a phone app going to the background, on the web no Windmill tab visible past a short debounce or
   the last tab closing — lets it go into the queue, which sends it when it can, and Undo is not
   offered on return. A screen recreated in place keeps the Undo with its remaining time; sign-in lets
   holds go before its question, and a discarded room's go with it unsent; a hold cut off by the
@@ -218,10 +216,7 @@ of 2026-09-26 on its lifecycle; the entries below are where an app still differs
   stores and releases them, and the gym room draws their Undo from the engine's offers
   (`useTrainingLog.js`). These holds still go the other way, putting the row back and sending
   nothing: the web's Coach conversation delete, a REST call held in the gym room's memory, when the
-  document hides or the room unmounts. Android holds nothing in the room: its only held delete is
-  a weigh-in's durable engine hold, which preserves remaining time through recreation and releases
-  on true backgrounding.
-  Workout/conversation confirmation migrations remain with tasks 14 and 37 (11b).
+  document hides or the room unmounts.
 - **7c · Sign-out.** Canon (engine §7.10; owner ruling 2026-09-26): signing out takes the
   account's synced data off the device. When the account has not confirmed some changes, the
   confirmation states how many and offers **Keep** (hidden on the device, sent at the same
@@ -230,51 +225,43 @@ of 2026-09-26 on its lifecycle; the entries below are where an app still differs
   - The copy must stay within what the engine can guarantee. The count is ready plus sent entries,
     and a sent change may already be in the account, which Discard cannot recall; so the alert
     says *haven't been confirmed* and *discard them from this phone*, never *for good*.
-  - Owner ruling 2026-10-22: both phones confirm sign-out (*Sign out?* / *Your log stays in your
-    account and leaves this phone.*; iOS names pages and log) and ask Keep / Discard with *3 changes
+  - Owner ruling 2026-10-22: a phone confirms sign-out (*Sign out?* / *Your log stays in your
+    account and leaves this phone.*; iOS names pages and log) and asks Keep / Discard with *3 changes
     haven’t been confirmed by your account yet. Keep them on this phone until you sign in again, or
-    discard them from this phone.* Android signs out at once and always keeps (`plat/you/YouSheet.kt`,
-    `store/GymEngineSession.kt:122`); iOS asks in these words (`AppModel.signOutMessage`).
+    discard them from this phone.* iOS asks in these words (`AppModel.signOutMessage`).
   - The web asks for journal and gym with the count, Keep and Discard (`SyncDecisions.jsx`), and for
     roadmap in flow 50's words, with each roadmap the unsent changes touch. Session expiry keeps the
     device copy and resumes syncing when the same account signs in.
-  - Figma: Shell iOS 16c `2:2031` and 16e `45:3936`, Shell Android 16c `52:1053` and 16e `52:1127`;
-    16d's signed-out line is *Signed out.* The first-run READ ME (`2:984`) still lists sign-out with
-    unsent changes as open question 6. The web's confirmation is not drawn.
+  - Figma: Shell iOS 16c `2:2031` and 16e `45:3936`; 16d's signed-out line is *Signed out.* The first-run
+    READ ME (`2:984`) still lists sign-out with unsent changes as open question 6. The web's confirmation is
+    not drawn.
 - **7d · Signing in with local data.** Canon (engine §7.10; owner ruling 2026-09-26): work made signed in belongs to that account and syncs without asking. Work made signed
   out joins silently in a room where the account holds no records of its own; where it does, sign-in
   asks once — *Add to your account?* with real counts, **Add** · **Discard** of equal weight, no
   default and no "later". **Discard** opens a destructive second confirmation whose Cancel returns
   to the question. Another account's work never joins. The apps differ:
-  - Android uses the engine's one-time **Add** / **Discard** sign-in decision with real pinned
-    counts, including retained refused workouts. Finished anonymous workouts become durable strict
-    imports before adoption; an account's open workout does not block them. Unfinished workouts
-    never join another automatically: they stay inspectable with explicit **Keep**, importing them
-    finished at their last set. Refusals survive restart and remain retryable; dismissing a notice
-    never removes workout content.
-  - Figma: both phones draw the question in one wording (owner ruling 2026-10-22): *Add to your
+  - Figma: a phone draws the question in one wording (owner ruling 2026-10-22): *Add to your
     account?* / *This phone has 3 workouts from before you signed in. Your account already has
     training. Add them, or discard them from this phone.* / *Cancel sign-in* · *Discard* · *Add*, and
     its confirm *Discard 3 workouts?* / *They are deleted from this phone. You can’t undo this.* (Shell
-    iOS 23d `2:2940`, 23f `49:4140`; Gym Android 07.11 `1254:33533`, 07.12 `1254:33632`); the nouns follow
-    what the phone holds (12n). iOS asks in these words (`AdoptionQuestion.swift`); Android words it
-    differently (`app/MainActivity.kt:287-304`). The first-run READ ME line `2:1029` still says
-    signed-out work *moves to the account on sign-in* with no question.
+    iOS 23d `2:2940`, 23f `49:4140`); the nouns follow what the phone holds (12n). iOS asks in these words
+    (`AdoptionQuestion.swift`). The first-run READ ME line `2:1029` still says signed-out work *moves to
+    the account on sign-in* with no question.
   - The web's gym question (WD9) asks whenever the account holds gym records of its own, and names every kind of gym work
     the browser holds, so its Add and Discard cover only what it named. Beside the drawn workouts, routines and weigh-ins
     it names, in words no board draws, the movements the browser made or renamed (*2 movements* over their names) and its
-    settings (*your settings*), which 12n leaves unnamed on the phones; where the browser's gym work draws none of these
+    settings (*your settings*), which 12n leaves unnamed on the phone; where the browser's gym work draws none of these
     any longer, a workout made and deleted, it counts its changes (*2 changes*), as iOS does for a room holding only
     unnamed kinds. Its confirmation reads *Discard 2 movements and your settings?* (`gymRuntime.js` `signInWork`).
-    Designer to draw the extra rows, or rule that the phones name them too.
+    Designer to draw the extra rows, or rule that the phone names them too.
   - The web's question, and its Discard confirmation, end with one more sentence where other signed-out work joins the
     account whatever the answer, in a product the account holds nothing of or one that adds it unasked: *Either way, 1 page
     and 1 weigh-in will join your account.* No board draws it (`productQuestions.js` `signInWords`).
 - **7g · Notes opens signed out (owner ruling, 2026-12-22).** Notes is for everyone, with no sign-in door on any surface;
   signed out the notes stay on the phone and join the account at sign-in. iOS builds it (Shell iOS S.10 `896:15385`), and
-  its Coach saves a note signed out too. Still to follow: Android's and the web's Notes, each with Coach's `save_note`, which
-  `../foundation/mobile/gym_coach.md` Appendix C keeps `bound` until both do.
-- **7i · A weight at the bound.** Web and Android refuse 19.996 kg against the 20 kg minimum. Under
+  its Coach saves a note signed out too; the new Android app does both from its first version. Still to follow: the web's Notes, with Coach's `save_note`, which
+  `../foundation/mobile/gym_coach.md` Appendix C keeps `bound` until it does.
+- **7i · A weight at the bound.** The web refuses 19.996 kg against the 20 kg minimum. Under
   the engine a commit rounds to the quantum (0.01) and admission checks the rounded value (A.2
   `weighin` `kg` 20–400; engine §7.1 step 4), so 19.996 is saved as 20.00. Rule whether the sheet
   accepts such an entry as 20 or refuses it before rounding, and align the clients.
@@ -287,27 +274,25 @@ of 2026-09-26 on its lifecycle; the entries below are where an app still differs
   Windmill was updated. Copy this, then reload* for one a newer version closed, and *not saved yet —
   keep typing to try again* for any other failure. Confirm one storage sentence for both products.
 - **7k · A guard read beside a write.** `../foundation/domain-kit.md` §8.3 rule 2 refuses a plan in
-  which two operations name one record. Android's kit counts a `guardRead` among them (`Plans.kt`);
-  iOS's counts only writing operations (`Translation.swift`); no iOS plan guards and writes one
-  record. Rule whether a guard read may accompany a write to its record before a plan needs it,
-  then align the kit spec and both kits. Owner: domain kit.
+  which two operations name one record. iOS's kit counts only writing operations (`Translation.swift`);
+  no iOS plan guards and writes one record. Rule whether a guard read may accompany a write to its record
+  before a plan needs it, then align the kit spec and the kits. Owner: domain kit.
 - **7l · Gym's Coach whole signed out on iOS (owner, 2026-12-24; build).** Signed out, Coach asks for an account only once
   its allowance is spent; a share, which only an account can make, is not offered. This phone is then the log: Apply and
   Reject settle a card as they are made, with no *Applying…* and no *Try again*, and the account takes the changes at
   sign-in. The greeting is the same signed in and out, 01.2's *Build*, *Goals*, *Notes* and *Changes*, where 01.1 still draws
   *Account — sign in…*. The receipt's *Coach* asks at once, where it opened *Keep your log*, and the first session's *Build my
   routine* opens Coach, where it opened You; under a lapsed session both still open the sign-in. Designer to redraw 01.1;
-  Android and the web to follow.
+  the web to follow.
 
 ### Durable draft adoption on native clients
 
 The owner ruling in engine §7.10 requires device-only drafts to participate in
 sign-in and keeps distinct colliding writing recoverable. Web and the reference implement that
-contract. Native lifecycle follow-ups remain: iOS `SyncReplica/Lifecycle.swift` gates adoption on
-outbox entries and keeps the destination row on a device-key collision; Android
-`sync/engine/Lifecycle.kt` counts device work but also keeps the destination row on collision.
-Their owners need collision-safe transfer or a refusal that preserves both replicas. These are
-source-review findings; native sign-in behavior has not been exercised in the web journal gate.
+contract. A native lifecycle follow-up remains: iOS `SyncReplica/Lifecycle.swift` gates adoption on
+outbox entries and keeps the destination row on a device-key collision. Its owner needs
+collision-safe transfer or a refusal that preserves both replicas. This is a source-review
+finding; native sign-in behavior has not been exercised in the web journal gate.
 
 ### Sign-in doors
 
@@ -320,7 +305,7 @@ Apple sign-in is off in every build, so no surface draws it yet.
 - **8f · How you sign in, everywhere.** Boards 24a–24d (section 4b): every surface lists the
   account's doors, which `GET /v1/me` returns as `signInMethods`: iOS Account, behind the name in You, under **How you
   sign in** (S.7 `895:16283`), web Settings'
-  Account under **Sign in with** (S.01), by each door's name alone; Android `YouSheet.kt` lists no doors.
+  Account under **Sign in with** (S.01), by each door's name alone.
 - **8g · Web Google forks the same way.** On the web, a Google address that differs from the
   account's creates a second account with no question. Decide whether Continue with Google asks
   *Already on Windmill?* too.
@@ -368,28 +353,24 @@ for the canonical Coach-led flow, indexed in [the flow index](../index.md). Colo
   movement form (02L.5) has its Name and Load as text fields and no *Next* or *Done* bar; a scroll lets
   the keyboard go.
 
-### iOS against the drawings and the other phone
+### iOS against the drawings
 
 - **02 · Routines is Direction L on iOS alone** (owner, 2026-11-07). The routine editor, the movement form,
   the picker and the summary are the stock `Form` parts of 02L.1–02L.8 (`design/ios/routines.md`): the
   toolbar +, Lift-shaped rows, `EditButton`, Steppers for sets and reps, Load as a decimal field, Equipment
-  and Rest as menu pickers, Varied sets as a toggle. Android keeps its M3 editor (stepper rows, the
-  create-movement target block) and web its own; all three save the same `RoutineEntry(sets, restSeconds)`
+  and Rest as menu pickers, Varied sets as a toggle. The web keeps its own; both save the same
+  `RoutineEntry(sets, restSeconds)`
   and `Exercise(equipment, loadCount)`, so the surfaces differ in form, not in data. Ledger drift, not a task.
   The boards read ✅ until their 🚀 flip after review. The summary row does not tell a lifter's own
   movement from the catalogue's (02.2 drew a *· yours* mark; the designer owes a drawing if it returns).
-  Android's movement form fills a varied scheme with Ramp up and Match set 1; 02L.6 draws no fill, so iOS
-  has none.
 
-The Gym file's iOS page is the target (10o). These are the places it, the iOS build, older drawings
-and Android disagree.
+The Gym file's iOS page is the target (10o). These are the places it, the iOS build and older drawings
+disagree.
 
 - **Log set outside the app moves on** (owner ask, 2026-12-01). On iOS a set the Live Activity, the control or the
   *Log set* shortcut logs that completes its movement's plan moves the rack on to the next movement waiting on a set,
-  so the card offers that movement next (`apps/ios/App/README.md`, PARITY rows 115 and 123). Android's ongoing
-  notification logs a set and leaves the movement selected, as its checklist's exclusion of automatic movement
-  advancement says, and Gym · iOS 04 draws no card after the move. Owner to rule whether Android's notification moves
-  on too; designer to draw 04's moved-on card. Tracking: `ios-activity-moves-on`.
+  so the card offers that movement next (`apps/ios/App/README.md`). Gym · iOS 04 draws no card after the move; designer
+  to draw it. Tracking: `ios-activity-moves-on`.
 
 - **iOS gym and shell day contrast.** `ios/ios-redesign.md` §2 and the iOS build use the light values the owner
   adopted for text: `gym/accent` `#106B5F` (5.19:1 on `gym/canvas` · 5.92:1 card · 4.60:1 raised ·
@@ -398,9 +379,7 @@ and Android disagree.
   brick `shell/danger` `#A84E35`, so on You *Done* and *Sign out* read as one colour; §2
   moves `shell/danger` to a red brick, `#A62B2B` light (6.43:1 on `shell/canvas`) and `#F2685A`
   dark, ΔE2000 14.8 and 15.3 from clay. `gym/alarm` keeps `#A84E35`: no clay sits in the gym
-  room. The other surfaces keep the earlier values:
-  Android's onboarding draws the gym accent `#137A6C` (`OnboardingPager.kt`, through
-  `GymSkin.kt`), and the web's clay and roadmap `--color-brand` is `#BC6C42`
+  room. The web keeps the earlier values: its clay and roadmap `--color-brand` is `#BC6C42`
   (`--accent-terracotta-500`). Figma Theme roles `ios/gym/accent`, `ios/gym/accent-soft`,
   `ios/shell/brand` and `ios/shell/danger` use the iOS values.
 - **9c · Sets have no type (build drift).** The owner removed set types from the product; canon and
@@ -410,70 +389,35 @@ and Android disagree.
   and landing). The Gym boards say the same (mirrored 2026-10-29): iOS tiles 05.3 `1185:5019`
   `1185:5078`, 05.4 `1188:5824` `1188:5876`, 07.2 `1138:2287` `1138:2330`, 07.4 `1283:38779`
   `1283:38902`, 07.5 `1283:38851` `1283:38949`, the 02.13 History rows `1283:42197`–`1283:42264`,
-  the 00.2 log row `1057:357` and Coach's read card `I1172:3646;138:1244` `I1172:3716;138:1244`;
-  Android 03.7 `1254:32396` `1254:34576`, 03.8 `1254:32481` `1254:34638`, 03.14 `1283:41944`
-  `1283:42013`, 03.15 `1283:42310` `1283:42386`, 03.37 `1449:32871` `1449:33786`, 07.2 `1284:16844`
-  `1285:17001`, 07.8 `1284:17222` `1285:17108`, Coach's read card `1253:28726` `1254:41271`, and
-  every *N sets · duration* / *N sets · N movements* line across 02.13, 03, 05, 06 and 07 (124 text
-  nodes in all).
-- **9k · On this phone (owner ruling, 2026-10-22; build).** Both phones keep workouts the account
+  the 00.2 log row `1057:357` and Coach's read card `I1172:3646;138:1244` `I1172:3716;138:1244`; and
+  every *N sets · duration* / *N sets · N movements* line across 02.13, 03, 05, 06 and 07.
+- **9k · On this phone (owner ruling, 2026-10-22; build).** The phone keeps workouts the account
   has not taken in one **On this phone** row at the head of The log, a door to a pushed list (Needs
   you, Adding), Inspect, Fix workout and ⋯ *Discard workout*, with The log tab's badge as the door from
-  other tabs (iOS section 07 `1116:1705`; Android 07.7 `1283:42660`, 07.1 `1283:42787`, 07.2
-  `1284:16798`, 07.3 `1284:16888`, 07.8 `1284:17208`). Android builds it: the row heads The log
-  (`ui/LogScreen.kt:112`), the list, Inspect, Fix workout and ⋯ *Discard workout* live in
-  `ui/OnThisPhoneScreen.kt`, and the badge in `GymRoom.kt:1296`. iOS's discard question for a landed
+  other tabs (iOS section 07 `1116:1705`). iOS's discard question for a landed
   workout's stranded sets still says *This permanently removes the copy saved on this phone.*
   (`WorkoutInspectScreen.swift:49-53`); see 12g.
 - **9m · Iteration-1 boards outside the Gym page.** The Gym iOS page was redrawn to the app on
   2026-10-22 (10o). Iteration-1 drawings of You's native sections and the update-required alert
   predate the native chrome; redraw them from the app.
-- **9n · The set-note footer.** iOS's Fix set (board 03.3) draws no footer under the set note;
-  Android's Fix sheet gives the field *A record for you — not an instruction to Coach.* as its
-  state description (`FixSheet.kt`, `Training.kt` `noteCaption`). Rule one.
-- **9o · Log entries are distinct doors.** The approved Android Log (05.1 `1283:39834`) separates
-  filled workout cards, plain weigh-in rows between dividers, and slim gold record markers. Every
-  weigh-in appears chronologically between the appropriate workouts; it neither competes for a
-  decorative weekly moment slot nor moves to a top Bodyweight card. Workout cards open detail,
-  weight rows open Bodyweight, record markers open Record, and month markers have no action.
-  Unknown/backdated clock times are not invented. Android's current moment expansion and weekly
-  selection need the task-22 read/presentation changes.
 - **9p · A record stated once, and what counts as one.** iOS (section 05) states a record by its
   moment, or by a `gym/record` dot after a session's name when the one-a-week cap leaves it without
-  one; a session row's second line is always its facts. Android states a record twice — the row's
-  second line *Record · Bench Press 84 × 5* (`LogReadout.kt`) and the woven *new best* moment; the
-  owner ruled (2026-10-22) that Android follows iOS: once, by the dot or the moment, and the Record
-  lists *Earlier records* (Android 05.1, 05.6). What counts as a new best is ruled for every surface by the shared
+  one; a session row's second line is always its facts. What counts as a new best is ruled for every surface by the shared
   vectors (`packages/api-contract/gym/domain/training-reads.json`, `ProgressRecords`): a movement's first estimate is its baseline, and a new best beats
-  the best before it as the log states both, to 0.1 kg. Android Record uses the shared superseded-record
-  identities for Earlier records, excluding the standing best. Two iOS reads still compare exact estimates: the Record's
+  the best before it as the log states both, to 0.1 kg. Two iOS reads still compare exact estimates: the Record's
   *Estimated best* and its *Records* walk `MovementProgress.records`, so a step the log does not call a new
   best can stand there at the same stated value as the best before it; and the receipt's
   record is the server's (`Review.cpp` `recordFor`), which needs a prior estimate but compares
   exactly. Rule whether both follow the stated rule.
-- **9q · Where Weigh in sits (owner rulings, 2026-10-22; build).** Both phones float *Weigh in*
-  bottom-end over The log: iOS as the labelled glass capsule (target 05.1), Android as the M3
-  extended FAB (Android 05.1). iOS builds it, the list's bottom inset keeping its last row clear;
-  Android builds it as `GymExtendedFab` over The log (`ui/LogScreen.kt:183`), the list's bottom
-  padding keeping its last row clear.
-- **9r · No Gym settings anywhere (owner ruling, 2026-10-22; Android build).** Neither phone has a
-  Gym settings page. On iOS, Notes opens from Coach's bar, beside History (Shell iOS S.9 `896:15316`), the page Android
-  calls Connected log is You's *Connected tools* (S.1), and a hidden workout is reached from the tab bar's accessory on iOS
-  26 and the **Hidden** row at the head of The log on iOS 18 (board 03.5). On Android You holds
-  *Notes*, *Connected log*, *About Windmill* (Shell · Android 16a/16b), the workout bar's trailing
-  action is *Hide*, and Units go. Android builds this: the room gives You its *Notes* and
-  *Connected log* rows (`GymRoom.kt:375-376`) beside *About Windmill* (`app/MainActivity.kt:282`),
-  the workout's top bar trails *Hide workout* (`ui/LoggerScreen.kt:477-479`), no units control
-  remains, and Coach's top bar holds History and the account seat (`CoachHead`, `coach/CoachAccess.kt`).
-- **9s · Notes' lines (owner ruling, 2026-10-22; Android build).** Both phones head Notes with *Any
-  agent you connect to Gym can read these too.* only: no subtitle and no *Top note wins.* (iOS 09.1; Android
-  09.1 `1254:39045`). Android's task 26 implementation uses that single line and removes both
-  obsolete strings from `ui/NotesScreen.kt` and `presentation/Notes.kt`.
-- **9t · Connected log with a connection.** Android source (`ConnectedLogScreen.kt`) follows the
-  approved connected/empty roots and separate disclosure page in 09.3–09.5. Browser rows use the
-  drawn `arrow_forward`; the How door uses the matching Material chevron. Task 51's paired local
-  native comparison passes with the physical camera-cutout inset accounted for. At 320 dp/200%,
-  the complete body and How door are reachable by scrolling, with the root action pinned.
+- **9q · Where Weigh in sits (owner rulings, 2026-10-22; build).** *Weigh in* floats bottom-end over The
+  log, on iOS as the labelled glass capsule (target 05.1). iOS builds it, the list's bottom inset keeping
+  its last row clear.
+- **9r · No Gym settings on the phone (owner ruling, 2026-10-22).** On iOS, Notes opens from Coach's bar, beside
+  History (Shell iOS S.9 `896:15316`), connected tools are You's *Connected tools* (S.1), and a hidden workout is
+  reached from the tab bar's accessory on iOS 26 and the **Hidden** row at the head of The log on iOS 18 (board 03.5).
+- **9s · Notes' line (owner ruling, 2026-10-22).** The phone heads Notes with *Any agent you connect to Gym can read
+  these too.* only: no subtitle and no *Top note wins.* (iOS 09.1).
+- **9t · Connected tools with a connection.**
   iOS's *Connected tools* lists every tool the account let in, not Gym's alone. A row names the products it opens, with the
   levels where one is missing, *Roadmap and Gym · since Sep 23* or *Gym · read · since Sep 23*, and one that opens nothing
   any more says *No longer has access to anything. Connect it again to use it.*, as the web does. What tools may do stands
@@ -483,10 +427,7 @@ and Android disagree.
   `Readout.briefDay` orders *26 Sep* by hand. Rule whether shared readouts follow the locale on
   every surface or iOS keeps its own forms.
 - **9v · Signed-out sharing.** iOS makes Share this workout's primary a sign-in door,
-  *Sign in to share*, signed out or paused. Android draws *Share this workout* on session detail and
-  in every Log row's menu whatever the account state, and its sheet offers *Get a link* / *Try
-  again* with no sign-in door (`SessionScreen.kt`, `LogScreen.kt`, `WorkoutSharing.kt`). Rule
-  signed-out sharing and align Android.
+  *Sign in to share*, signed out or paused. Rule signed-out sharing for every surface.
 - **9x · Shared room-menu drawings.** On iOS every room's bar leads with the room's symbol, heard by the room's name: its
   menu lists Journal, Gym and Roadmap, then You, which carries *Syncing paused* under its name while the account must sign
   in again or the app must be updated (Shell iOS S.11 `896:15471`, S.12 `896:15546`). No room draws an account button. Ink
@@ -496,10 +437,6 @@ and Android disagree.
   specimens because Figma's SF Pro export returns zero-width glyphs, and local icon vectors
   because importing the subscribed Apple iOS 26 library is denied. Native implementation uses
   system text and controls. Replace these specimen assets when the native library can be imported.
-- **9y · The month moment (owner ruling, 2026-10-22; Android build).** Both phones word a month
-  trained in full by its own month, *Trained every week of February*, under the head's *Trained 3 of
-  the last 4 weeks*. Android words it *Trained 4 of 4 weeks* (`LogReadout.kt:56`) and draws no head
-  line.
 - **10d · Two search shapes in the pickers.** On iOS the builder's *Add movement* searches from a
   field in the list's first row, a plain native row; *Next movement* and *Movements* use
   `.searchable`. The builder pushes Create movement inside its own sheet, and a probe on iOS 26.5
@@ -511,8 +448,8 @@ and Android disagree.
   observation names: `GymTools.cpp` adds every week `get_stats` returns, empty ones included, and
   `ReadReceipt.cpp` each set's week. iOS counts weeks only from the workouts *What Coach read*
   lists and never prints `read.weeks`, so a totals-only answer reads *Read your movement history*
-  with no number, on the web and Android too. Beside workouts the web prints the weeks its own receipt counts
-  (`coach/CoachRoom.jsx` `receiptWords`), and Android the weeks its own receipt counts (`CoachReply.readLine`). The fix belongs to the backend: dogfood node `coach-receipt-weeks-provable`.
+  with no number, on the web too. Beside workouts the web prints the weeks its own receipt counts
+  (`coach/CoachRoom.jsx` `receiptWords`). The fix belongs to the backend: dogfood node `coach-receipt-weeks-provable`.
 - **10o · The page is the target.** The Gym iOS page holds the current target. 🚀 means the
   drawing matches verified implementation; 🔨 means implementation; ✅ means human-approved design
   ready for development; 🚧 means design or approval remains open and its caption names that work. The six flow
@@ -575,7 +512,7 @@ and Android disagree.
   - A card the reader opened stays open while its row is off screen.
   - With Reduce Motion, rows, jumps and a sent message are set in place. Words keep their short fade.
   - Gym's greeting is prose at the top of an empty chat, and its two buttons stand right above the composer, in thumb reach.
-  Android draws its own Material form of the Messages language (`coach/CoachBubble.kt`), and the web's target is 08W (12u).
+  The web's target is 08W (12u).
 - **10s · Library swap (closed 2026-10-22).** The owner published the Design System additions; the Gym
   iOS and Components pages now use library symbols, the library keyboard (`delete.left`, and
   `Type=Decimal` on the weigh-in) and Theme `ios/system/red` for every destructive paint. The local
@@ -584,11 +521,9 @@ and Android disagree.
   ruled: proposals and drafts are decided with **Apply** and **Reject** (*Rejected*, never *Turned
   down*); Reject asks nothing; no promise, reassurance or restating lines; Coach's strings in simple
   English. Boards 01.1–01.15 and 08.1–08.31 say so. Build work:
-  - *Turn down* / *Turn this down* / *Turned down* and the confirm alert live on in Android
-    `Proposal.kt` and its review actions; iOS says *Apply*, *Reject* and *Rejected* and asks nothing. The web's
-    words are 08W-P's (12u).
+  - iOS says *Apply*, *Reject* and *Rejected* and asks nothing. The web's words are 08W-P's (12u).
   - Drafts have Apply and Reject on one card on iOS (Reject drops them on the phone and leaves *Rejected · N
-    routines*); Android's retained onboarding answers still offer only Save. On the web Coach creates routines at once,
+    routines*). On the web Coach creates routines at once,
     with no draft (08W.4, 12u). The card's loads read *60 kg* and *22 kg each*, the
     proposals' words, where 01.7 draws *60 kg total* and *22 kg, one dumbbell*.
   - Block order: a rename, moves, changes, removals, then additions, as the shared `ProposalDiff`
@@ -598,17 +533,16 @@ and Android disagree.
     disclosure, where the card's rule shows two, then *1 more change* (08.2P).
   - The card's field diff (per field old → new, per-set lines once sets differ, *Max*, *Last time*,
     *None*, *No change: N movements*), the *Renamed* block for `proposedName`, and swap as removed +
-    added are built on iOS from the domain's `ProposalDiff`, whose vectors Android's and the web's
-    domains also pass; no Android or web screen draws them yet.
+    added are built on iOS from the domain's `ProposalDiff`, whose vectors the web's domain also passes; no web
+    screen draws them yet.
   - 08.4 gives a conversation that proposed and created nothing a second line — *Changed a movement*, or the answer's
-    first words; iOS History draws such a row on one line unless its latest turn did not complete. Android 08.4's
-    *Changed a movement* cannot land: `update_exercise` is withheld (B-1).
-  - 08.31 (iOS `1217:8214`, Android `1254:38214`, both 🚀) draws *I need your account to change a routine. Sign in,
+    first words; iOS History draws such a row on one line unless its latest turn did not complete.
+  - 08.31 (iOS `1217:8214`, 🚀) draws *I need your account to change a routine. Sign in,
     then ask again.* over one Sign in. The catalog gives a signed-out turn `create_routine`, `create_exercise` and every
     `propose_*`; only `save_note`, `share_session`, `share_log` and `revoke_share` need an account, and on iOS `save_note`
     needs none (7g). On a phone turn the
     bubble is the model's words, and the product fixes only the Sign in under the answer, shown when a call recorded on
-    it was refused `seat-required` (`coach/CoachAnswer.kt`, iOS `CoachMessages.swift`). Both phones now run the turn on the
+    it was refused `seat-required` (iOS `CoachMessages.swift`). The phone now runs the turn on the
     device, where a signed-out turn is not offered them (gym Coach on the AI service §3) and the engine refuses a call
     to one `not-offered` without recording it, so that Sign in shows only under an answer a server-run turn recorded, and
     iOS captures no 08.31. The fixed sentence stands only over a retained
@@ -616,10 +550,8 @@ and Android disagree.
     routines and movements, and changes routines on this phone. A share needs an account.*, or goes.
   - A failed apply's red line and **Try again** and Reject disabled while Applying (08.29, 08.30) are built
     on iOS only.
-  - Strings in code still carry the cut and pre-simple-English copy: *You decide the numbers at the rack.* (Android
-    `Program.kt`, web `i18n/entry/en.json`). The web Coach's strings are 08W's (12u). Android's
-    refusals name a moment only where the server's `budgetResetsAtMs` names one
-    (`coach/turn/CoachTurnRefusal.kt`). iOS Coach's
+  - Strings in code still carry the cut and pre-simple-English copy: *You decide the numbers at the rack.* (web
+    `i18n/entry/en.json`). The web Coach's strings are 08W's (12u). iOS Coach's
     greeting, access states, allowance refusal and photo captions now read as 01.1–01.11 and 08.6–08.8, but for the
     departures below.
   - iOS departs from a board where the board's words claim more than the build can keep; the boards want redrawing:
@@ -682,7 +614,7 @@ and Android disagree.
   does not carry; 04.6 is what it draws. The receipt says each change under its movement
   (W.13), a reorder as *Moved* under each movement that moved. Coach takes the whole screen on iOS since the owner's
   approval of W.12 on 2026-12-22, in 08.54's place.
-  Coach answers during an open workout on the web, iOS and Android alike.
+  Coach answers during an open workout on the web and iOS alike.
 - **The rack's load is its field (owner ruling 2026-11-06; 03.23A 🚀 In production 2026-11-07).** Board
   03.23 in the Gym · iOS file (`vdmdiKWrmZoS1FtcvJRf6O`) drew the numeral turning into a field while the
   ladder, reps and Log set stepped aside and ✓ and ± sat on the numeral's line; the owner ruled the controls'
@@ -729,9 +661,7 @@ and Android disagree.
   stands beside *kg added*. Why the field keeps that width is unchecked.
 - **Planned rows read the plan, never today's set (owner ruling 2026-11-06; 03.34a–c 🚀 In production 2026-11-07).**
   The build before this drew the rows still to lift carrying the load the rack will offer, which after a logged
-  set is that set's load; the Android 03.34 rack-height board (`1742:40960`, `1742:41112`, still canon for
-  its own state) shows open rows at the rack's 22.5 only because its plan and rack coincide, and the planned-rows
-  rule is drawn by its companion `1942:53327`. The owner ruled that a logged row is reality and an
+  set is that set's load. The owner ruled that a logged row is reality and an
   unlogged row is trajectory: a current or planned row reads the load the plan expects of it
   (`Prefill.expectedLoads`: the target's own load, else last time's as the rack resolves a "last" target), and
   no set logged today, nor anything on the rack, changes it; the rack's own prefill still follows today's last
@@ -739,9 +669,8 @@ and Android disagree.
   `.redacted(.placeholder)` bar, and the build draws both (`WorkoutLedgerRow.reading`), planned rows in
   `gym/ink-dim` as the boards draw them. Two things on these boards contradict the shared contract and are not
   built: 03.34b (`1940:17254`, a first time with no plan load and no history) draws *— × 10* and a rack at
-  *0 kg*, and 03.34c draws its rack at *0 kg added*, where `Prefill` (`training-reads.json`, Android, iOS, web)
-  prefills the empty bar, 20 kg, so the build reads *20 × 10* and *20* on the rack. Android's 03.34 pair
-  awaits the same ruling (✏️ beside it on the Android page).
+  *0 kg*, and 03.34c draws its rack at *0 kg added*, where `Prefill` (`training-reads.json`, iOS, web)
+  prefills the empty bar, 20 kg, so the build reads *20 × 10* and *20* on the rack.
 - **Proposal · one suggestion on an empty Coach (owner decision).** Outside first-use setup, board
   08.1 draws an empty Coach as the bar, canvas and composer. The
   proposal: while no conversation exists, at most one `.glass` capsule above the composer, chosen
@@ -756,35 +685,50 @@ and Android disagree.
   26 pt on iOS 26 and 27 and 10 pt on iOS 18: Edit movement, workout detail, the receipt's record and movements,
   Fix workout and the weigh-in. SwiftUI has no public API for a list
   section's radius. For the designer: whether the boards draw those sections at the system's radius.
+- **11z · The review wave (owner rulings, 2026-11-03).** The iPhone's boards for it are 🚧 and its tasks are in
+  `iosgym_tasks/review-wave.md`. Where the app differs from the rulings:
+  - *Row labels lose "set".* A row is labelled by its number alone: *Set 1* reads *1*, at every width. Counts (*5 sets*),
+    the routine editor's *Sets* field, *Vary by set* and *set 3 of 3* keep the word, and spoken labels keep *Set N*. The
+    reps and Fix set sheets take the movement and the row's place, *3 of 3* (03.24b, 03.25b); iOS titles them *Set N*
+    (`Gym/Workout/WorkoutScreen.swift`, `Gym/Components/SetEditor.swift`), and labels per-set rows *Set N*
+    (`Gym/Routines/MovementForm.swift`). Number-only boards: 02.15, 03.32, 08.22, 08.23 and 08.27, and the Design System
+    library's `Onboarding / Glimpse / Gym` (`210:56`, *3 · target 100 × 5*).
+  - *D1 · Sync state.* A workout says nothing about sync: a set it saved is expected to sync, and an update the server
+    requires belongs to You's row and the screen it opens, never to the workout. Sync state lives in one static place,
+    reached from You (section 4d, 16f–16n; 00.11): the row counts the things the list shows; waiting reads *They sync when
+    you’re online.* only while the phone is offline, otherwise *They sync as soon as the log answers.*; items read title,
+    then *Kind · when*. iOS draws an `iphone` glyph for an unsent set in the workout (`Gym/Workout/WorkoutScreen.swift`) and
+    on the log row (`Gym/Log/LogTab.swift`), opens the *Update required* alert over a workout (`WindmillApp.swift`
+    `UpdateRequiredAlert`), and says *Not backed up yet* or *Syncing paused* in You (`AppModel.swift`).
+  - *D3 · Links in Coach answers.* A link draws in the primary role, and an answer with one link offers Copy link beside
+    Copy answer (08.66–08.67). iOS draws the link and offers Copy answer alone (`Coach/Transcript/TranscriptViews.swift`).
+  - *D4 · Faint ink.* The library's `dark/ios/gym/ink-faint` is `#898E88`. iOS `gym/ink-faint` Dark is still `#727771`
+    (`Theme.xcassets/gym/ink-faint.colorset`, `ios/ios-redesign.md`), though iOS draws text in it (planned rows, Edit sets
+    numbers). Web gym night's `--text-tertiary` is `#8A8F89`, as is the library's `dark/text/tertiary` Gym value; the Gym
+    file's boards resolve `text/tertiary` Dark to `#898E88` until the file accepts the library update.
+  - *D6 · Share sheet.* Share stands beside Copy link, and the copied state is a check icon with no word and the spoken
+    *Link copied* (05.23–05.25). iOS offers Copy link only (`Gym/Log/SessionShareSheet.swift`).
 
 ## Onboarding
 
 Drawings: Shell iOS section
-[Shell · iOS onboarding](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=586-9037) and
-Shell Android section
-[A1…A4](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=605-3425). The
+[Shell · iOS onboarding](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=586-9037). The
 four-screen introduction was decided on 2026-10-04 — direction A · Three rooms, iOS page 4 leads to
 Where to start?, About Windmill in You and the account sheet, and the four screens are the accepted
-exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `OnboardingPager.kt`):
-one round stained-glass picture per page under a 3 pt (Android: 3 dp) rim, still, with the page's
+exception to opening on a choice. iOS draws it (`Onboarding.swift`):
+one round stained-glass picture per page under a 3 pt rim, still, with the page's
 words centred beneath in balanced lines.
 
 - **9c · The roadmap glimpse.** `_Glimpse / Roadmap` (`210:2`) fans the sail tree from the root to
   the right, like the landing boards; the product renders radially (0k). The glimpse is an
   illustration, not a layout specimen; if it is ever drawn from the product, draw it from a live
   screenshot.
-- **9g · Where each product lives.** The iOS first-run pages carry no location tag (`Onboarding.swift`), as the
-  boards R2–R4 draw them, so nothing on iOS is open. Android tags Roadmap and Journal *On the web* and Gym
-  *In this app* (`gym/src/main/res/values/onboarding.xml`). Decide whether Android's tags name the iPhone.
 - **9h · The text leads at accessibility sizes.** iOS puts the text block first at the
   accessibility sizes, with the picture after it at 260 pt, so a page opens on its title and body.
   At the standard sizes the picture keeps the lead at one size on all four pages, the size the
   tallest page's words leave, from 346 pt down to a 150 pt floor before any page scrolls; a page
-  that scrolls fades its bottom edge under the dots. Android does the same in dp, with the words
-  leading from font scale 1.5; a scrolled page fades its top edge too, the kicker's dot grows with
-  the text, and the mark stands alone where the top bar cannot hold the word beside Skip
-  (`OnboardingPager.kt`).
-- **9i · The Roadmap title in Indonesian, and the glimpse components.** Both phones' Roadmap title
+  that scrolls fades its bottom edge under the dots.
+- **9i · The Roadmap title in Indonesian, and the glimpse components.** The iPhone's Roadmap title
   reads *Petakan apa yang kamu pelajari.*; the web's Roadmap tagline reads *Petakan apa yang sedang
   kamu pelajari*. For the designer: the Design System library's iOS `Onboarding / Glimpse`
   components (`210:73`, `210:2`, `210:28`, `210:56`) have no phone screen left to draw.
@@ -1842,13 +1786,13 @@ words centred beneath in balanced lines.
     movement's rest in this workout stays Edit sets' *Rest*. While a workout is open, the Default rest line names it only
     when one of its movements is on Default, where WD10.6 names any open workout. Its trigger is the design system's
     Select, a surface corner, where the Settings boards (S.02) draw a pill.
-  - *Where WD10 meets the phones.* Neither phone draws the rows or writes `restSeconds` or `restSound`; whether they get
-    WD10's rows is the owner's (WD10 READ ME, question 2). The web writes both through `SaveRestSettings`, whose vectors
-    (`rest-settings-actions.json`) both phones list as not applicable and whose bound (`prefs.restSeconds` 15–900) sits in
-    the web's rule book alone. No shared vector covers `RestTarget.of`, which every surface reads the default through
+  - *Where WD10 meets the iPhone.* The iPhone draws no such rows and writes neither `restSeconds` nor `restSound`; whether
+    it gets WD10's rows is the owner's (WD10 READ ME, question 2). The web writes both through `SaveRestSettings`, whose
+    vectors (`rest-settings-actions.json`) the iPhone lists as not applicable and whose bound (`prefs.restSeconds` 15–900)
+    sits in the web's rule book alone. No shared vector covers `RestTarget.of`, which every surface reads the default through
     while it draws, so a changed default reaches an open workout's movements on Default. The iPhone gates the
     rest-reached haptic on `confirmHaptic` where the web gates its tone and buzz on `restSound`. The web's Settings keeps
-    Units, which the phones dropped (9r).
+    Units, which the phone dropped (9r).
   - *Settings signed out (Shell S.07, approved 2026-12-02).* The head keeps the account seat, whose menu holds Sign in,
     where S.07 draws a Sign in pill: the shell draws the pill only in a room that asks for it. *Preparing…* is the design
     system's disabled Button. A lapsed seat, a session gone while the browser holds the account's copy, keeps Account
@@ -1866,446 +1810,50 @@ independent for every set, including extra or skipped sets and substituted movem
   smallest useful surface; “not yet” remains valid. Any integration must preserve product
   independence and must not introduce XP, levels, badges or streaks into gym. Tracking: `strength-tree`.
 
-### Android against the drawings
+### Phone rulings (owner, 2026-10-22)
 
-The Gym file's [Android page](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=56-2) is
-the target, numbered in the iOS page's journeys and indexed in [the flow index](../index.md). Paths below are
-under `apps/android/gym/src/main/kotlin/works/windmill/gym/` unless they start with `platform/` or
-`app/`. Build tasks: `androidgym_tasks/`.
+The owner's rulings for a phone; the Gym iOS page and the Shell account boards draw them. Entries 9k, 9p,
+9q, 9r, 9s, 9z, 7c and 7d carry the rulings that close an earlier question; the rest are below. Paths are
+under `apps/ios/App/Sources/Gym/`.
 
-- **11a · The page is the target.** Journeys 00–09 follow the iOS page, and no number names two
-  different screens across the phone pages: a board drawn for both phones carries the iOS number,
-  and an Android-only board takes a number free on both pages. The six revised Coach, Log, Weigh-in, Workout, Finish
-  and Routine editor flows were human-approved on 2026-10-25: 92 frames and 46 captions are
-  **✅ Ready for dev**. Their current links and task scope are in `androidgym_tasks/README.md`.
-  Other Gym and Shell boards retain their individual delivery status. Sign-in, email code and You
-  live in the Shell file's Android page (section `33:1568`). A visual state absent from an approved
-  flow still needs its own design handoff; completing the drawings does not complete app delivery.
-- **11b · Deletion follows the resource.** Use the shared Material end-to-start swipe row with
-  the error-red ground and trash icon (`Android / Swipe row` `337:2217`). Routine, set and note
-  deletes commit immediately where their tasks specify it; workout discard and conversation delete
-  ask once. The approved Log/Weigh-in flow keeps a held weight deletion and Undo for the system's
-  accessibility timeout, never less than nine seconds (05.17), so
-  `WithheldDelete.kt` remains while that path uses it. Do not remove all holds as shared-row cleanup.
-  Every Android record row uses the shared ground (`ui/RowSwipe.kt` `DeleteSwipeRow`). Immediate
-  actions are application-owned; weights project exact durable receipts.
-
-  | Place | Code today | Board | Build work |
-  |---|---|---|---|
-  | Routines list | `ui/RoutinesScreen.kt:166`, shared row, immediate | 02.10 `1253:29196` | deletion and FAB verified in Dark/Daylight |
-  | Routine ⋮ Delete | `ui/RoutinesScreen.kt`, shared error-role menu, immediate | 02.12 `1253:29480` | verified in Dark/Daylight |
-  | Editor movement | `ui/RoutineBuilder.kt:515`, shared row, draft-only removal | 02.8 `1252:30621` | swipe verified in Dark/Daylight; editor geometry remains 18 |
-  | Target set row | `ui/MovementForm.kt:187`, shared row | 02.11 `1253:29263` | shared row |
-  | This workout row | `ui/AssemblySheet.kt:145`, shared row, *Remove movement* | 03.4 `1253:29834` | shared row |
-  | Workout detail set | `ui/SessionScreen.kt:500`, shared row, immediate | 05.4b `1793:27226` | swipe verified in Dark/Daylight; Session copy remains 23 |
-  | The log row | `ui/LogScreen.kt:216`, shared row *Discard workout*, and the long-press menu's *Discard workout* (`:349`); both ask *Discard this workout?* (`ui/ConfirmDialog.kt:59`) | 05.2 `1252:27527` | swipe + *Discard this workout?* |
-  | Receipt and workout detail Discard | the receipt overflow's *Discard* (`ui/FinishScreen.kt:287`) and the detail's *Discard workout* (`ui/SessionScreen.kt:383`) both ask *Discard this workout?* | 03.14 `1283:41920`, 05.14b `1793:27005` | confirm once |
-  | Bodyweight | `ui/BodyweightScreen.kt:358` and the log's weigh-in row (`ui/LogScreen.kt:224`), shared row; *Delete weigh-in* uses a durable hold of at least nine seconds | 06.2 `1254:32141`, 06.9 `1254:32246` | shared swipe, held delete and Undo |
-  | Notes | `ui/NotesScreen.kt`, shared row swipe and immediate error-role editor deletion | 09.1 `1254:39045`, 09.2 `1254:39104` | verified in Dark/Daylight; handle reorder stays separate |
-  | Coach History | `coach/ThreadsScreen.kt`, asks *Delete this conversation?*, then deletes | 08.4 `1253:28552`, 08.60 `1254:31663` | *Delete this conversation?* |
-
-  The refusal notice's swipe (`ui/RefusalBanner.kt:53-78`) dismisses a notice, not a record, and
-  keeps its *Dismiss*.
-- **11c · Destructive actions use the M3 error role (owner ruling, 2026-10-22).** Library Theme
-  `android/system/error` (#E46962 dark · #B3261E light) and `on-error` (#410E0B · #FFFFFF). The app
-  maps M3 `error` and `onError` to those roles in `ui/GymMaterial.kt`, and the workout's *Discard
-  workout*, *Delete set*, the swipe deletes, the routine menu's *Delete* and the sign-in decision's
-  *Discard* use them. Three destructive controls are still off the error role: the log row menu's
-  *Discard workout* (`ui/LogScreen.kt:349`) and the receipt overflow's *Discard*
-  (`ui/FinishScreen.kt:287`) draw in ink, and History's *Delete* confirm draws in `alarmInk`
-  (`coach/ThreadsScreen.kt`). Boards 00.2 `1254:43776` and 00.4 `1254:38403`. *Sign out* stays ink.
-- **11d · Number entry is a stepper (owner ruling, 2026-10-22).** Load and reps are M3 icon buttons
-  − / + (48 dp) around a numeric text field; tapping the value opens the decimal keyboard, − / +
-  nudge by the movement's step, and the plate ladder stays for bigger jumps. Pressing shows the M3
-  state layer; an accepted change ticks the value and flashes the field. Android builds this: the rack and
-  Fix set use `NumberStepper` (`ui/NumberStepper.kt`), whose icon buttons show the state layer and whose
-  accepted change gives its feedback and flashes the field. Boards 03.1 `1252:28036`, 03.2 `1252:28178`,
-  03.3 `1253:29581`, 03.10–03.13 (`1252:28389`, `1252:28534`, `1252:28687`, `1252:28829`), 02.6
-  `1252:30392`, 02.11. The owner's 2026-10-25 clarification approves the native keyboard's minus
-  key for assisted loads; verify signed decimal entry on the target emulator and add no app-level
-  sign control. The Workout's ledger is a list of 56 dp Material list rows that wrap at large text. At rest it shows the
-  rows around the set in hand that fit between the movement's head and the rack, each whole, one at least, with the
-  room under the last row left as canvas (03.1N, 03.2N; L.5–L.7 `2074:52825`), and inline load units and visual position
-  markers instead of visible counts or arrows.
-  Add movement lives in This workout. Weigh-in uses a native decimal keyboard and date picker;
-  task 24 still needs its approved compact sheet, calendar and IME-state implementation.
-- **11e · Equipment, units and Edit movement.** Routine summary, editor, finish receipt and
-  workout detail use equipment-aware units with a preceding space: *kg each* for paired dumbbells,
-  *kg total* for barbell, *kg added* for bodyweight, and *kg* for one dumbbell, machine, cable,
-  kettlebell, Other or unknown equipment, as on iOS and the web (approved section
-  [`1814:13077`](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1814-13077)). Coach presentation retains its own formatter.
-  Standalone Edit movement uses plain **Barbell / Dumbbells / Other**, implicit 1/2/1, without a
-  count selector or Name/Equipment hints. Its approved section is `1548:7642`; unchanged and
-  name-only edits preserve legacy raw equipment/count and all historical loads. Record opens it
-  through More → Edit movement and uses the existing equipment glyphs; Cable/Kettlebell retain
-  their labels, and Other has no glyph. The combined/create editors' reconciled drawings share
-  this control; tasks 18/19 own their implementation.
-  Record draws one strongest point per local day and defaults its readout to that plotted point.
-  The static 05.6/05.7 specimens still include a same-day vertical segment; the task's explicit
-  daily-best rule governs live data. A Log link to a collapsed workout leaves the chart unselected
-  while keeping the factual workout identity. Boards 05.6 `1252:30001`, 05.7 `1252:30215`.
-- **Cable loads drawn as kg total (design drift, designer).** Against 11e, Android boards draw cable
-  movements in *kg total*: Triceps Pushdown *25 kg total* on 02.2 `1252:28969` and its siblings 02.5, 02.6,
-  02.8, 02.13, 02.16, 02.17, 02.21–02.25, 00.6 `1745:25871` and 03.4 `1253:29834`; Lat Pulldown *45 kg total*
-  on 01.13 `1254:36454`. 02.2 also draws the custom *Landmine Press · yours* at *20 kg total* in a layer named
-  *movement · Cable Fly*, with no equipment stated. The build reads a cable's load as plain *kg*. For the
-  designer: redraw the cable loads in *kg*, and name the Landmine Press's equipment.
-- **11f · New routine is a FAB (owner ruling, 2026-10-22).** Routines uses the shared M3 FAB (+),
-  bottom-end 16 dp above navigation, with its accessible *New routine* label at every text scale.
-  The root bar holds only title/account; the paired 03/17 native check verifies full/empty Dark and
-  Daylight, a 56 dp FAB and a 48 dp account target at standard and 320 dp/200% text.
-  Boards 02.1 `1252:27415`, 02.7 `1252:30574`. *Weigh in*: 9q. The current Coach proposal card and
-  Review destination remain while action appearance changes are deferred at the user's request; its words are set in
-  the system face, as the build sets the row it stands for.
-- **11h · Coach-led setup on Android.** Journey 01 draws the iOS setup in Material form. The build draws the greeting
-  with its anchors (01.1 `1252:4776`, 01.2 `1253:28196`), photos (01.4, 01.5), the signed-out answer (01.19), and the
-  routines a turn creates, landed at once with their card (01.8 `1902:34546`, 01.16 `1902:34644`). An unavailable or
-  bound installation takes the stances of 08.58 `1253:28737` and 08.58b `1489:49152`. What differs: a retained
-  onboarding answer's drafts, the only drafts a phone still holds, keep their Save (`coach/CoachAnswer.kt`), where 01.7,
-  01.14 and 01.15 draw Apply and Reject; allowance used is 11j.
-- **11j · The allowance-used copy.** Boards 01.10–01.12 say *You have used all of your AI
-  allowance.*, a sentence no server sends (the nearest is *Your AI allowance is fully used or
-  reserved.*, 10v); Android says it for `subject_exhausted` when the allowance the refusal carries shows
-  nothing left or held, and otherwise says what holds the request, as iOS does, in sentences no board draws
-  (6aa, `coach/turn/CoachTurnRefusal.kt`). It says when Coach
-  comes back only of a paused pool (`free_month_exhausted`, `free_day_exhausted`), not of the seat's own
-  allowance (01.11). Windmill One (01.12) ships only with checkout open.
-- **11k · Proposals decided on a sheet.** The owner keeps Android's action cards, review route and outcome wording.
-  Android decides a proposal in a review sheet
-  (`ui/ReviewSheet.kt`: apply after scrolling to the end, *Turn this down* behind a confirm; 08.55b `1901:33869` draws it
-  for a change to the open workout), its card says *Review*, the promise line stands once under the cards
-  (`coach/CoachProposalCards.kt`, `Ask.promise`), and receipts say *Turned down* (`presentation/Proposal.kt`). The boards
-  decide on the card with a per-field diff and Apply / Reject: 08.2 `1252:27854`, 08.3 `1253:28311`, 08.12–08.14,
-  the catalogue 08.15–08.31 (`1254:37242` … `1254:38214`). A change to the open workout decides during the workout
-  (`WorkoutReviewBinding`), and so does a routine's proposal, as on iOS: its card says *next time*, as 08.56 `1901:34078`
-  draws, and its sheet is the ordinary routine review (`ReviewBinding`).
-  10v covers the words on every surface.
-- **11l · Outside the app.** The native ongoing notification and promoted Live Update show a
-  chronometer from the last visible workout set, or workout start before the first set. The silent
-  DEFAULT channel preserves a user's existing block. The public lock-screen card contains only
-  the routine and clock, following the owner privacy ruling; set facts and actions appear after
-  unlock. API 37 controls the stock card's launcher icon and system tint despite the requested
-  exercise small icon and GymSkin accent; the promoted chip uses the exercise icon and clock.
-  Reconcile the illustrative 04.2 card with this verified platform rendering without adding a
-  custom notification layout. Boards: 04.2 `1254:46754`, 04.3 `1254:46826`, 04.4 `1254:46875`.
-  Quick Settings tile 04.1 `1254:46694` remains task 16; with no workout open it opens Routines and
-  never starts one (12b).
-- **11m · Native sign-in field states.** Shell Android 15b [Dark](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=33-4237)
-  and [Daylight](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=34-792) draw an empty Code
-  field with a floating label, placeholder and unfocused outline. Task 27 specifies stock Compose
-  `OutlinedTextField(label = …)`: an empty, unfocused field keeps its label inside; focus floats the
-  label, reveals the placeholder and accents the outline. Reconcile the drawing's empty/unfocused
-  state with the native component. Native acceptance must compare unfocused and focused states
-  separately; this does not authorize a custom floating-label field.
-- **11n · Android specimens.** The boards set text in Nunito and JetBrains Mono. The app bundles no face: it sets
-  every word in the system sans and every number in its tabular figures, and only Coach's code in the system mono
-  (`ui/GymType.kt`, `platform/design/Tokens.kt`); system parts
-  come from the team Material 3 Design Kit, themed with the Windmill Theme roles. Native
-  implementation uses Compose Material 3.
-- **11o · A proposal with no conversation.** The waiting-proposal row on Routines (02.1) opens the
-  proposal's Coach conversation at its card. A proposal written by a connected agent over MCP
-  (`ProposalDoor::mcp`) has no conversation, and no board draws where it is decided. Rule where it
-  opens on both phones.
-
-- **11p · Additional states need their own handoff.** The six-flow approval does not cover the new
-  states required by the corrected Android tasks. Track these gates in the dogfood tree;
-  domain and transport work can proceed independently, but the affected visual state needs an
-  approved Figma frame before implementation.
-
-  | Gate | Task | Required handoff |
-  |---|---|---|
-  | `android-gym-signed-load-input-design` · resolved | 07, 10, 18 | Native keyboard minus entry is human-approved 2026-10-25; retain approved sizing and verify negative decimal entry. No app-level sign control. |
-  | `android-gym-equipment-variants-design` | 08, 19, 20, 21 | Cable/kettlebell menu and icon states; preserve stored equipment and current presentation. |
-  | `android-gym-empty-finish-design` · approved | 14 | [Zero-set Finish](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1489-49458) is ✅ Ready for dev, human-approved 2026-10-25. |
-  | `android-gym-no-routine-picker-design` | 13 | Changes to the existing picker for an externally started workout without a routine. |
-  | `android-gym-mcp-proposal-row-design` | 17, 29 | A proposal with no conversation; retain its existing review route until the replacement is approved. |
-  | `android-coach-uncertain-apply-design` · deferred, unapproved | 34 | Excluded from this release with Coach action-presentation changes; the proposed awaiting-receipt states are not approved. |
-  | `android-coach-bound-installation-design` · access approved | 36, 38 | 08.58b Dark `1489:49152` / Daylight `1489:49306` are human-approved 2026-10-28 and 🚀 In production on the Android design page. History and Sign in remain available; anonymous Send is absent. |
-  | `android-account-delete-recovery-design` · approved | 48 | [D1–D5 recovery](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=116-754) is 🚀 In production, human-approved 2026-10-25; Android task 48 ships it in 0.14.0. |
-  | `account-delete-reconciliation` · resolved | 48 | Backend account-scoped closure receipts and session-independent recovery are deployed in `ac1e0c75`; Android integration and acceptance remain task 48. |
-
-- **11q · Routine editor field and picker geometry (owner: task 18).** Installed Android
-  `ui/RoutineBuilder.kt` still paints the Name field with a filled rounded container; approved
-  [02.3 Daylight](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1254-44602)
-  uses the native outlined-field anatomy. Its movement picker nearly fills the native viewport,
-  while approved [02.4 Daylight](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1254-44782)
-  leaves the editor toolbar visible. Task 02 aligns the field accent and picker surface only;
-  task 18 owns the remaining editor/picker geometry, and task 03 owns the toolbar.
-- **11r · Android board numbers (renumbered 2026-10-31).** No number names two different screens
-  across the phone pages. These Android boards moved to numbers free on both pages:
-
-  | Old | New | Board |
-  |---|---|---|
-  | 02.14 · 02.15 · 02.18 · 02.19 | 02.22 · 02.23 · 02.24 · 02.25 | Add movement and targets · Movement editor keyboard · Load keyboard · Load unit below |
-  | 03.16–03.23 | 03.37–03.44 | Finish options · Add movement · Create movement · Added Dumbbell Shrug · Added Hammer Curl · Long name · Single movement · Swipe movement |
-  | 06.3 · 06.4 · 06.5 | 06.9 · 06.10 · 06.11 | Correct a weigh-in · Native date picker · Date selected |
-  | 07.4 · 07.5 | 07.11 · 07.12 | Sign-in decision · Discard 3 workouts? |
-  | 08.6 · 08.6b · 08.33–08.36 | 08.58 · 08.58b · 08.59–08.62 | No seat · Signed out, earlier chats retained · Scroll · Delete a conversation · Another reply pending · Draft restored |
-
-  These Android-only boards take numbers free on both pages: 07.15 · 07.16 · 08.55b · 08.68 · 08.69 · 08.70, *Sign-in
-  decision, conversations only* · *Discard 2 conversations?* · *Review sheet, this workout* · *Send refused, the shared
-  free day* · *Ended, the Stop could not reach the server* · *A picture held on another phone*. The redraw of 08.58
-  `1898:33452` draws *account changing* under the number the no-seat original `1253:28737` still holds; the build draws
-  both, so the original takes a number of its own (designer).
-
-  The task files, capture recipes and engineering docs use the new numbers; `routine-targets.json`
-  captures the movement editor's discard dialog as 02.17. Flows drawn on both phones under
-  different numbers remain (Android 02.9 and iOS 02.14 *Create movement*; Android 03.38 and iOS
-  03.16 *Add movement*).
-- **11s · Android review boards, ✅ Ready for dev (owner approved 2026-10-31).** Drawn from the
-  native emulator review; implementation pending.
-
-  | Gap | Build today | Board (Dark · Daylight) |
-  |---|---|---|
-  | In-app predictive back and navigation motion | Built (task 53): `GymStage` previews pushed screens, the logger and the editor; `WindmillSheet` previews every sheet from its own window, so a busy sheet still swallows Back; shared axis X and fade-through, cuts with Remove animations | 00.5 `1743:26713` · `1743:27031`; 00.6 `1745:25871` · `1745:26174` |
-  | Nav labels at 320dp/200% | Built (task 54): labels stay whole, spill into a neighbour's spare width and wrap only at a space (*The / log*) | 00.7 `1745:27419` · `1745:27475` |
-  | Dirty routine draft on Back (4k) | Built (task 56): Back, the gesture and the back arrow ask on an unsaved draft; a clean one leaves at once | 02.20 `1742:39519` · `1742:39682` |
-  | Movement editor discard wording | Built (task 56): *Keep editing* | 02.17 `1443:19730` · `1443:20852` (*Keep editing*) |
-  | Load below zero for Barbell/Dumbbells | Accepted in targets and Fix set; the field shows a hyphen, summaries a minus | 02.21 `1742:39774` · `1742:40098`; 03.33 `1742:40425` · `1742:40717` |
-  | Rack height and planned rows | Built (tasks 59 and 58): *22.5 kg total* fits inline and holds the rack's height; planned rows read the load the plan expects, *100 kg total × max*, or *— × max* while last time is unread, never a set logged today (owner ruling 2026-11-06, below) | 03.34 `1742:40960` · `1742:41112` |
-  | Rack at 320dp/200% | Built (task 59): the movement head, the ledger and the rack scroll as one page above the pinned *Log set* band, and rows wrap instead of clipping. At rest the ledger shows the set in hand whole with no cut row; where a logged row wraps taller than the set in hand, the window stands that tall with canvas under the set in hand, so each logged row scrolls into it whole | 03.35 `1742:41245` · `1742:41402` |
-  | Receipt at 320dp/200% | Built (task 60): the receipt opens full height, the facts wrap two to a row and the body scrolls to *Performed* under the pinned actions. A value no size fits on one line stays at the 16 sp floor and drops only its unit to the next line. *Share with Coach* and *Done* are Material filled tonal and filled buttons with one-line labels, which at 200 % run into the 24 dp side padding as the board draws them. The crown is the 24 dp drawable 8 dp before the label, where the board sets an emoji glyph at the label size | 03.36 `1742:41620` · `1742:41702` |
-  | Weigh-in Undo | Built (task 61): the snackbar rises above a *Weigh in* that never moves, and the hold lasts the system's accessibility timeout, never less than nine seconds. Material's snackbar is 48 dp tall and Scaffold leaves 12 dp above *Weigh in*; the board draws 56 dp and 8 dp, and *Weigh in* measures 139 dp wide with Material's padding against the board's 132 dp | 05.17 `1742:41789` · `1742:41887` |
-
-  Shared rules these change beyond Android: iOS and web accept a load below zero for Barbell and
-  Dumbbells, and iOS planned rows read the load the plan expects, as Android's do. 03.34 adds a fit-first
-  step to the O rule for the rack. 02.20 draws the routine Name field in the outlined
-  floating-label idiom the movement sheet uses, and Android builds it (task 56); 02.3, 02.5 and the
-  other editor boards still draw a label above the field (designer to redraw). 02.20 draws only a
-  named draft: Android says *This routine won't be saved.* while the name is blank (designer to
-  confirm). Editing a saved routine, Android says *<Name> won't be saved.* although only the edits are
-  lost and the routine stays (designer to word that case). Under its dialog 02.20 also draws Save
-  muted on a new draft that is named and holds a movement, where 00.1's rule enables it, and an
-  editor body at 16 dp margins; Android's body keeps its 20 dp margins (designer to reconcile).
-
-- **11t · You after a confirmed closure (designer).** D5's caption names the row *Finish deletion*
-  once closure is confirmed, and Android builds that label (task 48). The subtitle under *You* is
-  drawn only for an unknown result (*Deletion unconfirmed*); Android still shows it while the
-  confirmed closure waits for local cleanup, where it is no longer true. Designer to draw the
-  subtitle for D4's state.
-- **11u · Before the first pull.** The log builds 05.18 (task 72): when the first pull fails or none
-  can run (offline), its foot becomes **Retry** · *That read failed.*, which the caption names for a
-  failed pull and no Android board draws.
-  A movement's record page before the first pull lists the days this phone holds under *Recent sets*
-  (`ui/RecordScreen.kt`) with nothing to say more may come. Board 05.20 (`1826:56648` · `1826:56764`,
-  design brief QW3, task 104) keeps the heading and adds 05.18's *Reading your log…* foot under the
-  days.
-  - *Routines before the first pull (owner ruling, 2026-11-01).* Routines reads *No routines yet.*
-    (`ui/RoutinesScreen.kt`) while the account it has not pulled holds routines; the owner keeps
-    that line for now.
-  - *Set numbers on a workout (owner ruling, 2026-11-01).* Each set row on a workout page leads
-    with a quiet count: a bare digit with no *Set* word, the set's position within its movement
-    counted 1..N in logged order, never the server's set number, so it never reads *2, 3, 1*;
-    after a delete the rows that remain renumber. Fix set's subtitle carries the bare count, N by the
-    same count (*Bench Press · 1*, 11z). Built on Android (`ui/SessionScreen.kt` `Performed.Row.position`, passed to
-    `ui/FixSheet.kt`). Board 05.3b *Quiet set count* (Dark `1782:26943`, Daylight `1782:27019`,
-    caption `1782:27095`, in section 05, 🚀 In production) draws the count in JetBrains Mono 12/16 in
-    text/tertiary, in a 24 dp column on the load's baseline, inside each movement's one group of
-    sets. Revisions 05.14b (`1793:27005`, `1793:27113`, caption `1793:27221`), 05.4b (`1793:27226`,
-    `1793:27317`, caption `1793:27408`; the swipe, rows renumber), 05.5b (`1793:27413`,
-    `1793:27501`, caption `1793:27589`) and 05.13b (`1793:27594`, `1793:27683`, caption
-    `1793:27772`) carry the same rows. At 200 % text a two-digit count widens its row's column past
-    24 dp and the count touches its load, since no gap follows the column; no board settles it.
-    The options are on the Proposals page, section Q4 `1832:14186` (design brief QW4).
-  - *A movement with no plan (designer, design brief QW1, task 102).* On a free workout (no plan) each movement heading keeps
-    its 48 dp touch target (`GymTap.minimum`) with no line under the name
-    (`Performed.Against.Silent` in `ui/SessionScreen.kt`), so a blank gap sits where 05.3b draws
-    *Plan 3 × 8 · 75 kg total*. Board 05.19 (`1826:42663` · `1826:42749`) centres the name in the
-    48 dp target with no second line.
-  - *Movement headings are not headings (Android build, task 86).* TalkBack does not expose
-    a workout page's movement headings as accessibility headings, so heading navigation skips
-    them; the heading in `ui/SessionScreen.kt` sets no `semantics { heading() }`.
-- **11v · Native wave B, measured against its boards (designer).** Captured on the local stack
-  (Pixel 8 profile, API 37); none of these has a board to settle it:
-  - *Scrolled top bar.* Android tints the 64 dp top bar to the surface colour on scroll and leaves
-    the status-bar strip above it on the canvas, so a scrolled screen shows a two-tone seam. 00.1
-    draws no scrolled state.
-  - *Receipt actions.* *Share with Coach* and *Done* are M3 buttons 56 dp tall; 03.36 draws them
-    72 dp tall at 200 % and 03.15 at 56 dp.
-  - *Navigation pill.* M3 draws the active-tab indicator 64 × 28 dp at 320 dp / 200 %; 00.7 draws
-    56 × 32 dp.
-  - *Rack.* At 22.5 kg the load chips step ±5 (the load band) where 03.34 draws ±10.
-  - *Dialogs.* The discard questions measure about 319 dp wide against 312 dp on 02.20 and 02.17,
-    so *Changes to this movement won't be kept.* fits one line where 02.17 wraps it; the Daylight
-    scrim reads #5e5c5b against the board's #6a6866.
-  - *Proposal diff.* The review sheet writes a load change as *30kg → 32.5kg*, with no space before
-    the unit (`ui/ReviewSheet.kt:384` over `presentation/Proposal.kt`); every other Android readout spaces it.
-- **11w · An answer's proposal still arriving (designer, design brief QW2, task 103).** On the phone that ran a turn its
-  proposal commits with its call, so the card stands with the answer. A conversation synced from another phone can land an
-  answer before its proposal. Android then says *Reading proposal…* until a read misses, and until the miss settles draws
-  nothing in a routine card's place and *Reading proposal…* in a workout change's (`coach/AskScreen.kt`,
-  `coach/CoachProposalCards.kt`). No board draws those words. Board 08.63 (`1828:53638` · `1828:53718`, 🚧) draws the waiting
-  state: a compact card in the card's place reading *Proposal arriving…* under a linear indicator. A miss settles 10 s after it,
-  once the phone reads further into the account or a pull asked after its wait lands caught up; the
-  wait's end asks for that pull, so an idle account settles too, and the place then reads *This
-  proposal is no longer available.* `gym_proposal_missing` counts only answers this visit waited
-  for: a proposal deleted before the visit, as on a reopened thread, draws the line and sends
-  nothing.
-- **11x · Type and colour roles against 00.2 (designer).** Android screens read colour from the
-  Material scheme and four roles of the room's own (`MaterialTheme.gymColors`: faint ink, record ink,
-  record wash, refusal ink; `ui/GymMaterial.kt`), and type from `MaterialTheme.typography`,
-  `WindmillType` (`platform/design/Tokens.kt`) and `GymType` (`ui/GymType.kt`). Each role holds the
-  value its screen drew, so the drift from 00.2's ramp now sits in those two files:
-  - *Ramp.* 00.2 draws root title 24 Bold, sheet title 28 ExtraBold, section 17 Bold, row 16 Bold /
-    13, target mono 13, label 13 Bold, button 16 Bold, note line mono 12 and weight numeral 104
-    ExtraBold. Android draws the root title in 22 Bold on 28, and so the sheets headed by a ✕ Close
-    (*Fix set*, *Edit movement*, *Weigh in*, the movement form, *Add movement*); other sheet titles at
-    28 Bold on 36 (*This workout*), 26 ExtraBold on 32 (You, *Delete your account?*), 26 Bold on 36 (a proposal)
-    and 28 ExtraBold on 36 (*What Coach read*); section titles at
-    18 Bold on 24, 18 Bold on 25, 17 Bold on 23 and 17 Bold on 24; the rack's load in 88
-    ExtraBold on 92. Row, target, label, button and note line match.
-  - *Line heights.* One size stands on several leadings: 16 on none, 21, 22, 23 and 24; 14 on none,
-    18, 20 and 21; 13 on none, 18 and 20; 12 on none, 16 and 17.
-  - *Figures.* The Material slots carry tabular figures and no line height; the screens' sans styles
-    carry neither. No screen reads a slot in their place, because the swap would change digit widths
-    on a system face whose default figures are proportional, and every line height.
-  - *Discard questions.* *Discard this workout?* is Bold, the routine editor's two questions Regular,
-    both 24 on 32 in the system default face (`ui/ConfirmDialog.kt`, `ui/RoutineBuilder.kt`).
-  - *Outlined fields.* The planning forms' fields set the stock field type in the system sans, the
-    note editor's in the system default face (`ui/GymScreen.kt`, `ui/NotesScreen.kt`).
-  - *Dynamic colour (decided).* Android paints the fixed brand palette in both modes; Material You
-    dynamic colour stays off.
-- **11y · Sets held back by an update the server requires (designer, task 75).** While the server
-  needs a newer app, Android's workout draws no band (`store/EngineTraining.kt` `deliveryBlocker`
-  names no blocker); only the app-wide *Update required* dialog says why
-  (`app/MainActivity.kt` `EngineAccountDecision`). `store/WriteOutcomes.kt` `SaveState.line` words
-  each state, but no screen draws it. iOS's workout draws no band either, and its Finish ends the
-  workout on the phone all the same (PARITY rows 51, 57); the app-wide *Update required* alert
-  (`UpdateRequiredAlert`) and You's *Syncing paused* over *Get the update* say why. A 4xx refusal
-  other than 401 and 426 likewise names no blocker. Under the owner's 2026-11-03 ruling (11z, D1)
-  the update state belongs to the You row and the screen it opens, never to the workout.
-- **11z · Review wave D1–D7 (owner rulings 2026-11-03).** The 2026-11-02 external review of the
-  Android app raised seven visible items. Boards, links and rulings are in
-  `androidgym_tasks/design-brief-review-wave.md`; the iOS mirror's tasks are in
-  `iosgym_tasks/review-wave.md`.
-  - *Row labels lose "set" (owner ruling).* A row is labelled by its number alone: *Set 1* reads
-    *1*, at every width. Counts (*5 sets*), the routine editor's *Sets* field, *Vary by set* and
-    the notification's *set 3 of 3* keep the word. The Fix set subtitle reads *Bench Press · 1*
-    (Android 03.3, 03.33); iOS titles its reps and Fix set sheets with the movement and the row's
-    place, *3 of 3* (iOS 03.24b, 03.25b, 🚧). Number-only boards: the logger rows on 00.6, 03.1, 03.3,
-    03.4, 03.10–03.13, 03.33–03.35, 03.38–03.44, 03.46 and 03.52; Coach's diff rows on Android 08.22,
-    08.23, 08.27, 08.54, 08.55 and 08.65; iOS 02.15, 03.32, 08.22, 08.23 and 08.27. Android's ledger
-    rows (`ui/LoggerScreen.kt` `Ledger`) and Fix set's subtitle (`ui/FixSheet.kt`) both read the number
-    alone; iOS titles its sheets *Set N*
-    (`Gym/Workout/WorkoutScreen.swift:99`, `Gym/Components/SetEditor.swift:246`) and labels per-set
-    rows *Set N* (`Gym/Routines/RoutineMovementEditor.swift:184`). Spoken labels keep *Set N*. The
-    onboarding glimpse's current row reads *3* too: Shell Android's glimpse frames (`66:5725`,
-    `66:5754`) and the Design System library's iOS `Onboarding / Glimpse / Gym` (`210:56`, *3 · target
-    100 × 5*). Its *set 3 of 5* and its *Set 3 logged* confirmation keep the word.
-  - *D1 · Delivery and connection problems (owner ruling).* A workout says nothing about sync: a
-    set it saved is expected to sync. Sync state lives in one static place, reached from You:
-    Android Shell 16f–16n and the seat dot 00.11 (✅). The row and 16g count the things 16g lists;
-    waiting reads *They sync when you’re online.* only while the phone is offline, otherwise *They
-    sync as soon as the log answers.*; items read title, then *Kind · when*. Android differs: the
-    logger draws the stranded band (`ui/LoggerScreen.kt` `StrandedBand`), a cloud-off glyph on each
-    unsent ledger row and refusal rows beside the ledger (`ui/RefusalBanner.kt`); Update required
-    is a modal (11y); the log's foot reads **Retry** · *That read failed.* (11u). iOS differs: the
-    ledger draws an `iphone` glyph for an unsent set (`Gym/Workout/WorkoutScreen.swift:377`) and the
-    log row one (`Gym/Log/LogTab.swift:248`); the Update required alert opens over a workout
-    (`WindmillApp.swift` `UpdateRequiredAlert`); You's status reads *Not backed up yet* or *Syncing
-    paused · …* (`AppModel.identityStatus`). The iOS form (Shell iOS section 4d, 16f–16n; Gym iOS
-    00.11) is 🚧.
-  - *D2 · Lock-screen notification (owner ruling).* A routine name is not sensitive: the public
-    version may show it, as `notification/WorkoutNotifications.kt` and 04.4 do. The Quick Settings
-    tile is unchanged. No iOS board redacts it.
-  - *D3 · Links in Coach answers.* The link draws in the primary role and an answer with several
-    links offers Copy answer only (owner rulings), as task 116 builds. One difference remains: the
-    menu opens below the bubble over the composer, where 08.67 flips it above. iOS renders no link
-    (`Gym/Coach/CoachMessages.swift`); 08.66–08.67 iOS are 🚧.
-  - *D4 · Faint ink.* Web gym night's `--text-tertiary` is `#8A8F89`, as is the Design System library's
-    `dark/text/tertiary` Gym value; the Gym file's boards resolve `text/tertiary` Dark to `#898E88` until the file
-    accepts the library update. Android Dark `inkFaint` is
-    `#898E88` (`ui/GymSkin.kt`, task 115), one step under. The library's `dark/ios/gym/ink-faint` is
-    `#898E88`. iOS `gym/ink-faint` Dark is still `#727771`
-    (`Theme.xcassets/gym/ink-faint.colorset`, `ios/ios-redesign.md`) though iOS draws text in it (planned
-    rows, Edit sets numbers).
-  - *D5 · Window sizes (owner rulings).* Every screen no board draws uses the bounded column; the
-    rail grows with 200 % text; 03.52 follows its caption and the rack stays as today. Every modal
-    sheet is bounded to 560 dp and centred (`platform/design/WindmillSheet.kt`, 02.27). The rail,
-    bounded column (00.9, 00.10) and logger layouts (03.52, 03.53) are not built. The iOS app
-    targets iPhone only (`project.yml` `TARGETED_DEVICE_FAMILY: "1"`), so these have no iOS twin.
-  - *D6 · Share sheet.* Android draws 05.23–05.24 (task 117). The copied state is a check icon with
-    no word and the spoken *Link copied* (05.25, owner ruling); the build writes *Copied*, which
-    breaks mid-word at 320 dp and 200 %. The system chooser heads itself *Sharing link*. Around the
-    row the sheet keeps 05.13b's build values: Revoke 15 SemiBold at 48 dp against Bold 16 at 56 dp,
-    body 16/21 against 15/22, block gaps 12 against 14, link padding 12 against 16 × 10, bottom
-    inset 20 against 40, Daylight link ink primary `#137A6C` against `text/link` `#106B5F`. iOS
-    offers Copy link only (`Gym/Log/SessionShareSheet.swift`); 05.23–05.25 iOS are 🚧.
-  - *D7 · Target row at 200 % text.* `ui/MovementForm.kt` `RoutineTargets` still collapses the
-    Target label at 320 dp and 200 %; 02.26's caption states the stacking rule and spacing. iOS
-    draws targets as form rows and has no summary row.
-- **11aa · Nativeness wave against its N boards (designer).** Captured with
-  `capture-recipes/nativeness-wave.json` (Pixel 8 profile, API 37, Dark and Daylight). The commits of Fix set, the
-  movement form, Edit movement, the weigh-in, the routine editor and the Note editor stay a 56 dp pill at the foot by the
-  owner's ruling, as the redrawn boards show. What still differs:
-  - *Margins.* Fix set, Edit movement, the rack and the routine editor keep the 20 dp gutter; 02.5N draws the editor
-    at 16 dp. The picker and the routine summary align to the list rows' 16 dp inset, as 02.4N and 02.2N draw.
-  - *Routines.* The list keeps 4 dp between its rows; 02.1N draws them touching.
-  - *Picker height.* The picker sheet rises nearly to the status bar (11q); 02.4N leaves the editor's bar showing.
-  - *Set note.* The stock field shows *Add a note* only once focused; 03.3N draws it on the empty field at rest.
-  - *Rack while typing.* On a phone whose status bar is taller than the board's 24 dp, the head, one ledger row and the
-    rack overflow the room above the keyboard, so the page scrolls and Reps sits under the fold; 03.2N fits all three.
-
-### Parity rulings (owner, 2026-10-22)
-
-The owner ruled the iOS ↔ Android parity report; both Gym pages and the Shell account boards draw the
-rulings. Entries 9k, 9o, 9p, 9q, 9r, 9s, 9y, 9z, 7c and 7d carry the rulings that close an earlier
-question; the rest are below. iOS paths are under `apps/ios/App/Sources/Gym/`, Android paths as above.
-
-- **12a · Lifting above the plan is just logged.** Neither phone asks to change a routine when the
+- **12a · Lifting above the plan is just logged.** The phone never asks to change a routine when the
   lifter beats it; targets change through explicit routine-editor Save or accepted Coach proposals
-  (catalogue 08.21). Boards 03.6 are deleted on both pages. No Coach entry point fits
+  (catalogue 08.21). Boards 03.6 are deleted. No Coach entry point fits
   *should I go heavier?* beyond asking; none is drawn.
-- **12b · Every app workout starts from a routine.** Neither phone offers a free-workout start.
-  Boards 03.9 are deleted on both pages. Android Routines opens saved routines and the routine
-  editor; its receipt has no *Save a routine*. A connected agent's `start_session` may still omit
-  `routineId`. Android preserves **What are you lifting?** for that workout; iOS draws
+- **12b · Every app workout starts from a routine.** The phone offers no free-workout start.
+  Boards 03.9 are deleted. A connected agent's `start_session` may still omit
+  `routineId`; for that workout iOS draws
   *Choose your first movement* (`Workout/WorkoutScreen.swift`, `WorkoutScreen.live`). Any replacement
-  external-workout entry needs an approved design. The idle Quick Settings tile entry is task 16.
-- **12c · Hide workout on Android.** The logger's *Hide* (and system Back) leaves a running workout,
-  which waits in `Android / Workout bar` (*Push A · 12:34*) above the navigation bar on every tab root
-  (Android 03.4 `1253:29834`, 03.5 `1283:41318`). Swiping the notification away only turns it off:
-  This workout shows *Notification off* · *Show*. Android builds this: *Hide workout* in the
-  logger's top bar (`ui/LoggerScreen.kt:477-479`), the bar (`ui/WorkoutBar.kt`), and the swipe's
-  delete intent (`notification/WorkoutNotifications.kt:258`) feeding This workout's *Notification
-  off* · *Show* row (`ui/AssemblySheet.kt:224-231`).
-- **12d · The approved Finish receipt.** Android Finish (03.7 `1254:32362`, 03.8 `1254:32441`)
-  has a readable receipt and two main actions: crowned *Share with Coach* and *Done*, each 56 dp
-  with 12 dp between. *Discard* is in the native top-end overflow and asks once. Task 14 implements
-  normal, ended-early and first signed-out variants; the first-workout Keep line follows 12f.
-- **12e · Delete account (owner ruling; build on every layer).** Both phones, signed in, from the last row of You (on
-  iOS of Account, behind the name in You): an explanation, *Type your email to confirm*, *Deleting…*, *Your account is deleted* /
+  external-workout entry needs an approved design.
+- **12e · Delete account (owner ruling; build on every layer).** Signed in, from the last row of Account, behind the name
+  in You: an explanation, *Type your email to confirm*, *Deleting…*, *Your account is deleted* /
   *Sign in before Nov 21 to bring it back.*, and *Couldn’t delete your account. Check your connection
-  and try again.* (Shell iOS section 4c `47:3852`, boards 27a–27e; Shell Android `33:1568`, 27a
-  `54:1269`–27e `54:1606`). iOS builds it (`AccountDeletion.swift`); Android does not. Two iOS states
+  and try again.* (Shell iOS section 4c `47:3852`, boards 27a–27e). iOS builds it (`AccountDeletion.swift`). Two states
   have no board: a failure on the phone itself (a room that cannot save, the discard owed after the
   close) says 27e's *Check your connection* sentence, and a 401 after the confirm closes the page onto
   You signed out, as 27d needs the day the server names; designer to rule. The server keeps the
   copy's promise: `DELETE /v1/me` closes with `closingOn` = now + 30 days, a sign-in before then
   brings the account back, and from then on it is erased with all its data (`backend/AUTH.md`).
 - **12f · Sign-in is suggested once.** After the first finished workout, signed out, the receipt
-  carries one line, *Only on this phone · Keep it*, and never again (03.15: iOS `1283:39725`, Android
-  `1283:42292`). iOS builds it; Android's receipt line remains task 14. Routines has no standing
-  sign-in suggestion.
-- **12g · One message per destructive question, on both phones.** Discard a workout: *Discard this
+  carries one line, *Only on this phone · Keep it*, and never again (03.15 `1283:39725`). iOS builds it.
+  Routines has no standing sign-in suggestion.
+- **12g · One message per destructive question.** Discard a workout: *Discard this
   workout?* / *This deletes the workout and its 5 sets. You can’t undo this.* / *Cancel* · *Discard*.
   Delete a conversation: *Delete this conversation?* / *You can’t undo this.* / *Cancel* · *Delete*.
   The sign-in question: 7d. iOS asks every one of these through one question, `DestructiveQuestion`
   (`Gym/Components/GymRows.swift`), except that Inspect's stranded sets are not drawn: *Discard 2 sets*
   still asks *This permanently removes the copy saved on this phone.* as a dialog
   (`Recovery/WorkoutInspectScreen.swift`). A workout with no sets is not drawn either; iOS says *This
-  deletes the workout. You can’t undo this.* Android asks nothing (11b).
-- **12h · Coach details follow iOS.** What Coach read is a sheet; asked too often says *You can ask again later.* with
-  *Use your own AI agent* and names no wait (08.8 `1898:33373`); *This Windmill
+  deletes the workout. You can’t undo this.*
+- **12h · Coach details.** What Coach read is a sheet; asked too often says *You can ask again later.* with
+  *Use your own AI agent* and names no wait; *This Windmill
   does not have Coach. You can still read your log.* with no doors;
-  *No conversations*; *New chat*; *Copy question* / *Copy answer*; no ⋮ More on Coach (Android 08.36
-  `1898:32999`, 08.7 `1253:28776`, 08.32 `1254:31101`, 08.60 `1254:31663`). Android's access stances live in
-  `coach/CoachAccess.kt`, and each refusal's words and door in `coach/turn/CoachTurnRefusal.kt`.
-- **12i · Shipped iOS states, drawn on both pages.** *Draft kept on this
+  *No conversations*; *New chat*; *Copy question* / *Copy answer*; no ⋮ More on Coach.
+- **12i · Shipped iOS states, drawn from the code.** *Draft kept on this
   phone* / *Continue saved draft* (01.18 `1283:40674`), the routine editor's History (02.13 `1283:39087`) and the Copy
-  menu (08.32). The iOS boards are drawn from the code and await a
-  device check. Neither phone draws Coach's choice chips and the catalog has no `ask_setup_details`, while 01.17 reads 🚀 on
-  both pages (iOS `1283:41514`, Android `1283:40111`): retire it.
+  menu (08.32). The boards await a
+  device check. The phone draws no choice chips for Coach and the catalog has no `ask_setup_details`, while 01.17
+  (`1283:41514`) reads 🚀: retire it.
 - **12k · No Erase data; Delete account removes the cloud copy.** No phone offers Erase data:
   removing the app erases its data. On iOS, under the charging line, Delete account says two facts
   (owner ruling, 2026-12-19, so the email field stays in view above the pinned button): *This
@@ -2314,63 +1862,32 @@ question; the rest are below. iOS paths are under `apps/ios/App/Sources/Gym/`, A
   first at windmill.works.* (12e). Shell iOS draws the two facts as built on 35a (`311:7598`,
   `311:7680`) and on section 4c's confirmation boards: 27a (`47:3853`, `48:4031`), 27b (`47:3922`,
   `48:4073`), 27c (`47:4071`, `48:4116`), 27e (`47:4179`, `48:4174`), 27f (`91:5187`, `91:5326`) and
-  27g (`91:5256`, `91:5395`); 27d (`47:4149`, `48:4159`) is the result page and says none. Android
-  still says the four (`apps/android/platform/src/main/res/values/strings.xml`,
-  `platform_delete_fact_*`): *This deletes your Windmill account and its copy in the cloud: your
-  roadmaps, journal pages and gym log.*, *Every device signs out, and connected tools lose access,
-  right away.*, *For 30 days, you can sign in again to bring it all back. After that, it is deleted for
-  good.* and *To keep a copy, export it first at windmill.works.*
+  27g (`91:5256`, `91:5395`); 27d (`47:4149`, `48:4159`) is the result page and says none.
 - **12m · Delete account with unsent changes (owner ruling, 2026-10-22).** They are deleted with the
   account, said plainly and with no extra choice: a last fact *3 changes on this phone haven’t been
-  confirmed by your account. They are deleted too.* (Shell iOS 27f `91:5187`, 27g `91:5256`; Shell
-  Android 27f `96:2122`, 27g `96:2157`). The phone flushes for up to 5 s, then calls
+  confirmed by your account. They are deleted too.* (Shell iOS 27f `91:5187`, 27g `91:5256`). The phone flushes for up to 5 s, then calls
   `DELETE /v1/me`, then discards its copy, as the web's closure does (`AuthProvider.jsx`
   `closeAccount`). iOS counts the engine's live unsent entries (ready and sent), which leaves out
-  pending device work, as the engine's live status does not carry it; Android builds no Delete
-  account (48). The fact's symbols are the Design System's `iOS / Symbol / icloud.slash` and
-  `Android / Symbol` `cloud_off`.
+  pending device work, as the engine's live status does not carry it. The fact's symbol is the Design System's
+  `iOS / Symbol / icloud.slash`.
 - **12n · The sign-in decision names what the phone holds (owner ruling, 2026-10-22).** The words are
   7d's; the nouns are only the kinds present, in this order: workouts, routines, weigh-ins,
   movements, notes, journal pages, and on iOS roadmaps and conversations (Roadmap · iOS 10.7). Sets go with their workout; settings,
   movement names and Coach drafts are not named. The account line names what the account holds; *it* for one item, else
   *them*; the confirm title is *Discard {phrase}?* for one or two kinds, *Discard all of it?* for
   three or more. One question answers every room due (Shell iOS 23g–23j `94:5426`, `94:5455`, `94:5482`,
-  `94:5511`; Gym Android 07.9 `1336:17333`, 07.10 `1336:17426`). iOS builds it
-  (`AdoptionQuestion.swift`); Android does not (25). A room holding only unnamed kinds is not drawn:
+  `94:5511`). iOS builds it (`AdoptionQuestion.swift`). A room holding only unnamed kinds is not drawn:
   iOS counts its changes, also beside another room (*3 changes and 3 journal pages*), so the answer
   never reaches a room the question did not name; designer to rule.
-- **12o · Delete account: two proven no-close states on Android (owner approved 2026-11-01).**
-  Android's recoverable close (`backend/AUTH.md`, Recoverable deletion) can be refused for a wrong
-  phone clock, or never reach the server while the account stays live. Android draws both
-  (`platform/you/DeleteAccount.kt`, `AccountDeletion.kt`, task 65). Two boards, Shell Android:
-  - **27h Couldn’t delete — date and time** (Dark `139:2733`, Daylight `139:2786`, beside 27g in
-    `33:1568`): error line *Your account wasn’t deleted. This phone’s date and time look wrong. Fix
-    them, then try again.*, an inline *Date & time* text button (Android date settings), **Try again**,
-    **Cancel**. Condition: a send of the operation answers 409 `clock-ahead`, or 404 `unavailable`
-    while the session is still accepted and the phone's monotonic clock puts that send at least 90 s
-    inside the 5 minutes after the operation's stamp (Android allows that margin for transit and server
-    lag; a later send goes the D6 way). Either proves the operation changed nothing.
-  - **D6 Not deleted** (Dark `139:2867`, Daylight `139:2896`, in section D `116:754`): *Your account
-    wasn’t deleted* / *The request didn’t reach Windmill in time, so nothing changed. Your account
-    works as before.* / **Try again** (opens 27a; a new confirm mints a new operation) · **Back to
-    You**. Condition: the receipt read answers `unavailable` and the identical close, sent with the
-    phone's still-accepted session, answers 404 `unavailable` (past the 5-minute window by the
-    server's clock, no receipt). A close revokes every session, so the accepted session proves no
-    closure. On that proof the phone clears the pending record and releases the fence before drawing.
-    A refused session (401) or a request 35 or more days old stays on D3.
-  - After a restart the phone has no monotonic stamp, so a slow clock's refusal reads D6 (*didn't reach Windmill in time*), not 27h; Try again then shows 27h. Designer to rule whether D6's words should cover that case.
-  iOS sends the body-only close (`AppRuntime.swift` `deleteAccount`), so it has no clock refusal and no
-  pending record; its 27e stays as drawn. If iOS adopts the recoverable close, it takes both states.
 - **12p · iOS receipt *Save to ‹routine›* and a load under 0 (needs words).** A barbell or two-dumbbell
   target under 0 is refused by every domain (`routine.loadFloor`). iOS `WorkoutReceipt`'s *Save to
   ‹routine›* sends the edited plan through `SaveRoutinePlan`, so such a target now reads the generic
   *‹routine› wasn't changed. Try again.*, which a retry cannot fix; Edit sets checks only the target's
   shape. The receipt needs its own refusal copy, or Edit sets refuses the load first.
 - **12q · iOS recovery fix and a load under 0 (needs words).** A recovery fix that moves a barbell or
-  two-dumbbell load under 0 is refused (`set.loadFloor`; Android `invalid-set`). iOS `WorkoutFixSheet`
+  two-dumbbell load under 0 is refused (`set.loadFloor`). iOS `WorkoutFixSheet`
   shows it through its existing `invalidSet` line, *Refused by the log — fix the workout, then retry.*,
-  which does not say *0 or more*, the words Fix set and the editor use. Android's recovery fix edits
-  through Fix set, whose inline line already says them. iOS needs that refusal copy.
+  which does not say *0 or more*, the words Fix set and the editor use. iOS needs that refusal copy.
 - **12r · Web past workout: a barbell load of 0 reads as *bodyweight* (needs words).** The web
   past-workout form labels a load of exactly 0 as *bodyweight* for every movement
   (`web/src/products/gym/backfill/draft.js` `valueLabel`). Since 0 is the barbell and dumbbell floor,
@@ -2378,16 +1895,14 @@ question; the rest are below. iOS paths are under `apps/ios/App/Sources/Gym/`, A
   *kg added*, while the session page reads *kg assisted*. The form needs equipment-aware load words.
 - **12s · Coach Apply and a target under 0 (designer to confirm).** Applying a Coach proposal whose
   added or retargeted line sets a barbell or two-dumbbell target under 0 is refused by every domain
-  (`routine.loadFloor`). iOS, Android and web show the routine editor's line, *Load, 0 or more.*, where
+  (`routine.loadFloor`). iOS and web show the routine editor's line, *Load, 0 or more.*, where
   each shows an Apply refusal. No board draws this refusal; a designer confirms the reused line.
-- **12t · Proposal card and sheet: iOS has the stock pass, Android the earlier layout (owner, 2026-11-08).**
+- **12t · Proposal card and sheet: the stock pass on iOS (owner, 2026-11-08).**
   On iOS a proposal — Coach's or a connected tool's — is drawn by 08.2P, 08.12P–08.14P, 08.27P and 08.56P
   and, from its Routines row, by 02L.1P, 02L.9P, 02L.10P and 02L.11P (🚀 In production 2026-11-08, note `2023:21188`): a
   `GroupBox` card with kind symbols, `LabeledContent` fields, a `DisclosureGroup` (*3 more changes*) and
   Reject | Apply in one row; a `Form` sheet that lists every change, applies from the toolbar, dismisses on
-  Reject, names its source with `link`, and asks before a connected tool's routine removal applies. Android's
-  proposal card and review sheet (08 · Coach `1224:13123`) draw the earlier layout until an Android pass follows.
-  Ledger drift, not a task.
+  Reject, names its source with `link`, and asks before a connected tool's routine removal applies.
   - On iOS the read line stands under the answer, above every card it carries (08.2P's rule, one placement in
     `CoachAnswerView`); the boards of an answer that wrote rather than proposed — a saved note (08.9), a created
     routine, a made movement (08.37), the ended states (08.46–08.50) — still draw it under their cards. The drafts
@@ -2397,8 +1912,8 @@ question; the rest are below. iOS paths are under `apps/ios/App/Sources/Gym/`, A
 
 ### Coach on the client
 
-Spec: [Gym Coach on the client](../foundation/mobile/gym_coach.md), implemented on the backend, iOS and
-Android. It and the product differ in these places.
+Spec: [Gym Coach on the client](../foundation/mobile/gym_coach.md), implemented on the server, the web and iOS.
+It and the product differ in these places.
 
 - **6q · One agent rule per ability.** Coach never logs, fixes or deletes a set, finishes or
   discards a workout, or writes a bodyweight (`brand-foundations.md`, Gym). MCP runs
@@ -2414,7 +1929,7 @@ Android. It and the product differ in these places.
   renews (*It renews on 1 December.*) and offers *Use Your Agent*, where gym offers nothing; the shared capacity spent for
   the day (11.20) offers *Use Your Agent*, as gym's *Use your own AI agent*, in title case. A notice stands in the band slot
   above the composer on the boards, and at the conversation's end in gym's.
-- **6s · Pasted programs.** The Coach contract and both phones accept 8,000 UTF-8 bytes. The web's `QUESTION_BYTES`
+- **6s · Pasted programs.** The Coach contract and the iPhone accept 8,000 UTF-8 bytes. The web's `QUESTION_BYTES`
   remains at 1,000, and the web textarea also limits character count to 1,000. Align the web when delivering its setup
   flow, preserving the complete draft and a specific length refusal rather than silently truncating a pasted program.
 - **6t · Coach recovery proposals to delete (designer).** Gym Proposals still holds
@@ -2450,7 +1965,7 @@ Android. It and the product differ in these places.
   the drawings differ: the step line and the What Coach read rows read in English as the catalog's phrases
   (*read your program*, *wrote a proposal for one of your routines*), in the app's own words for each ability, where 08.35 and 08.36 drew
   *read your routines* and *proposed a change*; 08.37 draws no receipt row, the build keeps it
-  where the answer read workouts; 08.35 and 08.36 omit the reads Android's build opens a turn with; 08.56P and 08.57 draw *Read
+  where the answer read workouts; 08.56P and 08.57 draw *Read
   this workout · 6 weeks*, where `CoachReading` prints a count; 08.49 and 08.50 draw a *Changed a movement* card, which no
   ability can land (`update_exercise` is withheld, B-1), so the build's landed write is *Made a
   movement*; 08.41's line counts UTF-8 bytes under the word *characters*, and its field grows to five
@@ -2460,61 +1975,26 @@ Android. It and the product differ in these places.
   `gym-coach-turn-allowance-reset`; production sends it once that node is done, and until then the line
   ends at *this month*. A refusal mid-turn reads the same moment from its `error` frame.
 - **6x · The iOS sign-in decision names no conversations.** Signed-out Coach conversations are engine records, and
-  they join the account or are deleted with the rest of the signed-out gym data (gym Coach §9.1). Android names them
-  (`PhoneSignInCopy`, 07.15 `1902:35369`, 07.16 `1902:35444`). iOS `AdoptionQuestion.named` lists workouts, routines,
+  they join the account or are deleted with the rest of the signed-out gym data (gym Coach §9.1). iOS
+  `AdoptionQuestion.named` lists workouts, routines,
   weigh-ins, movements, notes, journal pages and roadmaps, so a phone holding only conversations reads *N changes* and Discard
   deletes them unnamed. For iOS: `conversation` in `AdoptionQuestion.named`, which reads *This phone has 2 conversations
   from before you signed in. Your account already has training. Add them, or discard them from this phone.* and *Discard 2
   conversations?* / *They are deleted from this phone. You can’t undo this.*
-- **6y · Android's exchange against its boards.** Where the build and the drawings differ: 08.36's rows are no doors,
-  so What Coach read opens no workout; 08.35 and 08.36 draw no card beside their *wrote a proposal* step, and the build
-  draws the card when the call lands, as iOS does; 08.35 and 08.52 end their running words on an ellipsis, which the
-  build leaves out, as iOS does; What Coach read's height against 08.36's 496 dp is unmeasured in the system face, and the
-  gaps round to whole pixels; 08.69's close glyph is the kit's inverse-on-surface, which barely reads on its band, so
-  the build draws it in text/secondary; 08.70 stands the read tally 16 dp under the answer where 01.19 and 08.36 stand
-  it 6 dp under, and the build holds the 6; the note card comes from 08.25, which draws one paragraph, so the build
-  shows the note's body and its title stands in What Coach read; every board stands the rail's icons and labels 6 dp
-  above where Material's NavigationBar lays them, and the build keeps Material's. An answer that read no workout and no
-  movement history, where Coach itself asked for a read or a note or a routine stood by its message's moment past what
-  its own turn made, says the catalog's phrases of the reads it ran, joined as the step line joins them with the first
-  letter capitalised, over What Coach read; no board draws that line. 08.61 draws its disabled Send's glyph on-accent, which barely reads on
-  its circle, and the build keeps Material's disabled colours. 03.46 draws a
-  set as *1*, a ladder of −5, −2.5, +2.5, +5 and the movement in Nunito, where the shipped rack draws *Set 1*, −2.5, −1,
-  +2.5, +5 and a sans name, and the rack stays as today (D5). 08.71 and 08.72 draw the kept row 20 dp tall
-  and the build keeps its 48 dp target, so each sheet stands taller than its board. 08.71 draws 08.55b's sheet, and a routine's
-  keeps its own type, row height, inset kept row and Ask Coach, as the caption says. A movement that moved and changed says
-  *Order* over its targets, and a settled proposal draws no move, since a move reads against what the proposal waited on; no
-  board draws either. No board draws the way back from 08.72's Sign in: the sheets close and sign-in stands over the rack, and
-  after the code a new account lands on the rack with the proposal still waiting, and an account with training first asks *Add to
-  your account?*. A refused write that is neither training nor a named record says *That change could not be saved.* over its
-  reason, words the log's other refusals already use; no board draws it. Stop is the phone's own, so no
-  band says a Stop went unheard, and 08.69's band draws a state Android no longer has. No board draws an interruption with no words, and the build says the first sentence of 08.50's line,
-  *Interrupted.*
-- **6z · The Android boards after the phone Coach (designer).** Once it ships, delete the originals it replaced, with their
-  Daylight pairs: 08.5 `1253:28654`, 08.8 `1253:28820`, 08.9 `1253:28915`, 08.26 `1254:37761`, 08.61 `1442:18583`, 01.5
-  `1253:30626`, 01.8 `1254:32583`, 01.16 `1254:32725`, 01.17 `1283:40111`. The originals of 01.8, 01.16, 08.9 and 08.26 still read
-  ✅, so a task links 01.8 and 01.16 by the redraw's id. 08.58's original and 08.58b stay, since the build draws them, and 01.7,
-  01.14 and 01.15 stand for retained onboarding answers alone. 08.63 stays 🚧 under a section header that reads ✅. The page's
-  Snackbar sets its words in Roboto (`1254:38382`), and `Android / Diff field`'s *Equipment* stands 78 px wide (08.26), which
-  the designer measures 6 px past its label column.
-- **6aa · Words the Android boards added, for the owner to check.** 08.41 *Too long by 1,400 bytes. The limit is 8,000 bytes.*
-  / *English letters take 1 byte each. Other letters and emoji take more.*; 08.70 *Held on the phone that sent it*; 08.55b
-  *removed from this workout*; 08.56 *Proposal · Push A · next time*; 07.15 and 07.16 *conversation* as the sign-in noun; the
-  specimens *I made 3 routines.* and *I made Incline Dumbbell Press, then*. 08.45 says Android's *Get the update*, not iOS's
-  *Update*. 08.68 offers *Use your own AI agent* on a shared free day, which iOS code does not (`CoachTurnRefusal.recovery`).
-  A `subject_exhausted` refusal says on both phones what the allowance it carries shows holds the request, over *Sign in to
+- **6aa · Refusal words no board draws, for the owner to check.**
+  A `subject_exhausted` refusal says on the phone what the allowance it carries shows holds the request, over *Sign in to
   continue.* signed out: *You have used all of your AI allowance.* with nothing left or held, *Your earlier AI requests hold
   the rest of your AI allowance until their cost is confirmed, at most 10 minutes after each began.* with nothing left but
   something held, *This request needs more AI capacity than your remaining allowance.* with something left, and *Your AI
   allowance has no room for this request.* where the refusal carries none. No board draws the last three. A signed-out
   phone's allowance is $0.25, and an account's month is $0.50, which counts this phone's spend from the same month, so about
-  $0.25 is left after signing in and *Sign in to continue.* holds. An account truly run out says the same first sentence and *It comes back on {date}.*,
-  08.44's words, on Android; iOS's signed-in notice names no date.
+  $0.25 is left after signing in and *Sign in to continue.* holds. iOS's signed-in notice of an account truly run out names no
+  date, where 08.44 says *It comes back on {date}.*
 - **12u · The web's Coach room, ✅ Ready for dev (owner approved 2026-11-23).** The Gym file's Web page holds the room as
   [08W](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=2123-9861) (08W.1–08W.23) and its proposal card and
   greeting as [08W-P](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=2128-11609) (08W.24–08W.28), Dark only.
   Owner ruling: Coach's greeting is part of onboarding and shows only while the person has no conversation at all; a New
-  chat for someone who already has one opens the plain fresh chat of the phones' 08.1, with no greeting. 08W.24 draws the
+  chat for someone who already has one opens the plain fresh chat of the phone's 08.1, with no greeting. 08W.24 draws the
   greeting beside an empty History, and 08W.3's desktop board draws the same screen. iOS keys its greeting to this phone
   (until a first message is accepted, while the gym holds no routines or is signed out: `CoachTab.greets`,
   `CoachConversation.showsGreeting`), not to whether the account has a conversation. The owner settled each open question
@@ -2522,7 +2002,7 @@ Android. It and the product differ in these places.
   *Answering on another device*; a picture held elsewhere is a wordless tile with no tooltip, the same when the picture is
   gone; a phone's workout proposal stays a read-only count row after the workout ends; allowance used says *You have used
   all of your AI allowance.* whatever the allowance holds; shared capacity says 08.44's words, with *Use your own AI agent*
-  (five words, over the three-word budget); Update keeps the phones' sentence and reloads the page; *Build my own* opens New
+  (five words, over the three-word budget); Update keeps the phone's sentence and reloads the page; *Build my own* opens New
   routine and *Add screenshot* keeps its word on desktop; Applying and a failed apply take iOS's 08.29 and 08.30 in the card's
   web form. No board names the picture tile's accessible name (designer). Daylight is not drawn. The web's build still draws
   the earlier room: the step list behind the read receipt, *Turned down*, *Review routine* and *Save routine*, *Logged sets
@@ -2534,15 +2014,14 @@ Android. It and the product differ in these places.
   exists at once, with nothing to apply (gym Coach on the AI service R-7; 08W.13 ends the sentence at *routines.*). iOS's capture fixture says
   the same sentence (`Coach/CoachFixtures.swift`), and *Check it, then apply.* for one routine. The board's last sentence
   goes (designer), and the fixture with it.
-- **12x · iOS doubles the full stop before a server's detail.** Both phones end *Coach didn’t answer. Try again in a
-  moment.* with its full stop, as the web and 08W.18 do. iOS's Connected log joins a detail the server names after it
+- **12x · iOS doubles the full stop before a server's detail.** iOS ends *Coach didn’t answer. Try again in a
+  moment.* with its full stop, as the web and 08W.18 do. Its Connected log joins a detail the server names after it
   with `. ` (`CoachTransport.swift`), so a refusal with a detail and no error of its own reads *…in a moment.. <detail>*.
-  For the phones' build: the detail joined after the one full stop.
+  For the iOS build: the detail joined after the one full stop.
 - **12y · The iPhone's *Coach, no seat* has no iOS board.** When the pass door answers `unauthenticated`, or
   `anonymous_ai_unavailable` to a phone signed out, the iPhone says 08.58's words, *Coach needs your workout log. Please
   sign in.*, over **Sign in**, in the centred notice of Coach's other refusals (`CoachTurnRefusal`,
-  `Coach/Turn/GymCoach.swift`). 08.58 (`1253:28737`) is drawn on the Android page alone; the iPhone page has no board for
-  the state (designer).
+  `Coach/Turn/GymCoach.swift`). The iPhone page has no board for the state (designer).
 
 ### Native and web differences
 
@@ -2555,33 +2034,31 @@ Android. It and the product differ in these places.
 - **In this browser has no editor.** WD9.3 draws a copy waiting on the account's open workout (*Keep as finished*) and
   one the retry answers (*Add to your log*). The web has no Fix workout, so a copy refused for its times, its sets, its
   movements or a spent id says why in one undrawn sentence (`gym.recovery.reason.*`) and offers Discard alone, held
-  with Undo as the room's deletes are. Designer to rule those sentences and whether the web gets the phones' editor.
+  with Undo as the room's deletes are. Designer to rule those sentences and whether the web gets the phone's editor.
 
 - **A retargeted line that moved, on the web.** A proposal's count is every line not kept and every kept line that moved, and the
-  phones draw a move as *Order* on its row. The web never sees the base, so it marks the order only when the count holds more than
+  phone draws a move as *Order* on its row. The web never sees the base, so it marks the order only when the count holds more than
   its marked rows: one *order* row however many kept lines moved, and none when the only line that moved was also retargeted.
 - **Web Coach capability line.** The Coach header says “Reads your log · proposes only”, while
   requested routine creation saves routines directly and returns creation receipts. Existing
   routine changes still require Review/Apply. Replace the inaccurate header with wording that
   distinguishes creation from proposed changes; the signed-in iOS setup phase does not change web
   chrome.
-- **Coach Markdown.** Android renders answer Markdown blocks and paces streamed text; web
+- **Coach Markdown.** iOS renders answer Markdown blocks and paces streamed text; web
   `CoachRoom.jsx` renders plain text. Decide the shared block typography and pacing, then align the
-  other clients and Figma specimens. Tracking: `gym-android-coach-stream-markdown`.
+  web and the Figma specimens.
 - **Shared workout set numbers.** The web single-workout share page prints each set's server set
   number (`web/src/products/gym/share/SharedSession.jsx`, `gym-set-number`), so sets numbered out
-  of logged order read *2, 3, 1*. The owner's ruling (11u) counts each movement's sets 1..N in
-  logged order as a quiet digit.
+  of logged order read *2, 3, 1*. The owner's ruling (2026-11-01) counts each movement's sets 1..N in
+  logged order as a quiet digit with no *Set* word, never the server's set number; after a delete the
+  rows that remain renumber.
 - **Workout display names.** The API's optional `routineName` changes a corrected workout's
   display name independently of its frozen plan. Native session readers need to prefer it,
   including an explicitly empty name for a free session.
 - **F38 · Target entry.** Web uses the ladder as its count; native entry retains Sets. Decide
-  whether that difference is intentional. Android's targets are drawn as number steppers (Android
-  02.6, 02.11; 11d).
+  whether that difference is intentional.
 - **4k · Leaving drafts.** iOS asks *Discard routine changes?* (Discard · Keep editing) on a
-  dirty Cancel and blocks swipe-dismiss (`RoutineEditor.swift`). Android follows the same rule and
-  words (02.20, the revised 02.17; task 56): Back, the gesture and the back arrow ask
-  on an unsaved draft, and the gesture previews nothing while it would ask. Web and restored drafts
+  dirty Cancel and blocks swipe-dismiss (`RoutineEditor.swift`). Web and restored drafts
   remain open.
 - **4u · Delete scope.** Define whether a held session deletion also filters movement ranking,
   records and finish reads elsewhere in the room. Undo visibility and stored-count validation are
@@ -2589,47 +2066,17 @@ Android. It and the product differ in these places.
 - **3s · iOS bottom band.** Coordinate the routine Start refusal, room status and Undo transient
   so concurrent messages cannot hide a reachable action.
 - **An Undo that could not apply.** A held delete's Undo pressed after its window says *The window
-  closed — that delete already went.* on the web (`gym.held.windowClosed`) and *The Undo window
-  closed.* on Android (`gym_room_undo_closed`). An Undo the engine did not answer says *That delete
-  could not be taken back — {reason}.* on the web (`gym.held.undoFailed`); Android words it *the log
-  didn’t answer — Undo could not restore that weigh-in* (`gym_store_weigh_in_undo_no_answer`). Choose
-  one wording for each and use it on both.
-- **4v · Browser failure.** Android `ConnectedLogScreen.kt` swallows `openUri` errors. Show a
-  recovery when a browser cannot open.
-- **Native acceptance.** Keep API 26, notification promotion-disabled fallback, full TalkBack
-  traversal and review-gate transitions in the Android acceptance matrix. Existing source or
-  representative captures do not establish the full device matrix.
-- **Narrow tab label.** At 320dp/200% text Android keeps every navigation label whole (00.7,
-  task 54): *Routines* spills into its neighbour's spare width and *The log* wraps
-  at its space. The 00.7 caption draws the wrapped label at a 28 sp line; Android keeps the
-  label's own 16 sp line scaled to 32 sp.
-
-- **Android Display stepper overflow.** [O · Display overflow](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1523-6723)
-  was human-approved on 2026-10-26. Task 04 implements the approved rule: retain the 88sp inline
-  display where it fits, move the unit below on overflow, fit the numeral with a 32sp floor before
-  system scaling, and use a full-width field with the existing 48dp controls below when enlarged
-  text needs that width. Focused editing expands immediately and retains its largest layout until
-  blur, preserving native caret and selection. Dark and Daylight specimens cover `-12.5`, `-102.5`
-  and `-499.99`, ordinary and 320dp viewports, focus and 200% text. Native minus remains the sign
-  input. API 37 Dark/Daylight captures verify complete signed values
-  at rest and either caret end, focused expansion at 320dp/200% text, and native metric-driven field
-  growth. The real editor retains its full value, caret and selection.
+  closed — that delete already went.* on the web (`gym.held.windowClosed`), and an Undo the engine did not
+  answer says *That delete could not be taken back — {reason}.* (`gym.held.undoFailed`). No board draws
+  either; a surface that says one uses the same words.
 
 ### Copy and review decisions
 
-- **Connected-log write disclosure (Android build).** `GymToolCatalog.cpp` exposes append-only
-  `save_note` at `gym:write`; the Write level reads *logs sets · saves notes · adds routines · shares
-  workouts · proposes changes* on both phones (Android 09.3 `1254:39148`), but Android's copy omits
-  *saves notes* (`presentation/ConnectedLog.kt:61`), and its head names *Claude, Cursor or Codex* where both
-  phones now say *Your log, read by ChatGPT or Claude.* (`presentation/ConnectedLog.kt:10`).
-
-- **A load past the bound reads *Check weightKg.* (Android build).** Every surface refuses a load a write enters
-  past ±2,000 kg (`set.loadBound`, `routine.loadBound`). Android words that refusal from the violation's path, so Fix
-  set, a routine's targets, a proposal's decision and the fix editor say *Check weightKg.*, the wire's field name
-  (`store/EngineTraining.kt:1107`, `gym_store_check_field` in `res/values/strings_store.xml:26`). The web says *The log
+- **A load past the bound has two wordings.** Every surface refuses a load a write enters
+  past ±2,000 kg (`set.loadBound`, `routine.loadBound`). The web says *The log
   wouldn’t take this change as written.* (`gym.errors.refused`) and the iPhone *Check the values and try again.*;
-  the floor beside it reads *Load, 0 or more.* on Android. Word the bound's refusal in the person's language on every
-  phone (2h / 2w / 5k below).
+  neither names the load or the bound. Word the refusal in the person's language on every surface
+  (2h / 2w / 5k below).
 
 - **2h / 2w / 5k · Refusals.** Set one wording rule for invalid numeric entry, byte-limit errors
   and failed session deletion. A refusal must identify the affected act, retain the user's input
@@ -2649,12 +2096,7 @@ Android. It and the product differ in these places.
   its actual expiry date.
 - **9z · One noun per thing (owner rulings, 2026-10-16 and 2026-10-22).** Every phone screen says
   *workout* (never *session*), *movement* (never *exercise*) and *The log* (tab and title); *session*
-  stays in code and on the wire. The approved Android Workout uses visual position dots and speaks
-  *Movement 3 of 5* through accessibility; the count is not a visible pager label. The tab is
-  *The log*, and Android uses it for both its tab and root title. Code still differs: Android
-  *Exercise {i} / {n}* (`presentation/LiveSession.kt:134`), *Rename movement*,
-  *No sessions yet*, *First session*, *This session*, *Discard session*, *Check my
-  last session.* (`LoggerScreen.kt`, `LogScreen.kt`, `AssemblySheet.kt`, `FinishScreen.kt`); the web's filtered log's
+  stays in code and on the wire. Code still differs: the web's filtered log's
   *No {movement} sessions*, and the progress rail's and the record's *# sessions* and *no session · …*
   (`logbook/history.js`, `progress.js`, `record.js`).
 
