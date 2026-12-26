@@ -1,0 +1,59 @@
+name: iOS probe, the canvas in a small program
+
+# THROWAWAY, on a branch that is never merged: the journal's own canvas file in a small Mac Catalyst program, under the SwiftUI of iOS 18 and of iOS 26.
+
+on:
+  push:
+    branches: [ios-probe-small]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-probe-small
+  cancel-in-progress: true
+
+jobs:
+  small:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15, xcode: "26.3" }
+          - { runner: macos-26, xcode: "26.6" }
+    name: ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build both programs
+        working-directory: .github/workflows/small
+        run: |
+          sw_vers; S=$(xcrun --sdk macosx --show-sdk-path)
+          for name in rows hold; do
+            A=$name.app/Contents; mkdir -p $A/MacOS
+            cat > $A/Info.plist <<P
+          <?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>probe.$name</string><key>CFBundleExecutable</key><string>$name</string><key>CFBundlePackageType</key><string>APPL</string><key>LSUIElement</key><true/><key>UIDeviceFamily</key><array><integer>2</integer></array><key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><true/></dict></dict></plist>
+          P
+            xcrun swiftc -O -swift-version 6 -parse-as-library -default-isolation MainActor -target arm64-apple-ios18.0-macabi -sdk $S -Fsystem $S/System/iOSSupport/System/Library/Frameworks \
+              -I $S/System/iOSSupport/usr/lib/swift -L $S/System/iOSSupport/usr/lib/swift $name.swift registrar.swift stubs.swift canvas.swift -o $A/MacOS/$name 2>&1 | grep "error" || true
+            codesign -s - --force $name.app
+          done
+      - name: The hold
+        working-directory: .github/workflows/small
+        run: perl -e 'alarm shift; exec @ARGV' 100 ./hold.app/Contents/MacOS/hold 60 2>&1 | grep -v "^20..-" | cut -c1-300 || true
+      - name: The cost
+        working-directory: .github/workflows/small
+        run: |
+          for shape in "3 365" "24 150" "3 1000"; do set -- $shape
+            echo "== $2 pages of $1 paragraphs"
+            for way in lazy every app; do PARTS=$1 perl -e 'alarm shift; exec @ARGV' 90 ./rows.app/Contents/MacOS/rows $way $2 2>&1 | grep -a "opening\|measured\|drag\|older" || true; done
+          done
+      - name: What the opening of long pages is made of
+        working-directory: .github/workflows/small
+        run: |
+          PARTS=24 ./rows.app/Contents/MacOS/rows app 150 > /dev/null 2>&1 & P=$!
+          sample $P 12 1 -mayDie -file /tmp/app.sample > /dev/null 2>&1 || true
+          sed -n '/Call graph/,/Total number/p' /tmp/app.sample | cut -c1-190 | grep -v "^ *$" | head -400
