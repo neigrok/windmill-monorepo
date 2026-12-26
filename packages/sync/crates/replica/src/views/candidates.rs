@@ -42,7 +42,7 @@ impl ConfirmedBy<'_> {
     }
 }
 
-// The records of one type that a reader folds without the type's other rows. A view holds a record otherwise than its row confirmed it only where an entry of the queue names it, so the records the queue touches in the scope, with the confirmed rows a key of the reader's met, are all that its answer can hold. A key names candidates: each is folded by its name, and the reader decides.
+// The records of one type that a reader folds without the type's other rows. A view holds a record otherwise than its row confirmed it only where an entry of the queue draws it, and the queue's index touches every record an entry draws, so the records the queue touches in the scope, with the confirmed rows a key of the reader's met, are all that its answer can hold. A key names candidates: each is folded by its name, and the reader decides.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Candidates {
     // The rows the reader's key met stand first, in the order of its walk.

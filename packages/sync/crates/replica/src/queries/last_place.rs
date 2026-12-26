@@ -1,4 +1,3 @@
-use sync_core::declarations::domain::Shape;
 use sync_core::declarations::registry::Registry;
 use sync_core::json::Json;
 use sync_core::order_key::ListMember;
@@ -6,7 +5,7 @@ use sync_core::order_key::ListMember;
 use crate::errors::{FrameFault, Stopped};
 use crate::model::replica_meta::Replicas;
 use crate::outcome::Answer;
-use crate::queries::scope_type::ScopeType;
+use crate::queries::arguments::ScopeType;
 use crate::store::slice::SliceReader;
 use crate::views::candidates::{Candidates, ConfirmedBy};
 use crate::views::list::ListDrop;
@@ -38,9 +37,7 @@ impl LastPlaceQuery {
         let of_type = ScopeType::decode(registry, members)?;
         let field = members.get("field").and_then(Json::as_str);
         let field = field.and_then(|field| of_type.type_decl().field(field));
-        let ordering = field.filter(|field| {
-            field.domain().is_some_and(|domain| matches!(domain.shape(), Shape::FracKey))
-        });
+        let ordering = field.filter(|field| field.orders_records());
         let field = ordering.ok_or(FrameFault::shape(
             "args.field",
             "a field its type's records are in the order of",

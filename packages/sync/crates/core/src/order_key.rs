@@ -22,8 +22,7 @@ impl OrderKey {
 
     // The place a value of an order field takes in its list: none of another field, or of a value that is no key.
     pub fn placed(field: &FieldDecl, value: &Json) -> Option<Self> {
-        let ordered = field.domain().is_some_and(|domain| matches!(domain.shape(), Shape::FracKey));
-        let key = value.as_str().filter(|_| ordered)?;
+        let key = value.as_str().filter(|_| field.orders_records())?;
 
         Self::new(key).ok()
     }

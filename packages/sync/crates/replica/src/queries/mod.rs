@@ -1,3 +1,4 @@
+pub mod arguments;
 pub mod binding;
 pub mod device;
 pub mod device_rows;
@@ -7,7 +8,6 @@ pub mod record_id;
 pub mod records;
 pub mod referring;
 pub mod room;
-pub mod scope_type;
 pub mod spent;
 pub mod subscriptions;
 pub mod view;
