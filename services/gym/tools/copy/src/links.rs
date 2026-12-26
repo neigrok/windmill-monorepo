@@ -1,14 +1,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 
-use domain::ids::{LogShareId, MovementId, RoutineId, SetId, WorkoutId};
-use domain::movement::{Equipment, LoadCount};
-use domain::reads::history::{HistoryMovement, HistoryWorkout};
-use domain::reads::volume::LoadsMoved;
-use domain::share::{LogShare, ShareMode, ShareScope, ShareToken, WorkoutShare};
-use domain::time::{EpochMillis, Period};
-use domain::values::{HeldLoad, Name, Reps, SetNumber};
-use domain::workout::{Finish, LoggedSet, LoggedWorkout, Workout};
+use product_gym::ids::{LogShareId, MovementId, RoutineId, SetId, WorkoutId};
+use product_gym::movement::{Equipment, LoadCount};
+use product_gym::reads::history::{HistoryMovement, HistoryWorkout};
+use product_gym::reads::volume::LoadsMoved;
+use product_gym::share::{LogShare, ShareMode, ShareScope, ShareToken, WorkoutShare};
+use product_gym::time::{EpochMillis, Period};
+use product_gym::values::{HeldLoad, Name, Reps, SetNumber};
+use product_gym::workout::{Finish, LoggedSet, LoggedWorkout, Workout};
 use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, Row};
 use sync_core::id::AccountId;

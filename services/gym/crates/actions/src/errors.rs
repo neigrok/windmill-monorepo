@@ -3,7 +3,7 @@ use std::fmt;
 use std::time::Duration;
 
 use binding::errors::AdmissionFault;
-use domain::errors::Refusal;
+use product_gym::errors::Refusal;
 use sync_server::errors::{CallError, EngineRefusal, StoreFault};
 
 // No turn to read a whole log came for all the time one waited.

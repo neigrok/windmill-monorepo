@@ -1,4 +1,4 @@
-use domain::PRODUCT;
+use product_gym::PRODUCT;
 use service_shell::product::Product;
 
 // Gym as the shared package serves it: every path, variable and line of its own is built from this name.

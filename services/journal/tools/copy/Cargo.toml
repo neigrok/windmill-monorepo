@@ -12,7 +12,7 @@ path = "src/main.rs"
 [dependencies]
 binding = { path = "../../crates/binding" }
 echoes = { path = "../../crates/echoes" }
-pages = { path = "../../crates/pages" }
+product_journal = { path = "../../../../packages/products/crates/journal" }
 storage = { path = "../../crates/storage" }
 sync_core = { path = "../../../../packages/sync/crates/core" }
 sync_postgres = { path = "../../../../packages/sync/crates/postgres" }

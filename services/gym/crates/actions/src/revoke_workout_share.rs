@@ -1,6 +1,6 @@
 use binding::door::held_account::HeldAccount;
 use binding::door::write_action::{Decided, Undecided, WriteAction, Written};
-use domain::ids::WorkoutId;
+use product_gym::ids::WorkoutId;
 
 // Ends a workout's link. One that has none is done with already.
 pub struct RevokeWorkoutShareAction(WorkoutId);

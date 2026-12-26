@@ -1,6 +1,6 @@
-use domain::time::{EpochMillis, Zone};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
+use product_gym::time::{EpochMillis, Zone};
 
 use crate::errors::SentError;
 

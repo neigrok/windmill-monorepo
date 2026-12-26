@@ -1,11 +1,11 @@
-use domain::commands::update_movement::MovementEdit;
-use domain::ids::{RoutineId, WorkoutId};
-use domain::movement::OwnMovement;
-use domain::note::Note;
-use domain::proposal::RoutineProposal;
-use domain::routine::Routine;
-use domain::time::EpochMillis;
-use domain::workout::{NotedSet, Span};
+use product_gym::commands::update_movement::MovementEdit;
+use product_gym::ids::{RoutineId, WorkoutId};
+use product_gym::movement::OwnMovement;
+use product_gym::note::Note;
+use product_gym::proposal::RoutineProposal;
+use product_gym::routine::Routine;
+use product_gym::time::EpochMillis;
+use product_gym::workout::{NotedSet, Span};
 use sync_core::json::{Json, ObjectBuilder};
 use sync_server::ports::product::{ProductCommand, ServerDelta};
 

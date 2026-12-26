@@ -2,11 +2,11 @@ use std::collections::BTreeSet;
 use std::slice;
 use std::sync::Arc;
 
-use domain::commands::inverses::Undone;
-use domain::commands::undo_create_subtree::PlantedSubtree;
-use domain::ids::{StepId, TreeId, TreeSeq};
-use domain::records::Life;
-use domain::rules::roadmap_death::RoadmapDeath;
+use product_roadmap::commands::inverses::Undone;
+use product_roadmap::commands::undo_create_subtree::PlantedSubtree;
+use product_roadmap::ids::{StepId, TreeId, TreeSeq};
+use product_roadmap::records::Life;
+use product_roadmap::rules::roadmap_death::RoadmapDeath;
 use sync_core::codes::RefusalCode;
 use sync_core::id::RecordId;
 use sync_core::json::Json;

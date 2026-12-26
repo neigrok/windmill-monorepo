@@ -1,8 +1,10 @@
 use std::collections::BTreeMap;
 
-use domain::errors::ForkError;
-use domain::ids::{TreeId, TreeSeq};
-use domain::plans::fork::{ForkPlan, ForkRead, ForkRequest, ForkStage, Forked, SourceHeads};
+use product_roadmap::errors::ForkError;
+use product_roadmap::ids::{TreeId, TreeSeq};
+use product_roadmap::plans::fork::{
+    ForkPlan, ForkRead, ForkRequest, ForkStage, Forked, SourceHeads,
+};
 use sync_core::codes::RefusalCode;
 use sync_core::id::{RecordId, ScopeKey, ScopeRef, TreeId as ScopeTree};
 use sync_core::json::{Json, Object};

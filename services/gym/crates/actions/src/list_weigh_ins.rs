@@ -1,6 +1,6 @@
 use binding::door::read_account::ReadAccount;
-use domain::body::WeighIn;
-use domain::time::Day;
+use product_gym::body::WeighIn;
+use product_gym::time::Day;
 
 use crate::errors::ReadFailure;
 use crate::reads::ReadAction;

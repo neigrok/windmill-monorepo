@@ -1,8 +1,8 @@
-use domain::coach::{
+use product_gym::coach::{
     Call, CallOutcome, CallRead, Created, CreatedKind, Round, Tally, TurnReceipt, WeekInstant,
 };
-use domain::errors::ShapeError;
-use domain::ids::{SetId, WorkoutId};
+use product_gym::errors::ShapeError;
+use product_gym::ids::{SetId, WorkoutId};
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 

@@ -8,8 +8,8 @@ use echoes::ids::{AccountId, EchoId, PassageId, Version};
 use echoes::reconcile::StoredPassage;
 use echoes::retrieval::EmbeddedPassage;
 use echoes::versions::{EmbedVersion, PipelineVersions};
-use pages::clock::EpochMillis;
-use pages::day::Day;
+use product_journal::clock::EpochMillis;
+use product_journal::day::Day;
 
 // A page's passages, and the embedder that placed them all.
 pub struct PlacedPassages {

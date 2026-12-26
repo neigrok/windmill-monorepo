@@ -1,12 +1,12 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use domain::changes::Changes;
-use domain::errors::Refusal;
-use domain::ids::WorkoutId;
-use domain::movement::Seeds;
-use domain::time::EpochMillis;
-use domain::workout::Span;
+use product_gym::changes::Changes;
+use product_gym::errors::Refusal;
+use product_gym::ids::WorkoutId;
+use product_gym::movement::Seeds;
+use product_gym::time::EpochMillis;
+use product_gym::workout::Span;
 use sync_core::id::{AccountId, ScopeKey};
 use sync_server::errors::RuleError;
 use sync_server::ports::product::{CommandCall, CommandOutcome, OwnScope, WriteEntry};

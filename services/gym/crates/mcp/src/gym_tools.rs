@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use actions::reads::Reads;
 use actions::writes::Writes;
-use domain::addresses::AppOrigin;
+use product_gym::addresses::AppOrigin;
 use service_mcp::arguments::Arguments;
 use service_mcp::tools::{
     Caller, Catalogue, CatalogueError, ServerCard, ToolAnswer, ToolRefusal, Tools,

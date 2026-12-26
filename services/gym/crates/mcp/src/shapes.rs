@@ -1,20 +1,20 @@
 use actions::propose_routine::ProposedRoutine;
 use actions::read_workouts::WorkoutRead;
-use domain::addresses::AppOrigin;
-use domain::commands::log_sets::LoggedBatch;
-use domain::movement::Movement;
-use domain::plan::{Plan, PlanEntry, SetTarget, Targets};
-use domain::proposal::{DiffLine, LineChange, ProposalSource, ProposalState, RoutineProposal};
-use domain::reads::estimate::Estimate;
-use domain::reads::log::LogRow;
-use domain::reads::program::ProgramDay;
-use domain::reads::progress::{Mark, MovementFact, PerformedSet};
-use domain::reads::receipt::ReadReceipt;
-use domain::reads::review::{
+use product_gym::addresses::AppOrigin;
+use product_gym::commands::log_sets::LoggedBatch;
+use product_gym::movement::Movement;
+use product_gym::plan::{Plan, PlanEntry, SetTarget, Targets};
+use product_gym::proposal::{DiffLine, LineChange, ProposalSource, ProposalState, RoutineProposal};
+use product_gym::reads::estimate::Estimate;
+use product_gym::reads::log::LogRow;
+use product_gym::reads::program::ProgramDay;
+use product_gym::reads::progress::{Mark, MovementFact, PerformedSet};
+use product_gym::reads::receipt::ReadReceipt;
+use product_gym::reads::review::{
     ComparedMovement, Comparison, PersonalRecord, RecordKind, Review, TopSet,
 };
-use domain::routine::Routine;
-use domain::workout::{Finish, NotedSet, Workout};
+use product_gym::routine::Routine;
+use product_gym::workout::{Finish, NotedSet, Workout};
 use serde::{Serialize, Serializer};
 
 // A number a person reads: 100 kg goes out as 100, never as 100.0.

@@ -2,18 +2,18 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 use actions::errors::{EditPart, PartList, Resend, SubtreeRefused};
-use domain::errors::{
+use product_roadmap::errors::{
     Capacity, EdgeList, LinksError, LinksMode, PlanError, PlanRefusal, Refusal as RuleRefusal,
     RootWrite, RowList, TextError, Unnamed,
 };
-use domain::ids::{FolderId, KindId, RequestId, StepId, TreeId, TreeSeq};
-use domain::intent::MetaRegister;
-use domain::plans::delete_node::Deletion;
-use domain::plans::planned::{BornLegend, Filing, SentKind};
-use domain::plans::pointers::Opens;
-use domain::records::{Hue, Link};
-use domain::roadmap::Roadmap;
-use domain::values::{KindDescription, KindLabel, Links};
+use product_roadmap::ids::{FolderId, KindId, RequestId, StepId, TreeId, TreeSeq};
+use product_roadmap::intent::MetaRegister;
+use product_roadmap::plans::delete_node::Deletion;
+use product_roadmap::plans::planned::{BornLegend, Filing, SentKind};
+use product_roadmap::plans::pointers::Opens;
+use product_roadmap::records::{Hue, Link};
+use product_roadmap::roadmap::Roadmap;
+use product_roadmap::values::{KindDescription, KindLabel, Links};
 use serde_json::Value;
 use service_mcp::arguments::{ArgumentRefusal, Arguments, Sent};
 use service_mcp::tools::CallRefusal;
@@ -1574,9 +1574,9 @@ impl<'a> RoadmapArguments<'a> for Arguments<'a> {
 
 #[cfg(test)]
 mod tests {
-    use domain::errors::UnconfirmedBranch;
-    use domain::records::{Kind, Parent};
-    use domain::time::RecordStamp;
+    use product_roadmap::errors::UnconfirmedBranch;
+    use product_roadmap::records::{Kind, Parent};
+    use product_roadmap::time::RecordStamp;
     use serde_json::json;
     use service_mcp::arguments::UnknownArguments;
 

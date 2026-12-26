@@ -80,7 +80,7 @@ Each row is a place where the quick way was open. The owner may take it back (§
 | Port the in-memory queue and the repair pass | A restart loses the queue; a second pass has to find what was lost; the daily limits reset | a row a page, written by the admission (§7) |
 | Give journal the platform's pass-signing key, or one of its own | A second service could sign for any account, whatever the person answered | the platform signs one pass a call (§7.4) |
 | Keep revisions in a journal table, pruned by its projection | Two stores of one fact, and the library's own table filling beside it | the library's retention has a budget (§6.3) |
-| One `domain` crate for pages and Echoes | Nothing stops the page rules from reaching into Echoes | two crates, and one direction between them (§4) |
+| One crate for pages and Echoes | Nothing stops the page rules from reaching into Echoes, and a phone that needs the page is given Echoes too | two crates, and one direction between them (§4) |
 
 ## §3 Vocabulary
 
@@ -97,10 +97,9 @@ A.3's words stand: page, day, rating, delete, older version. This document adds:
 ```text
 services/journal/
   crates/
-    pages/      what a page is to the service: its day, its words, and whether they are writing
     echoes/     passages, reconcile, retrieval, selection, verdicts, the echo page and what it owes
     binding/    the engine binding: registry, record codec, rules, projection
-    storage/    the `journal` schema, implementing the ports of `pages` and `echoes`
+    storage/    the `journal` schema, implementing the ports of `echoes`
     models/     the edges Echoes calls: the embedder, the AI service, the platform's pass door
     actions/    one file per operation the doors and the worker call
     server/     the composition root: config, HTTP routes, internal doors, the derivation worker, telemetry
@@ -108,21 +107,23 @@ services/journal/
   tools/copy/   the copy from the C++ database (§9)
   tests/api/    functional tests, one crate, laid out as the routes are
   check-dependencies.sh  ARCHITECTURE.md  RUNBOOK.md  Dockerfile  rust-toolchain.toml
+packages/products/crates/journal/   what a page is, whoever keeps it: its day, its words, and whether they are writing
 ```
 
 | Crate | May depend on |
 |---|---|
-| `pages` | nothing |
-| `echoes` | `pages` |
-| `binding` | `pages`, `echoes`, `sync_core`, `sync_server` |
-| `storage` | `pages`, `echoes`, `binding`, `sync_server`, `sync_postgres` |
+| `product_journal` | nothing |
+| `echoes` | `product_journal` |
+| `binding` | `product_journal`, `echoes`, `sync_core`, `sync_server` |
+| `storage` | `product_journal`, `echoes`, `binding`, `sync_server`, `sync_postgres` |
 | `models` | `echoes` |
-| `actions` | `pages`, `echoes`, `binding`, `sync_server` |
+| `actions` | `product_journal`, `echoes`, `binding`, `sync_server` |
 | `server` | every crate above, `service_process`, `service_shell`, `sync_core`, `sync_server`, `sync_postgres`, `sync_http` |
-| `tools/copy` | `pages`, `echoes`, `binding`, `storage`, `sync_core`, `sync_server`, `sync_postgres` |
+| `tools/copy` | `product_journal`, `echoes`, `binding`, `storage`, `sync_core`, `sync_server`, `sync_postgres` |
 
-`check-dependencies.sh` enforces the table. Beside it, `pages` and `echoes` may use `sha2` alone, as roadmap's domain
-does. `pages` does not know Echoes exists; only the binding's projection joins the two.
+`check-dependencies.sh` enforces the table. Beside it, `echoes` may use `sha2` alone, as roadmap's domain does.
+`product_journal` stands apart from the service, because the phone's app is built from it as well
+([android.md](android.md) D-4). It does not know Echoes exists; only the binding's projection joins the two.
 
 The credential, revocation, internal-door, rate-limit, CORS, settings and telemetry code is not written here a second time.
 It comes from `service_shell` and `service_process` in `packages/service`
@@ -131,7 +132,7 @@ with no MCP as journal is.
 
 ## §5 Domain
 
-### §5.1 Pages (`pages`)
+### §5.1 Pages (`product_journal`)
 
 The library writes a page: its text, its ratings and its older versions (§6). This crate holds what the service itself has
 to know of one.
@@ -601,7 +602,7 @@ once the first pages have been judged.
 
 ## §13 Testing
 
-- **`pages`:** unit tests of the calendar and of what counts as writing.
+- **`product_journal`:** unit tests of the calendar and of what counts as writing.
 - **`binding`:** journal's corpus over both stores, and the differential fuzz against the JS reference's journal.
 - **`echoes`:** the recorded answers its crate already replays against C++'s.
 - **Owed work:** each row of §7.2 and §7.4, a save during a derivation, a restart with work claimed, and turning Echoes on

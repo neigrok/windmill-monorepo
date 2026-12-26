@@ -1,13 +1,12 @@
 use std::fs;
 use std::path::Path;
 
-use domain::plans::planned::BornLegend;
-use domain::values::{KindDescription, KindLabel};
+use product_roadmap::plans::planned::BornLegend;
+use product_roadmap::values::{KindDescription, KindLabel};
 
 #[test]
 fn the_legend_a_roadmap_is_born_with_is_the_shared_contracts_default_kinds() {
-    let genesis =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../packages/api-contract/genesis.js");
+    let genesis = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../api-contract/genesis.js");
     let text = fs::read_to_string(genesis).unwrap();
 
     let block_start = text.find("export const DEFAULT_KINDS = [\n").unwrap();

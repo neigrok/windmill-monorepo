@@ -1,9 +1,9 @@
 use actions::read_workouts::ReadWorkoutsAction;
 use actions::reads::Reads;
 use actions::writes::Writes;
-use domain::errors::{RecordRef, Refusal as DomainRefusal};
-use domain::ids::WorkoutId;
-use domain::reads::receipt::ReadReceipt;
+use product_gym::errors::{RecordRef, Refusal as DomainRefusal};
+use product_gym::ids::WorkoutId;
+use product_gym::reads::receipt::ReadReceipt;
 use serde::Serialize;
 use service_mcp::arguments::Arguments;
 use service_mcp::tools::Effect;

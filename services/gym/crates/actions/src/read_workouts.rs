@@ -1,7 +1,7 @@
 use binding::door::read_account::ReadAccount;
-use domain::ids::WorkoutId;
-use domain::reads::review::Review;
-use domain::workout::NotedWorkout;
+use product_gym::ids::WorkoutId;
+use product_gym::reads::review::Review;
+use product_gym::workout::NotedWorkout;
 
 use crate::errors::ReadFailure;
 use crate::reads::ReadAction;

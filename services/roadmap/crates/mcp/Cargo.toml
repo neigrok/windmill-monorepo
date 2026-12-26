@@ -6,7 +6,7 @@ publish.workspace = true
 
 [dependencies]
 actions = { path = "../actions" }
-domain = { path = "../domain" }
+product_roadmap = { path = "../../../../packages/products/crates/roadmap" }
 service_mcp = { path = "../../../../packages/service/crates/mcp" }
 
 serde_json = "1.0.154"

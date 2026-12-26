@@ -1,4 +1,4 @@
-use domain::reads::activity::ActivityEvent;
+use product_roadmap::reads::activity::ActivityEvent;
 use serde::Serialize;
 
 // The events after the asked seq, oldest first, as the web's activity log reads them.

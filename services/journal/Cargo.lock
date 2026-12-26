@@ -10,7 +10,7 @@ dependencies = [
  "binding",
  "echoes",
  "models",
- "pages",
+ "product_journal",
  "serde_json",
  "sqlx",
  "storage",
@@ -187,7 +187,7 @@ name = "binding"
 version = "0.0.0"
 dependencies = [
  "echoes",
- "pages",
+ "product_journal",
  "sync_core",
  "sync_server",
 ]
@@ -299,7 +299,7 @@ version = "0.0.0"
 dependencies = [
  "binding",
  "echoes",
- "pages",
+ "product_journal",
  "sqlx",
  "storage",
  "sync_conformance",
@@ -481,7 +481,7 @@ checksum = "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
 name = "echoes"
 version = "0.0.0"
 dependencies = [
- "pages",
+ "product_journal",
  "sha2",
 ]
 
@@ -1156,7 +1156,7 @@ version = "0.0.0"
 dependencies = [
  "axum",
  "echoes",
- "pages",
+ "product_journal",
  "reqwest",
  "serde",
  "serde_json",
@@ -1407,10 +1407,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "pages"
-version = "0.0.0"
-
-[[package]]
 name = "parking"
 version = "2.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1489,6 +1485,10 @@ checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
 dependencies = [
  "unicode-ident",
 ]
+
+[[package]]
+name = "product_journal"
+version = "0.0.0"
 
 [[package]]
 name = "quinn"
@@ -2032,7 +2032,7 @@ dependencies = [
  "echoes",
  "futures-util",
  "models",
- "pages",
+ "product_journal",
  "reqwest",
  "serde",
  "serde_json",
@@ -2316,7 +2316,7 @@ version = "0.0.0"
 dependencies = [
  "binding",
  "echoes",
- "pages",
+ "product_journal",
  "sqlx",
  "sync_conformance",
  "sync_core",

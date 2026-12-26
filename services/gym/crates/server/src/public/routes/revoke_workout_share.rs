@@ -6,7 +6,7 @@ use axum::extract::rejection::PathRejection;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use domain::ids::WorkoutId;
+use product_gym::ids::WorkoutId;
 
 use crate::errors::{ApiError, SentError};
 use crate::public::routes::{AppRoute, AppRoutes};

@@ -4,7 +4,7 @@ use echoes::errors::BatchError;
 use echoes::ids::AccountId as EchoAccountId;
 use echoes::page_saves::PageSaves;
 use echoes::ports::{BatchWriter, EchoAccountRepository};
-use pages::clock::EpochMillis;
+use product_journal::clock::EpochMillis;
 use sync_core::digest::RegistryFingerprint;
 use sync_core::id::{AccountId, ScopeKey, ScopePlace};
 use sync_server::errors::StoreFault;

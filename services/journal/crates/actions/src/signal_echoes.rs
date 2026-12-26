@@ -6,7 +6,7 @@ use echoes::ids::AccountId;
 use echoes::ports::{BatchWriter, EchoRepository};
 use echoes::signals::{EchoSignal, Reaction};
 use echoes::standing::EchoList;
-use pages::day::Day;
+use product_journal::day::Day;
 use sync_server::errors::StoreFault;
 use sync_server::ports::store::{ReadTransaction, Store};
 

@@ -4,9 +4,9 @@ use echoes::echo_account::{EchoAccount, EchoesAnswer};
 use echoes::echo_page::EchoPage;
 use echoes::errors::OptimisticLockingError;
 use echoes::ids::AccountId;
-use pages::clock::EpochMillis;
-use pages::day::Day;
-use pages::document::{Document, Source};
+use product_journal::clock::EpochMillis;
+use product_journal::day::Day;
+use product_journal::document::{Document, Source};
 
 use crate::journals::Journals;
 

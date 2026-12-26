@@ -1,9 +1,9 @@
 use binding::door::held_account::HeldAccount;
 use binding::door::write_action::{Decided, Undecided, WriteAction, Written};
 use binding::door::writes::DoorWrite;
-use domain::errors::{RecordRef, Refusal};
-use domain::ids::WorkoutId;
-use domain::intent::Named;
+use product_gym::errors::{RecordRef, Refusal};
+use product_gym::ids::WorkoutId;
+use product_gym::intent::Named;
 
 // Deletes a workout that is over, with its sets and its link. One that is gone already is done with.
 pub struct DeleteWorkoutAction(WorkoutId);

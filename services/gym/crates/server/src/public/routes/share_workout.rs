@@ -7,7 +7,7 @@ use axum::extract::rejection::PathRejection;
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
-use domain::ids::WorkoutId;
+use product_gym::ids::WorkoutId;
 use rest::workout_share::WorkoutShareOut;
 
 use crate::errors::{ApiError, SentError};

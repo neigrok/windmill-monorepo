@@ -1464,7 +1464,9 @@ class DeployWorkflowTest(unittest.TestCase):
                    "services/roadmap/RUNBOOK.md", "services/roadmap/crates/mcp/src/quickstart.md",
                    "services/agents-gateway/src/main.rs", "services/agents-gateway/RUNBOOK.md",
                    "packages/sync/crates/core/src/lib.rs", "packages/sync/ARCHITECTURE.md",
-                   "packages/service/crates/shell/src/lib.rs",
+                   "packages/service/crates/shell/src/lib.rs", "packages/products/Cargo.toml",
+                   "packages/products/ARCHITECTURE.md", "packages/products/crates/roadmap/src/lib.rs",
+                   "packages/products/crates/gym/src/lib.rs", "packages/products/crates/journal/src/lib.rs",
                    "packages/api-contract/roadmap/sync/roadmap.registry.json",
                    "packages/api-contract/gym/sync/gym.registry.json", "packages/api-contract/sync/corpus/case.json",
                    "packages/api-contract/sync/reference/core/merge.js", "packages/api-contract/gym/catalog-3.json",
@@ -1494,6 +1496,10 @@ class DeployWorkflowTest(unittest.TestCase):
             ("services/agents-gateway/src/main.rs", {"AGENTS_GATEWAY"}), ("services/agents-gateway/RUNBOOK.md", set()),
             ("packages/sync/crates/core/src/lib.rs", {"ROADMAP", "GYM", "JOURNAL", "AGENTS_GATEWAY"}),
             ("packages/service/crates/shell/src/lib.rs", {"ROADMAP", "GYM", "JOURNAL", "AGENTS_GATEWAY"}),
+            ("packages/products/Cargo.toml", {"ROADMAP", "GYM", "JOURNAL"}),
+            ("packages/products/crates/roadmap/src/lib.rs", {"ROADMAP"}),
+            ("packages/products/crates/gym/src/lib.rs", {"GYM"}),
+            ("packages/products/crates/journal/src/lib.rs", {"JOURNAL"}), ("packages/products/ARCHITECTURE.md", set()),
             ("packages/api-contract/roadmap/sync/roadmap.registry.json", {"BACKEND", "ROADMAP"}),
             ("services/roadmap/crates/mcp/src/quickstart.md", {"ROADMAP"}),
             ("services/roadmap/RUNBOOK.md", set()), ("packages/sync/ARCHITECTURE.md", set()),
@@ -1551,7 +1557,7 @@ class DeployWorkflowTest(unittest.TestCase):
         shared = "            sync=packages/sync\n            service=packages/service\n"
         self.assertEqual(re.findall(r"^          build-contexts: (?:\|\n)?((?: *\S+=\S+\n)+)", build, re.M), [
             "contract=packages/api-contract\n",
-            *[shared + "            contract=packages/api-contract\n"] * 3, shared])
+            *[shared + "            products=packages/products\n            contract=packages/api-contract\n"] * 3, shared])
         for context, unit in units.items():
             with self.subTest(context=context):
                 listed = subprocess.run(["git", "ls-files", "-z", "--", context], cwd=root, check=True,
@@ -1562,7 +1568,7 @@ class DeployWorkflowTest(unittest.TestCase):
                                   and not inputs.counts(inputs.UNITS[unit], path)
                                   and not path.startswith(("backend/deploy/", "backend/test/deploy/"))], [])
         named = {"contract": root / "packages/api-contract", "sync": root / "packages/sync",
-                 "service": root / "packages/service"}
+                 "service": root / "packages/service", "products": root / "packages/products"}
         for dockerfile, unit in (("backend/Dockerfile", "BACKEND_INPUTS"), ("services/roadmap/Dockerfile", "ROADMAP_INPUTS"),
                                  ("services/gym/Dockerfile", "GYM_INPUTS"), ("services/journal/Dockerfile", "JOURNAL_INPUTS"),
                                  ("services/agents-gateway/Dockerfile", "AGENTS_GATEWAY_INPUTS")):
@@ -1571,7 +1577,7 @@ class DeployWorkflowTest(unittest.TestCase):
                                          if not line.lstrip().startswith("#"))
                 self.assertNotIn("deploy/", instructions)
                 sources = [(named[context], source) for context, line in
-                           re.findall(r"^COPY --from=(contract|sync|service) (.+)$", instructions, re.M)
+                           re.findall(r"^COPY --from=(contract|sync|service|products) (.+)$", instructions, re.M)
                            for source in line.split()[:-1]]
                 copied = [found for context, source in sources
                           for match in ([context] if source == "/" else context.glob(source))

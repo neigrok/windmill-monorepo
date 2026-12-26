@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use binding::calls::built::{BuiltCall, CallAnswer};
 use binding::calls::planned::{PlannedCall, PlannedRefusal};
-use domain::ids::{AccountId, RequestId};
+use product_roadmap::ids::{AccountId, RequestId};
 use sync_server::threads::CallPlace;
 
 use crate::errors::CallFailure;

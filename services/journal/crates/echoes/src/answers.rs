@@ -1,4 +1,4 @@
-use pages::clock::EpochMillis;
+use product_journal::clock::EpochMillis;
 
 // Why a call of a derivation brought no result, in the AI service's words, the platform's or the embedder's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

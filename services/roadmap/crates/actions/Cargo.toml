@@ -6,7 +6,7 @@ publish.workspace = true
 
 [dependencies]
 binding = { path = "../binding" }
-domain = { path = "../domain" }
+product_roadmap = { path = "../../../../packages/products/crates/roadmap" }
 sync_core = { path = "../../../../packages/sync/crates/core" }
 sync_server = { path = "../../../../packages/sync/crates/server" }
 

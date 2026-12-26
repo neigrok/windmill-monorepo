@@ -7,7 +7,7 @@ use axum::http::HeaderMap;
 use axum::http::header::CONTENT_TYPE;
 use axum::response::{IntoResponse, Response};
 use echoes::standing::{EchoList, ListedEcho, ListedPage};
-use pages::day::Day;
+use product_journal::day::Day;
 use serde::{Deserialize, Serialize};
 
 use crate::errors::ApiError;

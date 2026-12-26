@@ -11,8 +11,8 @@ use binding::calls::planned::{CallProgress, PlannedAdmits, PlannedCall, PlannedR
 use binding::codec::RecordCodec;
 use binding::commands::dispatch::{RoadmapCommands, RoadmapInverses};
 use binding::rules::RoadmapRules;
-use domain::ids::{AccountId, RequestId, TreeId};
-use domain::time::EpochMillis;
+use product_roadmap::ids::{AccountId, RequestId, TreeId};
+use product_roadmap::time::EpochMillis;
 use sqlx::PgPool;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use storage::activity::PgActivity;

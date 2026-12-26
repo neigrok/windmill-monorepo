@@ -6,9 +6,9 @@ use binding::calls::planned::{
     AdmitPart, AdmitScope, CallPlan, LandedAdmits, PlannedFailure, PlannedRefusal,
 };
 use binding::errors::{CallRefusal, StoredAccountError, StoredRefusal};
-use domain::errors::{ForkError, PlanError, RefreshError};
-use domain::ids::{AccountId, RequestId, StepId, TreeId, TreeSeq};
-use domain::intent::MetaRegister;
+use product_roadmap::errors::{ForkError, PlanError, RefreshError};
+use product_roadmap::ids::{AccountId, RequestId, StepId, TreeId, TreeSeq};
+use product_roadmap::intent::MetaRegister;
 use sync_core::codes::RefusalCode;
 use sync_server::errors::{CallError, EngineRefusal, StoreFault};
 

@@ -9,7 +9,7 @@ use echoes::retrieval::EmbeddedPassage;
 use echoes::rules::SelectionRules;
 use echoes::selection::{Dismissal, PageSelection};
 use echoes::versions::EmbedVersion;
-use pages::day::Day;
+use product_journal::day::Day;
 use sync_server::errors::StoreFault;
 use sync_server::ports::store::Store;
 use tokio::sync::{Mutex, OwnedMutexGuard};

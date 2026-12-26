@@ -1,13 +1,13 @@
 use std::collections::BTreeSet;
 
-use domain::ids::MovementId;
-use domain::reads::history::{
+use product_gym::ids::MovementId;
+use product_gym::reads::history::{
     History, HistoryMonth, HistoryMovement, HistoryPage, HistoryTotals, HistoryWorkout,
     MovementFacet, RoutineFacet,
 };
-use domain::share::LogShare;
-use domain::time::{EpochMillis, Zone};
-use domain::values::SetNumber;
+use product_gym::share::LogShare;
+use product_gym::time::{EpochMillis, Zone};
+use product_gym::values::SetNumber;
 use serde::Serialize;
 
 use crate::log_share::ShareTermsOut;

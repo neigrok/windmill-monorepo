@@ -1,16 +1,16 @@
 use std::fs;
 use std::path::Path;
 
-use domain::ids::{FracKey, StepId, TreeId};
-use domain::records::Step;
-use domain::roadmap::Roadmap;
-use domain::time::RecordStamp;
+use product_roadmap::ids::{FracKey, StepId, TreeId};
+use product_roadmap::records::Step;
+use product_roadmap::roadmap::Roadmap;
+use product_roadmap::time::RecordStamp;
 use serde_json::Value;
 
 #[test]
 fn a_derived_step_id_answers_every_slug_case_that_falls_back_to_step() {
     let corpus = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../../packages/api-contract/sync/corpus/derive/slug.json");
+        .join("../../../api-contract/sync/corpus/derive/slug.json");
     let text = fs::read_to_string(corpus).unwrap();
     let cases: Value = serde_json::from_str(&text).unwrap();
     let step_cases: Vec<&Value> = cases

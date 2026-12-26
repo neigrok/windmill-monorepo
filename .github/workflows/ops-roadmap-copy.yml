@@ -152,7 +152,8 @@ jobs:
           set -euo pipefail
           for product in roadmap gym journal; do
             docker buildx build --load --tag "windmill-copy-$product" --build-context sync=packages/sync \
-              --build-context service=packages/service --build-context contract=packages/api-contract "services/$product"
+              --build-context service=packages/service --build-context products=packages/products \
+              --build-context contract=packages/api-contract "services/$product"
           done
           docker buildx build --load --tag windmill-copy-pull tools/products-copy/old_server
 

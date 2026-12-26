@@ -9,7 +9,7 @@ use echoes::rules::SelectionRules;
 use echoes::selection::PageSelection;
 use echoes::verdicts::{CuratorQuestion, Verdict};
 use models::ai_service::AiServiceClient;
-use pages::day::Day;
+use product_journal::day::Day;
 use serde_json::json;
 
 use crate::played::{Asked, Played};

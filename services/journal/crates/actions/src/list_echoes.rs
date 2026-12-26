@@ -5,7 +5,7 @@ use binding::stored_pages::StoredPages;
 use echoes::ids::AccountId;
 use echoes::ports::{DismissalRepository, EchoPageRepository, EchoRepository};
 use echoes::standing::{EchoList, UnplacedEchoes};
-use pages::day::Day;
+use product_journal::day::Day;
 use sync_server::errors::StoreFault;
 use sync_server::ports::store::Store;
 

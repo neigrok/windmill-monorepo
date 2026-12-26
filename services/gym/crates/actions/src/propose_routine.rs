@@ -4,12 +4,12 @@ use binding::door::held_account::HeldAccount;
 use binding::door::write_action::{Decided, Undecided, WriteAction, Written};
 use binding::door::writes::DoorWrite;
 use binding::receipts::{Receipt, ReceiptKind};
-use domain::commands::propose_routine::ProposeRoutine;
-use domain::errors::{RecordRef, Refusal};
-use domain::ids::MovementId;
-use domain::intent::Named;
-use domain::plan::PlanEntry;
-use domain::proposal::{LineChange, RoutineProposal};
+use product_gym::commands::propose_routine::ProposeRoutine;
+use product_gym::errors::{RecordRef, Refusal};
+use product_gym::ids::MovementId;
+use product_gym::intent::Named;
+use product_gym::plan::PlanEntry;
+use product_gym::proposal::{LineChange, RoutineProposal};
 
 // A proposal, and how many sets were ever logged of each movement it would take out of the routine.
 #[derive(Clone, Debug, PartialEq)]

@@ -6,7 +6,7 @@ use echoes::ids::{AccountId, EchoId};
 use echoes::ports::EchoRepository;
 use echoes::standing::{EchoSide, EchoWorth, StandingEcho};
 use echoes::versions::CuratorVersion;
-use pages::day::Day;
+use product_journal::day::Day;
 use sqlx::postgres::PgRow;
 use sqlx::{FromRow, Row};
 use sync_postgres::errors::{UnreadColumn, store_fault};

@@ -2,10 +2,10 @@ use std::collections::BTreeSet;
 use std::slice;
 use std::sync::Arc;
 
-use domain::branches::Branches;
-use domain::commands::create_subtree::Planting;
-use domain::ids::{ProposedId, StepId, TreeId};
-use domain::roadmap::Roadmap;
+use product_roadmap::branches::Branches;
+use product_roadmap::commands::create_subtree::Planting;
+use product_roadmap::ids::{ProposedId, StepId, TreeId};
+use product_roadmap::roadmap::Roadmap;
 use sync_core::codes::RefusalCode;
 use sync_core::id::{RecordId, ScopeKey};
 use sync_core::json::Json;

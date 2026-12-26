@@ -1,5 +1,5 @@
 [package]
-name = "domain"
+name = "product_roadmap"
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true

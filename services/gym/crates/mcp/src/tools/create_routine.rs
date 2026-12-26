@@ -1,8 +1,8 @@
 use actions::create_routine::CreateRoutineAction;
 use actions::reads::Reads;
 use actions::writes::Writes;
-use domain::commands::create_routine::CreateRoutine as CreateRoutineCommand;
-use domain::ids::RoutineId;
+use product_gym::commands::create_routine::CreateRoutine as CreateRoutineCommand;
+use product_gym::ids::RoutineId;
 use service_mcp::arguments::Arguments;
 use service_mcp::tools::Effect;
 

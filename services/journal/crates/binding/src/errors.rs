@@ -1,7 +1,7 @@
 use std::error::Error;
 use std::fmt;
 
-use pages::errors::DayError;
+use product_journal::errors::DayError;
 use sync_core::errors::{JsonError, RegistryError};
 use sync_server::errors::{BindingError, StoreFault};
 use sync_server::ports::store::RowAddress;

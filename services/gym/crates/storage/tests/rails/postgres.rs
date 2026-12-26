@@ -4,7 +4,7 @@ use std::sync::Arc;
 use binding::binding::GymTables;
 use binding::log_tables::{SetTable, WorkoutRow, WorkoutTable};
 use binding::receipts::{Receipt, ReceiptKind, ReceiptTable};
-use domain::workout::LoggedSet;
+use product_gym::workout::LoggedSet;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{AssertSqlSafe, Executor, Row};
 use storage::frozen_workouts::PgFrozenWorkouts;

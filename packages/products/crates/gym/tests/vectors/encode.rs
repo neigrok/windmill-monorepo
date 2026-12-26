@@ -1,13 +1,17 @@
-use domain::ids::MovementId;
-use domain::movement::Movement;
-use domain::plan::{Plan, PlanEntry};
-use domain::reads::last_time::{LastSet, LastTime};
-use domain::reads::progress::Mark;
-use domain::reads::record::MovementRecord;
-use domain::reads::review::{Comparison, PersonalRecord, RecordKind, Review, TopSet};
-use domain::reads::stats::Statistics;
-use domain::values::{Name, SetNumber};
-use domain::workout::{Finish, NotedSet};
+use std::collections::BTreeSet;
+
+use product_gym::ids::MovementId;
+use product_gym::movement::Movement;
+use product_gym::plan::{Plan, PlanEntry};
+use product_gym::reads::history::{History, HistoryMovement, HistoryPage, HistoryWorkout};
+use product_gym::reads::last_time::{LastSet, LastTime};
+use product_gym::reads::progress::{Mark, MovementFact, PerformedSet, Progress};
+use product_gym::reads::record::MovementRecord;
+use product_gym::reads::review::{Comparison, PersonalRecord, RecordKind, Review, TopSet};
+use product_gym::reads::stats::Statistics;
+use product_gym::time::{EpochMillis, Zone};
+use product_gym::values::{Name, SetNumber};
+use product_gym::workout::{Finish, NotedSet};
 use serde_json::{Map, Value, json};
 
 use crate::decode::Log;
@@ -282,4 +286,147 @@ fn comparison(comparison: &Comparison) -> Value {
         ("startedAt", Some(json!(previous.started_at().millis()))),
         ("movements", Some(json!(movements))),
     ])
+}
+
+pub fn history(history: &History, page: &HistoryPage<'_>, zone: &dyn Zone) -> Value {
+    let movements = history.movements();
+    let movements = movements.iter().map(|facet| {
+        object(vec![
+            ("id", Some(json!(facet.id().as_str()))),
+            ("name", Some(json!(facet.name().unwrap_or_default()))),
+            (
+                "equipment",
+                facet.movement().map(|movement| json!(movement.equipment().name())),
+            ),
+            ("sessions", Some(json!(facet.workout_count()))),
+        ])
+    });
+    let routines = history.routines();
+    let routines = routines.iter().map(|facet| {
+        json!({
+            "id": facet.id().as_str(),
+            "name": facet.name().unwrap_or_default(),
+            "sessions": facet.workout_count(),
+        })
+    });
+    let months = history.months(zone);
+    let months = months
+        .iter()
+        .map(|month| json!({ "month": month.month().text(), "sessions": month.workout_count() }));
+
+    let totals = history.totals();
+    let last = page.workouts().last().filter(|_| page.has_more());
+    json!({
+        "sessions": page.workouts().iter().map(history_workout).collect::<Vec<_>>(),
+        "summary": {
+            "sessions": totals.workout_count(),
+            "sets": totals.set_count(),
+            "reps": totals.rep_count(),
+            "tonnageKg": totals.tonnage_kg(),
+        },
+        "months": months.collect::<Vec<_>>(),
+        "exercises": movements.collect::<Vec<_>>(),
+        "routines": routines.collect::<Vec<_>>(),
+        "next": last.map(HistoryWorkout::workout).map(|last| {
+            json!({ "before": last.started_at().millis(), "beforeId": last.id().as_str() })
+        }),
+    })
+}
+
+fn history_workout(read: &HistoryWorkout) -> Value {
+    let workout = read.workout();
+    let totals = read.totals(None);
+    let name = |id: &MovementId| {
+        read.movement(id).map(HistoryMovement::name).unwrap_or_default().to_owned()
+    };
+
+    let performed: BTreeSet<&MovementId> = read.logged().movements().into_iter().collect();
+    let names: BTreeSet<String> = performed.iter().copied().map(name).collect();
+    let movements = performed.into_iter().map(|id| {
+        let totals = read.totals(Some(id));
+        json!({
+            "exerciseId": id.as_str(),
+            "sets": totals.set_count(),
+            "reps": totals.rep_count(),
+            "tonnageKg": totals.tonnage_kg(),
+        })
+    });
+    let sets = read.sets().iter().map(|set| {
+        object(vec![
+            ("id", Some(json!(set.id().as_str()))),
+            ("exerciseId", Some(json!(set.movement().as_str()))),
+            ("exercise", Some(json!(name(set.movement())))),
+            (
+                "setNumber",
+                set.number().map(SetNumber::count).map(Value::from),
+            ),
+            ("weightKg", Some(json!(set.load().kg()))),
+            ("reps", Some(json!(set.reps().count()))),
+            ("completedAt", Some(json!(set.completed_at().millis()))),
+        ])
+    });
+
+    object(vec![
+        ("id", Some(json!(workout.id().as_str()))),
+        ("startedAt", Some(json!(workout.started_at().millis()))),
+        (
+            "finishedAt",
+            workout.finish().as_ref().map(Finish::at).map(|at| json!(at.millis())),
+        ),
+        (
+            "routineId",
+            workout.history_routine().map(|id| json!(id.as_str())),
+        ),
+        (
+            "routineName",
+            Some(json!(workout.shown_name().unwrap_or_default())),
+        ),
+        ("setCount", Some(json!(totals.set_count()))),
+        ("workingSetCount", Some(json!(totals.set_count()))),
+        ("reps", Some(json!(totals.rep_count()))),
+        ("tonnageKg", Some(json!(totals.tonnage_kg()))),
+        ("exerciseNames", Some(json!(names))),
+        ("movements", Some(movements.collect())),
+        ("sets", Some(sets.collect())),
+    ])
+}
+
+pub fn progress(progress: &Progress, as_of: EpochMillis) -> Value {
+    let workouts = progress.workouts().iter().map(|workout| {
+        let movements = workout.movements().iter().map(movement_fact);
+        json!({
+            "sessionId": workout.workout().as_str(),
+            "startedAt": workout.started_at().millis(),
+            "movements": movements.collect::<Vec<_>>(),
+        })
+    });
+
+    json!({ "asOf": as_of.millis(), "sessions": workouts.collect::<Vec<_>>() })
+}
+
+fn movement_fact(fact: &MovementFact) -> Value {
+    let estimated = fact.best_estimated().map(|set| {
+        let mut estimated = performed_set(set);
+        estimated["e1rm"] = json!(set.estimate().and_then(|estimate| estimate.kg()));
+        estimated
+    });
+    // Told only where some estimate is no number.
+    let incomplete = (!fact.is_every_estimate_known()).then_some(json!(false));
+
+    object(vec![
+        ("exerciseId", Some(json!(fact.movement().as_str()))),
+        ("workingSetCount", Some(json!(fact.set_count()))),
+        ("heaviest", Some(performed_set(fact.heaviest()))),
+        ("mostReps", fact.most_reps_unloaded().map(performed_set)),
+        ("estimate", estimated),
+        ("estimatesComplete", incomplete),
+    ])
+}
+
+fn performed_set(performed: &PerformedSet) -> Value {
+    json!({
+        "setId": performed.set().as_str(),
+        "weightKg": performed.load().kg(),
+        "reps": performed.reps().count(),
+    })
 }

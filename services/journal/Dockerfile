@@ -3,9 +3,9 @@
 # The journal service: the binary `windmill-journal` on a slim Debian, run as a user of its own, beside `journal-copy`, the
 # one-off copy of journal's data that Ops · roadmap copy runs on the day of the switch. The context is services/journal; the
 # sync-server library its crates build against comes as the named context `sync`, what every product's service shares as
-# `service`, and the contract whose rails registry the binding embeds as `contract`:
+# `service`, journal's own rules as `products`, and the contract whose rails registry the binding embeds as `contract`:
 #   docker build --build-context sync=packages/sync --build-context service=packages/service \
-#     --build-context contract=packages/api-contract \
+#     --build-context products=packages/products --build-context contract=packages/api-contract \
 #     --build-arg SENTRY_RELEASE="$(git rev-parse HEAD)" -t windmill-journal services/journal
 
 ########################  build  ########################
@@ -22,6 +22,8 @@ COPY --from=sync Cargo.toml /src/packages/sync/Cargo.toml
 COPY --from=sync crates /src/packages/sync/crates
 COPY --from=service Cargo.toml /src/packages/service/Cargo.toml
 COPY --from=service crates /src/packages/service/crates
+COPY --from=products Cargo.toml /src/packages/products/Cargo.toml
+COPY --from=products crates/journal /src/packages/products/crates/journal
 COPY --from=contract journal/sync/journal.registry.json /src/packages/api-contract/journal/sync/journal.registry.json
 WORKDIR /src/services/journal
 COPY Cargo.toml Cargo.lock ./

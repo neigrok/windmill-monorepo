@@ -2,10 +2,10 @@
 #
 # The gym service: the binary `windmill-gym` on a slim Debian, run as a user of its own, beside `gym-copy`, the one-off copy
 # of gym's data that Ops · roadmap copy runs on the day of the switch. The context is services/gym; the sync-server library
-# its crates build against comes as the named context `sync`, what every product's service shares as `service`, and the
-# contract whose registry, tools and movements the crates embed as `contract`:
+# its crates build against comes as the named context `sync`, what every product's service shares as `service`, gym's own
+# rules as `products`, and the contract whose registry, tools and movements the crates embed as `contract`:
 #   docker build --build-context sync=packages/sync --build-context service=packages/service \
-#     --build-context contract=packages/api-contract \
+#     --build-context products=packages/products --build-context contract=packages/api-contract \
 #     --build-arg SENTRY_RELEASE="$(git rev-parse HEAD)" -t windmill-gym services/gym
 
 ########################  build  ########################
@@ -22,6 +22,8 @@ COPY --from=sync Cargo.toml /src/packages/sync/Cargo.toml
 COPY --from=sync crates /src/packages/sync/crates
 COPY --from=service Cargo.toml /src/packages/service/Cargo.toml
 COPY --from=service crates /src/packages/service/crates
+COPY --from=products Cargo.toml /src/packages/products/Cargo.toml
+COPY --from=products crates/gym /src/packages/products/crates/gym
 COPY --from=contract gym/sync/gym.registry.json /src/packages/api-contract/gym/sync/gym.registry.json
 COPY --from=contract gym/catalog-3.json gym/movements.json /src/packages/api-contract/gym/
 WORKDIR /src/services/gym

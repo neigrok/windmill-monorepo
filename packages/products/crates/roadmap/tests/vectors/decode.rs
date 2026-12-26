@@ -1,12 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use domain::account::Account;
-use domain::ids::{AccountId, FracKey, KindId, StepId, TreeId};
-use domain::records::{
+use product_roadmap::account::Account;
+use product_roadmap::ids::{AccountId, FracKey, KindId, StepId, TreeId};
+use product_roadmap::records::{
     Branch, Edge, Hue, Kind, Mark, MarkStatus, Meta, Parent, Pointer, Step, Tree, Visibility,
 };
-use domain::roadmap::Roadmap;
-use domain::time::{EpochMillis, RecordStamp, Stamp};
+use product_roadmap::roadmap::Roadmap;
+use product_roadmap::time::{EpochMillis, RecordStamp, Stamp};
 use serde_json::Value;
 
 // Vector names ("A", "C0") map onto TreeIds in their own byte order, so every order among roadmaps stays the vectors'.

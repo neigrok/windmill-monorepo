@@ -95,7 +95,7 @@ mod tests {
     use echoes::echo_account::{EchoAccount, EchoesAnswer};
     use echoes::ids::AccountId;
     use echoes::owed_work::Backlog;
-    use pages::clock::EpochMillis;
+    use product_journal::clock::EpochMillis;
     use serde_json::{Value, json};
     use service_process::telemetry::CapturedLines;
     use sync_server::errors::{AdapterReport, StoreFault, TransientCause};

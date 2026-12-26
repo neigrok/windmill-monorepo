@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use domain::changes::Changes;
+use product_gym::changes::Changes;
 use sync_core::digest::RegistryFingerprint;
 use sync_server::errors::RuleError;
 use sync_server::ports::product::{

@@ -8,7 +8,7 @@ use binding::calls::planned::{CallProgress, PlannedAdmits, PlannedCall, PlannedR
 use binding::codec::RecordCodec;
 use binding::commands::dispatch::{RoadmapCommands, RoadmapInverses};
 use binding::rules::RoadmapRules;
-use domain::ids::{AccountId, RequestId};
+use product_roadmap::ids::{AccountId, RequestId};
 use service_shell::engine::calls::ToolCalls;
 use service_shell::engine::turns::AccountTurns;
 use service_shell::errors::Unturned;
@@ -134,9 +134,9 @@ mod tests {
     use binding::calls::fork::ForkCall;
     use binding::calls::planned::LandedAdmits;
     use binding::errors::{CallRefusal, StoredRefusal};
-    use domain::ids::{Entropy, IdSeed, TreeId};
-    use domain::plans::fork::{ForkRead, ForkRequest, SourceHeads};
-    use domain::plans::planned::Caller;
+    use product_roadmap::ids::{Entropy, IdSeed, TreeId};
+    use product_roadmap::plans::fork::{ForkRead, ForkRequest, SourceHeads};
+    use product_roadmap::plans::planned::Caller;
     use sync_core::codes::RefusalCode;
     use sync_core::json::Json;
     use sync_http::allowance::Allowance;

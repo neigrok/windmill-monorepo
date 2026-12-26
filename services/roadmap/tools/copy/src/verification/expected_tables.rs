@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use domain::deeds::ActivityRow;
-use domain::gallery::Fork;
-use domain::records::Hue;
+use product_roadmap::deeds::ActivityRow;
+use product_roadmap::gallery::Fork;
+use product_roadmap::records::Hue;
 use serde_json::{Value, json};
 use storage::activity::PgActivity;
 use sync_core::json::Json;

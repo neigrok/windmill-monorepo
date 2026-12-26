@@ -1,7 +1,7 @@
 use binding::door::held_account::HeldAccount;
 use binding::door::write_action::{Decided, Undecided, WriteAction, Written};
 use binding::door::writes::DoorWrite;
-use domain::commands::log_sets::{LogSets, LoggedBatch, SetOutcome};
+use product_gym::commands::log_sets::{LogSets, LoggedBatch, SetOutcome};
 
 // Logs sets into an open workout, each once, all of them or none.
 pub struct LogSetsAction(LogSets);

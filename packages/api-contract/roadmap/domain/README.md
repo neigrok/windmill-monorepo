@@ -2,8 +2,8 @@
 
 Each JSON file holds `{name,input,expect}` cases, except `rules.json`, the pinned rule book. The web
 corpus (`web/test/products/roadmap/domain/corpus.test.js`) claims every file by name and compares
-complete outputs. The roadmap service's domain (`services/roadmap/crates/domain`) claims the reads the table marks as the
-server's, comparing each whole result, in its `tests/vectors/`, which fails on a file it neither claims nor names as a
+complete outputs. Roadmap's rules in Rust (`packages/products/crates/roadmap`) claim the reads the table marks as the
+server's, comparing each whole result, in the crate's `tests/vectors/`, which fails on a file it neither claims nor names as a
 device's. Swift's domain (`apps/ios/Domain/Sources/RoadmapDomain/`)
 claims, by JCS, in `apps/ios/Domain/Tests/RoadmapDomainTests/`, the reads' files (`account`, `activity`, `board`, `diagnostics`, `effects`, `graph`,
 `guides`, `landing`, `legend`, `pointers`, `progress`, `replica` and `search`), `rules.json`, `values.json`, and every

@@ -1,0 +1,83 @@
+name: Products CI
+
+# Each product's rules (packages/products), which its service and the phone's app are built from alike: that they stand
+# alone and apart, formatting, Clippy with warnings denied and the tests. They claim the server's share of the read
+# vectors in packages/api-contract/roadmap/domain and packages/api-contract/gym/domain, hold gym's Coach to its shared
+# shape and a new roadmap to the contract's kinds, and answer the slug vectors, the roadmap's addresses and its link
+# urls. Backend CI publishes the services' images once this passes too.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'packages/products/**'
+      - 'packages/sync/check-comments.awk'
+      - 'packages/api-contract/roadmap/domain/**'
+      - 'packages/api-contract/genesis.js'
+      - 'packages/api-contract/sync/corpus/derive/slug.json'
+      - 'packages/api-contract/roadmap-addresses.json'
+      - 'packages/api-contract/roadmap-link-urls.json'
+      - 'packages/api-contract/gym/domain/training-reads.json'
+      - 'packages/api-contract/gym/domain/coach-message.schema.json'
+      - 'packages/api-contract/gym/movements.json'
+      - '.github/workflows/products.yml'
+      - '!packages/products/**/*.md'
+      - '!packages/api-contract/roadmap/domain/**/*.md'
+  pull_request:
+    paths:
+      - 'packages/products/**'
+      - 'packages/sync/check-comments.awk'
+      - 'packages/api-contract/roadmap/domain/**'
+      - 'packages/api-contract/genesis.js'
+      - 'packages/api-contract/sync/corpus/derive/slug.json'
+      - 'packages/api-contract/roadmap-addresses.json'
+      - 'packages/api-contract/roadmap-link-urls.json'
+      - 'packages/api-contract/gym/domain/training-reads.json'
+      - 'packages/api-contract/gym/domain/coach-message.schema.json'
+      - 'packages/api-contract/gym/movements.json'
+      - '.github/workflows/products.yml'
+      - '!packages/products/**/*.md'
+      - '!packages/api-contract/roadmap/domain/**/*.md'
+  workflow_dispatch:
+  workflow_call:
+
+# A called workflow reads the caller's github context, so the group names the workflow that runs it: a caller's
+# call and a run of its own on the same push never share a group, and neither cancels the other.
+concurrency:
+  group: ${{ github.workflow }}-products-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: packages/products
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+
+      # With no argument, rustup installs the toolchain rust-toolchain.toml pins.
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: packages/products
+
+      # Reads cargo metadata only, so a broken rule fails here before anything compiles.
+      - name: The dependency rule
+        run: ./check-dependencies.sh
+
+      - name: Formatting
+        run: cargo fmt --check
+
+      - name: Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Tests
+        run: cargo test --locked

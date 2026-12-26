@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 
-use pages::day::Day;
+use product_journal::day::Day;
 
 use crate::errors::EmbeddingCount;
 use crate::ids::PassageId;

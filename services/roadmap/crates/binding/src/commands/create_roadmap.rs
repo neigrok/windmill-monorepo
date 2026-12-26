@@ -2,10 +2,10 @@ use std::collections::BTreeSet;
 use std::slice;
 use std::sync::Arc;
 
-use domain::commands::create_roadmap::Founding;
-use domain::ids::{FolderId, FracKey, KindId, ProposedId, TreeId};
-use domain::records::{Hue, Kind};
-use domain::time::RecordStamp;
+use product_roadmap::commands::create_roadmap::Founding;
+use product_roadmap::ids::{FolderId, FracKey, KindId, ProposedId, TreeId};
+use product_roadmap::records::{Hue, Kind};
+use product_roadmap::time::RecordStamp;
 use sync_core::codes::RefusalCode;
 use sync_core::id::RecordId;
 use sync_core::json::{Json, ObjectBuilder};

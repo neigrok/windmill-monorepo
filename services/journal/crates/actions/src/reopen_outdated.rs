@@ -4,7 +4,7 @@ use binding::stored_pages::StoredPages;
 use echoes::batch::{EchoBatch, Sweep};
 use echoes::ports::{BatchWriter, EchoPageRepository};
 use echoes::versions::PipelineVersions;
-use pages::clock::EpochMillis;
+use product_journal::clock::EpochMillis;
 use sync_server::errors::StoreFault;
 use sync_server::ports::store::{ReadTransaction, Store};
 

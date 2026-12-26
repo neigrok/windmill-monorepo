@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use echoes::echo_account::EchoesAnswer;
-use pages::clock::EpochMillis;
+use product_journal::clock::EpochMillis;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::{PgConnection, PgPool};
 use sync_core::digest::{Digest, RowHash};

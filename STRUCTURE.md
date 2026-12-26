@@ -37,6 +37,9 @@ packages/
   api-contract/             shared wire contracts, executable golden fixtures and the JS sync core/client
     agent/                  shared device Coach turn stories and their checker
   sync/                     Rust workspace of the sync engine's server half (docs/foundation/sync-server.md)
+  products/                 Rust workspace of what each product is, whoever runs it: the crates roadmap, gym and journal,
+                            its records, rules, plans and reads, which claim the server's read vectors; its service
+                            and the phone's app stand on them
   service/                  Rust workspace of what every product's service shares around its product: the crates
                             mcp, the MCP protocol, process, any process's variables, telemetry and limit on an
                             address, and shell, the credentials, internal doors, public layer, settings, start and
@@ -52,12 +55,11 @@ services/
                             app_store, storage and server, and the test-only App Store payload signer
   analytics/                Rust workspace of the analytics service: the crates domain, sources, telegram,
                             storage and service, which builds the binary analytics
-  roadmap/                  Rust workspace of roadmap's backend:
-                            the crate domain, which claims the server's roadmap read vectors, and server,
-                            the binary windmill-roadmap on packages/service: the apps' routes, the share and
-                            gallery pages, the sign-up fork doors and the listing worker; functional tests in
+  roadmap/                  Rust workspace of roadmap's backend over its rules in packages/products: among its crates
+                            server, the binary windmill-roadmap on packages/service: the apps' routes, the share
+                            and gallery pages, the sign-up fork doors and the listing worker; functional tests in
                             tests/api
-  journal/                  Rust workspace of journal's backend: the crates pages, a page's day and words,
+  journal/                  Rust workspace of journal's backend over its rules in packages/products: the crates
                             echoes, what is owed of a page and the choice of its echoes, binding, journal on
                             the sync library's ports, storage, its PostgreSQL tables, models, the AI service,
                             the embedder and the platform's passes as Echoes asks them, actions, the worker's
@@ -65,12 +67,11 @@ services/
                             packages/service: the apps' routes, the door for the answer about Echoes, the
                             worker and the watch over owed work; its tests claim journal's sync corpus, and
                             the functional ones are in tests/api
-  gym/                      Rust workspace of gym's backend: the
-                            crates domain, the records, rules, commands and reads of training, binding,
-                            gym on the sync library's ports, storage, its PostgreSQL tables, actions, what its
-                            doors ask for, mcp, an agent's 24 tools, rest, what a link opens, and server, the
-                            binary windmill-gym on packages/service; its tests claim the server's share of the
-                            training reads and gym's sync corpus, and tests/api drives the service whole
+  gym/                      Rust workspace of gym's backend over its rules in packages/products: the crates
+                            binding, gym on the sync library's ports, storage, its PostgreSQL tables, actions,
+                            what its doors ask for, mcp, an agent's 24 tools, rest, what a link opens, and server,
+                            the binary windmill-gym on packages/service; its tests claim gym's sync corpus and the
+                            histories a link opens, and tests/api drives the service whole
 tools/                     standalone operational tools
   local-stack/              runs every backend program and the web app on one machine behind one origin, routed as production's Caddy
   web-e2e/                  drives the web app in Chromium on the local stack: signed-out work, sign-in, a second browser, sign-out
@@ -120,11 +121,12 @@ Raw design tokens are mirrored in `web/src/styles/tokens/` and
 | `ai.yml` | dependency boundaries, formatting, Clippy, fixture and Postgres tests; hardened image smoke and AI database isolation |
 | `sync.yml` | check the sync server library's crate dependency rule, formatting, Clippy with warnings denied and tests, which run the golden corpus files it claims and give every other one a standing |
 | `service.yml` | on a change to what the products' services share or the sync-server library it builds against: check the package's crate dependency rule, formatting, Clippy with warnings denied and tests, which serve two made-up products whole over PostgreSQL |
+| `products.yml` | on a change to a product's rules in `packages/products` or the vectors they claim: check that they stand alone and apart, formatting, Clippy with warnings denied and tests, which claim the server's read vectors in `packages/api-contract/roadmap/domain` and `packages/api-contract/gym/domain` |
 | `subscriptions.yml` | check the subscription service's crate dependency rule, formatting, Clippy with warnings denied and tests; build its image and run it; check its wire fixtures are what `generate.py` writes and pass `check.py` |
 | `analytics.yml` | on a change to the analytics service, its database's provisioning or what it reads (`packages/api-contract/ai`, `backend/db/schema.sql`): check its crate dependency rule, formatting, Clippy with warnings denied and Postgres tests, which read the AI door's shared example with the service's own adapter and check the AI's shared pools keep one name for each kind; analytics database isolation; the backend reader, which on a database built from `schema.sql` gets every function's count and no table, and fails on a dropped or renamed column a function reads; build its image and run it hardened until it holds its lock, turns healthy and stops on SIGTERM |
-| `roadmap.yml` | on a change to the roadmap service, the sync-server library and the shared service package it builds against, its database's provisioning or its block in the production compose file: check its crate dependency rule, formatting, Clippy with warnings denied and Postgres tests, which claim the server's read vectors in `packages/api-contract/roadmap/domain` and the sync corpus's credentials vectors; build its image and run it until it creates and claims its store, turns healthy, answers an address past its rate `429` and stops on SIGTERM; run the image as the production compose file does, its internal listener answering on `internal-doors` alone |
-| `journal.yml` | on a change to the journal service, the sync-server library and the shared service package it builds against, the vectors it claims, its database's provisioning or its block in the production compose file: check its crate dependency rule, formatting, Clippy with warnings denied and tests, which need PostgreSQL and Node: they claim journal's corpus in `packages/api-contract/journal/sync`, replay random histories against the JS reference and drive the service beside played ones; build its image and run it until it creates and claims its store, turns healthy and stops on SIGTERM; run the image as the production compose file does, its internal listener answering on `internal-doors` alone |
-| `gym.yml` | on a change to the gym service, the sync-server library and the shared service package it builds against, the vectors it claims, its database's provisioning or the production compose file: check its crate dependency rule, formatting, Clippy with warnings denied and tests, which need PostgreSQL and Node: they claim the server's share of `packages/api-contract/gym/domain/training-reads.json`, gym's corpus in `packages/api-contract/gym/sync`, and replay random histories against the JS reference; build its image and run it as `roadmap.yml` runs roadmap's |
+| `roadmap.yml` | on a change to the roadmap service, the sync-server library, the shared service package and roadmap's rules it builds against, its database's provisioning or its block in the production compose file: check its crate dependency rule, formatting, Clippy with warnings denied and Postgres tests, which claim roadmap's corpus in `packages/api-contract/roadmap/sync` and the sync corpus's credentials vectors; build its image and run it until it creates and claims its store, turns healthy, answers an address past its rate `429` and stops on SIGTERM; run the image as the production compose file does, its internal listener answering on `internal-doors` alone |
+| `journal.yml` | on a change to the journal service, the sync-server library, the shared service package and journal's rules it builds against, the vectors it claims, its database's provisioning or its block in the production compose file: check its crate dependency rule, formatting, Clippy with warnings denied and tests, which need PostgreSQL and Node: they claim journal's corpus in `packages/api-contract/journal/sync`, replay random histories against the JS reference and drive the service beside played ones; build its image and run it until it creates and claims its store, turns healthy and stops on SIGTERM; run the image as the production compose file does, its internal listener answering on `internal-doors` alone |
+| `gym.yml` | on a change to the gym service, the sync-server library, the shared service package and gym's rules it builds against, the vectors it claims, its database's provisioning or the production compose file: check its crate dependency rule, formatting, Clippy with warnings denied and tests, which need PostgreSQL and Node: they hold what a link opens to the histories of `packages/api-contract/gym/domain/training-reads.json`, claim gym's corpus in `packages/api-contract/gym/sync`, and replay random histories against the JS reference; build its image and run it as `roadmap.yml` runs roadmap's |
 | `ops-ci.yml` | on a change to a script the ops workflows run on the production host: test it on synthetic data, reaching no server |
 | `tools.yml` | run the Mac build slots' tests |
 | `contract.yml` | check the sync corpus and each product's are what the JS reference generates; run the reference's tests and a fixed-seed replay fuzz |

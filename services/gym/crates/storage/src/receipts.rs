@@ -1,5 +1,5 @@
 use binding::receipts::{Receipt, ReceiptKind, ReceiptTable};
-use domain::PRODUCT;
+use product_gym::PRODUCT;
 use sqlx::Row;
 use sqlx::postgres::PgRow;
 use sync_core::digest::PayloadDigest;

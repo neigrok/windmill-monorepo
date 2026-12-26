@@ -1,6 +1,6 @@
 use std::fmt;
 
-use domain::errors::{
+use product_gym::errors::{
     IdError, QueryError, Reason, RecordRef, Refusal as DomainRefusal, ValueError,
 };
 use service_mcp::arguments::ArgumentRefusal;
@@ -307,7 +307,7 @@ impl fmt::Display for Refusal {
 
 #[cfg(test)]
 mod tests {
-    use domain::ids::{RoutineId, RoutineProposalId, SetId, WorkoutId};
+    use product_gym::ids::{RoutineId, RoutineProposalId, SetId, WorkoutId};
 
     use super::*;
 

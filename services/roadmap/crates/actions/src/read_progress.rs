@@ -3,10 +3,10 @@ use std::sync::Arc;
 use binding::codec::RecordCodec;
 use binding::stored_neighbourhood::StoredNeighbourhood;
 use binding::stored_tree::StoredTree;
-use domain::ids::TreeId;
-use domain::reads::neighbourhood::Reach;
-use domain::reads::progress::ShownProgress;
-use domain::reads::reader::Reader;
+use product_roadmap::ids::TreeId;
+use product_roadmap::reads::neighbourhood::Reach;
+use product_roadmap::reads::progress::ShownProgress;
+use product_roadmap::reads::reader::Reader;
 use sync_server::ports::store::Store;
 
 use crate::errors::ReadFailure;

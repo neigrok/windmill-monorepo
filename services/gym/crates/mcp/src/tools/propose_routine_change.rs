@@ -1,8 +1,8 @@
 use actions::propose_routine::ProposeRoutineAction;
 use actions::reads::Reads;
 use actions::writes::Writes;
-use domain::commands::propose_routine::{ProposeRoutine, RoutineAsk};
-use domain::ids::{RoutineId, RoutineProposalId};
+use product_gym::commands::propose_routine::{ProposeRoutine, RoutineAsk};
+use product_gym::ids::{RoutineId, RoutineProposalId};
 use service_mcp::arguments::Arguments;
 use service_mcp::tools::Effect;
 

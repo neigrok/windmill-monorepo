@@ -2,13 +2,13 @@ use std::collections::BTreeSet;
 
 use actions::edits::{AccountReplies, Sending};
 use actions::update_folders::UpdateFolders as Updating;
-use domain::folders::SentFolderName;
-use domain::ids::{FolderId, TreeId};
-use domain::plans::planned::Filing;
-use domain::plans::update_folders::{
+use product_roadmap::folders::SentFolderName;
+use product_roadmap::ids::{FolderId, TreeId};
+use product_roadmap::plans::planned::Filing;
+use product_roadmap::plans::update_folders::{
     FolderAnswer, FolderDeletion, FolderEdit, FolderRow, FolderRows, NewFolder,
 };
-use domain::values::GuideText;
+use product_roadmap::values::GuideText;
 use serde_json::{Value, json};
 use service_mcp::arguments::{ArgumentRefusal, Arguments};
 use service_mcp::wire::WireText;
@@ -232,11 +232,11 @@ impl AccountReplies<Vec<FolderAnswer>> for UpdateFolders {
 #[cfg(test)]
 mod tests {
     use actions::edits::{AccountEdit, AccountReplies};
-    use domain::account::Account;
-    use domain::ids::{AccountId, Entropy, IdSeed, TreeId};
-    use domain::plans::planned::{Caller, Grant};
-    use domain::records::{Meta, Tree};
-    use domain::roadmap::Roadmap;
+    use product_roadmap::account::Account;
+    use product_roadmap::ids::{AccountId, Entropy, IdSeed, TreeId};
+    use product_roadmap::plans::planned::{Caller, Grant};
+    use product_roadmap::records::{Meta, Tree};
+    use product_roadmap::roadmap::Roadmap;
     use serde_json::json;
 
     use super::*;

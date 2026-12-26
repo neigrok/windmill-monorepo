@@ -2,7 +2,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use actions::errors::{GalleryFailure, ReadFailure};
-use domain::addresses::AppOrigin;
+use product_roadmap::addresses::AppOrigin;
 
 use crate::errors::{
     ContentFault, MissingMarker, PageFault, StartError, UnmadePage, UnmarkedShell, UnreadShell,

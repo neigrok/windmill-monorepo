@@ -1,10 +1,10 @@
 use actions::import_workout::ImportWorkoutAction;
 use actions::reads::Reads;
 use actions::writes::Writes;
-use domain::commands::log_sets::LogSets;
-use domain::ids::{RoutineId, WorkoutId};
-use domain::time::EpochMillis;
-use domain::workout::{NotedSet, Span};
+use product_gym::commands::log_sets::LogSets;
+use product_gym::ids::{RoutineId, WorkoutId};
+use product_gym::time::EpochMillis;
+use product_gym::workout::{NotedSet, Span};
 use serde::Serialize;
 use service_mcp::arguments::Arguments;
 use service_mcp::tools::Effect;

@@ -5,7 +5,7 @@ use echoes::ports::PassageRepository;
 use echoes::reconcile::{CutPassage, PagePassages, StoredPassage};
 use echoes::retrieval::{EmbeddedPassage, Embedding};
 use echoes::versions::EmbedVersion;
-use pages::day::Day;
+use product_journal::day::Day;
 use sqlx::postgres::PgRow;
 use sqlx::{FromRow, Row};
 use sync_postgres::errors::{UnreadColumn, store_fault};

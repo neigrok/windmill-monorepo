@@ -4,7 +4,7 @@ use echoes::echo_page::EchoPage;
 use echoes::errors::{BatchError, OptimisticLockingError};
 use echoes::ids::{AccountId, Version};
 use echoes::ports::{BatchWriter, EchoAccountRepository};
-use pages::clock::EpochMillis;
+use product_journal::clock::EpochMillis;
 use sync_memory::store::MemoryProductStorage;
 use sync_server::errors::StoreFault;
 
