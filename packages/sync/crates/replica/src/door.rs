@@ -905,9 +905,9 @@ mod tests {
         );
     }
 
-    // No vector asks for a head. Its arguments and its two ends in a store of no replica are held here, and a head answered over a device with the proof's host of bytes.
+    // No vector asks for a head. Its arguments are held here, each with one wrong form since their own forms are held where each is read, and its round trip in a store of no replica; a head answered over a device, with the proof's host of bytes.
     #[test]
-    fn a_head_is_asked_under_a_binding_at_one_moment_and_in_a_store_of_no_replica_no_write_passes_the_gate()
+    fn a_head_takes_the_binding_as_it_was_answered_and_in_a_store_of_no_replica_no_write_passes_the_gate()
      {
         let door = probe_door();
         let started = br#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[],"peers":[]}}"#;
@@ -915,88 +915,39 @@ mod tests {
             let query = format!(r#"{{"args":{args},"query":"{query}","slice":[]}}"#);
             said(&door.read(&Frames::new(&[query.into_bytes(), started.to_vec()])))
         };
+        let faulted = |place: &str| {
+            format!(r#"{{"fault":"shape","frame":0,"outcome":"unreadable","place":"{place}"}}"#)
+        };
 
         // A binding is read from the store alone, and a head stamps with the instance's actor.
-        let planned = r#""binding":{"handle":"rp_00000000000000000000000000000001"}"#;
         let moment = r#""moment":{"boot":"first boot","mono":1000,"wall":5000}"#;
+        assert_eq!(asked("binding", r#"{"instance":1}"#), faulted("args"));
         assert_eq!(
-            asked("binding", r#"{"instance":1}"#),
-            r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"args"}"#
-        );
-        assert_eq!(
-            asked("head", &format!("{{{planned},{moment}}}")),
-            r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"args.instance"}"#
+            asked("head", &format!(r#"{{"binding":null,{moment}}}"#)),
+            faulted("args.instance")
         );
 
-        // Its arguments are the binding as it was answered and the clocks read once, each whole and nothing besides.
+        // Its arguments are the binding as it was answered and the clocks read once: each said, each whole, and nothing besides.
         let head = |args: &str| asked("head", &format!(r#"{{"instance":1,{args}}}"#));
         assert_eq!(
-            head(&format!(r#"{planned},{moment},"now":5000"#)),
-            r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"args"}"#
+            head(&format!(r#""binding":null,{moment},"now":5000"#)),
+            faulted("args")
         );
+        assert_eq!(head(moment), faulted("args.binding"));
         assert_eq!(
-            head(moment),
-            r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"args.binding"}"#
+            head(&format!(r#""binding":{{"account":"John Doe"}},{moment}"#)),
+            faulted("args.binding")
         );
+        assert_eq!(head(r#""binding":null"#), faulted("args.moment"));
         assert_eq!(
-            head(planned),
-            r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"args.moment"}"#
+            head(
+                r#""binding":null,"moment":{"boot":"first boot","mono":1000,"now":5000,"wall":5000}"#
+            ),
+            faulted("args.moment")
         );
-        let no_bindings = [
-            r#""binding":null"#,
-            r#""binding":{"account":"John Doe"}"#,
-            r#""binding":{"handle":"John Doe's replica"}"#,
-            r#""binding":{"account":7,"handle":"rp_00000000000000000000000000000001"}"#,
-            r#""binding":{"handle":"rp_00000000000000000000000000000001","state":"bound"}"#,
-        ];
-        for no_binding in no_bindings {
-            assert_eq!(
-                head(&format!("{no_binding},{moment}")),
-                r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"args.binding"}"#
-            );
-        }
-        let no_moments = [
-            r#""moment":5000"#,
-            r#""moment":{"boot":"first boot","mono":1000}"#,
-            r#""moment":{"boot":"first boot","mono":1000,"wall":-1}"#,
-            r#""moment":{"boot":"first boot","mono":1000,"now":5000,"wall":5000}"#,
-        ];
-        for no_moment in no_moments {
-            assert_eq!(
-                head(&format!("{planned},{no_moment}")),
-                r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"args.moment"}"#
-            );
-        }
 
-        // Read whole, a head first asks every replica's meta, as each query of the active replica does.
-        let whole = format!(r#"{{"instance":1,{planned},{moment}}}"#);
-        let first = format!(r#"{{"args":{whole},"query":"head","slice":[]}}"#);
-        let lacks = door.read(&Frames::new(&[first.into_bytes(), started.to_vec()]));
-
+        // In a store of no replica no binding stands, and none is what is answered.
         let every_replica = br#"{"by":"keyRange","table":"ReplicaMeta","within":[]}"#;
-        assert_eq!(
-            lacks,
-            Frames::new(&[
-                br#"{"outcome":"lacks","rows":[{"by":"keyRange","direction":"ascending","lower":2,"selection":1,"table":"ReplicaMeta","upper":3}]}"#.to_vec(),
-                every_replica.to_vec(),
-                vec![0x02],
-                vec![0x02, 0xFF],
-            ])
-        );
-
-        // In a store of no replica no write passes the gate, whatever it was planned under, and no binding stands.
-        let again =
-            format!(r#"{{"args":{whole},"query":"head","slice":[{{"found":[],"selection":2}}]}}"#);
-        let refused = door.read(&Frames::new(&[
-            again.into_bytes(),
-            started.to_vec(),
-            every_replica.to_vec(),
-        ]));
-        assert_eq!(
-            refused,
-            Frames::new(&[br#"{"code":"not-writable","outcome":"refused"}"#.to_vec()])
-        );
-
         let no_binding = door.read(&Frames::new(&[
             br#"{"args":{},"query":"binding","slice":[{"found":[],"selection":1}]}"#.to_vec(),
             every_replica.to_vec(),
@@ -1007,6 +958,33 @@ mod tests {
                 br#"{"answer":1,"outcome":"answered"}"#.to_vec(),
                 b"null".to_vec()
             ])
+        );
+
+        // Handed back as it was answered, it is the binding a head is asked under. A head first asks every replica's meta, as each query of the active replica does.
+        let whole = format!(r#"{{"instance":1,"binding":null,{moment}}}"#);
+        let first = format!(r#"{{"args":{whole},"query":"head","slice":[]}}"#);
+        let lacks = door.read(&Frames::new(&[first.into_bytes(), started.to_vec()]));
+        assert_eq!(
+            lacks,
+            Frames::new(&[
+                br#"{"outcome":"lacks","rows":[{"by":"keyRange","direction":"ascending","lower":2,"selection":1,"table":"ReplicaMeta","upper":3}]}"#.to_vec(),
+                every_replica.to_vec(),
+                vec![0x02],
+                vec![0x02, 0xFF],
+            ])
+        );
+
+        // And in that store no write passes the gate.
+        let again =
+            format!(r#"{{"args":{whole},"query":"head","slice":[{{"found":[],"selection":2}}]}}"#);
+        let refused = door.read(&Frames::new(&[
+            again.into_bytes(),
+            started.to_vec(),
+            every_replica.to_vec(),
+        ]));
+        assert_eq!(
+            refused,
+            Frames::new(&[br#"{"code":"not-writable","outcome":"refused"}"#.to_vec()])
         );
     }
 

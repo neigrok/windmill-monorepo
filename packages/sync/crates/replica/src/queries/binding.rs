@@ -2,7 +2,7 @@ use sync_core::declarations::registry::Registry;
 use sync_core::json::Json;
 
 use crate::errors::{FrameFault, Stopped};
-use crate::model::replica_meta::ReplicaMeta;
+use crate::model::replica_meta::{ReplicaMeta, Replicas};
 use crate::outcome::Answer;
 use crate::store::slice::SliceReader;
 
@@ -28,12 +28,11 @@ impl BindingQuery {
         registry: &Registry,
         reader: &mut SliceReader<'_>,
     ) -> Result<Answer, Stopped> {
-        let Some(metas) = ReplicaMeta::every(reader, registry)? else {
+        let Some(replicas) = Replicas::read(reader, registry)? else {
             return Err(Stopped::Lacking);
         };
-        let metas: Vec<&ReplicaMeta> = metas.iter().collect();
 
-        let binding = ReplicaMeta::active(&metas).map(ReplicaMeta::binding);
+        let binding = replicas.active().map(ReplicaMeta::binding);
         Ok(Answer::Binding(binding))
     }
 }

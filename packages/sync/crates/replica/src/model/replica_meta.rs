@@ -254,20 +254,6 @@ impl ReplicaMeta {
         })
     }
 
-    // Every replica's record as a slice holds them; none where it lacks them. What every decision and reading of the active replica begins with.
-    pub fn every(
-        reader: &mut SliceReader<'_>,
-        registry: &Registry,
-    ) -> Result<Option<Vec<Self>>, BodyError> {
-        let every_replica = Selection::new(KeySet::table(Table::ReplicaMeta));
-        let Some(metas) = reader.select(&every_replica) else {
-            return Ok(None);
-        };
-
-        let metas = metas.iter().map(|meta| Self::read(meta, &[], registry));
-        metas.collect::<Result<Vec<Self>, BodyError>>().map(Some)
-    }
-
     // The active replica among a store's, as the law names it: the bound one while an account is signed in, and otherwise the anon one.
     pub fn active<'m>(metas: &[&'m Self]) -> Option<&'m Self> {
         let in_state = |state: ReplicaState| metas.iter().copied().find(|meta| meta.state == state);
@@ -341,5 +327,76 @@ impl Stored for ReplicaMeta {
     fn stored(&self) -> Vec<StoredRecord> {
         let body = Body::new(Self::key(&self.handle), self.canonical());
         vec![StoredRecord::new(body, Vec::new())]
+    }
+}
+
+// A store's replicas as a slice holds them: the record of each, and the active one among them. Every decision and reading of the active replica begins with it.
+#[derive(Debug)]
+pub struct Replicas {
+    metas: Vec<ReplicaMeta>,
+}
+
+impl Replicas {
+    pub fn new(metas: Vec<ReplicaMeta>) -> Self {
+        Self { metas }
+    }
+
+    // Every replica's record as a slice holds them; none where it lacks them.
+    pub fn read(
+        reader: &mut SliceReader<'_>,
+        registry: &Registry,
+    ) -> Result<Option<Self>, BodyError> {
+        let every_replica = Selection::new(KeySet::table(Table::ReplicaMeta));
+        let Some(metas) = reader.select(&every_replica) else {
+            return Ok(None);
+        };
+
+        let metas = metas.iter().map(|meta| ReplicaMeta::read(meta, &[], registry));
+        let metas = metas.collect::<Result<Vec<ReplicaMeta>, BodyError>>()?;
+        Ok(Some(Self::new(metas)))
+    }
+
+    // The one that writes, by the law's one rule of it; none in a store whose replicas all lie dormant, or that holds none.
+    pub fn active(&self) -> Option<&ReplicaMeta> {
+        let metas: Vec<&ReplicaMeta> = self.metas.iter().collect();
+        ReplicaMeta::active(&metas)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_binding_crosses_as_its_handle_with_its_account_and_any_other_form_is_no_binding() {
+        let decoded = |binding: &str| Binding::decode(&Json::parse(binding.as_bytes()).unwrap());
+        let form = |binding: &Binding| Canonical::new(&binding.to_json()).as_str().to_owned();
+        let handle = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());
+
+        let nobodys = Binding::new(handle.clone(), None);
+        let johns = Binding::new(handle, Some(AccountId::new("John Doe").unwrap()));
+
+        assert_eq!(
+            form(&nobodys),
+            r#"{"handle":"rp_00000000000000000000000000000001"}"#
+        );
+        assert_eq!(
+            form(&johns),
+            r#"{"account":"John Doe","handle":"rp_00000000000000000000000000000001"}"#
+        );
+        assert_eq!(decoded(&form(&nobodys)), Some(nobodys));
+        assert_eq!(decoded(&form(&johns)), Some(johns));
+
+        // Without its handle, under a handle that names no replica, with an account that is no account, with a member more, and what is no object: none is read as some binding near it.
+        let no_bindings = [
+            r#"{"account":"John Doe"}"#,
+            r#"{"handle":"John Doe's replica"}"#,
+            r#"{"account":7,"handle":"rp_00000000000000000000000000000001"}"#,
+            r#"{"handle":"rp_00000000000000000000000000000001","state":"bound"}"#,
+            "null",
+        ];
+        for no_binding in no_bindings {
+            assert_eq!(decoded(no_binding), None);
+        }
     }
 }

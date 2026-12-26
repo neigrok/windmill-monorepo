@@ -7,7 +7,7 @@ use sync_core::json::Json;
 use crate::errors::{FrameFault, Stopped};
 use crate::instance::open::OpenScope;
 use crate::instance::value::Instance;
-use crate::model::replica_meta::{ReplicaMeta, ReplicaState};
+use crate::model::replica_meta::{ReplicaState, Replicas};
 use crate::model::scope_records::{KnownKind, KnownScope};
 use crate::outcome::{Decided, DecidedAnswer, Next, Outbound};
 use crate::store::batch::Batch;
@@ -55,12 +55,11 @@ impl Subscribe {
         let instance = self.instance.clone().with_open(open);
         let decided = Decided::new().with_instance(instance).with_next(Next::new().with_send(told));
 
-        let Some(metas) = ReplicaMeta::every(reader, registry)? else {
+        let Some(replicas) = Replicas::read(reader, registry)? else {
             return Err(Stopped::Lacking);
         };
-        let metas: Vec<&ReplicaMeta> = metas.iter().collect();
         // A store of no active replica knows nothing of any scope.
-        let Some(active) = ReplicaMeta::active(&metas) else {
+        let Some(active) = replicas.active() else {
             return Ok(decided);
         };
         let handle = active.handle();

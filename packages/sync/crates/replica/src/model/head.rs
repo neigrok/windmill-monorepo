@@ -6,7 +6,7 @@ use sync_core::stamp::Actor;
 
 use crate::clock::ClockReading;
 use crate::errors::Refusal;
-use crate::model::replica_meta::{Binding, ReplicaMeta};
+use crate::model::replica_meta::{Binding, Replicas};
 
 // The head of a write: the active replica that writes, under the binding the write was planned under, with the actor that stamps it and its one moment. It is made here and nowhere else, so a product's function and the commit that follows it pass the same gate.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -18,18 +18,18 @@ pub struct Head {
 }
 
 impl Head {
-    // The gate of the law's commit. A store that holds no replica that writes is not writable, whatever was planned; a write planned under another binding than the active replica's lands nothing.
+    // The gate of the law's commit. A store that holds no replica that writes is not writable, whatever was planned; a write planned under another binding than the active replica's lands nothing, and one planned under none was planned while no binding stood.
     pub fn new(
-        metas: &[&ReplicaMeta],
-        planned: &Binding,
+        replicas: &Replicas,
+        planned: Option<&Binding>,
         actor: Actor,
         moment: &ClockReading,
     ) -> Result<Self, Refusal> {
-        let Some(active) = ReplicaMeta::active(metas) else {
+        let Some(active) = replicas.active() else {
             return Err(Refusal::NotWritable);
         };
         let binding = active.binding();
-        if binding != *planned {
+        if planned != Some(&binding) {
             return Err(Refusal::ReplicaChanged);
         }
 
@@ -74,6 +74,7 @@ mod tests {
     use sync_core::json::Json;
 
     use super::*;
+    use crate::model::replica_meta::ReplicaMeta;
     use crate::store::key::Handle;
 
     // A replica's meta under the handle of the id it was created with: the id it has now, its state with its account, and the offset it knows of the server's clock.
@@ -104,9 +105,9 @@ mod tests {
             r#""state":"dormant","account":"Jane""#,
             0,
         );
-        let metas = [&jane, &john];
+        let replicas = Replicas::new(vec![jane.clone(), john.clone()]);
 
-        let head = Head::new(&metas, &john.binding(), actor, &moment).unwrap();
+        let head = Head::new(&replicas, Some(&john.binding()), actor, &moment).unwrap();
 
         assert_eq!(
             head.canonical().as_str(),
@@ -123,23 +124,23 @@ mod tests {
         let as_jane =
             planned(r#"{"account":"Jane","handle":"rp_00000000000000000000000000000001"}"#);
         for other in [before_sign_in, as_jane, jane.binding()] {
-            let turned_away = Head::new(&metas, &other, actor, &moment);
+            let turned_away = Head::new(&replicas, Some(&other), actor, &moment);
             assert_eq!(turned_away, Err(Refusal::ReplicaChanged));
         }
+        // Planned under none, while no binding stood: a replica has become active since.
+        let planned_under_none = Head::new(&replicas, None, actor, &moment);
+        assert_eq!(planned_under_none, Err(Refusal::ReplicaChanged));
 
-        // A binding crosses as its handle, with its account where it has one, and is read back as itself.
-        let nobodys = planned(r#"{"handle":"rp_00000000000000000000000000000002"}"#);
-        assert_eq!(Binding::decode(&nobodys.to_json()), Some(nobodys));
-        assert_eq!(
-            Binding::decode(&jane.binding().to_json()),
-            Some(jane.binding())
-        );
+        // A store of no replica that writes is not writable, whatever was planned: a dormant one alone, or none, and there also a write planned under none, as the store answers its binding.
+        let dormant_alone = Replicas::new(vec![jane.clone()]);
+        let under_the_dormant = Head::new(&dormant_alone, Some(&jane.binding()), actor, &moment);
+        assert_eq!(under_the_dormant, Err(Refusal::NotWritable));
 
-        // A store of no replica that writes is not writable, whatever was planned: a dormant one alone, or none.
-        let dormant_alone = Head::new(&[&jane], &jane.binding(), actor, &moment);
-        assert_eq!(dormant_alone, Err(Refusal::NotWritable));
-        let no_replica = Head::new(&[], &john.binding(), actor, &moment);
-        assert_eq!(no_replica, Err(Refusal::NotWritable));
+        let no_replica = Replicas::new(Vec::new());
+        let under_johns = Head::new(&no_replica, Some(&john.binding()), actor, &moment);
+        assert_eq!(under_johns, Err(Refusal::NotWritable));
+        let under_none = Head::new(&no_replica, None, actor, &moment);
+        assert_eq!(under_none, Err(Refusal::NotWritable));
     }
 
     #[test]
@@ -148,8 +149,9 @@ mod tests {
         let replica = "rp_00000000000000000000000000000001";
         let now = |wall: u64, offset: i64| {
             let anon = meta(replica, replica, r#""state":"anon""#, offset);
+            let binding = anon.binding();
             let moment = ClockReading::new(wall, 100, "first boot");
-            Head::new(&[&anon], &anon.binding(), actor, &moment).unwrap().now()
+            Head::new(&Replicas::new(vec![anon]), Some(&binding), actor, &moment).unwrap().now()
         };
 
         assert_eq!(now(5000, 250), 5250);

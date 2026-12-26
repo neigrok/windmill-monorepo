@@ -355,7 +355,8 @@ yes or no. They run in the host, inside the writer's transaction, before the one
   the commit's `now`, or refuses as the write itself would (engine.md §7.1 step 1, §7.12): `not-writable` in a
   store of no replica that writes, `replica-changed` under a binding that no longer stands. Whether the replica
   is anonymous is the binding's account. `binding` answers what `activeBinding()` does, which the host
-  publishes.
+  publishes, and `head` takes back what it answered: none where no replica was active, and a write planned
+  under none is `replica-changed` once one is.
 - **The act so far is an argument.** A segment reads through every segment before it (engine.md §7.1). The
   host passes the gestures returned so far with each query, and `read` evaluates them over the slice before it
   answers. Nothing tentative is written, so a refused act has nothing to roll back. A read through a segment

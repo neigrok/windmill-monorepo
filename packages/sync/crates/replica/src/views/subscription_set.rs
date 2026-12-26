@@ -6,7 +6,7 @@ use sync_core::json::{Json, Object};
 use crate::errors::BodyError;
 use crate::instance::open::{Open, OpenScope};
 use crate::model::intent::ScopedPrediction;
-use crate::model::replica_meta::{ReplicaMeta, ReplicaState};
+use crate::model::replica_meta::{ReplicaMeta, ReplicaState, Replicas};
 use crate::model::scope_records::KnownScope;
 use crate::queue::value::Queue;
 use crate::store::entity::Entity;
@@ -96,11 +96,10 @@ impl SubscriptionSet {
         registry: &Registry,
         open: &Open,
     ) -> Result<Option<Self>, BodyError> {
-        let Some(metas) = ReplicaMeta::every(reader, registry)? else {
+        let Some(replicas) = Replicas::read(reader, registry)? else {
             return Ok(None);
         };
-        let metas: Vec<&ReplicaMeta> = metas.iter().collect();
-        let Some(active) = ReplicaMeta::active(&metas) else {
+        let Some(active) = replicas.active() else {
             return Ok(Some(Self { scopes: Vec::new() }));
         };
         let handle = active.handle();

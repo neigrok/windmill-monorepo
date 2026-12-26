@@ -6,7 +6,7 @@ use sync_core::json::Json;
 
 use crate::errors::{FrameFault, Stopped};
 use crate::model::references::RecordName;
-use crate::model::replica_meta::ReplicaMeta;
+use crate::model::replica_meta::Replicas;
 use crate::outcome::Answer;
 use crate::queue::value::Queue;
 use crate::store::slice::SliceReader;
@@ -69,12 +69,11 @@ impl ViewQuery {
         registry: &Registry,
         reader: &mut SliceReader<'_>,
     ) -> Result<Answer, Stopped> {
-        let Some(metas) = ReplicaMeta::every(reader, registry)? else {
+        let Some(replicas) = Replicas::read(reader, registry)? else {
             return Err(Stopped::Lacking);
         };
-        let metas: Vec<&ReplicaMeta> = metas.iter().collect();
         // A store of no active replica holds nothing a view draws.
-        let Some(active) = ReplicaMeta::active(&metas) else {
+        let Some(active) = replicas.active() else {
             let nothing_queued = Queue::new(Vec::new());
             let nothing = ViewSource::new(
                 self.scope.clone(),
