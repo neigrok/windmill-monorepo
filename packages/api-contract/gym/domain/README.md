@@ -12,7 +12,7 @@ for legacy records. The pinned rule book covers ten entities, `WorkoutProposal` 
 decodes separately.
 
 Gym's rules in Rust claim the `training-reads.json` cases a server answers, those that make an estimate and those over the
-finished workouts, in `packages/products/crates/gym/tests/vectors/`. Gym's service claims the histories and the progress
+finished workouts, in `packages/products/crates/vectors/src/gym/`. Gym's service claims the histories and the progress
 among them once more, as a link to a log sends them (`services/gym/crates/server/src/public/routes/shared_log.rs`).
 
 The ability conformance corpus beside this one, `../abilities-3/` ([README](../../README.md)), is claimed by the Swift replica
@@ -26,7 +26,7 @@ are compared with the server's golden. The Coach `thread` and `message` entities
 client on `main` or a released build writes, with each call's optional `round`. A call records its read as identities,
 or as counts with `readTruncated: true`; its outcome is `ok` or an ability refusal code; a created record is a routine,
 movement, note or proposal of either kind. The server admits a write of either register only in its shape (`invalid`
-otherwise): gym's service holds its types to the file (`tests/vectors/coach_message.rs` of its domain), and the sync
+otherwise): gym's rules hold their types to the file (`tests/claims/coach_message.rs` of `product_vectors`), and the sync
 reference reads it (`../../sync/reference/gym/product.js`). No definition's `$ref`s and `anyOf` branches come back to it:
 the reference refuses such a file as it loads.
 

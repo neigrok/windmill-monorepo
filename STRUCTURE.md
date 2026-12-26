@@ -29,13 +29,18 @@ apps/
                             Domain/ (the domain kit, the gym, journal and roadmap domains on it),
                             Agent/ (the Coach engine), WindmillKit/ (its AI client and runtime),
                             SyncTestingSurface/ and the dev-only SyncProbe/ app
+  android/                  Windmill for Android, whose rules are packages/device; so far its ground: core/, the Rust
+                            library and the Kotlin it is called through, both made by the build, app/, one page, and
+                            drive/, which runs a build on a phone from the Mac
 packages/
   api-contract/             shared wire contracts, executable golden fixtures and the JS sync core/client
     agent/                  shared device Coach turn stories and their checker
   sync/                     Rust workspace of the sync engine's server half (docs/foundation/sync-server.md)
   products/                 Rust workspace of what each product is, whoever runs it: the crates roadmap, gym and journal,
-                            its records, rules, plans and reads, which claim the server's read vectors; its service
-                            and the phone's app stand on them
+                            its records, rules, plans and reads, on which its service and the phone's app stand, and
+                            vectors, which puts the contract's shared cases to them
+  device/                   Rust workspace of a phone's app below its screens (docs/foundation/android.md): the crates
+                            app, the one door every call passes, and android, its binding to Kotlin
   service/                  Rust workspace of what every product's service shares around its product: the crates
                             mcp, the MCP protocol, process, any process's variables, telemetry and limit on an
                             address, and shell, the credentials, internal doors, public layer, settings, start and
@@ -98,7 +103,8 @@ room machinery.
   from the rails each product declares there. Showcase reaches a product only through its
   `showcase.js` entry point; `test/shell-boundaries` checks those imports.
 - **Native:** iOS implements roadmap, journal and gym in one app (`apps/ios/App`). It holds a
-  sync engine client, which names no product, and the domain kit with the product domains on it.
+  sync engine client, which names no product, and the domain kit with the product domains on it. Android's rules are
+  Rust: `packages/device` over `packages/products`, called from `apps/android`, which draws and decides nothing.
 
 The web's raw design tokens live in `web/src/styles/tokens/`, the iPhone's colours in
 `apps/ios/App/Sources/Theme/Theme.xcassets`.
@@ -116,6 +122,7 @@ The web's raw design tokens live in `web/src/styles/tokens/`, the iPhone's colou
 | `sync.yml` | check the sync server library's crate dependency rule, formatting, Clippy with warnings denied and tests, which run the golden corpus files it claims and give every other one a standing |
 | `service.yml` | on a change to what the products' services share or the sync-server library it builds against: check the package's crate dependency rule, formatting, Clippy with warnings denied and tests, which serve two made-up products whole over PostgreSQL |
 | `products.yml` | on a change to a product's rules in `packages/products` or the vectors they claim: check that they stand alone and apart, formatting, Clippy with warnings denied and tests, which claim the server's read vectors in `packages/api-contract/roadmap/domain` and `packages/api-contract/gym/domain` |
+| `android.yml` | on a change to `apps/android`, `packages/device` or `packages/products`: check the crate dependency rule, formatting, Clippy with warnings denied and tests of `packages/device`; put every shared case to the products through the app's binding; build the release and check its size, pages, symbols and permissions; drive the probe on an emulator, the newest Android on a pull request and the oldest the app serves each night |
 | `subscriptions.yml` | check the subscription service's crate dependency rule, formatting, Clippy with warnings denied and tests; build its image and run it; check its wire fixtures are what `generate.py` writes and pass `check.py` |
 | `analytics.yml` | on a change to the analytics service, its database's provisioning or what it reads (`packages/api-contract/ai`, `backend/db/schema.sql`): check its crate dependency rule, formatting, Clippy with warnings denied and Postgres tests, which read the AI door's shared example with the service's own adapter and check the AI's shared pools keep one name for each kind; analytics database isolation; the backend reader, which on a database built from `schema.sql` gets every function's count and no table, and fails on a dropped or renamed column a function reads; build its image and run it hardened until it holds its lock, turns healthy and stops on SIGTERM |
 | `roadmap.yml` | on a change to the roadmap service, the sync-server library, the shared service package and roadmap's rules it builds against, its database's provisioning or its block in the production compose file: check its crate dependency rule, formatting, Clippy with warnings denied and Postgres tests, which claim roadmap's corpus in `packages/api-contract/roadmap/sync` and the sync corpus's credentials vectors; build its image and run it until it creates and claims its store, turns healthy, answers an address past its rate `429` and stops on SIGTERM; run the image as the production compose file does, its internal listener answering on `internal-doors` alone |
@@ -169,7 +176,8 @@ served web directory. See [deployment](backend/deploy/README.md) and
   [The gym service](docs/foundation/gym-service.md), gym's backend, serves gym's sync, share links and MCP; its
   [ARCHITECTURE.md](services/gym/ARCHITECTURE.md) says how it is built.
   [Windmill for Android](docs/foundation/android.md), a new app that stands on the Rust client, is being built; the app
-  before it is removed, and no code of the new one is in the repository yet.
+  before it is removed. What stands of the new one is in [packages/device](packages/device/ARCHITECTURE.md), below the
+  screens, and in [apps/android](apps/android/README.md).
   [The table of its screens](docs/design/android/screens.md) says what becomes of each of the iPhone's.
   [Agents on the tree](docs/foundation/roadmap-agents.md), which lets agents take a roadmap's steps by themselves,
   is designed and not built.

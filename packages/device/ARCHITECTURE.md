@@ -1,0 +1,66 @@
+# Device — architecture
+
+A phone's app below its screens, in Rust: what a person does is decided and kept here, and a screen draws what a call
+answers. Specified in [android.md](../../docs/foundation/android.md) §2 to §5. The repository's layout is in
+[STRUCTURE.md](../../STRUCTURE.md).
+
+No crate here names a screen, and none but the binding names a phone (D-5). Each is named `device_` and its folder.
+
+| Crate | What it is |
+|---|---|
+| `device_app` | the composition root: the one `Device`, what a call answers, and the one entry every call passes |
+| `device_android` | the binding: typed values and calls that only delegate, out of which UniFFI makes the Kotlin |
+
+## `device_app`
+
+- **Entry** (`entry.rs`): `Entry::run` is the one way into the library. A panic inside it unwinds, and the call answers
+  the `Report` of it (D-13). The panic hook keeps the file and the line and says no word, since a panic's words may
+  quote a person's and Rust's own hook writes them to stderr, which a host may put into its log. Outside a call a
+  phone's build is as silent; a debug build hands such a panic to the hook that stood before, so a failed test says why.
+- **Report** (`report.rs`): the call's name and the panic's place, and nothing else.
+- **Turn** (`turn.rs`): what came of a call. It holds the reports of what failed; what changed, the orders and the lanes
+  with more to do join it with the steps that make them.
+- **Device** (`device.rs`): it holds no store yet, so its one call, `step`, finds nothing to do. That is the call whose
+  cost is measured.
+
+## `device_android`
+
+It holds no decision: each call here is one call of `device_app`, and each value has a `From`. A type whose Rust name
+ends in `Out` goes to Kotlin without it. `uniffi.toml` names the Kotlin package, `works.windmill.core`.
+
+**Every exported function runs in the entry**, one that makes an object and one that only hands bytes over included.
+UniFFI catches a panic too, but hands its words to Kotlin as an exception's text, and nothing after that can promise
+where they end. What cannot answer a `Turn` answers a failure that holds the call's name and the place, and no word.
+The texts of UniFFI's own exceptions are then about the wire, and quote nobody. Two things run outside a call's body, so
+neither may hold anything that can fail: a conversion of ours for an argument, and what an object does as it is let go.
+
+The rule binds from step 7 of android.md §12 on, whose calls are the first to hold a person's words. `Device::new` and
+the probe's calls that only hand values over still go round the entry.
+
+| Feature | What it adds | Who turns it on |
+|---|---|---|
+| `bindgen` | the program `uniffi-bindgen`, which writes the Kotlin of a built library | the build of the app's `core` |
+| `probe` | `Probe` (`probe.rs`): the shared cases of `product_vectors`, a frozen list read in windows, bytes there and back, a call that panics and one that aborts | the app's `probe` build; never a debug or a release |
+
+**The probe goes at step 6 of android.md §12**, when the shell takes its place under the icon: the feature, `probe.rs`,
+the app's `probe` build and the page under its icon, `drive/probe.mjs`, and the lines of the checks that name it.
+`packages/products/crates/vectors` stays, for its own tests are the products' proof.
+
+## Dependency rule
+
+| Crate | May depend on |
+|---|---|
+| `device_app` | nothing yet |
+| `device_android` | `device_app`; `uniffi`, pinned to one version; `product_vectors`, by the feature `probe` alone |
+
+`check-dependencies.sh` enforces the table over every feature, and that no other feature turns the probe on. It also
+refuses a crate not named `device_` and a comment that breaks the library's one-line rule.
+
+The lints are those of the other workspaces, and `panic!` and unchecked indexing are refused as well (D-13): the one
+`panic!` is the probe's, which says so where it stands.
+
+## Checks
+
+`cargo fmt --check`, `cargo clippy --all-targets --all-features --locked -- -D warnings`, `./check-dependencies.sh` and
+`cargo test --all-features --locked`. What the Kotlin side proves of the binding is in
+[apps/android](../../apps/android/README.md).
