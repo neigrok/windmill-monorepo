@@ -8,7 +8,9 @@ import sys
 # that is how a closure off the main actor reaches a held draft with no error and no runtime check. So the gate reads the
 # compiler's serialized diagnostics and refuses every warning from our sources but a deprecation.
 KEPT_GROUPS = {"DeprecatedDeclaration"}
-OUR_SOURCES = [Path(__file__).resolve().parents[1], Path(__file__).resolve().parents[2] / "WindmillKit"]
+APP = Path(__file__).resolve().parents[1]
+# What a build of the App compiles of ours. Its tests' warnings are not gated.
+OUR_SOURCES = [APP / "Sources", APP / "WorkoutActivityShared", APP / "WorkoutActivityWidget", APP.parent / "WindmillKit"]
 
 SEVERITY_WARNING = 2
 BLOCK_INFO, BLOCK_DIAGNOSTICS = 0, 9
@@ -168,9 +170,13 @@ def kept_warnings(roots, sources):
 def main():
     parser = argparse.ArgumentParser(description="Fail on any warning but a deprecation that a build kept from our sources.")
     parser.add_argument("builds", nargs="+", type=Path, help="Derived data, a .build directory or .dia files.")
-    parser.add_argument("--sources", action="append", type=Path, help="A directory whose files count as ours; the app and WindmillKit by default.")
+    parser.add_argument("--sources", action="append", type=Path, help="A directory whose files count as ours; the App's, its Live Activity's and WindmillKit's by default.")
     arguments = parser.parse_args()
-    sources = [directory.resolve() for directory in arguments.sources or OUR_SOURCES]
+    given = arguments.sources or OUR_SOURCES
+    for directory in given:
+        if not directory.is_dir():
+            raise SystemExit(f"No folder of sources at {directory}, which is {directory.resolve()}.")
+    sources = [directory.resolve() for directory in given]
     read, found = kept_warnings(arguments.builds, sources)
     if read == 0:
         raise SystemExit(f"No serialized diagnostics under {', '.join(map(str, arguments.builds))}.")
