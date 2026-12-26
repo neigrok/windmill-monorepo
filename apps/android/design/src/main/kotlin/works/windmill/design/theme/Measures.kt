@@ -1,0 +1,47 @@
+package works.windmill.design.theme
+
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Shapes
+import androidx.compose.ui.unit.dp
+
+private val Joint = RoundedCornerShape(6.dp)
+private val Field = RoundedCornerShape(12.dp)
+private val Card = RoundedCornerShape(16.dp)
+
+// Three corners, and what is round. Material's scale has eight, and a stock control may ask for any of them.
+internal val WindmillShapes = Shapes(
+    extraSmall = Joint,
+    small = Joint,
+    medium = Field,
+    large = Card,
+    largeIncreased = Card,
+    extraLarge = Card,
+    extraLargeIncreased = Card,
+    extraExtraLarge = Card,
+)
+
+object Space {
+    // Within a part: a name and its arrow.
+    val hair = 4.dp
+
+    // Between neighbours: two buttons, a mark and its word.
+    val close = 8.dp
+
+    // The foot over the gesture bar; a mark and a line of words.
+    val line = 12.dp
+
+    // A screen's sides, and the inside of a card.
+    val side = 16.dp
+
+    // Between groups, and the inside of a dialog.
+    val group = 24.dp
+
+    // Before a new part of a page.
+    val part = 32.dp
+}
+
+// The widest a page grows: 560 dp of words and its two sides.
+val ColumnWidth = 592.dp
+
+// What a control rests at while it cannot be used, its ground and its words alike.
+internal const val RESTING = 0.38f

@@ -16,6 +16,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import works.windmill.design.theme.Room
+import works.windmill.design.theme.WindmillTheme
 
 // What stands under the icon until the shell does: the library answers, and what that costs on this phone.
 class MainActivity : ComponentActivity() {
@@ -23,7 +25,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            MaterialTheme {
+            WindmillTheme(Room.Shell) {
                 Surface(Modifier.fillMaxSize()) {
                     BridgePage()
                 }

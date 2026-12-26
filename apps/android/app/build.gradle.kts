@@ -43,6 +43,8 @@ android {
             initWith(getByName("release"))
             signingConfig = signingConfigs.getByName("debug")
             isProfileable = true
+            // The libraries in Kotlin know no probe.
+            matchingFallbacks += "release"
         }
     }
 
@@ -56,12 +58,12 @@ kotlin {
 
 dependencies {
     implementation(project(":core"))
-    implementation(platform(libs.compose.bom))
-    implementation(libs.compose.material3)
+    implementation(project(":design"))
     implementation(libs.androidx.activity.compose)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.sentry.android.core)
     implementation(libs.sentry.android.ndk)
+    "probeImplementation"(project(":gallery"))
 
     testImplementation(libs.junit)
 }

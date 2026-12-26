@@ -100,6 +100,7 @@ while IFS= read -r processor; do
 done < <(tr ',' '\n' <<<"$processors")
 
 expect_probe "the app holds the probe's page" grep -aq 'works/windmill/app/probe/ProbeActivity' "$opened"/app/*.dex
+expect_probe "the app holds the gallery" grep -aq 'works/windmill/gallery/GalleryActivity' "$opened"/app/*.dex
 
 asked="$("$build_tools/aapt2" dump permissions "$apk" | sed -n "s/^uses-permission: name='\([^']*\)'.*/\1/p" | sort)"
 [[ "$asked" == "$(sort <<<"$PERMISSIONS")" ]] || fail "the app asks for ${asked//$'\n'/, }, and PERMISSIONS names what it may"
