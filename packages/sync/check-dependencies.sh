@@ -84,6 +84,7 @@ views -> store
 views -> errors
 heard -> instance
 heard -> outcome
+decisions -> given
 decisions -> instance
 decisions -> views
 decisions -> heard
@@ -91,6 +92,7 @@ decisions -> outcome
 decisions -> model
 decisions -> store
 decisions -> errors
+queries -> given
 queries -> instance
 queries -> views
 queries -> queue

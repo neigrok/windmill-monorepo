@@ -238,26 +238,20 @@ impl ViewRecord {
     }
 }
 
-// What a scope's views are folded from: the confirmed rows of the part asked for, and the entries of the queue that may draw it. Both views fold the one source. One read for a single type or for the records named holds their rows alone, so a scope of many records is not loaded for a few.
+// What a store holds of a scope's records for a view: the confirmed rows of the part asked for. One read for a single type or for the records named holds their rows alone, so a scope of many records is not loaded for a few. What is queued for them is the queue's, which a decision of several scopes reads once.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ViewSource {
     scope: ScopeRef,
     part: ViewPart,
     rows: Vec<ConfirmedRow>,
-    queue: Queue,
 }
 
 impl ViewSource {
-    pub fn new(scope: ScopeRef, part: ViewPart, rows: Vec<ConfirmedRow>, queue: Queue) -> Self {
-        Self {
-            scope,
-            part,
-            rows,
-            queue,
-        }
+    pub fn new(scope: ScopeRef, part: ViewPart, rows: Vec<ConfirmedRow>) -> Self {
+        Self { scope, part, rows }
     }
 
-    // What a slice holds of a scope in one replica; none where it lacks a body. Two levels: the scope's cursor and what the queue's key sets meet for the part, then the part's rows and the other half of each entry met.
+    // What a slice holds of a scope in one replica; none where it lacks a body. Two levels: the scope's cursor, then the part's rows.
     pub(crate) fn read(
         reader: &mut SliceReader<'_>,
         registry: &Registry,
@@ -265,10 +259,8 @@ impl ViewSource {
         scope: &ScopeRef,
         part: &ViewPart,
     ) -> Result<Option<Self>, BodyError> {
-        let cursor = reader.find(&CursorRec::key(handle, scope));
-        let queue = Queue::read(reader, registry, &part.writings(handle, scope))?;
         // A scope without a cursor was never pulled: it holds no confirmed row, and what is queued for it is drawn over nothing.
-        let row_set = match cursor {
+        let row_set = match reader.find(&CursorRec::key(handle, scope)) {
             Found::Body(cursor) => Some(CursorRec::read(cursor, &[], registry)?.row_set()),
             Found::Absent => None,
             Found::Lacking => return Ok(None),
@@ -278,14 +270,14 @@ impl ViewSource {
             Some(row_set) => reader.select(&Selection::new(part.rows(registry, row_set))),
             None => Some(&[][..]),
         };
-        let (Some(queue), Some(rows)) = (queue, rows) else {
+        let Some(rows) = rows else {
             return Ok(None);
         };
 
         let rows = rows.iter().map(|row| ConfirmedRow::read(row, &[], registry));
         let rows = rows.collect::<Result<Vec<ConfirmedRow>, BodyError>>()?;
 
-        let source = Self::new(scope.clone(), part.clone(), rows, queue);
+        let source = Self::new(scope.clone(), part.clone(), rows);
         Ok(Some(source))
     }
 }
@@ -297,15 +289,15 @@ pub struct View {
 }
 
 impl View {
-    // The law's fold: the scope's confirmed rows, joined in commit order with what each entry that is pending for the view draws there. A record is joined with the deltas of its own name alone, so of a source of one type or of the records named the fold is what the whole view holds of them.
-    pub fn new(registry: &Registry, kind: ViewKind, source: &ViewSource) -> Self {
+    // The law's fold: the scope's confirmed rows, joined in commit order with what each entry of the queue that is pending for the view draws there. A record is joined with the deltas of its own name alone, so of a source of one type or of the records named the fold is what the whole view holds of them, over any queue that holds every entry touching them.
+    pub fn new(registry: &Registry, kind: ViewKind, source: &ViewSource, queue: &Queue) -> Self {
         let part = &source.part;
         let confirmed = source.rows.iter().map(ViewRecord::new);
         let confirmed = confirmed.filter(|record| part.holds(registry, &record.name));
         let mut records: BTreeMap<RecordName, ViewRecord> =
             confirmed.map(|record| (record.name.clone(), record)).collect();
 
-        let queued = source.queue.entries().iter();
+        let queued = queue.entries().iter();
         let pending = queued.filter(|entry| kind.takes(entry.state()));
 
         for (delta, accepted) in pending.flat_map(|entry| entry.drawn(&source.scope)) {
@@ -410,8 +402,8 @@ mod tests {
         let drawn = |entry: &OutboxEntry, scope: &str| {
             let scope = ScopeRef::new(scope).unwrap();
             let queue = Queue::new(vec![entry.clone()]);
-            let source = ViewSource::new(scope, ViewPart::Whole, Vec::new(), queue);
-            let view = View::new(&registry, ViewKind::Drawn, &source);
+            let source = ViewSource::new(scope, ViewPart::Whole, Vec::new());
+            let view = View::new(&registry, ViewKind::Drawn, &source, &queue);
             view.canonical().into_string()
         };
 
@@ -494,8 +486,8 @@ mod tests {
         let folded = |entries: [&OutboxEntry; 2]| {
             let rows = vec![confirmed.clone()];
             let queue = Queue::new(entries.map(Clone::clone).to_vec());
-            let source = ViewSource::new(scope.clone(), ViewPart::Whole, rows, queue);
-            View::new(&registry, ViewKind::Drawn, &source)
+            let source = ViewSource::new(scope.clone(), ViewPart::Whole, rows);
+            View::new(&registry, ViewKind::Drawn, &source, &queue)
         };
         let by_key = folded([&second, &first]);
         let as_committed = folded([&first, &second]);
@@ -524,8 +516,13 @@ mod tests {
                "v":{"no":3}}]}}"#;
         let entry = OutboxEntry::new(handle, &registry, &Json::parse(entry).unwrap()).unwrap();
 
-        let source = ViewSource::new(scope, ViewPart::Whole, Vec::new(), Queue::new(vec![entry]));
-        let view = View::new(&registry, ViewKind::Drawn, &source);
+        let source = ViewSource::new(scope, ViewPart::Whole, Vec::new());
+        let view = View::new(
+            &registry,
+            ViewKind::Drawn,
+            &source,
+            &Queue::new(vec![entry]),
+        );
 
         assert_eq!(
             view.canonical().as_str(),
@@ -571,15 +568,15 @@ mod tests {
         let entry = OutboxEntry::new(handle, &registry, &Json::parse(entry).unwrap()).unwrap();
 
         let queue = Queue::new(vec![entry]);
-        let source =
-            |part: ViewPart| ViewSource::new(scope.clone(), part, rows.clone(), queue.clone());
-        let whole = View::new(&registry, ViewKind::Drawn, &source(ViewPart::Whole));
+        let source = |part: ViewPart| ViewSource::new(scope.clone(), part, rows.clone());
+        let whole = View::new(&registry, ViewKind::Drawn, &source(ViewPart::Whole), &queue);
 
         let board = registry.type_decl("board").unwrap().id();
         let boards = View::new(
             &registry,
             ViewKind::Drawn,
             &source(ViewPart::OneType(board)),
+            &queue,
         );
 
         // The new board and the renamed card by their names, and a card nothing holds: a source that holds more than was named draws the named alone.
@@ -592,7 +589,7 @@ mod tests {
             RecordName::new(type_name, RecordId::new(&Json::String(id.into())).unwrap())
         });
         let named = ViewPart::Named(named.into_iter().collect());
-        let named = View::new(&registry, ViewKind::Drawn, &source(named));
+        let named = View::new(&registry, ViewKind::Drawn, &source(named), &queue);
 
         let types = |view: &View| -> Vec<String> {
             view.records().iter().map(|record| record.name().type_name().to_string()).collect()

@@ -143,7 +143,7 @@ written specification:
 | `moment` | The clock readings `{wall, mono, boot}` (engine.md §10.4). Read once for a decision. | The platform's clocks. `mono` is the one that counts sleep where the platform has it, since a clock that stands still makes every sleep a jump (engine.md §10.4). `boot` is any value that changes with each start of the machine: on Android the system's boot count. |
 | `ids`, `actors`, `forkGuards` | The replica ids, actors and fork guards the decision may take, in order. | `mint`, from the platform's CSPRNG. |
 | `draws` | Random bytes. A draw below an alphabet's length takes a byte by rejection, so a corpus draw, an index below that length, is the same byte. | The platform's CSPRNG: 64 bytes cover every ordinary call. |
-| `instance` | The engine instance's value (§4). It rides in the request or the query that reads it, so one that reads none cannot be handed one. | The host's own variable, in its queue's turn. |
+| `instance` | The engine instance's value (§4). It is one member of what the host gives beside the arguments, as `moment` is (§7.2): the request or the query takes what it reads, and one that reads none cannot be handed one. | The host's own variable, in its queue's turn. |
 | `answers` | The product's answers to the questions asked so far. | The product's hooks. |
 | `binding` | The active binding the request was made under (engine.md §7.12): the active replica's handle and its account. With it a decision names its keys before it has loaded a row. | What the host last published. |
 
@@ -1047,11 +1047,17 @@ answers `{"code": …, "outcome": "refused"}` as a decision does. Of the request
 the frame in memory, hands it back and never reads it. It has no version because no host may store it: it does
 not outlive its page (§4), and a door and its host are built together (§9.9). A frame that is no instance as
 this build answers one is a fault of its frame, `json`, or `shape` with the place `instance`, and never a fresh
-instance in silence: a host that lost its instance has a fault to report. A request or a query that reads no
-instance is handed none: `instance` among its `args` is a fault of shape there, like any member the door does
-not read. `engineStart` answers the first instance (step 5), and until then the proof's host of bytes takes the
+instance in silence: a host that lost its instance has a fault to report. `engineStart` answers the first instance (step 5), and until then the proof's host of bytes takes the
 frame of `Instance::new(actor)` from the library. `prepare` has no frame yet: it gets one with the first host that
 calls it through the door (step 9).
+
+**What a host gives beside the arguments is one value.** `instance` and `moment` are the host's and no step's:
+they ride among a call's `args`, where the door takes them out, so that the arguments left are those of the
+corpus's step. A request or a query is found by its name alone, and takes from that value what it reads. One it
+reads and was not handed is a fault of shape at that member's place, `args.instance` or `args.moment`, and so is
+one it was handed and does not read: the door refuses what nobody took, at the place of the member that was
+left, so a host cannot hand a call something that is passed by unread. A member of the wrong form is a fault of
+the same place, or of its own frame for the instance.
 
 **The door keeps nothing between two calls.** A `Lacks` gives each selection twice: as the key set its host asks
 the store for, and as a frame only Rust reads, the selection by its parts. The host hands that frame back with

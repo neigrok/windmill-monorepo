@@ -5,6 +5,7 @@ use sync_core::json::Json;
 use sync_replica::call::{Call, Query, Request};
 use sync_replica::decisions::seed_device::SeedDevice;
 use sync_replica::errors::AnswerError;
+use sync_replica::given::Given;
 use sync_replica::instance::value::Instance;
 use sync_replica::model::device::Device;
 use sync_replica::outcome::{Answer, Decided, DecidedAnswer, Decision, Reading};
@@ -118,8 +119,8 @@ impl<'r> MemoryHost<'r> {
 // A call of the table is read by the request or the query it names, as the door reads it, and handed the instance as the value this host holds.
 impl StepHost for MemoryHost<'_> {
     fn request(&mut self, call: &StepCall) -> Result<Canonical, HostError> {
-        let instance = call.takes_instance().then(|| self.instance.clone());
-        let request = Request::decode(self.replica.registry(), call.name(), call.args(), instance);
+        let given = Given::new(call.takes_instance().then(|| self.instance.clone()), None);
+        let request = Request::decode(self.replica.registry(), call.name(), call.args(), given);
         let request = request.map_err(HostError::Arguments)?;
 
         let decided = self.decide(&Call::new(request))?;
@@ -129,8 +130,8 @@ impl StepHost for MemoryHost<'_> {
     }
 
     fn query(&self, call: &StepCall) -> Result<Canonical, HostError> {
-        let instance = call.takes_instance().then(|| self.instance.clone());
-        let query = Query::decode(call.name(), call.args(), instance);
+        let given = Given::new(call.takes_instance().then(|| self.instance.clone()), None);
+        let query = Query::decode(call.name(), call.args(), given);
         let query = query.map_err(HostError::Arguments)?;
 
         let answer = self.read(&query)?;
