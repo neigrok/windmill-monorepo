@@ -38,8 +38,9 @@ source file. A path in the source column starts at `apps/ios/App/Sources/`.
    on the files' Proposals pages; the links lead there. An older board named beside one gives a state the lighter
    set did not draw again. Where the two differ, the lighter one is right.
 3. **Back** is the system's, on every page, sheet, dialog and menu: it undoes the last thing that opened, and the
-   screen beneath shows as the gesture runs. No screen draws a second way back at its foot. A swipe in a row starts
-   away from the side edges, which belong to the system.
+   screen beneath shows as the gesture runs. Where Back would ask first, because words would be lost or work is under
+   way, the gesture shows nothing beneath. No screen draws a second way back at its foot. A swipe in a row starts away
+   from the side edges, which belong to the system.
 4. Each row in light and dark where the room has both, drawn at 412 × 915 dp and then checked at 360 dp wide, where
    nothing may be cut or run into another part. The largest text (200 %), 320 dp, and 840 dp are drawn only where a
    row asks for them.
@@ -49,17 +50,21 @@ source file. A path in the source column starts at `apps/ios/App/Sources/`.
 7. The sign-in sheet has three doors, Google, Apple and email (SH-13), and Windmill One is sold in the first public
    version, so its screens (SH-72 to SH-91) are drawn like any other.
 8. **A swipe to the right does the row's good deed, a swipe to the left deletes**, in every room. What is already
-   written asks before it goes, and the button names what goes (*Delete Kind*). There is no Undo band.
+   written asks before it goes, and the button names what goes (*Delete Kind*). There is no Undo band. What destroys
+   wears the error colour, in a row, a menu and a dialog; *Sign out* wears it too, as on the iPhone.
 9. **A failure is said over the button that mends it.** A refusal is a Snackbar over the foot. "Couldn't be read" and
    "nothing to show here" are one and the same State page in all rooms: a symbol, a title without a full stop, a line
    that says what is true, and the button. The symbol is a warning for what couldn't be read, no Wi-Fi for what needs
-   a connection, a clock turned back for what is gone, and the room's own where there is nothing yet.
+   a connection, a clock turned back for what is gone, and the room's own where there is nothing yet. Where nothing on
+   the phone opens a way out of the app (a browser, Google Play, a page of the settings), a Snackbar says so and the
+   screen stays as it was.
 10. **Width**: 560 dp of words with 16 dp on each side, so a column and a sheet are 592 dp at most, in the middle of a
     wider window. A rail stands only where a phone has the bar at the foot. The Graph alone takes the whole window.
     From a smallest width of 600 dp the words say *device* for *phone*.
 11. **Large text**: from a text scale of 1.3 a row puts everything but its symbol and name on lines of their own,
     buttons stand under one another, and a bar's second line may take two lines. A count that does not fit stands
-    alone as its number.
+    alone as its number. The labels of the bar at the foot stay whole and break only at a space, and the rail widens
+    with them. With the keyboard up a sheet ends under the status bar and scrolls inside, its button in sight.
 12. The sample phone speaks English (United States): "Nov 3", "6:20 PM".
 
 
@@ -133,7 +138,7 @@ source file. A path in the source column starts at `apps/ios/App/Sources/`.
 | SH-41 | Sign-out refused, one line under *Sign out* | in | 39h, [a proposal](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=846-13544) | `You/AccountScreen.swift` | **Same** |  |
 | SH-42 | Signed out, changes kept | out | [16d](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=2-2085) | `WhereToStart.swift` | **Same** | Lands on SH-10. |
 | SH-43 | Appearance: Light, Dark, System | both | [S.1](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=894-15369) | `You/YouRows.swift` (`AppearanceRow`) | **Same** | The rooms keep their own colours. The phone's wallpaper colours are not used. |
-| SH-44 | Update required, over any screen | both | none drawn | `WindmillApp.swift` (`UpdateRequiredAlert`) | **Android's way** | The same dialog: *Keep working on this phone*, *Get the update*. |
+| SH-44 | Update required, over any screen but an open workout | both | none drawn | `WindmillApp.swift` (`UpdateRequiredAlert`) | **Android's way** | The same dialog: *Keep working on this phone*, *Get the update*. It never comes over an open workout: it waits until the workout is closed ([consistency.md](../consistency.md) 11z, D1). |
 | SH-45 | The update could not be opened | both | none drawn | `WindmillApp.swift` (`UpdateFailure`) | **Same** |  |
 | SH-46 | Not synced yet, behind You | in | [16f](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=278-5588), [16g](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=278-6172), [16h](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=278-6388), [16l](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=278-6592), [16m](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=278-6770), [16n](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=278-6930) | — | **Not at all** | The iPhone does not have it. S.4, S.6 and the rooms' own lines say what a person can act on. |
 
@@ -402,7 +407,7 @@ source file. A path in the source column starts at `apps/ios/App/Sources/`.
 
 | | Screen or state | Signed | iPhone board | iPhone source | On Android | How, where it differs |
 |---|---|---|---|---|---|---|
-| GY-09 | Routines: the list, a proposal's row, the tab bar | both | [02L.1](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1992-18823), [Daylight](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1993-19022), [02L.1P](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=2012-19484) | `Gym/GymRoom.swift`, `Gym/Routines/RoutinesTab.swift` | **Android's way** | The three tabs stand in the stock navigation bar; *The log* wears a stock badge. |
+| GY-09 | Routines: the list, a proposal's row, the tab bar | both | [02L.1](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1992-18823), [Daylight](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1993-19022), [02L.1P](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=2012-19484) | `Gym/GymRoom.swift`, `Gym/Routines/RoutinesTab.swift` | **Android's way** | The three tabs stand in the stock navigation bar; *The log* wears a stock badge. *New routine* is the plus at the end of the top bar. |
 | GY-10 | No routines yet | both | [02.7](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1149-2477), [Daylight](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1149-2538) | `Gym/Routines/RoutinesTab.swift` | **Same** |  |
 | GY-11 | A row's menu and its swipe | both | none drawn | `Gym/Routines/RoutinesTab.swift` | **Android's way** | Long press opens a stock menu. Swiping left asks before it deletes. |
 | GY-12 | A workout under way, seen from the tabs | both | [02L.7](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1992-19539), [03.5](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1135-1996) | `Gym/GymRoom.swift` (`tabViewBottomAccessory`) | **Android's way** | A bar above the navigation bar, as Android's players have. Tapping it opens the workout. |
@@ -422,9 +427,9 @@ source file. A path in the source column starts at `apps/ios/App/Sources/`.
 
 | | Screen or state | Signed | iPhone board | iPhone source | On Android | How, where it differs |
 |---|---|---|---|---|---|---|
-| GY-24 | The rack at rest | both | [03.23A](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1940-16624), [Daylight](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1940-16669) | `Gym/Workout/WorkoutScreen.swift` | **Same** |  |
+| GY-24 | The rack at rest | both | [03.23A](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1940-16624), [Daylight](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1940-16669) | `Gym/Workout/WorkoutScreen.swift` | **Same** | The screen stays on while the open workout is in front, as on the iPhone: a flag of the window, not a wake lock. |
 | GY-25 | Before the first load: first time, last time unread, no movement yet | both | [03.34b](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1940-17254), [03.34c](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1940-17344), [03.34a](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1940-17164) | `Gym/Workout/WorkoutScreen.swift` | **Same** |  |
-| GY-26 | Typing the load | both | [03.23D.1](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=2089-22046), [03.30 keyboard](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1940-17074), [D.5](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=2089-22565) | `Gym/Workout/WorkoutScreen.swift` | **Android's way** | Android's number keyboard has its own Done key, so the iPhone's row with a tick is not needed. The `±` key stays in the ladder. |
+| GY-26 | Typing the load | both | [03.23D.1](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=2089-22046), [03.30 keyboard](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1940-17074), [D.5](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=2089-22565) | `Gym/Workout/WorkoutScreen.swift` | **Android's way** | Android's number keyboard has its own Done key, so the iPhone's row with a tick is not needed. The `±` key stays in the ladder. A comma and a dot are the same mark, here and wherever a load or a weight is typed (android.md D-23). |
 | GY-27 | A signed load, for assisted movements | both | [03.30](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1940-16984), [D.3](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=2089-22300) | `Gym/Workout/WorkoutScreen.swift` | **Same** |  |
 | GY-28 | A set has landed | both | [D.4](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=2089-22433) | `Gym/Workout/WorkoutScreen.swift` | **Same** | With Android's confirm haptic. |
 | GY-29 | Resting; the target reached; no target set | both | [03.20](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1707-14149), [03.21](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1708-14178), [03.22](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1708-14264) | `Gym/Workout/WorkoutScreen.swift` | **Same** | One light haptic while the app is in front. No sound and no countdown. |
@@ -448,11 +453,11 @@ source file. A path in the source column starts at `apps/ios/App/Sources/`.
 
 | | Screen or state | Signed | iPhone board | iPhone source | On Android | How, where it differs |
 |---|---|---|---|---|---|---|
-| GY-45 | The notification of a workout under way, folded and open | both | [04.7](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1723-15733), [Daylight](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1723-15759), [04.4](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=175-29) | `WorkoutActivityWidget/WorkoutActivityWidget.swift`, `Gym/Workout/WorkoutActivity.swift` | **Android's way** | An ongoing notification: the movement, the set and its target, the time since the last set, *Log set* and *Open*. Android draws it; we choose words, icon and actions. Swiped away, it is only turned off: the workout says *Notification off*, with *Show*. |
-| GY-46 | The same on the lock screen and in the status bar | both | [04.3](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=171-29), [04.6](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1713-14930) | `WorkoutActivityWidget/WorkoutActivityWidget.swift` | **Android's way** | Android 16 and later may show it as a live update with a chip in the status bar; earlier ones as an ordinary notification. Draw both, and the card of a phone set to hide sensitive content: the routine and the clock alone (android.md D-18). |
+| GY-45 | The notification of a workout under way, folded and open | both | [04.7](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1723-15733), [Daylight](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1723-15759), [04.4](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=175-29) | `WorkoutActivityWidget/WorkoutActivityWidget.swift`, `Gym/Workout/WorkoutActivity.swift` | **Android's way** | An ongoing notification: the movement, the set and its target, the time since the last set, or since the start before there is one, *Log set* and *Open*. It makes no sound. Android draws it; we choose the words, the small icon and the actions. Swiped away, it is only turned off: the workout says *Notification off*, with *Show*. |
+| GY-46 | The same on the lock screen and in the status bar | both | [04.3](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=171-29), [04.6](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1713-14930) | `WorkoutActivityWidget/WorkoutActivityWidget.swift` | **Android's way** | Android 16 and later may show it as a live update with a chip in the status bar; earlier ones, and a phone where the person switched live updates off, as an ordinary notification. Draw both, and the card of a phone set to hide sensitive content: the routine and the clock alone (android.md D-18). |
 | GY-47 | The first Start asks to show it | both | — | — | **Android only** | Android asks before an app may notify. One line of ours on the workout, then the system's question. *No* loses nothing but the notification. |
-| GY-48 | Log set from the notification: logged, and could not be logged | both | [04.4](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=175-29) | `WorkoutActivityShared/*` | **Android's way** |  |
-| GY-49 | The Quick Settings tile | both | [04.1](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1138-2636), [Daylight](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1138-2724) | `WorkoutActivityWidget/WorkoutActivityWidget.swift` | **Android's way** | Stands where Control Center's control stands: *Log set*, *Open workout*, *Start workout*. Draw its icon in the three states. |
+| GY-48 | Log set from the notification: logged, and could not be logged | both | [04.4](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=175-29) | `WorkoutActivityShared/*` | **Android's way** | The set is written first, then the notification moves on to the next numbers, and to the next movement where this one's plan is done, as on the iPhone. What could not be logged is said in its title. |
+| GY-49 | The Quick Settings tile | both | [04.1](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1138-2636), [Daylight](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1138-2724) | `WorkoutActivityWidget/WorkoutActivityWidget.swift` | **Android's way** | Stands where Control Center's control stands: *Log set*, *Open workout*, *Start workout*, which opens Routines and starts nothing ([consistency.md](../consistency.md) 12b). On a locked phone that hides sensitive content it shows the routine alone and asks for unlocking before it logs (android.md D-18). Draw its icon in the three states. |
 
 ### 5 · The log
 
@@ -500,7 +505,7 @@ source file. A path in the source column starts at `apps/ios/App/Sources/`.
 | GY-79 | History; its local work; nothing yet; a conversation still running | both | [08.4](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1172-3561), [08.34](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1371-39539), [08.53](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1589-12977), [08.33](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1371-39474) | `Gym/Coach/CoachHistory.swift` | **Same** |  |
 | GY-80 | What Coach read | both | [08.5](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1172-3621), [08.36](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1589-12790) | `Gym/Coach/CoachTab.swift` | **Android's way** | A bottom sheet. |
 | GY-81 | Copying an answer | both | [08.32](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1283-42465) | `Coach/Transcript/*` | **Android's way** | A long press on the answer opens a stock menu: *Copy answer*, *Select text*, *Report answer* (GY-89). *Select text* turns on the system's own selection. The same menu in Roadmap (RM-114). |
-| GY-82 | Links to answers | both | [08.66](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1875-16341), [08.67](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1875-16423) | not built | **Not at all** | Not in the iPhone app. |
+| GY-82 | Links to answers | both | [08.66](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1875-16341), [08.67](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1875-16423) | not built | **Not at all** | *Copy link* is not in the iPhone app. A link in an answer can be tapped, as there (GY-70). |
 | GY-83 | Notes; ten of ten; a note's editor, and past its limit | both | [09.1](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1186-5557), [09.2](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1186-5614) | `Gym/Coach/CoachScreens.swift` | **Android's way** | Notes are dragged by a handle, as in GY-15. |
 | GY-84 | Connected log | in | [09.3](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1138-2522) | `Gym/Coach/ConnectedLogScreen.swift` | **Not at all** | Its place is Connected tools, SH-60. |
 

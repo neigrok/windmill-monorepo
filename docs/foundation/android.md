@@ -19,7 +19,7 @@ phone, what stands around the app, how it is proven, how it reaches Google Play,
   `JO-`).
 - **How it looks.** The look is settled in Figma (D-15).
 - **What a replica does.** That is [engine.md](engine.md), and how its client half is written once in Rust is
-  `sync-client.md`, on the branch `rust-client`. "Client 4" below means step 4 of that document's build order.
+  [sync-client.md](sync-client.md). "Client 4" below means step 4 of that document's build order.
 - **What a product's records and rules are.** Those are the products' own documents and vectors.
 
 **How sure each thing is.** What is said of this repository was read in it. What is said of Android and Google Play
@@ -316,6 +316,9 @@ What Android does, and what the design makes of it:
   while they are small. A form that can hold much (a step's text, a chat's draft, a pasted plan, a photo) keeps them
   as the product's own device row, as `stepDrafts` and `chatDrafts` already are in roadmap's registry. The stack of
   screens is saved state too, by ids and never by values.
+- **What opens the app from outside acts once**: a link, the notification, the tile, a shortcut. An activity made anew
+  is given the same intent again [S41], so one already followed is marked in the saved state. One that names another
+  account, or a workout no longer open, opens the app and does no more.
 - **A workout needs no running process.** The notification counts the time by itself, *Log set* starts the process
   through a receiver, and the set is written before the notification changes.
 
@@ -348,10 +351,16 @@ What Android does, and what the design makes of it:
 - **One typeface**, the system's, Roboto, as [the brand's foundations](../design/brand-foundations.md) have it for
   every native surface, with Caveat for the journal's ink. Noto draws what Roboto has no letters for, as Bengali.
 - **Back is the system's**, with the screen beneath shown as the gesture runs, which apps built for Android 16 and
-  later get by default [S1]. Everything that opens is on one stack, so there is one answer to Back.
+  later get by default [S1]. Everything that opens is on one stack, so there is one answer to Back. Where Back would
+  ask first, the gesture shows nothing beneath, since a preview promises a way out. A stock bottom sheet runs its
+  preview by itself [S42], so one that asks, waits or steps down (RM-053, JO-16) is told so.
 - **Large windows** show one column of a readable width in the first version. Rotation, a folded phone and a window
   made smaller by hand never lose a word or a place.
 - **Everything has a name for TalkBack**, every gesture has a twin in a menu, and every screen is drawn at 200 % text.
+  - A row's own acts sit on the very element TalkBack stops at, the only one whose acts it offers, and the test looks
+    for them there: the first app's tests looked at the row's parent and passed while nobody could reach the act.
+  - A title over a part of a page is a heading. A line that comes by itself, as a failure over its button, is spoken
+    once, except while Talk's microphone is open. Whatever is tapped is at least 48 dp each way [S43].
 
 ## §7 The account
 
@@ -450,20 +459,28 @@ phone's own counter of time puts well inside the five minutes it is good for, wh
 screen says so and leads to the date settings. In the second, the request came too late: the result door knows no
 receipt, and the same request sent again with a session the server still accepts answers `404 unavailable`. The screen
 says that it did not reach Windmill in time and nothing changed. The accepted session is the proof, since a close ends
-every session. Whatever else happens stays unconfirmed, a `401` and a request 35 days old among it, and the phone
+every session. After a restart that counter is gone, so a slow clock then shows as the second state, and trying again
+shows the first. Whatever else happens stays unconfirmed, a `401` and a request 35 days old among it, and the phone
 starts no second deletion.
 
 ## §8 Around the app
 
 - **D-18 Notifications: one, and only because a person started a workout.** An ongoing notification with the movement,
-  the set and its target, the time since the last set, *Log set* and *Open*. Android 16 may show it as a Live Update
-  with a chip in the status bar: a workout the person started is one of the uses Google names, and a notification
-  qualifies by its form (a standard style, a title, ongoing, no layout of ours) [S14]. The right to notify is asked at
-  the first Start (GY-47), and *No* costs only the notification. It goes by itself when the rule for a stale workout
-  closes it. Nothing else notifies.
+  the set and its target, the time since the last set (before the first, since the start), *Log set* and *Open*.
+  Android 16 may show it as a Live Update with a chip in the status bar: a workout the person started is one of the uses
+  Google names, and a notification qualifies by its form (a standard style, a title, ongoing, no layout of ours) [S14].
+  The right to notify is asked at the first Start (GY-47), and *No* costs only the notification. It goes by itself when
+  the rule for a stale workout closes it. Nothing else notifies.
+  - **It is silent**, when it comes and when a set changes it. Its channel has default importance, no sound and no
+    vibration from the first version on: once a channel exists, only the person can change how it behaves [S44].
   - **On a locked phone set to hide sensitive content it shows the routine and the clock alone** (the owner's ruling).
     The set, its target and *Log set* appear once the phone is unlocked. A routine's name is not sensitive and may be
     shown.
+  - **The tile keeps the same rule.** On such a phone, locked, it shows the routine alone, and *Log set* asks for
+    unlocking first. Where the app cannot tell how the phone is set, it takes it for one that hides. What opens the app
+    asks for unlocking on every locked phone.
+  - On Android 17 a card shows the app's own icon unless it asks for the notification's small one [S45]. Ours asks, as
+    its boards draw it.
   - Swiping the notification away only turns it off: the workout then says *Notification off*, with *Show* beside it.
 - **D-19 Links.** The app opens what the iPhone opens: a shared roadmap's page `/t/…`, and a roadmap in the web app.
   Android 15 and later read finer rules from the site's own file, with fragments and exclusions; Android 14 and
@@ -506,16 +523,21 @@ starts no second deletion.
 - **D-22 It tells us what fails, and never what a person wrote.** Sentry for Kotlin and for native code, with Rust's
   symbols and the shrinker's map kept with each upload; Android's own record of why the last process ended (a crash, a
   freeze, too much memory) read at the next start and reported once. A report carries no id of the installation and
-  none of the device's state that Sentry's library adds by itself (battery, storage, boot time), as on the iPhone. A
-  test reads a caught report for both, so the privacy page can say of Android what it says of iOS. Events go
-  through `POST /v1/events` as `android`, with the iPhone's names and values, queued in `phone.db`. Rust's reports are
-  a closed list of names, codes and counts. Every step of §12 ships with its events and its failures; there is no
-  later step for telemetry. An `ANDROID_OBSERVABILITY` page beside the iPhone's lists them.
+  none of the device's state that Sentry's library adds by itself (battery, storage, boot time), as on the iPhone.
+  Before it leaves it also loses its message, request, user, extras, every breadcrumb and the text of every exception,
+  since each can hold a person's words; an exception's type and its stack stay. Screenshots, the view hierarchy, replay,
+  logs and traces are off. A test reads a caught report for all of this, so the privacy page can say of Android what it
+  says of iOS. Events go through `POST /v1/events` as `android`, with the iPhone's names and values, queued in
+  `phone.db`. An event names a failure by a word we wrote, never by a class's name, which the shrinker changes. Rust's
+  reports are a closed list of names, codes and counts. Every step of §12 ships with its events and its failures; there
+  is no later step for telemetry. An `ANDROID_OBSERVABILITY` page beside the iPhone's lists them.
 - **D-23 The words are the iPhone's, in eight languages from the first screen.** Each Kotlin module holds its own
   strings. A script fills them from the iPhone's catalog, and in CI lists every Android sentence whose English differs
   from the iPhone's: each needs its reason in a short list (it names Google, a gesture, or *phone*). A string ships in
   all eight languages or not at all. Android's own page chooses the app's language, from Android 13 on [S20]. Numbers
-  keep Latin digits, as on the iPhone.
+  keep Latin digits, as on the iPhone. A time of day follows the phone's own 12- or 24-hour setting, which on Android is
+  no part of the language [S46]; the zone, the clock and the language are read when the moment is drawn. In a typed
+  number a comma and a dot are the same mark, since the keyboard's maker decides which of them it offers [S47].
 - **No text says that the journal is private, unshared or never processed.** This holds for the store's listing too.
 
 ## §9 Which phones
@@ -600,7 +622,7 @@ its name and its certificates, which stay.
 | Where it runs | What it proves |
 |---|---|
 | **Rust, on the Mac and in CI, with no Android** | Every shared vector of the kit, the three products, Coach's turns, Talk's stories, the Graph and the AI wire. The client's corpus and transcripts through SQLite, by the same runner the replica uses. The replay fuzz with a process killed at every step, over real files. A device and the real services' rules in one process: a tap, the server's admission, a second phone. |
-| **Kotlin, on a JVM** | The binding: every call once, against the library built for the Mac. The driver: each order carried out, with a played network. The words: complete in eight languages. |
+| **Kotlin, on a JVM** | The binding: every call once, against the library built for the Mac. The driver: each order carried out, with a played network. The words: complete in eight languages. A caught report: nothing in it that D-22 shuts out. |
 | **Pictures, on a JVM** | Each screen from scenes that Rust made (`testing`), so a picture shows what the rules would answer: light and dark, 360 dp, the largest text, a long language, a wide window; and what TalkBack would read. Compared with the board once, by a person, and with itself after that. |
 | **On a phone, by cable** | The release drive (§11.3), the flows only the system can show, and the budgets. |
 
@@ -637,6 +659,10 @@ kept; and that no text of a panic or a record's type names stands in the library
   the walk to Apple and back with the app killed in the middle; a workout logged from the notification with the screen
   locked and the process dead; the tile; a link from another app; the microphone taken by a call during a take; the
   stores after a transfer. Everything else is proven below.
+- **A round by ear** goes beside them: every room gone through on a real phone with TalkBack, listening and not looking,
+  since a picture test reads the names and cannot tell what a person can reach. In the same round the workout's
+  notification is opened with Live Updates switched off for the app, where it must be the ordinary one. The round is
+  made before the closed test opens (step 35) and again before the public version (step 36).
 
 ### §11.4 The machines
 
@@ -737,8 +763,8 @@ step 8.
 | 32 | **Google Play in the subscription service.** The adapter, its message door, the claim. No app needed. | Its own tests with played messages: renewed, on hold, given back, bought again, bought twice; rights taken away and given back, as at a move. | — | — |
 | 33 | **The sale.** | A purchase with a test card killed at every step and found again. | 4, 31, 32; **the choice of D-29: whose account sells** | SH-72 to SH-79, SH-81, SH-87 to SH-90 |
 | 34 | **Connected tools**, once the iPhone and the server have them. | — | 19a | SH-60 to SH-69 |
-| 35 | **Google Play's papers and the listing.** The declarations first, the health one before all, since the closed test opens only with them; at the end the pictures from the final build and the texts of our own pages that speak of Android. | Every declaration of §10 filed; the reviewer's account tried by somebody else. | 24 for the declarations; all that ships for the rest | — |
-| 36 | **The closed test, then the public version.** More than twelve people for fourteen days in a row, what they found mended, Google's questions answered; then a part of all phones, then all. | Crash and freeze figures below §10's thresholds with real people. | the declarations of 35 to open it, its rest to go public; the people of D-29 | — |
+| 35 | **Google Play's papers and the listing.** The declarations first, the health one before all, since the closed test opens only with them; at the end the pictures from the final build and the texts of our own pages that speak of Android. | Every declaration of §10 filed; the reviewer's account tried by somebody else; the round by ear (§11.3) made before the closed test opens. | 24 for the declarations; all that ships for the rest | — |
+| 36 | **The closed test, then the public version.** More than twelve people for fourteen days in a row, what they found mended, Google's questions answered; then a part of all phones, then all. | Crash and freeze figures below §10's thresholds with real people; the round by ear made again before the public version. | the declarations of 35 to open it, its rest to go public; the people of D-29 | — |
 
 - **What can begin before the Rust client is done:** steps 1 to 6, step 16's layout, step 26's turn, step 32, the
   products' new reads and Coach's abilities as pure functions over given records, and every screen, drawn from scenes.
@@ -918,7 +944,7 @@ signing key is **kept** until the name is registered (§10).
 
 ## Appendix B: Sources
 
-Read on 2026-12-24. A date in brackets is the page's own or its release's.
+Read on 2026-12-24, S41 to S47 on 2026-12-26. A date in brackets is the page's own or its release's.
 
 | | What it says | Where |
 |---|---|---|
@@ -962,3 +988,10 @@ Read on 2026-12-24. A date in brackets is the page's own or its release's.
 | S38 | What a personal and an organization's account must give and what each shows in public; the check with a real phone | support.google.com/googleplay/android-developer/answer/13628312, …/13634081, …/10841920, …/14316361 |
 | S39 | Moving an app to another account: what goes along and what does not | support.google.com/googleplay/android-developer/answer/6230247 |
 | S40 | Play App Signing: the keys Google signs with, and where their certificates must be named | support.google.com/googleplay/android-developer/answer/9842756 |
+| S41 | The intent that started an activity is still there, with its data, each time the activity is made anew | google-developer-training.github.io, Android Developer Fundamentals, practical 2.2; developer.android.com/reference/android/app/Activity, `getIntent` |
+| S42 | `ModalBottomSheet` runs Back's preview by itself | developer.android.com/develop/ui/compose/system/predictive-back-setup |
+| S43 | A row's own actions, headings and live regions; a target of at least 48 dp | developer.android.com/develop/ui/compose/accessibility/semantics, …/api-defaults |
+| S44 | An app cannot change how a channel behaves once it exists, its importance among it; the person can | developer.android.com/develop/ui/views/notifications/channels |
+| S45 | `EXTRA_PREFER_SMALL_ICON`, from API 37: the card shows the small icon instead of the app's own | developer.android.com/reference/android/app/Notification |
+| S46 | A time is formatted by the language and by the person's own 12- or 24-hour choice | developer.android.com/reference/android/text/format/DateFormat |
+| S47 | A keyboard for decimals has a point or a comma by the language, and no keyboard is bound to honour the kind asked for | developer.android.com/reference/kotlin/androidx/compose/ui/text/input/KeyboardType |
