@@ -41,7 +41,9 @@ export function useStepName({ node, onRename, onLeave }) {
   saveNameRef.current = saveName;
   useEffect(() => () => { saveNameRef.current(); }, []);
 
-  useEffect(() => { (node.label ? panelRef : fieldRef).current.focus(); }, []);
+  // Before the panel is first drawn, so the first letter typed at the sight of the field is the field's. The panel still stands
+  // off the room's edge then, and a focus that scrolled to it would move the canvas.
+  useLayoutEffect(() => { (node.label ? panelRef : fieldRef).current.focus({ preventScroll: true }); }, []);
 
   useLayoutEffect(() => {
     const field = fieldRef.current;
