@@ -159,10 +159,12 @@ nonisolated struct PageRoom: Equatable, Sendable {
   // `JournalDateRow` as it lays itself out: the count takes what its figures need, the date wraps in what is left, and each is as tall
   // as a finger needs, of which the row gives a part away to the space around it.
   func dateRow(in width: CGFloat) -> CGFloat {
+    // The height test's red: one figure of the count's wrong, its width or its height.
+    let wrong = ProcessInfo.processInfo.environment["WM_PROBE"] ?? ""
     let count = echoes.map { drawn(JournalEchoTab.text($0), in: .greatestFiniteMagnitude) }
-    let countWidth = count.map { max(RoomSpace.minimumTarget, echoCapsule, $0.width + 2 * Self.echoSide) + Self.echoSpacing } ?? 0
+    let countWidth = count.map { max(RoomSpace.minimumTarget, echoCapsule, $0.width + 2 * Self.echoSide) + Self.echoSpacing - (wrong.contains("wrong=width") ? 40 : 0) } ?? 0
     let date = drawn(JournalDateStamp.text(day), in: width - countWidth, tracking: JournalType.dateTracking)
-    return max(RoomSpace.minimumTarget, date.height, count.map { max(echoCapsule, $0.height) } ?? 0) - 2 * Self.overlap
+    return max(RoomSpace.minimumTarget, date.height, count.map { max(wrong.contains("wrong=height") ? 0 : echoCapsule, $0.height) } ?? 0) - 2 * Self.overlap
   }
 
   private func drawn(_ line: String, in width: CGFloat, tracking: CGFloat = 0) -> CGSize {

@@ -10,12 +10,12 @@ import XCTest
 
   override func setUp() async throws { continueAfterFailure = true; executionTimeAllowance = 3_000 }
 
-  func opened(_ days: String, film: String, restores: Bool) {
+  func opened(_ days: String, film: String, restores: Bool, before: Bool = false) {
     log = NSTemporaryDirectory() + "pages-\(UUID().uuidString).log"
     app = XCUIApplication()
     app.launchArguments = ["-model-server", "-board", "probe-pages-\(days)-\(asked["parts"] ?? "uneven")-\(name.filter(\.isLetter).suffix(24))", "-onboarding-appearance", "light", "-AppleLocale", "en_US", "-AppleLanguages", "(en)",
                            "-year-days", days, "-year-parts", asked["parts"] ?? "uneven", "-year-film", film, "-year-log", log] + (restores ? ["-restore-board"] : [])
-      + (asked["before"] == nil ? [] : ["-year-before", "yes"])
+      + (before || asked["before"] != nil ? ["-year-before", "yes"] : [])
     app.launch()
   }
   func text() -> String { (try? String(contentsOfFile: log, encoding: .utf8)) ?? "" }
@@ -75,6 +75,28 @@ import XCTest
     var before = walks; drag(420, in: 0.08); rested(before)
     for _ in 0..<5 { before = walks; drag(200, in: 1.6, holds: 1.2); rested(before) }
     tell("held")
+  }
+
+  // An older page coming in under a finger and into a glide, today's stack and the new one by turns over one journal.
+  func testArrivalsByTurns() {
+    let days = asked["days"] ?? "90", rounds = Int(asked["rounds"] ?? "") ?? 4
+    opened(days, film: "none", restores: false)
+    XCTAssertTrue(waits(400) { self.text().contains("QUIET opening") }); app.terminate()
+    for round in 1...rounds {
+      for before in round.isMultiple(of: 2) ? [false, true] : [true, false] {
+        for film in ["held", "glides"] {
+          opened(days, film: film, restores: true, before: before)
+          XCTAssertTrue(waits(240) { self.text().contains("QUIET opening") })
+          for turn in 0..<4 {
+            let was = walks
+            if film == "held" && turn > 0 { drag(200, in: 1.6, holds: 1.2) } else { drag(420, in: 0.08) }
+            rested(was)
+          }
+          for line in text().split(separator: "\n") where ["ARRIVAL", "WALK", "HOLES", "QUIET opening"].contains(where: line.hasPrefix) { print("COUNT \(days) \(before ? "before" : "new") \(film) \(round) \(line)") }
+          app.terminate()
+        }
+      }
+    }
   }
 
   // The keyboard comes and goes with an older page in the same moment, writing at the page's end; then the text grows over a reader in the middle.

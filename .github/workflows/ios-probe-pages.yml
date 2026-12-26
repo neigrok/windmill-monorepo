@@ -72,6 +72,7 @@ jobs:
         include:
           - { name: "27, the losing board", runner: xcode-27, xcode: "27.3", system: iOS-27-2, phone: iPhone-SE-3rd-generation, part: board, artifact: board-27 }
           - { name: "27, fingers", runner: xcode-27, xcode: "27.3", system: iOS-27-2, phone: iPhone-17-Pro, part: fingers, artifact: fingers-27 }
+          - { name: "26.5, fingers", runner: macos-26, xcode: "26.6", system: iOS-26-5, phone: iPhone-17-Pro, part: fingers, artifact: fingers-26 }
           - { name: "18.6, fingers", runner: macos-15, xcode: "26.3", system: iOS-18-6, phone: iPhone-16-Pro, part: fingers, artifact: fingers-18 }
           - { name: "18.6, a year", runner: macos-15, xcode: "26.3", system: iOS-18-6, phone: iPhone-16-Pro, part: year, artifact: year-18 }
     env:
@@ -95,7 +96,7 @@ jobs:
           # The hosted tests run from a copy with the library beside the app; the walks drive the app as it was built.
           mkdir -p "$RUNNER_TEMP/hosted/Build/Products"
           tar -C "$RUNNER_TEMP/hosted/Build/Products" -xzf "$RUNNER_TEMP/handoff/pages.tgz"; rm "$RUNNER_TEMP/handoff/pages.tgz"
-          if [ "${{ matrix.xcode }}" = 26.3 ]; then tar -C "$RUNNER_TEMP/hosted/Build/Products/Debug-iphonesimulator" -xzf "$RUNNER_TEMP/handoff/library.tgz"; fi
+          if [ "${{ matrix.xcode }}" != 27.3 ]; then tar -C "$RUNNER_TEMP/hosted/Build/Products/Debug-iphonesimulator" -xzf "$RUNNER_TEMP/handoff/library.tgz"; fi
           phone=$(xcrun simctl create "Pages" "com.apple.CoreSimulator.SimDeviceType.${{ matrix.phone }}" "com.apple.CoreSimulator.SimRuntime.${{ matrix.system }}")
           (cd Tools && python3 -c '
           import sys
@@ -116,7 +117,7 @@ jobs:
               -destination "platform=iOS Simulator,id=$phone" -parallel-testing-enabled NO -testLanguage \${LANGUAGE:-en} -testRegion \${REGION:-US} -resultBundlePath "$RUNNER_TEMP/\$1.xcresult" \$(printf -- '-only-testing:%s ' \$4) > "$OUT/\$1.log" 2>&1 && code=0 || code=\$?
             kill -INT \$film || true; wait \$film || true
             case "\$4" in *PagesProbeTests/testFlights*) ;; *) rm -f "$OUT/\$1.mp4" ;; esac
-            echo "== \$1 ends with \$code"; grep -aE "^YEAR|^LOG|^LEFT|^ROOMS|widest →|^SPEAKS|^PAGES|error: -|recorded an issue|Lost connection|Test (Case )?.*(passed|failed)" "$OUT/\$1.log" | grep -av "LOG| TURN" | cut -c1-420 || true
+            echo "== \$1 ends with \$code"; grep -aE "^YEAR|^COUNT|^LOG|^LEFT|^ROOMS|widest →|^SPEAKS|^PAGES|error: -|recorded an issue|Lost connection|Test (Case )?.*(passed|failed)" "$OUT/\$1.log" | grep -av "LOG| TURN" | cut -c1-420 || true
           }
           EOF
 
@@ -135,13 +136,15 @@ jobs:
           for spoken in de:DE es:ES fr:FR pt-BR:BR ru:RU bn:BD id:ID; do
             LANGUAGE=${spoken%:*} REGION=${spoken#*:} walk rooms-${spoken%:*} 600 "days=3" "WindmillTests/JournalCanvasTests/everyPageFillsItsRoom(_:)"
           done
+          walk rooms-red-width 600 "wrong=width" "WindmillTests/JournalCanvasTests/everyPageFillsItsRoom(_:)"
+          walk rooms-red-height 600 "wrong=height" "WindmillTests/JournalCanvasTests/everyPageFillsItsRoom(_:)"
+          walk held 1500 "days=365" WindmillUITests/PagesProbeTests/testAnOlderPageUnderAFinger
+          walk held-before 1500 "days=365 before=yes" WindmillUITests/PagesProbeTests/testAnOlderPageUnderAFinger
           walk speaks 900 "days=3" WindmillUITests/PagesProbeTests/testPlacesSpeak
           walk glide 1500 "days=365" WindmillUITests/PagesProbeTests/testAnOlderPageInAGlide
-          walk held 1500 "days=365" WindmillUITests/PagesProbeTests/testAnOlderPageUnderAFinger
           walk keyboard 1500 "days=365" WindmillUITests/PagesProbeTests/testTheKeyboardAndTheTextSize
           walk flights 1800 "days=365" WindmillUITests/PagesProbeTests/testFlights
           walk glide-before 1500 "days=365 before=yes" WindmillUITests/PagesProbeTests/testAnOlderPageInAGlide
-          walk held-before 1500 "days=365 before=yes" WindmillUITests/PagesProbeTests/testAnOlderPageUnderAFinger
           walk keyboard-before 1500 "days=365 before=yes" WindmillUITests/PagesProbeTests/testTheKeyboardAndTheTextSize
           walk flights-before 1800 "days=365 before=yes" WindmillUITests/PagesProbeTests/testFlights
 
