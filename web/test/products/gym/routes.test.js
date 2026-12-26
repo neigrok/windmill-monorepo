@@ -93,7 +93,7 @@ test('the brand root is handed gym’s words and its picture, and its door is th
     features: [
       { title: 'It remembers last time', text: 'Each set opens with your target, or last session’s weight and reps, already filled in.' },
       { title: 'Honest progress', text: 'Estimated one-rep max per lift over time, with no invented trend.' },
-      { title: 'In your browser', text: 'Log a workout in any browser, with no account. The phone apps are in beta and not public\u00A0yet.' },
+      { title: 'In your browser', text: 'Log a workout in any browser, with no account. The iPhone app is on the App\u00A0Store.' },
     ],
     label: 'Composed session',
     stages: [{ name: 'narrow', width: 356, height: 532 }, { name: 'wide', width: 552, height: 510 }],
@@ -111,7 +111,7 @@ test('the /gym shell names its page and asserts the application it is a page for
     'url': `${SITE_ORIGIN}/gym`,
     'description': 'A workout log for lifters on a program. Each set opens with your target or last session’s numbers, and a Coach answers from your log.',
     'applicationCategory': 'HealthApplication',
-    'operatingSystem': 'Web browser',
+    'operatingSystem': 'Web browser, iOS',
     'publisher': { '@id': `${SITE_ORIGIN}/#organization` },
   }]);
   assert.equal(gymLandingHead.path, '/gym');
