@@ -528,7 +528,8 @@ pub enum FrameFault {
 }
 
 impl FrameFault {
-    pub fn shape(place: &'static str, expected: &'static str) -> Self {
+    // A fault of shape in so many words. A reader that answers one of an argument both where a call is decoded and where the reader is made names it once.
+    pub const fn shape(place: &'static str, expected: &'static str) -> Self {
         Self::Shape { place, expected }
     }
 

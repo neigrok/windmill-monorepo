@@ -715,10 +715,15 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     parent, the holders of another reference from the type's rows), `room` (`RoomQuery`, a capped type's count
     in what is stored beside its cap) and `lastPlace` (`LastPlaceQuery`, the last member of a list in what is
     stored). `view` takes one `type` in place of names. `arguments` holds what several queries are asked of,
-    each read once for all of them: `ScopeType`, a type with the scope a call names it in, and `ScopeNames`, a
-    scope with the names of records there, which `records` and `spent` take. `Query::decode` takes the
-    registry, as `Request::decode` does, so a type its scope does not hold, a kind or a key its product does
-    not declare and a type whose ids are not minted are faults of the call at their place. Every reader asks all it can name in one round, so it lacks in a view's
+    each read once for all of them: `ScopeType`, a type with the scope a call names it in, `ScopeNames`, a
+    scope with the names of records there, which `records` and `spent` take, and `ScopePart`, what a view is
+    asked of: a scope whole, a `ScopeType` or a `ScopeNames`. A reader is held to the registry where it is
+    made, once: its constructor takes the names and answers the `FrameFault` that says which argument it was,
+    and its `decode` reads the JSON and calls it. So a host in Rust that makes a query and a call that names
+    one are told alike of a type its scope does not hold, a kind or a key its product does not declare, a type
+    whose ids are not minted, a type the registry does not cap and a field that names no record or orders no
+    list. A fault both a decoder and a constructor answer is one constant of its query. `Query::decode` takes
+    the registry for it, as `Request::decode` does. Every reader asks all it can name in one round, so it lacks in a view's
     three rounds at most, and names by the thousand are one selection of keys.
   - `views`: what `read` answers of a scope (engine.md §7.6). `view` holds `View`, `ViewRecord`, `ViewKind`,
     drawn or stored, and what a scope's views are folded from, `ViewSource`: the scope's confirmed rows and every

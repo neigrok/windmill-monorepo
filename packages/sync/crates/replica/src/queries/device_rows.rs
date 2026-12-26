@@ -40,8 +40,38 @@ pub struct DeviceRowsQuery {
 impl DeviceRowsQuery {
     pub const NAME: &'static str = "deviceRows";
 
-    pub fn new(product: ProductName, part: DeviceRowsPart) -> Self {
-        Self { product, part }
+    const NO_PRODUCT: FrameFault = FrameFault::shape("args.scope", "a scope its registry holds");
+    const NO_KEYS: FrameFault = FrameFault::shape(
+        "args.keys",
+        "each a key a row of its product takes, each once",
+    );
+    const NO_KIND: FrameFault =
+        FrameFault::shape("args.kind", "a kind of row its product declares");
+
+    // The rows of the product a scope is one of, as a gesture's are, held to that product where the query is made: a key no row of it takes and a kind it does not declare name no row.
+    pub fn new(
+        registry: &Registry,
+        scope: &ScopeRef,
+        part: DeviceRowsPart,
+    ) -> Result<Self, FrameFault> {
+        let product = registry.scope_product(scope).ok_or(Self::NO_PRODUCT)?;
+
+        match &part {
+            DeviceRowsPart::Keys(keys)
+                if keys.iter().any(|key| product.device_row(key).is_none()) =>
+            {
+                return Err(Self::NO_KEYS);
+            }
+            DeviceRowsPart::Kind(kind) if product.device_kind(kind).is_none() => {
+                return Err(Self::NO_KIND);
+            }
+            DeviceRowsPart::Keys(_) | DeviceRowsPart::Kind(_) => {}
+        }
+
+        Ok(Self {
+            product: product.name().clone(),
+            part,
+        })
     }
 
     // Its arguments: a scope, whose product's the rows are, as a gesture's are; and either the keys of the rows, each one a row of that product takes, or one kind that product declares.
@@ -54,29 +84,22 @@ impl DeviceRowsQuery {
 
         let scope = members.get("scope").and_then(Json::as_str);
         let scope = scope.and_then(|scope| ScopeRef::new(scope).ok());
-        let product = scope.as_ref().and_then(|scope| registry.scope_product(scope));
-        let product = product.ok_or(shape("args.scope", "a scope its registry holds"))?;
+        let scope = scope.ok_or(Self::NO_PRODUCT)?;
 
         let part = match (members.get("keys"), members.get("kind")) {
             (Some(keys), None) => {
-                let no_keys = shape(
-                    "args.keys",
-                    "each a key a row of its product takes, each once",
-                );
                 let mut named = BTreeSet::new();
-                for key in keys.as_array().ok_or(no_keys.clone())? {
-                    let key = key.as_str().filter(|key| product.device_row(key).is_some());
-                    if !named.insert(Box::from(key.ok_or(no_keys.clone())?)) {
-                        return Err(no_keys);
+                for key in keys.as_array().ok_or(Self::NO_KEYS)? {
+                    let key = key.as_str().ok_or(Self::NO_KEYS)?;
+                    if !named.insert(Box::from(key)) {
+                        return Err(Self::NO_KEYS);
                     }
                 }
                 DeviceRowsPart::Keys(named)
             }
             (None, Some(kind)) => {
-                let declared = kind.as_str().and_then(|kind| product.device_kind(kind));
-                let kind =
-                    declared.ok_or(shape("args.kind", "a kind of row its product declares"))?;
-                DeviceRowsPart::Kind(kind.name().into())
+                let kind = kind.as_str().ok_or(Self::NO_KIND)?;
+                DeviceRowsPart::Kind(kind.into())
             }
             (Some(_), Some(_)) | (None, None) => {
                 return Err(shape(
@@ -86,7 +109,7 @@ impl DeviceRowsQuery {
             }
         };
 
-        Ok(Self::new(product.name().clone(), part))
+        Self::new(registry, &scope, part)
     }
 
     pub(crate) fn answer(

@@ -413,7 +413,9 @@ yes or no. They run in the host, inside the writer's transaction, before the one
   type that the queue touches in the scope. Those are read off the queue's index, which names each record with
   the scope it lives in, so their rows are asked before any entry is whole. A type its scope does not hold, a
   kind or a key its product does not declare, a type whose ids are not minted or that has no cap, and a field
-  that names no record or orders no list are faults of the call, where its arguments are read. **None takes an act yet:** the first room writes through none, and step 7b adds the argument to all of
+  that names no record or orders no list are faults of the call. A reader is held to them where it is made,
+  once: a call's decoder reads the JSON and makes the reader by the constructor a host in Rust makes it by, so
+  both are told the same fault of the same argument, and no host checks one again. **None takes an act yet:** the first room writes through none, and step 7b adds the argument to all of
   them at once. Each names what it lacks in a view's three rounds at most: the replicas, then all that the
   active handle keys, then what the cursor's row set and the entries met name. Names by the thousand are asked
   as two are, their rows as one selection of keys, so 5,000 names cost work that grows in a line.

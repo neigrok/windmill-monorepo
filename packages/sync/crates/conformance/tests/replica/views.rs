@@ -17,12 +17,13 @@ use sync_replica::call::Query;
 use sync_replica::door::Door;
 use sync_replica::model::references::RecordName;
 use sync_replica::outcome::{Answer, Reading};
+use sync_replica::queries::arguments::{ScopeNames, ScopePart};
 use sync_replica::queries::view::ViewQuery;
 use sync_replica::replica::Replica;
 use sync_replica::store::key::{Key, Table};
 use sync_replica::store::selection::KeySet;
 use sync_replica::store::slice::Slice;
-use sync_replica::views::view::{ViewKind, ViewPart};
+use sync_replica::views::view::ViewKind;
 
 use crate::corpus_devices::CorpusDevices;
 
@@ -249,9 +250,8 @@ fn a_view_is_answered_in_three_rounds_and_by_name_it_loads_the_records_named_and
 
     let scope = ScopeRef::new("self/probe").unwrap();
     let whole = Query::View(ViewQuery::new(
-        scope.clone(),
+        ScopePart::Whole(scope.clone()),
         ViewKind::Drawn,
-        ViewPart::Whole,
     ));
     let (lacked, view, loaded) = read(&host, &whole);
 
@@ -271,11 +271,8 @@ fn a_view_is_answered_in_three_rounds_and_by_name_it_loads_the_records_named_and
     let named = [("card", "card0002"), ("lap", "lap00002")].map(|(type_name, id)| {
         RecordName::new(type_name, RecordId::new(&Json::String(id.into())).unwrap())
     });
-    let by_name = ViewQuery::new(
-        scope.clone(),
-        ViewKind::Drawn,
-        ViewPart::Named(named.into_iter().collect()),
-    );
+    let named = ScopeNames::new(scope.clone(), named.into_iter().collect());
+    let by_name = ViewQuery::new(ScopePart::Named(named), ViewKind::Drawn);
     let (lacked, named_view, loaded) = read(&host, &Query::View(by_name));
 
     assert_eq!(
@@ -320,11 +317,9 @@ fn a_view_is_answered_in_three_rounds_and_by_name_it_loads_the_records_named_and
     trees.request(&StepCall::seed_device(&two_trees)).unwrap();
 
     let meta = RecordName::new("meta", RecordId::new(&Json::String("meta".into())).unwrap());
-    let big_trees_meta = ViewQuery::new(
-        ScopeRef::new("tree/b_00000001").unwrap(),
-        ViewKind::Drawn,
-        ViewPart::Named(BTreeSet::from([meta])),
-    );
+    let big_tree = ScopeRef::new("tree/b_00000001").unwrap();
+    let big_trees_meta = ScopeNames::new(big_tree, BTreeSet::from([meta]));
+    let big_trees_meta = ViewQuery::new(ScopePart::Named(big_trees_meta), ViewKind::Drawn);
     let (_, big_tree, loaded) = read(&trees, &Query::View(big_trees_meta));
 
     assert_eq!(

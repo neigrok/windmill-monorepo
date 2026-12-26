@@ -8,6 +8,7 @@ use sync_core::json::{Json, Object};
 
 use crate::errors::FrameFault;
 use crate::model::references::RecordName;
+use crate::views::view::ViewPart;
 
 // The records a reader of one type is asked of: a scope, and a type that scope holds, as a gesture's change names one.
 #[derive(Debug)]
@@ -17,23 +18,26 @@ pub struct ScopeType {
 }
 
 impl ScopeType {
-    pub fn new(scope: ScopeRef, type_decl: Arc<TypeDecl>) -> Self {
-        Self { scope, type_decl }
+    const NO_TYPE: FrameFault = FrameFault::shape("args.type", "a type its scope holds");
+
+    // A scope and a type by its name, held to the registry where it is made, so a host that makes one and a call that names one are answered alike. A type of another kind of scope is none of this one: its rows would be looked for where none is kept.
+    pub fn new(registry: &Registry, scope: ScopeRef, type_name: &str) -> Result<Self, FrameFault> {
+        let declared = registry.type_decl(type_name);
+        let in_scope =
+            declared.filter(|declared| Some(declared.scope()) == registry.scope_kind(&scope));
+        let type_decl = in_scope.ok_or(Self::NO_TYPE)?.clone();
+
+        Ok(Self { scope, type_decl })
     }
 
-    // The `scope` and the `type` among a query's arguments. A type of another kind of scope is none of this one: its rows would be looked for where none is kept.
+    // The `scope` and the `type` among a query's arguments.
     pub fn decode(registry: &Registry, members: &Object) -> Result<Self, FrameFault> {
         let scope = members.get("scope").and_then(Json::as_str);
         let scope = scope.and_then(|scope| ScopeRef::new(scope).ok());
         let scope = scope.ok_or(FrameFault::shape("args.scope", "a scope"))?;
+        let type_name = members.get("type").and_then(Json::as_str).ok_or(Self::NO_TYPE)?;
 
-        let declared = members.get("type").and_then(Json::as_str);
-        let declared = declared.and_then(|type_name| registry.type_decl(type_name));
-        let in_scope =
-            declared.filter(|declared| Some(declared.scope()) == registry.scope_kind(&scope));
-        let type_decl = in_scope.ok_or(FrameFault::shape("args.type", "a type its scope holds"))?;
-
-        Ok(Self::new(scope, type_decl.clone()))
+        Self::new(registry, scope, type_name)
     }
 
     pub fn scope(&self) -> &ScopeRef {
@@ -78,5 +82,32 @@ impl ScopeNames {
 
     pub fn names(&self) -> &BTreeSet<RecordName> {
         &self.names
+    }
+}
+
+// The records a view is asked of: all a scope holds, those of one type, or those named. Each holds its scope with what was held to it where it was made.
+#[derive(Debug)]
+pub enum ScopePart {
+    Whole(ScopeRef),
+    OneType(ScopeType),
+    Named(ScopeNames),
+}
+
+impl ScopePart {
+    pub fn scope(&self) -> &ScopeRef {
+        match self {
+            Self::Whole(scope) => scope,
+            Self::OneType(of_type) => of_type.scope(),
+            Self::Named(named) => named.scope(),
+        }
+    }
+
+    // The same part as a view's source reads its rows by.
+    pub fn view_part(&self) -> ViewPart {
+        match self {
+            Self::Whole(_) => ViewPart::Whole,
+            Self::OneType(of_type) => ViewPart::OneType(of_type.type_decl().id()),
+            Self::Named(named) => ViewPart::Named(named.names().clone()),
+        }
     }
 }

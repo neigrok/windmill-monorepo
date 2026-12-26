@@ -21,8 +21,13 @@ use sync_replica::model::confirmed_row::ConfirmedRow;
 use sync_replica::model::cursor_rec::Tally;
 use sync_replica::model::references::RecordName;
 use sync_replica::outcome::Reading;
-use sync_replica::queries::arguments::ScopeNames;
+use sync_replica::queries::arguments::{ScopeNames, ScopeType};
+use sync_replica::queries::device_rows::{DeviceRowsPart, DeviceRowsQuery};
+use sync_replica::queries::last_place::LastPlaceQuery;
+use sync_replica::queries::record_id::RecordIdQuery;
 use sync_replica::queries::records::RecordsQuery;
+use sync_replica::queries::referring::ReferringQuery;
+use sync_replica::queries::room::RoomQuery;
 use sync_replica::replica::Replica;
 use sync_replica::store::key::{Handle, RowSet};
 use sync_replica::store::selection::KeySet;
@@ -783,6 +788,74 @@ fn a_reader_refuses_a_type_a_kind_or_a_key_its_registry_does_not_declare_at_the_
     let each_once = "each a type and an id, each once";
     refused(StepCall::records(&own, twice), "args.names", each_once);
     refused(StepCall::spent(&own, twice), "args.names", each_once);
+}
+
+// A host in Rust decodes no call: it makes a reader by its constructor. What it gives is held to the registry there, so it is told the fault a call is told, at the same place, and checks nothing again. A call's decoder makes its query by the same constructor, so what each makes of arguments that are right is every other test's.
+#[test]
+fn a_reader_made_by_its_constructor_is_refused_as_the_call_that_names_the_same_is() {
+    let registry = load_probe_registry().unwrap();
+    let own = ScopeRef::new("self/probe").unwrap();
+    let tree = ScopeRef::new("tree/b_00000001").unwrap();
+    let of_type =
+        |scope: &ScopeRef, type_name: &str| ScopeType::new(&registry, scope.clone(), type_name);
+
+    // A card is the probe's own scope's, and no type is named `task`.
+    let types = [of_type(&tree, "card").err(), of_type(&own, "task").err()];
+
+    // A day is keyed and a run has no cap. A card's title names no record and orders no list.
+    let first_run = RecordId::new(&Json::String("run00001".into())).unwrap();
+    let day = of_type(&own, "day").unwrap();
+    let run = of_type(&own, "run").unwrap();
+    let card = || of_type(&own, "card").unwrap();
+    let readers = [
+        RecordIdQuery::new(day, BTreeSet::new(), Vec::new()).err(),
+        RoomQuery::new(run).err(),
+        ReferringQuery::new(card(), "title", first_run, ViewKind::Drawn).err(),
+        LastPlaceQuery::new(card(), "title").err(),
+    ];
+
+    // No product is named `other`. The probe declares no kind `draft`, and no row of it takes that key.
+    let elsewhere = ScopeRef::new("self/other").unwrap();
+    let keys = |keys: &[&str]| DeviceRowsPart::Keys(keys.iter().map(|key| (*key).into()).collect());
+    let rows =
+        |scope: &ScopeRef, part: DeviceRowsPart| DeviceRowsQuery::new(&registry, scope, part).err();
+    let device_rows = [
+        rows(&elsewhere, keys(&["rack"])),
+        rows(&own, DeviceRowsPart::Kind("draft".into())),
+        rows(&own, keys(&["rack", "draft"])),
+    ];
+
+    let fault = |place, expected| Some(FrameFault::shape(place, expected));
+    assert_eq!(
+        types,
+        [
+            fault("args.type", "a type its scope holds"),
+            fault("args.type", "a type its scope holds"),
+        ]
+    );
+    assert_eq!(
+        readers,
+        [
+            fault("args.type", "a type whose records are born"),
+            fault("args.type", "a type its registry caps"),
+            fault("args.via", "a field of its type that names a record"),
+            fault(
+                "args.field",
+                "a field its type's records are in the order of"
+            ),
+        ]
+    );
+    assert_eq!(
+        device_rows,
+        [
+            fault("args.scope", "a scope its registry holds"),
+            fault("args.kind", "a kind of row its product declares"),
+            fault(
+                "args.keys",
+                "each a key a row of its product takes, each once"
+            ),
+        ]
+    );
 }
 
 #[test]

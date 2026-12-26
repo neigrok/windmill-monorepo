@@ -21,11 +21,18 @@ pub struct LastPlaceQuery {
 impl LastPlaceQuery {
     pub const NAME: &'static str = "lastPlace";
 
-    pub fn new(of_type: ScopeType, field: &str) -> Self {
-        Self {
-            of_type,
-            field: field.into(),
-        }
+    const NO_FIELD: FrameFault = FrameFault::shape(
+        "args.field",
+        "a field its type's records are in the order of",
+    );
+
+    // The list of a type in the order of the field named, which is held to the type where the query is made: a field the type does not declare, or one whose values are no places, orders none.
+    pub fn new(of_type: ScopeType, field: &str) -> Result<Self, FrameFault> {
+        let declared = of_type.type_decl().field(field);
+        let ordering = declared.filter(|declared| declared.orders_records());
+        let field = ordering.ok_or(Self::NO_FIELD)?.name().into();
+
+        Ok(Self { of_type, field })
     }
 
     // Its arguments: the scope, the type, and the field its records are in the order of.
@@ -35,17 +42,9 @@ impl LastPlaceQuery {
         let members = members.ok_or(FrameFault::shape("args", "a scope, a type and a field"))?;
 
         let of_type = ScopeType::decode(registry, members)?;
-        let field = members.get("field").and_then(Json::as_str);
-        let field = field.and_then(|field| of_type.type_decl().field(field));
-        let ordering = field.filter(|field| field.orders_records());
-        let field = ordering.ok_or(FrameFault::shape(
-            "args.field",
-            "a field its type's records are in the order of",
-        ))?;
+        let field = members.get("field").and_then(Json::as_str).ok_or(Self::NO_FIELD)?;
 
-        let field = field.name().to_owned();
-
-        Ok(Self::new(of_type, &field))
+        Self::new(of_type, field)
     }
 
     pub(crate) fn answer(
