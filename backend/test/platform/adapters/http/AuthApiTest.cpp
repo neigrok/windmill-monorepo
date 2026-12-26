@@ -828,7 +828,7 @@ TEST(auth_verify_code_signs_in_with_the_same_cookie_the_link_door_mints) {
   CHECK_EQ((*me->getJsonObject())["user"]["email"].asString(), std::string("sam@example.com"));
 }
 
-TEST(auth_web_and_android_sign_in_keep_their_exact_body_and_cookie_bytes) {
+TEST(auth_a_cookie_sign_in_keeps_its_exact_body_and_cookie_bytes) {
   const std::string expected = R"({"user":{"email":"sam@example.com","id":"u1","name":"sam"}})";
   for (const bool byCode : {false, true}) {
     for (const std::string& optIn : {std::string(""), std::string(R"(,"sessionTransport":"cookie")"),

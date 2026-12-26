@@ -1,5 +1,5 @@
-// The reference as a runner of the client corpus: every client vector, run from its input as a Swift or
-// Kotlin runner would, equals its expectation exactly.
+// The reference as a runner of the client corpus: every client vector, run from its input as the Swift
+// runner would, equals its expectation exactly.
 
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';

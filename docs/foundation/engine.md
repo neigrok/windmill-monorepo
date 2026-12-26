@@ -7,8 +7,8 @@ The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119. Sections, 
 
 **Status:** Each product has a service, which serves its registry (§2.4) on a `/v1/sync` of its own through the Rust
 library `packages/sync` ([sync-server.md](sync-server.md)). The clients are JS (`packages/api-contract/sync/reference/core`
-and `client`, shared with the JS reference, with browser I/O in `web/src/platform/sync`), Swift (`apps/ios/Sync`),
-Kotlin (`apps/android/sync-*`) and the client library in Rust (`packages/sync/crates/replica`,
+and `client`, shared with the JS reference, with browser I/O in `web/src/platform/sync`), Swift (`apps/ios/Sync`)
+and the client library in Rust (`packages/sync/crates/replica`,
 [sync-client.md](sync-client.md)), which holds §7's decisions once for every host that runs it: such a host is a client
 through it. The engine is the only writer of gym's, journal's and roadmap's records: the devices
 write through replicas, every surface's Coach among them, and MCP and the products' other doors admit as the server
@@ -55,8 +55,8 @@ server has one clock. Actors are:
 lowercase hex characters. One device database holds any number of replicas, one of them *active*
 (§7.12). Two more ids an engine mints have a form: a fork guard (§7.11) is `fg_` plus 32 lowercase
 hex characters, and a gesture id (§7.1 step 7) is `g_` plus 24 random `[0-9a-z]`. A gesture id a
-product gives (`opts.gestureId`) is any text, and nothing reads a form: the browser's engine and
-Android's present one mint other forms until they run on the Rust client.
+product gives (`opts.gestureId`) is any text, and nothing reads a form: the browser's engine
+mints others until it runs on the Rust client.
 
 | State | Meaning |
 |---|---|
@@ -673,9 +673,7 @@ writer, and the person waits for the commit, so the engine's other transactions 
 latency intent, not a conformance item (§11):
 - Each of them SHOULD hold the writer at most `WRITER_SLICE_MS` as the M11 benches measure it, on an
   M3 Pro Mac and the iOS 26.3 simulator (the oldest supported iPhone is estimated 3–4× slower), and
-  a commit waiting for the writer SHOULD take it before the engine's next transaction. On Android the
-  runtime holds the engine lock, which every write takes, for the whole of a pull response, so a commit
-  there waits for all of the response's chunks.
+  a commit waiting for the writer SHOULD take it before the engine's next transaction.
 - Three steps may take several transactions for this: a pull page applies in chunks, the entries its
   cursor covers settle in slices (§7.5 step 2), and a push answer's results apply in batches (§7.4).
   A batch's hold follows what its results name, never what the outbox or the journal holds besides:
@@ -1962,8 +1960,7 @@ One local transaction:
    or a command: guards are dropped when the gesture has neither, and a gesture with nothing to send
    enqueues nothing (held or not), so no retire can match it. A string of the intents (their scope,
    deltas, guards, command and gesture id), a key or a value at any depth, that holds U+0000 throws,
-   as §6.1 step 2 refuses it. On Android a value nested so deep that its stored entry or notice would
-   pass the parser's 128 levels throws too, malformed `too-deep`: opening the store parses them all.
+   as §6.1 step 2 refuses it.
 8. **Caps and size.**
    - A gesture whose deltas, applied to `stored`, raise a capped type's visible count above its cap
      by the growth rule (§6.1 step 12) returns `Refused(cap)` with detail `{type, cap}`, as §6.1
@@ -1978,10 +1975,7 @@ One local transaction:
      committed so always fits a request alone; §7.4 refuses one that grew past it.
 9. **Enqueue.** Each entry takes lineage A in a `bound(A)` replica, and `anon` in the `anon` replica
    (D-27).
-   - `hold` → `held` with `releaseAt = deviceNow + HOLD_MS`. On Android the gesture carries its own hold
-     length, `Gesture.holdMs` (`HOLD_MS` unless set), and `releaseAt = deviceNow + holdMs`; a negative
-     length throws malformed `hold-length`. The Android store never asks for less than nine seconds
-     (`Withheld.windowMs`); its weigh-in Undo lasts the system's accessibility timeout.
+   - `hold` → `held` with `releaseAt = deviceNow + HOLD_MS`.
    - Otherwise `ready`.
 10. **Device rows.** Write `opts.local` rows into `device/<product>`. A commit with only local rows
     is legal. A key that matches no device row of the product's registry (`keyPattern`) throws.
@@ -2034,13 +2028,12 @@ an earlier admitted intent.
 
 A write takes the `activeBinding()` (§7.12) its caller planned it under, outside the transaction and
 across awaits, as a product's multi-step write does: the browser engine's `commitAct(prepare, segment,
-{binding})`, and the native `Replica` port's: Swift's `commit(_:planned:_:)` and `commitAct(planned:_:segment:)`,
-Kotlin's `commit(scope, planned, body)` and `commitAct(prepare, segment, planned)`. Without one, the
+{binding})`, and the Swift `Replica` port's `commit(_:planned:_:)` and `commitAct(planned:_:segment:)`. Without one, the
 browser engine takes the binding standing when the call is made, for `commitAct` and every `commit`, so a
 write the page's back/forward cache held while another tab moved the seat is guarded too; a native write
 without one is not guarded, since it plans and commits under the one lock. Holding the writer, before any
-callback runs, a binding that no longer stands throws `ReplicaChanged`, exported beside the engine (on
-native, beside the port: Swift's SyncAPI, Kotlin's sync-api), and
+callback runs, a binding that no longer stands throws `ReplicaChanged`, exported beside the engine (in
+Swift beside the port, in SyncAPI), and
 the write lands nothing: a sign-in or a sign-out in between, in this tab or another, the sign-in that binds
 the anon replica in place included. The caller handles it, and the engine reports it as no failure and
 tells its commit's step `not-writable`.
@@ -2357,21 +2350,17 @@ answer, for a `503` and for an authenticated `200` that carries `retry`, and onl
 served as another principal applies nothing (§9.1) and so writes none. No instance numbers an entry of the replica
 before that instant, an engine start included. Nothing clears it: an instant that has passed holds nothing.
 
-**What holds work back.** The Swift and Kotlin engines publish it as `SyncStatus`: `online`,
+**What holds work back.** The Swift engine publishes it as `SyncStatus`: `online`,
 `authPaused`, `upgradeRequired`, `registryStop` (§2.4 One registry a product) and `failedPushes`, the
 records of the unsent entries of each scope whose last push failed with anything but a `400`, `409`
 or `413`, until a push of that scope is
 answered `200` or one of those three (a `400` or `413` changes the next push, a `409` re-identifies or
 pauses). An opted command's records are listed under every scope it predicts, as its origin's push
 ended. A malformed recovery `409` (below) is a failure. A product shows an unconfirmed record as
-unsent while any of the five holds it back; Kotlin's `SyncStatus.Snapshot.holdsBack(scope, key)`
-applies that rule, and holds nothing back signed out. `unansweredPushes` names the scopes of
+unsent while any of the five holds it back; signed out, nothing is held back. `unansweredPushes` names the scopes of
 `failedPushes` whose last push got no answer the engine could read — no network, a refused connection,
-the request deadline, or a `200` whose body is not a push response (Kotlin also counts a reply over
-its size cap, and a `200` whose continuation metadata or scoped size the replica cannot accept) — so a product can tell a server
+the request deadline, or a `200` whose body is not a push response — so a product can tell a server
 it never reached from one that answered with a failure.
-Kotlin's `unavailablePushes` names the scopes of `failedPushes` whose last push the server answered
-with a `5xx`, so a product can tell the log's outage from a refusal.
 
 The principal check precedes epoch handling. A `409` used for recovery MUST carry a nonempty string
 `epoch`, a nonnegative safe-integer `serverTime`, and one of the three conflict codes above;
@@ -2474,8 +2463,8 @@ client can read it, sets `authPaused` too; a browser, which cannot, learns it fr
 push. A frame served as another principal (§9.1) sets `authPaused`, applies nothing, and the client
 closes the socket. A re-authentication that clears `authPaused` opens the socket again at once, with
 `k := 0`. The server's `426 upgrade-required` from any request stops sync until the app is upgraded
-(§9.6), on every tab (§7.8). The Swift and Kotlin engines read that cause from the body
-(`HTTPFailure.requiresUpgrade`, `SyncResponse.requiresUpgrade`): a bare `426`, a proxy's or a captive
+(§9.6), on every tab (§7.8). The Swift engine reads that cause from the body
+(`HTTPFailure.requiresUpgrade`): a bare `426`, a proxy's or a captive
 portal's, is a failure like any other, and a `426` at the socket's upgrade proves nothing on its own: it
 opens again after the backoff while the pull the failed open runs hears the server's verdict. The web
 engine stops on any `426`.
@@ -2698,8 +2687,8 @@ notice is written, dismissed or folded into (§7.7): every notice whose scope is
 scope, and for the product whose type governs trees, its tree and overlay scopes), whole, as copy and discard read
 them, but a dismissed one. It reads no scope's rows, so a notice outlives its scope: a tree known gone (§7.5), whose
 rows the device has forgotten and which nothing the device holds still names, keeps its `scope-dead` notice
-readable. The JS reference reads it as `noticesOfProduct`, the browser engine as `observeNotices`, Swift as
-`NoticesView` and Kotlin as `notices(product)`. A browser scope observation also carries the notices whose content
+readable. The JS reference reads it as `noticesOfProduct`, the browser engine as `observeNotices` and Swift as
+`NoticesView`. A browser scope observation also carries the notices whose content
 draws in its scope, projected to it (§7.7), dismissed ones marked. Stored notices come from older builds and other
 devices. A notice decodes when each part is of its §9.1 wire type (scope refs, record ids, stamps, registers, lives,
 text writes, a command's `name` and `args`, an integer `at`) and its scope is a scope of a product the registry
@@ -2988,19 +2977,19 @@ A native build can run over a store a newer build wrote, as a build rolled back 
 - A shape such a record carries that the engine API or the wire also carries (a target, a record address, an Undo
   recipe, a slot or its version, a delta, a receipt) is read as the wire reads it.
 - Wire records stay strict: a scoped receipt (§7.4) carrying a key its version does not name is refused.
-- `JournalTests` holds the rule on Swift and on Kotlin: a journaled act and a cancellation receipt carrying an unknown
+- `JournalTests` holds the rule on Swift: a journaled act and a cancellation receipt carrying an unknown
   key decode as they do without it, one of another version is refused, and a scoped receipt carrying an unknown key is
   refused. The golden corpus holds no vector for it.
 - The schema too: an older build opens a store a newer build migrated, since GRDB passes over a migration it does not
   know, and reads and writes the tables it knows. So a newer Swift schema keeps every table an older released one
   reads, and takes in at each open what an older build wrote there. The iPhone's stores, one for each product, are at
-  their first version, which no older build reads. Kotlin's store keeps an act as one record, and changes no schema here.
+  their first version, which no older build reads.
 
 ### §7.9 Subscriptions
 
 A bound replica subscribes the product scopes of the products its surface carries (the registry's
 `surfaces`), and no scope of another product. A build may carry fewer products than its surface lists:
-it names the products it carries (Kotlin `products`), and subscribes only
+it names the products it carries, and subscribes only
 those. It also subscribes the tree and overlay scopes its
 product binding lists (A.1): the set holds a tree and its overlay per governing record alive in
 `drawn` or in `stored`, so a held create's tree is in it, and so is a tree inside its governing
@@ -3132,8 +3121,7 @@ own order (**One sign-in over several stores**, below).
   device work, a **signed-out decision** is due: an explicit add or discard of that work, of every type, with no
   default and no "later". The engine exposes `anonCount(product)` per decision: the count, by type,
   of the distinct records `(scope, type, id)` its entries create or change. Pending device work is
-  counted separately, one item per product-identified row. Kotlin's `anonDrawn(product)` is the same count of the
-  records still drawn, for a question that names only what the person would see. A decision covers exactly the work it
+  counted separately, one item per product-identified row. A decision covers exactly the work it
   counted: the engine pins entry local ids and each pending device row's key and full value bytes.
   When the entries or device work differ at the answer (a commit, edit, undo or result in between), the decision is due again with the new
   count. How the decisions are presented is product canon. Until every due decision is made the
@@ -3141,8 +3129,7 @@ own order (**One sign-in over several stores**, below).
   `anon` replica stays active, no replica changes and nothing is sent. Leaving an incomplete
   sign-in changes nothing more; it resumes, with a new hello and every decision still due, at the
   next engine start. Cancelling it as A (the JS reference's `cancelSignIn(device, A)`; Swift
-  `SyncReplicas.cancelSignIn(account: A)`, store transaction `signInCancel`; Kotlin `Engine.cancelSignIn(A)`, and `SyncRuntime.abandonSignIn`, which runs the same
-  `dropPendingSignIn(A)` in its own transaction for the attempt whose credential is still A's) clears `pendingSignIn` when it names A, leaves another account's as it was, and deletes A's
+  `SyncReplicas.cancelSignIn(account: A)`, store transaction `signInCancel`) clears `pendingSignIn` when it names A, leaves another account's as it was, and deletes A's
   credential: the `anon` replica stays active and nothing resumes. Once a sign-in completed, there is
   none to cancel, and a cancel refuses.
 - **One sign-in over several stores** (§2.4 One registry a product), as the browser makes it: one question for the signed-out work
@@ -3361,19 +3348,13 @@ replica for the life of its store: a deleted replica's is never given to another
 instance of the store at any time, are one replica under one account, and a binding holds across tabs and across a
 start. The browser's is a string, null before the engine's first publication. An engine alone on its store MAY
 answer a value good only to the instance that answered it, which it names: the Swift engine's counts each change of
-the store's active replica row or its account in that instance, and the Kotlin engine's names an in-memory seat key
-for each replica, which the instance moves with a re-identified id, and the account. A commit made or an act planned under it lands
+the store's active replica row or its account in that instance. A commit made or an act planned under it lands
 only while it stands (§7.1 Ordered local acts). In the browser, a pull's answer and its pages land only under the binding the pull was sent
 under, and the answer only under the replica id it was sent under as well; a frame lands only under the
 binding its live socket opened under, and a change of binding, another tab's included, closes that
 socket and ends every doubt (§7.9), so the socket opens again under the new one. An answer or frame
 these rules turn away applies nothing and pauses nothing, and the puller does not back off for it: it
 pulls the answer's scopes again for the replica now active.
-
-The Kotlin engine adds two reads of this state. `activeReplicaRebinds()` announces each completed sign-in
-that rebinds the active `anon` replica, whose id stands and whose seat does not (gym Coach D-10), with the
-event's delivery. `activeReplica()` answers from what the last durable transaction published, so no
-transaction holds its caller up.
 
 A sign-in, a sign-out or a re-identify of the active replica runs the puller (§7.5) and ends every
 doubt (§7.9), whether or not its id changed.
@@ -3486,8 +3467,8 @@ version of HTTP each of them speaks.
 cookie in: host-only, and each `Domain` it has configured, the current one and every earlier one. A
 response that sets the session cookie writes the live cookie in the current scope first, then
 expires it in every other scope on that list; a response that clears it expires it in every scope on
-the list. The live cookie comes first because a client that takes the first `wm_session` of a
-response, as the Android app does, then gets the live one. A stray variant left by a change of
+the list. The live cookie comes first so that a client that takes the first `wm_session` of a
+response gets the live one; no client of ours reads it so today. A stray variant left by a change of
 `Domain`, which a browser would send beside the live one, never outlives the next sign-in or
 sign-out. A deployment whose configured `Domain` differs from the host that answers sign-in and
 sign-out never writes the same cookie twice in one response. One whose `Domain` equals that host
@@ -3495,7 +3476,7 @@ sign-out never writes the same cookie twice in one response. One whose `Domain` 
 that takes a host-only cookie and a `Domain=<host>` one as the same cookie (RFC 6265 §5.3) would
 lose the live cookie to the expiry that follows it. So every client of such a deployment MUST keep
 the two apart, as Chrome does for a host under a registrable domain, read the first `wm_session` of
-a response, as the Android app does, or keep no cookie, as the iOS engine's transport does, which
+a response, or keep no cookie, as the iOS engine's transport does, which
 sends its token as `Authorization: Bearer`. At `localhost` Chrome files `Domain=localhost` as
 host-only, so the expiry that follows the live cookie removes it: a deployment served at a host with
 no registrable domain (`localhost`, an IP address, any single-label name) configures no `Domain`. The
@@ -3650,8 +3631,8 @@ client that does not know the field ignores it.
 A hello response is bounded by `HELLO_RESPONSE_MAX_BYTES` (§9.7) of actual UTF-8 bytes, and one over it is a
 transport failure.
 
-A hello writes nothing, so Kotlin's transport lets OkHttp send it again on a fresh connection, and a
-socket the server closed while idle never reads as offline; it sends a push or a pull once, for §7.4
+A hello writes nothing, so a transport MAY send it again on a fresh connection, and then a
+socket the server closed while idle never reads as offline; a push or a pull is sent once, for §7.4
 and §7.5 to retry.
 
 ### §9.3 Push: `POST /v1/sync/push`
@@ -3741,16 +3722,16 @@ Frames are at most `LIVE_FRAME_BYTES`.
 
 A client records every failed request as a metric. A status the server answers on purpose — `400`,
 `401`, `403`, `404`, `409`, `410`, `422`, `426`, `429` — is never a crash-reporter issue: Swift's
-`ExpectedStatuses.all` serves the engine, the app's sign-in and its REST clients, and Kotlin's
-transport counts the same set as refusals. Both engines also expect a push's `413`, which §7.4 halves
-or refuses `too-large` (`ExpectedStatuses.push` in each). Every route backs off from a `503`, but only
+`ExpectedStatuses.all` serves the engine, the app's sign-in and its REST clients. The Swift engine also
+expects a push's `413`, which §7.4 halves
+or refuses `too-large` (`ExpectedStatuses.push`). Every route backs off from a `503`, but only
 the server's own is answered on purpose: its `unavailable` in the sync envelope (`error`, `serverTime`
-and `epoch`), which the Swift and Kotlin engines read from the body as they read a `426`
-(`HTTPFailure.isUnavailable`, `SyncResponse.unavailable`). It is never an issue: the server reports
+and `epoch`), which the Swift engine reads from the body as it reads a `426`
+(`HTTPFailure.isUnavailable`). It is never an issue: the server reports
 its own saturation, once a window ([sync-server.md](sync-server.md) §10). A bare or foreign `503` —
 an edge with no upstream, a maintenance page — is an outage the server may never see, and files its
 issue once per outage like any other failure. A `503` at the live socket's upgrade, whose body
-neither engine reads, is a refusal (`ExpectedStatuses.liveUpgrade`): the pull the failed open runs
+the Swift engine does not read, is a refusal (`ExpectedStatuses.liveUpgrade`): the pull the failed open runs
 hears the server. The web engine files no issue for an answered status whose body it can parse, a
 bare `503` included; an HTML `503`, whose body is not JSON, fails as an unreadable answer and files
 its `sync-transport` issue, and every ended or refused live socket files a `sync-live` issue, its
@@ -3864,7 +3845,7 @@ serialized (§6.1 step 3), each observing the stored registers it writes.
 ## §11 Conformance
 
 An implementation **implements the engine** iff it passes, in CI, every item below for its role:
-server (Rust), or client (JS, Swift, Kotlin, and the client library in Rust). A host that runs the client library
+server (Rust), or client (JS, Swift, and the client library in Rust). A host that runs the client library
 passes the client's items through it.
 
 ### §11.1 Golden corpus: `packages/api-contract/sync/corpus/`
@@ -3882,7 +3863,7 @@ service and its clients pass it for their role.
 
 Runners assert exact equality, comparing values by `jcs`. A runner claims every file of its role and names each one it
 does not run, with the reason, as pending: a file it neither runs nor names fails it, and a pending file is not
-passed. The Swift and Kotlin engines hold seven pending, which run what an engine alone on its
+passed. The Swift engine holds seven pending, which run what an engine alone on its
 store keeps in memory or what a host's variant alone stores (§2.5), a product's hooks as an answer table (§7.4), the
 binding read from the store (§7.12) and rows that do not decode (§2.5): `lineage/{signout-session,session,binding}`,
 `refusal/{server-wait,upgrade,undecodable}` and `write/push-answers`. The web's runner passes them through the JS
@@ -4172,7 +4153,7 @@ date. Public write maps do not claim the binding's metadata fields. The scalar n
 routine id, including when that routine is spent.
 
 `packages/api-contract/gym/domain/training-reads.json` includes the 36 captured read cases; the
-web, Swift and Kotlin domain suites claim them alongside training-rule regressions.
+web and Swift domain suites claim them alongside training-rule regressions.
 
 **Coach conversations** (gym Coach §9.1) are the engine records `thread` and `message` above, bound
 by the gym binding (§2.4). The `threadId` of a proposal or a workout proposal is a `ref` and no parent, so a proposal

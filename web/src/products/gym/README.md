@@ -347,4 +347,4 @@ asked meanwhile kept under the busy notice; a change out of date once the phone 
 the phone deletes it (WD7.3); an Apply the log refuses as `invalid` or `plan-logged`, its sentence standing in two tabs and
 told once; and a phone's workout proposal in History, applied in two tabs at once and told once. `WM_COACH_SHOTS` names a
 folder for Coach's states at 1440 and 390, and the rail's foot at 1440 × 1000 and 1440 × 900. Shared training
-reads run on web, Swift and Kotlin.
+reads run on web and Swift.

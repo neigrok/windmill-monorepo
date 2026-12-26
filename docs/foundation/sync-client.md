@@ -14,8 +14,8 @@ that move.
 crosses between it and a host, who holds the state, what a host keeps, how it is proven, and the day the web
 moves onto it.
 
-The web is the first host. Android is the second, and its host is written in Rust: `android.md`, on the
-branch `android/plan`, designs it, and Appendix R answers what it asked of this document. A phone's host is
+The web is the first host. Android is the second, and its host is written in Rust: [android.md](android.md)
+designs it, and Appendix R answers what it asked of this document. A phone's host is
 described here only as far as the boundary must hold for it (§5.4, §6).
 
 **Not here:** What a replica does lives in [engine.md](engine.md): the local store (§2.5), what clients
@@ -26,9 +26,9 @@ products' own rules (the domain kits) stay where they are. The server half is
 
 ## §1 Why once
 
-Three engines implement engine.md §7 today: the JS reference (`packages/api-contract/sync/reference`,
-7,264 lines, which the web also runs as its production engine), Swift (`apps/ios/Sync`, 15,043 lines of
-core and replica) and Kotlin (`apps/android/sync-*`). A change to the law is written three times on the
+Two engines implement engine.md §7 today: the JS reference (`packages/api-contract/sync/reference`,
+7,264 lines, which the web also runs as its production engine) and Swift (`apps/ios/Sync`, 15,043 lines of
+core and replica). A change to the law is written twice on the
 clients and once on the server, and on the web the oracle and the subject are one program.
 
 The owner ordered on 2026-12-24 that the client's decisions be written once in Rust, the web first, and
@@ -1547,7 +1547,7 @@ rests from the step that builds it. Step 5b serves the web as well, which takes 
   structure. A transaction that aborts leaves memory ahead of the store, and a trap takes the state with it.
   The web's engine today is half of this shape.
 - **X-3 The JS reference kept as the web's engine.** It works today. But then the client's decisions are
-  written in JS, Swift, Kotlin and, for the phones, Rust, and the web keeps the one engine that no
+  written in JS, Swift and, for Android, Rust, and the web keeps the one engine that no
   independent implementation can check.
 - **X-4 Rust for the shared rules alone** (stamps, joins, digests, the registry, with each platform's
   decisions left as they are). It draws the boundary around small functions called once a record: in the
@@ -1640,7 +1640,7 @@ that brings its vectors. L-9 and L-10 are owed: engine.md does not say them yet,
   reference, the vectors and every client in one change.
 - **L-10 Holders of an open scope are counted by the replica** (§3.7), where engine.md §7.9 gives a native client
   one entry for each scope. A client that subscribes a scope once sees no difference. §7.9 is amended with the
-  step that moves Android onto the replica.
+  step that puts Android on the replica.
 
 ### What only the owner can answer
 

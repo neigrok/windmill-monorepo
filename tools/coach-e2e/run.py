@@ -397,7 +397,7 @@ def main():
     parser.add_argument("--command-file", type=Path, required=True)
     parser.add_argument("--client-cwd", type=Path, required=True)
     parser.add_argument("--scratch", type=Path, required=True)
-    parser.add_argument("--surface", choices=("web", "ios", "android"), required=True)
+    parser.add_argument("--surface", choices=("web", "ios"), required=True)
     parser.add_argument("--scenario", action="append", choices=SCENARIOS)
     args = parser.parse_args()
     fixture = Fixture(args)

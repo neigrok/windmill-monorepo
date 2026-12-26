@@ -74,13 +74,10 @@ refusal codes is a defect.
 1. **Every action has an accessible alternative.** A swipe action is in the Actions rotor on iOS; an
    Android swipe row declares a custom accessibility action unless a real control offers the same
    act; a long-press menu has equivalent accessible actions.
-2. **A destructive gesture follows its surface and resource.** Phone weigh-in deletion is held
-   for nine seconds with Undo (on Android, the system's accessibility timeout and never less than
-   nine seconds, 05.17); the other phone rows commit immediately where their approved flow
-   specifies it. Workout discard and conversation deletion ask once. On iOS the affordance is the
-   native trash circle; a full swipe never deletes. On Android it is the Material swipe-to-dismiss
-   row: an error-red ground with a trash icon, dismissed on release past the threshold. Dismissing
-   a held weight row starts its Undo window; it does not mean the delete has been sent. On the web
+2. **A destructive gesture follows its surface and resource.** On iOS no delete is held: a row's
+   delete commits at once, and workout discard and conversation deletion ask once. The affordance
+   there is the native trash circle; a full swipe never deletes. Android's
+   swipes are ruled in [the table of its screens](../android/screens.md). On the web
    a delete is held for nine seconds with Undo before it is sent. Turning a proposal down is never
    a swipe.
 3. **One gesture has one owner.** System Back owns the leading edge and a sheet owns its dismissal;

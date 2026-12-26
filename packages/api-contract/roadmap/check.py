@@ -18,7 +18,7 @@ RESULT_BYTES = 16 * 1024
 # What the kit's schema checks read (domain-kit.md §9.4) and strict mode accepts (gym-coach-on-ai-service.md §3).
 KEYWORDS = {'type', 'description', 'properties', 'required', 'additionalProperties', 'items', 'enum', 'const', 'minItems', 'pattern'}
 TYPES = {'object', 'array', 'string', 'integer', 'number', 'boolean', 'null'}
-# A pattern keeps to explicit classes, which Swift, Kotlin, JavaScript and strict mode all read alike.
+# A pattern keeps to explicit classes, which Swift, JavaScript and strict mode all read alike.
 QUANTIFIER = re.compile(r'(?<!\\)\{(\d+)(,(\d*))?\}')
 QUANTIFIER_RANGE = 64
 REF = re.compile(r'^new:[a-z0-9][a-z0-9-]{0,31}$')

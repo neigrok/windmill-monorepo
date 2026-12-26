@@ -13,6 +13,6 @@
 - The answer's context menu adds Copy link (the URL alone) when the answer holds exactly one link. Copy answer writes each link as "text (url)".
 - VoiceOver: the link is a link in the rotor; the bubble's actions are Copy answer and, for one link, Copy link.
 
-**Done when:** 08.66–08.67 match in Dark and Daylight; opening and copying a link emit bounded events (Android sends `coach/open_link` and `coach/copy_link`) with no URL or host.
+**Done when:** 08.66–08.67 match in Dark and Daylight; opening and copying a link emit bounded events (`coach/open_link` and `coach/copy_link`) with no URL or host.
 
 **Depends on:** nothing. Tree: `ios-rw-05-coach-links`, under `ios-review-wave-parity`.

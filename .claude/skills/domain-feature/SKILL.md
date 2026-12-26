@@ -1,6 +1,6 @@
 ---
 name: domain-feature
-description: Build or change a gym or journal feature's domain logic on the Windmill domain kit, in Swift (apps/ios/Domain, GymDomain or JournalDomain), Kotlin (apps/android/gym/domain) or JavaScript (web/src/platform/domain-kit and the product domain directories) — entities, value specs, rules and the product refusal, reads, actions, drafts and their one save, keyed records saved whole, moves, held deletes and Undo, Coach executors, their harness tests and the shared vectors every implementation reproduces. Pure logic, no UI. Use when asked to add or change a gym or journal feature's entities, rules, actions, drafts or saves on iOS, Android or web, or to make another implementation claim a shared vector.
+description: Build or change a gym or journal feature's domain logic on the Windmill domain kit, in Swift (apps/ios/Domain, GymDomain or JournalDomain) or JavaScript (web/src/platform/domain-kit and the product domain directories) — entities, value specs, rules and the product refusal, reads, actions, drafts and their one save, keyed records saved whole, moves, held deletes and Undo, Coach executors, their harness tests and the shared vectors every implementation reproduces. Pure logic, no UI. Use when asked to add or change a gym or journal feature's entities, rules, actions, drafts or saves on iOS or web, or to make another implementation claim a shared vector.
 ---
 
 # A feature domain on the domain kit
@@ -11,21 +11,21 @@ carries the common path end to end; the kit's spec, `docs/foundation/domain-kit.
 `docs/foundation/engine.md` (engine §n), are normative for the rest. The reference shapes are gym **Notes** (minted,
 ordered, capped, guarded) and gym **Bodyweight** (keyed by day, one fact saved whole):
 
-| | Swift | Kotlin | Web |
-|---|---|---|---|
-| kit | `apps/ios/Domain/Sources/DomainKit/` | `apps/android/domain-kit/` | `web/src/platform/domain-kit/` |
-| domain | `apps/ios/Domain/Sources/GymDomain/{Notes,Bodyweight,GymRules}.swift` | `apps/android/gym/domain/src/main/kotlin/works/windmill/gym/domain/sync/{Notes,Bodyweight,GymRules}.kt` | `web/src/products/<p>/domain/` |
-| tests | `apps/ios/Domain/Tests/GymDomainTests/` | `apps/android/gym/domain/src/test/kotlin/works/windmill/gym/domain/sync/` | `web/test/products/<p>/domain/` |
-| vectors | `packages/api-contract/gym/` — shared, written once, claimed by every runner | | |
+| | Swift | Web |
+|---|---|---|
+| kit | `apps/ios/Domain/Sources/DomainKit/` | `web/src/platform/domain-kit/` |
+| domain | `apps/ios/Domain/Sources/GymDomain/{Notes,Bodyweight,GymRules}.swift` | `web/src/products/<p>/domain/` |
+| tests | `apps/ios/Domain/Tests/GymDomainTests/` | `web/test/products/<p>/domain/` |
+| vectors | `packages/api-contract/gym/` — shared, written once, claimed by every runner | |
 
-Gym is carried by Swift, Kotlin and web; journal by Swift (`JournalDomain`) and web. Each carries its product's
+Gym and journal are both carried by Swift (`GymDomain`, `JournalDomain`) and the web. Each carries its product's
 domain on the kit and claims the shared vectors applicable to its surface; see [Web](#web-web).
-The shared path below is written in Swift, the spec's own language,
-with the Kotlin name beside it where the two differ and the web's spellings in its own section; each platform's section
-then gives its paths, commands and the layering rules it enforces.
+The shared path below is written in Swift, the spec's own language, with the web's spellings in its own section; each
+platform's section then gives its paths, commands and the layering rules it enforces. The new Android app's kit is written in
+Rust, the crate `kit` of `packages/device` (`docs/foundation/android.md` §3).
 
-**Not** for screens, view models or copy (the `Windmill<P>` UI modules, `:gym`, anything under `web/src/products/<p>/`
-outside `domain/`), the engine or a registry (`apps/ios/Sync`, `apps/android/sync-*`, `web/src/platform/sync`,
+**Not** for screens, view models or copy (the `Windmill<P>` UI modules, anything under `web/src/products/<p>/`
+outside `domain/`), the engine or a registry (`apps/ios/Sync`, `web/src/platform/sync`,
 `packages/api-contract/sync`), or roadmap, whose domain on the web and in Swift (`RoadmapDomain`) follows its own
 corpus, `packages/api-contract/roadmap/domain/README.md`.
 
@@ -42,8 +42,8 @@ logging. Each platform's layering tests fail the build on a breach; what each on
 
 Read the type in `packages/api-contract/<product>/sync/<product>.registry.json`, its binding in engine Appendix A.2 (gym) or A.3
 (journal), the product's principles in `docs/design/brand-foundations.md`, and the feature's boards in its product's
-Figma file. The generated schema module (`SyncSchema`,
-`:sync-schema`) names everything: `Gym.scope`, `Gym.Types.weighin`, product refusal codes `Gym.Codes.badInstant`,
+Figma file. The generated schema module `SyncSchema`
+names everything: `Gym.scope`, `Gym.Types.weighin`, product refusal codes `Gym.Codes.badInstant`,
 defaults `Gym.Defaults.Prefs.units`.
 
 | The registry, binding or canon says | The entity declares |
@@ -59,20 +59,20 @@ defaults `Gym.Defaults.Prefs.units`.
 | the `writer: client` fields, with bounds, enum, `quantum` | `fields`, and a spec no looser than the registry |
 
 A type or field the registry lacks is an engine change first (registry, engine Appendix A, `swift run SyncSchemaGen`
-in `apps/ios/Sync`, `python3 tools/schema_gen.py` in `apps/android`), never a domain workaround.
+in `apps/ios/Sync`), never a domain workaround.
 
 ### 2. The entity, its checks and specs (§3, §4)
 
 `Entity` declares type, id and decoding. Fixed Swift product entities also conform to `ProductEntity`;
-Kotlin and JavaScript declarations use a fixed scope or `null` for an explicitly bound tree/overlay.
+JavaScript declarations use a fixed scope or `null` for an explicitly bound tree/overlay.
 The reader, action and plan each use one actual scope, checked against the registry and any fixed
 declaration. See the kit spec §3 for the scope contract.
 
-A value type. Its decoder (Swift `init(_ r: Fields) throws(DecodeError)`; Kotlin `decode(f: Fields)` on the companion)
+A value type. Its decoder (`init(_ r: Fields) throws(DecodeError)`)
 is lenient — a default or an optional for what may be absent, `r.text(f)` for a `text` field, any id the registry admits
 — and decodes what `fields` builds. `fields` lists every client field it writes, a nil as `.null`, never the order
-field or a serial. `checks` run in the order violations are reported: a `Check("f")` normalises its own field only
-(Kotlin returns the `copy`); a `.key` check is a rule on the natural key, reading only the id and the moment, on every
+field or a serial. `checks` run in the order violations are reported: a `Check("f")` normalises its own field only;
+a `.key` check is a rule on the natural key, reading only the id and the moment, on every
 write. Specs are data named by their registry path. The keyed whole shape, in Swift:
 
 ```swift
@@ -115,11 +115,6 @@ public enum WeighInRules {
 }
 ```
 
-In Kotlin the same entity is a `data class WeighIn(override val id: Id<WeighIn>, …) : Writable<WeighIn>` whose
-`companion object : DraftableType<WeighIn>, RemovableType<WeighIn>, TimestampedType<WeighIn>` holds `type`, `scope`,
-the flags, `decode` and `checks`; its ids are `Id(RecordID(day.text), WeighIn)`, and `object WeighInRules` holds the
-specs and `Rule.local(kg)`, `Rule.local(dayRule, WeighIn.type, listOf(RefusalCode(Gym.Codes.badInstant)))`.
-
 `Valid` gives a `Timestamped` field the moment's now, so any write of it, the sheet's or an action's, records the
 commit's now. Swift's `apply` has plain and optional overloads, so a result assigned to an optional needs `as Double`.
 No `trim` on a field saved while the person may still type. A nested value is a `ValueObject` whose `validated(at:)`
@@ -130,8 +125,7 @@ past its UTC tomorrow).
 ### 3. The product refusal and the rule book (§6.3, §12)
 
 One refusal type per product (gym's `GymRefusal` in `GymRules`; journal declares its own once, on its pattern). Its
-mapping from `Refused` is one total `switch` over the code, subject and cap (Kotlin: a `sealed interface` whose
-`companion object : Refusals<GymRefusal>` gives `of(violation)`, `of(refused)` and `isGeneric`), an unexpected code
+mapping from `Refused` is one total `switch` over the code, subject and cap, an unexpected code
 mapping to the one case whose `isGeneric` is true. Every case keeps the path: `.predicted` means nothing was written,
 `.notice` that a write committed on this phone was refused by the server (`DomainNotice.values(of:)` holds its words).
 A feature's code is one line: `case (Gym.Codes.badInstant, let s?, _) where s.type == WeighIn.type: self = .future(s, r.path)`.
@@ -142,16 +136,16 @@ its specs, its code rules, and a SERVER-DECIDED rule for every other code the se
 `.serverDecided("routine.movement", codes: [Gym.Codes.unknownExercise], subject: Gym.Types.routine)`.
 
 **What a feature adds to the product's shared files**, and nothing else: a case per new code and its mapping line in
-`GymRefusal`; that case's JSON form in the refusal form the tests hold (Swift `GymRefusal.form` in
-`GymRulesTests.swift`, Kotlin `refusalForm` in `CorpusTests.kt`) and in the refusal forms of
+`GymRefusal`; that case's JSON form in the refusal form the tests hold (`GymRefusal.form` in
+`GymRulesTests.swift`) and in the refusal forms of
 `packages/api-contract/gym/domain/README.md`; its entities to `GymRules.book`'s entities and its rules to its rules,
 then `rules.json` (`RuleBookParity` prints the book's JSON on a mismatch); its spec and entity cases in `values.json`.
 Its actions, reads and their vectors live in its own files (step 9).
 
 ### 4. Reads (§7)
 
-A `Reader` exists only inside `load` and `runner.read(scope) { … }`; `repository(E.self)` (Kotlin
-`repository(WeighIn)`) gives `find(_:in:)`, `all(in:)`, `children(of:via:in:)` and `capacity()`. The view is always
+A `Reader` exists only inside `load` and `runner.read(scope) { … }`; `repository(E.self)`
+gives `find(_:in:)`, `all(in:)`, `children(of:via:in:)` and `capacity()`. The view is always
 named: **`.stored` decides** (caps, positions, anchors, stale checks) and **`.drawn` draws** (what the person sees
 and acts on); they differ only in records a held delete names. A derived read is a pure value over decoded entities
 (and a moment, when it depends on time) shared by the UI, actions and Coach; one asserting absence ("no weigh-ins yet")
@@ -160,12 +154,9 @@ takes `firstPullComplete`. `Bodyweight.init(_ read: Reader)` reads both views, t
 
 ### 5. Actions (§8, §9)
 
-Name the standard deciders: Swift type aliases `SaveWeighIn = SaveDraft<WeighIn, GymRefusal>`, `DeleteWeighIn` over
-`Remove`, `MoveNote` over `Move`; Kotlin functions `deleteWeighIn(id) = Remove(WeighIn, id, GymRefusal)` and
-`moveNote(id, below) = Move(Note, id, below, GymRefusal)`. A keyed save opens the day with `runner.open` and saves its
-draft (step 6); Kotlin's `SaveDraft(value, …)` is create-only and refuses a key that already has a record. A custom
-action is a value conforming to `Action` (Kotlin `Action<Loaded, Result, GymRefusal>` with `override val scope`
-and `override val refusals = GymRefusal`), its stored properties its input:
+Name the standard deciders with type aliases: `SaveWeighIn = SaveDraft<WeighIn, GymRefusal>`, `DeleteWeighIn` over
+`Remove`, `MoveNote` over `Move`. A keyed save opens the day with `runner.open` and saves its
+draft (step 6). A custom action is a value conforming to `Action`, its stored properties its input:
 
 - `load(_ read: Reader)` reads through the reader only, `read.moment` included, calling a pure domain function between
   two reads when one depends on the other.
@@ -195,10 +186,6 @@ case .refused(let refusal): show(refusal)
 case .failed(let error): showNotSaved(error)
 }
 ```
-
-Kotlin's draft is immutable: `Draft.new(blank, placed)`, `Draft.opening(value)`, `runner.open(WeighIn, id, orNew)`,
-edits by `draft.edit { it.copy(kg = typed) }`, and `runner.save(draft, WeighIn, GymRefusal) { held = it }` hands the
-draft as stored back through its last argument; a draft saves on the thread that opened it.
 
 Edits, a prefill included, go to `current`. `save` is the only door: synchronous, never throwing, leaving the draft
 holding the values as stored; its `switch` has no `default`.
@@ -274,8 +261,8 @@ firstPullComplete?, now, offsetSeconds}, expect: {result}}`, run as
 result's form a test extension of the read. The corpus `README.md` states each action's and read's input and result.
 
 **One corpus, every runner.** A new vector file or case is claimed on every implementation that carries the product
-in the same change: Swift's `everySharedFileHasARunner` and Kotlin's `everyProductFileIsClaimedAndEveryVectorPasses`
-each list every file under `packages/api-contract/gym/` and fail on one they do not run; the web's product runners
+in the same change: Swift's `everySharedFileHasARunner`
+lists every file under `packages/api-contract/gym/` and fails on one it does not run; the web's product runners
 claim their files and name surface-specific exclusions explicitly. A case one implementation
 cannot reproduce is a bug in that implementation or in the vector, settled by the spec — never a per-platform
 exception, and never a vector written to one language's quirk.
@@ -331,86 +318,6 @@ That is CI's command (`.github/workflows/ios.yml`). A second checkout or worktre
 - `<P>DomainTests` takes the domain, `DomainKit`, `DomainKitTesting`, `SyncCore`, `SyncAPI`, `SyncSchema` and
   `SyncTesting`. The manifest is constant data, the package world is closed, and `swift test` runs with
   `--explicit-target-dependency-import-check error`.
-
-## Kotlin (`apps/android`)
-
-| Module | Where | What |
-|---|---|---|
-| `:domain-kit` | `domain-kit/src/main/kotlin/works/windmill/domain/kit/` | the kit (`Entities`, `Values`, `Rules`, `Reading`, `Plans`, `Actions`, `Drafts`, `Refusals`, `Time`, `Nfc`, `Collation`, `Abilities`) |
-| `:domain-kit-testing` | `domain-kit-testing/src/main/kotlin/works/windmill/domain/testing/` | `Contract`, `ProductCorpus`, `KitCorpus`, the checks, `withActionContext`; its tests hold `KitLayeringTests` |
-| `:gym:domain` | `gym/domain/src/main/kotlin/works/windmill/gym/domain/sync/`, `coach/` | the gym domain, one file per feature plus `GymRules.kt`, and `coach/`, the Coach's conversation records and replica executor; tests beside each under `src/test/…/gym/domain/` |
-
-Kotlin has no journal domain; a new product domain is a new `jvm` module, added to `settings.gradle.kts` and to both
-layering tests' module tables (below) in the same change. The app composes `ActionRunner(replica, SyncSchema.registry,
-zone, context)` with a `works.windmill.domain.kit.ActionContext` (`gym/store/GymActionContext.kt`); tests take
-`withActionContext { context -> … }` from `:domain-kit-testing` inside `runBlocking`.
-
-```sh
-export JAVA_HOME="$HOME/Applications/Android Studio.app/Contents/jbr/Contents/Home"
-export ANDROID_HOME="$HOME/Library/Android/sdk"   # a fresh worktree has no local.properties; without it the build stops at :sync-engine
-cd apps/android
-./gradlew :domain-kit:test :gym:domain:test                                                    # the kit's units; every gym vector and harness test
-./gradlew :domain-kit-testing:test :domain-kit-testing:corpus :domain-kit-testing:layering :sync-testing:layering   # the kit corpus and both layering tasks
-```
-
-The first prints `Gym corpus: <claimed>/<all> files, <n> cases, <n> ability cases (…), … explicitly not applicable (the words, the refused start, the rest settings), no unclaimed file`; the second `kit corpus: <n>/<n> files, <n>/<n>
-vectors` and `layering: 5 deterministic modules, … compiled classes, 0 findings`. `./gradlew build` runs all of it;
-CI (`.github/workflows/android.yml`) is off and runs the same tasks when dispatched by hand, with `ANDROID_SENTRY_DSN` set.
-
-**Tests.** `CorpusTests.kt` is the one vector runner: `paths` and `abilities` list every file under `packages/api-contract/gym/`,
-`Contract.abilityCases` reads an ability file and `ability(case)` runs it through `RunAbility`, and
-`run(vector)` switches on `vector.file`, then on the case's `action` or `read`, building each decider from the case's
-`input` through `Fields(input)` (`f.ref("id", Proposal)`, `f.instant(…)`, `f.list("entries", RoutineEntry)`) and
-`<E>.fromForm(json)`; `corpus.save(WeighIn, GymRefusal, vector, blank, { it.copy(kg = …) }, result, ::refusalForm)`,
-`corpus.decision(deleteWeighIn(id), vector, { Json.Null }, ::refusalForm)` and `corpus.read(vector, WeighIn.scope) {
-bodyweightForm(Bodyweight(it), input) }` mirror Swift's. `RegistryAndPersonalFactsTests.kt` runs
-`RegistryCheck.entity(WeighIn, sample, book)` per entity; `CorpusTests` runs `RuleBookParity.check(book,
-"gym/domain/rules.json")` and `RuleBookCheck.check(book, GymRefusal, "gym/domain/values.json", actionFiles)`.
-`DomainTestSupport.kt` holds `testMoment`, `row(entity)`, `reader(rows)`, `decide(decider, reader)` and `writing(decision)`
-for decider tests with no engine.
-
-**The harness** is the engine's `SteppedEngine` (`:sync-testing`) with a runner over its replica; `GymServerRules`,
-the server double, is `:sync-model-server`'s:
-
-```kotlin
-@Test fun aHeldDeleteReleases() = runBlocking<Unit> {
-    SteppedEngine(SyncSchema.registry, testMoment.now.ms, rules = GymServerRules()).use { a ->
-        withActionContext { context ->
-            val runner = ActionRunner(a.replica, SyncSchema.registry, FixedZone(0), context)
-            val b = a.device()
-            committed(runner.run(deleteWeighIn(id)))                 // held: a.undoOffers() names its gesture
-            a.advance(Constants.HOLD_MS); a.sync()                   // every device's sender and puller
-            assertTrue(b.drawn(WeighIn.scope, WeighIn.type).isEmpty())
-        }
-    }
-}
-```
-
-`a.device()`, `a.sync()`, `a.advance(ms)`, `a.leave()`, `a.failNextCommit()`, `a.drawn(scope, type)` and
-`a.stored(scope, type)` (engine records; decode with `WeighIn.decode(Fields(record))`), `a.notices("gym")`,
-`a.undoOffers()`, `a.server.refuse(code = …)`, `a.senderStep()` and `a.pullerStep()` for one step at a time; `saved`,
-`refused`, `failed`, `committed`, `unchanged` read results as in Swift.
-
-**Layering, as the two `layering` tasks read it** (§2.3, §2.4). `KitLayeringTests` (`:domain-kit-testing`, excluded
-from its `test` task, run by `:domain-kit-testing:layering`) and `LayeringTests` (`:sync-testing:layering`, a
-dependency of `check` and of every Android variant's `preBuild`) both inspect `:gym:domain` among the five
-deterministic modules, as compiled and as shipped (`runtimeElements`):
-
-- **Owners.** Every class a class file names must be the module's own package, an allowed dependency's
-  (`works/windmill/domain/kit`, `works/windmill/sync/{api,core,schema}`), `kotlin/**` except `io`, `concurrent`,
-  `system`, `random`, `time`, `reflect`, `uuid`, `coroutines`, the listed `java/lang` classes (`Object`, `String`,
-  `StringBuilder`, `Comparable`, `Enum`, `Iterable`, `Number`, the boxes, `Math`, `Throwable`, `*Exception`, `*Error`)
-  or the listed `java/util` collections (`ArrayList`, `LinkedHashMap`, `LinkedHashSet`, `Comparator`, the interfaces;
-  not `HashMap`, not `Arrays`, not `java/time`). So no `java.time`, no `kotlin.random`, no coroutine in a domain.
-- **Members.** `String.format`, `toUpperCase()`/`toLowerCase()` without a locale (`uppercase()` passes), `Math.pow`
-  and `kotlin.math` `pow`/`exp`/`ln`/`log*`, `shuffled`/`random` on collections, `Class.*`, `Throwable.printStackTrace`,
-  `Thread.*` but `currentThread`, `Object.wait`/`notify`; any `synchronized` (`monitorenter`); any `native` method.
-- **The model.** The 13 projects of §2.1 and no other, each in its directory; `:gym:domain` a `jvm` module with
-  exactly the Kotlin JVM plugin set, depending on `:domain-kit`, `:sync-core`, `:sync-api`, `:sync-schema` only, its
-  classpaths holding those projects, `kotlin-stdlib` and `org.jetbrains:annotations` and nothing else; no included
-  build; test configurations may reach anything but `:app`, `:platform`, `:gym`.
-
-Both tests hold attack fixtures that must stay rejected; a new rule gets a fixture in each.
 
 ## Web (`web/`)
 
@@ -503,8 +410,7 @@ headers) keeps every rule firing; a new rule gets a fixture.
 ## Traps
 
 - **Saving a copy of the draft**, or a second draft of the record: the held draft stays on its old base, so its next
-  guarded save refuses `.stale` against this phone's own write. Save the held draft, in place (Kotlin: save the draft
-  the editor holds and keep what `writeBack` hands back).
+  guarded save refuses `.stale` against this phone's own write. Save the held draft, in place.
 - **A whole type's checks bind every save**: each save validates every field, so a check refusing a value the registry
   admits blocks the record until it is retyped.
 - **`creating:` is for minted types.** On a keyed type its `.taken` means only that the key has its record.
@@ -513,7 +419,6 @@ headers) keeps every rule firing; a new rule gets a fixture.
   `fields` leaves out, and a whole type written in part.
 - **`.failed` read as saved**: no gesture was written and the draft is as it was; say "not saved".
 - **`Draft` and `Saved` are not `Sendable`**: no `Action` holds a draft or returns `Saved`; domain code names no actor.
-  Kotlin: a draft saves on the thread that opened it, and a run inside a run is a `check` failure.
 - **The wrong view**: a cap or position read from `.drawn` lets a held delete go before it lands.
 - **Kit traps**: a `current` of another id at `save`; a run inside a run; `open(_:orNew:)` on a minted type; `rebased`
   on an unguarded type; `capacity()` of an uncapped type; a check throwing anything but `Violation`. And `SyncCore`

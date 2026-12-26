@@ -21,7 +21,7 @@ The positioning, the voice, the scale and spending rule, and the stance on maste
 |---|---|---|
 | Find returning users | [08 · Gym pilot](reports/08-gym-demand-cohort.md), [11 · Roadmap starter](reports/11-roadmap-seed-trees.md), [15 · Community answers](reports/15-community-answering.md) | Recruit for the two free pilots |
 | Make discovery measurable | [02 · Measurement](reports/02-measurement.md), [06 · Search](reports/06-brand-search-identity.md), [12 · Assistants](reports/12-directories-and-show-hn.md) | Establish the baseline this week |
-| Admit native testers | [01 · Check beta access](reports/01-store-readiness.md) | Verify the TestFlight or signed APK route before inviting lifters |
+| Admit native testers | [01 · Check beta access](reports/01-store-readiness.md) | Verify the TestFlight route before inviting lifters |
 | Launch on the App Store | [01 · Release checks](reports/01-store-readiness.md), [05 · Listing and launch assets](reports/05-aso-and-featuring.md) | Prepare against launch readiness. Switch to the store link after a verified public install. |
 | Prepare Windmill One and test paid demand | [03 · Fund demonstrations](reports/03-free-pool.md), [04 · Coach and the App Store offer](reports/04-gym-demo-and-checkout.md), [the subscription's review screenshot and promotional image](app-store/windmill-one/) | Prepare the App Store offer against the launch contract now. Record sales once a purchase in the iOS app works. Recruit the paid pilot separately. |
 | Expand a working channel | [07 · Sharing](reports/07-sharing-surfaces.md), [09 · Masters](reports/09-creator-campaign.md), [14 · Apple Ads](reports/14-apple-ads-test.md) | A working destination; paid expansion also needs cohort evidence and owner approval |

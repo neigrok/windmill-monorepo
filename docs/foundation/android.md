@@ -5,8 +5,9 @@ requests to the Rust client's design (`RC-n`) are numbered so reviews, code and 
 
 ## §0 Status and scope
 
-**Status:** A design. Nothing of it is built. Building starts after the iPhone's 1.0 is public. Nothing old is kept:
-the first step (§12, step 1) removes the present Android app and everything that serves it alone (Appendix A).
+**Status:** A design, being built since 2026-12-26 on the branch `android-app`. Nothing of it goes into `main` while
+Apple reviews the iPhone's 1.0. Nothing old is kept: the first step (§12, step 1) has removed the first Android app and
+everything that served it alone (Appendix A).
 
 **Scope:** The whole app: what it is, its shape, where Kotlin ends and Rust begins, how the Rust client is hosted on a
 phone, what stands around the app, how it is proven, how it reaches Google Play, and the order it is built in.
@@ -443,6 +444,15 @@ forgotten.
 Signing out, and deleting the account with its thirty days of grace, are the iPhone's flows (SH-40 to SH-42, SH-47 to
 SH-52). Google Play asks for a way to delete in the app and one on the web [S13]; the web has it.
 
+Deleting goes by the recoverable request of `backend/AUTH.md`, and two states prove that it closed nothing (SH-52). In
+the first, the phone's clock is wrong: the server answers `409 clock-ahead`, or `404 unavailable` to a request that the
+phone's own counter of time puts well inside the five minutes it is good for, while the session is still accepted. The
+screen says so and leads to the date settings. In the second, the request came too late: the result door knows no
+receipt, and the same request sent again with a session the server still accepts answers `404 unavailable`. The screen
+says that it did not reach Windmill in time and nothing changed. The accepted session is the proof, since a close ends
+every session. Whatever else happens stays unconfirmed, a `401` and a request 35 days old among it, and the phone
+starts no second deletion.
+
 ## §8 Around the app
 
 - **D-18 Notifications: one, and only because a person started a workout.** An ongoing notification with the movement,
@@ -451,13 +461,17 @@ SH-52). Google Play asks for a way to delete in the app and one on the web [S13]
   qualifies by its form (a standard style, a title, ongoing, no layout of ours) [S14]. The right to notify is asked at
   the first Start (GY-47), and *No* costs only the notification. It goes by itself when the rule for a stale workout
   closes it. Nothing else notifies.
+  - **On a locked phone set to hide sensitive content it shows the routine and the clock alone** (the owner's ruling).
+    The set, its target and *Log set* appear once the phone is unlocked. A routine's name is not sensitive and may be
+    shown.
+  - Swiping the notification away only turns it off: the workout then says *Notification off*, with *Show* beside it.
 - **D-19 Links.** The app opens what the iPhone opens: a shared roadmap's page `/t/…`, and a roadmap in the web app.
   Android 15 and later read finer rules from the site's own file, with fragments and exclusions; Android 14 and
   earlier read only the paths in the manifest, and the finer rules cannot open what the manifest does not name [S15].
   So the manifest names `/t/` and `/signin/apple`, narrowly and nothing more, the site's file gives the rest where a
   phone understands it, and an address the app does not know goes back to the browser. The file names every
   certificate Google signs the app with, which is not ours (§10).
-- **Sharing out** is the system's sheet with a link or a file. Export writes the same JSON and image as the iPhone.
+- **Sharing out** is the system's sheet with a link or a file. Export writes the same Markdown file as the iPhone.
 - **Photos** come from the system's picker and the system's camera, so the app asks for neither right. The microphone
   is asked for at the first press of Talk.
 - **D-20 Windmill One is sold through Google Play from the first public version on, under the rules that stand.**
@@ -493,7 +507,7 @@ SH-52). Google Play asks for a way to delete in the app and one on the web [S13]
   symbols and the shrinker's map kept with each upload; Android's own record of why the last process ended (a crash, a
   freeze, too much memory) read at the next start and reported once. A report carries no id of the installation and
   none of the device's state that Sentry's library adds by itself (battery, storage, boot time), as on the iPhone. A
-  test reads a caught report for both, and the privacy page then loses its sentence on Android's identifier. Events go
+  test reads a caught report for both, so the privacy page can say of Android what it says of iOS. Events go
   through `POST /v1/events` as `android`, with the iPhone's names and values, queued in `phone.db`. Rust's reports are
   a closed list of names, codes and counts. Every step of §12 ships with its events and its failures; there is no
   later step for telemetry. An `ANDROID_OBSERVABILITY` page beside the iPhone's lists them.
@@ -524,6 +538,8 @@ SH-52). Google Play asks for a way to delete in the app and one on the web [S13]
   signed it [S24]. So that key is kept until the name is registered. Whoever has the old app removes it by hand first,
   since Android refuses an update signed by another key. If Google refuses the name, it becomes
   `works.windmill.android`: nothing else depends on it but Google's sign-in settings and the site's file for links.
+  - *That key* is kept outside the repository. Its certificate's SHA-256 is
+    `e911c90024117df99a2852a0d7820889e3d8a399506a8557148af7171c63e2bb`.
 - **Signing.** Google holds the key that signs what phones receive, and may sign with more than one, for newer and
   older phones [S40]; we hold a key that signs what we upload. A lost upload key is replaced through the console; a
   leaked one signs nothing a phone accepts.
@@ -659,7 +675,7 @@ rows of the table of screens that must be drawn. A step waits for its own boards
 
 | # | Step | What it proves | Needs | Boards |
 |---|---|---|---|---|
-| 1 | **The old app goes.** Everything of Appendix A, first and alone. | Every other workflow is green; no document, test or page names what is gone. | the iPhone's 1.0 | — |
+| 1 | **The old app goes.** Everything of Appendix A, first and alone. Done. | Every other workflow is green; no document or test names what is gone, and of the pages only those Appendix A names. | — | — |
 | 2 | **The products' rules get their home** (D-4). | The services' own tests, their images, their dependency checks. No behaviour moves. | — | — |
 | 3 | **The bridge.** `packages/device` with `app` and `android`, `apps/android` with `app` and `core`, the Kotlin made at build time, CI. One page: it runs the products' read vectors on the phone and shows size, start and the cost of a call. Sentry catches a Kotlin crash, a Rust panic and a native crash. | That the line of §2 holds at its price. The figures decide between JNA and JNI, and whether anything of §4 must change, while there is nothing to change yet. | 2 | — |
 | 4 | **A place at Google Play.** The account, the app's entry and name, the keys, the site's file for links, `android-release.yml`, the first drive, the first upload to the internal test: the page of step 3, under the app's icon. | The way from a commit to a phone, before anything depends on it. | 3; what D-29 names for the account; the two phones | SH-03 |
@@ -681,7 +697,7 @@ step 8.
 | 9 | **Journal: the page.** Tonight, writing, earlier pages, the menu, a page deleted. | **The first version worth keeping on a phone.** One person, one room, no account, and nothing written is lost when the phone kills the app. Every layer of §3 is used once. | 6, 8 | JO-01 to JO-12, JO-35, JO-37 |
 | 10 | **Gym: routines and movements.** | Forms, dragging, pickers; the catalogue; routine and movement vectors. | 6, 8 | GY-09 to GY-11, GY-13, GY-15 to GY-21, GY-23, GY-85 |
 | 11 | **Gym: the workout.** | The rack, sets, rest, swaps, the receipt; killed in the middle and found again. | 10 | GY-12, GY-24 to GY-37, GY-39 to GY-44 |
-| 12 | **Gym: outside the app.** The notification, the tile, the shortcuts of all rooms. | A set logged with the process dead and the screen locked. | 11 | GY-45 to GY-49, SH-92 |
+| 12 | **Gym: outside the app.** The notification, the tile, the shortcuts of all rooms. | A set logged with the process dead: on a locked screen that shows everything, and after unlocking on one that hides it (D-18). | 11 | GY-45 to GY-49, SH-92 |
 | 13 | **Gym: the log and the records.** | The reads: history, records, weigh-ins, over a year of work. | 11 | GY-50 to GY-55, GY-59 to GY-64 |
 | 14 | **Roadmap: the Board.** Titles, lists, marks, swipes, several at once, New Step, a pasted plan, Set Aside. | The largest list there is, at 5,000 steps, against its budget. | 6, 8 | RM-001 to RM-014, RM-016, RM-025 to RM-029, RM-031 to RM-034, RM-053 to RM-056, RM-089 to RM-091 |
 | 15 | **Roadmap: the step, kinds, the guide, Details, export.** | Editing text, notes, subtasks, links, requirements; the words of an unsaved step after a kill. | 14 | RM-039 to RM-043, RM-045 to RM-052, RM-058 to RM-062, RM-081 |
@@ -692,13 +708,13 @@ step 8.
 
 | # | Step | What it proves | Needs | Boards |
 |---|---|---|---|---|
-| 18 | **The driver and the network.** Push, pull, the live connection, leaving, the job behind, against the local stack with a session given by the test. `android` joins the surfaces of roadmap's and journal's registries. | Two phones in one test; a kill between every order and its answer; no network, bad network, a frozen process. | client 8; one room of 9, 11, 14 | JO-10, RM-017, RM-018, RM-030 |
+| 18 | **The driver and the network.** Push, pull, the live connection, leaving, the job behind, against the local stack with a session given by the test. `android` joins the surfaces of roadmap's and journal's registries. The driver relies on the live cookie coming first in an answer, or that rule and its test go (Appendix A). | Two phones in one test; a kill between every order and its answer; no network, bad network, a frozen process. | client 8; one room of 9, 11, 14 | JO-10, RM-017, RM-018, RM-030 |
 | 19a | **Signing in and out, by email.** The two questions, You and Account signed in, syncing paused, the update asked for. | The lineage rules over three stores, and every cut-short sign-in taken up again. | 18 | SH-13 to SH-15, SH-18 to SH-25, SH-28 to SH-30, SH-33 to SH-37, SH-40 to SH-42, SH-44, SH-45, GY-14 |
 | 19b | **The door with Google**, with its two doors on the backend. | A nonce used twice; no Google account on the phone; a door added and removed. | 19a | SH-16, SH-17, SH-38, SH-39 |
 | 19c | **The door with Apple**, with what the server lacks for it (§7.1). | An account begun on the iPhone opens here; the app killed at each point of the walk; the link in another app's hands; each browser with and without an Auth Tab; a token revoked under its own identifier. | 19a | SH-26, SH-97 |
 | 20 | **The drive with a grown account** (§11.3), whole. | From here every upload carries a year of work over the version before it. | 19a | — |
 | 21 | **A new phone.** The restore key and its three doors, what is copied and what is not. | A phone set up from another opens signed in, as a new replica, signed-out work included. | 19a | SH-96 |
-| 22 | **Deleting the account.** | The answer lost on the way, and the phone that asks again. | 19a | SH-47 to SH-52 |
+| 22 | **Deleting the account,** by the recoverable request of `backend/AUTH.md`, which waits for this step (§7.3, Appendix A). | The answer lost on the way, and the phone that asks again; both states that prove nothing closed, and what stays unconfirmed. | 19a | SH-47 to SH-52 |
 | 23 | **Sharing and links.** Share, a reader's roadmap, a fork, a shared workout, links from other apps, Activity. | Addresses' vectors; a link on Android 14 and on 15. | 17, 19a | RM-036 to RM-038, RM-044, RM-068, RM-069, RM-077 to RM-080, RM-082 to RM-087, GY-56 to GY-58 |
 | 24 | **Gym: workouts the account has not taken.** | Each reason, fixed and tried again. | 13, 19a | GY-65 to GY-68 |
 
@@ -707,8 +723,8 @@ step 8.
 | # | Step | What it proves | Needs | Boards |
 |---|---|---|---|---|
 | 25 | **The AI service from this phone.** The ask, AI services, the installation, the pass, one call. | The wire's fixtures; no word leaves before *Turn on*. | 19a | SH-53 to SH-59 |
-| 26 | **A Coach turn**, for no product. | Every turn story: the gate, a lost connection, a refused pass, a kill in each round. | 3 to begin, 8 to end | — |
-| 27 | **Coach in Gym**, with its setup, notes, photos, proposals and the report of an answer. | Gym's ability vectors; an answer that arrives without moving what is read. | 13, 25, 26 | GY-01 to GY-08, GY-22, GY-38, GY-69 to GY-81, GY-83, GY-89 |
+| 26 | **A Coach turn**, for no product. A door that answered `503 anonymous_ai_unavailable` is asked again on the next UTC day or by the next version of the app, and not before. | Every turn story: the gate, a lost connection, a refused pass, a kill in each round. | 3 to begin, 8 to end | — |
+| 27 | **Coach in Gym**, with its setup, notes, photos, proposals and the report of an answer. It uses `contextLeads`, or removes them (Appendix A). A call whose input holds U+0000, in a key or a value, is recorded without its input, since the commit refuses that character (engine.md §7.1). | Gym's ability vectors; an answer that arrives without moving what is read. | 13, 25, 26 | GY-01 to GY-08, GY-22, GY-38, GY-69 to GY-81, GY-83, GY-89 |
 | 28 | **Coach in Roadmap**, with its review. | Roadmap's ability vectors; a proposal applied, undone by a newer one, too old. | 17, 25, 26 | RM-019, RM-092 to RM-110, RM-114 |
 | 29 | **Echoes.** | An echo opened on its day and back. | 9, 25 | JO-15 to JO-18 |
 | 30 | **Talk.** | Talk's stories; a take cut by a call, by leaving, by a dead connection. | 9, 25 | JO-20 to JO-34 |
@@ -852,46 +868,37 @@ assumes them: where one is refused, its own section in brackets at the end chang
   reads them again.
 - Whether each browser on our two phones hands the link back as its maker says (§7.1): step 19c.
 
-## Appendix A: What the first step removes, and what only looks like Android's
+## Appendix A: What the first step removed, and what only looks like Android's
 
-**Goes whole.**
+**Gone, with everything that served it alone.** `apps/android/`, its workflow `android.yml`, its tasks
+(`androidgym_tasks/`), its observability document, its twelve engineering notes, `engineering.md` at the root, and
+`apps/ios/App/PARITY.md`, which measured the iPhone against it. Its last release is at the tag `android-v0.23.0` and
+its last code at the commit `5bc23ef0c`. One tool moved out: `web/scripts/combining_ranges.py` makes the table in
+`web/src/platform/domain-kit/collation.js`.
 
-- `apps/android/`: every module (`app`, `platform`, `gym`, `agent`, `domain-kit`, `domain-kit-testing`, `sync-api`,
-  `sync-core`, `sync-engine`, `sync-model-server`, `sync-schema`, `sync-testing`), its Gradle files, `tools/` with the
-  release script, the schema generator and the picture capture, `release-signing.json`, `README.md` and
-  `SYNC_FOUNDATION.md`. One file moves out first: `tools/combining_ranges.py` makes the table in
-  `web/src/platform/domain-kit/collation.js`, so it goes to `web/scripts/`.
-- `.github/workflows/android.yml`.
-- `androidgym_tasks/`.
-- `docs/ANDROID_OBSERVABILITY.md`; `docs/engineering/android-*.md`, twelve files; `engineering.md` at the root of the
-  repository, which is a note on that app's recovery screens.
-- `apps/ios/App/PARITY.md`, which measures the iPhone against that app, and the line of `apps/ios/App/README.md` that
-  points to it.
+**Where the new app writes its own lines.** What described the first app is out of these, and each waits for the step
+that makes a new line true.
 
-**Loses its part about Android.** The present app is what each of these describes; the new one writes its own lines as
-it is built.
+- `STRUCTURE.md`: the tree, the native rule, the workflows, the releases and the map; `.gitignore`.
+- `docs/index.md`, `docs/figma-organization.md` and `docs/design/consistency.md`.
+- `packages/api-contract/`: the READMEs that say who reads a file and who claims a vector. Those of `domain-kit/`,
+  `gym/domain/` and `sync/` name a runner in each language.
+- `tools/coach-e2e/run.py`: the surfaces it can start.
+- `services/analytics/ARCHITECTURE.md`: which client sends each counted event.
+- `web/public/privacy.html`, `pricing.html` and `support.html`; on Gym's page *Where it runs*, with its
+  `gym.landing.runs.paragraph`; and the front page's `shell.brandLanding.runs`. Step 35 writes them.
 
-- `STRUCTURE.md` (the tree, the native rule, the tokens' mirror, the workflow's row, the release paragraph, the map)
-  and `.gitignore`.
-- `docs/index.md` (*Gym · Android* and the links to its tasks), `docs/design/consistency.md`, `brand-foundations.md`,
-  `readme.md`, `guidelines/system-architecture.md`, `guidelines/thumb-reach.md`, `ios/routines.md`;
-  `docs/figma-organization.md`; `docs/engineering/account-delete-reconciliation.md`; the marketing pages that speak of
-  a file to install.
-- `docs/foundation/`: `engine.md` (what "Kotlin" does beside Swift), `domain-kit.md` (the Kotlin kit),
-  `coach-engine.md` §3, `mobile/gym_coach.md`, `gym-coach-on-ai-service.md`, `local-first-open-problems.md`,
-  `roadmap-on-the-engine.md`, `roadmap-service.md`, `web-device-parity.md`, `gym-service.md`, `journal-talk.md`.
-- `packages/api-contract/`: the READMEs that name a Kotlin runner (the root's, `domain-kit/`, `gym/domain/`,
-  `gym/coach/`, `sync/`, `sync/benchmarks/`, `sync/corpus/`) and the note inside `gym-ladder.json`. **No contract file
-  is Android's alone:** each one it reads is read by the web, the iPhone or a service too.
-- `tools/coach-e2e/run.py`: the surface `android` and what only it starts.
-- `.claude/skills/domain-feature/SKILL.md` and `.claude/agents/`: the Kotlin columns.
-- `backend/AUTH.md` and `backend/OBSERVABILITY.md`: what that app sends. The rule that the live cookie is written
-  first in an answer exists because of that app; the step finds out whether anything else reads it so, and keeps it if
-  anything does.
-- `web/`: `platform/domain-kit/README.md` and the comment in `collation.js`; the comments that name
-  `MovementPicker.kt`, `LadderTests` and `NameCodePointTests.kt`; and the sentences people read: `privacy.html`,
-  `pricing.html`, `support.html`, and *Where it runs* on Gym's page in eight languages. They MUST be true on the day
-  the old app is gone.
+**Left without a user, and kept until its step.** Each is used in the step named, or goes in it.
+
+- *Step 18.* The live cookie written first in an answer (engine.md §9.1): only the first app read an answer so. A test
+  of the backend pins the order.
+- *Step 22.* Recoverable deletion of an account (`backend/AUTH.md`): the web and the iPhone send the plain request.
+- *Step 27.* `contextLeads` in `packages/api-contract/gym/coach/first-content.json`: the words before what the first app
+  read for the model as a turn opened. No app does so today.
+
+**Still to go.** Gym's page (`gym.landing.runs.paragraph` and `gym.landing.runs.androidText`) and the front page
+(`shell.brandLanding.runs`) speak in eight languages of phone apps in beta, Android's among them. The change that says
+the iPhone's app is public rewrites those sentences, and lands on that day.
 
 **Outside the repository**, each done by hand with the owner's word: the files published under `android-v…` releases;
 the old app's project in Sentry and its secret in GitHub; its Figma pages, which the designers archive. The old
@@ -904,10 +911,10 @@ signing key is **kept** until the name is registered (§10).
 - The word `android` as a kind of client: in the registries' `surfaces` and their schema,
   `packages/sync/crates/core/src/declarations/products.rs`, `services/ai`, `packages/api-contract/ai/check.py`,
   `backend/platform/ai_passes`, the events' door and its Amplitude adapter. The new app is that client.
-- The Swift and JS runners that claim the same vectors, whatever their comments say of Kotlin.
+- The rules engine.md and `mobile/gym_coach.md` give for any client on Android: the fork guard's file outside every
+  backup, when a sender may run, one account change over all stores.
 - `web/src/shell/settings/format.js`, which names a browser on Android in the list of sessions.
 - `services/gym/tools/copy/old_server/`, a frozen copy of a registry.
-- The tags `android-v…` in git's history.
 
 ## Appendix B: Sources
 

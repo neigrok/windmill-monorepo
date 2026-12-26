@@ -67,25 +67,6 @@ and every transaction's writer hold by phase (the `writer` lines, with their sam
 entry and batch-write assertions; database persistence is excluded from that separate diagnostic.
 `SYNC_ROADMAP_SCALE_SCENARIO` selects one case.
 
-## Android kernel
-
-From `apps/android`, with the configured JDK and Android SDK available:
-
-```sh
-SYNC_ROADMAP_SCALE_FIXTURES=/tmp/windmill-scale/fixtures \
-SYNC_BENCH_REPORT=/tmp/windmill-scale/kotlin.jsonl SYNC_BENCH_SOURCE_HEAD="$(git rev-parse HEAD)" \
-./gradlew --no-daemon --max-workers=2 --project-cache-dir /tmp/windmill-scale/gradle \
-  :sync-engine:testDebugUnitTest --tests works.windmill.sync.engine.RoadmapScaleBenchmarks --rerun
-```
-
-The harness uses disk `AndroidSqlite` in WAL/FULL mode with Robolectric's NATIVE SQLite implementation
-at SDK 35. It measures actual `SyncRuntime.signIn`, and steps the engine's pull request/application
-paths against the Kotlin model server. It does not measure a physical Android device or ART. Returning
-account sign-in completes before its asynchronous hello; the report distinguishes this from anonymous
-adoption, which waits for hello. The report has every transaction's writer hold by phase (`writer`)
-and the model server's own time by phase (`serverMs`). `SYNC_ROADMAP_SCALE_SCENARIO` selects one
-case; Gradle does not see the environment, so `--rerun` runs the test again.
-
 ## C++ server over Postgres
 
 Configure a private optimized backend build (`Release` or `RelWithDebInfo`) and build the opt-in target
@@ -109,7 +90,7 @@ read and client adoption are not server equivalents and are not included in thos
 
 The budgets each engine meets at roadmap's size
 ([roadmap-on-the-engine.md §10](../../../../docs/foundation/roadmap-on-the-engine.md), "Size"). A person
-sees the same phases on each device, so Swift and the Android kernel share the browser's budgets, case
+sees the same phases on each device, so Swift shares the browser's budgets, case
 by case. The reference machine is an Apple M3 Pro Mac. A figure is the median of three runs of the
 commands above, each started with the 1-minute load average below 4. A client's first pull includes its
 harness's in-process model server; where the report gives that server's time apart, it stands beside
@@ -118,9 +99,7 @@ a figure past its budget.
 
 Every write transaction other than a commit holds the writer at most `WRITER_SLICE_MS` (25 ms,
 [engine.md §2.5](../../../../docs/foundation/engine.md)); adopting a signed-out queue at sign-in is one
-§7.10 transaction and the exception. On Android the runtime holds the engine lock for a whole pull
-response (§2.5); the kernel harness steps the pull itself, so its pull holds are each chunk's, reported
-and not judged. A holds table gives, for a case's transactions other than commits over its three runs,
+§7.10 transaction and the exception. A holds table gives, for a case's transactions other than commits over its three runs,
 their count, the median of the runs' p50 and p99, the largest hold, and how many passed 25 ms, in bold
 where that breaks the rule; a transaction it leaves out held the writer under 7 ms.
 
@@ -183,39 +162,6 @@ tree once and folds the 30,000 records they write into its tag and link views, a
 adoption, one transaction over the whole queue. A first pull applies the whole pages of an answer that
 fit the writer slice together, in a transaction that reads the subscription set once, so the many
 case loads the product scope's 500 boards once for many pages rather than once a page.
-
-### Android kernel
-
-JDK 21 with Robolectric's native SQLite on macOS 27, not ART.
-
-| Case | Phase | Budget | ef611a3fc |
-|---|---|---|---|
-| large | one gesture | 50 ms | 8.3 ms |
-| large | open and first read | 250 ms | 150 ms |
-| large | sign-in (returning) | 50 ms | 0.5 ms |
-| large | first pull | 2.5 s | 2.59 s (model server 461 ms) |
-| many | one gesture | 25 ms | 2.0 ms |
-| many | open and first read | 50 ms | 5.7 ms |
-| many | sign-in (returning) | 50 ms | 3.8 ms |
-| many | first pull | 1 s | 547 ms (model server 33 ms) |
-| pending | one gesture | 100 ms | 45.3 ms |
-| pending | open and first read | 250 ms | 185 ms |
-| pending | sign-in (adoption of 10,002 entries) | 1 s | 610 ms |
-| pending | first pull | 250 ms | 44.6 ms |
-
-| Case | Transactions | Count | p50 | p99 | Largest | Over 25 ms |
-|---|---|---|---|---|---|---|
-| large | first pull, pull | 548 | 11.7 ms | 20.4 ms | 38.9 ms | 3, not judged |
-| many | first pull, pull | 6,119 | 0.2 ms | 0.6 ms | 11.7 ms | 0 |
-| pending | sign-in, lifecycle | 6 | 5.3 ms | 602 ms | 621 ms | 3, each the adoption |
-| pending | first pull, subscription | 6 | 7.0 ms | 12.2 ms | 12.3 ms | 0 |
-
-Where the time goes: a transaction changes a copy of the device and the store writes the outbox
-entries it changed, so a write over the 10,002 queued entries pays for the ones it touches; the
-adoption rewrites all of them. The large first pull is its 178–185 page transactions of about 11.7 ms each, each
-row read, hashed and written with its references. In the pending case the open reads and parses the
-whole outbox, about 110 ms, and the first read groups its 30,000 pending records and sorts them,
-about 75 ms. The large read is the tree's 30,000 rows read and decoded in SQLite's key order.
 
 ### Server
 

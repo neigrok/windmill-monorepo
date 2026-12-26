@@ -1,9 +1,9 @@
 # Gym domain corpus
 
 The shared gym vectors follow [the domain kit](../../../../docs/foundation/domain-kit.md) §15.3.
-Swift `GymDomain`, Kotlin `:gym:domain` and the web's gym domain run every case over the shared
-v16/minimum-16 registry composition and reproduce each `expect` by JCS equality; every file runs in all three but two,
-which the web alone runs: `refused-start-actions.json`, while the phones' recovery of a start that lost a race waits on
+Swift `GymDomain` and the web's gym domain run every case over the shared
+v16/minimum-16 registry composition and reproduce each `expect` by JCS equality; every file runs in both but two,
+which the web alone runs: `refused-start-actions.json`, while the iPhone's recovery of a start that lost a race waits on
 its design ([open problems](../../../../docs/foundation/local-first-open-problems.md) LP-6), and
 `rest-settings-actions.json`, while no phone sets the default rest or the rest sound.
 `workout-plan-actions.json` and `workout-proposals-actions.json` hold the open workout's editable plan and its
@@ -15,12 +15,12 @@ Gym's rules in Rust claim the `training-reads.json` cases a server answers, thos
 finished workouts, in `packages/products/crates/gym/tests/vectors/`. Gym's service claims the histories and the progress
 among them once more, as a link to a log sends them (`services/gym/crates/server/src/public/routes/shared_log.rs`).
 
-The ability conformance corpus beside this one, `../abilities/` ([README](../../README.md)), is claimed by the Swift replica
-executor (`apps/ios/Domain/Sources/GymDomain/Coach/`, `CoachAbilitiesTests`) and the Kotlin one
-(`apps/android/gym/domain/src/main/kotlin/works/windmill/gym/domain/coach/`, `CorpusTests`): each case runs through `RunAbility` over its
+The ability conformance corpus beside this one, `../abilities-3/` ([README](../../README.md)), is claimed by the Swift replica
+executor (`apps/ios/Domain/Sources/GymDomain/Coach/`, `CoachAbilitiesTests`) and the web's
+(`web/src/products/gym/domain/coach/`, `corpus.test.js`): each case runs through `RunAbility` over its
 given records as the case's seat at its moment, and the result's JCS bytes, its SHA-256 and the records the gesture writes
 are compared with the server's golden. The Coach `thread` and `message` entities keep a rule book of their own
-(`CoachRules.book` in Swift and Kotlin, `CoachBook.book` on the web), so `rules.json` stays the book the three share.
+(`CoachRules.book` in Swift, `CoachBook.book` on the web), so `rules.json` stays the book the two share.
 
 `coach-message.schema.json` holds no vectors: it is the shape of a Coach message's `calls` and `receipt`, every shape a
 client on `main` or a released build writes, with each call's optional `round`. A call records its read as identities,
@@ -39,21 +39,21 @@ the reference refuses such a file as it loads.
 | `notes-actions.json` | Idempotent Coach note saves, capacity and single-note moves across held deletes |
 | `bodyweight-actions.json` | Whole-day weigh-in saves, corrections and held deletes |
 | `routines-actions.json` | Guarded editor saves, atomic routine/catalogue plans, reorder, delete, ordered targets, frozen-plan decoding |
-| `coach-onboarding-actions.json` | One batch of preassigned routines and required custom movements with a transactional per-result replay receipt; Swift, Kotlin and the web claim the cases |
-| `coach-conversation-actions.json` | A phone turn's records: `OpenTurn`, the text a message holds of an answer as it streams and at the end, `EndTurn` with the receipt its calls derive, `FailTurn` for an end the record refused, a call's record as the calls bound fills, a share's record, a turn whose own message's calls or receipt do not decode, and a read's week. Kotlin, Swift and the web (`web/src/products/gym/domain/coach/`) claim the cases |
+| `coach-onboarding-actions.json` | One batch of preassigned routines and required custom movements with a transactional per-result replay receipt; Swift and the web claim the cases |
+| `coach-conversation-actions.json` | A phone turn's records: `OpenTurn`, the text a message holds of an answer as it streams and at the end, `EndTurn` with the receipt its calls derive, `FailTurn` for an end the record refused, a call's record as the calls bound fills, a share's record, a turn whose own message's calls or receipt do not decode, and a read's week. Swift and the web (`web/src/products/gym/domain/coach/`) claim the cases |
 | `catalogue-actions.json` | Create (a dumbbell movement's count included), rename, seed overrides, aliases, byte-sensitive search, decoding failures |
 | `preferences-actions.json` | Draft preference saves and rest defaults |
-| `rest-settings-actions.json` | Settings' default rest and rest sound: a default, Off as a null register, the sound, both in one change, an untouched change, a rest outside 15–900 s or of no whole second refused at `prefs.restSeconds`, a rule outside the pinned book while the web alone sets it, and a save that leaves the phones' three preferences unwritten and unguarded. The web claims the cases; both phones list the file as not applicable |
+| `rest-settings-actions.json` | Settings' default rest and rest sound: a default, Off as a null register, the sound, both in one change, an untouched change, a rest outside 15–900 s or of no whole second refused at `prefs.restSeconds`, a rule outside the pinned book while the web alone sets it, and a save that leaves the phone's three preferences unwritten and unguarded. The web claims the cases; the iPhone lists the file as not applicable |
 | `training-actions.json` | Start, append, correct/delete set, discard, finish, import, replace completed workout; serial, time, overlap and log reads |
-| `recovery-actions.json` | A saved signed-out workout the account has not taken: its review row and reason, the fix editor's live line, which notices it owns, keep/restart adoption, stranded-set recovery, discard, and the proposal a signed-out phone held minted again once the account holds its workout. Swift `GymDomain`, Kotlin `:gym:domain` and the web claim the cases |
-| `refused-start-actions.json` | A start refused `session-open`, as one that lost a race with another device's is: the sets its notice holds saved as a copy under `rack:adoption` for the review, and what saves nothing. The web claims the cases; both phones list the file as not applicable |
+| `recovery-actions.json` | A saved signed-out workout the account has not taken: its review row and reason, the fix editor's live line, which notices it owns, keep/restart adoption, stranded-set recovery, discard, and the proposal a signed-out phone held minted again once the account holds its workout. Swift `GymDomain` and the web claim the cases |
+| `refused-start-actions.json` | A start refused `session-open`, as one that lost a race with another device's is: the sets its notice holds saved as a copy under `rack:adoption` for the review, and what saves nothing. The web claims the cases; the iPhone lists the file as not applicable |
 | `proposals-actions.json` | Propose, apply/dismiss, the proposal state's refusals and out of date, ordered diff, change count, the card's change blocks, provenance and optional R118 metadata reads |
 | `workout-plan-actions.json` | Every `ReviseWorkoutPlan` operation, the logged-movement refusal per operation, stale bases, closed and missing workouts, unknown and duplicate movements, bounds; and the reads over an edited plan: prefill, the workout and review documents, the receipt's plan changes |
 | `workout-proposals-actions.json` | Propose a workout change (diff, swap, reorder, unchanged, refusals), apply/dismiss with every out-of-date reason, and the card's `WorkoutOutOfDate` |
 | `training-reads.json` | Prefill and the loads it offers ahead, the rest target, last time, readouts, the canonical estimate, complete progress projection, movement records, the log's new bests, chart windows and shared history documents |
 | `units.json` | Units, signed weight ladder, formatting, rounding and rep steps |
 | `../rules/bodyweight.json` | Bodyweight stance, readings, chart windows and gaps |
-| `../rules/collation.json` | The kit's `Collation`, which orders `list_exercises`: `{read: "collation", names}` → `{result: {order}}`, the names sorted stably. Accents composed and decomposed, the marks of combining class 0 (U+FE0F, U+0E31, U+0941), case, punctuation, digits, emoji, ties at each level, and every edge of the combining table the toolchains share. The Swift rule writes the expectations; Swift, Kotlin and the web claim them |
+| `../rules/collation.json` | The kit's `Collation`, which orders `list_exercises`: `{read: "collation", names}` → `{result: {order}}`, the names sorted stably. Accents composed and decomposed, the marks of combining class 0 (U+FE0F, U+0E31, U+0941), case, punctuation, digits, emoji, ties at each level, and every edge of the combining table the toolchains share. The Swift rule writes the expectations; Swift and the web claim them |
 | `../../gym-ladder.json` | The existing cross-surface ladder, also run directly by both domains |
 
 Entity vectors may name `nonFinite: {path, value}` with `NaN`, `Infinity` or `-Infinity` to exercise the declared field check on a typed draft value. The harness exercises that check before completing whole-entity validation, keeping non-finite numbers outside wire JSON and production decoders.
@@ -200,7 +200,7 @@ separately and is outside the v4 rule book because v4 has no such type.
 | `FailTurn` | `{message}`, a turn whose end the record refused | `null`; `state: failed` alone, with `runningTurn` and `runningRound` cleared unless `runningTurn` names another turn, over a running message or one another device marked `interrupted`, its `calls` read or not; `gone` for a message `drawn` lacks or a lifter's; nothing once a writer ended the turn |
 | `BeginRound` | `{message,callId,bytesBefore}` | `null`; the `runningRound` device row `{message,callId,bytesBefore}`, nothing when it already holds them; `gone` for a message `drawn` lacks or a lifter's, `message-final` unless the message is its writer's to answer, as `StreamTurnText` says, and `runningTurn` names it |
 | `StreamTurnText` | `{message,text}` | `null`; the message's `text` as `CoachRules.held` holds it, and `truncated: true` in the same write when the bound cut it and the message does not hold `true` already; nothing when the message holds both; never `truncated: false`; `gone` for a message `drawn` lacks or a lifter's; nothing unless the message is this replica's and its writer has not ended it: `running`, or `interrupted` by another device while `runningTurn` names it (the writer's own end clears `runningTurn`) |
-| `RunAbility` | `{message,seat,call:{round?,callId,name,input}}`, the catalog `catalog-3.json`; `round` is the 22-character AI service `callId` of the round that delivered the call and `callId` the model's tool-use id, and a read an app makes by itself as a turn opens, as Android does, has no `round` and the `callId` `context-<ability>` | as `abilities-3/` answers, `{result,sha256}` or `{refused}`, with the call on the message, its record holding `round` when a round delivered it; a call is the pair `(round,callId)`, so its ordinal, its record's place and a run again under it are matched on both, the same `callId` in two rounds is two calls, and a record with no `round` (such a read, or a call recorded before calls named their round) is another call than any a round delivered; a recorded call whose `outcome` this build does not know reads as `refused`, admitted, so it keeps its ordinal; `message-final` unless the message is its writer's to answer, as `StreamTurnText` says; then `coach-message-unreadable`, before any gate or record, when the message's `calls` or `receipt` do not decode |
+| `RunAbility` | `{message,seat,call:{round?,callId,name,input}}`, the catalog `catalog-3.json`; `round` is the 22-character AI service `callId` of the round that delivered the call and `callId` the model's tool-use id, and a read an app makes by itself as a turn opens, as the first Android app did, has no `round` and the `callId` `context-<ability>` | as `abilities-3/` answers, `{result,sha256}` or `{refused}`, with the call on the message, its record holding `round` when a round delivered it; a call is the pair `(round,callId)`, so its ordinal, its record's place and a run again under it are matched on both, the same `callId` in two rounds is two calls, and a record with no `round` (such a read, or a call recorded before calls named their round) is another call than any a round delivered; a recorded call whose `outcome` this build does not know reads as `refused`, admitted, so it keeps its ordinal; `message-final` unless the message is its writer's to answer, as `StreamTurnText` says; then `coach-message-unreadable`, before any gate or record, when the message's `calls` or `receipt` do not decode |
 | `RecordShareCall` | `{message,call:{round?,callId,name,input},outcome}`; `name` a share the Share door makes (`share_session`, `share_log`, `revoke_share`), `outcome` `{result}`, the door's answer, or `{refused}`, its code | as `RunAbility`: the call recorded on the message with the door's outcome, and its refusals, `coach-message-unreadable` included |
 | `RecoverMark` | `{}` over the `runningTurn` and `runningRound` device rows | `{turnId,callId,textBytesBeforeRound}`; a round counts only when its `message` is `runningTurn` and it holds `callId` of 22 base64url characters and an integer `bytesBefore` in 0..131072; any other round row is no round (`callId` null, 0 bytes) and the decision clears it |
 | `ForgetRunningTurn` | `{message}` | `null`; `runningTurn` and `runningRound` cleared when `runningTurn` names the message, otherwise nothing |
@@ -305,7 +305,7 @@ a later estimate is a new best when, stated to a tenth of a kilogram, it beats t
 its session, the best it beat (`previous`), its stated `estimate` and its `gain` over that best to a tenth; the read
 also lists the sessions that set one. Partial history has none. A slight workout (fewer than four sets) sets new
 bests and record steps like any other: slightness silences only its review, which states no `record` or `against`,
-and so the session summary's `record`. It runs in all three; the web's log weaves no new
+and so the session summary's `record`. It runs in both; the web's log weaves no new
 bests yet.
 
 `PlanChanges` (`{sessionId}` → `{changes,changeCount,offer}`) is the receipt's card, drawn only for a workout whose

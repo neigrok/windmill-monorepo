@@ -78,7 +78,7 @@ struct CatalogSource: GeneratedSource {
     let input: JSON, result: JSON
   }
 
-  // An ability that does not say whether a turn declares it strict is strict, as the web's and Android's kits read it.
+  // An ability that does not say whether a turn declares it strict is strict, as the web's kit reads it.
   static func ability(_ json: JSON) throws -> Entry {
     let object = try unwrap(json.asObject(), "an ability is not an object")
     try unwrap(object.expectKeys(required: fields, optional: ["declared", "since", "strict"]), "an ability's keys")

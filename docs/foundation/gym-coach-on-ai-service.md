@@ -6,15 +6,15 @@ them.
 
 ## §0 Status and scope
 
-**Status:** Specified, and approved by the owner on 2026-11-15. Of what it changes, the words of §3 and the `catalog/3` file are written, and the server is on `catalog/3` alone: MCP lists its schemas, and the server executor claims `abilities-3/`. The web's Coach records and replica executor (`web/src/products/gym/domain/coach/`) are written, and the web's room runs its turn in the browser on them (`web/src/products/gym/coach/`); the server's web Coach is no longer called from the web. Android's Coach runs on the device: its turn on the Kotlin engine with gym's host and profile (`apps/android/gym/.../coach/turn/`), its executor on `catalog/3` claiming `abilities-3/`. The iPhone's Coach runs on the device too: its turn on the Swift engine (`apps/ios/Agent`) with gym's host and profile (`apps/ios/App/Sources/Gym/Coach/Turn/`), its executor on `catalog/3` claiming `abilities-3/`. The server's Coach is closed and deleted (§8, §9): the web's server Coach, the phones' turn wire and
+**Status:** Specified, and approved by the owner on 2026-11-15. Of what it changes, the words of §3 and the `catalog/3` file are written, and the server is on `catalog/3` alone: MCP lists its schemas, and the server executor claims `abilities-3/`. The web's Coach records and replica executor (`web/src/products/gym/domain/coach/`) are written, and the web's room runs its turn in the browser on them (`web/src/products/gym/coach/`); the server's web Coach is no longer called from the web. The iPhone's Coach runs on the device too: its turn on the Swift engine (`apps/ios/Agent`) with gym's host and profile (`apps/ios/App/Sources/Gym/Coach/Turn/`), its executor on `catalog/3` claiming `abilities-3/`. The server's Coach is closed and deleted (§8, §9): the web's server Coach, the phones' turn wire and
 anonymous onboarding answer 410 `client-update-required`, and their code and tables are gone. The server keeps the
 catalog, its executor for MCP, the records and the proposal doors (§7). This document says how gym Coach's turn moves
-onto the device on all three surfaces, with each model round made by the
+onto the device on every surface, with each model round made by the
 [AI service](ai-service.md). The build order lives in the Gym Coach roadmap tree, which the dogfood
 tree (`t_9362d9bc883e0a1e`) opens from the node `gym-coach-on-ai-service`.
 
-**Scope:** Gym's profile for the [Coach engine](coach-engine.md); what changes on the iPhone, on
-Android and on the web; what the backend still does for Coach; the cutover; and what retires.
+**Scope:** Gym's profile for the [Coach engine](coach-engine.md); what changes on the phone
+and on the web; what the backend still does for Coach; the cutover; and what retires.
 
 **Out of scope:** The engine, the AI client and the pass door, which the Coach engine document
 holds. The screens: a screen is built only from a board the owner has marked ready, and the web's
@@ -39,7 +39,7 @@ reaches over MCP, which stay on the server.
 | A picture on the web | uploaded and stored by the server | kept in the browser, as a phone keeps one |
 | A picture on its way to the model | sent to the backend with the turn | uploaded once to the AI service, which holds it in memory for the turn |
 | The catalog | `catalog/2` | `catalog/3`, written to the provider's strict mode, on every door |
-| The words the model reads | files in the contract, which the backend embeds and Android and the web carry | the same files, which every app ships |
+| The words the model reads | files in the contract, which the backend embeds and the web carries | the same files, which every app ships |
 
 What does not move: what each ability does, the executors on the phones, proposals and their
 Apply, the records and their merge rules, installation identity, and every board the phones are
@@ -75,14 +75,13 @@ What gym gives the engine, for each seat. Its name is `gym.coach` and its versio
 - **The words** are files in `packages/api-contract/gym/coach/`, which every app ships:
   - `prompt.md`, the system prompt of every device's turn, with nothing put into it at run time;
   - the words of the first content: the line that marks the earlier conversation, the line that says
-    which workout is open, the question that stands for a picture sent with none, and, for Android
-    alone, the sentence that leads each read it sends (§4.1);
+    which workout is open and the question that stands for a picture sent with none (§4.1);
   - the sentence the model reads beside each refusal code of the gate, but `invalid-input`.
     `invalid-input` and the executor's own codes have no sentence in the words: they carry an empty
     one, as [`agent/turns/gate-shape.json`](../../packages/api-contract/agent/turns/gate-shape.json)
     says.
 
-  Android, the web and the iPhone carry them. A person can read the words in the app; they hold no
+  The web and the iPhone carry them. A person can read the words in the app; they hold no
   secret.
   (R-8)
 
@@ -141,7 +140,7 @@ own executors and MCP. (R-11)
   the server hosts, refuses them as it refuses any key a schema does not declare, so a model that reads
   a day sends it back without them. A device turn declares both tools strict, so its model never
   sends them.
-- The corpora for `catalog/3` are `abilities-3/`, and every executor claims them: the server's, Swift's, Kotlin's
+- The corpora for `catalog/3` are `abilities-3/`, and every executor claims them: the server's, Swift's
   and the web's. The withheld abilities whose bounds moved have a file of refusals there, for the server executor,
   the one that runs them.
 - An outside assistant sees the new schemas over MCP. A build released before the move asked for
@@ -175,11 +174,6 @@ says, and writes the records of its step 2. Then:
 The first content is built word for word from the files of §3. Its
 words name no device.
 
-Android still reads for the model as a turn opens: the four list reads, and the open workout's
-`get_session`, run through the executor and recorded as calls on the Coach message, within
-`CONTEXT_READ_BYTES`. Each enters its first content as its lead sentence and its result in canonical
-form, in place of the setting.
-
 ### §4.2 Ability calls
 
 - The host runs a call through the replica executor, which commits the call's writes and records
@@ -191,8 +185,8 @@ form, in place of the setting.
 - **A call** is the pair of the round that delivered it, by that round's `callId`, and the model's
   id for it; its record keeps both, as `round` and `callId`. The same model id in two rounds is two
   calls, with two records and two ordinals. A call run again under the same pair keeps its place and
-  its ordinal. A record with no `round` is of a read the app made by itself as the turn opened, as
-  Android does, under the `callId` `context-<ability>`, or of a call written before calls named their
+  its ordinal. A record with no `round` is of a read the first Android app made by itself as a turn opened,
+  under the `callId` `context-<ability>`, or of a call written before calls named their
   round. Every surface draws both as it draws any other call.
 - The executor runs a call only on this replica's own Coach message, and only while its writer has
   not ended it. A message another device marked `interrupted` is still the writer's to answer
@@ -210,8 +204,7 @@ turn is offered neither.
 ### §4.4 Text, the mark and the end
 
 - Text reaches the Coach message in coalesced writes at the pace each surface sets: every 250 ms
-  on the iPhone, whose room draws the answer so far from the turn's host; every 5 s on Android, whose room draws the answer so far from the engine; every
-  second on the web.
+  on the iPhone, whose room draws the answer so far from the turn's host; every second on the web.
 - The mark is two device rows: `runningTurn`, the Coach message's id, and beside it
   `runningRound`, `{message, callId, bytesBefore}`, the round in flight and the UTF-8 bytes of the
   message's text before it (Coach engine D-6). The registry declares `runningTurn` as the message's
@@ -273,7 +266,7 @@ The web's Coach is the Coach the phones have.
 - The web's domain kit has the catalog types, and `web/src/products/gym/domain/coach/` holds the
   replica executor: every ability the phones run, each over the reads and actions the web's gym
   domain already has. It claims every case of `packages/api-contract/gym/abilities-3/` and
-  `rules/collation.json`, by the SHA-256 of canonical bytes, as the Swift and Kotlin executors do.
+  `rules/collation.json`, by the SHA-256 of canonical bytes, as the Swift executor does.
 - The web's gym domain has the `thread` and `message` entities and the actions of a turn's
   records, and claims `gym/domain/coach-conversation-actions.json`.
 - A picture is kept in the browser: its original and its model copy in the device row

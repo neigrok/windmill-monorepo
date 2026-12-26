@@ -75,6 +75,6 @@ make *Zercher squat* — dumbbells, 3 × 10 at 16 each with 1:30 rest, then vari
 
 ## Parity
 
-iOS only. Android keeps its M3 editor and web its own; both carry the same data — `RoutineEntry(sets,
-restSeconds)`, `Exercise(equipment, loadCount)` — so the three surfaces differ in form, not in what they save.
+iOS only. The web keeps its own editor, which carries the same data — `RoutineEntry(sets,
+restSeconds)`, `Exercise(equipment, loadCount)` — so the two surfaces differ in form, not in what they save.
 Recorded in `docs/design/consistency.md`.

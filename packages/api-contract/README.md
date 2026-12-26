@@ -52,8 +52,8 @@ provider's strict mode: `{"catalog": "catalog/3", "abilities": [...]}`, one entr
 - `phrase` is the step-line text a Coach client prints for a call.
 
 Gym's MCP declares its tools from the file ([gym-service.md](../../docs/foundation/gym-service.md) §7): each tool's
-name, description and input schema are the file's, and its grant level is its `class`'s. The web's, Android's and
-Swift's replica executors read it too (`web/src/products/gym/domain/coach/`, `apps/android/gym/domain/.../coach/`,
+name, description and input schema are the file's, and its grant level is its `class`'s. The web's and
+Swift's replica executors read it too (`web/src/products/gym/domain/coach/`,
 `apps/ios/Domain/Sources/GymDomain/Coach/`), and so does each device's Coach turn.
 
 - `strict.py` checks it in the Coach contracts workflow: every ability says `strict` as a boolean,
@@ -110,7 +110,7 @@ Every executor claims the corpus. The server's is the gym service's tools, in
 `services/gym/crates/mcp/tests/postgres/abilities.rs`: each case's records become an account's on PostgreSQL, and every
 case but `propose_workout_change`'s, which no tool serves, is answered whole and held to the ability's `result`. A
 proposal's `source` is compared apart, since a tool stamps `door: mcp` and names the agent. The web's claims them in
-`web/test/products/gym/domain/corpus.test.js`, Kotlin's in `apps/android/gym/domain/src/test/.../sync/CorpusTests.kt`
+`web/test/products/gym/domain/corpus.test.js`
 and Swift's in `apps/ios/Domain/Tests/GymDomainTests/CoachAbilitiesTests.swift`: a withheld ability's and a share's as
 `not-offered`, which each answers, and every other case byte for byte, but for one `create_exercise` case whose id no
 turn seeds.
@@ -130,8 +130,6 @@ Who reads it, and what holds a copy to it:
 - The web reads the file (`web/src/products/gym/domain/seedExercises.js`).
 - The iPhone's list is generated from it: `swift run CatalogGen` in `apps/ios/Domain` writes
   `SeedExercises.generated.swift`, and `CatalogGenTests` and `CatalogGen --check` fail while it is stale.
-- Android's list, `SeedExercises.kt` in `:gym:domain`, is written by hand, and `CataloguePreferencesTests` holds it to the
-  file.
 - Gym's service builds it in (`services/gym/crates/binding/src/seeds.rs`).
 - Expected results repeat the movements and stay written out, so a changed movement fails them until they follow:
   - all 64, in `gym/domain/catalogue-actions.json` ("the seed catalogue is exactly the canonical 64 movements", every field
@@ -269,7 +267,7 @@ keeps and how its words are shown.
 Read as a test — each from this file in the repo, never a bundled copy — by:
 
 - `web/test/products/gym/logger/ladder.test.js` → `web/src/products/gym/logger/ladder.js`
-- `apps/android/gym/src/test/kotlin/works/windmill/gym/presentation/LadderTests.kt` → `apps/android/gym/src/main/kotlin/works/windmill/gym/presentation/Ladder.kt`
+- `apps/ios/Domain/Tests/GymDomainTests/UnitsTests.swift` → `apps/ios/Domain/Sources/GymDomain/Units.swift`
 
 ## `gym-history.md`
 

@@ -9,10 +9,9 @@ returns separately. A link copy or image export can happen without a recipient o
 provenance shows its source tree but does not identify who referred the visitor. Record unassigned traffic
 separately.
 
-**Gym pilot support.** The native apps already describe finished-session sharing. Check the behavior on the
+**Gym pilot support.** The iPhone app already describes finished-session sharing. Check the behavior on the
 actual pilot build before showing it. Use only the founder's sample workout in demonstrations. Anyone can
 participate in the Gym test while keeping every session private. [iOS Gym](../../../apps/ios/App/README.md)
-· [Android Gym](../../../apps/android/README.md)
 
 **Later card experiment.** If returning users choose to share and recipients struggle to understand or open
 the link, inspect the break before adding a card. A proposed card needs a user-controlled preview, an

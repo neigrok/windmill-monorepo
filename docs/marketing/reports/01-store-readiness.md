@@ -1,15 +1,13 @@
 # 01 · From beta access to a verified App Store install
 
 **Before recruitment.** The founder checks the invitation before recruiting ten lifters. The available iOS
-TestFlight app carries Roadmap, Gym and Journal. The signed Android APK carries Gym. The 20-builder Ship v1
+TestFlight app carries Roadmap, Gym and Journal. The 20-builder Ship v1
 pilot uses Roadmap on the web. Record actual intake dates before starting either pilot; prepare the public iPhone release alongside them.
 [Product roles](../../PRODUCT_LOG.md) · [Gym cohort](08-gym-demand-cohort.md) · [Ship v1 pilot](11-roadmap-seed-trees.md)
 
 1. Follow the TestFlight invitation on a supported iPhone as an external tester. Install the build offered
    to that group, open Gym, log a set and find it in history. [TestFlight](https://developer.apple.com/testflight/)
-2. Follow the signed APK link on a supported Android phone, verify the published digest and repeat the
-   first-set check. Tell participants it is a sideload before they accept. [Android releases](../../../apps/android/README.md#ci-and-releases)
-3. Record date, platform, build, destination and the outcome. Recruit on each route once it passes. Exclude
+2. Record date, platform, build, destination and the outcome. Recruit once it passes. Exclude
    internal checks from both pilot counts. If installation fails, fix access before interpreting demand.
 
 ## Public iPhone release readiness
@@ -30,9 +28,10 @@ tested TestFlight invitation. If the native Roadmap check fails, take the result
 release decision. Describe only the rooms demonstrated on any build the owner releases. If payment
 verification fails on the public install, hold the purchase announcement and wider distribution while the
 release owner resolves it. Beta invitations describe only verified free actions.
-Android and Play do not gate the iOS release; verify the APK only when actually offering that route.
+Android and Play do not gate the iOS release. No Android app is offered today: the
+[new one](../../foundation/android.md) is being built for Google Play.
 
-Android’s distribution target remains the signed Gym APK. For a future Play release, check the account
-type first. Personal accounts created after November 13, 2023 need a closed test with at least 12 testers
+Before its first Play release, check the account
+type. Personal accounts created after November 13, 2023 need a closed test with at least 12 testers
 opted in continuously for 14 days before applying for production access.
 [Google Play testing requirements](https://support.google.com/googleplay/android-developer/answer/14151465?hl=en-419)

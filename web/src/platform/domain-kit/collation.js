@@ -27,8 +27,8 @@ function lexicographic(a, b) {
   return Math.sign(a.length - b.length);
 }
 
-// Every scalar with a non-zero canonical combining class, in order: Unicode 17.0, Kotlin's table, which
-// apps/android/tools/combining_ranges.py generates. `\p{Uppercase}` reads Other_Uppercase.
+// Every scalar with a non-zero canonical combining class, in order: Unicode 17.0, printed by
+// scripts/combining_ranges.py. `\p{Uppercase}` reads Other_Uppercase.
 const COMBINING = /** @type {readonly (readonly [number, number])[]} */ ([
   [0x0300, 0x034E], [0x0350, 0x036F], [0x0483, 0x0487], [0x0591, 0x05BD], [0x05BF, 0x05BF], [0x05C1, 0x05C2],
   [0x05C4, 0x05C5], [0x05C7, 0x05C7], [0x0610, 0x061A], [0x064B, 0x065F], [0x0670, 0x0670], [0x06D6, 0x06DC],

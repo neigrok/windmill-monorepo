@@ -24,11 +24,11 @@
 - Status line: synced *Backed up*; waiting *N changes not synced yet* (N = the rows Not synced yet lists); paused *Sign in to sync*; update required *Update to sync* (shown even with nothing waiting); a refusal *1 change didn't reach the log* (plural follows). With any of these the identity card is a NavigationLink to Not synced yet.
 - Not synced yet (pushed in You's stack, back *You*): status card (offline *They sync when you're online. Nothing to do.*, otherwise *They sync as soon as the log answers. Nothing to do.*; *Sign in to sync* / *Update to sync* lead with their cause and pin *Sign in* / *Get the update*); WAITING · N rows (title; *Kind · when*: *Workout · Today, 19:10*, *Weigh-in · Today*, *Note · edited today*, *Routine · edited today*, *Weigh-in · deleted today*; *Yesterday*, then the date); DIDN'T REACH THE LOG rows (*Bench Press · 22.5 kg total × 5*, *Push A · Thu 22 Oct*, *Note · Knee*; the log's reason; *Dismiss* button and trailing swipe action, removing the notice only); empty state *Everything is on your account.* No Retry.
 - A failed update link: *The link didn't open. Try again, or visit windmill.works.* above the button, announced once, no red.
-- Copy and counts come from one pure model shared with Android's package 120 (`SyncStanding`), claimed by a vector in `packages/api-contract`.
+- Copy and counts come from one pure model (`SyncStanding`), claimed by a vector in `packages/api-contract`.
 
 **Done when**
 - Each of 16f–16n matches in Dark and Daylight; VoiceOver reads the card as "Sam, 2 changes not synced yet, button".
 - Dismiss removes one notice; the screen turns into 16m when the last item goes.
-- Events, named in the app's schema with Android package 120: opening Not synced yet and each Dismiss, as bounded labels; `client_update_required` with `action=update source=you`; no titles or reasons sent. `docs/IOS_OBSERVABILITY.md` lists them.
+- Events, named in the app's schema: opening Not synced yet and each Dismiss, as bounded labels; `client_update_required` with `action=update source=you`; no titles or reasons sent. `docs/IOS_OBSERVABILITY.md` lists them.
 
-**Depends on:** the engine's unsent count, which Android package 120 extracts. rw-01 and rw-03 follow this task. Tree: `ios-rw-02-sync-behind-you`, under `ios-review-wave-parity`.
+**Depends on:** the engine's unsent count, which this task extracts. rw-01 and rw-03 follow this task. Tree: `ios-rw-02-sync-behind-you`, under `ios-review-wave-parity`.
