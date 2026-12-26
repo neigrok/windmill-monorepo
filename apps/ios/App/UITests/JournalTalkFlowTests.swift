@@ -239,6 +239,29 @@ import XCTest
     XCTAssertTrue(control.isHittable)
   }
 
+  // A finger beside Talk's glyph presses Talk as one on it does, and Write keeps the whole of its own place beside it. From iOS 26 on the
+  // glyph stands in the middle of its place; below, at the trailing edge, where Write begins.
+  func testAFingerBesideTalksGlyphPressesTalkAndWriteKeepsItsPlace() {
+    let app = launch("offline")
+    let talk = app.buttons["talk"].frame, write = app.buttons["write-today"].frame
+    let glyph = if #available(iOS 26, *) { CGPoint(x: talk.midX, y: talk.midY) } else { CGPoint(x: talk.maxX - 9, y: talk.midY) }
+    func tap(_ x: CGFloat, _ y: CGFloat) { app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y)).tap() }
+
+    let beside = [("left of", -18.0, 0.0), ("above", 0, -18), ("below", 0, 18)]
+    let missed = beside.filter { _, x, y in
+      tap(glyph.x + x, glyph.y + y)
+      guard band(app).waitForExistence(timeout: 5) else { return true }
+      app.buttons["talk-band-action"].tap()
+      XCTAssertTrue(band(app).waitForNonExistence(timeout: 5))
+      return false
+    }
+    XCTAssertEqual(missed.map(\.0), [], "A finger 18 points from the glyph's middle presses nothing")
+
+    tap(write.minX + 2, write.midY)
+    XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "A finger at Write's leading edge writes")
+    XCTAssertFalse(band(app).exists)
+  }
+
   // The frames are held below iOS 26 only: from there on the system reports every key of the bar 38 points high, Write too, so a frame
   // tells nothing of touch there.
   func testAtTheLargestTextTalkAndStopKeepRoomForAFinger() {
