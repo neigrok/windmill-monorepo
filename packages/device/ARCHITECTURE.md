@@ -9,6 +9,7 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
 | Crate | What it is |
 |---|---|
 | `device_app` | the composition root: the one `Device`, what a call answers, and the one entry every call passes |
+| `device_graph` | the Graph's geometry: where every step sits, the framing and the captions, bit for bit the web's |
 | `device_android` | the binding: typed values and calls that only delegate, out of which UniFFI makes the Kotlin |
 
 ## `device_app`
@@ -22,6 +23,16 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
   with more to do join it with the steps that make them.
 - **Device** (`device.rs`): it holds no store yet, so its one call, `step`, finds nothing to do. That is the call whose
   cost is measured.
+
+## `device_graph`
+
+No call reaches it yet: it joins the app with the Graph's screen. A roadmap goes in and its seats come out, and with an
+extent, a framing and the captions of it. The web's picture is the rule, so its files are the proof
+([its README](../api-contract/roadmap/layout/README.md)), and a number that differs from one of them in the last bit is
+at fault here.
+
+Every caption is drawn in one text style, so `CaptionTexts` belongs to one: another font or size starts from an empty
+value. A `Place` is only ever handed out, never taken, so none is read against another roadmap.
 
 ## `device_android`
 
@@ -51,6 +62,7 @@ the app's `probe` build and the page under its icon, `drive/probe.mjs`, and the 
 | Crate | May depend on |
 |---|---|
 | `device_app` | nothing yet |
+| `device_graph` | nothing |
 | `device_android` | `device_app`; `uniffi`, pinned to one version; `product_vectors`, by the feature `probe` alone |
 
 `check-dependencies.sh` enforces the table over every feature, and that no other feature turns the probe on. It also
