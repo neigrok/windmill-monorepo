@@ -16,7 +16,7 @@ function relatedStep(node, states) {
 }
 
 export function GraphDocks({
-  namingStep = false, who, open, top, canvasView, tree, standingTree, states, selection, selectedNode, selectedState, progress, legend, editing, progressActs, tablet, bulkChoice,
+  stepPanelOpen = false, who, open, top, canvasView, tree, standingTree, states, selection, selectedNode, selectedState, progress, legend, editing, progressActs, tablet, bulkChoice,
   composer, activity, onCloseActivity, workspaceByNode, workspaceActions, onJump, sceneRef, hoveredId, onLegendPicker,
 }) {
   const { desktopEditor, tabletEditor } = who;
@@ -30,7 +30,6 @@ export function GraphDocks({
     ? readEffects(tree, [selectedNode.id]).follow.map((id) => relatedStep(tree.nodesById.get(id), states))
     : []), [selectedNode, tree, states]);
 
-  const autoFocusName = selectedId !== null && selectedId === editing.autoFocusNameId;
   const stepDeletable = selectedNode !== null && deletable(standingTree, [selectedNode.id]);
   const stepFacts = {
     node: selectedNode,
@@ -53,13 +52,13 @@ export function GraphDocks({
   return (
     <>
       {desktopEditor && (
-        <GraphDock open={open} top={top} tenant={composer ? 'composer' : namingStep ? selectedNode.id : 'activity'}>
-          {composer ?? (namingStep ? (
+        <GraphDock open={open} top={top} tenant={composer ? 'composer' : stepPanelOpen ? selectedNode.id : 'activity'}>
+          {composer ?? (stepPanelOpen ? (
             <StepPanel
               {...stepFacts}
               {...workspaceActions}
-              autoFocusName={autoFocusName}
               onRename={editing.handleRename}
+              onLeave={editing.leavePanel}
               onPreviewKind={(id, kind) => sceneRef.current?.previewKind(id, kind)}
               onRestoreKind={(id) => sceneRef.current?.restoreKind(id)}
               onSetKind={editing.handleSetKind}
@@ -97,7 +96,7 @@ export function GraphDocks({
       {tabletEditor && (
         <TabletPanel
           tablet={tablet}
-          open={canvasView && tablet.surface !== 'empty' && (tablet.surface !== 'editor' || namingStep)}
+          open={canvasView && tablet.surface !== 'empty' && (tablet.surface !== 'editor' || stepPanelOpen)}
           top={top}
           selectedNode={selectedNode}
           selectedState={selectedState}
@@ -106,7 +105,7 @@ export function GraphDocks({
           unlocks={unlocks}
           completedAt={progress.completedAt[selectedId]}
           legend={legend}
-          autoFocusName={autoFocusName}
+          onLeave={editing.leavePanel}
           deletable={stepDeletable}
           onMarkDone={(id) => {
             if (progressActs.complete(id) === false) return;

@@ -149,9 +149,11 @@
   color: var(--text-primary);
 }
 
-/* Name: rendered text that swaps to an input in place — matched metrics, no shift */
-.st-step-name,
-.st-step-name-input {
+/* The panel holds the focus of a press on its own ground, which shows nowhere. */
+.st-step-panel:focus {
+  outline: none;
+}
+.st-step-name {
   display: block;
   width: 100%;
   margin: 0 0 2px -7px;
@@ -161,29 +163,23 @@
   font-size: var(--text-xl);
   line-height: 1.25;
   color: var(--text-primary);
-  text-align: left;
+  background: none;
   border: 1.5px solid transparent;
   border-radius: var(--radius-surface);
-}
-.st-step-name {
-  background: none;
-  cursor: text;
+  resize: none;
+  overflow: hidden;
   transition: background var(--duration-fast) var(--ease-standard);
 }
 .st-step-name:hover {
   background: var(--surface-hover);
 }
-.st-step-name--empty {
-  color: var(--text-tertiary);
-  font-weight: 600;
-}
-.st-step-name-input {
+.st-step-name:focus {
   background: var(--surface-card);
   border-color: var(--accent-terracotta-400);
   box-shadow: 0 0 0 3px var(--color-brand-soft);
   outline: none;
 }
-.st-step-name-input::placeholder {
+.st-step-name::placeholder {
   color: var(--text-tertiary);
   font-weight: 600;
 }
@@ -1037,6 +1033,12 @@
 .st-step-history .st-event {
   padding-left: 0;
   padding-right: 0;
+}
+/* One line, whatever the step is called: the name stands whole at the top, and what is under the history holds its place. */
+.st-step-history .st-event-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* ---- Activity ticker: transient arrival toasts, bottom-center ---- */

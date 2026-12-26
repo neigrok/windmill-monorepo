@@ -221,7 +221,7 @@ function BulkBar({ count, choice, onRecolor, onDelete, onDone }) {
   );
 }
 
-export function TabletPanel({ tablet, open, top, selectedNode, selectedState, nodesById, prerequisites, unlocks, completedAt, legend, autoFocusName, deletable, onMarkDone, onUnmarkDone, onDelete, onJump, selectedCount, bulkChoice, onBulkRecolor, onBulkDelete, onBulkDone }) {
+export function TabletPanel({ tablet, open, top, selectedNode, selectedState, nodesById, prerequisites, unlocks, completedAt, legend, deletable, onLeave, onMarkDone, onUnmarkDone, onDelete, onJump, selectedCount, bulkChoice, onBulkRecolor, onBulkDelete, onBulkDone }) {
   const { surface, aim } = tablet;
   return (
     <GraphDock open={open} top={top} tablet tenant={surface === 'editor' ? selectedNode.id : surface}>
@@ -241,8 +241,8 @@ export function TabletPanel({ tablet, open, top, selectedNode, selectedState, no
           unlocks={unlocks}
           completedAt={completedAt}
           legend={legend}
-          autoFocusName={autoFocusName}
           onRename={tablet.renameStep}
+          onLeave={onLeave}
           onAddStep={tablet.addStepUnder}
           onConnect={tablet.enterAim}
           onSetKind={tablet.recolorStep}

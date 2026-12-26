@@ -404,9 +404,9 @@ export function SkillTreeView({ treeId, demo = false }) {
     else if (id !== highlightedKindId) legendKit.onHighlightKind(id);
   };
   const activityOpen = owner && feedVisible;
-  const namingStep = Boolean(selectedNode && selectedId === editing.autoFocusNameId && !selectedNode.label.trim());
+  const stepPanelOpen = selectedNode !== null && selectedId === editing.panelStepId;
   const tabletTool = tabletEditor && ['bulk', 'aim', 'remove'].includes(tablet.surface);
-  const dockOpen = !phone && (composerOpen || (canvasView && (namingStep || activityOpen || tabletTool)));
+  const dockOpen = !phone && (composerOpen || (canvasView && (stepPanelOpen || activityOpen || tabletTool)));
   const geometry = useGraphGeometry({
     breakpoint, canvasView, dockOpen, forkPillShown, graphStepShown: false, scene, selectedId, renderModel,
     toastKey: toast?.key ?? null, activityOpen, legendShown, minimapShown, anchors, framing,
@@ -653,7 +653,7 @@ export function SkillTreeView({ treeId, demo = false }) {
       {activityOpen && phone && <ActivitySheet groups={activity.activityGroups} nodesById={nodesById} onClose={headVerbs.closeActivity} onOpenStep={headVerbs.openActivityStep} />}
 
       <GraphDocks
-        namingStep={namingStep}
+        stepPanelOpen={stepPanelOpen}
         who={who}
         open={dockOpen}
         top={geometry.dockTop}

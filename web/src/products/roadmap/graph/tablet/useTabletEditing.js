@@ -34,6 +34,7 @@ export function useTabletEditing({ tabletEditor, scene, tree, nodesById, selecte
     const named = projectionRef.current?.nodes.find((n) => n.id === id)?.label.trim();
     const written = handleRename(id, label);
     if (named) announce(written, 'rename', GRAPH_TOAST.renamed);
+    return written;
   }, [handleRename, announce]);
 
   const recolorStep = useCallback((id, kind) => {
