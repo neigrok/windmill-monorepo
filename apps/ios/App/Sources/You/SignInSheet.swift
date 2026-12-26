@@ -4,7 +4,6 @@ import SwiftUI
 // that email takes, and the questions Apple's leaves open.
 struct SignInSheet: View {
   @Bindable var model: AppModel
-  @FocusState var focusedInput: AppModel.Sheet?
   @State var signInLink = ""
   @Environment(\.accessibilityReduceMotion) var reduceMotion
   @Environment(\.dynamicTypeSize) var typeSize
@@ -37,10 +36,6 @@ struct SignInSheet: View {
     .presentationDragIndicator(.hidden)
     .presentationDetents(model.compactSignInStep && !typeSize.isAccessibilitySize ? [.medium] : [.large])
     .presentationBackground(ShellPalette.canvas)
-    .onChange(of: model.sheet, initial: true) { _, step in
-      if ["today", "outer"].contains(KeyboardProbe.shape) { focusedInput = inputStep && !(KeyboardProbe.shape == "today" && step == .link) ? step : nil }
-    }
-    .onChange(of: focusedInput) { old, new in KeyboardProbe.focus(old, new, at: model.sheet) }
   }
 
   // The step that signs a paused account in again says so itself, over the account it is for.
@@ -90,7 +85,7 @@ struct SignInSheet: View {
         switch model.sheet {
         case .keep: keep
         case .roomSignIn: if let reason = model.signInFor { signIn(for: reason) }
-        case .address, .appleAddress, .code, .link: if let step = model.sheet { if KeyboardProbe.shape == "today" { fieldPage(step) } else { FieldPages(step: step, focus: $focusedInput, page: fieldPage) } }
+        case .address, .appleAddress, .code, .link: if let step = model.sheet { if KeyboardProbe.shape == "today" { fieldPage(step) } else { FieldPages(step: step, page: fieldPage) } }
         case .adoption, .discardAdoption: if model.appleLinkedReceipt { appleAdded } else { code }
         case .appleQuestion: appleQuestion
         case .appleAdded: appleAdded
@@ -234,7 +229,7 @@ struct SignInSheet: View {
       Image(systemName: "envelope").font(.system(size: 25)).foregroundStyle(brand)
       Text(step == .appleAddress ? "Your Windmill email" : "Sign in with email").font(ShellType.title)
       Text(step == .appleAddress ? "We’ll send a code to confirm it’s yours." : "We'll send a six-digit code.").font(ShellType.subheadline).foregroundStyle(dim)
-      TextField("Email address", text: typed($model.email, on: step)).keyboardType(.emailAddress).textContentType(.username).textInputAutocapitalization(.never).autocorrectionDisabled().focused($focusedInput, equals: step)
+      TextField("Email address", text: typed($model.email, on: step)).keyboardType(.emailAddress).textContentType(.username).textInputAutocapitalization(.never).autocorrectionDisabled().modifier(TakesKeyboard(asks: model.sheet == step))
         .padding(18).background(inputSurface, in: RoundedRectangle(cornerRadius: 18)).overlay(RoundedRectangle(cornerRadius: 18).stroke(brand)).accessibilityIdentifier("email-address")
       Button { model.performAuthentication { await model.sendCode() } } label: {
         Text("Send code").frame(maxWidth: .infinity)
@@ -248,7 +243,7 @@ struct SignInSheet: View {
       Image(systemName: "envelope").font(.system(size: 25)).foregroundStyle(brand)
       Text("Your sign-in link").font(ShellType.title)
       Text("Works once and lasts 15 minutes.").font(ShellType.subheadline).foregroundStyle(dim)
-      TextField("Sign-in link or token", text: typed($signInLink, on: .link)).textInputAutocapitalization(.never).autocorrectionDisabled().focused($focusedInput, equals: .link)
+      TextField("Sign-in link or token", text: typed($signInLink, on: .link)).textInputAutocapitalization(.never).autocorrectionDisabled().modifier(TakesKeyboard(asks: model.sheet == .link && KeyboardProbe.shape != "today"))
         .padding(18).background(inputSurface, in: RoundedRectangle(cornerRadius: 18)).accessibilityIdentifier("sign-in-link")
       Button { model.performAuthentication { await model.verifyLink(signInLink) } } label: {
         Text("Sign in").frame(maxWidth: .infinity)
@@ -266,7 +261,7 @@ struct SignInSheet: View {
         Text("Sent to \(model.email)").font(ShellType.subheadline).foregroundStyle(dim)
         Button("Change") { model.cancelAuthentication(); model.choose("change_email", screen: "code"); model.error = nil; model.sheet = model.appleTicket == nil ? .address : .appleAddress }.font(ShellType.secondaryAction).foregroundStyle(brand)
       }
-      TextField("6-digit code", text: typed(Binding(get: { model.code }, set: { model.code = String(TypedNumber.plain($0).filter { $0.isASCII && $0.isNumber }.prefix(6)) }), on: .code)).keyboardType(.numberPad).textContentType(.oneTimeCode).focused($focusedInput, equals: .code)
+      TextField("6-digit code", text: typed(Binding(get: { model.code }, set: { model.code = String(TypedNumber.plain($0).filter { $0.isASCII && $0.isNumber }.prefix(6)) }), on: .code)).keyboardType(.numberPad).textContentType(.oneTimeCode).modifier(TakesKeyboard(asks: model.sheet == .code))
         .padding(18).frame(minHeight: 60).background(inputSurface, in: RoundedRectangle(cornerRadius: 18))
         .overlay(RoundedRectangle(cornerRadius: 18).stroke(brand, lineWidth: 1.5)).accessibilityIdentifier("email-code")
         .overlay(alignment: .trailing) { if model.signInTry == .slow { ProgressView().tint(brand).padding(.trailing, 18) } }
@@ -293,7 +288,6 @@ struct SignInSheet: View {
 // again for the next one: so the page left stays behind the new one, unseen, for as long as its field holds the keyboard.
 struct FieldPages<Page: View>: View {
   let step: AppModel.Sheet
-  let focus: FocusState<AppModel.Sheet?>.Binding
   @ViewBuilder let page: (AppModel.Sheet) -> Page
   // The step whose field holds the keyboard.
   @State private var holder: AppModel.Sheet?
@@ -304,11 +298,20 @@ struct FieldPages<Page: View>: View {
       ForEach(pages) { stands in
         page(stands).frame(height: stands == step ? nil : 0, alignment: .top).opacity(stands == step ? 1 : 0)
           .allowsHitTesting(stands == step).accessibilityHidden(stands != step)
-          // Each page asks for the keyboard itself, for asked from around the pages the field may not stand yet, and is passed over.
-          .onChange(of: stands == step, initial: true) { _, isNow in if isNow, KeyboardProbe.shape != "outer" { KeyboardProbe.asks(stands); focus.wrappedValue = stands } }
       }
     }
     .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidEndEditingNotification)) { _ in if KeyboardProbe.shape != "stays" { holder = nil } }
     .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { _ in if KeyboardProbe.shape != "stays" || holder == nil { holder = step } }
+  }
+}
+
+// A step's field asks for the keyboard as its step comes. The wish is each field's own: a focus that all of them share is written
+// back to the field that still holds the keyboard, and the wish is lost.
+struct TakesKeyboard: ViewModifier {
+  let asks: Bool
+  @FocusState private var writes: Bool
+
+  func body(content: Content) -> some View {
+    content.focused($writes).onChange(of: asks, initial: true) { if asks { writes = true } }
   }
 }

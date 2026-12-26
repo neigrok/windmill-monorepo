@@ -49,6 +49,7 @@ import UIKit
     // One step as its button takes it, until the next field alone stands and has the keyboard.
     func step(to field: String, _ act: () -> Void) async throws {
       withAnimation(.easeOut(duration: 0.4)) { press.fading.toggle() }
+      try await Task.sleep(for: .milliseconds(40))
       act()
       try await writes(field)
     }
@@ -137,11 +138,10 @@ import UIKit
 
   struct Refusing: View {
     let model: AppModel
-    @FocusState private var focused: AppModel.Sheet?
     var body: some View {
       if let step = model.sheet {
-        FieldPages(step: step, focus: $focused) { step in
-          TextField(step.rawValue, text: .constant("")).focused($focused, equals: step).disabled(step == .code)
+        FieldPages(step: step) { page in
+          TextField(page.rawValue, text: .constant("")).modifier(TakesKeyboard(asks: step == page)).disabled(page == .code)
         }
       }
     }

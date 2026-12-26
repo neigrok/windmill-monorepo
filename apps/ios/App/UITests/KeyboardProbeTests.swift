@@ -4,7 +4,7 @@ import XCTest
 @MainActor final class KeyboardProbeTests: XCTestCase {
   let sides: [String: [String]] = ["gym": ["on", "off"], "roadmap": ["on", "off"], "ask": ["on", "none"], "page": ["on", "off"], "write": ["on", "off"], "band": ["on", "off"],
                                    "email": ["on", "off"], "code": ["on", "off"], "step": ["on", "off"], "new": ["on", "none"], "details": ["on", "none"],
-                                   "ways": ["today", "outer", "inner"], "behind": ["inner", "stays"], "load": ["on", "none"], "find": ["on", "none"], "bare": ["on"]]
+                                   "ways": ["today", "product"], "behind": ["product", "stays"], "load": ["on", "none"], "find": ["on", "none"], "bare": ["on"]]
   var app = XCUIApplication()
   var log = ""
   var traces: [String] = []
