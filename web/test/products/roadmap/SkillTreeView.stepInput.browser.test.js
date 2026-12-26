@@ -102,3 +102,27 @@ for (const [browserName, input] of [['chromium', 'touch'], ['chromium', 'keyboar
     } finally { await page.close(); }
   });
 }
+
+for (const { room, options, holds } of [
+  { room: "the owner's tablet takes taps and holds", options: { width: 820, height: 1180 }, holds: { readOnly: true, tap: true, hold: true } },
+  { room: "someone else's roadmap on a desktop takes no edit", options: { width: 1440, role: 'reader', appUrl: true }, holds: { readOnly: true, tap: false, hold: false } },
+]) {
+  hostTest(`Chromium on a slow machine: ${room} from the moment the roadmap's name is shown`, async () => {
+    const { page, errors } = await openHost(options);
+    try {
+      await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: 6 });
+      await page.addInitScript(() => {
+        new MutationObserver((_changes, observer) => {
+          if (!document.querySelector('.st-roadmap-identity')?.textContent.includes('Learn to sail')) return;
+          observer.disconnect();
+          const { readOnly, editTap, longPress } = window.scene;
+          window.held = { readOnly, tap: Boolean(editTap), hold: Boolean(longPress) };
+        }).observe(document, { childList: true, subtree: true, characterData: true });
+      });
+      await page.reload();
+      await page.waitForFunction(() => window.held);
+      assert.deepEqual(await page.evaluate(() => window.held), holds);
+      assert.deepEqual(errors, []);
+    } finally { await page.close(); }
+  });
+}
