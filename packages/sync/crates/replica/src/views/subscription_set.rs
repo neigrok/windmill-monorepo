@@ -119,11 +119,9 @@ impl SubscriptionSet {
             // A replica that follows no governing record reads no view, and lacks nothing for it.
             None => Some(None),
         };
-        // The queue is read once for both: what is queued for the governing records, and for a bound replica all of it.
-        let governed_writings =
-            governed.iter().flat_map(|(scope, part)| part.writings(handle, scope));
+        // The queue is read once, and of a bound replica whole. Only a bound replica follows governing records, so what is queued for them is in that one range and is asked for by no other.
         let whole_queue = bound.then(|| KeySet::replica(Table::OutboxEntry, handle));
-        let queued: Vec<KeySet> = governed_writings.chain(whole_queue).collect();
+        let queued: Vec<KeySet> = whole_queue.into_iter().collect();
         let queue = Queue::read(reader, registry, &queued)?;
         let known = reader.select(&Selection::new(KeySet::replica(Table::KnownScope, handle)));
 
@@ -396,7 +394,6 @@ mod tests {
         let known = Selection::new(KeySet::replica(Table::KnownScope, &handle()));
         let queue = Selection::new(KeySet::replica(Table::OutboxEntry, &handle()));
         let product_scope = ScopeRef::new("self/probe").unwrap();
-        let writings = Selection::new(KeySet::touching_scope(&handle(), &product_scope));
         let cursor = CursorRec::key(&handle(), &product_scope);
         let cursor = Selection::new(KeySet::keys(BTreeSet::from([cursor])));
 
@@ -404,7 +401,8 @@ mod tests {
         let bound = asked_after(meta(r#""state":"bound","account":"A""#));
 
         assert_eq!(signed_out, slice::from_ref(&known));
-        assert_eq!(bound, [writings, queue, known, cursor]);
+        // A bound replica's queue is asked whole and once: what is queued for its governing records is in that range, and a second selection would have a store walk an index for bodies the range returns.
+        assert_eq!(bound, [queue, known, cursor]);
     }
 
     // The product scope holds far more than its governing records: the set must read none of the rest.
@@ -431,13 +429,11 @@ mod tests {
         let cursor_key = CursorRec::key(&handle(), &product_scope);
         let cursor_key = Selection::new(KeySet::keys(BTreeSet::from([cursor_key])));
 
-        let writings = Selection::new(KeySet::touching_scope(&handle(), &product_scope));
         let known = Selection::new(KeySet::replica(Table::KnownScope, &handle()));
         let queue = Selection::new(KeySet::replica(Table::OutboxEntry, &handle()));
         let loaded = Slice::new(vec![
             Answered::new(every_replica, metas.collect()).unwrap(),
             Answered::new(cursor_key, cursors.collect()).unwrap(),
-            Answered::met(writings, Vec::new()).unwrap(),
             Answered::new(known, Vec::new()).unwrap(),
             Answered::new(queue, Vec::new()).unwrap(),
         ]);
