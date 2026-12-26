@@ -212,6 +212,11 @@ import UIKit
     class_replaceMethod(kind, selector, imp_implementationWithBlock(block), method_getTypeEncoding(method))
   }
 
+  static func focus(_ old: AppModel.Sheet?, _ new: AppModel.Sheet?, at step: AppModel.Sheet?) {
+    say("FOCUS \(old?.rawValue ?? "none") to \(new?.rawValue ?? "none") at step \(step?.rawValue ?? "none") after \(Int(now() - lifted))")
+  }
+  static func asks(_ step: AppModel.Sheet) { say("ASKS \(step.rawValue) after \(Int(now() - lifted))") }
+
   // Where the page with the field stands, each time it has moved.
   static var page = "", keys = CGRect.zero
   static func pages() {

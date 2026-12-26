@@ -40,7 +40,7 @@ struct SignInSheet: View {
     .onChange(of: model.sheet, initial: true) { _, step in
       if ["today", "outer"].contains(KeyboardProbe.shape) { focusedInput = inputStep && !(KeyboardProbe.shape == "today" && step == .link) ? step : nil }
     }
-    .onChange(of: focusedInput) { old, new in KeyboardProbe.say("FOCUS \(old?.rawValue ?? "none") to \(new?.rawValue ?? "none") at step \(model.sheet?.rawValue ?? "none") after \(Int(KeyboardProbe.now() - KeyboardProbe.lifted))") }
+    .onChange(of: focusedInput) { old, new in KeyboardProbe.focus(old, new, at: model.sheet) }
   }
 
   // The step that signs a paused account in again says so itself, over the account it is for.
@@ -305,7 +305,7 @@ struct FieldPages<Page: View>: View {
         page(stands).frame(height: stands == step ? nil : 0, alignment: .top).opacity(stands == step ? 1 : 0)
           .allowsHitTesting(stands == step).accessibilityHidden(stands != step)
           // Each page asks for the keyboard itself, for asked from around the pages the field may not stand yet, and is passed over.
-          .onChange(of: stands == step, initial: true) { _, isNow in if isNow, KeyboardProbe.shape != "outer" { KeyboardProbe.say("ASKS \(stands.rawValue) after \(Int(KeyboardProbe.now() - KeyboardProbe.lifted))"); focus.wrappedValue = stands } }
+          .onChange(of: stands == step, initial: true) { _, isNow in if isNow, KeyboardProbe.shape != "outer" { KeyboardProbe.asks(stands); focus.wrappedValue = stands } }
       }
     }
     .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidEndEditingNotification)) { _ in if KeyboardProbe.shape != "stays" { holder = nil } }
