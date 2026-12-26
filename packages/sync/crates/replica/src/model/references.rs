@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::iter;
 
 use sync_core::declarations::commands::CommandDecl;
@@ -22,6 +22,27 @@ impl RecordName {
             type_name: type_name.into(),
             id,
         }
+    }
+
+    // A name as a call says it, `[type, id]`, as a view's `visible` names a record.
+    pub fn decode(name: &Json) -> Option<Self> {
+        let [type_name, id] = name.as_array()? else {
+            return None;
+        };
+
+        Some(Self::new(type_name.as_str()?, RecordId::new(id).ok()?))
+    }
+
+    // The names a call lists, each once: one said twice is no list of names, since nothing a call says is dropped.
+    pub fn decode_each_once(names: &Json) -> Option<BTreeSet<Self>> {
+        let mut named = BTreeSet::new();
+        for name in names.as_array()? {
+            if !named.insert(Self::decode(name)?) {
+                return None;
+            }
+        }
+
+        Some(named)
     }
 
     pub fn type_name(&self) -> &str {

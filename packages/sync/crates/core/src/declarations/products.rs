@@ -109,6 +109,11 @@ impl ProductDecl {
     pub fn device_row(&self, key: &str) -> Option<&DeviceRow> {
         self.device.iter().find(|row| row.key_pattern.matches(key))
     }
+
+    // The device row the product declares under a name, which is the kind of the rows its pattern takes.
+    pub fn device_kind(&self, name: &str) -> Option<&DeviceRow> {
+        self.device.iter().find(|row| &*row.name == name)
+    }
 }
 
 impl DeviceRow {
@@ -132,6 +137,11 @@ impl DeviceRow {
             local_only,
             value,
         })
+    }
+
+    // The row's kind: the name its product declares it under.
+    pub fn name(&self) -> &str {
+        &self.name
     }
 
     pub fn key_pattern(&self) -> &Pattern {

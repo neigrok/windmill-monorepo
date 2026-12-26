@@ -705,6 +705,17 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     type, its arguments' reader and its answer over a `SliceReader`: `device` (`DeviceQuery`, every table asked at
     once), `view` (`ViewQuery`, a scope and drawn or stored) and `subscriptions` (`SubscriptionsQuery`, the
     instance). `Replica::read` names each and says in one place what an evaluation that lacked anything answers.
+    Step 5's readers are what a product's function reads through (sync-client.md §3.6), and none takes an act yet:
+    `records` (`RecordsQuery`, a scope and names: each named record the scope draws, in its three forms),
+    `spent` (`SpentQuery`, the spent ids among names), `deviceRows` (`DeviceRowsQuery`, a product's rows by
+    their keys or by one kind, `DeviceRowsPart`) and `recordId` (`RecordIdQuery`, the first id a type's recipe
+    mints of the host's draws that its function was not given, its scope did not spend and no row or queued
+    entry of the scope names; it asks for more bytes as a commit does). `view` takes one `type` in place of
+    names. `scope_type` holds `ScopeType`, a type with the scope a call names it in, which is read once for
+    every query that takes both: `Query::decode` takes the registry, as `Request::decode` does, so a type its
+    scope does not hold, a kind or a key its product does not declare and a type whose ids are not minted are
+    faults of the call at their place. Every reader asks all it can name in one round, so it lacks in a view's
+    three rounds at most, and names by the thousand are one selection of keys.
   - `views`: what `read` answers of a scope (engine.md §7.6). `view` holds `View`, `ViewRecord`, `ViewKind`,
     drawn or stored, and what a scope's views are folded from, `ViewSource`: the scope's confirmed rows and every
     entry of the queue that writes in it, of every type or of one (`ViewTypes`). `View::new` is the law's fold of
@@ -719,7 +730,12 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     for the scope; the rows of the cursor's row set and each writing's standing. For one type the rows are one
     range of keys, `KeySet::typed_rows`, which ends with the type's name whole. A store of no active replica
     views nothing. `canonical` is the corpus's form: every record, each text plain and nothing of its place, and
-    the name of each one the view shows.
+    the name of each one the view shows. `named_records` holds `NamedRecords`, what the `records` query answers
+    and a host in Rust reads by its type: the two views of the names asked, folded from one source, with each
+    record's confirmed row (`row`, with the server's order and times of it and each text's rev) and whether an
+    entry of the queue names it in the scope (`is_pending`). It keeps the rows by the name of their record,
+    since no view keeps a row's place, and `Records`, which a gesture is diffed against, keeps none. Its
+    `canonical` is the door's form and the proof's.
     `subscription_set` holds `SubscriptionSet`, the scopes a replica is subscribed to (engine.md §7.9), each once,
     in the order the reference builds them. `SubscriptionSet::new` is the law's set and reads no store: the
     replica's meta, the two views of the product scope its governing type lives in, what it knows of scopes, its
@@ -823,7 +839,9 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     scope owns; `RecordName` stands here too), `notice` (the law's form beside the position its store keeps for it; a
     form its type does not read hides only itself, engine.md §7.6, so it is a notice still, kept as it came; its
     id is its form's, which its key is held to) and
-    `device_row`. An entry's local id is its intent's gesture id and an index (engine.md §2.5): one that names
+    `device_row` (a product's row under its key, with its kind: the name the registry declares its key's pattern
+    under, which its search key is made of, `SearchKey::kind`, so the rows of one kind are one range,
+    `KeySet::device_rows`; a row under a key no pattern takes carries none). An entry's local id is its intent's gesture id and an index (engine.md §2.5): one that names
     another gesture is an entry its type does not read in the law's form, and a key that does not name its body's
     record in a store.
     The Undo tables are `reversible_act` (an act, its source entries and their preimages, written values and
@@ -926,7 +944,11 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
   `view/drawn.json` and `view/stored.json` through the calls, each vector's replica seeded as the one replica of
   a device, and counts a cap from the records the stored view shows; `views` then holds the door to the calls
   over every scope a device of the corpora names, drawn and stored, a store that does not decode included, and a
-  view to its three rounds.
+  view to its three rounds. `readers` holds step 5's readers to what the corpora's devices hold, through the calls
+  and through the door, since no vector asks one: the records named and those of a type to the scope's whole
+  views and the raw device's rows, the spent ids and the device rows, by key and by kind, to the active
+  replica's own; and by hand each reader's rounds with what each loads, 5,000 names in the same three rounds, an
+  id that is taken by each of the things that take one, and the arguments each refuses.
   Where the corpora are thin a case stands by itself: every pulled scope staged whole, for the counts a staging set
   keeps; every table walked to each limit from both ends, where a stored key the walk did not reach is not loaded
   and never absent; an entry that wrote two cards of one list, met at both places, where a limit of two is that

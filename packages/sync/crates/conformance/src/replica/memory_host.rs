@@ -123,6 +123,14 @@ impl<'r> MemoryHost<'r> {
             match self.replica.read(query, &loaded) {
                 Reading::Answered(answer) => return Ok(answer),
                 Reading::Lacks(lacks) => {
+                    // This host draws no byte: whoever made the call makes it again with what it lacks.
+                    if lacks.draws() > 0 {
+                        return Err(HostError::LacksDraws {
+                            call: query.name(),
+                            draws: lacks.draws(),
+                        });
+                    }
+
                     rounds.open(lacks.rows())?;
                     let answered = lacks.rows().iter().map(|selection| self.store.load(selection));
                     let answered: Result<Vec<Answered>, AnswerError> = answered.collect();
@@ -145,7 +153,14 @@ impl<'r> MemoryHost<'r> {
     pub fn device(&self) -> Result<Device, HostError> {
         match self.read(&Query::Device(DeviceQuery))? {
             Answer::Device(device) => Ok(*device),
-            Answer::View(_) | Answer::Subscriptions(_) | Answer::Binding(_) | Answer::Head(_) => {
+            Answer::View(_)
+            | Answer::Subscriptions(_)
+            | Answer::Binding(_)
+            | Answer::Head(_)
+            | Answer::Records(_)
+            | Answer::Spent(_)
+            | Answer::RecordId(_)
+            | Answer::DeviceRows(_) => {
                 unreachable!("a query for the device is answered the device")
             }
         }
@@ -187,7 +202,7 @@ impl StepHost for MemoryHost<'_> {
             call.actors().map(<[EngineActor]>::to_vec),
             call.fork_guards().map(<[ForkGuard]>::to_vec),
         );
-        let query = Query::decode(call.name(), call.args(), given);
+        let query = Query::decode(self.replica.registry(), call.name(), call.args(), given);
         let query = query.map_err(HostError::Arguments)?;
 
         let answer = self.read(&query)?;

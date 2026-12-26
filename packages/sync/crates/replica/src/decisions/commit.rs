@@ -389,7 +389,8 @@ impl Commit {
         for (row_key, value) in self.gesture.device_rows() {
             match value {
                 Some(value) => {
-                    let row = DeviceRow::new(handle.clone(), product, row_key, value.clone());
+                    let value = value.clone();
+                    let row = DeviceRow::new(handle.clone(), registry, product, row_key, value);
                     rows.push(row);
                 }
                 None => {

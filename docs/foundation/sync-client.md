@@ -388,6 +388,22 @@ yes or no. They run in the host, inside the writer's transaction, before the one
   of each. So no other row of its scope is loaded for it, while a record that 5,000 queued entries refer to is
   read with those 5,000, as its scope's whole view is. Such an entry may be another scope's: one of them
   damaged answers the read by name `Corrupt` where the scope's whole view answers (§6.1).
+- **The readers the first room reads stand** (step 5's readers), each a query of `read` in a file of its own.
+  `records` takes a scope and names, and answers each named record the scope draws: as drawn, as stored and, where
+  a row confirms it, as confirmed with the row's `seq`, `rc` and `ru` and the `rev` of each text; and `pending`,
+  whether an entry of the queue names it there. It is one query for the three forms, and its answer is a value
+  a host in Rust reads by its type, `NamedRecords`: the canonical form is the door's and the proof's. `view` takes a
+  `type` in place of names, and answers what the scope's whole view holds of that type from the one range its
+  rows are (§6.1). `spent` takes names and answers the spent ids among them, each as the law's form of it.
+  `deviceRows` takes the product's scope and either keys or one kind, and answers each row found, its value under
+  its key. `recordId` takes the scope, the type, the ids given, `taken`, and the host's draws: it mints of the
+  bytes in order, as a commit does, and answers the first id that is not given, not spent and named by no row
+  and no queued entry of its scope, or asks for more bytes. A type its scope does not hold, a kind or a key its
+  product does not declare and a type whose ids are not minted are faults of the call, where its arguments are
+  read. **None takes an act yet:** the first room writes through none, and step 7b adds the argument to all of
+  them at once. Each names what it lacks in a view's three rounds at most: the replicas, then all that the
+  active handle keys, then what the cursor's row set and the entries met name. Names by the thousand are asked
+  as two are, their rows as one selection of keys, so 5,000 names cost work that grows in a line.
 - **The gate is the head.** Before the function runs the host asks `head` under the binding the write was
   planned under, at the write's one moment. It answers the replica's id, the binding, the instance's actor and
   the commit's `now`, or refuses as the write itself would (engine.md §7.1 step 1, §7.12): `not-writable` in a
@@ -825,6 +841,7 @@ carries every key it will be looked for by:
 | An entry's writing, a notice, a reversible act, an inverse request, a cancellation | each gesture id it holds, without the handle | whether a gesture id is taken on the device (engine.md §7.1): the five ranges of an id its product gave, of which the commit reads no body, since that one is met is the answer. An id a host minted is asked of none (engine.md §7.1 step 7) |
 | A notice | its position among its replica's notices, after the handle | the replica's last notice, which the next one follows (engine.md §2.5). A commit that refuses a gesture as too large reads that one notice, and a gesture that fits reads none |
 | A reversible act | each record its preimages name | the preimages a receipt moves (engine.md §7.3) |
+| A device row | its kind, after the handle and its product: the name the product's registry declares its key's pattern under (engine.md §2.4). A row under a key no pattern takes carries none | a product's device rows of one kind (§3.6), since a `keyPattern` is no range of keys |
 
 ```rust
 pub struct StoredRecord {
@@ -967,17 +984,17 @@ names its row set as a boot's staging.
   carries (a target, a receipt, a recipe, a reference, a result) makes the record one its type does not read,
   as a `version` other than 1 does.
 
-**A store is keyed for one registry, and says which.** Places, parents, the records an entry touches and the
-counts under a cap come from the registry, and a body kept without `card.ord` is in no list after the update that
-declares it. So the store keeps the registry version its keys and counts were made for, beside the device's own
+**A store is keyed for one registry, and says which.** Places, parents, the records an entry touches, the kind
+of a device row and the counts under a cap come from the registry, and a body kept without `card.ord` is in no
+list after the update that declares it. So the store keeps the registry version its keys and counts were made for, beside the device's own
 rows and, like a notice's position, outside the canonical device. It is a member of `DeviceMeta`'s body,
 `keyedFor`, which the law's form of that record does not name, as `CursorRec` keeps its tallies beside its
 cursor: no table is added for it. Whatever makes a store's first record writes it: `seedDevice`, and the first
 launch of `engineStart` (step 5's S).
 
 - **Engine start compares it with its own** (step 5's K). Where they differ, up or down, it reads the bodies whose
-  keys or counts come from the registry, which are the confirmed rows with their cursors' tallies and the queue's
-  writings, and puts them again, in slices, each batch over no slice, since nothing the store holds is keyed as
+  keys or counts come from the registry, which are the confirmed rows with their cursors' tallies, the queue's
+  writings and the device rows, and puts them again, in slices, each batch over no slice, since nothing the store holds is keyed as
   this registry keys it. It writes the mark last, so a start cut short begins again. No list or cap is answered
   before it is done.
 - **Bodies do not change,** so nothing is pulled again and nothing queued offline is lost. This is what a phone
@@ -996,7 +1013,8 @@ that never leaves the device and carries no version, which is a projection, a cl
 sample, gains only keys an older build passes over, and that build drops them when it next writes the record.
 On the web the upgrade already shuts an older bundle out (engine.md §7.8). On Android the case is a developer's
 own, since Google Play gives a phone no older version than it has (android.md §7.2). The mark of the registry
-is another thing: it refuses nobody.
+is another thing: it refuses nobody. A device row's search key by its kind came with step 5's readers and left
+the layout at 1: no product has a store yet, so no store holds a device row without it.
 
 The canonical device (the corpus's `DeviceJson`) is the bodies, without search keys and counts, and with each
 entry's halves joined, so the corpus sees one entry. It names each record once. A seed puts all a device holds
@@ -1567,7 +1585,7 @@ and it is a projection until step 9 of §12 builds the module.
   they draw from the core brought the module from the 100.7 KB of the registry's reader alone to its 306.5 KB:
   16 KB for each 1,000. Step 5's S, the engine's start, brought it to 313.7 KB. The module before it, built again
   by the same scripts, is 306.7 KB, so the start cost 7.1 KB for 742 lines outside tests: 10 KB for each
-  1,000, on one small piece.
+  1,000, on one small piece. Step 5's readers by name and by key brought it to 319.7 KB: 6.0 KB for 749 lines.
 - **The projection.** By the plan about 14,700 lines are still to write, 6,700 of step 4 and 8,000 of steps 5
   to 7b. At the replica's rate so far the whole module is about 540 KB, and at the rate of step 4's three
   pieces about 570: past the budget at either. One small piece is thin ground for a rate: the second stood at
@@ -1705,11 +1723,11 @@ claimed and nothing is skipped in silence.
 | 3b | **The rest of the tables.** The Undo tables of engine.md §2.5 with their search keys, `EffectReceipt` as the core has it, and a body its type does not read, kept as stored under its table's name. | 3a's properties over every device of the corpora, nothing left out: all 1,370 are seeded and read back, 13 bodies kept as stored under seven of the law's table names and 24 notices hidden; by hand, the kinds of a slot's recipe, of a reference and of a result that the corpora do not hold, with `retained: false`, and a newer build's member at each level engine.md §7.8 opens and inside a shape it does not. | 2b |
 | 3c | **The replica's calls and their door.** The five calls over the library's own types (§3.2), and the door as their byte form, with a key as its bytes (§6.1). **These stand:** `Replica::new`, `Replica::tables` and `Replica::layout`; `decide` with `seedDevice`, and `read` with `device` and `view` (§6.2); `mint`, as `IdKind::mint`; `Door::new`, `Door::stores`, `Door::mint`, `Door::decide` and `Door::read` with the door's codec; the one way an entity leaves a store, `Entity::read` (§6.1); the answer of a range of search keys as the list of what its walk met, `Answered::met` (§6.1); the in-memory host and the host of bytes; and the frame of the client-step runner, which takes its host (§9): it seeds each vector's device and reads it back, and runs no step; `Replica::prepare`, which hears what another tab posts and has no frame at the door until a host reads one; the instance with its `open` part, one opaque frame at the door (§7.2); `subscribe`, and `read` with `subscriptions` (§3.7). **These are to come:** a notice's reading, its scope's product with it, and `dismiss`. | `view/{drawn,stored}`; every device of the 663 step vectors seeded and read back through the door; over every device of the corpora the order of a key's bytes is the order of the keys, and each body under the next key of its table is `corrupt` wherever it names its record; over every device of the corpora the door opens each tree and overlay the device names and answers the subscription set as the calls do, before and after. No corpus file runs `subscribe` or `subscriptions` alone, so none is claimed by them. | 3b |
 | 4 | **Commit, holds and Undo.** With the client-step runner's table of steps. Its `commit` is the first request a product makes, so it settles what the door answers an argument that does not parse: until then that is `unreadable` (§7.2), and §8 names a malformed request among the refusals. | 202 of the 663 step vectors; `refs/traversal`, which replaces 3a's bound from both sides on the records a delta refers to; over the corpus, a change of an entry's state alone puts one of its two records and a change of its writing alone the other. | 3c |
-| 5 | **The lifecycle.** Engine start, told whether anybody is present (§3.7), which makes the first instance with its actor (§4), with the store's mark of the registry its keys were made for and the putting again of §6.1; sign-in, sign-out and its phases, the session, re-identify, epoch change, the fork guard. The device row's search key by its kind, for this step's questions, the first to carry device rows, and for the reader of §3.6. The `notices` read is this step's, whose sign-in vectors are the first to run it, and `dismiss` comes with it. A fault older than the read is mended with it: `device` answers `corrupt` where a notice's bytes do not parse, in either replica, though such a notice hides itself alone (engine.md §7.6). The step is built in pieces (below). | 284. A store keyed for another registry, older or newer, answers today's lists and caps once the start is done, and a start cut short begins again. No question carries a device row of a kind its hook did not name. The replica's state takes its account into itself (`Bound(account)`, `Dormant(account)`), so a state that has an account and a record without one cannot be written apart. | 4 |
+| 5 | **The lifecycle.** Engine start, told whether anybody is present (§3.7), which makes the first instance with its actor (§4), with the store's mark of the registry its keys were made for and the putting again of §6.1; sign-in, sign-out and its phases, the session, re-identify, epoch change, the fork guard. The device row's search key by its kind comes with this step's readers (§3.6), the first to read by it, and this step's questions, the first to carry device rows, read it after. The `notices` read is this step's, whose sign-in vectors are the first to run it, and `dismiss` comes with it. A fault older than the read is mended with it: `device` answers `corrupt` where a notice's bytes do not parse, in either replica, though such a notice hides itself alone (engine.md §7.6). The step is built in pieces (below). | 284. A store keyed for another registry, older or newer, answers today's lists and caps once the start is done, and a start cut short begins again. No question carries a device row of a kind its hook did not name. The replica's state takes its account into itself (`Bound(account)`, `Dormant(account)`), so a state that has an account and a record without one cannot be written apart. | 4 |
 | 5b | **One account change over several stores.** The order of engine.md §7.10 as one pure function in `sync_replica`: from where each store stands, and the order its host names, which is the browser's, the iPhone's or Android's, which store takes which request next. The law's vectors for it, which the reference generates (L-7). | A change cut short after each store goes on from where the stores stand, in each of the three orders. | 5 |
 | 6 | **The sender and recovery.** Numbering, results, the settling of what the cursor already covers, refusal, fold, the write map, restamp, the sender's part of the instance. The decision of an answer's last batch answers the scopes of the entries it acked, an opted command's the scope of each marker: once for an answer, never for an entry. It reads nothing of the socket (§4). | 473. | 5 |
 | 7 | **The puller and the live channel.** Pages, chunks, settling in slices, reset, frames, reconciling, doubts, the puller's part of the instance. `live`, whole, with the socket's two words for `prepare`, opened and closed (§4). `unsubscribe`, which lets one holder go, `reconcile`, and the pull a `subscribe` names; with them what a peer's `scopes(open)` and `bye` make a leader do (engine.md §7.8), which `prepare` then names in `next`. Whether the scopes a push's answer acked are pulled, once engine.md §7.5 has that trigger (after iPhone 1.0), and the pull a scope is owed after its `sub`: both need a host to send a `next`'s `send` before it runs its `run`, which this step states. The forgetting of a scope whose row, cursor or `KnownScope` does not decode (engine.md §2.5): until it stands, a read answers `corrupt` for one, `subscribe` and `subscriptions` for a `KnownScope` among them. A view may answer without an outbox entry that does not decode, which no search key finds: a start decodes what it loads and walks no whole outbox (step 5's S). Whether one should is decided again here, on a phone's figures. | All 663; `refusal/pull-faults`. | 6 |
-| 7b | **The readers.** What a product's function reads through `read` (§3.6): a record by type and id, the records of a type and a scope's `view`, each through the act so far, which is step 4's act with fewer gestures: its request and the gestures returned so far. The records that refer to one, a type's count under its cap, an anchor's place, a spent id, the device rows of a kind, a scope's queued commands and unsent gestures, its first pull, its checkpoint and its freshness; `recordId`. A view a function reads carries each record's `seq`, `rc` and `ru` and whether a queued entry still changes it, which a product's reading of a whole scope asks. **Its gate: `commitAct` takes the ids given.** Step 4 builds the request without them, and one rule reads them: an act that drew an identity in a scope not yet born creates the governing record before that scope's first segment (engine.md §7.1). Step 9's gesture runs a product's function through these. | Over every act of the corpus, the `view` through its first k gestures is the view after the act of those k segments is committed; each reader's answer is what the scope's whole view holds; the rule of the ids given by hand, since the corpus gives an act as data. | 7 |
+| 7b | **The readers.** What a product's function reads through `read` (§3.6): a record by type and id, the records of a type and a scope's `view`, each through the act so far, which is step 4's act with fewer gestures: its request and the gestures returned so far. The records that refer to one, a type's count under its cap, an anchor's place, a spent id, the device rows of a kind, a scope's queued commands and unsent gestures, its first pull, its checkpoint and its freshness; `recordId`. Those the first room reads stand since step 5's readers, without the act, which this step adds to all of them at once. A view a function reads carries each record's `seq`, `rc` and `ru` and whether a queued entry still changes it, which a product's reading of a whole scope asks. **Its gate: `commitAct` takes the ids given.** Step 4 builds the request without them, and one rule reads them: an act that drew an identity in a scope not yet born creates the governing record before that scope's first segment (engine.md §7.1). Step 9's gesture runs a product's function through these. | Over every act of the corpus, the `view` through its first k gestures is the view after the act of those k segments is committed; each reader's answer is what the scope's whole view holds; the rule of the ids given by hand, since the corpus gives an act as data. | 7 |
 | 8 | **The whole replica.** The transcripts' client runner, the products' client files, the differential (§9.4), the replay fuzz (§9.5), the canary (§9.8), the latencies. | All seven transcripts, `roadmap` and `journal` `client.json`, a ledger with nothing pending. The replica implements the engine for its role. | 7 |
 | 9 | **The web's module.** `sync_replica_wasm`, its build, §9.9's checks and the store port with §9.6's proof. The port keeps every record under the bytes Rust composed, as binary keys, and its IndexedDB version rises with the layout and with the registry (§6.1). A product's gesture is first measured here. One gesture of many drops over a long queue asks for the queue's places of a list once for each drop: if the measure asks, they are asked once for all the drops of a gesture, with one stored view of those members, and not before. Many dead rows past an anchor cost as many queued places do (1,000 creates at the top over 500 dead rows: 26 s unoptimised), so the measure looks at both. | The real size, load, memory and gesture against §10, the first pull with binary keys among them. Q-1 is asked here, with the figure. A tab of an older registry is closed by `versionchange` and never writes keys beside a newer one's. | 3c; its gates need 8 |
 | 10 | **The web's suite off the engine's memory** (§9.7, step 1). In `web/` only, against today's engine. | The suite is green, reads and writes no engine memory and replaces no method. | — |
@@ -1730,12 +1748,12 @@ step 4 has pieces of the same letters.
 | Step 5's | What | Claims |
 |---|---|---|
 | S | Engine start (§3.7): the first replica, the fork guard and its re-identify, the fresh actor, the first instance with who is present, the mark written (§6.1). The replica's state takes its account into itself, and an instance's actor is a type the server's cannot be (§4). **Stands.** | `lineage/start`, 4 of its 6: one waits for step 5's I1 and one for step 6's sender. 100 of the 663 are claimed with it. |
-| — | The readers of step 7b that need nothing of steps 5 to 7: what the first room of `packages/device`'s kit reads. Planned once S stands. | None. |
+| The readers | The readers of step 7b that need nothing of steps 5 to 7, which is what the first room of `packages/device`'s kit reads (§3.6): `records`, `view` by `type`, `spent`, `recordId` and `deviceRows`, with the device row's search key by its kind (§6.1). None takes an act, since the first room writes through none. **Stands.** | None: no vector asks a reader. Each is held, over every device of the corpora, to the scope's whole views and to the raw device. |
 | N | `notices` and `dismiss`, and the mend of `device`. | `refusal/fold` 1, and one each that I1 and O1 then claim. |
 | I1 | Sign-in: what is due, pins, Add and Discard, the bind, the join, lineage, `pendingSignIn`, the anon replica emptied. | `lineage/signin` 13, `lineage/start` 1, `lineage/binding` 1. |
 | O1 | Sign-out in one step, and `discardUnsent`. | `lineage/signout` 12, `lineage/binding` 2, `commit/throws` 1. |
 | K | A store keyed for another registry: the start compares the mark and puts again (§6.1). | None: properties of its own. |
-| Q | The three questions of a sign-in and a sign-out (§3.6), and the device row's search key by its kind. Gym's sign-in asks first: the workout a person began signed out is a device row its hook adopts, and on the web gym is the one product that answers these today. | None: the reference's runner registers no hook, so it is held against the reference with the probe's hooks registered. |
+| Q | The three questions of a sign-in and a sign-out (§3.6), which read the device rows of a kind by the search key the readers brought. Gym's sign-in asks first: the workout a person began signed out is a device row its hook adopts, and on the web gym is the one product that answers these today. | None: the reference's runner registers no hook, so it is held against the reference with the probe's hooks registered. |
 | I2 | Cancelling a sign-in, `anonCount`, the journal at a sign-in. | `lineage/signin` 4, `undo/journal` 5, `undo/restore` 1. |
 | X | `reidentify` and `epochChange` as requests. | `lineage/binding` 1, `write/references` 1, `write/scoped-predictions` 1. |
 | O2 | A sign-out's phases: the begin, the flush, the cancel, the holder, the cleanup. | `lineage/signout-session`, 12 of its 18: six wait for step 6. |
@@ -1828,7 +1846,7 @@ Each beside its cleaner alternative. All exist today; this design removes them.
 
 This design works around none of these. Each is a rule of engine.md with its corpus vectors, written by the
 first pull request of §12. L-6 to L-8 came after it: their sentences stand in engine.md, and each names the step
-that brings its vectors. L-9 and L-10 are owed: engine.md does not say them yet, and each names when it will.
+that brings its vectors. L-9 to L-11 are owed: engine.md does not say them yet, and each names when it will.
 
 - **L-1 The Rust client** has its place in engine.md §0 and §11: a host that runs the replica is a client
   through it.
@@ -1853,6 +1871,11 @@ that brings its vectors. L-9 and L-10 are owed: engine.md does not say them yet,
 - **L-10 Holders of an open scope are counted by the replica** (§3.7), where engine.md §7.9 gives a native client
   one entry for each scope. A client that subscribes a scope once sees no difference. §7.9 is amended with the
   step that moves Android onto the replica.
+- **L-11 A settled inverse request at a start.** Engine start releases every act that no unsettled request reads
+  (engine.md §7.3), and the law does not say what becomes of a settled request whose act it so releases. The
+  reference and the iPhone leave it in the store, and so does the replica, so that no device differs. That a
+  start drops it with its act is owed after iPhone 1.0, with the reference, a vector and the iPhone in one
+  change.
 
 ### What only the owner can answer
 

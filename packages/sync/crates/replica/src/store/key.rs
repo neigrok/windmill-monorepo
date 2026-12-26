@@ -496,6 +496,11 @@ impl SearchKey {
         Self::positions(handle).then(KeyPart::Number(position))
     }
 
+    // The device rows of one kind, which is the name their product declares them under: a pattern of keys is no range of them.
+    pub fn kind(handle: &Handle, product: &str, kind: &str) -> Self {
+        Self(["kind", handle.as_str(), product, kind].map(KeyPart::text).to_vec())
+    }
+
     // A gesture id a body holds, without the handle: an id is taken on the device, whichever replica holds it.
     pub fn gesture(gesture: &GestureId) -> Self {
         Self(vec![

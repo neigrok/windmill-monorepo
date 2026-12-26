@@ -288,9 +288,21 @@ impl ViewSource {
         Self { scope, part, rows }
     }
 
+    pub fn scope(&self) -> &ScopeRef {
+        &self.scope
+    }
+
+    pub fn part(&self) -> &ViewPart {
+        &self.part
+    }
+
     // The confirmed rows it holds, before anything that is queued.
     pub fn rows(&self) -> &[ConfirmedRow] {
         &self.rows
+    }
+
+    pub fn into_rows(self) -> Vec<ConfirmedRow> {
+        self.rows
     }
 
     // What a slice holds of a scope in one replica; none where it lacks a body. Two levels: the scope's cursor, then the part's rows.

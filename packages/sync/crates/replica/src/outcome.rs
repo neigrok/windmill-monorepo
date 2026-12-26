@@ -1,5 +1,5 @@
-use sync_core::id::{AccountId, ReplicaId};
-use sync_core::jcs::Canonical;
+use sync_core::id::{AccountId, RecordId, ReplicaId};
+use sync_core::jcs::{Canonical, ObjectWriter};
 use sync_core::json::{Json, ObjectBuilder};
 use sync_core::stamp::Stamp;
 
@@ -10,12 +10,15 @@ use crate::instance::open::OpenScope;
 use crate::instance::value::Instance;
 use crate::model::device::Device;
 use crate::model::device_meta::ForkGuard;
+use crate::model::device_row::DeviceRow;
 use crate::model::head::Head;
 use crate::model::outbox_entry::LocalId;
 use crate::model::replica_meta::Binding;
+use crate::model::scope_records::SpentId;
 use crate::store::batch::StoreWrite;
 use crate::store::selection::Selection;
 use crate::store::slice::Slice;
+use crate::views::named_records::NamedRecords;
 use crate::views::subscription_set::SubscriptionSet;
 use crate::views::view::View;
 
@@ -403,10 +406,18 @@ pub enum Answer {
     // None in a store of no active replica.
     Binding(Option<Binding>),
     Head(Box<Head>),
+    // The records named, each in its three forms.
+    Records(Box<NamedRecords>),
+    // The spent ids among the names asked, in the order of the names.
+    Spent(Vec<SpentId>),
+    // An id its scope neither draws a record under nor spent.
+    RecordId(RecordId),
+    // The device rows asked for that the store holds, in the order of their keys.
+    DeviceRows(Vec<DeviceRow>),
 }
 
 impl Answer {
-    // The answer as it leaves the library: the corpus's canonical device, what the corpus's step of the query answers, or the form of a value no step answers.
+    // The answer as it leaves the library: the corpus's canonical device, what the corpus's step of the query answers, or the form of a value no step answers. A host in Rust reads the value itself.
     pub fn canonical(&self) -> Canonical {
         match self {
             Self::Device(device) => device.canonical(),
@@ -415,6 +426,24 @@ impl Answer {
             Self::Binding(Some(binding)) => Canonical::new(&binding.to_json()),
             Self::Binding(None) => Canonical::new(&Json::Null),
             Self::Head(head) => head.canonical(),
+            Self::Records(records) => records.canonical(),
+            // Each in the law's form of a spent id.
+            Self::Spent(spent) => {
+                let mut answer = ObjectWriter::new();
+                let mut ids = answer.array("spent");
+                spent.iter().for_each(|spent| ids.canonical(&spent.canonical()));
+                drop(ids);
+
+                answer.finish()
+            }
+            Self::RecordId(id) => id.canonical().clone(),
+            // Each row's value under its key, as the law's device holds a product's rows.
+            Self::DeviceRows(rows) => {
+                let rows = rows.iter().fold(ObjectBuilder::new(), |rows, row| {
+                    rows.json(row.row_key(), row.value().clone())
+                });
+                Canonical::new(&rows.object())
+            }
         }
     }
 }

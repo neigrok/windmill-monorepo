@@ -245,6 +245,7 @@ impl ReplicaTables {
             for (key, value) in members("a product's device rows", Some(rows))? {
                 tables.device_rows.push(DeviceRow::new(
                     handle.clone(),
+                    registry,
                     product,
                     key,
                     value.clone(),

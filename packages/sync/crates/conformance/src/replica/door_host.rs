@@ -410,6 +410,17 @@ impl<'d> DoorHost<'d> {
                     return Ok(answer.to_vec());
                 }
                 "lacks" => {
+                    // This host draws no byte: whoever made the call makes it again with what it lacks.
+                    if let Some(draws) = outcome.members.get("draws") {
+                        let draws = draws.as_number().and_then(Number::safe_count);
+                        let draws = draws.and_then(|draws| usize::try_from(draws).ok());
+                        let draws = draws.ok_or(HostError::OutcomeUnread { place: "draws" })?;
+                        return Err(HostError::LacksDraws {
+                            call: call.name,
+                            draws,
+                        });
+                    }
+
                     let rows = outcome.rows()?;
                     let lacked: Vec<Vec<u8>> =
                         rows.iter().map(|(frame, _)| frame.to_vec()).collect();

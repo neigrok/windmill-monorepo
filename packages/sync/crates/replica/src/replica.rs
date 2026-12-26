@@ -107,6 +107,10 @@ impl Replica {
             }
             Query::Binding(binding) => binding.answer(&self.registry, &mut reader),
             Query::Head(head) => head.answer(&self.registry, &mut reader),
+            Query::Records(records) => records.answer(&self.registry, &mut reader),
+            Query::Spent(spent) => spent.answer(&self.registry, &mut reader),
+            Query::RecordId(record_id) => record_id.answer(&self.registry, &mut reader),
+            Query::DeviceRows(rows) => rows.answer(&self.registry, &mut reader),
         };
 
         // A reading ends as a decision does: nothing is answered, and nothing refused, over a body it did not load.

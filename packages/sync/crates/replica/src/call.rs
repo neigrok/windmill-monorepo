@@ -10,7 +10,11 @@ use crate::given::Given;
 use crate::heard::peer::PeerPost;
 use crate::queries::binding::BindingQuery;
 use crate::queries::device::DeviceQuery;
+use crate::queries::device_rows::DeviceRowsQuery;
 use crate::queries::head::HeadQuery;
+use crate::queries::record_id::RecordIdQuery;
+use crate::queries::records::RecordsQuery;
+use crate::queries::spent::SpentQuery;
 use crate::queries::subscriptions::SubscriptionsQuery;
 use crate::queries::view::ViewQuery;
 
@@ -72,7 +76,7 @@ impl Call {
     }
 }
 
-// What `read` is asked for, of a closed list. A query that is one client step of the corpus has that step's name, and holds what it took of what its host gave.
+// What `read` is asked for, of a closed list. A query that is one client step of the corpus has that step's name, and holds what it took of what its host gave. The rest are what a product's function reads through: the records it names, the spent ids among them, an id for a record it creates, and its product's device rows.
 #[derive(Debug)]
 pub enum Query {
     Device(DeviceQuery),
@@ -80,6 +84,10 @@ pub enum Query {
     Subscriptions(SubscriptionsQuery),
     Binding(BindingQuery),
     Head(HeadQuery),
+    Records(RecordsQuery),
+    Spent(SpentQuery),
+    RecordId(RecordIdQuery),
+    DeviceRows(DeviceRowsQuery),
 }
 
 impl Query {
@@ -90,19 +98,34 @@ impl Query {
             Self::Subscriptions(_) => SubscriptionsQuery::NAME,
             Self::Binding(_) => BindingQuery::NAME,
             Self::Head(_) => HeadQuery::NAME,
+            Self::Records(_) => RecordsQuery::NAME,
+            Self::Spent(_) => SpentQuery::NAME,
+            Self::RecordId(_) => RecordIdQuery::NAME,
+            Self::DeviceRows(_) => DeviceRowsQuery::NAME,
         }
     }
 
-    // A query by its name, from its arguments and what its host gave beside them, as a request is.
-    pub fn decode(name: &str, args: &Json, mut given: Given) -> Result<Self, FrameFault> {
+    // A query by its name, from its arguments and what its host gave beside them, as a request is. A type or a kind of device row it names is held to the registry here, so one the registry does not declare is a fault of the call at its place.
+    pub fn decode(
+        registry: &Registry,
+        name: &str,
+        args: &Json,
+        mut given: Given,
+    ) -> Result<Self, FrameFault> {
         let query = match name {
             DeviceQuery::NAME => Self::Device(DeviceQuery::decode(args)?),
-            ViewQuery::NAME => Self::View(ViewQuery::decode(args)?),
+            ViewQuery::NAME => Self::View(ViewQuery::decode(registry, args)?),
             SubscriptionsQuery::NAME => {
                 Self::Subscriptions(SubscriptionsQuery::decode(args, &mut given)?)
             }
             BindingQuery::NAME => Self::Binding(BindingQuery::decode(args)?),
             HeadQuery::NAME => Self::Head(HeadQuery::decode(args, &mut given)?),
+            RecordsQuery::NAME => Self::Records(RecordsQuery::decode(args)?),
+            SpentQuery::NAME => Self::Spent(SpentQuery::decode(args)?),
+            RecordIdQuery::NAME => {
+                Self::RecordId(RecordIdQuery::decode(registry, args, &mut given)?)
+            }
+            DeviceRowsQuery::NAME => Self::DeviceRows(DeviceRowsQuery::decode(registry, args)?),
             _ => return Err(FrameFault::shape("query", "a query of the closed list")),
         };
         given.finish()?;
