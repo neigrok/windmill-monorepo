@@ -295,8 +295,6 @@ mod tests {
         let address = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, door).await });
 
-        let gone = TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap();
-
         let garden = Product::new("garden", 9000, 9001);
         let platform = |url: String, secret: &str| {
             let variables = BTreeMap::from([
@@ -309,7 +307,7 @@ mod tests {
         };
         let credentials = platform(format!("http://{address}"), "Big secret");
         let strangers = platform(format!("http://{address}"), "Wrong secret");
-        let unreachable = platform(format!("http://{gone}"), "Big secret");
+        let unreachable = platform("http://127.0.0.1:1".to_owned(), "Big secret");
 
         let mut resolutions = Vec::new();
         for (token, audience) in [
