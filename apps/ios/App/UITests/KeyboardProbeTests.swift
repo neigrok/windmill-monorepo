@@ -73,10 +73,22 @@ import XCTest
     print("BEHIND \(shape) back fields \(app.textFields.count) address \(app.textFields["email-address"].value ?? "none")")
   }
 
+  // Where the sheet has not come by itself: what stands there instead, then in by You, as a person goes.
+  func throughYou(_ shape: String, _ number: Int) -> Bool {
+    print("STANDS \(shape) \(number) state \(app.state.rawValue)\n\(app.debugDescription.prefix(6_000))\nSTANDS END\n\(text().suffix(1_500))")
+    try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/signin-instead-\(shape)-\(number).png"))
+    let menu = app.buttons["room-menu"]
+    guard menu.waitForExistence(timeout: 10) else { return false }
+    menu.tap()
+    guard app.youItem.waitForExistence(timeout: 10) else { return false }
+    app.youItem.tap()
+    return finger(center(app.buttons["email-sign-in"]))
+  }
+
   // Every way from one field to the next, each told by whether the keyboard went, and what the new field is called and holds.
   func walk(_ shape: String, _ number: Int) {
     let mail = "john.doe@example.com", rounds = 3
-    guard finger(center(app.buttons["email-sign-in"])) else { return print("WAY \(shape) \(number) NOT REACHED") }
+    guard finger(center(app.buttons["email-sign-in"])) || throughYou(shape, number) else { return print("WAY \(shape) \(number) NOT REACHED") }
     rest(4); app.typeText(mail); rest(1)
     func step(_ name: String, _ button: XCUIElement, _ field: String) {
       let from = text().split(separator: "\n").count

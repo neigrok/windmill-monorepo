@@ -118,12 +118,16 @@ jobs:
             echo "$1 ends with $code"; grep -aE "^WAY|^KEYS|^TYPED|^BEHIND|^PROBE|^SHAPE|error: -|recorded an issue|Test run with" "$OUT/$1.log" | cut -c1-260 || true
           }
           walk ways 4200 "places=ways sides=today,product launches=8 keyboards=1" WindmillUITests/KeyboardProbeTests/testKeyboards
+          walk account 900 "" WindmillUITests/AccountFlowTests
+          cp /tmp/signin-instead-*.png "$OUT/" 2> /dev/null || true
 
       - name: Keep the logs
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
           name: ios18-signin
-          path: ${{ env.OUT }}/*.log
+          path: |
+            ${{ env.OUT }}/*.log
+            ${{ env.OUT }}/*.png
           if-no-files-found: ignore
           retention-days: 3

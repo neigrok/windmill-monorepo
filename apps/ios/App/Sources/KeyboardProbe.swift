@@ -21,7 +21,7 @@ import UIKit
   nonisolated static let motion = value("motion") ?? "on"
   nonisolated static let log = value("log")
   // today, promise (the focus set in the update that swaps the pages), handover (the old page leaves after), one (one field for all).
-  nonisolated(unsafe) static var shape = value("shape") ?? "today"
+  nonisolated(unsafe) static var shape = value("shape") ?? "product"
   nonisolated static let ours = motion == "on"
   // The fades that main took away already, put back.
   nonisolated static let fades = motion == "on" && ["email", "code", "page"].contains(place ?? "")

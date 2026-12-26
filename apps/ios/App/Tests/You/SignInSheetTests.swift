@@ -111,7 +111,7 @@ import UIKit
     #expect(handover.height == shown.height, "The page left adds no height to the new one")
   }
 
-  @Test func thePageLeftGoesWithTheSheetAndTheStep() async throws {
+  @Test func thePageLeftGoesWithTheStepsThatHaveFields() async throws {
     let model = try LineageFlowTests().fixture(ModelBackend())
     model.email = "john.doe@example.com"; model.sheet = .address
     let shown = try Shown(SignInSheet(model: model))
@@ -124,7 +124,7 @@ import UIKit
     #expect(shown.names == [] && model.sheet == .keep, "A step without a field ends the wait of the page left")
   }
 
-  @Test func thePageLeftGoesThoughTheNextFieldIsRefusedTheKeyboard() async throws {
+  @Test func thePageLeftGoesWithTheKeyboardWhereTheNextFieldIsRefusedIt() async throws {
     let model = try LineageFlowTests().fixture(ModelBackend())
     model.sheet = .address
     let shown = try Shown(Refusing(model: model))
@@ -132,8 +132,12 @@ import UIKit
     try await shown.writes("address")
 
     model.sheet = .code
+    for _ in 0..<500 where shown.names != ["address", "code"] { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(shown.names == ["address", "code"] && shown.writing?.placeholder == "address")
+
+    shown.window.endEditing(true)
     for _ in 0..<500 where shown.names != ["code"] { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(shown.names == ["code"] && shown.writing == nil)
+    #expect(shown.names == ["code"])
   }
 
   struct Refusing: View {
