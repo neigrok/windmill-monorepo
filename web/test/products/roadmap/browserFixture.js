@@ -55,6 +55,17 @@ export async function withBrowserErrors(page, run) {
   return Promise.race([pageFailures.get(page), Promise.resolve().then(run)]);
 }
 
+// The fill an element draws once its change has landed, and the contrast of its label on it.
+export const drawnFill = (locator) => locator.evaluate(async (element) => {
+  await Promise.all(element.getAnimations().map((animation) => animation.finished));
+  const style = getComputedStyle(element);
+  const luminance = (colour) => colour.match(/[\d.]+/g).slice(0, 3).map((channel) => channel / 255)
+    .map((channel) => (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4))
+    .reduce((sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index], 0);
+  const [light, dark] = [luminance(style.color), luminance(style.backgroundColor)].sort((a, b) => b - a);
+  return `${style.backgroundColor} ${((light + 0.05) / (dark + 0.05)).toFixed(2)}`;
+});
+
 const imported = Date.parse('2026-10-20T09:00:00Z');
 export const learnToSailNodes = [
   { id: 'course', label: 'Choose a sailing course', prerequisites: [], color: 'terracotta', createdMs: imported },

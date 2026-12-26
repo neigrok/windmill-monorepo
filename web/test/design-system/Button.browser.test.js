@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
-import { withBrowserErrors } from '../products/roadmap/browserFixture.js';
+import { drawnFill, withBrowserErrors } from '../products/roadmap/browserFixture.js';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 // Every size of every variant, a link among them, set in the page's own type, in a 13/18 caption such as Close account's
@@ -88,27 +88,17 @@ test('Chromium: the danger Button changes its red under the pointer and keeps it
     await page.goto(`${origin}/button-test`);
     const danger = page.locator('[data-context="page"] > button:nth-of-type(8)');
     await danger.waitFor();
-    // The fill the Button draws once its change has landed, and its label's contrast on it.
-    const fill = () => danger.evaluate(async (button) => {
-      await Promise.all(button.getAnimations().map((animation) => animation.finished));
-      const style = getComputedStyle(button);
-      const luminance = (colour) => colour.match(/[\d.]+/g).slice(0, 3).map((channel) => channel / 255)
-        .map((channel) => (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4))
-        .reduce((sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index], 0);
-      const [light, dark] = [luminance(style.color), luminance(style.backgroundColor)].sort((a, b) => b - a);
-      return `${style.backgroundColor} ${((light + 0.05) / (dark + 0.05)).toFixed(2)}`;
-    });
     const drawn = async (theme, brand) => {
       await page.mouse.move(0, 0);
       await page.evaluate(({ theme, brand }) => {
         Object.assign(document.documentElement.dataset, { theme, brand });
         document.getElementById('root').classList.toggle('gym-skin', brand === 'gym');
       }, { theme, brand });
-      const rest = await fill();
+      const rest = await drawnFill(danger);
       await danger.hover();
-      const hovered = await fill();
+      const hovered = await drawnFill(danger);
       await page.mouse.down();
-      const pressed = await fill();
+      const pressed = await drawnFill(danger);
       await page.mouse.up();
       return { rest, hovered, pressed };
     };

@@ -447,7 +447,7 @@
   font-weight: 600;
   white-space: nowrap;
   color: var(--text-on-accent);
-  background: var(--accent-brick-600);
+  background: var(--color-danger-hover); /* the danger step that holds small words: 7.74 by day, 10.05 by night */
   border-radius: var(--radius-mark);
   box-shadow: var(--shadow-sm);
 }
@@ -492,8 +492,8 @@
   pointer-events: auto;
 }
 .st-edge-x:hover {
-  background: var(--accent-brick-500);
-  border-color: var(--accent-brick-500);
+  background: var(--color-danger);
+  border-color: var(--color-danger);
   color: var(--text-on-accent);
 }
 .st-edge-handle {
