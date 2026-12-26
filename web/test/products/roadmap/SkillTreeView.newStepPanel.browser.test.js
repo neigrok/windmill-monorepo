@@ -12,8 +12,22 @@ const openPanel = (page) => page.locator('.st-detail-panel--open');
 const press = (page, role, name) => openPanel(page).getByRole(role, { name, exact: true }).click({ delay: 100 });
 const pressCanvas = (page) => page.locator('canvas[data-graph-focus]').click({ position: { x: 200, y: 600 }, delay: 100 });
 
-// A step added after Choose a course, which is done, by the way each width has: the step page's menu, the canvas's +.
+// A step added after Choose a course, which is done, by the way each width has: the step page's menu, the canvas's +. The
+// name's field has the focus as it comes into the document, so no letter typed at the sight of it goes elsewhere, and the
+// canvas stays where it is while the panel still stands off its edge.
 async function addStep(page, width) {
+  await page.evaluate(() => {
+    const nameField = () => document.querySelector('.st-detail-panel--open [placeholder="Name this step"]');
+    const previous = nameField();
+    window.focusedOnArrival = null;
+    new MutationObserver((_changes, observer) => {
+      const field = nameField();
+      if (!field || field === previous) return;
+      observer.disconnect();
+      window.focusedOnArrival = document.activeElement === field;
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+
   if (width < 1024) {
     await page.evaluate(() => window.editTap(0, 0, 'course'));
     await page.getByRole('button', { name: 'More', exact: true }).click();
@@ -22,6 +36,8 @@ async function addStep(page, width) {
     await page.evaluate(() => window.scene.options.onCreateChild('course'));
   }
   await openPanel(page).getByPlaceholder('Name this step', { exact: true }).waitFor();
+  const arrival = await page.evaluate(() => ({ focused: window.focusedOnArrival, scrolled: document.querySelector('.st-root').scrollLeft }));
+  assert.deepEqual(arrival, { focused: true, scrolled: 0 });
 }
 
 // The steps added, by name, with the names of the steps each leads to.
@@ -109,7 +125,7 @@ for (const browserName of ['chromium', 'webkit']) {
 
   for (const width of [820, 1440]) {
     hostTest(`${browserName}: at ${width}px a name another device gives the step before anything is typed shows in the field, and Enter keeps it`, async () => {
-      const { page, errors, device } = await openHost({ browserName, width });
+      const { page, errors, device } = await openHost({ browserName, width, motion: true });
       try {
         await addStep(page, width);
         await landed(page, () => window.engine.device.activeReplica.outbox.length, 0);
