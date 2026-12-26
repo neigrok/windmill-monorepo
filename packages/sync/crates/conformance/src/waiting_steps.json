@@ -3,36 +3,14 @@
     "a predicted delete validates its serials but emits only death and born",
     "predicted keyed puts create, keep alive, remove, keep dead and revive without a born",
     "values round to the quantum half away from zero in IEEE doubles",
-    "a keyed put that makes a record present again writes every field it names, though its dead row in drawn still shows the value, so one sync brings the record back whole",
-    "an anchored create takes the drop position below a drawn member",
-    "an anchored create at the top goes before the first stored member",
-    "an anchored create below a member inside its delete window, which only stored holds, takes the key after its stored place",
-    "a move writes only the order field, stamped s",
-    "a move whose drop key is the key the member holds writes nothing",
-    "an anchored create and a move in one gesture take the same key below the same anchor",
-    "a move and a rename of one record in one gesture fold into one delta",
-    "a move below itself is its own anchor: a key between its drawn key and the next greater stored key keeps its place"
+    "a keyed put that makes a record present again writes every field it names, though its dead row in drawn still shows the value, so one sync brings the record back whole"
   ],
   "commit/grouping.json": [
-    "a create beyond a cap is refused at commit: cap, with nothing written, no notice and no tick",
-    "a held delete still occupies its slot: a create while it waits is refused cap",
     "once the delete is released and acked its slot is free: the create fits",
     "a command is one intent carrying its prediction on the entry",
     "a command with deltas is one intent",
     "a board death pulled from the product scope makes its tree and overlay known gone: commits refuse scope-dead and write nothing",
     "a released board delete makes its tree refuse scope-dead"
-  ],
-  "commit/ids.json": [
-    "a derived id comes from the label",
-    "a derived id skips ids alive in drawn",
-    "a derived id skips spent ids",
-    "a derived id skips pending ids",
-    "a derived id skips ids chosen earlier in the same gesture",
-    "a label without alphanumerics takes the fallback, numbered past taken ids",
-    "a create without an id mints one by its type's mint: the prefix, then one drawn alphabet character each",
-    "a governing id mints its prefix and its own alphabet",
-    "a derived create with neither id nor label mints its id",
-    "a minted id already taken in the views is drawn again"
   ],
   "commit/throws.json": [
     "a predicted delete with a unknown serial field throws before any write or push",
@@ -49,10 +27,6 @@
     "a predicted put keeping absent keyed presence throws atomically",
     "a predicted unsupported operation throws atomically",
     "a predicted delete of a lifeless record throws",
-    "an anchor absent from both views throws",
-    "an anchored create of an id already in drawn checks its anchor before it is dropped: an absent anchor throws",
-    "a value for the anchored field beside the anchor throws",
-    "an update writing the field a move of the same record places throws",
     "a gestureId a dormant replica's outbox entry carries throws: gesture ids are unique on the device",
     "a command argument holding U+0000 throws"
   ],

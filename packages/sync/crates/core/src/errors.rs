@@ -513,7 +513,7 @@ impl fmt::Display for IdError {
             Self::MintNul(part) => write!(formatter, "the mint's {part} holds a NUL"),
             Self::MintAlphabet(alphabet_length) => write!(
                 formatter,
-                "a mint alphabet of {alphabet_length} Unicode scalar(s) is fewer than 2"
+                "a mint alphabet of {alphabet_length} Unicode scalar(s) is not of 2 to 256, which one drawn byte chooses among"
             ),
             Self::MintLength => write!(formatter, "a mint draws at least one character"),
             Self::SeedOffPattern { seed, pattern } => {

@@ -358,6 +358,11 @@ pub enum HostError {
         call: &'static str,
         kinds: Vec<String>,
     },
+    // Every row is in and the call lacks random bytes, at least so many: the host that draws none hands the call back to whoever made it.
+    LacksDraws {
+        call: &'static str,
+        draws: usize,
+    },
     // The store handed back a record its selection could not have found: the store's bug, and never a decision's to read past.
     Answer(AnswerError),
     // A call's arguments are not what the request or the query of its name reads: the place, and for a device no store can hold, why.
@@ -396,6 +401,10 @@ impl fmt::Display for HostError {
                 formatter,
                 "`{call}` lacks ids its host mints: {}",
                 kinds.join(", ")
+            ),
+            Self::LacksDraws { call, draws } => write!(
+                formatter,
+                "`{call}` lacks random bytes its host draws: {draws} or more"
             ),
             Self::Answer(error) => write!(formatter, "the store answered wrongly: {error}"),
             Self::Arguments(fault) => {

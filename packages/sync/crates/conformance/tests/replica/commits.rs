@@ -65,7 +65,7 @@ fn asked(host: &dyn StepHost, step: &str, minted: &[&str]) -> StepCall {
     let minted: Vec<GestureId> = minted.iter().map(|id| GestureId::new(id)).collect();
 
     let moment = ClockReading::new(5000, 1000, "first boot");
-    StepCall::commit(&step, &binding, starting_actor(), moment, &minted)
+    StepCall::commit(&step, &binding, starting_actor(), moment, &minted, &[])
 }
 
 // A commit that gives the card a title, under its opts.
@@ -561,7 +561,8 @@ fn over_every_corpus_device_a_commit_under_an_id_the_device_carries_is_refused_a
                     Canonical::new(&Json::String(id.into())).as_str()
                 );
                 let step = Json::parse(step.as_bytes()).unwrap();
-                let call = StepCall::commit(&step, &binding, starting_actor(), moment.clone(), &[]);
+                let call =
+                    StepCall::commit(&step, &binding, starting_actor(), moment.clone(), &[], &[]);
 
                 assert_eq!(
                     host.request(&call).unwrap_err(),
@@ -599,6 +600,7 @@ fn a_commit_under_an_id_its_product_gave_asks_one_record_of_each_table_that_can_
         Some(host.tab(starting_actor())),
         asked_under_an_id.moment().cloned(),
         asked_under_an_id.gesture_ids().map(<[GestureId]>::to_vec),
+        asked_under_an_id.draws().map(<[u8]>::to_vec),
     );
     let request = Request::decode(
         replica.registry(),
@@ -657,7 +659,7 @@ fn a_commit_passes_the_gate_of_the_binding_it_was_planned_under_and_says_what_it
         "null",
     ] {
         let call = crossing(planned, given).with_instance(starting_actor(), started);
-        refused.push(through_the_door.decide(call).err());
+        refused.push(through_the_door.decide(call.with_draws(&[])).err());
     }
     let replica_changed = HostError::DoorRefused {
         code: "replica-changed".into(),
@@ -669,7 +671,7 @@ fn a_commit_passes_the_gate_of_the_binding_it_was_planned_under_and_says_what_it
         [Some(replica_changed.clone()), Some(replica_changed)]
     );
 
-    // What a commit reads of its host is each said: the instance, the clocks and the ids, which may be none but not left out.
+    // What a commit reads of its host is each said: the instance, the clocks, the ids and the random bytes, of which the last two may be none but not left out.
     let own = r#"{"account":"John Doe","handle":"rp_00000000000000000000000000000001"}"#;
     let unreadable = |call: DoorCall| {
         let outcome = door.decide(&call.frames());
@@ -692,6 +694,10 @@ fn a_commit_passes_the_gate_of_the_binding_it_was_planned_under_and_says_what_it
     assert_eq!(
         unreadable(crossing(own, &no_list).with_instance(starting_actor(), started)),
         faulted("args.gestureIds")
+    );
+    assert_eq!(
+        unreadable(crossing(own, given).with_instance(starting_actor(), started)),
+        faulted("args.draws")
     );
 
     // Nothing was written by any of them.

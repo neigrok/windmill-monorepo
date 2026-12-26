@@ -316,8 +316,8 @@ impl<'f> CallFrames<'f> {
         // Arguments that are no object hold nothing of the host's, and their reader faults them at its own place.
         let mut members: BTreeMap<Box<str>, Json> = match args {
             Some(Json::Object(args)) => args.into_members().into_iter().collect(),
-            Some(args) => return Ok((args, Given::new(None, None, None))),
-            None => return Ok((Json::Null, Given::new(None, None, None))),
+            Some(args) => return Ok((args, Given::new(None, None, None, None))),
+            None => return Ok((Json::Null, Given::new(None, None, None, None))),
         };
 
         let instance = match members.remove("instance") {
@@ -346,9 +346,18 @@ impl<'f> CallFrames<'f> {
             None => None,
         };
 
+        // Random bytes are no JSON: they ride as a frame, as the instance does.
+        let draws = match members.remove("draws") {
+            Some(index) => {
+                let (_, drawn) = self.take("args.draws", Some(&index))?;
+                Some(drawn.to_vec())
+            }
+            None => None,
+        };
+
         Ok((
             Json::Object(Object::new(members)),
-            Given::new(instance, moment, gesture_ids),
+            Given::new(instance, moment, gesture_ids, draws),
         ))
     }
 
@@ -649,16 +658,21 @@ impl OutcomeFrames {
         Canonical::new(&written.str("by", by).object()).into_string().into_bytes()
     }
 
-    // The outcome of an evaluation that lacks: the rows a store loads for it, and the ids its host mints for it, named only where it lacks one.
+    // The outcome of an evaluation that lacks: the rows a store loads for it, and what its host makes for it, the ids by their kinds and how many random bytes, each named only where it lacks them.
     fn lacks(&mut self, lacks: &Lacks) -> ObjectBuilder {
         let rows = self.rows(lacks.rows());
-        let members = ObjectBuilder::new().str("outcome", "lacks").json("rows", rows);
-        if lacks.ids().is_empty() {
-            return members;
+        let mut members = ObjectBuilder::new().str("outcome", "lacks").json("rows", rows);
+
+        if !lacks.ids().is_empty() {
+            let ids = lacks.ids().iter().map(|kind| Json::String(kind.name().into()));
+            members = members.json("ids", Json::Array(ids.collect()));
+        }
+        if lacks.draws() > 0 {
+            let draws = u64::try_from(lacks.draws()).unwrap_or(u64::MAX);
+            members = members.count("draws", draws);
         }
 
-        let ids = lacks.ids().iter().map(|kind| Json::String(kind.name().into()));
-        members.json("ids", Json::Array(ids.collect()))
+        members
     }
 
     // The outcome of a refusal: its code, and of a malformed gesture why, by a word of a closed list, and the change it stands at where it stands at one. Nothing of what was typed.

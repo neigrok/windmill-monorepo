@@ -118,6 +118,7 @@ fn each_throw_of_a_claimed_vector_is_the_fault_its_vector_names() {
         HostError::Corrupt(_)
         | HostError::NothingNew { .. }
         | HostError::LacksIds { .. }
+        | HostError::LacksDraws { .. }
         | HostError::Answer(_)
         | HostError::DoorCorrupt { .. }
         | HostError::OutcomeUnread { .. } => {
@@ -152,11 +153,15 @@ fn each_throw_of_a_claimed_vector_is_the_fault_its_vector_names() {
         "a client change to a server-written field throws · unreadable frame 0, shape at args.changes.f",
         "a client change to a serial field throws · unreadable frame 0, shape at args.changes.f",
         "a revive with neither a drawn row nor a spent id throws · malformed, no-born at change 0",
+        "an anchor absent from both views throws · malformed, anchor at change 0",
+        "an anchored create of an id already in drawn checks its anchor before it is dropped: an absent anchor throws · malformed, anchor at change 0",
+        "a value for the anchored field beside the anchor throws · unreadable frame 0, shape at args.changes.f",
         "a listed text field throws: a text merges and is never guarded · unreadable frame 0, shape at args.opts.guard",
         "a listed life throws · unreadable frame 0, shape at args.opts.guard",
         "a guard on a type another scope holds throws · unreadable frame 0, shape at args.opts.guard",
         "a listed field the type does not declare throws · unreadable frame 0, shape at args.opts.guard",
         "two changes that give one record two deltas throw: an intent changes a record at most once · malformed, twice at change 1",
+        "an update writing the field a move of the same record places throws · unreadable frame 0, shape at args.changes.f",
         "a gestureId an outbox entry already carries throws · malformed, gesture-taken",
         "a gestureId a notice already carries throws: a too-large gesture's id is not reused · malformed, gesture-taken",
         "a change holding U+0000 throws, as the server would refuse it · malformed, nul at change 0",

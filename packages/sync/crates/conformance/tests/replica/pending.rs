@@ -12,10 +12,10 @@ fn the_ledger_holds_how_much_of_the_client_corpus_still_waits_for_its_claim() {
 
     let pending = LEDGER.pending(&corpus).unwrap();
 
-    // The step runner runs 72 vectors of six files, the nine of commit/guards among them, so that file waits no longer.
+    // The step runner runs 96 vectors of six files, the nine of commit/guards and the ten of commit/ids among them, so those two files wait no longer.
     let vectors: usize = pending.iter().map(|(_, vectors)| vectors).sum();
-    assert_eq!(pending.len(), 31);
-    assert_eq!(vectors, 598);
+    assert_eq!(pending.len(), 30);
+    assert_eq!(vectors, 574);
 }
 
 #[test]

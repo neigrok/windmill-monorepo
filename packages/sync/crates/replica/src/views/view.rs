@@ -7,6 +7,7 @@ use sync_core::id::{ScopeRef, TypeId};
 use sync_core::jcs::{Canonical, ObjectWriter};
 use sync_core::join::Joined;
 use sync_core::json::{Json, ObjectBuilder};
+use sync_core::order_key::ListMember;
 use sync_core::record::{Lattices, Part, Record, Text};
 use sync_core::row::Row;
 use sync_core::seq::Seq;
@@ -45,11 +46,15 @@ impl ViewKind {
     }
 }
 
-// Which of a scope's records a view holds: all of them, those of one type, or those named.
+// Which of a scope's records a view holds: all of them, those of one type, those of one type whose ids begin with a text, or those named.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ViewPart {
     Whole,
     OneType(TypeId),
+    Beginning {
+        type_id: TypeId,
+        beginning: Box<str>,
+    },
     Named(BTreeSet<RecordName>),
 }
 
@@ -59,17 +64,26 @@ impl ViewPart {
         match self {
             Self::Whole => true,
             Self::OneType(type_id) => registry.type_decl_by_id(*type_id).name() == name.type_name(),
+            Self::Beginning { type_id, beginning } => {
+                let of_type = registry.type_decl_by_id(*type_id).name() == name.type_name();
+                let begins = name.id().text().is_some_and(|id| id.starts_with(&**beginning));
+                of_type && begins
+            }
             Self::Named(names) => names.contains(name),
         }
     }
 
-    // The rows of them in a row set: all of it, the one range of keys that a type's rows are, or the key of each record named.
+    // The rows of them in a row set: all of it, the one range of keys that a type's rows are, the part of that range whose ids begin with the text, or the key of each record named.
     pub fn rows(&self, registry: &Registry, row_set: &RowSet) -> KeySet {
         match self {
             Self::Whole => KeySet::row_set(row_set),
             Self::OneType(type_id) => {
                 let type_name = registry.type_decl_by_id(*type_id).name();
                 KeySet::typed_rows(row_set, type_name)
+            }
+            Self::Beginning { type_id, beginning } => {
+                let type_name = registry.type_decl_by_id(*type_id).name();
+                KeySet::rows_beginning(row_set, type_name, beginning)
             }
             Self::Named(names) => {
                 let keys = names
@@ -80,10 +94,14 @@ impl ViewPart {
         }
     }
 
-    // What finds in the queue the entries that may draw them in a scope: every entry that writes the scope, or for the records named those that touch each of them there. The queue keeps no range for a type, so one type's are found as the whole scope's are.
-    pub fn writings(&self, handle: &Handle, scope: &ScopeRef) -> Vec<KeySet> {
+    // What finds in the queue the entries that may draw them in a scope: every entry that writes the scope, or for the records named those that touch each of them there. The queue keeps no range for a type, so one type's are found as the whole scope's are; it keeps a record's type and id together, so those whose ids begin with a text are one range, of any scope, of which a view keeps its own.
+    pub fn writings(&self, registry: &Registry, handle: &Handle, scope: &ScopeRef) -> Vec<KeySet> {
         match self {
             Self::Whole | Self::OneType(_) => vec![KeySet::touching_scope(handle, scope)],
+            Self::Beginning { type_id, beginning } => {
+                let type_name = registry.type_decl_by_id(*type_id).name();
+                vec![KeySet::touching_beginning(handle, type_name, beginning)]
+            }
             Self::Named(names) => {
                 let touching = names
                     .iter()
@@ -148,6 +166,17 @@ impl ViewRecord {
             Drawn::Read(record) => record.is_visible(),
             Drawn::Unread(_) => false,
         }
+    }
+
+    // The member the record is of the list its type's records make in the order of a field: none of a record the view does not show, nor of one that holds no place there.
+    pub fn member(&self, field: &str) -> Option<ListMember> {
+        if !self.is_visible() {
+            return None;
+        }
+
+        let mut places = self.record()?.lattices().places();
+        let (_, key) = places.find(|(placed, _)| placed.name() == field)?;
+        Some(ListMember::new(self.name.id().clone(), key))
     }
 
     // The record with a pending delta of its name joined in: the join of what its type declares, the delta's texts in place of those it held, and a command's serials over its own.
@@ -252,6 +281,11 @@ impl ViewSource {
         Self { scope, part, rows }
     }
 
+    // The confirmed rows it holds, before anything that is queued.
+    pub fn rows(&self) -> &[ConfirmedRow] {
+        &self.rows
+    }
+
     // What a slice holds of a scope in one replica; none where it lacks a body. Two levels: the scope's cursor, then the part's rows.
     pub(crate) fn read(
         reader: &mut SliceReader<'_>,
@@ -332,6 +366,30 @@ impl View {
         self.records[at].record()
     }
 
+    // The members of a list among its records: those of a type that the view shows and that hold the order field the list is in.
+    pub fn members(&self, type_name: &str, field: &str) -> Vec<ListMember> {
+        let of_type = self.records.iter().filter(|record| record.name.type_name() == type_name);
+        of_type.filter_map(|record| record.member(field)).collect()
+    }
+
+    // The member one record is of the list in the order of a field, found by its name: none where the view holds no such member.
+    pub fn member(&self, name: &RecordName, field: &str) -> Option<ListMember> {
+        let at = self.records.binary_search_by(|record| record.name.cmp(name)).ok()?;
+        self.records[at].member(field)
+    }
+
+    // The record a delta names as the view would hold it with that delta joined in, as the intent of a gesture writes it.
+    pub fn joined(&self, type_decl: &Arc<TypeDecl>, delta: &RecordDelta) -> ViewRecord {
+        let name = delta.name();
+        let held = self.records.binary_search_by(|record| record.name.cmp(name)).ok();
+        let before = match held {
+            Some(at) => self.records[at].clone(),
+            None => ViewRecord::unconfirmed(name, type_decl),
+        };
+
+        before.joined(delta, &[])
+    }
+
     // The corpus's form: every record, and the name of each one the view shows.
     pub fn canonical(&self) -> Canonical {
         let mut view = ObjectWriter::new();
@@ -388,6 +446,20 @@ impl Records {
     // The record of a name as it is stored, which leaves the held entries out: what a guard stands at, and what tells a governing record dead.
     pub fn stored(&self, name: &RecordName) -> Option<&Record> {
         self.stored.record(name)
+    }
+
+    // The member a record is of the list in the order of a field, as it is drawn and as it is stored: what a drop below that record asks, found by its name and without the rest of the list.
+    pub fn drawn_member(&self, name: &RecordName, field: &str) -> Option<ListMember> {
+        self.drawn.member(name, field)
+    }
+
+    pub fn stored_member(&self, name: &RecordName, field: &str) -> Option<ListMember> {
+        self.stored.member(name, field)
+    }
+
+    // Whether what is stored would show a record once a delta of its name is stored too: what tells a capped type grown.
+    pub fn stored_would_show(&self, type_decl: &Arc<TypeDecl>, delta: &RecordDelta) -> bool {
+        self.stored.joined(type_decl, delta).is_visible()
     }
 
     // The record of a name as its confirmed row holds it, before anything that is queued: what a text is based on. None where no row holds it, or under a type the registry does not declare.

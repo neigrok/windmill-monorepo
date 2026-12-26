@@ -70,10 +70,16 @@ impl<'r> MemoryHost<'r> {
             match self.replica.decide(call, loaded) {
                 Decision::Decided(decided) => break decided,
                 Decision::Lacks(lacks, read) => {
-                    // This host mints no id: whoever made the call makes it again with the ids it lacks.
+                    // This host mints no id and draws no byte: whoever made the call makes it again with what it lacks.
                     if !lacks.ids().is_empty() {
                         let kinds = lacks.ids().iter().map(|kind| kind.name().into()).collect();
                         return Err(HostError::LacksIds { call: kind, kinds });
+                    }
+                    if lacks.draws() > 0 {
+                        return Err(HostError::LacksDraws {
+                            call: kind,
+                            draws: lacks.draws(),
+                        });
                     }
 
                     rounds.open(lacks.rows())?;
@@ -133,13 +139,14 @@ impl<'r> MemoryHost<'r> {
     }
 }
 
-// A call of the table is read by the request or the query it names, as the door reads it, and handed what the table names: the instance as the value its tab holds, the clocks' reading and the gesture ids.
+// A call of the table is read by the request or the query it names, as the door reads it, and handed what the table names: the instance as the value its tab holds, the clocks' reading, the gesture ids and the random bytes.
 impl StepHost for MemoryHost<'_> {
     fn request(&mut self, call: &StepCall) -> Result<Canonical, HostError> {
         let given = Given::new(
             call.tab().map(|tab| self.tab(tab)),
             call.moment().cloned(),
             call.gesture_ids().map(<[GestureId]>::to_vec),
+            call.draws().map(<[u8]>::to_vec),
         );
         let request = Request::decode(self.replica.registry(), call.name(), call.args(), given);
         let request = request.map_err(HostError::Arguments)?;
@@ -155,6 +162,7 @@ impl StepHost for MemoryHost<'_> {
             call.tab().map(|tab| self.tab(tab)),
             call.moment().cloned(),
             call.gesture_ids().map(<[GestureId]>::to_vec),
+            call.draws().map(<[u8]>::to_vec),
         );
         let query = Query::decode(call.name(), call.args(), given);
         let query = query.map_err(HostError::Arguments)?;

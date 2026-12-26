@@ -1,7 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use sync_core::declarations::fields::{FieldKind, Writer};
 use sync_core::declarations::registry::Registry;
+use sync_core::declarations::types::TypeDecl;
 use sync_core::delta::{TextBase, TextWrite};
 use sync_core::id::GestureId;
 use sync_core::jcs::Canonical;
@@ -12,12 +14,24 @@ use sync_core::record::{Born, Life, LifeState, Record, Register, Text};
 use sync_core::stamp::Stamp;
 
 use crate::errors::{Malformed, MalformedReason};
-use crate::gestures::gesture::{ChangeKind, Gesture};
+use crate::gestures::gesture::{Change, ChangeKind, Gesture};
 use crate::model::intent::{Guard, Intent, RecordDelta};
 use crate::model::notice::NoticeContent;
 use crate::model::references::RecordName;
 use crate::model::scope_records::SpentId;
 use crate::views::view::Records;
+
+// What the changes of one record write, before they are a delta: a move and an update of one record meet here and leave as one.
+struct Written<'g> {
+    place: usize,
+    name: &'g RecordName,
+    kind: ChangeKind,
+    folded: bool,
+    born: Option<Born>,
+    life: Option<Life>,
+    registers: Vec<(&'g str, Register)>,
+    texts: Vec<(&'g str, TextWrite)>,
+}
 
 // What a gesture writes at its stamp: one delta for each record it changes, in the order of its changes and each beside the place of its change, the guards it is held to, and the text each text it edits was edited from, by its record and then by its field, so that an intent finds its own without reading the others.
 #[derive(Clone, Debug, PartialEq)]
@@ -31,7 +45,7 @@ impl Diff {
     // The law's diff of a gesture against the records it names, as they are drawn. Each register it lists is guarded at the stamp it bears in what is stored, and each text it edits is based on what is confirmed. A change that would write nothing gives no delta. What only the store can refuse is refused here: a change of a record that is not drawn, a revive of an id whose birth nothing remembers, and two changes that write one record.
     pub fn new(
         registry: &Registry,
-        gesture: &Gesture,
+        gesture: &Gesture<Change>,
         records: &Records,
         spent: &[SpentId],
         stamp: Stamp,
@@ -48,9 +62,9 @@ impl Diff {
         });
         let remembered: BTreeMap<RecordName, Born> = remembered.collect();
 
-        let mut deltas = Vec::new();
+        let mut written: Vec<Written<'_>> = Vec::new();
+        let mut written_at: BTreeMap<&RecordName, usize> = BTreeMap::new();
         let mut edited_from = BTreeMap::new();
-        let mut written = BTreeSet::new();
         for (place, change) in gesture.changes().iter().enumerate() {
             let name = change.name();
             let type_decl = change.type_decl();
@@ -94,7 +108,7 @@ impl Diff {
                 named.collect()
             };
 
-            let delta = match change.kind() {
+            let (born, life, registers, texts) = match change.kind() {
                 // A create of a record that is drawn, alive or dead, is dropped. A client's time field it leaves out is the commit's one moment.
                 ChangeKind::Create => {
                     if current.is_some() {
@@ -114,17 +128,10 @@ impl Diff {
 
                     let born = Some(Born::new(stamp));
                     let texts = edited_over(None);
-                    RecordDelta::new(
-                        registry,
-                        scope,
-                        name.clone(),
-                        born,
-                        Some(alive),
-                        &registers,
-                        &texts,
-                    )
+                    (born, Some(alive), registers, texts)
                 }
-                ChangeKind::Update => {
+                // A move is an update of the one field its anchor placed: dropped at the key it holds, it writes nothing.
+                ChangeKind::Update | ChangeKind::Move => {
                     let current = current.ok_or(absent)?;
                     let registers = written_over(Some(current));
                     let texts = edited_over(Some(current));
@@ -132,19 +139,11 @@ impl Diff {
                         continue;
                     }
 
-                    RecordDelta::new(
-                        registry,
-                        scope,
-                        name.clone(),
-                        born,
-                        None,
-                        &registers,
-                        &texts,
-                    )
+                    (born, None, registers, texts)
                 }
                 ChangeKind::Remove => {
                     current.ok_or(absent)?;
-                    RecordDelta::new(registry, scope, name.clone(), born, Some(dead), &[], &[])
+                    (born, Some(dead), Vec::new(), Vec::new())
                 }
                 // A revive is born as the record it finds drawn, or as the spent id of a record that is gone.
                 ChangeKind::Revive => {
@@ -152,28 +151,12 @@ impl Diff {
                     let born = born.ok_or(Malformed::at(MalformedReason::NoBorn, place))?;
 
                     let registers = written_over(current);
-                    RecordDelta::new(
-                        registry,
-                        scope,
-                        name.clone(),
-                        Some(born),
-                        Some(alive),
-                        &registers,
-                        &[],
-                    )
+                    (Some(born), Some(alive), registers, Vec::new())
                 }
                 // A put that leaves a record of a whole-put type present writes every field it names, changed or not, under a fresh life. Such a type declares no text.
                 ChangeKind::Put { present: true } if type_decl.whole_put() => {
                     let registers = written_over(None);
-                    RecordDelta::new(
-                        registry,
-                        scope,
-                        name.clone(),
-                        None,
-                        Some(alive),
-                        &registers,
-                        &[],
-                    )
+                    (None, Some(alive), registers, Vec::new())
                 }
                 // A put that makes the record present diffs against no record: the server keeps no field of a dead keyed record.
                 ChangeKind::Put { present } => {
@@ -198,15 +181,7 @@ impl Diff {
                         continue;
                     }
 
-                    RecordDelta::new(
-                        registry,
-                        scope,
-                        name.clone(),
-                        None,
-                        Some(life),
-                        &registers,
-                        &texts,
-                    )
+                    (None, Some(life), registers, texts)
                 }
                 ChangeKind::Write => {
                     let registers = written_over(current);
@@ -215,26 +190,13 @@ impl Diff {
                         continue;
                     }
 
-                    RecordDelta::new(
-                        registry,
-                        scope,
-                        name.clone(),
-                        None,
-                        None,
-                        &registers,
-                        &texts,
-                    )
+                    (None, None, registers, texts)
                 }
             };
 
-            // An intent changes a record once: a second change of it that writes too is refused, and one that writes nothing is no change. The names written are a set, so a gesture of thousands is not read once for each of its changes.
-            if !written.insert(name) {
-                return Err(Malformed::at(MalformedReason::Twice, place));
-            }
-
             // What a text was edited from is the text its write is based on, and the confirmed head's where it is based on that head's rev.
             let mut bases = BTreeMap::new();
-            for (field, write) in delta.texts() {
+            for (field, write) in &texts {
                 let from = match write.base() {
                     TextBase::Text(from) => from.clone(),
                     TextBase::Rev(_) => {
@@ -246,13 +208,53 @@ impl Diff {
                         head.text().into()
                     }
                 };
-                bases.insert(Box::from(field), from);
+                bases.insert(Box::from(*field), from);
             }
             if !bases.is_empty() {
                 edited_from.insert(name.clone(), bases);
             }
-            deltas.push((place, delta));
+
+            // An intent changes a record once, and a change that writes nothing is none. A move and an update of one record are one change: what the second writes joins the first, where the first stands. Any other second change that writes is refused, and so is a third. The records written are found by name, so a gesture of thousands is not read once for each of its changes.
+            let Some(at) = written_at.get(name).copied() else {
+                written_at.insert(name, written.len());
+                written.push(Written {
+                    place,
+                    name,
+                    kind: change.kind(),
+                    folded: false,
+                    born,
+                    life,
+                    registers,
+                    texts,
+                });
+                continue;
+            };
+            let earlier = &mut written[at];
+            let one_change = matches!(
+                (earlier.kind, change.kind()),
+                (ChangeKind::Move, ChangeKind::Update) | (ChangeKind::Update, ChangeKind::Move)
+            );
+            if !one_change || earlier.folded {
+                return Err(Malformed::at(MalformedReason::Twice, place));
+            }
+            earlier.registers.extend(registers);
+            earlier.texts.extend(texts);
+            earlier.folded = true;
         }
+
+        let deltas = written.iter().map(|written| {
+            let delta = RecordDelta::new(
+                registry,
+                scope,
+                written.name.clone(),
+                written.born,
+                written.life,
+                &written.registers,
+                &written.texts,
+            );
+            (written.place, delta)
+        });
+        let deltas: Vec<(usize, RecordDelta)> = deltas.collect();
 
         let guards = gesture.guarded().iter().map(|(name, field)| {
             let stands = records.stored(name).and_then(|record| {
@@ -300,8 +302,38 @@ impl Diff {
         Some(Malformed::at(MalformedReason::TooDeep, *place))
     }
 
+    // Each capped type of which what is stored would show more records once the deltas are stored too, with how many more, in the order the gesture first writes one of the type: what a cap is held against. A held delete is no part of what is stored, so its record still shows and still counts.
+    pub fn growth(&self, registry: &Registry, records: &Records) -> Vec<(Arc<TypeDecl>, u64)> {
+        let mut shown_and_hidden: Vec<(&Arc<TypeDecl>, u64, u64)> = Vec::new();
+        for (_, delta) in &self.deltas {
+            let name = delta.name();
+            let declared = registry.type_decl(name.type_name());
+            let Some(type_decl) = declared.filter(|declared| declared.cap().is_some()) else {
+                continue;
+            };
+
+            let shows = records.stored(name).is_some_and(Record::is_visible);
+            let would_show = records.stored_would_show(type_decl, delta);
+
+            let mut counted = shown_and_hidden.iter();
+            let at = match counted.position(|(counted, _, _)| counted.name() == type_decl.name()) {
+                Some(at) => at,
+                None => {
+                    shown_and_hidden.push((type_decl, 0, 0));
+                    shown_and_hidden.len() - 1
+                }
+            };
+            let (_, shown, hidden) = &mut shown_and_hidden[at];
+            *shown += u64::from(!shows && would_show);
+            *hidden += u64::from(shows && !would_show);
+        }
+
+        let grown = shown_and_hidden.into_iter().filter(|(_, shown, hidden)| shown > hidden);
+        grown.map(|(type_decl, shown, hidden)| (Arc::clone(type_decl), shown - hidden)).collect()
+    }
+
     // The law's grouping under a gesture id: one intent of every delta, or one for each record with that record's guards, a guard on a record no delta writes going with the first. A gesture that writes nothing has no intent, and its guards go with none.
-    pub fn intents(&self, gesture: &Gesture, gesture_id: &GestureId) -> Vec<Intent> {
+    pub fn intents(&self, gesture: &Gesture<Change>, gesture_id: &GestureId) -> Vec<Intent> {
         let scope = gesture.scope();
         let deltas = self.deltas();
         if deltas.is_empty() {

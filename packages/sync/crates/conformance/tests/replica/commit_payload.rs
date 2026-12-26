@@ -31,7 +31,7 @@ fn asked(host: &dyn StepHost, step: &str, minted: &[&str]) -> StepCall {
     let minted: Vec<GestureId> = minted.iter().map(|id| GestureId::new(id)).collect();
 
     let moment = ClockReading::new(5000, 1000, "first boot");
-    StepCall::commit(&step, &binding, starting_actor(), moment, &minted)
+    StepCall::commit(&step, &binding, starting_actor(), moment, &minted, &[])
 }
 
 // John Doe's replica of the probe, whose clock is the server's, with the parts of a replica a test gives it.
