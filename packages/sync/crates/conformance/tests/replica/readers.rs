@@ -7,7 +7,6 @@ use sync_conformance::probe::{PROBE_REGISTRY, load_probe_registry};
 use sync_conformance::replica::client_steps::{StepCall, StepHost};
 use sync_conformance::replica::door_host::DoorHost;
 use sync_conformance::replica::memory_host::MemoryHost;
-use sync_core::declarations::domain::Shape;
 use sync_core::declarations::identity::Identity;
 use sync_core::declarations::registry::Registry;
 use sync_core::id::{RecordId, ReplicaId, ScopeRef};
@@ -22,6 +21,7 @@ use sync_replica::model::confirmed_row::ConfirmedRow;
 use sync_replica::model::cursor_rec::Tally;
 use sync_replica::model::references::RecordName;
 use sync_replica::outcome::Reading;
+use sync_replica::queries::arguments::ScopeNames;
 use sync_replica::queries::records::RecordsQuery;
 use sync_replica::replica::Replica;
 use sync_replica::store::key::{Handle, RowSet};
@@ -566,7 +566,7 @@ fn a_reader_lacks_in_a_views_three_rounds_at_most_and_loads_what_it_was_asked_an
     let many: BTreeSet<RecordName> = (0..5000)
         .map(|n| RecordName::new("card", RecordId::named(&format!("card{n:04}"))))
         .collect();
-    let many = Query::Records(RecordsQuery::new(scope, many));
+    let many = Query::Records(RecordsQuery::new(ScopeNames::new(scope, many)));
     let (lacked, records) = rounds(&replica, &host, &many);
     let asked: Vec<usize> = lacked.iter().map(Vec::len).collect();
     assert_eq!(asked, [1, 5001, 2]);
@@ -597,7 +597,7 @@ fn a_reading_of_5000_names_is_measured_beside_one_of_500_and_one_of_50000() {
         let names: BTreeSet<RecordName> = (0..asked)
             .map(|n| RecordName::new("card", RecordId::named(&format!("card{n:04}"))))
             .collect();
-        let query = Query::Records(RecordsQuery::new(scope.clone(), names));
+        let query = Query::Records(RecordsQuery::new(ScopeNames::new(scope.clone(), names)));
 
         let mut loaded = Slice::default();
         let mut evaluating = Duration::ZERO;
@@ -897,11 +897,7 @@ fn over_every_corpus_device_the_records_that_name_one_a_types_room_and_a_lists_l
                     }
 
                     // The last member of each list the type's records make: by key, and equal keys by id.
-                    let ordering = type_decl.fields().iter().filter(|field| {
-                        field
-                            .domain()
-                            .is_some_and(|domain| matches!(domain.shape(), Shape::FracKey))
-                    });
+                    let ordering = type_decl.fields().iter().filter(|field| field.orders_records());
                     for field in ordering {
                         let members = stored_shown.iter().filter_map(|record| {
                             let key = value(record, field.name())?;

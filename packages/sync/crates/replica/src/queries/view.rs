@@ -6,7 +6,7 @@ use crate::errors::{FrameFault, Stopped};
 use crate::model::references::RecordName;
 use crate::model::replica_meta::Replicas;
 use crate::outcome::Answer;
-use crate::queries::scope_type::ScopeType;
+use crate::queries::arguments::ScopeType;
 use crate::queue::value::Queue;
 use crate::store::slice::SliceReader;
 use crate::views::view::{View, ViewKind, ViewPart, ViewSource};

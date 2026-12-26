@@ -1,7 +1,6 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use sync_core::declarations::domain::Shape;
 use sync_core::declarations::fields::{FieldKind, Writer};
 use sync_core::declarations::identity::{Identity, IdentityKind};
 use sync_core::declarations::registry::Registry;
@@ -223,10 +222,8 @@ impl SaidChange {
 
                 let field = said.get("field").and_then(Json::as_str);
                 let field = field.and_then(|field| type_decl.field(field)).filter(|field| {
-                    let ordered = field
-                        .domain()
-                        .is_some_and(|domain| matches!(domain.shape(), Shape::FracKey));
-                    ordered && field.kind().is_lattice() && field.writer() == Writer::Client
+                    let is_lattice = field.kind().is_lattice();
+                    field.orders_records() && is_lattice && field.writer() == Writer::Client
                 });
                 let field = field.ok_or(no_anchor.clone())?;
                 let below = said.get("below").ok_or(no_anchor.clone())?;

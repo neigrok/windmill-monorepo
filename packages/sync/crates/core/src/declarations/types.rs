@@ -1,4 +1,3 @@
-use crate::declarations::domain::Shape;
 use crate::declarations::fields::{FieldDecl, FieldKind, Writer};
 use crate::declarations::identity::{IdSpace, Identity, IdentityKind};
 use crate::declarations::leaves::Leaf;
@@ -211,9 +210,7 @@ impl TypeDecl {
                 &field_names,
             )?;
 
-            let ordered =
-                declared.domain().is_some_and(|domain| matches!(domain.shape(), Shape::FracKey));
-            if ordered && !born {
+            if declared.orders_records() && !born {
                 return Err(RegistryError::new(
                     &field_place,
                     Violation::OrderFieldUnborn,

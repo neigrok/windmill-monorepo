@@ -709,15 +709,16 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     `records` (`RecordsQuery`, a scope and names: each named record the scope draws, in its three forms),
     `spent` (`SpentQuery`, the spent ids among names), `deviceRows` (`DeviceRowsQuery`, a product's rows by
     their keys or by one kind, `DeviceRowsPart`) and `recordId` (`RecordIdQuery`, the first id a type's recipe
-    mints of the host's draws that its function was not given, its scope did not spend and no row or queued
-    entry of the scope names; it asks for more bytes as a commit does), `referring` (`ReferringQuery`, the
+    mints of the host's draws that its function was not given, its scope did not spend and under which it
+    draws no record, a dead one included; it asks for more bytes as a commit does), `referring` (`ReferringQuery`, the
     records of a type a view shows that name a record in a field: a parent's children by the key of their
     parent, the holders of another reference from the type's rows), `room` (`RoomQuery`, a capped type's count
     in what is stored beside its cap) and `lastPlace` (`LastPlaceQuery`, the last member of a list in what is
-    stored). `view` takes one `type` in place of names. `scope_type` holds `ScopeType`, a type with the scope a call names it in, which is read once for
-    every query that takes both: `Query::decode` takes the registry, as `Request::decode` does, so a type its
-    scope does not hold, a kind or a key its product does not declare and a type whose ids are not minted are
-    faults of the call at their place. Every reader asks all it can name in one round, so it lacks in a view's
+    stored). `view` takes one `type` in place of names. `arguments` holds what several queries are asked of,
+    each read once for all of them: `ScopeType`, a type with the scope a call names it in, and `ScopeNames`, a
+    scope with the names of records there, which `records` and `spent` take. `Query::decode` takes the
+    registry, as `Request::decode` does, so a type its scope does not hold, a kind or a key its product does
+    not declare and a type whose ids are not minted are faults of the call at their place. Every reader asks all it can name in one round, so it lacks in a view's
     three rounds at most, and names by the thousand are one selection of keys.
   - `views`: what `read` answers of a scope (engine.md §7.6). `view` holds `View`, `ViewRecord`, `ViewKind`,
     drawn or stored, and what a scope's views are folded from, `ViewSource`: the scope's confirmed rows and every
@@ -736,13 +737,15 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     the name of each one the view shows. `named_records` holds `NamedRecords`, what the `records` query answers
     and a host in Rust reads by its type: the two views of the names asked, folded from one source, with each
     record's confirmed row (`row`, with the server's order and times of it and each text's rev) and whether an
-    entry of the queue names it in the scope (`is_pending`). It keeps the rows by the name of their record,
+    entry of the queue still draws it in the scope (`is_pending`): one that only guards it or refers to it
+    leaves it not pending. It keeps the rows by the name of their record,
     since no view keeps a row's place, and `Records`, which a gesture is diffed against, keeps none. Its
     `canonical` is the door's form and the proof's.
     `candidates` holds `Candidates`, the records of one type a reader folds without the type's other rows: the
     confirmed rows a key of the reader's met (`ConfirmedBy`: none, a parent's children, the last places of a
     list), with the records of the type the queue touches in the scope. A view holds a record otherwise than its
-    row confirmed it only where an entry names it, so these are all the reader's answer can hold. The queue is
+    row confirmed it only where an entry draws it, and the queue's index touches every record an entry draws,
+    so these are all the reader's answer can hold. The queue is
     asked by one range of its index, `KeySet::touching_type`, and the records are read off the search keys the
     walk met (`OutboxEntry::met_touching`), each with the scope it lives in: their rows are asked in the same
     round as each entry's other half, so a reader over candidates keeps a view's three rounds.

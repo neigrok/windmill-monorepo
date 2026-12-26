@@ -5,7 +5,7 @@ use crate::errors::{FrameFault, Stopped};
 use crate::model::cursor_rec::CursorRec;
 use crate::model::replica_meta::Replicas;
 use crate::outcome::Answer;
-use crate::queries::scope_type::ScopeType;
+use crate::queries::arguments::ScopeType;
 use crate::store::entity::Entity;
 use crate::store::slice::{Found, SliceReader};
 use crate::views::candidates::{Candidates, ConfirmedBy};

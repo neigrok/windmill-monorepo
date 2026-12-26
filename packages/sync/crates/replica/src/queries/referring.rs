@@ -6,7 +6,7 @@ use sync_core::json::Json;
 use crate::errors::{FrameFault, Stopped};
 use crate::model::replica_meta::Replicas;
 use crate::outcome::Answer;
-use crate::queries::scope_type::ScopeType;
+use crate::queries::arguments::ScopeType;
 use crate::queue::value::Queue;
 use crate::store::slice::SliceReader;
 use crate::views::candidates::{Candidates, ConfirmedBy};

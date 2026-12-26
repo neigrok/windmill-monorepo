@@ -208,6 +208,11 @@ impl FieldDecl {
         self.domain.as_ref()
     }
 
+    // Whether its values are places: the records of its type are in the order of such a field.
+    pub fn orders_records(&self) -> bool {
+        self.domain.as_ref().is_some_and(|domain| matches!(domain.shape(), Shape::FracKey))
+    }
+
     pub fn opens(&self) -> Option<&[Box<str>]> {
         self.opens.as_deref()
     }
