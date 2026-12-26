@@ -96,8 +96,8 @@ and its own `Cargo.lock`. A product service depends on its crates by path.
 `check-dependencies.sh` fails the build on any other edge, as in `services/subscriptions`. It also reads the
 product crates it lists, today `sync_probe` alone, and fails where one names a `sync.*` table, an advisory lock or
 an engine module of `sync_postgres` (§5.3); a service's own product crate is read by that service's script, through
-the same `check-product-source.pl`. A product service's domain crate depends on none of these: only its binding
-crate does
+the same `check-product-source.pl`. A product's own crate, in `packages/products`, depends on none of these: only its service's
+binding crate does
 ([roadmap-service.md §4](roadmap-service.md)).
 
 ```text

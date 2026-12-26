@@ -65,9 +65,8 @@ The sync client is Rust by the owner's order. The question is whether the line s
 
 **C is chosen.** Three facts decide it.
 
-1. *The rules exist in Rust already.* `services/gym/crates/domain`, `services/roadmap/crates/domain` and
-   `services/journal/crates/pages` hold the products' records, values, rules and reads with no I/O and no clock, and
-   claim shared vectors. They were read, not tried on a phone. They do not cover everything a phone needs: the
+1. *The rules exist in Rust already.* The crates of `packages/products`, on which the products' services stand, hold the
+   products' records, values, rules and reads with no I/O and no clock, and claim shared vectors. They were read, not tried on a phone. They do not cover everything a phone needs: the
    services judge a write and never compose one, so the kit's drafts and acts, the reads only a screen asks for, a
    pasted plan's reading, Coach's abilities on the device and the Graph's layout are new in Rust. That is a port held
    to vectors that exist, not an invention.
@@ -146,11 +145,10 @@ Kotlin  app -> every other module but drive
 - Only `packages/device/crates/android` may name `uniffi`; only `sync_replica_sqlite` may name `rusqlite`; only
   `packages/device/crates/testing` may depend on a service or on `sync_server`.
 
-- **D-4 The products' rules get a home that is not a server's.** `services/gym/crates/domain`,
-  `services/roadmap/crates/domain` and `services/journal/crates/pages` move to `packages/products/crates/` as
-  `product_gym`, `product_roadmap` and `product_journal`. A device that depended on a folder of a service would read
-  as if the phone ran the server. Two crates named `domain` cannot stand in one workspace either. The move changes no
-  line of behaviour, and the services' own tests prove it.
+- **D-4 The products' rules have a home that is not a server's.** They are `product_gym`, `product_roadmap` and
+  `product_journal` in `packages/products` ([ARCHITECTURE.md](../../packages/products/ARCHITECTURE.md)), and a service
+  and the phone stand on them alike. A device that depended on a folder of a service would read as if the phone ran the
+  server, and two crates named `domain` could not stand in one workspace.
 - **D-5 `packages/device` names no phone.** Only its binding crate does. Nothing in this plan moves the iPhone there,
   and nothing waits for it; but a second home for these rules would be the wrong shape if the iPhone ever takes them.
 

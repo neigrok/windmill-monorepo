@@ -11,8 +11,9 @@ workout proposals. R118 metadata reads remain optional
 for legacy records. The pinned rule book covers ten entities, `WorkoutProposal` the newest; `RoutineCreation`
 decodes separately.
 
-Gym's service claims the `training-reads.json` cases that make an estimate: every `GymEstimate` and `GymEstimateScore`
-case, in `services/gym/crates/domain/tests/vectors/`.
+Gym's rules in Rust claim the `training-reads.json` cases a server answers, those that make an estimate and those over the
+finished workouts, in `packages/products/crates/gym/tests/vectors/`. Gym's service claims the histories and the progress
+among them once more, as a link to a log sends them (`services/gym/crates/server/src/public/routes/shared_log.rs`).
 
 The ability conformance corpus beside this one, `../abilities/` ([README](../../README.md)), is claimed by the Swift replica
 executor (`apps/ios/Domain/Sources/GymDomain/Coach/`, `CoachAbilitiesTests`) and the Kotlin one

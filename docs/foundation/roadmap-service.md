@@ -53,8 +53,8 @@ The owner ruled on 2026-12-12:
 - **P-4 Read models are projections.** Anything a door lists across owners, such as the gallery, fork
   counts or activity, is a product table that admission writes in the same transaction, or marks
   stale there for a worker to refresh. No door scans roadmaps to answer.
-- **P-5 The domain is pure.** The `domain` crate has no dependencies. Every rule, read and edit plan
-  is a function over its records and is unit-tested there.
+- **P-5 The domain is pure.** The crate `product_roadmap` depends on no other of ours. Every rule, read and edit
+  plan is a function over its records and is unit-tested there.
 
 ### §2.1 What burns
 
@@ -62,7 +62,7 @@ The owner ruled on 2026-12-12:
 |---|---|
 | `TreeRoom`, `LooseGraph`, `Legend`, `Graft`, `Subgraph`, `Crdt.h`, `GraphState`, `VersionVector` | gone: an edit plans record changes directly (§5.4) |
 | The `Command` algebra and `CommandJson`, with `RepositionNode`, `TransitiveReduction`, `PruneDangling` and `ReorderKinds` | gone: activity derives typed deeds from record changes (§6.3) |
-| `RoadmapRows` beside `PgRoadmapRecords`, and three `TreeData` builders | one decoder into `domain::Account` (§5.2) |
+| `RoadmapRows` beside `PgRoadmapRecords`, and three `TreeData` builders | one decoder into `product_roadmap::Account` (§5.2) |
 | `SkillTree`, `TrunkTree` (the " · cross-branch" suffix) | gone |
 | `NodeQuery`, `Vec2`, `TreeDiagnostics::assess`, `maskedWork`, `forkState`, `admitStampedGuide` | gone (dead today) |
 | Reminders: domain, sweep, API, repository, mail and webhook stream | burned (owner, 2026-12-12) |
@@ -71,7 +71,7 @@ The owner ruled on 2026-12-12:
 | `tree_ops`: legacy verbs, `hlc ''`, a 10 000-row scan | `roadmap.activity`, typed deeds, indexed by `(tree, seq)` (§6.3) |
 | Gallery follows: per-owner scans, a 750 ms budget and an in-memory cool-off | `roadmap.listings`, one indexed read (§6.3) |
 | `tree_og_images`, `tree_og_videos`, `PUT`/`GET og-image` and `og-video` | burned: no app uploads either; the share page and the gallery use the site's card, and `/og/{id}.png` stays only as a `302` to it for links already shared |
-| `kMaxTreeDepth`, `kMaxDepth` and the legacy trigger | one `MAX_DEPTH` in `domain` |
+| `kMaxTreeDepth`, `kMaxDepth` and the legacy trigger | one `MAX_DEPTH` in `product_roadmap` |
 | `RoadmapDoor`'s worker pool and `DoorBusy` | the engine's admission slots (sync-server.md §11) |
 | `McpAuth`'s shared token, its `dev` fallback user and the `everything` scope | gone: every MCP request carries a credential (§8.2) |
 | Unprefixed MCP tool aliases | gone: tools keep the `roadmap_` names agents use today |
@@ -100,8 +100,6 @@ opening, reach, guide, branch and Coach thread. This document adds:
 ```text
 services/roadmap/
   crates/
-    domain/     records, the account model, rules, reads, edit plans, fork plan, deeds, listings,
-                and the ports of the product's own tables
     binding/    the engine binding: registry, record codec, rules, commands, projection
     actions/    one file per operation the doors call, over the engine and the domain's ports
     storage/    the `roadmap` schema: activity, forks and listings, implementing the domain's ports
@@ -112,20 +110,23 @@ services/roadmap/
   tools/copy/   the one-off copy from the C++ database (§9)
   tests/api/    functional tests, one crate, laid out as the routes are
   check-dependencies.sh  ARCHITECTURE.md  RUNBOOK.md  Dockerfile  rust-toolchain.toml
+packages/products/crates/roadmap/   records, the account model, rules, reads, edit plans, fork plan, deeds, listings,
+                                    and the ports of the product's own tables
 ```
 
 | Crate | May depend on |
 |---|---|
-| `domain` | nothing |
-| `binding` | `domain`, `sync_core`, `sync_server` |
-| `storage` | `domain`, `binding`, `sync_server`, `sync_postgres` |
-| `actions` | `domain`, `binding`, `sync_core`, `sync_server` |
-| `mcp` | `domain`, `actions`, `service_mcp` |
-| `rest` | `domain` |
+| `product_roadmap` | nothing |
+| `binding` | `product_roadmap`, `sync_core`, `sync_server` |
+| `storage` | `product_roadmap`, `binding`, `sync_server`, `sync_postgres` |
+| `actions` | `product_roadmap`, `binding`, `sync_core`, `sync_server` |
+| `mcp` | `product_roadmap`, `actions`, `service_mcp` |
+| `rest` | `product_roadmap` |
 | `server` | every crate above, `service_process`, `service_shell`, `sync_core`, `sync_server`, `sync_postgres`, `sync_http` |
-| `tools/copy` | `domain`, `binding`, `storage`, `actions`, `mcp`, `rest`, `service_mcp`, `sync_core`, `sync_server`, `sync_postgres` |
+| `tools/copy` | `product_roadmap`, `binding`, `storage`, `actions`, `mcp`, `rest`, `service_mcp`, `sync_core`, `sync_server`, `sync_postgres` |
 
-`check-dependencies.sh` enforces the table. The domain owns the ports of the product's own tables,
+`check-dependencies.sh` enforces the table. `product_roadmap`, what roadmap is whoever runs it and "the domain" below,
+stands apart from the service, because the phone's app is built from it as well ([android.md](android.md) D-4). The domain owns the ports of the product's own tables,
 `ActivityRepository`, `ForkRepository` and `ListingRepository`. `storage` implements them, `actions` reads through them,
 and `server` wires the two together.
 
@@ -135,7 +136,7 @@ What every product's service has around its product is not roadmap's own: it is 
 and its `service_shell` the credentials (§8.2), the service's own layer (§8.1), the internal doors every product has
 (§8.5), the settings, the start and the stop.
 
-## §5 Domain (`domain`)
+## §5 Domain (`product_roadmap`)
 
 ### §5.1 Records
 
@@ -200,7 +201,7 @@ Ids a plan mints derive as today:
 
 A plan never stamps: admission mints every stamp.
 
-A fork is a call of several admits (engine.md §6.3), planned whole by `domain::plans::fork` from one read of its
+A fork is a call of several admits (engine.md §6.3), planned whole by `product_roadmap::plans::fork` from one read of its
 source:
 - **Opening.** It stores the receipt, the copies and the head each source tree was read at, with the head of the
   owner's overlay of each where the owner forks her own and so copies her pointers, and plants the copies' `tree`
@@ -321,7 +322,7 @@ and a fork's death does not carry its meta.
   - `GET /v1/trees/{id}/activity` reads one index range. Its wire shape is the one the web renders
     today, and any verb the web no longer renders is dropped.
 - **`roadmap.forks`** `(fork, source, owner)`, primary key `fork`, indexed by source and by owner.
-  - Projected from a pure `domain::ForkChange` of the committed records: `Came { fork, source }` from
+  - Projected from a pure `product_roadmap::ForkChange` of the committed records: `Came { fork, source }` from
     a meta born with `forkedFrom`, and `Went { fork }` from a tree record's death, which deletes the
     fork's row if it has one.
   - A source's forks are a count of its rows, so no counter drifts. `forkedSources` reads the rows of
@@ -339,7 +340,7 @@ and a fork's death does not carry its meta.
     - An erasure deletes the account's listings and its forks, read through `ForkRepository`, and marks
       each fork's source `Shown`.
   - **Refreshed** by a worker. It claims a stale tree, reads the root's branch and the owner's overlay
-    through the store, and calls `domain::Exhibit::new(&Account, root, forks, editedAt)`. The
+    through the store, and calls `product_roadmap::Exhibit::new(&Account, root, forks, editedAt)`. The
     `Exhibit` is either the `Listing`, the row written whole, or the reason the root is unlisted,
     which deletes the row. Today's reasons are kept: a subtree, a dead root, the house account's, a
     title that is empty or only whitespace, and a roadmap under three steps. A root the account holds
@@ -351,7 +352,7 @@ and a fork's death does not carry its meta.
     are versioned saves: one that moved since it was read is refused whole, and the worker reads again.
   - **Cost:** one refresh reads in one repeatable-read snapshot: its row, the epoch, the root's head, what decides
     it and the fork count, never the owner's whole roadmaps. What decides it is read wave by wave as
-    `domain::Neighbourhood` asks (`StoredNeighbourhood`), each wave in a fixed number of statements: tree records,
+    `product_roadmap::Neighbourhood` asks (`StoredNeighbourhood`), each wave in a fixed number of statements: tree records,
     by id, or for a `Counted` refresh every one he keeps, dead ones included, one small row a tree and never its
     steps; the roadmaps of a wave's present trees together, a statement for their scopes and one for each 128 of
     them (`find_rows_in_scopes`, sync-server.md §6.1); and the trees whose pointers open a wave's trees, by
@@ -375,7 +376,7 @@ and a fork's death does not carry its meta.
   - **Read:** the gallery reads one page of the public rows from the index, in `Listing::rank` order
     (forks, then `updatedAt` newest first, then id), with the total `count`. At read time it adds what
     depends on who asks: `mine`, `forked`, and `sourceTitle`, which names a source only while that
-    source is an alive public root with a title (`domain::Source`).
+    source is an alive public root with a title (`product_roadmap::Source`).
 
 `scopes_purged` and `account_erased` delete what each projection keyed by that scope or account.
 
@@ -670,7 +671,7 @@ route that holds every grant, so it is `500` `internal`.
 ### §8.4 Pages
 
 `GET /t/{id}` serves the web's `index.html` with the roadmap's share meta (title, step count, reach,
-and lineage: the fork count from `roadmap.forks`, and the source as `domain::Source` names it)
+and lineage: the fork count from `roadmap.forks`, and the source as `product_roadmap::Source` names it)
 spliced between its markers. `og:image` is the site's card. `GET /gallery` is served as today
 from `roadmap.listings`, each card showing the site's card. Both read the deployed web root, which is
 mounted read-only. `GET /og/{id}.png` answers `302` to the site's card.
@@ -1151,7 +1152,7 @@ sign-in, OAuth, agent keys, events, mail), and the clients of §10. `main` serve
 
 ## §13 Testing
 
-- **`domain`.** Unit tests, and the shared read vectors (`packages/api-contract/roadmap/domain`).
+- **`product_roadmap`.** Unit tests, and the shared read vectors (`packages/api-contract/roadmap/domain`).
 - **`binding`.** The rails corpus (§6.1) through `sync_conformance`, over both stores, and the
   differential fuzz against the JS reference's roadmap product.
 - **`mcp`.** The protocol, and the error contract: every refusal's sentence is pinned once, by a step of the

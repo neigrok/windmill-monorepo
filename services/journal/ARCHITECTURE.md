@@ -6,28 +6,17 @@ Journal's backend. Specification:
 
 ## What exists
 
-Two domain crates: `pages`, what a journal page is to the service, and `echoes`, which older passages a page echoes and
-what is owed for it. Neither holds I/O, reads a clock, or knows JSON or an engine type. Two crates put journal on the sync
-library: `binding` and `storage`. Two more are Echoes at work: `models`, the services it asks, and `actions`, its worker's
+One domain crate: `echoes`, which older passages a page echoes and what is owed for it. It holds no I/O, reads no clock,
+and knows no JSON and no engine type. It stands on what a journal page is,
+[`product_journal`](../../packages/products/ARCHITECTURE.md#product_journal) in `packages/products`. Two crates put
+journal on the sync library: `binding` and `storage`. Two more are Echoes at work: `models`, the services it asks, and `actions`, its worker's
 steps and what the doors call. `server` puts them together on the shared [service shell](../../packages/service/ARCHITECTURE.md)
 as the binary `windmill-journal`; [RUNBOOK.md](RUNBOOK.md) says how to operate it. Beside them stands `tools/copy`,
 which fills the service's database once.
 
-### `pages`
-
-It depends on no crate.
-
-- **Day** (`day.rs`): one that exists in the Gregorian calendar, from year 1 to 9999, and the month it is in.
-- **Clock** (`clock.rs`): an instant the server's wall clock reads, and the month it falls in.
-- **Document** (`document.rs`): a page's words and how they arrived, with the one test for writing, over ECMAScript's
-  whitespace. `Debug` prints a body's length, and never a word.
-- **Errors** (`errors.rs`): why a text names no day.
-
-A page's text, its ratings and its older versions are the engine's.
-
 ### `echoes`
 
-It depends on `pages` and `sha2`. Its first half makes a page's echoes, each file a step that takes the one before it:
+It depends on `product_journal` and `sha2`. Its first half makes a page's echoes, each file a step that takes the one before it:
 
 - **Passages** (`passages.rs`): `Atoms`, the finest cut of a body, grouped into units at the starts a segmenter names.
   A passage is always the body's own bytes.
@@ -211,6 +200,6 @@ JOURNAL_TEST_DATABASE_URL='postgresql:///postgres?host=/tmp' cargo test
 ## Dependency rule
 
 `check-dependencies.sh` holds the crate table of the specification: an edge it does not name fails. Beside the table,
-`pages` and `echoes` may depend on `sha2` alone. It also holds `binding` and `storage`
+`echoes` may depend on `sha2` alone. It also holds `binding` and `storage`
 to the library's rule for a product's SQL, which names no table of the engine's, and keeps every comment to one line, in
 `tools` too.

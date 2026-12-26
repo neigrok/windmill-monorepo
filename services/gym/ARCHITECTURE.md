@@ -7,50 +7,13 @@ Gym's backend. Specification:
 
 ## What exists
 
-Seven crates. `domain` is gym's records, rules and reads. `binding` answers for gym's registry on the ports of the
-[sync library](../../packages/sync/ARCHITECTURE.md), and `storage` keeps gym's own tables in PostgreSQL. With them a gym
-write is admitted, stored and pulled. `actions` is what the service's own doors ask for, `mcp` is the 24 tools an agent
-calls, `rest` what the share routes answer, and `server` the binary `windmill-gym`, which serves them all. Beside them
-stands `tools/copy`, which fills the service's database once.
+Six crates. `binding` answers for gym's registry on the ports of the [sync library](../../packages/sync/ARCHITECTURE.md),
+and `storage` keeps gym's own tables in PostgreSQL. With them a gym write is admitted, stored and pulled. `actions` is what
+the service's own doors ask for, `mcp` is the 24 tools an agent calls, `rest` what the share routes answer, and `server`
+the binary `windmill-gym`, which serves them all. Beside them stands `tools/copy`, which fills the service's database once.
 
-### `domain`
-
-It holds no I/O, reads no clock, zone or random source, names no register stamp, and depends on no crate.
-
-- **Records** (`workout.rs`, `routine.rs`, `movement.rs`, `proposal.rs`, `note.rs`, `body.rs`, `coach.rs`,
-  `plan.rs`): each with private fields, getters, and `with_*` methods for what may change. `LoggedWorkout` is a
-  workout with every set logged into it, and the one place its last activity, a stale close and "over" are decided,
-  so a pull and a read answer the same. Its sets stand in the order they were done, those of one instant by their
-  ids, and every read takes them so. A `LoggedSet` is a set as the log counts it and has no note to ask for. What was
-  noted beside it is a `NotedSet`, which whoever logs a set sends and whoever is shown one reads, and a `NotedWorkout`
-  is a workout with those. `Span` is the time a workout took and holds the overlap rule. `Diff` is what a
-  proposal changes line by line, built from two documents, and the one place its document and change count are read
-  back. `Proposal<I>` is what a routine's proposal and a workout's share: its diff, its source, the revision it was
-  made over and its state, with the one ladder from pending to applied, dismissed or superseded.
-- **Values** (`values.rs`, `ids.rs`, `time.rs`): built only within their bounds, each bound a constant of its type.
-  A load is the exception: a record may hold one from before today's bounds, so records carry `HeldLoad`, and only
-  `HeldLoad::entered` makes the `Load` a write is judged by. `Held` does the same for a message's calls and receipt.
-- **Movements** (`movement.rs`): `Seeds` comes in as a value; `Movements` resolves an id to a `Movement`, a seed or
-  the account's own with its override laid over it.
-- **Intent** (`intent.rs`): one intent as the rules read it. `Write<R>` is a record created, changed or ended;
-  `Written` names the record beside what its rule asks and the two rows cannot say (who made it, whether a guard
-  held, whether its name was written). `Named<R>` is what stands under an id a command names, whoever holds it.
-- **Rows** (`rows.rs`): the alive records an intent's rules may read, each found by its id, its parent or a
-  reference to it.
-- **Rules** (`rules/`): one file for each record. A rule is a function of the rows it judges and answers `Changes` or
-  a `Refusal`. `consequences.rs` runs them over an intent: each record in its order, each read as the ones before
-  left it. `entered_lines.rs` judges the lines a routine or a plan did not hold before.
-- **Commands** (`commands/`): one file for each. A command takes what it names as `Named` and answers `Changes`;
-  a start answers which workout it began or joined as well. Those a tool's write makes (`create_routine`, `save_note`,
-  `propose_routine`, `log_sets` and their like) answer the record to create, or that it stands already.
-- **Changes** (`changes.rs`): what a rule or a command decided, in order. Outcomes merge in that order, and the
-  binding turns each change into the registers its name says.
-- **Refusals** (`errors.rs`): one variant for each decision, worded from the values that made it; `code` is the word
-  the wire answers.
-- **Reads** (`reads/`): what a person or an agent is told of the log, each from the workouts it is given: the last
-  time, a movement's record and progress, a workout's review, the statistics, the log's rows, the history with its
-  totals and facets, and the receipt of what a read covered. `Standing` holds the bests of every movement up to a
-  point in the log and takes the next workout, so a page of the log is one walk whatever its length.
+What gym is, its records, rules, commands and reads, is
+[`product_gym`](../../packages/products/ARCHITECTURE.md#product_gym) in `packages/products`, which "the domain" means here.
 
 ### `binding`
 
@@ -171,10 +134,9 @@ CI needs no C++ server.
 
 ## Tests
 
-Each rule and command is pinned beside its code. `tests/vectors` claims the server's cases of
-[training-reads.json](../../packages/api-contract/gym/domain/training-reads.json) and holds Coach's types to
-`coach-message.schema.json`. Loads are compared exactly, so a decoder must read a JSON number to the nearest `f64`:
-`serde_json` does so only with its `float_roundtrip` feature.
+Gym's rules are proven beside their code, in `packages/products`. The route a link opens (`public/routes/shared_log.rs`)
+is held to the histories of [training-reads.json](../../packages/api-contract/gym/domain/training-reads.json): their rows
+are read as the engine's and answered as the door answers them, so a link shows a log as every device shows its own.
 
 `crates/storage/tests/rails` drives the binding through the library's engine, on the memory store and, where
 `GYM_TEST_DATABASE_URL` names a server, on PostgreSQL in databases it makes and drops:
@@ -207,6 +169,6 @@ weight nobody else has, and finds none of them in what the service logs, nor any
 
 ## Dependency rule
 
-`check-dependencies.sh` holds the crate table of the specification: an edge it does not name fails, and `domain`
-depends on no other crate. It reads the sources of `binding` and `storage` by the library's product rules: no `sync.*`
+`check-dependencies.sh` holds the crate table of the specification: an edge it does not name fails, one to another
+product's rules among them. It reads the sources of `binding` and `storage` by the library's product rules: no `sync.*`
 table, no advisory lock, no engine module of `sync_postgres`. It also keeps every comment to one line, in `tools` too.
