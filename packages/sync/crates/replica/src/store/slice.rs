@@ -222,8 +222,9 @@ pub enum Found<'s> {
 // Reads a slice for one run of a decision and keeps everything the run lacked, so that one load brings it all.
 pub struct SliceReader<'s> {
     slice: &'s Slice,
-    // Each selection the run lacked, with its place among them: asked twice, it is lacked once.
-    lacked: BTreeMap<Selection, usize>,
+    // Each selection the run lacked, in the order it was first asked, and the same as a set: asked twice, it is lacked once.
+    lacked: Vec<Selection>,
+    lacked_once: BTreeSet<Selection>,
     // The keys lacked by name leave as one selection, however many they are: a load a key would cost a host one request each.
     lacked_keys: BTreeSet<Key>,
 }
@@ -232,7 +233,8 @@ impl<'s> SliceReader<'s> {
     pub fn new(slice: &'s Slice) -> Self {
         Self {
             slice,
-            lacked: BTreeMap::new(),
+            lacked: Vec::new(),
+            lacked_once: BTreeSet::new(),
             lacked_keys: BTreeSet::new(),
         }
     }
@@ -275,9 +277,8 @@ impl<'s> SliceReader<'s> {
         let asked = slice.asked.get(selection.key_set()).into_iter().flatten();
         let mut answers = asked.filter_map(|answer| slice.answered.get(*answer));
         let reached = answers.find(|answered| answered.covered(selection).is_some());
-        if reached.is_none() {
-            let place = self.lacked.len();
-            self.lacked.entry(selection.clone()).or_insert(place);
+        if reached.is_none() && self.lacked_once.insert(selection.clone()) {
+            self.lacked.push(selection.clone());
         }
 
         reached
@@ -292,11 +293,7 @@ impl<'s> SliceReader<'s> {
 
     // Everything the run lacked: each selection as it was asked, and last the keys lacked by name, as one. The slice it read is free again, to go back with them or to be spent.
     pub fn into_lacks(self) -> Vec<Selection> {
-        let mut lacked: Vec<(Selection, usize)> = self.lacked.into_iter().collect();
-        lacked.sort_by_key(|(_, place)| *place);
-
-        let mut lacks: Vec<Selection> =
-            lacked.into_iter().map(|(selection, _)| selection).collect();
+        let mut lacks = self.lacked;
         if !self.lacked_keys.is_empty() {
             lacks.push(Selection::new(KeySet::keys(self.lacked_keys)));
         }

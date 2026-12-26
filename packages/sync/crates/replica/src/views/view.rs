@@ -9,7 +9,6 @@ use sync_core::join::Joined;
 use sync_core::json::{Json, ObjectBuilder};
 use sync_core::order_key::ListMember;
 use sync_core::record::{Lattices, Part, Record, Text};
-use sync_core::row::Row;
 use sync_core::seq::Seq;
 use sync_core::versions::SlotVersion;
 
@@ -46,15 +45,12 @@ impl ViewKind {
     }
 }
 
-// Which of a scope's records a view holds: all of them, those of one type, those of one type whose ids begin with a text, or those named.
+// Which of a scope's records a view holds: all of them, those of one type, those whose ids begin with one of the texts said under their type's name, or those named.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ViewPart {
     Whole,
     OneType(TypeId),
-    Beginning {
-        type_id: TypeId,
-        beginning: Box<str>,
-    },
+    Beginnings(BTreeMap<Box<str>, BTreeSet<Box<str>>>),
     Named(BTreeSet<RecordName>),
 }
 
@@ -64,43 +60,54 @@ impl ViewPart {
         match self {
             Self::Whole => true,
             Self::OneType(type_id) => registry.type_decl_by_id(*type_id).name() == name.type_name(),
-            Self::Beginning { type_id, beginning } => {
-                let of_type = registry.type_decl_by_id(*type_id).name() == name.type_name();
-                let begins = name.id().text().is_some_and(|id| id.starts_with(&**beginning));
-                of_type && begins
+            Self::Beginnings(by_type) => {
+                let beginnings = by_type.get(name.type_name());
+                let (Some(beginnings), Some(id)) = (beginnings, name.id().text()) else {
+                    return false;
+                };
+
+                // Every text an id begins with ends where one of its characters begins, or where the id ends. Each is looked for among the beginnings, so that many of them are not read once for each record.
+                let mut ends = id.char_indices().map(|(end, _)| end).chain([id.len()]);
+                ends.any(|end| beginnings.contains(&id[..end]))
             }
             Self::Named(names) => names.contains(name),
         }
     }
 
-    // The rows of them in a row set: all of it, the one range of keys that a type's rows are, the part of that range whose ids begin with the text, or the key of each record named.
-    pub fn rows(&self, registry: &Registry, row_set: &RowSet) -> KeySet {
+    // The rows of them in a row set: all of it, the one range of keys that a type's rows are, the part of such a range for each text its ids begin with, or the key of each record named.
+    pub fn rows(&self, registry: &Registry, row_set: &RowSet) -> Vec<KeySet> {
         match self {
-            Self::Whole => KeySet::row_set(row_set),
+            Self::Whole => vec![KeySet::row_set(row_set)],
             Self::OneType(type_id) => {
                 let type_name = registry.type_decl_by_id(*type_id).name();
-                KeySet::typed_rows(row_set, type_name)
+                vec![KeySet::typed_rows(row_set, type_name)]
             }
-            Self::Beginning { type_id, beginning } => {
-                let type_name = registry.type_decl_by_id(*type_id).name();
-                KeySet::rows_beginning(row_set, type_name, beginning)
+            Self::Beginnings(by_type) => {
+                let ranges = by_type.iter().flat_map(|(type_name, beginnings)| {
+                    let texts = beginnings.iter();
+                    texts.map(move |text| KeySet::rows_beginning(row_set, type_name, text))
+                });
+                ranges.collect()
             }
             Self::Named(names) => {
                 let keys = names
                     .iter()
                     .map(|name| ConfirmedRow::key(row_set, name.type_name(), name.id()));
-                KeySet::keys(keys.collect())
+                vec![KeySet::keys(keys.collect())]
             }
         }
     }
 
     // What finds in the queue the entries that may draw them in a scope: every entry that writes the scope, or for the records named those that touch each of them there. The queue keeps no range for a type, so one type's are found as the whole scope's are; it keeps a record's type and id together, so those whose ids begin with a text are one range, of any scope, of which a view keeps its own.
-    pub fn writings(&self, registry: &Registry, handle: &Handle, scope: &ScopeRef) -> Vec<KeySet> {
+    pub fn writings(&self, handle: &Handle, scope: &ScopeRef) -> Vec<KeySet> {
         match self {
             Self::Whole | Self::OneType(_) => vec![KeySet::touching_scope(handle, scope)],
-            Self::Beginning { type_id, beginning } => {
-                let type_name = registry.type_decl_by_id(*type_id).name();
-                vec![KeySet::touching_beginning(handle, type_name, beginning)]
+            Self::Beginnings(by_type) => {
+                let ranges = by_type.iter().flat_map(|(type_name, beginnings)| {
+                    let texts = beginnings.iter();
+                    texts.map(move |text| KeySet::touching_beginning(handle, type_name, text))
+                });
+                ranges.collect()
             }
             Self::Named(names) => {
                 let touching = names
@@ -302,14 +309,17 @@ impl ViewSource {
         };
 
         let rows = match &row_set {
-            Some(row_set) => reader.select(&Selection::new(part.rows(registry, row_set))),
-            None => Some(&[][..]),
+            Some(row_set) => {
+                let rows = part.rows(registry, row_set).into_iter().map(Selection::new);
+                reader.select_all(&rows.collect::<Vec<Selection>>())
+            }
+            None => Some(Vec::new()),
         };
         let Some(rows) = rows else {
             return Ok(None);
         };
 
-        let rows = rows.iter().map(|row| ConfirmedRow::read(row, &[], registry));
+        let rows = rows.into_iter().flatten().map(|row| ConfirmedRow::read(row, &[], registry));
         let rows = rows.collect::<Result<Vec<ConfirmedRow>, BodyError>>()?;
 
         let source = Self::new(scope.clone(), part.clone(), rows);
@@ -417,24 +427,20 @@ impl View {
 pub struct Records {
     drawn: View,
     stored: View,
-    // The confirmed rows by the name of their record: a change finds its own without reading the others.
-    confirmed: BTreeMap<RecordName, ConfirmedRow>,
+    // What the rows confirmed is the same fold over a queue of no entry: a change finds its own record there as it does in the other two.
+    confirmed: View,
 }
 
 impl Records {
-    pub fn new(registry: &Registry, source: ViewSource, queue: &Queue) -> Self {
-        let drawn = View::new(registry, ViewKind::Drawn, &source, queue);
-        let stored = View::new(registry, ViewKind::Stored, &source, queue);
-
-        let confirmed = source.rows.into_iter().map(|row| {
-            let name = RecordName::new(row.type_name(), row.id().clone());
-            (name, row)
-        });
+    pub fn new(registry: &Registry, source: &ViewSource, queue: &Queue) -> Self {
+        let drawn = View::new(registry, ViewKind::Drawn, source, queue);
+        let stored = View::new(registry, ViewKind::Stored, source, queue);
+        let confirmed = View::new(registry, ViewKind::Stored, source, &Queue::new(Vec::new()));
 
         Self {
             drawn,
             stored,
-            confirmed: confirmed.collect(),
+            confirmed,
         }
     }
 
@@ -464,7 +470,7 @@ impl Records {
 
     // The record of a name as its confirmed row holds it, before anything that is queued: what a text is based on. None where no row holds it, or under a type the registry does not declare.
     pub fn confirmed(&self, name: &RecordName) -> Option<&Record> {
-        self.confirmed.get(name)?.row().map(Row::record)
+        self.confirmed.record(name)
     }
 }
 
@@ -686,7 +692,8 @@ mod tests {
               {"t":"board","id":"b_00000002","born":"5000:0:r_aaaaaaaaaaaa","life":["alive","5000:0:r_aaaaaaaaaaaa"]},
               {"t":"card","id":"cardAAAA0001","f":{"title":["Small task","5000:0:r_aaaaaaaaaaaa"]}},
               {"t":"card","id":"cardAAAA0002","born":"5000:0:r_aaaaaaaaaaaa","life":["alive","5000:0:r_aaaaaaaaaaaa"]}]}}"#;
-        let entry = OutboxEntry::new(handle, &registry, &Json::parse(entry).unwrap()).unwrap();
+        let entry =
+            OutboxEntry::new(handle.clone(), &registry, &Json::parse(entry).unwrap()).unwrap();
 
         let queue = Queue::new(vec![entry]);
         let source = |part: ViewPart| ViewSource::new(scope.clone(), part, rows.clone());
@@ -712,12 +719,39 @@ mod tests {
         let named = ViewPart::Named(named.into_iter().collect());
         let named = View::new(&registry, ViewKind::Drawn, &source(named), &queue);
 
+        // The new board by its whole id, and the cards by the second of two beginnings, the first of which only a board's id begins with.
+        let begun = ViewPart::Beginnings(BTreeMap::from([
+            ("board".into(), BTreeSet::from(["b_00000002".into()])),
+            ("card".into(), BTreeSet::from(["b_0".into(), "card".into()])),
+        ]));
+        let begun_rows = begun.rows(&registry, &row_set);
+        let begun_writings = begun.writings(&handle, &scope);
+        let begun = View::new(&registry, ViewKind::Drawn, &source(begun), &queue);
+
         let types = |view: &View| -> Vec<String> {
             view.records().iter().map(|record| record.name().type_name().to_string()).collect()
         };
         assert_eq!(types(&whole), ["board", "board", "card", "card"]);
         assert_eq!(boards.records(), &whole.records()[..2]);
         assert_eq!(named.records(), &whole.records()[1..3]);
+        assert_eq!(begun.records(), &whole.records()[1..]);
+
+        assert_eq!(
+            begun_rows,
+            [
+                KeySet::rows_beginning(&row_set, "board", "b_00000002"),
+                KeySet::rows_beginning(&row_set, "card", "b_0"),
+                KeySet::rows_beginning(&row_set, "card", "card"),
+            ]
+        );
+        assert_eq!(
+            begun_writings,
+            [
+                KeySet::touching_beginning(&handle, "board", "b_00000002"),
+                KeySet::touching_beginning(&handle, "card", "b_0"),
+                KeySet::touching_beginning(&handle, "card", "card"),
+            ]
+        );
         assert_eq!(
             boards.canonical().as_str(),
             concat!(

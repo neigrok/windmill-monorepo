@@ -182,10 +182,10 @@ impl Commit {
         };
         let governing_writings = governing
             .iter()
-            .flat_map(|(product_scope, part, _)| part.writings(registry, handle, product_scope));
+            .flat_map(|(product_scope, part, _)| part.writings(handle, product_scope));
 
         // A create that leaves its id to a label asks for the records and the spent ids of its type whose ids begin as every id its label derives does: the few its id may not be, of a type of thousands.
-        let mut beginnings = Vec::new();
+        let mut beginnings: BTreeMap<Box<str>, BTreeSet<Box<str>>> = BTreeMap::new();
         let mut spent_beginnings = Vec::new();
         for change in self.gesture.changes() {
             let SaidId::Derived(stem) = change.id() else {
@@ -193,24 +193,17 @@ impl Commit {
             };
             let type_decl = change.type_decl();
 
-            beginnings.push(ViewPart::Beginning {
-                type_id: type_decl.id(),
-                beginning: stem.shared().into(),
-            });
+            beginnings.entry(type_decl.name().into()).or_default().insert(stem.shared().into());
             let spent = KeySet::spent_beginning(handle, scope, type_decl.name(), stem.shared());
             spent_beginnings.push(Selection::new(spent));
         }
-        let beginning_sources =
-            beginnings.iter().map(|part| ViewSource::read(reader, registry, handle, scope, part));
-        let beginning_sources =
-            beginning_sources.collect::<Result<Vec<Option<ViewSource>>, BodyError>>()?;
-        let beginning_sources: Option<Vec<ViewSource>> = beginning_sources.into_iter().collect();
+        let beginnings = ViewPart::Beginnings(beginnings);
+        let beginning_source = ViewSource::read(reader, registry, handle, scope, &beginnings)?;
         let spent_beginnings = reader.select_all(&spent_beginnings);
-        let beginning_writings =
-            beginnings.iter().flat_map(|part| part.writings(registry, handle, scope));
+        let beginning_writings = beginnings.writings(handle, scope);
 
         let writings: Vec<KeySet> = named
-            .writings(registry, handle, scope)
+            .writings(handle, scope)
             .into_iter()
             .chain(governing_writings)
             .chain(beginning_writings)
@@ -267,8 +260,7 @@ impl Commit {
         let (Some(last_standings), Some(carried)) = (last_standings, carried) else {
             return Err(Stopped::Lacking);
         };
-        let (Some(beginning_sources), Some(spent_beginnings)) =
-            (beginning_sources, spent_beginnings)
+        let (Some(beginning_source), Some(spent_beginnings)) = (beginning_source, spent_beginnings)
         else {
             return Err(Stopped::Lacking);
         };
@@ -279,9 +271,9 @@ impl Commit {
         }
 
         // What the gesture is diffed against, and the same of the record that governs its tree.
-        let records = Records::new(registry, source, &queue);
+        let records = Records::new(registry, &source, &queue);
         let governing_records =
-            governing_source.map(|source| Records::new(registry, source, &queue));
+            governing_source.map(|source| Records::new(registry, &source, &queue));
 
         // The law's local refusal, which writes nothing: the scope is known gone or not found, or the record that governs its tree is dead in what is stored.
         let known_dead = known.iter().any(|found| matches!(found, Found::Body(_)));
@@ -307,11 +299,9 @@ impl Commit {
         }
 
         // The id each create left to its type. A derived one is the first its label derives that its scope neither draws nor spent, among the ids read for it above. A minted one is taken where its scope draws a record under it or spent it, which is asked by its name once it is minted: one that is taken is minted again, of the bytes that follow.
-        let mut taken = TakenIds::new();
-        for source in &beginning_sources {
-            let drawn = View::new(registry, ViewKind::Drawn, source, &queue);
-            taken = drawn.records().iter().fold(taken, |taken, record| taken.with(record.name()));
-        }
+        let begun = View::new(registry, ViewKind::Drawn, &beginning_source, &queue);
+        let begun = begun.records().iter().map(|record| record.name());
+        let mut taken = begun.fold(TakenIds::new(), TakenIds::with);
         for body in spent_beginnings.into_iter().flatten() {
             let spent = SpentId::read(body, &[], registry)?;
             taken = taken.with(&RecordName::new(spent.type_name(), spent.id().clone()));
@@ -335,7 +325,7 @@ impl Commit {
                 .collect();
             let minted_part = ViewPart::Named(minted.clone());
             let minted_source = ViewSource::read(reader, registry, handle, scope, &minted_part)?;
-            let minted_writings = minted_part.writings(registry, handle, scope);
+            let minted_writings = minted_part.writings(handle, scope);
             let minted_queue = Queue::read(reader, registry, &minted_writings)?;
             let lacking = minted_spent.contains(&Found::Lacking);
             let (Some(minted_source), Some(minted_queue), false) =

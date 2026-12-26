@@ -1433,7 +1433,7 @@ and it is a projection until step 9 of §12 builds the module.
 
 | What | Today's JS engine | The trial | Budget for the replica | Gate |
 |---|---|---|---|---|
-| Compressed size (brotli 11), stripped | 65.7 KB for the whole engine bundle | 117.7 KB for the core as the module ships it, and 2.6 KB of glue | **400 KB**. 308.5 KB measured with the commit's third piece; 540 to 570 KB projected for the whole (below). | The built module's size, in CI. Passing 400 KB stops the work for the owner's decision (Q-1). |
+| Compressed size (brotli 11), stripped | 65.7 KB for the whole engine bundle | 117.7 KB for the core as the module ships it, and 2.6 KB of glue | **400 KB**. 306.5 KB measured with the commit's third piece, tidied; 540 to 570 KB projected for the whole (below). | The built module's size, in CI. Passing 400 KB stops the work for the owner's decision (Q-1). |
 | Raw size | 236 KB minified | 332 KB | Within the offline shell's precache budget, of which it will take about a quarter | `offlineShell.js`'s own check. |
 | Load: fetch from cache, compile, start, read the registries, first call | 4.3–5.1 ms to import the bundle; 5.7–5.9 ms at 4× CPU throttle | 5.0–7.7 ms; 16.3–17.5 ms at 4× | **40 ms at 4×**, and never before first paint: the module is fetched beside the store's opening | The Chromium script of Appendix T, in CI, on the built module. |
 | A gesture in the largest scope, from the call to `oncomplete`: a create among 10,000 nodes and 10,766 edges | 29 ms for the reference's commit alone, in memory; 124 ms at 4×; 60 ms in WebKit | 0.5 ms for six keys read and one written durably; 2.8 ms at 4× | **8 ms** median and **30 ms at 4×**; until the swap, never more than the JS engine's in the same run | A browser script on the built module with the product's own function, in Chromium and WebKit, in CI. |
@@ -1450,9 +1450,12 @@ and it is a projection until step 9 of §12 builds the module.
   commit's first piece (`d27288205`), 284.0 KB with texts, device rows and the bound of a push (`e9de8b51b`),
   286.7 KB once that piece's review was mended (`051c01331`), where holding the confirmed rows by the name of
   their record cost 2.7 KB for 40 lines, and 308.5 KB with the ids, the places and the caps a gesture leaves to
-  its scope. The three pieces cost 23.2 KB for 1,350 lines outside tests, 7.2 KB for 553 and 21.8 KB for 1,006:
-  17, 13 and 22 KB for each 1,000, and 18 over the three. Over all of it, the replica's 13,112 lines with what
-  they draw from the core brought the module from the 100.7 KB of the registry's reader alone to its 308.5 KB:
+  its scope. A tidy pass then took 2.0 KB out with no rule changed, to 306.5 KB: what the rows confirmed is the
+  view's own fold over no entry, in place of a second map of them; what a decision lacked stands in the order
+  it was first asked, with no sort back to it; and the ids a gesture's labels may not take are drawn as one
+  view. The three pieces cost 23.2 KB for 1,350 lines outside tests, 7.2 KB for 553 and 21.8 KB for 1,006:
+  17, 13 and 22 KB for each 1,000, and 18 over the three. Over all of it, the replica's 13,105 lines with what
+  they draw from the core brought the module from the 100.7 KB of the registry's reader alone to its 306.5 KB:
   16 KB for each 1,000.
 - **The projection.** By the plan about 14,700 lines are still to write, 6,700 of step 4 and 8,000 of steps 5
   to 7b. At the replica's rate so far the whole module is about 540 KB, and at the rate of step 4's three
@@ -1461,7 +1464,7 @@ and it is a projection until step 9 of §12 builds the module.
 - **The first estimate was too low.** It gave 300–420 KB: the core's 332 KB raw, and for the replica 1.5 times
   its core by lines in Swift (9,023 to 6,020), 2.1 times by minified bytes in the JS bundle (101 KB to 49 KB),
   and 2.6 with a third of the web's own 84 KB, so 500–860 KB more code at the trial's ratio of 0.35. The
-  library is 1,060 KB raw now, inside the 830–1,190 KB that estimate gave the whole, with more than half of
+  library is 1,048 KB raw now, inside the 830–1,190 KB that estimate gave the whole, with more than half of
   the replica's lines still to write. The budget stands. The question is the owner's at step 9, with the built
   module's figure (Q-1), and nothing before it waits: the phone needs the library whatever the web's answer.
 - **What it replaces:** about 42 KB of today's 65.7 KB, of which 12.8 KB stays as the kit's values (§6.3). So
@@ -1471,8 +1474,14 @@ and it is a projection until step 9 of §12 builds the module.
   them out needs a second form of a registry, trusted by the module: two forms of one fact, which waits for the
   gate to ask. `opt-level = "z"` is 5 % smaller and 30–60 % slower, and `wasm-opt -Oz` 1 % larger compressed.
   A single reader over a description of a form, in place of each form read and written member by member,
-  would touch the two largest parts of the module, `replica::model` (65 KB compressed of the 308.5) and
+  would touch the two largest parts of the module, `replica::model` (65 KB compressed of the 306.5) and
   `core::declarations` (36 KB): it is a change of the design and no tidying, and waits for step 9's figure.
+  An object's members are put in order twice, by their bytes wherever they are collected into a map, which
+  compiles the same sort once for each kind of list they come from (five copies, 20 KB raw), and by JCS in
+  `Object::new`. Taking them there as they come would leave one copy, about 5 KB compressed, and changes a
+  constructor of `sync_core` that the server and the services call. The two calls the proof alone makes,
+  `seedDevice` and `device`, are in the module with the device's corpus form: 89 KB raw of its 988 KB of code,
+  about 21 KB compressed, which a feature of the crate would leave out of a module no proof runs against.
 - **A product's function is inside the gesture's gate.** One that looks for a record by a reference other
   than its parent, or asks for every record of a type, reads that type's rows inside the transaction: 26–36 ms
   to load 10,000 of gym's sets and 18–20 ms for Rust to parse them. The case to look at is the roadmap's edges
@@ -1591,7 +1600,7 @@ claimed and nothing is skipped in silence.
 | 7 | **The puller and the live channel.** Pages, chunks, settling in slices, reset, frames, reconciling, doubts, the puller's part of the instance. `live`, whole, with the socket's two words for `prepare`, opened and closed (§4). `unsubscribe`, which lets one holder go, `reconcile`, and the pull a `subscribe` names; with them what a peer's `scopes(open)` and `bye` make a leader do (engine.md §7.8), which `prepare` then names in `next`. Whether the scopes a push's answer acked are pulled, once engine.md §7.5 has that trigger (after iPhone 1.0), and the pull a scope is owed after its `sub`: both need a host to send a `next`'s `send` before it runs its `run`, which this step states. The forgetting of a scope whose row, cursor or `KnownScope` does not decode (engine.md §2.5): until it stands, a read answers `corrupt` for one, `subscribe` and `subscriptions` for a `KnownScope` among them. A view may answer without an outbox entry that does not decode, which no search key finds, in a store the engine start has not yet judged. | All 663; `refusal/pull-faults`. | 6 |
 | 7b | **The readers.** What a product's function reads through `read` (§3.6): a record by type and id, the records of a type and a scope's `view`, each through the act so far, which is step 4's act with fewer gestures: its request and the gestures returned so far. The records that refer to one, a type's count under its cap, an anchor's place, a spent id, the device rows of a kind, a scope's queued commands and unsent gestures, its first pull, its checkpoint and its freshness; `recordId`. A view a function reads carries each record's `seq`, `rc` and `ru` and whether a queued entry still changes it, which a product's reading of a whole scope asks. **Its gate: `commitAct` takes the ids given.** Step 4 builds the request without them, and one rule reads them: an act that drew an identity in a scope not yet born creates the governing record before that scope's first segment (engine.md §7.1). Step 9's gesture runs a product's function through these. | Over every act of the corpus, the `view` through its first k gestures is the view after the act of those k segments is committed; each reader's answer is what the scope's whole view holds; the rule of the ids given by hand, since the corpus gives an act as data. | 7 |
 | 8 | **The whole replica.** The transcripts' client runner, the products' client files, the differential (§9.4), the replay fuzz (§9.5), the canary (§9.8), the latencies. | All seven transcripts, `roadmap` and `journal` `client.json`, a ledger with nothing pending. The replica implements the engine for its role. | 7 |
-| 9 | **The web's module.** `sync_replica_wasm`, its build, §9.9's checks and the store port with §9.6's proof. The port keeps every record under the bytes Rust composed, as binary keys, and its IndexedDB version rises with the layout and with the registry (§6.1). | The real size, load, memory and gesture against §10, the first pull with binary keys among them. Q-1 is asked here, with the figure. A tab of an older registry is closed by `versionchange` and never writes keys beside a newer one's. | 3c; its gates need 8 |
+| 9 | **The web's module.** `sync_replica_wasm`, its build, §9.9's checks and the store port with §9.6's proof. The port keeps every record under the bytes Rust composed, as binary keys, and its IndexedDB version rises with the layout and with the registry (§6.1). A product's gesture is first measured here. One gesture of many drops over a long queue asks for the queue's places of a list once for each drop: if the measure asks, they are asked once for all the drops of a gesture, with one stored view of those members, and not before. | The real size, load, memory and gesture against §10, the first pull with binary keys among them. Q-1 is asked here, with the figure. A tab of an older registry is closed by `versionchange` and never writes keys beside a newer one's. | 3c; its gates need 8 |
 | 10 | **The web's suite off the engine's memory** (§9.7, step 1). In `web/` only, against today's engine. | The suite is green, reads and writes no engine memory and replaces no method. | — |
 | 11 | **The kit off the reference** (§6.3). In `web/` only, against today's engine. | No file outside `platform/sync` imports the reference; the kit's values claim their corpus files. No product's function reports from inside (§3.6). | — |
 | 11a | **The raw engine out of the web's other tests.** 46 test files outside `test/platform/sync` and 5 hosts beside them reach today's engine: 33 of the 51 open one, and the rest take the suite's fakes or its sign-in. The app comes first: `web/src` outside the engine's own files asks it by a name that says what is asked (§3.7) and reads none of its memory. The tests then hold it by its face, and `leading` and the write in `signIn.js`, which stand for them alone, go. The three tools that import the fakes move with them: `tools/local-stack/roadmapBrowser.mjs`, `services/roadmap/tools/web-sync.mjs` and `web/scripts/benchmark-pull-chunks.mjs`. | No file under `web/test` but `face.js` and `mechanisms.test.js` opens an engine itself, and none of `web/src` but the engine's own files reads its memory. | 10, 11 |

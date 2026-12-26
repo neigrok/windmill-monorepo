@@ -168,6 +168,35 @@ fn a_create_by_label_loads_the_rows_and_the_spent_ids_that_begin_as_its_label_do
     assert_eq!(host.most_rounds().get("commit"), Some(&2));
 }
 
+// A gesture of several labels reads one range of rows for each stem, and each label is held to the rows of its own.
+#[test]
+fn each_label_of_a_gesture_takes_the_first_id_that_no_row_of_its_own_stem_holds() {
+    let registry = load_probe_registry().unwrap();
+    let tag = |id: &str| {
+        format!(
+            r#"{{"t":"tag","id":"{id}","life":["alive","1000:0:r_aaaaaaaaaaaa"],"born":"1000:0:r_aaaaaaaaaaaa","f":{{"label":["Big task","1000:0:r_aaaaaaaaaaaa"]}},"seq":1,"rc":1000,"ru":1000}}"#
+        )
+    };
+    let rows = [tag("oak"), tag("pine"), tag("pine-2")];
+    let parts = confirmed(&registry, "tree/b_00000001", &rows);
+
+    let replica = Replica::new(registry);
+    let mut host = MemoryHost::new(&replica);
+    host.request(&StepCall::seed_device(&device(&parts))).unwrap();
+
+    let created = concat!(
+        r#"{"op":"commit","scope":"tree/b_00000001","opts":{"atomic":true},"changes":["#,
+        r#"{"op":"create","t":"tag","label":"Pine"},{"op":"create","t":"tag","label":"Oak"}]}"#,
+    );
+    let by_labels = asked(&host, created, &["g_first"], &[]);
+    host.request(&by_labels).unwrap();
+
+    assert_eq!(
+        last_written(&host),
+        [("pine-3".to_string(), None), ("oak-2".to_string(), None)]
+    );
+}
+
 // A commit's loads follow what it reads and never how much. Two bring the records it names. An id it mints is found free in a load of its own once those are in, so a gesture that names nothing has it in its second. A drop below a record asks for the places past that record, and where a member stands there, for what is queued for that member.
 #[test]
 fn a_commit_loads_once_more_for_an_id_it_mints_and_for_each_step_to_the_member_past_its_anchor() {
