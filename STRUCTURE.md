@@ -177,6 +177,8 @@ contents. Native acceptance and a same-key update check precede publication. See
   echoes and the worker that finds them; its [ARCHITECTURE.md](services/journal/ARCHITECTURE.md) says how it is built.
   [The gym service](docs/foundation/gym-service.md), gym's backend, serves gym's sync, share links and MCP; its
   [ARCHITECTURE.md](services/gym/ARCHITECTURE.md) says how it is built.
+  [Windmill for Android](docs/foundation/android.md), a new app that stands on the Rust client, is designed and not built;
+  [the table of its screens](docs/design/android/screens.md) says what becomes of each of the iPhone's.
   [Agents on the tree](docs/foundation/roadmap-agents.md), which lets agents take a roadmap's steps by themselves,
   is designed and not built.
   [One address for agents](docs/foundation/agents-gateway.md) serves `/mcp` in front of every product's tools; the
