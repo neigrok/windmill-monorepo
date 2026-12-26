@@ -82,7 +82,7 @@ import SyncTesting
     model.openInGraph(tie, from: .page)
     #expect(model.path.isEmpty && model.lens == .graph && model.selected == tie)
     model.show(.board)
-    model.edit(try #require(model.shown?.page(of: tie)), from: .menu)
+    model.edit(tie, from: .menu)
     #expect(model.stepDetails?.door == .menu && model.stepDetails?.step.description == tie)
     #expect(told(telemetry).filter { $0.contains("openInGraph") || $0.hasPrefix("roadmap_step_edit") } == [
       "roadmap_board_step_action action=openInGraph surface=board", "roadmap_board_step_action action=openInGraph surface=document",

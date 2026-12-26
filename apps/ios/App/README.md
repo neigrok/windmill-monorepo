@@ -278,7 +278,7 @@ refusal shows nothing. Facts the model reads or settles itself, as the web's roo
 domain's `EffectsRead` (`OpenRoadmap.effects(of:)`, which the web's room reads through `readEffects`), what a delete, a
 Reset, a paste or a new link would do: the one starting step a roadmap keeps, which offers no Delete; that steps holding every step the
 roadmap starts from cannot be deleted; the steps outside them that follow one of them, which a step's page lists under
-*Opens*; and what Reset would return to Locked (`OpenStep.relocks`), the steps a Done
+*Opens*; and what Reset would return to Locked (`OpenStep.Offers.resetRelocks`), the steps a Done
 step opened that stand Up next; where a paste lands (`under`); the steps a Done mark set aside while its step opens a
 roadmap holds Locked, which the step's page counts (`OpenRoadmap.setAside(of:)`); and the steps a new link
 of a step would close a loop with (`StepDraftFields.blocked`), which Requires and Opens keep behind their last line. From the domain's read of
@@ -467,9 +467,11 @@ is no door. The person's own card is `Step/StepCard.swift`. The foot (`StepFoot`
 complete; for the moment the Board keeps a completed row, *Reset* stands in Complete's place. The … menu (`StepMenu`)
 holds *Reset* on a Done step with how many steps it returns to Locked, *Add Next Step*, *Edit Details*, *Open in Graph*,
 *History*, *Copy Link* where other people can see the roadmap, and *Delete Step*, which asks on the … button and,
-answered, returns to the Board; the roadmap's one starting step has no *Delete Step*. At the accessibility sizes the
-foot's act has a row of its own with the Coach circle under it (12.2). A reader's page is the same without the card, the
-fields and the menu.
+answered, returns to the Board; the roadmap's one starting step has no *Delete Step*. The menu takes one value of what
+it offers (`OpenStep.Offers`) and reads nothing of the phone's copy: every reading of it draws the page anew, and a menu
+drawn anew under a finger lets the press go. Its acts name the step by its id and take it as it is by then. At the
+accessibility sizes the foot's act has a row of its own with the Coach circle under it (12.2). A reader's page is the
+same without the card, the fields and the menu.
 
 `Nested/` is a step that opens a roadmap ([Roadmap on iOS](../../../docs/foundation/roadmap-ios.md) §6, boards 04.6,
 07.1 to 07.12b and 14.1 to 14.13). `OpenedRoadmap.swift` is what a row holds of the roadmap its step opens (`RoadmapModel.Opened`, from the
@@ -802,7 +804,9 @@ then *Spanish B1* with the steps 01.11 draws, and *Become a day skipper*, whose 
 by its pointer; `-board roadmap-workspace` is *Learn to sail* with the workspace the boards draw on *Read the wind*, two
 subtasks, the first checked, a note and one link, planted by the account's other phone; `-board roadmap-two-phones` is
 *Learn to sail* whose account's other phone stays on the model server until the room has a step's page open, then adds
-the subtask *Ask about the tide table* to that step;
+the subtask *Ask about the tide table* to that step; `-board roadmap-busy` is *Learn to sail* whose *Leave the dock* the
+phone itself renames ten times a second, by the room's own runner, while a step's page stands with no Details over it, from
+the second page opened on;
 `-board roadmap-guide` is *Learn to sail* with the guide 08.1 draws, `-board roadmap-guide-long` with a guide 15
 characters short of its limit, which ends as 08.3 draws it, and `-board roadmap-guide-above` is `roadmap-several` with
 that guide and *Become a day skipper*'s; `-board roadmap-sign-in` leaves the phone signed out, its room holding no

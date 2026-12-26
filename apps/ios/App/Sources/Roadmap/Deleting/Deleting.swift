@@ -80,8 +80,8 @@ extension RoadmapModel {
     }, subtrees: holders.contains(where: opensUnder))
   }
 
-  func askDelete(_ row: Row, by door: Door) {
-    guard shown != nil else { return }
+  func askDelete(_ step: String, by door: Door) {
+    guard let row = shown?.step(step) else { return }
     if door == .page { telemetry.event("roadmap_board_step_action", properties: ["surface": "document", "action": "delete"]) }
     editor(of: row.id)?.keep()
     question = .step(row, by: door)

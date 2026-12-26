@@ -241,6 +241,39 @@ import XCTest
     XCTAssertEqual(subtasks(app), ["Ask about the tide table 0"])
   }
 
+  // Roadmap · iOS S.4: an item of a step's … menu opens under a finger that rests on it while the phone's copy changes and
+  // the page is drawn anew. *Leave the dock*, which the step opens, is renamed all that time, and its name in the page's line
+  // and in Details counts the readings that reached the screen. XCTest finds no item on a page drawn so often, so the places
+  // are taken on the first page, which nothing changes.
+  func testAnItemOfAStepsMenuOpensUnderAFingerWhileTheRoadmapChanges() {
+    let app = launch("roadmap-busy"), item = app.buttons["roadmap-step-details"], back = app.navigationBars.firstMatch.buttons.element(boundBy: 0)
+    let place = { (element: XCUIElement) -> XCUICoordinate in
+      XCTAssertTrue(element.waitForHittable())
+      return app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: element.frame.midX, dy: element.frame.midY))
+    }
+    let renamed = { (words: String) -> Int in Int(words.split(separator: " ").last ?? "") ?? 0 }
+    page(of: "Read the wind", in: app)
+    let more = place(app.buttons["roadmap-step-more"])
+    more.tap()
+    let finger = place(item)
+    finger.tap()
+    XCTAssertTrue(app.stepPlace("opens").waitForExistence(timeout: 10))
+    XCTAssertEqual(app.stepPlace("opens").label, "Opens, Leave the dock")
+
+    for opening in 1...3 {
+      app.closeStepDetails()
+      XCTAssertTrue(back.waitForHittable())
+      back.tap()
+      page(of: "Read the wind", in: app)
+      more.tap()
+      XCTAssertTrue(item.waitForExistence(timeout: 10))
+      let before = renamed(app.stepField("roadmap-step-status").label)
+      finger.press(forDuration: 1)
+      XCTAssertTrue(app.stepPlace("opens").waitForExistence(timeout: 10), "Edit Details let the press go at opening \(opening)")
+      XCTAssertGreaterThan(renamed(app.stepPlace("opens").label), before, "Nothing changed under the finger")
+    }
+  }
+
   // Roadmap · iOS S.12: Details lists the links its step shares; one slides left for Delete and New Link takes an address,
   // each written at once, so the page under the sheet reads the same. An address left unfinished there waits on the page, as
   // a link and nothing else, and a subtask being written on the page is no link there.

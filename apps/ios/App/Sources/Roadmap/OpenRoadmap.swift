@@ -40,14 +40,22 @@ extension RoadmapModel {
   }
 
   // A step on its own page: its row, the rows of the steps it requires and of the steps it opens, each in the
-  // roadmap's order, and the person's workspace of it.
+  // roadmap's order, the person's workspace of it, and what its … menu offers.
   struct OpenStep {
     let row: Row
     let requires: [Row]
     let opens: [Row]
-    // How many steps Reset returns to Locked, where the room offers Reset: the domain's `EffectsRead.relocks`.
-    let relocks: Int
     let workspace: StepWorkspace
+    let offers: Offers
+
+    // What the … menu offers on the step, equal from one reading to the next while the menu would say the same.
+    struct Offers: Equatable {
+      let step: String
+      // How many steps Reset returns to Locked, the domain's `EffectsRead.relocks`; nil where the room offers no Reset.
+      let resetRelocks: Int?
+      let isPublic: Bool
+      let deletes: Bool
+    }
   }
 
   // The tree scope of each roadmap the room reads, as the domain read it, beside its views' records it was read from. A
@@ -95,6 +103,8 @@ extension RoadmapModel {
     let links: AnswerLinks
     // The person owns it: a reader's cover offers no act on it and holds no mark of theirs.
     let owned: Bool
+    // Other people can see it: the person's root it stands under, or is, has its link on.
+    let isPublic: Bool
 
     // Nil for a roadmap that does not stand or is not read yet. A roadmap the person does not own, on a reader's cover,
     // offers no Complete, Reset or Delete on any step.
@@ -130,6 +140,8 @@ extension RoadmapModel {
       guides = account.guides(listed.id)
       links = AnswerLinks(tree.nodes.filter(\.present).map { AnswerLinks.Target(name: $0.label, address: "\(Self.stepScheme)://\($0.id)") })
       self.owned = owned
+      let root = account.location(of: listed.id).place.flatMap { place in account.trees.first { $0.id.utf8.elementsEqual(place.root.utf8) } }
+      isPublic = owned && root?.meta?.visibility == "public"
       groups = [BoardRead.Column.Name.upNext, .locked, .done].compactMap { (name: BoardRead.Column.Name) -> Group? in
         let held = (board.columns.first { $0.name == name }?.ids ?? []).compactMap { (step: String) -> Row? in rows[Array(step.utf8)] }
         return held.isEmpty ? nil : Group(id: name, rows: held)
@@ -161,7 +173,8 @@ extension RoadmapModel {
       let read = effects(of: [step])
       return OpenStep(row: row, requires: graph.followed(step).compactMap { (followed: Followed) -> Row? in self.step(followed.id) },
                       opens: read.follow.compactMap { (follower: String) -> Row? in self.step(follower) },
-                      relocks: row.resets ? read.relocks.count : 0, workspace: workspaces[ID(RecordID(step))] ?? StepWorkspace())
+                      workspace: workspaces[ID(RecordID(step))] ?? StepWorkspace(),
+                      offers: OpenStep.Offers(step: row.id, resetRelocks: row.resets ? read.relocks.count : nil, isPublic: isPublic, deletes: row.deletes))
     }
   }
 }

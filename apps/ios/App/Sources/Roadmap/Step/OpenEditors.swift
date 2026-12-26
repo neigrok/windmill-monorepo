@@ -43,9 +43,9 @@ extension RoadmapModel {
   }
 
   // Edit Details, in the … menu of a step's page, over the page's own editor, and Edit in a Board row's long-press menu.
-  func edit(_ step: OpenStep, from door: StepEditor.Door) {
-    guard let open = shown else { return }
-    stepDetails = editor(of: step.row.id) ?? StepEditor(of: step, in: open, by: door, room: self)
+  func edit(_ step: String, from door: StepEditor.Door) {
+    guard let open = shown, let page = open.page(of: step) else { return }
+    stepDetails = editor(of: step) ?? StepEditor(of: page, in: open, by: door, room: self)
     telemetry.event("roadmap_step_edit", properties: ["step": "open", "door": door.rawValue])
   }
 

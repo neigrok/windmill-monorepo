@@ -12,11 +12,13 @@ import SyncStore
 // (all eight), roadmap-no-steps (*Night sailing*, with no step), roadmap-several (*Learn to sail* over two more, the most
 // recent first), roadmap-workspace (*Learn to sail* with the workspace the boards draw on *Read the wind*),
 // roadmap-two-phones (*Learn to sail*, where the account's other phone adds a subtask to the first step whose page is
-// opened), roadmap-first-read (*Learn to sail*, each pull of the signed-in phone answered three seconds late, so the
-// room's first read runs long) and roadmap-long-name (*Learn to sail*'s steps under a name too long for a 320 pt bar,
-// 12.5). Of Share (`holdShare`): roadmap-share-pending (*Learn to sail*, whose server answers none of what the phone
-// sends once the room holds it, 09.1d), roadmap-share-pending-offline (the same, which loses its connection once Share
-// has made it public, 09.1e), roadmap-share-pending-public (the same made public on Windmill, 09.1f) and
+// opened), roadmap-busy (*Learn to sail*, whose *Leave the dock* the phone itself renames ten times a second, by the room's
+// own runner, while a step's page stands with no Details over it, from the second page opened on), roadmap-first-read
+// (*Learn to sail*, each pull of the signed-in phone answered three seconds late, so the room's first read runs long) and
+// roadmap-long-name (*Learn to sail*'s steps under a name too long for a 320 pt bar, 12.5). Of Share (`holdShare`):
+// roadmap-share-pending (*Learn to sail*, whose server answers none of what the phone sends once the room holds it, 09.1d),
+// roadmap-share-pending-offline (the same, which loses its connection once Share has made it public, 09.1e),
+// roadmap-share-pending-public (the same made public on Windmill, 09.1f) and
 // roadmap-share-unheard (the same whose server takes what the phone sends but holds every pull, so the phone never hears
 // it). Of the Guide: roadmap-guide (*Learn to sail* with its guide, 08.1), roadmap-guide-long (a guide 15 characters
 // short of the limit, 08.3 and 08.4) and roadmap-guide-above (roadmap-several, with *Learn to sail*'s guide and *Become a
@@ -250,7 +252,8 @@ enum RoadmapFixture {
     // The steps of *Learn to sail* each board's account completed, the oldest first.
     let completed = ["roadmap-learn-to-sail": ["choose", "parts", "rig"], "roadmap-several": ["choose", "parts", "rig"],
                      "roadmap-workspace": ["choose", "parts", "rig"], "roadmap-two-phones": ["choose", "parts", "rig"],
-                     "roadmap-first-read": ["choose", "parts", "rig"], "roadmap-guide": ["choose", "parts", "rig"],
+                     "roadmap-first-read": ["choose", "parts", "rig"], "roadmap-busy": ["choose", "parts", "rig"],
+                     "roadmap-guide": ["choose", "parts", "rig"],
                      "roadmap-guide-long": ["choose", "parts", "rig"], "roadmap-guide-above": ["choose", "parts", "rig"],
                      "roadmap-sign-in": ["choose", "parts", "rig"], "roadmap-unconfirmed": ["choose", "parts", "rig"],
                      "roadmap-coach-history": ["choose", "parts", "rig"], "roadmap-coach-proposal": ["choose", "parts", "rig"],
@@ -418,6 +421,19 @@ enum RoadmapFixture {
             return NSLog("Roadmap fixture: the other phone's change to Rig the boat was not written.")
           }
           try? await remote.sendAll()
+        }
+      }
+      if board == "roadmap-busy", let sail = planted, let leave = sail.steps.first(where: { $0.key == "leave" })?.id, let runner = model.runtime?.roadmapRunner {
+        Task { @MainActor in
+          _ = await openedStep(in: model)
+          while model.roadmap?.path.isEmpty == false { try? await Task.sleep(for: .milliseconds(20)) }
+          for turn in 1...20_000 {
+            while model.roadmap?.path.isEmpty != false || model.roadmap?.stepDetails != nil { try? await Task.sleep(for: .milliseconds(20)) }
+            guard case .committed? = try? runner.runAct(ChangeStep(tree: sail.tree, step: leave, changes: .init(label: "Leave the dock \(turn)"))) else {
+              return NSLog("Roadmap fixture: Leave the dock was not renamed.")
+            }
+            try? await Task.sleep(for: .milliseconds(100))
+          }
         }
       }
       if board == "roadmap-two-phones", let tree = planted?.tree {
