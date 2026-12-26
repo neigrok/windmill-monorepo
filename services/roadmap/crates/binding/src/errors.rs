@@ -1,11 +1,11 @@
 use std::error::Error;
 use std::fmt;
 
-use domain::PRODUCT;
-use domain::errors::{
+use product_roadmap::PRODUCT;
+use product_roadmap::errors::{
     AccountError, CommandRefusal, FolderError, Refusal as DomainRefusal, RoadmapError,
 };
-use domain::ids::TreeId;
+use product_roadmap::ids::TreeId;
 use sync_core::codes::{ProductCode, RefusalCode};
 use sync_core::declarations::registry::Registry;
 use sync_core::errors::JsonError;

@@ -1,17 +1,19 @@
-use domain::body::{Preferences, WeighIn};
-use domain::coach::{Held, Message, Thread};
-use domain::errors::IdError;
-use domain::ids::{
+use product_gym::body::{Preferences, WeighIn};
+use product_gym::coach::{Held, Message, Thread};
+use product_gym::errors::IdError;
+use product_gym::ids::{
     MessageId, MovementId, NoteId, RoutineId, RoutineProposalId, SetId, ThreadId, WorkoutId,
     WorkoutProposalId,
 };
-use domain::movement::{Aliases, MovementOverride, OwnMovement};
-use domain::note::Note;
-use domain::proposal::{Proposal, ProposalSource, ProposalState, RoutineProposal, WorkoutProposal};
-use domain::routine::{Routine, RoutineCreation};
-use domain::time::{Day, EpochMillis};
-use domain::values::{Name, SetNumber};
-use domain::workout::{Finish, LoggedSet, NotedSet, Workout};
+use product_gym::movement::{Aliases, MovementOverride, OwnMovement};
+use product_gym::note::Note;
+use product_gym::proposal::{
+    Proposal, ProposalSource, ProposalState, RoutineProposal, WorkoutProposal,
+};
+use product_gym::routine::{Routine, RoutineCreation};
+use product_gym::time::{Day, EpochMillis};
+use product_gym::values::{Name, SetNumber};
+use product_gym::workout::{Finish, LoggedSet, NotedSet, Workout};
 use sync_core::id::ScopeKey;
 use sync_core::json::Json;
 use sync_core::row::Row;

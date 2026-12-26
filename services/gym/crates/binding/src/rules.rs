@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
-use domain::movement::Seeds;
-use domain::rules::consequences::Consequences;
-use domain::time::EpochMillis;
+use product_gym::movement::Seeds;
+use product_gym::rules::consequences::Consequences;
+use product_gym::time::EpochMillis;
 use sync_core::digest::RegistryFingerprint;
 use sync_server::errors::RuleError;
 use sync_server::ports::product::{

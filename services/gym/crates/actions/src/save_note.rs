@@ -2,10 +2,10 @@ use binding::door::held_account::HeldAccount;
 use binding::door::write_action::{Decided, Undecided, WriteAction, Written};
 use binding::door::writes::DoorWrite;
 use binding::receipts::{Receipt, ReceiptKind};
-use domain::commands::save_note::{SaveNote, Saved};
-use domain::errors::{RecordRef, Refusal};
-use domain::ids::NoteId;
-use domain::note::Note;
+use product_gym::commands::save_note::{SaveNote, Saved};
+use product_gym::errors::{RecordRef, Refusal};
+use product_gym::ids::NoteId;
+use product_gym::note::Note;
 
 // Keeps a note for the Coach, below the ones there are. Sent again, it answers with the note as it now stands.
 pub struct SaveNoteAction(SaveNote);

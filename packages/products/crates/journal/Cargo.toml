@@ -1,5 +1,5 @@
 [package]
-name = "pages"
+name = "product_journal"
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true

@@ -7,17 +7,15 @@ mod encode;
 use std::fs;
 use std::path::Path;
 
-use domain::reads::estimate::Estimate;
-use domain::reads::history::HistoryFilter;
-use domain::reads::last_time::{LastSet, LastTime};
-use domain::reads::progress::Progress;
-use domain::reads::record::MovementRecord;
-use domain::reads::review::Review;
-use domain::reads::stats::Statistics;
-use domain::time::Period;
-use domain::workout::LoggedWorkout;
-use rest::history::HistoryOut;
-use rest::progress::ProgressOut;
+use product_gym::reads::estimate::Estimate;
+use product_gym::reads::history::HistoryFilter;
+use product_gym::reads::last_time::{LastSet, LastTime};
+use product_gym::reads::progress::Progress;
+use product_gym::reads::record::MovementRecord;
+use product_gym::reads::review::Review;
+use product_gym::reads::stats::Statistics;
+use product_gym::time::Period;
+use product_gym::workout::LoggedWorkout;
 use serde_json::{Value, json};
 
 use crate::decode::{HistoryAsk, Log, Utc};
@@ -25,7 +23,7 @@ use crate::decode::{HistoryAsk, Log, Utc};
 #[test]
 fn the_server_answers_every_training_read_it_claims_and_names_every_other_a_device_s() {
     let corpus = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../../packages/api-contract/gym/domain/training-reads.json");
+        .join("../../../api-contract/gym/domain/training-reads.json");
     let cases: Vec<Value> = serde_json::from_str(&fs::read_to_string(corpus).unwrap()).unwrap();
 
     let mut claimed_count = 0;
@@ -67,10 +65,7 @@ fn answer(input: &Value) -> Option<Value> {
             let log = Log::new(&input["records"]);
             let workouts: Vec<&LoggedWorkout> = log.workouts().iter().collect();
             let progress = Progress::new(&workouts);
-            Some(json!(ProgressOut::new(
-                &progress,
-                decode::instant(&input["now"])
-            )))
+            Some(encode::progress(&progress, decode::instant(&input["now"])))
         }
         "TrainingHistory" => answer_history(input),
         "BodyweightReps"
@@ -117,14 +112,11 @@ fn answer_history(input: &Value) -> Option<Value> {
             let asked = HistoryAsk::new(&input["input"]["args"][0]);
             let history = log.history(asked.filter());
             let page = history.page(asked.cursor(), asked.limit());
-            Some(json!(HistoryOut::new(&history, &page, &Utc)))
+            Some(encode::history(&history, &page, &Utc))
         }
         "progress" => {
             let progress = log.history(&HistoryFilter::new(Period::WHOLE)).progress();
-            Some(json!(ProgressOut::new(
-                &progress,
-                decode::instant(&input["now"])
-            )))
+            Some(encode::progress(&progress, decode::instant(&input["now"])))
         }
         "bodyweight" | "exercises" | "notes" | "preferences" | "proposal" | "proposals"
         | "routine" | "routines" | "session" | "sessions" => None,

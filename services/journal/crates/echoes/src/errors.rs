@@ -1,8 +1,8 @@
 use std::error::Error;
 use std::fmt;
 
-use pages::clock::EpochMillis;
-use pages::day::Day;
+use product_journal::clock::EpochMillis;
+use product_journal::day::Day;
 
 use crate::ids::{AccountId, Version};
 

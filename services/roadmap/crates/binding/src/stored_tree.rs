@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use domain::ids::{AccountId as DomainAccount, TreeId, TreeSeq};
-use domain::reads::head::TreeHead;
+use product_roadmap::ids::{AccountId as DomainAccount, TreeId, TreeSeq};
+use product_roadmap::reads::head::TreeHead;
 use sync_core::id::{AccountId, RecordKey};
 use sync_server::ports::store::{ReadTransaction, RowAddress};
 

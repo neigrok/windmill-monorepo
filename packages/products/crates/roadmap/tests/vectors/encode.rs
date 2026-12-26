@@ -1,11 +1,13 @@
-use domain::account::{Account, Counts, OpeningKind, OpeningStatus, Standing};
-use domain::ids::StepId;
-use domain::reads::diagnostics::{Counted, Diagnostics, Listed, PointerDiagnostics, SmellKind};
-use domain::reads::graph::{Debt, FollowGraph, StepState};
-use domain::reads::guides::{GuideSource, Guides};
-use domain::reads::legend::{Legend, LegendEntry};
-use domain::reads::progress::Progress;
-use domain::records::{Edge, Step};
+use product_roadmap::account::{Account, Counts, OpeningKind, OpeningStatus, Standing};
+use product_roadmap::ids::StepId;
+use product_roadmap::reads::diagnostics::{
+    Counted, Diagnostics, Listed, PointerDiagnostics, SmellKind,
+};
+use product_roadmap::reads::graph::{Debt, FollowGraph, StepState};
+use product_roadmap::reads::guides::{GuideSource, Guides};
+use product_roadmap::reads::legend::{Legend, LegendEntry};
+use product_roadmap::reads::progress::Progress;
+use product_roadmap::records::{Edge, Step};
 use serde_json::{Value, json};
 
 use crate::decode::Names;

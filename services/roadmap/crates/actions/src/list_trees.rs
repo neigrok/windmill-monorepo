@@ -4,9 +4,9 @@ use std::sync::Arc;
 use binding::codec::RecordCodec;
 use binding::errors::StoredAccountError;
 use binding::stored_account::{AccountRead, StoredAccount};
-use domain::account::Account;
-use domain::plans::planned::Caller;
-use domain::reads::summaries::TreeSummaries;
+use product_roadmap::account::Account;
+use product_roadmap::plans::planned::Caller;
+use product_roadmap::reads::summaries::TreeSummaries;
 use sync_server::ports::store::{ReadTransaction, Store};
 
 use crate::errors::ReadFailure;

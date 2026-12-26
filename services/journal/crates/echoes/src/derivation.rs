@@ -1,6 +1,6 @@
 use std::cmp::Reverse;
 
-use pages::clock::EpochMillis;
+use product_journal::clock::EpochMillis;
 
 use crate::answers::Refusal;
 use crate::batch::{EchoBatch, EchoesWrite, Sweep};
@@ -303,8 +303,8 @@ impl Claim {
 mod tests {
     use std::collections::HashSet;
 
-    use pages::day::Day;
-    use pages::document::{Document, Source};
+    use product_journal::day::Day;
+    use product_journal::document::{Document, Source};
 
     use crate::echo_page::{BodyHash, Derivation, Settlement};
     use crate::ids::{AccountId, PassageId};

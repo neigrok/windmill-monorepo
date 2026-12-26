@@ -1,10 +1,10 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use domain::changes::{Changes, SetCorrection};
-use domain::commands::correct_workout::{CorrectWorkout, CorrectedSet};
-use domain::errors::RecordRef;
-use domain::workout::{Span, Workout};
+use product_gym::changes::{Changes, SetCorrection};
+use product_gym::commands::correct_workout::{CorrectWorkout, CorrectedSet};
+use product_gym::errors::RecordRef;
+use product_gym::workout::{Span, Workout};
 use sync_server::errors::RuleError;
 use sync_server::ports::product::{CommandCall, CommandOutcome, Locked, OwnScope};
 

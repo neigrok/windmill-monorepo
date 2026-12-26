@@ -1,10 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use domain::branches::Branches;
-use domain::ids::TreeId;
-use domain::records::{Parent, Tree};
-use domain::rules::roadmap_death::RoadmapDeath;
+use product_roadmap::branches::Branches;
+use product_roadmap::ids::TreeId;
+use product_roadmap::records::{Parent, Tree};
+use product_roadmap::rules::roadmap_death::RoadmapDeath;
 use sync_core::id::{AccountId, RecordId, ScopeKey, TreeId as ScopeTree};
 use sync_server::errors::RuleError;
 use sync_server::ports::product::{Discovery, Locked};

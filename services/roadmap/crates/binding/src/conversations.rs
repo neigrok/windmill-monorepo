@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use domain::ids::TreeId;
+use product_roadmap::ids::TreeId;
 use sync_core::id::{RecordId, RecordKey};
 use sync_server::errors::RuleError;
 use sync_server::ports::product::{Change, Locked};

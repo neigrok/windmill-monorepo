@@ -1,10 +1,10 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use domain::commands::start_workout::{StartAnswer, StartWorkout};
-use domain::ids::WorkoutId;
-use domain::intent::Named;
-use domain::workout::Workout;
+use product_gym::commands::start_workout::{StartAnswer, StartWorkout};
+use product_gym::ids::WorkoutId;
+use product_gym::intent::Named;
+use product_gym::workout::Workout;
 use sync_core::id::RecordId;
 use sync_server::errors::RuleError;
 use sync_server::ports::product::{CommandCall, CommandOutcome, Locked, OwnScope, WriteEntry};

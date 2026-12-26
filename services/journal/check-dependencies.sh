@@ -2,9 +2,12 @@
 # Fails, naming each offending edge or comment, unless the crates keep the dependency rule in ARCHITECTURE.md.
 set -euo pipefail
 
-# The shared packages' crates, the sync-server library's and what every product's service shares, governed beside the
-# service's own: an edge to one the table below does not name fails, test-only ones included.
-SHARED_CRATES='service_mcp
+# The shared packages' crates, every product's rules, what every product's service shares and the sync-server library's,
+# governed beside the service's own: an edge to one the table below does not name fails, test-only ones included.
+SHARED_CRATES='product_roadmap
+product_gym
+product_journal
+service_mcp
 service_process
 service_shell
 sync_core
@@ -17,22 +20,22 @@ sync_conformance'
 
 # Every edge allowed between the governed crates, normal and build dependencies alike: the crate table
 # of journal-service.md. Crates still to come are named, so each later landing only adds its crate.
-ALLOWED_EDGES='echoes -> pages
-binding -> pages
+ALLOWED_EDGES='echoes -> product_journal
+binding -> product_journal
 binding -> echoes
 binding -> sync_core
 binding -> sync_server
-storage -> pages
+storage -> product_journal
 storage -> echoes
 storage -> binding
 storage -> sync_server
 storage -> sync_postgres
 models -> echoes
-actions -> pages
+actions -> product_journal
 actions -> echoes
 actions -> binding
 actions -> sync_server
-server -> pages
+server -> product_journal
 server -> echoes
 server -> binding
 server -> storage
@@ -44,7 +47,7 @@ server -> sync_core
 server -> sync_server
 server -> sync_postgres
 server -> sync_http
-copy -> pages
+copy -> product_journal
 copy -> echoes
 copy -> binding
 copy -> storage
@@ -52,11 +55,9 @@ copy -> sync_core
 copy -> sync_server
 copy -> sync_postgres'
 
-# The two crates that hold the domain, and the crates from outside the table they may depend on outside their
-# tests, one per line. Each addition is a reviewed decision.
-DOMAIN_CRATES='pages
-echoes'
-DOMAIN_ALLOWED_CRATES='sha2'
+# Crates from outside the table that echoes, the service's own rules, may depend on outside its tests, one per line. Each
+# addition is a reviewed decision.
+ECHOES_ALLOWED_CRATES='sha2'
 
 # The source of each crate whose code runs on the storage the engine lends the product, one per line, read by the
 # library's own product rules: no `sync.*` table, no advisory lock, no engine module of
@@ -72,8 +73,8 @@ COMMENT_RULES='../../packages/sync/check-comments.awk'
 cd "$(dirname "${BASH_SOURCE[0]}")"
 metadata="$(cargo metadata --format-version 1 --no-deps)"
 
-if ! jq -e 'any(.packages[]; .name == "pages")' <<<"$metadata" >/dev/null; then
-  echo "check-dependencies.sh: the workspace has no crate named pages, so the rule checks nothing" >&2
+if ! jq -e 'any(.packages[]; .name == "echoes")' <<<"$metadata" >/dev/null; then
+  echo "check-dependencies.sh: the workspace has no crate named echoes, so the rules check nothing" >&2
   exit 1
 fi
 
@@ -85,13 +86,11 @@ governed_edges="$(jq -r --arg shared "$SHARED_CRATES" '
      | "\($crate) -> \(.name)"]
   | unique[]' <<<"$metadata")"
 
-# An edge between two crates of the workspace, or to the library, is the table's to judge, not this list's.
-domain_dependencies="$(jq -r --arg shared "$SHARED_CRATES" --arg domain "$DOMAIN_CRATES" '
+# An edge between two governed crates is the table's to judge, not this list's.
+echoes_dependencies="$(jq -r --arg shared "$SHARED_CRATES" '
   ([.packages[].name] + ($shared | split("\n"))) as $governed
-  | ($domain | split("\n")) as $domain_crates
-  | [.packages[] | select(.name | IN($domain_crates[])) | .name as $crate
-     | .dependencies[] | select(.kind != "dev" and (.name | IN($governed[]) | not))
-     | "\($crate) \(.name)"]
+  | [.packages[] | select(.name == "echoes")
+     | .dependencies[] | select(.kind != "dev" and (.name | IN($governed[]) | not)) | .name]
   | unique[]' <<<"$metadata")"
 
 broken=0
@@ -104,13 +103,13 @@ while IFS= read -r edge; do
   fi
 done <<<"$governed_edges"
 
-while read -r crate dependency; do
+while IFS= read -r dependency; do
   [[ -n "$dependency" ]] || continue
-  if ! grep -qxF "$dependency" <<<"$DOMAIN_ALLOWED_CRATES"; then
-    echo "check-dependencies.sh: $crate -> $dependency, but beside the table the domain depends only on the crates in DOMAIN_ALLOWED_CRATES" >&2
+  if ! grep -qxF "$dependency" <<<"$ECHOES_ALLOWED_CRATES"; then
+    echo "check-dependencies.sh: echoes -> $dependency, but beside the table echoes depends only on the crates in ECHOES_ALLOWED_CRATES" >&2
     broken=1
   fi
-done <<<"$domain_dependencies"
+done <<<"$echoes_dependencies"
 
 while IFS= read -r source; do
   [[ -n "$source" ]] || continue

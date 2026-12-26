@@ -7,7 +7,7 @@ use echoes::batch::EchoBatch;
 use echoes::echo_account::EchoAccount;
 use echoes::echo_page::EchoPage;
 use echoes::ids::AccountId as EchoAccountId;
-use pages::clock::EpochMillis;
+use product_journal::clock::EpochMillis;
 use sync_core::declarations::registry::Registry;
 use sync_core::id::{ScopeKey, ScopePlace};
 use sync_core::row::Row;

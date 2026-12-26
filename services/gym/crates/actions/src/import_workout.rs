@@ -2,12 +2,12 @@ use binding::door::held_account::HeldAccount;
 use binding::door::write_action::{Decided, Undecided, WriteAction, Written};
 use binding::door::writes::DoorCommand;
 use binding::receipts::{Receipt, ReceiptKind};
-use domain::commands::import_workout::ImportWorkout;
-use domain::commands::log_sets::LoggedBatch;
-use domain::errors::{RecordRef, Refusal};
-use domain::ids::{RoutineId, WorkoutId};
-use domain::intent::Named;
-use domain::workout::{NotedSet, Span, Workout};
+use product_gym::commands::import_workout::ImportWorkout;
+use product_gym::commands::log_sets::LoggedBatch;
+use product_gym::errors::{RecordRef, Refusal};
+use product_gym::ids::{RoutineId, WorkoutId};
+use product_gym::intent::Named;
+use product_gym::workout::{NotedSet, Span, Workout};
 
 // Logs a workout that is over, whole, once.
 pub struct ImportWorkoutAction {

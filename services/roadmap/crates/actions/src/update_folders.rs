@@ -1,8 +1,8 @@
-use domain::account::Account;
-use domain::errors::PlanError;
-use domain::ids::IdSeed;
-use domain::plans::planned::{Caller, Planned};
-use domain::plans::update_folders::{self, FolderAnswer, FolderRows};
+use product_roadmap::account::Account;
+use product_roadmap::errors::PlanError;
+use product_roadmap::ids::IdSeed;
+use product_roadmap::plans::planned::{Caller, Planned};
+use product_roadmap::plans::update_folders::{self, FolderAnswer, FolderRows};
 
 use crate::edits::AccountEdit;
 

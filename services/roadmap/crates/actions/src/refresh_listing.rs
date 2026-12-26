@@ -2,9 +2,9 @@ use std::sync::Arc;
 
 use binding::codec::RecordCodec;
 use binding::stored_neighbourhood::StoredNeighbourhood;
-use domain::errors::BatchError;
-use domain::ids::TreeId;
-use domain::repositories::{BatchWriter, ForkRepository, RefreshRepository};
+use product_roadmap::errors::BatchError;
+use product_roadmap::ids::TreeId;
+use product_roadmap::repositories::{BatchWriter, ForkRepository, RefreshRepository};
 use sync_server::errors::{OpenError, StoreFault};
 use sync_server::ports::store::{ReadTransaction, Store};
 

@@ -1,18 +1,18 @@
 use std::fs;
 use std::path::Path;
 
-use domain::ids::{MovementId, RoutineId, SetId, WorkoutId};
-use domain::movement::{
+use product_gym::ids::{MovementId, RoutineId, SetId, WorkoutId};
+use product_gym::movement::{
     Aliases, Equipment, LoadCount, Movement, MovementOverride, Movements, OwnMovement, Pattern,
     SeedMovement, Seeds, Step,
 };
-use domain::plan::{Plan, PlanEntry, SetTarget, Targets};
-use domain::reads::estimate::Estimate;
-use domain::reads::history::{History, HistoryFilter, HistoryWorkout, PageCursor, PageLimit};
-use domain::routine::Routine;
-use domain::time::{EpochMillis, Period, Zone};
-use domain::values::{HeldLoad, Name, Reps, RestSeconds, SetNumber, TargetReps};
-use domain::workout::{
+use product_gym::plan::{Plan, PlanEntry, SetTarget, Targets};
+use product_gym::reads::estimate::Estimate;
+use product_gym::reads::history::{History, HistoryFilter, HistoryWorkout, PageCursor, PageLimit};
+use product_gym::routine::Routine;
+use product_gym::time::{EpochMillis, Period, Zone};
+use product_gym::values::{HeldLoad, Name, Reps, RestSeconds, SetNumber, TargetReps};
+use product_gym::workout::{
     ClosedBy, Finish, LoggedSet, LoggedWorkout, NotedSet, NotedWorkout, Workout,
 };
 use serde_json::Value;
@@ -150,8 +150,8 @@ impl Zone for Utc {
 
 // The movements the app brings, as the door reads them.
 fn seeds() -> Seeds {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../../packages/api-contract/gym/movements.json");
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../api-contract/gym/movements.json");
     let listed: Vec<Value> = serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
 
     let seeds = listed.iter().map(|seed| {

@@ -32,9 +32,9 @@ mod tests {
     use axum::http::header::AUTHORIZATION;
     use axum::http::{Method, Request};
     use binding::errors::CallRefusal;
-    use domain::errors::{CopyId, ForkError};
-    use domain::ids::{AccountId, RequestId, TreeId, TreeSeq};
-    use domain::plans::fork::{ForkDescription, Forked, SourceHeads};
+    use product_roadmap::errors::{CopyId, ForkError};
+    use product_roadmap::ids::{AccountId, RequestId, TreeId, TreeSeq};
+    use product_roadmap::plans::fork::{ForkDescription, Forked, SourceHeads};
     use serde_json::{Value, json};
     use service_shell::internal::secret::InternalSecret;
     use service_shell::settings::Secret;

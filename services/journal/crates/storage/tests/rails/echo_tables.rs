@@ -17,9 +17,9 @@ use echoes::signals::{EchoSignal, Reaction};
 use echoes::standing::StandingEcho;
 use echoes::versions::{CuratorVersion, EmbedVersion};
 use echoes::work::{RecentJudgements, UnansweredCalls};
-use pages::clock::EpochMillis;
-use pages::day::{Day, Month};
-use pages::document::{Document, Source};
+use product_journal::clock::EpochMillis;
+use product_journal::day::{Day, Month};
+use product_journal::document::{Document, Source};
 use sqlx::{PgConnection, PgPool};
 use storage::echo_tables::PgEchoTables;
 

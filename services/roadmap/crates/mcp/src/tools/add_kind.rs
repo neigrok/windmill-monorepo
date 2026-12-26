@@ -1,6 +1,6 @@
 use actions::add_kind::AddKind as Adding;
 use actions::edits::{Landed, Replies, Sending};
-use domain::plans::add_kind::KindAdded;
+use product_roadmap::plans::add_kind::KindAdded;
 use serde_json::json;
 use service_mcp::arguments::Arguments;
 use service_mcp::wire::WireText;

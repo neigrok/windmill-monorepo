@@ -5,11 +5,11 @@ use binding::codec::RecordCodec;
 use binding::stored_neighbourhood::StoredNeighbourhood;
 use binding::stored_sources::StoredSources;
 use binding::stored_tree::StoredTree;
-use domain::ids::TreeId;
-use domain::reads::neighbourhood::Reach;
-use domain::reads::reader::Reader;
-use domain::reads::share::SharedRoadmap;
-use domain::repositories::ForkRepository;
+use product_roadmap::ids::TreeId;
+use product_roadmap::reads::neighbourhood::Reach;
+use product_roadmap::reads::reader::Reader;
+use product_roadmap::reads::share::SharedRoadmap;
+use product_roadmap::repositories::ForkRepository;
 use sync_server::errors::StoreFault;
 use sync_server::ports::store::Store;
 

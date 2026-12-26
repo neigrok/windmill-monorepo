@@ -1,4 +1,4 @@
-use domain::PRODUCT;
+use product_gym::PRODUCT;
 use sync_postgres::migrate::{Migration, Migrator};
 
 // The `gym` schema, migrated after the engine's own.

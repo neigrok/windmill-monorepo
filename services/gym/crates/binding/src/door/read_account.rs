@@ -2,10 +2,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 use std::sync::Arc;
 
-use domain::ids::{MovementId, WorkoutId};
-use domain::movement::{Movements, Seeds};
-use domain::reads::history::PageCursor;
-use domain::workout::{LoggedSet, LoggedWorkout, NotedSet, NotedWorkout, Workout};
+use product_gym::ids::{MovementId, WorkoutId};
+use product_gym::movement::{Movements, Seeds};
+use product_gym::reads::history::PageCursor;
+use product_gym::workout::{LoggedSet, LoggedWorkout, NotedSet, NotedWorkout, Workout};
 use sync_core::id::{AccountId, RecordId};
 use sync_core::row::Row;
 use sync_server::errors::StoreFault;

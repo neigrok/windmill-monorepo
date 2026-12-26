@@ -1,7 +1,9 @@
-use domain::ids::TreeId;
-use domain::reads::diagnostics::{Counted, Diagnostics, Listed, PointerDiagnostics, SmellKind};
-use domain::reads::reading::TreeRead;
-use domain::records::Edge;
+use product_roadmap::ids::TreeId;
+use product_roadmap::reads::diagnostics::{
+    Counted, Diagnostics, Listed, PointerDiagnostics, SmellKind,
+};
+use product_roadmap::reads::reading::TreeRead;
+use product_roadmap::records::Edge;
 use serde_json::{Map, Value, json};
 use service_mcp::arguments::Arguments;
 
@@ -130,12 +132,12 @@ impl GetDiagnostics {
 
 #[cfg(test)]
 mod tests {
-    use domain::account::Account;
-    use domain::ids::{AccountId, FracKey, KindId, StepId, TreeSeq};
-    use domain::plans::planned::{Caller, Grant};
-    use domain::records::{Hue, Kind, Meta, Pointer, Step, Tree, Visibility};
-    use domain::roadmap::Roadmap;
-    use domain::time::RecordStamp;
+    use product_roadmap::account::Account;
+    use product_roadmap::ids::{AccountId, FracKey, KindId, StepId, TreeSeq};
+    use product_roadmap::plans::planned::{Caller, Grant};
+    use product_roadmap::records::{Hue, Kind, Meta, Pointer, Step, Tree, Visibility};
+    use product_roadmap::roadmap::Roadmap;
+    use product_roadmap::time::RecordStamp;
 
     use super::*;
 

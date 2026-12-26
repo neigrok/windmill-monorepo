@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# Fails, naming each offending crate, edge, line or comment, unless the crates keep the rules in ARCHITECTURE.md.
+set -euo pipefail
+
+# The products' crates, one per line. None depends on another.
+CRATES='product_roadmap
+product_gym
+product_journal'
+
+# The crates from outside each may depend on outside its tests, one `crate -> dependency` per line. Each addition is a
+# reviewed decision: every one is built into the services and into the phone's app alike.
+ALLOWED_EDGES='product_roadmap -> sha2
+product_gym -> unicode-normalization'
+
+# What reads a clock, a zone, a file, a socket or the environment, or starts a thread or a process: a product's rules are
+# given what they need as a value.
+OUTSIDE_WORLD='std::(env|fs|io|net|process|thread)|(SystemTime|Instant)::now'
+
+# The library's one-line comment rule, which these sources keep as the library's do.
+COMMENT_RULES='../sync/check-comments.awk'
+
+# Run from the workspace so rustup picks the pinned toolchain and cargo finds the manifest.
+cd "$(dirname "${BASH_SOURCE[0]}")"
+metadata="$(cargo metadata --format-version 1 --no-deps)"
+
+workspace_crates="$(jq -r '.packages[].name' <<<"$metadata" | sort)"
+if [[ "$workspace_crates" != "$(sort <<<"$CRATES")" ]]; then
+  echo "check-dependencies.sh: the workspace's crates are not those CRATES names, one a product: ${workspace_crates//$'\n'/, }" >&2
+  exit 1
+fi
+
+# dev-dependencies build tests only, never a service or an app, so the first rule does not count them.
+edges="$(jq -r '
+  [.packages[] | .name as $crate
+   | .dependencies[] | select(.kind != "dev")
+   | "\($crate) -> \(.name)"]
+  | unique[]' <<<"$metadata")"
+
+# A path leads to another crate of ours: a product, a service, the engine or a phone. No product knows one, in tests either.
+paths="$(jq -r '
+  [.packages[] | .name as $crate
+   | .dependencies[] | select(.path != null)
+   | "\($crate) -> \(.name)"]
+  | unique[]' <<<"$metadata")"
+
+broken=0
+
+while IFS= read -r edge; do
+  [[ -n "$edge" ]] || continue
+  if ! grep -qxF "$edge" <<<"$ALLOWED_EDGES"; then
+    echo "check-dependencies.sh: $edge is not in ALLOWED_EDGES, the crates from outside a product may take" >&2
+    broken=1
+  fi
+done <<<"$edges"
+
+while IFS= read -r edge; do
+  [[ -n "$edge" ]] || continue
+  echo "check-dependencies.sh: $edge is another crate of this repository, and a product depends on none, its tests included" >&2
+  broken=1
+done <<<"$paths"
+
+rust_sources="$(find crates -name '*.rs' | sort)"
+if [[ -z "$rust_sources" ]]; then
+  echo "check-dependencies.sh: crates holds no .rs file, so no source is checked" >&2
+  exit 1
+fi
+
+shipped_sources="$(grep '/src/' <<<"$rust_sources")"
+if xargs grep -nE "$OUTSIDE_WORLD" <<<"$shipped_sources" >&2; then
+  echo "check-dependencies.sh: the lines above reach outside, but a product's rules hold no I/O and read no clock" >&2
+  broken=1
+fi
+
+# Each comment in the crates is one line, none is a doc comment and none cites a section.
+xargs awk -v place='the package' -f "$COMMENT_RULES" <<<"$rust_sources" >&2 || broken=1
+
+if (( broken )); then
+  exit 1
+fi
+echo "check-dependencies.sh: the products stand alone and apart, reach nothing outside, and the one-line comments hold"

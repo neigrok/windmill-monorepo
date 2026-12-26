@@ -1,4 +1,4 @@
-use pages::clock::EpochMillis;
+use product_journal::clock::EpochMillis;
 
 // What a claim is for. A backlog's pages are cut one by one before any of them is judged.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

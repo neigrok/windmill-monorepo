@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use echoes::echo_page::BodyHash;
-use pages::document::{Document, Source};
+use product_journal::document::{Document, Source};
 use sync_core::declarations::registry::Registry;
 use sync_core::id::{AccountId, ScopeKey};
 use sync_core::jcs::Canonical;

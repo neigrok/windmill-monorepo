@@ -1,14 +1,14 @@
 use std::fs;
 use std::path::Path;
 
-use domain::addresses::AppOrigin;
-use domain::ids::{StepId, TreeId};
+use product_roadmap::addresses::AppOrigin;
+use product_roadmap::ids::{StepId, TreeId};
 use serde_json::Value;
 
 #[test]
 fn a_roadmap_and_its_steps_are_addressed_as_every_case_of_the_shared_file_says() {
-    let corpus = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../../packages/api-contract/roadmap-addresses.json");
+    let corpus =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../api-contract/roadmap-addresses.json");
     let text = fs::read_to_string(corpus).unwrap();
     let file: Value = serde_json::from_str(&text).unwrap();
     let local_origin = file["localOrigin"].as_str().unwrap();

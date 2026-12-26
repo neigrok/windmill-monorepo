@@ -3,7 +3,7 @@ use std::sync::Arc;
 use binding::stored_pages::StoredPages;
 use echoes::batch::EchoBatch;
 use echoes::ports::{BatchWriter, EchoPageRepository};
-use pages::clock::EpochMillis;
+use product_journal::clock::EpochMillis;
 use sync_server::errors::StoreFault;
 use sync_server::ports::store::{ReadTransaction, Store};
 

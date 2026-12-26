@@ -7,16 +7,16 @@ use actions::read_progress::ReadProgress;
 use actions::read_shared_roadmap::ReadSharedRoadmap;
 use binding::binding::RoadmapBinding;
 use binding::codec::RecordCodec;
-use domain::account::Counts;
-use domain::deeds::{ActivityRow, Deed, Deeds};
-use domain::gallery::{Cover, Fork, Gallery, GalleryAsk, Listing, Ranking};
-use domain::ids::{AccountId, StepId, TreeId, TreeSeq};
-use domain::reads::activity::ActivityAsk;
-use domain::reads::progress::ShownProgress;
-use domain::reads::reader::Reader;
-use domain::reads::share::Lineage;
-use domain::records::{Hue, Visibility};
-use domain::time::EpochMillis;
+use product_roadmap::account::Counts;
+use product_roadmap::deeds::{ActivityRow, Deed, Deeds};
+use product_roadmap::gallery::{Cover, Fork, Gallery, GalleryAsk, Listing, Ranking};
+use product_roadmap::ids::{AccountId, StepId, TreeId, TreeSeq};
+use product_roadmap::reads::activity::ActivityAsk;
+use product_roadmap::reads::progress::ShownProgress;
+use product_roadmap::reads::reader::Reader;
+use product_roadmap::reads::share::Lineage;
+use product_roadmap::records::{Hue, Visibility};
+use product_roadmap::time::EpochMillis;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use storage::activity::PgActivity;
@@ -271,7 +271,7 @@ async fn activity_tells_the_latest_rows_after_since_by_the_roadmap_as_it_stands_
         let closed = activity.run(&Reader::Anonymous, TreeId::derived(0xfff), whole).await;
         let owners = activity.run(&Reader::Account(AccountId::new("A")), TreeId::derived(0xfff), whole).await.unwrap();
 
-        let told = |events: &[domain::reads::activity::ActivityEvent]| -> Vec<(u64, String, String, String)> {
+        let told = |events: &[product_roadmap::reads::activity::ActivityEvent]| -> Vec<(u64, String, String, String)> {
             events
                 .iter()
                 .map(|event| {

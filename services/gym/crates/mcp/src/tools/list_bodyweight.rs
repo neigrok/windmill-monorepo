@@ -1,8 +1,8 @@
 use actions::list_weigh_ins::ListWeighInsAction;
 use actions::reads::Reads;
 use actions::writes::Writes;
-use domain::body::WeighIn;
-use domain::time::Day;
+use product_gym::body::WeighIn;
+use product_gym::time::Day;
 use serde::Serialize;
 use service_mcp::arguments::Arguments;
 use service_mcp::tools::Effect;

@@ -1,9 +1,9 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use domain::commands::inverses::Undone;
-use domain::commands::redo_create_subtree::Replanting;
-use domain::roadmap::Roadmap;
+use product_roadmap::commands::inverses::Undone;
+use product_roadmap::commands::redo_create_subtree::Replanting;
+use product_roadmap::roadmap::Roadmap;
 use sync_core::codes::RefusalCode;
 use sync_core::json::Json;
 use sync_server::errors::RuleError;

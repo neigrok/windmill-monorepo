@@ -1,11 +1,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use domain::ids::{MovementId, WorkoutId};
-use domain::intent::Named;
-use domain::movement::{Movements, Seeds};
-use domain::rows::Rows;
-use domain::workout::{LoggedSet, LoggedWorkout, Workout};
+use product_gym::ids::{MovementId, WorkoutId};
+use product_gym::intent::Named;
+use product_gym::movement::{Movements, Seeds};
+use product_gym::rows::Rows;
+use product_gym::workout::{LoggedSet, LoggedWorkout, Workout};
 use sync_core::id::{RecordId, RecordKey, ScopeKey};
 use sync_core::row::Row;
 use sync_core::stamp::Stamp;

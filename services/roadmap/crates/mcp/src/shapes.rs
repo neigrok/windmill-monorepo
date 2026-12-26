@@ -1,15 +1,15 @@
 use std::collections::BTreeSet;
 
 use actions::edits::Landed;
-use domain::addresses::AppOrigin;
-use domain::errors::PlanRefusal;
-use domain::ids::StepId;
-use domain::plans::marks::{MarkAnswer, MarksAnswered};
-use domain::plans::planned::Introduced;
-use domain::reads::graph::{FollowGraph, StepState};
-use domain::reads::legend::Legend;
-use domain::reads::reading::TreeRead;
-use domain::records::{Hue, Kind, MarkStatus, Step};
+use product_roadmap::addresses::AppOrigin;
+use product_roadmap::errors::PlanRefusal;
+use product_roadmap::ids::StepId;
+use product_roadmap::plans::marks::{MarkAnswer, MarksAnswered};
+use product_roadmap::plans::planned::Introduced;
+use product_roadmap::reads::graph::{FollowGraph, StepState};
+use product_roadmap::reads::legend::Legend;
+use product_roadmap::reads::reading::TreeRead;
+use product_roadmap::records::{Hue, Kind, MarkStatus, Step};
 use serde_json::{Map, Value, json};
 use service_mcp::wire::WireText;
 
@@ -719,12 +719,12 @@ impl<'a> ProgressView<'a> {
 
 #[cfg(test)]
 mod tests {
-    use domain::account::Account;
-    use domain::ids::{AccountId, FracKey, TreeId, TreeSeq};
-    use domain::plans::planned::{Caller, Grant};
-    use domain::records::{Meta, Tree};
-    use domain::roadmap::Roadmap;
-    use domain::time::RecordStamp;
+    use product_roadmap::account::Account;
+    use product_roadmap::ids::{AccountId, FracKey, TreeId, TreeSeq};
+    use product_roadmap::plans::planned::{Caller, Grant};
+    use product_roadmap::records::{Meta, Tree};
+    use product_roadmap::roadmap::Roadmap;
+    use product_roadmap::time::RecordStamp;
 
     use super::*;
 

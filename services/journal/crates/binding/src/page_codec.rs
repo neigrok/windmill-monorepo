@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
-use pages::day::Day;
-use pages::document::{Document, Source};
-use pages::errors::DayError;
+use product_journal::day::Day;
+use product_journal::document::{Document, Source};
+use product_journal::errors::DayError;
 use sync_core::digest::RegistryFingerprint;
 use sync_core::id::{RecordId, ScopeKey};
 use sync_core::json::Json;

@@ -1,14 +1,14 @@
 use std::future::Future;
 
-use domain::PRODUCT;
-use domain::commands::create_movement::CreateMovement;
-use domain::commands::create_routine::CreateRoutine;
-use domain::commands::propose_routine::{ProposeRoutine, RoutineAsk};
-use domain::commands::save_note::SaveNote;
-use domain::commands::update_movement::UpdateMovement;
-use domain::errors::IdError;
-use domain::ids::{RoutineProposalId, WorkoutId, WorkoutProposalId};
-use domain::workout::NotedSet;
+use product_gym::PRODUCT;
+use product_gym::commands::create_movement::CreateMovement;
+use product_gym::commands::create_routine::CreateRoutine;
+use product_gym::commands::propose_routine::{ProposeRoutine, RoutineAsk};
+use product_gym::commands::save_note::SaveNote;
+use product_gym::commands::update_movement::UpdateMovement;
+use product_gym::errors::IdError;
+use product_gym::ids::{RoutineProposalId, WorkoutId, WorkoutProposalId};
+use product_gym::workout::NotedSet;
 use sync_core::digest::PayloadDigest;
 use sync_core::id::AccountId;
 use sync_core::jcs::Canonical;

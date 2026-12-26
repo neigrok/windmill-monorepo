@@ -1,10 +1,10 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use domain::commands::close_stale_workouts::close_stale_workouts;
-use domain::commands::import_workout::ImportWorkout;
-use domain::ids::WorkoutId;
-use domain::workout::{LoggedSet, NotedSet, Span};
+use product_gym::commands::close_stale_workouts::close_stale_workouts;
+use product_gym::commands::import_workout::ImportWorkout;
+use product_gym::ids::WorkoutId;
+use product_gym::workout::{LoggedSet, NotedSet, Span};
 use sync_server::errors::RuleError;
 use sync_server::ports::product::{CommandCall, CommandOutcome, Locked, OwnScope};
 

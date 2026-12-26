@@ -4,9 +4,9 @@ use binding::door::held_account::HeldAccount;
 use binding::door::write_action::{Decided, Undecided, WriteAction, Written};
 use binding::door::writes::DoorWrite;
 use binding::receipts::{Receipt, ReceiptKind};
-use domain::commands::update_movement::UpdateMovement;
-use domain::errors::Refusal;
-use domain::movement::Movement;
+use product_gym::commands::update_movement::UpdateMovement;
+use product_gym::errors::Refusal;
+use product_gym::movement::Movement;
 
 // Changes what a movement is called or loaded with, once for each request id, and answers with it as it stands.
 pub struct UpdateMovementAction {

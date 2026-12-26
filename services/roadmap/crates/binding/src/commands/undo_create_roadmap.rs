@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
-use domain::commands::inverses::Undone;
-use domain::commands::undo_create_roadmap::CreatedRoadmap;
-use domain::ids::{TreeId, TreeSeq};
-use domain::rules::roadmap_death::RoadmapDeath;
+use product_roadmap::commands::inverses::Undone;
+use product_roadmap::commands::undo_create_roadmap::CreatedRoadmap;
+use product_roadmap::ids::{TreeId, TreeSeq};
+use product_roadmap::rules::roadmap_death::RoadmapDeath;
 use sync_core::codes::RefusalCode;
 use sync_core::json::Json;
 use sync_server::errors::RuleError;

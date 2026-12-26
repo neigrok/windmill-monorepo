@@ -1,5 +1,5 @@
-use domain::commands::create_roadmap::Founding;
-use domain::ids::TreeId;
+use product_roadmap::commands::create_roadmap::Founding;
+use product_roadmap::ids::TreeId;
 use sync_core::codes::RefusalCode;
 use sync_core::id::{AccountId as EngineAccount, ScopeRef, TreeId as ScopeTree};
 use sync_core::json::{Json, ObjectBuilder};

@@ -4,9 +4,9 @@ use binding::door::held_account::HeldAccount;
 use binding::door::write_action::{Decided, Undecided, WriteAction, Written};
 use binding::door::writes::DoorWrite;
 use binding::receipts::{Receipt, ReceiptKind};
-use domain::commands::create_movement::CreateMovement;
-use domain::errors::{RecordRef, Refusal};
-use domain::movement::Movement;
+use product_gym::commands::create_movement::CreateMovement;
+use product_gym::errors::{RecordRef, Refusal};
+use product_gym::movement::Movement;
 
 // Adds a movement of the person's own beside the seeds. Sent again, it answers with the movement as it now stands.
 pub struct CreateMovementAction(CreateMovement);

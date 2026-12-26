@@ -1,5 +1,5 @@
-use domain::plans::planned::Grant;
-use domain::records::Hue;
+use product_roadmap::plans::planned::Grant;
+use product_roadmap::records::Hue;
 use serde_json::{Value, json};
 use service_mcp::tools::Effect;
 
@@ -1239,18 +1239,20 @@ impl Tool {
 mod tests {
     use std::collections::BTreeMap;
 
-    use domain::account::Account;
-    use domain::ids::{AccountId, Entropy, FracKey, IdSeed, KindId, StepId, TreeId, TreeSeq};
-    use domain::plans::create_subtree;
-    use domain::plans::create_tree::{self, TreeCreated};
-    use domain::plans::planned::Caller;
-    use domain::reads::reading::TreeRead;
-    use domain::reads::summaries::{TreeDates, TreeSummaries};
-    use domain::records::{
+    use product_roadmap::account::Account;
+    use product_roadmap::ids::{
+        AccountId, Entropy, FracKey, IdSeed, KindId, StepId, TreeId, TreeSeq,
+    };
+    use product_roadmap::plans::create_subtree;
+    use product_roadmap::plans::create_tree::{self, TreeCreated};
+    use product_roadmap::plans::planned::Caller;
+    use product_roadmap::reads::reading::TreeRead;
+    use product_roadmap::reads::summaries::{TreeDates, TreeSummaries};
+    use product_roadmap::records::{
         Branch, Edge, Kind, Link, Mark, MarkStatus, Meta, Parent, Pointer, Step, Tree,
     };
-    use domain::roadmap::Roadmap;
-    use domain::time::{EpochMillis, RecordStamp};
+    use product_roadmap::roadmap::Roadmap;
+    use product_roadmap::time::{EpochMillis, RecordStamp};
 
     use actions::create_subtree::SubtreeAnswer;
     use actions::edits::{AccountEdit, AccountReplies, Landed, Replies, TreeEdit};
@@ -1275,7 +1277,7 @@ mod tests {
     use crate::tools::update_kind::UpdateKind;
     use crate::tools::update_nodes::UpdateNodes;
     use crate::tools::update_tree::UpdateTree;
-    use domain::addresses::AppOrigin;
+    use product_roadmap::addresses::AppOrigin;
     use service_mcp::arguments::Arguments;
     use service_mcp::wire::WireText;
 

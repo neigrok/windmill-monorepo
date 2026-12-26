@@ -1,10 +1,10 @@
 use actions::edits::{AccountEdit, AccountReplies, Edits, Replies, Sending, TreeEdit};
 use actions::errors::{EditFailure, ReadFailure, Resend};
 use actions::reads::Reads;
-use domain::addresses::AppOrigin;
-use domain::ids::AccountId;
-use domain::plans::planned::{Caller, Grant};
-use domain::reads::head::Around;
+use product_roadmap::addresses::AppOrigin;
+use product_roadmap::ids::AccountId;
+use product_roadmap::plans::planned::{Caller, Grant};
+use product_roadmap::reads::head::Around;
 use serde_json::{Value, json};
 use service_mcp::arguments::Arguments;
 use service_mcp::tools::{
@@ -407,15 +407,15 @@ impl<R: Reads, W: Edits> RoadmapTools<R, W> {
 mod tests {
     use std::collections::BTreeMap;
 
-    use domain::account::Account;
-    use domain::ids::{AccountId, FracKey, StepId, TreeId, TreeSeq};
-    use domain::plans::create_subtree::NewSubtree;
-    use domain::plans::create_tree::{NewTree, TreeCreated};
-    use domain::reads::reading::TreeRead;
-    use domain::reads::summaries::TreeSummaries;
-    use domain::records::{Meta, Step, Tree, Visibility};
-    use domain::roadmap::Roadmap;
-    use domain::time::RecordStamp;
+    use product_roadmap::account::Account;
+    use product_roadmap::ids::{AccountId, FracKey, StepId, TreeId, TreeSeq};
+    use product_roadmap::plans::create_subtree::NewSubtree;
+    use product_roadmap::plans::create_tree::{NewTree, TreeCreated};
+    use product_roadmap::reads::reading::TreeRead;
+    use product_roadmap::reads::summaries::TreeSummaries;
+    use product_roadmap::records::{Meta, Step, Tree, Visibility};
+    use product_roadmap::roadmap::Roadmap;
+    use product_roadmap::time::RecordStamp;
 
     use actions::create_subtree::SubtreeAnswer;
 

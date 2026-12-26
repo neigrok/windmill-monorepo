@@ -1,7 +1,7 @@
 use std::cmp::Ordering;
 use std::fmt;
 
-use pages::day::Day;
+use product_journal::day::Day;
 
 use crate::errors::NotFinite;
 use crate::ids::PassageId;

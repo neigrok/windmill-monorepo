@@ -5,7 +5,7 @@ use actions::errors::ActionFailure;
 use axum::extract::rejection::BytesRejection;
 use axum::http::StatusCode;
 use binding::errors::BindError;
-use pages::errors::DayError;
+use product_journal::errors::DayError;
 use service_shell::errors::{InternalError, StartError as HostError, UnservedRead};
 use service_shell::failure::Failure;
 use service_shell::public::app_admission::AppInadmissible;

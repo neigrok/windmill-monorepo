@@ -4,7 +4,7 @@ use binding::audit::LogAudit;
 use binding::binding::GymBinding;
 use binding::log_tables::{SetTable, WorkoutRow, WorkoutTable};
 use binding::share_tables::{LogShareTable, WorkoutShareTable};
-use domain::workout::LoggedSet;
+use product_gym::workout::LoggedSet;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use storage::frozen_workouts::PgFrozenWorkouts;
 use storage::log_shares::PgLogShares;

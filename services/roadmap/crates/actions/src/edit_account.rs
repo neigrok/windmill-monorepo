@@ -5,7 +5,7 @@ use binding::calls::built::CallAnswer;
 use binding::calls::planned::{PlannedCall, ReadHeads};
 use binding::codec::RecordCodec;
 use binding::stored_account::{AccountRead, StoredAccount};
-use domain::plans::planned::Caller;
+use product_roadmap::plans::planned::Caller;
 use sync_server::ports::clock::Entropy as EntropySource;
 use sync_server::ports::store::Store;
 

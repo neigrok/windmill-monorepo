@@ -18,7 +18,7 @@ actions = { path = "../actions" }
 binding = { path = "../binding" }
 echoes = { path = "../echoes" }
 models = { path = "../models" }
-pages = { path = "../pages" }
+product_journal = { path = "../../../../packages/products/crates/journal" }
 service_process = { path = "../../../../packages/service/crates/process" }
 service_shell = { path = "../../../../packages/service/crates/shell" }
 storage = { path = "../storage" }

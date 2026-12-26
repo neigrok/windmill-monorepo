@@ -1,7 +1,7 @@
 use actions::change_edges::ChangeEdges as EdgeEdit;
 use actions::edits::{Landed, Replies, Sending, TreeEdit};
-use domain::plans::change_edges::{EdgeChanges, EdgesChanged};
-use domain::records::EdgeKey;
+use product_roadmap::plans::change_edges::{EdgeChanges, EdgesChanged};
+use product_roadmap::records::EdgeKey;
 use serde_json::{Value, json};
 use service_mcp::arguments::Arguments;
 use service_mcp::wire::WireText;

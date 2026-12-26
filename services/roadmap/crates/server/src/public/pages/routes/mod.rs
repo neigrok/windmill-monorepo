@@ -12,7 +12,7 @@ use axum::http::StatusCode;
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, RETRY_AFTER};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use domain::addresses::AppOrigin;
+use product_roadmap::addresses::AppOrigin;
 use service_shell::failure::{Outcome, Sender};
 use storage::forks::PgForks;
 use storage::listings::PgListings;

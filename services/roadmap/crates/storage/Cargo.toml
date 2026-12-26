@@ -5,7 +5,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
-domain = { path = "../domain" }
+product_roadmap = { path = "../../../../packages/products/crates/roadmap" }
 sync_postgres = { path = "../../../../packages/sync/crates/postgres" }
 sync_server = { path = "../../../../packages/sync/crates/server" }
 

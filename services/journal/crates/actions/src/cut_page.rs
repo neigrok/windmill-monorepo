@@ -11,7 +11,7 @@ use echoes::ports::{
 };
 use echoes::reconcile::ReconciledPassages;
 use echoes::versions::PipelineVersions;
-use pages::clock::EpochMillis;
+use product_journal::clock::EpochMillis;
 use sync_server::errors::StoreFault;
 use sync_server::ports::clock::Clock;
 use sync_server::ports::store::{ReadTransaction, Store};

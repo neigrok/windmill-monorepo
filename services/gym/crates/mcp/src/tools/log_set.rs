@@ -1,10 +1,10 @@
 use actions::log_sets::LogSetsAction;
 use actions::reads::Reads;
 use actions::writes::Writes;
-use domain::commands::log_sets::{LogSets, SetOutcome};
-use domain::errors::{RecordRef, Refusal as DomainRefusal};
-use domain::ids::WorkoutId;
-use domain::workout::NotedSet;
+use product_gym::commands::log_sets::{LogSets, SetOutcome};
+use product_gym::errors::{RecordRef, Refusal as DomainRefusal};
+use product_gym::ids::WorkoutId;
+use product_gym::workout::NotedSet;
 use service_mcp::arguments::Arguments;
 use service_mcp::tools::Effect;
 

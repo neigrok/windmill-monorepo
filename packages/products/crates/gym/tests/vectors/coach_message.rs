@@ -1,13 +1,13 @@
 use std::fs;
 use std::path::Path;
 
-use domain::coach::{CallOutcome, Created, CreatedKind, Round, Tally, WeekInstant};
+use product_gym::coach::{CallOutcome, Created, CreatedKind, Round, Tally, WeekInstant};
 use serde_json::{Value, json};
 
 #[test]
 fn a_message_s_calls_and_receipt_hold_what_the_shared_schema_admits() {
     let file = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../../packages/api-contract/gym/domain/coach-message.schema.json");
+        .join("../../../api-contract/gym/domain/coach-message.schema.json");
     let schema: Value = serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap();
     let definitions = &schema["$defs"];
 

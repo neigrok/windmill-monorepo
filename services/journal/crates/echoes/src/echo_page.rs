@@ -1,8 +1,8 @@
 use std::fmt;
 
-use pages::clock::EpochMillis;
-use pages::day::Day;
-use pages::document::{Document, Source};
+use product_journal::clock::EpochMillis;
+use product_journal::day::Day;
+use product_journal::document::{Document, Source};
 use sha2::{Digest, Sha256};
 
 use crate::answers::Refusal;
@@ -699,7 +699,7 @@ impl EchoPage {
 
 #[cfg(test)]
 mod tests {
-    use pages::document::Document;
+    use product_journal::document::Document;
 
     use crate::rules::SelectionRules;
 

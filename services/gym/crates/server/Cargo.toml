@@ -16,8 +16,8 @@ path = "../../tests/api/main.rs"
 [dependencies]
 actions = { path = "../actions" }
 binding = { path = "../binding" }
-domain = { path = "../domain" }
 mcp = { path = "../mcp" }
+product_gym = { path = "../../../../packages/products/crates/gym" }
 rest = { path = "../rest" }
 service_process = { path = "../../../../packages/service/crates/process" }
 service_shell = { path = "../../../../packages/service/crates/shell" }

@@ -1,7 +1,7 @@
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
-use pages::day::{Day, Month};
+use product_journal::day::{Day, Month};
 
 use crate::ids::{EchoId, PassageId};
 use crate::passages::{Identity, IdentityHash};

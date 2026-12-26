@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 
-use domain::ids::{AccountId as DomainAccount, TreeId};
-use domain::intent::Writes;
-use domain::plans::planned::Planned;
+use product_roadmap::ids::{AccountId as DomainAccount, TreeId};
+use product_roadmap::intent::Writes;
+use product_roadmap::plans::planned::Planned;
 use sync_core::id::{ScopeKey, ScopeRef};
 use sync_core::json::Json;
 
@@ -91,8 +91,8 @@ impl PlannedCall for AccountCall {
 mod tests {
     use std::iter;
 
-    use domain::intent::{AccountWrites, TreeRegister, Write};
-    use domain::records::Tree;
+    use product_roadmap::intent::{AccountWrites, TreeRegister, Write};
+    use product_roadmap::records::Tree;
     use sync_core::id::{AccountId, TreeId as ScopeTree};
     use sync_core::seq::Seq;
 

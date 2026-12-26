@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use binding::binding::RoadmapBinding;
 use binding::stored_account::{AccountRead, StoredAccount};
-use domain::ids::TreeId;
+use product_roadmap::ids::TreeId;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use storage::batch::PgBatchWriter;
 use storage::schema::MIGRATOR;

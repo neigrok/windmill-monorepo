@@ -1,7 +1,7 @@
 use actions::create_subtree::SubtreeAnswer;
 use actions::edits::Sending;
-use domain::ids::TreeId;
-use domain::plans::create_subtree::NewSubtree;
+use product_roadmap::ids::TreeId;
+use product_roadmap::plans::create_subtree::NewSubtree;
 use serde_json::{Value, json};
 use service_mcp::arguments::Arguments;
 
@@ -83,13 +83,13 @@ impl CreateSubtree {
 #[cfg(test)]
 mod tests {
     use actions::errors::SubtreeRefused;
-    use domain::account::Account;
-    use domain::ids::{AccountId, Entropy, FracKey, IdSeed, StepId, TreeSeq};
-    use domain::plans::create_subtree;
-    use domain::plans::planned::{Caller, Grant};
-    use domain::records::{Meta, Step, Tree};
-    use domain::roadmap::Roadmap;
-    use domain::time::RecordStamp;
+    use product_roadmap::account::Account;
+    use product_roadmap::ids::{AccountId, Entropy, FracKey, IdSeed, StepId, TreeSeq};
+    use product_roadmap::plans::create_subtree;
+    use product_roadmap::plans::planned::{Caller, Grant};
+    use product_roadmap::records::{Meta, Step, Tree};
+    use product_roadmap::roadmap::Roadmap;
+    use product_roadmap::time::RecordStamp;
     use serde_json::json;
 
     use super::*;

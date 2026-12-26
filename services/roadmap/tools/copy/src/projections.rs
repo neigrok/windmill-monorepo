@@ -1,9 +1,9 @@
 use std::collections::BTreeSet;
 
 use binding::stored_account::StoredAccount;
-use domain::batch::Batch;
-use domain::gallery::{Exhibit, Fork};
-use domain::ids::TreeId;
+use product_roadmap::batch::Batch;
+use product_roadmap::gallery::{Exhibit, Fork};
+use product_roadmap::ids::TreeId;
 
 use crate::activity::{LegacyOp, ReadOp};
 use crate::errors::CopyError;

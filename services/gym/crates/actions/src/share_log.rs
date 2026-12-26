@@ -2,10 +2,10 @@ use std::sync::Arc;
 
 use binding::door::held_account::HeldAccount;
 use binding::door::write_action::{Decided, DoorAnswer, Undecided, WriteAction, Written};
-use domain::commands::share_log::ShareLog;
-use domain::ids::{AccountId, MovementId};
-use domain::reads::history::{History, HistoryFilter, HistoryWorkout};
-use domain::share::{LogShare, ShareMode};
+use product_gym::commands::share_log::ShareLog;
+use product_gym::ids::{AccountId, MovementId};
+use product_gym::reads::history::{History, HistoryFilter, HistoryWorkout};
+use product_gym::share::{LogShare, ShareMode};
 
 use crate::close_stale::CloseStaleAction;
 use crate::errors::WriteFailure;

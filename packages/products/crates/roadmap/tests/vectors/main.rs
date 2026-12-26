@@ -10,22 +10,21 @@ mod link_urls;
 use std::fs;
 use std::path::Path;
 
-use domain::ids::KindId;
-use domain::reads::diagnostics::{Diagnostics, PointerDiagnostics};
-use domain::reads::graph::FollowGraph;
-use domain::reads::guides::Guides;
-use domain::reads::legend::Legend;
-use domain::reads::progress::Progress;
-use domain::reads::search::StepSearch;
-use domain::records::Hue;
+use product_roadmap::ids::KindId;
+use product_roadmap::reads::diagnostics::{Diagnostics, PointerDiagnostics};
+use product_roadmap::reads::graph::FollowGraph;
+use product_roadmap::reads::guides::Guides;
+use product_roadmap::reads::legend::Legend;
+use product_roadmap::reads::progress::Progress;
+use product_roadmap::reads::search::StepSearch;
+use product_roadmap::records::Hue;
 use serde_json::Value;
 
 use crate::decode::Names;
 
 #[test]
 fn the_server_answers_every_case_of_its_files_and_names_every_other_file_a_device_s() {
-    let corpus = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../../packages/api-contract/roadmap/domain");
+    let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../api-contract/roadmap/domain");
     let claimed = [
         "account",
         "diagnostics",

@@ -1,8 +1,8 @@
 use std::error::Error;
 use std::fmt;
 
-use domain::PRODUCT;
-use domain::errors::{IdError, Reason, Refusal as DomainRefusal, ValueError};
+use product_gym::PRODUCT;
+use product_gym::errors::{IdError, Reason, Refusal as DomainRefusal, ValueError};
 use sync_core::codes::{ProductCode, RefusalCode};
 use sync_core::declarations::registry::Registry;
 use sync_core::errors::{JsonError, ProductCodeError, RegistryError};

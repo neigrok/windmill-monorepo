@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use pages::clock::EpochMillis;
-use pages::day::Day;
+use product_journal::clock::EpochMillis;
+use product_journal::day::Day;
 
 use crate::echo_account::EchoAccount;
 use crate::echo_page::EchoPage;
@@ -199,7 +199,7 @@ impl EchoBatch {
 
 #[cfg(test)]
 mod tests {
-    use pages::document::{Document, Source};
+    use product_journal::document::{Document, Source};
 
     use crate::echo_account::EchoesAnswer;
     use crate::echo_page::{BodyHash, CutFrom, Derivation, DueCause, Settlement};

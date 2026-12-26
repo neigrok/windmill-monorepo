@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 
-use pages::day::Day;
+use product_journal::day::Day;
 
 use crate::ids::{EchoId, PassageId};
 use crate::retrieval::EmbeddedPassage;

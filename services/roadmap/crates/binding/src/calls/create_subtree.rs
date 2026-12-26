@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
-use domain::commands::create_subtree::Planting;
-use domain::ids::{TreeId, TreeSeq};
-use domain::plans::planned::BornLegend;
+use product_roadmap::commands::create_subtree::Planting;
+use product_roadmap::ids::{TreeId, TreeSeq};
+use product_roadmap::plans::planned::BornLegend;
 use sync_core::codes::RefusalCode;
 use sync_core::id::{RecordKey, ScopeRef, TreeId as ScopeTree};
 use sync_core::json::{Json, Object};

@@ -1,6 +1,6 @@
 use std::future::Future;
 
-use domain::ids::AccountId;
+use product_gym::ids::AccountId;
 
 use crate::errors::WriteFailure;
 

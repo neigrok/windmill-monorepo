@@ -1,8 +1,8 @@
 use binding::share_tables::WorkoutShareTable;
-use domain::PRODUCT;
-use domain::ids::WorkoutId;
-use domain::share::{ShareToken, WorkoutShare};
-use domain::time::EpochMillis;
+use product_gym::PRODUCT;
+use product_gym::ids::WorkoutId;
+use product_gym::share::{ShareToken, WorkoutShare};
+use product_gym::time::EpochMillis;
 use sqlx::Row;
 use sqlx::postgres::PgRow;
 use sync_core::id::AccountId;

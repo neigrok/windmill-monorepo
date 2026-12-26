@@ -1,11 +1,11 @@
 use std::collections::BTreeSet;
 
-use domain::addresses::AppOrigin;
-use domain::ids::TreeId;
-use domain::reads::guides::GuideSource;
-use domain::reads::head::Around;
-use domain::reads::reading::TreeRead;
-use domain::records::Step;
+use product_roadmap::addresses::AppOrigin;
+use product_roadmap::ids::TreeId;
+use product_roadmap::reads::guides::GuideSource;
+use product_roadmap::reads::head::Around;
+use product_roadmap::reads::reading::TreeRead;
+use product_roadmap::records::Step;
 use serde_json::{Map, Value, json};
 use service_mcp::arguments::Arguments;
 
@@ -177,13 +177,13 @@ impl GetTree {
 
 #[cfg(test)]
 mod tests {
-    use domain::account::Account;
-    use domain::folders::{Folder, FolderName, Folders};
-    use domain::ids::{AccountId, FolderId, TreeSeq};
-    use domain::plans::planned::{Caller, Grant};
-    use domain::records::{Meta, Tree};
-    use domain::roadmap::Roadmap;
-    use domain::time::RecordStamp;
+    use product_roadmap::account::Account;
+    use product_roadmap::folders::{Folder, FolderName, Folders};
+    use product_roadmap::ids::{AccountId, FolderId, TreeSeq};
+    use product_roadmap::plans::planned::{Caller, Grant};
+    use product_roadmap::records::{Meta, Tree};
+    use product_roadmap::roadmap::Roadmap;
+    use product_roadmap::time::RecordStamp;
 
     use super::*;
 

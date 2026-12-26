@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 
-use domain::ids::TreeId;
-use domain::reads::reading::TreeRead;
-use domain::records::{Mark, MarkStatus};
+use product_roadmap::ids::TreeId;
+use product_roadmap::reads::reading::TreeRead;
+use product_roadmap::records::{Mark, MarkStatus};
 use serde_json::{Map, Value, json};
 use service_mcp::arguments::Arguments;
 

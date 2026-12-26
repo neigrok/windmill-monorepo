@@ -1,8 +1,8 @@
 use std::future::Future;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use domain::errors::Refusal;
-use domain::time::EpochMillis;
+use product_gym::errors::Refusal;
+use product_gym::time::EpochMillis;
 use sync_core::clock::EpochMs;
 use sync_core::codes::RefusalCode;
 use sync_core::id::{AccountId, ScopeRef};

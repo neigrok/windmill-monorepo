@@ -7,7 +7,7 @@ publish.workspace = true
 [dependencies]
 binding = { path = "../binding" }
 echoes = { path = "../echoes" }
-pages = { path = "../pages" }
+product_journal = { path = "../../../../packages/products/crates/journal" }
 sync_server = { path = "../../../../packages/sync/crates/server" }
 
 tokio = { version = "1.54.1", features = ["rt", "sync"] }

@@ -1,9 +1,9 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use domain::commands::apply_workout_proposal::ApplyWorkoutProposal as ApplyToWorkout;
-use domain::intent::Named;
-use domain::proposal::WorkoutProposal;
+use product_gym::commands::apply_workout_proposal::ApplyWorkoutProposal as ApplyToWorkout;
+use product_gym::intent::Named;
+use product_gym::proposal::WorkoutProposal;
 use sync_server::errors::RuleError;
 use sync_server::ports::product::{CommandCall, CommandOutcome, Locked, OwnScope};
 

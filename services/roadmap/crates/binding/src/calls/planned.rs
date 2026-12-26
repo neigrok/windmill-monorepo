@@ -3,9 +3,9 @@ use std::iter;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use domain::ids::{TreeId, TreeSeq};
-use domain::intent::{MetaRegister, Writes};
-use domain::records::Life;
+use product_roadmap::ids::{TreeId, TreeSeq};
+use product_roadmap::intent::{MetaRegister, Writes};
+use product_roadmap::records::Life;
 use sync_core::clock::EpochMs;
 use sync_core::codes::RefusalCode;
 use sync_core::id::{ScopeKey, ScopePlace, ScopeRef, TreeId as ScopeTree};
@@ -684,8 +684,8 @@ impl<T> IntentBuilder<T> for PlannedBuilder<'_> {
 
 #[cfg(test)]
 mod tests {
-    use domain::intent::Write;
-    use domain::records::Meta;
+    use product_roadmap::intent::Write;
+    use product_roadmap::records::Meta;
     use sync_server::admission::result::IntentResult;
     use sync_server::errors::AdapterReport;
 
