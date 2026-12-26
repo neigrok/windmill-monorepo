@@ -7,6 +7,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonColors
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -19,7 +20,8 @@ import works.windmill.design.theme.RESTING
 // Plain in a bar, Neutral at the foot beside a large button, Small in a card, and Send in the composer alone.
 enum class IconButtonStyle(internal val size: Dp) { Plain(40.dp), Neutral(56.dp), Small(40.dp), Send(40.dp) }
 
-// `says` is what TalkBack reads, since a symbol has no words of its own. The finger's target is 48 dp at least.
+// `says` is what TalkBack reads, since a symbol has no words of its own. A finger has 48 dp at least, and the button
+// takes that much room, however much of it is drawn: two beside each other never share a place.
 @Composable
 fun IconButton(
     @DrawableRes symbol: Int,
@@ -43,6 +45,7 @@ fun IconButton(
         onClick = onClick,
         shapes = IconButtonDefaults.shapes(),
         modifier = modifier
+            .minimumInteractiveComponentSize()
             .size(style.size)
             .alpha(if (enabled) 1f else RESTING),
         enabled = enabled,

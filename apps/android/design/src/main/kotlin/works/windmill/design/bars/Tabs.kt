@@ -2,6 +2,8 @@ package works.windmill.design.bars
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
@@ -63,7 +65,7 @@ fun TabBar(tabs: List<Tab>, chosen: Int, onChoose: (Int) -> Unit, modifier: Modi
     }
 }
 
-// At the side of a wide one, with the room's own symbol over it.
+// At the side of a wide one, with the room's own symbol over it, on the line of the bar beside it.
 @Composable
 fun TabRail(
     tabs: List<Tab>,
@@ -76,7 +78,8 @@ fun TabRail(
 
     WideNavigationRail(
         modifier = modifier.widthIn(min = width),
-        header = { Box(Modifier.width(width), Alignment.Center) { header() } },
+        header = { Box(Modifier.size(width, 56.dp), Alignment.Center) { header() } },
+        contentPadding = PaddingValues(top = Space.hair),
     ) {
         tabs.forEachIndexed { index, tab ->
             WideNavigationRailItem(

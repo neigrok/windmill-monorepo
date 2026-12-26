@@ -5,9 +5,10 @@ name: Android CI
 # says, and every part and the frame around the rooms against their pictures; every shared case of the products through
 # the binding, on Linux; the release, with its size, pages, symbols, permissions and languages checked; and the app gone
 # through and the probe driven on an emulator. A pull request gets the newest Android with pages of 16 KB. Android 11,
-# the oldest the app serves, runs each night, and no branch waits for it.
-# GitHub keeps a night only for a workflow on main, so until this file is there Android 11 runs after each merge into
-# android-app instead. The day it reaches main ends that: android-app then leaves the branches and the image below.
+# the oldest the app serves, and Android 14, the first with a preview of Back, run each night, and no branch waits for
+# them.
+# GitHub keeps a night only for a workflow on main, so until this file is there the two run after each merge into
+# android-app instead. The day it reaches main ends that: android-app then leaves the branches and the images below.
 #
 # Until a phone is on the cable, the emulator is the only proof on Android's own runtime. It proves that the library
 # loads, answers and reports its failures there; it proves nothing of a phone's speed or of a phone's processor. Once a
@@ -130,8 +131,10 @@ jobs:
     defaults:
       run:
         working-directory: apps/android
-    env:
-      IMAGE: ${{ (github.event_name == 'schedule' || github.ref == 'refs/heads/android-app') && 'system-images;android-30;google_apis;x86_64' || 'system-images;android-37.2;google_apis_ps16k;x86_64' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        android: ${{ fromJSON((github.event_name == 'schedule' || github.ref == 'refs/heads/android-app') && '["android-30;google_apis", "android-34;google_apis"]' || '["android-37.2;google_apis_ps16k"]') }}
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/android-tools
@@ -146,7 +149,7 @@ jobs:
 
       - name: Start the emulator
         timeout-minutes: 10
-        run: ./drive/start-emulator.sh "$IMAGE" 180
+        run: ./drive/start-emulator.sh 'system-images;${{ matrix.android }};x86_64' 180
 
       - name: Go through the app
         timeout-minutes: 10
@@ -156,7 +159,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: what-the-emulator-showed
+          name: what-the-emulator-showed-${{ matrix.android }}
           path: apps/android/build/drive
           if-no-files-found: ignore
 

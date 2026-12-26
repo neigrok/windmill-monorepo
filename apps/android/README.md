@@ -108,5 +108,6 @@ told and what a report may hold. `-Pwindmill.sentryDsn=` names where; a build wi
 `packages/device`, the modules, the words, the look and its pictures, the app and the binding on Linux, the release and
 its check, and both drives on an emulator with the newest Android and pages of 16 KB. Pictures that differ are kept with
 the run, and so are those of what the emulator showed. Each night the drives run on Android 11, the oldest the app
-serves; GitHub keeps a night only for `main`, so until the app is there they run after each merge into `android-app`. An
-emulator says nothing about speed, so the figures it prints are not a phone's.
+serves, and on Android 14, the first that shows what lies beneath while the gesture of Back runs; GitHub keeps a night
+only for `main`, so until the app is there they run after each merge into `android-app`. An emulator says nothing about
+speed, so the figures it prints are not a phone's.
