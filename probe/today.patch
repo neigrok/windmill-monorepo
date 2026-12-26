@@ -1,0 +1,769 @@
+diff --git a/apps/ios/App/Sources/Gym/Coach/CoachTab.swift b/apps/ios/App/Sources/Gym/Coach/CoachTab.swift
+index 73e37a6ac..274021c97 100644
+--- a/apps/ios/App/Sources/Gym/Coach/CoachTab.swift
++++ b/apps/ios/App/Sources/Gym/Coach/CoachTab.swift
+@@ -131,7 +131,7 @@ struct CoachTab: View {
+   }
+ 
+   // The band keeps this phone's own faults and the stream's reconnects; every refusal is a notice in the conversation,
+-  // which says the missing connection once a send met it. It takes the height the composer and the choices over it leave.
++  // which says the missing connection once a send met it.
+   var band: some View {
+     let message = coach.refusal == .absent || coach.refusal == .offline ? nil : coach.reconnecting ? String(localized: "Reconnecting…") : coach.error
+     let retry: (() -> Void)? = coach.draftReadable ? nil : { coach.reloadDraft() }
+@@ -149,7 +149,7 @@ struct CoachTab: View {
+       GymTransient(gym: gym, message: message, dismiss: retry != nil || coach.reconnecting ? nil : { coach.error = nil; coach.coach?.error = nil },
+                    retryMessage: retry, errorIdentifier: "gym-coach-error")
+       .onChange(of: coach.error) { _, error in if let error { UIAccessibility.post(notification: .announcement, argument: error) } }
+-    }.layoutPriority(Probe.priority)
++    }
+   }
+ 
+   // The notice at the conversation's end (brand foundations, Gym: a limit is said once, with the recovery that exists):
+diff --git a/apps/ios/App/Sources/Gym/Components/GymTransient.swift b/apps/ios/App/Sources/Gym/Components/GymTransient.swift
+index bd90f7b69..5c074651f 100644
+--- a/apps/ios/App/Sources/Gym/Components/GymTransient.swift
++++ b/apps/ios/App/Sources/Gym/Components/GymTransient.swift
+@@ -90,8 +90,5 @@ struct GymTransient: View {
+           .accessibilityIdentifier(errorIdentifier)
+       }
+     }.roomMotion(shown)
+-      // In a column the band takes what its neighbours leave, so their keys and fields stand still. The stack says so, and not
+-      // the band: its transition's `.move` keeps the band's own priority back.
+-      .layoutPriority(Probe.priority)
+   }
+ }
+diff --git a/apps/ios/App/Sources/Gym/Workout/WorkoutScreen.swift b/apps/ios/App/Sources/Gym/Workout/WorkoutScreen.swift
+index 0f64f8765..c45b74669 100644
+--- a/apps/ios/App/Sources/Gym/Workout/WorkoutScreen.swift
++++ b/apps/ios/App/Sources/Gym/Workout/WorkoutScreen.swift
+@@ -249,14 +249,12 @@ struct WorkoutLive: View {
+         }
+       }
+       .padding(.bottom, rackHeight)
+-      // The page is as tall as it is offered. Its own height would hold the screen at the most the rack ever took: the rack
+-      // would be offered that height, and take it.
+-      .modifier(ProbeApart()).modifier(ProbePlace(name: "page"))
+       .ignoresSafeArea(.keyboard)
+       .modifier(GymPage())
+       VStack(spacing: 0) {
+         GymTransient(gym: gym, message: Probe.gym ? (Probe.order ? WorkoutState.orderUnread : GymModel.unreadable) : workout.message, dismiss: { workout.message = nil }, noticeMessage: gym.workoutNotice,
+-                     retry: { gym.workout.retryRead() }, errorIdentifier: "workout-refusal").modifier(ProbePlace(name: "band"))
++                     retry: { gym.workout.retryRead() }, errorIdentifier: "workout-refusal")
++          .modifier(BoundedBand())
+         if workout.selected != nil {
+           WorkoutRack(workout: workout, loadFocused: loadFocused, editReps: { present(.wheel) })
+             .padding(RoomSpace.inset)
+@@ -268,7 +266,6 @@ struct WorkoutLive: View {
+         }
+       }.frame(maxWidth: .infinity).background(GymPalette.canvas)
+         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rackHeight = $0 }
+-        .modifier(ProbePlace(name: "column"))
+     }
+   }
+ }
+diff --git a/apps/ios/App/Sources/Gym/Workout/WorkoutSheets.swift b/apps/ios/App/Sources/Gym/Workout/WorkoutSheets.swift
+index d0c984340..612c4cc48 100644
+--- a/apps/ios/App/Sources/Gym/Workout/WorkoutSheets.swift
++++ b/apps/ios/App/Sources/Gym/Workout/WorkoutSheets.swift
+@@ -33,6 +33,7 @@ struct WorkoutAssembly: View {
+         .reachBand {
+           GymTransient(gym: workout.gym, message: Probe.gym ? (Probe.order ? WorkoutState.orderUnread : GymModel.unreadable) : workout.message, dismiss: { workout.message = nil }, noticeMessage: workout.gym.workoutNotice,
+                        retry: { workout.retryRead() }, errorIdentifier: "workout-refusal")
++            .modifier(BoundedBand())
+         }
+     }.modifier(GymPage()).presentationDetents([.large])
+       .sheet(isPresented: Binding(get: { exerciseToEdit != nil }, set: { if !$0 { exerciseToEdit = nil } })) {
+diff --git a/apps/ios/App/Sources/Journal/JournalScreen.swift b/apps/ios/App/Sources/Journal/JournalScreen.swift
+index 05e63ddf2..806fba647 100644
+--- a/apps/ios/App/Sources/Journal/JournalScreen.swift
++++ b/apps/ios/App/Sources/Journal/JournalScreen.swift
+@@ -53,10 +53,8 @@ struct JournalScreen: View {
+             ToolbarItem(placement: .topBarLeading) { RoomMenu(app: app) }
+           }
+         }.roomBar(.journal)
+-        // What the keyboard's coming takes away goes at once: a fade beside it can stop the app for good (`AccountSheet`). At
+-        // accessibility sizes a take's line stands at the page's foot, which would keep its room for the fade's time while the
+-        // band already takes its own: the page, left with less than a line, loses its end.
+-        .animation(focused || typeSize.isAccessibilitySize ? nil : reduceMotion ? .easeOut(duration: 0.2) : .default, value: wordsGoIn)
++        // What the keyboard's coming takes away goes at once: a fade beside it can stop the app for good (`AccountSheet`).
++        .animation(focused ? nil : reduceMotion ? .easeOut(duration: 0.2) : .default, value: wordsGoIn)
+     }
+     // The lock rises 10 pt above the bar's capsule over Talk while a hold is down (03T.21).
+     .overlay {
+@@ -138,12 +136,12 @@ struct JournalScreen: View {
+               RoomTransient(message: Self.deleteFailure, room: .journal, actionTitle: String(localized: "Dismiss"), actionSymbol: "xmark",
+                             actionIdentifier: "delete-failure-dismiss", action: model.dismissDeleteFailure, dismiss: model.dismissDeleteFailure,
+                             type: .subheadline)
+-                .accessibilityIdentifier("delete-failure")
++                .accessibilityIdentifier("delete-failure").modifier(BoundedBand(limit: Self.bandLimit))
+             } else if let band = model.talkBand {
+               RoomTransient(message: band.sentence, room: .journal, actionTitle: band.control.title,
+                             actionSymbol: band.control == .dismiss ? "xmark" : nil, actionIdentifier: "talk-band-action",
+                             action: { act(on: band.control) }, dismiss: model.dismissTalkBand, type: .subheadline, actionWeight: .semibold)
+-                .accessibilityIdentifier("talk-band")
++                .accessibilityIdentifier("talk-band").modifier(BoundedBand(limit: Self.bandLimit))
+             }
+           }.modifier(ProbeMotion(band: model.talkBand, failed: model.deleteFailed))
+             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { Probe.say("foot", String(Int($0.rounded()))) }
+@@ -199,6 +197,13 @@ struct JournalScreen: View {
+ 
+   static let deleteFailure = String(localized: "Couldn’t delete the page. Try again.")
+ 
++  // The band's cap at accessibility sizes. What passes it still shows under iOS 26's bar; the bar before it covers that, the
++  // band's one control first, so there the cap is higher by the bar.
++  static var bandLimit: CGFloat {
++    if #available(iOS 26.0, *) { return BoundedBand.limit }
++    return BoundedBand.limit + 84
++  }
++
+   // A tap on the canvas outside the earlier pages (J.11): it lets go of words selected, or else writes on today while today
+   // is on the screen, so a stray tap never throws a reader of earlier pages to the end.
+   func writeOnTheCanvas() {
+diff --git a/apps/ios/App/Sources/Journal/Talk/TalkViews.swift b/apps/ios/App/Sources/Journal/Talk/TalkViews.swift
+index 557b324a3..ee2f9bda9 100644
+--- a/apps/ios/App/Sources/Journal/Talk/TalkViews.swift
++++ b/apps/ios/App/Sources/Journal/Talk/TalkViews.swift
+@@ -24,7 +24,7 @@ struct TalkKey: View {
+       if tapOnly {
+         Button { model.pressTalk() } label: { Label("Talk", systemImage: "mic") }
+       } else {
+-        Label("Talk", systemImage: "mic").foregroundStyle(RoomColors.barKey(enabled: model.talkPressable))
++        Label("Talk", systemImage: "mic")
+           .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { placed($0) }
+           .frame(minWidth: place.side, minHeight: place.side, alignment: place.glyph).contentShape(Rectangle())
+           .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
+diff --git a/apps/ios/App/Sources/Theme/Palettes.swift b/apps/ios/App/Sources/Theme/Palettes.swift
+index f48ceb9c8..5de98d96d 100644
+--- a/apps/ios/App/Sources/Theme/Palettes.swift
++++ b/apps/ios/App/Sources/Theme/Palettes.swift
+@@ -132,9 +132,6 @@ struct RoomColors {
+   static let destructive = Color.red
+   // How much of a filled control shows while it cannot be tapped.
+   static let disabled = 0.4
+-  // A key that a room draws itself in a bar: the bar dims only its own keys while they cannot be tapped, and the system's
+-  // tertiary label stands nearest to them.
+-  static func barKey(enabled: Bool) -> HierarchicalShapeStyle { enabled ? .primary : .tertiary }
+   // What the system must find drawn and no eye should see: the source of a zoom laid under the button it starts from.
+   static let unseen = Color.primary.opacity(0.01)
+ }
+diff --git a/apps/ios/App/Sources/Theme/RoomControls.swift b/apps/ios/App/Sources/Theme/RoomControls.swift
+index 41a514f8a..1e8e2e93e 100644
+--- a/apps/ios/App/Sources/Theme/RoomControls.swift
++++ b/apps/ios/App/Sources/Theme/RoomControls.swift
+@@ -124,9 +124,7 @@ struct ReachBand<Band: View>: ViewModifier {
+   let edge: BandEdge
+   let holdsField: Bool
+   let band: Band
+-  @Environment(\.dynamicTypeSize) private var typeSize
+   @State private var beneath = false
+-  @State private var height = CGFloat.infinity
+ 
+   // iOS 26's bar reports no focus for a text field in it: a tap leaves the field's `FocusState` false. iOS 27's reports it.
+   static var barReportsFocus: Bool {
+@@ -137,23 +135,14 @@ struct ReachBand<Band: View>: ViewModifier {
+   func body(content: Content) -> some View {
+     let _ = Probe.body("reachBand")
+     barred(content.modifier(ProbeInset()).onScrollGeometryChange(for: Bool.self) { $0.contentSize.height > $0.visibleRect.maxY - $0.contentInsets.bottom + 1 } action: { beneath = $1 })
+-      .background {
+-        if typeSize.isAccessibilitySize {
+-          Color.clear.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+-        }
+-      }
+       .modifier(ProbeLifted())
+   }
+ 
+-  // At accessibility sizes a band takes two thirds at most of the height above the keyboard. That height is read outside the
+-  // band, which would otherwise measure its own answer.
+-  private var bandLimit: CGFloat { height * 2 / 3 }
+-
+   @ViewBuilder func barred(_ content: some View) -> some View {
+     if #available(iOS 26.0, *), !holdsField || Self.barReportsFocus {
+       content.scrollEdgeEffectStyle(scrollEdge, for: .bottom)
+         .safeAreaBar(edge: .bottom) {
+-          band.environment(\.bandLimit, bandLimit).background {
++          band.background {
+             switch edge {
+             case .system, .soft: EmptyView()
+             case .page(let color): ground(color)
+@@ -164,7 +153,7 @@ struct ReachBand<Band: View>: ViewModifier {
+     }
+     else {
+       content.safeAreaInset(edge: .bottom) {
+-        band.environment(\.bandLimit, bandLimit).background {
++        band.background {
+           switch edge {
+           case .system, .soft, .hard: material
+           case .page(let color): ground(color)
+@@ -204,27 +193,15 @@ struct SoftEdge: ViewModifier {
+ 
+   @ViewBuilder func body(content: Content) -> some View {
+     if active {
+-      content.contentMargins(edge == .top ? .top : .bottom, RoomSpace.inset, for: .scrollContent)
+-        .modifier(FadedEdge(edge: edge, height: RoomSpace.inset))
+-    } else { content }
+-  }
+-}
+-
+-// The fade itself, which takes no room: over content that ends at the edge it is not shown.
+-struct FadedEdge: ViewModifier {
+-  let edge: VerticalEdge
+-  let height: CGFloat
+-  var shown = true
+-
+-  func body(content: Content) -> some View {
+-    content.mask {
+-      VStack(spacing: 0) {
+-        if edge == .bottom { Rectangle() }
+-        LinearGradient(colors: [shown ? .clear : .black, .black], startPoint: edge == .top ? .top : .bottom, endPoint: edge == .top ? .bottom : .top)
+-          .frame(height: height)
+-        if edge == .top { Rectangle() }
++      content.contentMargins(edge == .top ? .top : .bottom, RoomSpace.inset, for: .scrollContent).mask {
++        VStack(spacing: 0) {
++          if edge == .bottom { Rectangle() }
++          LinearGradient(colors: [.clear, .black], startPoint: edge == .top ? .top : .bottom, endPoint: edge == .top ? .bottom : .top)
++            .frame(height: RoomSpace.inset)
++          if edge == .top { Rectangle() }
++        }
+       }
+-    }
++    } else { content }
+   }
+ }
+ 
+diff --git a/apps/ios/App/Sources/Theme/RoomTransient.swift b/apps/ios/App/Sources/Theme/RoomTransient.swift
+index c574e0e20..55a11108e 100644
+--- a/apps/ios/App/Sources/Theme/RoomTransient.swift
++++ b/apps/ios/App/Sources/Theme/RoomTransient.swift
+@@ -2,12 +2,9 @@ import SwiftUI
+ 
+ // The one band (Figma Gym · iOS 00.3): a message with at most one control, an accent action or the
+ // dismiss xmark. Where its host keys `roomMotion` on what it says, it rises on the system spring and leaves the way it
+-// came, a 200 ms fade with Reduce Motion; a band with a way to be dismissed also goes by a swipe down. It floats over the
+-// list it answers, so it stands on glass, never on a row's card.
+-//
+-// At the usual sizes it keeps its height whatever room it is given. At accessibility sizes it stands whole where it fits
+-// (`bandLimit`). Where it does not, its sentence scrolls over the control, which stays in sight: a drag then reads the
+-// sentence, and the control alone sends the band away.
++// came, a 200 ms fade with Reduce Motion; a band with a way to be dismissed also goes by a swipe down, unless its text
++// scrolls within a bounded band, where a drag reads the text and its control sends it away. It floats over the list it
++// answers, so it stands on glass, never on a row's card.
+ struct RoomTransient: View {
+   let message: String
+   let room: RoomColors
+@@ -21,63 +18,24 @@ struct RoomTransient: View {
+   var actionWeight: Font.Weight?
+   @Environment(\.dynamicTypeSize) private var typeSize
+   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+-  @Environment(\.bandLimit) private var limit
+-  @State private var reading = Reading()
+-  // The fade at the foot of a sentence that scrolls reaches into the last line in sight wherever the cut falls, so that line
+-  // never reads as the sentence's end.
+-  @ScaledMetric(relativeTo: .footnote) private var halfLine: CGFloat = 10
++  @Environment(\.bandScrolls) private var scrolls
+   @GestureState(resetTransaction: Transaction(animation: .spring)) private var pull: CGFloat = 0
+ 
+-  // How much of a sentence that may scroll is in sight. It decides the fade and the swipe, and never a height: the band would
+-  // answer to its own answer.
+-  struct Reading: Equatable {
+-    var scrolls = false
+-    var follows = false
+-
+-    init() {}
+-
+-    init(_ place: ScrollGeometry) {
+-      scrolls = place.contentSize.height > place.containerSize.height + 1
+-      follows = place.contentSize.height > place.visibleRect.maxY + 1
+-    }
+-  }
+-
+   var body: some View {
+     let _ = Probe.body("band")
+-    let motion = RoomMotion.animation(reduceMotion: reduceMotion)
+-    let reads = typeSize.isAccessibilitySize && reading.scrolls
+-    Group {
+-      if typeSize.isAccessibilitySize { CappedHeight(limit: limit) { card(motion) } }
+-      else { card(motion).fixedSize(horizontal: false, vertical: !Probe.slack) }
+-    }.offset(y: pull)
+-      .gesture(swipe(motion), isEnabled: dismiss != nil && !reads)
+-      .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+-  }
+-
+-  private func card(_ motion: Animation) -> some View {
+     let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: RoomSpace.small))
+       : AnyLayout(HStackLayout(spacing: RoomSpace.related))
+-    return layout {
+-      if typeSize.isAccessibilitySize {
+-        if Probe.two {
+-          ViewThatFits(in: .vertical) {
+-            sentence
+-            ScrollView { sentence }.contentMargins(.bottom, halfLine, for: .scrollContent).modifier(FadedEdge(edge: .bottom, height: halfLine))
+-          }.accessibilityElement().accessibilityLabel(message).accessibilityAddTraits(.isStaticText)
+-        } else { CappedHeight {
+-          ScrollView { sentence }.scrollBounceBehavior(.basedOnSize)
+-            .onScrollGeometryChange(for: Reading.self) { Reading($0) } action: { reading = $1 }
+-            .modifier(FadedEdge(edge: .bottom, height: halfLine, shown: reading.follows))
+-        }.accessibilityElement().accessibilityLabel(message).accessibilityAddTraits(.isStaticText) }
+-      } else { sentence }
++    let motion = RoomMotion.animation(reduceMotion: reduceMotion)
++    layout {
++      Text(message).foregroundStyle(room.ink).fixedSize(horizontal: false, vertical: true)
++        .frame(maxWidth: .infinity, alignment: .leading)
+       if let action {
+         Button { withAnimation(motion, action) } label: {
+           Group {
+             if let actionSymbol {
+               Image(systemName: actionSymbol).foregroundStyle(room.inkDim).accessibilityLabel(actionTitle ?? String(localized: "Dismiss"))
+             } else { Text(actionTitle ?? String(localized: "Dismiss")).fontWeight(actionWeight).foregroundStyle(room.accent) }
+-          }.fixedSize(horizontal: false, vertical: true)
+-            .frame(minWidth: RoomSpace.minimumTarget, minHeight: RoomSpace.minimumTarget)
++          }.frame(minWidth: RoomSpace.minimumTarget, minHeight: RoomSpace.minimumTarget)
+             .contentShape(Rectangle())
+         }.buttonStyle(.plain)
+           .accessibilityIdentifier(actionIdentifier ?? "transient-action")
+@@ -89,11 +47,9 @@ struct RoomTransient: View {
+       .contentShape(.card)
+       .accessibilityElement(children: .contain)
+       .padding(.horizontal, RoomSpace.inset).padding(.vertical, RoomSpace.small)
+-  }
+-
+-  private var sentence: some View {
+-    Text(message).foregroundStyle(room.ink).fixedSize(horizontal: false, vertical: true)
+-      .frame(maxWidth: .infinity, alignment: .leading)
++      .offset(y: pull)
++      .gesture(swipe(motion), isEnabled: dismiss != nil && !scrolls)
++      .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+   }
+ 
+   // A pull down past half a minimum target, or a flick that would carry it past a whole one, sends the band away.
+@@ -107,21 +63,36 @@ struct RoomTransient: View {
+   }
+ }
+ 
++// At accessibility sizes a band scrolls within a bounded height, so the controls beneath stay in reach; while its text
++// overflows, the band tells it so that a vertical drag scrolls rather than dismisses.
++struct BoundedBand: ViewModifier {
++  static let limit: CGFloat = 180
++
++  var limit = Self.limit
++  @Environment(\.dynamicTypeSize) private var typeSize
++  @State private var scrolls = false
++
++  func body(content: Content) -> some View {
++    if typeSize.isAccessibilitySize {
++      CappedHeight(limit: limit) {
++        ScrollView { content.environment(\.bandScrolls, scrolls) }.scrollBounceBehavior(.basedOnSize)
++          .onScrollGeometryChange(for: Bool.self) { $0.contentSize.height > $0.containerSize.height } action: { scrolls = $1 }
++      }
++    } else { content }
++  }
++}
++
+ extension EnvironmentValues {
+-  // The most a band at the foot of a screen takes at accessibility sizes (`ReachBand`).
+-  @Entry var bandLimit = CGFloat.infinity
++  @Entry var bandScrolls = false
+ }
+ 
+-// As tall as its content, up to a limit and to the height it is offered: a scroll view in it is no taller than its words.
+ struct CappedHeight: Layout {
+-  var limit = CGFloat.infinity
++  let limit: CGFloat
+ 
+   func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+     guard let content = subviews.first else { return .zero }
+-    let whole = content.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+-    let offered = content.sizeThatFits(ProposedViewSize(width: proposal.width, height: min(proposal.height ?? .infinity, limit)))
+-    Probe.offer(proposal.height, whole.height, offered.height)
+-    return CGSize(width: offered.width, height: min(whole.height, offered.height))
++    let ideal = content.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
++    return CGSize(width: proposal.width ?? ideal.width, height: min(ideal.height, limit))
+   }
+ 
+   func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+diff --git a/apps/ios/App/Tests/Gym/Workout/ProbeRackTests.swift b/apps/ios/App/Tests/Gym/Workout/ProbeRackTests.swift
+deleted file mode 100644
+index 3a5e87152..000000000
+--- a/apps/ios/App/Tests/Gym/Workout/ProbeRackTests.swift
++++ /dev/null
+@@ -1,43 +0,0 @@
+-import SwiftUI
+-import UIKit
+-import XCTest
+-@testable import Windmill
+-
+-// For the probe alone, never committed: where the workout's band and rack stand on an SE, and every height the band is offered there.
+-extension WorkoutRenderingTests {
+-  func testProbeTheRackOnAnSE() async throws {
+-    let sentences = [("short", GymModel.unreadable), ("long", "The plan changed on another phone. Check the current set before you go on.")]
+-    defer { Probe.flat = false; Probe.fed = false }
+-    for (size, type) in [("AX1", DynamicTypeSize.accessibility1), ("AX3", .accessibility3), ("AX5", .accessibility5)] {
+-      for (way, flat, fed) in [("change", false, false), ("fed", false, true), ("flat", true, false), ("flat fed", true, true)] {
+-        for (name, sentence) in sentences {
+-          for arrives in [true, false] {
+-            Probe.flat = flat; Probe.fed = fed; Probe.frames = [:]; Probe.offers = []
+-            let (_, gym) = try fixture()
+-            if !arrives { gym.workout.message = sentence }
+-            let window = try host(WorkoutScreen(gym: gym).environment(\.dynamicTypeSize, type), appearance: .light, onSE: true)
+-            defer { window.isHidden = true; window.rootViewController = nil }
+-            let top = try XCTUnwrap(window.rootViewController?.children.first).view.frame.minY
+-            var loads: [Int] = []
+-            func look() async throws {
+-              let stand = try await settledRack(in: window)
+-              loads.append(Int((stand.load.minY - top).rounded()))
+-            }
+-            func place(_ part: String) -> String {
+-              guard let frame = Probe.frames[part] else { return "\(part) -" }
+-              return "\(part) \(Int((frame.minY - top).rounded()))-\(Int((frame.maxY - top).rounded()))"
+-            }
+-
+-            if arrives { try await look() }
+-            gym.workout.message = sentence
+-            try await look()
+-            let offers = Probe.offers, stand = ["band", "column", "page"].map(place).joined(separator: ", ")
+-            gym.workout.message = nil
+-            try await look()
+-            print("RACK \(size) \(way) \(name) \(arrives ? "arrives" : "stands"): load \(loads), \(stand) | \(offers.count) offers \(offers.prefix(14).joined(separator: " ")) ... \(offers.suffix(4).joined(separator: " "))")
+-          }
+-        }
+-      }
+-    }
+-  }
+-}
+diff --git a/apps/ios/App/Tests/Gym/Workout/WorkoutRenderingTests.swift b/apps/ios/App/Tests/Gym/Workout/WorkoutRenderingTests.swift
+index f19855c03..5b2b71ae8 100644
+--- a/apps/ios/App/Tests/Gym/Workout/WorkoutRenderingTests.swift
++++ b/apps/ios/App/Tests/Gym/Workout/WorkoutRenderingTests.swift
+@@ -409,75 +409,6 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in
+     XCTAssertEqual(cards.map(\.fit), Array(repeating: CardFit(height: .room, endsOnTheLastRow: true), count: 3))
+   }
+ 
+-  // The rack stands whole at the screen's foot, and keeps its place while a band comes, says more and goes, or stands there
+-  // from the first layout on. At accessibility sizes the band takes the room between the bar and the rack, and no more.
+-  func testTheRackStandsWholeAndStillWhateverItsBandSays() async throws {
+-    let messages = [[nil, GymModel.unreadable, WorkoutState.orderUnread, nil], ["The plan changed on another phone. Check the current set before you go on.", nil]]
+-    for (phone, onSE) in [("the suite's phone", false), ("an SE", true)] {
+-      for type in [DynamicTypeSize.large, .accessibility1, .accessibility3, .accessibility5] {
+-        var rest: CGRect?
+-        for said in messages {
+-          let (_, gym) = try fixture()
+-          gym.workout.message = said[0]
+-          let window = try host(WorkoutScreen(gym: gym).environment(\.dynamicTypeSize, type), appearance: .light, onSE: onSE)
+-          defer { window.isHidden = true; window.rootViewController = nil }
+-
+-          for message in said {
+-            let place = "\(phone), \(type), \(message ?? "no band")"
+-            gym.workout.message = message
+-            let stand = try await settledRack(in: window)
+-            if rest == nil {
+-              rest = stand.load
+-              let foot = try onSE ? XCTUnwrap(window.rootViewController?.children.first).view.frame.maxY : window.bounds.height - window.safeAreaInsets.bottom
+-              let log = try XCTUnwrap(try recognizedWords(in: window, attachment: place).last { $0.text == "Log set" }, place)
+-              let words = (1 - log.box.midY) * window.bounds.height
+-              XCTAssertEqual(words, foot - RoomSpace.inset - 32, accuracy: 5, "\(place): Log set, 64 points high, stands whole over the screen's foot")
+-            }
+-            XCTAssertEqual(stand.load, rest, place)
+-
+-            guard type.isAccessibilitySize, message != nil else { continue }
+-            let sentence = try XCTUnwrap(stand.sentence, place)
+-            let size = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(type))
+-            let line = UIFont.preferredFont(forTextStyle: .footnote, compatibleWith: size).lineHeight
+-            XCTAssertGreaterThanOrEqual(sentence.minY, stand.barFoot, "\(place): the band stands under the bar")
+-            XCTAssertGreaterThanOrEqual(sentence.height, line.rounded(.down), "\(place): a line of it is in sight")
+-          }
+-        }
+-      }
+-    }
+-  }
+-
+-  // Where the rack's load, the sentence of a band that may scroll, and the bar's foot stand in the window.
+-  struct RackStand: Equatable {
+-    let load: CGRect
+-    let sentence: CGRect?
+-    let barFoot: CGFloat
+-  }
+-
+-  func rackStand(in window: UIWindow) throws -> RackStand {
+-    let pager = try XCTUnwrap(controllers(try XCTUnwrap(window.rootViewController)).lazy.compactMap { $0 as? UIPageViewController }.first)
+-    let load = try XCTUnwrap(views(window, UITextField.self).first)
+-    let bar = try XCTUnwrap(views(window, UINavigationBar.self).first)
+-    let sentence = views(window, UIScrollView.self).first { !$0.isDescendant(of: pager.view) }
+-    return RackStand(load: load.convert(load.bounds, to: window), sentence: sentence.map { $0.convert($0.bounds, to: window) },
+-                     barFoot: bar.convert(bar.bounds, to: window).maxY)
+-  }
+-
+-  // The rack once it has stopped moving: unchanged over two looks a tenth of a second apart, or as it is after four seconds.
+-  func settledRack(in window: UIWindow) async throws -> RackStand {
+-    try await Task.sleep(for: .milliseconds(300))
+-    window.layoutIfNeeded()
+-    var stand = try rackStand(in: window)
+-    for _ in 0..<40 {
+-      try await Task.sleep(for: .milliseconds(100))
+-      window.layoutIfNeeded()
+-      let next = try rackStand(in: window), still = next == stand
+-      stand = next
+-      if still { break }
+-    }
+-    return stand
+-  }
+-
+   // Coach opens over a load being typed, whatever its text reads as: the field has let go of it by the time Coach stands, and going
+   // back finds the load on the rack and in the field.
+   func testCoachOpensOverALoadBeingTypedAndTheRackKeepsIt() async throws {
+diff --git a/apps/ios/App/Tests/Theme/RoomTransientTests.swift b/apps/ios/App/Tests/Theme/RoomTransientTests.swift
+index 2cad22a5a..c36b5abee 100644
+--- a/apps/ios/App/Tests/Theme/RoomTransientTests.swift
++++ b/apps/ios/App/Tests/Theme/RoomTransientTests.swift
+@@ -4,83 +4,15 @@ import Testing
+ @testable import Windmill
+ 
+ @Suite @MainActor struct RoomTransientTests {
+-  func band(_ message: String) -> RoomTransient {
+-    RoomTransient(message: message, room: .gym, actionTitle: "Dismiss", actionSymbol: "xmark", action: {}, dismiss: {})
++  func bandHeight(_ content: some View, typeSize: DynamicTypeSize = .accessibility3) -> CGFloat {
++    let host = UIHostingController(rootView: content.modifier(BoundedBand()).environment(\.dynamicTypeSize, typeSize))
++    return host.sizeThatFits(in: CGSize(width: 393, height: 800)).height
+   }
+ 
+-  func bandHeight(_ message: String, limit: CGFloat, typeSize: DynamicTypeSize, offered: CGFloat = 2000) -> CGFloat {
+-    let host = UIHostingController(rootView: band(message).environment(\.bandLimit, limit).environment(\.dynamicTypeSize, typeSize))
+-    return host.sizeThatFits(in: CGSize(width: 375, height: offered)).height
+-  }
+-
+-  // The screen as it stands after a moment on a phone 375 points wide.
+-  func stood<Answer>(_ screen: some View, height: CGFloat, answer: (UIView) throws -> Answer) async throws -> Answer {
+-    let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+-    let window = UIWindow(windowScene: scene)
+-    window.frame = CGRect(x: 0, y: 0, width: 375, height: height)
+-    window.rootViewController = UIHostingController(rootView: screen.ignoresSafeArea())
+-    defer { window.isHidden = true; window.rootViewController = nil }
+-    window.isHidden = false
+-    try await Task.sleep(for: .milliseconds(500))
+-    return try answer(window)
+-  }
+-
+-  func scrollView(in view: UIView) -> UIScrollView? {
+-    view as? UIScrollView ?? view.subviews.lazy.compactMap { scrollView(in: $0) }.first
+-  }
+-
+-  // What the band takes at the foot of a page 600 points high.
+-  func footHeight(_ message: String, typeSize: DynamicTypeSize) async throws -> CGFloat {
+-    var height: CGFloat = 0
+-    let page = Color.clear.reachBand {
+-      band(message).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+-    }.environment(\.dynamicTypeSize, typeSize)
+-    return try await stood(page, height: 600) { _ in height }
+-  }
+-
+-  // How much of the sentence is in sight in a band held to `limit`.
+-  func reading(_ message: String, limit: CGFloat) async throws -> RoomTransient.Reading {
+-    let screen = band(message).environment(\.bandLimit, limit).environment(\.dynamicTypeSize, .accessibility5)
+-    return try await stood(screen, height: 1200) { window in
+-      let sentence = try #require(scrollView(in: window))
+-      return RoomTransient.Reading(ScrollGeometry(contentOffset: sentence.contentOffset, contentSize: sentence.contentSize,
+-                                                  contentInsets: EdgeInsets(), containerSize: sentence.bounds.size))
+-    }
+-  }
+-
+-  @Test func atAccessibilitySizesABandStandsWholeUpToItsLimitAndTakesNoMoreThanTheLimit() {
+-    let message = "The plan changed on another phone. Read it again before you save."
+-    let whole = bandHeight(message, limit: .infinity, typeSize: .accessibility5)
+-    let heights = [whole + 100, whole, whole - 1, 200].map { bandHeight(message, limit: $0, typeSize: .accessibility5) }
+-    #expect(heights == [whole, whole, whole - 1, 200])
+-
+-    let usual = bandHeight(message, limit: .infinity, typeSize: .xxxLarge)
+-    #expect(bandHeight(message, limit: 20, typeSize: .xxxLarge) == usual)
+-  }
+-
+-  @Test func atTheUsualSizesABandKeepsItsHeightInAnyRoom() {
+-    let message = "The plan changed on another phone. Read it again before you save."
+-    let whole = bandHeight(message, limit: .infinity, typeSize: .xxxLarge)
+-    let heights = [100, 60, 20].map { bandHeight(message, limit: .infinity, typeSize: .xxxLarge, offered: $0) }
+-    #expect(heights == [whole, whole, whole])
+-  }
+-
+-  @Test func aSentenceThatFitsToThePointNeitherScrollsNorFades() async throws {
+-    let message = "The plan changed on another phone. Read it again before you save."
+-    let whole = bandHeight(message, limit: .infinity, typeSize: .accessibility5)
+-    var cut = RoomTransient.Reading()
+-    cut.scrolls = true
+-    cut.follows = true
+-
+-    #expect(try await reading(message, limit: whole) == RoomTransient.Reading())
+-    #expect(try await reading(message, limit: whole - 10) == cut)
+-  }
+-
+-  @Test func atAccessibilitySizesABandTakesTwoThirdsOfThePagesHeightAtMost() async throws {
+-    let long = Array(repeating: "The plan changed on another phone.", count: 8).joined(separator: " ")
+-    let short = "Saved."
+-    #expect(try await footHeight(long, typeSize: .accessibility5) == 400)
+-    #expect(try await footHeight(short, typeSize: .accessibility5) == bandHeight(short, limit: .infinity, typeSize: .accessibility5))
+-    #expect(try await footHeight(long, typeSize: .xxxLarge) == bandHeight(long, limit: .infinity, typeSize: .xxxLarge))
++  @Test func aBoundedBandTakesItsContentsHeightUpToItsLimitAndNothingWhenEmpty() {
++    #expect(bandHeight(VStack {}) == 0)
++    #expect(bandHeight(Color.clear.frame(height: 60)) == 60)
++    #expect(bandHeight(Color.clear.frame(height: 400)) == 180)
++    #expect(bandHeight(Color.clear.frame(height: 400), typeSize: .large) == 400)
+   }
+ }
+diff --git a/apps/ios/App/UITests/ProbeBandTests.swift b/apps/ios/App/UITests/ProbeBandTests.swift
+index a98f3de25..a15f410d6 100644
+--- a/apps/ios/App/UITests/ProbeBandTests.swift
++++ b/apps/ios/App/UITests/ProbeBandTests.swift
+@@ -29,7 +29,7 @@ import XCTest
+   func walked(_ sizes: [(String, String)], _ boards: [String]) {
+     for (language, size) in sizes {
+       for board in boards {
+-        for shape in ["new"] {
++        for shape in ["today"] {
+           let app = opened("journal-talk-" + board, text: size, language)
+           XCTAssertTrue(app.buttons["talk"].waitForExistence(timeout: 30) && app.buttons["talk"].waitForHittable(timeout: 10))
+           app.buttons["talk"].tap()
+@@ -53,7 +53,7 @@ import XCTest
+   // Whether the page stands to the pixel where it stood from one launch to the next, in one shape and the other.
+   func testOnePixel() {
+     for turn in 1...8 {
+-      for shape in ["new"] {
++      for shape in ["today"] {
+         let app = opened("journal-talk-another-request", text: "AccessibilityL", "en")
+         XCTAssertTrue(app.buttons["talk"].waitForHittable(timeout: 30))
+         let before = app.textViews["journal-editor"].frame.minY
+@@ -88,7 +88,7 @@ import XCTest
+ 
+   // Talk beside Write, at rest and while a take ends.
+   func testTalk() {
+-    for shape in ["new"] {
++    for shape in ["today"] {
+       for look in ["light", "dark"] {
+         XCUIDevice.shared.appearance = look == "dark" ? .dark : .light
+         let app = opened("journal-talk-finishing", text: "L", "en", ["-onboarding-appearance", look])
+@@ -117,7 +117,7 @@ import XCTest
+       rest(bare, 4)
+       print("KEYS \(Int(bare.frame.width))x\(Int(bare.frame.height)) \(language) \(size) no band: keyboard from \(Int(bare.keyboards.firstMatch.frame.minY)), page ends \(Int(bare.textViews["journal-editor"].frame.maxY))")
+       keep(bare, "keys-\(Int(bare.frame.width))-\(language)-\(size)-none")
+-      for shape in ["new"] {
++      for shape in ["today"] {
+         let app = opened("journal-talk-words", text: size, language, ["-probe-deletion"])
+         XCTAssertTrue(app.buttons["write-today"].waitForHittable(timeout: 30))
+         app.buttons["write-today"].tap()
+@@ -133,7 +133,7 @@ import XCTest
+   // Gym's two: over the workout's rack, and at the foot of the sheet of its movements.
+   func testGym() {
+     for size in ["L", "AccessibilityM", "AccessibilityXL", "AccessibilityXXXL"] {
+-      for shape in ["new"] {
++      for shape in ["today"] {
+         let app = opened("workout-planned", text: size, "en", ["-onboarding-appearance", "light", "-probe-gym-message"])
+         guard app.buttons["transient-dismiss"].waitForExistence(timeout: 60) else { print("GYM \(size) \(shape): no band"); continue }
+         rest(app, 1.5)
+@@ -154,7 +154,7 @@ import XCTest
+     warm()
+     let lines: [(String, [String])] = [("none", []), ("unread", ["-probe-gym-message"]), ("order", ["-probe-gym-message", "-probe-gym-order"])]
+     for size in ["L", "XXXL", "AccessibilityM", "AccessibilityXL", "AccessibilityXXXL"] {
+-      for shape in ["new"] {
++      for shape in ["today"] {
+         for (name, said) in lines {
+           let app = opened("workout-planned", text: size, "en", ["-onboarding-appearance", "light"] + said)
+           let log = app.buttons["workout-log"], card = app.descendants(matching: .any)["workout-refusal"]
+@@ -176,7 +176,7 @@ import XCTest
+     warm()
+     for size in ["L", "XXXL", "AccessibilityM", "AccessibilityXXXL"] {
+       for (name, said) in [("none", []), ("order", ["-probe-gym-message", "-probe-gym-order"])] as [(String, [String])] {
+-        for way in ["new"] {
++        for way in ["today"] {
+           let app = opened("workout-planned", text: size, "en", ["-onboarding-appearance", "light"] + said)
+           let load = app.textFields["workout-load"], keyboard = app.keyboards.firstMatch
+           guard load.waitForExistence(timeout: 60) else { print("LOAD \(size) \(way) \(name): no rack"); continue }
+@@ -204,7 +204,7 @@ import XCTest
+ 
+   // Coach's question of two lines, at rest and over the keyboard: where the field stands without, with and after a band.
+   func testCoach() {
+-    for shape in ["new"] {
++    for shape in ["today"] {
+       let app = gym("shell-last-room", shape, ["-coach-fixture"])
+       fromJournal(app)
+       guard tapped(app.tabBars.buttons["Coach"], app, "coach") else { continue }
+@@ -227,7 +227,7 @@ import XCTest
+ 
+   // A connected tool's proposal, in its sheet.
+   func testProposal() {
+-    for shape in ["new"] {
++    for shape in ["today"] {
+       let app = gym("shell-last-room", shape, ["-coach-fixture", "-coach-board", "routines", "-routines-proposal-fixture", "-routines-tool-proposal"])
+       fromJournal(app)
+       guard tapped(app.tabBars.buttons["Routines"], app, "proposal-routines"), app.buttons["routine-proposal"].waitForExistence(timeout: 30),
+@@ -363,15 +363,15 @@ import XCTest
+     if tapped(app.buttons["recovery-primary"], app, "fix") { says("fix", shape, app) }
+   }
+ 
+-  func testPlacesLog() { for shape in ["new"] { log(shape) } }
+-  func testPlacesRoutines() { for shape in ["new"] { routines(shape) } }
+-  func testPlacesCoach() { for shape in ["new"] { coach(shape) } }
+-  func testPlacesReceiptAndRecovery() { for shape in ["new"] { receipt(shape); recovery(shape) } }
++  func testPlacesLog() { for shape in ["today"] { log(shape) } }
++  func testPlacesRoutines() { for shape in ["today"] { routines(shape) } }
++  func testPlacesCoach() { for shape in ["today"] { coach(shape) } }
++  func testPlacesReceiptAndRecovery() { for shape in ["today"] { receipt(shape); recovery(shape) } }
+ 
+   // Roadmap's band with its way to the step: a step an edit brought back, said on another step's page.
+   func testPlacesRoadmap() {
+     for language in ["de", "ru"] {
+-      for shape in ["new"] {
++      for shape in ["today"] {
+         let app = opened("roadmap-sync-came-back", text: "AccessibilityXXXL", language, ["-onboarding-appearance", "light", "-band-stands", "600"])
+         guard app.roadmapBand.waitForExistence(timeout: 60) else { print("PLACE roadmap \(language) \(shape): no band"); continue }
+         keep(app, "place-board-\(language)-\(shape)")
+diff --git a/docs/design/consistency.md b/docs/design/consistency.md
+index ea6bf84e7..c3ca55ddb 100644
+--- a/docs/design/consistency.md
++++ b/docs/design/consistency.md
+@@ -1709,18 +1709,16 @@ words centred beneath in balanced lines.
+   Label's icon alone whatever its style, so the iPhone sets `stop.fill` and the time side by side in the Button.
+   Bring the NOTE to the build.
+ - **Talk · the band at accessibility sizes.** 03.28P–03.31P are titled Largest text and set sizes no Dynamic Type size
+-  has, with 14 pt above and below the band's words where `RoomTransient` keeps 4 pt at every size. 03.30P's band stands
+-  1 pt from the bar, by a cap that is gone ([Talk — iOS Journal](ios/journal-talk.md), Largest text). Redraw the four
++  has, with 14 pt above and below the band's words where `RoomTransient` keeps 4 pt at every size. Redraw the four
+   boards at a named size from a capture.
+ - **iOS band · the dismiss mark.** The band component draws the xmark 7 pt wide on a 1.8 pt stroke; `RoomTransient`
+   draws the symbol at the band's type size in regular weight. Redraw from a capture, or set the symbol's size in the
+   component.
+ - **iOS · one apostrophe.** The boards set the typographic apostrophe; the string catalogue holds it in 98 strings and
+   the typewriter one in 26. Rule one form in the [communication guide](communication.md) and bring the catalogue to it.
+-- **iOS band · a young journal's page can stay behind it.** On iOS 27, at accessibility sizes, a journal of two short
+-  earlier pages can keep its last line behind Talk's band until the page is scrolled: the lazy stack of earlier pages
+-  reckons its height anew as the band comes, and the canvas no longer follows. Journals of twelve pages and of a year
+-  held their place. Mend it at the stack's height.
++- **iOS band · past its cap at the largest text.** A three-line band over its control passes `BoundedBand`'s 180 pt at
++  AX3 and stands 1 pt from the bar (03.30P); tracked on the dogfood node `ios-bounded-band-overflows-at-largest-text`
++  with the owner's question.
+ - **Echoes · the voice-note label is the page's.** An echoed passage reads *from your voice note* by its page's
+   `source` (`journal.echoes.spoken` on the web, `JournalEchoMatch.provenance` on iOS), and a page that holds spoken
+   words stays `spoken` under typing and when a signed-out page is joined into it (Journal Talk §5.3), so typed
+diff --git a/docs/design/ios/journal-talk.md b/docs/design/ios/journal-talk.md
+index d6bf57eeb..d33d70345 100644
+--- a/docs/design/ios/journal-talk.md
++++ b/docs/design/ios/journal-talk.md
+@@ -154,15 +154,8 @@ A press begins when the finger touches Talk (R-21).
+ - **Largest text** (03T.42–03T.44). The bar's items keep their size, so at accessibility sizes the
+   Talk line stands in the band's place above the bar, at the text's size, and the bar keeps Stop. The
+   band stacks its sentence over its control, and the bar's buttons keep their size with the Large
+-  Content Viewer. The band's control always stands whole over the bar, and the page's last line over
+-  the band. A band stands whole up to two thirds of the height above the bar and the keyboard; past
+-  that its sentence scrolls over the control and fades over its last half line while more follows. A
+-  band that scrolls has no swipe down: a drag reads the sentence, and the control sends the band away.
+-  In every room the control stays in sight this way, and what stands beside the band keeps its height
+-  (`RoomTransient`). The workout is the one exception, while a load is typed: the keyboard leaves no room
+-  for band and rack, the rack stands in front, and the control is back as the keys go. The two thirds are
+-  the limit of a screen's foot (`ReachBand`). The workout, Gym's *Coach* and log, its proposal sheet and
+-  the failed update set none: there the band takes the height its neighbours leave.
++  Content Viewer. A band is held to a height and scrolls past it. What passes it shows under iOS 26's
++  bar and is covered by iOS 18's, so on iOS 18 the band may be taller by the bar's height.
+ 
+ ## Words
+ 
+@@ -317,4 +310,4 @@ The [motion board](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=4
+ transition its duration, easing, haptic and Reduce Motion form, in the
+ [motion language](../guidelines/motion-language.md)'s own values. Nothing waits for motion: a change
+ of state is applied at once and the animation follows it. The room menu leaves and returns on the system's curve, and
+-with Reduce Motion as a fade; at accessibility sizes it does so at once. The light on a take's words leaves in 200 ms.
++with Reduce Motion as a fade; the light on a take's words leaves in 200 ms.

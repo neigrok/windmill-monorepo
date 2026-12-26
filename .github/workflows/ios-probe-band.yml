@@ -1,0 +1,158 @@
+name: iOS probe, the band over the bar
+
+# Evidence for a change under work, on a branch that is never merged: what a band leaves its neighbours in a column, on iOS 27 and on
+# iOS 18.
+
+on:
+  push:
+    branches: [ios-probe-band]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: ios-probe-band-${{ github.sha }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  TZ: UTC
+
+jobs:
+  build:
+    name: The change and today, built and walked on iOS 27
+    runs-on: xcode-27
+    timeout-minutes: 175
+    defaults:
+      run:
+        working-directory: apps/ios/App
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+      IOS_SENTRY_DSN: https://nonproduction@example.invalid/1
+      OUT: ${{ github.workspace }}/evidence
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Select Xcode 27.3
+        run: |
+          sudo xcode-select -s /Applications/Xcode_27.3.app
+          xcodebuild -version
+          mkdir -p "$OUT"
+
+      - name: Install XcodeGen
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+        run: brew install xcodegen
+
+      - name: Restore the package checkouts
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/source-packages
+          key: ios-source-packages-${{ hashFiles('apps/ios/App/project.yml', 'apps/ios/SyncProbe/project.yml', 'apps/ios/*/Package.resolved') }}
+          restore-keys: ios-source-packages-
+
+      - name: Stamp the checkout by content
+        run: python3 Tools/stamp_checkout.py "$GITHUB_WORKSPACE"
+
+      - name: Name the App's build cache
+        id: build-key
+        run: echo "family=ios-app-build-$(xcodebuild -version | awk '/Build version/ {print $3}')-" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the App's last build
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/ios-app-build
+          key: ${{ steps.build-key.outputs.family }}none
+          restore-keys: ${{ steps.build-key.outputs.family }}
+
+      - name: Build the change with the probe over it
+        timeout-minutes: 45
+        run: |
+          mkdir -p "$RUNNER_TEMP/products"
+          git -C "$GITHUB_WORKSPACE" apply probe/new.patch
+          rm -f "$RUNNER_TEMP"/ios-app-build/Build/Products/*.xctestrun
+          python3 Tools/generate_project.py
+          xcodebuild build-for-testing -project Windmill.xcodeproj -scheme Windmill -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/ios-app-build" -clonedSourcePackagesDirPath "$RUNNER_TEMP/source-packages/App" ARCHS=arm64 \
+            > "$OUT/build-new.log" 2>&1 || { grep -E "error:" "$OUT/build-new.log" | sort -u | head -20; exit 1; }
+          tar -C "$RUNNER_TEMP/ios-app-build/Build/Products" -czf "$RUNNER_TEMP/products/new.tgz" --exclude '*.dSYM' --exclude '*.swiftmodule' .
+
+      - name: Build today's code beside it
+        timeout-minutes: 45
+        run: |
+          git -C "$GITHUB_WORKSPACE" apply probe/today.patch
+          rm -f "$RUNNER_TEMP"/ios-app-build/Build/Products/*.xctestrun
+          python3 Tools/generate_project.py
+          xcodebuild build-for-testing -project Windmill.xcodeproj -scheme Windmill -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/ios-app-build" -clonedSourcePackagesDirPath "$RUNNER_TEMP/source-packages/App" ARCHS=arm64 \
+            > "$OUT/build-today.log" 2>&1 || { grep -E "error:" "$OUT/build-today.log" | sort -u | head -20; exit 1; }
+          tar -C "$RUNNER_TEMP/ios-app-build/Build/Products" -czf "$RUNNER_TEMP/products/today.tgz" --exclude '*.dSYM' --exclude '*.swiftmodule' .
+
+      - name: Leave the build for the other systems' walks
+        uses: actions/upload-artifact@v4
+        with:
+          name: products-27
+          path: ${{ runner.temp }}/products
+          retention-days: 3
+
+      - name: Walk on iOS 27
+        timeout-minutes: 110
+        run: |
+          for build in new today; do
+            mkdir -p "$RUNNER_TEMP/builds/$build"
+            tar -C "$RUNNER_TEMP/builds/$build" -xzf "$RUNNER_TEMP/products/$build.tgz"
+          done
+          bash "$GITHUB_WORKSPACE/probe/walks.sh" "$OUT/walks" com.apple.CoreSimulator.SimRuntime.iOS-27-2 "$RUNNER_TEMP/builds" "$GITHUB_WORKSPACE/probe/walks-27-next.txt"
+
+      - name: Keep the logs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: next-27
+          path: ${{ env.OUT }}
+          retention-days: 3
+
+  band-18:
+    name: The band on iOS 18
+    needs: build
+    runs-on: macos-15
+    timeout-minutes: 175
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      OUT: ${{ github.workspace }}/evidence
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Select Xcode 26.3, which runs the iOS 18 runtime
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.3.app
+          sudo mdutil -a -i off || true
+          xcrun simctl list runtimes
+
+      - name: Take the two builds
+        uses: actions/download-artifact@v4
+        with:
+          name: products-27
+          path: ${{ runner.temp }}/products
+
+      - name: Walk
+        timeout-minutes: 160
+        run: |
+          for build in new; do
+            mkdir -p "$RUNNER_TEMP/builds/$build"
+            tar -C "$RUNNER_TEMP/builds/$build" -xzf "$RUNNER_TEMP/products/$build.tgz"
+          done
+          runtime=$(xcrun simctl list runtimes | grep '^iOS 18' | tail -1 | sed 's/.* - //')
+          bash probe/walks.sh "$OUT" "$runtime" "$RUNNER_TEMP/builds" probe/walks-18-next.txt
+
+      - name: Keep the numbers and the pictures
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: next-18
+          path: ${{ env.OUT }}
+          retention-days: 7

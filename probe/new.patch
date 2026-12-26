@@ -1,0 +1,1180 @@
+diff --git a/apps/ios/App/Sources/Gym/Coach/CoachTab.swift b/apps/ios/App/Sources/Gym/Coach/CoachTab.swift
+index 7d4398048..73e37a6ac 100644
+--- a/apps/ios/App/Sources/Gym/Coach/CoachTab.swift
++++ b/apps/ios/App/Sources/Gym/Coach/CoachTab.swift
+@@ -149,7 +149,7 @@ struct CoachTab: View {
+       GymTransient(gym: gym, message: message, dismiss: retry != nil || coach.reconnecting ? nil : { coach.error = nil; coach.coach?.error = nil },
+                    retryMessage: retry, errorIdentifier: "gym-coach-error")
+       .onChange(of: coach.error) { _, error in if let error { UIAccessibility.post(notification: .announcement, argument: error) } }
+-    }.layoutPriority(-1)
++    }.layoutPriority(Probe.priority)
+   }
+ 
+   // The notice at the conversation's end (brand foundations, Gym: a limit is said once, with the recovery that exists):
+diff --git a/apps/ios/App/Sources/Gym/Components/GymTransient.swift b/apps/ios/App/Sources/Gym/Components/GymTransient.swift
+index 2bb2413eb..bd90f7b69 100644
+--- a/apps/ios/App/Sources/Gym/Components/GymTransient.swift
++++ b/apps/ios/App/Sources/Gym/Components/GymTransient.swift
+@@ -82,6 +82,7 @@ struct GymTransient: View {
+   }
+ 
+   var body: some View {
++    let _ = Probe.body("gymBand")
+     VStack(spacing: 0) {
+       if let shown {
+         RoomTransient(message: shown.text, room: .gym, actionTitle: shown.control?.title, actionSymbol: shown.control?.symbol,
+@@ -91,6 +92,6 @@ struct GymTransient: View {
+     }.roomMotion(shown)
+       // In a column the band takes what its neighbours leave, so their keys and fields stand still. The stack says so, and not
+       // the band: its transition's `.move` keeps the band's own priority back.
+-      .layoutPriority(-1)
++      .layoutPriority(Probe.priority)
+   }
+ }
+diff --git a/apps/ios/App/Sources/Gym/GymModel.swift b/apps/ios/App/Sources/Gym/GymModel.swift
+index 7346ce0f1..770b2facc 100644
+--- a/apps/ios/App/Sources/Gym/GymModel.swift
++++ b/apps/ios/App/Sources/Gym/GymModel.swift
+@@ -136,6 +136,7 @@ final class GymModel {
+       }
+     }
+     refresh()
++    Probe.listen { [weak self] in self?.error = $0 }
+   }
+ 
+   var isAnonymous: Bool { seat.isAnonymous }
+diff --git a/apps/ios/App/Sources/Gym/Log/LogTab.swift b/apps/ios/App/Sources/Gym/Log/LogTab.swift
+index 4da69bed5..7fe09ab4f 100644
+--- a/apps/ios/App/Sources/Gym/Log/LogTab.swift
++++ b/apps/ios/App/Sources/Gym/Log/LogTab.swift
+@@ -26,6 +26,7 @@ struct LogTab: View {
+   }
+ 
+   var body: some View {
++    let _ = Probe.body("log")
+     let days = gym.logTimeline(limit: limit)
+     let older = limit < gym.finishedLogSessions.count
+     let dates = gym.dates
+diff --git a/apps/ios/App/Sources/Gym/Routines/RoutinesTab.swift b/apps/ios/App/Sources/Gym/Routines/RoutinesTab.swift
+index 44fe31918..05387fec3 100644
+--- a/apps/ios/App/Sources/Gym/Routines/RoutinesTab.swift
++++ b/apps/ios/App/Sources/Gym/Routines/RoutinesTab.swift
+@@ -20,6 +20,7 @@ struct RoutinesTab: View {
+   #endif
+ 
+   var body: some View {
++    let _ = Probe.body("routines")
+     let proposals = gym.routineProposals
+     let receipts = gym.routineRemovalReceipts
+     Group {
+diff --git a/apps/ios/App/Sources/Gym/Workout/WorkoutScreen.swift b/apps/ios/App/Sources/Gym/Workout/WorkoutScreen.swift
+index 7aa9d3674..0f64f8765 100644
+--- a/apps/ios/App/Sources/Gym/Workout/WorkoutScreen.swift
++++ b/apps/ios/App/Sources/Gym/Workout/WorkoutScreen.swift
+@@ -251,12 +251,12 @@ struct WorkoutLive: View {
+       .padding(.bottom, rackHeight)
+       // The page is as tall as it is offered. Its own height would hold the screen at the most the rack ever took: the rack
+       // would be offered that height, and take it.
+-      .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
++      .modifier(ProbeApart()).modifier(ProbePlace(name: "page"))
+       .ignoresSafeArea(.keyboard)
+       .modifier(GymPage())
+       VStack(spacing: 0) {
+-        GymTransient(gym: gym, message: workout.message, dismiss: { workout.message = nil }, noticeMessage: gym.workoutNotice,
+-                     retry: { gym.workout.retryRead() }, errorIdentifier: "workout-refusal")
++        GymTransient(gym: gym, message: Probe.gym ? (Probe.order ? WorkoutState.orderUnread : GymModel.unreadable) : workout.message, dismiss: { workout.message = nil }, noticeMessage: gym.workoutNotice,
++                     retry: { gym.workout.retryRead() }, errorIdentifier: "workout-refusal").modifier(ProbePlace(name: "band"))
+         if workout.selected != nil {
+           WorkoutRack(workout: workout, loadFocused: loadFocused, editReps: { present(.wheel) })
+             .padding(RoomSpace.inset)
+@@ -268,6 +268,7 @@ struct WorkoutLive: View {
+         }
+       }.frame(maxWidth: .infinity).background(GymPalette.canvas)
+         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rackHeight = $0 }
++        .modifier(ProbePlace(name: "column"))
+     }
+   }
+ }
+diff --git a/apps/ios/App/Sources/Gym/Workout/WorkoutSheets.swift b/apps/ios/App/Sources/Gym/Workout/WorkoutSheets.swift
+index e1c22e45a..d0c984340 100644
+--- a/apps/ios/App/Sources/Gym/Workout/WorkoutSheets.swift
++++ b/apps/ios/App/Sources/Gym/Workout/WorkoutSheets.swift
+@@ -31,7 +31,7 @@ struct WorkoutAssembly: View {
+           ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
+         }.roomBar(.gym)
+         .reachBand {
+-          GymTransient(gym: workout.gym, message: workout.message, dismiss: { workout.message = nil }, noticeMessage: workout.gym.workoutNotice,
++          GymTransient(gym: workout.gym, message: Probe.gym ? (Probe.order ? WorkoutState.orderUnread : GymModel.unreadable) : workout.message, dismiss: { workout.message = nil }, noticeMessage: workout.gym.workoutNotice,
+                        retry: { workout.retryRead() }, errorIdentifier: "workout-refusal")
+         }
+     }.modifier(GymPage()).presentationDetents([.large])
+diff --git a/apps/ios/App/Sources/Journal/EarlierPage.swift b/apps/ios/App/Sources/Journal/EarlierPage.swift
+index 01049395a..d40a48777 100644
+--- a/apps/ios/App/Sources/Journal/EarlierPage.swift
++++ b/apps/ios/App/Sources/Journal/EarlierPage.swift
+@@ -9,6 +9,7 @@ struct EarlierPages: View {
+   // On iOS 18.6 and 26.5 a lazy stack throws the reader off the page as an older one comes in, and an echo's way through it misses
+   // its passage. On 27.0 and 27.3 it holds, so below 27 every page is mounted.
+   static var mountsOnlyNearby: Bool {
++    if Probe.eager { return false }
+     if #available(iOS 27, *) { return true }
+     return false
+   }
+@@ -25,7 +26,12 @@ struct EarlierPages: View {
+ 
+   var body: some View {
+     if !model.earlierPages.isEmpty {
+-      if Self.mountsOnlyNearby {
++      if Self.mountsOnlyNearby, Probe.near {
++        VStack(alignment: .leading, spacing: JournalScreen.pageSpacing) {
++          LazyVStack(alignment: .leading, spacing: JournalScreen.pageSpacing) { mounted(model.earlierPages.dropLast()) }.scrollTargetLayout()
++          VStack(alignment: .leading, spacing: JournalScreen.pageSpacing) { mounted(model.earlierPages.suffix(1)) }.scrollTargetLayout()
++        }
++      } else if Self.mountsOnlyNearby {
+         LazyVStack(alignment: .leading, spacing: JournalScreen.pageSpacing) { pages }.scrollTargetLayout()
+       } else {
+         VStack(alignment: .leading, spacing: JournalScreen.pageSpacing) { pages }
+@@ -33,8 +39,10 @@ struct EarlierPages: View {
+     }
+   }
+ 
+-  var pages: some View {
+-    ForEach(model.earlierPages, id: \.day) { page in
++  var pages: some View { mounted(model.earlierPages[...]) }
++
++  func mounted(_ shown: ArraySlice<JournalRoom.Day>) -> some View {
++    ForEach(shown, id: \.day) { page in
+       EarlierPage(model: model, page: page, today: model.editorDay, echoesVisible: echoesVisible,
+                   destination: destination?.day == page.day.text ? destination : nil, still: still, selection: selection,
+                   laidOut: $laidOut, echoDetent: $echoDetent, echoFocus: echoFocus)
+diff --git a/apps/ios/App/Sources/Journal/JournalModel.swift b/apps/ios/App/Sources/Journal/JournalModel.swift
+index 1a1fafcff..75df4d118 100644
+--- a/apps/ios/App/Sources/Journal/JournalModel.swift
++++ b/apps/ios/App/Sources/Journal/JournalModel.swift
+@@ -42,6 +42,8 @@ final class JournalModel {
+       guard editing else { return }
+       answerLeft = true
+       deleteFailed = false
++      if Probe.keys { deleteFailed = true }
++      if Probe.failsDeletion { Task { try? await Task.sleep(for: .seconds(1)); deleteFailed = true } }
+     }
+   }
+   // Typing no save has kept: a save is due for it, or the last one failed and it stays on the screen.
+diff --git a/apps/ios/App/Sources/Journal/JournalScreen.swift b/apps/ios/App/Sources/Journal/JournalScreen.swift
+index cc276e6d0..05e63ddf2 100644
+--- a/apps/ios/App/Sources/Journal/JournalScreen.swift
++++ b/apps/ios/App/Sources/Journal/JournalScreen.swift
+@@ -44,6 +44,7 @@ struct JournalScreen: View {
+   static let pageSpacing: CGFloat = 40
+ 
+   var body: some View {
++    let _ = Probe.body("journal")
+     NavigationStack {
+       journal
+         .toolbar(model.compactAccountSheet ? .hidden : .visible, for: .navigationBar)
+@@ -87,9 +88,11 @@ struct JournalScreen: View {
+         VStack(alignment: .leading, spacing: Self.pageSpacing) {
+           EarlierPages(model: model, echoesVisible: echoesVisible, destination: echoNavigationAccount == app.account ? echoHighlight : nil,
+                        still: reduceMotion, selection: selection, laidOut: $echoLaidOut, echoDetent: $echoDetent, echoFocus: $echoFocus)
++            .modifier(ProbeHeight(name: "earlier"))
+           TodayPage(model: model, echoesVisible: echoesVisible, noteStands: noteStands, still: reduceMotion, selection: selection,
+                     appendRequest: appendRequest, scroll: scroll, focused: $focused, inkCaret: $inkCaret, echoDetent: $echoDetent, echoFocus: $echoFocus)
+             .padding(.horizontal, 24).padding(.bottom, noteRoom ? Self.inkClearance : 24)
++            .modifier(ProbeHeight(name: "today"))
+             .contentShape(Rectangle())
+             .gesture(TapGesture().onEnded { if model.writable { appendRequest += 1 } }, including: focused ? .all : .subviews)
+             // Any of the page, and no share of its height: a page can grow to a hundred screens.
+@@ -142,9 +145,13 @@ struct JournalScreen: View {
+                             action: { act(on: band.control) }, dismiss: model.dismissTalkBand, type: .subheadline, actionWeight: .semibold)
+                 .accessibilityIdentifier("talk-band")
+             }
+-          }.roomMotion(model.talkBand).roomMotion(model.deleteFailed)
++          }.modifier(ProbeMotion(band: model.talkBand, failed: model.deleteFailed))
++            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { Probe.say("foot", String(Int($0.rounded()))) }
+         }
+-        .defaultScrollAnchor(model.talkHolds ? .bottom : nil, for: .sizeChanges)
++        .defaultScrollAnchor(model.talkHolds || Probe.anchors ? .bottom : nil, for: .sizeChanges)
++        .modifier(ProbeFollow(holds: model.talkHolds, band: model.talkBand != nil || model.deleteFailed, pressable: model.talkPressable, press: { model.pressTalk() }))
++        .modifier(ProbeEdge())
++        .task { await Probe.types(after: 5) { model.editing = $0 } }
+         // The page whose count opened the sheet rises to stand above it, unless a passage holds the canvas.
+         .onChange(of: echoSheetHeight) { _, height in
+           guard height > 0, let day = model.echoes.sheetDay, model.echoes.hops.isEmpty else { return }
+diff --git a/apps/ios/App/Sources/Journal/Talk/TalkFixture.swift b/apps/ios/App/Sources/Journal/Talk/TalkFixture.swift
+index e3a489882..66c9670f7 100644
+--- a/apps/ios/App/Sources/Journal/Talk/TalkFixture.swift
++++ b/apps/ios/App/Sources/Journal/Talk/TalkFixture.swift
+@@ -24,8 +24,8 @@ enum TalkFixture {
+       model.journal.markInkShown()
+       model.openJournal()
+       model.keepDismissed = true
+-      for (offset, body) in [(2, "Quiet day. Parser notes done; nothing else moved at all."),
+-                             (1, "Long day. The walk home was the best part — the rain had just stopped and the street smelled of it.")] {
++      for (offset, body) in Probe.earlier([(2, "Quiet day. Parser notes done; nothing else moved at all."),
++                             (1, "Long day. The walk home was the best part — the rain had just stopped and the street smelled of it.")]) {
+         let saved = try runtime.journalRunner(daysAgo: offset).run(
+           SavePage(day: model.journal.today.adding(days: -offset), document: PageDocument(body: body), typedOver: PageDocument()))
+         guard saved.refusal == nil else { throw PlayedTake.Unavailable() }
+diff --git a/apps/ios/App/Sources/ProbeRooms.swift b/apps/ios/App/Sources/ProbeRooms.swift
+new file mode 100644
+index 000000000..6575a182c
+--- /dev/null
++++ b/apps/ios/App/Sources/ProbeRooms.swift
+@@ -0,0 +1,107 @@
++import SwiftUI
++import UIKit
++
++// For the probe alone, never committed: what it asks of the rooms.
++extension Probe {
++  // The accessibility elements of the band's control and its sentence: the same objects before and after hold VoiceOver's place.
++  @MainActor static func watchNodes() {
++    guard tells else { return }
++    Task {
++      var last = ""
++      while true {
++        var found: [String] = []
++        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
++          for window in scene.windows { walk(window, 0, &found) }
++        }
++        let line = found.joined(separator: " ")
++        if line != last { last = line; say("nodes", line) }
++        try? await Task.sleep(for: .milliseconds(100))
++      }
++    }
++  }
++
++  @MainActor static func walk(_ element: NSObject, _ depth: Int, _ found: inout [String]) {
++    guard depth < 80 else { return }
++    let name = (element as? UIAccessibilityIdentification)?.accessibilityIdentifier ?? "", label = element.accessibilityLabel ?? ""
++    if name == "transient-dismiss" || (element.isAccessibilityElement && !said.isEmpty && label.hasPrefix(said)) {
++      let frame = element.accessibilityFrame, kind = name.isEmpty ? "sentence" : "control"
++      found.append([kind, String(UInt(bitPattern: ObjectIdentifier(element).hashValue), radix: 16), String(Int(frame.minY)), String(Int(frame.maxY)), String(label.count)].joined(separator: "/"))
++    }
++    let count = element.accessibilityElementCount()
++    if count > 0, count != NSNotFound {
++      for index in 0..<count { if let child = element.accessibilityElement(at: index) as? NSObject { walk(child, depth + 1, &found) } }
++    } else if let view = element as? UIView { for child in view.subviews { walk(child, depth + 1, &found) } }
++  }
++  @MainActor static var said = ""
++
++  // The first field on the front screen takes the keyboard, or lets it go.
++  @MainActor static func turnsKeys() {
++    func field(_ view: UIView) -> UITextField? { view as? UITextField ?? view.subviews.lazy.compactMap { field($0) }.first }
++    func front(_ controller: UIViewController) -> UIViewController { controller.presentedViewController.map(front) ?? controller }
++    let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
++    guard let root = windows.compactMap(\.rootViewController).first, let field = field(front(root).view) else { say("keys", "none"); return }
++    say("keys", field.isFirstResponder ? "down" : "up")
++    if field.isFirstResponder { field.resignFirstResponder() } else { field.becomeFirstResponder() }
++  }
++
++  // A UI test posts a language, and the gym says its longest sentence of any screen in it.
++  @MainActor static var says: ((String?) -> Void)?
++  @MainActor static func listen(_ say: @escaping (String?) -> Void) {
++    guard launched.contains("-probe-gym-says") else { return }
++    ProbeLift.listen()
++    says = say
++    watchNodes()
++    CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in Task { @MainActor in Probe.turnsKeys() } },
++                                    "works.windmill.probe.says.keys" as CFString, nil, .deliverImmediately)
++    for language in ["de", "ru", "no"] {
++      CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, name, _, _ in
++        let language = String((name!.rawValue as String).suffix(2))
++        Task { @MainActor in
++          guard language != "no" else { Probe.says?(nil); return }
++          let bundle = Bundle.main.path(forResource: language, ofType: "lproj").flatMap(Bundle.init(path:)) ?? .main
++          let words = bundle.localizedString(forKey: "Gym could not keep pending changes. Try again.", value: nil, table: nil)
++          Probe.said = String(words.prefix(9))
++          Probe.says?(words)
++        }
++      }, "works.windmill.probe.says.\(language)" as CFString, nil, .deliverImmediately)
++    }
++  }
++}
++
++// How the page follows the band up, told line by line.
++struct ProbeFollow: ViewModifier {
++  let holds: Bool
++  let band: Bool
++  let pressable: Bool
++  let press: () -> Void
++
++  func body(content: Content) -> some View {
++    if Probe.tells {
++      content
++        .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { _, now in
++          let end = now.contentSize.height - now.contentOffset.y, foot = now.containerSize.height - now.contentInsets.bottom
++          let told = [now.contentOffset.y, now.contentSize.height, now.containerSize.height, now.contentInsets.top, now.contentInsets.bottom, end - foot]
++          Probe.say("scrolled", told.map { String(Int($0.rounded())) }.joined(separator: " "))
++        }
++        .onScrollPhaseChange { was, now in Probe.say("phase", String(describing: was), String(describing: now)) }
++        .onChange(of: holds) { _, holds in Probe.say("holds", String(holds)) }
++        .onChange(of: band) { _, band in Probe.say("band", String(band)) }
++        .task(id: pressable) {
++          guard Probe.follows, pressable, !band else { return }
++          try? await Task.sleep(for: .seconds(3))
++          guard !Task.isCancelled, !band else { return }
++          Probe.say("press")
++          press()
++        }
++    } else { content }
++  }
++}
++
++struct ProbeMotion: ViewModifier {
++  let band: TalkBand?
++  let failed: Bool
++  func body(content: Content) -> some View {
++    if Probe.still { content } else { content.roomMotion(band).roomMotion(failed) }
++  }
++}
++
+diff --git a/apps/ios/App/Sources/Roadmap/Board/RoadmapBoard.swift b/apps/ios/App/Sources/Roadmap/Board/RoadmapBoard.swift
+index f3064594e..03be34a87 100644
+--- a/apps/ios/App/Sources/Roadmap/Board/RoadmapBoard.swift
++++ b/apps/ios/App/Sources/Roadmap/Board/RoadmapBoard.swift
+@@ -21,6 +21,7 @@ struct RoadmapBoard: View {
+   let open: RoadmapModel.OpenRoadmap
+ 
+   var body: some View {
++    let _ = Probe.body("board")
+     if open.board.overall.total == 0 && !roadmap.owns {
+       ContentUnavailableView {
+         Label { Text("No steps yet").foregroundStyle(RoadmapPalette.ink) } icon: { Image(systemName: "map").foregroundStyle(RoadmapPalette.inkDim) }
+diff --git a/apps/ios/App/Sources/Roadmap/Components/RoomFoot.swift b/apps/ios/App/Sources/Roadmap/Components/RoomFoot.swift
+index da6960d78..6b92471f2 100644
+--- a/apps/ios/App/Sources/Roadmap/Components/RoomFoot.swift
++++ b/apps/ios/App/Sources/Roadmap/Components/RoomFoot.swift
+@@ -20,6 +20,7 @@ struct RoomFoot: ViewModifier {
+   @Namespace private var glass
+ 
+   func body(content: Content) -> some View {
++    let _ = Probe.body("roomFoot")
+     let selected = graph ? roadmap.selected : nil
+     return content.reachBand(edge: graph ? .system : .soft) {
+       if !roadmap.reading.finds && roadmap.selection == nil {
+diff --git a/apps/ios/App/Sources/Theme/Probe.swift b/apps/ios/App/Sources/Theme/Probe.swift
+new file mode 100644
+index 000000000..d9200a129
+--- /dev/null
++++ b/apps/ios/App/Sources/Theme/Probe.swift
+@@ -0,0 +1,137 @@
++import SwiftUI
++
++// For the probe alone, never committed: what a launch asks for.
++enum Probe {
++  static let launched = ProcessInfo.processInfo.arguments
++  static let failsDeletion = launched.contains("-probe-deletion")
++  static let gym = launched.contains("-probe-gym-message")
++  static let order = launched.contains("-probe-gym-order")
++  // The tests' process asks for the columns as they are without the band's priority.
++  static var priority: Double { flat ? 0 : -1 }
++  nonisolated(unsafe) static var flat = ProcessInfo.processInfo.environment["PROBE_FLAT"] == "1"
++  // The band as it is without a height of its own at the usual sizes.
++  static let slack = ProcessInfo.processInfo.environment["PROBE_SLACK"] == "1"
++  // The workout's page as it is today, whose height feeds the rack's back.
++  nonisolated(unsafe) static var fed = ProcessInfo.processInfo.environment["PROBE_FED"] == "1" || ProcessInfo.processInfo.arguments.contains("-probe-fed")
++  // Where the workout's parts stand, and what each capped card was offered, took and would take whole.
++  nonisolated(unsafe) static var frames: [String: CGRect] = [:]
++  nonisolated(unsafe) static var offers: [String] = []
++  nonisolated static func offer(_ height: CGFloat?, _ whole: CGFloat, _ taken: CGFloat) {
++    let said = (height.map { $0.isFinite ? String(format: "%.1f", $0) : "inf" } ?? "nil") + ">" + String(format: "%.1f", min(whole, taken)) + "/" + String(format: "%.1f", whole)
++    if offers.last != said { offers.append(said) }
++  }
++  static let follows = launched.contains("-probe-follow")
++  static let tells = follows || launched.contains("-probe-tells")
++  static let anchors = launched.contains("-probe-follow-anchors")
++  static let still = launched.contains("-probe-follow-still")
++  static let edge = launched.contains("-probe-edge")
++  static let near = launched.contains("-probe-near")
++  @MainActor static var eager = launched.contains("-probe-eager")
++  #if DEBUG && targetEnvironment(simulator)
++  // The earlier pages a board opens with, the oldest first, instead of its own two: so many, of a line, a few or three screens each, or uneven ones.
++  static func earlier(_ own: [(Int, String)]) -> [(Int, String)] {
++    guard let index = launched.firstIndex(of: "-probe-pages"), index + 1 < launched.count else { return own }
++    let asked = launched[index + 1].split(separator: "-"), uneven = [3, 40, 1, 12, 0, 25, 6, 18, 2, 30, 9]
++    let every = ["line": 0, "short": 3, "long": 20][String(asked[1])]
++    return (1...Int(asked[0])!).map { day in
++      let count = every ?? (day > 1 ? uneven[day % uneven.count] : asked[1] == "tall" ? 190 : 0)
++      return (day, "Earlier page \(day)." + String(repeating: " A walk by the river.", count: count))
++    }.reversed()
++  }
++  #endif
++  static let two = launched.contains("-probe-two")
++  static let keys = launched.contains("-probe-keys")
++
++  // Writing begun and ended three times by the app itself, with no test beside it.
++  @MainActor static func types(after seconds: Double, _ write: (Bool) -> Void) async {
++    guard keys else { return }
++    try? await Task.sleep(for: .seconds(seconds))
++    for _ in 1...3 {
++      for writes in [true, false] {
++        say("keys", writes ? "up" : "down")
++        write(writes)
++        try? await Task.sleep(for: .seconds(3))
++      }
++    }
++    say("keys", "end")
++  }
++  static let began = Date()
++  static let paper: FileHandle? = {
++    let path = "/tmp/windmill-probe.txt"
++    if !FileManager.default.fileExists(atPath: path) { FileManager.default.createFile(atPath: path, contents: nil) }
++    let paper = FileHandle(forWritingAtPath: path)
++    _ = try? paper?.seekToEnd()
++    paper?.write(Data("LAUNCH \(launched.dropFirst().joined(separator: " "))\n".utf8))
++    return paper
++  }()
++  static func say(_ words: String...) {
++    guard tells else { return }
++    let time = String(format: "%.3f", Date().timeIntervalSince(began)), line = words.joined(separator: " ")
++    print("FOLLOW \(time) \(line)")
++    paper?.write(Data("FOLLOW \(time) \(line)\n".utf8))
++  }
++
++  @MainActor static var bodies: [String: Int] = [:]
++  @MainActor static func body(_ name: String) {
++    guard tells else { return }
++    bodies[name, default: 0] += 1
++    say("bodies", bodies.sorted { $0.key < $1.key }.map { $0.key + "=" + String($0.value) }.joined(separator: " "))
++  }
++}
++
++struct ProbeApart: ViewModifier {
++  func body(content: Content) -> some View {
++    if Probe.fed { content } else { content.frame(minHeight: 0, maxHeight: .infinity, alignment: .top) }
++  }
++}
++
++struct ProbePlace: ViewModifier {
++  let name: String
++  func body(content: Content) -> some View {
++    content.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { Probe.frames[name] = $0 }
++  }
++}
++
++// Each foot's height as the content over it is given it.
++struct ProbeInset: ViewModifier {
++  func body(content: Content) -> some View {
++    if Probe.tells {
++      content.onScrollGeometryChange(for: CGFloat.self) { $0.contentInsets.bottom } action: { Probe.say("inset", String(format: "%.1f", $0), "to", String(format: "%.1f", $1)) }
++    } else { content }
++  }
++}
++
++// The page told to stand at its edge, not at an offset, until a finger moves it.
++struct ProbeEdge: ViewModifier {
++  @State private var place = ScrollPosition(edge: .bottom)
++  func body(content: Content) -> some View { if Probe.edge { content.scrollPosition($place) } else { content } }
++}
++
++struct ProbeHeight: ViewModifier {
++  let name: String
++  func body(content: Content) -> some View {
++    if Probe.tells {
++      content.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { Probe.say(name, String(Int($1.rounded()))) }
++    } else { content }
++  }
++}
++
++// The room's foot moved as the keyboard moves it, in a motion of a quarter of a second: a simulator's own keyboard goes in one frame.
++@MainActor final class ProbeLift: ObservableObject {
++  static let one = ProbeLift()
++  @Published var up = false
++  static func listen() {
++    guard Probe.launched.contains("-probe-gym-says") else { return }
++    CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
++      Task { @MainActor in
++        Probe.say("lift")
++        withAnimation(.easeOut(duration: 0.25)) { ProbeLift.one.up.toggle() }
++      }
++    }, "works.windmill.probe.says.lift" as CFString, nil, .deliverImmediately)
++  }
++}
++
++struct ProbeLifted: ViewModifier {
++  @ObservedObject private var lift = ProbeLift.one
++  func body(content: Content) -> some View { content.padding(.bottom, lift.up ? 216 : 0) }
++}
+diff --git a/apps/ios/App/Sources/Theme/RoomControls.swift b/apps/ios/App/Sources/Theme/RoomControls.swift
+index 73e863a1e..41a514f8a 100644
+--- a/apps/ios/App/Sources/Theme/RoomControls.swift
++++ b/apps/ios/App/Sources/Theme/RoomControls.swift
+@@ -135,12 +135,14 @@ struct ReachBand<Band: View>: ViewModifier {
+   }
+ 
+   func body(content: Content) -> some View {
+-    barred(content.onScrollGeometryChange(for: Bool.self) { $0.contentSize.height > $0.visibleRect.maxY - $0.contentInsets.bottom + 1 } action: { beneath = $1 })
++    let _ = Probe.body("reachBand")
++    barred(content.modifier(ProbeInset()).onScrollGeometryChange(for: Bool.self) { $0.contentSize.height > $0.visibleRect.maxY - $0.contentInsets.bottom + 1 } action: { beneath = $1 })
+       .background {
+         if typeSize.isAccessibilitySize {
+           Color.clear.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+         }
+       }
++      .modifier(ProbeLifted())
+   }
+ 
+   // At accessibility sizes a band takes two thirds at most of the height above the keyboard. That height is read outside the
+diff --git a/apps/ios/App/Sources/Theme/RoomTransient.swift b/apps/ios/App/Sources/Theme/RoomTransient.swift
+index 8816f44a4..c574e0e20 100644
+--- a/apps/ios/App/Sources/Theme/RoomTransient.swift
++++ b/apps/ios/App/Sources/Theme/RoomTransient.swift
+@@ -43,11 +43,12 @@ struct RoomTransient: View {
+   }
+ 
+   var body: some View {
++    let _ = Probe.body("band")
+     let motion = RoomMotion.animation(reduceMotion: reduceMotion)
+     let reads = typeSize.isAccessibilitySize && reading.scrolls
+     Group {
+       if typeSize.isAccessibilitySize { CappedHeight(limit: limit) { card(motion) } }
+-      else { card(motion).fixedSize(horizontal: false, vertical: true) }
++      else { card(motion).fixedSize(horizontal: false, vertical: !Probe.slack) }
+     }.offset(y: pull)
+       .gesture(swipe(motion), isEnabled: dismiss != nil && !reads)
+       .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+@@ -58,11 +59,16 @@ struct RoomTransient: View {
+       : AnyLayout(HStackLayout(spacing: RoomSpace.related))
+     return layout {
+       if typeSize.isAccessibilitySize {
+-        CappedHeight {
++        if Probe.two {
++          ViewThatFits(in: .vertical) {
++            sentence
++            ScrollView { sentence }.contentMargins(.bottom, halfLine, for: .scrollContent).modifier(FadedEdge(edge: .bottom, height: halfLine))
++          }.accessibilityElement().accessibilityLabel(message).accessibilityAddTraits(.isStaticText)
++        } else { CappedHeight {
+           ScrollView { sentence }.scrollBounceBehavior(.basedOnSize)
+             .onScrollGeometryChange(for: Reading.self) { Reading($0) } action: { reading = $1 }
+             .modifier(FadedEdge(edge: .bottom, height: halfLine, shown: reading.follows))
+-        }.accessibilityElement().accessibilityLabel(message).accessibilityAddTraits(.isStaticText)
++        }.accessibilityElement().accessibilityLabel(message).accessibilityAddTraits(.isStaticText) }
+       } else { sentence }
+       if let action {
+         Button { withAnimation(motion, action) } label: {
+@@ -114,6 +120,7 @@ struct CappedHeight: Layout {
+     guard let content = subviews.first else { return .zero }
+     let whole = content.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+     let offered = content.sizeThatFits(ProposedViewSize(width: proposal.width, height: min(proposal.height ?? .infinity, limit)))
++    Probe.offer(proposal.height, whole.height, offered.height)
+     return CGSize(width: offered.width, height: min(whole.height, offered.height))
+   }
+ 
+diff --git a/apps/ios/App/Tests/Gym/Workout/ProbeRackTests.swift b/apps/ios/App/Tests/Gym/Workout/ProbeRackTests.swift
+new file mode 100644
+index 000000000..3a5e87152
+--- /dev/null
++++ b/apps/ios/App/Tests/Gym/Workout/ProbeRackTests.swift
+@@ -0,0 +1,43 @@
++import SwiftUI
++import UIKit
++import XCTest
++@testable import Windmill
++
++// For the probe alone, never committed: where the workout's band and rack stand on an SE, and every height the band is offered there.
++extension WorkoutRenderingTests {
++  func testProbeTheRackOnAnSE() async throws {
++    let sentences = [("short", GymModel.unreadable), ("long", "The plan changed on another phone. Check the current set before you go on.")]
++    defer { Probe.flat = false; Probe.fed = false }
++    for (size, type) in [("AX1", DynamicTypeSize.accessibility1), ("AX3", .accessibility3), ("AX5", .accessibility5)] {
++      for (way, flat, fed) in [("change", false, false), ("fed", false, true), ("flat", true, false), ("flat fed", true, true)] {
++        for (name, sentence) in sentences {
++          for arrives in [true, false] {
++            Probe.flat = flat; Probe.fed = fed; Probe.frames = [:]; Probe.offers = []
++            let (_, gym) = try fixture()
++            if !arrives { gym.workout.message = sentence }
++            let window = try host(WorkoutScreen(gym: gym).environment(\.dynamicTypeSize, type), appearance: .light, onSE: true)
++            defer { window.isHidden = true; window.rootViewController = nil }
++            let top = try XCTUnwrap(window.rootViewController?.children.first).view.frame.minY
++            var loads: [Int] = []
++            func look() async throws {
++              let stand = try await settledRack(in: window)
++              loads.append(Int((stand.load.minY - top).rounded()))
++            }
++            func place(_ part: String) -> String {
++              guard let frame = Probe.frames[part] else { return "\(part) -" }
++              return "\(part) \(Int((frame.minY - top).rounded()))-\(Int((frame.maxY - top).rounded()))"
++            }
++
++            if arrives { try await look() }
++            gym.workout.message = sentence
++            try await look()
++            let offers = Probe.offers, stand = ["band", "column", "page"].map(place).joined(separator: ", ")
++            gym.workout.message = nil
++            try await look()
++            print("RACK \(size) \(way) \(name) \(arrives ? "arrives" : "stands"): load \(loads), \(stand) | \(offers.count) offers \(offers.prefix(14).joined(separator: " ")) ... \(offers.suffix(4).joined(separator: " "))")
++          }
++        }
++      }
++    }
++  }
++}
+diff --git a/apps/ios/App/UITests/ProbeBandTests.swift b/apps/ios/App/UITests/ProbeBandTests.swift
+new file mode 100644
+index 000000000..a98f3de25
+--- /dev/null
++++ b/apps/ios/App/UITests/ProbeBandTests.swift
+@@ -0,0 +1,563 @@
++import XCTest
++
++// For the probe alone, never merged: the band over the bar as today and in its new shape, and Talk's ink while a take ends.
++@MainActor final class ProbeBandTests: XCTestCase {
++  override func setUp() { continueAfterFailure = true }
++
++  func opened(_ board: String, text size: String = "L", _ language: String = "en", _ arguments: [String] = []) -> XCUIApplication {
++    let app = XCUIApplication()
++    app.launchArguments = ["-model-server", "-board", board, "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory" + size, "-AppleLanguages", "(\(language))"] + arguments
++    app.launch()
++    return app
++  }
++
++  func rest(_ app: XCUIApplication, _ seconds: Double) { _ = app.staticTexts["never"].waitForExistence(timeout: seconds) }
++
++  func keep(_ app: XCUIApplication, _ name: String) {
++    let picture = XCTAttachment(screenshot: app.screenshot())
++    picture.name = name
++    picture.lifetime = .keepAlways
++    add(picture)
++  }
++
++  func parts(_ app: XCUIApplication, _ band: String = "talk-band", _ control: String = "talk-band-action") -> String {
++    let card = app.descendants(matching: .any)[band], sentence = card.staticTexts.firstMatch.frame, scroll = card.scrollViews.firstMatch, press = app.buttons[control].frame
++    let seen = scroll.exists ? scroll.frame : sentence
++    return "band \(Int(card.frame.minY))-\(Int(card.frame.maxY)) sentence \(Int(sentence.height)) seen \(Int(seen.height)) control \(Int(press.minY))-\(Int(press.maxY))"
++  }
++
++  func walked(_ sizes: [(String, String)], _ boards: [String]) {
++    for (language, size) in sizes {
++      for board in boards {
++        for shape in ["new"] {
++          let app = opened("journal-talk-" + board, text: size, language)
++          XCTAssertTrue(app.buttons["talk"].waitForExistence(timeout: 30) && app.buttons["talk"].waitForHittable(timeout: 10))
++          app.buttons["talk"].tap()
++          guard app.buttons["talk-band-action"].waitForExistence(timeout: 45) else { print("SHAPE \(language) \(size) \(board) \(shape): no band"); continue }
++          rest(app, 2)
++          let page = app.textViews["journal-editor"].frame
++          print("SHAPE \(Int(app.frame.width))x\(Int(app.frame.height)) \(language) \(size) \(board) \(shape): \(parts(app)) keys from \(Int(app.buttons["talk"].frame.minY)) page \(page.minY) ends \(page.maxY), behind the band \(Int(max(0, page.maxY - app.descendants(matching: .any)["talk-band"].frame.minY)))")
++          keep(app, "shape-\(Int(app.frame.width))-\(language)-\(size)-\(board)-\(shape)")
++        }
++      }
++    }
++  }
++
++  func testShapes() {
++    let english = ["L", "XXXL", "AccessibilityM", "AccessibilityL", "AccessibilityXL", "AccessibilityXXL", "AccessibilityXXXL"].map { ("en", $0) }
++    walked(english + ["XXXL", "AccessibilityM", "AccessibilityL", "AccessibilityXL", "AccessibilityXXXL"].map { ("de", $0) }, ["microphone-off", "another-request"])
++  }
++
++  func testHardest() { walked(["en", "de", "ru"].map { ($0, "AccessibilityXXXL") }, ["limit", "another-request", "microphone-off"]) }
++
++  // Whether the page stands to the pixel where it stood from one launch to the next, in one shape and the other.
++  func testOnePixel() {
++    for turn in 1...8 {
++      for shape in ["new"] {
++        let app = opened("journal-talk-another-request", text: "AccessibilityL", "en")
++        XCTAssertTrue(app.buttons["talk"].waitForHittable(timeout: 30))
++        let before = app.textViews["journal-editor"].frame.minY
++        app.buttons["talk"].tap()
++        XCTAssertTrue(app.buttons["talk-band-action"].waitForExistence(timeout: 20))
++        rest(app, 2)
++        print("PIXEL \(turn) \(shape): page from \(before) to \(app.textViews["journal-editor"].frame.minY), \(parts(app))")
++        keep(app, "pixel-\(turn)-\(shape)")
++      }
++    }
++  }
++
++  // The longest sentence at the largest text, at its head and scrolled to its end, and one that fits.
++  func testFade() {
++    for (language, board) in [("ru", "limit"), ("de", "another-request"), ("en", "page-full-press")] {
++      let app = opened("journal-talk-" + board, text: "AccessibilityXXXL", language)
++      XCTAssertTrue(app.buttons["talk"].waitForHittable(timeout: 30))
++      app.buttons["talk"].tap()
++      XCTAssertTrue(app.buttons["talk-band-action"].waitForExistence(timeout: 45))
++      rest(app, 2)
++      let name = "fade-\(Int(app.frame.width))-\(language)-\(board)"
++      print("FADE \(name): \(parts(app))")
++      keep(app, name + "-1-head")
++      let sentence = app.descendants(matching: .any)["talk-band"].staticTexts.firstMatch
++      let from = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: sentence.frame.midX, dy: app.buttons["talk-band-action"].frame.minY - 40))
++      for _ in 0..<2 { from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -260)), withVelocity: .slow, thenHoldForDuration: 0.2) }
++      rest(app, 1)
++      print("FADE \(name) at its end: \(parts(app)), its end \(Int(sentence.frame.maxY))")
++      keep(app, name + "-2-end")
++    }
++  }
++
++  // Talk beside Write, at rest and while a take ends.
++  func testTalk() {
++    for shape in ["new"] {
++      for look in ["light", "dark"] {
++        XCUIDevice.shared.appearance = look == "dark" ? .dark : .light
++        let app = opened("journal-talk-finishing", text: "L", "en", ["-onboarding-appearance", look])
++        XCTAssertTrue(app.buttons["talk"].waitForHittable(timeout: 30))
++        rest(app, 1)
++        keep(app, "talk-\(shape)-\(look)-1-rest")
++        app.buttons["talk"].tap()
++        XCTAssertTrue(app.buttons["talk-stop"].waitForExistence(timeout: 10))
++        rest(app, 3)
++        app.buttons["talk-stop"].tap()
++        XCTAssertTrue(app.buttons["talk"].waitForExistence(timeout: 5))
++        rest(app, 1.5)
++        print("INK \(look) \(shape): Talk \(app.buttons["talk"].frame) \(app.buttons["talk"].isEnabled), Write \(app.buttons["write-today"].frame) \(app.buttons["write-today"].isEnabled)")
++        keep(app, "talk-\(shape)-\(look)-2-ends")
++      }
++    }
++    XCUIDevice.shared.appearance = .light
++  }
++
++  // An earlier page's deletion that fails while today is written: the band over the keyboard.
++  func testDeletionWhileWriting() {
++    for (language, size) in [("en", "L"), ("en", "AccessibilityM"), ("en", "AccessibilityXL"), ("en", "AccessibilityXXXL"), ("de", "AccessibilityXXXL"), ("ru", "AccessibilityXXXL")] {
++      let bare = opened("journal-talk-words", text: size, language)
++      XCTAssertTrue(bare.buttons["write-today"].waitForHittable(timeout: 30))
++      bare.buttons["write-today"].tap()
++      rest(bare, 4)
++      print("KEYS \(Int(bare.frame.width))x\(Int(bare.frame.height)) \(language) \(size) no band: keyboard from \(Int(bare.keyboards.firstMatch.frame.minY)), page ends \(Int(bare.textViews["journal-editor"].frame.maxY))")
++      keep(bare, "keys-\(Int(bare.frame.width))-\(language)-\(size)-none")
++      for shape in ["new"] {
++        let app = opened("journal-talk-words", text: size, language, ["-probe-deletion"])
++        XCTAssertTrue(app.buttons["write-today"].waitForHittable(timeout: 30))
++        app.buttons["write-today"].tap()
++        guard app.buttons["delete-failure-dismiss"].waitForExistence(timeout: 15) else { print("KEYS \(language) \(size) \(shape): no band"); continue }
++        rest(app, 1.5)
++        let page = app.textViews["journal-editor"].frame
++        print("KEYS \(Int(app.frame.width))x\(Int(app.frame.height)) \(language) \(size) \(shape): keyboard from \(Int(app.keyboards.firstMatch.frame.minY)), \(parts(app, "delete-failure", "delete-failure-dismiss")), page ends \(Int(page.maxY))")
++        keep(app, "keys-\(Int(app.frame.width))-\(language)-\(size)-\(shape)")
++      }
++    }
++  }
++
++  // Gym's two: over the workout's rack, and at the foot of the sheet of its movements.
++  func testGym() {
++    for size in ["L", "AccessibilityM", "AccessibilityXL", "AccessibilityXXXL"] {
++      for shape in ["new"] {
++        let app = opened("workout-planned", text: size, "en", ["-onboarding-appearance", "light", "-probe-gym-message"])
++        guard app.buttons["transient-dismiss"].waitForExistence(timeout: 60) else { print("GYM \(size) \(shape): no band"); continue }
++        rest(app, 1.5)
++        print("GYM \(Int(app.frame.width)) \(size) \(shape) rack: \(parts(app, "workout-refusal", "transient-dismiss"))")
++        keep(app, "gym-\(Int(app.frame.width))-\(size)-\(shape)-rack")
++        let assembly = app.buttons["workout-assembly"]
++        guard assembly.exists, assembly.isHittable else { print("GYM \(size) \(shape): the sheet's button is out of reach"); continue }
++        assembly.tap()
++        guard app.buttons["workout-assembly-add"].waitForExistence(timeout: 10) else { continue }
++        rest(app, 1.5)
++        keep(app, "gym-\(Int(app.frame.width))-\(size)-\(shape)-sheet")
++      }
++    }
++  }
++
++  // How much of the movement's page is left between the bar over it and what lies at the foot, with no band, a short line and the longest.
++  func testPage() {
++    warm()
++    let lines: [(String, [String])] = [("none", []), ("unread", ["-probe-gym-message"]), ("order", ["-probe-gym-message", "-probe-gym-order"])]
++    for size in ["L", "XXXL", "AccessibilityM", "AccessibilityXL", "AccessibilityXXXL"] {
++      for shape in ["new"] {
++        for (name, said) in lines {
++          let app = opened("workout-planned", text: size, "en", ["-onboarding-appearance", "light"] + said)
++          let log = app.buttons["workout-log"], card = app.descendants(matching: .any)["workout-refusal"]
++          guard log.waitForExistence(timeout: 60) else { print("PAGE \(size) \(shape) \(name): no rack"); continue }
++          rest(app, 2)
++          let bar = Int(app.navigationBars.firstMatch.frame.maxY), menu = app.buttons["workout-movement-menu"].frame, ledger = app.descendants(matching: .any)["workout-ledger"].frame
++          print("PAGE \(Int(app.frame.width)) \(size) \(shape) \(name): bar ends \(bar), name \(Int(menu.minY))-\(Int(menu.maxY)), ledger \(Int(ledger.minY))-\(Int(ledger.maxY)), \(card.exists ? parts(app, "workout-refusal", "transient-dismiss") : "no band"), load \(Int(app.textFields["workout-load"].frame.minY)), log \(Int(log.frame.minY))-\(Int(log.frame.maxY)) of \(Int(app.frame.height))")
++          keep(app, "page-\(Int(app.frame.width))-\(size)-\(name)-\(shape)")
++        }
++      }
++    }
++  }
++
++  // A phone's first launch may take minutes on a runner: one that nothing is read from.
++  func warm() { _ = opened("workout-planned").textFields["workout-load"].waitForExistence(timeout: 300) }
++
++  // The load typed on the rack: where the page's head, the rack and the keyboard stand before, during and after, with the page as it is today and as it is offered.
++  func testLoadsKeyboard() {
++    warm()
++    for size in ["L", "XXXL", "AccessibilityM", "AccessibilityXXXL"] {
++      for (name, said) in [("none", []), ("order", ["-probe-gym-message", "-probe-gym-order"])] as [(String, [String])] {
++        for way in ["new"] {
++          let app = opened("workout-planned", text: size, "en", ["-onboarding-appearance", "light"] + said)
++          let load = app.textFields["workout-load"], keyboard = app.keyboards.firstMatch
++          guard load.waitForExistence(timeout: 60) else { print("LOAD \(size) \(way) \(name): no rack"); continue }
++          rest(app, 2)
++          let stands = {
++            let menu = app.buttons["workout-movement-menu"].frame, ledger = app.descendants(matching: .any)["workout-ledger"].frame, log = app.buttons["workout-log"].frame
++            let card = app.descendants(matching: .any)["workout-refusal"], words = card.staticTexts.firstMatch.frame
++            return "\(said.isEmpty ? "" : "words \(Int(words.minY))-\(Int(words.maxY)) in \(self.parts(app, "workout-refusal", "transient-dismiss")), ")name \(Int(menu.minY))-\(Int(menu.maxY)), ledger \(Int(ledger.minY))-\(Int(ledger.maxY)), load \(Int(load.frame.minY)), log \(Int(log.minY))-\(Int(log.maxY))"
++          }
++          let before = stands()
++          load.tap()
++          guard keyboard.waitForExistence(timeout: 10) else { print("LOAD \(size) \(way) \(name): no keyboard"); continue }
++          rest(app, 1.5)
++          print("LOAD \(Int(app.frame.width)) \(size) \(name) \(way): before \(before) | typing \(stands()), keys from \(Int(keyboard.frame.minY))")
++          keep(app, "load-\(Int(app.frame.width))-\(size)-\(name)-\(way)")
++          let done = app.buttons["workout-load-done"]
++          if done.exists { done.tap() }
++          _ = keyboard.waitForNonExistence(timeout: 5)
++          rest(app, 1)
++          print("LOAD \(Int(app.frame.width)) \(size) \(name) \(way): after \(stands())")
++        }
++      }
++    }
++  }
++
++  // Coach's question of two lines, at rest and over the keyboard: where the field stands without, with and after a band.
++  func testCoach() {
++    for shape in ["new"] {
++      let app = gym("shell-last-room", shape, ["-coach-fixture"])
++      fromJournal(app)
++      guard tapped(app.tabBars.buttons["Coach"], app, "coach") else { continue }
++      let field = app.descendants(matching: .any)["coach-question"]
++      guard field.waitForExistence(timeout: 20), tapped(field, app, "coach-question") else { print("COACH \(shape): no field"); continue }
++      app.typeText("How did the squat go this week, and what should I lift next time?")
++      rest(app, 1.5)
++      let send = app.buttons["coach-send"], stands = { "field \(field.frame), send \(send.frame)" }, before = stands()
++      for language in ["de", "ru"] {
++        post(language)
++        rest(app, 1.5)
++        print("COACH \(shape) \(language): \(before) without a band, \(stands()) with it")
++      }
++      post("no")
++      rest(app, 1)
++      print("COACH \(shape): \(stands()) after")
++      says("coach-keyboard", shape, app)
++    }
++  }
++
++  // A connected tool's proposal, in its sheet.
++  func testProposal() {
++    for shape in ["new"] {
++      let app = gym("shell-last-room", shape, ["-coach-fixture", "-coach-board", "routines", "-routines-proposal-fixture", "-routines-tool-proposal"])
++      fromJournal(app)
++      guard tapped(app.tabBars.buttons["Routines"], app, "proposal-routines"), app.buttons["routine-proposal"].waitForExistence(timeout: 30),
++            tapped(app.buttons["routine-proposal"], app, "proposal-row"), app.buttons["coach-apply-proposal"].waitForExistence(timeout: 15) else {
++        print("PLACE proposal \(shape): the sheet did not open"); keep(app, "lost-way-proposal-\(shape)"); continue
++      }
++      says("proposal", shape, app)
++    }
++  }
++
++  func post(_ word: String) {
++    CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName("works.windmill.probe.says.\(word)" as CFString), nil, nil, true)
++  }
++
++  // A screen that stands open says Gym's longest sentence of any screen, German and then Russian: where its control stands.
++  func says(_ place: String, _ shape: String, _ app: XCUIApplication) {
++    for language in ["de", "ru"] {
++      post(language)
++      rest(app, 1.5)
++      let keyboard = app.keyboards.firstMatch, tabs = app.tabBars.firstMatch
++      let floor = min(app.frame.height, keyboard.exists ? keyboard.frame.minY : app.frame.height, tabs.exists && tabs.isHittable ? tabs.frame.minY : app.frame.height)
++      let name = "place-\(place)-\(language)-\(shape)", controls = app.buttons.matching(identifier: "transient-dismiss").allElementsBoundByIndex
++      if let control = controls.last(where: \.isHittable) ?? controls.last {
++        let frame = control.frame, whole = frame.minY >= 0 && frame.maxY <= floor + 0.5
++        print("PLACE \(place) \(language) \(shape): control \(Int(frame.minY))-\(Int(frame.maxY)), floor \(Int(floor)), bands \(controls.count), hittable \(control.isHittable), \(whole ? "whole" : "LOST")")
++      } else { print("PLACE \(place) \(language) \(shape): no band") }
++      keep(app, name)
++    }
++    post("no")
++    rest(app, 0.7)
++  }
++
++  func tapped(_ element: XCUIElement, _ app: XCUIApplication, _ what: String) -> Bool {
++    _ = element.waitForExistence(timeout: 15)
++    for _ in 0..<10 where !(element.exists && element.isHittable) { app.swipeUp(velocity: .slow) }
++    guard element.exists, element.isHittable else { print("PLACE \(what): out of the walk's reach"); keep(app, "lost-way-\(what)"); return false }
++    element.tap()
++    rest(app, 1)
++    return true
++  }
++
++  func begun(_ app: XCUIApplication, _ identifier: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", identifier)).firstMatch }
++
++  func gym(_ board: String, _ shape: String, _ arguments: [String] = []) -> XCUIApplication {
++    opened(board, text: "AccessibilityXXXL", "en", ["-onboarding-appearance", "light", "-probe-gym-says"] + arguments)
++  }
++
++  func fromJournal(_ app: XCUIApplication) {
++    guard app.buttons["room-menu"].waitForExistence(timeout: 150), app.buttons["room-menu"].waitForHittable(timeout: 30) else { print("PLACE room menu: never came"); keep(app, "lost-way-room-menu"); return }
++    app.buttons["room-menu"].tap()
++    _ = app.roomItem("Gym").waitForExistence(timeout: 5)
++    app.roomItem("Gym").tap()
++    rest(app, 3)
++  }
++
++  func log(_ shape: String) {
++    let app = gym("shell-anonymous", shape, ["-gym-log-fixture"])
++    guard tapped(app.buttons["open-gym"], app, "open-gym"), tapped(app.tabBars.buttons["The log"], app, "log") else { return }
++    _ = begun(app, "gym-log-session-").waitForExistence(timeout: 20)
++    says("log", shape, app)
++    if tapped(app.buttons["gym-weigh-in"], app, "weigh-in") {
++      says("weigh-in", shape, app)
++      _ = tapped(app.buttons["gym-weigh-in-cancel"], app, "weigh-in-cancel")
++    }
++    guard tapped(begun(app, "gym-log-session-"), app, "session") else { return }
++    says("session", shape, app)
++    if tapped(begun(app, "gym-finished-set-"), app, "set") {
++      says("set", shape, app)
++      if tapped(app.textFields.firstMatch, app, "set-field") { says("set-keyboard", shape, app) }
++      _ = tapped(app.buttons["gym-fix-cancel"], app, "set-cancel")
++    }
++    if tapped(app.buttons["gym-session-movement"].firstMatch, app, "record") { says("record", shape, app) }
++  }
++
++  func routines(_ shape: String) {
++    let app = gym("shell-last-room", shape)
++    fromJournal(app)
++    guard tapped(app.tabBars.buttons["Routines"], app, "routines") else { return }
++    says("routines", shape, app)
++    guard tapped(app.buttons["new-routine"], app, "new-routine") else { return }
++    says("editor", shape, app)
++    if tapped(app.textFields["routine-name"], app, "routine-name") {
++      says("editor-keyboard", shape, app)
++      app.typeText("Push A\n")
++      rest(app, 1)
++    }
++    guard tapped(app.buttons["add-movement"], app, "add-movement") else { return }
++    says("picker", shape, app)
++    if tapped(app.searchFields.firstMatch, app, "search") {
++      app.typeText("Zercher squat")
++      says("picker-keyboard", shape, app)
++      if tapped(app.buttons["gym-create-movement"], app, "create-movement") { says("movement-form", shape, app) }
++    }
++  }
++
++  func coach(_ shape: String) {
++    let app = gym("shell-last-room", shape, ["-coach-fixture"])
++    fromJournal(app)
++    if tapped(app.tabBars.buttons["Coach"], app, "coach") {
++      _ = app.descendants(matching: .any)["coach-question"].waitForExistence(timeout: 20)
++      says("coach", shape, app)
++      if tapped(app.buttons["coach-history"], app, "history") {
++        says("history", shape, app)
++        app.navigationBars.firstMatch.buttons.element(boundBy: 0).tap()
++        rest(app, 1)
++      }
++      if tapped(app.buttons["coach-notes"], app, "notes") {
++        says("notes", shape, app)
++        app.navigationBars.firstMatch.buttons.element(boundBy: 0).tap()
++        rest(app, 1)
++      }
++    }
++    if tapped(app.tabBars.buttons["Routines"], app, "coach-routines"),
++       tapped(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND NOT identifier CONTAINS %@", "routine-", "removal")).firstMatch, app, "routine") {
++      says("routine", shape, app)
++    }
++  }
++
++  func receipt(_ shape: String) {
++    let app = gym("workout-planned", shape)
++    guard tapped(app.buttons["workout-finish"], app, "finish") else { return }
++    rest(app, 3)
++    says("receipt", shape, app)
++  }
++
++  func recovery(_ shape: String) {
++    let app = gym("recovery", shape)
++    _ = app.tabBars.buttons["The log"].waitForExistence(timeout: 40)
++    guard tapped(app.tabBars.buttons["The log"], app, "recovery-log"), tapped(app.buttons["recovery-summary"], app, "recovery-summary") else { return }
++    says("on-this-phone", shape, app)
++    guard tapped(app.buttons["recovery-row-fixture-overlap"], app, "overlap") else { return }
++    says("inspect", shape, app)
++    if tapped(app.buttons["recovery-primary"], app, "fix") { says("fix", shape, app) }
++  }
++
++  func testPlacesLog() { for shape in ["new"] { log(shape) } }
++  func testPlacesRoutines() { for shape in ["new"] { routines(shape) } }
++  func testPlacesCoach() { for shape in ["new"] { coach(shape) } }
++  func testPlacesReceiptAndRecovery() { for shape in ["new"] { receipt(shape); recovery(shape) } }
++
++  // Roadmap's band with its way to the step: a step an edit brought back, said on another step's page.
++  func testPlacesRoadmap() {
++    for language in ["de", "ru"] {
++      for shape in ["new"] {
++        let app = opened("roadmap-sync-came-back", text: "AccessibilityXXXL", language, ["-onboarding-appearance", "light", "-band-stands", "600"])
++        guard app.roadmapBand.waitForExistence(timeout: 60) else { print("PLACE roadmap \(language) \(shape): no band"); continue }
++        keep(app, "place-board-\(language)-\(shape)")
++        guard tapped(app.roadmapStep("Tie a bowline"), app, "roadmap-step") else { continue }
++        rest(app, 2)
++        let control = app.buttons["roadmap-band-action"], frame = control.exists ? control.frame : .zero
++        print("PLACE step \(language) \(shape): control \(Int(frame.minY))-\(Int(frame.maxY)), floor \(Int(app.frame.height)), hittable \(control.exists && control.isHittable), \(control.exists && frame.minY >= 0 && frame.maxY <= app.frame.height ? "whole" : "LOST")")
++        keep(app, "place-step-\(language)-\(shape)")
++      }
++    }
++  }
++
++  // The keyboard goes and comes back while the band stands over it: a film from outside holds what is drawn between.
++  func testSwap() {
++    let app = gym("shell-last-room", "new", ["-probe-tells"])
++    fromJournal(app)
++    guard tapped(app.tabBars.buttons["Routines"], app, "routines"), tapped(app.buttons["new-routine"], app, "new-routine") else { return }
++    let name = app.textFields["routine-name"], control = app.buttons["transient-dismiss"].firstMatch
++    XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
++    post("ru")
++    rest(app, 3)
++    let editor = { app.buttons.matching(identifier: "transient-dismiss").allElementsBoundByIndex.last?.frame ?? .zero }
++    for turn in 1...3 {
++      print("SWAP \(turn) up: control \(editor()) \(control.label)"); keep(app, "swap-\(turn)-1-up")
++      name.typeText("\n")
++      rest(app, 2.5)
++      print("SWAP \(turn) down: keyboard \(app.keyboards.firstMatch.exists), control \(editor()) \(control.label)"); keep(app, "swap-\(turn)-2-down")
++      name.tap()
++      rest(app, 2.5)
++    }
++  }
++
++  // The same swap by the app's own hand on the keyboard, with no key typed by the test.
++  func testSwapKeys() {
++    for shape in [[], ["-probe-two"]] {
++      let app = gym("shell-last-room", "new", ["-probe-tells"] + shape)
++      fromJournal(app)
++      guard tapped(app.tabBars.buttons["Routines"], app, "routines"), tapped(app.buttons["new-routine"], app, "new-routine") else { return }
++      XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
++      post("ru")
++      rest(app, 3)
++      for _ in 1...4 {
++        post("keys")
++        rest(app, 2.5)
++        print("SWAP keys \(shape): keyboard \(app.keyboards.firstMatch.exists), control \(app.buttons.matching(identifier: "transient-dismiss").allElementsBoundByIndex.last?.frame ?? .zero)")
++      }
++    }
++  }
++
++  // The same swap with the foot moved in a motion, as a phone's keyboard moves it.
++  func testSwapMoved() {
++    let app = gym("shell-last-room", "new", ["-probe-tells"])
++    fromJournal(app)
++    guard tapped(app.tabBars.buttons["Routines"], app, "routines"), tapped(app.buttons["new-routine"], app, "new-routine") else { return }
++    let name = app.textFields["routine-name"]
++    XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
++    name.typeText("\n")
++    rest(app, 2)
++    post("ru")
++    rest(app, 3)
++    for turn in 1...3 {
++      for way in ["up", "down"] {
++        post("lift")
++        rest(app, 2.5)
++        print("SWAP moved \(turn) \(way): control \(app.buttons.matching(identifier: "transient-dismiss").allElementsBoundByIndex.last?.frame ?? .zero)"); keep(app, "moved-\(turn)-\(way)")
++      }
++    }
++  }
++
++  // The page beneath a band that rises while the person writes at its end, at the usual sizes, with the page held to nothing and to its end.
++  func testCaretUnderTheBand() {
++    for size in ["L", "XXXL", "AccessibilityXXXL"] {
++      for way in ["none", "anchors"] {
++        for turn in 1...3 {
++          let app = opened("journal-talk-words", text: size, "en", ["-probe-deletion", "-probe-tells"] + (way == "none" ? [] : ["-probe-follow-anchors"]))
++          XCTAssertTrue(app.buttons["write-today"].waitForHittable(timeout: 30))
++          app.buttons["write-today"].tap()
++          guard app.buttons["delete-failure-dismiss"].waitForExistence(timeout: 15) else { print("CARET \(size) \(way) \(turn): no band"); continue }
++          rest(app, 1.5)
++          print("CARET \(size) \(way) \(turn): keyboard from \(Int(app.keyboards.firstMatch.frame.minY)), band from \(Int(app.descendants(matching: .any)["delete-failure"].frame.minY)), page ends \(Int(app.textViews["journal-editor"].frame.maxY))")
++          if turn == 1 { keep(app, "caret-\(size)-\(way)") }
++        }
++      }
++    }
++  }
++
++  // The page once the longest take's band has come: as it is, held to its end, and with every earlier page mounted.
++  func testLeft() { left([[], ["-probe-follow-anchors"], ["-probe-eager"]]) }
++  func testLeftEdge() { left([["-probe-edge"], ["-probe-edge", "-probe-follow-anchors"]]) }
++  func testLeftEdgeAlone() { left([["-probe-edge"]]) }
++  func testLeftEdgeHeld() { left([["-probe-edge", "-probe-follow-anchors"]]) }
++  func testLeftNear() { left([["-probe-near"]]) }
++  func testLeftPlain() { left([[]]) }
++
++  func testCountsLine() { for count in [2, 3, 4, 6, 8, 10] { left([[]], pages: "\(count)-line") } }
++  func testCountsShort() { for count in [2, 3, 4, 6, 8, 10] { left([[]], pages: "\(count)-short") } }
++  func testCountsLong() { for count in [2, 3, 4, 6, 8, 10] { left([[]], pages: "\(count)-long") } }
++
++  // One board of earlier pages, named by the run that asks for it: up to eight launches, and no more once two have lost the page's end.
++  func testBoard() {
++    let board = ProcessInfo.processInfo.environment["BOARD"] ?? "2-short"
++    var lost = 0
++    for turn in 1...8 where lost < 2 {
++      let app = opened("journal-talk-limit", text: "AccessibilityXXXL", "de", ["-probe-tells", "-probe-pages", board])
++      guard app.buttons["talk"].waitForHittable(timeout: 30) else { print("BOARD \(board) \(turn): no Talk"); continue }
++      app.buttons["talk"].tap()
++      guard app.buttons["talk-band-action"].waitForExistence(timeout: 60), app.buttons["talk"].waitForHittable(timeout: 10) else { print("BOARD \(board) \(turn): no band"); continue }
++      rest(app, 1.5)
++      let top = Int(app.descendants(matching: .any)["talk-band"].frame.minY), end = Int(app.textViews["journal-editor"].frame.maxY)
++      if end > top { lost += 1 }
++      print("BOARD \(board) \(turn): band from \(top), page ends \(end)")
++    }
++  }
++
++  func left(_ ways: [[String]], pages: String? = nil) {
++    for way in ways.map({ $0 + (pages.map { ["-probe-pages", $0] } ?? []) }) {
++      for language in pages == nil ? ["de", "ru"] : ["de"] {
++        for turn in 1...4 {
++          let app = opened("journal-talk-limit", text: "AccessibilityXXXL", language, ["-probe-tells"] + way)
++          XCTAssertTrue(app.buttons["talk"].waitForHittable(timeout: pages?.hasPrefix("365") == true ? 120 : 30))
++          app.buttons["talk"].tap()
++          guard app.buttons["talk-band-action"].waitForExistence(timeout: 60), app.buttons["talk"].waitForHittable(timeout: 10) else { print("LEFT \(way) \(language) \(turn): no band"); continue }
++          rest(app, 1.5)
++          print("LEFT \(way) \(language) \(turn): band from \(Int(app.descendants(matching: .any)["talk-band"].frame.minY)), page ends \(Int(app.textViews["journal-editor"].frame.maxY))")
++        }
++      }
++    }
++  }
++
++  // Talk pressed again while its band stands: the band goes and the page follows what it says next.
++  func testAgain() {
++    for (board, language) in [("limit", "de"), ("another-request", "de"), ("microphone-off", "de")] {
++      for size in ["L", "AccessibilityXXXL"] {
++        let app = opened("journal-talk-" + board, text: size, language, ["-probe-tells"])
++        XCTAssertTrue(app.buttons["talk"].waitForHittable(timeout: 30))
++        app.buttons["talk"].tap()
++        guard app.buttons["talk-band-action"].waitForExistence(timeout: 45), app.buttons["talk"].waitForHittable(timeout: 10) else { print("AGAIN \(board) \(size): no band"); continue }
++        rest(app, 2)
++        app.buttons["talk"].tap()
++        for second in 1...3 {
++          rest(app, 1)
++          print("AGAIN \(board) \(size) \(second): page ends \(Int(app.textViews["journal-editor"].frame.maxY)), band \(app.buttons["talk-band-action"].exists), Stop \(app.buttons["talk-stop"].exists)"); keep(app, "again-\(board)-\(size)-\(second)")
++        }
++      }
++    }
++  }
++
++  // A drag on either card: the whole one goes by a swipe, the scrolling one reads under a drag on its sentence and goes by one on the control's row.
++  func testSwipes() {
++    func drag(_ app: XCUIApplication, from y: CGFloat, by rise: CGFloat) {
++      let from = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.midX + 60, dy: y))
++      from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: rise)), withVelocity: .default, thenHoldForDuration: 0)
++      rest(app, 1.2)
++    }
++    for (board, language, kind) in [("page-full-press", "en", "whole"), ("limit", "ru", "scrolls")] {
++      let app = opened("journal-talk-" + board, text: "AccessibilityXXXL", language)
++      XCTAssertTrue(app.buttons["talk"].waitForHittable(timeout: 30))
++      app.buttons["talk"].tap()
++      let control = app.buttons["talk-band-action"], card = app.descendants(matching: .any)["talk-band"]
++      XCTAssertTrue(control.waitForExistence(timeout: 45))
++      rest(app, 2)
++      if kind == "scrolls" {
++        for (what, from, rise) in [("up on the sentence", card.frame.minY + 200, -150.0), ("down on the sentence", card.frame.minY + 60, 150), ("down at its head", card.frame.minY + 60, 150)] {
++          drag(app, from: from, by: rise)
++          print("SWIPE \(kind) \(what): band \(card.exists), \(card.exists ? parts(app) : "gone")"); keep(app, "swipe-\(what.replacingOccurrences(of: " ", with: "-"))")
++          guard card.exists else { break }
++        }
++        guard card.exists else { continue }
++        drag(app, from: control.frame.midY, by: 120)
++        print("SWIPE \(kind) down on the control's row: band \(card.exists)")
++      } else {
++        drag(app, from: card.frame.minY + 60, by: 120)
++        print("SWIPE \(kind) down on the sentence: band \(card.exists)")
++      }
++    }
++  }
++
++  func testBodies() {
++    let journal = opened("journal-talk-words", text: "L", "en", ["-probe-tells"])
++    XCTAssertTrue(journal.buttons["talk"].waitForHittable(timeout: 30))
++    rest(journal, 5)
++    let gym = opened("shell-last-room", text: "L", "en", ["-probe-tells"])
++    fromJournal(gym)
++    if tapped(gym.tabBars.buttons["Routines"], gym, "routines") { rest(gym, 5) }
++    let roadmap = opened("roadmap-learn-to-sail", text: "L", "en", ["-probe-tells"])
++    XCTAssertTrue(roadmap.navigationBars["Learn to sail"].waitForExistence(timeout: 60))
++    rest(roadmap, 5)
++  }
++}

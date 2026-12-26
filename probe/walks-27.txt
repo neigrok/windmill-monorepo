@@ -1,0 +1,18 @@
+counts-short iPhone-SE-3rd-generation new ProbeBandTests/testCountsShort
+counts-line iPhone-SE-3rd-generation new ProbeBandTests/testCountsLine
+counts-long iPhone-SE-3rd-generation new ProbeBandTests/testCountsLong
+real-today iPhone-SE-3rd-generation today JournalTalkFlowTests/testAtTheLargestTextTheBandKeepsItsControlOverTheBar
+real-new iPhone-SE-3rd-generation new JournalTalkFlowTests/testAtTheLargestTextTheBandKeepsItsControlOverTheBar WindmillTests/RoomTransientTests
+hard-new iPhone-SE-3rd-generation new ProbeBandTests/testHardest
+fade-new iPhone-SE-3rd-generation new ProbeBandTests/testFade
+swipes-new iPhone-SE-3rd-generation new ProbeBandTests/testSwipes
+keys-new iPhone-SE-3rd-generation new ProbeBandTests/testDeletionWhileWriting
+gym-se-new iPhone-SE-3rd-generation new ProbeBandTests/testGym
+gym-se-today iPhone-SE-3rd-generation today ProbeBandTests/testGym
+real-402-today iPhone-17 today JournalTalkFlowTests/testAtTheLargestTextTheBandKeepsItsControlOverTheBar
+real-402-new iPhone-17 new JournalTalkFlowTests/testAtTheLargestTextTheBandKeepsItsControlOverTheBar
+talk-new iPhone-17 new ProbeBandTests/testTalk
+talk-today iPhone-17 today ProbeBandTests/testTalk
+gym-new iPhone-17 new ProbeBandTests/testGym
+gym-today iPhone-17 today ProbeBandTests/testGym
+places-new iPhone-SE-3rd-generation new ProbeBandTests/testPlacesRoadmap ProbeBandTests/testPlacesRoutines ProbeBandTests/testPlacesReceiptAndRecovery ProbeBandTests/testPlacesLog ProbeBandTests/testPlacesCoach

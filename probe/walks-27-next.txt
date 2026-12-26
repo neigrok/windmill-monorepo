@@ -1,0 +1,10 @@
+drawn-new iPhone-17 new WindmillTests/RoomTransientTests WindmillTests/WorkoutRenderingTests/testTheRackStandsWholeAndStillWhateverItsBandSays WindmillTests/WorkoutRenderingTests/testACappedLedgerKeepsItsCurrentRowWholeAsTheRacksBandComesAndGoes WindmillTests/WorkoutRenderingTests/testTheLedgerCardIsAsTallAsItsRowsUpToTheRack WindmillUITests/GymWorkoutFlowTests/testSheetsAvoidTheirKeyboardAfterTheRacksCheck
+drawn-fed iPhone-17 new WindmillTests/WorkoutRenderingTests/testTheRackStandsWholeAndStillWhateverItsBandSays
+drawn-flat iPhone-17 new WindmillTests/WorkoutRenderingTests/testTheRackStandsWholeAndStillWhateverItsBandSays
+drawn-slack iPhone-17 new WindmillTests/RoomTransientTests
+load-402-new iPhone-17 new ProbeBandTests/testLoadsKeyboard
+load-402-today iPhone-17 today ProbeBandTests/testLoadsKeyboard
+load-se-new iPhone-SE-3rd-generation new ProbeBandTests/testLoadsKeyboard
+load-se-today iPhone-SE-3rd-generation today ProbeBandTests/testLoadsKeyboard
+page-new iPhone-SE-3rd-generation new ProbeBandTests/testPage
+neighbours-new iPhone-SE-3rd-generation new ProbeBandTests/testCoach ProbeBandTests/testProposal

@@ -131,7 +131,7 @@ struct CoachTab: View {
   }
 
   // The band keeps this phone's own faults and the stream's reconnects; every refusal is a notice in the conversation,
-  // which says the missing connection once a send met it.
+  // which says the missing connection once a send met it. It takes the height the composer and the choices over it leave.
   var band: some View {
     let message = coach.refusal == .absent || coach.refusal == .offline ? nil : coach.reconnecting ? String(localized: "Reconnecting…") : coach.error
     let retry: (() -> Void)? = coach.draftReadable ? nil : { coach.reloadDraft() }
@@ -149,7 +149,7 @@ struct CoachTab: View {
       GymTransient(gym: gym, message: message, dismiss: retry != nil || coach.reconnecting ? nil : { coach.error = nil; coach.coach?.error = nil },
                    retryMessage: retry, errorIdentifier: "gym-coach-error")
       .onChange(of: coach.error) { _, error in if let error { UIAccessibility.post(notification: .announcement, argument: error) } }
-    }
+    }.layoutPriority(-1)
   }
 
   // The notice at the conversation's end (brand foundations, Gym: a limit is said once, with the recovery that exists):
