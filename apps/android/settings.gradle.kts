@@ -14,4 +14,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "windmill-android"
-include(":app", ":core")
+include(":app", ":core", ":design", ":gallery")

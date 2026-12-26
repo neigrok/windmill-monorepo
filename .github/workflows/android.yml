@@ -1,135 +1,45 @@
-name: Android CI
-
-# The app's Rust (packages/device), and the app over it (apps/android): the crates' dependency rule, formatting, Clippy
-# with warnings denied and the tests; every shared case of the products through the binding, on Linux; the release, with
-# its size, pages, symbols and permissions checked; and the probe driven on an emulator. A pull request gets the newest
-# Android with pages of 16 KB. Android 11, the oldest the app serves, runs each night, and no branch waits for it.
-# GitHub keeps a night only for a workflow on main, so until this file is there Android 11 runs after each merge into
-# android-app instead. The day it reaches main ends that: android-app then leaves the branches and the image below.
-#
-# Until a phone is on the cable, the emulator is the only proof on Android's own runtime. It proves that the library
-# loads, answers and reports its failures there; it proves nothing of a phone's speed or of a phone's processor. Once a
-# phone is there, the start, the cost of a call and the three failures are proven on it, by the same program, and
-# android.md §11.4 stands as written.
+name: Android look, a try
 
 on:
   push:
-    branches: [main, android-app]
-    paths: &paths
-      - 'apps/android/**'
-      - 'packages/device/**'
-      - 'packages/products/**'
-      - 'packages/sync/check-comments.awk'
-      - 'packages/api-contract/roadmap/domain/**'
-      - 'packages/api-contract/sync/corpus/derive/slug.json'
-      - 'packages/api-contract/roadmap-addresses.json'
-      - 'packages/api-contract/roadmap-link-urls.json'
-      - 'packages/api-contract/gym/domain/training-reads.json'
-      - 'packages/api-contract/gym/movements.json'
-      - '.github/workflows/android.yml'
-      - '!apps/android/**/*.md'
-      - '!packages/device/**/*.md'
-      - '!packages/products/**/*.md'
-      - '!packages/api-contract/roadmap/domain/**/*.md'
-  pull_request:
-    paths: *paths
-  schedule:
-    - cron: '20 1 * * *'
-  workflow_dispatch:
-
-concurrency:
-  group: android-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+    branches: [android/look-try]
 
 permissions:
   contents: read
 
 jobs:
-  device:
-    if: github.event_name != 'schedule'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: packages/device
-    steps:
-      - uses: actions/checkout@v5
-
-      # With no argument, rustup installs the toolchain rust-toolchain.toml pins.
-      - name: Install the pinned toolchain
-        run: rustup toolchain install
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: packages/device
-
-      # Reads cargo metadata only, so a broken rule fails here before anything compiles.
-      - name: The dependency rule
-        run: ./check-dependencies.sh
-
-      - name: Formatting
-        run: cargo fmt --check
-
-      - name: Clippy, as it ships and with every feature
-        run: |
-          cargo clippy --all-targets --locked -- -D warnings
-          cargo clippy --all-targets --all-features --locked -- -D warnings
-
-      - name: Tests
-        run: cargo test --all-features --locked
-
-  app:
-    if: github.event_name != 'schedule'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
+  pictures:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-26]
     defaults:
       run:
         working-directory: apps/android
     steps:
       - uses: actions/checkout@v5
-      - uses: ./.github/actions/android-tools
+      - uses: actions/setup-java@v5
         with:
-          rust-target: aarch64-linux-android
-
-      - name: Every shared case through the binding, and what a report of a failure may hold
-        run: ./gradlew :core:testProbeUnitTest :app:testProbeUnitTest
-
-      - name: The release
-        run: ./gradlew :app:assembleRelease
-
-      - name: What the release holds
-        run: ./check-app.sh release
-
-  emulator:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    defaults:
-      run:
-        working-directory: apps/android
-    env:
-      IMAGE: ${{ (github.event_name == 'schedule' || github.ref == 'refs/heads/android-app') && 'system-images;android-30;google_apis;x86_64' || 'system-images;android-37.2;google_apis_ps16k;x86_64' }}
-    steps:
-      - uses: actions/checkout@v5
-      - uses: ./.github/actions/android-tools
-        with:
-          rust-target: x86_64-linux-android
-
-      - name: The probe, for the emulator's processor
-        run: ./gradlew :app:assembleProbe -Pwindmill.abis=x86_64 -Pwindmill.sentryDsn=http://probe@127.0.0.1:8971/1
-
-      - name: What the probe holds
-        run: ./check-app.sh probe x86_64
-
-      - name: Start the emulator
-        timeout-minutes: 10
-        run: ./drive/start-emulator.sh "$IMAGE" 180
-
-      - name: Drive the probe
-        timeout-minutes: 10
-        run: node drive/probe.mjs --built --abi x86_64 --starts 5
-
-      - name: Keep what the emulator said
-        if: failure()
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v5
+      - name: Record
         run: |
-          tail -50 emulator.log
-          timeout 30 "$ANDROID_HOME/platform-tools/adb" logcat -d | tail -500
+          df -h / | tail -1
+          ./gradlew :gallery:testDebugUnitTest -Pwindmill.pictures=record
+          df -h / | tail -1
+      - name: What it weighs
+        if: always()
+        run: |
+          du -sh ~/.gradle/caches/modules-2 ~/.m2 ~/.robolectric-download-lock 2>/dev/null || true
+          find ~/.m2 ~/.gradle/caches/modules-2 -size +20M -exec ls -la {} + 2>/dev/null | awk '{print $5, $NF}'
+          find gallery -name "*.png" -exec ls -la {} +
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures-${{ matrix.os }}
+          path: |
+            apps/android/gallery/pictures
+            apps/android/gallery/build/reports
