@@ -21,18 +21,14 @@ defaults:
 
 env:
   TZ: UTC
-  # What stands beside the branch's own tree: `main`, with nothing of the probe but DoneProbeTests.
-  MAIN: 7b197c810
+  # The source of version 1.0, build 73. The year's journal is opened over it, with nothing of the probe but YearProbe.
+  BUILD_73: b74014881
 
 jobs:
-  build-27:
-    name: The iOS 27 SDK build, ${{ matrix.tree }}
+  build-signin:
+    name: Build, the sign-in's probe
     runs-on: xcode-27
     timeout-minutes: 75
-    strategy:
-      fail-fast: false
-      matrix:
-        tree: [signin, main]
     defaults:
       run:
         working-directory: apps/ios/App
@@ -43,14 +39,6 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-
-      - name: Take main's tree, with the one test beside it
-        if: ${{ matrix.tree == 'main' }}
-        run: |
-          cp UITests/DoneProbeTests.swift "$RUNNER_TEMP/"
-          git checkout -q --detach "$MAIN"
-          cp "$RUNNER_TEMP/DoneProbeTests.swift" UITests/
-          git status --short; git log -1 --oneline
 
       - name: Select Xcode 27.3
         run: |
@@ -65,25 +53,80 @@ jobs:
       - name: Build the UI tests
         timeout-minutes: 65
         run: |
-          python3 Tools/check_observed_models.py
           python3 Tools/generate_project.py
           xcodebuild build-for-testing -project Windmill.xcodeproj -scheme Windmill \
             -destination 'generic/platform=iOS Simulator' ARCHS=arm64 SWIFT_OPTIMIZATION_LEVEL=-O SWIFT_COMPILATION_MODE=wholemodule ENABLE_TESTABILITY=YES -derivedDataPath "$RUNNER_TEMP/app-build"
           mkdir -p "$RUNNER_TEMP/handoff"
-          tar -C "$RUNNER_TEMP/app-build/Build/Products" -czf "$RUNNER_TEMP/handoff/${{ matrix.tree }}.tgz" .
+          tar -C "$RUNNER_TEMP/app-build/Build/Products" -czf "$RUNNER_TEMP/handoff/signin.tgz" .
 
-      - name: Hand the build to the iOS 18 job
+      - name: Hand the build on
         uses: actions/upload-artifact@v4
         with:
-          name: build-27-${{ matrix.tree }}
+          name: build-27-signin
           path: ${{ runner.temp }}/handoff
           retention-days: 3
 
-  ios18:
-    name: iOS 18
-    needs: build-27
+  build-year:
+    name: Build, 1.0's source with a year's journal
+    runs-on: xcode-27
+    timeout-minutes: 75
+    defaults:
+      run:
+        working-directory: apps/ios/App
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+      IOS_SENTRY_DSN: https://nonproduction@example.invalid/1
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Take build 73's source, with the year's meter laid in
+        run: |
+          cp year/YearProbe.swift year/YearProbeTests.swift "$RUNNER_TEMP/"
+          git checkout -q --detach "$BUILD_73"
+          cp "$RUNNER_TEMP/YearProbe.swift" Sources/
+          cp "$RUNNER_TEMP/YearProbeTests.swift" UITests/
+          python3 - <<'EOF'
+          path = "Sources/WindmillApp.swift"
+          text = open(path).read()
+          line = "        for url in handed { created.open(url) }\n"
+          assert text.count(line) == 1
+          open(path, "w").write(text.replace(line, "        await YearProbe.prepare(created, restored: settings.restoreBoard)\n" + line))
+          EOF
+          git status --short; git diff | cat; git log -1 --oneline
+
+      - name: Select Xcode 27.3
+        run: |
+          sudo xcode-select -s /Applications/Xcode_27.3.app
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+        run: brew install xcodegen
+
+      - name: Build the UI tests
+        timeout-minutes: 65
+        run: |
+          python3 Tools/generate_project.py
+          xcodebuild build-for-testing -project Windmill.xcodeproj -scheme Windmill \
+            -destination 'generic/platform=iOS Simulator' ARCHS=arm64 SWIFT_OPTIMIZATION_LEVEL=-O SWIFT_COMPILATION_MODE=wholemodule ENABLE_TESTABILITY=YES -derivedDataPath "$RUNNER_TEMP/app-build"
+          mkdir -p "$RUNNER_TEMP/handoff"
+          tar -C "$RUNNER_TEMP/app-build/Build/Products" -czf "$RUNNER_TEMP/handoff/year.tgz" .
+
+      - name: Hand the build on
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-27-year
+          path: ${{ runner.temp }}/handoff
+          retention-days: 3
+
+  ios18-ways:
+    name: iOS 18, the ways
+    needs: build-signin
     runs-on: macos-15
-    timeout-minutes: 170
+    timeout-minutes: 110
     defaults:
       run:
         working-directory: apps/ios/App
@@ -97,101 +140,148 @@ jobs:
         run: |
           sudo xcode-select -s /Applications/Xcode_26.3.app
           xcodebuild -version
-          xcrun simctl list runtimes
+          sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize
 
-      - name: Take the 27 SDK builds
+      - name: Take the build
         uses: actions/download-artifact@v4
         with:
-          pattern: build-27-*
-          merge-multiple: true
+          name: build-27-signin
           path: ${{ runner.temp }}/handoff
 
-      - name: Unpack the builds, and write the steps' shared functions
+      - name: Unpack it, and prepare a phone as our CI does, Apple's keyboard lesson counted as shown
         run: |
-          for tree in signin main; do
-            mkdir -p "$RUNNER_TEMP/$tree/Build/Products"
-            tar -C "$RUNNER_TEMP/$tree/Build/Products" -xzf "$RUNNER_TEMP/handoff/$tree.tgz"
-          done
-          mkdir -p "$OUT"
+          mkdir -p "$OUT" "$RUNNER_TEMP/build/Build/Products"
+          tar -C "$RUNNER_TEMP/build/Build/Products" -xzf "$RUNNER_TEMP/handoff/signin.tgz"
           RUNTIME=$(xcrun simctl list runtimes --json | python3 -c '
           import json, sys
           runtimes = [r for r in json.load(sys.stdin)["runtimes"] if r["platform"] == "iOS" and r["isAvailable"] and r["version"].split(".")[0] == "18"]
           print(max(runtimes, key=lambda r: [int(part) for part in r["version"].split(".")])["identifier"])')
           echo "Runtime: $RUNTIME"
-          cat > "$RUNNER_TEMP/walk.sh" <<EOF
-          # A phone as it comes from the box: Apple's lesson on sliding to type waits for its first keyboard.
-          plain() {
-            phone=\$(xcrun simctl create "\$1" com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro "$RUNTIME")
-            xcrun simctl boot "\$phone"; xcrun simctl bootstatus "\$phone" -b > /dev/null; echo "\$1 stands, plain"
-          }
-          # A phone as our CI makes it, and that lesson counted as shown.
-          prepared() {
-            phone=\$(xcrun simctl create "\$1" com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro "$RUNTIME")
-            (cd Tools && python3 -c '
+          phone=$(xcrun simctl create "Prepared" com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro "$RUNTIME")
+          (cd Tools && python3 -c '
           import sys
           from pathlib import Path
           from prepare_simulator import prepare
-          prepare(sys.argv[1], Path.home() / "Library/Developer/CoreSimulator/Devices")' "\$phone") || { echo "NOT prepared, booted plainly"; xcrun simctl bootstatus "\$phone" -b > /dev/null; }
-            xcrun simctl spawn "\$phone" defaults write NSGlobalDomain KeyboardContinuousPathEnabled -bool false
-            xcrun simctl spawn "\$phone" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
-            echo "\$1 stands, prepared"
-          }
-          # walk <name> <tree> <seconds> <WM_PROBE> <test>
+          prepare(sys.argv[1], Path.home() / "Library/Developer/CoreSimulator/Devices")' "$phone") || { echo "NOT prepared, booted plainly"; xcrun simctl bootstatus "$phone" -b; }
+          xcrun simctl spawn "$phone" defaults write NSGlobalDomain KeyboardContinuousPathEnabled -bool false
+          xcrun simctl spawn "$phone" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
+          echo "PHONE=$phone" >> "$GITHUB_ENV"
+          cat > "$RUNNER_TEMP/walk.sh" <<EOF
+          # walk <name> <seconds> <WM_PROBE> <test>
           walk() {
-            TEST_RUNNER_WM_PROBE="\$4 seconds=\$3" perl -e 'alarm shift; exec @ARGV' \$((\$3 + 500)) xcodebuild test-without-building -xctestrun "\$(ls "$RUNNER_TEMP/\$2/Build/Products/"*.xctestrun)" \
-              -destination "platform=iOS Simulator,id=\$phone" -parallel-testing-enabled NO -testLanguage en -testRegion US -resultBundlePath "$OUT/\$1.xcresult" -only-testing:"\$5" > "$OUT/\$1.log" 2>&1 && code=0 || code=\$?
-            echo "\$1 ends with \$code"; grep -aE "^WAY|^KEYS|^TYPED|^PROBE|^DONE|^LOOK|^OVER|error: -|^Test Case .*(passed|failed)" "$OUT/\$1.log" | cut -c1-260 || true
+            TEST_RUNNER_WM_PROBE="\$3 seconds=\$2" perl -e 'alarm shift; exec @ARGV' \$((\$2 + 300)) xcodebuild test-without-building -xctestrun "\$(ls "$RUNNER_TEMP/build/Build/Products/"*.xctestrun)" \
+              -destination "platform=iOS Simulator,id=$phone" -parallel-testing-enabled NO -testLanguage en -testRegion US -resultBundlePath "$OUT/\$1.xcresult" -only-testing:"\$4" > "$OUT/\$1.log" 2>&1 && code=0 || code=\$?
+            echo "\$1 ends with \$code"; grep -aE "^WAY|^KEYS|^TYPED|^PROBE|^YEAR|^LOG|^FROZEN|^SILENT|error: -|Lost connection|^Test Case .*(passed|failed)" "$OUT/\$1.log" | cut -c1-260 || true
           }
           EOF
 
       - name: Stop Spotlight indexing
         run: sudo mdutil -a -i off || true
 
-      - name: Done in the journal, on a phone from the box
-        timeout-minutes: 25
-        run: |
-          source "$RUNNER_TEMP/walk.sh"; cp "$RUNNER_TEMP/walk.sh" "$OUT/walk.sh.log"
-          plain "Plain main"; walk plain-main main 700 "side=plain-main plain=3 looked=0" WindmillUITests/DoneProbeTests/testDoneLeavesThePage
-          xcrun simctl delete "$phone"
-          plain "Plain signin"; walk plain-signin signin 700 "side=plain-signin plain=3 looked=0" WindmillUITests/DoneProbeTests/testDoneLeavesThePage
-          xcrun simctl delete "$phone"
-
-      - name: Done in the journal, on a prepared phone
-        if: ${{ !cancelled() }}
-        timeout-minutes: 40
-        run: |
-          source "$RUNNER_TEMP/walk.sh"
-          prepared "Prepared"; echo "PREPARED=$phone" >> "$GITHUB_ENV"
-          walk done-main main 900 "side=main plain=3 looked=3" WindmillUITests/DoneProbeTests/testDoneLeavesThePage
-          walk account-main main 900 "" WindmillUITests/AccountFlowTests
-          walk done-signin signin 900 "side=signin plain=3 looked=3" WindmillUITests/DoneProbeTests/testDoneLeavesThePage
-          walk account-signin signin 900 "" WindmillUITests/AccountFlowTests
-
-      - name: Keep what Done showed
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: ios18-done
-          path: |
-            ${{ env.OUT }}/*.log
-            /tmp/done-*.png
-          retention-days: 3
-
-      - name: Every way from one field to the next, as it was and as it is
-        if: ${{ !cancelled() }}
+      - name: Every way from one field to the next, as it was and as it is, five launches a side
         timeout-minutes: 75
         run: |
-          source "$RUNNER_TEMP/walk.sh"; phone=$PREPARED
-          walk ways signin 2700 "places=ways sides=today,product launches=5 keyboards=1 trace=yes" WindmillUITests/KeyboardProbeTests/testKeyboards
-          walk journal signin 400 "" WindmillUITests/JournalFlowTests/testAnonymousKeepEmailBackupAndSignOutReturn
-          walk again signin 400 "" WindmillUITests/ShellFlowTests/testAPausedAccountSignsInAgainOverYou
+          source "$RUNNER_TEMP/walk.sh"
+          for number in 1 2 3 4 5; do
+            walk ways-$number 700 "places=ways sides=today,product launches=1 from=$number fill=small keyboards=1 trace=yes" WindmillUITests/KeyboardProbeTests/testKeyboards
+          done
 
-      - name: Keep the ways
+      - name: Take the crash reports along
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p "$OUT/crashes"
+          cp ~/Library/Logs/DiagnosticReports/Windmill* "$OUT/crashes/" 2>/dev/null || true
+          ls -la ~/Library/Logs/DiagnosticReports "$OUT/crashes" || true
+
+      - name: Keep the evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
-          name: ios18-signin
+          name: ios18-ways
           path: |
             ${{ env.OUT }}/*.log
+            ${{ env.OUT }}/crashes
             /tmp/signin-instead-*.png
+          retention-days: 3
+
+  ios18-year:
+    name: iOS 18, the year
+    needs: build-year
+    runs-on: macos-15
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: apps/ios/App
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      OUT: ${{ github.workspace }}/evidence
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Select Xcode 26.3, which runs the iOS 18 runtime
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.3.app
+          xcodebuild -version
+          sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize
+
+      - name: Take the build
+        uses: actions/download-artifact@v4
+        with:
+          name: build-27-year
+          path: ${{ runner.temp }}/handoff
+
+      - name: Unpack it, and prepare a phone as our CI does, Apple's keyboard lesson counted as shown
+        run: |
+          mkdir -p "$OUT" "$RUNNER_TEMP/build/Build/Products"
+          tar -C "$RUNNER_TEMP/build/Build/Products" -xzf "$RUNNER_TEMP/handoff/year.tgz"
+          RUNTIME=$(xcrun simctl list runtimes --json | python3 -c '
+          import json, sys
+          runtimes = [r for r in json.load(sys.stdin)["runtimes"] if r["platform"] == "iOS" and r["isAvailable"] and r["version"].split(".")[0] == "18"]
+          print(max(runtimes, key=lambda r: [int(part) for part in r["version"].split(".")])["identifier"])')
+          echo "Runtime: $RUNTIME"
+          phone=$(xcrun simctl create "Prepared" com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro "$RUNTIME")
+          (cd Tools && python3 -c '
+          import sys
+          from pathlib import Path
+          from prepare_simulator import prepare
+          prepare(sys.argv[1], Path.home() / "Library/Developer/CoreSimulator/Devices")' "$phone") || { echo "NOT prepared, booted plainly"; xcrun simctl bootstatus "$phone" -b; }
+          xcrun simctl spawn "$phone" defaults write NSGlobalDomain KeyboardContinuousPathEnabled -bool false
+          xcrun simctl spawn "$phone" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
+          echo "PHONE=$phone" >> "$GITHUB_ENV"
+          cat > "$RUNNER_TEMP/walk.sh" <<EOF
+          # walk <name> <seconds> <WM_PROBE> <test>
+          walk() {
+            TEST_RUNNER_WM_PROBE="\$3 seconds=\$2" perl -e 'alarm shift; exec @ARGV' \$((\$2 + 300)) xcodebuild test-without-building -xctestrun "\$(ls "$RUNNER_TEMP/build/Build/Products/"*.xctestrun)" \
+              -destination "platform=iOS Simulator,id=$phone" -parallel-testing-enabled NO -testLanguage en -testRegion US -resultBundlePath "$OUT/\$1.xcresult" -only-testing:"\$4" > "$OUT/\$1.log" 2>&1 && code=0 || code=\$?
+            echo "\$1 ends with \$code"; grep -aE "^WAY|^KEYS|^TYPED|^PROBE|^YEAR|^LOG|^FROZEN|^SILENT|error: -|Lost connection|^Test Case .*(passed|failed)" "$OUT/\$1.log" | cut -c1-260 || true
+          }
+          EOF
+
+      - name: Stop Spotlight indexing
+        run: sudo mdutil -a -i off || true
+
+      - name: A journal of three pages, of a third of a year and of a year opens, three times each
+        timeout-minutes: 90
+        run: |
+          source "$RUNNER_TEMP/walk.sh"
+          for days in 3 365 120; do
+            walk year-$days 1700 "days=$days openings=3" WindmillUITests/YearProbeTests/testAYearOpens
+          done
+
+      - name: Take the crash reports along
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p "$OUT/crashes"
+          cp ~/Library/Logs/DiagnosticReports/Windmill* "$OUT/crashes/" 2>/dev/null || true
+          ls -la ~/Library/Logs/DiagnosticReports "$OUT/crashes" || true
+
+      - name: Keep the evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios18-year
+          path: |
+            ${{ env.OUT }}/*.log
+            ${{ env.OUT }}/crashes
+            /tmp/year-*.png
           retention-days: 3

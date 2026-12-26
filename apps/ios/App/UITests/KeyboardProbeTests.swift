@@ -7,14 +7,18 @@ import XCTest
                                    "ways": ["today", "product"], "behind": ["product", "stays"], "load": ["on", "none"], "find": ["on", "none"], "bare": ["on"]]
   var app = XCUIApplication()
   var log = ""
-  var traces: [String] = []
+  var traces: [String] = [], more: [String] = []
+
+  // What the probe had said, also where the app is gone and the test ends at once.
+  override func tearDown() async throws { print("LAST\n\(text().suffix(6_000))\nLAST END") }
 
   func testKeyboards() {
     continueAfterFailure = true
     executionTimeAllowance = 3_000
     let run = ProcessInfo.processInfo.environment["WM_PROBE"] ?? ""
     let asked = Dictionary(uniqueKeysWithValues: run.split(separator: " ").map { $0.split(separator: "=").map(String.init) }.filter { $0.count == 2 }.map { ($0[0], $0[1]) })
-    let places = (asked["places"] ?? "gym").split(separator: ",").map(String.init), launches = Int(asked["launches"] ?? "") ?? 1, keyboards = Int(asked["keyboards"] ?? "") ?? 3
+    let places = (asked["places"] ?? "gym").split(separator: ",").map(String.init), launches = Int(asked["launches"] ?? "") ?? 1, keyboards = Int(asked["keyboards"] ?? "") ?? 3, from = Int(asked["from"] ?? "") ?? 1
+    more = asked["fill"].map { ["-probe-fill", $0, "-probe-patience", "60"] } ?? []
     let stop = Date().addingTimeInterval(Double(asked["seconds"] ?? "") ?? 1_500)
     traces = asked["trace"] == nil ? [] : ["-probe-trace", "yes"]
     var filled: Set<String> = []
@@ -26,7 +30,7 @@ import XCTest
         print("PROBE fill \(board) \(done) \(text())")
         rest(3); app.terminate()
       }
-      for number in 1...launches {
+      for number in from..<(from + launches) {
         let asks = asked["sides"].map { $0.split(separator: ",").map(String.init) } ?? sides[place]!
         for motion in asks.indices.map({ asks[(number + $0) % asks.count] }) where Date() < stop {
           launch(board, place: place, motion: motion, restores: true)
@@ -50,7 +54,7 @@ import XCTest
     log = NSTemporaryDirectory() + "keyboard-\(UUID().uuidString).log"
     app = XCUIApplication()
     app.launchArguments = ["-model-server", "-board", board, "-coach-fixture", "-coach-play", "-onboarding-appearance", "light", "-AppleLocale", "en_US", "-AppleLanguages", "(en)",
-                           "-probe-place", place, "-probe-motion", motion, "-probe-log", log] + (restores ? ["-restore-board"] : []) + (["ways", "behind"].contains(place) ? ["-probe-shape", motion, "-probe-trace", "yes"] : traces)
+                           "-probe-place", place, "-probe-motion", motion, "-probe-log", log] + more + (restores ? ["-restore-board"] : []) + (["ways", "behind"].contains(place) ? ["-probe-shape", motion, "-probe-trace", "yes"] : traces)
     app.launch()
   }
 

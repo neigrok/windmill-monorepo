@@ -127,12 +127,13 @@ import UIKit
     say("GONE \(keyboards)")
   }
 
-  // The main thread that has not answered for 8 s is stopped for good.
+  // The main thread that has not answered for `-probe-patience` seconds, 8 where nothing is said, is stopped for good.
   static func watch() {
+    let patience = UInt64(value("patience") ?? "") ?? 8
     beat.store(UInt64(now()), ordering: .relaxed)
     let flag = (log ?? "") + ".go"
     Thread.detachNewThread {
-      var set = false
+      var set = false, spoken: UInt64 = 0
       while true {
         usleep(100_000)
         if !set, FileManager.default.fileExists(atPath: flag) {
@@ -141,7 +142,9 @@ import UIKit
         }
         let time = UInt64(now())
         if time % 500 < 100 { DispatchQueue.main.async { beat.store(UInt64(now()), ordering: .relaxed) } }
-        if time > beat.load(ordering: .relaxed) + 8_000 { say("FROZEN"); _exit(0) }
+        let beaten = beat.load(ordering: .relaxed)
+        if time > beaten + 1_500, time > spoken + 1_000 { spoken = time; say("SILENT for \(time - beaten)") }
+        if time > beaten + patience * 1_000 { say("FROZEN"); _exit(0) }
       }
     }
   }
@@ -311,14 +314,16 @@ import UIKit
       (0..<parts).map { part in (0..<3).map { lines[(index * 3 + part * 2 + $0) % lines.count] }.joined() }.joined(separator: "\n\n")
     }
 
-    for offset in 0..<365 {
+    let few = value("fill") == "small"
+    for offset in 0..<(few ? 3 : 365) {
       let day = model.journal.today.adding(days: -offset)
       let saved = try runtime.journalRunner(daysAgo: offset).run(SavePage(day: day, document: PageDocument(body: prose(offset, 3)), typedOver: PageDocument()))
       guard saved.refusal == nil else { throw AppFailure(message: "page \(offset) refused") }
       if offset % 50 == 49 { try await send() }
     }
     try await send()
-    say("journal \(Int(now()))")
+    say("journal filled")
+    if few { return model.refresh() }
 
     let gym = model.gym, exercises = SeedExercises.all.prefix(5), moment = try gym.runner.moment().now
     let day: Int64 = 86_400_000
@@ -353,7 +358,7 @@ import UIKit
       try gym.coachArchives.write(saved, account: account)
     }
     try await send()
-    say("gym \(Int(now()))")
+    say("gym filled")
 
     let runner = runtime.roadmapRunner
     func roadmap(_ title: String, _ count: Int) throws -> CreateRoadmap.Result {
@@ -377,7 +382,7 @@ import UIKit
             case .committed = try runner.runAct(RoadmapDomain.EndTurn(opened.coach, state: .completed, text: answer(turn))) else { throw AppFailure(message: "roadmap's turn refused") }
       chat = opened.thread
     }
-    say("roadmap \(Int(now()))")
+    say("roadmap filled")
     try await send()
     model.refresh()
   }
