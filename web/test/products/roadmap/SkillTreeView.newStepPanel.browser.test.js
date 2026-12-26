@@ -14,17 +14,18 @@ const pressCanvas = (page) => page.locator('canvas[data-graph-focus]').click({ p
 
 // A step added after Choose a course, which is done, by the way each width has: the step page's menu, the canvas's +. The
 // name's field has the focus as it comes into the document, so no letter typed at the sight of it goes elsewhere, and the
-// canvas stays where it is while the panel still stands off its edge.
+// room has nothing to scroll to while the panel still stands off its edge, so no focus and no letter moves the canvas.
 async function addStep(page, width) {
   await page.evaluate(() => {
     const nameField = () => document.querySelector('.st-detail-panel--open [placeholder="Name this step"]');
     const previous = nameField();
-    window.focusedOnArrival = null;
+    window.arrival = null;
     new MutationObserver((_changes, observer) => {
       const field = nameField();
       if (!field || field === previous) return;
       observer.disconnect();
-      window.focusedOnArrival = document.activeElement === field;
+      const room = document.querySelector('.st-root');
+      window.arrival = { focused: document.activeElement === field, scrollable: room.scrollWidth - room.clientWidth };
     }).observe(document.body, { childList: true, subtree: true });
   });
 
@@ -36,8 +37,7 @@ async function addStep(page, width) {
     await page.evaluate(() => window.scene.options.onCreateChild('course'));
   }
   await openPanel(page).getByPlaceholder('Name this step', { exact: true }).waitFor();
-  const arrival = await page.evaluate(() => ({ focused: window.focusedOnArrival, scrolled: document.querySelector('.st-root').scrollLeft }));
-  assert.deepEqual(arrival, { focused: true, scrolled: 0 });
+  assert.deepEqual(await page.evaluate(() => window.arrival), { focused: true, scrollable: 0 });
 }
 
 // The steps added, by name, with the names of the steps each leads to.
@@ -80,6 +80,7 @@ for (const browserName of ['chromium', 'webkit']) {
         { label: 'Splice an eye into the old mooring line before the first tide', color: 'terracotta', leadsTo: [] },
       ]);
 
+      await page.waitForFunction(() => document.querySelector('.st-detail-panel--open [placeholder="Name this step"]')?.value === '');
       await page.keyboard.type('Stow the lines');
       await page.evaluate(() => window.editTap(0, 0, null));
       await openPanel(page).waitFor({ state: 'detached' });

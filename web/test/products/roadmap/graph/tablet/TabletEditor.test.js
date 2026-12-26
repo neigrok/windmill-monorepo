@@ -16,20 +16,21 @@ import '/src/products/roadmap/skilltree.css';
 import { GraphDock } from '/src/products/roadmap/graph/GraphChrome.jsx';
 import { TabletEditor } from '/src/products/roadmap/graph/tablet/TabletEditor.jsx';
 const noop = () => {};
-function Room() {
+function Room({ facts }) {
   const [state, setState] = useState('available');
   return React.createElement(GraphDock, { open: true, top: 0, tablet: true, tenant: 'wind' }, React.createElement(TabletEditor, {
     node: { id: 'wind', label: 'Read the wind', color: 'sky' }, state,
     onMarkDone: (id) => { window.calls.push(['complete', id]); setState('complete'); },
     onUnmarkDone: (id) => { window.calls.push(['reset', id]); setState('available'); },
     legend: [{ id: 'build', hue: 'terracotta', label: 'Build' }, { id: 'learn', hue: 'olive', label: 'Learn' }, { id: 'milestone', hue: 'gold', label: 'Milestone' }],
-    onRename: noop, onAddStep: noop, onConnect: noop, onDelete: noop,
+    onRename: noop, onLeave: noop, onAddStep: noop, onConnect: noop, onDelete: noop,
     onSetKind: (id, hue) => window.calls.push(['kind', id, hue]),
+    ...facts,
   }));
 }
-window.openSheet = () => {
+window.openSheet = (facts = {}) => {
   window.calls = [];
-  createRoot(document.getElementById('root')).render(React.createElement(Room));
+  createRoot(document.getElementById('root')).render(React.createElement(Room, { facts }));
 };
 window.entryReady = true;
 `;
@@ -192,6 +193,65 @@ for (const engine of ['chromium', 'webkit']) {
       'ধাপটার নাম দাও': { notDone: [], done: [] },
       'Kasih nama langkah ini': { notDone: [], done: [] },
     });
+  });
+}
+
+test('Chromium: the delete button is named for its act, and what the delete takes or changes besides the step stands under it and describes it', async () => {
+  await start();
+  const told = {};
+  const steps = {
+    alone: {},
+    followed: { unlocks: [{ id: 'dock', label: 'Leave the dock', complete: false }] },
+    'opens a subtree': { node: { id: 'wind', label: 'Read the wind', color: 'sky', opening: { owned: true, treeId: 't_7eef000000000001', face: 'open', read: true, done: 0, total: 2 } } },
+  };
+  for (const [step, facts] of Object.entries(steps)) {
+    const page = await browsers.chromium.newPage({ viewport: { width: 744, height: 900 } });
+    try {
+      await withBrowserErrors(page, async () => {
+        await page.goto(`${origin}/mobile-editor-test`);
+        await page.waitForFunction(() => window.entryReady);
+        await page.evaluate((shown) => window.openSheet(shown), facts);
+        told[step] = await page.getByRole('button', { name: 'Delete step', exact: true }).evaluate((button) => ({
+          described: document.getElementById(button.getAttribute('aria-describedby'))?.textContent ?? null, below: button.nextElementSibling?.textContent ?? null,
+        }));
+      });
+    } finally {
+      await page.close();
+    }
+  }
+  assert.deepEqual(told, {
+    alone: { described: null, below: null },
+    followed: { described: 'Removes this step · 1 branch resplices', below: 'Removes this step · 1 branch resplices' },
+    'opens a subtree': { described: 'Removes this step and its subtree', below: 'Removes this step and its subtree' },
+  });
+});
+
+for (const engine of ['chromium', 'webkit']) {
+  test(`${engine}: the frame round a name being typed stands clear of the ring beside it, and the name keeps its place as it is saved`, async () => {
+    await start();
+    const page = await browsers[engine].newPage({ viewport: { width: 744, height: 900 }, reducedMotion: 'reduce' });
+    try {
+      await withBrowserErrors(page, async () => {
+        await page.goto(`${origin}/mobile-editor-test`);
+        await page.waitForFunction(() => window.entryReady);
+        await page.evaluate(() => window.openSheet({ node: { id: 'wind', label: '', color: 'sky' } }));
+        const name = page.getByPlaceholder('Name this step', { exact: true });
+        const seat = () => name.evaluate((field) => {
+          const { left, top, width, height } = field.getBoundingClientRect();
+          return { left, top, width, height, borderWidth: getComputedStyle(field).borderLeftWidth, padding: getComputedStyle(field).padding };
+        });
+        await page.keyboard.type('Splice an eye into the old mooring line before the first tide');
+        const typed = await seat();
+        const softEdge = 3;
+        const clear = await name.evaluate((field) => field.getBoundingClientRect().left - field.closest('label').previousElementSibling.getBoundingClientRect().right) - softEdge;
+        assert.equal(clear, 5);
+
+        await page.keyboard.press('Enter');
+        assert.deepEqual({ focused: await name.evaluate((field) => field === document.activeElement), ...await seat() }, { focused: false, ...typed });
+      });
+    } finally {
+      await page.close();
+    }
   });
 }
 
