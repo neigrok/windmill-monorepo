@@ -6,7 +6,7 @@ use sync_core::json::Json;
 
 use crate::errors::{FrameFault, Stopped};
 use crate::given::Given;
-use crate::identity::IdKind;
+use crate::identity::{IdKind, Minted};
 use crate::instance::actor::EngineActor;
 use crate::instance::presence::Presence;
 use crate::instance::value::Instance;
@@ -47,6 +47,17 @@ impl EngineStart {
             replica_ids,
             fork_guard,
         }
+    }
+
+    // The same start with an id its host minted for it since: an actor, a fork guard, or the next of the replica ids it gives out. It takes no gesture id.
+    pub(crate) fn with_minted(mut self, minted: Minted) -> Self {
+        match minted {
+            Minted::Actor(actor) => self.actor = Some(actor),
+            Minted::Replica(replica) => self.replica_ids.push(replica),
+            Minted::ForkGuard(guard) => self.fork_guard = Some(guard),
+            Minted::Gesture(_) => {}
+        }
+        self
     }
 
     // The arguments of the corpus's step, and whether anybody is before the engine. `backupGuard` is the host's copy of the fork guard: absent where the host keeps none, null where its copy is missing. Of what the host minted the start takes one actor and one fork guard at most, and replica ids in the order it gives them out.

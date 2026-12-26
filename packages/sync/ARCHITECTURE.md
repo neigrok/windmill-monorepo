@@ -875,19 +875,21 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     and whose `empty_log` moves the log into the file and leaves it empty, for a host that has just removed what
     must not stay; and `Reader`, one query over one state of the store, whatever is written meanwhile.
   - `turn`: `Turn`, one transaction and the replica asked inside it. `read` answers a query. `decide` ends the
-    turn: it evaluates again over what each `Lacks` names, with the ids it asks for minted in the same turn, applies
-    the writes, commits, and answers only then, so an instance is adopted by its host after the store holds what it
-    stands for. A turn that ends any other way leaves the store as it found it, but for a commit that failed
-    otherwise than for want of room, which says that it does not know. The `Rounds` are its host's, which can
-    tell of a call that took too many.
+    turn: it evaluates again over what each `Lacks` names, with the ids and the random bytes it asks for minted
+    and drawn in the same turn, applies the writes, commits, and answers only then, so an instance is adopted by
+    its host after the store holds what it stands for. A turn that ends any other way leaves the store as it found
+    it, but for a commit that failed otherwise than for want of room, which says that it does not know. The
+    `Rounds` are its host's, which can tell of a call that took too many.
   - `lane` (its own): `Lane`, the one way to a file from any thread. A call that may write takes the one writer out of
     its lock and puts it back once it has ended, so turns come one at a time, and one that panics closes its
     connection as it unwinds and leaves the lock poisoned, which is how the next call knows. A reading takes a
     connection no other reading uses and waits for no turn. `Standing` is what one call leaves for the next: whether
     the last turn panicked, and what stopped the lane. A turn that stops it closes every connection before it answers,
     so the next opening reads the file as the first after a death would.
-  - `engine`: `Engine`, the one engine that runs over a store: a lane to its file, the replica, and the instance, which
-    only a turn changes, once it has committed.
+  - `engine`: `Engine`, the one engine that runs over a store: a lane to its file, the replica, and the instance,
+    which only a turn changes, once it has committed. `new` runs the engine's start in the first of its turns. Its
+    caller says whether anybody is present and hands it the fork guard's copy, and gets back, beside the engine,
+    what the start decided, with the guard to keep a copy of.
   - `keyed_table`: `KeyedTable`, the entries of a phone that belong to no product, through a lane of their own. An
     `Entry` is a value under a key, both bytes. An `EntryWrite` puts one, adds one whose key must be free, or deletes.
   - `asked`: `AskedRequest` and `AskedQuery`, the requests and the queries a product makes, without the instance,

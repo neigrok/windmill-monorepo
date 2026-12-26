@@ -76,8 +76,8 @@ impl Call {
     pub fn with_minted(self, minted: Minted) -> Self {
         let request = match self.request {
             Request::Commit(commit) => Request::Commit(Box::new(commit.with_minted(minted))),
-            request
-            @ (Request::SeedDevice(_) | Request::Subscribe(_) | Request::EngineStart(_)) => request,
+            Request::EngineStart(start) => Request::EngineStart(start.with_minted(minted)),
+            request @ (Request::SeedDevice(_) | Request::Subscribe(_)) => request,
         };
         Self::new(request)
     }

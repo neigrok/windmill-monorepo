@@ -772,11 +772,19 @@ above the products, and is not this document's.
   instance as the last turn left it and a connection no other reading uses, and waits for no turn, however long
   one is. So its instance may be one turn older than the store it then sees: only the subscription set reads the
   instance, and whoever watches that asks again after a change.
+- **An engine starts in its first turn.** Opening one runs `engineStart` (§3.7) and answers the engine with what
+  the start decided: its answer, its events, and the guard its `next` names, whose copy the caller writes (§6).
+  Two things only the caller knows, so both are arguments and neither is guessed. One is whether anybody is
+  present: the same code opens a store for an app in front of a person and for a wake-up with nobody there. The
+  other is the fork guard's copy, or none where it is missing; a phone always keeps one, so a host that keeps none
+  cannot be said here. A start that fails makes no engine. One whose commit is unsettled may stand: the next then
+  finds a guard that no copy names, re-identifies once more and loses nothing (§6).
 - **What it is asked lacks only what the engine gives.** `AskedRequest` and `AskedQuery` name the requests and the
   queries a product makes, each with its `moment` where it reads one, and hold no instance: the engine gives the
-  one it holds, so nobody can hand it another. The ids a decision lacks are minted in its own turn, and the same
-  call is evaluated again over the rows it has (`Call::with_minted`). The random bytes come from the `Entropy` the
-  engine was opened with, the system's but in a test. A source that has none ends the turn, with nothing written.
+  one it holds, so nobody can hand it another. The ids a decision lacks are minted in its own turn, the random
+  bytes of the records' ids are drawn there, and the same call is evaluated again over the rows it has
+  (`Call::with_minted`, `Call::with_draws`). All of it comes from the `Entropy` the engine was opened with, the
+  system's but in a test. A source that has none ends the turn, with nothing written.
 - **A panic is not caught here.** It unwinds to the one entry of the process, which reports it (§8). As it passes,
   the transaction is rolled back and the connection it ran on is closed, and the next turn opens the store again and
   goes on from the instance the engine held. Two turns that panic one after the other stop the engine. One that
@@ -1876,13 +1884,13 @@ step 4 has pieces of the same letters.
 
 **A phone's host is not a step here.** `sync_replica_sqlite` is android.md's step 7, begun once step 3c has the
 calls. Its store, its one transaction, the engine over them and the phone's own entries stand (§5.4), with every
-claimed vector through the transaction. Until `engineStart` stands the engine starts from `Instance::new`, under
-an actor it mints. With it come still a product's function inside the writer's transaction (§3.6), what changed,
-the report of a decision past `ROUNDS_ALARM`, `prepare` with the first thing a phone hears, a phone's `leaving`,
-and the law's vectors for a start with nobody present (L-6). No step of the web waits for any of it, and none of
-it changes a type a web step builds: `engineStart` is told who is present from step 5, and `due` answers what a
-store owes and whether its engine rests from the step that builds it. Step 5b serves the web as well, which takes
-it with step 12 or after.
+claimed vector through the transaction. The engine starts by `engineStart` since step 5's S. With it come still
+a product's function inside the writer's transaction (§3.6), what changed, the report of a decision past
+`ROUNDS_ALARM`, `prepare` with the first thing a phone hears, a phone's `leaving`, and the law's vectors for a
+start with nobody present (L-6). No step of the web waits for any of it, and none of it changes a type a web
+step builds: `engineStart` is told who is present from step 5, and `due` answers what a store owes and whether
+its engine rests from the step that builds it. Step 5b serves the web as well, which takes it with step 12 or
+after.
 
 ## §13 Rejected shapes
 

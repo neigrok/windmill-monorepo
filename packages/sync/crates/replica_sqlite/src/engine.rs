@@ -1,8 +1,10 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use sync_replica::call::Call;
-use sync_replica::identity::{IdKind, Minted};
+use sync_replica::call::{Call, Request};
+use sync_replica::decisions::lifecycle::engine_start::EngineStart;
+use sync_replica::instance::presence::Presence;
 use sync_replica::instance::value::Instance;
+use sync_replica::model::device_meta::{BackupCopy, ForkGuard};
 use sync_replica::outcome::{Answer, Decided};
 use sync_replica::replica::Replica;
 use sync_replica::rounds::Rounds;
@@ -23,27 +25,35 @@ pub struct Engine {
 }
 
 impl Engine {
-    // Opens the store, or makes it where its file holds nothing. The instance is a new one, under an actor of its own.
+    // Opens the store, or makes it where its file holds nothing, and starts over it in its first turn. Only the caller knows whether a person is there or the system woke the process alone, and what stands in the copy of the fork guard it keeps outside every backup: none where the copy is missing. It is handed what the start decided, and keeps a copy of the guard that names, if any.
     pub fn new(
         file: StoreFile,
         replica: Replica,
         entropy: Box<dyn Entropy>,
-    ) -> Result<Self, CallError<TurnError>> {
+        presence: Presence,
+        guard_copy: Option<ForkGuard>,
+    ) -> Result<(Self, Decided), CallError<TurnError>> {
         let lane = Lane::new(file.into_database()).map_err(CallError::Open)?;
 
-        let Some(Minted::Actor(actor)) = entropy.mint(IdKind::Actor) else {
-            return Err(CallError::Failed(TurnError::LacksIds {
-                call: "engineStart",
-                kinds: vec![IdKind::Actor],
-            }));
+        let backup = guard_copy.map_or(BackupCopy::Missing, BackupCopy::Held);
+        let start = EngineStart::new(presence, backup, None, Vec::new(), None);
+        let call = Call::new(Request::EngineStart(start));
+        let started = lane.write(|writer| {
+            let mut rounds = Rounds::new(call.request().name());
+            let turn = writer.turn(&replica).map_err(TurnError::File)?;
+            turn.decide(call, &*entropy, &mut rounds)
+        })?;
+        let Some(instance) = started.instance().cloned() else {
+            unreachable!("an engine start answers the first instance");
         };
 
-        Ok(Self {
+        let engine = Self {
             replica,
             lane,
             entropy,
-            instance: Mutex::new(Instance::new(actor)),
-        })
+            instance: Mutex::new(instance),
+        };
+        Ok((engine, started))
     }
 
     // One request, decided and written in one turn. The instance it answers is adopted once its writes are in.
@@ -93,12 +103,14 @@ mod tests {
     use sync_conformance::probe::load_probe_registry;
     use sync_conformance::scratch_folder::ScratchFolder;
     use sync_core::id::{AccountId, ReplicaId, ScopeRef, TreeId};
+    use sync_core::jcs::Canonical;
     use sync_core::json::Json;
     use sync_replica::call::{Query, Request};
     use sync_replica::clock::ClockReading;
     use sync_replica::decisions::seed_device::SeedDevice;
     use sync_replica::errors::{Malformed, MalformedReason, Refusal};
     use sync_replica::gestures::gesture::Gesture;
+    use sync_replica::identity::IdKind;
     use sync_replica::instance::open::OpenScope;
     use sync_replica::model::device::Device;
     use sync_replica::model::replica_meta::Binding;
@@ -136,7 +148,8 @@ mod tests {
 
     // A store of John Doe's, whose replica knows of one tree that it was not found.
     fn seeded_store(path: &Path) -> StoreFile {
-        let device = r#"{"active":"rp_00000000000000000000000000000001","replicas":[{
+        let device = r#"{"active":"rp_00000000000000000000000000000001",
+            "meta":{"forkGuard":"fg_00000000000000000000000000000001"},"replicas":[{
             "meta":{"replica":"rp_00000000000000000000000000000001","state":"bound","account":"John Doe","nextN":1,
                     "hlc":{"ms":0,"counter":0},"hlcHigh":"0:0:","admittedHigh":"0:0:","serverOffsetMs":0,
                     "offsetSamples":[],"serverEpoch":"ep-1","ackThrough":0,"authPaused":false},
@@ -153,8 +166,11 @@ mod tests {
         file
     }
 
+    // An engine started over such a store, whose guard its host kept, with a person before it.
     fn engine(file: StoreFile, entropy: Box<dyn Entropy>) -> Engine {
-        Engine::new(file, Replica::new(load_probe_registry().unwrap()), entropy).unwrap()
+        let replica = Replica::new(load_probe_registry().unwrap());
+        let guard = ForkGuard::new("fg_00000000000000000000000000000001");
+        Engine::new(file, replica, entropy, Presence::new(true), Some(guard)).unwrap().0
     }
 
     // The device a store holds, read past its engine.
@@ -198,6 +214,107 @@ mod tests {
 
     fn answered(decided: Result<Decided, CallError<TurnError>>) -> String {
         decided.unwrap().answer().map(DecidedAnswer::canonical).unwrap().into_string()
+    }
+
+    // A phone's first launch, a wake-up with nobody there, and a store that came back from a backup, which carries no copy of the guard. Each id is minted from one draw, in the order the start names them.
+    #[test]
+    fn an_engine_starts_over_a_new_store_over_its_own_and_over_one_that_was_restored() {
+        let folder = ScratchFolder::new("started").unwrap();
+        let path = folder.new_store();
+        let bytes = Arc::new(KnownBytes::default());
+        let started = |present: bool, guard_copy: Option<&ForkGuard>| {
+            let (engine, started) = Engine::new(
+                StoreFile::new(&path),
+                Replica::new(load_probe_registry().unwrap()),
+                Box::new(Arc::clone(&bytes)),
+                Presence::new(present),
+                guard_copy.cloned(),
+            )
+            .unwrap();
+            let told = [
+                started.answer().unwrap().canonical().into_string(),
+                engine.instance().canonical().into_string(),
+                started.events().iter().map(|event| event.canonical().into_string()).collect(),
+            ];
+            (told, started.next().keep_guard().cloned())
+        };
+
+        let (launched, guard) = started(true, None);
+        let made = stored(&path);
+        assert_eq!(
+            launched,
+            [
+                r#"{"actor":"r_0123456789ab","reidentified":false}"#,
+                r#"{"actor":"r_0123456789ab","open":{"held":[],"peers":[]},"presence":{"present":true}}"#,
+                "",
+            ]
+        );
+        assert_eq!(
+            made,
+            concat!(
+                r#"{"active":"rp_123456789abcdef0123456789abcdef0","meta":{"forkGuard":"fg_23456789abcdef0123456789abcdef01"},"#,
+                r#""replicas":[{"meta":{"ackThrough":0,"admittedHigh":"0:0:","authPaused":false,"hlc":{"counter":0,"ms":0},"#,
+                r#""hlcHigh":"0:0:","nextN":1,"offsetSamples":[],"replica":"rp_123456789abcdef0123456789abcdef0","#,
+                r#""serverEpoch":null,"serverOffsetMs":0,"state":"anon"}}]}"#
+            )
+        );
+        let first_guard = ForkGuard::new("fg_23456789abcdef0123456789abcdef01");
+        assert_eq!(guard, Some(first_guard.clone()));
+
+        let (woken, guard) = started(false, Some(&first_guard));
+        assert_eq!(
+            woken,
+            [
+                r#"{"actor":"r_3456789abcde","reidentified":false}"#,
+                r#"{"actor":"r_3456789abcde","open":{"held":[],"peers":[]},"presence":{"present":false}}"#,
+                "",
+            ]
+        );
+        assert_eq!((stored(&path), guard), (made.clone(), None));
+
+        let (restored, guard) = started(true, None);
+        assert_eq!(
+            restored,
+            [
+                r#"{"actor":"r_456789abcdef","reidentified":true}"#,
+                r#"{"actor":"r_456789abcdef","open":{"held":[],"peers":[]},"presence":{"present":true}}"#,
+                concat!(
+                    r#"{"event":"activeReplicaChanged","previous":"rp_123456789abcdef0123456789abcdef0","#,
+                    r#""replica":"rp_56789abcdef0123456789abcdef01234"}"#
+                ),
+            ]
+        );
+        let second_guard = ForkGuard::new("fg_6789abcdef0123456789abcdef012345");
+        let renamed = made
+            .replace(
+                "rp_123456789abcdef0123456789abcdef0",
+                "rp_56789abcdef0123456789abcdef01234",
+            )
+            .replace(first_guard.as_str(), second_guard.as_str());
+        assert_eq!((stored(&path), guard), (renamed, Some(second_guard)));
+    }
+
+    #[test]
+    fn a_start_whose_source_has_no_bytes_makes_no_engine_and_says_every_id_it_lacks() {
+        let folder = ScratchFolder::new("not_started").unwrap();
+        let path = folder.new_store();
+        let bytes = Arc::new(KnownBytes::default());
+        bytes.empty.store(true, Ordering::Relaxed);
+
+        let started = Engine::new(
+            StoreFile::new(&path),
+            Replica::new(load_probe_registry().unwrap()),
+            Box::new(bytes),
+            Presence::new(true),
+            None,
+        );
+
+        let lacking = TurnError::LacksIds {
+            call: "engineStart",
+            kinds: vec![IdKind::Actor, IdKind::Replica, IdKind::ForkGuard],
+        };
+        assert_eq!(started.err(), Some(CallError::Failed(lacking)));
+        assert_eq!(stored(&path), r#"{"replicas":[]}"#);
     }
 
     #[test]
@@ -386,6 +503,30 @@ mod tests {
         };
         assert_eq!(unminted, CallError::Failed(lacking));
         assert_eq!(after, before);
+    }
+
+    // Of 16 bytes for two boards the second eight mint an id that stands already, so eight more are drawn, and the first board keeps the id it had.
+    #[test]
+    fn the_bytes_a_commit_asks_for_again_follow_those_it_had() {
+        let folder = ScratchFolder::new("drawn_again").unwrap();
+        let engine = engine(
+            seeded_store(&folder.new_store()),
+            Box::new(Arc::new(KnownBytes::default())),
+        );
+        let standing = r#"[{"op":"create","t":"board","id":"b_9abcdef0"}]"#;
+        engine.decide(commit(standing, r#"{"gestureId":"First gesture"}"#)).unwrap();
+
+        let two_boards = r#"[{"op":"create","t":"board"},{"op":"create","t":"board"}]"#;
+        engine.decide(commit(two_boards, "{}")).unwrap();
+
+        let scope = ScopeRef::new("self/probe").unwrap();
+        let view = ViewQuery::new(scope, ViewKind::Drawn, ViewPart::Whole);
+        let view = engine.read(AskedQuery::View(view)).unwrap().canonical();
+        let view = Json::parse(view.as_str().as_bytes()).unwrap();
+        assert_eq!(
+            Canonical::new(view.get("visible").unwrap()).as_str(),
+            r#"[["board","b_12345678"],["board","b_23456789"],["board","b_9abcdef0"]]"#
+        );
     }
 
     // The panic is caught where a phone's one entry catches it, above the engine.
