@@ -24,7 +24,7 @@ struct TalkKey: View {
       if tapOnly {
         Button { model.pressTalk() } label: { Label("Talk", systemImage: "mic") }
       } else {
-        Label("Talk", systemImage: "mic")
+        Label("Talk", systemImage: "mic").foregroundStyle(RoomColors.barKey(enabled: model.talkPressable))
           .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { placed($0) }
           .frame(minWidth: place.side, minHeight: place.side, alignment: place.glyph).contentShape(Rectangle())
           .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
