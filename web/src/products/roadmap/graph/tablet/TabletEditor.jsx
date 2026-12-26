@@ -10,18 +10,20 @@ import { useStepName } from '../useStepName.js';
 import { t } from '../../i18n/index.js';
 import { kindChoices } from '../../model/Legend.js';
 
+// A verb is as wide as its words and shares what is left of its row; one that finds no room there takes the next.
 const verbBase = {
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'center',
   gap: 'var(--space-2)',
-  flex: 1,
+  flex: '1 0 auto',
   minHeight: 44,
   padding: '0 var(--space-3)',
   borderRadius: 'var(--radius-pill)',
   fontFamily: 'var(--font-text)',
   fontSize: 'var(--text-sm)',
   fontWeight: 700,
+  whiteSpace: 'nowrap',
   cursor: 'pointer',
 };
 
@@ -78,7 +80,7 @@ export function TabletEditor({ node, state, prerequisites = [], unlocks = [], co
         </div>
       )}
 
-      <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
         {progress && (
           <button
             type="button"

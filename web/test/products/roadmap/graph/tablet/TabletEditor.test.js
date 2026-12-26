@@ -5,6 +5,7 @@ import { chromium, webkit } from 'playwright';
 import { createServer } from 'vite';
 import { beacon, withBrowserErrors } from '../../browserFixture.js';
 import { catalogImports } from '../../../../../scripts/catalogs.js';
+import { AVAILABLE_LOCALES } from '../../../../../src/platform/i18n/index.js';
 
 const root = fileURLToPath(new URL('../../../../../', import.meta.url));
 const entry = `
@@ -12,18 +13,19 @@ import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '/src/styles/global.css';
 import '/src/products/roadmap/skilltree.css';
+import { GraphDock } from '/src/products/roadmap/graph/GraphChrome.jsx';
 import { TabletEditor } from '/src/products/roadmap/graph/tablet/TabletEditor.jsx';
 const noop = () => {};
 function Room() {
   const [state, setState] = useState('available');
-  return React.createElement(TabletEditor, {
+  return React.createElement(GraphDock, { open: true, top: 0, tablet: true, tenant: 'wind' }, React.createElement(TabletEditor, {
     node: { id: 'wind', label: 'Read the wind', color: 'sky' }, state,
     onMarkDone: (id) => { window.calls.push(['complete', id]); setState('complete'); },
     onUnmarkDone: (id) => { window.calls.push(['reset', id]); setState('available'); },
     legend: [{ id: 'build', hue: 'terracotta', label: 'Build' }, { id: 'learn', hue: 'olive', label: 'Learn' }, { id: 'milestone', hue: 'gold', label: 'Milestone' }],
     onRename: noop, onAddStep: noop, onConnect: noop, onDelete: noop,
     onSetKind: (id, hue) => window.calls.push(['kind', id, hue]),
-  });
+  }));
 }
 window.openSheet = () => {
   window.calls = [];
@@ -142,6 +144,56 @@ test('Chromium: the tablet panel offers the six choices with no link; arrow keys
     await page.close();
   }
 });
+
+for (const engine of ['chromium', 'webkit']) {
+  test(`${engine}: in every language each label of the tablet panel stands on one line inside its card, the step not done and done`, async () => {
+    await start();
+    const misplaced = {};
+    for (const locale of AVAILABLE_LOCALES) {
+      const page = await browsers[engine].newPage({ locale, viewport: { width: 744, height: 900 } });
+      try {
+        await withBrowserErrors(page, async () => {
+          await page.goto(`${origin}/mobile-editor-test`);
+          await page.waitForFunction(() => window.entryReady);
+          await page.evaluate(() => window.openSheet());
+          const mark = page.getByRole('button').first();
+          await mark.waitFor();
+
+          const labelsMisplaced = () => page.evaluate(() => {
+            const content = document.querySelector('.st-step-panel > div > div');
+            const labels = document.createTreeWalker(content, NodeFilter.SHOW_TEXT, (text) => (text.parentElement.closest('textarea') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT));
+            const misplaced = [];
+            while (labels.nextNode()) {
+              const words = document.createRange();
+              words.selectNodeContents(labels.currentNode);
+              const control = labels.currentNode.parentElement.closest('button') ?? labels.currentNode.parentElement;
+              const past = control.getBoundingClientRect().right - content.getBoundingClientRect().right >= 1;
+              if (past || new Set([...words.getClientRects()].map(({ top }) => top)).size > 1) misplaced.push(labels.currentNode.data);
+            }
+            return misplaced;
+          });
+          const notDone = await labelsMisplaced();
+          await mark.click();
+          await page.waitForFunction(() => window.calls.length === 1);
+          const prompt = await page.locator('textarea').getAttribute('placeholder');
+          misplaced[prompt] = { notDone, done: await labelsMisplaced() };
+        });
+      } finally {
+        await page.close();
+      }
+    }
+    assert.deepEqual(misplaced, {
+      'Name this step': { notDone: [], done: [] },
+      'Wie heißt der Schritt?': { notDone: [], done: [] },
+      'Ponle nombre a este paso': { notDone: [], done: [] },
+      'Donne un nom à l’étape': { notDone: [], done: [] },
+      'Dá um nome pra esse passo': { notDone: [], done: [] },
+      'Назови этот шаг': { notDone: [], done: [] },
+      'ধাপটার নাম দাও': { notDone: [], done: [] },
+      'Kasih nama langkah ini': { notDone: [], done: [] },
+    });
+  });
+}
 
 for (const [state, verb] of [['available', 'complete'], ['complete', 'uncomplete'], ['locked', null]]) {
   test(`progressVerb — ${state} offers ${verb}`, async () => {
