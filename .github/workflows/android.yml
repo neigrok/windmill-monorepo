@@ -21,6 +21,7 @@ on:
       - 'packages/products/**'
       - 'packages/sync/check-comments.awk'
       - 'packages/api-contract/roadmap/domain/**'
+      - 'packages/api-contract/roadmap/layout/**'
       - 'packages/api-contract/sync/corpus/derive/slug.json'
       - 'packages/api-contract/roadmap-addresses.json'
       - 'packages/api-contract/roadmap-link-urls.json'
@@ -31,6 +32,7 @@ on:
       - '!packages/device/**/*.md'
       - '!packages/products/**/*.md'
       - '!packages/api-contract/roadmap/domain/**/*.md'
+      - '!packages/api-contract/roadmap/layout/**/*.md'
   pull_request:
     paths: *paths
   schedule:

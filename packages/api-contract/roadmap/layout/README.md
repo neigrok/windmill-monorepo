@@ -11,6 +11,9 @@ to the picture lands with regenerated fixtures or not at all. No file is edited 
 Swift runs every file: `apps/ios/Domain/Tests/RoadmapLayoutTests` draws each roadmap with `RoadmapLayout` and compares
 every number here bit for bit, and fails on a file it does not name.
 
+Rust runs every file: `packages/device/crates/graph/tests/vectors` compares every number, and fails on a file it does
+not name.
+
 | File | The roadmap | Why it is here |
 | --- | --- | --- |
 | `learn-to-sail.json` | The design's fixture: eight steps, three of them done | The roadmap the boards draw |
