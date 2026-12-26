@@ -13,6 +13,9 @@ import XCTest
     XCTAssertEqual(disclosure.value as? String, "Closed")
     XCTAssertGreaterThanOrEqual(disclosure.frame.height, 44)
     XCTAssertFalse(app.keyboards.firstMatch.exists)
+    let farPage = app.staticTexts["journal-body-\(EchoCanvas.thirdSource)"]
+    XCTAssertTrue(farPage.label.hasSuffix(", read only"), "A page far above has no text view yet and is spoken all the same: \(farPage.label)")
+    XCTAssertEqual(farPage.value as? String, "A quiet evening, a short walk, and a page before bed.")
 
     disclosure.tap()
     let sheet = app.descendants(matching: .any)["echo-sheet"]

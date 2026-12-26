@@ -102,7 +102,7 @@ import XCTest
     tell("home"); app.terminate()
     opened(asked["days"] ?? "365", film: "none", restores: true)
     XCTAssertTrue(waits(240) { self.text().contains("QUIET opening") })
-    finger([(CGPoint(x: 60, y: 14), 0), (CGPoint(x: 60, y: 14.5), 0.05)]); rest(6); tell("clock")
+    app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 60, dy: 20)).tap(); rest(6); tell("clock")
   }
 
   // What VoiceOver is given for a page whose words are not mounted, and in what order it meets the pages.

@@ -3,9 +3,8 @@ import DomainKit
 import JournalDomain
 import WindmillPlatform
 
-// The pages above today's, oldest first. Every page stands in its place at its whole height, which its words alone decide, so
-// nothing on the canvas is guessed or put right later. Only the pages near the screen have a text view, and the two that are kept
-// wherever they stand: the page with words selected, and the one an echo leads to. A journal of years costs what those cost.
+// The pages above today's, oldest first. Every page stands in its place at its whole height, so nothing on the canvas is guessed and
+// put right later, and only the pages near the screen are mounted: a journal of years costs what its nearest pages cost.
 struct EarlierPages: View {
   let model: JournalModel
   let canvas: CanvasStand
@@ -19,68 +18,36 @@ struct EarlierPages: View {
   let echoFocus: AccessibilityFocusState<String?>.Binding
 
   var body: some View {
-    if !model.earlierPages.isEmpty, YearProbe.value("before") != nil {
-      if #available(iOS 27, *) {
-        LazyVStack(alignment: .leading, spacing: JournalScreen.pageSpacing) { asBefore }.scrollTargetLayout()
+    if !model.earlierPages.isEmpty {
+      if YearProbe.value("before") == nil {
+        PageStack(days: model.earlierPages.map(\.day), spacing: JournalScreen.pageSpacing, places: canvas.places) { pages }
+      } else if #available(iOS 27, *) {
+        LazyVStack(alignment: .leading, spacing: JournalScreen.pageSpacing) { pages }.scrollTargetLayout()
       } else {
-        VStack(alignment: .leading, spacing: JournalScreen.pageSpacing) { asBefore }
+        VStack(alignment: .leading, spacing: JournalScreen.pageSpacing) { pages }
       }
-    } else if !model.earlierPages.isEmpty {
-      let kept = [selection.heldDay, destination?.day]
-      PageStack(days: model.earlierPages.map(\.day), spacing: JournalScreen.pageSpacing, places: canvas.places) {
+    }
+  }
+  var pages: some View {
         ForEach(model.earlierPages, id: \.day) { page in
-          EarlierPage(model: model, page: page, today: model.editorDay, echoesVisible: echoesVisible,
-                      isMounted: YearProbe.value("bare") == nil && (canvas.near?.contains(page.day) == true || kept.contains(page.day.text)),
+          EarlierPage(model: model, page: page, nearness: canvas.nearness(of: page.day), today: model.editorDay, echoesVisible: echoesVisible,
                       destination: destination?.day == page.day.text ? destination : nil, still: still, selection: selection,
                       laidOut: $laidOut, echoDetent: $echoDetent, echoFocus: echoFocus)
             .id(JournalScreen.place(of: page.day.text))
         }
-      }
-    }
-  }
-}
-
-extension EarlierPages {
-  var asBefore: some View {
-    ForEach(model.earlierPages, id: \.day) { page in
-      EarlierPage(model: model, page: page, today: model.editorDay, echoesVisible: echoesVisible, isMounted: true,
-                  destination: destination?.day == page.day.text ? destination : nil, still: still, selection: selection,
-                  laidOut: $laidOut, echoDetent: $echoDetent, echoFocus: echoFocus)
-        .id(JournalScreen.place(of: page.day.text))
-    }
-  }
-}
-
-// The place of a page's words, as tall as they are at this width, whether they have their text view or not: a page that comes near
-// the screen or leaves it moves nothing.
-nonisolated struct WordsPlace: Layout {
-  let text: String
-  let fontSize: CGFloat
-
-  func makeCache(subviews: Subviews) -> WordsMeasure { WordsMeasure() }
-  // What stands in the place decides nothing about its height.
-  func updateCache(_ cache: inout WordsMeasure, subviews: Subviews) {}
-
-  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout WordsMeasure) -> CGSize {
-    let width = proposal.replacingUnspecifiedDimensions().width
-    return CGSize(width: width, height: cache.height(of: text, width: width, fontSize: fontSize))
-  }
-
-  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout WordsMeasure) {
-    for subview in subviews { subview.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size)) }
   }
 }
 
 // An earlier page as the canvas draws it, read-only: its date, which holds the page's menu, its echo count, and its words.
 // It holds values and takes no closure, so a word typed on today's page draws no earlier page again. A tap on it writes
-// nothing and lets go of words selected on another page.
+// nothing and lets go of words selected on another page. Away from the screen only its place is left, empty and as tall as the
+// page, which VoiceOver reads all the same. The page with words selected and the one an echo leads to stay mounted wherever they are.
 struct EarlierPage: View {
   let model: JournalModel
   let page: JournalRoom.Day
+  let nearness: PageNearness
   let today: LocalDay
   let echoesVisible: Bool
-  // Whether the words have their text view. Without one they are still spoken.
-  let isMounted: Bool
   // Where an echo led, while it led to this page.
   let destination: JournalEchoDestination?
   let still: Bool
@@ -93,6 +60,35 @@ struct EarlierPage: View {
   static let passagePlace = "journal-echo-passage"
 
   var body: some View {
+    if YearProbe.value("bare") != nil { rowAlone } else if YearProbe.value("before") != nil || nearness.isNear || destination != nil || selection.heldDay == page.day.text { mounted } else { place }
+  }
+
+  var place: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      JournalDateRow(model: model, day: page.day, echoesVisible: false, echoDetent: $echoDetent) {
+        Text(verbatim: " ").font(JournalType.date).frame(minHeight: RoomSpace.minimumTarget).padding(.vertical, -11)
+      }
+      WordsPlace(text: page.document.body, fontSize: bodySize) {}
+    }.padding(.horizontal, 24)
+      .accessibilityElement().accessibilityAddTraits(.isStaticText).accessibilityIdentifier("journal-body-\(page.day.text)")
+      .accessibilityLabel(JournalBodyText.spokenName(day: page.day.text)).accessibilityValue(page.document.body)
+  }
+
+  // The date's row with all it holds, and no words: what the rows cost by themselves.
+  var rowAlone: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      JournalDateRow(model: model, day: page.day, echoesVisible: echoesVisible, echoDetent: $echoDetent) {
+        JournalDateStamp(day: page.day).frame(maxWidth: .infinity, minHeight: RoomSpace.minimumTarget, alignment: .leading)
+          .contentShape(Rectangle())
+          .modifier(JournalPageMenu(model: model, page: page, today: today, still: still))
+          .accessibilityIdentifier("journal-date-\(page.day.text)")
+          .padding(.vertical, -11)
+      }
+      WordsPlace(text: page.document.body, fontSize: bodySize) {}
+    }.padding(.horizontal, 24)
+  }
+
+  var mounted: some View {
     VStack(alignment: .leading, spacing: 10) {
       JournalDateRow(model: model, day: page.day, echoesVisible: echoesVisible, echoDetent: $echoDetent) {
         JournalDateStamp(day: page.day).frame(maxWidth: .infinity, minHeight: RoomSpace.minimumTarget, alignment: .leading)
@@ -115,22 +111,14 @@ struct EarlierPage: View {
     let passage = destination.flatMap { destination in
       destination.text.flatMap { JournalEchoMatch(day: destination.day, text: $0, occurrenceHint: destination.occurrenceHint).range(in: text) }
     }
-    return WordsPlace(text: text, fontSize: bodySize) {
-      if isMounted {
-        JournalBodyText(text: text, focused: .constant(false), fontSize: bodySize, editable: false,
-                        didTapWords: {
-                          withAnimation(.easeOut(duration: 0.2)) { model.canvasTapped() }
-                          letGoOfOtherWords()
-                        },
-                        highlightedRange: passage.flatMap { echoesVisible && !model.echoes.hops.isEmpty ? $0 : nil },
-                        day: page.day.text, selection: selection)
-          .accessibilityFocused(echoFocus, equals: page.day.text)
-      } else {
-        Color.clear.accessibilityElement().accessibilityAddTraits(.isStaticText)
-          .accessibilityLabel(JournalBodyText.spokenName(day: page.day.text)).accessibilityValue(text)
-          .accessibilityIdentifier("journal-body-\(page.day.text)")
-      }
-    }
+    return JournalBodyText(text: text, focused: .constant(false), fontSize: bodySize, editable: false,
+                           didTapWords: {
+                             withAnimation(.easeOut(duration: 0.2)) { model.canvasTapped() }
+                             letGoOfOtherWords()
+                           },
+                           highlightedRange: passage.flatMap { echoesVisible && !model.echoes.hops.isEmpty ? $0 : nil },
+                           day: page.day.text, selection: selection)
+      .accessibilityFocused(echoFocus, equals: page.day.text)
       .overlay(alignment: .topLeading) {
         if destination != nil {
           GeometryReader { geo in
@@ -144,6 +132,22 @@ struct EarlierPage: View {
         }
       }
   }
+}
+
+// The room a page's words take at this width, without the words.
+nonisolated struct WordsPlace: Layout {
+  let text: String
+  let fontSize: CGFloat
+
+  func makeCache(subviews: Subviews) -> WordsMeasure { WordsMeasure() }
+  func updateCache(_ cache: inout WordsMeasure, subviews: Subviews) {}
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout WordsMeasure) -> CGSize {
+    let width = proposal.replacingUnspecifiedDimensions().width
+    return CGSize(width: width, height: cache.height(of: text, width: width, fontSize: fontSize))
+  }
+
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout WordsMeasure) {}
 }
 
 // A day's date with its echo count trailing, while echoes stand and the day is not being written. The count opens the day's

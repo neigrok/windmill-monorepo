@@ -209,7 +209,8 @@ import WindmillPlatform
   }
 
   // Of a year only the pages within a screen of what shows have a text view, wherever the reader stands, and none is missing on the
-  // way: between the words of two pages stand only a date and the space around it, 72 points. Ten of these short pages fill a screen.
+  // way: between the words of two pages stand only a date and the space around it, 72 points, 74 over today's. Ten of these short
+  // pages fill a screen.
   @Test func aYearMountsOnlyThePagesNearTheScreen() async throws {
     let bodies = (1...365).map { "Earlier page \($0)." + String(repeating: " A walk by the river.", count: $0 % 30) }
     let (app, _) = try journal(bodies)
@@ -230,7 +231,7 @@ import WindmillPlatform
       #expect(canvas.pages.count < 50, "\(canvas.pages.count) of 366 pages are mounted \(name)")
     }
     #expect(seen == Set(bodies), "\(bodies.count - seen.count) pages were not met on the way up")
-    #expect(widest < 73, "\(widest) points of the screen stood without words on the way up")
+    #expect(widest < 75, "\(widest) points of the screen stood without words on the way up")
 
     let first = try #require(canvas.earlier.first), stands = first.convert(first.bounds, to: scroll).minY
     #expect(first.text == bodies.first && (50...100).contains(stands), "The first page's words stand \(stands) points under the canvas's top, its date above them")

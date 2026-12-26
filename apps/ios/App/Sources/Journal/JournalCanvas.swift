@@ -39,25 +39,32 @@ nonisolated struct PageStack: Layout {
   }
 }
 
+// Whether one page is near the screen. Each page watches its own, so a page that comes near draws no other again.
+@MainActor @Observable final class PageNearness {
+  @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
+  fileprivate(set) var isNear = false
+}
+
 // Where the canvas stands over its pages: which of them are near the screen, and the page being read, which stays where the reader
-// has it while pages come in, grow or go above it. The end of the canvas is SwiftUI's to keep (`defaultScrollAnchor`).
-@MainActor @Observable final class CanvasStand {
+// has it while pages come in, grow or go above it. The end of the canvas is SwiftUI's to keep (`defaultScrollAnchor`). A plain
+// reference, so a scroll draws nothing anew.
+@MainActor final class CanvasStand {
   private enum Read { case today, earlier(LocalDay) }
 
-  @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
   // The pages within a screen of what shows and the next one on either side, so whoever reads on from page to page always comes to one
-  // that is mounted. Nil until the canvas first stands. It changes only as a page comes near or leaves.
-  private(set) var near: Set<LocalDay>?
-  @ObservationIgnored let places = PageStack.Places()
+  // that is mounted.
+  private(set) var near: Set<LocalDay> = []
+  private var nearness: [LocalDay: PageNearness] = [:]
+  let places = PageStack.Places()
   // How often the canvas has been taken, by a finger or by a way to a place. Each ends the way the canvas was on.
-  @ObservationIgnored private(set) var taken = 0
-  @ObservationIgnored var phase = ScrollPhase.idle { didSet { if isHeld { take() } } }
-  @ObservationIgnored fileprivate weak var ground: CanvasGround.Ground?
+  private(set) var taken = 0
+  var phase = ScrollPhase.idle { didSet { if isHeld { take() } } }
+  fileprivate weak var ground: CanvasGround.Ground?
   // The page being read, today's under all the others included, unless the canvas is at its end.
-  @ObservationIgnored private var read: Read?
+  private var read: Read?
   // The places the canvas last stood over, and where.
-  @ObservationIgnored private var stoodOver: [PagePlace] = []
-  @ObservationIgnored private var stoodAt: CGFloat = 0
+  private var stoodOver: [PagePlace] = []
+  private var stoodAt: CGFloat = 0
 
   var isHeld: Bool { phase == .tracking || phase == .interacting }
 
@@ -66,13 +73,24 @@ nonisolated struct PageStack: Layout {
     return taken
   }
 
+  func nearness(of day: LocalDay) -> PageNearness {
+    if let known = nearness[day] { return known }
+    let first = PageNearness()
+    nearness[day] = first
+    return first
+  }
+
   func scrolled(to geometry: ScrollGeometry) {
     let top = geometry.contentOffset.y - JournalScreen.canvasTop, screen = geometry.containerSize.height
     let pages = places.last.withLock { $0 }
     let first = pages.firstIndex { $0.bottom > top - screen } ?? pages.count
     let last = pages.lastIndex { $0.top < top + 2 * screen } ?? -1
     let near = Set(pages[max(0, first - 1)..<min(pages.count, last + 2)].map(\.day))
-    if self.near != near { self.near = near }
+    withTransaction(\.disablesAnimations, true) {
+      for day in near.subtracting(self.near) { nearness(of: day).isNear = true }
+      for day in self.near.subtracting(near) { nearness(of: day).isNear = false }
+    }
+    self.near = near
     ground?.setNeedsLayout()
   }
 

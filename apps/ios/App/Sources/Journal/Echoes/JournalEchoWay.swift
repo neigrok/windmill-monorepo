@@ -10,7 +10,7 @@ extension JournalScreen {
     guard isToday || echoLaidOut == destination, !canvas.isHeld, canvas.taken == taken else { return }
 
     let place = isToday ? Self.today : destination.text == nil ? Self.place(of: destination.day) : EarlierPage.passagePlace
-    let isNear = isToday || canvas.near?.contains { $0.text == destination.day } == true
+    let isNear = isToday || canvas.near.contains { $0.text == destination.day }
     bring(place, to: isToday ? .bottom : .center, by: scroll, isNear ? .easeInOut(duration: 0.35) : nil) { focus(destination) }
   }
 
