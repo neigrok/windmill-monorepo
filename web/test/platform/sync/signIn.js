@@ -4,7 +4,11 @@
 // imports nothing, so a page can load it too.
 
 export async function signIn(engine, account, { decisions, counted, pushedReplica = null } = {}) {
-  if (engine.owedSession() !== null) await engine.endOwedSession();
+  if (engine.owedSession() !== null) {
+    await engine.endOwedSession();
+    // Another tab may have ended it first, and this one know that only from the store.
+    await engine.refresh();
+  }
 
   const sessionId = `ses_${crypto.randomUUID()}`;
   await engine.hearSession({ id: sessionId, account, pushedReplica });
