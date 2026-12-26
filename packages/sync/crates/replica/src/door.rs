@@ -369,7 +369,7 @@ impl<'f> CallFrames<'f> {
             None => None,
         };
 
-        // What a host minted for the lifecycle rides as texts, each list in the order its ids may be taken: they are ids and nothing of a person's. A text that is no id of its list's kind is the call's fault, and an actor that is the server's is none an engine bears.
+        // What a host minted for the lifecycle rides as texts, each list in the order its ids may be taken: they are ids and nothing of a person's. A replica id and an actor are read in their form, and an actor that is the server's is none an engine bears. A fork guard is any text, as a gesture id is.
         let replica_ids = match members.remove("ids") {
             Some(minted) => {
                 let replica = |id: &Json| id.as_str().and_then(|id| ReplicaId::new(id).ok());
