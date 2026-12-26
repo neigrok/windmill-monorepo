@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React from 'react';
 import { Icon, Card } from '../../../../design-system';
 import { NodeAnnotation, ReadOnlyStateChip, SheetStateFruit, SheetRelations } from '../StepPanel.jsx';
 import { KindChoice } from '../../board/BoardControls.jsx';
@@ -6,6 +6,7 @@ import { KIND_CSS, DEFAULT_NODE_COLOR } from '../../theme.js';
 import { COMPOSER, STEP_DETAIL, deleteCostLine, openTreeLabel } from '../../copy.js';
 import { OpeningGlyph } from '../../OpeningMarks.jsx';
 import { useTreeDoor } from '../../room/useTreeVisit.js';
+import { useStepName } from '../useStepName.js';
 import { t } from '../../i18n/index.js';
 import { kindChoices } from '../../model/Legend.js';
 
@@ -39,20 +40,9 @@ export function progressVerb(state) {
   return 'complete';
 }
 
-export function TabletEditor({ node, state, prerequisites = [], unlocks = [], completedAt, legend = [], autoFocusName = false, deletable = true, onRename, onAddStep, onConnect, onSetKind, onMarkDone, onUnmarkDone, onDelete, onJump }) {
-  const [editingName, setEditingName] = useState(!!autoFocusName);
-  const [draft, setDraft] = useState(node?.label ?? '');
-  const inputRef = useRef(null);
-  const escapedRef = useRef(false); // Esc reverts — the blur that follows must not commit
+export function TabletEditor({ node, state, prerequisites = [], unlocks = [], completedAt, legend = [], deletable = true, onRename, onLeave, onAddStep, onConnect, onSetKind, onMarkDone, onUnmarkDone, onDelete, onJump }) {
+  const name = useStepName({ node, onRename, onLeave });
   const openTree = useTreeDoor(node, 'panel');
-
-  useEffect(() => {
-    if (!editingName) return;
-    inputRef.current?.focus();
-    inputRef.current?.select();
-  }, [editingName]);
-
-  if (!node) return null;
 
   const currentKind = node.color ?? DEFAULT_NODE_COLOR;
   const hue = KIND_CSS[currentKind] ?? KIND_CSS[DEFAULT_NODE_COLOR];
@@ -62,52 +52,22 @@ export function TabletEditor({ node, state, prerequisites = [], unlocks = [], co
   const showChip = state === 'complete' || state === 'locked';
   const hasDag = prerequisites.length > 0 || unlocks.length > 0;
 
-  const commitOrRevertName = () => {
-    setEditingName(false);
-    if (escapedRef.current) {
-      escapedRef.current = false;
-      setDraft(node.label);
-      return;
-    }
-    const label = draft.trim();
-    if (label !== node.label.trim()) onRename(node.id, label);
-  };
-
   return (
+    <div {...name.panel}>
     <Card style={{ maxHeight: '70vh', overflowY: 'auto' }}>
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', minHeight: 34 }}>
         <SheetStateFruit state={state} hue={hue} />
-        {editingName ? (
-          <input
-            ref={inputRef}
-            className="st-step-name-input"
-            value={draft}
-            placeholder={COMPOSER.namePlaceholder}
-            style={{ flex: 1, minWidth: 0, minHeight: 34 }}
-            onChange={(event) => setDraft(event.target.value)}
-            onBlur={commitOrRevertName}
-            onKeyDown={(event) => {
-              event.stopPropagation();
-              if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); }
-              if (event.key === 'Escape') { event.preventDefault(); escapedRef.current = true; event.currentTarget.blur(); }
-            }}
-          />
-        ) : (
-          <>
-            <button
-              type="button"
-              className={`st-step-name ${node.label ? '' : 'st-step-name--empty'}`}
-              style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', flex: 1, minWidth: 0, minHeight: 34 }}
-              onClick={() => { setDraft(node.label); setEditingName(true); }}
-            >
-              <span style={{ flex: 1, textAlign: 'left', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{node.label || COMPOSER.namePlaceholder}</span>
-              <Icon name="pencil" size={15} />
-            </button>
-            {showChip && <ReadOnlyStateChip state={state} hue={hue} completedAt={completedAt} />}
-          </>
-        )}
+        <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', flex: 1, minWidth: 0 }}>
+          <textarea {...name.field} />
+          <Icon name="pencil" size={15} />
+        </label>
       </div>
+      {showChip && (
+        <div style={{ display: 'flex' }}>
+          <ReadOnlyStateChip state={state} hue={hue} completedAt={completedAt} />
+        </div>
+      )}
 
       <NodeAnnotation description={node.description} links={node.links} />
 
@@ -174,5 +134,6 @@ export function TabletEditor({ node, state, prerequisites = [], unlocks = [], co
       <SheetRelations title={STEP_DETAIL.unlocks} items={unlocks} onJump={onJump} />
     </div>
     </Card>
+    </div>
   );
 }
