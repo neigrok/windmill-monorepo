@@ -1,5 +1,5 @@
 use std::error::Error;
-use std::fmt;
+use std::{fmt, io};
 
 use rusqlite::ffi;
 use sync_replica::errors::{AnswerError, BodyError, KeyBytesError, NothingNew, Refusal};
@@ -55,6 +55,17 @@ impl FileFault {
             ffi::SQLITE_FULL => Self::Full { code },
             _ => Self::Unsettled { code },
         }
+    }
+
+    // What a call of this crate's own met at the log, under the code SQLite has for the same call of its own.
+    pub(crate) fn at_log(error: &io::Error, code: i32) -> Self {
+        if error.kind() == io::ErrorKind::StorageFull {
+            return Self::Full {
+                code: ffi::SQLITE_FULL,
+            };
+        }
+
+        Self::Failed { code }
     }
 }
 

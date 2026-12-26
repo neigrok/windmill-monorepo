@@ -7,7 +7,7 @@ use crate::file::DatabaseFile;
 // The one way to a file, from any thread: a call that may write waits for the turn before it, a reading waits for none, and in which order the turns come is for whoever calls to say.
 pub(crate) struct Lane {
     file: DatabaseFile,
-    // The connections that read, each while no reading uses it. They stand before the one that writes and so are closed before it: SQLite puts the log away as the last connection closes, if that one may write.
+    // The connections that read, each while no reading uses it. They stand before the one that writes and so are closed before it: SQLite puts the log away as the last connection closes, if that one is a writer that knows the log to be on the disk.
     idle_readers: Mutex<Vec<Reader>>,
     // The one connection that writes. A turn takes it out and puts it back once it has ended, so one that panics closes it, and the next opens the file again.
     idle_writer: Mutex<Option<Writer>>,
@@ -162,6 +162,7 @@ impl Lane {
 #[cfg(test)]
 mod tests {
     use std::fs;
+    use std::os::unix::process::ExitStatusExt;
     use std::panic::{self, AssertUnwindSafe};
     use std::path::Path;
     use std::sync::Barrier;
@@ -174,11 +175,16 @@ mod tests {
     use super::*;
     use crate::failing::FailingDisk;
     use crate::file::FileKind;
+    use crate::killing::DoomedWrite;
 
     // A lane to a file of words.
     fn lane(path: &Path) -> Lane {
+        open(path).unwrap()
+    }
+
+    fn open(path: &Path) -> Result<Lane, OpenError> {
         let words = "CREATE TABLE IF NOT EXISTS word (word TEXT NOT NULL) STRICT;";
-        Lane::new(DatabaseFile::new(path, FileKind::new(*b"word", 1, words))).unwrap()
+        Lane::new(DatabaseFile::new(path, FileKind::new(*b"word", 1, words)))
     }
 
     // One turn that writes a word.
@@ -464,6 +470,34 @@ mod tests {
         assert_eq!(fs::metadata(&path).unwrap().len(), 0);
     }
 
+    // An opening writes the log again as nobody else writes it.
+    #[test]
+    fn an_opening_waits_for_the_turn_that_runs() {
+        let folder = ScratchFolder::new("opening_beside").unwrap();
+        let path = folder.new_store();
+        let first = lane(&path);
+        let begun = Barrier::new(2);
+        let ended = AtomicBool::new(false);
+
+        let turn_had_ended = thread::scope(|scope| {
+            scope.spawn(|| {
+                let turn = first.write::<(), FileFault>(|writer| {
+                    let transaction = writer.transaction()?;
+                    begun.wait();
+                    thread::sleep(Duration::from_millis(50));
+                    ended.store(true, Ordering::Relaxed);
+                    Writer::commit(transaction)
+                });
+                turn.unwrap();
+            });
+            begun.wait();
+            lane(&path);
+            ended.load(Ordering::Relaxed)
+        });
+
+        assert!(turn_had_ended);
+    }
+
     // Every way a disk without room can cut a turn of several pages, a few hundred bytes further each time, the last page with its mark among them.
     #[test]
     #[ignore = "its disk fails: a test below runs it, in a process of its own"]
@@ -540,7 +574,7 @@ mod tests {
         );
     }
 
-    // The lane that stopped is kept beside the next one, as a host may do. Whether the turn stands is decided as it closes the file: a disk that is well again puts the log away without it, and one that is not leaves the log, which holds it whole.
+    // The lane that stopped is kept beside the next one, as a host may do. It leaves the log, which holds the turn whole, so the turn stands: after a death, and after a cut of the power once an opening has shown it.
     #[test]
     #[ignore = "its disk fails: a test below runs it, in a process of its own"]
     fn turns_whose_commit_is_not_synced() {
@@ -548,9 +582,10 @@ mod tests {
         let once: fn(&FailingDisk) = FailingDisk::fail_next_sync;
         let always: fn(&FailingDisk) = FailingDisk::fail_syncs;
 
-        for (fail, stands) in [(once, "first"), (always, "first second")] {
+        for fail in [once, always] {
             let path = folder.new_store();
             let disk = FailingDisk::new(&path);
+            disk.keep_apart_what_reaches_it();
             let stopped = lane(&path);
             write(&stopped, "first").unwrap();
             read(&stopped).unwrap();
@@ -562,13 +597,13 @@ mod tests {
                 read(&stopped).map(drop),
                 stopped.empty_log(),
             ];
+            disk.mend();
+            let cut_before = read(&lane(&disk.as_after_a_cut(&folder)));
+
             let next = lane(&path);
             let shown = read(&next);
             let after_a_death = read(&lane(&disk.as_after_a_death(&folder)));
-
-            disk.mend();
-            write(&next, "third").unwrap();
-            let after_the_next = read(&lane(&disk.as_after_a_death(&folder)));
+            let after_a_cut = read(&lane(&disk.as_after_a_cut(&folder)));
 
             let fault = FileFault::Unsettled { code: 1034 };
             assert_eq!(met, Err(CallError::Unsettled(fault.clone())));
@@ -576,12 +611,133 @@ mod tests {
                 later,
                 [(); 3].map(|()| Err(CallError::Stopped(Stop::Unsettled(fault.clone()))))
             );
+            assert_eq!(cut_before, Ok("first".into()));
             assert_eq!(
-                [shown, after_a_death],
-                [Ok(stands.into()), Ok(stands.into())]
+                [shown, after_a_death, after_a_cut],
+                [(); 3].map(|()| Ok("first second".into()))
             );
-            assert_eq!(after_the_next, Ok(format!("{stands} third")));
         }
+    }
+
+    // Two openings after a turn that was not synced: one finds no room to write the log again, and the sync of the other fails. The disk then answers every further sync that all is well, and the power goes once the store has taken three pages. The turn has many more, and none of them may stand without the rest.
+    #[test]
+    #[ignore = "its disk fails: a test below runs it, in a process of its own"]
+    fn an_opening_whose_log_is_not_synced() {
+        let folder = ScratchFolder::new("unsynced_opening").unwrap();
+        let path = folder.new_store();
+        let before = lane(&path);
+        for _ in 0..50 {
+            write(&before, &"small ".repeat(2_000)).unwrap();
+        }
+        drop(before);
+        // How often each text stands in the file, and how sound SQLite finds it.
+        let stand = |lane: &Lane| {
+            lane.read::<(i64, i64, String), FileFault>(|reader| {
+                let reading = reader.transaction()?;
+                let count = |text: &str| {
+                    let count =
+                        "SELECT sum(length(word) - length(replace(word, ?1, ''))) / 5 FROM word";
+                    reading.query_row(count, [text], |row| row.get(0)).unwrap()
+                };
+                let sound = reading.query_row("PRAGMA integrity_check", [], |row| row.get(0));
+                Ok((count("small"), count("large"), sound.unwrap()))
+            })
+        };
+
+        let disk = FailingDisk::new(&path);
+        disk.keep_apart_what_reaches_it();
+        let stopped = lane(&path);
+        write(&stopped, "small").unwrap();
+        let answered = disk.log_size();
+        disk.fail_next_sync();
+        let met = stopped.write(|writer| {
+            let transaction = writer.transaction()?;
+            let larger = "UPDATE word SET word = replace(word, 'small', 'large')";
+            transaction.execute(larger, []).unwrap();
+            Writer::commit(transaction)
+        });
+        let turn = disk.log_size() - answered;
+
+        disk.end_the_stores_writes_after(3);
+        disk.end_log_at(answered);
+        let without_room = open(&path).map(drop);
+        disk.mend();
+        disk.end_the_stores_writes_after(3);
+        disk.fail_next_sync();
+        let not_synced = open(&path).map(drop);
+        let after_a_cut = stand(&lane(&disk.as_after_a_cut(&folder)));
+        disk.mend();
+        let next = lane(&path);
+        write(&next, "small").unwrap();
+        let shown = stand(&next);
+        let after_the_next = stand(&lane(&disk.as_after_a_cut(&folder)));
+
+        let unsettled = FileFault::Unsettled { code: 1034 };
+        assert_eq!(met, Err(CallError::Unsettled(unsettled)));
+        assert!(turn > 500_000);
+        let faults = [
+            FileFault::Full { code: 13 },
+            FileFault::Failed { code: 1034 },
+        ];
+        assert_eq!(
+            [without_room, not_synced],
+            faults.map(|fault| Err(OpenError::File(fault)))
+        );
+        assert_eq!(after_a_cut, Ok((100_001, 0, "ok".into())));
+        assert_eq!(
+            [shown, after_the_next],
+            [(); 2].map(|()| Ok((1, 100_001, "ok".into())))
+        );
+    }
+
+    #[test]
+    fn an_opening_that_cannot_sync_the_log_opens_nothing_and_leaves_no_turn_by_half() {
+        let folder = ScratchFolder::new("runs_unsynced_opening").unwrap();
+        FailingDisk::run("lane::tests::an_opening_whose_log_is_not_synced", &folder);
+    }
+
+    #[test]
+    #[ignore = "it is killed where it would sync its turn: the test below runs it, in a process of its own"]
+    fn a_turn_that_is_killed_at_its_sync() {
+        let doomed = DoomedWrite::new();
+        let lane = lane(doomed.store());
+        write(&lane, "first").unwrap();
+
+        FailingDisk::new(doomed.store()).kill_at_the_next_sync();
+        write(&lane, "second").unwrap();
+    }
+
+    #[test]
+    #[ignore = "its disk tells apart what reaches it: a test below runs it, in a process of its own"]
+    fn an_opening_after_a_death_at_the_sync() {
+        let folder = ScratchFolder::new("killed_at_sync").unwrap();
+        let path = folder.new_store();
+        let disk = FailingDisk::new(&path);
+        disk.keep_apart_what_reaches_it();
+
+        let mut doomed =
+            FailingDisk::command("lane::tests::a_turn_that_is_killed_at_its_sync", &folder);
+        doomed.env("SYNC_KILLED_STORE", &path).env("SYNC_KILLED_AT", "0");
+        let killed = doomed.output().unwrap().status.signal();
+        disk.mend();
+        let cut_before = read(&lane(&disk.as_after_a_cut(&folder)));
+
+        let next = lane(&path);
+        let shown = read(&next);
+        let after_a_cut = read(&lane(&disk.as_after_a_cut(&folder)));
+
+        assert_eq!(killed, Some(9));
+        assert_eq!(cut_before, Ok("first".into()));
+        assert_eq!(
+            [shown, after_a_cut],
+            [(); 2].map(|()| Ok("first second".into()))
+        );
+    }
+
+    #[test]
+    fn a_turn_that_an_opening_shows_after_a_death_stands_after_a_cut_of_the_power() {
+        let folder = ScratchFolder::new("runs_killed_at_sync").unwrap();
+        FailingDisk::run("lane::tests::an_opening_after_a_death_at_the_sync", &folder);
     }
 
     // A reading that goes on for a while after the commit beside it has failed.
@@ -625,7 +781,10 @@ mod tests {
         let after_a_death = read(&lane(&disk.as_after_a_death(&folder)));
 
         assert!(reading_had_ended);
-        assert_eq!(shown, after_a_death);
+        assert_eq!(
+            [shown, after_a_death],
+            [(); 2].map(|()| Ok("first second".into()))
+        );
     }
 
     // The first piece of a log's index names 4,062 pages, and a longer log needs a second. SQLite asks for it after the turn is written and synced.
@@ -640,6 +799,7 @@ mod tests {
 
         disk.end_index_at(32_768);
         let met = write(&stopped, &"second".repeat(3_000_000));
+        disk.mend();
         let next = lane(&path);
         let shown = read(&next).unwrap();
         let after_a_death = read(&lane(&disk.as_after_a_death(&folder))).unwrap();
@@ -648,7 +808,10 @@ mod tests {
             met,
             Err(CallError::Unsettled(FileFault::Unsettled { code: 4874 }))
         );
-        assert_eq!(shown.len(), after_a_death.len());
+        assert_eq!(
+            [shown.len(), after_a_death.len()],
+            [(); 2].map(|()| "first ".len() + "second".len() * 3_000_000)
+        );
     }
 
     #[test]

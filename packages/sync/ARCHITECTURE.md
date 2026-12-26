@@ -868,11 +868,14 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     first, makes it where it is not there or holds nothing, whole or not at all, and `reopen_writer` and
     `open_reader` never do. Whose a file is stands in its header, `application_id` and the layout in
     `user_version`, and is read before anything is set: a file of another program, kind or layout is left byte for
-    byte as it was. Each connection is set by one list of settings, each read back, since SQLite answers a word it
+    byte as it was, and so is its log. Each connection leaves the log where it is as it closes, until a `Writer`
+    takes that back. Each connection is set by one list of settings, each read back, since SQLite answers a word it
     does not take without an error. `FileKind` is what tells one kind from another: its letters, its layout and
     its tables. `StoreFile` is a product's store.
-  - `connections`: `Writer`, the one connection that writes, whose `turn` takes the store's one write as it begins
-    and whose `empty_log` moves the log into the file and leaves it empty, for a host that has just removed what
+  - `connections`: `Writer`, the one connection that writes. It is there only once the log is known to be on the
+    disk: `new` writes the log's bytes over themselves and syncs them, and from then on SQLite may move the log into
+    the file, until a commit ends unsettled (sync-client.md §5.4). Its `turn` takes the store's one write as it begins
+    and its `empty_log` moves the log into the file and leaves it empty, for a host that has just removed what
     must not stay; and `Reader`, one query over one state of the store, whatever is written meanwhile.
   - `turn`: `Turn`, one transaction and the replica asked inside it. `read` answers a query. `decide` ends the
     turn: it evaluates again over what each `Lacks` names, with the ids and the random bytes it asks for minted
@@ -906,19 +909,19 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     written; or an earlier call met the `Stop`. Of SQLite's own report a fault keeps the code and none of the message,
     which may quote what it stumbled over.
 
-  `sqlite.toml` holds the flags SQLite is compiled with, in one place: the cargo configuration of each workspace
-  that builds the crate includes it, a build without them stops, and a test holds the options SQLite then says it
-  was built with. Its unit tests put random writes of every record the corpus holds into a file and into the
-  proof's `MemoryStore`, and compare random selections of both after each batch; point every page a photo spills
-  into past the file's end, and find its neighbours; search the bytes of the file and of its log for words and a
-  photo that were removed; end a turn on a full disk and in its commit; and kill a process at each statement of a
-  turn and of a write of entries, which `killing` runs. They fail the calls that write the log and its index and
-  sync the log, in processes that `failing` starts with `failing_calls.c` before the system's own calls, and hold
-  what a call was told to what stands after a death. They hold a turn open beside readings, let turns and readings
-  panic, and damage files; run an engine through a commit that fails and a corrupt store; and have two threads
-  write beside one that reads, and two that append entries beside one that takes them. Its `corpus` tests hold
-  `SqliteHost`, a host of the proof's runner over a file: every claimed step vector passes through it, and over
-  every device of the three corpora each scope opened and each query answers as over the store in memory, in as
+  `sqlite.toml` holds the flags SQLite is compiled with, in one place: the cargo configuration of each workspace that
+  builds the crate includes it, a build without them stops, and a test holds the options SQLite then says it was built
+  with. Its unit tests put random writes of every record the corpus holds into a file and into the proof's
+  `MemoryStore`, and compare random selections of both after each batch; point every page a photo spills into past the
+  file's end, and find its neighbours; search the bytes of the file and of its log for words and a photo that were
+  removed; end a turn on a full disk and in its commit; and kill a process at each statement of a turn and of a write
+  of entries, which `killing` runs. They fail the calls that write the store, its log and the log's index and that
+  sync the log, in processes that `failing` starts with `failing_calls.c` before the system's own calls, and hold what
+  a call was told to what stands after a death and after a cut of the power. They hold a turn open beside readings,
+  let turns and readings panic, and damage files; run an engine through a commit that fails and a corrupt store; and
+  have two threads write beside one that reads, and two that append entries beside one that takes them. Its `corpus`
+  tests hold `SqliteHost`, a host of the proof's runner over a file: every claimed step vector passes through it, and
+  over every device of the three corpora each scope opened and each query answers as over the store in memory, in as
   many rounds.
 - **`sync_probe`** (test-only) binds the probe product: its registry, its `ProbeCommand`s, and its
   storage trait `ProbeTables` (`receipts`, `copies`, `branches`, `findings`) in `tables`, which `memory`

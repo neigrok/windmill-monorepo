@@ -1,3 +1,8 @@
+use std::fs::OpenOptions;
+use std::io;
+use std::os::unix::fs::FileExt;
+
+use rusqlite::config::DbConfig;
 use rusqlite::{Connection, Transaction, TransactionBehavior, ffi};
 use sync_replica::call::Query;
 use sync_replica::outcome::Answer;
@@ -7,14 +12,44 @@ use crate::errors::{FileFault, TurnError};
 use crate::port::StorePort;
 use crate::turn::Turn;
 
-// The one connection that writes a file.
+// The one connection that writes a file. There is none before the file's log is known to be on the disk, so what SQLite then moves from the log into the file, after a commit or as the last connection closes, is on the disk already.
 pub struct Writer {
     connection: Connection,
 }
 
 impl Writer {
-    pub(crate) fn new(connection: Connection) -> Self {
-        Self { connection }
+    // How much of the log is in memory at once while it is written again.
+    const PIECE: usize = 256 * 1024;
+
+    // Where a sync has failed the system may take what it did not write for written, and answer the next sync that all is well. The log then shows a turn that the next power cut takes, with every turn behind it. So its bytes are written over themselves, which harms none that is on the disk, and synced, before anything the file holds is told or moved.
+    pub(crate) fn new(mut connection: Connection) -> Result<Self, FileFault> {
+        // Whoever holds the file's one write keeps every other from adding to the log and from beginning it again.
+        let immediate = TransactionBehavior::Immediate;
+        let held = connection.transaction_with_behavior(immediate).map_err(FileFault::new)?;
+
+        let met = |code: i32| move |error: io::Error| FileFault::at_log(&error, code);
+        let log = format!("{}-wal", held.path().unwrap_or_default());
+        let log = OpenOptions::new().read(true).write(true).open(log);
+        let log = log.map_err(met(ffi::SQLITE_CANTOPEN))?;
+
+        let mut piece = vec![0; Self::PIECE];
+        let mut written = 0;
+        loop {
+            let read = log.read_at(&mut piece, written).map_err(met(ffi::SQLITE_IOERR_READ))?;
+            if read == 0 {
+                break;
+            }
+            log.write_all_at(&piece[..read], written).map_err(met(ffi::SQLITE_IOERR_WRITE))?;
+            written += read as u64;
+        }
+        if written > 0 {
+            log.sync_data().map_err(met(ffi::SQLITE_IOERR_FSYNC))?;
+        }
+        held.rollback().map_err(FileFault::new)?;
+
+        let leaves_log = DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE;
+        connection.set_db_config(leaves_log, false).map_err(FileFault::new)?;
+        Ok(Self { connection })
     }
 
     // A turn that may decide, over a store.
@@ -29,9 +64,15 @@ impl Writer {
         self.connection.transaction_with_behavior(immediate).map_err(FileFault::new)
     }
 
-    // Commits a transaction: the one place a turn's writes come to stand, and its failure the one that may not know whether they do.
+    // Commits a transaction: the one place a turn's writes come to stand, and its failure the one that may not know whether they do. Nor is it known then what of the log is on the disk, so the connection leaves the log to the next opening.
     pub(crate) fn commit(transaction: Transaction<'_>) -> Result<(), FileFault> {
-        transaction.commit().map_err(FileFault::at_commit)
+        let committed = transaction.execute_batch("COMMIT").map_err(FileFault::at_commit);
+
+        if matches!(committed, Err(FileFault::Unsettled { .. })) {
+            let leaves_log = DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE;
+            transaction.set_db_config(leaves_log, true).map_err(FileFault::at_commit)?;
+        }
+        committed
     }
 
     // Moves the log into the file and leaves the log empty. Until then the log holds what earlier turns wrote, so a host asks for this once a turn has removed what must not stay on the device. It waits for each reader's turn to end, and is `Busy` where one outlasts the wait.

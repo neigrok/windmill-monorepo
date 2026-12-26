@@ -714,4 +714,46 @@ mod tests {
         let unsettled = format!("met: {unsettled}\nlater: no call is taken any more: {unsettled}");
         assert_eq!(died(None), (unsettled, "card0001 card0002 card0003".into()));
     }
+
+    #[test]
+    #[ignore = "its disk fails: the test below runs it, in a process of its own"]
+    fn gestures_behind_one_that_was_not_synced() {
+        let folder = ScratchFolder::new("behind_unsynced_gesture").unwrap();
+        let path = folder.new_store();
+        seeded_store(&path);
+        let disk = FailingDisk::new(&path);
+        disk.keep_apart_what_reaches_it();
+        // The probe has no cap on runs.
+        let create_run = |number: i32| {
+            let create = format!(
+                r#"[{{"op":"create","t":"run","id":"run0000{number}","f":{{"label":"Big task"}}}}]"#
+            );
+            commit(&create, "{}")
+        };
+
+        let stopped = engine(StoreFile::new(&path), Box::new(SystemEntropy));
+        stopped.decide(create("card0001")).unwrap();
+        disk.fail_next_sync();
+        stopped.decide(create_run(0)).unwrap_err();
+        drop(stopped);
+
+        let next = engine(StoreFile::new(&path), Box::new(SystemEntropy));
+        for number in 1..=9 {
+            next.decide(create_run(number)).unwrap();
+        }
+        let after_a_cut = stored(&disk.as_after_a_cut(&folder));
+        let stand = (0..=9).filter(|run| after_a_cut.contains(&format!("run0000{run}")));
+
+        assert_eq!(stand.collect::<Vec<i32>>(), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        assert_eq!(after_a_cut, stored(&path));
+    }
+
+    #[test]
+    fn gestures_behind_one_that_an_opening_showed_stand_after_a_cut_of_the_power() {
+        let folder = ScratchFolder::new("runs_behind_unsynced_gesture").unwrap();
+        FailingDisk::run(
+            "engine::tests::gestures_behind_one_that_was_not_synced",
+            &folder,
+        );
+    }
 }

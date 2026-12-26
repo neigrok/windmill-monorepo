@@ -749,11 +749,10 @@ above the products, and is not this document's.
 - **A file says whose it is.** Its header holds a number of this library's (`application_id`) and the layout its
   records are kept in (`user_version`, which is `Replica::layout`), both written in the transaction that makes the
   tables. A host reads them before it sets anything on the file, so a store of another layout (§6.1) or a file of
-  another program is refused and holds what it held: SQLite may move a log that a killed process left behind into
-  it, and no more. A file that holds nothing becomes a store, so a process killed while it made one leaves nothing
-  in the way. Only the first opening of an engine makes one. A later one, after a panic or for another reading,
-  finds the file it had or fails, and never goes on over an empty one: whoever deletes a store closes its engine
-  first.
+  another program is refused, and it and its log hold what they held. A file that holds nothing becomes a store, so a
+  process killed while it made one leaves nothing in the way. Only the first opening of an engine makes one. A later
+  one, after a panic or for another reading, finds the file it had or fails, and never goes on over an empty one:
+  whoever deletes a store closes its engine first.
 - **What was removed is not in the file.** SQLite writes zeros over what it deletes (`secure_delete`): without
   that, 19,989 of 20,000 deleted texts still stood in the file's bytes. The log holds what earlier turns wrote
   until it begins again, so a host that has removed what must not stay, an account's rows at a sign-out, says so
@@ -806,11 +805,37 @@ above the products, and is not this document's.
   after the page, and once (`POWERSAFE_OVERWRITE`), so a frame that found no room bears none. The code of any other
   statement decides nothing of the kind.
 - **The way out of an unsettled turn is one:** drop the engine, open the store again and ask it. The instance is not
-  adopted, and the engine has stopped. What the store shows then is what stands, whatever dies after it. For that the
-  engine closes each of its connections before it answers, once the readings that run have ended: connections share
-  one index of the log, which does not name the turn, and only the first to open the file reads the log itself, as
-  the first after a death does. On a full phone the opening may find no room itself. That is an opening that failed,
-  which stops nothing: a later one tries again.
+  adopted, and the engine has stopped. What the store shows then is what stands, whether the process dies after it or
+  the power goes. For that the engine closes each of its connections before it answers, once the readings that run
+  have ended: connections share one index of the log, which does not name the turn, and only the first to open the
+  file reads the log itself, as the first after a death does. On a full phone the opening may find no room itself.
+  That is an opening that failed, which stops nothing: a later one tries again.
+- **What an opening shows is on the disk.** A turn is answered once its pages of the log are synced. The log may hold
+  one that is not: its process was killed before the sync, or the sync failed. The next opening finds that turn whole
+  in the system's memory, and nothing need ever write it: where a sync fails, Linux takes the pages for written, and
+  answers the next sync that all is well. A cut of the power would then take a turn that was shown, and every answered
+  turn behind it. So the connection that writes takes the file's one write as it opens, writes the log's bytes over
+  themselves, and syncs them. Only then is there a `Writer`, and anything of the store told. Writing them again harms
+  none that is on the disk already. Where it fails, the file did not open, and a later opening tries again.
+- **The log goes into the file only by a connection that knows the log is on the disk.** By any other, a cut in the
+  middle of the move leaves a turn by half in the file. So every connection is told, before anything is asked of the
+  file, to leave the log as it closes (`SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE`), and a `Writer` takes that back once it has
+  synced the log. A commit that ends unsettled says it again. So an engine that is dropped still leaves no log, and
+  one whose commit was unsettled, an opening that failed, and a file that is refused each leave the log to the next
+  opening. SQLite's own move once the log has 1,000 pages, and `empty_log`, run on a `Writer` alone and keep the rule
+  by themselves.
+- **What is promised of a cut of the power** is this: a turn that was answered, or that an opening showed, stands
+  after it, and no turn stands by half. It is promised of a disk that keeps what it answered a sync for, and that may
+  forget what a sync failed for, as long as that sync says so. Of a phone that answers a sync before its flash has the
+  bytes nothing is promised, here or by SQLite. Android's makers choose that as they mount the disk (f2fs's
+  `fsync_mode=nobarrier`), and no app can tell it otherwise. On Apple's systems an ordinary sync is such an answer,
+  and SQLite makes no other unless it is asked (`fullfsync`), so a host there would ask for it first.
+- **An opening costs what its log holds,** and most starts find a log, since a system ends an app without a close.
+  The log written again and synced is the most of it that is new. On a Mac, as medians of 60 openings: 0.6 ms with no
+  log, as before; 5 ms over the log of ten turns, where it took 1; 52 to 57 ms over one of 1,000 pages, 4 MB, where
+  SQLite's own reading of it took 31; and 9 ms over one of 4 MiB of which only ten turns are alive, where it took 1 to
+  2. A phone's own are to be measured at step 1's probe (android.md §12). An `empty_log` as the app goes to the
+  background would leave the next start no log to read or to write. No host says it yet.
 - **What is the phone's and no product's** stands in a file of its own, `KeyedTable`: entries, each a value under a
   key, both bytes, whose names and forms are its caller's (android.md D-10). It goes through a lane of its own, so
   turns, readings, panics and stops are as an engine's, and it holds no instance. It has its own letters in the
@@ -1597,10 +1622,18 @@ Chromium and WebKit.
 - Calls of the system fail under the log. A disk without room cuts a turn of five pages every 500 bytes, its last
   page and the mark among them: each time the turn is said to be not written, the files as a death would leave
   them do not hold it, and the same engine goes on. A sync fails, once or for good: the turn is said to be
-  unsettled, and what the next opening shows is what the files left by a death show, with the stopped engine still
-  there and with a reading that ran beside the turn. So it is where the log of a large turn outgrows its index. A
-  gesture that found no room, and one whose sync failed, are each followed by the death of their process: the
-  first is gone and the second stands.
+  unsettled, and the next opening shows it, as the files left by a death do, with the stopped engine still there and
+  with a reading that ran beside the turn. So it is where the log of a large turn outgrows its index. A gesture that
+  found no room, and one whose sync failed, are each followed by the death of their process: the first is gone and
+  the second stands.
+- The power goes. The disk of these tests keeps apart what of the log has reached it: a sync that fails brings
+  nothing there, and no later one does either, unless it is written again. A sync fails, the next opening shows the
+  turn, nine more are answered, and the power goes: all ten stand, an engine's gestures and the phone's entries alike.
+  A process is killed at the sync itself: the turn is gone if the power goes before the next opening, and stands if it
+  goes after. One opening finds no room to write the log again and the sync of another fails: neither opens the file,
+  and where the power goes three pages into whatever the store is then given, no turn stands by half and the file is
+  sound. The opening after them goes on. An opening waits for the turn that runs, and a file of another layout keeps
+  its log.
 - A turn whose commit fails after every write is in leaves the instance as it was. So does one that panics, at the
   minting of its id, inside its transaction: the next opens the store again and goes on, and two in a row stop the
   engine, as a body that does not decode does. So does a damaged file, met by a turn, by a reading, or as it is opened
@@ -1610,11 +1643,10 @@ Chromium and WebKit.
   that add under the same next keys, beside a third that takes from the front, lose and double none of 600. What was
   replaced, deleted, or refused with its write stands in neither file once the log is emptied.
 
-Only the calls that write the log and its index and sync the log are made to fail there. What a read that fails
-in the middle of a turn, or a file that cannot be locked, leaves behind rests on SQLite's own proof and is not
-shown by this one. Nor is a phone that loses its power: where the next opening shows a turn whose sync had
-failed, that turn may still not be on the disk, and those written into the log behind it stand no surer than it
-does until the log is moved into the file.
+Only the calls that write the store, its log and the log's index, and those that sync the log, are made to fail
+there. What a read that fails in the middle of a turn, or a file that cannot be locked, leaves behind rests on
+SQLite's own proof and is not shown by this one. Nor is a real phone that loses its power: the disk of the tests
+forgets what a sync failed for and keeps what it answered for, and §5.4 says of which disks that is true.
 
 ### §9.7 The web's suite as acceptance
 

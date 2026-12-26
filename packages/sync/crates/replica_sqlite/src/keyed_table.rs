@@ -442,8 +442,10 @@ mod tests {
         let table = KeyedTable::new(&path).unwrap();
         table.write(&[put("note", "First note")]).unwrap();
 
-        FailingDisk::new(&path).fail_syncs();
+        let disk = FailingDisk::new(&path);
+        disk.fail_syncs();
         let met = table.write(&[put("note", "Second note"), add("task", "Big task")]);
+        disk.mend();
         let next = KeyedTable::new(&path).unwrap();
 
         assert_eq!(
@@ -458,6 +460,40 @@ mod tests {
         let folder = ScratchFolder::new("runs_unsynced_write").unwrap();
         FailingDisk::run(
             "keyed_table::tests::a_write_whose_commit_is_not_synced",
+            &folder,
+        );
+    }
+
+    #[test]
+    #[ignore = "its disk fails: the test below runs it, in a process of its own"]
+    fn writes_behind_one_that_was_not_synced() {
+        let folder = ScratchFolder::new("behind_unsynced_write").unwrap();
+        let path = folder.new_store();
+        let disk = FailingDisk::new(&path);
+        disk.keep_apart_what_reaches_it();
+
+        let stopped = KeyedTable::new(&path).unwrap();
+        stopped.write(&[put("note", "First note")]).unwrap();
+        disk.fail_next_sync();
+        stopped.write(&[add("task/0", "Big task")]).unwrap_err();
+        drop(stopped);
+
+        let next = KeyedTable::new(&path).unwrap();
+        for task in 1..=9 {
+            next.write(&[add(&format!("task/{task}"), "Small task")]).unwrap();
+        }
+        let answered = told(&next, "", 20);
+        let cut = KeyedTable::new(&disk.as_after_a_cut(&folder)).unwrap();
+
+        assert_eq!(answered.len(), 11);
+        assert_eq!(told(&cut, "", 20), answered);
+    }
+
+    #[test]
+    fn writes_behind_one_that_an_opening_showed_stand_after_a_cut_of_the_power() {
+        let folder = ScratchFolder::new("runs_behind_unsynced_write").unwrap();
+        FailingDisk::run(
+            "keyed_table::tests::writes_behind_one_that_was_not_synced",
             &folder,
         );
     }

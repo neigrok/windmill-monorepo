@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use rusqlite::config::DbConfig;
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 use sync_replica::replica::Replica;
@@ -52,11 +53,8 @@ impl DatabaseFile {
 
     // The connection that writes. A file that is not there or holds nothing becomes one of its kind, whole or not at all; one that is another's, or of a layout this build does not read, is judged before anything is set on it and left as it is.
     pub fn open_writer(&self) -> Result<Writer, OpenError> {
-        let flags = OpenFlags::SQLITE_OPEN_READ_WRITE
-            | OpenFlags::SQLITE_OPEN_CREATE
-            | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-        let mut connection =
-            Connection::open_with_flags(&self.path, flags).map_err(OpenError::file)?;
+        let access = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE;
+        let mut connection = self.connect(access)?;
 
         let made = self.is_made(&connection)?;
         Self::set(&connection)?;
@@ -74,12 +72,13 @@ impl DatabaseFile {
             making.commit().map_err(OpenError::file)?;
         }
 
-        Ok(Writer::new(connection))
+        Writer::new(connection).map_err(OpenError::File)
     }
 
     // Another connection that writes, to a file that was made before.
     pub fn reopen_writer(&self) -> Result<Writer, OpenError> {
-        self.open_made(OpenFlags::SQLITE_OPEN_READ_WRITE).map(Writer::new)
+        let connection = self.open_made(OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+        Writer::new(connection).map_err(OpenError::File)
     }
 
     // A connection that only reads, to a file that was made before.
@@ -89,14 +88,23 @@ impl DatabaseFile {
 
     // A file that is gone by now, or holds nothing, is not made anew: whoever opens it again would go on over an empty one as if nothing had been lost.
     fn open_made(&self, access: OpenFlags) -> Result<Connection, OpenError> {
-        let flags = access | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-        let connection = Connection::open_with_flags(&self.path, flags).map_err(OpenError::file)?;
+        let connection = self.connect(access)?;
 
         if !self.is_made(&connection)? {
             return Err(OpenError::Unmade);
         }
         Self::set(&connection)?;
 
+        Ok(connection)
+    }
+
+    // A connection that leaves the file's log where it is as it closes: only one that knows the log to be on the disk may move it into the file (`Writer`). That is said before anything is asked of the file, since one that is refused closes too.
+    fn connect(&self, access: OpenFlags) -> Result<Connection, OpenError> {
+        let flags = access | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        let connection = Connection::open_with_flags(&self.path, flags).map_err(OpenError::file)?;
+
+        let leaves_log = DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE;
+        connection.set_db_config(leaves_log, true).map_err(OpenError::file)?;
         Ok(connection)
     }
 
@@ -210,7 +218,7 @@ mod tests {
     use crate::errors::FileFault;
     use crate::failing::FailingDisk;
 
-    // What each file is opened as by a writer and then by a reader, and whether the writer left it and its folder as they were.
+    // What each file is opened as by a writer and then by a reader, and whether the writer left it and its log as they were.
     #[test]
     fn a_file_that_holds_nothing_becomes_a_store_and_one_that_is_none_of_ours_is_left_as_it_is() {
         let folder = ScratchFolder::new("opened_files").unwrap();
@@ -225,6 +233,13 @@ mod tests {
             Connection::open(&path).unwrap().execute_batch(statements).unwrap();
             path
         };
+        let logged = |statements: &str| {
+            let path = ours("");
+            let connection = Connection::open(&path).unwrap();
+            connection.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true).unwrap();
+            connection.execute_batch(statements).unwrap();
+            path
+        };
         let holding = |bytes: &[u8]| {
             let path = folder.new_store();
             fs::write(&path, bytes).unwrap();
@@ -232,8 +247,8 @@ mod tests {
         };
         let opened = |path: PathBuf| {
             let stands = || {
-                let files = fs::read_dir(folder.path()).unwrap().count();
-                (fs::read(&path).ok(), files)
+                let log = fs::read(path.with_extension("db-wal"));
+                (fs::read(&path).ok(), log.unwrap_or_default())
             };
             let before = stands();
             let writer = StoreFile::new(&path).open_writer().map(drop);
@@ -257,6 +272,7 @@ mod tests {
         let refused = [
             (ours("PRAGMA user_version = 0;"), other_layout(0)),
             (ours("PRAGMA user_version = 2;"), other_layout(2)),
+            (logged("PRAGMA user_version = 3;"), other_layout(3)),
             (raw("CREATE TABLE note (text TEXT);"), foreign(0)),
             (raw("PRAGMA user_version = 1;"), foreign(0)),
             (raw("PRAGMA application_id = 7;"), foreign(7)),
