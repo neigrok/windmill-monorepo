@@ -14,6 +14,7 @@ mod engine_start;
 mod key_bytes;
 mod keys;
 mod pending;
+mod readers;
 mod registries;
 mod subscriptions;
 mod undeclared_rows;

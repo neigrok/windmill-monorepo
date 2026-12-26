@@ -1,18 +1,17 @@
-use std::collections::BTreeSet;
-
 use sync_core::declarations::registry::Registry;
-use sync_core::id::{RecordId, ScopeRef};
+use sync_core::id::ScopeRef;
 use sync_core::json::Json;
 
 use crate::errors::{FrameFault, Stopped};
 use crate::model::references::RecordName;
 use crate::model::replica_meta::Replicas;
 use crate::outcome::Answer;
+use crate::queries::scope_type::ScopeType;
 use crate::queue::value::Queue;
 use crate::store::slice::SliceReader;
 use crate::views::view::{View, ViewKind, ViewPart, ViewSource};
 
-// A scope's records in the active replica, as drawn or as stored: all of them, or those named alone.
+// A scope's records in the active replica, as drawn or as stored: all of them, those of one type, or those named alone.
 #[derive(Debug)]
 pub struct ViewQuery {
     scope: ScopeRef,
@@ -27,11 +26,11 @@ impl ViewQuery {
         Self { scope, kind, part }
     }
 
-    // The arguments of the corpus's step, the scope and whether the held entries are drawn, which ask for every record. With `names`, each a type and an id, the records named are asked for and no other is loaded.
-    pub fn decode(args: &Json) -> Result<Self, FrameFault> {
-        let read = ["names", "scope", "withHeld"];
+    // The arguments of the corpus's step, the scope and whether the held entries are drawn, which ask for every record. With `names`, each a type and an id, the records named are asked for and no other is loaded; with `type`, the records of that type, by the one range their rows are.
+    pub fn decode(registry: &Registry, args: &Json) -> Result<Self, FrameFault> {
+        let read = ["names", "scope", "type", "withHeld"];
         let members = args.as_object().filter(|members| members.holds_only(&read));
-        let no_other = "a scope, whether the held are drawn, and the names of records";
+        let no_other = "a scope, whether the held are drawn, and the names of records or one type";
         let members = members.ok_or(FrameFault::shape("args", no_other))?;
 
         let kind = match members.get("withHeld").and_then(Json::as_bool) {
@@ -43,25 +42,26 @@ impl ViewQuery {
         let scope = scope.and_then(|scope| ScopeRef::new(scope).ok());
         let scope = scope.ok_or(FrameFault::shape("args.scope", "a scope"))?;
 
-        let Some(names) = members.get("names") else {
-            return Ok(Self::new(scope, kind, ViewPart::Whole));
-        };
-        // A name said twice is no list of names: nothing a call says is dropped.
-        let no_names = FrameFault::shape("args.names", "each a type and an id, each once");
-        let mut named = BTreeSet::new();
-        for name in names.as_array().ok_or(no_names.clone())? {
-            let Some([type_name, id]) = name.as_array() else {
-                return Err(no_names);
-            };
-            let name = type_name.as_str().zip(RecordId::new(id).ok());
-            let (type_name, id) = name.ok_or(no_names.clone())?;
-
-            if !named.insert(RecordName::new(type_name, id)) {
-                return Err(no_names);
+        let part = match (members.get("names"), members.get("type")) {
+            (None, None) => ViewPart::Whole,
+            (None, Some(_)) => {
+                let of_type = ScopeType::decode(registry, members)?;
+                ViewPart::OneType(of_type.type_decl().id())
             }
-        }
+            (Some(names), None) => {
+                let named = RecordName::decode_each_once(names);
+                let each_once = FrameFault::shape("args.names", "each a type and an id, each once");
+                ViewPart::Named(named.ok_or(each_once)?)
+            }
+            (Some(_), Some(_)) => {
+                return Err(FrameFault::shape(
+                    "args",
+                    "the names of records or one type, and not both",
+                ));
+            }
+        };
 
-        Ok(Self::new(scope, kind, ViewPart::Named(named)))
+        Ok(Self::new(scope, kind, part))
     }
 
     pub(crate) fn answer(

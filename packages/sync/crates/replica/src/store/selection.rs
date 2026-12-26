@@ -154,6 +154,11 @@ impl KeySet {
         Self::search_range(Table::Notice, SearchKey::positions(handle))
     }
 
+    // A product's device rows of one kind.
+    pub fn device_rows(handle: &Handle, product: &str, kind: &str) -> Self {
+        Self::search_range(Table::DeviceRow, SearchKey::kind(handle, product, kind))
+    }
+
     // The bodies of one table that hold a gesture id, in any replica.
     pub fn gesture(table: Table, gesture: &GestureId) -> Self {
         Self::search_range(table, SearchKey::gesture(gesture))

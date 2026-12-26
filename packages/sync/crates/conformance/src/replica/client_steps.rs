@@ -17,7 +17,11 @@ use sync_replica::instance::open::OpenScope;
 use sync_replica::model::device_meta::ForkGuard;
 use sync_replica::queries::binding::BindingQuery;
 use sync_replica::queries::device::DeviceQuery;
+use sync_replica::queries::device_rows::DeviceRowsQuery;
 use sync_replica::queries::head::HeadQuery;
+use sync_replica::queries::record_id::RecordIdQuery;
+use sync_replica::queries::records::RecordsQuery;
+use sync_replica::queries::spent::SpentQuery;
 use sync_replica::queries::subscriptions::SubscriptionsQuery;
 use sync_replica::queries::view::ViewQuery;
 use sync_replica::views::view::ViewKind;
@@ -76,6 +80,69 @@ impl StepCall {
             .json("names", Json::Array(names.into()));
 
         Self::new(ViewQuery::NAME, args.object())
+    }
+
+    // The same query for the records of one type. No step of the corpus asks it: it is what a product's function reads of a type.
+    pub fn typed_records(scope: &ScopeRef, kind: ViewKind, type_name: &str) -> Self {
+        let with_held = match kind {
+            ViewKind::Drawn => true,
+            ViewKind::Stored => false,
+        };
+        let args = ObjectBuilder::new()
+            .str("scope", &scope.to_string())
+            .bool("withHeld", with_held)
+            .str("type", type_name);
+
+        Self::new(ViewQuery::NAME, args.object())
+    }
+
+    // The query for the records named, each as it is drawn, as it is stored and as its row confirmed it.
+    pub fn records(scope: &ScopeRef, names: &[Json]) -> Self {
+        let args = ObjectBuilder::new()
+            .str("scope", &scope.to_string())
+            .json("names", Json::Array(names.into()));
+
+        Self::new(RecordsQuery::NAME, args.object())
+    }
+
+    // The query for the spent ids among the names asked.
+    pub fn spent(scope: &ScopeRef, names: &[Json]) -> Self {
+        let args = ObjectBuilder::new()
+            .str("scope", &scope.to_string())
+            .json("names", Json::Array(names.into()));
+
+        Self::new(SpentQuery::NAME, args.object())
+    }
+
+    // The query for an id of a record a function is about to create, with the ids it was given before and the random bytes drawn for it so far.
+    pub fn record_id(scope: &ScopeRef, type_name: &str, taken: &[&str], drawn: &[u8]) -> Self {
+        let taken = taken.iter().map(|id| Json::String((*id).into()));
+        let args = ObjectBuilder::new()
+            .str("scope", &scope.to_string())
+            .str("type", type_name)
+            .json("taken", Json::Array(taken.collect()));
+
+        Self {
+            draws: Some(drawn.to_vec()),
+            ..Self::new(RecordIdQuery::NAME, args.object())
+        }
+    }
+
+    // The query for the device rows of a scope's product under the keys named.
+    pub fn device_rows(scope: &ScopeRef, keys: &[&str]) -> Self {
+        let keys = keys.iter().map(|key| Json::String((*key).into()));
+        let args = ObjectBuilder::new()
+            .str("scope", &scope.to_string())
+            .json("keys", Json::Array(keys.collect()));
+
+        Self::new(DeviceRowsQuery::NAME, args.object())
+    }
+
+    // The same query for the rows of one kind.
+    pub fn device_rows_of_kind(scope: &ScopeRef, kind: &str) -> Self {
+        let args = ObjectBuilder::new().str("scope", &scope.to_string()).str("kind", kind);
+
+        Self::new(DeviceRowsQuery::NAME, args.object())
     }
 
     // The request by which a product opens a scope in the host's first tab: one more holder of it. It answers as the corpus's step does, `gone` of a scope known gone and otherwise nothing.

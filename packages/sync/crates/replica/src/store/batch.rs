@@ -69,6 +69,7 @@ impl Batch {
 
 #[cfg(test)]
 mod tests {
+    use sync_core::declarations::registry::Registry;
     use sync_core::id::ReplicaId;
     use sync_core::json::Json;
 
@@ -79,8 +80,17 @@ mod tests {
     use crate::store::slice::Answered;
 
     fn draft(text: &str) -> DeviceRow {
+        let document = include_bytes!("../../../../../api-contract/sync/probe.registry.json");
+        let registry = Registry::load(&Json::parse(document).unwrap()).unwrap();
         let handle = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());
-        DeviceRow::new(handle, "probe", "draft", Json::String(text.into()))
+
+        DeviceRow::new(
+            handle,
+            &registry,
+            "probe",
+            "draft",
+            Json::String(text.into()),
+        )
     }
 
     // A slice of one answer: the device rows of the draft's replica, which held this one.

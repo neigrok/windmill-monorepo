@@ -111,7 +111,8 @@ mod tests {
     fn a_body_under_a_key_its_table_does_not_write_is_refused_whatever_it_says() {
         let registry = probe_registry();
         let handle = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());
-        let draft = DeviceRow::new(handle, "probe", "draft", Json::String("First".into()));
+        let first = Json::String("First".into());
+        let draft = DeviceRow::new(handle, &registry, "probe", "draft", first);
         let [written] = draft.stored().try_into().unwrap();
         let named = written.body().key().parts();
 
