@@ -1111,7 +1111,8 @@ Appearance, AI services, Connected tools and About Windmill, each value beside i
 does not (`SettingRow`). *Sign in again* raises the sign-in steps over You (`AppModel.signInAgain`). The step leaves once the
 account's pause has cleared, 3 seconds after its sign-in at most, and You stands under it and under the question that sign-in
 may end in, which rises once the step has gone. The gym's Notes opens from Coach's bar beside History, signed in or out. A
-sign-in link is offered only on the code step.
+sign-in link is offered only on the code step. The keyboard goes from field to field through the address, the code and the link
+(`FieldPages`): the page left stays behind the next one, unseen, until that one's field has the keyboard.
 
 When the server needs a newer app — the engine's `status.upgradeRequired`, or a 426 at sign-in — one *Update
 required* alert speaks when the flag flips, and once more per cold launch while it holds; a sign-in refused for it
