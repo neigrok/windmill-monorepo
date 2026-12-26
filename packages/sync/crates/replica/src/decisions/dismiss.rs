@@ -6,7 +6,7 @@ use sync_core::json::Json;
 use crate::errors::{FrameFault, Stopped};
 use crate::model::notice::Notice;
 use crate::model::replica_meta::Replicas;
-use crate::outcome::{Decided, DecidedAnswer};
+use crate::outcome::{Decided, DecidedAnswer, StoreChange};
 use crate::store::batch::Batch;
 use crate::store::slice::{Found, SliceReader};
 
@@ -71,6 +71,7 @@ impl Dismiss {
 
         // A notice the active replica does not hold is left alone, another replica's among them, and so is one that does not decode: nothing rewrites it.
         let mut held = Vec::new();
+        let mut change = StoreChange::new();
         for found in found {
             let notice = match found {
                 Found::Body(body) => Notice::decoded(body, registry)?,
@@ -78,12 +79,15 @@ impl Dismiss {
             };
             held.push(notice.is_some());
 
-            // One dismissed already is the same notice, which a batch leaves out: it is written no second time.
+            // One dismissed already is the same notice, which a batch leaves out: it is written no second time, and no read changes.
             if let Some(notice) = notice {
+                if let Some(scope) = notice.shown_in() {
+                    change = change.with_notice(scope);
+                }
                 batch.put(&notice.dismissed());
             }
         }
 
-        Ok(Decided::new().with_answer(DecidedAnswer::Dismissed(held)))
+        Ok(Decided::new().with_change(change).with_answer(DecidedAnswer::Dismissed(held)))
     }
 }

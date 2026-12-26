@@ -15,6 +15,7 @@ use sync_replica::given::Given;
 use sync_replica::instance::actor::EngineActor;
 use sync_replica::instance::value::Instance;
 use sync_replica::model::device_meta::ForkGuard;
+use sync_replica::outcome::StoreChange;
 use sync_replica::outcome::{DecidedAnswer, Event};
 use sync_replica::replica::Replica;
 use sync_replica::rounds::Rounds;
@@ -32,6 +33,8 @@ pub struct SqliteHost<'r> {
     tabs: BTreeMap<EngineActor, Instance>,
     // What its decisions told whoever observes the engine, in order.
     events: Vec<Canonical>,
+    // What they moved in what the active replica shows, in order.
+    changes: Vec<Canonical>,
     // The most rounds a decision of each kind of request took.
     most_rounds: BTreeMap<&'static str, usize>,
 }
@@ -48,6 +51,7 @@ impl<'r> SqliteHost<'r> {
             reader: RefCell::new(reader),
             tabs: BTreeMap::new(),
             events: Vec::new(),
+            changes: Vec::new(),
             most_rounds: BTreeMap::new(),
         }
     }
@@ -106,6 +110,7 @@ impl StepHost for SqliteHost<'_> {
             self.tabs.insert(*instance.actor(), instance.clone());
         }
         self.events.extend(decided.events().iter().map(Event::canonical));
+        self.changes.extend(decided.change().map(StoreChange::canonical));
         let most = self.most_rounds.entry(call.name()).or_default();
         *most = rounds.count().max(*most);
 
@@ -128,6 +133,10 @@ impl StepHost for SqliteHost<'_> {
 
     fn events(&self) -> &[Canonical] {
         &self.events
+    }
+
+    fn changes(&self) -> &[Canonical] {
+        &self.changes
     }
 }
 

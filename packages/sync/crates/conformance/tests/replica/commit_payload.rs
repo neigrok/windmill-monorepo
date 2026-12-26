@@ -591,3 +591,63 @@ fn a_device_row_nested_past_what_a_store_holds_is_too_deep_and_one_at_the_bound_
         r#"{"localIds":[],"retired":[],"stamp":"5000:0:r_aaaaaaaaaaaa"}"#
     );
 }
+
+// A decision names what it moved in what the active replica shows, and nothing a record holds. The runner holds every claimed step to its change, which a change that named too much would pass, so these are a commit's changes whole, the same by the calls and through the door: the entries it queued, each record they draw under its scope and each device row the gesture named; nothing where a gesture wrote nothing; and the scope of the notice a gesture too large left.
+#[test]
+fn a_commit_tells_what_it_wrote_by_name_and_a_gesture_too_large_the_scope_of_its_notice() {
+    let written = r#"{"op":"commit","scope":"self/probe",
+        "opts":{"local":{"rack":{"plates":[20]},"picture:cardAAAA0001":null}},
+        "changes":[{"op":"create","t":"card","id":"card0001","f":{"title":"Big task"}},
+                   {"op":"put","t":"day","id":"2025-01-31","f":{"score":5}}]}"#;
+    let again = r#"{"op":"commit","scope":"self/probe",
+        "changes":[{"op":"update","t":"card","id":"card0001","f":{"title":"Big task"}}]}"#;
+
+    let replica = Replica::new(load_probe_registry().unwrap());
+    let door = Door::new(&fs::read(PROBE_REGISTRY).unwrap()).unwrap();
+    let mut by_calls = MemoryHost::new(&replica);
+    let mut through_the_door = DoorHost::new(&door);
+    let hosts: [&mut dyn StepHost; 2] = [&mut by_calls, &mut through_the_door];
+    for host in hosts {
+        host.request(&StepCall::seed_device(&device(""))).unwrap();
+
+        host.request(&asked(host, written, &["g_first"])).unwrap();
+        let nothing = host.request(&asked(host, again, &["g_second"])).unwrap();
+
+        // The gesture of two records is two entries, and the row it deleted is named though none stood there. The second gesture took its stamp and wrote nothing that is shown.
+        let told: Vec<&str> = host.changes().iter().map(Canonical::as_str).collect();
+        assert_eq!(
+            nothing.as_str(),
+            r#"{"localIds":[],"retired":[],"stamp":"5000:1:r_aaaaaaaaaaaa"}"#
+        );
+        assert_eq!(
+            told,
+            [concat!(
+                r#"{"ended":[],"entries":["g_first/0","g_first/1"],"notices":[],"#,
+                r#""rows":[{"keys":["picture:cardAAAA0001","rack"],"product":"probe"}],"#,
+                r#""scopes":[{"records":[{"id":"card0001","t":"card"},{"id":"2025-01-31","t":"day"}],"scope":"self/probe"}]}"#,
+            )]
+        );
+    }
+
+    let created = r#"{"op":"commit","scope":"self/probe",
+        "changes":[{"op":"create","t":"card","id":"card0001","f":{"title":"Big task"}}]}"#;
+
+    let limits = CommitLimits::new().with_push_max_bytes(ByteCount::new(150));
+    let bounded_replica = Replica::new(load_probe_registry().unwrap()).with_limits(limits);
+    let bounded_door = Door::new(&fs::read(PROBE_REGISTRY).unwrap()).unwrap().with_limits(limits);
+    let mut by_calls = MemoryHost::new(&bounded_replica);
+    let mut through_the_door = DoorHost::new(&bounded_door);
+    let hosts: [&mut dyn StepHost; 2] = [&mut by_calls, &mut through_the_door];
+    for host in hosts {
+        host.request(&StepCall::seed_device(&device(""))).unwrap();
+
+        let refused = host.request(&asked(host, created, &["g_big"])).unwrap();
+
+        let told: Vec<&str> = host.changes().iter().map(Canonical::as_str).collect();
+        assert_eq!(refused.as_str(), r#"{"refused":"too-large"}"#);
+        assert_eq!(
+            told,
+            [r#"{"ended":[],"entries":[],"notices":["self/probe"],"rows":[],"scopes":[]}"#]
+        );
+    }
+}

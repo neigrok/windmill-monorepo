@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use sync_core::declarations::registry::Registry;
@@ -153,6 +154,16 @@ impl RecordDelta {
     // The place it writes in each list of its type: an order field's name and the key it sets.
     pub fn places(&self) -> &[(Box<str>, OrderKey)] {
         &self.places
+    }
+
+    // The life it writes, where it writes one: what makes its record alive or dead, and at which stamp.
+    pub fn life(&self) -> Option<Life> {
+        self.written.get("life").and_then(|life| Life::decode(life).ok())
+    }
+
+    // The birth it carries, where it carries one: a record made alive at its born is one the delta creates.
+    pub fn born(&self) -> Option<Born> {
+        self.written.get("born").and_then(|born| Born::decode(born).ok())
     }
 
     // What its type declares of it, which is all a view draws: a life, a born, a field, a text or a rank the type does not declare is left out. A part a receipt versions stands at the stamp the server accepted.
@@ -341,6 +352,10 @@ impl Cmd {
         })
     }
 
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
     // Every record its arguments name, each in the scope it lives in.
     pub fn touched(&self) -> &[Reference] {
         &self.touched
@@ -440,6 +455,26 @@ impl Intent {
 
     pub fn cmd(&self) -> Option<&Cmd> {
         self.cmd.as_ref()
+    }
+
+    // The intent as a fold leaves it: without the deltas at `places`, the guards on the records those wrote and, where it goes, its command. A list left with nothing is held no longer.
+    pub fn without(self, places: &BTreeSet<usize>, cmd_gone: bool) -> Self {
+        let written = self.deltas.unwrap_or_default().into_iter().enumerate();
+        let (removed, kept): (Vec<_>, Vec<_>) =
+            written.partition(|(place, _)| places.contains(place));
+        let removed: BTreeSet<RecordName> =
+            removed.into_iter().map(|(_, delta)| delta.name).collect();
+
+        let deltas: Vec<RecordDelta> = kept.into_iter().map(|(_, delta)| delta).collect();
+        let guards = self.guards.unwrap_or_default().into_iter();
+        let guards: Vec<Guard> = guards.filter(|guard| !removed.contains(&guard.name)).collect();
+
+        Self {
+            deltas: Some(deltas).filter(|deltas| !deltas.is_empty()),
+            guards: Some(guards).filter(|guards| !guards.is_empty()),
+            cmd: self.cmd.filter(|_| !cmd_gone),
+            ..self
+        }
     }
 
     // The intent as the wire carries it, numbered once its entry is.
