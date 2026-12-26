@@ -64,8 +64,9 @@ source file. A path in the source column starts at `apps/ios/App/Sources/`.
 11. **Large text**: from a text scale of 1.3 a row puts everything but its symbol and name on lines of their own,
     buttons stand under one another, and a bar's second line may take two lines. Answers that stand under one another
     in a dialog end at its right edge, and so does each line of one that breaks. A count that does not fit stands
-    alone as its number. The labels of the bar at the foot stay whole and break only at a space, and the rail widens
-    with them. With the keyboard up a sheet ends under the status bar and scrolls inside, its button in sight.
+    alone as its number. The labels of the bar at the foot stay whole and break only at a space: where the longest word
+    has no room for that, all of them grow a little less. The rail widens with them. With the keyboard up a sheet ends
+    under the status bar and scrolls inside, its button in sight.
 12. The sample phone speaks English (United States): "Nov 3", "6:20 PM".
 13. **Contrast**: 4.5 to 1 for words, and 3 to 1 for words from 24 sp, or from 19 sp in bold, and for a sign that says
     something. So a few of our colours do not stand on every ground, whatever a screen would like. The number behind each
@@ -548,7 +549,7 @@ to: the ring carries the meaning.
 
 | | Screen or state | Signed | iPhone board | iPhone source | On Android | How, where it differs |
 |---|---|---|---|---|---|---|
-| GY-85 | Wide windows: tabs at the side, one readable column | both | — | — | **Android only** | The navigation bar becomes a rail from 600 dp. Lists and details side by side come later. |
+| GY-85 | Wide windows: tabs at the side, one readable column | both | — | — | **Android only** | The navigation bar becomes a rail where the window is 600 dp wide and 480 dp high. A phone on its side is lower and keeps the bar, as Material has it. Lists and details side by side come later. |
 | GY-86 | A widget on the home screen: start the last routine, weigh in | both | — | — | **Later** | The iPhone has none. |
 | GY-87 | Health Connect: write workouts, write and read bodyweight | both | — | — | **Later** | The iPhone uses no health data in 1.0. It asks for its own Play declaration. |
 | GY-88 | The sync dot in the bar; other proposals still open on the iPhone | both | [00.11](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1875-15844), [03.45](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1828-52930), [07.13](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1826-57243) | not built | **Not at all** | Not in the iPhone app. |

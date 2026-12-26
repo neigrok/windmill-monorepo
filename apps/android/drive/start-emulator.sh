@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Starts an emulator of an image on a Linux machine of GitHub's, for probe.mjs beside it, and says how long its Android
+# Starts an emulator of an image on a Linux machine of GitHub's, for the drives beside it, and says how long its Android
 # took to come up. Ends at once when the emulator is gone, when Android has had its time, or when Android came up and
 # fell over again, and says which, with the last words of the one that fell.
 #
@@ -45,8 +45,11 @@ if [[ ! -f "$ANDROID_AVD_HOME/probe.ini" ]]; then
   exit 1
 fi
 
-# The plain device it makes has room for the newest Android and for nothing beside it.
-sed -i 's/^disk.dataPartition.size=.*/disk.dataPartition.size=4G/' "$ANDROID_AVD_HOME/probe.avd/config.ini"
+# The plain device it makes has room for the newest Android and for nothing beside it, and keys below its screen in place
+# of the system's bar, without which there is no gesture of Back.
+sed -i -e 's/^disk.dataPartition.size=.*/disk.dataPartition.size=4G/' -e '/^hw.mainKeys *=/d' \
+  "$ANDROID_AVD_HOME/probe.avd/config.ini"
+echo 'hw.mainKeys=no' >>"$ANDROID_AVD_HOME/probe.avd/config.ini"
 
 # Android from 16 QPR2 on reads the screen through the two features, and its display dies without them: "Assertion failed:
 # !rcEnc->featureInfo()->hasReadColorBufferDma". An emulator that draws in software offers them only when told to.

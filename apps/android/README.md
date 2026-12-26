@@ -6,13 +6,17 @@ does below the screens is Rust, in [packages/device](../../packages/device/ARCHI
 | Module | What it holds |
 |---|---|
 | `core` | the Rust library for a phone and the Kotlin it is called through, both made by the build; nothing is written by hand |
-| `design` | the look: colours, type, corners and spaces, and the parts every screen is made of |
+| `design` | the look: colours, type, corners, spaces, every symbol (Google's Material Symbols, rounded), the parts a screen is made of, and the stack that pages lie in |
 | `gallery` | every part of `design` on one page, with sample words, and a picture of each |
-| `app` | the one activity, what fails told to Sentry, and until step 6 of android.md §12 a page that says what the library costs |
+| `shell` | the menu of the rooms, and the pages that belong to no room |
+| `journal`, `gym`, `roadmap` | a room each; so far its bar on its ground, and the gym's three places |
+| `app` | the one activity, the pages that can stand on it and the ways between them, and what fails told to Sentry |
+| `pictures` | takes a picture of what a module draws and holds it to the one kept; for tests alone |
 
-`check-modules.sh` says which of them may name which.
+`check-modules.sh` says which of them may name which. What their build files have in common is in `conventions/`: a
+module of screens takes `windmill.screens`, and one whose tests take pictures `windmill.pictures`.
 
-`drive/` holds the program that runs the app on a phone from the Mac, and the one that starts an emulator for it on
+`drive/` holds the programs that run the app on a phone from the Mac, and the one that starts an emulator for them on
 GitHub's machines.
 
 ## What a build needs
@@ -31,11 +35,13 @@ else stand in `gradle/libs.versions.toml`, and Gradle's own in the wrapper.
 | `./gradlew :core:testProbeUnitTest` | the binding on the Mac: every shared case through it. It builds nothing for a phone |
 | `./gradlew :design:testDebugUnitTest` | the theme against what Figma says, and what may stand on each colour |
 | `./gradlew :gallery:testDebugUnitTest` | every part against its picture |
-| `./gradlew :app:testProbeUnitTest` | the app's own tests on the Mac: what a report of a failure holds |
+| `./gradlew :app:testProbeUnitTest` | the app's own tests on the Mac: Back, the pages after Android has ended the app, the frame against its pictures, and what a report of a failure holds |
+| `node words.mjs` | writes the seven languages beside English; with `--check` it says where they are not the iPhone's |
 | `./gradlew :app:assembleRelease` | the app that ships, unsigned |
 | `./gradlew :app:assembleProbe` | the same with the probe in it, signed with a key of this machine's |
-| `./check-app.sh release` | the built app's processors, size, pages, symbols and permissions, that all its traffic is encrypted, and that neither the probe nor the gallery is in it |
-| `node drive/probe.mjs` | builds the probe, waits for a phone on the cable, and says what only a phone can show |
+| `./check-app.sh release` | the built app's processors, size, pages, symbols, permissions and languages, that all its traffic is encrypted, and that neither the probe nor the gallery is in it |
+| `node drive/app.mjs` | builds the probe, waits for a phone on the cable, and goes through the app on it as a person does |
+| `node drive/probe.mjs` | the same with the probe's own page, and says what the library does and costs on that phone |
 
 `-Pwindmill.abis=x86_64` builds for an emulator instead of a phone. Cargo builds in `packages/device/target`, or where
 `CARGO_TARGET_DIR` says.
@@ -48,22 +54,40 @@ Figma to the file by the script, never by hand, and from the file to `design/src
 says so.
 
 `gallery/pictures` holds each part by day, by night and at the largest text, and those that take another form at large
-text also as they start to. A picture is held to the last step of a colour, since every machine draws the same one. Six
-sheets may not come out quite the same on another processor: the menus, the dialogs, the fade and the snackbar. They are
-marked, and one pixel in a thousand may be a step off there, but none by two. To change a picture, take them all anew,
-and look at each that changed before it is committed:
+text also as they start to. `app/pictures` holds the frame around the rooms, at half that scale: by day, by night, at
+the largest text, in German and in Bengali on a phone 360 dp wide, and in a wide window. A picture is held to the last
+step of a colour, since every machine draws the same one. A few may not come out quite the same on another processor:
+the menus, the dialogs, the fade and the snackbar. They are marked, and one pixel in a thousand may be a step off there,
+but none by two. To change a picture, take them all anew, and look at each that changed before it is committed:
 
 ```sh
-./gradlew :gallery:testDebugUnitTest -Pwindmill.pictures=record
+./gradlew :gallery:testDebugUnitTest :app:testProbeUnitTest -Pwindmill.pictures=record
 ```
 
-Where a test fails, `gallery/build/outputs/roborazzi` shows the picture, what is drawn now and what lies between. Three
-things no picture shows: a movement, a ripple, and the shadow under a menu. A phone shows them, where the probe is on
-it:
+Where a test fails, `build/outputs/roborazzi` of the module shows the picture, what is drawn now and what lies between.
+Three things no picture shows: a movement, a ripple, and the shadow under a menu. A phone shows them, where the probe is
+on it:
 
 ```sh
 adb shell am start -n works.windmill.app/works.windmill.gallery.GalleryActivity
 ```
+
+## The words
+
+English is written by hand, in each module's `values/strings.xml`, and `words.mjs` writes the other seven languages out
+of the iPhone's catalog. So a sentence is the iPhone's to the letter. One that differs on purpose stands in
+`words.json`:
+
+| Field | What it holds |
+|---|---|
+| `android` | the sentence as the app says it in English |
+| `iphone` | the sentence it stands for, by its key in the iPhone's catalog |
+| `why` | the reason |
+| `words` | its words by language, as the catalog names them: all seven where the English differs, and otherwise those that the iPhone's do not serve, as where German names the iPhone |
+
+It stops at whatever would leave a language empty, wrong or naming an iPhone, a sentence or an entry that the catalog no
+longer has among them. A change of the iPhone's words does not run Android's checks: the next change here says that they
+have moved on, and `node words.mjs` takes them over.
 
 ## The probe
 
@@ -81,8 +105,8 @@ told and what a report may hold. `-Pwindmill.sentryDsn=` names where; a build wi
 ## CI
 
 `.github/workflows/android.yml` runs on a change to this folder, `packages/device` or `packages/products`: the checks of
-`packages/device`, the modules, the look and its pictures, the binding on Linux, the release and its check, and the
-drive on an emulator with the newest Android and pages of 16 KB. Pictures that differ are kept with the run. Each night
-the drive runs on Android 11, the oldest the app serves; GitHub keeps a night only for `main`, so until the app is there
-it runs after each merge into `android-app`. An emulator says nothing about speed, so the figures it prints are not a
-phone's.
+`packages/device`, the modules, the words, the look and its pictures, the app and the binding on Linux, the release and
+its check, and both drives on an emulator with the newest Android and pages of 16 KB. Pictures that differ are kept with
+the run, and so are those of what the emulator showed. Each night the drives run on Android 11, the oldest the app
+serves; GitHub keeps a night only for `main`, so until the app is there they run after each merge into `android-app`. An
+emulator says nothing about speed, so the figures it prints are not a phone's.

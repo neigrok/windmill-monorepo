@@ -3,11 +3,11 @@ package works.windmill.design.theme
 import androidx.compose.ui.graphics.Color
 
 // Figma's values, each as figma/look.tsv has it. LookTest names what is not, so a change begins in Figma and not here.
-internal fun roomColours(room: Room, dark: Boolean): RoomColours = when (room) {
-    Room.Shell -> if (dark) ShellByNight else ShellByDay
-    Room.Roadmap -> if (dark) RoadmapByNight else RoadmapByDay
-    Room.Journal -> if (dark) JournalByNight else JournalByDay
-    Room.Gym -> if (dark) GymByNight else GymByDay
+internal fun roomColours(palette: Palette, dark: Boolean): RoomColours = when (palette) {
+    Palette.Shell -> if (dark) ShellByNight else ShellByDay
+    Palette.Roadmap -> if (dark) RoadmapByNight else RoadmapByDay
+    Palette.Journal -> if (dark) JournalByNight else JournalByDay
+    Palette.Gym -> if (dark) GymByNight else GymByDay
 }
 
 internal fun sharedColours(dark: Boolean): SharedColours = if (dark) EveryRoomByNight else EveryRoomByDay

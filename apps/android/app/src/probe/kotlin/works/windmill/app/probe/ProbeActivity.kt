@@ -15,7 +15,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import works.windmill.app.BridgeFigures
 import works.windmill.app.WindmillApplication
 import works.windmill.core.Probe
 

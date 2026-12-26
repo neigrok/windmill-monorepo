@@ -1,0 +1,239 @@
+// Goes through the app on a phone as a person does, and says where it stands otherwise than it should: the rooms and
+// You by their menu; every way back, the gesture and its preview among them; the page and the one beneath it after
+// Android has ended the app; the app's own language; a phone turned on its side; and a wide window.
+//
+//   node drive/app.mjs [--abi arm64-v8a] [--built]
+//
+// Pictures of what it saw lie in build/drive afterwards. It leaves the phone's settings as it found them.
+
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { parseArgs } from 'node:util';
+
+import { allHolds, APP, installProbe, OPTIONS, phone, picture, say, within } from './phone.mjs';
+
+const GESTURES = 'com.android.internal.systemui.navbar.gestural';
+const BACK = 4;
+const HOME = 3;
+const ESCAPE = 111;
+
+// The first Android, by the number of its SDK, that has each.
+const OWN_LANGUAGE = 33;
+const PREVIEW_OF_BACK = 34;
+
+const { values: asked } = parseArgs({ options: OPTIONS });
+const pictures = join(import.meta.dirname, '../build/drive');
+
+// What stands on the screen, as TalkBack would find it: its words, and where each is.
+function screen() {
+  phone('uiautomator dump /sdcard/windmill.xml');
+  const attribute = (node, name) => new RegExp(`${name}="([^"]*)"`).exec(node)[1];
+
+  return [...phone('cat /sdcard/windmill.xml').matchAll(/<node [^>]*>/g)].flatMap(([node]) => {
+    const [left, top, right, bottom] = attribute(node, 'bounds').match(/\d+/g).map(Number);
+    const said = attribute(node, 'text') || attribute(node, 'content-desc');
+    return said ? [{ said, x: (left + right) / 2, y: (top + bottom) / 2 }] : [];
+  });
+}
+
+const size = () => phone('wm size').match(/(\d+)x(\d+)/).slice(1).map(Number);
+const find = (said, where = () => true) => screen().find((part) => part.said === said && where(part));
+const inBar = ({ y }) => y < size()[1] * 0.15;
+const atSide = ({ x }) => x < size()[0] * 0.2;
+
+async function shows(said, where) {
+  return (await within(10_000, () => find(said, where))) !== null;
+}
+
+async function tap(said, where) {
+  const part = await within(10_000, () => find(said, where));
+  if (part === null) {
+    throw new Error(`no ${said} on the screen, only: ${screen().map((other) => other.said).join(', ')}`);
+  }
+  phone(`input tap ${part.x} ${part.y}`);
+}
+
+const press = (key) => phone(`input keyevent ${key}`);
+const inFront = () => new RegExp(`ResumedActivity.*${APP}/`).test(phone('dumpsys activity activities'));
+const openApp = () =>
+  phone(`am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n ${APP}/.MainActivity`);
+
+// A finger in the middle of the left edge, and how far over the screen it goes, as a part of its width.
+const finger = (does, far) => {
+  const [width, height] = size();
+  phone(`input motionevent ${does} ${Math.max(1, Math.round(width * far))} ${Math.round(height / 2)}`);
+};
+const swipeBack = () => {
+  const [width, height] = size().map((side) => Math.round(side / 2));
+  phone(`input swipe 1 ${height} ${width} ${height} 300`);
+};
+
+let taken = 0;
+async function keepPicture(name) {
+  await sleep(1_000);
+  taken += 1;
+  writeFileSync(join(pictures, `${taken}-${name}.png`), picture());
+}
+
+async function goThroughRooms() {
+  console.log('\nThe rooms and You');
+  openApp();
+  say(await shows('Journal', inBar), 'the app opens in the journal');
+  await keepPicture('journal');
+
+  await tap('Journal', inBar);
+  say(await shows('You'), 'the symbol of the room opens the menu');
+  await keepPicture('menu');
+
+  press(BACK);
+  say((await shows('Journal', inBar)) && !find('You') && inFront(), 'Back closes the menu and nothing else');
+
+  await tap('Journal', inBar);
+  await shows('You');
+  press(ESCAPE);
+  say((await shows('Journal', inBar)) && !find('You') && inFront(), 'and so does Escape on a keyboard');
+
+  await tap('Journal', inBar);
+  await tap('Gym');
+  say(await shows('Routines', inBar), 'the menu leads to the gym');
+  await keepPicture('gym');
+
+  const coach = find('Coach');
+  await tap('Gym', inBar);
+  await shows('You');
+  phone(`input tap ${coach.x} ${coach.y}`);
+  say((await shows('Routines', inBar)) && !find('You'), 'a tap beside the menu closes it and presses nothing there');
+}
+
+async function goBack() {
+  console.log('\nThe ways back');
+  await tap('The log');
+  say(await shows('The log', inBar), 'the log stands behind its name at the foot');
+  press(BACK);
+  say(await shows('Routines', inBar), 'Back leads from the log to the routines');
+
+  await tap('Gym', inBar);
+  await tap('You');
+  say(await shows('You', inBar), 'the menu leads to You');
+  await keepPicture('you');
+
+  if (version >= PREVIEW_OF_BACK) {
+    finger('DOWN', 0);
+    for (const far of [0.05, 0.1, 0.2, 0.3, 0.4]) finger('MOVE', far);
+    await keepPicture('preview-of-back');
+    say(find('You') && find('Routines'), 'the gesture shows the room beneath You while the finger is down');
+
+    for (const far of [0.3, 0.1, 0]) finger('MOVE', far);
+    finger('UP', 0);
+    say(await shows('You', inBar), 'a finger that goes back to the edge leaves You where it is');
+  }
+
+  swipeBack();
+  say(await shows('Routines', inBar), 'the gesture leads from You to the room beneath');
+
+  await tap('Gym', inBar);
+  await shows('You');
+  swipeBack();
+  say((await shows('Routines', inBar)) && !find('You') && inFront(), 'over the open menu it closes the menu alone');
+}
+
+async function comeBackAfterItsEnd() {
+  console.log('\nAfter Android has ended the app');
+  await tap('Gym', inBar);
+  await tap('You');
+  await shows('You', inBar);
+  press(HOME);
+  const ended = await within(20_000, () => {
+    phone(`am kill ${APP}`);
+    return !phone(`pidof ${APP} || true`);
+  });
+  say(ended !== null, 'Android ends it once it is out of sight');
+
+  openApp();
+  say(await shows('You', inBar), 'it stands on You again');
+  press(BACK);
+  say(await shows('Routines', inBar), 'with the gym beneath');
+
+  swipeBack();
+  say((await within(10_000, () => !inFront())) !== null, 'the last Back leaves the app');
+}
+
+async function speakItsOwnLanguage() {
+  console.log('\nIts own language');
+  openApp();
+  await tap(find('Gym', inBar) ? 'Gym' : 'Journal', inBar);
+  await tap('You');
+  await shows('You', inBar);
+
+  phone(`cmd locale set-app-locales ${APP} --locales de`);
+  say(await shows('Profil', inBar), 'the page in front stays, and speaks German');
+  await keepPicture('german');
+  phone(`cmd locale set-app-locales ${APP} --locales id`);
+  say(await shows('Kamu', inBar), 'and Indonesian, whose code has changed');
+
+  phone(`am start -a android.settings.APP_LOCALE_SETTINGS -d package:${APP}`);
+  say(await shows('Indonesia'), "Android's own page has the app's languages, and says which one it speaks");
+  await keepPicture('the-system-s-page');
+  phone(`cmd locale set-app-locales ${APP} --locales ''`);
+}
+
+async function lieOnItsSide() {
+  console.log('\nOn its side');
+  phone(`am force-stop ${APP}`);
+  openApp();
+  await tap('Journal', inBar);
+  await tap('Gym');
+  await shows('Routines', inBar);
+
+  phone('settings put system accelerometer_rotation 0');
+  phone('settings put system user_rotation 1');
+  await sleep(3_000);
+  await tap('Coach');
+  say(await shows('Coach', inBar), 'the gym is whole, and its last place can be reached');
+  await keepPicture('on-its-side');
+  phone('settings put system user_rotation 0');
+}
+
+// Everything drawn smaller makes a wide window of any phone.
+async function standInWideWindow() {
+  console.log('\nIn a wide window');
+  phone(`wm density ${Math.floor((size()[0] * 160) / 700)}`);
+  say(await shows('The log', atSide), "the names of the gym's places stand at its side");
+  await keepPicture('wide');
+}
+
+rmSync(pictures, { recursive: true, force: true });
+mkdirSync(pictures, { recursive: true });
+installProbe(asked);
+phone(`pm clear ${APP}`);
+phone('logcat -b crash -c');
+
+const version = Number(phone('getprop ro.build.version.sdk'));
+const turns = phone('settings get system accelerometer_rotation');
+const byGesture = phone('cmd overlay list').includes(`[x] ${GESTURES}`);
+
+try {
+  if (!byGesture) phone(`cmd overlay enable ${GESTURES}`);
+  await sleep(3_000);
+
+  await goThroughRooms();
+  await goBack();
+  await comeBackAfterItsEnd();
+  if (version >= OWN_LANGUAGE) await speakItsOwnLanguage();
+  await lieOnItsSide();
+  await standInWideWindow();
+} catch (error) {
+  await keepPicture('where-it-ended');
+  say(false, error.message);
+} finally {
+  phone('wm density reset');
+  if (!byGesture) phone(`cmd overlay disable ${GESTURES}`);
+  phone('settings put system user_rotation 0');
+  phone(`settings put system accelerometer_rotation ${turns}`);
+}
+
+const fallen = phone('logcat -b crash -d -v raw');
+const stood = !fallen.includes(APP);
+say(stood, `the app has not fallen on the way${stood ? '' : `:\n${fallen}`}`);
+process.exit(allHolds() ? 0 : 1);

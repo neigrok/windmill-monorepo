@@ -35,8 +35,8 @@ class OwnColours(val done: Color, val record: Color, val alarm: Color)
 internal fun ownColours(dark: Boolean): OwnColours = sharedColours(dark).own
 
 // Material has 48 roles and Figma names 19 of them. A stock control may wear any, so each of the others is one of ours.
-internal fun colourScheme(room: Room, dark: Boolean): ColorScheme {
-    val colours = roomColours(room, dark)
+internal fun colourScheme(palette: Palette, dark: Boolean): ColorScheme {
+    val colours = roomColours(palette, dark)
     val shared = sharedColours(dark)
 
     return ColorScheme(

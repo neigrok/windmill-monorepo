@@ -1,18 +1,17 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
+    id("windmill.android")
+    id("windmill.pictures")
 }
 
 android {
     namespace = "works.windmill.app"
-    compileSdk = 37
-    compileSdkMinor = 2
-    buildToolsVersion = "37.0.0"
     ndkVersion = "30.0.16248370"
 
     defaultConfig {
         applicationId = "works.windmill.app"
-        minSdk = 30
         targetSdk = 37
         versionCode = 1
         versionName = "0.1.0"
@@ -24,6 +23,12 @@ android {
             // The library's names and lines are taken out of the app and kept beside it, to read a crash by.
             debugSymbolLevel = "FULL"
         }
+    }
+
+    androidResources {
+        // Ours and no other of a library's, so that a page never mixes two. Android's own page offers these same ones.
+        localeFilters += listOf("en", "bn", "de", "es", "fr", "in", "pt-rBR", "ru")
+        generateLocaleConfig = true
     }
 
     buildFeatures {
@@ -52,15 +57,16 @@ android {
     testBuildType = "probe"
 }
 
-kotlin {
-    jvmToolchain(21)
-}
-
 dependencies {
     implementation(project(":core"))
     implementation(project(":design"))
+    implementation(project(":gym"))
+    implementation(project(":journal"))
+    implementation(project(":roadmap"))
+    implementation(project(":shell"))
     implementation(libs.androidx.activity.compose)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.kotlinx.serialization)
     implementation(libs.sentry.android.core)
     implementation(libs.sentry.android.ndk)
     "probeImplementation"(project(":gallery"))

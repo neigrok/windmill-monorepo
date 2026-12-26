@@ -1,10 +1,11 @@
 name: Android CI
 
 # The app's Rust (packages/device), and the app over it (apps/android): the crates' dependency rule, formatting, Clippy
-# with warnings denied and the tests; the app's modules, the theme against what Figma says and every part against its
-# picture; every shared case of the products through the binding, on Linux; the release, with its size, pages, symbols
-# and permissions checked; and the probe driven on an emulator. A pull request gets the newest Android with pages of
-# 16 KB. Android 11, the oldest the app serves, runs each night, and no branch waits for it.
+# with warnings denied and the tests; the app's modules, its words against the iPhone's, the theme against what Figma
+# says, and every part and the frame around the rooms against their pictures; every shared case of the products through
+# the binding, on Linux; the release, with its size, pages, symbols, permissions and languages checked; and the app gone
+# through and the probe driven on an emulator. A pull request gets the newest Android with pages of 16 KB. Android 11,
+# the oldest the app serves, runs each night, and no branch waits for it.
 # GitHub keeps a night only for a workflow on main, so until this file is there Android 11 runs after each merge into
 # android-app instead. The day it reaches main ends that: android-app then leaves the branches and the image below.
 #
@@ -98,19 +99,24 @@ jobs:
       - name: The modules
         run: ./check-modules.sh
 
-      - name: The look, against Figma and against its pictures
-        run: ./gradlew :design:testDebugUnitTest :gallery:testDebugUnitTest --continue
+      - name: The words, against the iPhone's
+        run: |
+          node --test words.test.mjs
+          node words.mjs --check
+
+      - name: The look against Figma and its pictures, the frame against its own, Back, and what a report may hold
+        run: ./gradlew :design:testDebugUnitTest :gallery:testDebugUnitTest :app:testProbeUnitTest --continue
 
       - name: Keep the pictures that differ
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: pictures-that-differ
-          path: apps/android/gallery/build/outputs/roborazzi
+          path: apps/android/*/build/outputs/roborazzi
           if-no-files-found: ignore
 
-      - name: Every shared case through the binding, and what a report of a failure may hold
-        run: ./gradlew :core:testProbeUnitTest :app:testProbeUnitTest
+      - name: Every shared case through the binding
+        run: ./gradlew :core:testProbeUnitTest
 
       - name: The release
         run: ./gradlew :app:assembleRelease
@@ -141,6 +147,18 @@ jobs:
       - name: Start the emulator
         timeout-minutes: 10
         run: ./drive/start-emulator.sh "$IMAGE" 180
+
+      - name: Go through the app
+        timeout-minutes: 10
+        run: node drive/app.mjs --built --abi x86_64
+
+      - name: Keep what it saw
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: what-the-emulator-showed
+          path: apps/android/build/drive
+          if-no-files-found: ignore
 
       - name: Drive the probe
         timeout-minutes: 10

@@ -20,9 +20,11 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -43,23 +45,25 @@ class Tab(
 @Immutable
 class TabBadge(val count: Int, val says: String)
 
-// At the foot of a window narrower than 600 dp.
+// At the foot of a window that is not a wide one.
 @Composable
 fun TabBar(tabs: List<Tab>, chosen: Int, onChoose: (Int) -> Unit, modifier: Modifier = Modifier) {
+    val names = barNames(tabs)
+
     ShortNavigationBar(modifier, containerColor = MaterialTheme.colorScheme.surface) {
         tabs.forEachIndexed { index, tab ->
             ShortNavigationBarItem(
                 selected = index == chosen,
                 onClick = { onChoose(index) },
                 icon = { TabSymbol(tab, lit = index == chosen) },
-                label = { Text(tab.name, textAlign = TextAlign.Center) },
+                label = { Text(tab.name, textAlign = TextAlign.Center, style = names) },
                 colors = tabColours(),
             )
         }
     }
 }
 
-// At the side of a wider one, with the room's own symbol over it.
+// At the side of a wide one, with the room's own symbol over it.
 @Composable
 fun TabRail(
     tabs: List<Tab>,
@@ -88,6 +92,20 @@ fun TabRail(
             )
         }
     }
+}
+
+// Each has an equal part of the window. A name breaks at a space alone, and where large text leaves no room for the
+// longest word, all of them grow a little less, though never under what they are without it.
+@Composable
+private fun barNames(tabs: List<Tab>): TextStyle {
+    val density = LocalDensity.current
+    val ruler = rememberTextMeasurer()
+    val style = MaterialTheme.typography.labelMedium
+    val widest = tabs.flatMap { it.name.split(' ') }.maxOf { ruler.measure(it, style).size.width }
+    val place = LocalWindowInfo.current.containerDpSize.width / tabs.size - Space.close
+    val scale = with(density) { place.toPx() / widest }.coerceIn(minOf(1f, 1 / density.fontScale), 1f)
+
+    return style.copy(fontSize = style.fontSize * scale, letterSpacing = style.letterSpacing * scale)
 }
 
 private val ItemWidth = 96.dp

@@ -4,10 +4,15 @@
 set -euo pipefail
 
 # A module, then each of the others that it may name.
-MAY_NAME='app core design gallery
+MAY_NAME='app core design gallery gym journal roadmap shell
 core
 design
-gallery design'
+gallery design
+gym core design
+journal core design
+pictures
+roadmap core design
+shell core design'
 
 cd "$(dirname "${BASH_SOURCE[0]}")"
 broken=0

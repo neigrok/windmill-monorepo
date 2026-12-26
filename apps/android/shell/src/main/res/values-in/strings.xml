@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym">Gym</string>
+    <string name="journal">Jurnal</string>
+    <string name="roadmap">Roadmap</string>
+    <string name="you">Kamu</string>
+</resources>

@@ -1,4 +1,4 @@
-package works.windmill.app
+package works.windmill.app.probe
 
 import android.content.pm.ApplicationInfo
 import android.os.Process
@@ -16,13 +16,6 @@ data class BridgeFigures(
     val firstAnswer: Duration,
     val emptyCall: CallCost,
 ) {
-    fun lines(): List<String> = listOf(
-        "The library: $libraryBytes bytes",
-        "Loading it: $loading",
-        "From the process's start to its first answer: $firstAnswer",
-        "A call that does nothing: $emptyCall",
-    )
-
     companion object {
         fun measure(app: ApplicationInfo): BridgeFigures {
             val loading = timed(::uniffiEnsureInitialized)

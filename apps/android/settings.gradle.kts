@@ -1,4 +1,6 @@
 pluginManagement {
+    includeBuild("conventions")
+
     repositories {
         google()
         mavenCentral()
@@ -21,4 +23,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "windmill-android"
-include(":app", ":core", ":design", ":gallery")
+include(":app", ":core", ":design", ":gallery", ":gym", ":journal", ":pictures", ":roadmap", ":shell")

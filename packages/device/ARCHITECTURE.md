@@ -53,8 +53,8 @@ the probe's calls that only hand values over still go round the entry.
 | `bindgen` | the program `uniffi-bindgen`, which writes the Kotlin of a built library | the build of the app's `core` |
 | `probe` | `Probe` (`probe.rs`): the shared cases of `product_vectors`, a frozen list read in windows, bytes there and back, a call that panics and one that aborts | the app's `probe` build; never a debug or a release |
 
-**The probe goes at step 6 of android.md §12**, when the shell takes its place under the icon: the feature, `probe.rs`,
-the app's `probe` build and the page under its icon, `drive/probe.mjs`, and the lines of the checks that name it.
+**The probe goes when both phones have run it** (android.md §12, step 6): the feature, `probe.rs`, the app's `probe`
+build and its page, `drive/probe.mjs`, and the lines of the checks that name it.
 `packages/products/crates/vectors` stays, for its own tests are the products' proof.
 
 ## Dependency rule

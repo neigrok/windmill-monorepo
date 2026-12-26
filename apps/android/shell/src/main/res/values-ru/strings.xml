@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym">Тренировки</string>
+    <string name="journal">Дневник</string>
+    <string name="roadmap">Карта</string>
+    <string name="you">Профиль</string>
+</resources>

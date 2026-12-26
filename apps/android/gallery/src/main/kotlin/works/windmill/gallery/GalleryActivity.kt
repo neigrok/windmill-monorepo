@@ -18,6 +18,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import works.windmill.design.R
 import works.windmill.design.acts.IconButton
 import works.windmill.design.bars.BackButton
 import works.windmill.design.bars.TopBar
@@ -29,7 +30,7 @@ import works.windmill.design.rows.RowActs
 import works.windmill.design.rows.RowGap
 import works.windmill.design.rows.RowPlace
 import works.windmill.design.rows.RowWords
-import works.windmill.design.theme.Room
+import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
 
 // Every sheet on a phone, to be looked at and touched, in any room's colours, by day and by night. The probe holds it
@@ -44,19 +45,19 @@ class GalleryActivity : ComponentActivity() {
 
 @Composable
 private fun Gallery() {
-    var room by remember { mutableStateOf(Room.Shell) }
+    var palette by remember { mutableStateOf(Palette.Shell) }
     var dark by remember { mutableStateOf(false) }
     var shown by remember { mutableStateOf<Sheet?>(null) }
 
     BackHandler(shown != null) { shown = null }
 
-    WindmillTheme(room, dark) {
+    WindmillTheme(palette, dark) {
         Scaffold(
             topBar = {
                 val back: (@Composable () -> Unit)? = shown?.let { { BackButton { shown = null } } }
 
-                TopBar(shown?.name ?: "Gallery", line = room.name, lead = back) {
-                    Colours(room, dark, onRoom = { room = it }, onDark = { dark = it })
+                TopBar(shown?.name ?: "Gallery", line = palette.name, lead = back) {
+                    Colours(palette, dark, onPalette = { palette = it }, onDark = { dark = it })
                 }
             },
         ) { edges ->
@@ -81,15 +82,15 @@ private fun Contents(onShow: (Sheet) -> Unit) {
 }
 
 @Composable
-private fun Colours(room: Room, dark: Boolean, onRoom: (Room) -> Unit, onDark: (Boolean) -> Unit) {
+private fun Colours(palette: Palette, dark: Boolean, onPalette: (Palette) -> Unit, onDark: (Boolean) -> Unit) {
     var open by remember { mutableStateOf(false) }
 
     Box {
         IconButton(R.drawable.more_vert, "Colours", { open = true })
 
         Menu(open, onDismiss = { open = false }) {
-            for (choice in Room.entries) {
-                MenuChoice(choice.name, chosen = choice == room, onClick = { onRoom(choice) })
+            for (choice in Palette.entries) {
+                MenuChoice(choice.name, chosen = choice == palette, onClick = { onPalette(choice) })
             }
             MenuDivider()
             MenuChoice("Day", chosen = !dark, onClick = { onDark(false) })

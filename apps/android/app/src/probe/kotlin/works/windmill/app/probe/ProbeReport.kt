@@ -3,8 +3,6 @@ package works.windmill.app.probe
 import kotlin.time.DurationUnit
 import org.json.JSONArray
 import org.json.JSONObject
-import works.windmill.app.BridgeFigures
-import works.windmill.app.CallCost
 import works.windmill.core.FileVerdict
 import works.windmill.core.Probe
 

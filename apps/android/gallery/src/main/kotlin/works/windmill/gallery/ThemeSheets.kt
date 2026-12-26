@@ -15,7 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.sp
-import works.windmill.design.theme.Room
+import works.windmill.design.theme.Palette
 import works.windmill.design.theme.Space
 import works.windmill.design.theme.WindmillTheme
 import works.windmill.design.theme.lead
@@ -31,21 +31,21 @@ private fun Colours() {
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
     Row(horizontalArrangement = Arrangement.spacedBy(Space.close)) {
-        for (room in Room.entries) {
-            WindmillTheme(room, dark) {
-                Column(Modifier.weight(1f), Arrangement.spacedBy(Space.hair)) { Palette(room.name) }
+        for (palette in Palette.entries) {
+            WindmillTheme(palette, dark) {
+                Column(Modifier.weight(1f), Arrangement.spacedBy(Space.hair)) { Swatches(palette.name) }
             }
         }
     }
 }
 
 @Composable
-private fun Palette(room: String) {
+private fun Swatches(name: String) {
     val scheme = MaterialTheme.colorScheme
     val own = WindmillTheme.own
     val ink = scheme.onSurface
 
-    Swatch(room, scheme.surface, ink)
+    Swatch(name, scheme.surface, ink)
     Swatch("Quiet", scheme.surface, scheme.onSurfaceVariant)
     Swatch("Lowest", scheme.surfaceContainerLowest, ink)
     Swatch("Low", scheme.surfaceContainerLow, ink)

@@ -3,6 +3,7 @@ import org.gradle.process.ExecOperations
 
 plugins {
     alias(libs.plugins.android.library)
+    id("windmill.android")
 }
 
 val phoneAbis = providers.gradleProperty("windmill.abis").map { it.split(',') }
@@ -13,13 +14,9 @@ val cargoTarget = providers.environmentVariable("CARGO_TARGET_DIR")
 
 android {
     namespace = "works.windmill.core"
-    compileSdk = 37
-    compileSdkMinor = 2
-    buildToolsVersion = "37.0.0"
     ndkVersion = "30.0.16248370"
 
     defaultConfig {
-        minSdk = 30
         consumerProguardFiles("consumer-rules.pro")
     }
 
@@ -37,10 +34,6 @@ android {
         // What the generated Kotlin asks Android for on a JVM is its version, and none is the right answer.
         unitTests.isReturnDefaultValues = true
     }
-}
-
-kotlin {
-    jvmToolchain(21)
 }
 
 dependencies {

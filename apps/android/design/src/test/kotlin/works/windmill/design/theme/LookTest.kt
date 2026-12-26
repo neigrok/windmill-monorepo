@@ -14,18 +14,18 @@ import org.junit.Test
 
 // Holds the theme to Figma, whose words figma/read-look.js has written into figma/look.tsv.
 class LookTest {
-    private class Look(val room: Room, val dark: Boolean, val figma: Map<String, Color>) {
-        override fun toString() = "$room by ${if (dark) "night" else "day"}"
+    private class Look(val palette: Palette, val dark: Boolean, val figma: Map<String, Color>) {
+        override fun toString() = "$palette by ${if (dark) "night" else "day"}"
     }
 
     private val rows = File("figma/look.tsv").readLines().map { it.split('\t') }.groupBy { it.first() }
 
-    private val looks = Room.entries.flatMap { room ->
-        val worn = rows.getValue("colour").filter { it[1] == room.name || it[1] == "Every room" }
+    private val looks = Palette.entries.flatMap { palette ->
+        val worn = rows.getValue("colour").filter { it[1] == palette.name || it[1] == "Every room" }
 
         listOf(
-            Look(room, dark = false, worn.associate { it[2] to colour(it[3]) }),
-            Look(room, dark = true, worn.associate { it[2] to colour(it[4]) }),
+            Look(palette, dark = false, worn.associate { it[2] to colour(it[3]) }),
+            Look(palette, dark = true, worn.associate { it[2] to colour(it[4]) }),
         )
     }
 
@@ -75,7 +75,7 @@ class LookTest {
     @Test
     fun `every room wears the colours that Figma gives it, by day and by night`() {
         val wrong = looks.flatMap { look ->
-            val scheme = colourScheme(look.room, look.dark)
+            val scheme = colourScheme(look.palette, look.dark)
             val ours = ownColours(look.dark)
             val worn = roles.mapValues { it.value(scheme) } + own.mapValues { it.value(ours) }
 
@@ -145,7 +145,7 @@ class LookTest {
                 "on-surface" to plain + deeper + lit,
                 "on-surface-variant" to plain + deeper + lit,
                 "windmill/record" to plain + deeper + lit,
-                "primary" to if (look.room == Room.Roadmap) plain + "primary-container on surface" else plain,
+                "primary" to if (look.palette == Palette.Roadmap) plain + "primary-container on surface" else plain,
                 "error" to plain + "secondary-container",
                 "windmill/alarm" to raised,
                 "on-primary" to listOf("primary"),
@@ -154,8 +154,8 @@ class LookTest {
                 "inverse-primary" to listOf("inverse-surface"),
             )
             val signs = mapOf(
-                "windmill/done" to if (look.room == Room.Gym) raised else plain,
-                "outline" to if (look.room == Room.Journal && look.dark) plain else plain + deeper,
+                "windmill/done" to if (look.palette == Palette.Gym) raised else plain,
+                "outline" to if (look.palette == Palette.Journal && look.dark) plain else plain + deeper,
             )
 
             look.under(4.5f, words) + look.under(3f, signs)
@@ -170,7 +170,7 @@ class LookTest {
         val kinds = listOf("build", "learn", "milestone", "sky", "brick", "plum")
         val signs = kinds.map { "kind-locked/$it-ring" } + "map/connector" + "map/connector-lit"
 
-        val unseen = looks.filter { it.room == Room.Roadmap }.flatMap { look ->
+        val unseen = looks.filter { it.palette == Palette.Roadmap }.flatMap { look ->
             look.under(3f, signs.associateWith { listOf("surface") })
         }
 
@@ -181,7 +181,7 @@ class LookTest {
     fun `a tint is measured over what lies beneath it`() {
         val figma = mapOf("ink" to Color.Black, "veil" to Color(0x80000000), "paper" to Color.White)
 
-        val said = Look(Room.Shell, dark = false, figma).under(10f, mapOf("ink" to listOf("veil on paper", "paper")))
+        val said = Look(Palette.Shell, dark = false, figma).under(10f, mapOf("ink" to listOf("veil on paper", "paper")))
 
         assertEquals(listOf("Shell by day, ink on veil on paper: 5.24 under 10.0"), said)
     }
