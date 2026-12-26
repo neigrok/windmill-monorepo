@@ -8,6 +8,10 @@ use sync_core::number::Number;
 use sync_core::stamp::Actor;
 use sync_replica::clock::ClockReading;
 use sync_replica::decisions::commit::{Commit, CommitLimits};
+use sync_replica::decisions::holds::release::Release;
+use sync_replica::decisions::holds::release_all::ReleaseAll;
+use sync_replica::decisions::holds::release_due::ReleaseDue;
+use sync_replica::decisions::holds::undo::Undo;
 use sync_replica::decisions::lifecycle::engine_start::EngineStart;
 use sync_replica::decisions::seed_device::SeedDevice;
 use sync_replica::decisions::subscribe::Subscribe;
@@ -19,12 +23,14 @@ use sync_replica::queries::binding::BindingQuery;
 use sync_replica::queries::device::DeviceQuery;
 use sync_replica::queries::head::HeadQuery;
 use sync_replica::queries::subscriptions::SubscriptionsQuery;
+use sync_replica::queries::undo_offers::UndoOffersQuery;
 use sync_replica::queries::view::ViewQuery;
 use sync_replica::views::view::ViewKind;
 
 use crate::corpus::{CorpusFile, Vector};
 use crate::errors::{CorpusError, HostError};
 use crate::names::EntryName;
+use crate::replica::shown::Shown;
 
 // The runner's table: one call by the name the replica knows it by, with the arguments of the corpus's step of that name, and what its host hands it beside them. A host hands exactly that, so a call the table gives too little or too much is found by the call. Each call is written here once, for every host.
 pub struct StepCall {
@@ -157,6 +163,37 @@ impl StepCall {
         }
     }
 
+    // The corpus's `release` step: the hold of one entry of the active replica ends, by the entry's local id.
+    pub fn release(local_id: &str) -> Self {
+        let args = ObjectBuilder::new().str("localId", local_id);
+        Self::new(Release::NAME, args.object())
+    }
+
+    // The corpus's `releaseAll` step: the app is left, and every hold of the store ends.
+    pub fn release_all() -> Self {
+        Self::new(ReleaseAll::NAME, ObjectBuilder::new().object())
+    }
+
+    // The corpus's `releaseDue` step: the timer of the holds fires at the clocks' one reading.
+    pub fn release_due(moment: ClockReading) -> Self {
+        Self {
+            moment: Some(moment),
+            ..Self::new(ReleaseDue::NAME, ObjectBuilder::new().object())
+        }
+    }
+
+    // The corpus's `undo` step: a held gesture of the active replica is taken back, by its id.
+    pub fn undo(gesture_id: &str) -> Self {
+        let args = ObjectBuilder::new().str("gestureId", gesture_id);
+        Self::new(Undo::NAME, args.object())
+    }
+
+    // The query for the gestures a scope of the active replica can still take back. No step of the corpus asks it: it is what an Undo banner reads.
+    pub fn undo_offers(scope: &ScopeRef) -> Self {
+        let args = ObjectBuilder::new().str("scope", &scope.to_string());
+        Self::new(UndoOffersQuery::NAME, args.object())
+    }
+
     // The members of a step that the runner reads for itself: which step it is, the device's clock and the tab that asks.
     const RUNNERS: [&'static str; 3] = ["actor", "deviceNow", "op"];
 
@@ -245,6 +282,9 @@ pub trait StepHost {
 
     // What the requests it decided told whoever observes the engine, in order, each as the corpus names it.
     fn events(&self) -> &[Canonical];
+
+    // What the requests it decided moved in what the active replica's views show, in order: one change for each that moved anything.
+    fn changes(&self) -> &[Canonical];
 }
 
 // Where the runner gets its hosts: a new one for each vector, whose store holds nothing.
@@ -278,7 +318,7 @@ impl Stepped {
     }
 }
 
-// The client-step runner, as far as it is built: it gives each vector a host of its own, seeds its device, and runs the steps that commit a gesture, open a scope and start the engine.
+// The client-step runner, as far as it is built: it gives each vector a host of its own, seeds its device, and runs the steps that commit a gesture, open a scope, start the engine, end a hold and take a held gesture back. It holds each step's change to what the step moved in what the active replica shows.
 pub struct StepRunner<'h> {
     hosts: &'h dyn StepHosts,
 }
@@ -423,11 +463,25 @@ impl<'h> StepRunner<'h> {
         // The host's first tab: the one the corpus's engine starts with, until a step starts another.
         let mut first_tab = starting_actor();
 
+        // What the active replica shows whoever observes it, as its queries answer: the device, and the drawn view of each scope it may draw a record in. A seed names no change, so the first reading is the one after it.
+        let shown = |host: &dyn StepHost| -> Result<Shown, CorpusError> {
+            let device = parsed(host.query(&StepCall::device()).map_err(failed)?)?;
+            let mut views = Vec::new();
+            for scope in Shown::scopes(&device) {
+                let view = host.query(&StepCall::view(&scope, ViewKind::Drawn)).map_err(failed)?;
+                views.push((scope, parsed(view)?));
+            }
+
+            Ok(Shown::new(&device, &views))
+        };
+        let mut shown_before = shown(host.as_ref())?;
+        let mut changes: Vec<Json> = Vec::new();
+
         // The corpus's gesture ids are `g1`, `g2` and so on, one for each commit that takes one. No vector the runner runs yet starts from a device that carries such an id, so none is passed over.
         let mut gestures = 0;
         let mut returns = Vec::new();
         let mut thrown = Vec::new();
-        for step in steps {
+        for (place, step) in steps.iter().enumerate() {
             let throws = ObjectBuilder::new().bool("throws", true).object();
             let now = match step.get("deviceNow") {
                 Some(now) => now.as_number().and_then(|now| now.safe_count()),
@@ -577,21 +631,62 @@ impl<'h> StepRunner<'h> {
                         ) => return Err(failed(error)),
                     }
                 }
+                Some("release") => {
+                    let Some(local_id) = step.get("localId").and_then(Json::as_str) else {
+                        return Err(file.malformed(vector, "a release names no entry"));
+                    };
+
+                    parsed(host.request(&StepCall::release(local_id)).map_err(failed)?)?
+                }
+                Some("releaseAll") => {
+                    parsed(host.request(&StepCall::release_all()).map_err(failed)?)?
+                }
+                Some("releaseDue") => {
+                    parsed(host.request(&StepCall::release_due(moment)).map_err(failed)?)?
+                }
+                Some("undo") => {
+                    let Some(gesture_id) = step.get("gestureId").and_then(Json::as_str) else {
+                        return Err(file.malformed(vector, "an undo names no gesture"));
+                    };
+
+                    parsed(host.request(&StepCall::undo(gesture_id)).map_err(failed)?)?
+                }
                 Some(_) | None => {
                     return Err(file.malformed(vector, "holds a step the runner does not run yet"));
                 }
             };
             returns.push(returned);
+
+            // The step's changes name what it moved in what the active replica shows: a record, a device row and a notice where they are, an entry that stands among the entries, and one that ended among the ended.
+            let shown_after = shown(host.as_ref())?;
+            let told = host.changes()[changes.len()..].iter().cloned().map(parsed);
+            let told = told.collect::<Result<Vec<Json>, CorpusError>>()?;
+            let moved = shown_before.unnamed(&shown_after, &told);
+            if !moved.is_empty() {
+                return Err(CorpusError::ChangeUnnamed {
+                    path: file.path().clone(),
+                    vector: vector.name().clone(),
+                    step: place,
+                    moved,
+                });
+            }
+
+            shown_before = shown_after;
+            changes.extend(told);
         }
 
-        // No step the runner runs yet ends an entry. The events are named only where a step emitted one, as the corpus names them.
+        // The entries the steps ended are those their changes named ended, in order. The events are named only where a step emitted one, as the corpus names them.
+        let ended = changes
+            .iter()
+            .flat_map(|change| change.get("ended").and_then(Json::as_array).unwrap_or_default());
+        let ended: Vec<Json> = ended.cloned().collect();
         let device = parsed(host.query(&StepCall::device()).map_err(failed)?)?;
         let events = host.events().iter().cloned().map(parsed);
         let events = events.collect::<Result<Vec<Json>, CorpusError>>()?;
         let answer = ObjectBuilder::new()
             .json("returns", Json::Array(returns.into()))
             .json("device", device)
-            .json("ended", Json::Array(Box::new([])));
+            .json("ended", Json::Array(ended.into()));
         let answer = match events.as_slice() {
             [] => answer,
             [_, ..] => answer.json("events", Json::Array(events.into())),

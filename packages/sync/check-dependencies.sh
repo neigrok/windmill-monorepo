@@ -77,6 +77,9 @@ REPLICA_MODULE_EDGES='instance -> model
 queue -> model
 queue -> store
 queue -> errors
+journal -> model
+journal -> store
+journal -> errors
 views -> instance
 views -> queue
 views -> model
@@ -90,6 +93,7 @@ gestures -> errors
 decisions -> given
 decisions -> gestures
 decisions -> queue
+decisions -> journal
 decisions -> clock
 decisions -> identity
 decisions -> instance

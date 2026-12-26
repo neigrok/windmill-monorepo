@@ -22,7 +22,7 @@ use crate::model::outbox_entry::{EntryState, LocalId, OutboxEntry};
 use crate::model::references::RecordName;
 use crate::model::replica_meta::{Binding, Replicas};
 use crate::model::scope_records::{KnownScope, SpentId};
-use crate::outcome::{CommitAnswer, Decided, DecidedAnswer, LocalRefusal};
+use crate::outcome::{CommitAnswer, Decided, DecidedAnswer, LocalRefusal, StoreChange};
 use crate::queue::value::Queue;
 use crate::store::batch::Batch;
 use crate::store::entity::Entity;
@@ -453,8 +453,9 @@ impl Commit {
             );
             batch.put(&notice);
 
-            let refused = CommitAnswer::Refused(LocalRefusal::TooLarge);
-            return Ok(Decided::new().with_answer(DecidedAnswer::Commit(refused)));
+            let change = StoreChange::new().with_notice(scope);
+            let refused = DecidedAnswer::Commit(CommitAnswer::Refused(LocalRefusal::TooLarge));
+            return Ok(Decided::new().with_change(change).with_answer(refused));
         }
 
         // Each intent is one entry, numbered after the last the replica committed and held until its deadline where the gesture holds. A hold ends by the device's own clock, which its timer reads: what the replica knows of the server's moves the stamp and never the deadline.
@@ -494,10 +495,22 @@ impl Commit {
         }
         batch.put(&head.accepted(&stamp));
 
+        // What the gesture moved: each entry it queued with every record that entry draws, and each device row it named.
+        let mut change = StoreChange::new();
+        for entry in &entries {
+            change = change.with_entry(entry.local_id());
+            for (scope, delta) in entry.effects() {
+                change = change.with_record(scope, delta.name());
+            }
+        }
+        for (row_key, _) in self.gesture.device_rows() {
+            change = change.with_row(product, row_key);
+        }
+
         let committed = CommitAnswer::Committed {
             local_ids: entries.iter().map(|entry| entry.local_id().clone()).collect(),
             stamp,
         };
-        Ok(Decided::new().with_answer(DecidedAnswer::Commit(committed)))
+        Ok(Decided::new().with_change(change).with_answer(DecidedAnswer::Commit(committed)))
     }
 }

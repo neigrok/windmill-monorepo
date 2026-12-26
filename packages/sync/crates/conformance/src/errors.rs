@@ -15,6 +15,7 @@ use sync_server::errors::{ActionFault, BindingError, EpochError, StoreFault};
 
 use crate::latency::rounds::{Absence, Role};
 use crate::names::{CorpusPath, EntryName};
+use crate::replica::shown::Place;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum CorpusError {
@@ -99,6 +100,13 @@ pub enum CorpusError {
         path: CorpusPath,
         vector: EntryName,
         error: HostError,
+    },
+    // A step moved what its change does not name as it must: the step by its place among the vector's, and each thing that moved.
+    ChangeUnnamed {
+        path: CorpusPath,
+        vector: EntryName,
+        step: usize,
+        moved: Vec<Place>,
     },
 }
 
@@ -242,6 +250,21 @@ impl fmt::Display for CorpusError {
                     "{}: vector {:?}: its host failed: {error}",
                     path.as_str(),
                     vector.as_str()
+                )
+            }
+            Self::ChangeUnnamed {
+                path,
+                vector,
+                step,
+                moved,
+            } => {
+                let moved: Vec<String> = moved.iter().map(Place::to_string).collect();
+                write!(
+                    formatter,
+                    "{}: vector {:?}: step {step} moved what its change does not name as it must: {}",
+                    path.as_str(),
+                    vector.as_str(),
+                    moved.join(", ")
                 )
             }
         }

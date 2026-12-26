@@ -13,7 +13,7 @@ use crate::instance::value::Instance;
 use crate::model::device_meta::{BackupCopy, DeviceMeta, ForkGuard};
 use crate::model::outbox_entry::EntryState;
 use crate::model::replica_meta::{ReplicaMeta, Replicas};
-use crate::outcome::{Decided, DecidedAnswer, EngineStarted, Event, Next};
+use crate::outcome::{Decided, DecidedAnswer, EngineStarted, Event, Next, StoreChange};
 use crate::queue::value::Queue;
 use crate::store::batch::Batch;
 use crate::store::entity::Entity;
@@ -179,10 +179,16 @@ impl EngineStart {
             batch.put(&ReplicaMeta::first(*replica));
         }
 
-        // Every hold is released, in every replica: a hold lasts no longer than the process that made it.
+        // Every hold is released, in every replica: a hold lasts no longer than the process that made it. A decision names each entry of the active replica it moves, whichever decision it is, so the start names these, and none of another replica.
+        let active = replicas.active().map(ReplicaMeta::handle);
+        let mut change = StoreChange::new();
         for entry in held.entries() {
             let released = entry.clone().released();
             batch.put(&released);
+
+            if Some(entry.handle()) == active {
+                change = change.with_entry(entry.local_id());
+            }
         }
 
         // A store that forked: each replica takes a new id, in the order of their handles, and what it had sent goes again under it.
@@ -197,10 +203,13 @@ impl EngineStart {
         for entry in sent.entries() {
             let reidentified = entry.clone().reidentified();
             batch.put(&reidentified);
+
+            if Some(entry.handle()) == active {
+                change = change.with_entry(entry.local_id());
+            }
         }
 
         // Whoever observes the engine is told of the active replica alone, and only where its id is another.
-        let active = replicas.active().map(ReplicaMeta::handle);
         let events: Vec<Event> = renamed
             .iter()
             .filter(|(stale, _)| Some(stale.handle()) == active)
@@ -215,6 +224,7 @@ impl EngineStart {
         let instance = Instance::new(actor).with_presence(self.presence);
         let started = EngineStarted::new(actor, forked, pending_sign_in);
         let decided = Decided::new()
+            .with_change(change)
             .with_instance(instance)
             .with_answer(DecidedAnswer::Started(started))
             .with_events(events)

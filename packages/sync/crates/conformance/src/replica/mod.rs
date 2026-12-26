@@ -4,3 +4,4 @@ pub mod door_host;
 pub mod memory_host;
 pub mod memory_store;
 pub mod rounds;
+pub mod shown;

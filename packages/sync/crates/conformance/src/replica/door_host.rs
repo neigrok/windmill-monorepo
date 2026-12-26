@@ -296,6 +296,8 @@ pub struct DoorHost<'d> {
     events: Vec<Canonical>,
     // The most rounds a call of each name took.
     most_rounds: BTreeMap<&'static str, usize>,
+    // What its decisions moved in what the active replica's views show, in order: one for each that moved anything.
+    changes: Vec<Canonical>,
 }
 
 impl<'d> DoorHost<'d> {
@@ -306,6 +308,7 @@ impl<'d> DoorHost<'d> {
             tabs: BTreeMap::new(),
             events: Vec::new(),
             most_rounds: BTreeMap::new(),
+            changes: Vec::new(),
         }
     }
 
@@ -391,6 +394,12 @@ impl<'d> DoorHost<'d> {
         for event in emitted.unwrap_or_default() {
             let event = Canonical::parse(decided.frame("events", Some(event))?);
             self.events.push(event.map_err(|_| HostError::OutcomeUnread { place: "events" })?);
+        }
+
+        // A change is a frame where the decision moved what a view shows, and the outcome names none where it moved nothing.
+        if let Some(change) = decided.members.get("change") {
+            let change = Canonical::parse(decided.frame("change", Some(change))?);
+            self.changes.push(change.map_err(|_| HostError::OutcomeUnread { place: "change" })?);
         }
 
         let most = self.most_rounds.entry(request).or_default();
@@ -492,6 +501,10 @@ impl StepHost for DoorHost<'_> {
 
     fn events(&self) -> &[Canonical] {
         &self.events
+    }
+
+    fn changes(&self) -> &[Canonical] {
+        &self.changes
     }
 }
 

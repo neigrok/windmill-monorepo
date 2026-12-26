@@ -1,4 +1,6 @@
-use sync_core::id::{AccountId, ReplicaId};
+use std::collections::{BTreeMap, BTreeSet};
+
+use sync_core::id::{AccountId, ReplicaId, ScopeRef};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, ObjectBuilder};
 use sync_core::stamp::Stamp;
@@ -11,18 +13,21 @@ use crate::instance::value::Instance;
 use crate::model::device::Device;
 use crate::model::device_meta::ForkGuard;
 use crate::model::head::Head;
-use crate::model::outbox_entry::LocalId;
+use crate::model::outbox_entry::{EndedEntry, LocalId};
+use crate::model::references::RecordName;
 use crate::model::replica_meta::Binding;
 use crate::store::batch::StoreWrite;
 use crate::store::selection::Selection;
 use crate::store::slice::Slice;
 use crate::views::subscription_set::SubscriptionSet;
+use crate::views::undo_offers::UndoOffers;
 use crate::views::view::View;
 
 // What one evaluation of a decision answers.
 #[derive(Debug, PartialEq)]
 pub enum Decision {
-    Decided(Decided),
+    // Boxed: it is by far the largest of the four, and a decision is handed on by value.
+    Decided(Box<Decided>),
     // What the evaluation could not go on without, and the slice it read, which goes back with the answers added.
     Lacks(Lacks, Slice),
     Refused(Refusal),
@@ -34,6 +39,7 @@ pub enum Decision {
 #[derive(Debug, PartialEq)]
 pub struct Decided {
     writes: Vec<StoreWrite>,
+    change: StoreChange,
     answer: Option<DecidedAnswer>,
     instance: Option<Instance>,
     next: Next,
@@ -45,6 +51,7 @@ impl Decided {
     pub(crate) fn new() -> Self {
         Self {
             writes: Vec::new(),
+            change: StoreChange::new(),
             answer: None,
             instance: None,
             next: Next::new(),
@@ -54,6 +61,10 @@ impl Decided {
 
     pub(crate) fn with_writes(self, writes: Vec<StoreWrite>) -> Self {
         Self { writes, ..self }
+    }
+
+    pub(crate) fn with_change(self, change: StoreChange) -> Self {
+        Self { change, ..self }
     }
 
     pub(crate) fn with_answer(self, answer: DecidedAnswer) -> Self {
@@ -81,6 +92,11 @@ impl Decided {
     // What a store that held the slice has to apply, in order.
     pub fn writes(&self) -> &[StoreWrite] {
         &self.writes
+    }
+
+    // What the writes move in the active replica, which its host tells its observers and its other tabs once they are in; none where they move nothing a view shows.
+    pub fn change(&self) -> Option<&StoreChange> {
+        Some(&self.change).filter(|change| !change.is_empty())
     }
 
     // What its request answers whoever asked; none where the request answers nothing.
@@ -128,6 +144,131 @@ impl Event {
     }
 }
 
+// What a decision moves in the active replica, named and never carried: whoever observes a scope reads again the records it names there. A record is named where what is drawn of it may differ, a device row by its product and key, an entry where it came into the queue or stands there changed, an entry that left it as the corpus lists one, and a notice by its scope. What moves in another replica is not named, as no view shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StoreChange {
+    records: Vec<(ScopeRef, BTreeSet<RecordName>)>,
+    rows: BTreeMap<Box<str>, BTreeSet<Box<str>>>,
+    entries: Vec<LocalId>,
+    ended: Vec<EndedEntry>,
+    notices: Vec<ScopeRef>,
+}
+
+impl StoreChange {
+    // A change that names nothing, which each `with_` adds to.
+    pub(crate) fn new() -> Self {
+        Self {
+            records: Vec::new(),
+            rows: BTreeMap::new(),
+            entries: Vec::new(),
+            ended: Vec::new(),
+            notices: Vec::new(),
+        }
+    }
+
+    pub(crate) fn with_record(mut self, scope: &ScopeRef, name: &RecordName) -> Self {
+        let named = self.records.iter_mut().find(|(named, _)| named == scope);
+        match named {
+            Some((_, records)) => {
+                records.insert(name.clone());
+            }
+            None => self.records.push((scope.clone(), BTreeSet::from([name.clone()]))),
+        }
+        self
+    }
+
+    pub(crate) fn with_row(mut self, product: &str, row_key: &str) -> Self {
+        self.rows.entry(product.into()).or_default().insert(row_key.into());
+        self
+    }
+
+    pub(crate) fn with_entry(mut self, local_id: &LocalId) -> Self {
+        if !self.entries.contains(local_id) {
+            self.entries.push(local_id.clone());
+        }
+        self
+    }
+
+    pub(crate) fn with_ended(mut self, ended: &[EndedEntry]) -> Self {
+        self.ended.extend_from_slice(ended);
+        self
+    }
+
+    pub(crate) fn with_notice(mut self, scope: &ScopeRef) -> Self {
+        if !self.notices.contains(scope) {
+            self.notices.push(scope.clone());
+        }
+        self
+    }
+
+    // Each scope in which what is drawn of a record may differ, with those records by their names; a scope stands once, in the order the decision came to them.
+    pub fn records(&self) -> &[(ScopeRef, BTreeSet<RecordName>)] {
+        &self.records
+    }
+
+    // The keys of the device rows that were written or deleted, by their product.
+    pub fn rows(&self) -> &BTreeMap<Box<str>, BTreeSet<Box<str>>> {
+        &self.rows
+    }
+
+    // The entries that came into the queue or stand there changed.
+    pub fn entries(&self) -> &[LocalId] {
+        &self.entries
+    }
+
+    // The entries that left the queue, in the order they ended.
+    pub fn ended(&self) -> &[EndedEntry] {
+        &self.ended
+    }
+
+    // The scope of each notice that was written.
+    pub fn notices(&self) -> &[ScopeRef] {
+        &self.notices
+    }
+
+    // Whether it names nothing: a host then tells nobody.
+    pub fn is_empty(&self) -> bool {
+        self.records.is_empty()
+            && self.rows.is_empty()
+            && self.entries.is_empty()
+            && self.ended.is_empty()
+            && self.notices.is_empty()
+    }
+
+    // The change as it leaves the library: names and nothing a record holds.
+    pub fn canonical(&self) -> Canonical {
+        let scopes = self.records.iter().map(|(scope, records)| {
+            let records = records.iter().map(|name| {
+                let record =
+                    ObjectBuilder::new().str("t", name.type_name()).json("id", name.id().to_json());
+                record.object()
+            });
+            ObjectBuilder::new()
+                .str("scope", &scope.to_string())
+                .json("records", Json::Array(records.collect()))
+                .object()
+        });
+        let rows = self.rows.iter().map(|(product, row_keys)| {
+            let row_keys = row_keys.iter().map(|row_key| Json::String(row_key.clone()));
+            ObjectBuilder::new()
+                .str("product", product)
+                .json("keys", Json::Array(row_keys.collect()))
+                .object()
+        });
+        let entries = self.entries.iter().map(|local_id| Json::String(local_id.text().into()));
+        let ended = self.ended.iter().map(EndedEntry::to_json);
+        let notices = self.notices.iter().map(|scope| Json::String(scope.to_string().into()));
+
+        let change = ObjectBuilder::new()
+            .json("scopes", Json::Array(scopes.collect()))
+            .json("rows", Json::Array(rows.collect()))
+            .json("entries", Json::Array(entries.collect()))
+            .json("ended", Json::Array(ended.collect()))
+            .json("notices", Json::Array(notices.collect()));
+        Canonical::new(&change.object())
+    }
+}
+
 // What a decision answers whoever asked for it, of a closed list, each as the corpus's step of its request answers.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DecidedAnswer {
@@ -135,6 +276,8 @@ pub enum DecidedAnswer {
     Gone,
     Commit(CommitAnswer),
     Started(EngineStarted),
+    // Whether a release found its entry held, and whether an undo found every entry of its gesture held: what was asked was done, or nothing was.
+    Done(bool),
 }
 
 impl DecidedAnswer {
@@ -143,6 +286,7 @@ impl DecidedAnswer {
             Self::Gone => Canonical::new(&Json::String("gone".into())),
             Self::Commit(answer) => answer.canonical(),
             Self::Started(started) => started.canonical(),
+            Self::Done(done) => Canonical::new(&Json::Bool(*done)),
         }
     }
 }
@@ -403,6 +547,7 @@ pub enum Answer {
     // None in a store of no active replica.
     Binding(Option<Binding>),
     Head(Box<Head>),
+    UndoOffers(UndoOffers),
 }
 
 impl Answer {
@@ -415,6 +560,7 @@ impl Answer {
             Self::Binding(Some(binding)) => Canonical::new(&binding.to_json()),
             Self::Binding(None) => Canonical::new(&Json::Null),
             Self::Head(head) => head.canonical(),
+            Self::UndoOffers(offers) => offers.canonical(),
         }
     }
 }

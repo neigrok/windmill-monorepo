@@ -79,8 +79,7 @@ impl SubscriptionSet {
 
         // Every scope a command predicted in that no cursor covers yet, in the order the commands were committed.
         if bound {
-            let predictions = queue.entries().iter().flat_map(|entry| entry.predictions());
-            let uncovered = predictions.filter(|prediction| !prediction.covered());
+            let uncovered = queue.entries().iter().flat_map(|entry| entry.uncovered());
             scopes.extend(uncovered.map(ScopedPrediction::scope).cloned());
         }
 

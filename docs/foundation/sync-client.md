@@ -152,7 +152,7 @@ written specification:
 
 ```rust
 pub enum Decision {
-    Decided(Decided),
+    Decided(Box<Decided>),
     Lacks(Lacks, Slice),
     Refused(Refusal),
     Corrupt(BodyError),
@@ -183,13 +183,15 @@ pub struct Next {
 }
 ```
 
-- **`Decided`** is everything the decision wants done. `writes` put and delete records, in order (§6.1).
-  `change` names what moved (scopes with their record ids, entries, notices, the active binding) and carries no
-  content: it is what the host tells its observers and its other tabs (engine.md §7.8's
-  `changed(scope, ids)`). `events` are the engine's own, of a closed list, which the law names and whoever
-  observes the engine hears: `activeReplicaChanged(previous, replica)` (engine.md §7.12), the corpus's `events`.
-  They hold ids and nothing a person wrote. `telemetry` is what the host forwards (§8), the corpus's `telemetry`.
-  `answer` is the request's return value.
+- **`Decided`** is everything the decision wants done, boxed in `Decision` since it is by far the largest of the
+  four. `writes` put and delete records, in order (§6.1). `change` names what moved (scopes with their record
+  ids, device rows, entries, notices) and carries no content: it is what the host tells its observers and its
+  other tabs (engine.md §7.8's `changed(scope, ids)`). It speaks of the active replica alone, as every view
+  does: what moves in another replica is not named. The binding is no member of it: a new active replica is said
+  one way, by the event of that name. `events` are the engine's own, of a closed list, which the law names and
+  whoever observes the engine hears: `activeReplicaChanged(previous, replica)` (engine.md §7.12), the corpus's
+  `events`. They hold ids and nothing a person wrote. `telemetry` is what the host forwards (§8), the corpus's
+  `telemetry`. `answer` is the request's return value.
 - **`Next`** is what the engine does now, and `prepare` answers one too (C-10).
   - `run` lists decisions to make at once, in order, each in a transaction of its own: a page's chunks, a
     batch of results. A step that is refused or does not commit ends its list, and `prepare` hears of it.
@@ -229,15 +231,54 @@ pub struct Next {
   the corpus does. An evaluation that met such a body and also lacks rows answers `Corrupt`: no further round
   mends it.
 
-**What stands of it** (step 4's first piece, and step 5's S). `Decided` holds `writes`, `answer`, `instance`,
-`events` and `next`, `Next` holds `send` and `keep_guard`, and `Lacks` holds `rows`, `ids` and `draws`. `events`
-has its one event since S, whose start is the first decision to emit one. `change` comes with step 4's next
-piece, `telemetry` with step 5's E, and `run` and `wake` with the sender and the puller. A request that answers
-nothing has no `answer`. One that took no instance answers none, and one that only read the instance it took,
-as a `commit` does, answers none either, so a host adopts an instance only from a decision it handed one. The
-one exception is `engineStart`, which is handed none and answers the first (§4). A decision's answer is a closed
-list of its own, `subscribe`'s `gone`, what a `commit` answers and what a start answers, apart from what a
-reading answers: a request returns a word about what it did, and a query the records themselves.
+**What stands of it** (step 4's first piece and its holds, and step 5's S). `Decided` holds `writes`, `change`,
+`answer`, `instance`, `events` and `next`, `Next` holds `send` and `keep_guard`, and `Lacks` holds `rows`, `ids`
+and `draws`. `change` stands since step 4's holds. `events` has its one event since S, whose start is the first
+decision to emit one. `telemetry` comes with step 5's E, and `run` and `wake` with the sender and the puller. A
+request that answers nothing has no `answer`. One that took no instance answers none, and one that only read the
+instance it took, as a `commit` does, answers none either, so a host adopts an instance only from a decision it
+handed one. The one exception is `engineStart`, which is handed none and answers the first (§4). A decision's
+answer is a closed list of its own, `subscribe`'s `gone`, what a `commit` answers, what a start answers and
+whether a release or an `undo` did what it was asked, apart from what a reading answers: a request returns a
+word about what it did, and a query the records themselves.
+
+**The change** (as built, step 4's holds). Its form is canonical JSON of five lists, each in a fixed order and
+each empty where it names nothing:
+
+```text
+{"scopes":[{"scope":"…","records":[{"t":"…","id":…}]}],"rows":[{"product":"…","keys":["…"]}],
+ "entries":["<localId>"],"ended":[{"localId":"…","outcome":"…","event":"…","orphanOf":"…"}],"notices":["<scope>"]}
+```
+
+- `scopes` names each record whose drawing may have moved, under the scope it is drawn in: what an entry writes
+  and what it predicts, in the scope it does so.
+- `rows` names device rows by their product and key.
+- `entries` names the entries of the queue that stand and moved or are new, by their local ids. `ended` names
+  each entry that left the queue with its outcome and the corpus's word for how, and `orphanOf` where it has
+  one: the runner's `ended` list is these, in order. An entry is in one of the two and never both.
+- `notices` names each scope whose notices moved.
+
+A decision that moved nothing of these names no change, and its `decided` carries none. A `commit` names the
+entries it enqueued, the records they draw, the device rows its gesture writes, and the scope of a notice it
+wrote in place of a gesture too large. A release names its entries and no record, since a held entry is drawn
+before and after. An `undo` names every entry it ended, the gesture's and each dependent's, with the records
+those drew and the journaled rows it put back. A decision that moves an entry of the active replica names it,
+whichever decision it is, so that nobody has to know which decisions are silent and the proof below needs no
+exemption: an `engineStart` names the entries whose hold it ended and those it sends again under a new replica
+id, and no record. `seedDevice` alone names none: it is the proof's, and its host reads the store anew. The
+client-step runner holds every step to it: it reads what the active replica shows before and after, and a
+record, a device row, an entry or a notice that moved unnamed fails the vector (§9.3).
+
+**The holds** (as built, step 4's holds). `release` ends the hold of one entry of the active replica and answers
+whether it found it held. `releaseAll`, which a host calls as its app is left, and `releaseDue`, which its timer
+calls, end holds in every replica of the store, since a hold's deadline does not wait for its replica to be the
+active one: `releaseDue` reads the device's clock from its host and each entry's deadline from the store, never
+from the timer. `undo` takes a gesture of the active replica back while every entry of it is held, and answers
+whether it did: its entries end `undone` with the entries that depend on them (engine.md §7.3), the device rows
+its gesture journaled are put back where they still read as it wrote them, and an inverse request each of whose
+slots has then settled is closed and the journal collected. None of the four emits an event, and the word of a
+request that settled is telemetry's (step 5's E). `undoOffers` reads, for a scope, the gestures that can still
+be taken back with their deadlines and the records they drew.
 
 ### §3.5 One decision inside one transaction
 
@@ -1110,6 +1151,9 @@ compares bytewise or hands back, and never builds or reads.
 | `unreadable` | `frame`, the `fault`'s word, one of `cut`, `missing`, `named-twice`, `unnamed`, `json`, `shape`, `key`, `stray`, `device` and `entropy`, and, for a fault of shape, its `place` (§8) |
 | `stores` | `layout`, the store's version (§6.1), and `tables`, the name of each table |
 
+A `decided` names `change` too, the frame of the canonical change (§3.4), where its decision moved anything
+the active replica shows, and leaves it out where it moved nothing.
+
 A *key set* is in the store's terms (§6.1): `{"by": "keys", "keys": [{"table", "key": k}]}`, each key once, or
 `{"by": "keyRange", "table", "lower": k, "upper": k}`, or the same with `"by": "searchRange"` over the search keys.
 A table is its name, and every `k`, `b` and `s` is the index of a frame.
@@ -1542,7 +1586,7 @@ and it is a projection until step 9 of §12 builds the module.
 
 | What | Today's JS engine | The trial | Budget for the replica | Gate |
 |---|---|---|---|---|
-| Compressed size (brotli 11), stripped | 65.7 KB for the whole engine bundle | 117.7 KB for the core as the module ships it, and 2.6 KB of glue | **400 KB**. 313.7 KB measured with the engine's start (step 5's S); 540 to 570 KB projected for the whole (below). | The built module's size, in CI. Passing 400 KB stops the work for the owner's decision (Q-1). |
+| Compressed size (brotli 11), stripped | 65.7 KB for the whole engine bundle | 117.7 KB for the core as the module ships it, and 2.6 KB of glue | **400 KB**. 336.1 KB measured with the first half of step 4's holds; 540 to 570 KB projected for the whole (below). | The built module's size, in CI. Passing 400 KB stops the work for the owner's decision (Q-1). |
 | Raw size | 236 KB minified | 332 KB | Within the offline shell's precache budget, of which it will take about a quarter | `offlineShell.js`'s own check. |
 | Load: fetch from cache, compile, start, read the registries, first call | 4.3–5.1 ms to import the bundle; 5.7–5.9 ms at 4× CPU throttle | 5.0–7.7 ms; 16.3–17.5 ms at 4× | **40 ms at 4×**, and never before first paint: the module is fetched beside the store's opening | The Chromium script of Appendix T, in CI, on the built module. |
 | A gesture in the largest scope, from the call to `oncomplete`: a create among 10,000 nodes and 10,766 edges | 29 ms for the reference's commit alone, in memory; 124 ms at 4×; 60 ms in WebKit | 0.5 ms for six keys read and one written durably; 2.8 ms at 4× | **8 ms** median and **30 ms at 4×**; until the swap, never more than the JS engine's in the same run | A browser script on the built module with the product's own function, in Chromium and WebKit, in CI. |
@@ -1567,7 +1611,9 @@ and it is a projection until step 9 of §12 builds the module.
   they draw from the core brought the module from the 100.7 KB of the registry's reader alone to its 306.5 KB:
   16 KB for each 1,000. Step 5's S, the engine's start, brought it to 313.7 KB. The module before it, built again
   by the same scripts, is 306.7 KB, so the start cost 7.1 KB for 742 lines outside tests: 10 KB for each
-  1,000, on one small piece.
+  1,000, on one small piece. The first half of step 4's holds brought it to 336.1 KB. Built in the same
+  sitting, the module before it is 313.4 KB, so the holds cost 22.7 KB for 1,493 lines outside tests: 15 KB
+  for each 1,000.
 - **The projection.** By the plan about 14,700 lines are still to write, 6,700 of step 4 and 8,000 of steps 5
   to 7b. At the replica's rate so far the whole module is about 540 KB, and at the rate of step 4's three
   pieces about 570: past the budget at either. One small piece is thin ground for a rate: the second stood at
@@ -1739,7 +1785,7 @@ step 4 has pieces of the same letters.
 | I2 | Cancelling a sign-in, `anonCount`, the journal at a sign-in. | `lineage/signin` 4, `undo/journal` 5, `undo/restore` 1. |
 | X | `reidentify` and `epochChange` as requests. | `lineage/binding` 1, `write/references` 1, `write/scoped-predictions` 1. |
 | O2 | A sign-out's phases: the begin, the flush, the cancel, the holder, the cleanup. | `lineage/signout-session`, 12 of its 18: six wait for step 6. |
-| E | The session: heard, ended, a sign-in and a cancel by it, `formerReplicas`, `storeCleared`; `telemetry` (§3.4). | `lineage/session` 22. |
+| E | The session: heard, ended, a sign-in and a cancel by it, `formerReplicas`, `storeCleared`; `telemetry` (§3.4), and with it `sync-inverse`, the word of an inverse request that an `undo` of step 4's holds settled, which emits nothing until then: it is telemetry and no event. | `lineage/session` 22. |
 
 **A phone's host is not a step here.** `sync_replica_sqlite` is android.md's step 7, begun once step 3c has the
 calls. With it come the panic's row of §8, a phone's `leaving`, and the law's vectors for a start with nobody

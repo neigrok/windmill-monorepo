@@ -644,13 +644,15 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     of them reads the store. `import_store` is the action: it claims the store, renews the epoch and writes what
     the checks let through, a slice at a time, in the caller's transaction.
 - **`sync_replica`** is the client half ([sync-client.md](../../docs/foundation/sync-client.md)): what a device
-  keeps (engine.md §2.5), the port it keeps it through, and so far four of the calls a host makes, `decide` with
-  two requests, `read` with three queries, `prepare` with what another tab posts, and `mint`, with the door that
-  carries all but `prepare` as bytes. It depends on `sync_core` alone.
+  keeps (engine.md §2.5), the port it keeps it through, and so far four of the calls a host makes: `decide` with
+  seven requests (the proof's seed, `subscribe`, `commit`, and the four of a hold, `release`, `releaseAll`,
+  `releaseDue` and `undo`), `read` with six queries, `prepare` with what another tab posts, and `mint`, with the
+  door that carries all but `prepare` as bytes. It depends on `sync_core` alone.
   - Its folders stand in one direction, which `check-dependencies.sh` holds (`REPLICA_MODULE_EDGES`): `store`, and
     over it `model`, what is at rest; `instance`, which names nothing of the crate but may name `model`, and never a
-    store; `views`, over those; `heard`, over `instance`; `decisions`, over all of them, and `queries`, over all
-    but `heard`. `heard`, `decisions` and `queries` answer in `outcome`'s types. So what an instance holds is never read from a store, and no record knows of an
+    store; `queue` and `journal`, each a value read from what is at rest; `views`, over those and the queue;
+    `gestures`, over the views; `heard`, over `instance`; `decisions`, over all of them, and `queries`, over all
+    but `heard`, `gestures` and `journal`. `heard`, `decisions` and `queries` answer in `outcome`'s types. So what an instance holds is never read from a store, and no record knows of an
     instance.
   - `replica` holds `Replica`, one product's registry and nothing that changes while its store is open, with the
     calls as methods over the library's own types. `decide` takes a `Call` and the slice loaded for it, by value:
@@ -674,8 +676,15 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     or, as a start, made the first, the `events` it emitted, of the closed list `Event`, whose one member is
     `activeReplicaChanged`, and `Next`, what the engine does now: so far `send`, of the closed list `Outbound`,
     whose one member is what a tab tells the other tabs it holds open, and `keep_guard`, the fork guard a start
-    made the store's own, which its host keeps a copy of. A `Prepared` holds the instance and a `Next`. Only the
-    library makes a `Decided`, a `Lacks` or a `Prepared`.
+    made the store's own, which its host keeps a copy of. It holds a `StoreChange` too, where its writes moved
+    anything the active replica shows: the records by their scopes, the device rows, the entries that stand, the
+    entries that ended with how, and the scopes whose notices moved, by names alone, which is what a host tells
+    its observers and its other tabs. What moves in another replica is not in it, and neither is the binding. A
+    `Prepared` holds the instance and a `Next`. Only the library makes a `Decided`, a `Lacks` or a `Prepared`.
+  - `given` holds `Given`, what a host gives a call beside its arguments: the instance of its tab, the clocks read
+    once for the call, the gesture ids it minted for it, random bytes, and for a start the replica ids, the actor
+    and the fork guard it minted. A request or a query takes from it what it reads, and what none took is a fault
+    of the call, so nothing a host hands over is passed by unread.
   - `instance`: the engine instance's value, a file for each part (sync-client.md §4). `value` holds `Instance`,
     which a host holds whole between two calls and never reads; its one form is canonical JSON with no version,
     and `Instance::decode` answers none for anything this build did not write. `actor` holds `EngineActor`, the
@@ -694,17 +703,36 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     whatever the store holds, tells the other tabs, and then reads the replicas' metas and, by their keys, what the
     active replica knows of the scope and, for a tree of a bound one, of its overlay (engine.md §7.9). A scope
     known gone answers `gone` and writes nothing; each `not-found` among them is deleted in one write.
-    `lifecycle` holds the requests of a replica's life, a file for each. `engine_start` holds `EngineStart`, the
-    engine's first call in a process, which takes no instance and no clock: the host's copy of the fork guard
-    (`BackupCopy`), whether anybody is present, and of what its host minted one actor, one guard and the replica
-    ids it gives out. It reads the store's record and every replica's, then every hold and, of a store that
-    forked, every sent entry; names what it lacks of its host's minting, each kind once for each id; and writes
-    the store's record first, nobody's replica at a first launch, every hold released, and of a store that forked
-    each replica under a new id with what it had sent ready again. It answers the first instance.
+    `commit` holds `Commit`, a product's gesture (engine.md §7.1), and `CommitLimits`, the bounds a vector may
+    shrink. It is one pipeline over the slice: the gate of the binding it was planned under; the records it names,
+    each once, with what its scope decides for it, the ids its creates left to a label or a mint (`TakenIds`), the
+    places its anchors name (`ListDrop`) and the count of each capped type (`StoredCount`); the diff against what
+    is drawn (`Diff`); the refusals in the law's order; one stamp; and the entries, the device rows and, for a
+    gesture too large, the notice, in one batch. A label asks for the rows, the spent ids and the queued writings
+    that begin as every id it derives does, each beginning once however many labels share it. `holds` holds the
+    four requests of a hold (engine.md §7.3), a file each. `release` ends the hold of one entry of the active
+    replica and answers whether it found it held. `release_all` and `release_due` end holds in every replica of
+    the store, the second those whose deadline has come by the clock its host read; an entry is released by itself
+    (`OutboxEntry::released`), with its deadline. `undo` takes a gesture of the active replica back while every
+    entry of it is held: it plans an `Ending` over the gesture's entries and reads the queue again by what the
+    ending names until it names nothing unread, puts back each device row its act journaled that still reads as
+    the act left it, settles the slot of each inverse request an ended entry was, and, where a request settled,
+    reads the `Journal` whole and deletes what it keeps no longer. `lifecycle` holds the requests of a replica's
+    life, a file for each. `engine_start` holds `EngineStart`, the engine's first call in a process, which takes
+    no instance and no clock: the host's copy of the fork guard (`BackupCopy`), whether anybody is present, and of
+    what its host minted one actor, one guard and the replica ids it gives out. It reads the store's record and
+    every replica's, then every hold and, of a store that forked, every sent entry; names what it lacks of its
+    host's minting, each kind once for each id; and writes the store's record first, nobody's replica at a first
+    launch, every hold released, and of a store that forked each replica under a new id with what it had sent
+    ready again. It answers the first instance, and names the entries of the active replica among those in its
+    change, as every decision names what it moves there.
   - `queries`: one file for each query, as `decisions` has one for each request, which holds the query's own
     type, its arguments' reader and its answer over a `SliceReader`: `device` (`DeviceQuery`, every table asked at
-    once), `view` (`ViewQuery`, a scope and drawn or stored) and `subscriptions` (`SubscriptionsQuery`, the
-    instance). `Replica::read` names each and says in one place what an evaluation that lacked anything answers.
+    once), `view` (`ViewQuery`, a scope and drawn or stored, whole or of the records named), `subscriptions`
+    (`SubscriptionsQuery`, the instance), `binding` (`BindingQuery`, the active replica's handle and account,
+    which a write is planned under), `head` (`HeadQuery`, the gate of a write before a product's function runs)
+    and `undo_offers` (`UndoOffersQuery`, a scope's gestures that can still be taken back). `Replica::read` names
+    each and says in one place what an evaluation that lacked anything answers.
   - `views`: what `read` answers of a scope (engine.md §7.6). `view` holds `View`, `ViewRecord`, `ViewKind`,
     drawn or stored, and what a scope's views are folded from, `ViewSource`: the scope's confirmed rows and every
     entry of the queue that writes in it, of every type or of one (`ViewTypes`). `View::new` is the law's fold of
@@ -729,6 +757,31 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     views are folded. The product scope may hold far more than its governing records, and none of the rest is
     read. A signed-out replica's queue only grows and nothing of it is followed, so its set never loads it.
     Nothing keeps a set between two readings.
+    A view holds a part of its scope, `ViewPart`: all of it, one type, the records whose ids begin with one of
+    the texts said under their type's name, or the records named, so a scope of thousands is not loaded for a
+    few. `Records` is what a gesture is diffed against, one reading of a scope three ways: as drawn, as stored
+    and as its rows confirmed it. `list` holds `ListDrop`, a record dropped into a list of its scope below a
+    record or at the top, whose neighbours are read from the store by their places and never the list.
+    `count` holds `StoredCount`, how many records of a capped type a scope shows in what is stored: the cursor's
+    count set right by what is queued. `undo_offers` holds `UndoOffers`, the gestures of a scope every entry of
+    which is held, in commit order, each with the deadline of its first entry and the records it drew there.
+  - `queue`: a replica's queue as a value. `value` holds `Queue`, the entries one decision or one reading loaded,
+    in commit order: a view folds from it and not from the slice. `dependents` holds `Dependents`, what later
+    entries are held to once entries go (engine.md §7.3): each record those created, each scope such a record
+    governs and each life they wrote, as the search keys an entry that touches one is found by. `ending` holds
+    `Ending`, what a decision ends of the queue, planned before anything is written and handed to every reading
+    after it: the entries it ends itself, the silent fold of what depends on them, what is left changed, the
+    records no longer drawn as they were and the inverse requests a slot of which ended. An entry is ended by
+    itself, as the intent machine allows the event from its state (`OutboxEntry::ended`, an `EndedEntry`).
+  - `gestures`: a gesture before it is entries. `gesture` holds `Gesture`, the changes of one scope with its
+    guards, device rows and options, first of `SaidChange`s as its request said them, read by the registry alone,
+    then of `Change`s once its commit chose each id and place. `ids` holds `TakenIds`, the ids a create may not
+    take. `diff` holds `Diff`, what the gesture writes at its stamp: one delta for each record, the guards, the
+    text each edit was edited from, the growth of each capped type, and the law's grouping into intents.
+  - `journal`: `value` holds `Journal`, a replica's Undo records as one decision loaded them whole, the acts, the
+    inverse requests and the cancellations, and what of them it keeps no longer once a request settled. It is
+    what a product's stack still holds, so it is small, and it is read by a decision that settles a request and
+    by no other.
   - `identity` holds the ids a host has minted for it, a closed list in `IdKind`: a replica id, an actor, a fork
     guard and a gesture id. `IdKind::mint` makes one from random bytes and answers it as `Minted`, of its own
     type, an actor as the instance's `EngineActor`. A symbol takes a byte by rejection, so each is as likely as another and a byte below its alphabet's
@@ -904,12 +957,17 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
   frame 0 and nothing else, and `DoorHost` runs the same loop over a `ByteStore`. `client_steps` holds the frame of
   the client-step runner. `StepCall` is its table: one call by the name the replica knows it by, with the
   arguments of the corpus's step of that name and whether its host hands it the instance, written once for every
-  host (`seed_device`, `device`, `view`, `subscribe`, `subscriptions`). Its port `StepHost` is two transports
-  and knows no call by its name: `request`, decided in one transaction, and `query`, answered in one read
-  transaction. `MemoryHost` reads a call through `Request::decode` or `Query::decode` and hands it the instance
+  host (`seed_device`, `device`, `view`, `subscribe`, `subscriptions`, `binding`, `head`, `commit`, `release`,
+  `release_all`, `release_due`, `undo`, `undo_offers`). Its port `StepHost` is two transports and knows no call
+  by its name: `request`, decided in one transaction, and `query`, answered in one read transaction; and
+  `changes`, what its decisions moved, in order. `MemoryHost` reads a call through `Request::decode` or `Query::decode` and hands it the instance
   as a value; `DoorHost` sends its name and arguments as frame 0 and the instance as the frame the door last
-  answered. `StepHosts` opens a host for each vector, which `Replica` and `Door` implement, and `StepRunner` so
-  far seeds each vector's device and runs no step. The `replica` tests
+  answered. `StepHosts` opens a host for each vector, which `Replica` and `Door` implement, and `StepRunner`
+  seeds each vector's device and runs the steps that commit a gesture, open a scope, end a hold and take a held
+  gesture back; a vector with another step waits by name in `waiting_steps.json`. It holds every step to its
+  change: `shown`'s `Shown` is what the active replica shows whoever observes it, read through the queries before
+  and after the step, and a record, a device row, an entry or a notice that moved unnamed fails the vector as
+  `CorpusError::ChangeUnnamed`. The entries a vector's steps ended are those its changes named ended. The `replica` tests
   need no database: every device of the three corpora is seeded through `decide`, in one round, read back through
   `read` and compared with the corpus's form, every body is put again as the same bytes under the same search keys,
   a device read back and seeded into a second store leaves the same records, and each question of sync-client.md
@@ -1057,9 +1115,9 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
 | `sync_postgres` | built: `store`, `meta`, `accounts`, `account_fences`, `erased_accounts`, `scopes`, `rows`, `revisions`, `replicas`, `results`, `requests`, `columns`, `errors`, `migrate`, `visibility`, `claims`, `import`, `tools` and the binaries `sync-epoch`, `sync-digest`, `sync-visibility` |
 | `sync_http` | built: `doors`, `actions`, `head`, `exchange`, `allowance`, `answer`, `line`, `connections`, `deadline`, `written`, `routes` (`hello`, `push`, `pull`, `live`), `live` (`handshake`, `socket`, `sockets`), `errors` |
 | `sync_memory` | built: `store`, `tables`, `state`, `gates`, `clock`, `publisher`, `credentials`, `errors` |
-| `sync_replica` | at rest: `store` (`key`, `body`, `selection`, `slice`, `entity`, `batch`), `model` (the records of engine.md §2.5, `intent`, `unread`, `replica_tables`, `device`), `clock`, `errors`. Of the calls: `replica` with `decide`, `read` and `prepare`, `call`, `outcome`; of `instance` `value` and `open`; of `heard` `peer`; of `decisions` `seed_device` and `subscribe`; of `queries` `device`, `view` and `subscriptions`, which `views` answers (`view`, `subscription_set`); `identity` with `mint`; `door`, the byte form of all but `prepare` |
+| `sync_replica` | at rest: `store` (`key`, `body`, `selection`, `slice`, `entity`, `batch`), `model` (the records of engine.md §2.5, `intent`, `unread`, `replica_tables`, `device`), `clock`, `errors`. Of the calls: `replica` with `decide`, `read` and `prepare`, `call`, `outcome`; of `instance` `value` and `open`; of `heard` `peer`; of `decisions` `seed_device`, `subscribe`, `commit` and the `holds` (`release`, `release_all`, `release_due`, `undo`); of `queries` `device`, `view`, `subscriptions`, `binding`, `head` and `undo_offers`, which `views` answers (`view`, `subscription_set`, `list`, `count`, `undo_offers`); `given`; `queue` (`value`, `dependents`, `ending`); `gestures` (`gesture`, `ids`, `diff`); `journal`; `identity` with `mint`; `door`, the byte form of all but `prepare` |
 | `sync_probe` | built: `binding`, `tables`, `memory`, `postgres`, `rules`, `commands`, `projection`, `fields`, `errors` |
-| `sync_conformance` | built: the ledger, the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry`, `identity`, `join`, `digest`, `text`, `machine`, `envelope` and `fracindex` runners, the replica's `MemoryStore` and `MemoryHost`, the door's `ByteStore` and `DoorHost`, the client-step runner's frame, the `admit`, `requests`, `pull`, `push`, `live` and `protocol` runners over either store, the `state` round trip, `budgets.json`, the `differential` run against the reference, and the `latency` scenarios with their load test `latencies` and `criterion` suite |
+| `sync_conformance` | built: the ledger, the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry`, `identity`, `join`, `digest`, `text`, `machine`, `envelope` and `fracindex` runners, the replica's `MemoryStore` and `MemoryHost`, the door's `ByteStore` and `DoorHost`, the client-step runner with the proof of each step's change, the `admit`, `requests`, `pull`, `push`, `live` and `protocol` runners over either store, the `state` round trip, `budgets.json`, the `differential` run against the reference, and the `latency` scenarios with their load test `latencies` and `criterion` suite |
 
 ## Dependency rule
 

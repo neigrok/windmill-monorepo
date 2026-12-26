@@ -75,6 +75,14 @@ impl RedoUnit {
         }
     }
 
+    // The entry whose answer its Redo waits for, where what it restored is still pending. A record that was wholly absent waits on none.
+    pub fn pending(&self) -> Option<&LocalId> {
+        match self {
+            Self::Field { restored, .. } => restored.pending(),
+            Self::CreatedRecord { .. } => None,
+        }
+    }
+
     pub fn to_json(&self) -> Json {
         match self {
             Self::Field {
@@ -193,6 +201,15 @@ impl CancellationReceipt {
 
     pub fn inverse_act_id(&self) -> &GestureId {
         &self.inverse_act_id
+    }
+
+    // Whether the product's stack still keeps the receipt.
+    pub fn retained(&self) -> bool {
+        self.retained
+    }
+
+    pub fn units(&self) -> &[RedoUnit] {
+        &self.units
     }
 
     pub fn canonical(&self) -> Canonical {

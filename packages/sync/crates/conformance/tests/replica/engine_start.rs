@@ -176,6 +176,19 @@ fn a_first_start_makes_nobodys_replica_which_writes_at_once_and_the_next_start_t
             written.as_str().replace(r#""state":"held""#, r#""state":"ready""#)
         );
         assert_eq!(host.events(), []);
+
+        // The start names the entry whose hold it ended, as every decision names the entries of the active replica it moves; the commit named it before.
+        let told: Vec<&str> = host.changes().iter().map(Canonical::as_str).collect();
+        assert_eq!(
+            told,
+            [
+                concat!(
+                    r#"{"ended":[],"entries":["g_first/0"],"notices":[],"rows":[],"#,
+                    r#""scopes":[{"records":[{"id":"card0001","t":"card"}],"scope":"self/probe"}]}"#,
+                ),
+                r#"{"ended":[],"entries":["g_first/0"],"notices":[],"rows":[],"scopes":[]}"#,
+            ]
+        );
     }
 }
 
@@ -278,6 +291,15 @@ fn a_store_that_differs_from_its_hosts_copy_changes_in_its_guard_its_ids_its_num
             events,
             [
                 r#"{"event":"activeReplicaChanged","previous":"rp_000000000000000000000000000000b2","replica":"rp_000000000000000000000000000000c2"}"#
+            ]
+        );
+
+        // The start names what it moved in the replica that writes: the entry whose hold ended and the one that goes again, and nothing of the replica that is signed out.
+        let told: Vec<&str> = host.changes().iter().map(Canonical::as_str).collect();
+        assert_eq!(
+            told,
+            [
+                r#"{"ended":[],"entries":["g_waiting/0","g_pushed/0"],"notices":[],"rows":[],"scopes":[]}"#
             ]
         );
     }

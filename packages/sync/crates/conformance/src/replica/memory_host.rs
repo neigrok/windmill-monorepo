@@ -12,7 +12,9 @@ use sync_replica::instance::actor::EngineActor;
 use sync_replica::instance::value::Instance;
 use sync_replica::model::device::Device;
 use sync_replica::model::device_meta::ForkGuard;
-use sync_replica::outcome::{Answer, Decided, DecidedAnswer, Decision, Event, Reading};
+use sync_replica::outcome::{
+    Answer, Decided, DecidedAnswer, Decision, Event, Reading, StoreChange,
+};
 use sync_replica::queries::device::DeviceQuery;
 use sync_replica::replica::Replica;
 use sync_replica::store::slice::{Answered, Slice};
@@ -32,6 +34,8 @@ pub struct MemoryHost<'r> {
     events: Vec<Canonical>,
     // The most rounds a decision of each kind of request took.
     most_rounds: BTreeMap<&'static str, usize>,
+    // What its decisions moved in what the active replica's views show, in order: one for each that moved anything.
+    changes: Vec<Canonical>,
 }
 
 impl<'r> MemoryHost<'r> {
@@ -42,6 +46,7 @@ impl<'r> MemoryHost<'r> {
             tabs: BTreeMap::new(),
             events: Vec::new(),
             most_rounds: BTreeMap::new(),
+            changes: Vec::new(),
         }
     }
 
@@ -80,7 +85,7 @@ impl<'r> MemoryHost<'r> {
 
         let decided = loop {
             match self.replica.decide(call, loaded) {
-                Decision::Decided(decided) => break decided,
+                Decision::Decided(decided) => break *decided,
                 Decision::Lacks(lacks, read) => {
                     // This host mints no id and draws no byte: whoever made the call makes it again with what it lacks.
                     if !lacks.ids().is_empty() {
@@ -109,6 +114,7 @@ impl<'r> MemoryHost<'r> {
             self.tabs.insert(*instance.actor(), instance.clone());
         }
         self.events.extend(decided.events().iter().map(Event::canonical));
+        self.changes.extend(decided.change().map(StoreChange::canonical));
         let most = self.most_rounds.entry(kind).or_default();
         *most = rounds.count().max(*most);
         Ok(decided)
@@ -145,7 +151,11 @@ impl<'r> MemoryHost<'r> {
     pub fn device(&self) -> Result<Device, HostError> {
         match self.read(&Query::Device(DeviceQuery))? {
             Answer::Device(device) => Ok(*device),
-            Answer::View(_) | Answer::Subscriptions(_) | Answer::Binding(_) | Answer::Head(_) => {
+            Answer::View(_)
+            | Answer::Subscriptions(_)
+            | Answer::Binding(_)
+            | Answer::Head(_)
+            | Answer::UndoOffers(_) => {
                 unreachable!("a query for the device is answered the device")
             }
         }
@@ -196,6 +206,10 @@ impl StepHost for MemoryHost<'_> {
 
     fn events(&self) -> &[Canonical] {
         &self.events
+    }
+
+    fn changes(&self) -> &[Canonical] {
+        &self.changes
     }
 }
 

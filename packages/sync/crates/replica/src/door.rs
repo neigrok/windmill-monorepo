@@ -187,6 +187,12 @@ impl Door {
                     .json("writes", writes)
                     .json("next", next);
 
+                // What the writes move in the active replica is a frame too, named only where they move anything a view shows.
+                let members = match decided.change() {
+                    Some(change) => members.json("change", outcome.canonical(change.canonical())),
+                    None => members,
+                };
+
                 let members = match decided.instance() {
                     Some(instance) => {
                         members.json("instance", outcome.canonical(instance.canonical()))

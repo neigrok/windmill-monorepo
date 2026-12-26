@@ -44,6 +44,10 @@ impl DeviceRow {
         &self.row_key
     }
 
+    pub fn value(&self) -> &Json {
+        &self.value
+    }
+
     // How many containers its body nests, which is its value.
     pub fn depth(&self) -> usize {
         self.value.depth()

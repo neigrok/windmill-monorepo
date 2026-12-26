@@ -11,6 +11,7 @@ mod devices;
 mod door;
 mod downgrades;
 mod engine_start;
+mod holds;
 mod key_bytes;
 mod keys;
 mod pending;

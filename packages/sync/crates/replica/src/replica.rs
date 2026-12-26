@@ -59,6 +59,14 @@ impl Replica {
                 commit.decide(&self.registry, &self.limits, &mut reader, &mut batch)
             }
             Request::EngineStart(start) => start.decide(&self.registry, &mut reader, &mut batch),
+            Request::Release(release) => release.decide(&self.registry, &mut reader, &mut batch),
+            Request::ReleaseAll(release_all) => {
+                release_all.decide(&self.registry, &mut reader, &mut batch)
+            }
+            Request::ReleaseDue(release_due) => {
+                release_due.decide(&self.registry, &mut reader, &mut batch)
+            }
+            Request::Undo(undo) => undo.decide(&self.registry, &mut reader, &mut batch),
         };
 
         let rows = reader.into_lacks();
@@ -73,7 +81,10 @@ impl Replica {
                 | Stopped::LackingIds(_)
                 | Stopped::LackingDraws(_),
             ) if !rows.is_empty() => Decision::Lacks(Lacks::new(rows), loaded),
-            Ok(decided) => Decision::Decided(decided.with_writes(batch.into_writes(loaded))),
+            Ok(decided) => {
+                let decided = decided.with_writes(batch.into_writes(loaded));
+                Decision::Decided(Box::new(decided))
+            }
             Err(Stopped::Refused(refusal)) => Decision::Refused(refusal),
             // Every row is in, and the decision needs ids its host mints: the same call comes again with them.
             Err(Stopped::LackingIds(kinds)) => {
@@ -107,6 +118,7 @@ impl Replica {
             }
             Query::Binding(binding) => binding.answer(&self.registry, &mut reader),
             Query::Head(head) => head.answer(&self.registry, &mut reader),
+            Query::UndoOffers(undo_offers) => undo_offers.answer(&self.registry, &mut reader),
         };
 
         // A reading ends as a decision does: nothing is answered, and nothing refused, over a body it did not load.

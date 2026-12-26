@@ -9,8 +9,7 @@
     "once the delete is released and acked its slot is free: the create fits",
     "a command is one intent carrying its prediction on the entry",
     "a command with deltas is one intent",
-    "a board death pulled from the product scope makes its tree and overlay known gone: commits refuse scope-dead and write nothing",
-    "a released board delete makes its tree refuse scope-dead"
+    "a board death pulled from the product scope makes its tree and overlay known gone: commits refuse scope-dead and write nothing"
   ],
   "commit/throws.json": [
     "a predicted delete with a unknown serial field throws before any write or push",
@@ -29,6 +28,20 @@
     "a predicted delete of a lifeless record throws",
     "a gestureId a dormant replica's outbox entry carries throws: gesture ids are unique on the device",
     "a command argument holding U+0000 throws"
+  ],
+  "hold/release.json": [
+    "numbering stops before an entry that would take the request body, its jcs, over PUSH_MAX_BYTES; the next push sends it",
+    "push numbers ready entries and passes over held ones",
+    "a released delete is sent as its own intent, numbered after the ready update committed before it",
+    "an update of a held create is held back unnumbered, a later independent edit is numbered past both, and the release numbers the two in commit order",
+    "an edit of a record a held-back entry touches is held back too, and a held-back command stops numbering"
+  ],
+  "hold/undo.json": [
+    "Undo of an intent death folds commands inheriting its life and keeps independent deltas",
+    "Undo of a predicted death folds commands inheriting its life and keeps independent deltas",
+    "undo of a held create folds its dependents silently: an update of the record ends, and an atomic entry keeps its independent part",
+    "undo of a held create keeps a later guard on its record: the guard names no stamp, since it reads stored, and the entry is sent with it",
+    "a keyed put that carries the life a held put wrote is held back, and the undo folds it silently"
   ],
   "lineage/start.json": [
     "a missing backup-excluded copy re-identifies every replica under a new forkGuard",

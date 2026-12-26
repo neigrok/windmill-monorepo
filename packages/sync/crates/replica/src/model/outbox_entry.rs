@@ -1,3 +1,6 @@
+use std::collections::BTreeSet;
+
+use sync_core::declarations::commands::{CommandDecl, EngineCommand};
 use sync_core::declarations::leaves::Role;
 use sync_core::declarations::registry::Registry;
 use sync_core::id::{AccountId, GestureId, RecordId, ScopeRef};
@@ -70,6 +73,59 @@ impl EntryOutcome {
             Self::Refused => "refused",
             Self::Discarded => "discarded",
         }
+    }
+}
+
+// An entry that left the outbox, as the corpus lists it: its local id, how it ended and by which event, and for an orphan the refusal whose notice holds its content.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EndedEntry {
+    local_id: LocalId,
+    outcome: EntryOutcome,
+    event: IntentEvent,
+    orphan_of: Option<Box<str>>,
+}
+
+impl EndedEntry {
+    pub fn local_id(&self) -> &LocalId {
+        &self.local_id
+    }
+
+    pub fn to_json(&self) -> Json {
+        let ended = ObjectBuilder::new()
+            .str("localId", &self.local_id.text())
+            .str("outcome", self.outcome.name())
+            .str("event", self.event.name());
+
+        match &self.orphan_of {
+            Some(orphan_of) => ended.str("orphanOf", orphan_of).object(),
+            None => ended.object(),
+        }
+    }
+}
+
+// What a fold takes out of an entry: the deltas at these places in its intent, and whether its command goes, with what it predicted.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct EntryPart {
+    deltas: BTreeSet<usize>,
+    cmd: bool,
+}
+
+impl EntryPart {
+    pub fn new(deltas: BTreeSet<usize>, cmd: bool) -> Self {
+        Self { deltas, cmd }
+    }
+
+    pub fn deltas(&self) -> &BTreeSet<usize> {
+        &self.deltas
+    }
+
+    pub fn cmd(&self) -> bool {
+        self.cmd
+    }
+
+    // Whether it takes nothing out.
+    pub fn is_none(&self) -> bool {
+        self.deltas.is_empty() && !self.cmd
     }
 }
 
@@ -511,9 +567,111 @@ impl OutboxEntry {
         &self.intent
     }
 
+    // The stamp its gesture wrote at.
+    pub fn stamp(&self) -> Stamp {
+        self.stamp
+    }
+
+    // The device time its hold ends at; 0 of an entry that was never held.
+    pub fn release_at(&self) -> u64 {
+        self.release_at
+    }
+
+    // The inverse request whose slot it is, by that request's id; none of an entry no Undo reserved.
+    pub fn inverse_of(&self) -> Option<&str> {
+        self.inverse_of.as_deref()
+    }
+
+    // What a command predicted in its own scope, where it predicted for no other.
+    pub fn predict(&self) -> &[RecordDelta] {
+        self.predict.as_deref().unwrap_or_default()
+    }
+
     // A command's predictions, each in its own scope; none of an entry that is no opted command's.
     pub fn predictions(&self) -> &[ScopedPrediction] {
         self.predictions.as_deref().unwrap_or_default()
+    }
+
+    // Everything its command predicted, each delta in its scope: its scoped predictions, or without them what it predicted in its own scope.
+    pub fn predicted(&self) -> Vec<(&ScopeRef, &RecordDelta)> {
+        let Some(predictions) = &self.predictions else {
+            let own_scope = self.intent.scope();
+            return self.predict().iter().map(|delta| (own_scope, delta)).collect();
+        };
+
+        let scoped = predictions.iter().flat_map(|prediction| {
+            prediction.deltas().iter().map(move |delta| (prediction.scope(), delta))
+        });
+        scoped.collect()
+    }
+
+    // Everything it wrote and predicted, each delta in its scope, whether or not a cursor covers it: what the law's dependents are read from, where `drawn` is what a view folds. With scoped predictions its own deltas stand in the prediction of its own scope, and nowhere without one.
+    pub fn effects(&self) -> Vec<(&ScopeRef, &RecordDelta)> {
+        let own_scope = self.intent.scope();
+        let written = self.intent.written().iter().map(|delta| (own_scope, delta));
+        let Some(predictions) = &self.predictions else {
+            return written.chain(self.predicted()).collect();
+        };
+
+        let mut effects = Vec::new();
+        for prediction in predictions {
+            if prediction.scope() == own_scope {
+                effects.extend(written.clone());
+            }
+            effects.extend(prediction.deltas().iter().map(|delta| (prediction.scope(), delta)));
+        }
+
+        effects
+    }
+
+    // What an Undo offer names of the entry in a scope; none where the entry draws nothing there while it is pending. Without scoped predictions it draws in its own scope, and the offer names what it wrote; with them it draws in the scope of each prediction no cursor covers yet, and the offer names what it draws there.
+    pub fn offered(&self, scope: &ScopeRef) -> Option<Vec<&RecordName>> {
+        if self.predictions.is_none() {
+            let written = self.intent.written().iter().map(RecordDelta::name);
+            return (self.intent.scope() == scope).then(|| written.collect());
+        }
+
+        let draws = self.uncovered().iter().any(|prediction| prediction.scope() == scope);
+        draws.then(|| self.drawn(scope).into_iter().map(|(delta, _)| delta.name()).collect())
+    }
+
+    // The entry as an event ends it; none where the intent machine has no end for the event from the entry's state.
+    pub fn ended(&self, event: IntentEvent) -> Option<EndedEntry> {
+        match EntryState::targets(Some(self.state), event).first()? {
+            EntryPlace::Ended(outcome) => Some(EndedEntry {
+                local_id: self.local_id.clone(),
+                outcome: *outcome,
+                event,
+                orphan_of: self.orphan_of.clone(),
+            }),
+            EntryPlace::Queued(_) => None,
+        }
+    }
+
+    // The entry as a fold leaves it: without a part of its intent, and without what a command that goes predicted and what the server accepted of it.
+    pub fn without(self, part: &EntryPart) -> Self {
+        let intent = self.intent.without(part.deltas(), part.cmd());
+        if !part.cmd() {
+            return Self { intent, ..self };
+        }
+
+        Self {
+            intent,
+            predict: None,
+            predictions: None,
+            accepted_effects: None,
+            ..self
+        }
+    }
+
+    // Whether it is empty, as the law has it: no delta, and no command but a capture, which is its deltas' own. A fold that leaves an entry so ends it.
+    pub fn is_empty(&self, registry: &Registry) -> bool {
+        let own_command = self.intent.cmd().filter(|cmd| {
+            let declared = registry.command_id(cmd.name()).map(|id| registry.command(id));
+            declared.and_then(CommandDecl::engine) != Some(EngineCommand::Capture)
+        });
+
+        self.intent.written().is_empty() && own_command.is_none()
     }
 
     // Every record the entry touches, each in the scope it lives in and as often as it is named: those its intent's deltas, guards and command name, those its predictions name, and those its command's targets bound.
@@ -541,12 +699,18 @@ impl OutboxEntry {
         named.cloned().chain(bound).collect()
     }
 
+    // Its command's predictions that no cursor covers yet, which are what the entry still draws, each in its scope; none of an entry without scoped predictions.
+    pub fn uncovered(&self) -> Vec<&ScopedPrediction> {
+        let predictions = self.predictions.iter().flatten();
+        predictions.filter(|prediction| !prediction.covered()).collect()
+    }
+
     // What the entry draws in a scope while it is pending, in order: each delta with the versions the server accepted of it. Without scoped predictions that is what it wrote and predicted in its own scope; with them, each prediction no cursor covers yet, and before its own scope's what it wrote, at the versions its receipt accepted.
     pub fn drawn(&self, scope: &ScopeRef) -> Vec<(&RecordDelta, &[SlotVersion])> {
         let own_scope = self.intent.scope();
         let as_written: &[SlotVersion] = &[];
 
-        let Some(predictions) = &self.predictions else {
+        if self.predictions.is_none() {
             if own_scope != scope {
                 return Vec::new();
             }
@@ -554,14 +718,14 @@ impl OutboxEntry {
             let predicted = self.predict.iter().flatten();
             let deltas = self.intent.written().iter().chain(predicted);
             return deltas.map(|delta| (delta, as_written)).collect();
-        };
+        }
 
         let mut receipts = self.accepted_effects.iter().flatten();
         let receipt = receipts.find(|receipt| receipt.scope() == own_scope);
         let rows = receipt.map(EffectReceipt::rows).unwrap_or_default();
 
         let mut drawn = Vec::new();
-        let uncovered = predictions.iter().filter(|prediction| !prediction.covered());
+        let uncovered = self.uncovered().into_iter();
         for prediction in uncovered.filter(|prediction| prediction.scope() == scope) {
             if prediction.scope() == own_scope {
                 for delta in self.intent.written() {
@@ -1125,5 +1289,45 @@ mod tests {
         assert_eq!(ready.clone().released(), ready);
         assert_eq!(sent.clone().released(), sent);
         assert_eq!(acked.clone().released(), acked);
+    }
+
+    // With scoped predictions what an entry wrote is an effect once, where the prediction of its own scope stands, and nowhere where its command predicts in other scopes alone. No commit writes the second, since a command's predictions begin with its gesture's scope, and an entry read so decodes all the same.
+    #[test]
+    fn what_an_entry_wrote_is_an_effect_in_the_prediction_of_its_own_scope_and_nowhere_without_one()
+    {
+        let registry = probe_registry();
+        let handle = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());
+        let effects = |predictions: &str| {
+            let entry = format!(
+                r#"{{"localId":"g1/0","gestureId":"g1","scope":"self/probe","releaseAt":0,"state":"ready",
+                    "lineage":"anon","commitOrder":1,"stamp":"5000:0:r_aaaaaaaaaaaa",
+                    "intent":{{"scope":"self/probe","gestureId":"g1",
+                        "cmd":{{"name":"probe.branch","args":{{"parent":"b_00000001","child":"b_00000002","title":"Small tree"}}}},
+                        "d":[{{"t":"card","id":"cardAAAA0001","f":{{"title":["Big task","5000:0:r_aaaaaaaaaaaa"]}}}}]}},
+                    "predictions":[{predictions}]}}"#
+            );
+            let entry = Json::parse(entry.as_bytes()).unwrap();
+            let entry = OutboxEntry::new(handle.clone(), &registry, &entry).unwrap();
+
+            let effects = entry.effects().into_iter();
+            let effects =
+                effects.map(|(scope, delta)| format!("{scope} {}", delta.name().type_name()));
+            effects.collect::<Vec<String>>()
+        };
+        let own = r#"{"scope":"self/probe","d":[{"t":"board","id":"b_00000002"}]}"#;
+        let of_the_tree = r#"{"scope":"tree/b_00000002","d":[{"t":"meta","id":"meta","f":{"title":["Small tree","5000:0:r_aaaaaaaaaaaa"]}}]}"#;
+
+        let in_both = effects(&format!("{own},{of_the_tree}"));
+        let in_the_tree_alone = effects(of_the_tree);
+
+        assert_eq!(
+            in_both,
+            [
+                "self/probe card",
+                "self/probe board",
+                "tree/b_00000002 meta"
+            ]
+        );
+        assert_eq!(in_the_tree_alone, ["tree/b_00000002 meta"]);
     }
 }

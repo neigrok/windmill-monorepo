@@ -8,6 +8,7 @@ pub mod given;
 pub mod heard;
 pub mod identity;
 pub mod instance;
+pub mod journal;
 pub mod model;
 pub mod outcome;
 pub mod queries;
