@@ -24,13 +24,26 @@ pub struct ReferringQuery {
 impl ReferringQuery {
     pub const NAME: &'static str = "referring";
 
-    pub fn new(of_type: ScopeType, via: FieldDecl, target: RecordId, kind: ViewKind) -> Self {
-        Self {
+    const NO_FIELD: FrameFault =
+        FrameFault::shape("args.via", "a field of its type that names a record");
+
+    // The records of a type that name `target` in the field named `via`, which is held to the type where the query is made: a field the type does not declare, or one that names no record, leads to none.
+    pub fn new(
+        of_type: ScopeType,
+        via: &str,
+        target: RecordId,
+        kind: ViewKind,
+    ) -> Result<Self, FrameFault> {
+        let declared = of_type.type_decl().field(via);
+        let naming = declared.filter(|declared| declared.target().is_some()).cloned();
+        let via = naming.ok_or(Self::NO_FIELD)?;
+
+        Ok(Self {
             of_type,
             via,
             target,
             kind,
-        }
+        })
     }
 
     // Its arguments: the scope, the type, the field of that type that names a record, the id it names, and whether the held entries are drawn.
@@ -48,16 +61,12 @@ impl ReferringQuery {
             None => return Err(shape("args.withHeld", "true or false")),
         };
         let of_type = ScopeType::decode(registry, members)?;
-
-        let via = members.get("via").and_then(Json::as_str);
-        let via = via.and_then(|via| of_type.type_decl().field(via));
-        let via = via.filter(|via| via.target().is_some()).cloned();
-        let via = via.ok_or(shape("args.via", "a field of its type that names a record"))?;
+        let via = members.get("via").and_then(Json::as_str).ok_or(Self::NO_FIELD)?;
 
         let target = members.get("id").and_then(|id| RecordId::new(id).ok());
         let target = target.ok_or(shape("args.id", "a record's id"))?;
 
-        Ok(Self::new(of_type, via, target, kind))
+        Self::new(of_type, via, target, kind)
     }
 
     pub(crate) fn answer(

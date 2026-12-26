@@ -29,18 +29,28 @@ pub struct RecordIdQuery {
 impl RecordIdQuery {
     pub const NAME: &'static str = "recordId";
 
+    // An id of a type whose records are born, by the recipe the registry gives that type: a keyed record's id and a singleton's are its product's to say.
     pub fn new(
         of_type: ScopeType,
-        recipe: MintRecipe,
         taken: BTreeSet<Box<str>>,
         draws: Vec<u8>,
-    ) -> Self {
-        Self {
+    ) -> Result<Self, FrameFault> {
+        let recipe = match of_type.type_decl().identity() {
+            Identity::Minted { mint, .. } | Identity::Derived { mint, .. } => mint.clone(),
+            Identity::Keyed { .. } | Identity::Singleton { .. } => {
+                return Err(FrameFault::shape(
+                    "args.type",
+                    "a type whose records are born",
+                ));
+            }
+        };
+
+        Ok(Self {
             of_type,
             recipe,
             taken,
             draws,
-        }
+        })
     }
 
     // Its arguments: the scope, the type, and the ids already given. It takes the random bytes its host drew, which may be none: it lacks as many as an id takes.
@@ -51,12 +61,6 @@ impl RecordIdQuery {
         let members = members.ok_or(shape("args", "a scope, a type and the ids already given"))?;
 
         let of_type = ScopeType::decode(registry, members)?;
-        let recipe = match of_type.type_decl().identity() {
-            Identity::Minted { mint, .. } | Identity::Derived { mint, .. } => mint.clone(),
-            Identity::Keyed { .. } | Identity::Singleton { .. } => {
-                return Err(shape("args.type", "a type whose records are born"));
-            }
-        };
 
         let no_ids = shape("args.taken", "the ids already given, each a text");
         let taken = members.get("taken").and_then(Json::as_array).ok_or(no_ids.clone())?;
@@ -65,7 +69,7 @@ impl RecordIdQuery {
 
         let draws = given.take_draws()?;
 
-        Ok(Self::new(of_type, recipe, taken, draws))
+        Self::new(of_type, taken, draws)
     }
 
     pub(crate) fn answer(

@@ -22,20 +22,21 @@ pub struct RoomQuery {
 impl RoomQuery {
     pub const NAME: &'static str = "room";
 
-    pub fn new(of_type: ScopeType, cap: u64) -> Self {
-        Self { of_type, cap }
+    // The room of a type the registry caps: a type it does not cap has none to tell.
+    pub fn new(of_type: ScopeType) -> Result<Self, FrameFault> {
+        let cap = of_type.type_decl().cap();
+        let cap = cap.ok_or(FrameFault::shape("args.type", "a type its registry caps"))?;
+
+        Ok(Self { of_type, cap })
     }
 
     // Its arguments: the scope, and a type the registry caps there.
     pub fn decode(registry: &Registry, args: &Json) -> Result<Self, FrameFault> {
         let members = args.as_object().filter(|members| members.holds_only(&["scope", "type"]));
         let members = members.ok_or(FrameFault::shape("args", "a scope and a type"))?;
-
         let of_type = ScopeType::decode(registry, members)?;
-        let cap = of_type.type_decl().cap();
-        let cap = cap.ok_or(FrameFault::shape("args.type", "a type its registry caps"))?;
 
-        Ok(Self::new(of_type, cap))
+        Self::new(of_type)
     }
 
     pub(crate) fn answer(
