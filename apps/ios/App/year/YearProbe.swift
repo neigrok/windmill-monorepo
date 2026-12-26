@@ -7,8 +7,8 @@ import SyncCore
 import Synchronization
 import UIKit
 
-// THROWAWAY, never merged. How long the main thread is held while a journal of `-year-days` pages opens, and from a tap on its page to
-// the keyboard. Every time is in milliseconds from the start of the process. Nothing here ends the app.
+// THROWAWAY, never merged. How long the main thread is held while a journal of `-year-days` pages, each of `-year-parts` paragraphs of
+// about 160 characters, opens, and from a tap on its page to the keyboard. Every time is in milliseconds from the start of the process. Nothing here ends the app.
 @MainActor enum YearProbe {
   nonisolated static func value(_ name: String) -> String? {
     let arguments = ProcessInfo.processInfo.arguments
@@ -29,10 +29,10 @@ import UIKit
     return uptime() - (Date().timeIntervalSince1970 - Double(start.tv_sec) - Double(start.tv_usec) / 1e6) * 1_000
   }()
   nonisolated static func now() -> Double { uptime() - born }
-  nonisolated static func megabytes() -> Int {
+  nonisolated static func memory() -> String {
     var info = task_vm_info_data_t(), count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
     let read = withUnsafeMutablePointer(to: &info) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) } }
-    return read == KERN_SUCCESS ? Int(info.phys_footprint / 1_000_000) : 0
+    return read == KERN_SUCCESS ? "\(info.phys_footprint / 1_000_000) MB, at most \(info.ledger_phys_footprint_peak / 1_000_000) MB" : "memory unread"
   }
 
   static var woke = 0.0, longest = 0.0, held = 0.0, last = 0.0, lifted = 0.0
@@ -67,13 +67,14 @@ import UIKit
 
   static func fill(_ model: AppModel, _ days: Int) throws {
     guard let runtime = model.runtime else { return }
+    let parts = value("parts").flatMap(Int.init) ?? 3
     model.journal.markInkShown(); model.keepDismissed = true; model.preferences.set(true, forKey: "keepDismissed")
     let lines = ["I walked along the river in the morning and wrote down what I saw. ", "The baker had run out of rye, so I took the white loaf. ",
                  "John Doe called about the big task and we moved it to Friday. ", "It rained for an hour and then the light came back. ",
                  "I read two chapters before sleep. "]
     var length = 0
     for offset in 0..<days {
-      let body = (0..<3).map { part in (0..<3).map { lines[(offset * 3 + part * 2 + $0) % lines.count] }.joined() }.joined(separator: "\n\n")
+      let body = (0..<parts).map { part in (0..<3).map { lines[(offset * 3 + part * 2 + $0) % lines.count] }.joined() }.joined(separator: "\n\n")
       let saved = try runtime.journalRunner(daysAgo: offset).run(SavePage(day: model.journal.today.adding(days: -offset), document: PageDocument(body: body), typedOver: PageDocument()))
       guard saved.refusal == nil else { throw AppFailure(message: "page \(offset) refused") }
       length += body.count
@@ -104,7 +105,7 @@ import UIKit
         DispatchQueue.main.async { answered.store(UInt64(now()), ordering: .relaxed) }
         let silence = now() - Double(answered.load(ordering: .relaxed))
         if silence > 500 { still = now() }
-        if silence > 2_000, now() - spoken > 2_000 { spoken = now(); say("SILENT for \(Int(silence)) at \(Int(now())), \(megabytes()) MB") }
+        if silence > 2_000, now() - spoken > 2_000 { spoken = now(); say("SILENT for \(Int(silence)) at \(Int(now())), \(memory())") }
         let phase = phase.load(ordering: .relaxed) + 1
         if now() - still > 3_000, told.load(ordering: .relaxed) < phase, phase == 1 || now() - still > 5_000 {
           told.store(phase, ordering: .relaxed)
@@ -115,14 +116,18 @@ import UIKit
   }
 
   static func quiet(_ phase: Int) {
-    say("QUIET \(phase == 1 ? "opening" : "tap") last hold ended \(Int(last)) longest \(Int(longest)) held \(Int(held)) now \(Int(now())), \(megabytes()) MB")
+    say("QUIET \(phase == 1 ? "opening" : "tap") last hold ended \(Int(last)) longest \(Int(longest)) held \(Int(held)) now \(Int(now())), \(memory())")
     guard phase == 1, let window else { return }
+    let drawn = layers(in: window.layer).filter { $0.contents != nil }, scale = window.screen.scale
+    let pixels = drawn.reduce(0.0) { $0 + $1.bounds.width * $1.bounds.height * $1.contentsScale * $1.contentsScale }
+    say("DRAWN \(drawn.count) layers with \(Int(pixels / 1_000_000)) million pixels, tallest \(Int(drawn.map(\.bounds.height).max() ?? 0)) points, on a screen of \(Int(window.bounds.width)) by \(Int(window.bounds.height)) at \(Int(scale))x")
     let pages = all(in: window) { $0.accessibilityIdentifier == "journal-editor" }
     let shown = pages.map { $0.convert($0.bounds, to: nil).intersection(window.bounds.insetBy(dx: 40, dy: 160)) }.filter { !$0.isNull && $0.height > 8 }
     guard let place = shown.max(by: { $0.maxY < $1.maxY }) else { return say("PLACE none of \(pages.count)") }
     say("PLACE \(Int(place.midX)) \(Int(place.midY)) of \(pages.count) editors, \(all(in: window) { $0 is UITextView }.count) text views, views \(all(in: window) { _ in true }.count)")
   }
 
+  static func layers(in layer: CALayer) -> [CALayer] { [layer] + (layer.sublayers ?? []).flatMap(layers) }
   static func all(in view: UIView, _ met: (UIView) -> Bool) -> [UIView] { (met(view) ? [view] : []) + view.subviews.flatMap { all(in: $0, met) } }
   static var window: UIWindow? { UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first }
 }

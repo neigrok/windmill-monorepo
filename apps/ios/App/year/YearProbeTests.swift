@@ -1,6 +1,6 @@
 import XCTest
 
-// THROWAWAY, never merged. WM_PROBE: days=365 openings=3. Fills a journal once, then opens it again and taps its page.
+// THROWAWAY, never merged. WM_PROBE: days=365 parts=3 openings=3. Fills a journal once, then opens it again and taps its page.
 @MainActor final class YearProbeTests: XCTestCase {
   var app = XCUIApplication(), log = ""
 
@@ -9,13 +9,13 @@ import XCTest
     executionTimeAllowance = 3_000
     let asked = Dictionary(uniqueKeysWithValues: (ProcessInfo.processInfo.environment["WM_PROBE"] ?? "").split(separator: " ")
       .map { $0.split(separator: "=").map(String.init) }.filter { $0.count == 2 }.map { ($0[0], $0[1]) })
-    let days = asked["days"] ?? "3", openings = Int(asked["openings"] ?? "") ?? 3, patience = 240.0
-    launch(days, restores: false)
+    let days = asked["days"] ?? "3", parts = asked["parts"] ?? "3", openings = Int(asked["openings"] ?? "") ?? 3, patience = 240.0
+    launch(days, parts, restores: false)
     print("YEAR \(days) filled \(waits(400) { self.said("QUIET opening") })")
     tell("fill"); app.terminate()
 
     for number in 1...openings {
-      launch(days, restores: true)
+      launch(days, parts, restores: true)
       let opened = waits(patience) { self.said("QUIET opening") }
       picture("\(days)-\(number)-open")
       var ended = false
@@ -33,11 +33,11 @@ import XCTest
 
   override func tearDown() async throws { tell("last") }
 
-  func launch(_ days: String, restores: Bool) {
+  func launch(_ days: String, _ parts: String, restores: Bool) {
     log = NSTemporaryDirectory() + "year-\(UUID().uuidString).log"
     app = XCUIApplication()
-    app.launchArguments = ["-model-server", "-board", "probe-year-\(days)", "-onboarding-appearance", "light", "-AppleLocale", "en_US", "-AppleLanguages", "(en)",
-                           "-year-days", days, "-year-log", log] + (restores ? ["-restore-board"] : [])
+    app.launchArguments = ["-model-server", "-board", "probe-year-\(days)-\(parts)", "-onboarding-appearance", "light", "-AppleLocale", "en_US", "-AppleLanguages", "(en)",
+                           "-year-days", days, "-year-parts", parts, "-year-log", log] + (restores ? ["-restore-board"] : [])
     app.launch()
   }
 
