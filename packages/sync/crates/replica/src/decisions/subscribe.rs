@@ -68,11 +68,15 @@ impl Subscribe {
 
         // A bound replica that opens a tree opens its own overlay of it too. Both are asked after before either is read, so one load brings them.
         let scope = self.scope.scope();
-        let overlay = match &self.scope {
-            OpenScope::Tree(tree) if active.state() == ReplicaState::Bound => {
+        let overlay = match (&self.scope, active.state()) {
+            (OpenScope::Tree(tree), ReplicaState::Bound(_)) => {
                 Some(ScopeRef::Overlay(tree.clone()))
             }
-            OpenScope::Tree(_) | OpenScope::Overlay(_) => None,
+            (OpenScope::Tree(_), ReplicaState::Anon | ReplicaState::Dormant(_)) => None,
+            (
+                OpenScope::Overlay(_),
+                ReplicaState::Anon | ReplicaState::Bound(_) | ReplicaState::Dormant(_),
+            ) => None,
         };
         let asked = [Some(scope.clone()), overlay].into_iter().flatten();
         let keys: Vec<Key> = asked.map(|asked| KnownScope::key(handle, &asked)).collect();

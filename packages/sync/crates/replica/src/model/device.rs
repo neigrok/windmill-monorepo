@@ -25,16 +25,16 @@ pub struct Device {
 }
 
 impl Device {
-    // A canonical device as entities. A record its type does not read is kept as the device gives it, never refused.
+    // A canonical device as entities. A record its type does not read is kept as the device gives it, never refused. The entities are keyed and counted under the registry they are read by, which the device's record says of the store they are put in.
     pub fn decode(device: &Json, registry: &Registry) -> Result<Self, DeviceError> {
         let mut unread = Vec::new();
         let meta = match device.get("meta").map(|law| (law, DeviceMeta::new(law))) {
-            Some((_, Ok(meta))) => Some(meta),
+            Some((_, Ok(meta))) => Some(meta.with_keyed_for(registry.version())),
             Some((law, Err(error))) => {
                 unread.push(Unread::new(DeviceMeta::key(), Canonical::new(law), error));
                 None
             }
-            None => Some(DeviceMeta::default()),
+            None => Some(DeviceMeta::default().with_keyed_for(registry.version())),
         };
 
         let replicas = match device.get("replicas") {

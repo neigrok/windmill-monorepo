@@ -387,6 +387,21 @@ impl OutboxEntry {
         }
     }
 
+    // The entry once its replica is re-identified: one that was sent is ready again, without the number and the digest it went under, which the sender gives it anew. Any other stands as it was.
+    pub fn reidentified(self) -> Self {
+        match self.state {
+            EntryState::Sent => Self {
+                state: EntryState::Ready,
+                n: None,
+                digest: None,
+                result_seq: None,
+                result_epoch: None,
+                ..self
+            },
+            EntryState::Held | EntryState::Ready | EntryState::Acked => self,
+        }
+    }
+
     // The place in its replica's order that a standing holds, read from that half alone: the next entry's order needs no writing.
     pub fn standing_order(standing: &Body) -> Result<u64, BodyError> {
         let standing = standing.json()?;

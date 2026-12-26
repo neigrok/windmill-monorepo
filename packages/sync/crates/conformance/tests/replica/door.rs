@@ -13,6 +13,7 @@ use sync_core::jcs::Canonical;
 use sync_core::json::{Json, ObjectBuilder};
 use sync_core::stamp::Actor;
 use sync_replica::door::{Door, Frames};
+use sync_replica::instance::actor::EngineActor;
 use sync_replica::store::key::{Handle, Key, KeyPart, SearchKey, Table};
 
 use crate::corpus_devices::CorpusDevices;
@@ -226,9 +227,10 @@ fn a_binding_is_answered_and_a_head_under_it_and_under_another_the_write_is_refu
         let args = format!(
             r#"{{"binding":{planned},"moment":{{"boot":"first boot","mono":1000,"wall":5000}}}}"#
         );
-        let another_tab = br#"{"actor":"r_bbbbbbbbbbbb","open":{"held":[],"peers":[]}}"#;
+        let another_tab = br#"{"actor":"r_bbbbbbbbbbbb","open":{"held":[],"peers":[]},"presence":{"present":true}}"#;
+        let another_actor = EngineActor::new(Actor::new("r_bbbbbbbbbbbb").unwrap()).unwrap();
         let head = DoorCall::query("head", Json::parse(args.as_bytes()).unwrap());
-        answered(head.with_instance(Actor::new("r_bbbbbbbbbbbb").unwrap(), another_tab))
+        answered(head.with_instance(another_actor, another_tab))
     };
     assert_eq!(
         head(&binding[1]),
@@ -651,7 +653,7 @@ fn a_call_cut_anywhere_or_with_a_bit_flipped_is_answered_and_bytes_that_were_nev
     };
     assert_eq!(
         cut_calls,
-        tally(&[("unreadable: cut", 9670), ("unreadable: missing", 60)])
+        tally(&[("unreadable: cut", 9694), ("unreadable: missing", 60)])
     );
     assert_eq!(
         never_frames,
@@ -678,6 +680,6 @@ fn a_call_cut_anywhere_or_with_a_bit_flipped_is_answered_and_bytes_that_were_nev
     ];
     assert_eq!(said_of_flipped, the_doors_words);
     assert_eq!(said_of_thrice_flipped, the_doors_words);
-    assert_eq!(flipped_calls.values().sum::<usize>(), 9730 * 8);
+    assert_eq!(flipped_calls.values().sum::<usize>(), 9754 * 8);
     assert_eq!(thrice_flipped.values().sum::<usize>(), 6000);
 }

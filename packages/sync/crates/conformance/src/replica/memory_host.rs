@@ -1,17 +1,18 @@
 use std::collections::BTreeMap;
 
-use sync_core::id::GestureId;
+use sync_core::id::{GestureId, ReplicaId};
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
-use sync_core::stamp::Actor;
 use sync_replica::call::{Call, Query, Request};
 use sync_replica::decisions::commit::CommitLimits;
 use sync_replica::decisions::seed_device::SeedDevice;
 use sync_replica::errors::AnswerError;
 use sync_replica::given::Given;
+use sync_replica::instance::actor::EngineActor;
 use sync_replica::instance::value::Instance;
 use sync_replica::model::device::Device;
-use sync_replica::outcome::{Answer, Decided, DecidedAnswer, Decision, Reading};
+use sync_replica::model::device_meta::ForkGuard;
+use sync_replica::outcome::{Answer, Decided, DecidedAnswer, Decision, Event, Reading};
 use sync_replica::queries::device::DeviceQuery;
 use sync_replica::replica::Replica;
 use sync_replica::store::slice::{Answered, Slice};
@@ -26,7 +27,9 @@ pub struct MemoryHost<'r> {
     replica: &'r Replica,
     store: MemoryStore,
     // Each tab's instance by the actor its engine started with. A tab that never asked has one that only started.
-    tabs: BTreeMap<Actor, Instance>,
+    tabs: BTreeMap<EngineActor, Instance>,
+    // What its decisions told whoever observes the engine, in order.
+    events: Vec<Canonical>,
     // The most rounds a decision of each kind of request took.
     most_rounds: BTreeMap<&'static str, usize>,
 }
@@ -37,7 +40,16 @@ impl<'r> MemoryHost<'r> {
             replica,
             store: MemoryStore::new(),
             tabs: BTreeMap::new(),
+            events: Vec::new(),
             most_rounds: BTreeMap::new(),
+        }
+    }
+
+    // A host over a store as another left it: what a process finds that opens a store again, with no instance of the one before.
+    pub fn reopened(replica: &'r Replica, store: MemoryStore) -> Self {
+        Self {
+            store,
+            ..Self::new(replica)
         }
     }
 
@@ -51,7 +63,7 @@ impl<'r> MemoryHost<'r> {
     }
 
     // The instance a tab holds: what its last decision answered, and before any the one its engine started with.
-    pub fn tab(&self, actor: Actor) -> Instance {
+    pub fn tab(&self, actor: EngineActor) -> Instance {
         let held = self.tabs.get(&actor).cloned();
         held.unwrap_or_else(|| Instance::new(actor))
     }
@@ -96,6 +108,7 @@ impl<'r> MemoryHost<'r> {
         if let Some(instance) = decided.instance() {
             self.tabs.insert(*instance.actor(), instance.clone());
         }
+        self.events.extend(decided.events().iter().map(Event::canonical));
         let most = self.most_rounds.entry(kind).or_default();
         *most = rounds.count().max(*most);
         Ok(decided)
@@ -139,7 +152,7 @@ impl<'r> MemoryHost<'r> {
     }
 }
 
-// A call of the table is read by the request or the query it names, as the door reads it, and handed what the table names: the instance as the value its tab holds, the clocks' reading, the gesture ids and the random bytes.
+// A call of the table is read by the request or the query it names, as the door reads it, and handed what the table names: the instance as the value its tab holds, the clocks' reading, the gesture ids, the random bytes, and the replica ids, actors and fork guards minted for it.
 impl StepHost for MemoryHost<'_> {
     fn request(&mut self, call: &StepCall) -> Result<Canonical, HostError> {
         let given = Given::new(
@@ -147,6 +160,11 @@ impl StepHost for MemoryHost<'_> {
             call.moment().cloned(),
             call.gesture_ids().map(<[GestureId]>::to_vec),
             call.draws().map(<[u8]>::to_vec),
+        );
+        let given = given.with_minted(
+            call.replica_ids().map(<[ReplicaId]>::to_vec),
+            call.actors().map(<[EngineActor]>::to_vec),
+            call.fork_guards().map(<[ForkGuard]>::to_vec),
         );
         let request = Request::decode(self.replica.registry(), call.name(), call.args(), given);
         let request = request.map_err(HostError::Arguments)?;
@@ -164,11 +182,20 @@ impl StepHost for MemoryHost<'_> {
             call.gesture_ids().map(<[GestureId]>::to_vec),
             call.draws().map(<[u8]>::to_vec),
         );
+        let given = given.with_minted(
+            call.replica_ids().map(<[ReplicaId]>::to_vec),
+            call.actors().map(<[EngineActor]>::to_vec),
+            call.fork_guards().map(<[ForkGuard]>::to_vec),
+        );
         let query = Query::decode(call.name(), call.args(), given);
         let query = query.map_err(HostError::Arguments)?;
 
         let answer = self.read(&query)?;
         Ok(answer.canonical())
+    }
+
+    fn events(&self) -> &[Canonical] {
+        &self.events
     }
 }
 

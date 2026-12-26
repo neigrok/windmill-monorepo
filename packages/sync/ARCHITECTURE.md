@@ -670,16 +670,20 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     `Decision` (`Decided`, `Lacks` with the slice it read, `Refused`, or `Corrupt` with the `BodyError` of a store
     no decision goes on past), `Lacks`, every selection of the level an evaluation reached, `Reading` (an `Answer`,
     a `Lacks`, or the same `BodyError`), and `Prepared`. A `Decided` holds its writes, what its request answers
-    whoever asked (`DecidedAnswer`, a closed list of its own), the instance to adopt where the request took one,
-    and `Next`, what the engine does now: so far `send`, of the closed list `Outbound`, whose one member is what
-    a tab tells the other tabs it holds open. A `Prepared` holds the instance and a `Next`. Only the library
-    makes a `Decided`, a `Lacks` or a `Prepared`.
+    whoever asked (`DecidedAnswer`, a closed list of its own), the instance to adopt where the request took one
+    or, as a start, made the first, the `events` it emitted, of the closed list `Event`, whose one member is
+    `activeReplicaChanged`, and `Next`, what the engine does now: so far `send`, of the closed list `Outbound`,
+    whose one member is what a tab tells the other tabs it holds open, and `keep_guard`, the fork guard a start
+    made the store's own, which its host keeps a copy of. A `Prepared` holds the instance and a `Next`. Only the
+    library makes a `Decided`, a `Lacks` or a `Prepared`.
   - `instance`: the engine instance's value, a file for each part (sync-client.md §4). `value` holds `Instance`,
     which a host holds whole between two calls and never reads; its one form is canonical JSON with no version,
-    and `Instance::decode` answers none for anything this build did not write. `open` holds the one part that
-    stands: `OpenScope`, a tree or an overlay, made from a scope in one place, so that nothing which takes one
-    meets a product's scope; `TabId`; and `Open`, this tab's scopes in the order it opened them, each with the
-    count of its holders, and what each other tab last said it holds.
+    and `Instance::decode` answers none for anything this build did not write. `actor` holds `EngineActor`, the
+    actor an instance bears, which is any actor but the server's: none is made of `srv`, so no instance bears it.
+    `presence` holds `Presence`, what the host last reported of who is before the engine: so far whether anybody
+    is, as it was said to the start. `open` holds `OpenScope`, a tree or an overlay, made from a scope in one
+    place, so that nothing which takes one meets a product's scope; `TabId`; and `Open`, this tab's scopes in the
+    order it opened them, each with the count of its holders, and what each other tab last said it holds.
   - `heard`: what `prepare` takes, a file for each source. `peer` holds `PeerPost`, another tab's `hello`,
     `visible`, `scopes(open)` and `bye` (engine.md §7.8), with what the instance makes of each: this tab's own
     scopes told to a tab that is new or in front, and another tab's kept as it last said them until it leaves.
@@ -690,6 +694,13 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     whatever the store holds, tells the other tabs, and then reads the replicas' metas and, by their keys, what the
     active replica knows of the scope and, for a tree of a bound one, of its overlay (engine.md §7.9). A scope
     known gone answers `gone` and writes nothing; each `not-found` among them is deleted in one write.
+    `lifecycle` holds the requests of a replica's life, a file for each. `engine_start` holds `EngineStart`, the
+    engine's first call in a process, which takes no instance and no clock: the host's copy of the fork guard
+    (`BackupCopy`), whether anybody is present, and of what its host minted one actor, one guard and the replica
+    ids it gives out. It reads the store's record and every replica's, then every hold and, of a store that
+    forked, every sent entry; names what it lacks of its host's minting, each kind once for each id; and writes
+    the store's record first, nobody's replica at a first launch, every hold released, and of a store that forked
+    each replica under a new id with what it had sent ready again. It answers the first instance.
   - `queries`: one file for each query, as `decisions` has one for each request, which holds the query's own
     type, its arguments' reader and its answer over a `SliceReader`: `device` (`DeviceQuery`, every table asked at
     once), `view` (`ViewQuery`, a scope and drawn or stored) and `subscriptions` (`SubscriptionsQuery`, the
@@ -720,7 +731,7 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     Nothing keeps a set between two readings.
   - `identity` holds the ids a host has minted for it, a closed list in `IdKind`: a replica id, an actor, a fork
     guard and a gesture id. `IdKind::mint` makes one from random bytes and answers it as `Minted`, of its own
-    type. A symbol takes a byte by rejection, so each is as likely as another and a byte below its alphabet's
+    type, an actor as the instance's `EngineActor`. A symbol takes a byte by rejection, so each is as likely as another and a byte below its alphabet's
     length is its own symbol, which is what the corpus's draws are. A record's id is none of these: its type says
     how it is minted.
   - `door` holds the calls as bytes, for a host in another language (sync-client.md §7.2). `Frames` is a list of
@@ -794,7 +805,9 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     a store keyed for another registry is put again (sync-client.md §6.1). `Batch` is the crate's own: `decide` makes
     one and takes its way out, and a host is handed `StoreWrite`s. Only an entity makes a `StoredRecord`.
   - `model`: one file per record of engine.md §2.5, each with one codec, its getters, `impl Entity` and `impl Stored`:
-    `device_meta`, `replica_meta` (with the replica machine of §8.2, matched over every event and state), `confirmed_row` (a row of
+    `device_meta` (whose body holds, beside the law's record, the registry version the store's keys were made for),
+    `replica_meta` (with the replica machine of §8.2, matched over every event and state, and `ReplicaState`, which
+    holds the account of a bound or a dormant replica in itself), `confirmed_row` (a row of
     a type the registry does not declare is kept and hashed as it came, shown by no view and found by no place),
     `cursor_rec` (with `Tally`, a row set's digest and capped counts, which one method moves), `scope_records`
     (`SpentId`, `KnownScope`), `outbox_entry` (two bodies, its standing and its writing, both given to a batch

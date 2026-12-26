@@ -1,12 +1,15 @@
+use sync_core::id::{AccountId, ReplicaId};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, ObjectBuilder};
 use sync_core::stamp::Stamp;
 
 use crate::errors::{BodyError, Refusal};
 use crate::identity::IdKind;
+use crate::instance::actor::EngineActor;
 use crate::instance::open::OpenScope;
 use crate::instance::value::Instance;
 use crate::model::device::Device;
+use crate::model::device_meta::ForkGuard;
 use crate::model::head::Head;
 use crate::model::outbox_entry::LocalId;
 use crate::model::replica_meta::Binding;
@@ -34,6 +37,7 @@ pub struct Decided {
     answer: Option<DecidedAnswer>,
     instance: Option<Instance>,
     next: Next,
+    events: Vec<Event>,
 }
 
 impl Decided {
@@ -44,6 +48,7 @@ impl Decided {
             answer: None,
             instance: None,
             next: Next::new(),
+            events: Vec::new(),
         }
     }
 
@@ -69,6 +74,10 @@ impl Decided {
         Self { next, ..self }
     }
 
+    pub(crate) fn with_events(self, events: Vec<Event>) -> Self {
+        Self { events, ..self }
+    }
+
     // What a store that held the slice has to apply, in order.
     pub fn writes(&self) -> &[StoreWrite] {
         &self.writes
@@ -79,13 +88,43 @@ impl Decided {
         self.answer.as_ref()
     }
 
-    // The instance to adopt once the writes are in; none where the request took none.
+    // The instance to adopt once the writes are in; none where the request took none and made none.
     pub fn instance(&self) -> Option<&Instance> {
         self.instance.as_ref()
     }
 
     pub fn next(&self) -> &Next {
         &self.next
+    }
+
+    // What the host tells whoever observes the engine once the writes are in, in order.
+    pub fn events(&self) -> &[Event] {
+        &self.events
+    }
+}
+
+// What a decision tells whoever observes the engine, of a closed list: so far that the active replica has another id.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Event {
+    // `activeReplica()` answers `replica` where it answered `previous`.
+    ActiveReplicaChanged {
+        previous: ReplicaId,
+        replica: ReplicaId,
+    },
+}
+
+impl Event {
+    // The event as the corpus names it. It holds ids and nothing of a person's.
+    pub fn canonical(&self) -> Canonical {
+        match self {
+            Self::ActiveReplicaChanged { previous, replica } => {
+                let event = ObjectBuilder::new()
+                    .str("event", "activeReplicaChanged")
+                    .str("previous", previous.as_str())
+                    .str("replica", replica.as_str());
+                Canonical::new(&event.object())
+            }
+        }
     }
 }
 
@@ -95,6 +134,7 @@ pub enum DecidedAnswer {
     // The scope a subscribe named is known gone, which is final: it is held open and never pulled.
     Gone,
     Commit(CommitAnswer),
+    Started(EngineStarted),
 }
 
 impl DecidedAnswer {
@@ -102,7 +142,58 @@ impl DecidedAnswer {
         match self {
             Self::Gone => Canonical::new(&Json::String("gone".into())),
             Self::Commit(answer) => answer.canonical(),
+            Self::Started(started) => started.canonical(),
         }
+    }
+}
+
+// What an engine start answers: the actor its instance took, whether the fork guard re-identified every replica, and the account of a sign-in left incomplete, which its host resumes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EngineStarted {
+    actor: EngineActor,
+    reidentified: bool,
+    pending_sign_in: Option<AccountId>,
+}
+
+impl EngineStarted {
+    pub(crate) fn new(
+        actor: EngineActor,
+        reidentified: bool,
+        pending_sign_in: Option<AccountId>,
+    ) -> Self {
+        Self {
+            actor,
+            reidentified,
+            pending_sign_in,
+        }
+    }
+
+    pub fn actor(&self) -> &EngineActor {
+        &self.actor
+    }
+
+    pub fn reidentified(&self) -> bool {
+        self.reidentified
+    }
+
+    pub fn pending_sign_in(&self) -> Option<&AccountId> {
+        self.pending_sign_in.as_ref()
+    }
+
+    // The corpus's form of the step's answer.
+    pub fn canonical(&self) -> Canonical {
+        let started = ObjectBuilder::new()
+            .str("actor", self.actor.as_str())
+            .bool("reidentified", self.reidentified);
+        let started = match &self.pending_sign_in {
+            Some(account) => {
+                let pending = ObjectBuilder::new().str("account", account.as_str());
+                started.json("pendingSignIn", pending.object())
+            }
+            None => started,
+        };
+
+        Canonical::new(&started.object())
     }
 }
 
@@ -176,12 +267,16 @@ impl LocalRefusal {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Next {
     send: Vec<Outbound>,
+    keep_guard: Option<ForkGuard>,
 }
 
 impl Next {
     // Nothing to do.
     pub(crate) fn new() -> Self {
-        Self { send: Vec::new() }
+        Self {
+            send: Vec::new(),
+            keep_guard: None,
+        }
     }
 
     pub(crate) fn with_send(mut self, outbound: Outbound) -> Self {
@@ -189,9 +284,18 @@ impl Next {
         self
     }
 
+    pub(crate) fn with_keep_guard(self, keep_guard: Option<ForkGuard>) -> Self {
+        Self { keep_guard, ..self }
+    }
+
     // What the host sends, in order.
     pub fn send(&self) -> &[Outbound] {
         &self.send
+    }
+
+    // The fork guard the store holds once the writes are in, where they gave it a new one: its host keeps a copy of this one outside every backup, and of no guard it minted that is not named here.
+    pub fn keep_guard(&self) -> Option<&ForkGuard> {
+        self.keep_guard.as_ref()
     }
 }
 
@@ -256,9 +360,8 @@ impl Lacks {
         }
     }
 
-    pub(crate) fn with_id(mut self, kind: IdKind) -> Self {
-        self.ids.push(kind);
-        self
+    pub(crate) fn with_ids(self, ids: Vec<IdKind>) -> Self {
+        Self { ids, ..self }
     }
 
     pub(crate) fn with_draws(self, draws: usize) -> Self {
@@ -269,7 +372,7 @@ impl Lacks {
         &self.rows
     }
 
-    // The ids its host mints and hands the same call again with, one of each kind named.
+    // The ids its host mints and hands the same call again with, beside those it gave: one for each kind named, a kind as often as the call lacks an id of it.
     pub fn ids(&self) -> &[IdKind] {
         &self.ids
     }

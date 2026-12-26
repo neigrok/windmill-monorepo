@@ -90,7 +90,7 @@ pub enum ByteWrite {
 }
 
 // The store port as a host of the door keeps it, in memory: a table for each name, ordered by the bytes of its keys. It builds and reads no key.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct ByteStore {
     tables: BTreeMap<String, BTreeMap<Vec<u8>, ByteRecord>>,
 }

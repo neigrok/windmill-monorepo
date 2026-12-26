@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use sync_core::json::{Json, Object, ObjectBuilder};
 use sync_replica::model::outbox_entry::{EntryOutcome, EntryPlace, EntryState, IntentEvent};
-use sync_replica::model::replica_meta::{ReplicaEvent, ReplicaLife, ReplicaState};
+use sync_replica::model::replica_meta::{ReplicaEvent, ReplicaLife, ReplicaStateName};
 use sync_server::admission::lifecycle::{ScopeEvent, ScopeLife};
 
 use crate::corpus::CorpusFile;
@@ -110,14 +110,14 @@ pub fn replica_moves(file: &CorpusFile) -> Result<Vec<(EntryName, Json)>, Corpus
             return Err(file.malformed(vector, "event names no replica event"));
         };
         let targets = match (input.get("from"), named("from")) {
-            (Some(Json::Null), _) => ReplicaState::targets(None, event),
+            (Some(Json::Null), _) => ReplicaStateName::targets(None, event),
             (_, Some("deleted")) => &[],
             (_, Some(from)) => {
-                let state = ReplicaState::ALL.into_iter().find(|state| state.name() == from);
+                let state = ReplicaStateName::ALL.into_iter().find(|state| state.name() == from);
                 let Some(state) = state else {
                     return Err(file.malformed(vector, "from names no life of a replica"));
                 };
-                ReplicaState::targets(Some(state), event)
+                ReplicaStateName::targets(Some(state), event)
             }
             (_, None) => return Err(file.malformed(vector, "from is neither a life nor null")),
         };
