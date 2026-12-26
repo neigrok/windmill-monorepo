@@ -1,9 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use sync_core::declarations::fields::FieldDecl;
 use sync_core::declarations::registry::Registry;
 use sync_core::declarations::types::TypeDecl;
-use sync_core::id::{ScopeRef, TypeId};
+use sync_core::id::{RecordId, ScopeRef, TypeId};
 use sync_core::jcs::{Canonical, ObjectWriter};
 use sync_core::join::Joined;
 use sync_core::json::{Json, ObjectBuilder};
@@ -386,6 +387,19 @@ impl View {
     pub fn record(&self, name: &RecordName) -> Option<&Record> {
         let at = self.records.binary_search_by(|record| record.name.cmp(name)).ok()?;
         self.records[at].record()
+    }
+
+    // The records it shows that name a record in a field of theirs: of a parent's candidates its children, each as the view holds it.
+    pub fn referring(self, via: &FieldDecl, target: &RecordId) -> Self {
+        let records = self.records.into_iter().filter(|record| {
+            let register = record.record().and_then(|record| record.lattices().register(via));
+            let named = register.and_then(|register| RecordId::new(register.value()).ok());
+            record.is_visible() && named.as_ref() == Some(target)
+        });
+
+        Self {
+            records: records.collect(),
+        }
     }
 
     // The members of a list among its records: those of a type that the view shows and that hold the order field the list is in.

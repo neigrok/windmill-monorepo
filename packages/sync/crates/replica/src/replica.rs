@@ -111,6 +111,9 @@ impl Replica {
             Query::Spent(spent) => spent.answer(&self.registry, &mut reader),
             Query::RecordId(record_id) => record_id.answer(&self.registry, &mut reader),
             Query::DeviceRows(rows) => rows.answer(&self.registry, &mut reader),
+            Query::Referring(referring) => referring.answer(&self.registry, &mut reader),
+            Query::Room(room) => room.answer(&self.registry, &mut reader),
+            Query::LastPlace(last_place) => last_place.answer(&self.registry, &mut reader),
         };
 
         // A reading ends as a decision does: nothing is answered, and nothing refused, over a body it did not load.

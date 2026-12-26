@@ -1,6 +1,7 @@
 use sync_core::id::{AccountId, RecordId, ReplicaId};
 use sync_core::jcs::{Canonical, ObjectWriter};
 use sync_core::json::{Json, ObjectBuilder};
+use sync_core::order_key::ListMember;
 use sync_core::stamp::Stamp;
 
 use crate::errors::{BodyError, Refusal};
@@ -414,6 +415,10 @@ pub enum Answer {
     RecordId(RecordId),
     // The device rows asked for that the store holds, in the order of their keys.
     DeviceRows(Vec<DeviceRow>),
+    // How many records of a capped type its scope shows in what is stored, and the cap.
+    Room { used: u64, cap: u64 },
+    // The last member of a list in what is stored; none of an empty list.
+    LastPlace(Option<ListMember>),
 }
 
 impl Answer {
@@ -444,6 +449,18 @@ impl Answer {
                 });
                 Canonical::new(&rows.object())
             }
+            Self::Room { used, cap } => {
+                let room = ObjectBuilder::new().count("used", *used).count("cap", *cap);
+                Canonical::new(&room.object())
+            }
+            // The member's id and its key, or null of an empty list.
+            Self::LastPlace(Some(last)) => {
+                let last = ObjectBuilder::new()
+                    .json("id", last.id().to_json())
+                    .str("key", last.key().as_str());
+                Canonical::new(&last.object())
+            }
+            Self::LastPlace(None) => Canonical::new(&Json::Null),
         }
     }
 }
