@@ -1,6 +1,7 @@
 // Waits for a phone on the cable, runs the probe on it and says what only a phone can show: that the products' shared
-// cases hold on its processor, how fast the app starts, what a call into the library costs, and that a crash in Kotlin,
-// a panic in Rust and a crash of the library each reach us with names, and with nothing of the person or the phone.
+// cases hold on its processor, how fast the app starts, what a call into the library costs, that the look's parts draw,
+// and that a crash in Kotlin, a panic in Rust and a crash of the library each reach us with names, and with nothing of
+// the person or the phone.
 //
 //   node drive/probe.mjs [--starts 20] [--abi arm64-v8a] [--built]
 //
@@ -203,6 +204,11 @@ if (report === null) {
     for (const failure of file.failures) console.log(`         ${failure}`);
   }
 }
+
+console.log('\nThe look, shrunk as a release is');
+phone(`am start -S -W -n ${APP}/works.windmill.gallery.GalleryActivity`);
+await sleep(3_000);
+say(/ResumedActivity.*GalleryActivity/.test(phone('dumpsys activity activities')), 'the gallery stands open');
 
 console.log('\nThe ways to fail, each told at the next start');
 const names = new KeptNames();

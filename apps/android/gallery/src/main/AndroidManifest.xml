@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Opened over the cable, so it has no icon: adb shell am start -n works.windmill.app/works.windmill.gallery.GalleryActivity -->
+    <application>
+        <activity
+            android:name=".GalleryActivity"
+            android:exported="true" />
+    </application>
+</manifest>

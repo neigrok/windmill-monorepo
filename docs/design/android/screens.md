@@ -66,6 +66,23 @@ source file. A path in the source column starts at `apps/ios/App/Sources/`.
     alone as its number. The labels of the bar at the foot stay whole and break only at a space, and the rail widens
     with them. With the keyboard up a sheet ends under the status bar and scrolls inside, its button in sight.
 12. The sample phone speaks English (United States): "Nov 3", "6:20 PM".
+13. **Contrast**: 4.5 to 1 for words, and 3 to 1 for words from 24 sp, or from 19 sp in bold, and for a sign that says
+    something. So a few of our colours do not stand on every ground, whatever a screen would like. The number behind each
+    is the lowest that any room comes to, by day or by night:
+    - Words in the accent stand on the page, on a card, on a menu and in a dialog, at 4.79 or more. They do not stand on
+      the neutral fill (4.16), on what lies deeper (4.29), nor on the accent's own tint (4.07). The one exception is a
+      link in a held answer in Roadmap, where the light tint is 10 % for its sake (4.53).
+    - Words in the error colour stand on the neutral fill too (4.52), but not on the tint (3.62).
+    - Words in the alarm colour stand on a card, on a menu and in a dialog alone. On Gym's page they come to 4.49, and
+      on its neutral fill to 3.97.
+    - The done tick stands on a card, on a menu, in a dialog and on a page (3.38), but by day not on Gym's page (2.99).
+      There, on the neutral fill (2.65) and on the tint (2.60) it wears on-surface-variant: its shape says that it is
+      done.
+    - A line in outline does not stand on the tint (2.26), nor by night on Journal's neutral fill (2.89). It wears
+      on-surface-variant.
+    - The sign of the kind Learn may fall under 3 on the lit row, since its name always stands beside it.
+
+    What cannot be used now rests at 38 %, whatever it is, and no limit holds for it.
 
 
 ## Shell

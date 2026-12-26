@@ -122,6 +122,7 @@ apps/android/
   core/                        the binding's generated Kotlin and the library; nothing written by hand but its loading
   system/                      what the system and the network give: HTTP, sockets, keys, Google, Play, microphone, photos
   design/                      theme, type, the stock controls dressed, the few controls of our own
+  gallery/                     all of design/ on one page, and its pictures; in the probe and in no release
   shell/                       introduction, Where to start?, sign-in, You, AI services, Windmill One
   coach/                       a conversation on the screen: transcript, composer, photo
   roadmap/  gym/  journal/     the rooms' screens
@@ -135,13 +136,16 @@ Rust    android -> app -> account, roadmap, gym, journal
         roadmap, gym -> coach -> ai      journal -> ai      roadmap -> graph
         account, roadmap, gym, journal -> kit -> sync_replica_sqlite -> sync_replica -> sync_core
         roadmap, gym, journal -> their own crate of packages/products
-Kotlin  app -> every other module but drive
+Kotlin  app -> every other module; only its probe -> gallery
         roadmap, gym -> coach      shell, coach, roadmap, gym, journal -> design, core      system -> core
+        gallery -> design
 ```
 
 - A crate of `packages/device` is named `device_` and its folder, so none shares a name with a service's or a
   product's.
-- No product's crate or module names another's. `design` names no product and no `core` type.
+- No product's crate or module names another's. `design` names the rooms, for their colours, and nothing else of a
+  product, and no `core` type.
+- Of the app's builds only the probe holds `gallery`. When the probe goes, a debug build takes it over.
 - A room never sees `system`: `app` gives it what it needs as a named interface, so a screen is tested without a
   phone.
 - Only `packages/device/crates/android` may name `uniffi`; only `sync_replica_sqlite` may name `rusqlite`; only
@@ -627,13 +631,17 @@ its name and its certificates, which stay.
 | Where it runs | What it proves |
 |---|---|
 | **Rust, on the Mac and in CI, with no Android** | Every shared vector of the kit, the three products, Coach's turns, Talk's stories, the Graph and the AI wire. The client's corpus and transcripts through SQLite, by the same runner the replica uses. The replay fuzz with a process killed at every step, over real files. A device and the real services' rules in one process: a tap, the server's admission, a second phone. |
-| **Kotlin, on a JVM** | The binding: every call once, against the library built for the Mac. The driver: each order carried out, with a played network. The words: complete in eight languages. A caught report: nothing in it that D-22 shuts out. |
-| **Pictures, on a JVM** | Each screen from scenes that Rust made (`testing`), so a picture shows what the rules would answer: light and dark, 360 dp, the largest text, a long language, a wide window; and what TalkBack would read. Compared with the board once, by a person, and with itself after that. |
+| **Kotlin, on a JVM** | The theme: each colour, style of type and corner as Figma has it, and whatever may stand on a colour can be read there. The binding: every call once, against the library built for the Mac. The driver: each order carried out, with a played network. The words: complete in eight languages. A caught report: nothing in it that D-22 shuts out. |
+| **Pictures, on a JVM** | Each part of `design`, in the gallery: light and dark, and at the largest text. Each screen from scenes that Rust made (`testing`), so a picture shows what the rules would answer: light and dark, 360 dp, the largest text, a long language, a wide window; and what TalkBack would read. Compared with the board once, by a person, and with itself after that. |
 | **On a phone, by cable** | The release drive (§11.3), the flows only the system can show, and the budgets. |
 
-- Pictures run on Robolectric with a library that draws Compose there. Google's own tool for it is being moved into
-  the Android build plugin, and the form that stands alone is no longer kept up [S27]; it is looked at again when it
-  is stable.
+- Pictures run on Robolectric, which draws Compose on a JVM with Android 17's own code, and Roborazzi takes and compares
+  them. Every machine draws the same picture to the byte, so nothing is allowed to differ and no picture is taken for a
+  machine of its own. Six sheets are the exception: the menus, the dialogs, the fade and the snackbar may come out one
+  step of 255 otherwise on another processor, on fewer than one pixel in four thousand. They are marked, and there one
+  pixel in a thousand may be a step off, counted; one that is off by two fails, as does any difference elsewhere.
+  Google's own tool for pictures is being moved into the Android build plugin, and the form that stands alone is no
+  longer kept up [S27]; it is looked at again when it is stable.
 - What the shared vectors prove on Android: that this Rust and the Swift and JS answer alike. There is no Kotlin
   column in any vector. Before each upload the vectors also run once on a phone's own processor, since that is where
   the library runs.
@@ -721,7 +729,7 @@ rows of the table of screens that must be drawn. A step waits for its own boards
 | 2 | **The products' rules get their home** (D-4). Done. | The services' own tests, their images, their dependency checks. No behaviour moves. | — | — |
 | 3 | **The bridge.** `packages/device` with `app` and `android`, `apps/android` with `app` and `core`, the Kotlin made at build time, CI. One page: it runs the products' read vectors on the phone and shows size, start and the cost of a call. Sentry catches a Kotlin crash, a Rust panic and a native crash. | That the line of §2 holds at its price. The figures decide between JNA and JNI, and whether anything of §4 must change, while there is nothing to change yet. | 2 | — |
 | 4 | **A place at Google Play.** The account, the app's entry and name, the keys, the site's file for links, `android-release.yml`, the first drive, the first upload to the internal test: the page of step 3, under the app's icon. | The way from a commit to a phone, before anything depends on it. | 3; what D-29 names for the account; the two phones | SH-03 |
-| 5 | **The look.** `design/`: theme, type, the stock controls dressed, our few own; a page that shows them all. | Pictures of each control, light and dark, at 200 % text. | 3 | the style and the components in the Design System file |
+| 5 | **The look.** `design/`: theme, type, the stock controls dressed, our few own, held to a file that a script reads out of Figma; `gallery/`, a page that shows them all. | Pictures of each control, light and dark, at 200 % text. That no colour is copied wrong, and none stands where it cannot be read. | 3 | the style and the components in the Design System file |
 | 6 | **The shell.** The introduction, Where to start?, the room menu, three empty rooms, You signed out, the appearance, the languages, wide windows, the stack of screens and Back. | The first thing that looks like Windmill, on a phone, through the internal test. From here the check of every bundle (§11.2) holds all eight languages, and its list of permissions grows with each step that asks for one. | 4, 5 | SH-01, SH-02, SH-04 to SH-12, SH-27, SH-31, SH-32, SH-36, SH-43, SH-94, SH-95 |
 
 **The store.**
@@ -736,7 +744,7 @@ step 8.
 
 | # | Step | What it proves | Needs | Boards |
 |---|---|---|---|---|
-| 9 | **Journal: the page.** Tonight, writing, earlier pages, the menu, a page deleted. | **The first version worth keeping on a phone.** One person, one room, no account, and nothing written is lost when the phone kills the app. Every layer of §3 is used once. To settle with it: what an exception of Kotlin's own may quote of a page, as one does of a number it cannot read, since Android writes the text of a failure nobody caught into its own record (§11.2). | 6, 8 | JO-01 to JO-12, JO-35, JO-37 |
+| 9 | **Journal: the page.** Tonight, writing, earlier pages, the menu, a page deleted. | **The first version worth keeping on a phone.** One person, one room, no account, and nothing written is lost when the phone kills the app. Every layer of §3 is used once. To settle with it: what an exception of Kotlin's own may quote of a page, as one does of a number it cannot read, since Android writes the text of a failure nobody caught into its own record (§11.2). And what Rust cannot hold: half of a surrogate pair, which a Kotlin text has where an emoji was cut or a keyboard is in the middle of one. A text a person typed is made well-formed before its call is packed, each half turned into U+FFFD, as on every client; ids and keys are never mended so, and no page is refused for it. To check there: UniFFI's own conversion throws at such a text as its template stands, which would close the app over a keystroke. | 6, 8 | JO-01 to JO-12, JO-35, JO-37 |
 | 10 | **Gym: routines and movements.** | Forms, dragging, pickers; the catalogue; routine and movement vectors. | 6, 8 | GY-09 to GY-11, GY-13, GY-15 to GY-21, GY-23, GY-85 |
 | 11 | **Gym: the workout.** | The rack, sets, rest, swaps, the receipt; killed in the middle and found again. | 10 | GY-12, GY-24 to GY-37, GY-39 to GY-44 |
 | 12 | **Gym: outside the app.** The notification, the tile, the shortcuts of all rooms. | A set logged with the process dead: on a locked screen that shows everything, and after unlocking on one that hides it (D-18). | 11 | GY-45 to GY-49, SH-92 |
