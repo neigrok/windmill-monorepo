@@ -397,8 +397,6 @@ final class JournalLayoutTextView: JournalTextView {
   override var accessibilityValue: String? {
     get {
       guard let window, let selection = selectedTextRange else { return nil }
-      let caret = convert(caretRect(for: selection.end), to: window)
-      let line = convert(lastLineRect, to: window)
       var metrics: [String: Any] = [
         "text": text ?? "",
         "selection": [selectedRange.location, selectedRange.length],
@@ -406,21 +404,27 @@ final class JournalLayoutTextView: JournalTextView {
         "focused": isFirstResponder,
         "inkVisible": inkVisible,
         "editable": isEditable,
-        "caret": [caret.minX, caret.minY, caret.width, caret.height],
-        "lastLine": [line.minX, line.minY, line.width, line.height],
       ]
+      metrics["caret"] = measured(caretRect(for: selection.end), in: window)
+      metrics["lastLine"] = measured(lastLineRect, in: window)
       if let target = echoTarget, NSMaxRange(target) <= textStorage.length,
          let start = position(from: beginningOfDocument, offset: target.location),
          let end = position(from: start, offset: target.length), let range = textRange(from: start, to: end) {
-        let rect = convert(firstRect(for: range), to: window)
         metrics["echoRange"] = [target.location, target.length]
-        metrics["echoRect"] = [rect.minX, rect.minY, rect.width, rect.height]
+        metrics["echoRect"] = measured(firstRect(for: range), in: window)
         metrics["echoHighlighted"] = textStorage.attribute(.backgroundColor, at: target.location, effectiveRange: nil) != nil
       }
       guard let data = try? JSONSerialization.data(withJSONObject: metrics) else { return nil }
       return String(data: data, encoding: .utf8)
     }
     set { super.accessibilityValue = newValue }
+  }
+
+  // Off the screen in the lazy stack a page's line has no place, only an infinite rectangle, which JSON cannot hold.
+  func measured(_ rect: CGRect, in window: UIWindow) -> [CGFloat]? {
+    let placed = convert(rect, to: window)
+    let measures = [placed.minX, placed.minY, placed.width, placed.height]
+    return measures.allSatisfy(\.isFinite) ? measures : nil
   }
 }
 #endif
