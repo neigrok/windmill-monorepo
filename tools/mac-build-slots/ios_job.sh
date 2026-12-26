@@ -44,8 +44,7 @@ build() {
   grep -E "error:|TEST BUILD" "$out/build.log" | sort -u | head -40
   [ $code -eq 0 ] || return $code
 
-  python3 Tools/warning_gate.py --sources Sources --sources WorkoutActivityShared --sources WorkoutActivityWidget \
-    --sources ../../WindmillKit "$derived" || return
+  python3 Tools/warning_gate.py "$derived" || return
   echo "$commit" > "$derived/built"
   say "built in $SECONDS s"
 }
