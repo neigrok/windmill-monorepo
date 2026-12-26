@@ -466,7 +466,7 @@ and Android disagree.
   the workout's top bar trails *Hide workout* (`ui/LoggerScreen.kt:477-479`), no units control
   remains, and Coach's top bar holds History and the account seat (`CoachHead`, `coach/CoachAccess.kt`).
 - **9s · Notes' lines (owner ruling, 2026-10-22; Android build).** Both phones head Notes with *Any
-  agent you connect can read these too.* only: no subtitle and no *Top note wins.* (iOS 09.1; Android
+  agent you connect to Gym can read these too.* only: no subtitle and no *Top note wins.* (iOS 09.1; Android
   09.1 `1254:39045`). Android's task 26 implementation uses that single line and removes both
   obsolete strings from `ui/NotesScreen.kt` and `presentation/Notes.kt`.
 - **9t · Connected log with a connection.** Android source (`ConnectedLogScreen.kt`) follows the
@@ -1811,7 +1811,12 @@ words centred beneath in balanced lines.
     subtitle, which WD7 draws otherwise; its title and movement names are weight 600 on both cards. In the workout's Coach
     its decisions are design-system Buttons, as WD7 draws them: Reject Secondary, the workout's Apply Primary and a routine's
     Apply Secondary while a workout is open, an Apply saying *Applying…* while it waits and *Try again* after a failure;
-    Coach's room and History keep 08W.25's pills. A block lists only the lines that change, as WD7 draws, but an added movement keeps
+    Coach's room and History keep 08W.25's pills. A change that removes the routine is drawn as the iPhone draws it, which no
+    web board draws: *Remove a routine* under the routine's name and never a count, one block with the routine struck out and how
+    many movements go with it, and the design system's destructive Button, *Remove routine*, beside its Secondary Reject, in the
+    room too; History says *a removal*. The iPhone's *Last done* line is not on the web. The routines review has the same
+    button for a removal and leaves out its line about applying next time, as the iPhone's sheet does.
+    A block lists only the lines that change, as WD7 draws, but an added movement keeps
     its three lines (Sets, Reps, Load) from the shared `ProposalDiff`, as WD7 now draws it. A load of zero reads *0 kg* on the card, as the shared vectors pin `ProposalDiff` and WD7.1 draws,
     where the workout's index says *bodyweight* for the same load (`gym.logbook.schemeBodyweight`); the owner kept *0 kg*
     (2026-11-26) and left one word for both to the dogfood node `gym-how-a-zero-load-reads`. The sheet keeps the design system's grabber, as WD7's sheets draw it. Out of date, the card says

@@ -3,11 +3,13 @@ import Observation
 import DomainKit
 import GymDomain
 import SyncCore
+import SyncObservation
 
 // One movement's entry in this workout's plan as Edit sets drafts it (03.29): its planned sets, each keeping the place it
 // opened at, and its rest. Saved, the draft becomes the operations that take the entry as it opened to the entry as drawn,
 // one per act the lifter took: a set taken out, a target changed, a set added, the rest changed.
 @Observable final class EditSetsDraft {
+  @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
   struct Row: Identifiable, Equatable {
     let id: Int
     let origin: Int?

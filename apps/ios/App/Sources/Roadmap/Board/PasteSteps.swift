@@ -3,6 +3,7 @@ import UIKit
 import DomainKit
 import RoadmapDomain
 import SyncCore
+import SyncObservation
 
 // Paste Steps (Roadmap · iOS 02.16 to 02.18, 02.16b, 02.16c, F.28), in the menu of the foot's + and in Roadmap Details:
 // the copied text read into the open roadmap by the plan grammar, which binds a heading to a kind the roadmap has or adds
@@ -14,6 +15,7 @@ import SyncCore
 // text is read by the grammar off the main actor.
 @Observable @MainActor
 final class PastedSteps: Identifiable {
+  @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
   unowned let room: RoadmapModel
   // The roadmap the steps land in.
   let tree: DomainKit.ID<RoadmapEntry>

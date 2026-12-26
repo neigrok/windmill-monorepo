@@ -26,7 +26,9 @@ function trackEdit(changed) {
 export function useGraphEditing({ room, legendRef, desktopEditorRef, selection, emit, showToast }) {
   const { sessionRef, projectionRef, sceneRef, treeRef, standingTreeRef } = room;
   const { selectedId, selectedIdRef, selectedIdsRef, selectedEdgesRef, setSelectedId, leaveMulti } = selection;
-  const [autoFocusNameId, setAutoFocusNameId] = useState(null);
+  // The step just added, whose panel stands beside the canvas until the person lets go of it.
+  const [panelStepId, setPanelStepId] = useState(null);
+  const leavePanel = useCallback(() => setPanelStepId(null), []);
   const [composerOpen, setComposerOpen] = useState(false);
   const [draft, setDraft] = useState('');
   const [draftKinds, setDraftKinds] = useState([]);
@@ -40,8 +42,8 @@ export function useGraphEditing({ room, legendRef, desktopEditorRef, selection, 
   }, []);
 
   useEffect(() => {
-    if (autoFocusNameId && selectedId !== autoFocusNameId) setAutoFocusNameId(null);
-  }, [selectedId, autoFocusNameId]);
+    if (panelStepId && selectedId !== panelStepId) setPanelStepId(null);
+  }, [selectedId, panelStepId]);
 
   const undo = useCallback(() => sessionRef.current?.undo(), []);
   const redo = useCallback(() => sessionRef.current?.redo(), []);
@@ -89,7 +91,7 @@ export function useGraphEditing({ room, legendRef, desktopEditorRef, selection, 
     if (!written) return null;
     scene.select(id);
     setSelectedId(id);
-    setAutoFocusNameId(id);
+    setPanelStepId(id);
     onceLanded(written.receipt, () => {
       emit({ verb: 'added', nodeId: id, label: '', kind: parent.color });
       track('roadmap_board_create', { step: 'saved', door: 'canvas', view: 'graph' });
@@ -105,7 +107,7 @@ export function useGraphEditing({ room, legendRef, desktopEditorRef, selection, 
     if (!written) return;
     sceneRef.current?.select(id);
     setSelectedId(id);
-    setAutoFocusNameId(id);
+    setPanelStepId(id);
     onceLanded(written.receipt, () => {
       emit({ verb: 'added', nodeId: id, label: '', kind: color });
       track('roadmap_board_create', { step: 'saved', door: 'empty', view: 'graph' });
@@ -228,7 +230,7 @@ export function useGraphEditing({ room, legendRef, desktopEditorRef, selection, 
   }, [emit, announce, showToast]);
 
   return {
-    autoFocusNameId, composerOpen, draft, setDraft, draftKinds, setDraftKinds, draftParse, closeComposer, openComposer,
+    panelStepId, leavePanel, composerOpen, draft, setDraft, draftKinds, setDraftKinds, draftParse, closeComposer, openComposer,
     undo, redo, announce, handleRename, handleCreateChild, handleCreateRoot, handleConnect, loopsOf, handleDeleteEdge, handleReconnect,
     deleteNodeAt, deleteSelected, bulkDelete, handleSetKind, reorderContext, handleSetNodeOrder, bulkRecolor, graftImported,
   };

@@ -53,6 +53,8 @@ nonisolated enum RoomSpace {
   // Every card on a room's canvas, drawn with continuous corners as `.card`.
   static let cardRadius: CGFloat = 22
   static let minimumTarget: CGFloat = 44
+  // The side of the place an icon's key has in a bar's glass, the system's own measure from iOS 26 on.
+  static let barKey: CGFloat = 38
   // A row-height control drawn by hand: a labelled floating act, onboarding's top row.
   static let controlHeight: CGFloat = 52
 }

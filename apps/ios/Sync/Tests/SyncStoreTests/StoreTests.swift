@@ -11,7 +11,7 @@ import Testing
 // reopened after a kill at any step holds exactly the Actions that committed, and replaying the rest reaches the state
 // an unkilled run reaches.
 
-struct StoreTests {
+@Suite(.overBothForms) struct StoreTests {
   static let probe = try! Corpus.probeRegistry()
   static let scope = ScopeRef.product("probe")
   static let actor = try! Stamp.Actor("r_aaaaaaaaaaaa")
@@ -131,9 +131,9 @@ struct StoreTests {
       let step = point / 2
       let committed = point % 2 == 1
       try Self.inFreshDirectory { path in
-        let seeded = try Store(path: path, registry: Self.probe)
+        let seeded = try StoreMaker.open(path: path, registry: Self.probe)
         _ = try seeded.write(.firstLaunch) { _ in Planned((), try Self.seed()) }
-        let killing = try Store(path: path, registry: Self.probe, crashPoints: .killing(at: point))
+        let killing = try StoreMaker.open(path: path, registry: Self.probe, crashPoints: .killing(at: point))
         for index in 0...step {
           do {
             try steps[index].run(killing)
@@ -141,7 +141,7 @@ struct StoreTests {
             break
           }
         }
-        let reopened = try Store(path: path, registry: Self.probe)
+        let reopened = try StoreMaker.open(path: path, registry: Self.probe)
         let held = try reopened.read { try $0.device(rows: true).json }
         #expect(held == states[committed ? step + 1 : step], "\(scenario): killed \(committed ? "after" : "before") \(steps[step].name)")
         for index in (committed ? step + 1 : step)..<steps.count { try steps[index].run(reopened) }
@@ -152,7 +152,7 @@ struct StoreTests {
 
   // The store's state before the first step and after each one, run without kills.
   static func states(after steps: [Step]) throws -> [JSON] {
-    let store = try Store.inMemory(registry: probe)
+    let store = try StoreMaker.inMemory(registry: probe)
     _ = try store.write(.firstLaunch) { _ in Planned((), try seed()) }
     var states = [try store.read { try $0.device(rows: true).json }]
     for step in steps {
@@ -171,7 +171,7 @@ struct StoreTests {
 
   @Test func aKillBeforeTheCommitRollsTheActionBackAndOneAfterItKeepsIt() throws {
     for (point, kept) in [(CrashPoint.beforeCommit(.commit), false), (.afterCommit(.commit), true)] {
-      let store = try Store.inMemory(registry: Self.probe, crashPoints: CrashPoints { if $0 == point { throw Killed() } })
+      let store = try StoreMaker.inMemory(registry: Self.probe, crashPoints: CrashPoints { if $0 == point { throw Killed() } })
       _ = try store.write(.firstLaunch) { _ in Planned((), try Self.seed()) }
       #expect(throws: Killed.self) {
         try store.commit(Gesture(changes: [.update("card", "card0001", ["title": "Two"])]), in: Self.scope, instance: Self.at(5000),
@@ -186,7 +186,7 @@ struct StoreTests {
   @Test(arguments: ["row", "view", "row write", "spent ids", "entries", "notices", "device row", "device rows", "journal"])
   func aPlannerReadingWhatItsLoadLeftOutFailsItsTransaction(_ read: String) throws {
     struct PlannerFault: Error {}
-    let store = try Store.inMemory(registry: Self.probe)
+    let store = try StoreMaker.inMemory(registry: Self.probe)
     _ = try store.write(.firstLaunch) { _ in Planned((), try Self.seed()) }
     let before = try store.read { try $0.device(rows: true).json }
     let unread = RecordKey("card", "card0002")
@@ -230,7 +230,7 @@ struct StoreTests {
 
   // A read that reads what its load left out fails as a write does, and the next read answers.
   @Test func aReadOfWhatItsLoadLeftOutFails() throws {
-    let store = try Store.inMemory(registry: Self.probe)
+    let store = try StoreMaker.inMemory(registry: Self.probe)
     _ = try store.write(.firstLaunch) { _ in Planned((), try Self.seed()) }
     #expect(throws: StoreError.unloaded(.journal)) {
       try store.read { tx in try #require(try tx.replica("rp_1", entries: EntrySelection(), journal: .unread)).journal.acts.count }
@@ -243,7 +243,7 @@ struct StoreTests {
   @Test(arguments: ["move", "update", "put entry", "meta", "begin staging", "put staged row", "delete staged row", "staging digest",
                     "swap staging", "update entries"])
   func anInvariantAShortReadBrokeFailsTheWriteAsUnloaded(_ step: String) throws {
-    let store = try Store.inMemory(registry: Self.probe)
+    let store = try StoreMaker.inMemory(registry: Self.probe)
     _ = try store.write(.firstLaunch) { _ in Planned((), try Self.seed()) }
     _ = try store.commit(Gesture(changes: [.update("card", "card0001", ["title": "X"])], gestureId: "g1"), in: Self.scope,
                          instance: Self.at(5000), identities: try Self.none())
@@ -282,7 +282,7 @@ struct StoreTests {
   // With no short read recorded, a broken invariant of the working copy is a planner bug, and traps.
   @Test func anInvariantBrokenWithNoShortReadTraps() async {
     await #expect(processExitsWith: .failure) {
-      let store = try Store.inMemory(registry: StoreTests.probe)
+      let store = try StoreMaker.inMemory(registry: StoreTests.probe)
       _ = try store.write(.firstLaunch) { _ in Planned((), try StoreTests.seed()) }
       _ = try? store.write(.settle) { tx in
         var replica = try #require(try tx.replica("rp_1", journal: .unread))
@@ -295,7 +295,7 @@ struct StoreTests {
   // Work isolated inside a transaction fails alone on a read of what its loads left out, as it would on any error it
   // throws, and the rest of the transaction answers.
   @Test func isolatedWorkFailsAloneOnWhatItsLoadLeftOut() throws {
-    let store = try Store.inMemory(registry: Self.probe)
+    let store = try StoreMaker.inMemory(registry: Self.probe)
     _ = try store.write(.firstLaunch) { _ in Planned((), try Self.seed()) }
     let (isolated, rest) = try store.read { tx in
       let isolated = Result { try tx.isolatingUnloadedReads { try #require(try $0.replica("rp_1", journal: .unread)).journal.acts.count } }
@@ -307,11 +307,11 @@ struct StoreTests {
 
   // A partial load that leaves its transaction has no transaction left to fail: reading what it did not load traps.
   @Test func aPartialLoadThatLeftItsTransactionTrapsOnWhatItDidNotLoad() async throws {
-    let store = try Store.inMemory(registry: Self.probe)
+    let store = try StoreMaker.inMemory(registry: Self.probe)
     _ = try store.write(.firstLaunch) { _ in Planned((), try Self.seed()) }
     #expect(try store.read { try #require(try $0.replica("rp_1", journal: .unread)) }.meta.replica == "rp_1")
     await #expect(processExitsWith: .failure) {
-      let store = try Store.inMemory(registry: StoreTests.probe)
+      let store = try StoreMaker.inMemory(registry: StoreTests.probe)
       _ = try store.write(.firstLaunch) { _ in Planned((), try StoreTests.seed()) }
       _ = try store.read { try $0.replica("rp_1", journal: .unread)! }.journal
     }
@@ -322,13 +322,13 @@ struct StoreTests {
   @Test func aResultHookReadsAnyRowOfItsProductWhereNumberingEndsItsCommand() throws {
     let hooks = DeviceHooks(commandResultWrites: { _, _, _, row in [DeviceWrite(key: "rack", value: ["after": row("rack") ?? .null])] })
     try Self.inFreshDirectory { path in
-      let store = try Store(path: path, registry: Self.probe, deviceHooks: hooks)
+      let store = try StoreMaker.open(path: path, registry: Self.probe, deviceHooks: hooks)
       _ = try store.write(.firstLaunch) { _ in Planned((), try Self.seed()) }
       let predict = Gesture(changes: [], command: Command(name: "probe.predictDay", args: [:]), local: [DeviceWrite(key: "rack", value: 1)], gestureId: "predict")
       _ = try store.commit(predict, in: Self.scope, instance: Self.at(5000), identities: try Self.none())
       let committed = try store.read { try $0.device().activeReplica.meta }
 
-      let narrow = try Store(path: path, registry: Self.probe, limits: Limits(pushMaxBytes: 100), deviceHooks: hooks)
+      let narrow = try StoreMaker.open(path: path, registry: Self.probe, limits: Limits(pushMaxBytes: 100), deviceHooks: hooks)
       #expect(try narrow.number(at: 5010).value == nil)
 
       let replica = try narrow.read { try $0.device(rows: true).activeReplica }
@@ -341,7 +341,7 @@ struct StoreTests {
   // §7.7 write map step 1: an answer that moves an id is applied over every device row, any of which may name it.
   @Test func anAnswerThatMovesAnIdMovesTheRowsThatNameItThoughItsLoadLeftThemOut() throws {
     let hooks = DeviceHooks(renameKey: { _, key, _, from, to in key == "picture:\(from.description)" ? "picture:\(to.description)" : key })
-    let store = try Store.inMemory(registry: Self.probe, deviceHooks: hooks)
+    let store = try StoreMaker.inMemory(registry: Self.probe, deviceHooks: hooks)
     _ = try store.write(.firstLaunch) { _ in Planned((), try Self.seed()) }
     let start = Gesture(changes: [], command: Command(name: "probe.start", args: ["id": "runmine1", "startedAt": 5000, "join": true]),
                         predict: [.create("run", id: .given("runmine1"), ["startedAt": 5000])],
@@ -360,7 +360,7 @@ struct StoreTests {
       return [DeviceWrite(key: "rack", value: .array(((try? row("rack")?.asArray()) ?? []) + [status]))]
     })
     try Self.inFreshDirectory { path in
-      let seed = try Store(path: path, registry: Self.probe, deviceHooks: hooks)
+      let seed = try StoreMaker.open(path: path, registry: Self.probe, deviceHooks: hooks)
       _ = try seed.write(.firstLaunch) { _ in Planned((), try Self.seed()) }
       _ = try seed.commit(Gesture(changes: (1...2).map { .put("day", RecordID("2026-09-0\($0)"), present: true, ["score": JSON($0)]) }, gestureId: "days"),
         in: Self.scope, instance: Self.at(5000), identities: try Self.none())
@@ -379,13 +379,13 @@ struct StoreTests {
       let resultStep = steps.next(sizes: sizes)
       let first = try #require(resultStep)
       let point: CrashPoint = committed ? .afterCommit(.results) : .beforeCommit(.results)
-      let killing = try Store(path: path, registry: Self.probe, crashPoints: CrashPoints { if $0 == point { throw Killed() } }, deviceHooks: hooks)
+      let killing = try StoreMaker.open(path: path, registry: Self.probe, crashPoints: CrashPoints { if $0 == point { throw Killed() } }, deviceHooks: hooks)
       let identities = { try QueuedIdentities(["ids": ["rp_2"], "actors": ["r_bbbbbbbbbbbb"]]) }
       var instance = Self.at(5020)
       #expect(throws: Killed.self) {
         try killing.apply(first, replica: "rp_1", instance: &instance, timing: .steady(send: 5010, recv: 5020), identities: identities())
       }
-      let reopened = try Store(path: path, registry: Self.probe, deviceHooks: hooks)
+      let reopened = try StoreMaker.open(path: path, registry: Self.probe, deviceHooks: hooks)
       if !committed {
         #expect(try reopened.read { try $0.device(rows: true).json } == before)
         _ = try reopened.apply(first, replica: "rp_1", instance: &instance, timing: .steady(send: 5010, recv: 5020), identities: identities())

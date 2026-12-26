@@ -5,6 +5,7 @@ import DomainKit
 import GymDomain
 import SyncAPI
 import SyncCore
+import SyncObservation
 import SyncSchema
 
 // The workout clock counts from the start; the second clock exists once a set does, and counts from the latest one.
@@ -307,6 +308,7 @@ struct LogWorkoutSet: Action {
 }
 
 @Observable @MainActor final class WorkoutState {
+  @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
   nonisolated deinit {}
   unowned let gym: GymModel
   var sessionId: ID<Session>?

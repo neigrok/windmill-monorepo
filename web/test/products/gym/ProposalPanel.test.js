@@ -108,7 +108,7 @@ test('a pending review belongs to its routine card and remains open after applyi
     confirmed('proposal', 'proposal0001', { routineId: 'routinePushA', intent: 'remove', proposedName: 'Push A', summary: '',
       door: 'mcp', agent: 'Trainer', changes: [], state: 'pending' }, { rc: 1 })]);
   const { RoutinesList } = await loadScreen('products/gym/Routines.jsx');
-  const screen = renderHook(t, () => RoutinesList({ log: roomLog() }));
+  const screen = renderHook(t, () => RoutinesList({ log: roomLog({ session: { id: 'live' } }) }));
   await settle();
   const cards = findByClass(screen.tree, 'gym-routine');
   assert.equal(cards.length, 1);
@@ -120,17 +120,23 @@ test('a pending review belongs to its routine card and remains open after applyi
   assert.equal(panel.props.id, 'proposal0001');
   assert.equal(elementsOf(screen.tree).filter((element) => element.type?.name === 'ProposalPreview').length, 0);
 
-  // The panel the card handed its props to, applied the way the lifter applies it.
+  // The panel the card handed its props to, applied the way the lifter applies it, while a workout is open.
   const review = renderHook(t, () => panel.type(panel.props));
   await settle();
-  await button(review.tree, 'Apply').props.onClick();
+  const drawn = () => ({ caveats: findByClass(review.tree, 'gym-proposal-caveat').map(textOf),
+    buttons: elementsOf(findByClass(review.tree, 'gym-proposal-band')[0]).filter((element) => element.type?.name === 'Button')
+      .map(({ props }) => ({ label: props.children, variant: props.variant, disabled: props.disabled })) });
+  assert.deepEqual(drawn(), { caveats: [], buttons: [{ label: 'Remove routine', variant: 'danger', disabled: false }] });
+  const removed = button(review.tree, 'Remove routine').props.onClick();
+  assert.deepEqual(drawn(), { caveats: [], buttons: [{ label: 'Removing…', variant: 'danger', disabled: true }] });
+  await removed;
   await settle();
   assert.deepEqual(await gym.owed(), ['ready gym.applyProposal proposal0001']);
   panel = elementsOf(screen.tree).find((element) => element.type?.name === 'ProposalPanel');
   assert.equal(panel.props.id, 'proposal0001');
   assert.equal(findByClass(screen.tree, 'gym-routine').length, 0);
   assert.equal(textOf(findByClass(review.tree, 'gym-coach-receipt')[0]), 'Removal waiting to sync.');
-  assert.equal(button(review.tree, 'Apply'), undefined);
+  assert.equal(button(review.tree, 'Remove routine'), undefined);
 });
 
 test('a removal outcome survives its deleted proposal until the receipt intersects a visible page', async (t) => {

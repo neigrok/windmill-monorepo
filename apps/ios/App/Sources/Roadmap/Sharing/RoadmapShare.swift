@@ -3,6 +3,7 @@ import UIKit
 import DomainKit
 import RoadmapDomain
 import SyncAPI
+import SyncObservation
 
 // Share (Roadmap on iOS §7.4; Roadmap · iOS 09.1a to 09.2b): one switch on a root, which the title menu's Share raises over
 // the open roadmap. It reads the roadmap's visibility from the phone's copy and writes it by the domain's `SetVisibility`
@@ -13,6 +14,7 @@ import SyncAPI
 // with a connection or without.
 @Observable @MainActor
 final class ShareSheet: Identifiable {
+  @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
   unowned let room: RoadmapModel
   // The roadmap the sheet shares, a root of the person's own list.
   let tree: DomainKit.ID<RoadmapEntry>
@@ -175,10 +177,7 @@ extension RoadmapModel {
   }
 
   // Whether other people can see the person's roadmap the room shows: the root it stands under, or is, has its link on.
-  var isPublic: Bool {
-    guard owns, let shown, let place = account.location(of: shown.listed.id).place else { return false }
-    return account.trees.first { $0.id.utf8.elementsEqual(place.root.utf8) }?.meta?.visibility == "public"
-  }
+  var isPublic: Bool { shown?.isPublic == true }
 
   // Copy Link, in the … menu of a step other people can see: the step's address on the pasteboard.
   func copyLink(of step: String) {

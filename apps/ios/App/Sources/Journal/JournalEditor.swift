@@ -115,25 +115,22 @@ struct JournalBodyText: UIViewRepresentable {
   }
 
   func updateUIView(_ editor: JournalEditorView, context: Context) {
-    let view = editor.textView
+    let view = editor.textView, writing = editable && focused
     context.coordinator.parent = self
-    view.isEditable = editable
+    // A text view closed to typing or to touches resigns first responder at once, and inside this update its keyboard's leaving
+    // loops SwiftUI's graph, at times for good. So a page that is no longer written on closes after the deferred resign.
+    if writing || !view.isFirstResponder { setInput(of: editor) }
     view.inkVisible = inkVisible
-    // Unfocused taps belong to the page, before keyboard layout moves the text view.
-    // Disabling the first responder resigns it inside this update and loops SwiftUI's focus graph; the deferred resign does it.
-    let interactive = focused || !editable
-    if interactive || !view.isFirstResponder { editor.isUserInteractionEnabled = interactive }
     view.accessibilityLabel = day.map { String(localized: "\(JournalEchoStamp.long($0)), read only", comment: "An earlier journal page, spoken: August 4, 2026, read only") }
       ?? (editable || talkHolds ? String(localized: "Today's page") : nil)
     view.accessibilityIdentifier = day.map { "journal-body-\($0)" } ?? (editable || talkHolds ? "journal-editor" : nil)
     view.savedText = unsettled.isEmpty ? nil : savedText
-    context.coordinator.updateText(view, text: text, styling: Coordinator.Styling(fontSize: fontSize, unsettled: unsettled, underlined: underlinesUnsettled),
-                                   fades: settlesWithFade)
+    context.coordinator.updateText(view, text: text, styling: styling, fades: settlesWithFade)
     context.coordinator.updateHighlight(view, range: highlightedRange)
     editor.litPassage = litPassage
     let appending = context.coordinator.appendRequest != appendRequest
     context.coordinator.appendRequest = appendRequest
-    guard editable && focused ? (!view.isFirstResponder || appending) : view.isFirstResponder else { return }
+    guard writing ? (!view.isFirstResponder || appending) : view.isFirstResponder else { return }
     // UIKit's responder change calls back into SwiftUI's focus graph, so it waits until this update has finished.
     let coordinator = context.coordinator
     DispatchQueue.main.async {
@@ -141,9 +138,24 @@ struct JournalBodyText: UIViewRepresentable {
         view.becomeFirstResponder()
         view.selectedRange = NSRange(location: view.textStorage.length, length: 0)
       } else if view.isFirstResponder { view.resignFirstResponder() }
-      editor.isUserInteractionEnabled = coordinator.parent.focused || !coordinator.parent.editable
+      let page = coordinator.parent
+      page.setInput(of: editor)
+      guard !page.editable else { return }
+      // A page that takes no typing shows the room's words, not those an input method still holds marked, which kept the update's
+      // away, nor a key that came after the update.
+      view.unmarkText()
+      coordinator.updateText(view, text: page.text, styling: page.styling, fades: page.settlesWithFade)
     }
   }
+
+  // The page takes typing while it may be written, and touches while it is written or only read. Any other touch on it is the
+  // canvas's, before the keyboard's layout moves the text view.
+  func setInput(of editor: JournalEditorView) {
+    editor.textView.isEditable = editable
+    editor.isUserInteractionEnabled = focused || !editable
+  }
+
+  var styling: Coordinator.Styling { Coordinator.Styling(fontSize: fontSize, unsettled: unsettled, underlined: underlinesUnsettled) }
 
   func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -385,8 +397,6 @@ final class JournalLayoutTextView: JournalTextView {
   override var accessibilityValue: String? {
     get {
       guard let window, let selection = selectedTextRange else { return nil }
-      let caret = convert(caretRect(for: selection.end), to: window)
-      let line = convert(lastLineRect, to: window)
       var metrics: [String: Any] = [
         "text": text ?? "",
         "selection": [selectedRange.location, selectedRange.length],
@@ -394,21 +404,27 @@ final class JournalLayoutTextView: JournalTextView {
         "focused": isFirstResponder,
         "inkVisible": inkVisible,
         "editable": isEditable,
-        "caret": [caret.minX, caret.minY, caret.width, caret.height],
-        "lastLine": [line.minX, line.minY, line.width, line.height],
       ]
+      metrics["caret"] = measured(caretRect(for: selection.end), in: window)
+      metrics["lastLine"] = measured(lastLineRect, in: window)
       if let target = echoTarget, NSMaxRange(target) <= textStorage.length,
          let start = position(from: beginningOfDocument, offset: target.location),
          let end = position(from: start, offset: target.length), let range = textRange(from: start, to: end) {
-        let rect = convert(firstRect(for: range), to: window)
         metrics["echoRange"] = [target.location, target.length]
-        metrics["echoRect"] = [rect.minX, rect.minY, rect.width, rect.height]
+        metrics["echoRect"] = measured(firstRect(for: range), in: window)
         metrics["echoHighlighted"] = textStorage.attribute(.backgroundColor, at: target.location, effectiveRange: nil) != nil
       }
       guard let data = try? JSONSerialization.data(withJSONObject: metrics) else { return nil }
       return String(data: data, encoding: .utf8)
     }
     set { super.accessibilityValue = newValue }
+  }
+
+  // Off the screen in the lazy stack a page's line has no place, only an infinite rectangle, which JSON cannot hold.
+  func measured(_ rect: CGRect, in window: UIWindow) -> [CGFloat]? {
+    let placed = convert(rect, to: window)
+    let measures = [placed.minX, placed.minY, placed.width, placed.height]
+    return measures.allSatisfy(\.isFinite) ? measures : nil
   }
 }
 #endif

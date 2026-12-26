@@ -1,6 +1,7 @@
 import SwiftUI
 import Observation
 import DomainKit
+import SyncObservation
 
 // A credential an agent reaches the account with: a tool's connection or an API key.
 nonisolated struct CoachConnection: Identifiable, Equatable {
@@ -86,6 +87,7 @@ nonisolated struct CoachConnection: Identifiable, Equatable {
 }
 
 @Observable @MainActor final class CoachConnections {
+  @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
   let gym: GymModel
   let rest: GymRESTClient
   var owner: String?

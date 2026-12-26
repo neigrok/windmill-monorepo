@@ -32,37 +32,41 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
 @testable import Windmill
 
 @MainActor final class WorkoutRenderingTests: XCTestCase {
-  // The host's load, and the focus the host sees, so a test steps on what the host holds rather than on time.
-  @Observable final class LoadBox {
+  // The set the host holds, and the focus the host sees, so a test steps on what the host holds rather than on time.
+  @Observable final class SetBox {
     var load: Double
+    var reps = 8
     var focused = false
-    init(_ load: Double) { self.load = load }
+    init(load: Double) { self.load = load }
   }
-  struct ExternalLoadProbe: View {
-    @Bindable var box: LoadBox
-    @FocusState var focused: Bool
-    var body: some View {
-      Form { LoadRow(load: $box.load.optional, kind: .logged, basis: MovementEquipment("barbell"), focus: $focused, identifier: "probe-load") }
-        .onChange(of: focused) { _, value in box.focused = value }
-    }
-  }
-  struct FixSetNumbersProbe: View {
-    @State var load: Double
-    @State var reps: Int
-    let changed: (Double, Int) -> Void
+  struct SetNumbersProbe: View {
+    @Bindable var box: SetBox
+    let basis: MovementEquipment
     @FocusState var focused: Bool
     var body: some View {
       Form {
-        LoadRow(load: $load.optional, kind: .logged, basis: MovementEquipment("other"), focus: $focused, identifier: "probe-load")
-        RepsWheel(reps: $reps, identifier: "probe-reps")
+        LoadRow(load: $box.load.optional, kind: .logged, basis: basis, focus: $focused, identifier: "probe-load")
+        RepsWheel(reps: $box.reps, identifier: "probe-reps")
       }
-        .onChange(of: load) { _, value in changed(value, reps) }
-        .onChange(of: reps) { _, value in changed(load, value) }
+        .onChange(of: focused) { _, value in box.focused = value }
+    }
+  }
+  // The workout's screen, telling the rest each of its updates shows it.
+  struct RestProbe: View {
+    let gym: GymModel
+    let shown: (RestAhead?) -> Void
+    var body: some View {
+      WorkoutScreen(gym: gym).task(id: gym.workout.restAhead) { shown(gym.workout.restAhead) }
     }
   }
   var models: [GymModel] = []
+  // The screens a test hosted that something still holds.
+  let hostedScreens = NSHashTable<UIViewController>.weakObjects()
+
+  // A workout holds its gym unowned, so the models go once the screens that read them have gone.
   override func tearDown() async throws {
-    try await Task.sleep(for: .milliseconds(150))
+    try await waitUntil { self.hostedScreens.allObjects.isEmpty }
+    XCTAssertEqual(hostedScreens.allObjects.count, 0, "A hosted screen outlived its test")
     models = []
     try await super.tearDown()
   }
@@ -108,6 +112,7 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
     window.frame = scene.screen.bounds
     window.overrideUserInterfaceStyle = appearance
     let hosted = UIHostingController(rootView: view.environment(\.scenePhase, .active))
+    hostedScreens.add(hosted)
     window.rootViewController = onSE ? UIViewController() : hosted
     window.makeKeyAndVisible()
     if onSE, let phone = window.rootViewController {
@@ -130,8 +135,13 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
         (view as? UIScrollView).map { [$0] } ?? view.subviews.flatMap(scrolls)
       }
       if let scroll = scrolls(window).max(by: { $0.contentSize.height < $1.contentSize.height }) {
-        scroll.setContentOffset(CGPoint(x: 0, y: max(0, scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)), animated: false)
-        try await Task.sleep(for: .milliseconds(150))
+        // The rows at the end are measured as they come, so the end moves until they stand.
+        try await waitUntil {
+          let end = max(0, scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)
+          if abs(scroll.contentOffset.y - end) < 1 { return true }
+          scroll.setContentOffset(CGPoint(x: 0, y: end), animated: false)
+          return false
+        }
       }
     }
     let image = snapshot(window, name: name)
@@ -399,23 +409,56 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
     XCTAssertEqual(cards.map(\.fit), Array(repeating: CardFit(height: .room, endsOnTheLastRow: true), count: 3))
   }
 
-  // The screen reports the rest's end on time with another screen over the ledger's clock.
+  // Coach opens over a load being typed, whatever its text reads as: the field has let go of it by the time Coach stands, and going
+  // back finds the load on the rack and in the field.
+  func testCoachOpensOverALoadBeingTypedAndTheRackKeepsIt() async throws {
+    let (_, gym) = try fixture(), workout = gym.workout
+    let window = try host(WorkoutScreen(gym: gym), appearance: .dark)
+    defer { window.isHidden = true; window.rootViewController = nil }
+    try await waitUntil { views(window, UITextField.self).first?.text == "100" }
+    let field = try XCTUnwrap(views(window, UITextField.self).first)
+    let stack = try XCTUnwrap(window.rootViewController.map(controllers)?.compactMap { $0 as? UINavigationController }.first)
+
+    var kept = [String]()
+    for typed in ["82.5", "", "1e"] {
+      try await waitUntil { field.becomeFirstResponder() && workout.typingLoad }
+      field.selectAll(nil)
+      if typed.isEmpty { field.deleteBackward() }
+      for key in typed { field.insertText(String(key)) }
+
+      let coach = try XCTUnwrap(stack.topViewController?.navigationItem.leadingItemGroups.flatMap(\.barButtonItems).first { $0.title == "Coach" })
+      XCTAssertTrue(UIApplication.shared.sendAction(try XCTUnwrap(coach.action), to: coach.target, from: coach, for: nil))
+      try await waitUntil { stack.viewControllers.count == 2 && stack.transitionCoordinator == nil && !workout.typingLoad }
+
+      stack.popViewController(animated: false)
+      try await waitUntil { stack.viewControllers.count == 1 && !field.isFirstResponder }
+      kept.append("typed '\(typed)': rack \(workout.weightKg), field \(field.text ?? "-")")
+    }
+
+    XCTAssertEqual(kept, ["typed '82.5': rack 82.5, field 82.5", "typed '': rack 82.5, field 82.5", "typed '1e': rack 82.5, field 82.5"])
+  }
+
+  // The screen reports the rest's end on time with another screen over the ledger's clock. It waits for a rest from the update
+  // that shows it one, and reports none already behind, so the clock reaches the target only after that update.
   func testARestEndsOnTimeUnderAScreenOverTheRack() async throws {
     let (harness, gym) = try fixture(restSeconds: 120)
     harness.advance(ms: 600_000)
-    let window = try host(WorkoutScreen(gym: gym), appearance: .dark)
+    var awaited: RestAhead?
+    let window = try host(RestProbe(gym: gym) { awaited = $0 }, appearance: .dark)
     defer { window.isHidden = true; window.rootViewController = nil }
-    func stacks(_ controller: UIViewController) -> [UINavigationController] {
-      (controller as? UINavigationController).map { [$0] } ?? controller.children.flatMap(stacks)
+    func shown<Screen: UIViewController>(_ kind: Screen.Type) -> Screen? {
+      window.rootViewController.map(controllers)?.lazy.compactMap { $0 as? Screen }.first
     }
-    try await waitUntil { window.rootViewController.map(stacks)?.isEmpty == false }
-    let stack = try XCTUnwrap(window.rootViewController.map(stacks)?.first)
+    try await waitUntil { shown(UIPageViewController.self) != nil }
+    let stack = try XCTUnwrap(shown(UINavigationController.self)), ledger = try XCTUnwrap(shown(UIPageViewController.self))
     stack.pushViewController(UIViewController(), animated: false)
-    try await Task.sleep(for: .milliseconds(300))
+    try await waitUntil { ledger.viewIfLoaded?.window == nil }
+    XCTAssertNil(ledger.viewIfLoaded?.window)
 
     XCTAssertTrue(gym.workout.logSet())
     harness.advance(ms: 119_700)
-    try await Task.sleep(for: .milliseconds(150))
+    try await waitUntil { awaited != nil && awaited == gym.workout.restAhead }
+    XCTAssertEqual(awaited, gym.workout.restAhead)
     XCTAssertEqual(gym.workout.restReaches, 0)
     harness.advance(ms: 300)
     try await waitUntil { gym.workout.restReaches == 1 }
@@ -433,11 +476,10 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
   // Fix set's numbers are one decimal-pad field and one native wheel: the field opens on the load, a typed load in either
   // separator lands, and an empty one gives way to the load before it; the wheel holds the reps alone.
   func testFixSetTypesTheLoadAndTurnsOneRepsWheel() async throws {
-    var seen = (load: -5.0, reps: 8)
-    let window = try host(FixSetNumbersProbe(load: -5, reps: 8, changed: { seen = ($0, $1) }), appearance: .light)
+    let box = SetBox(load: -5)
+    let window = try host(SetNumbersProbe(box: box, basis: MovementEquipment("other")), appearance: .light)
     defer { window.isHidden = true; window.rootViewController = nil }
-    try await Task.sleep(for: .milliseconds(300))
-    window.layoutIfNeeded()
+    try await waitUntil { views(window, UITextField.self).first?.text == "−5" }
     let pickers = views(window, UIPickerView.self)
     XCTAssertEqual(pickers.count, 1)
     let picker = try XCTUnwrap(pickers.first)
@@ -448,48 +490,54 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
     XCTAssertEqual(field.keyboardType, .decimalPad)
     XCTAssertEqual(field.text, "−5")
     for (typed, expected) in [("12,5", 12.5), ("", 12.5), ("abc", 12.5), ("-7.25", -7.25)] {
-      XCTAssertTrue(field.becomeFirstResponder())
-      try await Task.sleep(for: .milliseconds(150))
+      try await waitUntil { field.becomeFirstResponder() }
+      try await waitUntil { box.focused }
+      XCTAssertTrue(box.focused)
       field.selectAll(nil)
       if typed.isEmpty { field.deleteBackward() } else { field.insertText(typed) }
-      try await Task.sleep(for: .milliseconds(150))
-      XCTAssertTrue(field.resignFirstResponder())
-      try await Task.sleep(for: .milliseconds(150))
-      XCTAssertEqual(seen.load, expected, "after typing \(typed)")
+      try await waitUntil { box.load == expected }
+      try await waitUntil { field.resignFirstResponder() }
+      try await waitUntil { !box.focused && field.text == LoadText.typed(expected) }
+      XCTAssertFalse(box.focused)
+      XCTAssertEqual(box.load, expected, "after typing \(typed)")
       XCTAssertEqual(field.text, LoadText.typed(expected))
     }
     picker.selectRow(11, inComponent: 0, animated: false)
     picker.delegate?.pickerView?(picker, didSelectRow: 11, inComponent: 0)
-    try await Task.sleep(for: .milliseconds(150))
-    XCTAssertEqual(seen.reps, 12)
+    try await waitUntil { box.reps == 12 }
+    XCTAssertEqual(box.reps, 12)
   }
 
   // A key counts whenever it comes: the first replaces the load even before the field has reported its focus, the last is
   // kept as the field lets go, and an emptied field still gives back the load it opened on.
   func testALoadTypedAsTheFieldTakesFocusOrLetsGoIsKept() async throws {
-    var seen = -5.0
-    let window = try host(FixSetNumbersProbe(load: -5, reps: 8, changed: { load, _ in seen = load }), appearance: .light)
+    let box = SetBox(load: -5)
+    let window = try host(SetNumbersProbe(box: box, basis: MovementEquipment("other")), appearance: .light)
     defer { window.isHidden = true; window.rootViewController = nil }
-    try await Task.sleep(for: .milliseconds(300))
-    window.layoutIfNeeded()
+    try await waitUntil { views(window, UITextField.self).first?.text == "−5" }
     let field = try XCTUnwrap(views(window, UITextField.self).first)
 
-    XCTAssertTrue(field.becomeFirstResponder())
+    try await waitUntil { field.becomeFirstResponder() }
+    XCTAssertFalse(box.focused, "The first key comes before the field has reported its focus")
     field.insertText("1")
-    try await Task.sleep(for: .milliseconds(150))
-    XCTAssertEqual(seen, 1)
+    try await waitUntil { box.load == 1 }
+    XCTAssertEqual(box.load, 1)
+    try await waitUntil { box.focused }
+    XCTAssertTrue(box.focused)
     field.insertText("2")
-    try await Task.sleep(for: .milliseconds(150))
-    XCTAssertEqual(seen, 12)
+    try await waitUntil { box.load == 12 }
+    XCTAssertEqual(box.load, 12)
 
     field.selectAll(nil); field.deleteBackward()
-    try await Task.sleep(for: .milliseconds(150))
-    XCTAssertEqual(seen, -5)
+    try await waitUntil { box.load == -5 }
+    XCTAssertEqual(box.load, -5)
 
     field.insertText("20")
     XCTAssertTrue(field.resignFirstResponder())
-    try await Task.sleep(for: .milliseconds(150))
-    XCTAssertEqual(seen, 20)
+    try await waitUntil { !box.focused }
+    XCTAssertFalse(box.focused)
+    window.layoutIfNeeded()
+    XCTAssertEqual(box.load, 20)
     XCTAssertEqual(field.text, LoadText.typed(20))
   }
 
@@ -607,8 +655,8 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
   // unreadable text writes back, the load the field opened on. Each step waits on what the host holds, and a focus change
   // UIKit refuses mid-transition is asked again, so no step leans on how fast the simulator runs.
   func testAChangeMadeWhileTheLoadIsFocusedIsKeptAsItLetsGo() async throws {
-    let box = LoadBox(60)
-    let window = try host(ExternalLoadProbe(box: box), appearance: .light)
+    let box = SetBox(load: 60)
+    let window = try host(SetNumbersProbe(box: box, basis: MovementEquipment("barbell")), appearance: .light)
     defer { window.isHidden = true; window.rootViewController = nil }
     try await waitUntil { views(window, UITextField.self).first?.text == "60" }
     let field = try XCTUnwrap(views(window, UITextField.self).first)
@@ -665,10 +713,10 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
     let prior = UIApplication.shared.isIdleTimerDisabled
     let window = try host(WorkoutScreen(gym: gym), appearance: .dark)
     defer { window.isHidden = true; window.rootViewController = nil; UIApplication.shared.isIdleTimerDisabled = prior }
-    try await Task.sleep(for: .milliseconds(150))
+    try await waitUntil { UIApplication.shared.isIdleTimerDisabled }
     XCTAssertTrue(UIApplication.shared.isIdleTimerDisabled)
     XCTAssertNil(gym.run(FinishSession(id: try XCTUnwrap(gym.openSession?.id)))?.refusal)
-    try await Task.sleep(for: .milliseconds(150))
+    try await waitUntil { UIApplication.shared.isIdleTimerDisabled == prior }
     XCTAssertEqual(UIApplication.shared.isIdleTimerDisabled, prior)
   }
 }

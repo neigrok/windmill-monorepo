@@ -182,6 +182,7 @@
 .gym-root .gym-coach-proposal-movement { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font: var(--gym-type-label); }
 .gym-root .gym-coach-proposal-movement svg { color: var(--text-link); }
 .gym-root .gym-coach-proposal-movement a { color: var(--gym-ink); text-decoration: none; }
+.gym-root .gym-coach-proposal-movement s { color: var(--gym-ink-dim); }
 .gym-root .gym-coach-proposal-line { display: flex; justify-content: space-between; gap: 12px; margin: 0; padding-left: 26px;
   font: var(--gym-type-small);
   line-height: 28px; color: var(--gym-ink-dim); }
@@ -191,6 +192,8 @@
 .gym-root .gym-coach-proposal-more { align-self: stretch; display: flex; justify-content: space-between; padding: 12px 0; border: 0; background: transparent;
   color: var(--text-link); font: var(--gym-type-small); text-align: left; cursor: pointer; }
 .gym-root .gym-coach-proposal-decide { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 8px; }
+/* *Remove routine* keeps to one line on a phone: past half the row it takes the width it needs, and Reject the rest. */
+.gym-root .gym-coach-proposal-decide.is-removal { grid-template-columns: minmax(0, 1fr) minmax(max-content, 1fr); }
 .gym-root .gym-coach-proposal-reject, .gym-root .gym-coach-proposal-apply { height: 44px; border: 0; border-radius: var(--radius-full); font: var(--gym-type-label); cursor: pointer; }
 .gym-root .gym-coach-proposal-reject, .gym-root .gym-coach-proposal-apply.is-quiet { background: var(--gym-raised); color: var(--gym-ink); }
 .gym-root .gym-coach-proposal-apply { background: var(--color-brand); color: var(--gym-on-accent); }

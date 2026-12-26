@@ -5,6 +5,7 @@ import DomainKit
 import RoadmapDomain
 import SyncCore
 import SyncEngine
+import SyncObservation
 import SyncReplica
 
 // A shared roadmap's cover (Roadmap on iOS §3, §4; Roadmap · iOS 09.4 to 09.11): the roadmap a link names that is not the
@@ -14,6 +15,7 @@ import SyncReplica
 // session the phone can send as; it asks for a sign-in otherwise, and a sign-in that ends with no fresh session ends it.
 @Observable @MainActor
 final class RoadmapCover: Identifiable {
+  @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
   // What a cover reads a shared roadmap through, and what a link asks before it is followed: the engine, which follows a
   // scope while the cover stands and lets it go, says whether Windmill can be reached, the network up and the server
   // answering, which the screens and the room's reads follow as it changes; whether it pulls now, Windmill reachable and
@@ -85,7 +87,7 @@ final class RoadmapCover: Identifiable {
     read = SharedRead(address, sources: links.sources, telemetry: owner.telemetry)
     forking = RoadmapFork(address.tree, mode: .cover, sources: links.sources, telemetry: owner.telemetry)
     room = RoadmapModel(records: owner.records, runner: owner.runner, phone: owner.phone, telemetry: owner.telemetry, wait: owner.wait,
-                        graph: RoadmapGraph(telemetry: owner.telemetry), role: .reader(read))
+                        graph: RoadmapGraph(reports: owner.graph.reports), role: .reader(read))
   }
 
   var state: SharedRead.State { read.state }
@@ -181,6 +183,7 @@ final class RoadmapCover: Identifiable {
 // the read came to, which the cover shows. A step the link names opens on the cover once, as the web opens it on a share.
 @Observable @MainActor
 final class SharedRead {
+  @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
   // What the cover shows: the roadmap, once the phone's copy holds it and its owner's progress has answered; why it cannot,
   // where the phone with a connection can neither read nor hold it (09.10a, 09.10b) or has no connection and no copy
   // (09.11), or where the phone's copy could not be read (01.5c); and nothing while it reads.

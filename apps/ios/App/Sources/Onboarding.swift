@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import SyncEngine
+import SyncObservation
 
 nonisolated enum OnboardingPage: Int, CaseIterable {
   case windmill, roadmap, journal, gym
@@ -54,6 +55,7 @@ nonisolated enum OnboardingPage: Int, CaseIterable {
 // introduction at the next plain launch. The launch decides once for the process, and the replay from About Windmill is no
 // part of it.
 @MainActor @Observable final class OnboardingLaunch {
+  @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
   static let presentedKey = "windmillIntroductionPresented"
   static var current = OnboardingLaunch()
 

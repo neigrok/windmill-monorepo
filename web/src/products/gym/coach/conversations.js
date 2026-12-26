@@ -1,7 +1,7 @@
 import { Id } from '../../../platform/domain-kit/entities.js';
 import { AbilityCall, CoachMessage, CoachThread, Conversation, ReadServed, ReadTally } from '../domain/coach/conversation.js';
 import { CoachPictureRow, Mark } from '../domain/coach/turn.js';
-import { Proposal } from '../domain/proposals.js';
+import { Proposal, proposalOrReceipt } from '../domain/proposals.js';
 import { ProposalDiff } from '../domain/proposalDiff.js';
 import { Routine } from '../domain/routines.js';
 import { Session, SessionRules, TrainingSet } from '../domain/training.js';
@@ -95,7 +95,6 @@ export function historyRows(read) {
     held.push(message);
     byThread.set(message.threadId.record, held);
   }
-  const proposals = read.repository(Proposal);
   const routines = read.repository(Routine);
   const workouts = read.repository(WorkoutProposal);
   return read.repository(CoachThread).all('drawn').map((thread) => {
@@ -103,7 +102,9 @@ export function historyRows(read) {
     const last = messages.at(-1);
     const answer = [...messages].reverse().find((message) => message.isCoach) ?? null;
     const making = answer === null ? null : made(read, answer);
-    const proposal = making?.proposals.map((id) => proposals.find(new Id(id, Proposal), 'drawn')).find((value) => value) ?? null;
+    const proposal = making?.proposals.map((id) => proposalOrReceipt(read, new Id(id, Proposal))).find((value) => value) ?? null;
+    const routine = proposal === null ? null : routines.find(proposal.routineId, 'drawn');
+    const name = proposal?.baseName ?? routine?.name ?? '';
     const workout = making?.workoutProposals.map((id) => workouts.find(new Id(id, WorkoutProposal), 'drawn')).find((value) => value) ?? null;
     return {
       id: thread.id.record,
@@ -111,10 +112,10 @@ export function historyRows(read) {
       at: last?.at.ms ?? 0,
       line: making === null ? null
         : making.routines.length ? { kind: 'created', count: making.routines.length }
-          : proposal ? { kind: 'proposal', routine: proposal.baseName ?? routines.find(proposal.routineId, 'drawn')?.name ?? '',
-            count: ProposalDiff.ofRoutine(proposal, routines.find(proposal.routineId, 'drawn')).blocks.length }
-            : workout ? { kind: 'workout', count: workout.countChanges(read.repository(Session).find(workout.sessionId, 'stored')?.plan?.entries ?? []) }
-              : answer.text ? { kind: 'words', text: answer.text.split('\n')[0] } : null,
+          : proposal?.intent === 'remove' ? { kind: 'removal', routine: name }
+            : proposal ? { kind: 'proposal', routine: name, count: ProposalDiff.ofRoutine(proposal, routine).blocks.length }
+              : workout ? { kind: 'workout', count: workout.countChanges(read.repository(Session).find(workout.sessionId, 'stored')?.plan?.entries ?? []) }
+                : answer.text ? { kind: 'words', text: answer.text.split('\n')[0] } : null,
     };
   }).sort((a, b) => b.at - a.at || (a.id < b.id ? 1 : -1));
 }

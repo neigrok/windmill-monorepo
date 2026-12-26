@@ -9,6 +9,7 @@ import { KindChoice } from '../board/BoardControls.jsx';
 import { COLUMN_TITLES, COMPOSER, LABELS, STEP_DETAIL, openTreeLabel, treeState, unlocksWhen } from '../copy.js';
 import { OpeningBar, OpeningGlyph } from '../OpeningMarks.jsx';
 import { useTreeDoor } from '../room/useTreeVisit.js';
+import { useStepName } from './useStepName.js';
 import { t } from '../i18n/index.js';
 import { kindChoices } from '../model/Legend.js';
 import { FORMAT_LOCALE, capitalized } from '../../../platform/i18n/index.js';
@@ -83,20 +84,9 @@ export function StepPanel(props) {
   return <EditorStep {...props} />;
 }
 
-function EditorStep({ node, roadmap, state, prerequisites, completedAt, history = [], workspace = EMPTY_WORKSPACE, legend = [], onOpenLegend = noop, autoFocusName, onRename, onPreviewKind, onRestoreKind, onSetKind, onMarkComplete, onReset, onReveal, deletable = true, onDelete, onPreviewDeleteCost, onClearDeleteCost, onClose, onAddSubtask = noop, onToggleSubtask = noop, onEditSubtask = noop, onDeleteSubtask = noop, onSetNote = noop, onAddLink = noop, onDeleteLink = noop }) {
-  const [editingName, setEditingName] = useState(!!autoFocusName);
-  const [draft, setDraft] = useState(node?.label ?? '');
-  const inputRef = useRef(null);
-  const escapedRef = useRef(false); // Esc reverts — the blur that follows must not commit
+function EditorStep({ node, roadmap, state, prerequisites, completedAt, history = [], workspace = EMPTY_WORKSPACE, legend = [], onOpenLegend = noop, onRename, onLeave, onPreviewKind, onRestoreKind, onSetKind, onMarkComplete, onReset, onReveal, deletable = true, onDelete, onPreviewDeleteCost, onClearDeleteCost, onClose, onAddSubtask = noop, onToggleSubtask = noop, onEditSubtask = noop, onDeleteSubtask = noop, onSetNote = noop, onAddLink = noop, onDeleteLink = noop }) {
+  const name = useStepName({ node, onRename, onLeave });
   const openTree = useTreeDoor(node, 'dock');
-
-  useEffect(() => {
-    if (!editingName) return;
-    inputRef.current?.focus();
-    inputRef.current?.select();
-  }, [editingName]);
-
-  if (!node) return null;
 
   const now = Date.now();
   const opening = node.opening ?? null;
@@ -104,18 +94,8 @@ function EditorStep({ node, roadmap, state, prerequisites, completedAt, history 
   const hue = KIND_CSS[currentKind] ?? KIND_CSS[DEFAULT_NODE_COLOR];
   const lockedBy = prerequisites.find((prerequisite) => !prerequisite.complete)?.label;
 
-  const commitOrRevertName = () => {
-    setEditingName(false);
-    if (escapedRef.current) {
-      escapedRef.current = false;
-      setDraft(node.label);
-      return;
-    }
-    const label = draft.trim();
-    if (label !== node.label) onRename(node.id, label);
-  };
-
   return (
+    <div {...name.panel}>
     <Card style={{ maxHeight: '70vh', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
       <div className="st-step-pinned">
       <div className="st-step-header">
@@ -124,29 +104,7 @@ function EditorStep({ node, roadmap, state, prerequisites, completedAt, history 
             <span className="st-step-glyph"><Icon name={node.icon} size={20} /></span>
           )}
           <div style={{ minWidth: 0, flex: 1 }}>
-            {editingName ? (
-              <input
-                ref={inputRef}
-                className="st-step-name-input"
-                value={draft}
-                placeholder={COMPOSER.namePlaceholder}
-                onChange={(event) => setDraft(event.target.value)}
-                onBlur={commitOrRevertName}
-                onKeyDown={(event) => {
-                  event.stopPropagation(); // typing never reaches the ⌘Z / ⌫ / Esc shortcuts
-                  if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); }
-                  if (event.key === 'Escape') { event.preventDefault(); escapedRef.current = true; event.currentTarget.blur(); }
-                }}
-              />
-            ) : (
-              <button
-                type="button"
-                className={`st-step-name ${node.label ? '' : 'st-step-name--empty'}`}
-                onClick={() => { setDraft(node.label); setEditingName(true); }}
-              >
-                {node.label || STEP_DETAIL.unnamed}
-              </button>
-            )}
+            <textarea {...name.field} />
           </div>
         </div>
         <IconButton icon={<Icon name="x" />} label={LABELS.close} size="sm" onClick={onClose} />
@@ -288,6 +246,7 @@ function EditorStep({ node, roadmap, state, prerequisites, completedAt, history 
       )}
       </div>
     </Card>
+    </div>
   );
 }
 
@@ -340,7 +299,7 @@ export function ReadOnlyStateChip({ state, hue, completedAt }) {
   if (state === 'complete') {
     return (
       <span style={{ ...base, background: hue.base, border: `1px solid ${hue.ring}`, color: 'var(--text-on-accent)' }}>
-        <Icon name="check" size={13} color="#fff" />
+        <Icon name="check" size={13} />
         {completedAt ? t('roadmap.step.doneOn', { date: MONTH_DAY.format(completedAt) }) : COLUMN_TITLES.done}
       </span>
     );

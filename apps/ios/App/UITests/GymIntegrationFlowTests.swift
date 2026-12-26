@@ -169,9 +169,23 @@ import XCTest
   }
   func testRoutineWorkoutReceiptLogRecordWeightNoteAndEdit() throws {
     let app = launch()
-    app.buttons["new-routine"].tap(); replace(app.textFields["routine-name"], "Integration A")
-    app.buttons["add-movement"].tap()
+    app.buttons["new-routine"].tap()
+
+    // Add Movement over the name being typed: neither Cancel nor a movement chosen brings the name's keyboard back over the plan.
+    let name = app.textFields["routine-name"], addMovement = app.buttons["add-movement"], keyboard = app.keyboards.firstMatch
+    replace(name, "Integration")
+    XCTAssertTrue(keyboard.waitForExistence(timeout: 5)); addMovement.tap()
+    let cancel = app.navigationBars["Add movement"].buttons["Cancel"]
+    XCTAssertTrue(cancel.waitForHittable(timeout: 5)); cancel.tap()
+    XCTAssertTrue(addMovement.waitForHittable(timeout: 5))
+    XCTAssertFalse(keyboard.waitForExistence(timeout: 2), "Cancel leaves the keyboard away")
+
+    name.tap(); name.typeText(" A")
+    XCTAssertTrue(keyboard.waitForExistence(timeout: 5)); addMovement.tap()
     pickBench(app, routineEditor: true)
+    XCTAssertFalse(keyboard.waitForExistence(timeout: 2), "A movement chosen leaves the keyboard away")
+    XCTAssertEqual(name.value as? String, "Integration A")
+
     app.buttons["builder-movement-bench-press"].tap()
     XCTAssertTrue(app.navigationBars["Edit movement"].waitForExistence(timeout: 5))
     app.plan(sets: 4, reps: 8, load: "60")

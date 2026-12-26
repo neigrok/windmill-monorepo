@@ -5,12 +5,14 @@ import RoadmapDomain
 import SyncAPI
 import SyncCore
 import SyncEngine
+import SyncObservation
 import SyncStore
 
 // The Roadmap room's model reads the engine's views of the person's roadmaps through the domain and writes the domain's
 // acts through roadmap's runner. What an act may do and what it refuses are the domain's and the kit's.
 @Observable @MainActor
 final class RoadmapModel {
+  @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
   // The engine's live view of every record of one type in one scope as `drawn` folds it, visible or not.
   typealias Records = @MainActor (ScopeRef, String) throws -> RecordsView
   // How the room waits out a band's time, and the Board the time a completed step stays where it is.
@@ -417,7 +419,7 @@ final class RoadmapModel {
        exportFile: @escaping @MainActor () -> URL? = { nil }) {
     self.records = records; self.runner = runner; self.phone = phone; self.telemetry = telemetry; self.wait = wait
     self.role = role; self.sync = sync; self.clipboard = clipboard; self.handedFile = handedFile; self.exportFile = exportFile
-    self.graph = graph ?? RoadmapGraph(telemetry: telemetry)
+    self.graph = graph ?? RoadmapGraph(reports: GraphReports(telemetry))
     self.boardFrames = boardFrames
     reading = BoardReading(telemetry: telemetry, wait: wait)
     dayChanges = NotificationWatch(.NSCalendarDayChanged) { [weak self] in self?.midnights += 1 }
@@ -971,9 +973,9 @@ final class RoadmapModel {
   }
 
   // Reset, on a Done step's page or its row in Done's list: the mark comes off and nothing is asked.
-  func reset(_ row: Row, by door: Door) {
-    guard let open = shown else { return }
-    guard write(MarkStep.reset(tree: open.id, step: ID(RecordID(row.id))), as: "mark").committed != nil else { return }
+  func reset(_ step: String, by door: Door) {
+    guard let open = shown, open.step(step) != nil else { return }
+    guard write(MarkStep.reset(tree: open.id, step: ID(RecordID(step))), as: "mark").committed != nil else { return }
 
     feel(.impact)
     telemetry.event("roadmap_board_step_action", properties: ["surface": door == .page ? "document" : "board", "action": "reset"])

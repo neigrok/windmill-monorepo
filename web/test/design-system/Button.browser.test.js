@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
-import { withBrowserErrors } from '../products/roadmap/browserFixture.js';
+import { drawnFill, withBrowserErrors } from '../products/roadmap/browserFixture.js';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 // Every size of every variant, a link among them, set in the page's own type, in a 13/18 caption such as Close account's
@@ -14,6 +14,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { Button } from '/src/design-system/core/Button.jsx';
 import '/src/styles/global.css';
+import '/src/products/gym/gymTokens.css';
 const e = React.createElement;
 const buttons = ['sm', 'md', 'lg'].flatMap((size) => [
   ...['primary', 'secondary', 'ghost', 'danger'].map((variant) => e(Button, { key: variant + size, variant, size }, 'Save changes')),
@@ -76,5 +77,42 @@ test('Chromium: each Button size measures what the library draws, 36, 46 and 55 
       '390 light': await drawn(390, 'light'),
       '390 dark': await drawn(390, 'dark'),
     }, { '1440 light': heights, '1440 dark': heights, '390 light': heights, '390 dark': heights });
+  });
+});
+
+test('Chromium: the danger Button changes its red under the pointer and keeps its label at 4.5:1 or more, at rest, hovered and pressed, in light and dark, in Gym too', async (t) => {
+  await ready;
+  const page = await browser.newPage({ reducedMotion: 'reduce' });
+  t.after(() => page.close());
+  await withBrowserErrors(page, async () => {
+    await page.goto(`${origin}/button-test`);
+    const danger = page.locator('[data-context="page"] > button:nth-of-type(8)');
+    await danger.waitFor();
+    const drawn = async (theme, brand) => {
+      await page.mouse.move(0, 0);
+      await page.evaluate(({ theme, brand }) => {
+        Object.assign(document.documentElement.dataset, { theme, brand });
+        document.getElementById('root').classList.toggle('gym-skin', brand === 'gym');
+      }, { theme, brand });
+      const rest = await drawnFill(danger);
+      await danger.hover();
+      const hovered = await drawnFill(danger);
+      await page.mouse.down();
+      const pressed = await drawnFill(danger);
+      await page.mouse.up();
+      return { rest, hovered, pressed };
+    };
+
+    assert.deepEqual({
+      light: await drawn('light', 'roadmap'),
+      dark: await drawn('dark', 'roadmap'),
+      'Gym light': await drawn('light', 'gym'),
+      'Gym dark': await drawn('dark', 'gym'),
+    }, {
+      light: { rest: 'rgb(168, 78, 53) 5.52', hovered: 'rgb(138, 58, 38) 7.74', pressed: 'rgb(138, 58, 38) 7.74' },
+      dark: { rest: 'rgb(191, 106, 80) 4.69', hovered: 'rgb(228, 182, 168) 10.05', pressed: 'rgb(228, 182, 168) 10.05' },
+      'Gym light': { rest: 'rgb(168, 78, 53) 5.52', hovered: 'rgb(138, 58, 38) 7.74', pressed: 'rgb(138, 58, 38) 7.74' },
+      'Gym dark': { rest: 'rgb(208, 130, 104) 6.15', hovered: 'rgb(228, 182, 168) 10.05', pressed: 'rgb(228, 182, 168) 10.05' },
+    });
   });
 });

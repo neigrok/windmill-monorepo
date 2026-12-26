@@ -203,6 +203,18 @@ struct JournalDomainTests {
     #expect(!PageEdit(PageDocument(body: "Caf\u{E9}"), typedOver: PageDocument()).isDrawn(in: PageDocument(body: "Cafe\u{301}")))
   }
 
+  // A page is its bytes: one character spelled in two ways is two different pages, which == on strings does not say.
+  @Test func aPageDiffersWhereItsBytesDo() {
+    let page = PageDocument(body: "Caf\u{E9}", mood: 3, energy: 4, source: "typed")
+    let respelled = PageDocument(body: "Cafe\u{301}", mood: 3, energy: 4, source: "typed")
+    let another = PageDocument(body: "Tea", mood: nil, energy: 5, source: "spoken")
+
+    #expect(page == PageDocument(body: "Caf\u{E9}", mood: 3, energy: 4, source: "typed"))
+    #expect(page != respelled)
+    #expect(respelled.changed(from: page) == ["body"])
+    #expect(another.changed(from: page) == ["body", "mood", "energy", "source"])
+  }
+
   // R-16: a delete made on one phone takes the words it saw, and those another phone wrote stand, whichever came first.
   @Test(arguments: [true, false]) func aDeleteTakesOnlyTheWordsItSaw(deletedFirst: Bool) throws {
     let phone = Self.phone(), other = phone.device()

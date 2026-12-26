@@ -4,9 +4,11 @@ import Observation
 import DomainKit
 import GymDomain
 import SyncCore
+import SyncObservation
 import SyncSchema
 
 @Observable nonisolated final class WorkoutReceiptData {
+  @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
   let session: Session
   let sets: [TrainingSet]
   let suggestsKeep: Bool

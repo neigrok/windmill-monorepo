@@ -72,8 +72,8 @@ struct BoardRow: View {
         }
       }
       .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-        if row.resets && acts { Button("Reset", systemImage: "arrow.counterclockwise") { roadmap.reset(row, by: .swipe) }.tint(RoadmapPalette.act) }
-        if row.deletes && acts && !done { Button("Delete", systemImage: "trash", role: .destructive) { roadmap.askDelete(row, by: .swipe) }.tint(nil) }
+        if row.resets && acts { Button("Reset", systemImage: "arrow.counterclockwise") { roadmap.reset(row.id, by: .swipe) }.tint(RoadmapPalette.act) }
+        if row.deletes && acts && !done { Button("Delete", systemImage: "trash", role: .destructive) { roadmap.askDelete(row.id, by: .swipe) }.tint(nil) }
       }
       .contextMenu { if acts { if done { doneMenu } else { menu } } }
       .onChange(of: heard) { _, heard in
@@ -161,18 +161,18 @@ struct BoardRow: View {
       Button("Ask Coach", systemImage: "bubble.left.and.bubble.right") { coach.ask(in: roadmap, about: row.id, from: .row) }
         .tint(RoadmapPalette.ink).accessibilityIdentifier("roadmap-row-ask-coach")
     }
-    Button("Edit", systemImage: "pencil") { if let page = roadmap.shown?.page(of: row.id) { roadmap.edit(page, from: .menu) } }.tint(RoadmapPalette.ink)
+    Button("Edit", systemImage: "pencil") { roadmap.edit(row.id, from: .menu) }.tint(RoadmapPalette.ink)
     Button("Open in Graph", systemImage: "point.3.connected.trianglepath.dotted") { roadmap.openInGraph(row.id, from: .menu) }.tint(RoadmapPalette.ink)
     Button("Select", systemImage: "checkmark.circle") { roadmap.startSelecting(row.id, from: .menu) }.tint(RoadmapPalette.ink)
     if row.deletes {
       Divider()
-      DestructiveItem(word: "Delete Step") { roadmap.askDelete(row, by: .menu) }
+      DestructiveItem(word: "Delete Step") { roadmap.askDelete(row.id, by: .menu) }
     }
   }
 
   // F.7: a Done step's long press.
   @ViewBuilder var doneMenu: some View {
-    if row.resets { Button("Reset", systemImage: "arrow.counterclockwise") { roadmap.reset(row, by: .menu) }.tint(RoadmapPalette.ink) }
+    if row.resets { Button("Reset", systemImage: "arrow.counterclockwise") { roadmap.reset(row.id, by: .menu) }.tint(RoadmapPalette.ink) }
   }
 
   // How much of the description leads up to the words found, so they stand in sight on one line.
