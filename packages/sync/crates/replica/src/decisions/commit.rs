@@ -287,16 +287,16 @@ impl Commit {
             return Err(Stopped::LackingId(IdKind::Gesture));
         };
 
-        // The law's refusal of a gesture one intent of which would not fit a push alone. Nothing is enqueued and no clock moves: a notice holds what the gesture wrote, after the replica's last, under the gesture's id, which is spent. The last notice is asked for here, so a gesture that fits reads none.
+        // The law's refusal of a gesture one intent of which would not fit a push alone. Nothing is enqueued and no clock moves: a notice holds what the gesture wrote, after the replica's last, under the gesture's id, which is spent. The last notice is asked for here, so a gesture that fits reads none, and by its place in the index alone, so one whose body does not decode still has the next after it.
         let intents = diff.intents(&self.gesture, gesture_id);
         let widest = intents.iter().map(|intent| head.widest_alone(intent)).max();
         if widest.is_some_and(|widest| widest > limits.push_max_bytes()) {
             let last_notice = Selection::first(KeySet::notices(handle), 1, Direction::Descending);
-            let Some(last_notice) = reader.select(&last_notice) else {
+            let Some(last_met_at) = reader.met_at(&last_notice) else {
                 return Err(Stopped::Lacking);
             };
-            let position = match last_notice.first() {
-                Some(last_notice) => Notice::stored_position(last_notice)? + 1,
+            let position = match last_met_at.first() {
+                Some(last_met_at) => Notice::met_position(last_met_at)? + 1,
                 None => 0,
             };
 

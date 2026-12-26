@@ -19,12 +19,12 @@ use crate::model::references::RecordName;
 use crate::model::scope_records::SpentId;
 use crate::views::view::Records;
 
-// What a gesture writes at its stamp: one delta for each record it changes, in the order of its changes and each beside the place of its change, the guards it is held to, and the text each text it edits was edited from, by its record and its field.
+// What a gesture writes at its stamp: one delta for each record it changes, in the order of its changes and each beside the place of its change, the guards it is held to, and the text each text it edits was edited from, by its record and then by its field, so that an intent finds its own without reading the others.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Diff {
     deltas: Vec<(usize, RecordDelta)>,
     guards: Vec<Guard>,
-    edited_from: Vec<(RecordName, Box<str>, Box<str>)>,
+    edited_from: BTreeMap<RecordName, BTreeMap<Box<str>, Box<str>>>,
 }
 
 impl Diff {
@@ -49,7 +49,7 @@ impl Diff {
         let remembered: BTreeMap<RecordName, Born> = remembered.collect();
 
         let mut deltas = Vec::new();
-        let mut edited_from = Vec::new();
+        let mut edited_from = BTreeMap::new();
         let mut written = BTreeSet::new();
         for (place, change) in gesture.changes().iter().enumerate() {
             let name = change.name();
@@ -233,6 +233,7 @@ impl Diff {
             }
 
             // What a text was edited from is the text its write is based on, and the confirmed head's where it is based on that head's rev.
+            let mut bases = BTreeMap::new();
             for (field, write) in delta.texts() {
                 let from = match write.base() {
                     TextBase::Text(from) => from.clone(),
@@ -245,7 +246,10 @@ impl Diff {
                         head.text().into()
                     }
                 };
-                edited_from.push((name.clone(), Box::from(field), from));
+                bases.insert(Box::from(field), from);
+            }
+            if !bases.is_empty() {
+                edited_from.insert(name.clone(), bases);
             }
             deltas.push((place, delta));
         }
@@ -340,10 +344,11 @@ impl Diff {
 
     // The texts an intent's deltas were edited from, as its entry keeps them: each under the name of its record and its field, `jcs([type, id, field])`. None of an intent that edits no text.
     pub fn base_texts(&self, intent: &Intent) -> Option<Object> {
-        let writes = |name: &RecordName| intent.written().iter().any(|delta| delta.name() == name);
-        let kept = self.edited_from.iter().filter(|(name, _, _)| writes(name));
+        let written = intent.written().iter().map(RecordDelta::name);
+        let kept = written.filter_map(|name| Some((name, self.edited_from.get(name)?)));
+        let kept = kept.flat_map(|(name, bases)| bases.iter().map(move |base| (name, base)));
 
-        let texts = kept.map(|(name, field, from)| {
+        let texts = kept.map(|(name, (field, from))| {
             let type_name = Json::String(name.type_name().into());
             let field = Json::String(field.clone());
             let named = Json::Array(Box::new([type_name, name.id().to_json(), field]));

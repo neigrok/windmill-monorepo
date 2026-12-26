@@ -2,6 +2,7 @@ use std::fs;
 
 use sync_conformance::errors::HostError;
 use sync_conformance::probe::{PROBE_REGISTRY, load_probe_registry};
+use sync_conformance::replica::byte_store::ByteRecord;
 use sync_conformance::replica::client_steps::{StepCall, StepHost, starting_actor};
 use sync_conformance::replica::door_host::DoorHost;
 use sync_conformance::replica::memory_host::MemoryHost;
@@ -18,8 +19,7 @@ use sync_replica::model::confirmed_row::ConfirmedRow;
 use sync_replica::model::cursor_rec::Tally;
 use sync_replica::model::notice::Notice;
 use sync_replica::replica::Replica;
-use sync_replica::store::key::{Handle, RowSet};
-use sync_replica::store::selection::{KeySet, Selection};
+use sync_replica::store::key::{Handle, Range, RowSet, SearchKey, Table};
 
 // What the corpus pins of the texts, the device rows and the size of a gesture no test here repeats. These hold what no claimed vector reaches: a text through each op that edits one, the place a notice takes among its replica's, where the bound of size meets the bound of depth, what a gesture too large leaves unwritten and reads, the device rows of a gesture in a tree, and the bound of depth on a device row.
 
@@ -96,7 +96,7 @@ fn a_text_is_based_on_the_confirmed_rev_where_it_was_edited_from_that_text_throu
         tally.digest()
     );
 
-    // An update from the confirmed text, one from the text that update left drawn, and one its product says was edited from the confirmed text though another is drawn. A create and a put that makes a record present edit from no text. A put of the text that is drawn writes nothing, and a delete of a keyed record carries its text with its life. Last, two records in one gesture.
+    // An update from the confirmed text, one from the text that update left drawn, and one its product says was edited from the confirmed text though another is drawn. A create and a put that makes a record present edit from no text. A put of the text that is drawn writes nothing, and a delete of a keyed record carries its text with its life. Then two records in one gesture, a text its product says it was edited from, which is a write where another is drawn, and a put of the text a dead day still holds, which makes the day present over no text and so writes it.
     let gestures = [
         r#"[{"op":"update","t":"card","id":"card0001","x":{"notes":"Second draft"}}]"#,
         r#"[{"op":"update","t":"card","id":"card0001","x":{"notes":"Third draft"}}]"#,
@@ -107,6 +107,8 @@ fn a_text_is_based_on_the_confirmed_rev_where_it_was_edited_from_that_text_throu
         r#"[{"op":"delete","t":"day","id":"2025-01-30","x":{"story":"Snow"}}]"#,
         r#"[{"op":"update","t":"card","id":"card0002","x":{"notes":"More notes"}},
             {"op":"put","t":"day","id":"2025-01-31","x":{"story":"Cloudy"}}]"#,
+        r#"[{"op":"update","t":"card","id":"card0002","x":{"notes":{"text":"Notes","from":"Notes"}}}]"#,
+        r#"[{"op":"put","t":"day","id":"2025-01-30","x":{"story":"Snow"}}]"#,
     ];
 
     let replica = Replica::new(registry);
@@ -189,6 +191,16 @@ fn a_text_is_based_on_the_confirmed_rev_where_it_was_edited_from_that_text_throu
                     r#""x":{"story":{"base":{"text":"Sunny"},"text":"Cloudy"}}}] · "#,
                     r#"{"[\"day\",\"2025-01-31\",\"story\"]":"Sunny"}"#
                 ),
+                concat!(
+                    r#"g_9/0 · [{"born":"5000:3:r_aaaaaaaaaaaa","id":"card0002","t":"card","#,
+                    r#""x":{"notes":{"base":{"text":"Notes"},"text":"Notes"}}}] · "#,
+                    r#"{"[\"card\",\"card0002\",\"notes\"]":"Notes"}"#
+                ),
+                concat!(
+                    r#"g_10/0 · [{"id":"2025-01-30","life":["alive","5000:9:r_aaaaaaaaaaaa"],"t":"day","#,
+                    r#""x":{"story":{"base":{"text":""},"text":"Snow"}}}] · "#,
+                    r#"{"[\"day\",\"2025-01-30\",\"story\"]":""}"#
+                ),
             ]
         );
     }
@@ -259,18 +271,64 @@ fn a_notice_follows_the_last_of_its_replica_dismissed_or_not_and_counts_no_other
         );
     }
 
-    // The positions a store holds: John's new notice stands at 2, after his two, and not at 4, after Jane's.
+    // The positions a store's index holds: John's new notice stands at 2, after his two, and not at 4, after Jane's.
     let positions = |replica: &str| {
         let handle = Handle::new(&ReplicaId::new(replica).unwrap());
-        let notices = by_calls.store().load(&Selection::new(KeySet::notices(&handle))).unwrap();
-        let positions =
-            notices.bodies().iter().map(|notice| Notice::stored_position(notice).unwrap());
+        let of_the_replica = Range::new(SearchKey::positions(&handle).parts().to_vec());
+        let met = by_calls.store().met(Table::Notice, &of_the_replica);
+        let positions = met.iter().map(|(met_at, _)| Notice::met_position(met_at).unwrap());
         positions.collect::<Vec<u64>>()
     };
     assert_eq!(positions("rp_00000000000000000000000000000001"), [0, 1, 2]);
     assert_eq!(
         positions("rp_00000000000000000000000000000002"),
         [0, 1, 2, 3]
+    );
+}
+
+// A notice whose body no build reads hides itself alone. So the place after it is read of the index, where its position stands, and never of its body: after each of three notices no entity wrote, the next one of their replica follows.
+#[test]
+fn a_gesture_too_large_is_noticed_after_a_last_notice_whose_body_does_not_decode() {
+    let limits = CommitLimits::new().with_push_max_bytes(ByteCount::new(150));
+    let door = Door::new(&fs::read(PROBE_REGISTRY).unwrap()).unwrap().with_limits(limits);
+    let handle = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());
+    let created = r#"{"op":"commit","scope":"self/probe",
+                      "changes":[{"op":"create","t":"card","id":"card0001","f":{"title":"Big task"}}]}"#;
+
+    // Bytes that are no JSON, a position that is no count, and a member no notice has.
+    let law = r#"{"at":1000,"code":"too-large","id":"notice:g_old/0","scope":"self/probe"}"#;
+    let undecoded = [
+        "no notice".to_string(),
+        format!(r#"{{"notice":{law},"position":"last"}}"#),
+        format!(r#"{{"more":true,"notice":{law},"position":4}}"#),
+    ];
+
+    let noticed = undecoded.map(|body| {
+        let mut host = DoorHost::new(&door);
+        host.request(&StepCall::seed_device(&device(""))).unwrap();
+        let old = ByteRecord::new(
+            Notice::key(&handle, "notice:g_old/0").bytes(),
+            body.into_bytes(),
+            vec![SearchKey::position(&handle, 4).bytes(Table::Notice)],
+        );
+        host.hold(Table::Notice, old);
+
+        let refused = host.request(&asked(&host, created, &["g_big"])).unwrap();
+
+        let records = host.store().records();
+        let notices = records.iter().filter(|(table, _)| *table == Table::Notice.name());
+        let met_at = notices.flat_map(|(_, record)| record.search_keys());
+        let met_at = met_at.map(|bytes| SearchKey::read(Table::Notice, bytes).unwrap());
+        let mut positions: Vec<u64> =
+            met_at.filter_map(|met_at| Notice::met_position(&met_at).ok()).collect();
+        positions.sort_unstable();
+        (refused.into_string(), positions)
+    });
+
+    let after_the_old = (r#"{"refused":"too-large"}"#.to_string(), vec![4, 5]);
+    assert_eq!(
+        noticed,
+        [after_the_old.clone(), after_the_old.clone(), after_the_old]
     );
 }
 
@@ -319,10 +377,11 @@ fn a_gesture_too_large_writes_its_notice_alone_and_reads_its_replicas_last_notic
                                         "seq":1,"rc":1000,"ru":1000}]},
             "cursors":{"self/probe":{"cursor":"eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MX0","booted":true,
                                      "digest":"2dfcefc26756aea94dccb354cbe7b83167fa945cd2b4e73fe94d053dfb8db4b2"}},
-            "device":{"probe":{"rack":{"plates":[20]}}}"#,
+            "device":{"probe":{"picture:cardAAAA0002":{"width":50},"rack":{"plates":[20]}}}"#,
     );
     let retitled = r#"{"op":"commit","scope":"self/probe",
-                       "opts":{"local":{"rack":null,"picture:cardAAAA0001":{"width":100}}},
+                       "opts":{"local":{"rack":null,"picture:cardAAAA0002":null,
+                                        "picture:cardAAAA0001":{"width":100}}},
                        "changes":[{"op":"update","t":"card","id":"card0001","f":{"title":"Big task"}}]}"#;
 
     let mut fitting_by_calls = MemoryHost::new(&fitting_replica);
@@ -331,7 +390,7 @@ fn a_gesture_too_large_writes_its_notice_alone_and_reads_its_replicas_last_notic
     for host in fitting {
         host.request(&StepCall::seed_device(&card_and_rack)).unwrap();
 
-        // A gesture that fits deletes the rack and writes the picture.
+        // A gesture that fits deletes the rack and the old picture, each row it names without a value, and writes the new picture.
         let committed = host.request(&asked(host, retitled, &["g_first"])).unwrap();
         assert_eq!(
             committed.as_str(),
@@ -355,7 +414,7 @@ fn a_gesture_too_large_writes_its_notice_alone_and_reads_its_replicas_last_notic
         assert_eq!(refused.as_str(), r#"{"refused":"too-large"}"#);
         assert_eq!(
             held(host, "device"),
-            r#"{"probe":{"rack":{"plates":[20]}}}"#
+            r#"{"probe":{"picture:cardAAAA0002":{"width":50},"rack":{"plates":[20]}}}"#
         );
         assert_eq!(held(host, "outbox"), "null");
         assert_eq!(held(host, "meta"), meta);
@@ -371,9 +430,9 @@ fn a_gesture_too_large_writes_its_notice_alone_and_reads_its_replicas_last_notic
     assert_eq!(rounds, [Some(&2), Some(&2), Some(&3), Some(&3)]);
 }
 
-// A gesture that is not one intent is pushed record by record, so each of its intents is measured alone and the widest decides.
+// A gesture that is not one intent is pushed record by record, so each of its intents is measured alone and the widest decides, wherever it stands among them.
 #[test]
-fn a_gesture_of_several_intents_is_too_large_where_a_later_one_would_not_fit_a_push_alone() {
+fn a_gesture_of_several_intents_is_too_large_where_one_of_them_would_not_fit_a_push_alone() {
     // A thousand bytes hold the push of a card's title and not that of a body of a thousand letters.
     let limits = CommitLimits::new().with_push_max_bytes(ByteCount::new(1000));
     let replica = Replica::new(load_probe_registry().unwrap()).with_limits(limits);
@@ -381,10 +440,11 @@ fn a_gesture_of_several_intents_is_too_large_where_a_later_one_would_not_fit_a_p
 
     let titled = r#"{"op":"commit","scope":"self/probe",
                      "changes":[{"op":"create","t":"card","id":"card0001","f":{"title":"Small task"}}]}"#;
-    let titled_then_long = format!(
+    let long_between_two_titled = format!(
         r#"{{"op":"commit","scope":"self/probe",
             "changes":[{{"op":"create","t":"card","id":"card0002","f":{{"title":"Small task"}}}},
-                       {{"op":"create","t":"card","id":"card0003","f":{{"body":"{}"}}}}]}}"#,
+                       {{"op":"create","t":"card","id":"card0003","f":{{"body":"{}"}}}},
+                       {{"op":"update","t":"card","id":"card0001","f":{{"title":"Big task"}}}}]}}"#,
         "a".repeat(1000)
     );
 
@@ -395,9 +455,9 @@ fn a_gesture_of_several_intents_is_too_large_where_a_later_one_would_not_fit_a_p
         host.request(&StepCall::seed_device(&device(""))).unwrap();
 
         let committed = host.request(&asked(host, titled, &["g_first"])).unwrap();
-        let refused = host.request(&asked(host, &titled_then_long, &["g_second"])).unwrap();
+        let refused = host.request(&asked(host, &long_between_two_titled, &["g_second"])).unwrap();
 
-        // The first gesture fits. The second is refused whole for its second intent, and its notice holds both records.
+        // The first gesture fits. The second is refused whole for its second intent of three, which neither its first nor its last would tell, and its notice holds every record.
         assert_eq!(
             committed.as_str(),
             r#"{"localIds":["g_first/0"],"retired":[],"stamp":"5000:0:r_aaaaaaaaaaaa"}"#
@@ -410,13 +470,63 @@ fn a_gesture_of_several_intents_is_too_large_where_a_later_one_would_not_fit_a_p
         let noticed = deltas.and_then(Json::as_array).unwrap().iter().map(|delta| delta.get("id"));
         let noticed: Vec<Option<&str>> = noticed.map(|id| id.and_then(Json::as_str)).collect();
         assert_eq!(notices.len(), 1);
-        assert_eq!(noticed, [Some("card0002"), Some("card0003")]);
+        assert_eq!(
+            noticed,
+            [Some("card0002"), Some("card0003"), Some("card0001")]
+        );
 
         let queued = Json::parse(held(host, "outbox").as_bytes()).unwrap();
         let queued = queued.as_array().unwrap().iter().map(|entry| entry.get("localId"));
         let queued: Vec<Option<&str>> = queued.map(|id| id.and_then(Json::as_str)).collect();
         assert_eq!(queued, [Some("g_first/0")]);
     }
+}
+
+// An intent is pushed under its replica's account, whose bytes its push holds. A replica nobody signed in to is pushed once somebody has, under an account its commit cannot know: it is measured under the longest an account may be, 64 bytes.
+#[test]
+fn an_intent_is_measured_under_its_replicas_account_and_under_the_longest_where_nobody_signed_in() {
+    let device = |whose: &str, epoch: &str| {
+        let device = format!(
+            r#"{{"active":"rp_00000000000000000000000000000001","replicas":[{{
+                "meta":{{"replica":"rp_00000000000000000000000000000001",{whose},"nextN":1,
+                        "hlc":{{"ms":0,"counter":0}},"hlcHigh":"0:0:","admittedHigh":"0:0:","serverOffsetMs":0,
+                        "offsetSamples":[],"serverEpoch":{epoch},"ackThrough":0,"authPaused":false}}}}]}}"#
+        );
+        Json::parse(device.as_bytes()).unwrap()
+    };
+    let signed_in = device(r#""state":"bound","account":"J""#, r#""ep-1""#);
+    let nobodys = device(r#""state":"anon""#, "null");
+
+    // The push that carries the card alone at its widest, under an account of one letter: its number and the acknowledgement beside it at the last safe count.
+    let widest = concat!(
+        r#"{"account":"J","ackThrough":9007199254740991,"intents":[{"d":[{"born":"5000:0:r_aaaaaaaaaaaa","#,
+        r#""f":{"title":["Big task","5000:0:r_aaaaaaaaaaaa"]},"id":"card0001","#,
+        r#""life":["alive","5000:0:r_aaaaaaaaaaaa"],"t":"card"}],"gestureId":"g_first","#,
+        r#""n":9007199254740991,"scope":"self/probe"}],"replica":"rp_00000000000000000000000000000001"}"#
+    );
+    let created = r#"{"op":"commit","scope":"self/probe",
+                      "changes":[{"op":"create","t":"card","id":"card0001","f":{"title":"Big task"}}]}"#;
+    let answered = |device: &Json, bytes: usize| {
+        let limits = CommitLimits::new().with_push_max_bytes(ByteCount::new(bytes));
+        let replica = Replica::new(load_probe_registry().unwrap()).with_limits(limits);
+        let mut host = MemoryHost::new(&replica);
+        host.request(&StepCall::seed_device(device)).unwrap();
+
+        host.request(&asked(&host, created, &["g_first"])).unwrap().into_string()
+    };
+
+    // A bound of that push's bytes holds it and one byte fewer does not. Nobody's replica needs the 63 bytes more that the longest account takes.
+    let committed = r#"{"localIds":["g_first/0"],"retired":[],"stamp":"5000:0:r_aaaaaaaaaaaa"}"#;
+    let refused = r#"{"refused":"too-large"}"#;
+    assert_eq!(
+        [
+            answered(&signed_in, widest.len()),
+            answered(&signed_in, widest.len() - 1),
+            answered(&nobodys, widest.len() + 63),
+            answered(&nobodys, widest.len() + 62),
+        ],
+        [committed, refused, committed, refused]
+    );
 }
 
 // A device row is its product's. A tree is no product's own scope: its rows are those of the product whose record governs it.
@@ -459,13 +569,22 @@ fn a_device_row_nested_past_what_a_store_holds_is_too_deep_and_one_at_the_bound_
         )
     };
 
-    // The row too deep is handed no id and is asked for none: a gesture that is refused takes none.
+    let pictured_and_racked = format!(
+        r#"{{"op":"commit","scope":"self/probe","changes":[],
+            "opts":{{"local":{{"picture:cardAAAA0001":{{"width":100}},"rack":{}}}}}}}"#,
+        nested(129)
+    );
+
+    // The row too deep is handed no id and is asked for none: a gesture that is refused takes none. Every row is held to the bound, one that follows a row within it too.
     let too_deep = host.request(&asked(&host, &racked(129), &[])).unwrap_err();
+    let too_deep_after_another =
+        host.request(&asked(&host, &pictured_and_racked, &[])).unwrap_err();
     let at_the_bound = host.request(&asked(&host, &racked(128), &["g_first"])).unwrap();
 
+    let refused = HostError::Refused(Refusal::Malformed(Malformed::new(MalformedReason::TooDeep)));
     assert_eq!(
-        too_deep,
-        HostError::Refused(Refusal::Malformed(Malformed::new(MalformedReason::TooDeep)))
+        [too_deep, too_deep_after_another],
+        [refused.clone(), refused]
     );
     assert_eq!(
         at_the_bound.as_str(),

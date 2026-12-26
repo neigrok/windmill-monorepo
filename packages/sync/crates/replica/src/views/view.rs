@@ -359,7 +359,8 @@ impl View {
 pub struct Records {
     drawn: View,
     stored: View,
-    confirmed: Vec<ConfirmedRow>,
+    // The confirmed rows by the name of their record: a change finds its own without reading the others.
+    confirmed: BTreeMap<RecordName, ConfirmedRow>,
 }
 
 impl Records {
@@ -367,10 +368,15 @@ impl Records {
         let drawn = View::new(registry, ViewKind::Drawn, &source, queue);
         let stored = View::new(registry, ViewKind::Stored, &source, queue);
 
+        let confirmed = source.rows.into_iter().map(|row| {
+            let name = RecordName::new(row.type_name(), row.id().clone());
+            (name, row)
+        });
+
         Self {
             drawn,
             stored,
-            confirmed: source.rows,
+            confirmed: confirmed.collect(),
         }
     }
 
@@ -386,9 +392,7 @@ impl Records {
 
     // The record of a name as its confirmed row holds it, before anything that is queued: what a text is based on. None where no row holds it, or under a type the registry does not declare.
     pub fn confirmed(&self, name: &RecordName) -> Option<&Record> {
-        let mut rows = self.confirmed.iter();
-        let row = rows.find(|row| row.type_name() == name.type_name() && row.id() == name.id())?;
-        row.row().map(Row::record)
+        self.confirmed.get(name)?.row().map(Row::record)
     }
 }
 

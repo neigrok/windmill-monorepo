@@ -36,6 +36,8 @@ impl Met {
 pub struct Answered {
     selection: Selection,
     bodies: Vec<Body>,
+    // The search key each body was met at, where the selection walks a range of them: it tells what the index holds of a record without its body being read.
+    met_at: Vec<SearchKey>,
 }
 
 impl Answered {
@@ -53,7 +55,11 @@ impl Answered {
 
         match stray {
             Some(position) => Err(AnswerError::new(position)),
-            None => Ok(Self { selection, bodies }),
+            None => Ok(Self {
+                selection,
+                bodies,
+                met_at: Vec::new(),
+            }),
         }
     }
 
@@ -72,8 +78,13 @@ impl Answered {
         match stray {
             Some(position) => Err(AnswerError::new(position)),
             None => {
-                let bodies = met.into_iter().map(|entry| entry.body).collect();
-                Ok(Self { selection, bodies })
+                let (met_at, bodies) =
+                    met.into_iter().map(|entry| (entry.search_key, entry.body)).unzip();
+                Ok(Self {
+                    selection,
+                    bodies,
+                    met_at,
+                })
             }
         }
     }
@@ -126,6 +137,12 @@ impl Answered {
         }
 
         Some(&self.bodies[..wanted.min(self.bodies.len())])
+    }
+
+    // The search key each of those bodies was met at, in their order; none under a selection of keys, which meets no search key.
+    pub fn covered_at(&self, asked: &Selection) -> Option<&[SearchKey]> {
+        let covered = self.covered(asked)?;
+        Some(&self.met_at[..covered.len().min(self.met_at.len())])
     }
 }
 
@@ -244,16 +261,26 @@ impl<'s> SliceReader<'s> {
             return Some(&[]);
         }
 
+        self.answer(selection)?.covered(selection)
+    }
+
+    // The search keys a walk over a range of them met its records at, in its order: what the index holds of each, whatever its body. None where no answer reached as far as the selection asks, and the lack is kept.
+    pub fn met_at(&mut self, selection: &Selection) -> Option<&'s [SearchKey]> {
+        self.answer(selection)?.covered_at(selection)
+    }
+
+    // The answer that reached as far as a selection asks. Here alone a lack is kept, so a selection read for its bodies and for its search keys is lacked once.
+    fn answer(&mut self, selection: &Selection) -> Option<&'s Answered> {
         let slice = self.slice;
         let asked = slice.asked.get(selection.key_set()).into_iter().flatten();
         let mut answers = asked.filter_map(|answer| slice.answered.get(*answer));
-        let covered = answers.find_map(|answered| answered.covered(selection));
-        if covered.is_none() {
+        let reached = answers.find(|answered| answered.covered(selection).is_some());
+        if reached.is_none() {
             let place = self.lacked.len();
             self.lacked.entry(selection.clone()).or_insert(place);
         }
 
-        covered
+        reached
     }
 
     // The bodies of every selection of one level, or none where any of them is lacking: each is asked, so one load brings them all.
@@ -540,9 +567,21 @@ mod tests {
         assert_eq!(reader.select(&first_one), Some(&twice[..1]));
         assert_eq!(reader.select(&first_two), Some(&twice[..]));
         assert_eq!(reader.select(&first_three), None);
+        assert_eq!(reader.met_at(&first_three), None);
         assert_eq!(reader.select(&whole), None);
         // It tells of no key: a record it did not meet may hold no search key of the range.
         assert_eq!(reader.find(second_entry.key()), Found::Lacking);
+
+        // A walk read for its bodies and for the search keys it met them at is lacked once.
+        let second_entry_named = KeySet::keys(BTreeSet::from([second_entry.key().clone()]));
+        assert_eq!(
+            reader.into_lacks(),
+            [
+                first_three.clone(),
+                whole.clone(),
+                Selection::new(second_entry_named)
+            ]
+        );
 
         // The list walked whole answers every shorter walk of it.
         let met = vec![
@@ -555,6 +594,11 @@ mod tests {
         let thrice = [first_entry.clone(), first_entry, second_entry];
         assert_eq!(reader.select(&first_two), Some(&thrice[..2]));
         assert_eq!(reader.select(&first_three), Some(&thrice[..]));
+
+        // The search keys it met them at stand as the bodies do, and are cut where they are.
+        let places =
+            [&first_place, &second_place, &third_place].map(|met| met.search_key().clone());
+        assert_eq!(reader.met_at(&first_two), Some(&places[..2]));
 
         // An entry past the limit is none the walk met.
         assert_eq!(

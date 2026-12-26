@@ -5,7 +5,7 @@ use sync_core::id::ScopeRef;
 use sync_core::jcs::{Canonical, ObjectWriter};
 use sync_core::json::{Json, ObjectBuilder};
 
-use crate::errors::BodyError;
+use crate::errors::{BodyError, KeyError};
 use crate::model::intent::{Cmd, Intent, RecordDelta, ScopedPrediction};
 use crate::model::outbox_entry::LocalId;
 use crate::store::body::{Body, Members};
@@ -226,11 +226,15 @@ impl Notice {
         }
     }
 
-    // The position a stored notice holds among its replica's, read from its body without its form: the next one's follows the last.
-    pub fn stored_position(body: &Body) -> Result<u64, BodyError> {
-        let json = body.json()?;
-        let members = Members::new(Self::TABLE, "body", &json, &["notice", "position"])?;
-        members.count("position")
+    // The position a notice holds among its replica's, by the search key a walk of those positions met it at: the next one's follows the last. No body is read for it, so a notice that does not decode hides itself and nothing after it.
+    pub fn met_position(met_at: &SearchKey) -> Result<u64, BodyError> {
+        match met_at.parts() {
+            [_, _, KeyPart::Number(position)] => Ok(*position),
+            [..] => {
+                let names = "a position, which the search key of a replica's notices ends with";
+                Err(KeyError::new(Self::TABLE, 2, names).into())
+            }
+        }
     }
 
     pub fn handle(&self) -> &Handle {
@@ -326,6 +330,25 @@ mod tests {
     use sync_core::id::ReplicaId;
 
     use super::*;
+
+    // A walk of a replica's positions meets a notice at the search key its position ends. One that ends with none is no notice's, and says so: the next notice is given no place after it.
+    #[test]
+    fn a_notices_position_is_the_one_the_search_key_it_was_met_at_ends_with() {
+        let handle = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());
+        let at_a_text = SearchKey::positions(&handle).then(KeyPart::text("last"));
+
+        let seventh = Notice::met_position(&SearchKey::position(&handle, 7));
+        let of_no_position = Notice::met_position(&SearchKey::positions(&handle));
+        let of_a_text = Notice::met_position(&at_a_text);
+
+        let names = "a position, which the search key of a replica's notices ends with";
+        let no_position = BodyError::from(KeyError::new(Table::Notice, 2, names));
+        assert_eq!(seventh, Ok(7));
+        assert_eq!(
+            [of_no_position, of_a_text],
+            [Err(no_position.clone()), Err(no_position)]
+        );
+    }
 
     // The number a commit bounds a delta by is held to the form it counts: the law's form of a notice one of whose dependents holds the delta, which the store's body keeps one container down.
     #[test]

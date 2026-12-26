@@ -10,6 +10,7 @@ use sync_replica::clock::ClockReading;
 use sync_replica::decisions::commit::CommitLimits;
 use sync_replica::door::{Door, Frames};
 use sync_replica::instance::value::Instance;
+use sync_replica::store::key::Table;
 
 use crate::errors::HostError;
 use crate::replica::byte_store::{
@@ -279,6 +280,12 @@ impl<'d> DoorHost<'d> {
 
     pub fn store(&self) -> &ByteStore {
         &self.store
+    }
+
+    // A record no decision wrote, as a store that was damaged holds one: its test composes it, key and all.
+    pub fn hold(&mut self, table: Table, record: ByteRecord) {
+        let table = table.name().into();
+        self.store.apply(vec![ByteWrite::Put { table, record }]);
     }
 
     pub fn most_rounds(&self) -> &BTreeMap<&'static str, usize> {
