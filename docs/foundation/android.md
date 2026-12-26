@@ -590,9 +590,10 @@ starts no second deletion.
   `words.json` holds it with its reason: it names Google, a gesture, or *phone*. A language needs one too where the
   iPhone's names the iPhone itself, as German does in 49 sentences that say *this phone* in English. A string ships in
   all eight languages or not at all. Android's own page chooses the app's language, from Android 13 on [S20]. Numbers
-  keep Latin digits, as on the iPhone. A time of day follows the phone's own 12- or 24-hour setting, which on Android is
-  no part of the language [S46]; the zone, the clock and the language are read when the moment is drawn. In a typed
-  number a comma and a dot are the same mark, since the keyboard's maker decides which of them it offers [S47].
+  keep Latin digits, as on the iPhone: a sentence takes each as a text, since Android would write a number in the digits
+  of the language. A time of day follows the phone's own 12- or 24-hour setting, which on Android is no part of the
+  language [S46]; the zone, the clock and the language are read when the moment is drawn. In a typed number a comma and
+  a dot are the same mark, since the keyboard's maker decides which of them it offers [S47].
 - **No text says that the journal is private, unshared or never processed.** This holds for the store's listing too.
 
 ## §9 Which phones

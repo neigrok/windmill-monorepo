@@ -15,7 +15,7 @@
     <string name="map_what_you_learn">Нанеси на карту то, что изучаешь.</string>
     <string name="map_what_you_learn_words">Посади цель как дерево шагов. Каждый завершённый шаг открывает следующий, и ты видишь, как оно растёт.</string>
     <string name="next">Далее</string>
-    <string name="page_of_four">Страница %1$d из 4</string>
+    <string name="page_of_four">Страница %1$s из 4</string>
     <string name="roadmap">Карта</string>
     <string name="sign_in">Войти</string>
     <string name="skip">Пропустить</string>

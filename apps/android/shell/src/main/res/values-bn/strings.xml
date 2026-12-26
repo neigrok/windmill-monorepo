@@ -15,7 +15,7 @@
     <string name="map_what_you_learn">যা শিখছেন, তার মানচিত্র আঁকুন।</string>
     <string name="map_what_you_learn_words">একটি লক্ষ্যকে ধাপের গাছ হিসেবে রোপণ করুন। প্রতিটি ধাপ শেষ করলে পরেরটি খুলে যায়, আর আপনি দেখেন গাছটি বেড়ে উঠছে।</string>
     <string name="next">পরবর্তী</string>
-    <string name="page_of_four">4টির মধ্যে %1$d নম্বর পাতা</string>
+    <string name="page_of_four">4টির মধ্যে %1$s নম্বর পাতা</string>
     <string name="roadmap">রোডম্যাপ</string>
     <string name="sign_in">সাইন ইন করুন</string>
     <string name="skip">এড়িয়ে যান</string>

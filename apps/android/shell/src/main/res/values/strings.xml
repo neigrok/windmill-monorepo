@@ -15,7 +15,7 @@
     <string name="map_what_you_learn">Map what you’re learning.</string>
     <string name="map_what_you_learn_words">Plant a goal as a tree of steps. Each one you finish opens the next, and you watch it grow.</string>
     <string name="next">Next</string>
-    <string name="page_of_four">Page %1$d of 4</string>
+    <string name="page_of_four">Page %1$s of 4</string>
     <string name="roadmap">Roadmap</string>
     <string name="sign_in">Sign in</string>
     <string name="skip">Skip</string>

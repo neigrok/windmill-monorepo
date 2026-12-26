@@ -15,7 +15,7 @@
     <string name="map_what_you_learn">Cartographie ce que tu apprends.</string>
     <string name="map_what_you_learn_words">Plante un objectif sous forme d’arbre d’étapes. Chaque étape terminée ouvre la suivante, et tu le vois grandir.</string>
     <string name="next">Suivant</string>
-    <string name="page_of_four">Page %1$d sur 4</string>
+    <string name="page_of_four">Page %1$s sur 4</string>
     <string name="roadmap">Parcours</string>
     <string name="sign_in">Se connecter</string>
     <string name="skip">Passer</string>

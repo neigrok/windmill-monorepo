@@ -15,7 +15,7 @@
     <string name="map_what_you_learn">Traza lo que estás aprendiendo.</string>
     <string name="map_what_you_learn_words">Planta un objetivo como un árbol de pasos. Cada paso que terminas abre el siguiente, y ves crecer tu árbol.</string>
     <string name="next">Siguiente</string>
-    <string name="page_of_four">Página %1$d de 4</string>
+    <string name="page_of_four">Página %1$s de 4</string>
     <string name="roadmap">Hoja de ruta</string>
     <string name="sign_in">Iniciar sesión</string>
     <string name="skip">Omitir</string>

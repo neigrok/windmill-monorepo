@@ -15,7 +15,7 @@
     <string name="map_what_you_learn">Plane, was du lernst.</string>
     <string name="map_what_you_learn_words">Pflanz ein Ziel als Baum aus Schritten. Jeder erledigte Schritt öffnet den nächsten, und du siehst deinen Baum wachsen.</string>
     <string name="next">Weiter</string>
-    <string name="page_of_four">Seite %1$d von 4</string>
+    <string name="page_of_four">Seite %1$s von 4</string>
     <string name="roadmap">Roadmap</string>
     <string name="sign_in">Anmelden</string>
     <string name="skip">Überspringen</string>

@@ -64,9 +64,9 @@ test('every sentence is the iPhone\'s, written as Android reads it', () => {
   assert.deepEqual(it.run('--check'), []);
 });
 
-test('a part to fill in stands where each language puts it', () => {
+test('a part to fill in is a text, a number too, and stands where each language puts it', () => {
   const it = app({
-    shell: { page: 'Page %1$d of %2$d', saved: '%1$s is saved' },
+    shell: { page: 'Page %1$s of %2$s', saved: '%1$s is saved' },
     iphone: {
       'Page %lld of %lld': said((language) => (language === 'bn' ? '%2$lld/%1$lld' : `${language} %lld, %lld`)),
       '%@ is saved': said((language) => `${language} %@`),
@@ -74,8 +74,8 @@ test('a part to fill in stands where each language puts it', () => {
   });
 
   assert.deepEqual(it.run(), []);
-  assert.deepEqual(it.spoken('shell', 'bn'), { page: '%2$d/%1$d', saved: 'bn %1$s' });
-  assert.deepEqual(it.spoken('shell', 'de'), { page: 'de %1$d, %2$d', saved: 'de %1$s' });
+  assert.deepEqual(it.spoken('shell', 'bn'), { page: '%2$s/%1$s', saved: 'bn %1$s' });
+  assert.deepEqual(it.spoken('shell', 'de'), { page: 'de %1$s, %2$s', saved: 'de %1$s' });
 });
 
 test('a sentence that differs on purpose takes its own words, and the iPhone\'s where the English is the same', () => {
@@ -114,11 +114,11 @@ test('a sentence that differs on purpose takes its own words, and the iPhone\'s 
 test('whatever would leave a language empty, wrong or naming an iPhone is told, and nothing is written', () => {
   const it = app({
     gym: { coach: 'Coach' },
-    shell: { coach: 'Coach', phone: 'On this phone', sets: 'Log %1$d sets', saved: 'Saved', way: 'Go' },
+    shell: { coach: 'Coach', phone: 'On this phone', sets: 'Log %1$s sets', saved: 'Saved', way: 'Go' },
     iphone: {
       Coach: said(() => 'Coach'),
       'On this phone': said((language) => (language === 'de' ? 'Auf diesem iPhone' : 'phone')),
-      'Log %lld sets': said((language) => (language === 'de' ? '%@ Sätze eintragen' : 'Log %lld sets')),
+      'Log %lld sets': said((language) => (language === 'de' ? 'Sätze eintragen' : 'Log %lld sets')),
       Safe: said(() => 'safe'),
       Go: { localizations: {} },
     },
@@ -131,7 +131,7 @@ test('whatever would leave a language empty, wrong or naming an iPhone is told, 
   const missing = (sentence, languages) =>
     languages.map((language) => `words.mjs: "${sentence}" is not said in ${language}`);
   assert.deepEqual(it.run().toSorted(), [
-    'words.mjs: "Log %1$d sets" has other parts to fill in in de: %@ Sätze eintragen',
+    'words.mjs: "Log %1$s sets" has other parts to fill in in de: Sätze eintragen',
     'words.mjs: "On this phone" names an iPhone in de: Auf diesem iPhone',
     ...missing('Go', LANGUAGES),
     ...missing('Saved', LANGUAGES.filter((language) => language !== 'de')),
@@ -147,8 +147,12 @@ test('a file that somebody has written by hand is told, and so is a sentence the
   const it = app({ shell: { you: 'You' }, iphone: { You: said((language) => language) } });
   assert.deepEqual(it.run('--check').length, LANGUAGES.length);
 
-  const strange = app({ shell: { you: 'Yourself' }, iphone: { You: said((language) => language) } });
+  const strange = app({
+    shell: { page: 'Page %1$d', you: 'Yourself' },
+    iphone: { 'Page %lld': said(() => 'Page %lld'), You: said((language) => language) },
+  });
   assert.deepEqual(strange.run(), [
+    'words.mjs: "Page %1$d" is not what the iPhone says, and words.json does not say why',
     'words.mjs: "Yourself" is not what the iPhone says, and words.json does not say why',
   ]);
 });

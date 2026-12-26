@@ -15,7 +15,7 @@
     <string name="map_what_you_learn">Petakan apa yang kamu pelajari.</string>
     <string name="map_what_you_learn_words">Tanam tujuanmu sebagai pohon langkah. Setiap langkah yang selesai membuka langkah berikutnya, dan kamu melihat pohonmu tumbuh.</string>
     <string name="next">Berikutnya</string>
-    <string name="page_of_four">Halaman %1$d dari 4</string>
+    <string name="page_of_four">Halaman %1$s dari 4</string>
     <string name="roadmap">Roadmap</string>
     <string name="sign_in">Masuk</string>
     <string name="skip">Lewati</string>
