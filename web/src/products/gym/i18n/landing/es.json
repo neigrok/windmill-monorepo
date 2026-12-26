@@ -61,7 +61,7 @@
   "gym.landing.limits.feedTitle": "Sin feed",
   "gym.landing.limits.feedText": "Compartes un link a un solo entreno, y ya. Se ve durante 30 días y lo desactivas cuando quieras.",
   "gym.landing.data.title": "Qué se queda en tu dispositivo {break}y qué no",
-  "gym.landing.data.paragraph": "Sin cuenta, todo se queda donde lo anotaste: en este navegador o en la app del teléfono. Con cuenta, Windmill guarda tus series, tus entrenos, tus rutinas, tus notas para Coach, tus chats con Coach y las imágenes que le mandas, para que los tengas donde entres.",
+  "gym.landing.data.paragraph": "Sin cuenta, todo se queda donde lo anotaste: en este navegador o en la app del teléfono. Con cuenta, Windmill guarda tus series, tus entrenos, tus rutinas, tus notas para Coach y tus chats con Coach, para que los tengas donde entres.",
   "gym.landing.data.coachTitle": "Cuando le preguntas a Coach",
   "gym.landing.data.coachText": "Tu pregunta, tu historial y tus notas van a Anthropic, y solo cuando preguntas.",
   "gym.landing.data.shareTitle": "Cuando compartes un link",

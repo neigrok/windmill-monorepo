@@ -61,7 +61,7 @@
   "gym.landing.limits.feedTitle": "Nggak ada feed",
   "gym.landing.limits.feedText": "Nge-share artinya satu link buat satu latihan. Bisa dibaca 30 hari, dan bisa kamu matiin.",
   "gym.landing.data.title": "Yang tetap di perangkatmu, {break}dan yang nggak",
-  "gym.landing.data.paragraph": "Selama belum login, log kamu tetap di perangkat tempat kamu bikin: browser ini, atau aplikasi HP. Kalau udah login, Windmill nyimpan set, latihan, rutinitas, catatanmu buat Coach, chat kamu sama Coach, dan foto yang kamu lampirin, biar semuanya ikut akunmu.",
+  "gym.landing.data.paragraph": "Selama belum login, log kamu tetap di perangkat tempat kamu bikin: browser ini, atau aplikasi HP. Kalau udah login, Windmill nyimpan set, latihan, rutinitas, catatanmu buat Coach, dan chat kamu sama Coach, biar semuanya ikut akunmu.",
   "gym.landing.data.coachTitle": "Pas nanya ke Coach",
   "gym.landing.data.coachText": "Pertanyaan, log, dan catatanmu dikirim ke Anthropic, cuma pas kamu nanya.",
   "gym.landing.data.shareTitle": "Link share",

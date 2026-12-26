@@ -61,7 +61,7 @@
   "gym.landing.limits.feedTitle": "Kein Feed",
   "gym.landing.limits.feedText": "Teilen heißt: ein Link zu einem Training. Er gilt 30 Tage, und abschalten kannst du ihn jederzeit.",
   "gym.landing.data.title": "Was auf deinem Gerät bleibt {break}und was nicht",
-  "gym.landing.data.paragraph": "Ohne Anmeldung bleibt das Log auf dem Gerät, auf dem du's angelegt hast: in diesem Browser oder in der Handy-App. Meldest du dich an, speichert Windmill deine Sätze, Trainings, Routinen, deine Notizen für Coach, deine Chats mit Coach und die Bilder, die du anhängst. Dann hängt alles an deinem Konto und nicht an einem Gerät.",
+  "gym.landing.data.paragraph": "Ohne Anmeldung bleibt das Log auf dem Gerät, auf dem du's angelegt hast: in diesem Browser oder in der Handy-App. Meldest du dich an, speichert Windmill deine Sätze, Trainings, Routinen, deine Notizen für Coach und deine Chats mit Coach. Dann hängt alles an deinem Konto und nicht an einem Gerät.",
   "gym.landing.data.coachTitle": "Wenn du Coach fragst",
   "gym.landing.data.coachText": "Deine Frage, dein Log und deine Notizen gehen an Anthropic, aber nur, wenn du fragst.",
   "gym.landing.data.shareTitle": "Wenn du einen Link teilst",

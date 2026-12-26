@@ -61,7 +61,7 @@
   "gym.landing.limits.feedTitle": "Pas de fil d’actu",
   "gym.landing.limits.feedText": "Partager, c’est un lien vers une seule séance. On peut la voir pendant 30 jours, et tu peux couper le lien avant.",
   "gym.landing.data.title": "Ce qui reste sur ton appareil, {break}et ce qui en sort",
-  "gym.landing.data.paragraph": "Tant que tu te connectes pas, le carnet reste sur l’appareil où tu l’as commencé : ce navigateur, ou l’appli sur ton téléphone. Une fois ton compte connecté, Windmill garde tes séries, tes séances, tes routines, tes notes pour Coach, tes conversations avec lui et les images que tu lui montres, pour que tu retrouves tout avec ton compte.",
+  "gym.landing.data.paragraph": "Tant que tu te connectes pas, le carnet reste sur l’appareil où tu l’as commencé : ce navigateur, ou l’appli sur ton téléphone. Une fois ton compte connecté, Windmill garde tes séries, tes séances, tes routines, tes notes pour Coach et tes conversations avec lui, pour que tu retrouves tout avec ton compte.",
   "gym.landing.data.coachTitle": "Quand tu parles à Coach",
   "gym.landing.data.coachText": "Ta question, ton carnet et tes notes vont chez Anthropic, et seulement quand tu demandes quelque chose.",
   "gym.landing.data.shareTitle": "Un lien à partager",

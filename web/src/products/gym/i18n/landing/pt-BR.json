@@ -61,7 +61,7 @@
   "gym.landing.limits.feedTitle": "Sem feed",
   "gym.landing.limits.feedText": "Compartilhar é mandar o link de um treino. Ele vale por 30 dias, e você pode desativar.",
   "gym.landing.data.title": "O que fica no seu aparelho, {break}e o que não fica",
-  "gym.landing.data.paragraph": "Sem entrar na conta, seus treinos ficam no aparelho em que você anotou: esse navegador, ou o app de celular. Quando você entra, o Windmill guarda suas séries, seus treinos, suas fichas, suas notas pro Coach, suas conversas com ele e as imagens que você manda, pra tudo ir junto com a sua conta.",
+  "gym.landing.data.paragraph": "Sem entrar na conta, seus treinos ficam no aparelho em que você anotou: esse navegador, ou o app de celular. Quando você entra, o Windmill guarda suas séries, seus treinos, suas fichas, suas notas pro Coach e suas conversas com ele, pra tudo ir junto com a sua conta.",
   "gym.landing.data.coachTitle": "Perguntar pro Coach",
   "gym.landing.data.coachText": "Sua pergunta, seus treinos e suas notas vão pra Anthropic, e só quando você pergunta.",
   "gym.landing.data.shareTitle": "Um link compartilhado",
