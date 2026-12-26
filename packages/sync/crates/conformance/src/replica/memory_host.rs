@@ -1,7 +1,9 @@
 use std::collections::BTreeMap;
 
+use sync_core::id::GestureId;
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
+use sync_core::stamp::Actor;
 use sync_replica::call::{Call, Query, Request};
 use sync_replica::decisions::seed_device::SeedDevice;
 use sync_replica::errors::AnswerError;
@@ -18,11 +20,12 @@ use crate::replica::client_steps::{StepCall, StepHost, StepHosts, starting_actor
 use crate::replica::memory_store::MemoryStore;
 use crate::replica::rounds::Rounds;
 
-// A host in memory that makes the replica's calls themselves, as a phone's does: one store, the instance it holds between two calls, and the loop every host runs for a call.
+// A host in memory that makes the replica's calls themselves, as a phone's does: one store, the instance each of its tabs holds between two calls, and the loop every host runs for a call.
 pub struct MemoryHost<'r> {
     replica: &'r Replica,
     store: MemoryStore,
-    instance: Instance,
+    // Each tab's instance by the actor its engine started with. A tab that never asked has one that only started.
+    tabs: BTreeMap<Actor, Instance>,
     // The most rounds a decision of each kind of request took.
     most_rounds: BTreeMap<&'static str, usize>,
 }
@@ -32,7 +35,7 @@ impl<'r> MemoryHost<'r> {
         Self {
             replica,
             store: MemoryStore::new(),
-            instance: Instance::new(starting_actor()),
+            tabs: BTreeMap::new(),
             most_rounds: BTreeMap::new(),
         }
     }
@@ -41,15 +44,22 @@ impl<'r> MemoryHost<'r> {
         &self.store
     }
 
-    pub fn instance(&self) -> &Instance {
-        &self.instance
+    // The instance of the host's first tab.
+    pub fn instance(&self) -> Instance {
+        self.tab(starting_actor())
+    }
+
+    // The instance a tab holds: what its last decision answered, and before any the one its engine started with.
+    pub fn tab(&self, actor: Actor) -> Instance {
+        let held = self.tabs.get(&actor).cloned();
+        held.unwrap_or_else(|| Instance::new(actor))
     }
 
     pub fn most_rounds(&self) -> &BTreeMap<&'static str, usize> {
         &self.most_rounds
     }
 
-    // One decision inside one transaction: evaluated again over what each `Lacks` names, then applied whole or not at all. The instance it answers is adopted once its writes are in.
+    // One decision inside one transaction: evaluated again over what each `Lacks` names, then applied whole or not at all. The instance it answers is adopted by its tab once its writes are in.
     pub fn decide(&mut self, call: &Call) -> Result<Decided, HostError> {
         let kind = call.request().name();
         let mut rounds = Rounds::new(kind);
@@ -59,6 +69,12 @@ impl<'r> MemoryHost<'r> {
             match self.replica.decide(call, loaded) {
                 Decision::Decided(decided) => break decided,
                 Decision::Lacks(lacks, read) => {
+                    // This host mints no id: whoever made the call makes it again with the ids it lacks.
+                    if !lacks.ids().is_empty() {
+                        let kinds = lacks.ids().iter().map(|kind| kind.name().into()).collect();
+                        return Err(HostError::LacksIds { call: kind, kinds });
+                    }
+
                     rounds.open(lacks.rows())?;
                     let answered = lacks.rows().iter().map(|selection| self.store.load(selection));
                     let answered: Result<Vec<Answered>, AnswerError> = answered.collect();
@@ -71,7 +87,7 @@ impl<'r> MemoryHost<'r> {
 
         self.store.apply(decided.writes());
         if let Some(instance) = decided.instance() {
-            self.instance = instance.clone();
+            self.tabs.insert(*instance.actor(), instance.clone());
         }
         let most = self.most_rounds.entry(kind).or_default();
         *most = rounds.count().max(*most);
@@ -116,10 +132,14 @@ impl<'r> MemoryHost<'r> {
     }
 }
 
-// A call of the table is read by the request or the query it names, as the door reads it, and handed the instance as the value this host holds.
+// A call of the table is read by the request or the query it names, as the door reads it, and handed what the table names: the instance as the value its tab holds, the clocks' reading and the gesture ids.
 impl StepHost for MemoryHost<'_> {
     fn request(&mut self, call: &StepCall) -> Result<Canonical, HostError> {
-        let given = Given::new(call.takes_instance().then(|| self.instance.clone()), None);
+        let given = Given::new(
+            call.tab().map(|tab| self.tab(tab)),
+            call.moment().cloned(),
+            call.gesture_ids().map(<[GestureId]>::to_vec),
+        );
         let request = Request::decode(self.replica.registry(), call.name(), call.args(), given);
         let request = request.map_err(HostError::Arguments)?;
 
@@ -130,7 +150,11 @@ impl StepHost for MemoryHost<'_> {
     }
 
     fn query(&self, call: &StepCall) -> Result<Canonical, HostError> {
-        let given = Given::new(call.takes_instance().then(|| self.instance.clone()), None);
+        let given = Given::new(
+            call.tab().map(|tab| self.tab(tab)),
+            call.moment().cloned(),
+            call.gesture_ids().map(<[GestureId]>::to_vec),
+        );
         let query = Query::decode(call.name(), call.args(), given);
         let query = query.map_err(HostError::Arguments)?;
 

@@ -349,18 +349,38 @@ pub enum HostError {
     Refused(Refusal),
     Corrupt(BodyError),
     // A `Lacks` that names nothing its transaction was not asked before: the replica's bug or the host's own, and never a wait.
-    NothingNew { call: &'static str, round: usize },
+    NothingNew {
+        call: &'static str,
+        round: usize,
+    },
+    // Every row is in and the call lacks ids its host mints, by their kinds: the host that mints none hands the call back to whoever made it.
+    LacksIds {
+        call: &'static str,
+        kinds: Vec<String>,
+    },
     // The store handed back a record its selection could not have found: the store's bug, and never a decision's to read past.
     Answer(AnswerError),
     // A call's arguments are not what the request or the query of its name reads: the place, and for a device no store can hold, why.
     Arguments(FrameFault),
-    // What a host of the door is answered, in the door's words: no more of a refusal than its code, nor of a corrupt store than its table.
-    DoorRefused { code: String },
-    DoorCorrupt { table: String },
-    // The door could not read the frames its host handed it: the frame, and the word of its fault.
-    DoorUnreadable { frame: usize, fault: String },
+    // What a host of the door is answered, in the door's words: of a refusal its code and, of a malformed gesture, why and at which of its changes; of a corrupt store no more than its table.
+    DoorRefused {
+        code: String,
+        reason: Option<String>,
+        change: Option<usize>,
+    },
+    DoorCorrupt {
+        table: String,
+    },
+    // The door could not read the frames its host handed it: the frame, the word of its fault and, of a fault of shape, its place.
+    DoorUnreadable {
+        frame: usize,
+        fault: String,
+        place: Option<String>,
+    },
     // The host could not read the frames the door answered, at this place of them.
-    OutcomeUnread { place: &'static str },
+    OutcomeUnread {
+        place: &'static str,
+    },
 }
 
 impl fmt::Display for HostError {
@@ -372,6 +392,11 @@ impl fmt::Display for HostError {
                 formatter,
                 "round {round} of `{call}` lacks nothing that its transaction was not asked for before"
             ),
+            Self::LacksIds { call, kinds } => write!(
+                formatter,
+                "`{call}` lacks ids its host mints: {}",
+                kinds.join(", ")
+            ),
             Self::Answer(error) => write!(formatter, "the store answered wrongly: {error}"),
             Self::Arguments(fault) => {
                 write!(
@@ -379,14 +404,37 @@ impl fmt::Display for HostError {
                     "the call's arguments are not what its name reads: {fault:?}"
                 )
             }
-            Self::DoorRefused { code } => write!(formatter, "the door refused: {code}"),
+            Self::DoorRefused {
+                code,
+                reason,
+                change,
+            } => {
+                write!(formatter, "the door refused: {code}")?;
+                if let Some(reason) = reason {
+                    write!(formatter, ", {reason}")?;
+                }
+                if let Some(change) = change {
+                    write!(formatter, " at its change {change}")?;
+                }
+                Ok(())
+            }
             Self::DoorCorrupt { table } => {
                 write!(formatter, "the door found the store corrupt in {table}")
             }
-            Self::DoorUnreadable { frame, fault } => write!(
-                formatter,
-                "the door could not read frame {frame} of its call: {fault}"
-            ),
+            Self::DoorUnreadable {
+                frame,
+                fault,
+                place,
+            } => {
+                write!(
+                    formatter,
+                    "the door could not read frame {frame} of its call: {fault}"
+                )?;
+                if let Some(place) = place {
+                    write!(formatter, " at `{place}`")?;
+                }
+                Ok(())
+            }
             Self::OutcomeUnread { place } => {
                 write!(formatter, "the door's outcome cannot be read at `{place}`")
             }

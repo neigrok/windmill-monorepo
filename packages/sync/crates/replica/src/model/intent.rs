@@ -67,35 +67,71 @@ impl RecordDelta {
         }
         Part::Serials.members(members)?;
 
-        // A type the registry does not declare is kept and pushed as it was committed: it touches nothing but itself and writes no place.
         let name = RecordName::new(type_name, id);
-        let touched = Reference::touched(registry, scope, &name, delta);
-        let Some(type_decl) = registry.type_decl(type_name) else {
-            return Ok(Self {
-                name,
-                written: delta.clone(),
-                places: Vec::new(),
-                touched,
-            });
-        };
+        Ok(Self::as_written(
+            registry,
+            scope,
+            name,
+            &registers,
+            delta.clone(),
+        ))
+    }
 
-        // The place each order field it writes takes in its list.
-        let mut places = Vec::new();
-        for (field, register) in &registers {
-            let Some(field) = type_decl.field(field) else {
-                continue;
-            };
-
-            let place = OrderKey::placed(field, register.value());
-            places.extend(place.map(|key| (Box::from(field.name()), key)));
+    // The delta a commit makes of one record of `scope`: its name, the born and the life it carries, and the registers it writes, each where it has one.
+    pub fn new(
+        registry: &Registry,
+        scope: &ScopeRef,
+        name: RecordName,
+        born: Option<Born>,
+        life: Option<Life>,
+        registers: &[(&str, Register)],
+    ) -> Self {
+        let mut written =
+            ObjectBuilder::new().str("t", name.type_name()).json("id", name.id().to_json());
+        if let Some(born) = born {
+            written = written.json("born", born.to_json());
+        }
+        if let Some(life) = life {
+            written = written.json("life", life.to_json());
+        }
+        if !registers.is_empty() {
+            let fields =
+                registers.iter().fold(ObjectBuilder::new(), |fields, (field, register)| {
+                    fields.json(field, register.to_json())
+                });
+            written = written.json(Part::Registers.name(), fields.object());
         }
 
-        Ok(Self {
+        Self::as_written(registry, scope, name, registers, written.object())
+    }
+
+    // A delta from its form and the registers that form holds, as both its ways in make it: what it touches, and the place each order field it writes takes in its list.
+    fn as_written(
+        registry: &Registry,
+        scope: &ScopeRef,
+        name: RecordName,
+        registers: &[(&str, Register)],
+        written: Json,
+    ) -> Self {
+        // A type the registry does not declare is kept and pushed as it was committed: it touches nothing but itself and writes no place.
+        let touched = Reference::touched(registry, scope, &name, &written);
+        let declared = registry.type_decl(name.type_name());
+
+        let fields = registers.iter().filter_map(|(field, register)| {
+            let field = declared?.field(field)?;
+            Some((field, register))
+        });
+        let places = fields.filter_map(|(field, register)| {
+            let place = OrderKey::placed(field, register.value())?;
+            Some((Box::from(field.name()), place))
+        });
+
+        Self {
             name,
-            written: delta.clone(),
-            places,
+            places: places.collect(),
+            written,
             touched,
-        })
+        }
     }
 
     pub fn name(&self) -> &RecordName {
@@ -172,6 +208,11 @@ impl RecordDelta {
         predicted.filter_map(|(name, serial)| Some((&**name, Serial::parse(serial)?))).collect()
     }
 
+    // Whether a string or a member's name of it holds U+0000, which no store and no wire takes.
+    pub fn holds_nul(&self) -> bool {
+        self.written.holds_nul()
+    }
+
     // The delta as it was committed, which is what a push carries.
     pub fn to_json(&self) -> Json {
         self.written.clone()
@@ -188,6 +229,25 @@ pub struct Guard {
 }
 
 impl Guard {
+    // A guard of `scope` on one field of a record, at the stamp that field bears where the guard was made.
+    pub fn new(
+        registry: &Registry,
+        scope: &ScopeRef,
+        name: RecordName,
+        field: &str,
+        stamp: Option<Stamp>,
+    ) -> Self {
+        let guard = Self {
+            name,
+            field: field.into(),
+            stamp,
+            touched: Vec::new(),
+        };
+        let touched = Reference::touched(registry, scope, &guard.name, &guard.to_json());
+
+        Self { touched, ..guard }
+    }
+
     // A guard of `scope` by the wire's shape: a type or a field its registry does not declare is kept as it came.
     pub fn decode(
         table: Table,
@@ -207,14 +267,17 @@ impl Guard {
         let id = id.map_err(|_| members.not_a("id", "a record id"))?;
 
         let name = RecordName::new(type_name, id);
-        let touched = Reference::touched(registry, scope, &name, guard);
-
-        Ok(Self {
+        Ok(Self::new(
+            registry,
+            scope,
             name,
-            field: members.text("field")?.into(),
+            members.text("field")?,
             stamp,
-            touched,
-        })
+        ))
+    }
+
+    pub fn name(&self) -> &RecordName {
+        &self.name
     }
 
     // Every record the guard touches, each in the scope it lives in: first the one it guards, then each that one's id names, as a delta's.
@@ -287,6 +350,22 @@ pub struct Intent {
 impl Intent {
     // The wire's members; `n` rides there too, and is read by the entry, whose standing it is.
     const MEMBERS: [&str; 6] = ["scope", "gestureId", "d", "guard", "cmd", "n"];
+
+    // What a gesture wrote for one scope without a command: its deltas and the guards that go with them. An intent holds neither list where it is empty.
+    pub fn new(
+        scope: ScopeRef,
+        gesture: GestureId,
+        deltas: Vec<RecordDelta>,
+        guards: Vec<Guard>,
+    ) -> Self {
+        Self {
+            scope,
+            gesture,
+            deltas: Some(deltas).filter(|deltas| !deltas.is_empty()),
+            guards: Some(guards).filter(|guards| !guards.is_empty()),
+            cmd: None,
+        }
+    }
 
     pub fn decode(table: Table, registry: &Registry, intent: &Json) -> Result<Self, BodyError> {
         let members = Members::new(table, "intent", intent, &Self::MEMBERS)?;

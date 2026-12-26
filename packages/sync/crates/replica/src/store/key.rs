@@ -65,6 +65,17 @@ impl Table {
         Self::CancellationReceipt,
     ];
 
+    // The tables whose records carry a gesture id, of any replica: an entry, a notice, a journaled act, a request and a cancellation.
+    pub fn gesture_holders() -> [Self; 5] {
+        [
+            Self::OutboxEntry,
+            Self::Notice,
+            Self::ReversibleAct,
+            Self::InverseRequest,
+            Self::CancellationReceipt,
+        ]
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Self::DeviceMeta => "DeviceMeta",

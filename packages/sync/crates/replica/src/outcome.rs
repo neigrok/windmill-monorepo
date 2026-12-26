@@ -1,11 +1,14 @@
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, ObjectBuilder};
+use sync_core::stamp::Stamp;
 
 use crate::errors::{BodyError, Refusal};
+use crate::identity::IdKind;
 use crate::instance::open::OpenScope;
 use crate::instance::value::Instance;
 use crate::model::device::Device;
 use crate::model::head::Head;
+use crate::model::outbox_entry::LocalId;
 use crate::model::replica_meta::Binding;
 use crate::store::batch::StoreWrite;
 use crate::store::selection::Selection;
@@ -72,8 +75,8 @@ impl Decided {
     }
 
     // What its request answers whoever asked; none where the request answers nothing.
-    pub fn answer(&self) -> Option<DecidedAnswer> {
-        self.answer
+    pub fn answer(&self) -> Option<&DecidedAnswer> {
+        self.answer.as_ref()
     }
 
     // The instance to adopt once the writes are in; none where the request took none.
@@ -87,16 +90,61 @@ impl Decided {
 }
 
 // What a decision answers whoever asked for it, of a closed list, each as the corpus's step of its request answers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DecidedAnswer {
     // The scope a subscribe named is known gone, which is final: it is held open and never pulled.
     Gone,
+    Commit(CommitAnswer),
 }
 
 impl DecidedAnswer {
-    pub fn canonical(self) -> Canonical {
+    pub fn canonical(&self) -> Canonical {
         match self {
             Self::Gone => Canonical::new(&Json::String("gone".into())),
+            Self::Commit(answer) => answer.canonical(),
+        }
+    }
+}
+
+// What a commit answers: the receipt of a gesture it wrote, or the law's local refusal, which is a result and no failure.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CommitAnswer {
+    // The entries the gesture was enqueued as, in order, none where it wrote nothing, and its stamp.
+    Committed {
+        local_ids: Vec<LocalId>,
+        stamp: Stamp,
+    },
+    Refused(LocalRefusal),
+}
+
+impl CommitAnswer {
+    // The corpus's form of a commit's answer. `retired` names the held gestures a commit ended, which no commit ends yet.
+    pub fn canonical(&self) -> Canonical {
+        let answer = match self {
+            Self::Committed { local_ids, stamp } => {
+                let local_ids = local_ids.iter().map(|id| Json::String(id.text().into()));
+                ObjectBuilder::new()
+                    .json("localIds", Json::Array(local_ids.collect()))
+                    .json("retired", Json::Array(Box::new([])))
+                    .json("stamp", stamp.to_json())
+            }
+            Self::Refused(refusal) => ObjectBuilder::new().str("refused", refusal.code()),
+        };
+        Canonical::new(&answer.object())
+    }
+}
+
+// Why a commit wrote nothing though its request was sound, of the law's closed list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LocalRefusal {
+    // The scope is a tree, or an overlay of one, that the store knows gone or not found, or whose governing record is dead in what is stored.
+    ScopeDead,
+}
+
+impl LocalRefusal {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::ScopeDead => "scope-dead",
         }
     }
 }
@@ -168,19 +216,33 @@ impl Prepared {
     }
 }
 
-// What an evaluation could not go on without: every selection of the level it reached, so that one load brings them all.
+// What an evaluation could not go on without: every selection of the level it reached, so that one load brings them all, or an id its host mints, asked for once every row is in.
 #[derive(Debug, PartialEq)]
 pub struct Lacks {
     rows: Vec<Selection>,
+    ids: Vec<IdKind>,
 }
 
 impl Lacks {
     pub(crate) fn new(rows: Vec<Selection>) -> Self {
-        Self { rows }
+        Self {
+            rows,
+            ids: Vec::new(),
+        }
+    }
+
+    pub(crate) fn with_id(mut self, kind: IdKind) -> Self {
+        self.ids.push(kind);
+        self
     }
 
     pub fn rows(&self) -> &[Selection] {
         &self.rows
+    }
+
+    // The ids its host mints and hands the same call again with, one of each kind named.
+    pub fn ids(&self) -> &[IdKind] {
+        &self.ids
     }
 }
 
@@ -203,7 +265,7 @@ pub enum Answer {
     Subscriptions(SubscriptionSet),
     // None in a store of no active replica.
     Binding(Option<Binding>),
-    Head(Head),
+    Head(Box<Head>),
 }
 
 impl Answer {

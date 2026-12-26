@@ -325,6 +325,12 @@ impl View {
         &self.records
     }
 
+    // The record of a name as its type reads it; none of a name the view holds no record of.
+    pub fn record(&self, name: &RecordName) -> Option<&Record> {
+        let at = self.records.binary_search_by(|record| record.name.cmp(name)).ok()?;
+        self.records[at].record()
+    }
+
     // The corpus's form: every record, and the name of each one the view shows.
     pub fn canonical(&self) -> Canonical {
         let mut view = ObjectWriter::new();

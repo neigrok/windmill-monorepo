@@ -78,6 +78,28 @@ impl Json {
         self.as_object()?.get(key)
     }
 
+    // How many containers nest at its deepest: none in a scalar, one in an array or an object of scalars.
+    pub fn depth(&self) -> usize {
+        let mut deepest = 0;
+        let mut unread = vec![(self, 0)];
+        while let Some((value, above)) = unread.pop() {
+            match value {
+                Self::Null | Self::Bool(_) | Self::Number(_) | Self::String(_) => {}
+                Self::Array(items) => {
+                    deepest = deepest.max(above + 1);
+                    unread.extend(items.iter().map(|item| (item, above + 1)));
+                }
+                Self::Object(object) => {
+                    deepest = deepest.max(above + 1);
+                    let members = object.members().iter();
+                    unread.extend(members.map(|(_, member)| (member, above + 1)));
+                }
+            }
+        }
+
+        deepest
+    }
+
     // Whether a string or a member name anywhere within holds U+0000.
     pub fn holds_nul(&self) -> bool {
         let mut unread = vec![self];

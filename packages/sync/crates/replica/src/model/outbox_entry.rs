@@ -333,6 +333,51 @@ impl OutboxEntry {
         Ok(pair)
     }
 
+    // An entry a commit enqueues: its gesture's intent of that index, at the gesture's stamp, next in the replica's order. It is held until a deadline, or ready at once.
+    pub fn committed(
+        handle: Handle,
+        lineage: Lineage,
+        intent: Intent,
+        index: u64,
+        stamp: Stamp,
+        commit_order: u64,
+        held_until: Option<u64>,
+    ) -> Self {
+        let state = match held_until {
+            Some(_) => EntryState::Held,
+            None => EntryState::Ready,
+        };
+
+        Self {
+            handle,
+            local_id: LocalId::new(intent.gesture().clone(), index),
+            intent,
+            stamp,
+            predict: None,
+            predictions: None,
+            base_texts: None,
+            write_targets: None,
+            accepted_effects: None,
+            inverse_of: None,
+            state,
+            commit_order,
+            lineage,
+            n: None,
+            digest: None,
+            release_at: held_until.unwrap_or(0),
+            result_seq: None,
+            result_epoch: None,
+            orphan_of: None,
+        }
+    }
+
+    // The place in its replica's order that a standing holds, read from that half alone: the next entry's order needs no writing.
+    pub fn standing_order(standing: &Body) -> Result<u64, BodyError> {
+        let standing = standing.json()?;
+        let stands = Members::new(Self::TABLE, "standing", &standing, &Self::STANDING)?;
+        stands.count("commitOrder")
+    }
+
     // An entry not yet stored, from the law's form of it: both halves in one object.
     pub fn new(handle: Handle, registry: &Registry, entry: &Json) -> Result<Self, BodyError> {
         let names = [&Self::WRITING[..], &Self::STANDING[..], &Self::REPEATED[..]].concat();
@@ -429,6 +474,15 @@ impl OutboxEntry {
 
     pub fn commit_order(&self) -> u64 {
         self.commit_order
+    }
+
+    pub fn intent(&self) -> &Intent {
+        &self.intent
+    }
+
+    // The most containers its writing nests, which is the deeper of its two bodies: an intent's values lie under its deltas.
+    pub fn depth(&self) -> usize {
+        self.writing().object().depth()
     }
 
     // A command's predictions, each in its own scope; none of an entry that is no opted command's.
