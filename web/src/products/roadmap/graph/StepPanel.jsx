@@ -340,7 +340,7 @@ export function ReadOnlyStateChip({ state, hue, completedAt }) {
   if (state === 'complete') {
     return (
       <span style={{ ...base, background: hue.base, border: `1px solid ${hue.ring}`, color: 'var(--text-on-accent)' }}>
-        <Icon name="check" size={13} color="#fff" />
+        <Icon name="check" size={13} />
         {completedAt ? t('roadmap.step.doneOn', { date: MONTH_DAY.format(completedAt) }) : COLUMN_TITLES.done}
       </span>
     );

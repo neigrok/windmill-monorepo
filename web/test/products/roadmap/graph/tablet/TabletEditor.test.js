@@ -1,7 +1,7 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
+import { chromium, webkit } from 'playwright';
 import { createServer } from 'vite';
 import { beacon, withBrowserErrors } from '../../browserFixture.js';
 import { catalogImports } from '../../../../../scripts/catalogs.js';
@@ -31,7 +31,7 @@ window.openSheet = () => {
 };
 window.entryReady = true;
 `;
-let server, browser, origin, ready;
+let server, browsers, origin, ready;
 function start() {
   ready ??= (async () => {
     server = await createServer({
@@ -57,19 +57,27 @@ function start() {
     });
     await server.listen(0);
     origin = `http://127.0.0.1:${server.httpServer.address().port}`;
-    browser = await chromium.launch({ headless: true });
+    browsers = { chromium: await chromium.launch({ headless: true }), webkit: await webkit.launch({ headless: true }) };
   })();
   return ready;
 }
 after(async () => {
   await ready?.catch(() => {});
-  await browser?.close();
+  await browsers?.chromium.close();
+  await browsers?.webkit.close();
   await server?.close();
 });
 
-test('Chromium: completion and reset preserve the focused editor action node', async () => {
+// The ink of a control's words and the ink of its check, in each theme.
+const inks = (control) => control.evaluate((element) => Object.fromEntries(['light', 'dark'].map((theme) => {
+  document.documentElement.dataset.theme = theme;
+  return [theme, { words: getComputedStyle(element).color, check: getComputedStyle(element.querySelector('svg')).stroke }];
+})));
+
+for (const engine of ['chromium', 'webkit']) {
+  test(`${engine}: completion and reset preserve the focused editor action node, and Mark done and the Done chip draw their check in their words' ink`, async () => {
     await start();
-    const page = await browser.newPage({ viewport: { width: 744, height: 900 } });
+    const page = await browsers[engine].newPage({ viewport: { width: 744, height: 900 } });
     try {
       await withBrowserErrors(page, async () => {
         await page.goto(`${origin}/mobile-editor-test`);
@@ -77,10 +85,15 @@ test('Chromium: completion and reset preserve the focused editor action node', a
         await page.evaluate(() => window.openSheet());
         const complete = page.getByRole('button', { name: 'Mark done', exact: true });
         await complete.waitFor();
+        const markDone = await inks(complete);
         await complete.focus();
         await page.evaluate(() => { window.originalAction = document.activeElement; });
         await page.keyboard.press('Enter');
         await page.getByRole('button', { name: 'Mark not done', exact: true }).waitFor();
+        assert.deepEqual({ markDone, doneChip: await inks(page.getByText('Done', { exact: true })) }, {
+          markDone: { light: { words: 'rgb(255, 255, 255)', check: 'rgb(255, 255, 255)' }, dark: { words: 'rgb(27, 20, 8)', check: 'rgb(27, 20, 8)' } },
+          doneChip: { light: { words: 'rgb(255, 255, 255)', check: 'rgb(255, 255, 255)' }, dark: { words: 'rgb(27, 20, 8)', check: 'rgb(27, 20, 8)' } },
+        });
         assert.deepEqual(await page.evaluate(() => ({
           same: document.activeElement === window.originalAction,
           text: document.activeElement.textContent,
@@ -97,11 +110,12 @@ test('Chromium: completion and reset preserve the focused editor action node', a
     } finally {
       await page.close();
     }
-});
+  });
+}
 
 test('Chromium: the tablet panel offers the six choices with no link; arrow keys move focus and only a press saves', async () => {
   await start();
-  const page = await browser.newPage({ viewport: { width: 744, height: 900 } });
+  const page = await browsers.chromium.newPage({ viewport: { width: 744, height: 900 } });
   try {
     await withBrowserErrors(page, async () => {
       await page.goto(`${origin}/mobile-editor-test`);
