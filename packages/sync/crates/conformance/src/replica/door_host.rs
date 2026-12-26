@@ -7,6 +7,7 @@ use sync_core::json::{Json, Object, ObjectBuilder};
 use sync_core::number::Number;
 use sync_core::stamp::Actor;
 use sync_replica::clock::ClockReading;
+use sync_replica::decisions::commit::CommitLimits;
 use sync_replica::door::{Door, Frames};
 use sync_replica::instance::value::Instance;
 
@@ -412,5 +413,9 @@ impl StepHost for DoorHost<'_> {
 impl StepHosts for Door {
     fn open(&self) -> Box<dyn StepHost + '_> {
         Box::new(DoorHost::new(self))
+    }
+
+    fn shrunk(&self, limits: CommitLimits) -> Box<dyn StepHosts> {
+        Box::new(self.with_limits(limits))
     }
 }

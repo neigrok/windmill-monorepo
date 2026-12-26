@@ -119,6 +119,11 @@ impl KeySet {
         }
     }
 
+    // A replica's notices, as they were written.
+    pub fn notices(handle: &Handle) -> Self {
+        Self::search_range(Table::Notice, SearchKey::positions(handle))
+    }
+
     // The bodies of one table that hold a gesture id, in any replica.
     pub fn gesture(table: Table, gesture: &GestureId) -> Self {
         Self::search_range(table, SearchKey::gesture(gesture))

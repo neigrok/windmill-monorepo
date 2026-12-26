@@ -77,7 +77,7 @@ impl RecordDelta {
         ))
     }
 
-    // The delta a commit makes of one record of `scope`: its name, the born and the life it carries, and the registers it writes, each where it has one.
+    // The delta a commit makes of one record of `scope`: its name, the born and the life it carries, the registers it writes and the texts it edits, each where it has one.
     pub fn new(
         registry: &Registry,
         scope: &ScopeRef,
@@ -85,6 +85,7 @@ impl RecordDelta {
         born: Option<Born>,
         life: Option<Life>,
         registers: &[(&str, Register)],
+        texts: &[(&str, TextWrite)],
     ) -> Self {
         let mut written =
             ObjectBuilder::new().str("t", name.type_name()).json("id", name.id().to_json());
@@ -100,6 +101,12 @@ impl RecordDelta {
                     fields.json(field, register.to_json())
                 });
             written = written.json(Part::Registers.name(), fields.object());
+        }
+        if !texts.is_empty() {
+            let writes = texts.iter().fold(ObjectBuilder::new(), |writes, (field, write)| {
+                writes.json(field, write.to_json())
+            });
+            written = written.json(Part::Texts.name(), writes.object());
         }
 
         Self::as_written(registry, scope, name, registers, written.object())
@@ -199,6 +206,13 @@ impl RecordDelta {
         }
 
         declared
+    }
+
+    // The texts it edits, each under the name it was written by.
+    pub fn texts(&self) -> Vec<(&str, TextWrite)> {
+        let edited = self.written.get(Part::Texts.name()).and_then(Json::as_object);
+        let edited = edited.map(Object::members).unwrap_or_default().iter();
+        edited.filter_map(|(name, write)| Some((&**name, TextWrite::decode(write).ok()?))).collect()
     }
 
     // The serials a command predicted for it, each under the name it was written by.

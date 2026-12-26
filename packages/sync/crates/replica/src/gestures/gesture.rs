@@ -1,11 +1,11 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use sync_core::declarations::fields::Writer;
+use sync_core::declarations::fields::{FieldKind, Writer};
 use sync_core::declarations::identity::IdentityKind;
 use sync_core::declarations::registry::Registry;
 use sync_core::declarations::types::TypeDecl;
-use sync_core::id::{GestureId, RecordId, ScopeRef};
+use sync_core::id::{GestureId, ProductName, RecordId, ScopeRef};
 use sync_core::json::Json;
 
 use crate::errors::FrameFault;
@@ -22,13 +22,54 @@ pub enum ChangeKind {
     Write,
 }
 
-// One change of a gesture: a record of the gesture's scope, what is done to it, and the values it names, each a client's lattice field of its type, rounded to that field's domain.
+// A text as a change edits it: what it becomes, and the text it was edited from where its product says so. One that says nothing was edited from the text that is drawn.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TextEdit {
+    text: Box<str>,
+    edited_from: Option<Box<str>>,
+}
+
+impl TextEdit {
+    // An edit from the corpus's form of it: the new text alone, or `{text, from}`, and no member more.
+    pub fn decode(edit: &Json) -> Option<Self> {
+        match edit {
+            Json::String(text) => Some(Self {
+                text: text.clone(),
+                edited_from: None,
+            }),
+            Json::Object(members) if members.holds_only(&["from", "text"]) => {
+                let text = members.get("text")?.as_str()?;
+                let edited_from = match members.get("from") {
+                    Some(from) => Some(from.as_str()?),
+                    None => None,
+                };
+
+                Some(Self {
+                    text: text.into(),
+                    edited_from: edited_from.map(Box::from),
+                })
+            }
+            Json::Null | Json::Bool(_) | Json::Number(_) | Json::Array(_) | Json::Object(_) => None,
+        }
+    }
+
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    pub fn edited_from(&self) -> Option<&str> {
+        self.edited_from.as_deref()
+    }
+}
+
+// One change of a gesture: a record of the gesture's scope, what is done to it, the values it names, each a client's lattice field of its type, rounded to that field's domain, and the texts it edits, each a client's text field of its type.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Change {
     kind: ChangeKind,
     name: RecordName,
     type_decl: Arc<TypeDecl>,
     fields: Vec<(Box<str>, Json)>,
+    texts: Vec<(Box<str>, TextEdit)>,
 }
 
 impl Change {
@@ -39,11 +80,11 @@ impl Change {
         change: &Json,
     ) -> Result<Self, FrameFault> {
         let shape = FrameFault::shape;
-        let read = ["f", "id", "op", "present", "t"];
+        let read = ["f", "id", "op", "present", "t", "x"];
         let members = change.as_object().filter(|members| members.holds_only(&read));
         let members = members.ok_or(shape(
             "args.changes",
-            "each an op, a type, an id, values and a presence",
+            "each an op, a type, an id, values, texts and a presence",
         ))?;
 
         let declared = members.get("t").and_then(Json::as_str);
@@ -118,11 +159,42 @@ impl Change {
             return Err(no_values);
         }
 
+        // A text merges and is no value, so it is edited by a member of its own. A removal carries its life alone and a revive its values: neither edits one.
+        let no_texts = shape(
+            "args.changes.x",
+            "the texts its op edits, each a client's text field of its type",
+        );
+        let edited = match members.get("x") {
+            Some(texts) => texts.as_object().ok_or(no_texts.clone())?.members(),
+            None => &[],
+        };
+        let mut texts = Vec::new();
+        for (name, edit) in edited {
+            let written_by_a_client = type_decl.field(name).filter(|field| {
+                matches!(field.kind(), FieldKind::Text) && field.writer() == Writer::Client
+            });
+            let field = written_by_a_client.ok_or(no_texts.clone())?;
+
+            let edit = TextEdit::decode(edit).ok_or(no_texts.clone())?;
+            texts.push((Box::from(field.name()), edit));
+        }
+        let edits_fit = match kind {
+            ChangeKind::Remove | ChangeKind::Revive => texts.is_empty(),
+            ChangeKind::Create
+            | ChangeKind::Update
+            | ChangeKind::Put { .. }
+            | ChangeKind::Write => true,
+        };
+        if !edits_fit {
+            return Err(no_texts);
+        }
+
         Ok(Self {
             kind,
             name: RecordName::new(type_decl.name(), id),
             type_decl: Arc::clone(type_decl),
             fields,
+            texts,
         })
     }
 
@@ -142,14 +214,21 @@ impl Change {
     pub fn fields(&self) -> &[(Box<str>, Json)] {
         &self.fields
     }
+
+    // The texts it edits, each under its field's name.
+    pub fn texts(&self) -> &[(Box<str>, TextEdit)] {
+        &self.texts
+    }
 }
 
-// One gesture as its request said it: the changes of one scope in order, the registers it is held to, and how it is grouped and named. It is read by the argument and the registry alone, so what a decision refuses of it is what only the store can tell.
+// One gesture as its request said it: the changes of one scope in order, the registers it is held to, the device rows of its product it writes, and how it is grouped and named. It is read by the argument and the registry alone, so what a decision refuses of it is what only the store can tell.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Gesture {
     scope: ScopeRef,
+    product: ProductName,
     changes: Vec<Change>,
     guarded: Vec<(RecordName, Box<str>)>,
+    device_rows: Vec<(Box<str>, Option<Json>)>,
     atomic: bool,
     hold: bool,
     gesture_id: Option<GestureId>,
@@ -165,18 +244,20 @@ impl Gesture {
     ) -> Result<Self, FrameFault> {
         let shape = FrameFault::shape;
         let scope = scope.and_then(Json::as_str).and_then(|scope| ScopeRef::new(scope).ok());
-        let scope = scope.filter(|scope| registry.scope_kind(scope).is_some());
-        let scope = scope.ok_or(shape("args.scope", "a scope its registry holds"))?;
+        let product = scope.as_ref().and_then(|scope| registry.scope_product(scope));
+        let (Some(scope), Some(product)) = (scope, product) else {
+            return Err(shape("args.scope", "a scope its registry holds"));
+        };
 
         let listed = changes.and_then(Json::as_array);
         let listed = listed.ok_or(shape("args.changes", "a list of changes"))?;
         let changes = listed.iter().map(|change| Change::decode(registry, &scope, change));
         let changes = changes.collect::<Result<Vec<Change>, FrameFault>>()?;
 
-        let read = ["atomic", "gestureId", "guard", "hold"];
+        let read = ["atomic", "gestureId", "guard", "hold", "local"];
         let no_opts = shape(
             "args.opts",
-            "guards, whether it is atomic or held, and a gesture id",
+            "guards, device rows, whether it is atomic or held, and a gesture id",
         );
         let opts = match opts {
             Some(opts) => {
@@ -225,6 +306,23 @@ impl Gesture {
             }
         }
 
+        // A device row is its product's own, under a key one of that product's rows takes. Null deletes it.
+        let no_rows = shape(
+            "args.opts.local",
+            "device rows, each under a key a row of its product takes",
+        );
+        let rows = match member("local") {
+            Some(rows) => rows.as_object().ok_or(no_rows.clone())?.members(),
+            None => &[],
+        };
+        let mut device_rows = Vec::new();
+        for (key, value) in rows {
+            product.device_row(key).ok_or(no_rows.clone())?;
+
+            let value = Some(value).filter(|value| **value != Json::Null);
+            device_rows.push((key.clone(), value.cloned()));
+        }
+
         let gesture_id = match member("gestureId") {
             Some(id) => {
                 let id = id.as_str().ok_or(shape("args.opts.gestureId", "a gesture id"))?;
@@ -235,8 +333,10 @@ impl Gesture {
 
         Ok(Self {
             scope,
+            product: product.name().clone(),
             changes,
             guarded,
+            device_rows,
             atomic: flag("atomic", "args.opts.atomic")?,
             hold: flag("hold", "args.opts.hold")?,
             gesture_id,
@@ -247,6 +347,11 @@ impl Gesture {
         &self.scope
     }
 
+    // The product its scope is one of, whose device rows it writes and whose scope holds the record that governs a tree.
+    pub fn product(&self) -> &ProductName {
+        &self.product
+    }
+
     pub fn changes(&self) -> &[Change] {
         &self.changes
     }
@@ -254,6 +359,11 @@ impl Gesture {
     // The registers it is held to, each a record's name and a lattice field of its type, in the order they were listed.
     pub fn guarded(&self) -> &[(RecordName, Box<str>)] {
         &self.guarded
+    }
+
+    // The device rows it writes, each under its key: a value, or none where the row is deleted.
+    pub fn device_rows(&self) -> &[(Box<str>, Option<Json>)] {
+        &self.device_rows
     }
 
     // Every record it names: those it changes and those it guards. A commit reads these and no other record of the scope.
@@ -338,7 +448,7 @@ mod tests {
             ]
         );
 
-        // A text merges and is no value: it is edited by its own member, which this build does not read yet.
+        // A text merges and is no value: it is edited by its own member, and among the values it is at fault.
         let memo = r#"[{"op":"write","t":"mark","id":"urgent","f":{"memo":"Small task"}}]"#;
         assert_eq!(
             faulted("self/overlay/b_00000001", memo, "{}"),
@@ -368,5 +478,75 @@ mod tests {
                 Some("args.opts.guard"),
             ]
         );
+    }
+
+    // The probe declares a text on a record without a life alone, and no text its server writes. Here a card holds notes a client writes and a log the server writes, so every op meets a text.
+    #[test]
+    fn a_text_is_edited_under_its_own_member_and_a_device_row_under_a_key_its_product_takes() {
+        let probe = include_str!("../../../../../api-contract/sync/probe.registry.json");
+        let body = r#""body": { "kind": "lww""#;
+        let texts = concat!(
+            r#""notes": { "kind": "text", "writer": "client", "unit": "bytes", "max": 40 }, "#,
+            r#""log": { "kind": "text", "writer": "server", "unit": "bytes", "max": 40 }, "#,
+        );
+        let with_texts = probe.replacen(body, &format!("{texts}{body}"), 1);
+        let registry = Registry::load(&Json::parse(with_texts.as_bytes()).unwrap()).unwrap();
+        let faulted = |scope: &str, changes: &str, opts: &str| {
+            let scope = Json::String(scope.into());
+            let changes = Json::parse(changes.as_bytes()).unwrap();
+            let opts = Json::parse(opts.as_bytes()).unwrap();
+
+            let gesture = Gesture::decode(&registry, Some(&scope), Some(&changes), Some(&opts));
+            gesture.err().and_then(|fault| fault.place())
+        };
+
+        // A text is edited by an op that may write: the new text alone, or with the text it was edited from. A delete beside no text is read.
+        let change = |change: &str| faulted("self/probe", &format!("[{change}]"), "{}");
+        let read = [
+            change(r#"{"op":"create","t":"card","id":"card0001","x":{"notes":"Big task"}}"#),
+            change(
+                r#"{"op":"update","t":"card","id":"card0001","x":{"notes":{"text":"Big task","from":"Small task"}}}"#,
+            ),
+            change(
+                r#"{"op":"update","t":"card","id":"card0001","x":{"notes":{"text":"Big task"}}}"#,
+            ),
+            change(r#"{"op":"delete","t":"card","id":"card0001","x":{}}"#),
+        ];
+        assert_eq!(read, [None, None, None, None]);
+
+        // Texts that are no object, a lattice field, a text the server writes, an edit that is no text, one that names no text or more than the text it was edited from, texts beside a delete and beside a revive, and a text of a type that is put whole, which declares none.
+        let edits = [
+            change(r#"{"op":"update","t":"card","id":"card0001","x":["Big task"]}"#),
+            change(r#"{"op":"update","t":"card","id":"card0001","x":{"title":"Big task"}}"#),
+            change(r#"{"op":"update","t":"card","id":"card0001","x":{"log":"Big task"}}"#),
+            change(r#"{"op":"update","t":"card","id":"card0001","x":{"notes":7}}"#),
+            change(
+                r#"{"op":"update","t":"card","id":"card0001","x":{"notes":{"from":"Small task"}}}"#,
+            ),
+            change(
+                r#"{"op":"update","t":"card","id":"card0001","x":{"notes":{"text":"Big task","base":{"rev":1}}}}"#,
+            ),
+            change(r#"{"op":"delete","t":"card","id":"card0001","x":{"notes":"Big task"}}"#),
+            change(r#"{"op":"revive","t":"card","id":"card0001","x":{"notes":"Big task"}}"#),
+            change(
+                r#"{"op":"put","t":"fact","id":"2025-01-31","f":{"value":100,"at":1000},"x":{"note":"Big task"}}"#,
+            ),
+        ];
+        assert_eq!(edits, [Some("args.changes.x"); 9]);
+
+        // A device row is its product's, in a tree's scope and in an overlay's too. Null deletes it.
+        let rows = |scope: &str, opts: &str| faulted(scope, "[]", opts);
+        let written = r#"{"local":{"rack":null,"picture:cardAAAA0001":{"width":100}}}"#;
+        let scopes = ["self/probe", "tree/b_00000001", "self/overlay/b_00000001"];
+        assert_eq!(scopes.map(|scope| rows(scope, written)), [None, None, None]);
+
+        // Rows that are no object, a key no row of the product takes, and one a row's pattern takes only in part.
+        let keys = [
+            rows("self/probe", r#"{"local":["rack"]}"#),
+            rows("self/probe", r#"{"local":{"shelf":100}}"#),
+            rows("self/probe", r#"{"local":{"picture:short":100}}"#),
+            rows("self/probe", r#"{"local":{"rack ":100}}"#),
+        ];
+        assert_eq!(keys, [Some("args.opts.local"); 4]);
     }
 }

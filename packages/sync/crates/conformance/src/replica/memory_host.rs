@@ -5,6 +5,7 @@ use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_core::stamp::Actor;
 use sync_replica::call::{Call, Query, Request};
+use sync_replica::decisions::commit::CommitLimits;
 use sync_replica::decisions::seed_device::SeedDevice;
 use sync_replica::errors::AnswerError;
 use sync_replica::given::Given;
@@ -167,5 +168,9 @@ impl StepHost for MemoryHost<'_> {
 impl StepHosts for Replica {
     fn open(&self) -> Box<dyn StepHost + '_> {
         Box::new(MemoryHost::new(self))
+    }
+
+    fn shrunk(&self, limits: CommitLimits) -> Box<dyn StepHosts> {
+        Box::new(self.with_limits(limits))
     }
 }

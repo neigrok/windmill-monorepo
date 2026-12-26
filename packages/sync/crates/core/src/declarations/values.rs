@@ -3,6 +3,7 @@ use crate::declarations::commands::{ArgumentDecl, ArgumentKind};
 use crate::declarations::fields::{FieldDecl, FieldKind};
 use crate::declarations::identity::{IdRule, Identity};
 use crate::declarations::leaves::{Found, Leaf, LeafBase, LeafScope};
+use crate::declarations::products::ProductDecl;
 use crate::declarations::registry::Registry;
 use crate::declarations::types::{ScopeKind, TypeDecl};
 use crate::errors::{ForeignDeclaration, ValueError, ValueFault};
@@ -43,6 +44,18 @@ impl Registry {
         let tree_id = Json::String(tree.as_str().into());
         self.check_id(governor, &tree_id).ok()?;
         Some(kind)
+    }
+
+    // The product a scope is one of: its own, and of a tree or its overlay the one whose record governs it.
+    pub fn scope_product(&self, scope: &ScopeRef) -> Option<&ProductDecl> {
+        let product = match self.scope_kind(scope)? {
+            ScopeKind::Product(product) => product,
+            ScopeKind::Tree | ScopeKind::Overlay => {
+                self.type_decl_by_id(self.governor()?).scope().product()?
+            }
+        };
+
+        Some(self.product(product))
     }
 
     // D-8: an id of the type, followed through keys down to the singleton, pattern or domain ids they name.

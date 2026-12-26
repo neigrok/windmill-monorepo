@@ -3,9 +3,11 @@ use std::collections::BTreeSet;
 use sync_core::id::{GestureId, ScopeRef};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object, ObjectBuilder};
+use sync_core::limits::ByteCount;
+use sync_core::number::Number;
 use sync_core::stamp::Actor;
 use sync_replica::clock::ClockReading;
-use sync_replica::decisions::commit::Commit;
+use sync_replica::decisions::commit::{Commit, CommitLimits};
 use sync_replica::decisions::seed_device::SeedDevice;
 use sync_replica::decisions::subscribe::Subscribe;
 use sync_replica::identity::IdKind;
@@ -182,6 +184,9 @@ pub trait StepHost {
 // Where the runner gets its hosts: a new one for each vector, whose store holds nothing.
 pub trait StepHosts {
     fn open(&self) -> Box<dyn StepHost + '_>;
+
+    // The same hosts under the bounds a vector shrinks for itself.
+    fn shrunk(&self, limits: CommitLimits) -> Box<dyn StepHosts>;
 }
 
 // What one vector's steps came to: the corpus's expectation of it as the runner answers it, and why each step that threw did.
@@ -282,7 +287,30 @@ impl<'h> StepRunner<'h> {
             return Err(file.malformed(vector, "holds no device to start from"));
         };
 
-        let mut host = self.hosts.open();
+        // A vector may shrink a bound for itself, and runs in hosts under it. The runner shrinks the one a commit holds a gesture to; a vector that names another fails: nothing is passed over.
+        let shrunk = match vector.input().get("limits") {
+            Some(limits) => {
+                let only_push = ["PUSH_MAX_BYTES"];
+                let limits = limits.as_object().filter(|limits| limits.holds_only(&only_push));
+                let bytes = limits.and_then(|limits| limits.get("PUSH_MAX_BYTES"));
+                let bytes = bytes.and_then(Json::as_number).and_then(Number::safe_count);
+                let Some(bytes) = bytes.and_then(|bytes| usize::try_from(bytes).ok()) else {
+                    let other =
+                        "names limits that are not PUSH_MAX_BYTES alone, as a count of bytes";
+                    return Err(file.malformed(vector, other));
+                };
+
+                let limits = CommitLimits::new().with_push_max_bytes(ByteCount::new(bytes));
+                Some(self.hosts.shrunk(limits))
+            }
+            None => None,
+        };
+        let hosts: &dyn StepHosts = match &shrunk {
+            Some(shrunk) => shrunk.as_ref(),
+            None => self.hosts,
+        };
+
+        let mut host = hosts.open();
         host.request(&StepCall::seed_device(device)).map_err(failed)?;
 
         // The corpus's gesture ids are `g1`, `g2` and so on, one for each commit that takes one. No vector the runner runs yet starts from a device that carries such an id, so none is passed over.

@@ -468,12 +468,14 @@ impl ReplicaTables {
             let mut rows: Vec<&DeviceRow> = self.device_rows.iter().collect();
             rows.sort_by(|a, b| {
                 let products = Object::compare_keys(a.product(), b.product());
-                products.then_with(|| Object::compare_keys(a.key(), b.key()))
+                products.then_with(|| Object::compare_keys(a.row_key(), b.row_key()))
             });
             let mut part = replica.object("device");
             for product in rows.chunk_by(|a, b| a.product() == b.product()) {
                 let mut of_product = part.object(product[0].product());
-                product.iter().for_each(|row| of_product.canonical(row.key(), &row.canonical()));
+                product
+                    .iter()
+                    .for_each(|row| of_product.canonical(row.row_key(), &row.canonical()));
             }
         }
 

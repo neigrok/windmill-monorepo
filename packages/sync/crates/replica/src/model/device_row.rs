@@ -12,18 +12,24 @@ use crate::store::key::{Handle, Key, KeyPart, Table};
 pub struct DeviceRow {
     handle: Handle,
     product: Box<str>,
-    key: Box<str>,
+    row_key: Box<str>,
     value: Json,
 }
 
 impl DeviceRow {
-    pub fn new(handle: Handle, product: &str, key: &str, value: Json) -> Self {
+    pub fn new(handle: Handle, product: &str, row_key: &str, value: Json) -> Self {
         Self {
             handle,
             product: product.into(),
-            key: key.into(),
+            row_key: row_key.into(),
             value,
         }
+    }
+
+    // The key a store holds a row under: its replica, its product and the key its product chose, by which a row is deleted without being read.
+    pub fn key(handle: &Handle, product: &str, row_key: &str) -> Key {
+        let parts = [handle.as_str(), product, row_key].map(KeyPart::text);
+        Key::new(Table::DeviceRow, parts.to_vec())
     }
 
     pub fn handle(&self) -> &Handle {
@@ -34,8 +40,13 @@ impl DeviceRow {
         &self.product
     }
 
-    pub fn key(&self) -> &str {
-        &self.key
+    pub fn row_key(&self) -> &str {
+        &self.row_key
+    }
+
+    // How many containers its body nests, which is its value.
+    pub fn depth(&self) -> usize {
+        self.value.depth()
     }
 
     pub fn canonical(&self) -> Canonical {
@@ -45,8 +56,7 @@ impl DeviceRow {
 
 impl Entity for DeviceRow {
     fn keys(&self) -> Vec<Key> {
-        let parts = [self.handle.as_str(), &self.product, &self.key].map(KeyPart::text);
-        vec![Key::new(Table::DeviceRow, parts.to_vec())]
+        vec![Self::key(&self.handle, &self.product, &self.row_key)]
     }
 
     // Its key names it whole, and its body is its value: `read` holds the key to these three parts and no more.

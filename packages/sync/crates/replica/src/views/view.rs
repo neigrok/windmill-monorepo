@@ -8,6 +8,7 @@ use sync_core::jcs::{Canonical, ObjectWriter};
 use sync_core::join::Joined;
 use sync_core::json::{Json, ObjectBuilder};
 use sync_core::record::{Lattices, Part, Record, Text};
+use sync_core::row::Row;
 use sync_core::seq::Seq;
 use sync_core::versions::SlotVersion;
 
@@ -350,6 +351,44 @@ impl View {
         drop(visible);
 
         view.finish()
+    }
+}
+
+// What a gesture is diffed against: the records of one reading of a scope as they are drawn, as they are stored and as their rows confirmed them. It is made once, from what the store holds of them and what is queued for them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Records {
+    drawn: View,
+    stored: View,
+    confirmed: Vec<ConfirmedRow>,
+}
+
+impl Records {
+    pub fn new(registry: &Registry, source: ViewSource, queue: &Queue) -> Self {
+        let drawn = View::new(registry, ViewKind::Drawn, &source, queue);
+        let stored = View::new(registry, ViewKind::Stored, &source, queue);
+
+        Self {
+            drawn,
+            stored,
+            confirmed: source.rows,
+        }
+    }
+
+    // The record of a name as it is drawn: what a change is diffed against.
+    pub fn drawn(&self, name: &RecordName) -> Option<&Record> {
+        self.drawn.record(name)
+    }
+
+    // The record of a name as it is stored, which leaves the held entries out: what a guard stands at, and what tells a governing record dead.
+    pub fn stored(&self, name: &RecordName) -> Option<&Record> {
+        self.stored.record(name)
+    }
+
+    // The record of a name as its confirmed row holds it, before anything that is queued: what a text is based on. None where no row holds it, or under a type the registry does not declare.
+    pub fn confirmed(&self, name: &RecordName) -> Option<&Record> {
+        let mut rows = self.confirmed.iter();
+        let row = rows.find(|row| row.type_name() == name.type_name() && row.id() == name.id())?;
+        row.row().map(Row::record)
     }
 }
 
