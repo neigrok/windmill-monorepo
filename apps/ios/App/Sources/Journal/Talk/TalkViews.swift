@@ -3,14 +3,21 @@ import JournalDomain
 
 // Talk in the bar (03T.01): the stock slot's look, pressed at the touch (D-6). The finger is the room's: its touch presses,
 // a hold raises the lock, its rise locks and its lift ends a hold; a touch the system takes is told on the next turn, so a
-// lift that ends with it is heard first, and a key that leaves under the finger lifts it. VoiceOver, Switch Control, Voice Control and a keyboard activate it as a tap. At
-// accessibility sizes the bar's long press is the Large Content Viewer's, so Talk is a stock button and takes a tap alone
-// (03T.42). Its frame on screen places the lock above it.
+// lift that ends with it is heard first, and a key that leaves under the finger lifts it. A finger beside the glyph is on Talk
+// too, and the glyph's own frame on screen places the lock above it. VoiceOver, Switch Control, Voice Control and a keyboard
+// activate it as a tap. At accessibility sizes the bar's long press is the Large Content Viewer's, so Talk is a stock button
+// and takes a tap alone (03T.42).
 struct TalkKey: View {
   let model: JournalModel
   let tapOnly: Bool
   let placed: (CGRect) -> Void
   @GestureState private var down = false
+
+  // What takes the finger. From iOS 26 on it is the place this bar gives an icon's key, for a larger one stretches the glass. Below,
+  // it is a finger's full target and grows away from Write, which begins where the glyph ends.
+  private var place: (side: CGFloat, glyph: Alignment) {
+    if #available(iOS 26, *) { (RoomSpace.barKey, .center) } else { (RoomSpace.minimumTarget, .trailing) }
+  }
 
   var body: some View {
     Group {
@@ -18,7 +25,8 @@ struct TalkKey: View {
         Button { model.pressTalk() } label: { Label("Talk", systemImage: "mic") }
       } else {
         Label("Talk", systemImage: "mic")
-          .contentShape(Rectangle())
+          .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { placed($0) }
+          .frame(minWidth: place.side, minHeight: place.side, alignment: place.glyph).contentShape(Rectangle())
           .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
             .updating($down) { _, down, _ in down = true }
             .onChanged { value in
@@ -39,7 +47,6 @@ struct TalkKey: View {
     .labelStyle(.iconOnly).imageScale(.medium).disabled(!model.talkPressable)
     .accessibilityHint("Writes what you say on today’s page.").accessibilityShowsLargeContentViewer()
     .accessibilityIdentifier("talk")
-    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { placed($0) }
   }
 }
 
