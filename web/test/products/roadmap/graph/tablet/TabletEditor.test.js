@@ -15,6 +15,10 @@ import '/src/styles/global.css';
 import '/src/products/roadmap/skilltree.css';
 import { GraphDock } from '/src/products/roadmap/graph/GraphChrome.jsx';
 import { TabletEditor } from '/src/products/roadmap/graph/tablet/TabletEditor.jsx';
+import { TabletPanel } from '/src/products/roadmap/graph/tablet/TabletPanel.jsx';
+import { useTabletEditing } from '/src/products/roadmap/graph/tablet/useTabletEditing.js';
+import { useGraphSelection } from '/src/products/roadmap/graph/useGraphSelection.js';
+import { SkillTree } from '/src/products/roadmap/model/SkillTree.js';
 const noop = () => {};
 function Room({ facts }) {
   const [state, setState] = useState('available');
@@ -28,6 +32,27 @@ function Room({ facts }) {
     ...facts,
   }));
 }
+// The tablet's Graph without its canvas: the panel with whichever tool stands, and the taps and holds the scene passes on.
+// Each drawing takes 10 ms, as on a slow machine. React works 5 ms at a stretch, so what it does after a drawing comes a turn later.
+const sail = new SkillTree({ id: 'sail', nodes: [['course', 'Choose a course'], ['wind', 'Read the wind', 'course'], ['dock', 'Leave the dock', 'wind']]
+  .map(([id, label, ...prerequisites]) => ({ id, label, color: 'terracotta', prerequisites })) });
+const sceneRef = { current: { setEditTap: (tap) => { window.tap = tap; }, setLongPress: (hold) => { window.hold = hold; }, setFaded: noop, clearFaded: noop,
+  setSelection: noop, setSelectedSet: noop, setSelectedEdges: noop, projectEdge: noop } };
+const editing = { announce: noop, handleConnect: (from, to) => { window.calls.push(['connect', from, to]); } };
+const open = (id) => { window.calls.push(['open', id]); };
+function Tools() {
+  for (const drawn = performance.now() + 10; performance.now() < drawn;);
+  const selection = useGraphSelection(sceneRef);
+  const selectedNode = sail.nodesById.get(selection.selectedId) ?? null;
+  const tablet = useTabletEditing({ tabletEditor: true, scene: sceneRef.current, tree: sail, nodesById: sail.nodesById, selectedNode, selection, editing, onActivate: open });
+  window.aim = tablet.enterAim;
+  return React.createElement(TabletPanel, { tablet, open: tablet.surface !== 'empty', top: 0, selectedNode, selectedState: 'available', nodesById: sail.nodesById,
+    prerequisites: [], unlocks: [], legend: [], selectedCount: selection.selectedIds.size, bulkChoice: { kinds: [], shared: null } });
+}
+window.openTools = () => {
+  window.calls = [];
+  createRoot(document.getElementById('root')).render(React.createElement(Tools));
+};
 window.openSheet = (facts = {}) => {
   window.calls = [];
   createRoot(document.getElementById('root')).render(React.createElement(Room, { facts }));
@@ -252,6 +277,44 @@ for (const engine of ['chromium', 'webkit']) {
     } finally {
       await page.close();
     }
+  });
+}
+
+for (const engine of ['chromium', 'webkit']) {
+  test(`${engine}: a tap on the Graph goes by the tool the tablet's panel shows, from the moment the panel shows it`, async () => {
+    await start();
+    const page = await browsers[engine].newPage({ viewport: { width: 744, height: 900 } });
+    // `act` in the page, and a tap on the step in the very moment the panel shows `sight`, before anything else runs.
+    const tapAtSight = (act, sight, step) => page.evaluate(([act, id, sight, step]) => new Promise((tapped) => {
+      new MutationObserver((_changes, observer) => {
+        if (!document.querySelector('.st-detail-panel--open')?.textContent.includes(sight)) return;
+        observer.disconnect();
+        window.tap(0, 0, step);
+        tapped();
+      }).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true });
+      if (act === 'tap') window.tap(0, 0, id);
+      else window[act](id);
+    }), [...act, sight, step]);
+    try {
+      await withBrowserErrors(page, async () => {
+        await page.goto(`${origin}/mobile-editor-test`);
+        await page.waitForFunction(() => window.entryReady);
+        await page.evaluate(() => window.openTools());
+        await page.waitForFunction(() => window.tap && window.hold);
+
+        await tapAtSight(['aim', 'course'], 'Choose a course unlocks', 'dock');
+        await page.getByRole('button', { name: 'Mark done', exact: true }).waitFor();
+        assert.deepEqual(await page.evaluate(() => window.calls), [['connect', 'course', 'dock']]);
+
+        await page.evaluate(() => window.aim('course'));
+        await page.getByText('Choose a course unlocks', { exact: false }).waitFor();
+        await tapAtSight(['tap', 'dock'], 'Mark done', 'wind');
+        assert.deepEqual(await page.evaluate(() => window.calls), [['connect', 'course', 'dock'], ['connect', 'course', 'dock'], ['open', 'wind']]);
+
+        await tapAtSight(['hold', 'dock'], '1 selected', 'wind');
+        await page.getByRole('group', { name: '2 selected', exact: true }).waitFor();
+      });
+    } finally { await page.close(); }
   });
 }
 

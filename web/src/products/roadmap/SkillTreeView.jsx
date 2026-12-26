@@ -175,7 +175,7 @@ export function SkillTreeView({ treeId, demo = false }) {
   const tabletEditor = editor === 'tablet';
   desktopEditorRef.current = desktopEditor;
   const who = { owner, reader, role: demo ? 'demo' : owner ? 'owner' : 'reader', demo, shared, phone, breakpoint, desktopEditor, tabletEditor };
-  useEffect(() => { if (knownReader) sceneRef.current?.setReadOnly?.(); }, [knownReader, scene]);
+  useLayoutEffect(() => { if (knownReader) sceneRef.current?.setReadOnly?.(); }, [knownReader, scene]);
   const states = useMemo(() => (tree ? domainReading(tree, progress).states : new Map()), [tree, progress]);
   useEffect(() => { sceneRef.current?.applyStates(states); }, [states]);
   const shareStats = useMemo(() => (tree ? ShareStats.from(tree, states) : null), [tree, states]);

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { edgeKey, parseEdgeKey } from '../scene/edgeKey.js';
 
 // The Graph's selection. The tablet's multi-select mode lives with it; the Board keeps its own in `useStepSelection`.
@@ -101,9 +101,9 @@ export function useGraphSelection(sceneRef) {
     if (selectedIdsRef.current.size + selectedEdgesRef.current.size > 1) setSelectedId(selectedIdRef.current);
   }, [multiMode, reconcileProjections, setSelectedId]);
 
-  useEffect(() => { selectedIdRef.current = selectedId; }, [selectedId]);
-  useEffect(() => { selectedIdsRef.current = selectedIds; }, [selectedIds]);
-  useEffect(() => { selectedEdgesRef.current = selectedEdges; }, [selectedEdges]);
+  useLayoutEffect(() => { selectedIdRef.current = selectedId; }, [selectedId]);
+  useLayoutEffect(() => { selectedIdsRef.current = selectedIds; }, [selectedIds]);
+  useLayoutEffect(() => { selectedEdgesRef.current = selectedEdges; }, [selectedEdges]);
 
   // setSelectedSet sweeps the whole array: it is the authority for the GPU highlight.
   useEffect(() => {
