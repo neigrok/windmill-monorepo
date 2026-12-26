@@ -39,7 +39,9 @@ move for either.
 
 - **The button.** Talk stands beside Write in the bottom bar's one glass capsule, signed in or out
   (03T.01, 03T.02), as the `mic` symbol. It takes a tap and a hold, and both begin when the finger
-  touches it. Once the finger has lifted from a take that goes on, the bar's trailing end holds one
+  touches it. A finger beside the symbol touches it too: its place is 38 pt a side on iOS 26 and
+  later, as the bar gives Stop, since a larger one stretches the glass, and 44 pt below, growing away
+  from Write. Once the finger has lifted from a take that goes on, the bar's trailing end holds one
   button, Stop, the bar's stock circle with `stop.fill`, and Write is absent because the page takes
   no typing. While somebody writes, Write is away, for it has nothing to offer then, and comes back
   as the writing ends. Its place in the bar is kept and its glass is not, so Talk stands alone in a
