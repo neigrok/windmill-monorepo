@@ -367,9 +367,9 @@ What Android does, and what the design makes of it:
   word: the transaction is gone with the connection that held it, that store is closed and opened again from its file,
   and the act answers `NotWritten`. The engine goes on from the instance it held before the call, which a panic cannot
   have touched: a call takes it by reference, and only a turn that committed adopts another (sync-client.md §8). The
-  report holds the kind of the call and the file and line of the panic. It never
-  holds the panic's text, which might quote a person's words. A second panic in the same store in one run of the process
-  stops that store's engine and shows its status.
+  report holds the kind of the call and the file and line of the panic. It never holds the panic's text, which might
+  quote a person's words. A second panic in a row, with no turn of that store ended between the two, stops its engine
+  and shows its status; the next run of the process begins anew.
 - `unwrap` and `expect` are refused by the workspace's lints, as they are in `packages/sync`; `packages/device`
   refuses `panic!` and unchecked indexing as well.
 - A full disk, or a store another program damaged, is a failure with a screen (GY-43, JO-09, SH-02), not a panic.
