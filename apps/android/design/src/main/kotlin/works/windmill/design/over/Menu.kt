@@ -2,6 +2,7 @@ package works.windmill.design.over
 
 import android.view.WindowManager.LayoutParams
 import androidx.annotation.DrawableRes
+import androidx.collection.intListOf
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
@@ -15,6 +16,7 @@ import androidx.compose.material3.DropdownMenuPopup
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorPosition
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.SelectableDropdownMenuItem
 import androidx.compose.material3.Text
@@ -25,23 +27,37 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import works.windmill.design.R
 import works.windmill.design.theme.Space
 
-// Opens under what stands around it: a title, three dots, a row held.
+// Opens under what stands around it: a title, three dots, a row held. The choices of a row open under its end.
 @Composable
 fun Menu(
     open: Boolean,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    atEnd: Boolean = false,
     items: @Composable ColumnScope.() -> Unit,
 ) {
+    val place = if (atEnd) UnderTheEnd else MenuAnchorPosition.Below
+
     if (open) Glass(onTap = onDismiss)
 
-    DropdownMenuPopup(open, onDismiss, modifier, properties = OverGlass) {
+    DropdownMenuPopup(
+        open,
+        onDismiss,
+        modifier,
+        MenuDefaults.rememberDropdownMenuPopupPositionProvider(place),
+        OverGlass,
+    ) {
         DropdownMenuGroup(
             shapes = MenuDefaults.groupShapes(MaterialTheme.shapes.medium, MaterialTheme.shapes.medium),
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
@@ -50,6 +66,12 @@ fun Menu(
         )
     }
 }
+
+// Material's own would open to the right of a row's end, where a wide window has room for it.
+private val UnderTheEnd = MenuAnchorPosition.Custom(
+    xCandidates = { intListOf(anchorBounds.right - menuSize.width) },
+    yCandidates = { intListOf(anchorBounds.bottom, anchorBounds.top - menuSize.height) },
+)
 
 // Material's menu closes as soon as a finger comes down beside it. Where that finger begins the gesture of Back, no menu
 // is left for it to close: it takes the page away too, and on Android 17 the app crashes. So the menu leaves alone what
@@ -60,9 +82,18 @@ private val OverGlass = PopupProperties(flags = LayoutParams.FLAG_NOT_TOUCH_MODA
 private fun Glass(onTap: () -> Unit) {
     val tapped by rememberUpdatedState(onTap)
 
-    Popup {
+    Popup(OverTheWholeWindow) {
         Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { tapped() } })
     }
+}
+
+private object OverTheWholeWindow : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize,
+    ) = IntOffset.Zero
 }
 
 // Something to do. What destroys stands last, after a MenuDivider where the menu is long.

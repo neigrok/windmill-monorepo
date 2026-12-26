@@ -34,8 +34,8 @@ import works.windmill.design.theme.Space
 import works.windmill.design.theme.largeText
 
 // Material's own bar has one height, and cuts words that outgrow it. This one has the same measures and grows.
-// The name is what gives way when there is no room, never an action. A name that opens a list wears a small arrow, and
-// a page that has none is known by what leads the bar.
+// The name is what gives way when there is no room, never an action, and in large text it has a second line first. A
+// name that opens a list wears a small arrow, and a page that has none is known by what leads the bar.
 @Composable
 fun TopBar(
     title: String? = null,
@@ -71,6 +71,8 @@ fun TopBar(
 
 @Composable
 private fun Title(title: String, line: String?, onTitle: (() -> Unit)?) {
+    val lines = if (largeText) 2 else 1
+
     Column(
         verticalArrangement = Arrangement.Center,
         modifier = Modifier
@@ -84,7 +86,7 @@ private fun Title(title: String, line: String?, onTitle: (() -> Unit)?) {
                 modifier = Modifier.weight(1f, fill = false),
                 color = MaterialTheme.colorScheme.onSurface,
                 overflow = TextOverflow.Ellipsis,
-                maxLines = 1,
+                maxLines = lines,
                 style = MaterialTheme.typography.titleLarge,
             )
             if (onTitle != null) {
@@ -102,7 +104,7 @@ private fun Title(title: String, line: String?, onTitle: (() -> Unit)?) {
                 line,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 overflow = TextOverflow.Ellipsis,
-                maxLines = if (largeText) 2 else 1,
+                maxLines = lines,
                 style = MaterialTheme.typography.bodySmall,
             )
         }

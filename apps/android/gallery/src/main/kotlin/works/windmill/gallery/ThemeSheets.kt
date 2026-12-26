@@ -13,7 +13,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.sp
 import works.windmill.design.theme.Palette
 import works.windmill.design.theme.Space
@@ -28,11 +27,9 @@ internal val themeSheets = listOf(
 // A row for each colour and a column for each room, with the words that stand on it.
 @Composable
 private fun Colours() {
-    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-
     Row(horizontalArrangement = Arrangement.spacedBy(Space.close)) {
         for (palette in Palette.entries) {
-            WindmillTheme(palette, dark) {
+            WindmillTheme(palette) {
                 Column(Modifier.weight(1f), Arrangement.spacedBy(Space.hair)) { Swatches(palette.name) }
             }
         }

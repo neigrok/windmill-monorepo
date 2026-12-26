@@ -55,10 +55,11 @@ Figma to the file by the script, never by hand, and from the file to `design/src
 says so.
 
 `gallery/pictures` holds each part by day, by night and at the largest text, and those that take another form at large
-text also as they start to. `app/pictures` holds the frame around the rooms, at half that scale: by day, by night, at
-the largest text, in German and in Bengali on a phone 360 dp wide, and in a wide window. `shell/pictures` holds the way
-in likewise, with French in the place of German, since its name for the gym is the longest. Its stained glass is heavy,
-so three pictures have it, and stripes stand for it in the others.
+text also as they start to. `app/pictures` holds the frame around the rooms and You, at half that scale: by day, by
+night, at the largest text, in German and in Bengali on a phone 360 dp wide, and in a wide window. `shell/pictures`
+holds the way in likewise, with French in the place of German, since its name for the gym is the longest; the same pages
+as About Windmill shows them; and You with work of its own, which no room keeps so far. The stained glass is heavy, so
+three pictures have it, and stripes stand for it in the others.
 
 A picture is held to the last step of a colour, since every machine draws the same one. A few may not come out quite the
 same on another processor: the menus, the dialogs, the fade, the snackbar, and the round edges of the way in. They are

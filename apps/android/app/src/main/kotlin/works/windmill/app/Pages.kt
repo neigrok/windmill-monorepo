@@ -30,6 +30,10 @@ sealed interface Page {
     @Serializable
     @SerialName("you")
     data object You : Page
+
+    @Serializable
+    @SerialName("about-windmill")
+    data object AboutWindmill : Page
 }
 
 // The pages one on another. At the foot stands a room, or the way in before one is chosen, and Back from it leaves the

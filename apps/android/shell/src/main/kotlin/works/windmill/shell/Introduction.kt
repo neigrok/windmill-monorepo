@@ -33,7 +33,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -53,7 +52,9 @@ import kotlinx.coroutines.launch
 import works.windmill.design.acts.Button
 import works.windmill.design.acts.ButtonSize
 import works.windmill.design.acts.ButtonStyle
+import works.windmill.design.bars.BackButton
 import works.windmill.design.bars.Foot
+import works.windmill.design.bars.TopBar
 import works.windmill.design.bars.fade
 import works.windmill.design.theme.ColumnWidth
 import works.windmill.design.theme.Space
@@ -75,9 +76,26 @@ private enum class IntroductionPage(
     Gym(Scene.Dawn, R.string.log_the_set, R.string.log_the_set_words, Room.Gym),
 }
 
-// Four pages, turned by a finger, by Next and by Back, which leaves the introduction only from the first.
+// The first thing a person sees. Skip leads out of it from every page but the last.
 @Composable
-fun Introduction(onDone: () -> Unit) {
+fun Introduction(onDone: () -> Unit) = IntroductionPages(R.string.get_started, onDone, onSkip = onDone)
+
+// The same pages again, from You. Whose app this is stands in their bar, whose arrow leads out of them from any page.
+@Composable
+fun AboutWindmill(onBack: () -> Unit) {
+    IntroductionPages(R.string.done, onDone = onBack) {
+        TopBar(stringResource(R.string.about_windmill), lead = { BackButton(onBack) })
+    }
+}
+
+// Four pages, turned by a finger, by Next and by Back, which leaves them only from the first.
+@Composable
+private fun IntroductionPages(
+    @StringRes lastWord: Int,
+    onDone: () -> Unit,
+    onSkip: (() -> Unit)? = null,
+    bar: @Composable () -> Unit = {},
+) {
     val pages = IntroductionPage.entries
     val pager = rememberPagerState { pages.size }
     val scope = rememberCoroutineScope()
@@ -95,13 +113,15 @@ fun Introduction(onDone: () -> Unit) {
     }
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).safeDrawingPadding()) {
-        PagesAlike(pager, onSkip = onDone, Modifier.weight(1f).fillMaxWidth())
+        bar()
+
+        PagesAlike(pager, onSkip, Modifier.weight(1f).fillMaxWidth())
 
         Dots(pager.currentPage, pages.size)
 
         Foot {
             Button(
-                stringResource(if (last) R.string.get_started else R.string.next),
+                stringResource(if (last) lastWord else R.string.next),
                 onClick = { if (last) onDone() else scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } },
                 modifier = Modifier.fillMaxWidth(),
                 style = ButtonStyle.Filled,
@@ -126,7 +146,7 @@ private enum class Part { Words, Skip, Pages }
 
 // One size of picture for all four pages, so nothing jumps as they turn: what the longest of them leaves.
 @Composable
-private fun PagesAlike(pager: PagerState, onSkip: () -> Unit, modifier: Modifier) {
+private fun PagesAlike(pager: PagerState, onSkip: (() -> Unit)?, modifier: Modifier) {
     val large = largeText
 
     SubcomposeLayout(modifier) { constraints ->
@@ -137,26 +157,29 @@ private fun PagesAlike(pager: PagerState, onSkip: () -> Unit, modifier: Modifier
         }
             .maxOf { it.measure(Constraints(maxWidth = column.roundToPx())).height }
 
-        val skip = subcompose(Part.Skip) {
-            Button(stringResource(R.string.skip), onSkip, style = ButtonStyle.Quiet, size = ButtonSize.Small)
-        }.single().measure(Constraints())
-        val skipLeft = constraints.maxWidth - Space.line.roundToPx() - skip.width
+        val skip = onSkip?.let {
+            subcompose(Part.Skip) {
+                Button(stringResource(R.string.skip), it, style = ButtonStyle.Quiet, size = ButtonSize.Small)
+            }.single().measure(Constraints())
+        }
+        val skipLeft = constraints.maxWidth - Space.line.roundToPx() - (skip?.width ?: 0)
 
         val shape = IntroductionShape(
             width = width,
             height = constraints.maxHeight.toDp(),
             column = column,
             words = longest.toDp(),
-            besideSkip = skipLeft.toDp() - Space.close - Space.group,
+            besideSkip = if (skip == null) width - Space.group * 2 else skipLeft.toDp() - Space.close - Space.group,
+            overPicture = if (skip == null) Space.close else 72.dp,
             largeText = large,
         )
         val pages = subcompose(Part.Pages) {
-            HorizontalPager(pager) { Page(IntroductionPage.entries[it], shape) }
+            HorizontalPager(pager) { Page(IntroductionPage.entries[it], shape, named = skip != null) }
         }.single().measure(constraints)
 
         layout(constraints.maxWidth, constraints.maxHeight) {
             pages.place(0, 0)
-            if (pager.currentPage < pager.pageCount - 1) skip.placeRelative(skipLeft, Space.close.roundToPx())
+            if (pager.currentPage < pager.pageCount - 1) skip?.placeRelative(skipLeft, Space.close.roundToPx())
         }
     }
 }
@@ -173,11 +196,12 @@ internal class IntroductionShape(
     column: Dp,
     words: Dp,
     val besideSkip: Dp,
+    overPicture: Dp,
     largeText: Boolean,
 ) {
     enum class Stand { InTheMiddle, OverTheWords, BesideTheWords }
 
-    private val left = height - UnderSkip - UnderPicture - words
+    private val left = height - overPicture - UnderPicture - words
     private val inTheMiddle = minOf(Largest, column, left)
     private val leastInTheMiddle = if (largeText) 200.dp else Smallest
 
@@ -194,26 +218,25 @@ internal class IntroductionShape(
     }
 
     val above = when (stand) {
-        Stand.InTheMiddle -> UnderSkip + (left - picture) * 0.45f
+        Stand.InTheMiddle -> overPicture + (left - picture) * 0.45f
         Stand.OverTheWords, Stand.BesideTheWords -> Space.close
     }
 
     companion object {
         val UnderPicture = 26.dp
-        private val UnderSkip = 72.dp
         private val Smallest = 112.dp
         private val Largest = 400.dp
     }
 }
 
 @Composable
-private fun Page(page: IntroductionPage, shape: IntroductionShape) {
+private fun Page(page: IntroductionPage, shape: IntroductionShape, named: Boolean) {
     val scroll = rememberScrollState()
     val sides = Modifier.fillMaxSize().padding(start = Space.group, top = shape.above, end = Space.group)
 
     when (shape.stand) {
         IntroductionShape.Stand.InTheMiddle -> Box {
-            if (page == IntroductionPage.Windmill) {
+            if (named && page == IntroductionPage.Windmill) {
                 Name(shape.besideSkip, Modifier.padding(start = Space.group, top = 10.dp))
             }
             Column(sides, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -269,7 +292,7 @@ private fun RoomName(room: Room) {
     val language = LocalConfiguration.current.locales[0]
 
     Row(horizontalArrangement = Arrangement.spacedBy(Space.close), verticalAlignment = Alignment.CenterVertically) {
-        WindmillTheme(room.palette, night) {
+        WindmillTheme(room.palette) {
             Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
         }
         Text(
@@ -324,7 +347,7 @@ private fun Name(room: Dp, modifier: Modifier) {
     val fits = widest(listOf(name), style) <= room - 52.dp
 
     Row(modifier, Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-        val mark = if (night) R.drawable.windmill_mark_night else R.drawable.windmill_mark
+        val mark = if (WindmillTheme.dark) R.drawable.windmill_mark_night else R.drawable.windmill_mark
         Image(painterResource(mark), contentDescription = if (fits) null else name, Modifier.height(44.dp))
         if (fits) Text(name, color = MaterialTheme.colorScheme.primary, style = style)
     }

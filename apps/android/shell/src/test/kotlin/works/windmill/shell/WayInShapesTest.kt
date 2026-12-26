@@ -13,19 +13,20 @@ class WayInShapesTest {
 
     @Test
     fun `the picture is as wide as the words and stands a little over the middle, until it takes what they leave`() {
-        fun picture(height: Dp, words: Dp): List<Any> {
-            val shape = IntroductionShape(412.dp, height, 364.dp, words, besideSkip = 308.dp, largeText = false)
+        fun picture(height: Dp, words: Dp, over: Dp): List<Any> {
+            val shape = IntroductionShape(412.dp, height, 364.dp, words, besideSkip = 308.dp, over, largeText = false)
             return listOf(shape.stand, shape.picture.whole, shape.above.whole)
         }
 
-        assertEquals(listOf(Stand.InTheMiddle, 364, 107), picture(height = 719.dp, words = 180.dp))
-        assertEquals(listOf(Stand.InTheMiddle, 252, 72), picture(height = 560.dp, words = 210.dp))
+        assertEquals(listOf(Stand.InTheMiddle, 364, 107), picture(height = 719.dp, words = 180.dp, over = 72.dp))
+        assertEquals(listOf(Stand.InTheMiddle, 252, 72), picture(height = 560.dp, words = 210.dp, over = 72.dp))
+        assertEquals(listOf(Stand.InTheMiddle, 364, 43), picture(height = 655.dp, words = 180.dp, over = 8.dp))
     }
 
     @Test
     fun `in large text the picture stands beside Skip once it would be small in the middle, and never vanishes`() {
         fun picture(words: Dp): List<Any> {
-            val shape = IntroductionShape(360.dp, 600.dp, column = 312.dp, words, besideSkip = 190.dp, largeText = true)
+            val shape = IntroductionShape(360.dp, 600.dp, 312.dp, words, besideSkip = 190.dp, 72.dp, largeText = true)
             return listOf(shape.stand, shape.picture.whole, shape.above.whole)
         }
 
@@ -36,7 +37,7 @@ class WayInShapesTest {
 
     @Test
     fun `on a phone that lies on its side the words stand beside the picture`() {
-        val shape = IntroductionShape(800.dp, 200.dp, 560.dp, words = 140.dp, besideSkip = 704.dp, largeText = false)
+        val shape = IntroductionShape(800.dp, 200.dp, 560.dp, 140.dp, besideSkip = 704.dp, 72.dp, largeText = false)
 
         assertEquals(listOf(Stand.BesideTheWords, 184), listOf(shape.stand, shape.picture.whole))
     }

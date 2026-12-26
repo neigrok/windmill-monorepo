@@ -6,8 +6,8 @@
 //
 // English is written by hand, and is the iPhone's sentence to the letter. words.json holds every one that differs on
 // purpose: what Android says, which sentence of the iPhone's catalog it stands for, why, and its words in the languages
-// where the iPhone's do not serve. Whatever would leave a language empty, wrong or naming an iPhone stops it. A sentence
-// may have parts to fill in: a number or a text, which each language puts where its grammar wants them.
+// where the iPhone's do not serve. Whatever would leave a language empty, wrong or naming an iPhone stops it.
+// A sentence may have parts to fill in, which each language puts where its grammar wants them.
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
@@ -39,13 +39,15 @@ const differing = JSON.parse(readFileSync(join(asked.app, 'words.json'), 'utf8')
 const broken = new Set();
 const fail = (reason) => broken.add(reason);
 
-// A text as a file of Android's holds it: a part to fill in has its place and its kind, and a mark stands before what
-// XML or Android's own reader would take otherwise. The iPhone names a place only where a language changes the order.
+// A text as a file of Android's holds it: a mark stands before what XML or Android's own reader would take otherwise,
+// and a part to fill in has its place, which the iPhone names only where a language changes the order. Every part is a
+// text, a number too: Android would write a number in the digits of the language, and Bengali has its own, while ours
+// are Latin everywhere.
 function written(text) {
   let place = 0;
 
   return text
-    .replace(/%(?:(\d+)\$)?(lld|d|@)/g, (_, named, kind) => `%${named ?? ++place}$${kind === '@' ? 's' : 'd'}`)
+    .replace(/%(?:(\d+)\$)?(?:lld|d|@)/g, (_, named) => `%${named ?? ++place}$s`)
     .replace(/[\\'"]|^[?@]/g, '\\$&')
     .replaceAll('\n', '\\n')
     .replaceAll('&', '&amp;')

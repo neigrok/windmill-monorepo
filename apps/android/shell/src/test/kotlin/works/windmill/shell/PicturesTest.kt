@@ -24,8 +24,9 @@ import works.windmill.pictures.Picture
 import works.windmill.pictures.Pictures
 import works.windmill.pictures.press
 
-// The way in. A phone is as high here as the system's bars leave it. Glass is heavy, so three pictures have it, those
-// that cut it hardest, and sixteen stripes stand for it in the others.
+// The way in, the same pages from You, and You where the app does not show it yet. A phone is as high here as the
+// system's bars leave it. Glass is heavy, so three pictures have it, those that cut it hardest, and sixteen stripes
+// stand for it in the others.
 @RunWith(RobolectricTestRunner::class)
 @OptIn(ExperimentalTestApi::class)
 class PicturesTest {
@@ -46,6 +47,12 @@ class PicturesTest {
                 picture("glass", "small-where-to-start", small) { Shell { WhereToStart({}, onSignIn = {}) } },
                 introduction("glass", "wide", wide, page = 2) { Shell(it) },
                 picture("glass", "text-200-where-to-start", largest) { Shell { WhereToStart({}, onSignIn = {}) } },
+                about("last-page", Phone(412, 839), page = 4),
+                about("on-its-side", Phone(800, 312), page = 2),
+                about("text-200", Phone(320, 640, language = "es", textScale = 2f), page = 2),
+                you("on-a-narrow-phone", Phone(320, 640)),
+                you("on-a-tablet", wide),
+                you("text-200", Phone(412, 839, textScale = 2f)),
             ),
     )
 
@@ -67,12 +74,22 @@ class PicturesTest {
         folder,
         "$name-$page",
         phone,
-        lead = {
-            val next = RuntimeEnvironment.getApplication().getString(R.string.next)
-            repeat(page - 1) { press(hasText(next)) }
-        },
+        lead = turnedTo(page),
     ) {
         around { Introduction(onDone = {}) }
+    }
+
+    private fun about(name: String, phone: Phone, page: Int) =
+        picture("about-windmill", name, phone, lead = turnedTo(page)) { InStripes { AboutWindmill(onBack = {}) } }
+
+    private fun turnedTo(page: Int): ComposeUiTest.() -> Unit = {
+        val next = RuntimeEnvironment.getApplication().getString(R.string.next)
+        repeat(page - 1) { press(hasText(next)) }
+    }
+
+    // While this phone holds work of its own. No room keeps any so far, so the app does not say it yet.
+    private fun you(name: String, phone: Phone) = Picture("you", name, phone) {
+        Shell { YouPage(Appearance.System, onAppearance = {}, onAbout = {}, onBack = {}, kept = "35 workouts") }
     }
 
     // Each has the mill, a round picture or an arch in it, and machines draw such edges a step apart.
@@ -137,6 +154,12 @@ class PicturesTest {
     fun `heads and hands stay in the glass where it is cut hardest`() = pictures.assertUnchanged("glass")
 
     @Test
-    fun `there is a picture of each and of nothing else, and together they weigh less than 1450 KB`() =
-        pictures.assertComplete(heaviest = 1_450_000)
+    fun `About Windmill has the same pages under a bar of its own`() = pictures.assertUnchanged("about-windmill")
+
+    @Test
+    fun `You says what this phone alone holds, and calls a tablet a device`() = pictures.assertUnchanged("you")
+
+    @Test
+    fun `there is a picture of each and of nothing else, and together they weigh less than 1540 KB`() =
+        pictures.assertComplete(heaviest = 1_540_000)
 }

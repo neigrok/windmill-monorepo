@@ -1,29 +1,89 @@
 package works.windmill.app
 
+import android.app.UiModeManager
+import android.os.Build
+import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.core.view.WindowCompat
+import works.windmill.design.bars.underButtons
 import works.windmill.design.pages.PageStack
 import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
 import works.windmill.gym.GymRoom
 import works.windmill.journal.JournalRoom
 import works.windmill.roadmap.RoadmapRoom
+import works.windmill.shell.AboutWindmill
+import works.windmill.shell.Appearance
 import works.windmill.shell.Introduction
 import works.windmill.shell.Room
 import works.windmill.shell.RoomMenu
 import works.windmill.shell.WhereToStart
 import works.windmill.shell.YouPage
 
-// The whole app on the screen: each page in its own colours, and the ways from one to another.
+// The whole app on the screen: each page in its own colours, as light as a person wants them, and the ways from one to
+// another.
 @Composable
 fun Windmill(pages: Pages) {
-    WindmillTheme(Palette.Shell) {
+    var appearance by rememberSaveable { mutableStateOf(Appearance.System) }
+    AndroidWears(appearance)
+
+    WindmillTheme(Palette.Shell, appearance.dark) {
         PageStack(pages.all, onBack = pages::back) { page ->
-            when (page) {
-                Page.Introduction -> Introduction(onDone = { pages.replaceAll(Page.WhereToStart) })
-                Page.WhereToStart -> WhereToStart(onRoom = { pages.replaceAll(Page.InRoom(it)) })
-                is Page.InRoom -> WindmillTheme(page.room.palette) { InRoom(page.room, pages) }
-                Page.You -> YouPage(onBack = pages::back)
+            WindmillTheme(page.palette) {
+                Box(Modifier.fillMaxSize().underButtons()) {
+                    when (page) {
+                        Page.Introduction -> Introduction(onDone = { pages.replaceAll(Page.WhereToStart) })
+                        Page.WhereToStart -> WhereToStart(onRoom = { pages.replaceAll(Page.InRoom(it)) })
+                        is Page.InRoom -> InRoom(page.room, pages)
+                        Page.You -> YouPage(
+                            appearance,
+                            onAppearance = { appearance = it },
+                            onAbout = { pages.open(Page.AboutWindmill) },
+                            onBack = pages::back,
+                        )
+                        Page.AboutWindmill -> AboutWindmill(onBack = pages::back)
+                    }
+                }
             }
+        }
+    }
+}
+
+private val Page.palette: Palette
+    get() = when (this) {
+        is Page.InRoom -> room.palette
+        Page.Introduction, Page.WhereToStart, Page.You, Page.AboutWindmill -> Palette.Shell
+    }
+
+// What Android draws itself is as light as the app: the clock and the buttons over a page and, from Android 12 on, the
+// next splash.
+@Composable
+private fun AndroidWears(appearance: Appearance) {
+    val activity = requireNotNull(LocalActivity.current)
+    val dark = appearance.dark
+
+    LaunchedEffect(dark) {
+        val bars = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+        bars.isAppearanceLightStatusBars = !dark
+        bars.isAppearanceLightNavigationBars = !dark
+    }
+
+    LaunchedEffect(appearance) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val mode = when (appearance) {
+                Appearance.Light -> UiModeManager.MODE_NIGHT_NO
+                Appearance.Dark -> UiModeManager.MODE_NIGHT_YES
+                Appearance.System -> UiModeManager.MODE_NIGHT_AUTO
+            }
+            activity.getSystemService(UiModeManager::class.java).setApplicationNightMode(mode)
         }
     }
 }
