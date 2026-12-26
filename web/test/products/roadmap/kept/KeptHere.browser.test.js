@@ -24,7 +24,7 @@ import { SyncReplicasContext } from '/src/platform/sync/react.js';
 import { StoreName } from '/src/platform/sync/store.js';
 import { freshDevice, seedDevice } from '/test/platform/sync/device.js';
 import { heldReplicas } from '/test/platform/sync/face.js';
-import { openCopy } from '/test/platform/sync/page.js';
+import { connect, openCopy } from '/test/platform/sync/page.js';
 import { KeptHere } from '/src/products/roadmap/kept/KeptHere.jsx';
 import { KeptList } from '/src/products/roadmap/kept/KeptList.jsx';
 import { useOfferedAccountRows } from '/src/shell/ProductSessions.jsx';
@@ -55,7 +55,7 @@ const notice = (n, code = 'scope-dead') => ({ id: 'notice:g' + n + '/0', scope: 
 // One more change, which its roadmap's service refuses.
 window.refused = async (n) => {
   await engine.commit(tree, [{ op: 'create', t: 'node', id: 'n' + n, f: words(n) }]);
-  copy.connect(true);
+  connect(true);
 };
 // A write that changes nothing roadmap's notices hold.
 window.unrelated = (n) => engine.commit('self/roadmap', [],

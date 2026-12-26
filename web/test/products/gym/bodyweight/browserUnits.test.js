@@ -96,7 +96,7 @@ test('Chromium: incoming units update the bodyweight chart and open correction f
     const page = await open(context, errors);
 
     backend.takes('A', 'gym', [confirmed('prefs', 'prefs', { units: 'lb' })]);
-    await page.evaluate(() => copy.connect(true));
+    await page.evaluate(() => connect(true));
     await assertPounds(page);
     assert.deepEqual(errors, []);
   } finally { await context.close(); }

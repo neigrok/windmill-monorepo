@@ -100,8 +100,9 @@ function visit(page, backend, account) {
 
 const unasked = { answer: 'unasked', answeredAt: null };
 
-// One visit of account A's, then a fresh document whose `/v1/me` answers A and its sync hello, and whose read of A's AI services
-// `readAiServices` answers, by default with echoes left off. Every other `/v1` request is held.
+// One visit of account A's, then a fresh document whose `/v1/me` answers A, and whose read of A's AI services `readAiServices`
+// answers, by default with echoes left off. The journal's service answers each tab's hello and pulls, as whichever tab leads the
+// store pulls for them all. Every other `/v1` request is held.
 async function boot(t, { height = 1000, readAiServices = (route) => route.fulfill({ status: 200, contentType: 'application/json',
   body: JSON.stringify({ coach: unasked, talk: unasked, echoes: { answer: 'off', answeredAt: 1797000000000 } }) }) } = {}) {
   await ready;
@@ -116,9 +117,11 @@ async function boot(t, { height = 1000, readAiServices = (route) => route.fulfil
     const path = new URL(route.request().url()).pathname;
     if (path === '/v1/me') return route.fulfill({ status: 200, contentType: 'application/json', body: '{"user":{"id":"A","name":"Ann"},"session":"s1"}' });
     if (path === '/v1/me/ai-services') return readAiServices(route);
-    if (path === '/journal/v1/sync/hello') return route.fulfill({ status: 200, contentType: 'application/json',
-      body: JSON.stringify((await backend.serve('hello')).response.body) });
-    return undefined;
+
+    const [, endpoint] = /^\/journal\/v1\/sync\/(hello|pull)$/.exec(path) ?? [];
+    if (!endpoint) return undefined;
+    const { response } = await backend.serve(endpoint, route.request().postDataJSON());
+    return route.fulfill({ status: response.status, contentType: 'application/json', body: JSON.stringify(response.body) });
   });
   const page = await context.newPage();
   await withBrowserErrors(page, async () => {
