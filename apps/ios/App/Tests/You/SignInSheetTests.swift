@@ -140,9 +140,9 @@ import UIKit
     @FocusState private var focused: AppModel.Sheet?
     var body: some View {
       if let step = model.sheet {
-        FieldPages(step: step) { step in
+        FieldPages(step: step, focus: $focused) { step in
           TextField(step.rawValue, text: .constant("")).focused($focused, equals: step).disabled(step == .code)
-        }.onChange(of: step, initial: true) { focused = step }
+        }
       }
     }
   }

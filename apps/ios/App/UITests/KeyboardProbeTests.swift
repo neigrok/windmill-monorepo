@@ -4,7 +4,7 @@ import XCTest
 @MainActor final class KeyboardProbeTests: XCTestCase {
   let sides: [String: [String]] = ["gym": ["on", "off"], "roadmap": ["on", "off"], "ask": ["on", "none"], "page": ["on", "off"], "write": ["on", "off"], "band": ["on", "off"],
                                    "email": ["on", "off"], "code": ["on", "off"], "step": ["on", "off"], "new": ["on", "none"], "details": ["on", "none"],
-                                   "ways": ["today", "product"], "behind": ["product", "stays"], "load": ["on", "none"], "find": ["on", "none"], "bare": ["on"]]
+                                   "ways": ["today", "outer", "inner"], "behind": ["inner", "stays"], "load": ["on", "none"], "find": ["on", "none"], "bare": ["on"]]
   var app = XCUIApplication()
   var log = ""
   var traces: [String] = []
@@ -86,6 +86,15 @@ import XCTest
       let goes = told.contains { $0.contains("will HIDE") }, stands = app.keyboards.firstMatch.exists, next = app.textFields[field]
       let fields = app.textFields.allElementsBoundByIndex.map(\.identifier).joined(separator: ",")
       print("WAY \(shape) \(number) \(name) \(goes ? "GOES" : "stays") keyboard \(stands) fields \(fields) value \(next.exists ? "\(next.value ?? "none")" : "missing") label \(next.exists ? next.label : "missing") frame \(next.exists ? "\(Int(next.frame.minY))" : "-")\(said("FROZEN") > 0 ? " FROZEN" : "")")
+      let holds = (0...9).map { app.keys["\($0)"].exists }.filter { $0 }.count, letters = app.keys["a"].exists || app.keys["A"].exists
+      print("KEYS \(shape) \(number) \(name) \(letters ? "letters" : holds == 10 ? "digits" : "none")")
+      print("STOOD \(shape) \(number) \(name) \(text().split(separator: "\n").last { $0.hasPrefix("PAGE") } ?? "nowhere")")
+      // A person types on: does it land in the field that is seen?
+      if name == "change" || name == "link-to-email" {
+        app.typeText("x"); rest(0.5)
+        print("TYPED \(shape) \(number) \(name) \(next.value ?? "none")")
+        app.typeText(XCUIKeyboardKey.delete.rawValue); rest(0.3)
+      }
     }
     for _ in 1...rounds {
       step("email-to-code", app.buttons["Send code"], "email-code")

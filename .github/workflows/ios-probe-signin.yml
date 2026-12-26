@@ -115,10 +115,10 @@ jobs:
           walk() {
             TEST_RUNNER_WM_PROBE="$3 seconds=$2" perl -e 'alarm shift; exec @ARGV' $(($2 + 500)) xcodebuild test-without-building -xctestrun "$run" -destination "platform=iOS Simulator,id=$phone" \
               -parallel-testing-enabled NO -testLanguage en -testRegion US -resultBundlePath "$OUT/$1.xcresult" -only-testing:"$4" > "$OUT/$1.log" 2>&1
-            echo "$1 ends with $?"; grep -aE "^WAY|^BEHIND|^PROBE|^SHAPE|error: -|recorded an issue|Test run with" "$OUT/$1.log" | cut -c1-260
+            echo "$1 ends with $?"; grep -aE "^WAY|^KEYS|^TYPED|^BEHIND|^PROBE|^SHAPE|error: -|recorded an issue|Test run with" "$OUT/$1.log" | cut -c1-260
           }
           walk hosted 600 "" WindmillTests/SignInSheetTests
-          walk ways 4200 "places=ways sides=today,product launches=8 keyboards=1" WindmillUITests/KeyboardProbeTests/testKeyboards
+          walk ways 4200 "places=ways sides=today,inner launches=8 keyboards=1" WindmillUITests/KeyboardProbeTests/testKeyboards
 
       - name: Keep the logs
         if: ${{ always() }}

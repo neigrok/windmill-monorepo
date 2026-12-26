@@ -118,7 +118,7 @@ import UIKit
     say(fields.joined(separator: " ") + " | turns " + long.joined(separator: " "))
     lifted = 0
     leaving = true
-    if !["code", "ways"].contains(place) { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
+    if !["code", "ways", "behind"].contains(place) { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
   }
 
   static func left() {
@@ -212,6 +212,24 @@ import UIKit
     class_replaceMethod(kind, selector, imp_implementationWithBlock(block), method_getTypeEncoding(method))
   }
 
+  // Where the page with the field stands, each time it has moved.
+  static var page = "", keys = CGRect.zero
+  static func pages() {
+    NotificationCenter.default.addObserver(forName: UIResponder.keyboardWillChangeFrameNotification, object: nil, queue: nil) { told in
+      let frame = told.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect
+      MainActor.assumeIsolated { keys = frame ?? .zero }
+    }
+    Task {
+      while true {
+        try? await Task.sleep(for: .milliseconds(16))
+        guard let field = window.flatMap(holder(in:)), let scroll = sequence(first: field, next: \.superview).lazy.compactMap({ $0 as? UIScrollView }).first(where: { !($0 is UITextView) && $0.bounds.height > 100 }) else { continue }
+        let top = { (view: UIView) in Int(view.convert(CGPoint.zero, to: nil).y) }
+        let now = "PAGE \(field.accessibilityIdentifier ?? "field") at \(top(field)) offset \(Int(scroll.contentOffset.y)) of \(Int(scroll.contentSize.height)) in \(Int(scroll.bounds.height)) insets \(Int(scroll.adjustedContentInset.top)) \(Int(scroll.adjustedContentInset.bottom)) keyboard from \(Int(keys.minY))"
+        if now != page { page = now; say(now + " after \(Int(KeyboardProbe.now() - lifted))") }
+      }
+    }
+  }
+
   // MARK: The launch
 
   static weak var model: AppModel?
@@ -225,6 +243,7 @@ import UIKit
       say("FILLED in \(Int(now() - from)) ms")
     }
     meter(); watch()
+    if ["ways", "behind"].contains(place) { pages() }
     Task {
       while window == nil { try? await Task.sleep(for: .milliseconds(20)) }
       let finger = Finger()
@@ -239,7 +258,7 @@ import UIKit
     default:
       model.openRoom(.journal)
       if place == "band" { band(model) }
-      if ["email", "code", "ways"].contains(place) { Task { try? await Task.sleep(for: .seconds(1)); model.keep() } }
+      if ["email", "code", "ways", "behind"].contains(place) { Task { try? await Task.sleep(for: .seconds(1)); model.keep() } }
     }
   }
 

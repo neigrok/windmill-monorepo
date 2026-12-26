@@ -38,8 +38,9 @@ struct SignInSheet: View {
     .presentationDetents(model.compactSignInStep && !typeSize.isAccessibilitySize ? [.medium] : [.large])
     .presentationBackground(ShellPalette.canvas)
     .onChange(of: model.sheet, initial: true) { _, step in
-      focusedInput = inputStep && !(KeyboardProbe.shape == "today" && step == .link) ? step : nil
+      if ["today", "outer"].contains(KeyboardProbe.shape) { focusedInput = inputStep && !(KeyboardProbe.shape == "today" && step == .link) ? step : nil }
     }
+    .onChange(of: focusedInput) { old, new in KeyboardProbe.say("FOCUS \(old?.rawValue ?? "none") to \(new?.rawValue ?? "none") at step \(model.sheet?.rawValue ?? "none") after \(Int(KeyboardProbe.now() - KeyboardProbe.lifted))") }
   }
 
   // The step that signs a paused account in again says so itself, over the account it is for.
@@ -89,7 +90,7 @@ struct SignInSheet: View {
         switch model.sheet {
         case .keep: keep
         case .roomSignIn: if let reason = model.signInFor { signIn(for: reason) }
-        case .address, .appleAddress, .code, .link: if let step = model.sheet { if KeyboardProbe.shape == "today" { fieldPage(step) } else { FieldPages(step: step, page: fieldPage) } }
+        case .address, .appleAddress, .code, .link: if let step = model.sheet { if KeyboardProbe.shape == "today" { fieldPage(step) } else { FieldPages(step: step, focus: $focusedInput, page: fieldPage) } }
         case .adoption, .discardAdoption: if model.appleLinkedReceipt { appleAdded } else { code }
         case .appleQuestion: appleQuestion
         case .appleAdded: appleAdded
@@ -292,6 +293,7 @@ struct SignInSheet: View {
 // again for the next one: so the page left stays behind the new one, unseen, for as long as its field holds the keyboard.
 struct FieldPages<Page: View>: View {
   let step: AppModel.Sheet
+  let focus: FocusState<AppModel.Sheet?>.Binding
   @ViewBuilder let page: (AppModel.Sheet) -> Page
   // The step whose field holds the keyboard.
   @State private var holder: AppModel.Sheet?
@@ -302,6 +304,8 @@ struct FieldPages<Page: View>: View {
       ForEach(pages) { stands in
         page(stands).frame(height: stands == step ? nil : 0, alignment: .top).opacity(stands == step ? 1 : 0)
           .allowsHitTesting(stands == step).accessibilityHidden(stands != step)
+          // Each page asks for the keyboard itself, for asked from around the pages the field may not stand yet, and is passed over.
+          .onChange(of: stands == step, initial: true) { _, isNow in if isNow, KeyboardProbe.shape != "outer" { KeyboardProbe.say("ASKS \(stands.rawValue) after \(Int(KeyboardProbe.now() - KeyboardProbe.lifted))"); focus.wrappedValue = stands } }
       }
     }
     .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidEndEditingNotification)) { _ in if KeyboardProbe.shape != "stays" { holder = nil } }
