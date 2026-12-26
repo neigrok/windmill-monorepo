@@ -1135,6 +1135,41 @@ struct StorePastBound: Action {
     #expect(workout.sets.map(\.weightKg) == [85])
   }
 
+  // The log confirms the start while the room still shows it as the phone wrote it. The revision it stamps is no change of the
+  // workout, so a set logged from the rack in that moment lands.
+  @Test func aSetLoggedAsTheLogConfirmsTheStartLands() throws {
+    let (harness, gym) = try fixture(anonymous: false)
+    let workout = try begin(gym, routine: try routine(gym, planning: [2, 1, 0]))
+    let started = try #require(workout.session)
+
+    harness.sync()
+    let confirmed = try #require(try harness.drawn(Session.self).first)
+    #expect(started.routineRevision == nil && confirmed.routineRevision == 1 && confirmed.fields == started.fields)
+    #expect(workout.session == started)
+
+    #expect(workout.logSet())
+    #expect(workout.message == nil && workout.sets.map(\.weightKg) == [60])
+    #expect(try harness.notices(GymRefusal.self).isEmpty)
+  }
+
+  // The same of the revision the log stamps as it confirms a plan edit.
+  @Test func aSetLoggedAsTheLogConfirmsAPlanEditLands() throws {
+    let (harness, gym) = try fixture(anonymous: false)
+    let workout = try begin(gym, routine: try routine(gym, planning: [2, 1, 0]))
+    harness.sync(); gym.refresh(); workout.reconcile()
+    #expect(workout.revise([.retarget(index: 1, set: 0, target: SetTarget(reps: 6, weightKg: 25))], against: workout.session?.plan))
+    let edited = try #require(workout.session)
+
+    harness.sync()
+    let confirmed = try #require(try harness.drawn(Session.self).first)
+    #expect(edited.planRevision == nil && confirmed.planRevision == 2 && confirmed.fields == edited.fields)
+    #expect(workout.session == edited)
+
+    #expect(workout.logSet())
+    #expect(workout.message == nil && workout.sets.map(\.weightKg) == [60])
+    #expect(try harness.notices(GymRefusal.self).isEmpty)
+  }
+
   @Test func swapTakesThePlacePlannedSetsAndSelectionOfTheMovement() throws {
     let (_, gym) = try fixture(), plan = try routine(gym, scheme: [SetTarget(reps: 5, weightKg: 40)])
     let workout = try begin(gym, routine: plan)
@@ -1309,6 +1344,31 @@ struct StorePastBound: Action {
     let attempt = value(gym, session: session, weight: 100)
     #expect(gym.run(LogWorkoutSet(value: attempt, session: session, previousSets: observed))?.refusal == .stale(session.id.ref, .predicted))
     #expect(workout.sets == [concurrent])
+  }
+
+  // Another phone's change is in the store and the room has not read it yet: the rack still offers its set, and the log takes
+  // none over a workout that moved.
+  @Test(arguments: ["planned", "finished", "discarded"])
+  func aSetOfferedOverAWorkoutChangedElsewhereIsRefused(change: String) throws {
+    let (harness, gym) = try fixture(anonymous: false)
+    let workout = try begin(gym, routine: try routine(gym, planning: [2, 1, 0]))
+    let elsewhere = harness.device()
+    harness.sync(); gym.refresh(); workout.reconcile()
+    let session = try #require(workout.session)
+
+    switch change {
+    case "planned":
+      let heavier = WorkoutPlan.Operation.retarget(index: 0, set: 0, target: SetTarget(reps: 3, weightKg: 70))
+      #expect(try elsewhere.runner.run(ReviseWorkoutPlan(sessionId: session.id, base: session.plan, operations: [heavier])).receipt != nil)
+    case "finished": #expect(try elsewhere.runner.run(FinishSession(id: session.id)).receipt != nil)
+    default: #expect(try elsewhere.runner.runAct(DiscardWorkout(id: session.id)).refusal == nil)
+    }
+    harness.sync()
+    #expect(workout.session == session)
+
+    #expect(!workout.logSet())
+    #expect(workout.message == "The workout changed. Check the current set.")
+    #expect(try harness.stored(TrainingSet.self).isEmpty)
   }
 
   @Test func failedSetCommitRetainsRackOfferAndClocksUntilRetry() throws {
