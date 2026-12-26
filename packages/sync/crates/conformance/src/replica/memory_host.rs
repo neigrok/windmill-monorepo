@@ -161,7 +161,7 @@ impl<'r> MemoryHost<'r> {
             | Answer::Spent(_)
             | Answer::RecordId(_)
             | Answer::DeviceRows(_)
-            | Answer::Room { .. }
+            | Answer::Room(_)
             | Answer::LastPlace(_) => {
                 unreachable!("a query for the device is answered the device")
             }
