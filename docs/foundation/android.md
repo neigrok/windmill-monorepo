@@ -397,6 +397,10 @@ What Android does, and what the design makes of it:
   that Android holds for an app it has ended, so a person comes back to the same page with the same ones beneath. An
   update may no longer know a page it finds there; then the app opens as if nothing were kept. What must outlive a swipe
   out of the list of apps waits for `phone.db`.
+- **Light, dark, or as the phone is.** A person's choice is told to the outermost theme, and every theme within follows
+  it. Android is told too, for what it draws itself: the clock and the buttons over a page and, from Android 12 on, the
+  splash of the next start. A change of it, or the phone's own at dusk, starts no page anew. The ground of the page goes
+  on under a phone's three buttons, where Android would lay a veil.
 - **D-15 The look.** Structure, flows, content, words and calm are the iPhone's. What the system owns is Android's,
   and wherever the iPhone uses a stock control the app uses Android's stock control. Glass is not imitated. The
   decisions themselves, colours, type, shapes, motion, the bars, live in Figma: the Design System file holds the

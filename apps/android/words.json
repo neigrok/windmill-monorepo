@@ -1,1 +1,24 @@
-[]
+[
+  {
+    "android": "Only on this phone",
+    "iphone": "Only on this phone",
+    "why": "The German sentence names an iPhone.",
+    "words": {
+      "de": "Nur auf diesem Smartphone"
+    }
+  },
+  {
+    "android": "Only on this device",
+    "iphone": "Only on this phone",
+    "why": "The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "শুধু এই ডিভাইসে",
+      "de": "Nur auf diesem Gerät",
+      "es": "Solo en este dispositivo",
+      "fr": "Uniquement sur cet appareil",
+      "id": "Hanya di perangkat ini",
+      "pt-BR": "Só neste dispositivo",
+      "ru": "Только на этом устройстве"
+    }
+  }
+]

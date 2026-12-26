@@ -1,6 +1,7 @@
 // Goes through the app on a phone as a person does, and says where it stands otherwise than it should: the way in; the
-// rooms and You by their menu; every way back, the gesture and its preview among them; the page and the one beneath it
-// after Android has ended the app; the app's own language; a phone turned on its side; and a wide window.
+// rooms and You by their menu; every way back, the gesture and its preview among them; what You offers; the page and
+// the one beneath it after Android has ended the app; the app's own language; a phone turned on its side; and a wide
+// window.
 //
 //   node drive/app.mjs [--abi arm64-v8a] [--built]
 //
@@ -183,6 +184,32 @@ async function goBack() {
   say((await shows('Routines', inBar)) && !find('You') && inFront(), 'over the open menu it closes the menu alone');
 }
 
+async function lookAtYou() {
+  console.log('\nYou');
+  await tap('Gym', inBar);
+  await tap('You');
+  await shows('You', inBar);
+
+  await tap('Appearance');
+  await shows('Dark');
+  await keepPicture('appearance');
+  await tap('Dark');
+  say((await shows('Dark')) && !find('System'), 'the appearance is Dark once it is chosen');
+  await keepPicture('you-dark');
+
+  await tap('About Windmill');
+  say(await shows('Three ways to grow.'), 'About Windmill has the introduction again');
+  await keepPicture('about-windmill');
+  await tap('Back');
+  say(await shows('You', inBar), 'and its arrow leads back to You');
+
+  await tap('Appearance');
+  await tap('System');
+  say((await shows('System')) && !find('Dark'), 'and the phone decides once more');
+  press(BACK);
+  await shows('Routines', inBar);
+}
+
 async function comeBackAfterItsEnd() {
   console.log('\nAfter Android has ended the app');
   await tap('Gym', inBar);
@@ -280,6 +307,7 @@ try {
   await comeIn();
   await goThroughRooms();
   await goBack();
+  await lookAtYou();
   await comeBackAfterItsEnd();
   if (version >= OWN_LANGUAGE) await speakItsOwnLanguage();
   await lieOnItsSide();

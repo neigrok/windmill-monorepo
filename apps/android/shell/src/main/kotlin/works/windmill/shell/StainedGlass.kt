@@ -11,11 +11,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import works.windmill.design.theme.WindmillTheme
 
 // The pictures of stained glass, alike by day and by night. A round one is cut from a square, and TalkBack says what it
 // shows. A tall one is the same scene as a window over the room's name, which says enough.
@@ -30,11 +30,7 @@ internal val RimWidth = 3.dp
 
 // The lead around the glass: dark by day, and by night a step lighter than the page.
 internal val rim: Color
-    @Composable get() = with(MaterialTheme.colorScheme) { if (night) surfaceContainerHigh else onSurface }
-
-// Whether the page is dark. The mark has a hub and a door of its own for each light.
-internal val night: Boolean
-    @Composable get() = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    @Composable get() = with(MaterialTheme.colorScheme) { if (WindmillTheme.dark) surfaceContainerHigh else onSurface }
 
 @Composable
 internal fun Roundel(scene: Scene, size: Dp, modifier: Modifier = Modifier, told: Boolean = true) {

@@ -55,6 +55,7 @@ class BackTest {
             Shell.string.log_the_set,
             Shell.string.where_to_start,
             Shell.string.you,
+            Shell.string.about_windmill,
             Gym.string.routines,
             Gym.string.the_log,
             Gym.string.coach,
@@ -169,6 +170,32 @@ class BackTest {
         pressBack()
         assertEquals(listOf("Roadmap"), shown())
         assertFalse("Back is still ours", back.hasEnabledCallbacks())
+    }
+
+    @Test
+    fun `Back turns the pages of About Windmill first, and its arrow and its last word lead to You`() = opened {
+        enter(Shell.string.journal)
+        openMenu(Shell.string.journal)
+        tap(Shell.string.you)
+
+        tap(Shell.string.about_windmill)
+        tap(Shell.string.next)
+        assertEquals(listOf("Map what you’re learning.", "About Windmill"), shown())
+        pressBack()
+        assertEquals(listOf("Three ways to grow.", "About Windmill"), shown())
+        pressBack()
+        assertEquals(listOf("You"), shown())
+
+        tap(Shell.string.about_windmill)
+        tap(Shell.string.next)
+        onNodeWithContentDescription("Back").performClick()
+        waitForIdle()
+        assertEquals(listOf("You"), shown())
+
+        tap(Shell.string.about_windmill)
+        repeat(3) { tap(Shell.string.next) }
+        tap(Shell.string.done)
+        assertEquals(listOf("You"), shown())
     }
 
     @Test

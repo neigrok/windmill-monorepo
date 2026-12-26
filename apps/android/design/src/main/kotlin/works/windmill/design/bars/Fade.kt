@@ -1,6 +1,8 @@
 package works.windmill.design.bars
 
 import androidx.compose.foundation.gestures.ScrollableState
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.tappableElement
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -28,5 +30,24 @@ fun Modifier.fade(
     if (scroll.canScrollForward) {
         val top = size.height - band.height
         drawRect(Brush.verticalGradient(listOf(clear, page), startY = top, endY = size.height), Offset(0f, top), band)
+    }
+}
+
+// The page's own ground goes on under the phone's three buttons, and what scrolls there shows through it a little.
+// A phone without them has nothing there to read.
+@Composable
+fun Modifier.underButtons(page: Color = MaterialTheme.colorScheme.surface): Modifier {
+    val buttons = WindowInsets.tappableElement
+    val ground = page.copy(alpha = 0.9f)
+
+    return drawWithContent {
+        drawContent()
+
+        val left = buttons.getLeft(this, layoutDirection).toFloat()
+        val right = buttons.getRight(this, layoutDirection).toFloat()
+        val bottom = buttons.getBottom(this).toFloat()
+        drawRect(ground, size = Size(left, size.height))
+        drawRect(ground, Offset(size.width - right, 0f), Size(right, size.height))
+        drawRect(ground, Offset(0f, size.height - bottom), Size(size.width, bottom))
     }
 }
