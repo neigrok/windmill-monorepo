@@ -72,6 +72,16 @@ export function useGraphSelection(sceneRef) {
     selectAll([id]);
   }, [selectAll]);
 
+  // The selection as the tablet's editor holds it: its steps, as several where there is more than one, and no links, which
+  // the several's bar does not count and its Delete would take.
+  const holdSteps = useCallback(() => {
+    const ids = [...selectedIdsRef.current];
+    setMultiMode(ids.length > 1);
+    selectAll(ids);
+  }, [selectAll]);
+
+  const endMulti = useCallback(() => setMultiMode(false), []);
+
   const leaveMulti = useCallback(() => {
     setMultiMode(false);
     setSelectedId(null);
@@ -116,6 +126,6 @@ export function useGraphSelection(sceneRef) {
     selectedId, selectedIds, selectedEdges, multiMode,
     selectedIdRef, selectedIdsRef, selectedEdgesRef,
     setSelectedId, selectAll, clearEdges, onSelectionToggle, onMarqueeSelect, onEdgeToggle, onEdgePick,
-    enterMulti, leaveMulti, toggleMember, collapse,
+    enterMulti, holdSteps, endMulti, leaveMulti, toggleMember, collapse,
   };
 }
