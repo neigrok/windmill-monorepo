@@ -36,6 +36,8 @@ import UIKit
     return read == KERN_SUCCESS ? "\(info.phys_footprint / 1_000_000) MB, at most \(info.ledger_phys_footprint_peak / 1_000_000) MB" : "memory unread"
   }
 
+  // The page on the screen: when it came, and what the main thread did for it.
+  static var shown = 0.0, opened = false, busy = 0.0, most = 0.0
   static var woke = 0.0, longest = 0.0, held = 0.0, last = 0.0, lifted = 0.0
   static var observers: [CFRunLoopObserver] = []
   nonisolated static let answered = Atomic<UInt64>(0), phase = Atomic<Int>(0), told = Atomic<Int>(0)
@@ -54,7 +56,7 @@ import UIKit
 
   static func prepare(_ model: AppModel, restored: Bool) async {
     guard let days = value("days").flatMap(Int.init) else { return }
-    say("STARTS at \(Int(now()))")
+    say("STARTS at \(Int(now()))"); app = model
     if !restored { do { try fill(model, days) } catch { say("FAILED \(error)") } }
     model.openRoom(.journal)
     meter()
@@ -89,6 +91,11 @@ import UIKit
     let sleeps = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, .max) { _, _ in
       MainActor.assumeIsolated {
         let at = now(), turn = at - woke
+        busy += turn; most = max(most, turn)
+        if shown == 0, let window, all(in: window, { $0.accessibilityIdentifier == "journal-editor" && $0.bounds.height > 0 }).first != nil {
+          shown = at
+          if !opened { opened = true; say("OPENED at \(Int(at)), the main thread busy \(Int(busy)) of it") }
+        }
         if turn > 100 { say("TURN from \(Int(woke)) to \(Int(at)) held \(Int(turn))"); longest = max(longest, turn); held += turn; last = at }
         woke = at
       }
@@ -119,6 +126,7 @@ import UIKit
 
   static func quiet(_ phase: Int) {
     say("QUIET \(phase == 1 ? "opening" : "tap") last hold ended \(Int(last)) longest \(Int(longest)) held \(Int(held)) now \(Int(now())), \(memory())")
+    if phase == 1 { say("BUSY \(Int(busy)) by now"); switches() }
     guard phase == 1, let window else { return }
     let drawn = layers(in: window.layer).filter { $0.contents != nil }, scale = window.screen.scale
     let pixels = drawn.reduce(0.0) { $0 + $1.bounds.width * $1.bounds.height * $1.contentsScale * $1.contentsScale }
@@ -128,6 +136,24 @@ import UIKit
     guard let place = shown.max(by: { $0.maxY < $1.maxY }) else { return say("PLACE none of \(pages.count)") }
     say("PLACE \(Int(place.midX)) \(Int(place.midY)) of \(pages.count) editors, \(all(in: window) { $0 is UITextView }.count) text views, views \(all(in: window) { _ in true }.count)")
   }
+
+  // From Gym to Journal, again and again: from the switch to the page's first picture, and the main thread's work in the second after it.
+  static func switches() {
+    guard let count = value("switches").flatMap(Int.init), let model = film.model ?? app else { return }
+    Task {
+      for number in 1...count {
+        model.switchRoom(.gym)
+        try? await Task.sleep(for: .milliseconds(1_500))
+        let from = now()
+        (shown, busy, most, woke) = (0, 0, 0, from)
+        model.switchRoom(.journal)
+        try? await Task.sleep(for: .milliseconds(1_500))
+        say(String(format: "SWITCH %d shown after %.1f busy %.1f most %.1f", number, shown - from, busy, most))
+      }
+      say("SWITCHES END")
+    }
+  }
+  static weak var app: AppModel?
 
   static func layers(in layer: CALayer) -> [CALayer] { [layer] + (layer.sublayers ?? []).flatMap(layers) }
   static func all(in view: UIView, _ met: (UIView) -> Bool) -> [UIView] { (met(view) ? [view] : []) + view.subviews.flatMap { all(in: $0, met) } }

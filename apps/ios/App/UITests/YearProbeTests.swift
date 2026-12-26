@@ -31,13 +31,32 @@ import XCTest
     print("YEAR END \(days)")
   }
 
+  // Today's stack and the new one by turns over one journal: the opening and the switch from Gym.
+  func testOpeningsAndSwitches() {
+    continueAfterFailure = true
+    executionTimeAllowance = 3_000
+    let asked = Dictionary(uniqueKeysWithValues: (ProcessInfo.processInfo.environment["WM_PROBE"] ?? "").split(separator: " ")
+      .map { $0.split(separator: "=").map(String.init) }.filter { $0.count == 2 }.map { ($0[0], $0[1]) })
+    let days = asked["days"] ?? "90", rounds = Int(asked["rounds"] ?? "") ?? 8
+    launch(days, "3", restores: false)
+    XCTAssertTrue(waits(400) { self.said("QUIET opening") }); app.terminate()
+    for round in 1...rounds {
+      for before in round.isMultiple(of: 2) ? [false, true] : [true, false] {
+        launch(days, "3", restores: true, more: ["-year-switches", "6"] + (before ? ["-year-before", "yes"] : []))
+        XCTAssertTrue(waits(120) { self.said("SWITCHES END") })
+        for line in text().split(separator: "\n") where ["OPENED", "BUSY", "SWITCH ", "QUIET"].contains(where: line.hasPrefix) { print("COUNT \(days) \(before ? "before" : "new") \(round) \(line)") }
+        app.terminate()
+      }
+    }
+  }
+
   override func tearDown() async throws { tell("last") }
 
-  func launch(_ days: String, _ parts: String, restores: Bool) {
+  func launch(_ days: String, _ parts: String, restores: Bool, more: [String] = []) {
     log = NSTemporaryDirectory() + "year-\(UUID().uuidString).log"
     app = XCUIApplication()
     app.launchArguments = ["-model-server", "-board", "probe-year-\(days)-\(parts)", "-onboarding-appearance", "light", "-AppleLocale", "en_US", "-AppleLanguages", "(en)",
-                           "-year-days", days, "-year-parts", parts, "-year-log", log] + ["bare", "before"].filter { ProcessInfo.processInfo.environment["WM_PROBE"]?.contains("\($0)=yes") == true }.flatMap { ["-year-" + $0, "yes"] } + (restores ? ["-restore-board"] : [])
+                           "-year-days", days, "-year-parts", parts, "-year-log", log] + ["bare", "before"].filter { ProcessInfo.processInfo.environment["WM_PROBE"]?.contains("\($0)=yes") == true }.flatMap { ["-year-" + $0, "yes"] } + (restores ? ["-restore-board"] : []) + more
     app.launch()
   }
 

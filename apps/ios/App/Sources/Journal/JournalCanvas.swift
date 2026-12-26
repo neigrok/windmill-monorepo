@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 import Synchronization
 import DomainKit
+import SyncObservation
 
 // Where an earlier page stands, in points from the top of the pages.
 nonisolated struct PagePlace: Equatable, Sendable {
@@ -43,6 +44,7 @@ nonisolated struct PageStack: Layout {
 @MainActor @Observable final class CanvasStand {
   private enum Read { case today, earlier(LocalDay) }
 
+  @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
   // The pages within a screen of what shows and the next one on either side, so whoever reads on from page to page always comes to one
   // that is mounted. Nil until the canvas first stands. It changes only as a page comes near or leaves.
   private(set) var near: Set<LocalDay>?
