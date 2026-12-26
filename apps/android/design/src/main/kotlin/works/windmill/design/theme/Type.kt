@@ -6,6 +6,8 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 
 // The system's own face on Material's scale, as figma/look.tsv has it. A style that Figma does not name is Material's.
@@ -28,6 +30,18 @@ internal val WindmillType: Typography = Typography().run {
 // The sentence under a title that introduces something. Material has no size between a body and a title.
 val Typography.lead: TextStyle
     get() = bodyLarge.typeset(FontWeight.Normal, 18, 26, 0f)
+
+// How wide the widest of these is, each on a line of its own.
+@Composable
+fun widest(words: List<String>, style: TextStyle): Dp {
+    val ruler = rememberTextMeasurer()
+    val width = words.maxOf { ruler.measure(it, style, maxLines = 1).size.width }
+
+    return with(LocalDensity.current) { width.toDp() }
+}
+
+// Larger or smaller as a whole, with the space between its letters.
+fun TextStyle.scaled(by: Float) = copy(fontSize = fontSize * by, letterSpacing = letterSpacing * by)
 
 private fun TextStyle.typeset(weight: FontWeight, size: Int, line: Int, tracking: Float) = copy(
     fontWeight = weight,

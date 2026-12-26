@@ -65,6 +65,7 @@ dependencies {
     implementation(project(":roadmap"))
     implementation(project(":shell"))
     implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.core.splashscreen)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization)
     implementation(libs.sentry.android.core)

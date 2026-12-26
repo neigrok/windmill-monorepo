@@ -388,15 +388,15 @@ What Android does, and what the design makes of it:
   outlives the activity, so turning the phone reads nothing again; what a screen keeps for itself is only what is not
   yet an act: an open menu, typed words, the place in a list. No framework for injection: `app` builds the parts by
   hand in one file.
-- **Back, and an app that Android has ended.** `app` holds one stack of pages, with a room at its foot, and one part of
-  `design` draws every stack: the system's Back takes the last page away, and its gesture shows the page beneath while
-  the finger is still down. In the gym the log and Coach stand on the routines, so Back leads there first. From a room
-  Back is the system's and leaves the app. What opens over a page closes at a whole tap beside it and not as the finger
-  comes down, where Material's own menu closes: that finger may be the beginning of Back, which would then find no menu
-  and take the page. The stack, and what a page keeps for itself, go into the state that Android holds for an app it has
-  ended, so a person comes back to the same page with the same ones beneath. An update may no longer know a page it finds
-  there; then the app opens as if nothing were kept. What must outlive a swipe out of the list of apps waits for
-  `phone.db`.
+- **Back, and an app that Android has ended.** `app` holds one stack of pages, with a room at its foot, or the way in
+  before one is chosen, and one part of `design` draws every stack: the system's Back takes the last page away, and its
+  gesture shows the page beneath while the finger is still down. In the gym the log and Coach stand on the routines, so
+  Back leads there first. From a room Back is the system's and leaves the app. What opens over a page closes at a whole
+  tap beside it and not as the finger comes down, where Material's own menu closes: that finger may be the beginning of
+  Back, which would then find no menu and take the page. The stack, and what a page keeps for itself, go into the state
+  that Android holds for an app it has ended, so a person comes back to the same page with the same ones beneath. An
+  update may no longer know a page it finds there; then the app opens as if nothing were kept. What must outlive a swipe
+  out of the list of apps waits for `phone.db`.
 - **D-15 The look.** Structure, flows, content, words and calm are the iPhone's. What the system owns is Android's,
   and wherever the iPhone uses a stock control the app uses Android's stock control. Glass is not imitated. The
   decisions themselves, colours, type, shapes, motion, the bars, live in Figma: the Design System file holds the

@@ -1,7 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="a_page_a_night">Eine Seite pro Abend.</string>
+    <string name="a_page_a_night_words">Beende den Tag mit einer Zeile oder einer Seite, in deinen eigenen Worten.</string>
+    <string name="dawn">Ein Athlet hebt im Morgengrauen eine Langhantel vom Boden.</string>
+    <string name="deep_night">Jemand sitzt am Tisch und schreibt bei Kerzenlicht unter dem Mond.</string>
+    <string name="dusk">Eine Pflückerin greift in der Abenddämmerung nach reifen Früchten an einem Baum.</string>
+    <string name="get_started">Los geht’s</string>
+    <string name="golden_hour">Eine Reisende geht bei Sonnenuntergang auf einem gewundenen Weg zu einer Windmühle.</string>
     <string name="gym">Training</string>
     <string name="journal">Tagebuch</string>
+    <string name="kept_changes">Deine behaltenen Änderungen kommen zurück, wenn du dich beim selben Konto anmeldest.</string>
+    <string name="log_the_set">Trag den Satz ein.</string>
+    <string name="log_the_set_words">Zweimal tippen pro Satz, und beim nächsten Mal stehen deine Zahlen schon da.</string>
+    <string name="map_what_you_learn">Plane, was du lernst.</string>
+    <string name="map_what_you_learn_words">Pflanz ein Ziel als Baum aus Schritten. Jeder erledigte Schritt öffnet den nächsten, und du siehst deinen Baum wachsen.</string>
+    <string name="next">Weiter</string>
+    <string name="page_of_four">Seite %1$d von 4</string>
     <string name="roadmap">Roadmap</string>
+    <string name="sign_in">Anmelden</string>
+    <string name="skip">Überspringen</string>
+    <string name="three_ways">Drei Wege zu wachsen.</string>
+    <string name="three_ways_words">Ein Skilltree, ein Tagebuch und ein Trainingsprotokoll unter einem Dach. Du kannst auch ohne Konto starten.</string>
+    <string name="where_to_start">Womit anfangen?</string>
+    <string name="where_to_start_words">Deine Roadmap, dein Tagebuch und dein Training, ohne Konto.</string>
     <string name="you">Profil</string>
 </resources>

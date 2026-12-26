@@ -101,7 +101,7 @@ source file. A path in the source column starts at `apps/ios/App/Sources/`.
 
 | | Screen or state | Signed | iPhone board | iPhone source | On Android | How, where it differs |
 |---|---|---|---|---|---|---|
-| SH-04 | R1 · Windmill | out | [R1](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=586-9043), [Light](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=586-9128) | `Onboarding.swift` | **Same** | The same round pictures and words. Back on the first page leaves the app; on the others it goes one page back. |
+| SH-04 | R1 · Windmill | out | [R1](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=586-9043), [Light](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=586-9128) | `Onboarding.swift` | **Same** | The same round pictures and words. Back on the first page leaves the app; on the others it goes one page back. On a phone that lies on its side the words stand beside the picture. |
 | SH-05 | R2 · Roadmap | out | [R2](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=586-9063), [Light](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=586-9142) | `Onboarding.swift` | **Same** |  |
 | SH-06 | R3 · Journal | out | [R3](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=586-9085), [Light](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=586-9159) | `Onboarding.swift` | **Same** |  |
 | SH-07 | R4 · Gym | out | [R4](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=586-9107), [Light](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=586-9176) | `Onboarding.swift` | **Same** |  |
@@ -111,8 +111,8 @@ source file. A path in the source column starts at `apps/ios/App/Sources/`.
 
 | | Screen or state | Signed | iPhone board | iPhone source | On Android | How, where it differs |
 |---|---|---|---|---|---|---|
-| SH-09 | Three windows and *Sign in* | out | [W1](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=618-8220), [Light](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=618-8290) | `WhereToStart.swift` | **Same** |  |
-| SH-10 | The same, with work kept on this phone | out | [W2](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=618-8360), [Light](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=618-8431) | `WhereToStart.swift` | **Same** | After a sign-out that kept the changes. |
+| SH-09 | Three windows and *Sign in* | out | [W1](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=618-8220), [Light](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=618-8290) | `WhereToStart.swift` | **Same** | A name with no room in its window makes all three smaller, by a fifth at most. Where that is not enough, or the person asked for larger text, the rooms become rows. |
+| SH-10 | The same, with work kept on this phone | out | [W2](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=618-8360), [Light](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=618-8431) | `WhereToStart.swift` | **Same** | After a sign-out that kept the changes. The rows have the note at their end. |
 | SH-11 | A small phone | out | [W4](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=619-8354) | `WhereToStart.swift` | **Same** | Draw at 360 × 640 dp. |
 | SH-12 | Largest text: the rooms as rows | out | [W5](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=619-8436), [whole column](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=619-8502) | `WhereToStart.swift` | **Same** | Android's largest text is 200 %. |
 

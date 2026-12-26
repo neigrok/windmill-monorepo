@@ -27,12 +27,13 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import works.windmill.design.theme.RESTING
 import works.windmill.design.theme.Space
+import works.windmill.design.theme.scaled
+import works.windmill.design.theme.widest
 
 // One of a room's few places. Its symbol is filled while one is there.
 @Immutable
@@ -101,27 +102,20 @@ fun TabRail(
 // longest word, all of them grow a little less, though never under what they are without it.
 @Composable
 private fun barNames(tabs: List<Tab>): TextStyle {
-    val density = LocalDensity.current
-    val ruler = rememberTextMeasurer()
     val style = MaterialTheme.typography.labelMedium
-    val widest = tabs.flatMap { it.name.split(' ') }.maxOf { ruler.measure(it, style).size.width }
+    val longestWord = widest(tabs.flatMap { it.name.split(' ') }, style)
     val place = LocalWindowInfo.current.containerDpSize.width / tabs.size - Space.close
-    val scale = with(density) { place.toPx() / widest }.coerceIn(minOf(1f, 1 / density.fontScale), 1f)
+    val least = minOf(1f, 1 / LocalDensity.current.fontScale)
 
-    return style.copy(fontSize = style.fontSize * scale, letterSpacing = style.letterSpacing * scale)
+    return style.scaled((place / longestWord).coerceIn(least, 1f))
 }
 
 private val ItemWidth = 96.dp
 
 // Material's rail and each of its items are as wide. A longer name stands out of its item, and ours widens to hold it.
 @Composable
-private fun railWidth(tabs: List<Tab>): Dp {
-    val ruler = rememberTextMeasurer()
-    val style = MaterialTheme.typography.labelMedium
-    val widest = tabs.maxOf { ruler.measure(it.name, style).size.width }
-
-    return maxOf(ItemWidth, with(LocalDensity.current) { widest.toDp() } + Space.close)
-}
+private fun railWidth(tabs: List<Tab>): Dp =
+    maxOf(ItemWidth, widest(tabs.map { it.name }, MaterialTheme.typography.labelMedium) + Space.close)
 
 @Composable
 private fun TabSymbol(tab: Tab, lit: Boolean) {

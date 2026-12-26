@@ -51,7 +51,8 @@ apk="$(find "app/build/outputs/apk/$BUILD" -name '*.apk')"
 symbols="app/build/outputs/native-debug-symbols/$BUILD/native-debug-symbols.zip"
 opened="$(mktemp -d)"
 trap 'rm -rf "$opened"' EXIT
-unzip -q "$apk" -d "$opened/app"
+# The shrinker names res/a.xml and res/A.xml, which a Mac's disk holds for one file. None of them is read from there.
+unzip -qo "$apk" -d "$opened/app"
 unzip -q "$symbols" -d "$opened/symbols"
 mkdir -p "$opened/app/lib"
 

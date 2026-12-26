@@ -1,7 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="a_page_a_night">Satu halaman setiap malam.</string>
+    <string name="a_page_a_night_words">Akhiri hari dengan satu baris atau satu halaman, dengan kata-katamu sendiri.</string>
+    <string name="dawn">Seorang atlet mengangkat barbel dari lantai saat fajar.</string>
+    <string name="deep_night">Seseorang menulis di meja, diterangi cahaya lilin, di bawah bulan.</string>
+    <string name="dusk">Seorang pemetik meraih buah matang di pohon saat senja.</string>
+    <string name="get_started">Mulai</string>
+    <string name="golden_hour">Seorang pengembara menyusuri jalan setapak berkelok menuju kincir angin saat matahari terbenam.</string>
     <string name="gym">Gym</string>
     <string name="journal">Jurnal</string>
+    <string name="kept_changes">Perubahan yang kamu simpan akan kembali saat kamu masuk ke akun yang sama.</string>
+    <string name="log_the_set">Catat set‑nya.</string>
+    <string name="log_the_set_words">Dua ketukan per set, dan di latihan berikutnya angkamu sudah terisi.</string>
+    <string name="map_what_you_learn">Petakan apa yang kamu pelajari.</string>
+    <string name="map_what_you_learn_words">Tanam tujuanmu sebagai pohon langkah. Setiap langkah yang selesai membuka langkah berikutnya, dan kamu melihat pohonmu tumbuh.</string>
+    <string name="next">Berikutnya</string>
+    <string name="page_of_four">Halaman %1$d dari 4</string>
     <string name="roadmap">Roadmap</string>
+    <string name="sign_in">Masuk</string>
+    <string name="skip">Lewati</string>
+    <string name="three_ways">Tiga cara untuk bertumbuh.</string>
+    <string name="three_ways_words">Pohon keterampilan, jurnal, dan log latihan di bawah satu atap. Kamu bisa mulai tanpa akun.</string>
+    <string name="where_to_start">Mulai dari mana?</string>
+    <string name="where_to_start_words">Roadmap, jurnal, dan latihanmu, tanpa perlu akun.</string>
     <string name="you">Kamu</string>
 </resources>

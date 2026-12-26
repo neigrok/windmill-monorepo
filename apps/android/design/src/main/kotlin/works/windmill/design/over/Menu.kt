@@ -52,8 +52,8 @@ fun Menu(
 }
 
 // Material's menu closes as soon as a finger comes down beside it. Where that finger begins the gesture of Back, no menu
-// is left for it to close: it takes the page away too, and on Android 17 the app falls. So the menu leaves alone what is
-// beside it, and glass under it waits there for a whole tap.
+// is left for it to close: it takes the page away too, and on Android 17 the app crashes. So the menu leaves alone what
+// is beside it, and glass under it waits there for a whole tap.
 private val OverGlass = PopupProperties(flags = LayoutParams.FLAG_NOT_TOUCH_MODAL, dismissOnClickOutside = false)
 
 @Composable

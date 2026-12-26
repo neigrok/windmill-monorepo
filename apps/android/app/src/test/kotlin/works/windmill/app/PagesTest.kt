@@ -11,13 +11,13 @@ import works.windmill.shell.Room
 
 @RunWith(RobolectricTestRunner::class)
 class PagesTest {
-    private val pages = Pages(Room.Journal)
+    private val pages = Pages(Page.InRoom(Room.Journal))
 
     @Test
     fun `another room takes the place of all that stood on the first`() {
         pages.open(Page.You)
 
-        pages.enter(Room.Gym)
+        pages.replaceAll(Page.InRoom(Room.Gym))
 
         assertEquals(listOf(Page.InRoom(Room.Gym)), pages.all)
     }
@@ -35,7 +35,7 @@ class PagesTest {
 
     @Test
     fun `what Android kept gives the same pages, and nothing where a page is gone from the app`() {
-        pages.enter(Room.Roadmap)
+        pages.replaceAll(Page.InRoom(Room.Roadmap))
         pages.open(Page.You)
         val kept = with(Pages.Saver) { SaverScope { true }.save(pages) }!!
         assertEquals(listOf(Page.InRoom(Room.Roadmap), Page.You), Pages.Saver.restore(kept)?.all)
