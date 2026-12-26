@@ -3,7 +3,7 @@ use std::fs;
 
 use sync_conformance::errors::HostError;
 use sync_conformance::probe::{PROBE_REGISTRY, load_probe_registry};
-use sync_conformance::replica::client_steps::StepHost;
+use sync_conformance::replica::client_steps::{StepCall, StepHost};
 use sync_conformance::replica::door_host::DoorHost;
 use sync_conformance::replica::memory_host::MemoryHost;
 use sync_conformance::replica::memory_store::MemoryStore;
@@ -43,7 +43,7 @@ fn device(state_and_account: &str, known: &str) -> Json {
 
 // What the device a host's store holds knows of scopes, in the corpus's form.
 fn known(host: &dyn StepHost) -> String {
-    let device = host.read_device().unwrap();
+    let device = host.query(&StepCall::device()).unwrap();
     let device = Json::parse(device.as_str().as_bytes()).unwrap();
     let replicas = device.get("replicas").and_then(Json::as_array).unwrap();
 
@@ -66,12 +66,12 @@ fn a_tree_not_found_is_asked_for_again_with_its_overlay_and_one_known_gone_stays
     let hosts: [&mut dyn StepHost; 2] = [&mut by_calls, &mut through_the_door];
 
     for host in hosts {
-        host.seed_device(&bound).unwrap();
+        host.request(&StepCall::seed_device(&bound)).unwrap();
 
-        let asked_again = host.subscribe(&opened("tree/b_00000001")).unwrap();
-        let gone = host.subscribe(&opened("tree/b_00000002")).unwrap();
-        let never_pulled = host.subscribe(&opened("tree/b_00000003")).unwrap();
-        let held_twice = host.subscribe(&opened("tree/b_00000001")).unwrap();
+        let asked_again = host.request(&StepCall::subscribe(&opened("tree/b_00000001"))).unwrap();
+        let gone = host.request(&StepCall::subscribe(&opened("tree/b_00000002"))).unwrap();
+        let never_pulled = host.request(&StepCall::subscribe(&opened("tree/b_00000003"))).unwrap();
+        let held_twice = host.request(&StepCall::subscribe(&opened("tree/b_00000001"))).unwrap();
 
         assert_eq!(
             [
@@ -88,7 +88,7 @@ fn a_tree_not_found_is_asked_for_again_with_its_overlay_and_one_known_gone_stays
             r#"{"self/overlay/b_00000002":"not-found","self/overlay/b_00000003":"gone","tree/b_00000002":"gone"}"#
         );
         assert_eq!(
-            host.read_subscriptions().unwrap().as_str(),
+            host.query(&StepCall::subscriptions()).unwrap().as_str(),
             r#"["self/probe","tree/b_00000001","self/overlay/b_00000001","tree/b_00000003"]"#
         );
     }
@@ -119,18 +119,18 @@ fn a_replica_no_account_is_bound_to_opens_a_tree_alone_and_an_overlay_only_by_it
     let hosts: [&mut dyn StepHost; 2] = [&mut by_calls, &mut through_the_door];
 
     for host in hosts {
-        host.seed_device(&anon).unwrap();
+        host.request(&StepCall::seed_device(&anon)).unwrap();
 
-        host.subscribe(&opened("tree/b_00000001")).unwrap();
+        host.request(&StepCall::subscribe(&opened("tree/b_00000001"))).unwrap();
         assert_eq!(
             known(host),
             r#"{"self/overlay/b_00000001":"not-found","self/overlay/b_00000002":"not-found"}"#
         );
 
-        host.subscribe(&opened("self/overlay/b_00000002")).unwrap();
+        host.request(&StepCall::subscribe(&opened("self/overlay/b_00000002"))).unwrap();
         assert_eq!(known(host), r#"{"self/overlay/b_00000001":"not-found"}"#);
         assert_eq!(
-            host.read_subscriptions().unwrap().as_str(),
+            host.query(&StepCall::subscriptions()).unwrap().as_str(),
             r#"["tree/b_00000001"]"#
         );
     }
@@ -236,10 +236,10 @@ fn the_set_follows_a_board_alive_in_what_is_drawn_or_in_what_is_stored_and_no_re
 
     // The first board is alive in what is stored alone, the third in what is drawn alone, and the second in neither.
     for host in hosts {
-        host.seed_device(&device).unwrap();
+        host.request(&StepCall::seed_device(&device)).unwrap();
 
         assert_eq!(
-            host.read_subscriptions().unwrap().as_str(),
+            host.query(&StepCall::subscriptions()).unwrap().as_str(),
             concat!(
                 r#"["self/probe","tree/b_00000001","self/overlay/b_00000001","#,
                 r#""tree/b_00000003","self/overlay/b_00000003"]"#
@@ -276,7 +276,7 @@ fn over_every_corpus_device_the_door_opens_scopes_and_answers_the_subscription_s
             let place = device.place();
             let mut by_calls = device.seeded(corpus.replica());
             let mut through_the_door = DoorHost::new(corpus.door());
-            through_the_door.seed_device(device.device()).unwrap();
+            through_the_door.request(&StepCall::seed_device(device.device())).unwrap();
             devices += 1;
 
             // Every tree and overlay a replica of the device pulled, confirmed a row of, knows the end of, or queued a write or a projection for.
@@ -303,7 +303,10 @@ fn over_every_corpus_device_the_door_opens_scopes_and_answers_the_subscription_s
             // The set is read before anything is open and after everything is.
             for (round, opens) in [&[][..], &scopes[..]].into_iter().enumerate() {
                 for scope in opens {
-                    match (by_calls.subscribe(scope), through_the_door.subscribe(scope)) {
+                    match (
+                        by_calls.request(&StepCall::subscribe(scope)),
+                        through_the_door.request(&StepCall::subscribe(scope)),
+                    ) {
                         (Ok(asked), Ok(answered)) => {
                             assert_eq!(answered, asked, "{place}");
                             subscribed += 1;
@@ -319,8 +322,8 @@ fn over_every_corpus_device_the_door_opens_scopes_and_answers_the_subscription_s
                 }
 
                 match (
-                    by_calls.read_subscriptions(),
-                    through_the_door.read_subscriptions(),
+                    by_calls.query(&StepCall::subscriptions()),
+                    through_the_door.query(&StepCall::subscriptions()),
                 ) {
                     (Ok(asked), Ok(answered)) => {
                         assert_eq!(answered, asked, "{place}");
@@ -337,8 +340,8 @@ fn over_every_corpus_device_the_door_opens_scopes_and_answers_the_subscription_s
             }
 
             // Both stores went the same way: what each subscribe forgot is forgotten in both.
-            let after = through_the_door.read_device().ok();
-            assert_eq!(after, by_calls.read_device().ok(), "{place}");
+            let after = through_the_door.query(&StepCall::device()).ok();
+            assert_eq!(after, by_calls.query(&StepCall::device()).ok(), "{place}");
         }
     }
 

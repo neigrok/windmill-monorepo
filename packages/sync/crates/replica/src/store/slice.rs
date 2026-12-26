@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::errors::AnswerError;
 use crate::store::body::Body;
-use crate::store::key::{Key, SearchKey};
+use crate::store::key::{Key, SearchKey, Table};
 use crate::store::selection::{Direction, KeySet, Selection};
 
 // One record as a walk over search keys met it: the search key it stands at there, and its body. A record of several search keys in a range is met at each of them.
@@ -129,23 +129,52 @@ impl Answered {
     }
 }
 
-// What one transaction loaded: each selection asked, with its answer, and where each body it found stands among them.
+// What one transaction loaded: each selection asked, with its answer, and where each body it found stands among them. The rest says where to look, so that a key or a selection is asked of the answers that can tell and not of every answer.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Slice {
     answered: Vec<Answered>,
     found: BTreeMap<Key, (usize, usize)>,
+    // The keys asked by name that no answer found a body for.
+    absent: BTreeSet<Key>,
+    // The answers of each key set, in the order they came.
+    asked: BTreeMap<KeySet, Vec<usize>>,
+    // The answers of a range of keys, by the table it walks: only they tell of a key nobody named.
+    ranged: BTreeMap<Table, Vec<usize>>,
 }
 
 impl Slice {
     pub fn new(answered: Vec<Answered>) -> Self {
         let mut found = BTreeMap::new();
+        let mut asked: BTreeMap<KeySet, Vec<usize>> = BTreeMap::new();
+        let mut ranged: BTreeMap<Table, Vec<usize>> = BTreeMap::new();
         for (answer, answered) in answered.iter().enumerate() {
             for (position, body) in answered.bodies().iter().enumerate() {
                 found.entry(body.key().clone()).or_insert((answer, position));
             }
+
+            let key_set = answered.selection.key_set();
+            asked.entry(key_set.clone()).or_default().push(answer);
+            match key_set {
+                KeySet::KeyRange { table, .. } => ranged.entry(*table).or_default().push(answer),
+                KeySet::Keys(_) | KeySet::SearchRange { .. } => {}
+            }
         }
 
-        Self { answered, found }
+        // A key asked by name is known absent where no answer found its body, whichever answer named it.
+        let named = answered.iter().filter_map(|answered| match answered.selection.key_set() {
+            KeySet::Keys(keys) => Some(keys),
+            KeySet::KeyRange { .. } | KeySet::SearchRange { .. } => None,
+        });
+        let unfound = named.flatten().filter(|key| !found.contains_key(*key));
+        let absent = unfound.cloned().collect();
+
+        Self {
+            answered,
+            found,
+            absent,
+            asked,
+            ranged,
+        }
     }
 
     // The slice with the answers of one more round. A body an earlier answer found stands where it was found.
@@ -176,7 +205,8 @@ pub enum Found<'s> {
 // Reads a slice for one run of a decision and keeps everything the run lacked, so that one load brings it all.
 pub struct SliceReader<'s> {
     slice: &'s Slice,
-    lacked: Vec<Selection>,
+    // Each selection the run lacked, with its place among them: asked twice, it is lacked once.
+    lacked: BTreeMap<Selection, usize>,
     // The keys lacked by name leave as one selection, however many they are: a load a key would cost a host one request each.
     lacked_keys: BTreeSet<Key>,
 }
@@ -185,7 +215,7 @@ impl<'s> SliceReader<'s> {
     pub fn new(slice: &'s Slice) -> Self {
         Self {
             slice,
-            lacked: Vec::new(),
+            lacked: BTreeMap::new(),
             lacked_keys: BTreeSet::new(),
         }
     }
@@ -197,7 +227,9 @@ impl<'s> SliceReader<'s> {
             return Found::Body(body);
         }
 
-        if slice.answered.iter().any(|answered| answered.knows(key)) {
+        let ranged = slice.ranged.get(&key.table()).into_iter().flatten();
+        let mut walked = ranged.filter_map(|answer| slice.answered.get(*answer));
+        if slice.absent.contains(key) || walked.any(|answered| answered.knows(key)) {
             return Found::Absent;
         }
 
@@ -208,9 +240,12 @@ impl<'s> SliceReader<'s> {
     // The bodies of a selection in its order; none where no answer reached as far as it asks, and the lack is kept. Under a range of search keys a record stands once for each search key it was met at.
     pub fn select(&mut self, selection: &Selection) -> Option<&'s [Body]> {
         let slice = self.slice;
-        let covered = slice.answered.iter().find_map(|answered| answered.covered(selection));
-        if covered.is_none() && !self.lacked.contains(selection) {
-            self.lacked.push(selection.clone());
+        let asked = slice.asked.get(selection.key_set()).into_iter().flatten();
+        let mut answers = asked.filter_map(|answer| slice.answered.get(*answer));
+        let covered = answers.find_map(|answered| answered.covered(selection));
+        if covered.is_none() {
+            let place = self.lacked.len();
+            self.lacked.entry(selection.clone()).or_insert(place);
         }
 
         covered
@@ -225,7 +260,11 @@ impl<'s> SliceReader<'s> {
 
     // Everything the run lacked: each selection as it was asked, and last the keys lacked by name, as one. The slice it read is free again, to go back with them or to be spent.
     pub fn into_lacks(self) -> Vec<Selection> {
-        let mut lacks = self.lacked;
+        let mut lacked: Vec<(Selection, usize)> = self.lacked.into_iter().collect();
+        lacked.sort_by_key(|(_, place)| *place);
+
+        let mut lacks: Vec<Selection> =
+            lacked.into_iter().map(|(selection, _)| selection).collect();
         if !self.lacked_keys.is_empty() {
             lacks.push(Selection::new(KeySet::keys(self.lacked_keys)));
         }
@@ -396,12 +435,13 @@ mod tests {
     }
 
     #[test]
-    fn a_limited_range_walked_downwards_knows_from_its_top_down_to_its_last_body() {
+    fn a_limited_range_walked_downwards_knows_from_its_top_down_and_answers_no_walk_upwards() {
         let cherry = device_row("cherry");
         let damson = device_row("damson");
         let under_probe = Range::new(["replica", "probe"].map(KeyPart::text).to_vec());
         let probe_rows = KeySet::key_range(Table::DeviceRow, under_probe);
 
+        let first_two = Selection::first(probe_rows.clone(), 2, Direction::Ascending);
         let last_two = Selection::first(probe_rows, 2, Direction::Descending);
         let slice = loaded(last_two, vec![damson.clone(), cherry.clone()]);
         let mut reader = SliceReader::new(&slice);
@@ -410,6 +450,7 @@ mod tests {
         assert_eq!(reader.find(device_row("elder").key()), Found::Absent);
         assert_eq!(reader.find(device_row("cranberry").key()), Found::Absent);
         assert_eq!(reader.find(device_row("banana").key()), Found::Lacking);
+        assert_eq!(reader.select(&first_two), None);
     }
 
     #[test]
@@ -674,6 +715,41 @@ mod tests {
         assert_eq!(answered.answered().len(), 1);
         assert_eq!(told, 5000);
         assert_eq!(reader.into_lacks(), []);
+    }
+
+    // The slice looks an answer up by its key set and by its table: an answer that came later, or beside others, tells as much as one alone.
+    #[test]
+    fn among_many_answers_each_key_and_selection_is_told_by_the_answer_that_can_tell() {
+        let apple = device_row("apple");
+        let banana = device_row("banana");
+        let under_probe = Range::new(["replica", "probe"].map(KeyPart::text).to_vec());
+        let probe_rows = KeySet::key_range(Table::DeviceRow, under_probe);
+        let first_one = Selection::first(probe_rows.clone(), 1, Direction::Ascending);
+        let whole = Selection::new(probe_rows);
+
+        let notice = Key::new(Table::Notice, vec![KeyPart::text("replica")]);
+        let named = Selection::new(KeySet::keys(BTreeSet::from([notice.clone()])));
+        let acts = Selection::new(KeySet::table(Table::ReversibleAct));
+
+        let slice = Slice::new(vec![
+            Answered::new(first_one.clone(), vec![apple.clone()]).unwrap(),
+            Answered::new(named, Vec::new()).unwrap(),
+            Answered::new(whole.clone(), vec![apple.clone(), banana.clone()]).unwrap(),
+        ]);
+        let mut reader = SliceReader::new(&slice);
+
+        assert_eq!(reader.select(&first_one), Some(&[apple.clone()][..]));
+        assert_eq!(reader.select(&whole), Some(&[apple, banana][..]));
+        assert_eq!(reader.find(device_row("cherry").key()), Found::Absent);
+        assert_eq!(reader.find(&notice), Found::Absent);
+
+        let act = Key::new(Table::ReversibleAct, vec![KeyPart::text("replica")]);
+        assert_eq!(reader.find(&act), Found::Lacking);
+        assert_eq!(reader.select(&acts), None);
+        assert_eq!(reader.select(&acts), None);
+
+        let lacks = [acts, Selection::new(KeySet::keys(BTreeSet::from([act])))];
+        assert_eq!(reader.into_lacks(), lacks);
     }
 
     #[test]

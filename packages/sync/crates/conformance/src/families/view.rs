@@ -7,7 +7,7 @@ use crate::corpus::CorpusFile;
 use crate::errors::{CorpusError, HostError};
 use crate::names::EntryName;
 use crate::probe::load_probe_registry;
-use crate::replica::client_steps::StepHost;
+use crate::replica::client_steps::{StepCall, StepHost};
 use crate::replica::memory_host::MemoryHost;
 
 // `view/drawn.json` and `view/stored.json`: `{records, visible}` of one replica's scope, and for what is stored the count under each cap of the scope's kind. A vector's replica is seeded as the one replica of a device, into a host that makes the calls themselves.
@@ -39,9 +39,9 @@ pub fn views(file: &CorpusFile, kind: ViewKind) -> Result<Vec<(EntryName, Json)>
             .json("active", active.clone())
             .json("replicas", Json::Array(Box::new([given.clone()])));
         let mut host = MemoryHost::new(&replica);
-        host.seed_device(&device.object()).map_err(failed)?;
+        host.request(&StepCall::seed_device(&device.object())).map_err(failed)?;
 
-        let view = host.read_view(&scope, kind).map_err(failed)?;
+        let view = host.query(&StepCall::view(&scope, kind)).map_err(failed)?;
         let view = Json::parse(view.as_str().as_bytes());
         let view = view.map_err(|error| CorpusError::AnswerNotJson {
             path: file.path().clone(),

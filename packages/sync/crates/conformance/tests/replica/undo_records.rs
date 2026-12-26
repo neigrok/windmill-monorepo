@@ -121,6 +121,26 @@ fn a_reference_of_each_kind_the_corpora_do_not_hold_is_read_and_written_as_the_l
 }
 
 #[test]
+fn a_recipes_target_whose_default_is_null_keeps_it_as_a_value_and_one_without_keeps_none() {
+    let law = "engine.md §7.3 Undo of an act, an unset slot takes the target's defaultValue, and null is a value";
+    let handle = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());
+    let title = r#"{"scope":"self/probe","t":"card","id":"cardAAAA0001","slot":{"kind":"field","name":"title"}}"#;
+    let act = format!(
+        r#"{{"version":1,"actId":"g1","retained":true,
+            "sourceEntries":[{{"localId":"g1/0","originScope":"self/probe",
+                "recipes":[{{"kind":"fields","restoreCommand":"probe.restore","targets":[
+                    {{"target":{title},"defaultValue":null}},
+                    {{"target":{title}}}]}}],
+                "preimages":[],"written":[],"attempts":[]}}]}}"#
+    );
+    let act = Json::parse(act.as_bytes()).unwrap();
+
+    let read = ReversibleAct::new(handle, &act).unwrap();
+
+    assert_eq!(read.canonical(), Canonical::new(&act), "{law}");
+}
+
+#[test]
 fn a_result_no_transaction_stores_is_still_read_by_the_type_the_api_answers_with() {
     let law = "engine.md §2.5, InverseRequest.result, of the kinds pending and unavailable that §7.3 readInverseResult answers";
     let handle = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());

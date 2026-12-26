@@ -1,10 +1,14 @@
-use sync_core::id::ScopeRef;
+use sync_core::declarations::registry::Registry;
+use sync_core::json::Json;
 
 use crate::decisions::seed_device::SeedDevice;
 use crate::decisions::subscribe::Subscribe;
+use crate::errors::FrameFault;
 use crate::heard::peer::PeerPost;
 use crate::instance::value::Instance;
-use crate::views::view::ViewKind;
+use crate::queries::device::DeviceQuery;
+use crate::queries::subscriptions::SubscriptionsQuery;
+use crate::queries::view::ViewQuery;
 
 // What `decide` is asked for, of a closed list. A request that is one client step of the corpus has that step's name, and holds the instance where its decision takes one.
 #[derive(Debug)]
@@ -18,6 +22,36 @@ impl Request {
         match self {
             Self::SeedDevice(_) => SeedDevice::NAME,
             Self::Subscribe(_) => Subscribe::NAME,
+        }
+    }
+
+    // A request by its name, from the arguments of the corpus's step of that name and the instance its host holds for it. One that reads the instance is handed it and no other is, and what it cannot read is a fault of the call's shape, at its place.
+    pub fn decode(
+        registry: &Registry,
+        name: &str,
+        args: &Json,
+        instance: Option<Instance>,
+    ) -> Result<Self, FrameFault> {
+        match (name, instance) {
+            (SeedDevice::NAME, None) => {
+                let seed_device = SeedDevice::decode(registry, args)?;
+                Ok(Self::SeedDevice(seed_device))
+            }
+            (Subscribe::NAME, Some(instance)) => {
+                let subscribe = Subscribe::decode(args, instance)?;
+                Ok(Self::Subscribe(subscribe))
+            }
+            (SeedDevice::NAME, Some(_)) => Err(FrameFault::shape(
+                "args",
+                "the arguments of a request that reads no instance",
+            )),
+            (Subscribe::NAME, None) => Err(FrameFault::shape(
+                "args.instance",
+                "the instance its host holds",
+            )),
+            (_, Some(_) | None) => {
+                Err(FrameFault::shape("request", "a request of the closed list"))
+            }
         }
     }
 }
@@ -38,27 +72,47 @@ impl Call {
     }
 }
 
-// What `read` is asked for, of a closed list. A query that is one client step of the corpus has that step's name.
+// What `read` is asked for, of a closed list. A query that is one client step of the corpus has that step's name, and holds the instance where its answer takes one.
 #[derive(Debug)]
 pub enum Query {
-    // The whole store as the corpus's canonical device.
-    Device,
-    // A scope's records in the active replica, as drawn or as stored.
-    View { scope: ScopeRef, kind: ViewKind },
-    // The scopes the active replica is subscribed to, with what the instance's tabs hold open.
-    Subscriptions { instance: Instance },
+    Device(DeviceQuery),
+    View(ViewQuery),
+    Subscriptions(SubscriptionsQuery),
 }
 
 impl Query {
-    pub const DEVICE: &'static str = "device";
-    pub const VIEW: &'static str = "view";
-    pub const SUBSCRIPTIONS: &'static str = "subscriptions";
-
     pub fn name(&self) -> &'static str {
         match self {
-            Self::Device => Self::DEVICE,
-            Self::View { .. } => Self::VIEW,
-            Self::Subscriptions { .. } => Self::SUBSCRIPTIONS,
+            Self::Device(_) => DeviceQuery::NAME,
+            Self::View(_) => ViewQuery::NAME,
+            Self::Subscriptions(_) => SubscriptionsQuery::NAME,
+        }
+    }
+
+    // A query by its name, from its arguments and the instance its host holds for it, as a request is.
+    pub fn decode(name: &str, args: &Json, instance: Option<Instance>) -> Result<Self, FrameFault> {
+        match (name, instance) {
+            (DeviceQuery::NAME, None) => {
+                let device = DeviceQuery::decode(args)?;
+                Ok(Self::Device(device))
+            }
+            (ViewQuery::NAME, None) => {
+                let view = ViewQuery::decode(args)?;
+                Ok(Self::View(view))
+            }
+            (SubscriptionsQuery::NAME, Some(instance)) => {
+                let subscriptions = SubscriptionsQuery::decode(args, instance)?;
+                Ok(Self::Subscriptions(subscriptions))
+            }
+            (DeviceQuery::NAME | ViewQuery::NAME, Some(_)) => Err(FrameFault::shape(
+                "args",
+                "the arguments of a query that reads no instance",
+            )),
+            (SubscriptionsQuery::NAME, None) => Err(FrameFault::shape(
+                "args.instance",
+                "the instance its host holds",
+            )),
+            (_, Some(_) | None) => Err(FrameFault::shape("query", "a query of the closed list")),
         }
     }
 }

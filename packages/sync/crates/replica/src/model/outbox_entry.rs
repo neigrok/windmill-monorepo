@@ -1,3 +1,4 @@
+use sync_core::declarations::leaves::Role;
 use sync_core::declarations::registry::Registry;
 use sync_core::id::{AccountId, GestureId, RecordId, ScopeRef};
 use sync_core::jcs::Canonical;
@@ -7,7 +8,8 @@ use sync_core::stamp::Stamp;
 use sync_core::versions::SlotVersion;
 
 use crate::errors::{BodyError, BodyFault, KeyError};
-use crate::model::intent::{Intent, RecordDelta, RecordName, ScopedPrediction};
+use crate::model::intent::{Cmd, Guard, Intent, RecordDelta, ScopedPrediction};
+use crate::model::references::{RecordName, Reference};
 use crate::store::body::{Body, Members};
 use crate::store::entity::{Bodies, Entity, Stored, StoredRecord};
 use crate::store::key::{Handle, Key, KeyPart, SearchKey, Table};
@@ -349,9 +351,10 @@ impl OutboxEntry {
         stands: &Members<'_>,
     ) -> Result<Self, BodyError> {
         let table = Self::TABLE;
+        let intent = Intent::decode(table, registry, written.required("intent")?)?;
         let stamp = Stamp::decode(written.required("stamp")?);
         let predict = match written.optional_items("predict")? {
-            Some(deltas) => Some(Intent::deltas(table, registry, deltas)?),
+            Some(deltas) => Some(Intent::deltas(table, registry, intent.scope(), deltas)?),
             None => None,
         };
         let predictions = match written.optional_items("predictions")? {
@@ -386,7 +389,7 @@ impl OutboxEntry {
         Ok(Self {
             handle,
             local_id,
-            intent: Intent::decode(table, registry, written.required("intent")?)?,
+            intent,
             stamp: stamp.map_err(|_| written.not_a("stamp", "a stamp"))?,
             predict,
             predictions,
@@ -425,6 +428,31 @@ impl OutboxEntry {
     // A command's predictions, each in its own scope; none of an entry that is no opted command's.
     pub fn predictions(&self) -> &[ScopedPrediction] {
         self.predictions.as_deref().unwrap_or_default()
+    }
+
+    // Every record the entry touches, each in the scope it lives in and as often as it is named: those its intent's deltas, guards and command name, those its predictions name, and those its command's targets bound.
+    pub fn touched(&self) -> Vec<Reference> {
+        let scope = self.intent.scope();
+
+        let written = self.intent.written().iter().flat_map(RecordDelta::touched);
+        let guarded = self.intent.guards().iter().flat_map(Guard::touched);
+        let called = self.intent.cmd().into_iter().flat_map(Cmd::touched);
+
+        let predicted = self.predict.iter().flatten().flat_map(RecordDelta::touched);
+        let predictions = self.predictions.iter().flatten().flat_map(ScopedPrediction::deltas);
+        let scoped = predictions.flat_map(RecordDelta::touched);
+
+        // A target names the record its command creates, under the id the command was called with and the id it resolved to, in the scope the command writes.
+        let bound = self.write_targets.iter().flatten().flat_map(|target| {
+            let type_name = target.get("t").and_then(Json::as_str);
+            let ids = ["from", "id"].into_iter().filter_map(|member| target.get(member));
+            let ids = ids.filter_map(|id| RecordId::new(id).ok());
+            let names = ids.filter_map(move |id| Some(RecordName::new(type_name?, id)));
+            names.map(|name| Reference::new(Role::Creation, scope.clone(), name))
+        });
+
+        let named = written.chain(guarded).chain(called).chain(predicted).chain(scoped);
+        named.cloned().chain(bound).collect()
     }
 
     // What the entry draws in a scope while it is pending, in order: each delta with the versions the server accepted of it. Without scoped predictions that is what it wrote and predicted in its own scope; with them, each prediction no cursor covers yet, and before its own scope's what it wrote, at the versions its receipt accepted.
@@ -624,34 +652,23 @@ impl Stored for OutboxEntry {
         let mut writing_keys = vec![SearchKey::gesture(self.intent.gesture())];
         writing_keys.extend(scopes.map(|scope| SearchKey::written(handle, scope)));
 
-        // By each record it touches, from the scope that touches it: through its intent, a prediction or a bound target.
-        let predicted = self.predict.iter().flatten().map(|delta| (scope, delta));
-        let scoped = predictions.flat_map(|prediction| {
-            prediction.deltas().iter().map(move |delta| (prediction.scope(), delta))
-        });
-        let predicted: Vec<(&ScopeRef, &RecordDelta)> = predicted.chain(scoped).collect();
-        let bound = self.write_targets.iter().flatten().flat_map(|target| {
-            let type_name = target.get("t").and_then(Json::as_str);
-            let ids = ["from", "id"].into_iter().filter_map(|member| target.get(member));
-            let ids = ids.filter_map(|id| RecordId::new(id).ok());
-            ids.filter_map(move |id| Some(RecordName::new(type_name?, id)))
-        });
-        let own = self.intent.touched().into_iter().chain(bound).map(|name| (scope, name));
-        let by_predictions = predicted
-            .iter()
-            .flat_map(|(scope, delta)| delta.touched().into_iter().map(move |name| (*scope, name)));
-        for (scope, name) in own.chain(by_predictions) {
+        // By each record it touches, in the scope that record lives in.
+        for reference in self.touched() {
             writing_keys.push(SearchKey::touched(
                 handle,
-                name.type_name(),
-                name.id(),
-                scope,
+                reference.name().type_name(),
+                reference.name().id(),
+                reference.scope(),
             ));
         }
 
         // And by each place it writes in a list, whether its intent writes it or a prediction does.
         let written = self.intent.written().iter().map(|delta| (scope, delta));
-        for (scope, delta) in written.chain(predicted) {
+        let predicted = self.predict.iter().flatten().map(|delta| (scope, delta));
+        let scoped = predictions.flat_map(|prediction| {
+            prediction.deltas().iter().map(move |delta| (prediction.scope(), delta))
+        });
+        for (scope, delta) in written.chain(predicted).chain(scoped) {
             for (field, place) in delta.places() {
                 writing_keys.push(SearchKey::queued_place(
                     handle,
@@ -709,6 +726,83 @@ mod tests {
         let whole_queue = Selection::new(KeySet::replica(Table::OutboxEntry, &held.handle));
         let halves = held.stored().into_iter().map(|record| record.body().clone());
         Slice::new(vec![Answered::new(whole_queue, halves.collect()).unwrap()])
+    }
+
+    #[test]
+    fn an_entry_touches_what_its_deltas_guards_command_predictions_and_bound_targets_name() {
+        let registry = probe_registry();
+        let handle = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());
+        let touched = |scope: &str, writing: &str| {
+            let entry = format!(
+                r#"{{"localId":"g1/0","gestureId":"g1","scope":"{scope}","releaseAt":0,"state":"ready",
+                    "lineage":"anon","commitOrder":1,"stamp":"5000:0:r_aaaaaaaaaaaa",{writing}}}"#
+            );
+            let entry = Json::parse(entry.as_bytes()).unwrap();
+            OutboxEntry::new(handle.clone(), &registry, &entry).unwrap().touched()
+        };
+        let named = |role: Role, scope: &str, type_name: &str, id: &str| {
+            let id = RecordId::new(&Json::parse(id.as_bytes()).unwrap()).unwrap();
+            let name = RecordName::new(type_name, id);
+            Reference::new(role, ScopeRef::new(scope).unwrap(), name)
+        };
+
+        // A write held to a link: the guard touches the link and both tags its id names, as a delta of the link would.
+        let guarded = touched(
+            "tree/b_00000001",
+            r#""intent":{"scope":"tree/b_00000001","gestureId":"g1",
+                "d":[{"t":"meta","id":"meta","f":{"title":["Big tree","5000:0:r_aaaaaaaaaaaa"]}}],
+                "guard":[{"t":"link","id":["big","small"],"field":"strength","stamp":null}]}"#,
+        );
+        let tree = "tree/b_00000001";
+        assert_eq!(
+            guarded,
+            [
+                named(Role::Identity, tree, "meta", r#""meta""#),
+                named(Role::Identity, tree, "link", r#"["big","small"]"#),
+                named(Role::Ordinary, tree, "tag", r#""big""#),
+                named(Role::Ordinary, tree, "tag", r#""small""#),
+            ]
+        );
+
+        // A command that makes a board: what its arguments name, the board it proposes, what it predicts, and its target under the id it was called with and the id it was bound to.
+        let sprouted = touched(
+            "self/probe",
+            r#""intent":{"scope":"self/probe","gestureId":"g1",
+                "cmd":{"name":"probe.sprout","args":{"board":"b_00000001","tag":"big","child":"b_00000002"}}},
+               "predict":[{"t":"board","id":"b_00000002"}],
+               "writeTargets":[{"t":"board","from":"b_00000002","id":"b_00000003"}]"#,
+        );
+        let product = "self/probe";
+        assert_eq!(
+            sprouted,
+            [
+                named(Role::Ordinary, product, "board", r#""b_00000001""#),
+                named(Role::Ordinary, tree, "tag", r#""big""#),
+                named(Role::Creation, product, "board", r#""b_00000002""#),
+                named(Role::Identity, product, "board", r#""b_00000002""#),
+                named(Role::Creation, product, "board", r#""b_00000002""#),
+                named(Role::Creation, product, "board", r#""b_00000003""#),
+            ]
+        );
+
+        // A command that predicts in two scopes touches each record in the scope its prediction names, after what its arguments name in the order its registry lists them.
+        let branched = touched(
+            "self/probe",
+            r#""intent":{"scope":"self/probe","gestureId":"g1",
+                "cmd":{"name":"probe.branch","args":{"parent":"b_00000001","child":"b_00000002","title":"Small tree"}}},
+               "predictions":[
+                {"scope":"self/probe","d":[{"t":"board","id":"b_00000002"}]},
+                {"scope":"tree/b_00000002","d":[{"t":"meta","id":"meta","f":{"title":["Small tree","5000:0:r_aaaaaaaaaaaa"]}}]}]"#,
+        );
+        assert_eq!(
+            branched,
+            [
+                named(Role::Ordinary, product, "board", r#""b_00000002""#),
+                named(Role::Ordinary, product, "board", r#""b_00000001""#),
+                named(Role::Identity, product, "board", r#""b_00000002""#),
+                named(Role::Identity, "tree/b_00000002", "meta", r#""meta""#),
+            ]
+        );
     }
 
     // An entry's local id is its intent's gesture id and an index, in the law's form and in a store's keys alike.

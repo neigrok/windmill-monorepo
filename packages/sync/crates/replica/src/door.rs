@@ -1,30 +1,25 @@
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::fmt;
 use std::iter;
 use std::mem;
 
 use sync_core::declarations::registry::Registry;
-use sync_core::id::ScopeRef;
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object, ObjectBuilder};
 use sync_core::number::Number;
 
 use crate::call::{Call, Query, Request};
-use crate::decisions::seed_device::SeedDevice;
-use crate::decisions::subscribe::Subscribe;
 use crate::errors::{FrameError, FrameFault, RegistryBytesError};
 use crate::identity::IdKind;
-use crate::instance::open::OpenScope;
 use crate::instance::value::Instance;
-use crate::model::device::Device;
-use crate::outcome::{Answer, Decision, Next, Reading};
+use crate::outcome::{Decision, Next, Reading};
 use crate::replica::Replica;
 use crate::store::batch::StoreWrite;
 use crate::store::body::Body;
 use crate::store::key::{Key, KeyPart, Range, SearchKey, Table};
 use crate::store::selection::{Direction, KeySet, Selection};
 use crate::store::slice::{Answered, Met, Slice};
-use crate::views::view::ViewKind;
 
 // A list of byte strings as it crosses the door, in one byte string: each frame behind its length, eight bytes, the greatest first.
 #[derive(Clone, PartialEq, Eq)]
@@ -155,32 +150,12 @@ impl Door {
         let mut frames = CallFrames::new(call)?;
         let directory = frames.directory(&["args", "request", "slice"])?;
 
-        // A request's arguments follow the corpus's step of its name, and hold no member the request does not read. The instance is one of them where the request takes one.
-        let args = directory.get("args");
-        let request = match directory.get("request").and_then(Json::as_str) {
-            Some(SeedDevice::NAME) => {
-                let device = match args.and_then(Json::as_object).map(Object::members) {
-                    Some([(name, device)]) if &**name == "device" => device,
-                    Some(_) | None => return Err(shape("args", "a device and nothing else")),
-                };
-                let device = Device::decode(device, self.replica.registry());
-                let device =
-                    device.map_err(|error| FrameError::new(0, FrameFault::Device(error)))?;
-                Request::SeedDevice(SeedDevice::new(device))
-            }
-            Some(Subscribe::NAME) => {
-                let args = CallFrames::object(0, "args", args, &["instance", "scope"])?;
-                // A product's scope and a device's are no scope anybody opens: no act of a person names one here, so it is a call's shape and no refusal.
-                let scope = args.get("scope").and_then(Json::as_str);
-                let scope = scope.and_then(|scope| ScopeRef::new(scope).ok());
-                let scope = scope.as_ref().and_then(OpenScope::new);
-                let scope = scope.ok_or(shape("args.scope", "a tree or an overlay"))?;
-                let instance = frames.instance(args.get("instance"))?;
-
-                Request::Subscribe(Subscribe::new(scope, instance))
-            }
-            Some(_) | None => return Err(shape("request", "a request the door carries")),
-        };
+        // A request's arguments follow the corpus's step of its name, and hold no member the request does not read. The request reads them itself, as it does for a host that hands it no frames.
+        let name = directory.get("request").and_then(Json::as_str);
+        let name = name.ok_or(shape("request", "a request by its name"))?;
+        let (args, instance) = frames.arguments(&directory)?;
+        let request = Request::decode(self.replica.registry(), name, &args, instance);
+        let request = request.map_err(|fault| FrameError::new(0, fault))?;
 
         let loaded = frames.slice(&directory)?;
         frames.finish()?;
@@ -231,35 +206,11 @@ impl Door {
         let directory = frames.directory(&["args", "query", "slice"])?;
 
         // A query's arguments follow the corpus's step of its name, and hold no member the query does not read.
-        let args = directory.get("args");
-        let asked = match directory.get("query").and_then(Json::as_str) {
-            Some(Query::DEVICE) => {
-                CallFrames::object(0, "args", args, &[])?;
-                Query::Device
-            }
-            Some(Query::VIEW) => {
-                let args = CallFrames::object(0, "args", args, &["scope", "withHeld"])?;
-                let scope = args.get("scope").and_then(Json::as_str);
-                let scope = scope.and_then(|scope| ScopeRef::new(scope).ok());
-                let kind = match args.get("withHeld").and_then(Json::as_bool) {
-                    Some(true) => ViewKind::Drawn,
-                    Some(false) => ViewKind::Stored,
-                    None => return Err(shape("args.withHeld", "true or false")),
-                };
-
-                Query::View {
-                    scope: scope.ok_or(shape("args.scope", "a scope"))?,
-                    kind,
-                }
-            }
-            Some(Query::SUBSCRIPTIONS) => {
-                let args = CallFrames::object(0, "args", args, &["instance"])?;
-                let instance = frames.instance(args.get("instance"))?;
-
-                Query::Subscriptions { instance }
-            }
-            Some(_) | None => return Err(shape("query", "a query the door carries")),
-        };
+        let name = directory.get("query").and_then(Json::as_str);
+        let name = name.ok_or(shape("query", "a query by its name"))?;
+        let (args, instance) = frames.arguments(&directory)?;
+        let asked = Query::decode(name, &args, instance);
+        let asked = asked.map_err(|fault| FrameError::new(0, fault))?;
 
         let loaded = frames.slice(&directory)?;
         frames.finish()?;
@@ -270,12 +221,7 @@ impl Door {
         let members = match reading {
             // An answer is a frame of its own, canonical JSON, which a host parses where it wants an object.
             Reading::Answered(answer) => {
-                let answer = match answer {
-                    Answer::Device(device) => device.canonical(),
-                    Answer::View(view) => view.canonical(),
-                    Answer::Subscriptions(set) => set.canonical(),
-                };
-                let answer = outcome.canonical(answer);
+                let answer = outcome.canonical(answer.canonical());
                 ObjectBuilder::new().str("outcome", "answered").json("answer", answer)
             }
             Reading::Lacks(lacks) => {
@@ -323,9 +269,7 @@ impl<'f> CallFrames<'f> {
         value: Option<&'j Json>,
         names: &[&str],
     ) -> Result<&'j Object, FrameError> {
-        let read =
-            |object: &&Object| object.members().iter().all(|(name, _)| names.contains(&&**name));
-        let object = value.and_then(Json::as_object).filter(read);
+        let object = value.and_then(Json::as_object).filter(|object| object.holds_only(names));
 
         let expected = "an object of the members the door reads there";
         object.ok_or(FrameError::new(frame, FrameFault::shape(place, expected)))
@@ -353,6 +297,23 @@ impl<'f> CallFrames<'f> {
         }
 
         Ok((index, frame))
+    }
+
+    // A call's arguments as its request or its query reads them, and the instance beside them. The instance rides among the arguments as a frame where its host hands one: it is taken out here, so that the arguments left are those of the corpus's step.
+    fn arguments<'d>(
+        &mut self,
+        directory: &'d Json,
+    ) -> Result<(Cow<'d, Json>, Option<Instance>), FrameError> {
+        let args = directory.get("args").unwrap_or(&Json::Null);
+        let Some(index) = args.get("instance") else {
+            return Ok((Cow::Borrowed(args), None));
+        };
+        let instance = self.instance(Some(index))?;
+
+        let members = args.as_object().map(Object::members).unwrap_or_default();
+        let members = members.iter().filter(|(name, _)| &**name != "instance").cloned();
+        let args = Json::Object(Object::new(members.collect()));
+        Ok((Cow::Owned(args), Some(instance)))
     }
 
     // The instance, from the frame the door last answered it in, which its host hands back unread. A frame that holds no instance of this build is at fault, and is never read as a new instance.
@@ -872,6 +833,15 @@ mod tests {
             );
         }
 
+        // It takes its scope and nothing else.
+        assert_eq!(
+            subscribe(
+                r#"{"instance":1,"live":true,"scope":"tree/b_00000001"}"#,
+                &[started]
+            ),
+            r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"args"}"#
+        );
+
         // The instance is a frame the door answered: one that is missing, no JSON, or anything but an instance of this build is at fault, and is never taken for a new one.
         assert_eq!(
             subscribe(r#"{"scope":"tree/b_00000001"}"#, &[]),
@@ -901,16 +871,27 @@ mod tests {
             said(&door.decide(&Frames::new(&[seeded.to_vec(), started.to_vec()]))),
             r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"args"}"#
         );
-        let asked = |args: &str| {
-            let query = format!(r#"{{"args":{args},"query":"subscriptions","slice":[]}}"#);
+        let asked = |query: &str, args: &str| {
+            let query = format!(r#"{{"args":{args},"query":"{query}","slice":[]}}"#);
             said(&door.read(&Frames::new(&[query.into_bytes(), started.to_vec()])))
         };
         assert_eq!(
-            asked(r#"{"instance":1,"opened":[]}"#),
+            asked("device", r#"{"instance":1}"#),
             r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"args"}"#
         );
         assert_eq!(
-            asked("{}"),
+            asked(
+                "view",
+                r#"{"instance":1,"scope":"self/probe","withHeld":true}"#
+            ),
+            r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"args"}"#
+        );
+        assert_eq!(
+            asked("subscriptions", r#"{"instance":1,"opened":[]}"#),
+            r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"args"}"#
+        );
+        assert_eq!(
+            asked("subscriptions", "{}"),
             r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"args.instance"}"#
         );
     }
@@ -1006,6 +987,12 @@ mod tests {
         assert_eq!(
             first(r#"{"args":{"device":{"replicas":{}}},"request":"seedDevice","slice":[]}"#),
             r#"{"fault":"device","frame":0,"outcome":"unreadable"}"#
+        );
+        assert_eq!(
+            first(
+                r#"{"args":{"device":{"replicas":[]},"store":"main"},"request":"seedDevice","slice":[]}"#
+            ),
+            r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"args"}"#
         );
 
         // A query's arguments are its own, and none besides: the device takes none, and a view its scope and whether it draws the held.

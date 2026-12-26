@@ -8,6 +8,7 @@ pub mod identity;
 pub mod instance;
 pub mod model;
 pub mod outcome;
+pub mod queries;
 pub mod replica;
 pub mod store;
 pub mod views;

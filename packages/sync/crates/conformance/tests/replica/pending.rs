@@ -13,8 +13,8 @@ fn the_ledger_holds_how_much_of_the_client_corpus_still_waits_for_its_claim() {
     let pending = LEDGER.pending(&corpus).unwrap();
 
     let vectors: usize = pending.iter().map(|(_, vectors)| vectors).sum();
-    assert_eq!(pending.len(), 33);
-    assert_eq!(vectors, 680);
+    assert_eq!(pending.len(), 32);
+    assert_eq!(vectors, 670);
 }
 
 #[test]

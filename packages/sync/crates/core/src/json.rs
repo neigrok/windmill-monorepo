@@ -146,6 +146,11 @@ impl Object {
         let found = self.0.binary_search_by(|(probe, _)| Self::compare_keys(probe, key)).ok()?;
         self.0.get(found).map(|(_, value)| value)
     }
+
+    // Whether it holds no member but these: what a strict reader asks before it reads one.
+    pub fn holds_only(&self, names: &[&str]) -> bool {
+        self.0.iter().all(|(name, _)| names.contains(&&**name))
+    }
 }
 
 // A JSON object built member by member, in any order.

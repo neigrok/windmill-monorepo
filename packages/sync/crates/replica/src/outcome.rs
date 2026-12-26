@@ -198,3 +198,14 @@ pub enum Answer {
     View(View),
     Subscriptions(SubscriptionSet),
 }
+
+impl Answer {
+    // The answer as it leaves the library: the corpus's canonical device, or what the corpus's step of the query answers.
+    pub fn canonical(&self) -> Canonical {
+        match self {
+            Self::Device(device) => device.canonical(),
+            Self::View(view) => view.canonical(),
+            Self::Subscriptions(set) => set.canonical(),
+        }
+    }
+}

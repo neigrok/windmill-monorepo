@@ -17,6 +17,7 @@ pub mod probe_server;
 pub mod protocol;
 pub mod pull;
 pub mod push;
+pub mod references;
 pub mod registry;
 pub mod requests;
 pub mod sent;

@@ -1,23 +1,19 @@
 use std::collections::BTreeMap;
 
-use sync_core::id::ScopeRef;
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_replica::call::{Call, Query, Request};
 use sync_replica::decisions::seed_device::SeedDevice;
-use sync_replica::decisions::subscribe::Subscribe;
 use sync_replica::errors::AnswerError;
-use sync_replica::instance::open::OpenScope;
 use sync_replica::instance::value::Instance;
 use sync_replica::model::device::Device;
 use sync_replica::outcome::{Answer, Decided, DecidedAnswer, Decision, Reading};
+use sync_replica::queries::device::DeviceQuery;
 use sync_replica::replica::Replica;
 use sync_replica::store::slice::{Answered, Slice};
-use sync_replica::views::subscription_set::SubscriptionSet;
-use sync_replica::views::view::{View, ViewKind};
 
 use crate::errors::HostError;
-use crate::replica::client_steps::{StepHost, StepHosts};
+use crate::replica::client_steps::{StepCall, StepHost, StepHosts};
 use crate::replica::memory_store::MemoryStore;
 use crate::replica::rounds::Rounds;
 
@@ -109,69 +105,35 @@ impl<'r> MemoryHost<'r> {
 
     // The device the store holds, read through `read` from its bodies and from nothing else.
     pub fn device(&self) -> Result<Device, HostError> {
-        match self.read(&Query::Device)? {
+        match self.read(&Query::Device(DeviceQuery))? {
             Answer::Device(device) => Ok(*device),
             Answer::View(_) | Answer::Subscriptions(_) => {
                 unreachable!("a query for the device is answered the device")
             }
         }
     }
-
-    // A scope's records in the active replica, as one of the law's two views folds them.
-    pub fn view(&self, scope: &ScopeRef, kind: ViewKind) -> Result<View, HostError> {
-        let query = Query::View {
-            scope: scope.clone(),
-            kind,
-        };
-        match self.read(&query)? {
-            Answer::View(view) => Ok(view),
-            Answer::Device(_) | Answer::Subscriptions(_) => {
-                unreachable!("a query for a view is answered the view")
-            }
-        }
-    }
-
-    // The scopes the active replica is subscribed to, with what the host's instance holds open.
-    pub fn subscriptions(&self) -> Result<SubscriptionSet, HostError> {
-        let query = Query::Subscriptions {
-            instance: self.instance.clone(),
-        };
-        match self.read(&query)? {
-            Answer::Subscriptions(set) => Ok(set),
-            Answer::Device(_) | Answer::View(_) => {
-                unreachable!("a query for the subscriptions is answered the set")
-            }
-        }
-    }
 }
 
+// A call of the table is read by the request or the query it names, as the door reads it, and handed the instance as the value this host holds.
 impl StepHost for MemoryHost<'_> {
-    fn seed_device(&mut self, device: &Json) -> Result<(), HostError> {
-        let device = Device::decode(device, self.replica.registry()).map_err(HostError::Device)?;
-        self.seed(device)
-    }
+    fn request(&mut self, call: &StepCall) -> Result<Canonical, HostError> {
+        let instance = call.takes_instance().then(|| self.instance.clone());
+        let request = Request::decode(self.replica.registry(), call.name(), call.args(), instance);
+        let request = request.map_err(HostError::Arguments)?;
 
-    fn read_device(&self) -> Result<Canonical, HostError> {
-        let device = self.device()?;
-        Ok(device.canonical())
-    }
-
-    fn read_view(&self, scope: &ScopeRef, kind: ViewKind) -> Result<Canonical, HostError> {
-        let view = self.view(scope, kind)?;
-        Ok(view.canonical())
-    }
-
-    fn subscribe(&mut self, scope: &OpenScope) -> Result<Canonical, HostError> {
-        let subscribe = Subscribe::new(scope.clone(), self.instance.clone());
-        let decided = self.decide(&Call::new(Request::Subscribe(subscribe)))?;
+        let decided = self.decide(&Call::new(request))?;
 
         let answer = decided.answer().map(DecidedAnswer::canonical);
         Ok(answer.unwrap_or_else(|| Canonical::new(&Json::Null)))
     }
 
-    fn read_subscriptions(&self) -> Result<Canonical, HostError> {
-        let set = self.subscriptions()?;
-        Ok(set.canonical())
+    fn query(&self, call: &StepCall) -> Result<Canonical, HostError> {
+        let instance = call.takes_instance().then(|| self.instance.clone());
+        let query = Query::decode(call.name(), call.args(), instance);
+        let query = query.map_err(HostError::Arguments)?;
+
+        let answer = self.read(&query)?;
+        Ok(answer.canonical())
     }
 }
 

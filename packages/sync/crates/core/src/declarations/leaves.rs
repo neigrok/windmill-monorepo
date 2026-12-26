@@ -21,8 +21,11 @@ pub struct Leaf {
     annotated: bool,
 }
 
+// What a leaf's path starts from: a record's own id or one part of it, a field's value, or a command's arguments.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LeafBase {
+    Id,
+    IdPart(usize),
     Field(FieldId),
     Arguments,
 }
@@ -34,8 +37,10 @@ pub enum LeafScope {
     TreeFrom(Box<[Box<str>]>),
 }
 
+// What a leaf's id is to its holder: the record's own, a record it refers to, or one a command proposes to create.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
+    Identity,
     Ordinary,
     Creation,
 }
@@ -64,13 +69,19 @@ impl<'a> Found<'a> {
 }
 
 impl Leaf {
-    pub fn new(name: &str, base: LeafBase, path: Box<[Box<str>]>, target: TypeId) -> Self {
+    pub fn new(
+        name: &str,
+        base: LeafBase,
+        path: Box<[Box<str>]>,
+        target: TypeId,
+        scope: LeafScope,
+    ) -> Self {
         Self {
             name: name.into(),
             base,
             path,
             target,
-            scope: LeafScope::Origin,
+            scope,
             nullable: false,
             role: Role::Ordinary,
             annotated: false,
@@ -83,10 +94,6 @@ impl Leaf {
 
     pub fn with_nullable(self, nullable: bool) -> Self {
         Self { nullable, ..self }
-    }
-
-    pub fn with_scope(self, scope: LeafScope) -> Self {
-        Self { scope, ..self }
     }
 
     pub fn annotated(self) -> Self {
@@ -128,7 +135,7 @@ impl Leaf {
         self.annotated
     }
 
-    // The leaf below `root`, the value its base names: a field's value or a command's arguments.
+    // The leaf below `root`, the value its base names: a record's id or a part of it, a field's value, or a command's arguments.
     pub fn find<'a>(&self, root: &'a Json) -> Found<'a> {
         let mut node = root;
         for step in &self.path {
@@ -255,14 +262,72 @@ impl<'a> LeafCompiler<'a> {
         }
     }
 
-    // Each field's refPaths: admission checks fields as values (E-8), so the leaves serve only a client's maps.
+    // A record's own id (none for a singleton), what its key names, each `ref` field, then each field's refPaths. Admission checks these as values (E-8), so the leaves serve a client's one traversal.
     pub fn type_leaves(
         &self,
         declared: &TypeDecl,
         document: &Json,
     ) -> Result<Vec<Leaf>, RegistryError> {
+        let place = format!("types.{}", declared.name());
+        let holder_scope = declared.scope();
+
         let mut leaves = Vec::new();
+        match declared.identity() {
+            Identity::Singleton { .. } => {}
+            Identity::Minted { .. } | Identity::Derived { .. } | Identity::Keyed { .. } => {
+                // A record's own id lives where the record does.
+                let scope = LeafScope::Origin;
+                let own = Leaf::new("id", LeafBase::Id, Box::default(), declared.id(), scope);
+                leaves.push(own.with_role(Role::Identity));
+            }
+        }
+        match declared.identity() {
+            Identity::Keyed {
+                key: IdRule::Ref(target),
+                ..
+            } => {
+                let key_place = format!("{place}.key");
+                let target_type = &self.types[target.index()];
+                let scope = LeafScope::origin(&key_place, target_type, holder_scope)?;
+
+                let key = Leaf::new("key", LeafBase::Id, Box::default(), *target, scope);
+                leaves.push(key);
+            }
+            Identity::Keyed {
+                key: IdRule::Tuple(parts),
+                ..
+            } => {
+                for (index, part) in parts.iter().enumerate() {
+                    let name = format!("key.{}", part.name());
+                    let part_place = format!("{place}.{name}");
+                    let target_type = &self.types[part.target().index()];
+                    let scope = LeafScope::origin(&part_place, target_type, holder_scope)?;
+
+                    let base = LeafBase::IdPart(index);
+                    let key_part = Leaf::new(&name, base, Box::default(), part.target(), scope);
+                    leaves.push(key_part);
+                }
+            }
+            Identity::Keyed {
+                key: IdRule::Scalar(_),
+                ..
+            }
+            | Identity::Minted { .. }
+            | Identity::Derived { .. }
+            | Identity::Singleton { .. } => {}
+        }
+
         for field in declared.fields() {
+            if let Some(target) = field.target().filter(|_| field.kind().holds_ids()) {
+                let field_place = format!("{place}.{}", field.name());
+                let target_type = &self.types[target.index()];
+                let scope = LeafScope::origin(&field_place, target_type, holder_scope)?;
+
+                let base = LeafBase::Field(field.id());
+                let held = Leaf::new(field.name(), base, Box::default(), target, scope);
+                leaves.push(held);
+            }
+
             let ref_paths = document
                 .get("fields")
                 .and_then(|fields| fields.get(field.name()))
@@ -273,10 +338,10 @@ impl<'a> LeafCompiler<'a> {
             let holder = Holder::Field {
                 field: field.id(),
                 domain: field.domain(),
-                scope: declared.scope(),
+                scope: holder_scope,
             };
-            let place = format!("types.{}.{}.refPaths", declared.name(), field.name());
-            let annotated = self.compile(ref_paths, &place, &holder, &[])?;
+            let ref_paths_place = format!("{place}.{}.refPaths", field.name());
+            let annotated = self.compile(ref_paths, &ref_paths_place, &holder, &[])?;
             leaves.extend(annotated);
         }
 
@@ -289,18 +354,20 @@ impl<'a> LeafCompiler<'a> {
         declared: &CommandDecl,
         document: &Json,
     ) -> Result<Vec<Leaf>, RegistryError> {
+        let place = format!("commands.{}", declared.name());
+
         let mut leaves = Vec::new();
         for argument in declared.arguments() {
             let ArgumentKind::Ref(target) = argument.kind() else {
                 continue;
             };
+            let argument_place = format!("{place}.args.{}", argument.name());
+            let target_type = &self.types[target.index()];
+            let scope = LeafScope::origin(&argument_place, target_type, declared.scope())?;
+
             let path = Box::new([Box::from(argument.name())]);
-            leaves.push(Leaf::new(
-                argument.name(),
-                LeafBase::Arguments,
-                path,
-                target,
-            ));
+            let held = Leaf::new(argument.name(), LeafBase::Arguments, path, target, scope);
+            leaves.push(held);
         }
 
         let Some(ref_paths) = document.get("refPaths") else {
@@ -311,8 +378,8 @@ impl<'a> LeafCompiler<'a> {
             predicts: declared.predicts(),
             scope: declared.scope(),
         };
-        let place = format!("commands.{}.refPaths", declared.name());
-        let annotated = self.compile(ref_paths, &place, &holder, &leaves)?;
+        let ref_paths_place = format!("{place}.refPaths");
+        let annotated = self.compile(ref_paths, &ref_paths_place, &holder, &leaves)?;
         leaves.extend(annotated);
 
         Ok(leaves)
@@ -383,10 +450,9 @@ impl<'a> LeafCompiler<'a> {
                 self.names,
             )?;
 
-            let leaf = Leaf::new(&name, holder.base(), path, target)
+            let leaf = Leaf::new(&name, holder.base(), path, target, scope)
                 .with_nullable(nullable)
-                .with_role(role)
-                .with_scope(scope);
+                .with_role(role);
             leaves.push(leaf.annotated());
         }
 
@@ -448,6 +514,20 @@ impl<'a> LeafCompiler<'a> {
 }
 
 impl LeafScope {
+    // D-10: where the target's type lives, seen from its holder's scope; a holder outside every tree names no tree's and no overlay's type so. A key part, a `ref` field and a `ref<type>` argument name their records so, as an `origin` leaf of refPaths does.
+    pub fn origin(
+        place: &str,
+        target: &TypeDecl,
+        holder_scope: ScopeKind,
+    ) -> Result<Self, RegistryError> {
+        if target.scope().is_local() && !holder_scope.is_local() {
+            let violation = Violation::OriginNamesNoTree(target.name().into());
+            return Err(RegistryError::new(place, violation));
+        }
+
+        Ok(Self::Origin)
+    }
+
     // D-10: `origin` from the holder's scope, `fixed` one product's scope, `treeFrom` the tree a leaf names.
     pub fn new(
         document: &Json,
@@ -462,13 +542,7 @@ impl LeafScope {
         match kind {
             "origin" => {
                 Members::new(document, &place, &["kind"])?;
-                if target.scope().is_local() && !holder_scope.is_local() {
-                    return Err(RegistryError::new(
-                        &place,
-                        Violation::OriginNamesNoTree(target.name().into()),
-                    ));
-                }
-                Ok(Self::Origin)
+                Self::origin(&place, target, holder_scope)
             }
             "fixed" => {
                 let members = Members::new(document, &place, &["kind", "value"])?;
@@ -505,5 +579,71 @@ impl LeafScope {
                 Violation::NotOneOf(other.into(), "origin, fixed or treeFrom"),
             )),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::declarations::registry::Registry;
+
+    #[test]
+    fn a_holder_outside_every_tree_names_no_tree_record_by_a_key_a_ref_field_or_a_ref_argument() {
+        let sound = r#"{
+            "registry": "mini", "version": 2, "minVersion": 1, "products": {"p": {}},
+            "types": [
+                {"type": "board", "scope": "product:p", "identity": "minted", "idSpace": "global",
+                 "idPattern": "^b_[0-9a-f]{8}$", "mint": {"prefix": "b_", "alphabet": "0123456789abcdef", "length": 8},
+                 "life": true, "revivable": false, "deadRows": "keep", "governs": "tree", "origins": ["replica"],
+                 "fields": {}},
+                {"type": "node", "scope": "tree", "identity": "derived", "idSpace": "scope",
+                 "idDomain": {"type": "string", "unit": "chars", "min": 1, "max": 8}, "derive": {"fallback": "node"},
+                 "mint": {"prefix": "", "alphabet": "ab", "length": 4}, "life": true, "revivable": true,
+                 "deadRows": "keep", "origins": ["replica"], "fields": {}},
+                {"type": "pin", "scope": "product:p", "identity": "keyed", "idPattern": "^p[0-9]$",
+                 "life": false, "origins": ["replica"], "fields": {"step": {"kind": "lww", "writer": "client"}}}
+            ],
+            "commands": [
+                {"name": "p.grow", "scope": "product:p", "origins": ["replica"], "serverInternal": false, "args": {}}
+            ]
+        }"#;
+        let refusal = |document: &str| {
+            let document = Json::parse(document.as_bytes()).unwrap();
+            Registry::load(&document).err()
+        };
+        let naming_a_node =
+            |declared: &str, naming: &str| refusal(&sound.replacen(declared, naming, 1));
+
+        let refusals = [
+            refusal(sound),
+            naming_a_node(r#""idPattern": "^p[0-9]$""#, r#""key": {"ref": "node"}"#),
+            naming_a_node(
+                r#""idPattern": "^p[0-9]$""#,
+                r#""key": {"tuple": [{"name": "tree", "ref": "board"}, {"name": "step", "ref": "node"}]}"#,
+            ),
+            naming_a_node(
+                r#""writer": "client""#,
+                r#""writer": "client", "ref": "node""#,
+            ),
+            naming_a_node(
+                r#""args": {}"#,
+                r#""args": {"step": {"type": "ref<node>"}}"#,
+            ),
+        ];
+
+        let names_no_tree = |place: &str| {
+            let violation = Violation::OriginNamesNoTree("node".into());
+            Some(RegistryError::new(place, violation))
+        };
+        assert_eq!(
+            refusals,
+            [
+                None,
+                names_no_tree("types.pin.key"),
+                names_no_tree("types.pin.key.step"),
+                names_no_tree("types.pin.step"),
+                names_no_tree("commands.p.grow.args.step"),
+            ]
+        );
     }
 }

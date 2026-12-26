@@ -10,7 +10,7 @@ use sync_core::errors::{
 };
 use sync_postgres::errors::MigrateError;
 use sync_probe::errors::ProbeError;
-use sync_replica::errors::{AnswerError, BodyError, DeviceError, Refusal};
+use sync_replica::errors::{AnswerError, BodyError, FrameFault, Refusal};
 use sync_server::errors::{ActionFault, BindingError, EpochError, StoreFault};
 
 use crate::latency::rounds::{Absence, Role};
@@ -352,8 +352,8 @@ pub enum HostError {
     NothingNew { call: &'static str, round: usize },
     // The store handed back a record its selection could not have found: the store's bug, and never a decision's to read past.
     Answer(AnswerError),
-    // The device a vector gives is not one a store can hold.
-    Device(DeviceError),
+    // A call's arguments are not what the request or the query of its name reads: the place, and for a device no store can hold, why.
+    Arguments(FrameFault),
     // What a host of the door is answered, in the door's words: no more of a refusal than its code, nor of a corrupt store than its table.
     DoorRefused { code: String },
     DoorCorrupt { table: String },
@@ -373,8 +373,11 @@ impl fmt::Display for HostError {
                 "round {round} of `{call}` lacks nothing that its transaction was not asked for before"
             ),
             Self::Answer(error) => write!(formatter, "the store answered wrongly: {error}"),
-            Self::Device(error) => {
-                write!(formatter, "the device is not one a store holds: {error}")
+            Self::Arguments(fault) => {
+                write!(
+                    formatter,
+                    "the call's arguments are not what its name reads: {fault:?}"
+                )
             }
             Self::DoorRefused { code } => write!(formatter, "the door refused: {code}"),
             Self::DoorCorrupt { table } => {

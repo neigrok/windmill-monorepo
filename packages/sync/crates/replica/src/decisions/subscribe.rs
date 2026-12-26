@@ -2,8 +2,9 @@ use std::collections::BTreeSet;
 
 use sync_core::declarations::registry::Registry;
 use sync_core::id::ScopeRef;
+use sync_core::json::Json;
 
-use crate::errors::{BodyError, Stopped};
+use crate::errors::{BodyError, FrameFault, Stopped};
 use crate::instance::open::OpenScope;
 use crate::instance::value::Instance;
 use crate::model::replica_meta::{ReplicaMeta, ReplicaState};
@@ -27,6 +28,19 @@ impl Subscribe {
 
     pub fn new(scope: OpenScope, instance: Instance) -> Self {
         Self { scope, instance }
+    }
+
+    // The arguments of the corpus's step: the scope, a tree or an overlay. A product's scope and a device's are no scope anybody opens, and no act of a person names one here, so it is a fault of the call's shape and no refusal.
+    pub fn decode(args: &Json, instance: Instance) -> Result<Self, FrameFault> {
+        let members = args.as_object().filter(|members| members.holds_only(&["scope"]));
+        let members = members.ok_or(FrameFault::shape("args", "a scope and nothing else"))?;
+
+        let scope = members.get("scope").and_then(Json::as_str);
+        let scope = scope.and_then(|scope| ScopeRef::new(scope).ok());
+        let scope = scope.as_ref().and_then(OpenScope::new);
+        let scope = scope.ok_or(FrameFault::shape("args.scope", "a tree or an overlay"))?;
+
+        Ok(Self::new(scope, instance))
     }
 
     pub(crate) fn decide(

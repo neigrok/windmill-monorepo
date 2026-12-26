@@ -5,7 +5,7 @@ use sync_conformance::differential::generator::Draws;
 use sync_conformance::errors::HostError;
 use sync_conformance::probe::PROBE_REGISTRY;
 use sync_conformance::replica::byte_store::{ByteRecord, ByteStore, ByteWrite};
-use sync_conformance::replica::client_steps::StepHost;
+use sync_conformance::replica::client_steps::{StepCall, StepHost};
 use sync_conformance::replica::door_host::{DoorCall, DoorHost, DoorOutcome};
 use sync_conformance::replica::rounds::Rounds;
 use sync_core::id::{ReplicaId, ScopeRef};
@@ -124,7 +124,7 @@ fn every_corpus_device_seeded_and_read_back_through_the_door_is_what_the_calls_t
         for device in corpus.devices() {
             let by_calls = device.seeded(corpus.replica());
             let mut through_the_door = DoorHost::new(corpus.door());
-            through_the_door.seed_device(device.device()).unwrap();
+            through_the_door.request(&StepCall::seed_device(device.device())).unwrap();
 
             // The same records under the same bytes, whichever form of the call wrote them.
             let written = by_calls.store().records();
@@ -150,7 +150,7 @@ fn every_corpus_device_seeded_and_read_back_through_the_door_is_what_the_calls_t
                 held.into_iter().map(|(table, record)| (table, record.clone())).collect();
             assert_eq!(held, written, "{}", device.place());
 
-            let read_back = through_the_door.read_device().unwrap();
+            let read_back = through_the_door.query(&StepCall::device()).unwrap();
             assert_eq!(
                 read_back,
                 by_calls.device().unwrap().canonical(),
@@ -174,11 +174,13 @@ fn every_corpus_device_seeded_and_read_back_through_the_door_is_what_the_calls_t
 fn a_second_seed_through_the_door_is_refused_by_its_code_and_leaves_the_store_as_it_was() {
     let door = probe_door();
     let mut host = DoorHost::new(&door);
-    host.seed_device(&probe_device()).unwrap();
+    host.request(&StepCall::seed_device(&probe_device())).unwrap();
     let seeded: Vec<ByteRecord> =
         host.store().records().into_iter().map(|(_, record)| record.clone()).collect();
 
-    let second = host.seed_device(&Json::parse(br#"{"replicas":[]}"#).unwrap());
+    let second = host.request(&StepCall::seed_device(
+        &Json::parse(br#"{"replicas":[]}"#).unwrap(),
+    ));
 
     let left: Vec<ByteRecord> =
         host.store().records().into_iter().map(|(_, record)| record.clone()).collect();
@@ -197,7 +199,7 @@ fn answers_handed_back_in_another_order_read_the_same_and_an_answer_left_out_is_
     let door = probe_door();
     let device = probe_device();
     let mut host = DoorHost::new(&door);
-    host.seed_device(&device).unwrap();
+    host.request(&StepCall::seed_device(&device)).unwrap();
     let query = || DoorCall::query("device", ObjectBuilder::new().object());
 
     let lacks = DoorOutcome::new(&door.read(&query().frames())).unwrap();
@@ -243,7 +245,7 @@ fn answers_handed_back_in_another_order_read_the_same_and_an_answer_left_out_is_
 fn records_handed_back_under_another_selection_than_found_them_are_no_call() {
     let door = probe_door();
     let mut host = DoorHost::new(&door);
-    host.seed_device(&probe_device()).unwrap();
+    host.request(&StepCall::seed_device(&probe_device())).unwrap();
     let query = || DoorCall::query("device", ObjectBuilder::new().object());
 
     let lacks = DoorOutcome::new(&door.read(&query().frames())).unwrap();
@@ -274,7 +276,7 @@ fn a_body_that_is_no_json_is_judged_by_what_decodes_it_and_never_at_the_door() {
     let door = probe_door();
     let device = probe_device();
     let mut host = DoorHost::new(&door);
-    host.seed_device(&device).unwrap();
+    host.request(&StepCall::seed_device(&device)).unwrap();
 
     let as_damaged = host.store().records().into_iter().map(|(table, record)| {
         let body = match table {
@@ -388,7 +390,7 @@ fn a_body_under_another_records_key_is_corrupt_wherever_the_body_names_its_recor
     for corpus in &corpora {
         for device in corpus.devices() {
             let mut host = DoorHost::new(corpus.door());
-            host.seed_device(device.device()).unwrap();
+            host.request(&StepCall::seed_device(device.device())).unwrap();
             let records = host.store().records();
 
             for (at, (table, moved)) in records.iter().enumerate() {
@@ -446,7 +448,7 @@ fn a_body_under_another_records_key_is_corrupt_wherever_the_body_names_its_recor
 fn a_range_of_keys_handed_back_against_its_walk_is_no_call() {
     let door = probe_door();
     let mut host = DoorHost::new(&door);
-    host.seed_device(&probe_device()).unwrap();
+    host.request(&StepCall::seed_device(&probe_device())).unwrap();
     let query = || DoorCall::query("device", ObjectBuilder::new().object());
 
     let lacks = DoorOutcome::new(&door.read(&query().frames())).unwrap();
@@ -481,7 +483,7 @@ fn a_range_of_keys_handed_back_against_its_walk_is_no_call() {
 fn what_a_store_of_bytes_met_under_a_range_of_search_keys_is_that_ranges_answer_and_no_others() {
     let door = probe_door();
     let mut host = DoorHost::new(&door);
-    host.seed_device(&probe_device()).unwrap();
+    host.request(&StepCall::seed_device(&probe_device())).unwrap();
     let view = |scope: &str| {
         let args = ObjectBuilder::new().str("scope", scope).bool("withHeld", true);
         DoorCall::query("view", args.object())
@@ -530,7 +532,7 @@ fn a_call_cut_anywhere_or_with_a_bit_flipped_is_answered_and_bytes_that_were_nev
     let device = probe_device();
     let nothing = ByteStore::new();
     let mut host = DoorHost::new(&door);
-    host.seed_device(&device).unwrap();
+    host.request(&StepCall::seed_device(&device)).unwrap();
     let query = DoorCall::query("device", ObjectBuilder::new().object());
 
     // Real frames: a seed into a store that holds nothing, the device read back, and a seed the store refuses, each in its two rounds.

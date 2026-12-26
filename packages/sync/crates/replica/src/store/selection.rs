@@ -5,7 +5,7 @@ use sync_core::order_key::OrderKey;
 
 use crate::store::key::{Handle, Key, KeyPart, Range, RowSet, SearchKey, Table};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Direction {
     Ascending,
     Descending,
@@ -27,7 +27,7 @@ impl Direction {
 }
 
 // The records a decision names, each whole: by their keys, by a range of keys or by a range of search keys. Keys named are a set: none is named twice, and asking whether one is named costs the logarithm of their number.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum KeySet {
     Keys(BTreeSet<Key>),
     KeyRange { table: Table, range: Range },
@@ -87,7 +87,7 @@ impl KeySet {
         )
     }
 
-    // The entries whose writing names or refers to a record, whichever scope they write: a referrer may be in another.
+    // The entries whose writing names or refers to a record of one type and id, whichever scope it lives in and whichever they write.
     pub fn touching(handle: &Handle, type_name: &str, id: &RecordId) -> Self {
         let touching = SearchKey::touching(handle, type_name, id);
         Self::search_range(Table::OutboxEntry, touching)
@@ -151,7 +151,7 @@ impl KeySet {
 }
 
 // What a decision asks of the store: a key set, walked one way and no further than a limit. Only a read is walked.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Selection {
     key_set: KeySet,
     direction: Direction,

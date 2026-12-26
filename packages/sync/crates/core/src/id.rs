@@ -99,6 +99,14 @@ impl RecordId {
         };
         id
     }
+
+    // The text that names the record; none where its id is a tuple.
+    pub fn text(&self) -> Option<Box<str>> {
+        match self.to_json() {
+            Json::String(text) => Some(text),
+            Json::Null | Json::Bool(_) | Json::Number(_) | Json::Array(_) | Json::Object(_) => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -128,8 +136,8 @@ impl RecordKey {
 
     // The tree a governing record's id names: `tree:<id>`, when the id is a tree id.
     pub fn governed_tree(&self) -> Option<ScopeKey> {
-        let id = self.id.to_json();
-        let tree = TreeId::new(id.as_str()?).ok()?;
+        let id = self.id.text()?;
+        let tree = TreeId::new(&id).ok()?;
         Some(ScopeKey::tree(&tree))
     }
 }

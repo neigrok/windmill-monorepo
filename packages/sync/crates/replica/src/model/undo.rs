@@ -1,9 +1,8 @@
 use sync_core::id::{RecordId, ScopeRef};
 use sync_core::json::{Json, Object, ObjectBuilder};
 use sync_core::record::Register;
-use sync_core::seq::Seq;
 use sync_core::stamp::Stamp;
-use sync_core::versions::{Slot, SlotVersion};
+use sync_core::versions::{Slot, Version};
 
 use crate::errors::BodyError;
 use crate::model::outbox_entry::LocalId;
@@ -173,13 +172,6 @@ impl Values {
     }
 }
 
-// A slot's version by itself, as a receipt gives one: a stamp, or a text's revision.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Version {
-    Stamp(Stamp),
-    Revision(Seq),
-}
-
 // Where the value a cancellation left in a register came from, so that its Redo expects the register still there.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum VersionReference {
@@ -205,10 +197,7 @@ impl VersionReference {
         match reference.get("kind").and_then(Json::as_str) {
             Some("accepted") => {
                 let members = members(&["kind", "epoch", "version"])?;
-                let version = members.required("version")?;
-                let stamp = SlotVersion::parse_stamp(version).map(Version::Stamp);
-                let version =
-                    stamp.or_else(|| SlotVersion::parse_rev(version).map(Version::Revision));
+                let version = Version::parse(members.required("version")?);
 
                 Ok(Self::Accepted {
                     epoch: members.nullable_text("epoch")?.map(Box::from),
@@ -247,21 +236,11 @@ impl VersionReference {
 
     pub fn to_json(&self) -> Json {
         match self {
-            Self::Accepted { epoch, version } => {
-                let version = match version {
-                    Version::Stamp(stamp) => {
-                        ObjectBuilder::new().str("kind", "stamp").json("stamp", stamp.to_json())
-                    }
-                    Version::Revision(revision) => ObjectBuilder::new()
-                        .str("kind", "text")
-                        .json("revision", revision.to_json()),
-                };
-                ObjectBuilder::new()
-                    .str("kind", "accepted")
-                    .str_or_null("epoch", epoch.as_deref())
-                    .json("version", version.object())
-                    .object()
-            }
+            Self::Accepted { epoch, version } => ObjectBuilder::new()
+                .str("kind", "accepted")
+                .str_or_null("epoch", epoch.as_deref())
+                .json("version", version.to_json())
+                .object(),
             Self::Pending { local_id, target } => ObjectBuilder::new()
                 .str("kind", "pending")
                 .str("localId", &local_id.text())
@@ -355,13 +334,39 @@ impl EvidenceSelection {
     }
 }
 
+// One slot a recipe puts back, `{target, defaultValue?}`: with the value that stands for the slot unset, where the product gives one.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RecipeTarget {
+    target: Target,
+    default_value: Option<Json>,
+}
+
+impl RecipeTarget {
+    pub fn decode(table: Table, recipe_target: &Json) -> Result<Self, BodyError> {
+        let names = ["target", "defaultValue"];
+        let members = Members::new(table, "a recipe's target", recipe_target, &names)?;
+
+        Ok(Self {
+            target: Target::decode(table, members.required("target")?)?,
+            default_value: members.get("defaultValue").cloned(),
+        })
+    }
+
+    pub fn to_json(&self) -> Json {
+        let named = ObjectBuilder::new().json("target", self.target.to_json());
+        match &self.default_value {
+            Some(value) => named.json("defaultValue", value.clone()).object(),
+            None => named.object(),
+        }
+    }
+}
+
 // What an act's Undo takes back in one segment: fields put back, a created record taken away, or the product's own inverse command.
 #[derive(Clone, Debug, PartialEq)]
 pub enum UndoRecipe {
     Fields {
         restore_command: Box<str>,
-        // Each target, with the value that stands for its slot unset where the product gives one.
-        targets: Vec<(Target, Option<Json>)>,
+        targets: Vec<RecipeTarget>,
     },
     CreatedRecord {
         restore_command: Box<str>,
@@ -381,16 +386,12 @@ impl UndoRecipe {
         match recipe.get("kind").and_then(Json::as_str) {
             Some("fields") => {
                 let members = members(&["kind", "restoreCommand", "targets"])?;
-                let targets = members.items("targets")?.iter().map(|target| {
-                    let names = ["target", "defaultValue"];
-                    let members = Members::new(table, "a recipe's target", target, &names)?;
-                    let target = Target::decode(table, members.required("target")?)?;
-                    Ok((target, members.get("defaultValue").cloned()))
-                });
+                let targets = members.items("targets")?;
+                let targets = targets.iter().map(|target| RecipeTarget::decode(table, target));
 
                 Ok(Self::Fields {
                     restore_command: members.text("restoreCommand")?.into(),
-                    targets: targets.collect::<Result<Vec<(Target, Option<Json>)>, BodyError>>()?,
+                    targets: targets.collect::<Result<Vec<RecipeTarget>, BodyError>>()?,
                 })
             }
             Some("createdRecord") => {
@@ -420,13 +421,7 @@ impl UndoRecipe {
                 restore_command,
                 targets,
             } => {
-                let targets = targets.iter().map(|(target, default_value)| {
-                    let named = ObjectBuilder::new().json("target", target.to_json());
-                    match default_value {
-                        Some(value) => named.json("defaultValue", value.clone()).object(),
-                        None => named.object(),
-                    }
-                });
+                let targets = targets.iter().map(RecipeTarget::to_json);
                 ObjectBuilder::new()
                     .str("kind", "fields")
                     .str("restoreCommand", restore_command)

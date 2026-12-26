@@ -114,7 +114,7 @@ pub const LEDGER: Ledger = {
         ("pull/serve.json", Served(Vectors(Pull))),
         ("push/response-bound.json", Served(Vectors(Push))),
         ("push/serve.json", Served(Vectors(Push))),
-        ("refs/traversal.json", Pending),
+        ("refs/traversal.json", Claimed(Runner::RefsTraversal)),
         ("refusal/base-unknown.json", Pending),
         ("refusal/fold.json", Pending),
         ("refusal/pull-faults.json", Pending),

@@ -29,7 +29,7 @@ impl IdKind {
         Self::ALL.into_iter().find(|kind| kind.name() == name)
     }
 
-    // One id of the kind from random bytes, 64 of which cover any. A replica id and an actor have the law's forms, D-3 and D-2; a fork guard and a gesture id, whose forms it leaves open, have the phones'.
+    // One id of the kind from random bytes, 64 of which cover any. Each has the law's form: an actor D-2's, and a replica id, a fork guard and a gesture id D-3's.
     pub fn mint(self, entropy: &[u8]) -> Result<Minted, EntropyError> {
         let hex = b"0123456789abcdef";
         let lowercase = b"0123456789abcdefghijklmnopqrstuvwxyz";

@@ -21,23 +21,29 @@ pub struct NoticeContent {
 }
 
 impl NoticeContent {
-    pub fn decode(registry: &Registry, content: &Json) -> Result<Self, BodyError> {
+    // What was refused in `scope`, the notice's own or the content's above, unless this content names its own: a dependent's is its entry's.
+    pub fn decode(
+        registry: &Registry,
+        scope: &ScopeRef,
+        content: &Json,
+    ) -> Result<Self, BodyError> {
         let table = Table::Notice;
         let names = ["scope", "d", "cmd", "predictions", "dependents"];
         let members = Members::new(table, "content", content, &names)?;
 
-        let scope = match members.optional_text("scope")? {
+        let named_scope = match members.optional_text("scope")? {
             Some(scope) => {
                 Some(ScopeRef::new(scope).map_err(|_| members.not_a("scope", "a scope"))?)
             }
             None => None,
         };
+        let scope = named_scope.as_ref().unwrap_or(scope);
         let deltas = match members.optional_items("d")? {
-            Some(deltas) => Some(Intent::deltas(table, registry, deltas)?),
+            Some(deltas) => Some(Intent::deltas(table, registry, scope, deltas)?),
             None => None,
         };
         let cmd = match members.get("cmd") {
-            Some(cmd) => Some(Cmd::decode(table, registry, cmd)?),
+            Some(cmd) => Some(Cmd::decode(table, registry, scope, cmd)?),
             None => None,
         };
         let predictions = match members.optional_items("predictions")? {
@@ -52,14 +58,14 @@ impl NoticeContent {
         let dependents = match members.optional_items("dependents")? {
             Some(dependents) => {
                 let dependents =
-                    dependents.iter().map(|dependent| Self::decode(registry, dependent));
+                    dependents.iter().map(|dependent| Self::decode(registry, scope, dependent));
                 Some(dependents.collect::<Result<Vec<Self>, BodyError>>()?)
             }
             None => None,
         };
 
         Ok(Self {
-            scope,
+            scope: named_scope,
             deltas,
             cmd,
             predictions,
@@ -131,14 +137,14 @@ impl Told {
                 return Err(members.not_a("id", "the id its key names"));
             }
 
+            let scope = members.scope("scope")?;
+            let content = NoticeContent::decode(registry, &scope, members.required("content")?)?;
+
             Ok::<Self, BodyError>(Self::Read {
-                scope: members.scope("scope")?,
+                scope,
                 code: members.text("code")?.into(),
                 detail: members.get("detail").cloned(),
-                content: Box::new(NoticeContent::decode(
-                    registry,
-                    members.required("content")?,
-                )?),
+                content: Box::new(content),
                 at: members.count("at")?,
                 dismissed: members.mark("dismissed")?,
             })

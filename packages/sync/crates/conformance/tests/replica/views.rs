@@ -6,7 +6,7 @@ use sync_conformance::corpus::{Corpus, GOLDEN_CORPUS};
 use sync_conformance::errors::HostError;
 use sync_conformance::names::CorpusPath;
 use sync_conformance::probe::{PROBE_REGISTRY, load_probe_registry};
-use sync_conformance::replica::client_steps::StepHost;
+use sync_conformance::replica::client_steps::{StepCall, StepHost};
 use sync_conformance::replica::door_host::DoorHost;
 use sync_conformance::replica::memory_host::MemoryHost;
 use sync_core::id::ScopeRef;
@@ -14,6 +14,7 @@ use sync_core::json::{Json, ObjectBuilder};
 use sync_replica::call::Query;
 use sync_replica::door::Door;
 use sync_replica::outcome::{Answer, Reading};
+use sync_replica::queries::view::ViewQuery;
 use sync_replica::replica::Replica;
 use sync_replica::store::key::Table;
 use sync_replica::store::selection::KeySet;
@@ -34,7 +35,7 @@ fn over_every_corpus_device_each_scope_it_names_is_viewed_through_the_door_as_th
         for device in corpus.devices() {
             let by_calls = device.seeded(corpus.replica());
             let mut through_the_door = DoorHost::new(corpus.door());
-            through_the_door.seed_device(device.device()).unwrap();
+            through_the_door.request(&StepCall::seed_device(device.device())).unwrap();
 
             // Every scope a replica of the device pulled, confirmed a row of, or queued a write or a projection for.
             let mut scopes: BTreeSet<&str> = BTreeSet::new();
@@ -60,8 +61,8 @@ fn over_every_corpus_device_each_scope_it_names_is_viewed_through_the_door_as_th
                 };
 
                 for kind in [ViewKind::Drawn, ViewKind::Stored] {
-                    let asked = by_calls.read_view(&scope, kind);
-                    let answered = through_the_door.read_view(&scope, kind);
+                    let asked = by_calls.query(&StepCall::view(&scope, kind));
+                    let answered = through_the_door.query(&StepCall::view(&scope, kind));
                     viewed += 1;
 
                     match (asked, answered) {
@@ -122,12 +123,10 @@ fn a_view_is_answered_in_three_rounds_and_lacks_in_each_all_that_its_level_reads
         .json("replicas", Json::Array(Box::new([given.clone()])));
     let device = device.object();
     let mut host = MemoryHost::new(&replica);
-    host.seed_device(&device).unwrap();
+    host.request(&StepCall::seed_device(&device)).unwrap();
 
-    let query = Query::View {
-        scope: ScopeRef::new("self/probe").unwrap(),
-        kind: ViewKind::Drawn,
-    };
+    let scope = ScopeRef::new("self/probe").unwrap();
+    let query = Query::View(ViewQuery::new(scope, ViewKind::Drawn));
     let mut loaded = Slice::default();
     let mut lacked = Vec::new();
     let answer = loop {
@@ -169,10 +168,10 @@ fn a_view_is_answered_in_three_rounds_and_lacks_in_each_all_that_its_level_reads
     // The door's registry is the same file, and a view through it is the same bytes.
     let door = Door::new(&fs::read(PROBE_REGISTRY).unwrap()).unwrap();
     let mut through_the_door = DoorHost::new(&door);
-    through_the_door.seed_device(&device).unwrap();
+    through_the_door.request(&StepCall::seed_device(&device)).unwrap();
     let scope = ScopeRef::new("self/probe").unwrap();
     assert_eq!(
-        through_the_door.read_view(&scope, ViewKind::Drawn).unwrap(),
-        host.read_view(&scope, ViewKind::Drawn).unwrap()
+        through_the_door.query(&StepCall::view(&scope, ViewKind::Drawn)).unwrap(),
+        host.query(&StepCall::view(&scope, ViewKind::Drawn)).unwrap()
     );
 }

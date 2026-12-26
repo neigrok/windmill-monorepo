@@ -1,22 +1,17 @@
 use std::collections::BTreeMap;
 use std::iter;
 
-use sync_core::id::ScopeRef;
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object, ObjectBuilder};
 use sync_core::number::Number;
-use sync_replica::call::Query;
-use sync_replica::decisions::subscribe::Subscribe;
 use sync_replica::door::{Door, Frames};
-use sync_replica::instance::open::OpenScope;
 use sync_replica::instance::value::Instance;
-use sync_replica::views::view::ViewKind;
 
 use crate::errors::HostError;
 use crate::replica::byte_store::{
     ByteMet, ByteRecord, ByteSelection, ByteSet, ByteStore, ByteWrite,
 };
-use crate::replica::client_steps::{StepHost, StepHosts};
+use crate::replica::client_steps::{StepCall, StepHost, StepHosts};
 use crate::replica::rounds::Rounds;
 
 // One call as a host of the door holds it through a transaction: what it asks, and the slice its rounds loaded, each part a frame.
@@ -323,37 +318,16 @@ impl<'d> DoorHost<'d> {
     }
 }
 
+// A call of the table crosses as its name and its arguments, and the instance as the frame the door last answered it in, where the call takes one.
 impl StepHost for DoorHost<'_> {
-    fn seed_device(&mut self, device: &Json) -> Result<(), HostError> {
-        let args = ObjectBuilder::new().json("device", device.clone()).object();
-        self.decide(DoorCall::request("seedDevice", args))?;
-        Ok(())
-    }
-
-    fn read_device(&self) -> Result<Canonical, HostError> {
-        let call = DoorCall::query(Query::DEVICE, ObjectBuilder::new().object());
-        let answer = self.read(call)?;
-        Canonical::parse(&answer).map_err(|_| HostError::OutcomeUnread { place: "answer" })
-    }
-
-    // A view's arguments are those of the corpus's step: the scope, and whether the held entries are drawn.
-    fn read_view(&self, scope: &ScopeRef, kind: ViewKind) -> Result<Canonical, HostError> {
-        let with_held = match kind {
-            ViewKind::Drawn => true,
-            ViewKind::Stored => false,
+    // An answer is a frame where the decision holds one, and the request answers nothing where it names none.
+    fn request(&mut self, call: &StepCall) -> Result<Canonical, HostError> {
+        let crossing = DoorCall::request(call.name(), call.args().clone());
+        let crossing = match call.takes_instance() {
+            true => crossing.with_instance(&self.instance),
+            false => crossing,
         };
-        let args =
-            ObjectBuilder::new().str("scope", &scope.to_string()).bool("withHeld", with_held);
-
-        let answer = self.read(DoorCall::query(Query::VIEW, args.object()))?;
-        Canonical::parse(&answer).map_err(|_| HostError::OutcomeUnread { place: "answer" })
-    }
-
-    // An answer is a frame where the decision holds one, and the step answers nothing where it names none.
-    fn subscribe(&mut self, scope: &OpenScope) -> Result<Canonical, HostError> {
-        let args = ObjectBuilder::new().str("scope", &scope.scope().to_string()).object();
-        let call = DoorCall::request(Subscribe::NAME, args).with_instance(&self.instance);
-        let decided = self.decide(call)?;
+        let decided = self.decide(crossing)?;
 
         let Some(answer) = decided.members.get("answer") else {
             return Ok(Canonical::new(&Json::Null));
@@ -362,9 +336,14 @@ impl StepHost for DoorHost<'_> {
         Canonical::parse(answer).map_err(|_| HostError::OutcomeUnread { place: "answer" })
     }
 
-    fn read_subscriptions(&self) -> Result<Canonical, HostError> {
-        let call = DoorCall::query(Query::SUBSCRIPTIONS, ObjectBuilder::new().object());
-        let answer = self.read(call.with_instance(&self.instance))?;
+    fn query(&self, call: &StepCall) -> Result<Canonical, HostError> {
+        let crossing = DoorCall::query(call.name(), call.args().clone());
+        let crossing = match call.takes_instance() {
+            true => crossing.with_instance(&self.instance),
+            false => crossing,
+        };
+
+        let answer = self.read(crossing)?;
         Canonical::parse(&answer).map_err(|_| HostError::OutcomeUnread { place: "answer" })
     }
 }
