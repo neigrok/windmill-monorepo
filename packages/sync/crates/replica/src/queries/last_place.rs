@@ -1,0 +1,101 @@
+use sync_core::declarations::domain::Shape;
+use sync_core::declarations::registry::Registry;
+use sync_core::json::Json;
+use sync_core::order_key::ListMember;
+
+use crate::errors::{FrameFault, Stopped};
+use crate::model::replica_meta::Replicas;
+use crate::outcome::Answer;
+use crate::queries::scope_type::ScopeType;
+use crate::store::slice::SliceReader;
+use crate::views::candidates::{Candidates, ConfirmedBy};
+use crate::views::list::ListDrop;
+use crate::views::view::ViewKind;
+
+// The last member of a list in what is stored, held entries left out: the record a drop at the bottom is dropped below (D-25). A list is the records of a type in the order of a field, and one of thousands is not loaded for its end.
+#[derive(Debug)]
+pub struct LastPlaceQuery {
+    of_type: ScopeType,
+    field: Box<str>,
+}
+
+impl LastPlaceQuery {
+    pub const NAME: &'static str = "lastPlace";
+
+    pub fn new(of_type: ScopeType, field: &str) -> Self {
+        Self {
+            of_type,
+            field: field.into(),
+        }
+    }
+
+    // Its arguments: the scope, the type, and the field its records are in the order of.
+    pub fn decode(registry: &Registry, args: &Json) -> Result<Self, FrameFault> {
+        let read = ["field", "scope", "type"];
+        let members = args.as_object().filter(|members| members.holds_only(&read));
+        let members = members.ok_or(FrameFault::shape("args", "a scope, a type and a field"))?;
+
+        let of_type = ScopeType::decode(registry, members)?;
+        let field = members.get("field").and_then(Json::as_str);
+        let field = field.and_then(|field| of_type.type_decl().field(field));
+        let ordering = field.filter(|field| {
+            field.domain().is_some_and(|domain| matches!(domain.shape(), Shape::FracKey))
+        });
+        let field = ordering.ok_or(FrameFault::shape(
+            "args.field",
+            "a field its type's records are in the order of",
+        ))?;
+
+        let field = field.name().to_owned();
+
+        Ok(Self::new(of_type, &field))
+    }
+
+    pub(crate) fn answer(
+        &self,
+        registry: &Registry,
+        reader: &mut SliceReader<'_>,
+    ) -> Result<Answer, Stopped> {
+        let Some(replicas) = Replicas::read(reader, registry)? else {
+            return Err(Stopped::Lacking);
+        };
+        // A store of no active replica holds no list.
+        let Some(active) = replicas.active() else {
+            return Ok(Answer::LastPlace(None));
+        };
+        let handle = active.handle();
+        let scope = self.of_type.scope();
+        let type_name = self.of_type.type_decl().name();
+
+        // The last confirmed places are asked a few at a time, as a drop asks the first past its anchor: a queued move or delete may have taken a record from the place its row has, so each is folded in what is stored.
+        let mut limit = ListDrop::FIRST_ROUND;
+        loop {
+            let last_places = ConfirmedBy::LastPlaces {
+                field: &self.field,
+                limit,
+            };
+            let ending = Candidates::read(reader, registry, handle, scope, type_name, last_places)?;
+            let Some(ending) = ending else {
+                return Err(Stopped::Lacking);
+            };
+
+            let stored = ending.view(registry, ViewKind::Stored);
+            let last: Option<ListMember> = stored.members(type_name, &self.field).into_iter().max();
+
+            // The place the last row of a cut range has in the list: no row the range left out has a greater one. A range that was cut tells nothing below that place, so a member found at it or below it, or none, is asked again of a longer range.
+            let is_cut = ending.met().len() >= limit;
+            let cut_at = ending.met().last().and_then(|row| {
+                let mut places = row.row()?.record().lattices().places();
+                places.find(|(placed, _)| placed.name() == &*self.field).map(|(_, key)| key)
+            });
+            let is_within_reach = match (&last, &cut_at) {
+                (Some(last), Some(cut_at)) => last.key() > cut_at,
+                (Some(_) | None, Some(_) | None) => false,
+            };
+            if !is_cut || is_within_reach {
+                return Ok(Answer::LastPlace(last));
+            }
+            limit = limit.saturating_mul(ListDrop::ROUND_GROWTH);
+        }
+    }
+}

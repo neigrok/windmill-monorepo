@@ -1,3 +1,4 @@
+pub mod candidates;
 pub mod count;
 pub mod list;
 pub mod named_records;

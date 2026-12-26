@@ -18,6 +18,16 @@ use crate::views::view::{View, ViewKind, ViewPart, ViewSource};
 pub struct StoredCount(u64);
 
 impl StoredCount {
+    // The count from what the cursor counts of the type's confirmed records and the records of the type the queue names, with their rows and as what is stored holds them: each such record counts as what is stored shows it, in place of how its row counted.
+    pub fn new(confirmed: u64, queued: &ViewSource, stored: &View) -> Self {
+        let counted_as_rows = queued.rows().iter().filter(|row| row.counted().is_some()).count();
+        let shown = stored.records().iter().filter(|record| record.is_visible()).count();
+
+        let others = confirmed.saturating_sub(u64::try_from(counted_as_rows).unwrap_or(u64::MAX));
+        let count = others.saturating_add(u64::try_from(shown).unwrap_or(u64::MAX));
+        Self(count)
+    }
+
     // What a slice holds of it; none where it lacks a body. Two levels: the scope's cursor and the entries that write the scope, then the rows of the records of the type those entries name. Each such record counts as what is stored shows it, in place of how its row counted.
     pub(crate) fn read(
         reader: &mut SliceReader<'_>,
@@ -50,13 +60,8 @@ impl StoredCount {
             return Ok(None);
         };
 
-        let counted_as_rows = source.rows().iter().filter(|row| row.counted().is_some()).count();
         let stored = View::new(registry, ViewKind::Stored, &source, &scope_queue);
-        let shown = stored.records().iter().filter(|record| record.is_visible()).count();
-
-        let others = confirmed.saturating_sub(u64::try_from(counted_as_rows).unwrap_or(u64::MAX));
-        let count = others.saturating_add(u64::try_from(shown).unwrap_or(u64::MAX));
-        Ok(Some(Self(count)))
+        Ok(Some(Self::new(confirmed, &source, &stored)))
     }
 
     pub fn count(self) -> u64 {

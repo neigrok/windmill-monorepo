@@ -19,8 +19,11 @@ use sync_replica::queries::binding::BindingQuery;
 use sync_replica::queries::device::DeviceQuery;
 use sync_replica::queries::device_rows::DeviceRowsQuery;
 use sync_replica::queries::head::HeadQuery;
+use sync_replica::queries::last_place::LastPlaceQuery;
 use sync_replica::queries::record_id::RecordIdQuery;
 use sync_replica::queries::records::RecordsQuery;
+use sync_replica::queries::referring::ReferringQuery;
+use sync_replica::queries::room::RoomQuery;
 use sync_replica::queries::spent::SpentQuery;
 use sync_replica::queries::subscriptions::SubscriptionsQuery;
 use sync_replica::queries::view::ViewQuery;
@@ -143,6 +146,45 @@ impl StepCall {
         let args = ObjectBuilder::new().str("scope", &scope.to_string()).str("kind", kind);
 
         Self::new(DeviceRowsQuery::NAME, args.object())
+    }
+
+    // The query for the records of a type that name a record in one of their fields, as drawn or as stored.
+    pub fn referring(
+        scope: &ScopeRef,
+        kind: ViewKind,
+        type_name: &str,
+        via: &str,
+        id: &Json,
+    ) -> Self {
+        let with_held = match kind {
+            ViewKind::Drawn => true,
+            ViewKind::Stored => false,
+        };
+        let args = ObjectBuilder::new()
+            .str("scope", &scope.to_string())
+            .bool("withHeld", with_held)
+            .str("type", type_name)
+            .str("via", via)
+            .json("id", id.clone());
+
+        Self::new(ReferringQuery::NAME, args.object())
+    }
+
+    // The query for how many records of a capped type a scope shows, and the cap.
+    pub fn room(scope: &ScopeRef, type_name: &str) -> Self {
+        let args = ObjectBuilder::new().str("scope", &scope.to_string()).str("type", type_name);
+
+        Self::new(RoomQuery::NAME, args.object())
+    }
+
+    // The query for the last member of a list: the records of a type in the order of a field.
+    pub fn last_place(scope: &ScopeRef, type_name: &str, field: &str) -> Self {
+        let args = ObjectBuilder::new()
+            .str("scope", &scope.to_string())
+            .str("type", type_name)
+            .str("field", field);
+
+        Self::new(LastPlaceQuery::NAME, args.object())
     }
 
     // The request by which a product opens a scope in the host's first tab: one more holder of it. It answers as the corpus's step does, `gone` of a scope known gone and otherwise nothing.

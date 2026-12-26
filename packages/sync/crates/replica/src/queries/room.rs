@@ -1,0 +1,80 @@
+use sync_core::declarations::registry::Registry;
+use sync_core::json::Json;
+
+use crate::errors::{FrameFault, Stopped};
+use crate::model::cursor_rec::CursorRec;
+use crate::model::replica_meta::Replicas;
+use crate::outcome::Answer;
+use crate::queries::scope_type::ScopeType;
+use crate::store::entity::Entity;
+use crate::store::slice::{Found, SliceReader};
+use crate::views::candidates::{Candidates, ConfirmedBy};
+use crate::views::count::StoredCount;
+use crate::views::view::ViewKind;
+
+// How many records of a capped type a scope of the active replica shows in what is stored, beside the cap: what tells a product's function whether one more has room. The type's rows are not loaded for it, as a commit's are not.
+#[derive(Debug)]
+pub struct RoomQuery {
+    of_type: ScopeType,
+    cap: u64,
+}
+
+impl RoomQuery {
+    pub const NAME: &'static str = "room";
+
+    pub fn new(of_type: ScopeType, cap: u64) -> Self {
+        Self { of_type, cap }
+    }
+
+    // Its arguments: the scope, and a type the registry caps there.
+    pub fn decode(registry: &Registry, args: &Json) -> Result<Self, FrameFault> {
+        let members = args.as_object().filter(|members| members.holds_only(&["scope", "type"]));
+        let members = members.ok_or(FrameFault::shape("args", "a scope and a type"))?;
+
+        let of_type = ScopeType::decode(registry, members)?;
+        let cap = of_type.type_decl().cap();
+        let cap = cap.ok_or(FrameFault::shape("args.type", "a type its registry caps"))?;
+
+        Ok(Self::new(of_type, cap))
+    }
+
+    pub(crate) fn answer(
+        &self,
+        registry: &Registry,
+        reader: &mut SliceReader<'_>,
+    ) -> Result<Answer, Stopped> {
+        let Some(replicas) = Replicas::read(reader, registry)? else {
+            return Err(Stopped::Lacking);
+        };
+        let cap = self.cap;
+        // A store of no active replica shows no record.
+        let Some(active) = replicas.active() else {
+            return Ok(Answer::Room { used: 0, cap });
+        };
+        let handle = active.handle();
+        let scope = self.of_type.scope();
+        let type_name = self.of_type.type_decl().name();
+
+        // The cursor counts the confirmed records the scope shows, and the records the queue touches set that count right: both are asked together.
+        let cursor = reader.find(&CursorRec::key(handle, scope));
+        let queued = ConfirmedBy::Nothing;
+        let queued = Candidates::read(reader, registry, handle, scope, type_name, queued)?;
+        let confirmed = match cursor {
+            Found::Body(cursor) => {
+                CursorRec::read(cursor, &[], registry)?.current().count(type_name)
+            }
+            Found::Absent => 0,
+            Found::Lacking => return Err(Stopped::Lacking),
+        };
+        let Some(queued) = queued else {
+            return Err(Stopped::Lacking);
+        };
+
+        let stored = queued.view(registry, ViewKind::Stored);
+        let used = StoredCount::new(confirmed, queued.source(), &stored);
+        Ok(Answer::Room {
+            used: used.count(),
+            cap,
+        })
+    }
+}

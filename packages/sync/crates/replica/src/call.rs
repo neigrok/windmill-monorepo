@@ -12,8 +12,11 @@ use crate::queries::binding::BindingQuery;
 use crate::queries::device::DeviceQuery;
 use crate::queries::device_rows::DeviceRowsQuery;
 use crate::queries::head::HeadQuery;
+use crate::queries::last_place::LastPlaceQuery;
 use crate::queries::record_id::RecordIdQuery;
 use crate::queries::records::RecordsQuery;
+use crate::queries::referring::ReferringQuery;
+use crate::queries::room::RoomQuery;
 use crate::queries::spent::SpentQuery;
 use crate::queries::subscriptions::SubscriptionsQuery;
 use crate::queries::view::ViewQuery;
@@ -76,7 +79,7 @@ impl Call {
     }
 }
 
-// What `read` is asked for, of a closed list. A query that is one client step of the corpus has that step's name, and holds what it took of what its host gave. The rest are what a product's function reads through: the records it names, the spent ids among them, an id for a record it creates, and its product's device rows.
+// What `read` is asked for, of a closed list. A query that is one client step of the corpus has that step's name, and holds what it took of what its host gave. The rest are what a product's function reads through: the records it names, the spent ids among them, an id for a record it creates, its product's device rows, the records that name one, a capped type's room and a list's last member.
 #[derive(Debug)]
 pub enum Query {
     Device(DeviceQuery),
@@ -88,6 +91,9 @@ pub enum Query {
     Spent(SpentQuery),
     RecordId(RecordIdQuery),
     DeviceRows(DeviceRowsQuery),
+    Referring(ReferringQuery),
+    Room(RoomQuery),
+    LastPlace(LastPlaceQuery),
 }
 
 impl Query {
@@ -102,6 +108,9 @@ impl Query {
             Self::Spent(_) => SpentQuery::NAME,
             Self::RecordId(_) => RecordIdQuery::NAME,
             Self::DeviceRows(_) => DeviceRowsQuery::NAME,
+            Self::Referring(_) => ReferringQuery::NAME,
+            Self::Room(_) => RoomQuery::NAME,
+            Self::LastPlace(_) => LastPlaceQuery::NAME,
         }
     }
 
@@ -126,6 +135,9 @@ impl Query {
                 Self::RecordId(RecordIdQuery::decode(registry, args, &mut given)?)
             }
             DeviceRowsQuery::NAME => Self::DeviceRows(DeviceRowsQuery::decode(registry, args)?),
+            ReferringQuery::NAME => Self::Referring(ReferringQuery::decode(registry, args)?),
+            RoomQuery::NAME => Self::Room(RoomQuery::decode(registry, args)?),
+            LastPlaceQuery::NAME => Self::LastPlace(LastPlaceQuery::decode(registry, args)?),
             _ => return Err(FrameFault::shape("query", "a query of the closed list")),
         };
         given.finish()?;

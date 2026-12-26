@@ -398,9 +398,20 @@ yes or no. They run in the host, inside the writer's transaction, before the one
   `deviceRows` takes the product's scope and either keys or one kind, and answers each row found, its value under
   its key. `recordId` takes the scope, the type, the ids given, `taken`, and the host's draws: it mints of the
   bytes in order, as a commit does, and answers the first id that is not given, not spent and named by no row
-  and no queued entry of its scope, or asks for more bytes. A type its scope does not hold, a kind or a key its
-  product does not declare and a type whose ids are not minted are faults of the call, where its arguments are
-  read. **None takes an act yet:** the first room writes through none, and step 7b adds the argument to all of
+  and no queued entry of its scope, or asks for more bytes. `referring` takes the scope, a type, the field of
+  it that names a record, `via`, and an id, and answers what a view of the type shows of the records that name
+  that id there. A parent's children are found by the key each row carries for its parent (§6.1). No key finds
+  the holders of another reference, so the type's rows are read for it, as `view` by `type` reads them: whether
+  such a reference earns a key is step 9's, on its figures (§10). `room` takes a capped type and answers how
+  many records of it what is stored shows, beside the cap: the cursor's count set right by the records the
+  queue touches, and no other row of the type. `lastPlace` takes a type and the field its records are in the
+  order of, and answers the last member of that list in what is stored, its id and its key, which a drop at the
+  bottom is dropped below (D-25): the last few confirmed places, and a longer range only where the queue took
+  all of those from the end. These three fold *candidates*: the rows their own key met, with the records of the
+  type that the queue touches in the scope. Those are read off the queue's index, which names each record with
+  the scope it lives in, so their rows are asked before any entry is whole. A type its scope does not hold, a
+  kind or a key its product does not declare, a type whose ids are not minted or that has no cap, and a field
+  that names no record or orders no list are faults of the call, where its arguments are read. **None takes an act yet:** the first room writes through none, and step 7b adds the argument to all of
   them at once. Each names what it lacks in a view's three rounds at most: the replicas, then all that the
   active handle keys, then what the cursor's row set and the entries met name. Names by the thousand are asked
   as two are, their rows as one selection of keys, so 5,000 names cost work that grows in a line.
@@ -835,7 +846,7 @@ carries every key it will be looked for by:
 |---|---|---|
 | A confirmed record; an entry's writing, for each record it writes or predicts, in the scope it does so | the record's place: its type and its order field's value | the neighbours of an anchor (D-25) |
 | A confirmed record | its parent, which its `parent: true` reference names (engine.md §2.4) | a parent's children |
-| An entry's writing | each record its deltas, predictions or guards name or refer to, its command's arguments name or its bound targets name; and after the record's type and id, the scope that record lives in: the scope that writes, for a record it writes, guards or binds, and for a reference the scope its leaf declares (engine.md D-10) | a record's overlay and a parent's queued children; the entries a receipt reaches, a refusal folds or a write map renames, and none that names another scope's record of the same id; by the range of a type and an id, the records of every scope |
+| An entry's writing | each record its deltas, predictions or guards name or refer to, its command's arguments name or its bound targets name; and after the record's type and id, the scope that record lives in: the scope that writes, for a record it writes, guards or binds, and for a reference the scope its leaf declares (engine.md D-10) | a record's overlay and a parent's queued children; the entries a receipt reaches, a refusal folds or a write map renames, and none that names another scope's record of the same id; by the range of a type and an id, the records of every scope; by the range of a type alone, every record of that type the queue touches, each with its scope, which a reader folds beside the rows its own key met (§3.6) |
 | An entry's writing | each scope it writes: its intent's, and each its command predicts in | what the queue holds for a scope, a command that names no record there and a prediction without deltas included |
 | An entry's standing | its state and commit order, and a held one's deadline | the sender's next entries, the holds due, the `sent` entries of a re-identify |
 | An entry's writing, a notice, a reversible act, an inverse request, a cancellation | each gesture id it holds, without the handle | whether a gesture id is taken on the device (engine.md §7.1): the five ranges of an id its product gave, of which the commit reads no body, since that one is met is the answer. An id a host minted is asked of none (engine.md §7.1 step 7) |
@@ -1560,7 +1571,7 @@ and it is a projection until step 9 of §12 builds the module.
 
 | What | Today's JS engine | The trial | Budget for the replica | Gate |
 |---|---|---|---|---|
-| Compressed size (brotli 11), stripped | 65.7 KB for the whole engine bundle | 117.7 KB for the core as the module ships it, and 2.6 KB of glue | **400 KB**. 313.7 KB measured with the engine's start (step 5's S); 540 to 570 KB projected for the whole (below). | The built module's size, in CI. Passing 400 KB stops the work for the owner's decision (Q-1). |
+| Compressed size (brotli 11), stripped | 65.7 KB for the whole engine bundle | 117.7 KB for the core as the module ships it, and 2.6 KB of glue | **400 KB**. 324.8 KB measured with step 5's readers; 540 to 570 KB projected for the whole (below). | The built module's size, in CI. Passing 400 KB stops the work for the owner's decision (Q-1). |
 | Raw size | 236 KB minified | 332 KB | Within the offline shell's precache budget, of which it will take about a quarter | `offlineShell.js`'s own check. |
 | Load: fetch from cache, compile, start, read the registries, first call | 4.3–5.1 ms to import the bundle; 5.7–5.9 ms at 4× CPU throttle | 5.0–7.7 ms; 16.3–17.5 ms at 4× | **40 ms at 4×**, and never before first paint: the module is fetched beside the store's opening | The Chromium script of Appendix T, in CI, on the built module. |
 | A gesture in the largest scope, from the call to `oncomplete`: a create among 10,000 nodes and 10,766 edges | 29 ms for the reference's commit alone, in memory; 124 ms at 4×; 60 ms in WebKit | 0.5 ms for six keys read and one written durably; 2.8 ms at 4× | **8 ms** median and **30 ms at 4×**; until the swap, never more than the JS engine's in the same run | A browser script on the built module with the product's own function, in Chromium and WebKit, in CI. |
@@ -1585,7 +1596,8 @@ and it is a projection until step 9 of §12 builds the module.
   they draw from the core brought the module from the 100.7 KB of the registry's reader alone to its 306.5 KB:
   16 KB for each 1,000. Step 5's S, the engine's start, brought it to 313.7 KB. The module before it, built again
   by the same scripts, is 306.7 KB, so the start cost 7.1 KB for 742 lines outside tests: 10 KB for each
-  1,000, on one small piece. Step 5's readers by name and by key brought it to 319.7 KB: 6.0 KB for 749 lines.
+  1,000, on one small piece. Step 5's readers brought it to 324.8 KB, 11.1 KB for 1,271 lines: 6.0 for the 749
+  that read by a name and by a key, and 5.1 for the 522 that read a key's candidates.
 - **The projection.** By the plan about 14,700 lines are still to write, 6,700 of step 4 and 8,000 of steps 5
   to 7b. At the replica's rate so far the whole module is about 540 KB, and at the rate of step 4's three
   pieces about 570: past the budget at either. One small piece is thin ground for a rate: the second stood at
@@ -1748,7 +1760,7 @@ step 4 has pieces of the same letters.
 | Step 5's | What | Claims |
 |---|---|---|
 | S | Engine start (§3.7): the first replica, the fork guard and its re-identify, the fresh actor, the first instance with who is present, the mark written (§6.1). The replica's state takes its account into itself, and an instance's actor is a type the server's cannot be (§4). **Stands.** | `lineage/start`, 4 of its 6: one waits for step 5's I1 and one for step 6's sender. 100 of the 663 are claimed with it. |
-| The readers | The readers of step 7b that need nothing of steps 5 to 7, which is what the first room of `packages/device`'s kit reads (§3.6): `records`, `view` by `type`, `spent`, `recordId` and `deviceRows`, with the device row's search key by its kind (§6.1). None takes an act, since the first room writes through none. **Stands.** | None: no vector asks a reader. Each is held, over every device of the corpora, to the scope's whole views and to the raw device. |
+| The readers | The readers of step 7b that need nothing of steps 5 to 7, which is what the first room of `packages/device`'s kit reads (§3.6): `records`, `view` by `type`, `spent`, `recordId`, `deviceRows` with the device row's search key by its kind (§6.1), `referring`, `room` and `lastPlace`. None takes an act, since the first room writes through none. **Stands.** | None: no vector asks a reader. Each is held, over every device of the corpora, to the scope's whole views and to the raw device. |
 | N | `notices` and `dismiss`, and the mend of `device`. | `refusal/fold` 1, and one each that I1 and O1 then claim. |
 | I1 | Sign-in: what is due, pins, Add and Discard, the bind, the join, lineage, `pendingSignIn`, the anon replica emptied. | `lineage/signin` 13, `lineage/start` 1, `lineage/binding` 1. |
 | O1 | Sign-out in one step, and `discardUnsent`. | `lineage/signout` 12, `lineage/binding` 2, `commit/throws` 1. |

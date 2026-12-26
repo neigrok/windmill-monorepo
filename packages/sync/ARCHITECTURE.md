@@ -710,8 +710,11 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     `spent` (`SpentQuery`, the spent ids among names), `deviceRows` (`DeviceRowsQuery`, a product's rows by
     their keys or by one kind, `DeviceRowsPart`) and `recordId` (`RecordIdQuery`, the first id a type's recipe
     mints of the host's draws that its function was not given, its scope did not spend and no row or queued
-    entry of the scope names; it asks for more bytes as a commit does). `view` takes one `type` in place of
-    names. `scope_type` holds `ScopeType`, a type with the scope a call names it in, which is read once for
+    entry of the scope names; it asks for more bytes as a commit does), `referring` (`ReferringQuery`, the
+    records of a type a view shows that name a record in a field: a parent's children by the key of their
+    parent, the holders of another reference from the type's rows), `room` (`RoomQuery`, a capped type's count
+    in what is stored beside its cap) and `lastPlace` (`LastPlaceQuery`, the last member of a list in what is
+    stored). `view` takes one `type` in place of names. `scope_type` holds `ScopeType`, a type with the scope a call names it in, which is read once for
     every query that takes both: `Query::decode` takes the registry, as `Request::decode` does, so a type its
     scope does not hold, a kind or a key its product does not declare and a type whose ids are not minted are
     faults of the call at their place. Every reader asks all it can name in one round, so it lacks in a view's
@@ -736,6 +739,15 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     entry of the queue names it in the scope (`is_pending`). It keeps the rows by the name of their record,
     since no view keeps a row's place, and `Records`, which a gesture is diffed against, keeps none. Its
     `canonical` is the door's form and the proof's.
+    `candidates` holds `Candidates`, the records of one type a reader folds without the type's other rows: the
+    confirmed rows a key of the reader's met (`ConfirmedBy`: none, a parent's children, the last places of a
+    list), with the records of the type the queue touches in the scope. A view holds a record otherwise than its
+    row confirmed it only where an entry names it, so these are all the reader's answer can hold. The queue is
+    asked by one range of its index, `KeySet::touching_type`, and the records are read off the search keys the
+    walk met (`OutboxEntry::met_touching`), each with the scope it lives in: their rows are asked in the same
+    round as each entry's other half, so a reader over candidates keeps a view's three rounds.
+    `StoredCount::new` is the count a cap is held against as a value of what was read, which a commit reads its
+    way and `room` over candidates.
     `subscription_set` holds `SubscriptionSet`, the scopes a replica is subscribed to (engine.md §7.9), each once,
     in the order the reference builds them. `SubscriptionSet::new` is the law's set and reads no store: the
     replica's meta, the two views of the product scope its governing type lives in, what it knows of scopes, its
@@ -948,7 +960,10 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
   and through the door, since no vector asks one: the records named and those of a type to the scope's whole
   views and the raw device's rows, the spent ids and the device rows, by key and by kind, to the active
   replica's own; and by hand each reader's rounds with what each loads, 5,000 names in the same three rounds, an
-  id that is taken by each of the things that take one, and the arguments each refuses.
+  id that is taken by each of the things that take one, and the arguments each refuses; and the records that
+  name one, a type's room and a list's last member to what the whole views show, with the rounds of each, a
+  parent's other children and a list's beginning left unloaded, and a list's end that the queue moved, deleted
+  or took whole.
   Where the corpora are thin a case stands by itself: every pulled scope staged whole, for the counts a staging set
   keeps; every table walked to each limit from both ends, where a stored key the walk did not reach is not loaded
   and never absent; an entry that wrote two cards of one list, met at both places, where a limit of two is that

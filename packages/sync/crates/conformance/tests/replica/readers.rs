@@ -7,11 +7,13 @@ use sync_conformance::probe::{PROBE_REGISTRY, load_probe_registry};
 use sync_conformance::replica::client_steps::{StepCall, StepHost};
 use sync_conformance::replica::door_host::DoorHost;
 use sync_conformance::replica::memory_host::MemoryHost;
+use sync_core::declarations::domain::Shape;
 use sync_core::declarations::identity::Identity;
 use sync_core::declarations::registry::Registry;
 use sync_core::id::{RecordId, ReplicaId, ScopeRef};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object, ObjectBuilder};
+use sync_core::order_key::OrderKey;
 use sync_replica::call::Query;
 use sync_replica::door::Door;
 use sync_replica::errors::FrameFault;
@@ -758,9 +760,378 @@ fn a_reader_refuses_a_type_a_kind_or_a_key_its_registry_does_not_declare_at_the_
         "each a key a row of its product takes, each once",
     );
 
+    // A run has no cap, a card's title names no record and orders no list.
+    let first_run = Json::String("run00001".into());
+    refused(
+        StepCall::room(&own, "run"),
+        "args.type",
+        "a type its registry caps",
+    );
+    refused(
+        StepCall::referring(&own, ViewKind::Drawn, "card", "title", &first_run),
+        "args.via",
+        "a field of its type that names a record",
+    );
+    refused(
+        StepCall::last_place(&own, "card", "title"),
+        "args.field",
+        "a field its type's records are in the order of",
+    );
+
     let twice = Json::parse(br#"[["card","card0001"],["card","card0001"]]"#).unwrap();
     let twice = twice.as_array().unwrap();
     let each_once = "each a type and an id, each once";
     refused(StepCall::records(&own, twice), "args.names", each_once);
     refused(StepCall::spent(&own, twice), "args.names", each_once);
+}
+
+#[test]
+fn over_every_corpus_device_the_records_that_name_one_a_types_room_and_a_lists_last_member_are_what_its_whole_views_hold()
+ {
+    let mut referring = 0;
+    let mut rooms = 0;
+    let mut lists = 0;
+
+    let corpora = CorpusDevices::all();
+    for corpus in &corpora {
+        let registry = corpus.registry();
+
+        for device in corpus.devices() {
+            let by_calls = device.seeded(corpus.replica());
+            let mut through_the_door = DoorHost::new(corpus.door());
+            through_the_door.request(&StepCall::seed_device(device.device())).unwrap();
+
+            for scope in device.named_scopes() {
+                let wholes = [ViewKind::Drawn, ViewKind::Stored]
+                    .map(|kind| by_calls.query(&StepCall::view(&scope, kind)));
+                let [Ok(drawn), Ok(stored)] = wholes else {
+                    continue;
+                };
+                let wholes = [drawn, stored].map(|whole| Json::parse(whole.as_str().as_bytes()));
+                let [drawn, stored] = wholes.map(Result::unwrap);
+                let place = format!("{} · {scope}", device.place());
+
+                // The records a whole view holds of one type, those of them it shows, and the value one holds in a field.
+                let held = |whole: &Json, type_name: &str| -> Vec<Json> {
+                    let records = whole.get("records").and_then(Json::as_array).unwrap().iter();
+                    let of_type = records
+                        .filter(|record| record.get("t").and_then(Json::as_str) == Some(type_name));
+                    of_type.cloned().collect()
+                };
+                let shown = |whole: &Json, type_name: &str| -> Vec<Json> {
+                    let visible = whole.get("visible").and_then(Json::as_array).unwrap();
+                    let visible: BTreeSet<Canonical> = visible.iter().map(Canonical::new).collect();
+
+                    let held = held(whole, type_name).into_iter();
+                    held.filter(|record| visible.contains(&Canonical::new(&name(record)))).collect()
+                };
+                let value = |record: &Json, field: &str| -> Option<Json> {
+                    record.get("f")?.get(field)?.as_array()?.first().cloned()
+                };
+
+                let of_scope = registry
+                    .types()
+                    .iter()
+                    .filter(|type_decl| Some(type_decl.scope()) == registry.scope_kind(&scope));
+                for type_decl in of_scope {
+                    let type_name = type_decl.name();
+                    let stored_shown = shown(&stored, type_name);
+
+                    // The holders of every id a record the view holds names in a field that names records, shown or not, and of one that none names: those of them the view shows.
+                    let naming = type_decl.fields().iter().filter(|field| field.target().is_some());
+                    for via in naming {
+                        for (kind, whole) in
+                            [(ViewKind::Drawn, &drawn), (ViewKind::Stored, &stored)]
+                        {
+                            let shown = shown(whole, type_name);
+                            let held = held(whole, type_name);
+                            let named = held.iter().filter_map(|record| value(record, via.name()));
+                            let named = named.filter(|named| RecordId::new(named).is_ok());
+                            let mut targets: BTreeSet<Canonical> =
+                                named.map(|named| Canonical::new(&named)).collect();
+                            targets.insert(Canonical::new(&Json::String("no such record".into())));
+
+                            for target in targets {
+                                let holders = shown.iter().filter(|record| {
+                                    let named = value(record, via.name());
+                                    named.is_some_and(|named| Canonical::new(&named) == target)
+                                });
+                                let holders: Vec<Json> = holders.cloned().collect();
+                                let names: Vec<Json> = holders.iter().map(name).collect();
+                                let expected = ObjectBuilder::new()
+                                    .json("records", Json::Array(holders.into()))
+                                    .json("visible", Json::Array(names.into()));
+                                let expected = Canonical::new(&expected.object());
+
+                                let id = Json::parse(target.as_str().as_bytes()).unwrap();
+                                let asked =
+                                    StepCall::referring(&scope, kind, type_name, via.name(), &id);
+                                let place = format!("{place} · {type_name}.{}", via.name());
+                                assert_eq!(by_calls.query(&asked).unwrap(), expected, "{place}");
+                                assert_eq!(
+                                    through_the_door.query(&asked).unwrap(),
+                                    expected,
+                                    "{place}"
+                                );
+                                referring += 1;
+                            }
+                        }
+                    }
+
+                    // A capped type's room: the records of it that what is stored shows, beside its cap.
+                    if let Some(cap) = type_decl.cap() {
+                        let expected = format!(r#"{{"cap":{cap},"used":{}}}"#, stored_shown.len());
+                        let asked = StepCall::room(&scope, type_name);
+                        let place = format!("{place} · {type_name}");
+                        assert_eq!(
+                            by_calls.query(&asked).unwrap().as_str(),
+                            expected,
+                            "{place}"
+                        );
+                        assert_eq!(
+                            through_the_door.query(&asked).unwrap().as_str(),
+                            expected,
+                            "{place}"
+                        );
+                        rooms += 1;
+                    }
+
+                    // The last member of each list the type's records make: by key, and equal keys by id.
+                    let ordering = type_decl.fields().iter().filter(|field| {
+                        field
+                            .domain()
+                            .is_some_and(|domain| matches!(domain.shape(), Shape::FracKey))
+                    });
+                    for field in ordering {
+                        let members = stored_shown.iter().filter_map(|record| {
+                            let key = value(record, field.name())?;
+                            let key = OrderKey::new(key.as_str()?).ok()?;
+                            Some((key, Canonical::new(record.get("id")?)))
+                        });
+                        let expected = match members.max() {
+                            Some((key, id)) => {
+                                format!(r#"{{"id":{},"key":"{}"}}"#, id.as_str(), key.as_str())
+                            }
+                            None => "null".to_string(),
+                        };
+
+                        let asked = StepCall::last_place(&scope, type_name, field.name());
+                        let place = format!("{place} · {type_name}.{}", field.name());
+                        assert_eq!(
+                            by_calls.query(&asked).unwrap().as_str(),
+                            expected,
+                            "{place}"
+                        );
+                        assert_eq!(
+                            through_the_door.query(&asked).unwrap().as_str(),
+                            expected,
+                            "{place}"
+                        );
+                        lists += 1;
+                    }
+                }
+            }
+        }
+    }
+
+    assert_eq!((referring, rooms, lists), (3464, 1370, 1271));
+}
+
+// A run of the probe as a row confirms it, and a lap of a run.
+fn run(id: &str) -> String {
+    format!(
+        r#"{{"t":"run","id":"{id}","life":["alive","1000:0:r_aaaaaaaaaaaa"],"born":"1000:0:r_aaaaaaaaaaaa","f":{{"label":["Big task","1000:0:r_aaaaaaaaaaaa"]}},"seq":1,"rc":1000,"ru":1000}}"#
+    )
+}
+
+fn lap(id: &str, run: &str) -> String {
+    format!(
+        r#"{{"t":"lap","id":"{id}","life":["alive","1000:0:r_aaaaaaaaaaaa"],"born":"1000:0:r_aaaaaaaaaaaa","f":{{"runId":["{run}","1000:0:r_aaaaaaaaaaaa"]}},"seq":1,"rc":1000,"ru":1000}}"#
+    )
+}
+
+// A reader over a key's candidates loads the rows its key finds and the rows of the records the queue touches, and no other row of its type: a run's laps are not read for another run's, a list's end not for its beginning, and a type's room for no row the queue does not name. The names the queue touches are read off its index, so their rows are asked before any entry is whole, and each reader keeps a view's three rounds.
+#[test]
+fn a_reader_over_a_keys_candidates_lacks_in_three_rounds_and_loads_no_other_row_of_its_type() {
+    let registry = load_probe_registry().unwrap();
+    let placed = |id: &str, ord: &str| {
+        card(id, "Big task").replace(
+            r#""f":{"#,
+            &format!(r#""f":{{"ord":["{ord}","1000:0:r_aaaaaaaaaaaa"],"#),
+        )
+    };
+    let cards = (1..=9).map(|n| placed(&format!("card000{n}"), &format!("a{n}")));
+    let laps = [
+        lap("lap00001", "run00001"),
+        lap("lap00002", "run00001"),
+        lap("lap00003", "run00002"),
+    ];
+    let runs = [run("run00001"), run("run00002")];
+    let rows: Vec<String> = cards.chain(laps).chain(runs).collect();
+    // A ready entry that deletes the first run's first lap and creates a fourth lap under that run.
+    let laps_changed = concat!(
+        r#"{"localId":"g_second/0","gestureId":"g_second","lineage":"John Doe","scope":"self/probe","state":"ready","#,
+        r#""commitOrder":2,"releaseAt":0,"stamp":"5000:0:r_aaaaaaaaaaaa","#,
+        r#""intent":{"scope":"self/probe","gestureId":"g_second","d":["#,
+        r#"{"t":"lap","id":"lap00001","life":["dead","5000:0:r_aaaaaaaaaaaa"]},"#,
+        r#"{"t":"lap","id":"lap00004","born":"5000:0:r_aaaaaaaaaaaa","life":["alive","5000:0:r_aaaaaaaaaaaa"],"#,
+        r#""f":{"runId":["run00001","5000:0:r_aaaaaaaaaaaa"]}}]}}"#,
+    );
+    let parts = format!(
+        r#"{},"outbox":[{},{laps_changed}]"#,
+        confirmed(&registry, "self/probe", &rows),
+        held_create("g_first", "card0010"),
+    );
+    let replica = Replica::new(registry);
+    let mut host = MemoryHost::new(&replica);
+    host.request(&StepCall::seed_device(&device(&parts))).unwrap();
+    let scope = ScopeRef::new("self/probe").unwrap();
+
+    let read = |call: &StepCall| {
+        let given = Given::new(None, None, None, None);
+        let query = Query::decode(replica.registry(), call.name(), call.args(), given).unwrap();
+        rounds(&replica, &host, &query)
+    };
+    let candidates = |rows: &str| {
+        [
+            vec!["a range of ReplicaMeta".to_string()],
+            vec![
+                "a search of OutboxEntry".to_string(),
+                "1 by key of CursorRec".to_string(),
+            ],
+            vec![rows.to_string()],
+        ]
+    };
+
+    // Nine cards are confirmed and a held entry creates a tenth, which what is stored leaves out: the cursor counts the nine, and the tenth's row is asked with the entry's other half.
+    let (lacked, room) = read(&StepCall::room(&scope, "card"));
+    assert_eq!(
+        lacked,
+        candidates("2 by key of ConfirmedRow and OutboxEntry")
+    );
+    assert_eq!(room.as_str(), r#"{"cap":3,"used":9}"#);
+
+    // The list's last four places and no other card's row.
+    let (lacked, last) = read(&StepCall::last_place(&scope, "card", "ord"));
+    assert_eq!(lacked[..2], candidates("")[..2]);
+    assert_eq!(
+        lacked[2],
+        [
+            "a search of ConfirmedRow",
+            "2 by key of ConfirmedRow and OutboxEntry"
+        ]
+    );
+    assert_eq!(last.as_str(), r#"{"id":"card0009","key":"a9"}"#);
+
+    // The first run's laps, by the key each row carries for its parent, with the two laps the queue touches by their names: the other run's lap is not loaded. The lap the entry deletes is no longer one of them, and the lap it creates is.
+    let first_run = Json::String("run00001".into());
+    let laps = StepCall::referring(&scope, ViewKind::Stored, "lap", "runId", &first_run);
+    let (lacked, laps) = read(&laps);
+    assert_eq!(lacked[..2], candidates("")[..2]);
+    assert_eq!(
+        lacked[2],
+        [
+            "a search of ConfirmedRow",
+            "3 by key of ConfirmedRow and OutboxEntry"
+        ]
+    );
+    let laps = Json::parse(laps.as_str().as_bytes()).unwrap();
+    assert_eq!(
+        Canonical::new(laps.get("visible").unwrap()).as_str(),
+        r#"[["lap","lap00002"],["lap","lap00004"]]"#
+    );
+    let held: Vec<&str> = laps
+        .get("records")
+        .and_then(Json::as_array)
+        .unwrap()
+        .iter()
+        .map(|lap| lap.get("id").and_then(Json::as_str).unwrap())
+        .collect();
+    assert_eq!(held, ["lap00002", "lap00004"]);
+
+    // The other run's one lap, which nothing queued touches.
+    let second_run = Json::String("run00002".into());
+    let laps = StepCall::referring(&scope, ViewKind::Drawn, "lap", "runId", &second_run);
+    let (_, laps) = read(&laps);
+    let laps = Json::parse(laps.as_str().as_bytes()).unwrap();
+    assert_eq!(
+        Canonical::new(laps.get("visible").unwrap()).as_str(),
+        r#"[["lap","lap00003"]]"#
+    );
+}
+
+// The end of a list is where what is stored puts it, whatever the rows say: a queued move below the last member is the last, a queued delete of the last gives the place to the one before it, and a held entry changes nothing. Where the queue took every row a short range met from the end, a longer one is asked.
+#[test]
+fn a_lists_last_member_follows_what_is_queued_and_asks_a_longer_range_where_the_end_was_taken() {
+    let registry = load_probe_registry().unwrap();
+    let placed = |id: &str, ord: &str| {
+        card(id, "Big task").replace(
+            r#""f":{"#,
+            &format!(r#""f":{{"ord":["{ord}","1000:0:r_aaaaaaaaaaaa"],"#),
+        )
+    };
+    let rows: Vec<String> =
+        (1..=9).map(|n| placed(&format!("card000{n}"), &format!("a{n}"))).collect();
+    // A ready entry that writes cards: each a delta of the probe.
+    let ready = |gesture: &str, order: u64, deltas: &[String]| {
+        format!(
+            r#"{{"localId":"{gesture}/0","gestureId":"{gesture}","lineage":"John Doe","scope":"self/probe","state":"ready",
+                "commitOrder":{order},"releaseAt":0,"stamp":"5000:0:r_aaaaaaaaaaaa",
+                "intent":{{"scope":"self/probe","gestureId":"{gesture}","d":[{}]}}}}"#,
+            deltas.join(",")
+        )
+    };
+    let moved = |id: &str, ord: &str| {
+        format!(r#"{{"t":"card","id":"{id}","f":{{"ord":["{ord}","5000:0:r_aaaaaaaaaaaa"]}}}}"#)
+    };
+    let deleted =
+        |id: &str| format!(r#"{{"t":"card","id":"{id}","life":["dead","5000:0:r_aaaaaaaaaaaa"]}}"#);
+
+    let asked = |outbox: &[String]| {
+        let parts = format!(
+            r#"{},"outbox":[{}]"#,
+            confirmed(&registry, "self/probe", &rows),
+            outbox.join(",")
+        );
+        let replica = Replica::new(load_probe_registry().unwrap());
+        let mut host = MemoryHost::new(&replica);
+        host.request(&StepCall::seed_device(&device(&parts))).unwrap();
+
+        let scope = ScopeRef::new("self/probe").unwrap();
+        let call = StepCall::last_place(&scope, "card", "ord");
+        let given = Given::new(None, None, None, None);
+        let query = Query::decode(replica.registry(), call.name(), call.args(), given).unwrap();
+        let (lacked, last) = rounds(&replica, &host, &query);
+        (lacked.len(), last.into_string())
+    };
+
+    assert_eq!(
+        asked(&[]),
+        (3, r#"{"id":"card0009","key":"a9"}"#.to_string())
+    );
+    // The first card moved below the last.
+    let below_the_last = [ready("g_first", 1, &[moved("card0001", "aA")])];
+    assert_eq!(
+        asked(&below_the_last),
+        (3, r#"{"id":"card0001","key":"aA"}"#.to_string())
+    );
+    // The last card deleted, and held: what is stored still shows it.
+    let last_deleted = [ready("g_first", 1, &[deleted("card0009")])];
+    assert_eq!(
+        asked(&last_deleted),
+        (3, r#"{"id":"card0008","key":"a8"}"#.to_string())
+    );
+    let held = [ready("g_first", 1, &[deleted("card0009")]).replace("ready", "held")];
+    assert_eq!(
+        asked(&held),
+        (3, r#"{"id":"card0009","key":"a9"}"#.to_string())
+    );
+
+    // The last four cards deleted: the first range tells nothing below its fourth row, so a longer one is asked, once.
+    let last_four = ["card0006", "card0007", "card0008", "card0009"].map(deleted);
+    let end_taken = [ready("g_first", 1, &last_four)];
+    assert_eq!(
+        asked(&end_taken),
+        (4, r#"{"id":"card0005","key":"a5"}"#.to_string())
+    );
 }

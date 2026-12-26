@@ -119,6 +119,15 @@ impl KeySet {
         Self::search_range(Table::OutboxEntry, touched)
     }
 
+    // The entries whose writing names or refers to a record of one type, whichever scope each lives in: the queue's keys name a record's scope after its type and its id, so the walk says of each record it meets which scope that one is in.
+    pub fn touching_type(handle: &Handle, type_name: &str) -> Self {
+        let within = ["touched", handle.as_str(), type_name].map(KeyPart::text).to_vec();
+        Self::SearchRange {
+            table: Table::OutboxEntry,
+            range: Range::new(within),
+        }
+    }
+
     // The entries whose writing names or refers to a record of one type whose id begins with a text, whichever scope each lives in: the queue's keys name a record's scope after its id.
     pub fn touching_beginning(handle: &Handle, type_name: &str, beginning: &str) -> Self {
         let within = ["touched", handle.as_str(), type_name].map(KeyPart::text).to_vec();
