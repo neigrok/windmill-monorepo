@@ -163,7 +163,9 @@ impl<'r> MemoryHost<'r> {
             | Answer::DeviceRows(_)
             | Answer::Room(_)
             | Answer::LastPlace(_)
-            | Answer::Notices(_) => {
+            | Answer::Notices(_)
+            | Answer::UnsentWrites(_)
+            | Answer::QueuedCommands(_) => {
                 unreachable!("a query for the device is answered the device")
             }
         }

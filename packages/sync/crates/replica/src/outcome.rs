@@ -17,7 +17,9 @@ use crate::model::outbox_entry::LocalId;
 use crate::model::replica_meta::Binding;
 use crate::model::scope_records::SpentId;
 use crate::queries::notices::Notices;
+use crate::queries::queued_commands::QueuedCommands;
 use crate::queries::room::Room;
+use crate::queries::unsent_writes::UnsentWrites;
 use crate::store::batch::StoreWrite;
 use crate::store::selection::Selection;
 use crate::store::slice::Slice;
@@ -428,6 +430,8 @@ pub enum Answer {
     // The last member of a list in what is stored; none of an empty list.
     LastPlace(Option<ListMember>),
     Notices(Notices),
+    UnsentWrites(UnsentWrites),
+    QueuedCommands(QueuedCommands),
 }
 
 impl Answer {
@@ -468,6 +472,8 @@ impl Answer {
             }
             Self::LastPlace(None) => Canonical::new(&Json::Null),
             Self::Notices(notices) => notices.canonical(),
+            Self::UnsentWrites(writes) => writes.canonical(),
+            Self::QueuedCommands(commands) => commands.canonical(),
         }
     }
 }

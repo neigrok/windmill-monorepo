@@ -721,7 +721,11 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     parent, the holders of another reference from the type's rows), `room` (`RoomQuery`, a capped type's count
     in what is stored beside its cap, answered as a `Room`, which stands in the query's file with its
     canonical form, as each answer that is a value of its own does) and `lastPlace` (`LastPlaceQuery`, the last member of a list in what is
-    stored). `view` takes one `type` in place of names. `notices` (`NoticesQuery`, a product) is a step of the
+    stored). `view` takes one `type` in place of names. `unsentWrites` (`UnsentWritesQuery`, a scope and names) and
+    `queuedCommands` (`QueuedCommandsQuery`, a scope) read the queue for a product's function: the first answers
+    an `UnsentWrites`, the gestures whose unsent entries write a record named, of a replica nobody signed in to;
+    the second a `QueuedCommands`, each `QueuedCommand` the scope's entries carry. Each answer holds its rule
+    over a `Queue`, so the query only loads. `notices` (`NoticesQuery`, a product) is a step of the
     corpus and a product's read alike (engine.md §7.6): every body the active replica keeps as a notice, by its
     key, each through `Notice::decoded`. Its answer is a `Notices`, which holds the rule of what a product is
     told: those shown, in the order of their positions, and how many do not decode. `arguments` holds what several queries are asked of,
@@ -856,7 +860,8 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     holds the account of a bound or a dormant replica in itself), `confirmed_row` (a row of
     a type the registry does not declare is kept and hashed as it came, shown by no view and found by no place),
     `cursor_rec` (with `Tally`, a row set's digest and capped counts, which one method moves), `scope_records`
-    (`SpentId`, `KnownScope`), `outbox_entry` (two bodies, its standing and its writing, both given to a batch
+    (`SpentId`, `KnownScope`), `outbox_entry` (`is_unsent` is the law's condition for what a supersede takes, held or ready
+    under no number, asked by what reads the queue for one and by what replaces it; two bodies, its standing and its writing, both given to a batch
     always, the intent machine of §8.1, and `drawn`, what it draws in a scope while it is pending: with scoped
     predictions each projection no cursor covers yet, and before its own scope's what it wrote, at the versions
     its receipt accepted), `intent` (`Intent`, `RecordDelta`, `Guard`, `Cmd`, `ScopedPrediction`:
