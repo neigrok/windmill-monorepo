@@ -15,6 +15,7 @@ mod key_bytes;
 mod keys;
 mod notices;
 mod pending;
+mod queue_readers;
 mod readers;
 mod registries;
 mod subscriptions;
