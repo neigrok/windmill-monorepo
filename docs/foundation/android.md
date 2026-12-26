@@ -253,8 +253,21 @@ readers, and says what changed.
   purchase not yet handed over. It is a plain keyed table that `sync_replica_sqlite` opens and `account` owns.
 - **The library brings its own SQLite** (`rusqlite` with SQLite compiled in). The system's differs from one Android to
   the next, 3.28 to 3.50 across the versions this app runs on [S4], and one of ours is the same in a test on the Mac.
-- **Settings of every connection:** a write-ahead log, `synchronous=FULL`, foreign keys on, a busy timeout. One
-  connection writes, a few only read. A writer opens with `BEGIN IMMEDIATE`.
+  Its flags stand once, in `sqlite.toml` beside the crate, which the cargo configuration of `packages/sync` and of
+  `packages/device` includes, and a build without them stops: so the SQLite the tests run over is the one that ships.
+  They leave out what no store here asks for, full-text search and its like. On a phone's processor it then adds
+  1.3 MB to a library, and 1.9 MB as it comes.
+- **Settings of every connection:** a write-ahead log, `synchronous=FULL`, foreign keys on, a busy timeout, what
+  SQLite sorts kept in memory (`temp_store`), so that no text of a person's goes to a file of its own making, what it
+  deletes written over (`secure_delete`), and the log cut back to 4 MiB once a large body has swelled it. Each is
+  read back, since SQLite answers a word it does not take without an error. One connection writes, a few only read. A
+  writer opens with `BEGIN IMMEDIATE`.
+- **A file says whose it is and in which layout** (sync-client.md §5.4), and is asked before anything is set on it. One
+  of a newer layout, as an older version of the app would find, is refused and stays as it was (SH-02).
+- **What was removed is gone from the files.** After the turn that removes an account's rows, at a sign-out and at a
+  deletion, `account` has the store's log emptied: until then the log still holds what earlier turns wrote. No screen
+  may promise more than that. A phone's flash keeps old pages below the file system until it clears them, and there
+  only the encryption of the phone's storage stands before them.
 - **Two tables**, and the store knows nothing of what a key means (sync-client.md §6.1):
 
 ```sql
@@ -295,7 +308,8 @@ CREATE INDEX search_by_body ON search (body);
 - Reads run beside the writer on the read connections, off the main thread.
 - What two stores do together (a sign-in, a sign-out) takes the lanes one after another, in the order engine.md §7.10
   gives them: `account` holds where the change stands and names the next lane through `more`.
-- Rust reads the clocks and the system's random source itself: the wall clock, and the clock that counts sleep. Kotlin
+- Rust reads the clocks and the system's random source itself, the clocks in `packages/device`: the wall clock, and the
+  clock that counts sleep. `sync_replica_sqlite` reads none and is handed each reading with its call. Kotlin
   gives what only Android's own interfaces know: the folders, the machine's boot count, the zone and each change of
   it. A local day is reckoned in Rust from the phone's own zone tables, which the `jiff` library can read on Android
   [S33]; *assumed* until step 8 does it.
@@ -336,7 +350,9 @@ What Android does, and what the design makes of it:
   an unwinding panic into an exception, which a build that aborts cannot do [S8], but puts the panic's own words into
   it. So the one entry of the library catches it first, and its panic hook keeps the file and the line and writes no
   word: the transaction is gone with the connection that held it, that store is closed and opened again from its file,
-  and the act answers `NotWritten`. The report holds the kind of the call and the file and line of the panic. It never
+  and the act answers `NotWritten`. The engine goes on from the instance it held before the call, which a panic cannot
+  have touched: a call takes it by reference, and only a turn that committed adopts another (sync-client.md §8). The
+  report holds the kind of the call and the file and line of the panic. It never
   holds the panic's text, which might quote a person's words. A second panic in the same store in one run of the process
   stops that store's engine and shows its status.
 - `unwrap` and `expect` are refused by the workspace's lints, as they are in `packages/sync`; `packages/device`
@@ -630,7 +646,7 @@ its name and its certificates, which stay.
 
 | Where it runs | What it proves |
 |---|---|
-| **Rust, on the Mac and in CI, with no Android** | Every shared vector of the kit, the three products, Coach's turns, Talk's stories, the Graph and the AI wire. The client's corpus and transcripts through SQLite, by the same runner the replica uses. The replay fuzz with a process killed at every step, over real files. A device and the real services' rules in one process: a tap, the server's admission, a second phone. |
+| **Rust, on the Mac and in CI, with no Android** | Every shared vector of the kit, the three products, Coach's turns, Talk's stories, the Graph and the AI wire. The client's corpus and transcripts through SQLite, by the same runner the replica uses. The replay fuzz with a process killed at every step, over real files, from client 8 on; before it, a turn killed at each of its statements. A device and the real services' rules in one process: a tap, the server's admission, a second phone. |
 | **Kotlin, on a JVM** | The theme: each colour, style of type and corner as Figma has it, and whatever may stand on a colour can be read there. The binding: every call once, against the library built for the Mac. The driver: each order carried out, with a played network. The words: complete in eight languages. A caught report: nothing in it that D-22 shuts out. |
 | **Pictures, on a JVM** | Each part of `design`, in the gallery: light and dark, and at the largest text. Each screen from scenes that Rust made (`testing`), so a picture shows what the rules would answer: light and dark, 360 dp, the largest text, a long language, a wide window; and what TalkBack would read. Compared with the board once, by a person, and with itself after that. |
 | **On a phone, by cable** | The release drive (§11.3), the flows only the system can show, and the budgets. |
@@ -737,19 +753,20 @@ rows of the table of screens that must be drawn. A step waits for its own boards
 | # | Step | What it proves | Needs | Boards |
 |---|---|---|---|---|
 | 7 | **`sync_replica_sqlite`.** The replica on SQLite: the store, the loop, the readers, what changed, the panic's path, `phone.db`. | The client's corpus through SQLite; a kill at every step over real files; a photo beside a key's neighbours; no `WITHOUT ROWID` under a value. Every exported function runs in the one entry ([the binding's rule](../../packages/device/ARCHITECTURE.md)), and a check says so: the entry alone can make what a call answers, and the library's own list of its functions holds none that answers anything else. | client 3c to begin, client 4 to end | — |
-| 8 | **`kit`.** Drafts, acts, refusals, ids, local days and zones. | The kit's vectors. | 7 | — |
+| 8 | **`kit`.** Drafts, acts, refusals, ids, local days and zones. | The kit's vectors. | 7; the readers of client 7b, which wait for nothing of client 5 to 7 | — |
 
 **Signed out: each room whole on one phone.** The three strings, 9, 10 to 13 and 14 to 17, can go side by side after
-step 8.
+step 8. Each needs client 5 as well: only its `engineStart` makes a store's first replica and first instance, and
+until a store holds a replica every gesture is answered `not-writable`.
 
 | # | Step | What it proves | Needs | Boards |
 |---|---|---|---|---|
-| 9 | **Journal: the page.** Tonight, writing, earlier pages, the menu, a page deleted. | **The first version worth keeping on a phone.** One person, one room, no account, and nothing written is lost when the phone kills the app. Every layer of §3 is used once. To settle with it: what an exception of Kotlin's own may quote of a page, as one does of a number it cannot read, since Android writes the text of a failure nobody caught into its own record (§11.2). And what Rust cannot hold: half of a surrogate pair, which a Kotlin text has where an emoji was cut or a keyboard is in the middle of one. A text a person typed is made well-formed before its call is packed, each half turned into U+FFFD, as on every client; ids and keys are never mended so, and no page is refused for it. To check there: UniFFI's own conversion throws at such a text as its template stands, which would close the app over a keystroke. | 6, 8 | JO-01 to JO-12, JO-35, JO-37 |
-| 10 | **Gym: routines and movements.** | Forms, dragging, pickers; the catalogue; routine and movement vectors. | 6, 8 | GY-09 to GY-11, GY-13, GY-15 to GY-21, GY-23, GY-85 |
+| 9 | **Journal: the page.** Tonight, writing, earlier pages, the menu, a page deleted. | **The first version worth keeping on a phone.** One person, one room, no account, and nothing written is lost when the phone kills the app. Every layer of §3 is used once. To settle with it: what an exception of Kotlin's own may quote of a page, as one does of a number it cannot read, since Android writes the text of a failure nobody caught into its own record (§11.2). And what Rust cannot hold: half of a surrogate pair, which a Kotlin text has where an emoji was cut or a keyboard is in the middle of one. A text a person typed is made well-formed before its call is packed, each half turned into U+FFFD, as on every client; ids and keys are never mended so, and no page is refused for it. To check there: UniFFI's own conversion throws at such a text as its template stands, which would close the app over a keystroke. | 6, 8, client 5 | JO-01 to JO-12, JO-35, JO-37 |
+| 10 | **Gym: routines and movements.** | Forms, dragging, pickers; the catalogue; routine and movement vectors. | 6, 8, client 5 | GY-09 to GY-11, GY-13, GY-15 to GY-21, GY-23, GY-85 |
 | 11 | **Gym: the workout.** | The rack, sets, rest, swaps, the receipt; killed in the middle and found again. | 10 | GY-12, GY-24 to GY-37, GY-39 to GY-44 |
 | 12 | **Gym: outside the app.** The notification, the tile, the shortcuts of all rooms. | A set logged with the process dead: on a locked screen that shows everything, and after unlocking on one that hides it (D-18). | 11 | GY-45 to GY-49, SH-92 |
 | 13 | **Gym: the log and the records.** | The reads: history, records, weigh-ins, over a year of work. | 11 | GY-50 to GY-55, GY-59 to GY-64 |
-| 14 | **Roadmap: the Board.** Titles, lists, marks, swipes, several at once, New Step, a pasted plan, Set Aside. | The largest list there is, at 5,000 steps, against its budget. | 6, 8 | RM-001 to RM-014, RM-016, RM-025 to RM-029, RM-031 to RM-034, RM-053 to RM-056, RM-089 to RM-091 |
+| 14 | **Roadmap: the Board.** Titles, lists, marks, swipes, several at once, New Step, a pasted plan, Set Aside. | The largest list there is, at 5,000 steps, against its budget. | 6, 8, client 5 | RM-001 to RM-014, RM-016, RM-025 to RM-029, RM-031 to RM-034, RM-053 to RM-056, RM-089 to RM-091 |
 | 15 | **Roadmap: the step, kinds, the guide, Details, export.** | Editing text, notes, subtasks, links, requirements; the words of an unsaved step after a kill. | 14 | RM-039 to RM-043, RM-045 to RM-052, RM-058 to RM-062, RM-081 |
 | 16 | **Roadmap: the Graph.** | The layout's vectors bit for bit in Rust; drawing 5,000 steps under a finger. | 14 | RM-020 to RM-024 |
 | 17 | **Roadmap: roadmaps inside roadmaps.** | Openings, outlines, ways back, steps completed elsewhere. | 15 | RM-063, RM-064, RM-066, RM-067, RM-070 to RM-074, RM-076 |
