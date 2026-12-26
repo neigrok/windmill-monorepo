@@ -47,7 +47,7 @@ export class SkillTreeScene {
   constructor(canvas, options = {}) {
     this.canvas = canvas;
     this.options = options;
-    this.readOnly = !!options.readOnly;
+    this.readOnly = true; // until `takeUpEditing`
 
     const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, premultipliedAlpha: false });
     if (!gl) throw new GraphUnavailable('WebGL2 is not available');
@@ -67,25 +67,7 @@ export class SkillTreeScene {
     this.marqueeOverlay = null;
     this.reorderSlot = null;
     this.reorder = null; // { id, centre, radius, homeAngle, siblings, homeX, homeY }
-    this.reorderHint = 'none'; // the active layout engine's static hint; 'ring' and 'parent-arc' arm the angular gesture
-    if (!this.readOnly) {
-      this.marqueeOverlay = new MarqueeOverlay(canvas);
-      this.reorderSlot = new ReorderSlot(canvas);
-      this.affordanceLayer = new AffordanceLayer(canvas, {
-        camera: this.camera,
-        pick: (x, y) => this.pick(x, y),
-        loopsOf: (id) => this.options.loopsOf?.(id) ?? null,
-        onCreate: (id) => this.options.onCreateChild && this.options.onCreateChild(id),
-        onConnect: (sourceId, targetId) => this.options.onConnectNodes && this.options.onConnectNodes(sourceId, targetId),
-        onReconnect: (oldFrom, oldTo, newFrom, newTo) => this.options.onReconnectEdge && this.options.onReconnectEdge(oldFrom, oldTo, newFrom, newTo),
-        onFadeNodes: (ids) => this.nodeBatch.setFaded(ids),
-        onRestoreNodes: () => this.nodeBatch.clearFaded(),
-      });
-      this.edgeChrome = new EdgeChrome(canvas, {
-        onDeleteEdge: (from, to) => { this.selectEdge(null); if (this.options.onDeleteEdge) this.options.onDeleteEdge(from, to); },
-        onReconnectStart: (edge, end, event) => this.affordanceLayer.connectGesture.startReconnect(edge, end, event),
-      });
-    }
+    this.reorderHint = options.reorderHint ?? 'none'; // the active layout engine's static hint; 'ring' and 'parent-arc' arm the angular gesture
 
     // The room's data-theme can flip live (the appearance setting, or a room that pins its own); every cached colour follows.
     this.themeObserver = new MutationObserver(() => this.applyTheme());
@@ -175,18 +157,8 @@ export class SkillTreeScene {
       onPan: () => this.reportPan(),
       press: (id) => this.setPress(id),
     };
-    // Editor-only hooks: NavigateTool gates its marquee and reorder branches on their presence, and setReadOnly strips them.
-    if (!this.readOnly) {
-      this.toolContext.toggleSelect = (id) => this.toggleSelect(id);
-      this.toolContext.toggleEdge = (edge) => this.toggleEdge(edge);
-      this.toolContext.beginMarquee = (x0, y0) => this.marqueeOverlay?.show(x0, y0);
-      this.toolContext.updateMarquee = (x0, y0, x1, y1) => this.updateMarquee(x0, y0, x1, y1);
-      this.toolContext.cancelMarquee = () => { this.marqueeOverlay?.hide(); this.nodeBatch.setMarqueePreview(new Set()); };
-      this.toolContext.commitMarquee = (x0, y0, x1, y1, additive) => this.commitMarquee(x0, y0, x1, y1, additive);
-      this.setReorderHint(options.reorderHint ?? 'none');
-    }
-    const tool = this.readOnly ? new ReadOnlyTool(this.toolContext) : new NavigateTool(this.toolContext);
-    this.input = new InputController(canvas, this.toolContext, tool);
+    this.input = new InputController(canvas, this.toolContext, new ReadOnlyTool(this.toolContext));
+    if (!options.readOnly) this.setReadOnly(false);
 
     this.resize();
     this.input.bind();
@@ -268,18 +240,62 @@ export class SkillTreeScene {
     return this.input.activePointerId !== null;
   }
 
-  // Retire editing in place: the viewer tool takes the pointer, the edit chrome is disposed, the camera never moves.
-  setReadOnly() {
-    if (this.readOnly) return;
-    this.readOnly = true;
-    this.input.setTool(this.underPreview ? new PreviewTool(this.toolContext) : new ReadOnlyTool(this.toolContext));
-    this.selectEdge(null);
-    this.hoverEdge(null);
-    // Clear the set directly — setSelectedSet no-ops in read-only — so the highlight repaints to selectedId.
-    this.selectedIds = new Set();
-    this.selectedEdges = new Set();
-    this.connectorBatch.setSelectedEdges(this.selectedEdges);
+  // Whether the canvas takes gestures that write. It follows the room's editor under a standing picture, as a tablet is
+  // turned, a window widened or a roadmap loads as someone else's: the camera and the room's selection stay as they are.
+  setReadOnly(readOnly) {
+    if (readOnly === this.readOnly) return;
+    this.readOnly = readOnly;
+    if (readOnly) this.putDownEditing();
+    else this.takeUpEditing();
+    this.holdTool();
+    if (!this.renderModel) return;
+    this.camera.setPanBounds(readOnly ? this.renderModel.bounds : null);
     this.refreshHighlight();
+  }
+
+  // The tool the pointer drives: a preview's while one is drawn, else the reader's or the editor's.
+  holdTool() {
+    if (this.underPreview) { this.input.setTool(new PreviewTool(this.toolContext)); return; }
+    this.input.setTool(this.readOnly ? new ReadOnlyTool(this.toolContext) : new NavigateTool(this.toolContext));
+  }
+
+  // The edit chrome over the canvas, and the hooks NavigateTool gates its marquee and reorder branches on.
+  takeUpEditing() {
+    this.marqueeOverlay = new MarqueeOverlay(this.canvas);
+    this.reorderSlot = new ReorderSlot(this.canvas);
+    this.affordanceLayer = new AffordanceLayer(this.canvas, {
+      camera: this.camera,
+      pick: (x, y) => this.pick(x, y),
+      loopsOf: (id) => this.options.loopsOf?.(id) ?? null,
+      onCreate: (id) => this.options.onCreateChild && this.options.onCreateChild(id),
+      onConnect: (sourceId, targetId) => this.options.onConnectNodes && this.options.onConnectNodes(sourceId, targetId),
+      onReconnect: (oldFrom, oldTo, newFrom, newTo) => this.options.onReconnectEdge && this.options.onReconnectEdge(oldFrom, oldTo, newFrom, newTo),
+      onFadeNodes: (ids) => this.nodeBatch.setFaded(ids),
+      onRestoreNodes: () => this.nodeBatch.clearFaded(),
+    });
+    this.edgeChrome = new EdgeChrome(this.canvas, {
+      onDeleteEdge: (from, to) => { this.selectEdge(null); if (this.options.onDeleteEdge) this.options.onDeleteEdge(from, to); },
+      onReconnectStart: (edge, end, event) => this.affordanceLayer.connectGesture.startReconnect(edge, end, event),
+    });
+
+    this.toolContext.toggleSelect = (id) => this.toggleSelect(id);
+    this.toolContext.toggleEdge = (edge) => this.toggleEdge(edge);
+    this.toolContext.beginMarquee = (x0, y0) => this.marqueeOverlay.show(x0, y0);
+    this.toolContext.updateMarquee = (x0, y0, x1, y1) => this.updateMarquee(x0, y0, x1, y1);
+    this.toolContext.cancelMarquee = () => { this.marqueeOverlay.hide(); this.nodeBatch.setMarqueePreview(new Set()); };
+    this.toolContext.commitMarquee = (x0, y0, x1, y1, additive) => this.commitMarquee(x0, y0, x1, y1, additive);
+    this.setReorderHint(this.reorderHint);
+
+    if (!this.renderModel) return;
+    this.affordanceLayer.setModel(this.renderModel);
+    this.affordanceLayer.setSelected(this.selectedId);
+    this.edgeChrome.setModel(this.renderModel);
+    this.edgeChrome.setSelectedEdge(this.selectedEdge);
+    this.showChrome(!this.underPreview);
+  }
+
+  putDownEditing() {
+    this.hoverEdge(null);
     delete this.toolContext.toggleSelect;
     delete this.toolContext.toggleEdge;
     delete this.toolContext.beginMarquee;
@@ -288,12 +304,12 @@ export class SkillTreeScene {
     delete this.toolContext.commitMarquee;
     this.disarmReorder();
     this.cancelReorder();
-    this.marqueeOverlay?.dispose();
+    this.marqueeOverlay.dispose();
     this.marqueeOverlay = null;
-    this.reorderSlot?.dispose();
+    this.reorderSlot.dispose();
     this.reorderSlot = null;
-    this.affordanceLayer?.clear();
-    const retiring = [this.affordanceLayer, this.edgeChrome].filter(Boolean);
+    this.affordanceLayer.clear();
+    const retiring = [this.affordanceLayer, this.edgeChrome];
     this.affordanceLayer = null;
     this.edgeChrome = null;
     for (const layer of retiring) {
@@ -302,7 +318,10 @@ export class SkillTreeScene {
       layer.container.style.pointerEvents = 'none';
       setTimeout(() => layer.dispose(), 280);
     }
-    if (this.renderModel) this.camera.setPanBounds(this.renderModel.bounds);
+  }
+
+  showChrome(shown) {
+    for (const chrome of [this.affordanceLayer, this.edgeChrome]) if (chrome) chrome.container.style.visibility = shown ? '' : 'hidden';
   }
 
   // Glide every displaced node to its new seat; an in-flight settle retargets, and brand-new nodes never glide in.
@@ -633,8 +652,8 @@ export class SkillTreeScene {
     this.labelOverlay.setMarks(preview.marks);
     this.proposalMarks ??= new ProposalMarks(this.canvas);
     this.proposalMarks.setModel(preview, this.nodesById);
-    this.input.setTool(new PreviewTool(this.toolContext));
-    for (const chrome of [this.affordanceLayer, this.edgeChrome]) if (chrome) chrome.container.style.visibility = 'hidden';
+    this.holdTool();
+    this.showChrome(false);
 
     // A marked step stands in view with the room its caption takes, or the whole picture is fitted.
     const view = this.camera.visibleViewport();
@@ -667,8 +686,8 @@ export class SkillTreeScene {
     this.proposalMarks = null;
     this.labelOverlay.setMarks(new Map());
     this.nodeBatch.clearFaded();
-    this.input.setTool(this.readOnly ? new ReadOnlyTool(this.toolContext) : new NavigateTool(this.toolContext));
-    for (const chrome of [this.affordanceLayer, this.edgeChrome]) if (chrome) chrome.container.style.visibility = '';
+    this.holdTool();
+    this.showChrome(true);
   }
 
   // Every step in `statesMap`'s state at once, with no ceremony.
@@ -949,7 +968,6 @@ export class SkillTreeScene {
 
   // Mirror the edge multi-selection into the connector highlight; EdgeChrome is driven separately via selectEdge.
   setSelectedEdges(keySet) {
-    if (this.readOnly) return;
     this.selectedEdges = keySet;
     this.connectorBatch.setSelectedEdges(keySet);
   }

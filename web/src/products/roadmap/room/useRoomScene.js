@@ -3,7 +3,8 @@ import { PHONE_WORKING_ZOOM, WORKING_ZOOM } from '../theme.js';
 import { GraphUnavailable, SkillTreeScene } from '../scene/SkillTreeScene.js';
 import { track } from '../../../telemetry/beacon.js';
 
-// The canvas's scene, constructed once per set of write handlers; only the desktop editor's scene takes gestures that write.
+// The canvas's scene, constructed once per set of write handlers. It takes gestures that write while the room's editor is
+// the desktop's, which the room tells it as that changes (`setReadOnly`).
 export function useRoomScene({ anchors, sceneRef, desktopEditorRef, breakpoint, editing, selection, reorderHint, onPickNothing, onNodeActivate, showToast }) {
   const { canvasRef, rootRef } = anchors;
   const activationRef = useRef(onNodeActivate);
@@ -18,21 +19,6 @@ export function useRoomScene({ anchors, sceneRef, desktopEditorRef, breakpoint, 
 
   useLayoutEffect(() => {
     if (unavailableRef.current) return undefined;
-    const writes = !desktopEditorRef.current ? {} : {
-      onCreateChild: handleCreateChild,
-      onConnectNodes: handleConnect,
-      loopsOf,
-      onDeleteNode: deleteNodeAt,
-      onSetKind: handleSetKind,
-      onDeleteEdge: handleDeleteEdge,
-      onReconnectEdge: handleReconnect,
-      onSelectionToggle,
-      onMarqueeSelect,
-      onEdgeToggle,
-      onEdgePick,
-      reorderContext,
-      onSetNodeOrder: handleSetNodeOrder,
-    };
     let nextScene;
     try {
       nextScene = new SkillTreeScene(canvasRef.current, {
@@ -47,7 +33,19 @@ export function useRoomScene({ anchors, sceneRef, desktopEditorRef, breakpoint, 
         onNodeActivate: (id) => activationRef.current?.(id),
         onNodeHover: setHoveredId,
         onCeremonyToast: (message, options) => showToast(message, { ...options, surface: 'graph' }),
-        ...writes,
+        onCreateChild: handleCreateChild,
+        onConnectNodes: handleConnect,
+        loopsOf,
+        onDeleteNode: deleteNodeAt,
+        onSetKind: handleSetKind,
+        onDeleteEdge: handleDeleteEdge,
+        onReconnectEdge: handleReconnect,
+        onSelectionToggle,
+        onMarqueeSelect,
+        onEdgeToggle,
+        onEdgePick,
+        reorderContext,
+        onSetNodeOrder: handleSetNodeOrder,
       });
     } catch (error) {
       if (!(error instanceof GraphUnavailable)) throw error;

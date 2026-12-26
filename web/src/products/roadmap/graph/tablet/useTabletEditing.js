@@ -102,12 +102,12 @@ export function useTabletEditing({ tabletEditor, scene, tree, nodesById, selecte
   }, [aim, tree, nodesById]);
 
   useEffect(() => {
-    if (!scene || !aim || !tree || !nodesById.has(aim.sourceId)) return undefined;
+    if (!tabletEditor || !scene || !aim || !tree || !nodesById.has(aim.sourceId)) return undefined;
     const illegal = illegalTargets(tree, aim.sourceId, aim.direction);
     illegal.delete(aim.sourceId); // never dim the anchor
     scene.setFaded(illegal);
     return () => scene.clearFaded();
-  }, [scene, aim, tree, nodesById]);
+  }, [scene, tabletEditor, aim, tree, nodesById]);
 
   return {
     aim, removing, stopEditing, setAim, setRemoving, surface: activeSurface({ multiMode, aim, removing, selectedNode }),

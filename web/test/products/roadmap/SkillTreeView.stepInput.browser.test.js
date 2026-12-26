@@ -126,3 +126,53 @@ for (const { room, options, holds } of [
     } finally { await page.close(); }
   });
 }
+
+// The canvas takes its new size with the frame after the window's: a step asked for sooner is where it was.
+async function turn(page, size) {
+  await page.setViewportSize(size);
+  await page.waitForFunction(({ width }) => window.innerWidth === width && window.scene.camera.viewportWidth === window.scene.canvas.clientWidth, size);
+}
+
+// A tablet on its side is a desktop's window and upright it is a tablet's: turned, the Graph takes the other editor whole.
+for (const browserName of ['chromium', 'webkit']) {
+  hostTest(`${browserName}: a tablet turned on its side while it aims a link edits its Graph by the pointer`, async () => {
+    const { page, errors } = await openHost({ browserName, width: 820, height: 1180, touch: true });
+    try {
+      const wind = await nodePosition(page, 'wind');
+      await page.locator('canvas[data-graph-focus]').tap({ position: wind });
+      await page.getByRole('button', { name: 'More', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Connect', exact: true }).click();
+      await page.getByRole('group', { name: 'Choose a step to connect', exact: true }).waitFor();
+      assert.deepEqual(await page.evaluate(() => [...window.scene.nodeBatch.faded]), [1, 0, 1]);
+
+      await turn(page, { width: 1180, height: 820 });
+      const plus = page.locator('.st-affordances--on .st-plus');
+      await plus.waitFor();
+      assert.deepEqual(await page.evaluate(() => [...window.scene.nodeBatch.faded]), [0, 0, 0]);
+
+      await plus.click();
+      await page.waitForFunction(() => window.scene.nodesById.size === 4);
+      assert.deepEqual(errors, []);
+    } finally { await page.close(); }
+  });
+
+  hostTest(`${browserName}: a tablet turned upright edits its Graph by the panel's tools`, async () => {
+    const { page, errors } = await openHost({ browserName, width: 1180, height: 820, touch: true });
+    try {
+      await nodePosition(page, 'dock');
+      await turn(page, { width: 820, height: 1180 });
+
+      const canvas = page.locator('canvas[data-graph-focus]');
+      const course = await nodePosition(page, 'course');
+      await canvas.tap({ position: course });
+      await page.getByRole('button', { name: 'More', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Connect', exact: true }).click();
+      await page.getByRole('group', { name: 'Choose a step to connect', exact: true }).waitFor();
+
+      const dock = await nodePosition(page, 'dock');
+      await canvas.tap({ position: dock });
+      await page.waitForFunction(() => window.scene.renderModel.edges.some((edge) => edge.from === 'course' && edge.to === 'dock'));
+      assert.deepEqual(errors, []);
+    } finally { await page.close(); }
+  });
+}
