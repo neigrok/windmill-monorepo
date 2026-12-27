@@ -1695,7 +1695,7 @@ import WindmillPlatform
     let canvas = try Canvas(app)
     defer { canvas.close() }
     for _ in 0..<4 { try await canvas.settle() }
-    let scroll = try canvas.scroll(), first = try #require(app.journal.earlierPages.first?.day)
+    let first = try #require(app.journal.earlierPages.first?.day)
 
     for change in ["goes", "comes in"] {
       try await canvas.roll(by: -900)
