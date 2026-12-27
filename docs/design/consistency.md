@@ -1709,16 +1709,18 @@ words centred beneath in balanced lines.
   Label's icon alone whatever its style, so the iPhone sets `stop.fill` and the time side by side in the Button.
   Bring the NOTE to the build.
 - **Talk · the band at accessibility sizes.** 03.28P–03.31P are titled Largest text and set sizes no Dynamic Type size
-  has, with 14 pt above and below the band's words where `RoomTransient` keeps 4 pt at every size. Redraw the four
+  has, with 14 pt above and below the band's words where `RoomTransient` keeps 4 pt at every size. 03.30P's band stands
+  1 pt from the bar, by a cap that is gone ([Talk — iOS Journal](ios/journal-talk.md), Largest text). Redraw the four
   boards at a named size from a capture.
 - **iOS band · the dismiss mark.** The band component draws the xmark 7 pt wide on a 1.8 pt stroke; `RoomTransient`
   draws the symbol at the band's type size in regular weight. Redraw from a capture, or set the symbol's size in the
   component.
 - **iOS · one apostrophe.** The boards set the typographic apostrophe; the string catalogue holds it in 98 strings and
   the typewriter one in 26. Rule one form in the [communication guide](communication.md) and bring the catalogue to it.
-- **iOS band · past its cap at the largest text.** A three-line band over its control passes `BoundedBand`'s 180 pt at
-  AX3 and stands 1 pt from the bar (03.30P); tracked on the dogfood node `ios-bounded-band-overflows-at-largest-text`
-  with the owner's question.
+- **iOS band · a young journal's page can stay behind it.** On iOS 27, at accessibility sizes, a journal of two short
+  earlier pages can keep its last line behind Talk's band until the page is scrolled: the lazy stack of earlier pages
+  reckons its height anew as the band comes, and the canvas no longer follows. Journals of twelve pages and of a year
+  held their place. Mend it at the stack's height.
 - **Echoes · the voice-note label is the page's.** An echoed passage reads *from your voice note* by its page's
   `source` (`journal.echoes.spoken` on the web, `JournalEchoMatch.provenance` on iOS), and a page that holds spoken
   words stays `spoken` under typing and when a signed-out page is joined into it (Journal Talk §5.3), so typed

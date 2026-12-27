@@ -124,7 +124,9 @@ struct ReachBand<Band: View>: ViewModifier {
   let edge: BandEdge
   let holdsField: Bool
   let band: Band
+  @Environment(\.dynamicTypeSize) private var typeSize
   @State private var beneath = false
+  @State private var height = CGFloat.infinity
 
   // iOS 26's bar reports no focus for a text field in it: a tap leaves the field's `FocusState` false. iOS 27's reports it.
   static var barReportsFocus: Bool {
@@ -134,13 +136,22 @@ struct ReachBand<Band: View>: ViewModifier {
 
   func body(content: Content) -> some View {
     barred(content.onScrollGeometryChange(for: Bool.self) { $0.contentSize.height > $0.visibleRect.maxY - $0.contentInsets.bottom + 1 } action: { beneath = $1 })
+      .background {
+        if typeSize.isAccessibilitySize {
+          Color.clear.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        }
+      }
   }
+
+  // At accessibility sizes a band takes two thirds at most of the height above the keyboard. That height is read outside the
+  // band, which would otherwise measure its own answer.
+  private var bandLimit: CGFloat { height * 2 / 3 }
 
   @ViewBuilder func barred(_ content: some View) -> some View {
     if #available(iOS 26.0, *), !holdsField || Self.barReportsFocus {
       content.scrollEdgeEffectStyle(scrollEdge, for: .bottom)
         .safeAreaBar(edge: .bottom) {
-          band.background {
+          band.environment(\.bandLimit, bandLimit).background {
             switch edge {
             case .system, .soft: EmptyView()
             case .page(let color): ground(color)
@@ -151,7 +162,7 @@ struct ReachBand<Band: View>: ViewModifier {
     }
     else {
       content.safeAreaInset(edge: .bottom) {
-        band.background {
+        band.environment(\.bandLimit, bandLimit).background {
           switch edge {
           case .system, .soft, .hard: material
           case .page(let color): ground(color)
@@ -191,15 +202,27 @@ struct SoftEdge: ViewModifier {
 
   @ViewBuilder func body(content: Content) -> some View {
     if active {
-      content.contentMargins(edge == .top ? .top : .bottom, RoomSpace.inset, for: .scrollContent).mask {
-        VStack(spacing: 0) {
-          if edge == .bottom { Rectangle() }
-          LinearGradient(colors: [.clear, .black], startPoint: edge == .top ? .top : .bottom, endPoint: edge == .top ? .bottom : .top)
-            .frame(height: RoomSpace.inset)
-          if edge == .top { Rectangle() }
-        }
-      }
+      content.contentMargins(edge == .top ? .top : .bottom, RoomSpace.inset, for: .scrollContent)
+        .modifier(FadedEdge(edge: edge, height: RoomSpace.inset))
     } else { content }
+  }
+}
+
+// The fade itself, which takes no room: over content that ends at the edge it is not shown.
+struct FadedEdge: ViewModifier {
+  let edge: VerticalEdge
+  let height: CGFloat
+  var shown = true
+
+  func body(content: Content) -> some View {
+    content.mask {
+      VStack(spacing: 0) {
+        if edge == .bottom { Rectangle() }
+        LinearGradient(colors: [shown ? .clear : .black, .black], startPoint: edge == .top ? .top : .bottom, endPoint: edge == .top ? .bottom : .top)
+          .frame(height: height)
+        if edge == .top { Rectangle() }
+      }
+    }
   }
 }
 
