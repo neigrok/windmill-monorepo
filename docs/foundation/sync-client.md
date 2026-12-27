@@ -909,6 +909,20 @@ above the products, and is not this document's.
   Each query says its own `Basis`, by what it asks alone, and `TypedQuery` requires it, so a new one cannot forget to;
   a function's is that of its questions together. A basis may name more than its answer took and never less, so the
   worst it costs is one reading that finds nothing new. A new active replica outdates every answer.
+- **What a screen draws is kept, and what moved is read.** `LentStore::drawn` answers what a `ViewQuery` of what is
+  drawn would, and the engine keeps the last four such views. A decision's change names every record that may be drawn
+  otherwise after it (§3.4, `scopes`), which the proof holds each step of the corpus to, and a record is drawn from its own row
+  and the entries that touch it alone. So a view that hears of each turn reads those records by name, puts them in
+  place, and is what a reading of the whole answers. What tells one state of the store from another is the store's own:
+  the file counts the turns that wrote to it, in the transaction of each, and a reading takes the count in the state it
+  sees. A view stands at one count and is handed to a reading of that count alone. So a reading that began before a
+  turn, a turn of another process, one that was not heard of and one that never committed can each cost a whole
+  reading and never show an old one; a second panic ends the engine and its views with it. A view is let go when the
+  active replica changes, and when more than a tenth of its records, and more than 64, have moved, since a record read
+  by its name costs about ten times what it does among the others.
+  Over 5,000 steps and 4,999 links on a Mac, as medians: signed out, where each is an entry of the queue, the first
+  reading takes 114 ms, one after a mark 0.07 and one after a new step 0.5; with every record confirmed the first takes
+  35 to 40 ms. The commit of one more step takes 27 to 37 ms signed out, where it took 200 while its cap was counted by reading every entry.
 - **An engine starts in its first turn.** Opening one runs `engineStart` (§3.7) and answers the engine with what
   the start decided: its answer, its events, and the guard its `next` names, whose copy the caller writes (§6).
   Two things only the caller knows, so both are arguments and neither is guessed. One is whether anybody is
@@ -1893,7 +1907,8 @@ and it is a projection until step 9 of §12 builds the module.
   328.3 KB: 2.9 KB for 299 lines. Step 5's U, the queue's two readers, brought it to 329.8 KB: 1.5 KB for 273
   lines. The first half of step 4's holds brought it to 352.8 KB. Built in the same sitting, the module before it
   is 331.3 KB, so the holds cost 21.5 KB for some 1,500 lines outside tests: 14 KB for each 1,000. Their second
-  half, what a commit retires and supersedes, brought it to 358.9 KB: 6.2 KB.
+  half, what a commit retires and supersedes, brought it to 358.9 KB: 6.2 KB. Judging a cap by the queue's index, and
+  keys that are copied by sharing, brought it to 362.4 KB: 3.5 KB. The view a phone keeps is not in it.
 - **The projection.** By the plan about 14,700 lines are still to write, 6,700 of step 4 and 8,000 of steps 5
   to 7b. At the replica's rate so far the whole module is about 540 KB, and at the rate of step 4's three
   pieces about 570: past the budget at either. One small piece is thin ground for a rate: the second stood at

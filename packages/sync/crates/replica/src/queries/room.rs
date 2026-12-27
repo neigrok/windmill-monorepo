@@ -8,6 +8,7 @@ use crate::model::replica_meta::Replicas;
 use crate::queries::arguments::ScopeType;
 use crate::queries::basis::{Basis, BasisPart};
 use crate::queries::typed_query::TypedQuery;
+use crate::queue::ending::Ending;
 use crate::store::entity::Entity;
 use crate::store::slice::{Found, SliceReader};
 use crate::views::candidates::{Candidates, ConfirmedBy};
@@ -73,7 +74,15 @@ impl TypedQuery for RoomQuery {
         // The cursor counts the confirmed records the scope shows, and the records the queue touches set that count right: both are asked together.
         let cursor = reader.find(&CursorRec::key(handle, scope));
         let queued = ConfirmedBy::Nothing;
-        let queued = Candidates::read(reader, registry, handle, scope, type_name, queued)?;
+        let queued = Candidates::read(
+            reader,
+            registry,
+            handle,
+            scope,
+            type_name,
+            queued,
+            &Ending::none(),
+        )?;
         let confirmed = match cursor {
             Found::Body(cursor) => {
                 CursorRec::read(cursor, &[], registry)?.current().count(type_name)

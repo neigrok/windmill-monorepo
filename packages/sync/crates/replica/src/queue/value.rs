@@ -3,9 +3,10 @@ use std::slice;
 
 use sync_core::declarations::registry::Registry;
 
-use crate::errors::BodyError;
+use crate::errors::{BodyError, KeyError};
 use crate::model::outbox_entry::OutboxEntry;
 use crate::queue::ending::Ending;
+use crate::store::body::Body;
 use crate::store::entity::Entity;
 use crate::store::key::Key;
 use crate::store::selection::{KeySet, Selection};
@@ -40,10 +41,9 @@ impl Queue {
         };
 
         // An entry is two bodies under one handle and local id, and several key sets may meet one entry. Both halves of every entry are asked before any is read, so one load brings all that the key sets did not meet.
-        let mut pairs: BTreeSet<[Key; 2]> = BTreeSet::new();
-        for body in met.into_iter().flatten() {
-            pairs.insert(OutboxEntry::pair(body.key())?);
-        }
+        let met: BTreeSet<&Key> = met.into_iter().flatten().map(Body::key).collect();
+        let pairs = met.into_iter().map(OutboxEntry::pair);
+        let pairs = pairs.collect::<Result<BTreeSet<[Key; 2]>, KeyError>>()?;
         let halves: Vec<[Found<'_>; 2]> =
             pairs.iter().map(|pair| pair.each_ref().map(|half| reader.find(half))).collect();
 

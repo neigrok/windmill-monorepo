@@ -400,8 +400,9 @@ impl OutboxEntry {
 
     // The keys of an entry's two bodies: its standing's, then its writing's.
     pub fn keys(handle: &Handle, local_id: &LocalId) -> [Key; 2] {
+        let entry = Self::key(handle, local_id);
         Self::HALVES.map(|half| {
-            let parts = [Self::key(handle, local_id), vec![KeyPart::text(half)]].concat();
+            let parts = [&entry[..], &[KeyPart::text(half)]].concat();
             Key::new(Self::TABLE, parts)
         })
     }

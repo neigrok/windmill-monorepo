@@ -7,6 +7,7 @@ pub mod errors;
 mod failing;
 pub mod file;
 pub mod function;
+mod kept_views;
 pub mod keyed_table;
 #[cfg(test)]
 mod killing;
