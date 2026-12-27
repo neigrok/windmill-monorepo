@@ -416,8 +416,8 @@ nonisolated final class PageHeights: Sendable {
       if YearProbe.wrong.contains("wrong=untold") { shown.origin.y += scroll.contentOffset.y - came } else { shown = scroll.bounds }
       note(pages, in: scroll)
     }
-    if scroll != nil || !YearProbe.wrong.contains("wrong=hole") { stoodOver = pages }
-    mount(pages)
+    stoodOver = pages
+    if scroll != nil || !YearProbe.wrong.contains("wrong=hole") { mount(pages) }
   }
 
   // As its pages change the canvas goes with the page being read, in the same frame. It goes from where it stood if by now the system has

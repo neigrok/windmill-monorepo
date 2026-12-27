@@ -684,11 +684,11 @@ import WindmillPlatform
     return (canvas, ground, scroll, places.map(\.day))
   }
 
-  // A page is as tall on the screen as it was away from it: its words end where its room does. At the largest text a date wraps, and an
-  // echo count is taller than a line.
+  // A page is as tall on the screen as it was away from it: its words end where its room does. An echo count is taller than a line, and
+  // on the narrowest screen, an SE's zoomed one, a date at the largest text wraps for the count beside it.
   @Test(arguments: DynamicTypeSize.allCases) func everyPageFillsItsRoom(_ typeSize: DynamicTypeSize) async throws {
     let (app, _) = try journal((1...40).map { "Earlier page \($0)." })
-    let canvas = try Canvas(app, of: CGSize(width: 375, height: 667), at: typeSize, echoed: true)
+    let canvas = try Canvas(app, of: CGSize(width: 320, height: 568), at: typeSize, echoed: true)
     for _ in 0..<4 { try await canvas.settle() }
     let echoes = await echoCounts(in: app), days = app.journal.earlierPages.map(\.day.text)
     defer { canvas.close(); echoes.suspend() }
@@ -1429,22 +1429,28 @@ import WindmillPlatform
     try await resize(to: closed)
 
     let scroll = try canvas.scroll(), glass = scroll.adjustedContentInset.top
-    for part in [0.2, 0.5, 0.8] {
-      for cut in [0, 0.3] {
-        scroll.contentOffset.y = (scroll.contentSize.height * part).rounded()
-        for _ in 0..<2 { try await canvas.settle() }
-        let read = try #require(canvas.pages.first { canvas.top(of: $0) > glass && $0.bounds.height > 200 })
-        scroll.contentOffset.y += (canvas.top(of: read) - glass + read.bounds.height * cut).rounded()
-        for _ in 0..<2 { try await canvas.settle() }
-        let stood = canvas.top(of: read)
+    func opensAndCloses(at part: CGFloat, cut: CGFloat) async throws {
+      scroll.contentOffset.y = (scroll.contentSize.height * part).rounded()
+      for _ in 0..<2 { try await canvas.settle() }
+      let read = try #require(canvas.pages.first { canvas.top(of: $0) > glass && $0.bounds.height > 200 })
+      scroll.contentOffset.y += (canvas.top(of: read) - glass + read.bounds.height * cut).rounded()
+      for _ in 0..<2 { try await canvas.settle() }
+      let stood = canvas.top(of: read)
 
-        for (state, size) in [("Opened", open), ("Closed", closed)] {
-          try await resize(to: size)
-          #expect(read.window != nil && abs(canvas.top(of: read) - stood) < 1, "\(state) at \(part), cut at \(cut), the page stands at \(canvas.top(of: read)), not at \(stood)")
-        }
+      for (state, size) in [("Opened", open), ("Closed", closed)] {
+        try await resize(to: size)
+        #expect(read.window != nil && abs(canvas.top(of: read) - stood) < 1, "\(state) at \(part), cut at \(cut), the page stands at \(canvas.top(of: read)), not at \(stood)")
       }
     }
+    for part in [0.2, 0.5, 0.8] {
+      for cut in [0, 0.3] { try await opensAndCloses(at: part, cut: cut) }
+    }
     #expect(measured.take() == [])
+
+    // In larger text the canvas opened is so much shorter that by the time its pages are placed the system has taken it from there.
+    canvas.turnText(.xxxLarge)
+    for _ in 0..<4 { try await canvas.settle() }
+    try await opensAndCloses(at: 0.8, cut: 0)
   }
 
   // Smaller text makes the canvas shorter than where it stands, in the last third of the pages, and the system takes it to its end. The

@@ -213,11 +213,11 @@ import XCTest
   // and ours that lets the way wait. A finger that lies still, one that moved before it lay still, and one that throws as it lifts.
   func testWriteUnderAFingerByTurns() {
     let rounds = Int(asked["rounds"] ?? "") ?? 5, days = asked["days"] ?? "90", kinds = (asked["fingers"] ?? "lies,moved,throws").split(separator: ",").map(String.init)
-    let sides = [("1.0", nil), ("refuses", "wrong=refused wrong=phase"), ("refuses, tracking", "wrong=refused"), ("waits", nil)] as [(String, String?)]
+    let sides = [("1.0", nil), ("refuses", "wrong=refused wrong=phase"), ("refuses, tracking", "wrong=refused"), ("waits", nil)].filter { asked["sides"]?.contains($0.0) != false } as [(String, String?)]
     var filled = false, inSight: [String: Int] = [:]
     for round in 0..<rounds {
       for kind in kinds {
-        for (number, side) in (sides[(round % 4)...] + sides[..<(round % 4)]).enumerated() {
+        for (number, side) in (sides[(round % sides.count)...] + sides[..<(round % sides.count)]).enumerated() {
           faults = side.1
           opened(days, film: "none", restores: filled, before: side.0 == "1.0")
           filled = true
