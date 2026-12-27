@@ -2,7 +2,7 @@
   "gym.units.symbol": "{unit, select, lb {lb} other {kg}}",
   "gym.product.name": "Training",
   "gym.root.kind": "Trainingslog",
-  "gym.root.line": "Ein Coach, der dein Log kennt.",
+  "gym.root.verb": "Trainieren.",
   "gym.root.link": "Log öffnen",
   "gym.root.title": "Ein Coach, {break}der dein Log kennt.",
   "gym.root.paragraph": "Frag was zu deinem Training, und die Antwort kommt aus deinem eigenen Log. Was dafür gelesen wurde, siehst du auch. Coach schlägt dir eine Änderung für deine Routine vor, und solange du sie nicht übernimmst, bleibt alles beim Alten. Nimm den Coach von Windmill oder häng deinen eigenen Assistenten an dasselbe Log.",

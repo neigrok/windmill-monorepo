@@ -2,7 +2,7 @@
   "gym.units.symbol": "{unit, select, lb {lb} other {kg}}",
   "gym.product.name": "Muscu",
   "gym.root.kind": "carnet de muscu",
-  "gym.root.line": "Un coach qui lit ton carnet avant de répondre.",
+  "gym.root.verb": "Soulève.",
   "gym.root.link": "Ouvrir le carnet",
   "gym.root.title": "Un coach qui lit ton carnet {break}avant de répondre.",
   "gym.root.paragraph": "Pose-lui une question sur ta muscu : il te répond avec ton carnet, et il te montre ce qu’il a lu. Il peut te proposer de changer ta routine, mais rien ne bouge tant que t’as pas validé. Prends le Coach de Windmill, ou connecte ton IA à toi sur le même carnet.",

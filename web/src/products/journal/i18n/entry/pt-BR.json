@@ -1,7 +1,7 @@
 {
   "journal.product.name": "Diário",
-  "journal.root.kind": "diário",
-  "journal.root.line": "O que você escreveu volta pra você.",
+  "journal.root.kind": "pra todo dia",
+  "journal.root.verb": "Escreve.",
   "journal.root.link": "Escrever hoje",
   "journal.root.title": "O que você escreveu {break}volta pra você.",
   "journal.root.paragraph": "Com uma conta e vinte páginas escritas, coisas que você já escreveu aparecem do lado da página quando falam do mesmo assunto. Ninguém interpreta nada, e nada vale nota.",

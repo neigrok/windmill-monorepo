@@ -1,7 +1,7 @@
 {
   "roadmap.product.name": "Roadmap",
   "roadmap.root.kind": "planes paso a paso",
-  "roadmap.root.line": "Dile a una IA qué quieres lograr y te hace el roadmap.",
+  "roadmap.root.verb": "Aprende.",
   "roadmap.root.link": "Empezar un roadmap",
   "roadmap.root.title": "Dile a una IA qué quieres lograr {break}y te hace el roadmap.",
   "roadmap.root.paragraph": "Cuéntale qué quieres aprender o construir. Tu propio asistente, conectado a tu cuenta de Windmill, te escribe el plan paso a paso. Lo cambias como quieras, y los pasos los das tú.",

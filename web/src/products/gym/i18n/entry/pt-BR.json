@@ -2,7 +2,7 @@
   "gym.units.symbol": "{unit, select, lb {lb} other {kg}}",
   "gym.product.name": "Treino",
   "gym.root.kind": "caderno de treino",
-  "gym.root.line": "Um coach que lê seus treinos antes de responder.",
+  "gym.root.verb": "Treina.",
   "gym.root.link": "Abrir o caderno",
   "gym.root.title": "Um coach que lê seus treinos {break}antes de responder.",
   "gym.root.paragraph": "Pergunta o que quiser sobre seus treinos. A resposta sai do que você anotou, e o Coach mostra o que leu. Ele sugere uma mudança na sua ficha, e nada muda até você aceitar. Usa o Coach do Windmill, ou conecta nos mesmos treinos o assistente que você já usa.",

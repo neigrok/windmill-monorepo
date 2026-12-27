@@ -1,7 +1,7 @@
 {
   "roadmap.product.name": "Roadmap",
   "roadmap.root.kind": "bikin skill tree",
-  "roadmap.root.line": "Ceritain targetmu ke AI, langsung dibikinin skill tree-nya.",
+  "roadmap.root.verb": "Belajar.",
   "roadmap.root.link": "Mulai bikin roadmap",
   "roadmap.root.title": "Ceritain targetmu ke AI, {break}langsung dibikinin skill tree-nya.",
   "roadmap.root.paragraph": "Cerita aja kamu mau belajar atau bikin apa. Asisten AI-mu sendiri, yang tersambung ke akun Windmill, nyusun rencananya jadi langkah-langkah: satu selesai, yang berikutnya kebuka. Kamu yang ngedit, kamu juga yang ngejalanin.",

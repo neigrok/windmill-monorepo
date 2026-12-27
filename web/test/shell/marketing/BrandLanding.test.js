@@ -25,7 +25,7 @@ globalThis.fetch = async (url, request) => {
 };
 const told = () => { flush?.(); flush = null; return sent.splice(0); };
 
-const OWN = ['SiteHeader', 'SiteFooter', 'ArrowLink', 'Brand'];
+const OWN = ['SiteHeader', 'SiteFooter', 'ArrowLink', 'Brand', 'FrontLand'];
 
 async function frontPage(t, { status, user }) {
   const { BrandLanding } = await loadScreen('shell/marketing/BrandLanding.jsx');
@@ -56,9 +56,9 @@ const SIGNED_OUT_LINKS = [
   ['/journal', 'Journal', { area: 'header', to: 'landing', product: 'journal' }],
   ['/pricing.html', 'Pricing', { area: 'header', to: 'pricing' }],
   ['/app', 'Open Windmill', { area: 'header', to: 'app' }],
-  ['#/app/start', 'Start a tree', { area: 'tools', to: 'room', product: 'roadmap' }],
-  ['#/journal', 'Write tonight', { area: 'tools', to: 'room', product: 'journal' }],
-  ['#/gym', 'Open the log', { area: 'tools', to: 'room', product: 'gym' }],
+  ['/roadmap', 'Learn. Windmill Roadmap skill-tree planner', { area: 'tools', to: 'landing', product: 'roadmap' }],
+  ['/journal', 'Write. Windmill Journal daily journal', { area: 'tools', to: 'landing', product: 'journal' }],
+  ['/gym', 'Lift. Windmill Gym workout log', { area: 'tools', to: 'landing', product: 'gym' }],
   ['#/app/start', 'Start a tree', { area: 'room', to: 'room', product: 'roadmap' }],
   ['#/journal', 'Write tonight', { area: 'room', to: 'room', product: 'journal' }],
   ['#/gym', 'Open the log', { area: 'room', to: 'room', product: 'gym' }],
@@ -91,9 +91,6 @@ test('the page says what Windmill is under one h1, with its headings in order', 
   assert.deepEqual([page.frame.type.name, page.frame.props.path], ['SiteFrame', '/']);
   assert.deepEqual(page.headings.map((heading) => [heading.type, textOf(heading)]), [
     ['h1', 'Windmill is where a person keeps growing in body, skill and mind.'],
-    ['h2', 'Windmill Roadmap'],
-    ['h2', 'Windmill Journal'],
-    ['h2', 'Windmill Gym'],
     ['h2', 'Tell an AI your goal. Get a skill tree.'],
     ['h3', 'Finish a step, the next unlocks'],
     ['h3', 'Start without an account'],
@@ -116,13 +113,6 @@ test('the page says what Windmill is under one h1, with its headings in order', 
   ]);
   assert.deepEqual(page.elements.filter((element) => element.type === 'p').map(textOf), [
     'An AI-native workout log, skill tree and journal.',
-    'The AI guides. The work stays yours. Use your own AI or ours.',
-    'skill-tree planner',
-    'Tell an AI your goal, get a skill tree.',
-    'daily journal',
-    'Your own words, echoed back.',
-    'workout log',
-    'A coach that answers from your log.',
     'Describe what you want to learn or build. Your own assistant, connected to your Windmill account, writes the plan as a tree of steps. You edit it, and you do the steps.',
     'Steps have real prerequisites, so the tree shows what you can work on now.',
     'Pick a ready path or paste a list. Your first tree lives in your browser.',

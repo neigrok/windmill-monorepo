@@ -1,7 +1,7 @@
 {
   "roadmap.product.name": "Roadmap",
   "roadmap.root.kind": "skill-tree planner",
-  "roadmap.root.line": "Tell an AI your goal, get a skill tree.",
+  "roadmap.root.verb": "Learn.",
   "roadmap.root.link": "Start a tree",
   "roadmap.root.title": "Tell an AI your goal. {break}Get a skill tree.",
   "roadmap.root.paragraph": "Describe what you want to learn or build. Your own assistant, connected to your Windmill account, writes the plan as a tree of steps. You edit it, and you do the steps.",

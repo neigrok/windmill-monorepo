@@ -1,20 +1,69 @@
-/* What the brand root (BrandLanding.jsx) adds to the site's look (site.css): its first screen, the three tools,
-   "Your AI, or ours." and where it runs. Measures are the boards' at 1440 and at 390. */
+/* What the brand root (BrandLanding.jsx) adds to the site's look (site.css): its first screen with the land
+   (FrontLand.jsx), "Your AI, or ours." and where it runs. Measures are the boards' at 1440 and at 390. */
 
-/* ---- first screen ---- */
-.front-first { padding: 96px 0 72px; }
-.front-heading { font-weight: 500; font-size: clamp(40px, 4.445vw, 64px); line-height: 1; letter-spacing: -.022em; }
-.front-heading br { display: none; }
-.front-what, .front-stance { font-size: 22px; line-height: 30px; letter-spacing: -.011em; }
-.front-what { margin-top: 28px; }
-.front-stance { margin-top: 6px; color: var(--look-ink-2); }
+/* ---- first screen: the words over the land, the window's height between the header and the fold ---- */
+.front-first { display: grid; grid-template-rows: auto minmax(394px, 1fr); min-height: calc(100svh - 56px); overflow: clip; }
+.front-words { padding: 28px 0 max(30px, 6.5vw); }
+.front-heading { max-width: 12.5em; font-weight: 500; font-size: 40px; line-height: 1.05; letter-spacing: -.022em; }
+.front-what { max-width: 640px; margin-top: 12px; font-size: 16px; line-height: 24px; color: var(--look-ink-2); }
 
-/* ---- the three tools ---- */
-.front-tools-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 32px; padding: 28px 0 72px; }
-.front-tool { display: flex; flex-direction: column; align-items: flex-start; }
-.front-tool-name { font-weight: 500; font-size: 22px; line-height: 28px; letter-spacing: -.011em; }
-.front-tool-kind { margin-top: 2px; font-size: 14px; line-height: 20px; color: var(--look-ink-3); }
-.front-tool-line { margin: 12px 0; font-size: 17px; line-height: 26px; }
+/* ---- the land: each door stands on a line of the grid a set step from its own field's edge, and its field lies behind it
+   at the land's full width. Journal's field begins at --shore and Gym's hill tops at --hill, both down the land's height ---- */
+.front-land { --shore: 33.5%; --hill: 62.9%; --climb: 7.18vw; --slope: 10.257vw; --rise: 6.667vw;
+              --learn: 12px; --write: calc(var(--shore) + 14px); --lift: calc(var(--hill) + var(--rise) + 12px);
+              --lead: 3px; --thin: 2px; --disc: clamp(60px, 18.462vw, 96px);
+              position: relative; display: grid; justify-items: start; padding-inline: max(var(--front-gutter), (100% - 1312px) / 2);
+              grid-template-rows: var(--learn) calc(var(--write) - var(--learn)) calc(var(--lift) - var(--write)) 1fr; }
+.front-door { grid-area: 2 / 1 / -1; }
+.front-door a, .front-door a:hover { display: block; color: var(--land-paper); }
+.front-roadmap { --field: var(--accent-terracotta-600); }
+.front-journal { --field: var(--land-journal); grid-row-start: 3; }
+.front-journal a, .front-journal a:hover { color: var(--land-journal-ink); }
+.front-gym { --field: var(--accent-verdigris-700); grid-row-start: 4; }
+
+/* A field takes the pointer where it is painted and nowhere else. */
+.front-field { position: absolute; bottom: 100%; left: 0; width: 100%; height: var(--climb); overflow: visible; pointer-events: none; }
+.front-journal .front-field { bottom: calc(100% - var(--shore)); height: var(--slope); }
+.front-gym .front-field { top: var(--hill); height: var(--rise); }
+.front-field path { fill: var(--field); stroke: var(--land-lead); stroke-width: var(--lead); vector-effect: non-scaling-stroke;
+                    pointer-events: auto; transition: fill var(--duration-fast) var(--ease-standard); }
+[data-theme="dark"] .front-field path { fill: color-mix(in srgb, var(--field), black var(--land-veil));
+                                        stroke: color-mix(in srgb, var(--land-lead), black var(--land-veil)); }
+.front-field .front-thin { stroke-width: var(--thin); }
+.front-pane-far { --field: var(--accent-terracotta-500); }
+.front-pane-near, .front-pane-foot { display: none; }
+
+/* The mark stands on Journal's field, behind Gym's hill. */
+.front-disc { position: absolute; left: 80.7%; top: calc(var(--hill) - .835 * var(--disc)); box-sizing: border-box;
+              width: calc(var(--disc) + var(--lead)); aspect-ratio: 1; translate: -50% 0;
+              border: var(--lead) solid var(--land-lead); border-radius: 50%; background: var(--land-paper); }
+.front-disc img { position: absolute; left: 19.4%; top: 11.8%; width: 61.1%; height: auto; }
+
+.front-door-words { position: relative; z-index: 1; display: block; }
+.front-door-verb { display: block; font-weight: 500; font-size: 36px; line-height: 42px; letter-spacing: -.011em; }
+.front-door-room { display: flex; flex-wrap: wrap; column-gap: 6px; font-size: 15px; line-height: 24px; }
+.front-door-name { font-weight: 500; text-underline-offset: 4px; }
+.front-door-kind { display: inline-flex; align-items: center; gap: 6px; }
+.front-door-kind svg { flex: none; }
+/* Journal's words stop short of the disc. */
+.front-journal .front-door-words { max-width: calc(80.7vw - .5 * var(--disc) - var(--front-gutter)); }
+
+/* ---- a door in focus, and one pointed at ---- */
+.front-first .front-land .front-door a:focus-visible { outline: none; }
+.front-door a:focus-visible .front-door-words::before { content: ""; position: absolute; inset: -8px -12px; border: 2px solid; border-radius: var(--radius-frame); }
+@media (hover: hover) {
+  .front-roadmap:hover { --field: var(--accent-terracotta-700); }
+  .front-journal:hover { --field: var(--land-journal-pointed); }
+  .front-gym:hover { --field: var(--accent-verdigris-800); }
+  .front-door:hover .front-door-name { text-decoration: underline; }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .front-door-kind, .front-door-kind svg { transition: translate var(--duration-fast) var(--ease-standard); }
+  .front-door:hover :is(.front-door-kind, .front-door-kind svg) { translate: 4px 0; }
+}
+
+/* ---- the first section under the land: the land's edge stands for its rule ---- */
+.front-first + .front-room > .front-rule { border-top-color: transparent; }
 
 /* ---- your AI, or ours ---- */
 .front-ai-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 32px; padding: 96px 0; }
@@ -27,28 +76,41 @@
 /* ---- where it runs ---- */
 .front-runs p { padding: 28px 0; font-size: 14px; line-height: 22px; color: var(--look-ink-3); }
 
-/* ---- the widths the wide boards hold at ---- */
-@media (min-width: 1360px) {
-  .front-heading br { display: inline; }
+/* ---- a tablet and wider: the desktop's type over the phone's land ---- */
+@media (min-width: 744px) {
+  .front-first { grid-template-rows: auto minmax(452px, 1fr); min-height: calc(100svh - 64px); }
+  .front-words { padding-top: clamp(40px, 8vh, 72px); }
+  .front-heading { font-size: clamp(40px, min(4.445vw, 7.111vh), 64px); line-height: 1; }
+  .front-what { margin-top: 28px; font-size: 22px; line-height: 30px; letter-spacing: -.011em; }
+
+  .front-door-verb { font-size: clamp(44px, 3.889vw, 56px); line-height: calc(15 / 14); letter-spacing: -.022em; }
+  .front-door-room { column-gap: 8px; font-size: 17px; line-height: 26px; }
+  .front-door-kind { gap: 8px; }
+}
+
+/* ---- the wide boards: three doors down the land, a column apart, and the panes of far fields ---- */
+@media (min-width: 1200px) {
+  .front-first { grid-template-rows: auto minmax(350px, 1fr); }
+  .front-words { padding-bottom: clamp(64px, 13.2vh, 119px); }
+
+  .front-land { --shore: 46.8%; --hill: 60%; --climb: min(26.736vw, 385px); --slope: min(19.792vw, 285px); --rise: min(13.75vw, 198px);
+                --learn: min(13.9%, 55px); --write: calc(var(--shore) - 12px); --lift: calc(var(--hill) + 48px);
+                --lead: 5px; --thin: 3px; --disc: min(10vw, 144px); grid-template-columns: 31.7% 31.7% 1fr; }
+  .front-door { grid-column-end: -1; }
+  .front-journal { grid-column-start: 2; }
+  .front-gym { grid-column-start: 3; }
+
+  .front-pane-far { --field: var(--accent-terracotta-400); }
+  .front-pane-near { --field: var(--accent-terracotta-500); display: inline; }
+  .front-gym .front-pane-foot { --field: var(--accent-verdigris-600); top: calc(var(--hill) + 130px); display: block; height: min(15.833vw, 228px); }
+
+  .front-door-room { flex-wrap: nowrap; margin-top: 2px; }
+  .front-journal .front-door-words { max-width: none; }
 }
 
 /* ---- the phone boards ---- */
 @media (max-width: 743px) {
   .front-ai-row .front-title br { display: none; }
-
-  .front-first { padding: 32px 0 24px; }
-  .front-heading { font-size: 40px; line-height: 42px; }
-  .front-what { margin-top: 16px; }
-  .front-stance { font-size: 16px; line-height: 24px; letter-spacing: 0; }
-
-  .front-tools-row { display: block; padding: 0 0 24px; border-top: none; }
-  .front-tool { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; padding: 14px 0 2px;
-                border-top: 1px solid var(--look-line); }
-  .front-tool-name { font-size: 17px; line-height: 24px; letter-spacing: 0; }
-  .front-tool-kind { margin-top: 0; }
-  .front-tool-line { grid-column: 1 / -1; margin: 2px 0 0; font-size: 16px; line-height: 24px; color: var(--look-ink-2); }
-  .front-tool .front-link { position: relative; grid-column: 1 / -1; min-height: 40px; }
-  .front-tool .front-link::after { content: ""; position: absolute; inset: -2px 0; }
 
   .front-ai-row { display: block; padding: 48px 0 28px; }
   .front-ai-row .front-title + .front-text { margin-top: 8px; }
