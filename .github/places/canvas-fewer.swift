@@ -75,11 +75,11 @@ nonisolated final class PageHeights: Sendable {
 
   private struct Page { let room: PageRoom; let width: CGFloat; let height: CGFloat }
   private struct Pass: Equatable { let rooms: [PageRoom]; let width: CGFloat }
-  private struct Held { var pages: [LocalDay: Page] = [:]; var pass: Pass?; var measured: [Page]? }
+  private struct Held { var pages: [LocalDay: Page] = [:]; var pass: Pass? }
 
   let passes: Passes
-  // While the canvas is on a way of its own, what a pass has measured stays out: it would move the place the way leads to.
-  @MainActor var waits = false { didSet { if !waits { comeIn() } } }
+  // The canvas the pages stand on.
+  @MainActor weak var canvas: CanvasStand?
   private let held = Mutex(Held())
   private let measure: @Sendable (PageRoom, CGFloat) -> CGFloat
 
@@ -108,30 +108,27 @@ nonisolated final class PageHeights: Sendable {
       let rest = rooms.filter { room in held.pages[room.day].map { $0.width != inside || $0.room != room } ?? true }
       let pass = Pass(rooms: rest, width: inside)
       guard !rest.isEmpty, held.pass.map({ $0.width != inside || !Set(rest.map(\.day)).isSubset(of: Set($0.rooms.map(\.day))) }) ?? true else { return nil }
-      (held.pass, held.measured) = (pass, nil)
+      held.pass = pass
       return pass
     }
     guard let pass else { return }
 
     Task.detached(priority: .userInitiated) { [self] in
       let measured = pass.rooms.map { Page(room: $0, width: inside, height: measure($0, inside)) }
-      let isNews = held.withLock { held in
-        guard held.pass == pass else { return false }
-        held.measured = measured
-        return true
-      }
-      if isNews { await MainActor.run { if !waits { comeIn() } } }
+      await comeIn(measured, by: pass)
     }
   }
 
-  @MainActor private func comeIn() {
-    let came = held.withLock { held in
-      guard let measured = held.measured else { return false }
-      (held.pass, held.measured) = (nil, nil)
+  // Heights that come in while the canvas is on a way would move the place it leads to, so they wait until it stands still.
+  @MainActor private func comeIn(_ measured: [Page], by pass: Pass) async {
+    await canvas?.rest()
+    let isNews = held.withLock { held in
+      guard held.pass == pass else { return false }
+      held.pass = nil
       for page in measured { held.pages[page.room.day] = page }
       return true
     }
-    if came { passes.count += 1 }
+    if isNews { passes.count += 1 }
   }
 
   // Only what the journal still says is held: a page deleted, signed out or written over by another account's takes its words along.
@@ -170,17 +167,26 @@ nonisolated final class PageHeights: Sendable {
   private var stoodAt: CGFloat = 0
 
   var isHeld: Bool { phase == .tracking || phase == .interacting }
-  // Moving with no finger on it: led to a place, or let go of.
-  var isOnItsWay: Bool { phase == .animating || phase == .decelerating }
 
   @discardableResult func take() -> Int {
     taken += 1
     return taken
   }
 
+  // Until three frames in a row have found the canvas where it stood, with no way asked for since, or a finger holds it.
+  func rest() async {
+    var stood = (shown, taken), frames = 0
+    while !isHeld, frames < 3 {
+      try? await Task.sleep(for: .milliseconds(17))
+      frames = (shown, taken) == stood ? frames + 1 : 0
+      stood = (shown, taken)
+    }
+  }
+
   // The canvas has rolled, and the pages it comes to are mounted at once: iOS 18 draws a page that comes near only as the ground is laid
   // out a frame too late, and the screen stands empty for that frame. They are reckoned over the pages as they stood, for one that has
-  // come in above since would put others here; the ground sees to those next.
+  // come in above since would put others here; the ground sees to those next. A canvas that leaves its end has a page being read from
+  // here on, which one that comes in within the same frame leaves in place.
   func scrolled(to shown: CGRect) {
     self.shown = shown
     if let scroll = ground?.scroll, places.last == stoodOver { note(stoodOver, in: scroll) }
@@ -200,24 +206,24 @@ nonisolated final class PageHeights: Sendable {
   // The canvas goes with the page being read, in the same frame. One grown too short for where it stood is at its end by now, SwiftUI's
   // doing, so it goes from where it stood.
   private func hold(_ pages: [PagePlace], in scroll: UIScrollView) {
-    let came = scroll.contentOffset.y
     if pages != stoodOver, let read, let stood = top(of: read, in: stoodOver), let stands = top(of: read, in: pages) {
-      let stays = (isAtEnd(scroll) ? stoodAt : came) + stands - stood
-      if stays != came { scroll.contentOffset.y = stays }
+      let stays = (isAtEnd(scroll) ? stoodAt : scroll.contentOffset.y) + stands - stood
+      if stays != scroll.contentOffset.y { scroll.contentOffset.y = stays }
     }
-    // What shows is the scroll view's own word here: of two moves within a frame SwiftUI may tell the first alone.
+    // The scroll view's own word: of two moves within a frame SwiftUI may tell the first alone.
     shown = scroll.bounds
     note(pages, in: scroll)
   }
 
-  private func isAtEnd(_ scroll: UIScrollView) -> Bool {
-    scroll.contentOffset.y + scroll.bounds.height - scroll.adjustedContentInset.bottom > scroll.contentSize.height - 1
-  }
-
+  // Which page is being read, and where the canvas stands over it.
   private func note(_ pages: [PagePlace], in scroll: UIScrollView) {
     stoodAt = scroll.contentOffset.y
     let top = stoodAt + scroll.adjustedContentInset.top - JournalScreen.canvasTop
     read = isAtEnd(scroll) ? nil : pages.first { $0.bottom > top }.map { .earlier($0.day) } ?? .today
+  }
+
+  private func isAtEnd(_ scroll: UIScrollView) -> Bool {
+    scroll.contentOffset.y + scroll.bounds.height - scroll.adjustedContentInset.bottom > scroll.contentSize.height - 1
   }
 
   // Where the canvas comes to a place none of whose pages was mounted, as a finger on the scroll indicator takes it, the pages that show

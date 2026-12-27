@@ -6,13 +6,13 @@ name: iOS probe, the small programs
 
 on:
   push:
-    branches: [ios-probe-programs]
+    branches: [ios-probe-programs, ios-probe-rest]
 
 permissions:
   contents: read
 
 concurrency:
-  group: ios-probe-programs
+  group: ${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -43,7 +43,7 @@ jobs:
             xcrun swiftc -O -swift-version 6 -parse-as-library -default-isolation MainActor -target arm64-apple-ios18.0-simulator -sdk "$S" "$@" -o $app/$name > build.txt 2>&1 || { echo "$name doesn't build"; grep error: build.txt; return 0; }
             codesign -s - --force $app; echo "$name built"
           }
-          for version in offmain fewer; do program jumps$version places/jumps-$version.swift places/registrar.swift places/stubs.swift places/canvas-$version.swift; done
+          for version in today offmain fewer; do program jumps$version places/jumps-$version.swift places/registrar.swift places/stubs.swift places/canvas-$version.swift; done
       - name: Fetch 18.6
         if: matrix.fetch
         run: |
@@ -62,8 +62,11 @@ jobs:
             set -- $system
             phone=$(xcrun simctl create "Programs" "com.apple.CoreSimulator.SimDeviceType.$2" "com.apple.CoreSimulator.SimRuntime.$1") || continue
             xcrun simctl bootstatus "$phone" -b > /dev/null; sleep 90
-            for app in fewer offmain; do run $1 jumps$app 500 WAYS; run $1 jumps$app 100 LEAVES; done
-            for app in fewer offmain; do run $1 jumps$app 400 OLDER700; done
-            for app in fewer offmain; do run $1 jumps$app 400; done
+            export SIMCTL_CHILD_REPS=6
+            for app in fewer; do run $1 jumps$app 200 TOLD; run $1 jumps$app 700 LOST; run $1 jumps$app 500 WAYS; run $1 jumps$app 100 LEAVES; done
+            for app in today fewer; do run $1 jumps$app 400 ROWS; done
+            run $1 jumpsfewer 400 OLDER700
+            run $1 jumpsfewer 400
+            for app in offmain; do run $1 jumps$app 700 LOST; run $1 jumps$app 500 WAYS; done
             xcrun simctl shutdown "$phone"
           done

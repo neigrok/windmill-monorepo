@@ -101,12 +101,12 @@ struct Canvas: View {
       }.padding(.top, 50).background { CanvasGround(canvas: canvas) }
     }
     .onScrollGeometryChange(for: CGRect.self) { $0.visibleRect } action: { stage.asked += 1; stage.told = $1.minY; Trace.say("told"); canvas.scrolled(to: $1) }
-    .onScrollPhaseChange { canvas.phase = $1; journal.heights.waits = canvas.isOnItsWay }
+    .onScrollPhaseChange { canvas.phase = $1; stage.said.append((String(describing: $1), CACurrentMediaTime())) }
     .defaultScrollAnchor(.bottom)
     .defaultScrollAnchor(.bottom, for: .alignment)
     .defaultScrollAnchor(nil, for: .sizeChanges)
     .safeAreaInset(edge: .bottom, spacing: 0) { Color.gray.frame(height: journal.band ? 340 : 60) }
-    .onAppear { stage.canvas = canvas; stage.proxy = proxy }
+    .onAppear { stage.canvas = canvas; stage.proxy = proxy; journal.heights.canvas = canvas }
     }
   }
 }
@@ -190,8 +190,14 @@ struct Canvas: View {
   }
   func leads(to page: Int, glides: Bool) {
     journal.led = page
-    Task { try? await Task.sleep(for: .milliseconds(20)); if glides { withAnimation(.easeInOut(duration: 0.35)) { arrive(page) } } else { arrive(page) } }
+    canvas?.take()
+    Task {
+      try? await Task.sleep(for: .milliseconds(20))
+      said = [("asked", CACurrentMediaTime())]
+      withAnimation(glides ? .easeInOut(duration: 0.35) : nil) { arrive(page) } completion: { self.said.append(("completion", CACurrentMediaTime())) }
+    }
   }
+  var said: [(String, Double)] = []
   func arrive(_ page: Int) { proxy?.scrollTo(page, anchor: .top) }
   // How far the canvas stands from the place it is led to.
   var fromLed: CGFloat? { guard let led = journal.led, let place = canvas?.places.last.first(where: { $0.day.n == led }) else { return nil }; return scroll.contentOffset.y - (place.top + 50 - scroll.adjustedContentInset.top) }
@@ -277,6 +283,49 @@ struct Shot { let pages: [Int: CGFloat]; let offset: CGFloat; let bare: Bool; le
     } }
     exit(0)
   }
+  // Home to today and the way to the beginning: in how many frames a page on the screen goes against the way, and where it ends.
+  if CommandLine.arguments.contains("ROWS") {
+    let words = CommandLine.arguments
+    print("keys: " + ["UIScrollView", "UIResponder", "UIView"].compactMap { NSClassFromString($0) }.flatMap { kind -> [String] in
+      var count: UInt32 = 0; guard let list = class_copyMethodList(kind, &count) else { return [] }
+      return (0..<Int(count)).map { NSStringFromSelector(method_getName(list[$0])) }.filter { name in ["eyboardScroll", "scrollToTop", "ScrollToTop", "scrollToBeginning", "scrollToEnd", "KeyCommand", "accessibilityScroll", "ToExtent"].contains { name.contains($0) } }
+    }.sorted().joined(separator: " "))
+    for (name, from, lands) in [("HOME", 0.3, 0), ("HOME", 0.3, 8), ("HOME", 0.3, -60), ("TOP", 1.0, 0), ("TOP", 1.0, 8), ("TOP", 1.0, -60), ("TOP", 0.1, -60), ("CLOCK", 1.0, 8), ("CLOCK", 1.0, -60)] {
+      guard words.count == 2 || words.contains(name) else { continue }
+      var lines: [String] = []
+      for _ in 1...5 {
+        Gate.isOpen.withLock { $0 = lands < 0 }
+        let stage = Stage(scene, 600); await stage.settle(700)
+        let scroll = stage.scroll
+        if from < 1 { scroll.contentOffset.y = (scroll.contentSize.height * from).rounded(); await stage.settle(400) }
+        func stands() -> [Int: CGFloat] { Dictionary(stage.all(stage.host.view).compactMap { $0 as? Words }.map { ($0.tag, $0.convert($0.bounds, to: stage.window)) }.filter { $0.1.maxY > 100 && $0.1.minY < 784 }.map { ($0.0, $0.1.minY) }, uniquingKeysWith: { a, _ in a }) }
+        func left() -> CGFloat { name == "HOME" ? scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height - scroll.contentOffset.y : scroll.contentOffset.y + scroll.adjustedContentInset.top }
+        var was = stands(), against: [Int] = [], frame = 0, came = -1, arrived = -1
+        switch name {
+        case "HOME": stage.canvas?.take(); withAnimation(.easeInOut(duration: 0.35)) { stage.proxy?.scrollTo("today", anchor: .bottom) }
+        case "CLOCK": beginning(stage)
+        default: scroll.setContentOffset(CGPoint(x: 0, y: -scroll.adjustedContentInset.top), animated: true)
+        }
+        await Ticks.run {
+          if frame == lands { Gate.isOpen.withLock { $0 = true } }
+          let at = frame
+          _ = afterThisCommit {
+            let now = stands()
+            if let page = was.keys.filter({ now[$0] != nil }).min() { let went = now[page]! - was[page]!; if (name == "HOME") == (went > 1), abs(went) > 1 { against.append(Int(went.rounded())) } }
+            was = now; if arrived < 0, abs(left()) < 1 { arrived = at }
+            if came < 0, stage.journal.heights.passes.count > 0 { came = at }
+          }
+          stage.window.setNeedsLayout(); frame += 1; return frame < 130
+        }
+        await stage.settle(500)
+        lines.append("against \(against.count)\(against.isEmpty ? "" : " \(against)"), there at \(arrived), ends \(Int(left().rounded())) from it, heights in at \(came)")
+        Gate.isOpen.withLock { $0 = true }
+        stage.window.isHidden = true; stage.window.rootViewController = nil
+      }
+      print("ROW \(name) from \(from), heights \(lands < 0 ? "in before" : "ready at \(lands)"): " + lines.joined(separator: " | "))
+    }
+    exit(0)
+  }
   // Every way to a page, the heights ready at one frame of it: whether it ends at the page, and whether it ever went away from it.
   if CommandLine.arguments.contains("WAYS") {
     for (page, glides) in [(1_500, false), (1_500, true), (5_950, true), (5_800, true)] { for lands in [0, 1, 2, 3, 5, 8, 14, 400] {
@@ -302,6 +351,53 @@ struct Shot { let pages: [Int: CGFloat]; let offset: CGFloat; let bare: Bool; le
         stage.window.isHidden = true; stage.window.rootViewController = nil
       }
       print("WAY \(glides ? "glides" : "cuts") to \(page), heights ready at \(lands): " + lines.joined(separator: " | "))
+    } }
+    exit(0)
+  }
+  // What SwiftUI tells of a way, and when: its completion, the scroll's phases, and the first commit in which the canvas stands at the page.
+  if CommandLine.arguments.contains("TOLD") {
+    for (name, page, glides) in [("cuts", 1_500, false), ("glides far", 1_500, true), ("glides near", 5_950, true), ("glides where it stands", -1, true)] {
+      var lines: [String] = []
+      for _ in 1...4 {
+        Gate.isOpen.withLock { $0 = true }
+        let stage = Stage(scene, 600); await stage.settle(800)
+        let to = page < 0 ? 5_950 : page
+        if page < 0 { stage.leads(to: to, glides: false); await stage.settle(500) }
+        stage.leads(to: to, glides: glides)
+        var frame = 0, there: Double?, was = stage.scroll.contentOffset.y, animates = false, moves: [Double] = []
+        await Ticks.run {
+          if stage.scroll.isScrollAnimating != animates { animates.toggle(); stage.said.append(("isScrollAnimating \(animates)", CACurrentMediaTime())) }
+          _ = afterThisCommit { if stage.scroll.contentOffset.y != was { was = stage.scroll.contentOffset.y; moves.append(CACurrentMediaTime()) }; if there == nil, stage.said.first?.0 == "asked", abs(stage.fromLed ?? 9_999) < 1 { there = CACurrentMediaTime() } }
+          stage.window.setNeedsLayout(); frame += 1; return frame < 90
+        }
+        let began = stage.said.first?.1 ?? 0
+        lines.append(stage.said.dropFirst().map { "\($0.0) \(Int(($0.1 - began) * 1_000))" }.joined(separator: ", ") + ", moves \(moves.count) from \(Int(((moves.first ?? began) - began) * 1_000)) to \(Int(((moves.last ?? began) - began) * 1_000)), longest still \(Int((zip(moves, moves.dropFirst()).map { $1 - $0 }.max() ?? 0) * 1_000)), there \(there.map { String(Int(($0 - began) * 1_000)) } ?? "never")")
+        stage.window.isHidden = true; stage.window.rootViewController = nil
+      }
+      print("TOLD \(name), ms after it was asked for: " + lines.joined(separator: " | "))
+    }
+    exit(0)
+  }
+  if CommandLine.arguments.contains("LOST") {
+    for (page, glides) in [(1_500, false), (5_950, true)] { for lands in [-2, -1, 0, 1, 2, 3, 4, 8] {
+      var lost = 0, landed: [Int] = []
+      for _ in 0..<(Int(ProcessInfo.processInfo.environment["REPS"] ?? "") ?? 12) {
+        Gate.isOpen.withLock { $0 = false }
+        let stage = Stage(scene, 600); await stage.settle(400)
+        var frame = 0, came = -1
+        if lands < 0 { Gate.isOpen.withLock { $0 = true }; if lands == -2 { await Ticks.run { frame += 1; return frame < 4 }; frame = 0 } }
+        stage.leads(to: page, glides: glides)
+        await Ticks.run {
+          if frame == lands { Gate.isOpen.withLock { $0 = true } }
+          if came < 0, stage.journal.heights.passes.count > 0 { came = frame }
+          stage.window.setNeedsLayout(); frame += 1; return frame < 70
+        }
+        await stage.settle(250)
+        if abs(stage.fromLed ?? 9_999) > 1 { lost += 1 }
+        landed.append(came)
+        stage.window.isHidden = true; stage.window.rootViewController = nil
+      }
+      print("LOST \(glides ? "glides" : "cuts") to \(page), heights ready at \(lands): \(lost) of \(landed.count) not at the page; heights in at \(landed.map(String.init).joined(separator: " "))")
     } }
     exit(0)
   }
