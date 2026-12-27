@@ -182,6 +182,13 @@ import WindmillPlatform
       try await act()
     }
 
+    // Rolls the canvas with a finger, which then lets go of it. Whoever reads on scrolls, and the system takes a canvas that a finger has
+    // scrolled another way than one that never was, as a phone opens for example.
+    func roll(by distance: CGFloat) async throws {
+      let scroll = try scroll()
+      try await hold { scroll.contentOffset.y += distance }
+    }
+
     // Drags the canvas with a finger, step by step, until `step` finds the place reached.
     func drag(_ step: () -> CGFloat) async throws {
       let scroll = try scroll()
@@ -705,7 +712,9 @@ import WindmillPlatform
       return max(top - scroll.contentOffset.y, -600)
     }
     #expect(echoes.pages.count == 26 && Set(off.keys) == Set(days), "\(echoes.pages.count) pages have echoes, \(off.count) of 40 were met")
-    // At the two largest sizes a date is measured up to a third of a point taller than it is drawn.
+    // What this has to catch is a date that breaks into a line more or less than its row reckons, over fifty points at the largest sizes: of
+    // 8,784 dates, a year's on eight widths of a phone, none did in any language. The half point is that a date is measured up to a third of
+    // a point taller than it is drawn at the two largest sizes.
     let slack = typeSize >= .accessibility4 ? 0.5 : 0.2
     #expect(off.filter { abs($0.value) >= slack } == [:], "These pages end off their rooms")
     // Each date of a year, as tall as its row reckons it and as SwiftUI draws it, at the width every phone leaves it: without an echo count,
@@ -1163,7 +1172,7 @@ import WindmillPlatform
     for _ in 0..<4 { try await canvas.settle() }
     let (match, today) = try await echo(of: passage, in: app)
     let scroll = try canvas.scroll()
-    scroll.contentOffset.y += try canvas.place(of: passage).maxY - scroll.adjustedContentInset.top + 20
+    try await canvas.roll(by: try canvas.place(of: passage).maxY - scroll.adjustedContentInset.top + 20)
     try await canvas.settle()
     #expect(try canvas.place(of: passage).maxY < scroll.adjustedContentInset.top)
 
@@ -1352,7 +1361,7 @@ import WindmillPlatform
 
     let scroll = try canvas.scroll()
     if place != "the end" {
-      scroll.contentOffset.y = (scroll.contentOffset.y * 0.4).rounded()
+      try await canvas.roll(by: -(scroll.contentOffset.y * 0.6).rounded())
       for _ in 0..<2 { try await canvas.settle() }
     }
     let read = try #require(canvas.pages.last { canvas.top(of: $0) < 600 }), stood = canvas.top(of: read)
@@ -1392,7 +1401,7 @@ import WindmillPlatform
     }
 
     let scroll = try canvas.scroll()
-    scroll.contentOffset.y = (scroll.contentOffset.y * 0.5).rounded()
+    try await canvas.roll(by: -(scroll.contentOffset.y * 0.5).rounded())
     try await changed("Pages come near")
     #expect(journal.pageHeights.landed.count == 0, "The words are still being measured")
     measured.letIn()
@@ -1437,14 +1446,12 @@ import WindmillPlatform
     try await resize(to: closed)
 
     let scroll = try canvas.scroll(), glass = scroll.adjustedContentInset.top
-    func rolls(by distance: CGFloat) async throws {
-      try await canvas.hold { scroll.contentOffset.y += distance.rounded() }
-      for _ in 0..<2 { try await canvas.settle() }
-    }
     func opensAndCloses(at part: CGFloat, cut: CGFloat) async throws {
-      try await rolls(by: scroll.contentSize.height * part - scroll.contentOffset.y)
+      try await canvas.roll(by: (scroll.contentSize.height * part - scroll.contentOffset.y).rounded())
+      for _ in 0..<2 { try await canvas.settle() }
       let read = try #require(canvas.pages.first { canvas.top(of: $0) > glass && $0.bounds.height > 200 })
-      try await rolls(by: canvas.top(of: read) - glass + read.bounds.height * cut)
+      try await canvas.roll(by: (canvas.top(of: read) - glass + read.bounds.height * cut).rounded())
+      for _ in 0..<2 { try await canvas.settle() }
       let stood = canvas.top(of: read)
 
       for (state, size) in [("Opened", open), ("Closed", closed)] {
@@ -1471,7 +1478,7 @@ import WindmillPlatform
     for _ in 0..<4 { try await canvas.settle() }
 
     let scroll = try canvas.scroll()
-    scroll.contentOffset.y = (scroll.contentOffset.y * 0.8).rounded()
+    try await canvas.roll(by: -(scroll.contentOffset.y * 0.2).rounded())
     for _ in 0..<2 { try await canvas.settle() }
     let stands = scroll.contentOffset.y, top = scroll.adjustedContentInset.top
     let read = try #require(canvas.pages.first { canvas.top(of: $0) + $0.bounds.height > top }), stood = canvas.top(of: read)
@@ -1491,7 +1498,7 @@ import WindmillPlatform
     for _ in 0..<4 { try await canvas.settle() }
 
     let scroll = try canvas.scroll(), read = try #require(canvas.earlier.dropLast().last)
-    scroll.contentOffset.y += canvas.top(of: read) - scroll.adjustedContentInset.top
+    try await canvas.roll(by: canvas.top(of: read) - scroll.adjustedContentInset.top)
     for _ in 0..<2 { try await canvas.settle() }
     try #require(try canvas.fromTheEnd() > 1 && abs(canvas.top(of: read) - scroll.adjustedContentInset.top) < 1, "The page stands at the top")
     let stood = scroll.contentOffset.y
@@ -1520,18 +1527,18 @@ import WindmillPlatform
     for _ in 0..<4 { try await canvas.settle() }
 
     let scroll = try canvas.scroll()
-    scroll.contentOffset.y = (scroll.contentOffset.y * 0.4).rounded()
+    try await canvas.roll(by: -(scroll.contentOffset.y * 0.6).rounded())
     for _ in 0..<2 { try await canvas.settle() }
     let page = try #require(canvas.pages.last { canvas.top(of: $0) < 600 }), words = NSRange(location: 0, length: 7)
     page.selectedRange = words
 
-    scroll.contentOffset.y += try canvas.fromTheEnd()
+    try await canvas.roll(by: try canvas.fromTheEnd())
     measured.letIn()
     try await until("The heights come in") { heights.landed.count > 0 }
     try await canvas.rest()
     #expect(page.window != nil && canvas.top(of: page) < -844, "The page was taken down, or stands \(canvas.top(of: page)) points from the top")
 
-    scroll.contentOffset.y += canvas.top(of: page) - 300
+    try await canvas.roll(by: canvas.top(of: page) - 300)
     try await canvas.rest()
     #expect(page.window != nil && page.selectedRange == words && abs(canvas.top(of: page) - 300) < 1, "\(page.selectedRange) at \(canvas.top(of: page))")
   }
@@ -1691,9 +1698,9 @@ import WindmillPlatform
     let scroll = try canvas.scroll(), first = try #require(app.journal.earlierPages.first?.day)
 
     for change in ["goes", "comes in"] {
-      scroll.contentOffset.y -= 900
+      try await canvas.roll(by: -900)
       try await canvas.rest()
-      scroll.contentOffset.y += try canvas.fromTheEnd()
+      try await canvas.roll(by: try canvas.fromTheEnd())
       if change == "goes" {
         #expect(try app.journal.runner.run(DeletePage(day: first.adding(days: 20))).refusal == nil)
       } else {
