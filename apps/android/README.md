@@ -35,6 +35,7 @@ else stand in `gradle/libs.versions.toml`, and Gradle's own in the wrapper.
 | `./gradlew :core:testProbeUnitTest` | the binding on the Mac: every shared case through it. It builds nothing for a phone |
 | `./gradlew :design:testDebugUnitTest` | the theme against what Figma says, and what may stand on each colour |
 | `./gradlew :gallery:testDebugUnitTest` | every part against its picture |
+| `./gradlew :journal:testDebugUnitTest` | the journal's page against its pictures, where a tap writes, and when what is typed is saved |
 | `./gradlew :shell:testDebugUnitTest` | the way in against its pictures, and how large its own may be |
 | `./gradlew :app:testProbeUnitTest` | the app's own tests on the Mac: Back, the pages after Android has ended the app, the frame against its pictures, and what a report of a failure holds |
 | `node words.mjs` | writes the seven languages beside English; with `--check` it says where they are not the iPhone's |
@@ -67,7 +68,7 @@ marked, and one pixel in a thousand may be a step off there, but none by two. To
 and look at each that changed before it is committed:
 
 ```sh
-./gradlew :gallery:testDebugUnitTest :shell:testDebugUnitTest :app:testProbeUnitTest -Pwindmill.pictures=record
+./gradlew :gallery:testDebugUnitTest :journal:testDebugUnitTest :shell:testDebugUnitTest :app:testProbeUnitTest -Pwindmill.pictures=record
 ```
 
 Where a test fails, `build/outputs/roborazzi` of the module shows the picture, what is drawn now and what lies between.

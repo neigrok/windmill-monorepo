@@ -20,5 +20,24 @@
       "pt-BR": "Só neste dispositivo",
       "ru": "Только на этом устройстве"
     }
+  },
+  {
+    "android": "%1$@ %2$@ %3$@",
+    "iphone": "journal.date-line",
+    "why": "The iPhone's catalog keeps the order of a date under a name."
+  },
+  {
+    "android": "That’s too long for one page, so nothing was added.",
+    "iphone": "This page is full. Shorten it to save what you typed.",
+    "why": "The iPhone takes what is too long and asks for less of it. Here it never enters the page.",
+    "words": {
+      "bn": "এক পাতার জন্য এটা বেশি লম্বা, তাই কিছুই যোগ হয়নি।",
+      "de": "Das ist zu lang für eine Seite, deshalb wurde nichts hinzugefügt.",
+      "es": "Es demasiado largo para una página, así que no se ha añadido nada.",
+      "fr": "C’est trop long pour une page, donc rien n’a été ajouté.",
+      "id": "Ini terlalu panjang untuk satu halaman, jadi tidak ada yang ditambahkan.",
+      "pt-BR": "É longo demais para uma página, então nada foi adicionado.",
+      "ru": "Это слишком длинно для одной страницы, поэтому ничего не добавилось."
+    }
   }
 ]

@@ -1,0 +1,241 @@
+package works.windmill.journal
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Rect
+import android.graphics.drawable.Drawable
+import android.os.Build
+import android.text.Editable
+import android.text.InputFilter
+import android.text.InputType
+import android.text.SpanWatcher
+import android.text.Spannable
+import android.text.Spanned
+import android.text.TextWatcher
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.Window
+import android.view.inputmethod.BaseInputConnection
+import android.widget.EditText
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import kotlin.math.roundToInt
+
+// Where tonight is written: Android's own field, which lays out only the paragraph that a letter changes. The words are
+// Writing's, and the field keeps no more than where a person was in them.
+class PageField(private var kept: Int? = null, private var goesOn: Boolean = false) {
+    private var view: PageView? = null
+
+    var isWritten by mutableStateOf(false)
+        private set
+
+    // Grows with every letter, caret and layout.
+    var changes = 0
+        private set
+
+    // The caret's line, in the window.
+    fun caretLine(): ClosedFloatingPointRange<Float>? {
+        val field = view?.takeIf(View::isAttachedToWindow) ?: return null
+        val laidOut = field.layout ?: return null
+        val line = laidOut.getLineForOffset(field.selectionEnd)
+
+        val place = IntArray(2)
+        field.getLocationInWindow(place)
+        val top = place[1] + field.totalPaddingTop
+
+        return (top + laidOut.getLineTop(line)).toFloat()..(top + laidOut.getLineBottom(line)).toFloat()
+    }
+
+    // At the end of the page, where a night goes on.
+    fun write(window: Window) {
+        val field = view ?: return
+        field.requestFocus()
+        field.setSelection(field.length())
+        raiseKeyboard(window, field)
+    }
+
+    fun rest() {
+        view?.clearFocus()
+    }
+
+    @Composable
+    fun Content(writing: Writing, window: Window, onRefused: () -> Unit, modifier: Modifier = Modifier) {
+        val look = look()
+
+        AndroidView(
+            modifier = modifier,
+            factory = { context ->
+                PageView(context, writing, onRefused).also { field ->
+                    view = field
+                    writing.shownIn(field)
+                    field.wear(look)
+                    field.setSelection((kept ?: field.length()).coerceAtMost(field.length()))
+                    if (goesOn) field.post { goOn(window, field) }
+                }
+            },
+            onRelease = { field ->
+                writing.leftBy(field)
+                kept = field.selectionEnd
+                if (view === field) view = null
+                isWritten = false
+            },
+            update = { it.wear(look) },
+        )
+    }
+
+    private fun goOn(window: Window, field: PageView) {
+        goesOn = false
+        field.requestFocus()
+        raiseKeyboard(window, field)
+    }
+
+    private fun raiseKeyboard(window: Window, field: View) =
+        WindowCompat.getInsetsController(window, field).show(WindowInsetsCompat.Type.ime())
+
+    @SuppressLint("ViewConstructor", "AppCompatCustomView")
+    private inner class PageView(context: Context, private val writing: Writing, private val onRefused: () -> Unit) :
+        EditText(context), Writing.Field {
+        private var worn: Look? = null
+        private var isPut = false
+
+        init {
+            background = null
+            gravity = Gravity.TOP
+            includeFontPadding = false
+            // Every line is as high as the next, in any alphabet, as it is on the earlier pages.
+            isFallbackLineSpacing = false
+            if (Build.VERSION.SDK_INT >= 35) isLocalePreferredLineHeightForMinimumUsed = false
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
+            importantForAutofill = IMPORTANT_FOR_AUTOFILL_NO
+            // Android's store of what a screen held is too small for a long page.
+            isSaveEnabled = false
+
+            setText(writing.words)
+            filters = arrayOf(InputFilter(::admitted))
+            addTextChangedListener(Typed())
+            text.setSpan(WordDone(), 0, text.length, Spannable.SPAN_INCLUSIVE_INCLUSIVE)
+        }
+
+        override fun put(words: String) {
+            val change = Difference.between(text.toString(), words) ?: return
+            isPut = true
+            text.replace(change.start, change.end, change.words)
+            isPut = false
+        }
+
+        fun wear(look: Look) {
+            if (look == worn) return
+            worn = look
+
+            setTextColor(look.ink.toArgb())
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, look.size)
+            lineHeight = look.line.roundToInt()
+            // The room between lines goes under each, and half of it belongs above the first.
+            setPadding(0, (lineSpacingExtra / 2).toInt(), 0, 0)
+
+            highlightColor = look.lamp.copy(alpha = 0.4f).toArgb()
+            textCursorDrawable = textCursorDrawable?.lit(look)
+            textSelectHandle?.lit(look)?.let(::setTextSelectHandle)
+            textSelectHandleLeft?.lit(look)?.let(::setTextSelectHandleLeft)
+            textSelectHandleRight?.lit(look)?.let(::setTextSelectHandleRight)
+        }
+
+        private fun Drawable.lit(look: Look) = mutate().apply { setTint(look.lamp.toArgb()) }
+
+        // A change that is refused leaves the words that it would have replaced.
+        private fun admitted(new: CharSequence, from: Int, to: Int, page: Spanned, start: Int, end: Int): CharSequence? {
+            if (isPut || writing.admits(page.toString().replaceRange(start, end, new.substring(from, to)))) return null
+
+            onRefused()
+            return page.subSequence(start, end)
+        }
+
+        private fun tell() {
+            val composing = BaseInputConnection.getComposingSpanStart(text) != -1
+            writing.typed(text.toString(), composing)
+        }
+
+        // A page holds words alone, and what is copied elsewhere may come with colours and sizes.
+        override fun onTextContextMenuItem(id: Int) =
+            super.onTextContextMenuItem(if (id == android.R.id.paste) android.R.id.pasteAsPlainText else id)
+
+        override fun onFocusChanged(focused: Boolean, direction: Int, previouslyFocusedRect: Rect?) {
+            super.onFocusChanged(focused, direction, previouslyFocusedRect)
+            isWritten = focused
+            changes += 1
+        }
+
+        override fun onSelectionChanged(start: Int, end: Int) {
+            super.onSelectionChanged(start, end)
+            changes += 1
+        }
+
+        override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+            super.onLayout(changed, left, top, right, bottom)
+            if (changed) changes += 1
+        }
+
+        // CaretInSight alone moves the page, or the two would pull it apart.
+        override fun requestRectangleOnScreen(rectangle: Rect, immediate: Boolean) = false
+
+        private inner class Typed : TextWatcher {
+            override fun beforeTextChanged(text: CharSequence, start: Int, count: Int, after: Int) = Unit
+
+            override fun onTextChanged(text: CharSequence, start: Int, before: Int, count: Int) = Unit
+
+            override fun afterTextChanged(text: Editable) {
+                if (!isPut) tell()
+            }
+        }
+
+        // The keyboard lets go of a word without changing a letter. The text is not to be touched while it does.
+        private inner class WordDone : SpanWatcher {
+            override fun onSpanRemoved(text: Spannable, what: Any, start: Int, end: Int) {
+                if (BaseInputConnection.getComposingSpanStart(text) == -1) post(::tell)
+            }
+
+            override fun onSpanAdded(text: Spannable, what: Any, start: Int, end: Int) = Unit
+
+            override fun onSpanChanged(text: Spannable, what: Any, ostart: Int, oend: Int, nstart: Int, nend: Int) = Unit
+        }
+    }
+
+    // Sizes in pixels, as Compose counts them, so that tonight's words are set like those of the earlier pages. Large
+    // text grows less than small text, and a line grows with its words.
+    private data class Look(val ink: Color, val lamp: Color, val size: Float, val line: Float)
+
+    @Composable
+    private fun look(): Look {
+        val style = MaterialTheme.typography.bodyLarge
+        val size = with(LocalDensity.current) { style.fontSize.toPx() }
+
+        return Look(
+            ink = MaterialTheme.colorScheme.onSurface,
+            lamp = MaterialTheme.colorScheme.primary,
+            size = size,
+            line = size * (style.lineHeight.value / style.fontSize.value),
+        )
+    }
+
+    companion object {
+        // Where a person was in the words, for the page after a phone is turned or the app is ended.
+        val Saver: Saver<PageField, Any> = listSaver(
+            save = { listOf(it.view?.selectionEnd ?: it.kept ?: -1, if (it.isWritten) 1 else 0) },
+            restore = { (caret, written) -> PageField(caret.takeIf { it >= 0 }, goesOn = written == 1) },
+        )
+    }
+}

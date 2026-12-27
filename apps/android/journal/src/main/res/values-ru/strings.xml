@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="date_line">%1$s, %2$s %3$s</string>
+    <string name="too_long_for_a_page">Это слишком длинно для одной страницы, поэтому ничего не добавилось.</string>
+    <string name="write">Писать</string>
+</resources>
