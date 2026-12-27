@@ -243,8 +243,8 @@ async function pasteLongTexts() {
   await say(await becomes(() => nodes().some((node) => node.text === REFUSED)), '200,000 are refused, and the page says so');
   await say(keyboardIsUp(), 'above the keyboard');
   await keepPicture('too-long', 0);
-  // A field with no words is read out by its hint.
-  await say(field()?.text === HINT, 'whole');
+  // A journal with pages in it has no hint left to be read out.
+  await say(field()?.text === '', 'whole');
 }
 
 mkdirSync(pictures, { recursive: true });
