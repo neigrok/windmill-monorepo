@@ -8,5 +8,11 @@
         <activity
             android:name=".probe.ProbeActivity"
             android:exported="true" />
+
+        <!-- Opened by drive/journal.mjs alone. -->
+        <activity
+            android:name=".probe.JournalActivity"
+            android:exported="true"
+            android:launchMode="singleTop" />
     </application>
 </manifest>

@@ -8,6 +8,10 @@ set -euo pipefail
 ALLOWED_EDGES='device_android -> device_app
 device_android -> uniffi
 device_android -> product_vectors
+device_android -> device_journal
+device_android -> device_kit
+device_android -> product_journal
+device_android -> sync_core
 device_kit -> jiff
 device_journal -> product_journal'
 

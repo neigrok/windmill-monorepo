@@ -23,6 +23,7 @@ on:
       - 'packages/device/**'
       - 'packages/products/**'
       - 'packages/sync/check-comments.awk'
+      - 'packages/sync/crates/core/**'
       - 'packages/api-contract/roadmap/domain/**'
       - 'packages/api-contract/roadmap/layout/**'
       - 'packages/api-contract/sync/corpus/derive/slug.json'
@@ -157,6 +158,11 @@ jobs:
       - name: Go through the app
         timeout-minutes: 10
         run: node drive/app.mjs --built --abi x86_64
+
+      - name: Write on the journal's page
+        if: always()
+        timeout-minutes: 10
+        run: node drive/journal.mjs --built --abi x86_64
 
       - name: Keep what it saw
         if: always()

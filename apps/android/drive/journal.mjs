@@ -1,0 +1,152 @@
+// Writes on the journal's page as a person does, over a journal that Rust holds in memory, and says where the page does
+// otherwise than it should: the keyboard comes with Write and goes with Back; the words outlive a phone turned on its
+// side and another app; another phone's words join a person's own; and a paste is taken or refused whole.
+//
+//   node drive/journal.mjs [--abi arm64-v8a] [--built]
+//
+// Pictures of what it saw lie in build/drive afterwards.
+
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { parseArgs } from 'node:util';
+
+import { allHolds, APP, installProbe, OPTIONS, phone, picture, say, within } from './phone.mjs';
+
+const BACK = 4;
+const HOME = 3;
+const PASTE = 279;
+const PAGE = `${APP}/.probe.JournalActivity`;
+const REFUSED = 'That’s too long for one page, so nothing was added.';
+
+const { values: asked } = parseArgs({ options: OPTIONS });
+const pictures = join(import.meta.dirname, '../build/drive');
+
+function nodes() {
+  const file = '/sdcard/windmill.xml';
+  const written = phone(`rm -f ${file}; uiautomator dump ${file} >/dev/null 2>&1; cat ${file} 2>/dev/null || true`);
+  const attribute = (node, name) => new RegExp(`${name}="([^"]*)"`).exec(node)?.[1] ?? '';
+
+  return [...written.matchAll(/<node [^>]*>/g)].map(([node]) => {
+    const [left, top, right, bottom] = attribute(node, 'bounds').match(/\d+/g).map(Number);
+    return {
+      text: attribute(node, 'text'),
+      says: attribute(node, 'content-desc'),
+      field: attribute(node, 'class') === 'android.widget.EditText',
+      focused: attribute(node, 'focused') === 'true',
+      x: Math.round((left + right) / 2),
+      y: Math.round((top + bottom) / 2),
+    };
+  });
+}
+
+const field = () => nodes().find((node) => node.field);
+const keyboardIsUp = () => /mInputShown=true/.test(phone('dumpsys input_method'));
+const becomes = async (holds) => (await within(10_000, holds)) !== null;
+const press = (key) => phone(`input keyevent ${key}`);
+const type = (words) => phone(`input text '${words.replaceAll(' ', '%s')}'`);
+const open = (extras = '') => phone(`am start -W -n ${PAGE} ${extras}`);
+const reads = (words) => becomes(() => field()?.text === words);
+
+let taken = 0;
+async function keepPicture(name) {
+  await sleep(1_000);
+  taken += 1;
+  writeFileSync(join(pictures, `journal-${taken}-${name}.png`), picture());
+}
+
+async function write() {
+  const button = await within(10_000, () => nodes().find((node) => node.says === 'Write'));
+  if (button === null) throw new Error('there is no Write on the page');
+  phone(`input tap ${button.x} ${button.y}`);
+  return becomes(keyboardIsUp);
+}
+
+async function paste(letters) {
+  open(`--ei copied ${letters}`);
+  await sleep(1_500);
+  press(PASTE);
+}
+
+async function writeTonight() {
+  console.log('\nWriting');
+  open();
+  say(await becomes(() => nodes().some((node) => node.text === 'Small task 1')), 'the page opens on the last days');
+  say(!keyboardIsUp(), 'without the keyboard');
+  await keepPicture('at-rest');
+
+  say(await write(), 'Write brings the keyboard');
+  type('Big task');
+  say(await reads('Big task'), 'and what is typed stands on the page');
+  await keepPicture('writing');
+
+  press(BACK);
+  say(await becomes(() => !keyboardIsUp() && !field()?.focused), 'Back lowers the keyboard and ends the writing');
+  say(phone('dumpsys activity activities').includes('JournalActivity'), 'and leaves the page open');
+}
+
+async function goElsewhere() {
+  console.log('\nTurned, and left for a while');
+  await write();
+  phone('settings put system user_rotation 1');
+  await sleep(3_000);
+  say(await reads('Big task'), 'the words are there on a phone turned on its side');
+  say(await becomes(() => keyboardIsUp() && field()?.focused), 'and the writing goes on');
+  await keepPicture('on-its-side');
+  phone('settings put system user_rotation 0');
+  await sleep(3_000);
+
+  press(HOME);
+  await sleep(1_500);
+  open();
+  say(await reads('Big task'), 'the words are there after another app');
+  say(await becomes(() => field()?.focused), 'and the caret is where it was');
+}
+
+async function meetAnotherPhone() {
+  console.log('\nAnother phone');
+  open("--es elsewhere 'done'");
+  say(await reads('Big task done'), "its words join tonight's");
+  type(' too');
+  say((await becomes(() => field()?.text.includes('too'))) && field().text.includes('done'), 'and typing loses none of them');
+}
+
+async function pasteLongTexts() {
+  console.log('\nPastes');
+  if (!keyboardIsUp()) await write();
+  await paste(20_000);
+  say(await becomes(() => (field()?.text.length ?? 0) > 20_000), '20,000 letters are taken');
+  const before = field().text.length;
+
+  await paste(200_000);
+  say(await becomes(() => nodes().some((node) => node.text === REFUSED)), '200,000 are refused, and the page says so');
+  say(field()?.text.length === before, 'whole');
+  await keepPicture('too-long');
+}
+
+mkdirSync(pictures, { recursive: true });
+installProbe(asked);
+phone(`am force-stop ${APP}`);
+phone('logcat -b crash -c');
+const turns = phone('settings get system accelerometer_rotation');
+
+try {
+  phone('settings put system accelerometer_rotation 0');
+  phone('settings put system user_rotation 0');
+
+  await writeTonight();
+  await goElsewhere();
+  await meetAnotherPhone();
+  await pasteLongTexts();
+} catch (error) {
+  await keepPicture('where-it-ended');
+  say(false, error.message);
+} finally {
+  phone('settings put system user_rotation 0');
+  phone(`settings put system accelerometer_rotation ${turns}`);
+}
+
+const crashes = phone('logcat -b crash -d -v raw');
+const whole = !crashes.includes(APP);
+say(whole, `the app has not crashed on the way${whole ? '' : `:\n${crashes}`}`);
+process.exit(allHolds() ? 0 : 1);
