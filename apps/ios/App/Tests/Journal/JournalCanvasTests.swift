@@ -705,22 +705,27 @@ import WindmillPlatform
       return max(top - scroll.contentOffset.y, -600)
     }
     #expect(echoes.pages.count == 26 && Set(off.keys) == Set(days), "\(echoes.pages.count) pages have echoes, \(off.count) of 40 were met")
-    // At the two largest sizes a line of Bengali is measured a tenth of a point taller than it is drawn, and a date may take three.
-    let slack = Locale.app.language.languageCode == "bn" && typeSize >= .accessibility4 ? 0.4 : 0.2
+    // At the two largest sizes a date is measured up to a third of a point taller than it is drawn.
+    let slack = typeSize >= .accessibility4 ? 0.5 : 0.2
     #expect(off.filter { abs($0.value) >= slack } == [:], "These pages end off their rooms")
-    // How tall a date's line is measured, and how tall SwiftUI draws it, at the widths a date may have.
-    var lines: Set<String> = []
-    for day in app.journal.earlierPages.map(\.day) {
-      for width in [327, 240, 200, 150, 110] as [CGFloat] {
-        let font = JournalType.dateFont(at: typeSize), room = CGSize(width: width, height: .greatestFiniteMagnitude), text = JournalDateStamp.text(day) as NSString
-        let written: [NSAttributedString.Key: Any] = [.font: font, .tracking: JournalType.dateTracking]
-        let measured = text.boundingRect(with: room, options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: written, context: nil).height
-        let bare = text.boundingRect(with: room, options: [.usesLineFragmentOrigin], attributes: written, context: nil).height
-        let drawn = UIHostingController(rootView: JournalDateStamp(day: day).environment(\.dynamicTypeSize, typeSize)).sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height
-        lines.insert("\(measured) drawn \(drawn), without leading \(bare), the font \(font.pointSize) \(font.lineHeight) \(font.leading)")
+    // Each date of a year, as tall as its row reckons it and as SwiftUI draws it, at the width every phone leaves it: without an echo count,
+    // beside a count of one digit and beside one of two.
+    let font = JournalType.dateFont(at: typeSize), first = try #require(app.journal.earlierPages.first?.day)
+    var differ: [String] = [], widest: CGFloat = 0
+    for phone in (typeSize < .xxxLarge ? [] : [320, 375, 390, 393, 402, 420, 430, 440]) as [CGFloat] {
+      for count in [nil, 3, 12] as [Int?] {
+        let digits = count.map { (JournalEchoTab.text($0) as NSString).size(withAttributes: [.font: font]).width.rounded(.up) }
+        let width = phone - 2 * PageRoom.margin - (digits.map { max(RoomSpace.minimumTarget, $0 + 2 * PageRoom.echoSide) + PageRoom.echoSpacing } ?? 0)
+        for day in (0..<366).map({ first.adding(days: -$0) }) {
+          let reckoned = PageRoom.DateRow(day: day, echoes: nil, echoCapsule: 22, font: font).height(in: width) + 2 * PageRoom.overlap
+          let drawn = max(RoomSpace.minimumTarget, UIHostingController(rootView: JournalDateStamp(day: day).environment(\.dynamicTypeSize, typeSize))
+            .sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height)
+          widest = max(widest, abs(reckoned - drawn))
+          if abs(reckoned - drawn) >= 0.5 { differ.append("\(phone) \(count ?? 0) \(JournalDateStamp.text(day)) \(reckoned) drawn \(drawn)") }
+        }
       }
     }
-    print("LINES \(Locale.app.identifier) \(typeSize) " + lines.sorted().joined(separator: "; "))
+    print("LINES \(Locale.app.identifier) \(typeSize) \(differ.count) of 8784 dates differ by half a point or more, at most \(widest): \(differ.prefix(6).joined(separator: "; "))")
     print("ROOMS \(Locale.app.identifier) \(typeSize) \(echoes.pages.count) counts, off by \(off.values.min() ?? 0) to \(off.values.max() ?? 0)")
   }
 
@@ -1451,8 +1456,8 @@ import WindmillPlatform
 
     // In larger text the canvas opened is so much shorter that by the time its pages are placed the system has taken it from there.
     canvas.turnText(.xxxLarge)
-    for _ in 0..<4 { try await canvas.settle() }
-    try await opensAndCloses(at: 0.8, cut: 0)
+    for size in [open, closed] { try await resize(to: size) }
+    for cut in [0, 0.1] { try await opensAndCloses(at: 0.8, cut: cut) }
   }
 
   // Smaller text makes the canvas shorter than where it stands, in the last third of the pages, and the system takes it to its end. The
