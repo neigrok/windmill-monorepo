@@ -359,7 +359,7 @@ import WindmillPlatform
   // A pause in the middle of a composition saves the words as they stand, and the account's page, which this phone had not
   // read, takes them in: the editor waits for the input method, then the finished words, or the marked ones accepted as they
   // stand, are in the page they joined.
-  @Test(arguments: [nil, "\u{65E5}\u{672C}"]) func aPageJoinedWhileWordsAreComposedWaitsForThem(_ committed: String?) throws {
+  @Test(arguments: [nil, "\u{65E5}\u{672C}"]) func aPageJoinedWhileWordsAreComposedWaitsForThem(_ committed: String?) async throws {
     let elsewhere = SteppedEngine(registry: Journal.registry, startMs: 1_790_424_000_000, account: "account-a",
                                   rules: JournalServerRules())
     let writer = ActionRunner(replica: elsewhere.replica, registry: Journal.registry, zone: FixedZone(offsetSeconds: 0))
@@ -409,6 +409,8 @@ import WindmillPlatform
     elsewhere.sync(); app.journal.refresh()
     host.view.layoutIfNeeded()
     let joined = "Account words.\n\nEarly words. " + (committed ?? "\u{306B}")
+    // iOS 18 draws the page a composition kept from the editor a turn after it ends.
+    for _ in 0..<50 where text.text != joined { try await Task.sleep(for: .milliseconds(20)) }
     #expect(text.text == joined && app.journal.document.body == joined)
     #expect(app.journal.room?.days.map(\.document.body) == [joined] && app.journal.room?.days.first?.backup == .backedUp)
   }
@@ -418,7 +420,7 @@ import WindmillPlatform
   // leave replaces no page: words that go on yesterday's stay there, and the new day's opens as it stands; words over a page
   // the view had yet to draw, the new day's after a blank one or a day's only now read, join it once the service has answered.
   @Test(arguments: ["the day turns", "the day turns on a composition", "the day turns on a blank page", "the page is read"])
-  func keysBeforeAJoinedPageIsDrawnJoinItToo(_ order: String) throws {
+  func keysBeforeAJoinedPageIsDrawnJoinItToo(_ order: String) async throws {
     let elsewhere = SteppedEngine(registry: Journal.registry, startMs: 1_790_424_000_000, account: "account-a",
                                   rules: JournalServerRules())
     let account = ActionRunner(replica: elsewhere.replica, registry: Journal.registry, zone: FixedZone(offsetSeconds: 0))
@@ -479,6 +481,8 @@ import WindmillPlatform
 
     let staysYesterday = turns && !blank
     let shown = staysYesterday ? "Account words." : "Account words.\n\n" + typed
+    // iOS 18 draws the page a composition kept from the editor a turn after it ends.
+    for _ in 0..<50 where text.text != shown { try await Task.sleep(for: .milliseconds(20)) }
     #expect(text.text == shown && app.journal.document.body == shown)
 
     elsewhere.sync()
