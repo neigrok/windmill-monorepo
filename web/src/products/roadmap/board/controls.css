@@ -414,12 +414,6 @@
   outline-offset: 2px;
 }
 
-.st-board-draft-kind [role="radiogroup"] {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 6px;
-}
-
 .st-board-draft-kind-choice {
   display: flex;
   align-items: center;

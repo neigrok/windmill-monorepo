@@ -508,6 +508,7 @@ goes through `countBucket`: `0/1/2-5/6-20/21+`.
 | Create saved | `roadmap_board_create` | `step: saved`, `column: locked/upNext`, `filterCleared: true/false` |
 | Create on the canvas, the tablet panel or the empty Graph | `roadmap_board_create` | `step: saved`, `door: canvas/empty`, `view: graph` |
 | Add a pasted plan to the roadmap | `roadmap_board_create` | `step: saved`, `door: paste`, `view: board/graph`, `count: 0/1/2-5/6-20/21+` |
+| Open New step's kind and prerequisites, behind the line that says where it lands | `roadmap_board_create` | `step: details` |
 | Composer's other outcomes | `roadmap_board_create` | `step: failed/retry/discard/cancel` |
 | Planting a new roadmap failed, and why nothing was planted: the browser's copy could not open (`unkept`), did not open within ten seconds (`unopened`), or the domain refused the plan, as a name past 200 characters or two kinds of one hue (`refused`) | `roadmap_board_create` | `step: failed`, `door: blank/import/quest`, `reason?: unkept/unopened/refused` |
 | Shared field saved in the step document | `roadmap_board_edit` | `step: saved`, `name: true/false`, `description: true/false`, `kind: true/false`, `prerequisites: true/false` |

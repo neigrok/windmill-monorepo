@@ -16,7 +16,7 @@ import { ServerState } from '../../../../packages/api-contract/sync/reference/se
 import { hello, pull } from '../../../../packages/api-contract/sync/reference/server/pull.js';
 import { push } from '../../../../packages/api-contract/sync/reference/server/push.js';
 import { RoadmapProduct } from '../../../../packages/api-contract/sync/reference/roadmap/product.js';
-import { beacon, boardColumns } from './browserFixture.js';
+import { beacon, boardColumns, openPicker } from './browserFixture.js';
 import { scene } from './skillTreeViewHost.js';
 import { catalogImports } from '../../../scripts/catalogs.js';
 
@@ -474,7 +474,7 @@ async function makeAndTakeBack(context, { landed = null } = {}) {
     await page.getByRole('banner').getByRole('button', { name: 'New step', exact: true }).dispatchEvent('click');
     const composer = page.getByRole('dialog', { name: 'New step', exact: true });
     await composer.locator('input').first().fill(label);
-    await composer.getByRole('button', { name: 'Create step', exact: true }).click();
+    await composer.getByRole('button', { name: 'Create', exact: true }).click();
     await card(label).waitFor();
   };
   const remove = async (label) => {
@@ -599,10 +599,10 @@ test('the owner is told once, under the card and on the step’s page, of their 
       await page.getByRole('banner').getByRole('button', { name: 'New step', exact: true }).dispatchEvent('click');
       const composer = page.getByRole('dialog', { name: 'New step', exact: true });
       await composer.locator('input').first().fill(label);
-      await composer.locator('.st-board-draft-needs').click();
+      await openPicker(page);
       await page.getByRole('checkbox', { name: after }).click();
       await page.getByRole('button', { name: 'Apply', exact: true }).click();
-      await composer.getByRole('button', { name: 'Create step', exact: true }).click();
+      await composer.getByRole('button', { name: 'Create', exact: true }).click();
       await card(label).waitFor();
       return page.locator('.st-board-card[data-step-id]', { has: card(label) }).getAttribute('data-step-id');
     };
@@ -896,7 +896,7 @@ test('with the switch on a gesture the domain refuses shows no success: a loop i
     await page.getByRole('banner').getByRole('button', { name: 'New step', exact: true }).dispatchEvent('click');
     const composer = page.getByRole('dialog', { name: 'New step', exact: true });
     await composer.locator('input').first().fill('x'.repeat(201));
-    await composer.getByRole('button', { name: 'Create step', exact: true }).click();
+    await composer.getByRole('button', { name: 'Create', exact: true }).click();
     await composer.getByText('Couldn’t save. Your draft is kept.', { exact: true }).waitFor();
     const named = { columns: await boardColumns(page), toasts: await page.locator('.st-board-toast').count(),
       events: await told(['roadmap_board_create', 'roadmap_write_refused']) };
