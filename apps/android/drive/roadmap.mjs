@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
-import { allHolds, APP, installProbe, OPTIONS, phone, picture, say as tell, screen, within } from './phone.mjs';
+import { allHolds, APP, installProbe, open, OPTIONS, phone, picture, say as tell, screen, within } from './phone.mjs';
 
 const ROADMAP = 'Big plan';
 const STEP = 'Small task';
@@ -23,7 +23,7 @@ const find = (words) => screen().find((part) => part.said === words);
 const shows = async (words) => (await within(10_000, () => find(words))) !== null;
 const holds = async (words) => (await within(10_000, () => screen().some((part) => part.said.includes(words)))) !== null;
 const type = (words) => phone(`input text '${words.replaceAll(' ', '%s')}'`);
-const openApp = () => phone(`am start -W -n ${APP}/.MainActivity`);
+const openApp = () => open(`${APP}/.MainActivity`);
 
 let taken = 0;
 async function keepPicture(name) {
@@ -53,7 +53,7 @@ async function name(words) {
 
 async function makeRoadmap() {
   console.log('\nA first roadmap');
-  openApp();
+  await openApp();
   await tap('Skip');
   await shows('Where to start?');
   await tap('Roadmap');
@@ -94,7 +94,7 @@ async function completeStep() {
 async function openAgain() {
   console.log('\nOpened again');
   phone(`am force-stop ${APP}`);
-  openApp();
+  await openApp();
   await say((await holds(ROADMAP)) && (await holds('1 of 2 done')), 'the app opens on the roadmap, as far as it was');
   await keepPicture('opened-again');
 
