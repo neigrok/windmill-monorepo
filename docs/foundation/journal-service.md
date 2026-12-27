@@ -502,7 +502,7 @@ The routes, their status codes and their error sentences are
   `to`.
 - `floorWaived` is true for the owner's accounts today, by email. The service never learns an email: resolution answers a new
   field, `owner` (C-3).
-- `firstEchoEver`, which both apps can read, is sent by no server today and stays unsent.
+- `firstEchoEver`, which the iPhone app can read, is sent by no server today and stays unsent.
 
 ### §8.4 Internal doors
 

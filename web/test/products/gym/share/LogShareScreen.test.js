@@ -101,6 +101,25 @@ test('a shared log reads in kilograms without changing the owner’s pounds pref
   assert.equal(weightUnit(), 'lb');
 });
 
+test('a shared log filtered to a movement counts that movement’s rows, and claims no count while older pages are unread', async (t) => {
+  browserWith();
+  const workout = (id, startedAt) => ({ id, startedAt, finishedAt: startedAt + 60000, workingSetCount: 3, reps: 24, tonnageKg: 1960, sets: [],
+    movements: [{ exerciseId: 'bench', sets: 1, reps: 8, tonnageKg: 360 }, { exerciseId: 'squat', sets: 2, reps: 16, tonnageKg: 1600 }] });
+  t.mock.method(gymApi, 'sharedLog', async (token, query) => ({
+    sessions: query.limit === 1 || !query.before ? [workout('newer', 200000)] : [workout('older', 100000)],
+    summary: { sessions: 2, sets: 6, reps: 48, tonnageKg: 3920 }, months: [], exercises: [{ id: 'bench', name: 'Bench Press', sessions: 2, equipment: 'barbell' }],
+    routines: [], next: query.before ? null : { before: 200000, beforeId: 'newer' } }));
+  const { ReadOnlyLog } = await loadScreen('products/gym/share/LogShare.jsx');
+  const screen = renderHook(t, () => ReadOnlyLog({ token: 'token', hash: '#/gym/shared-log/token?exercise=bench' }));
+  await settle();
+  const count = () => findByClass(screen.tree, 'gym-log-count').map(textOf);
+  assert.deepEqual(count(), ['Loads in kg']);
+
+  await tableOf(screen.tree).foot.onLoad();
+  await settle();
+  assert.deepEqual(count(), ['2 workouts · 2 sets · 16 reps · loads in kg']);
+});
+
 test('a preview reads the owner’s log in the scope the link would carry, read-only, with its filters kept in the page', async (t) => {
   browserWith();
   await gymAccount(t, [confirmed('session', 'sessionLatest', { startedAt: 1000, finishedAt: 2000 })]);

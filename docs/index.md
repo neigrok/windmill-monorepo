@@ -124,10 +124,12 @@ rulings of 2026-11-08: the room is calm and private, and mood and energy are not
 ## Journal · Web
 
 Figma: Journal file, page [Web](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=203-3). Code: `web/src/products/journal/`. Talk is
-indexed here; the page's sections Journal, States, Mood and energy, Scale motion and the type study are not.
+indexed here; the page's sections Journal, States and the type study are not, and Mood and energy and Scale motion draw what the
+room no longer has.
 
 | Flow | Section | Entry → exit |
 |---|---|---|
+| The page and its echoes | [`601:1398`](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=601-1398) | 🔨 In dev, approved by the owner on 2026-12-27: a date and a caret J.1; an echo beside its page J.2, at rest J.3, open J.4, by night J.5; the count on a phone's date line and the passage it opens J.6; J.7, which kept mood and energy, is not chosen |
 | Talk · when the allowance says no | [`296:837`](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=296-837) | Superseded: the web no longer sends a finished recording, and the backend's route for it is retired; live Talk on the web is Talk you can see |
 | 03W · Talk is live — the web journal | [`384:2550`](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=384-2550) | ✅ The design of 2026-12-05, whose Talk line Talk you can see replaced on the web on 2026-12-12; the band's sentences, an Undo that changed nothing, a take that ended by itself, who may talk, another tab and the browser's microphone stand as drawn here: Talk in the rail → connecting → words on today's page → Stop → Undo: desktop 03W.01–03W.22, the largest text 03W.23–03W.25, Day 03W.05 and 03W.10, narrow 03W.31–03W.41 — [note 395:3808](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=395-3808) |
 | Talk you can see | [`421:3861`](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=421-3861) | 🚀 [Talk you can see](design/web/journal-talk.md), approved by the owner on 2026-12-12, in production on the web from 2026-12-12: Talk in the rail → a click, or a hold and its lock → the take's state in the band's place, with no state word → Stop, Escape or a release → Undo: desktop 03TW.01–03TW.43, a slow open 03TW.71–03TW.76, narrow 03TW.51–03TW.66, each Night and Day — [note 436:11081](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=436-11081) |

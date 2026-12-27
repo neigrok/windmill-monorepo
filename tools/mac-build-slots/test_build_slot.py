@@ -8,7 +8,7 @@ import time
 import unittest
 from pathlib import Path
 
-from build_slot import TOOLS, WaitLog
+from build_slot import TOOLS, WaitLog, gradle_command
 
 WRAPPER = Path(__file__).with_name("build_slot.py").resolve()
 
@@ -27,7 +27,7 @@ class Machine:
 
         programs = folder / "programs"
         programs.mkdir()
-        for name in ["cargo", "xcrun"]:
+        for name in ["cargo", "xcrun", "gradlew"]:
             program = programs / name
             program.write_text(
                 '#!/bin/bash\necho "start $NAME" >> "$EVENTS"\n'
@@ -79,37 +79,52 @@ class BuildSlotTest(unittest.TestCase):
         process.communicate(timeout=30)
         return process.returncode
 
-    def test_a_third_build_waits_for_a_slot_while_light_commands_pass(self):
+    def test_a_fourth_build_waits_for_a_slot_while_light_commands_pass(self):
         machine = self.machine
         first = machine.start("first", "cargo", "test", gate=machine.gate("first"))
         machine.wait_for("start first")
-        second = machine.start("second", "cargo", "clippy", gate=machine.gate("second"))
-        machine.wait_for("start first", "start second")
+        others = [machine.start("other", "cargo", "clippy", gate=machine.gate("others")) for _ in range(2)]
+        machine.wait_for("start first", "start other", "start other")
 
-        third = machine.start("third", "xcrun", "swift", "test", code="3")
-        machine.wait_for_message(third)
+        fourth = machine.start("fourth", "xcrun", "swift", "test", code="3")
+        machine.wait_for_message(fourth)
         for light in ["cargo fmt", "cargo run -- build", "xcrun simctl list"]:
             self.assertEqual(self.finish(machine.start("light", *light.split())), [0])
 
         Path(machine.gate("first")).touch()
-        self.assertEqual(self.finish(first, third), [0, 3])
-        Path(machine.gate("second")).touch()
-        self.assertEqual(self.finish(second), [0])
+        self.assertEqual(self.finish(first, fourth), [0, 3])
+        Path(machine.gate("others")).touch()
+        self.assertEqual(self.finish(*others), [0, 0])
 
         events = machine.events.read_text().split()[1::2]
-        self.assertEqual(events, ["first", "second", *["light"] * 6, "first", "third", "third", "second"])
+        expected = ["first", "other", "other", *["light"] * 6, "first", "fourth", "fourth", "other", "other"]
+        self.assertEqual(events, expected)
+
+    def test_a_second_gradle_build_waits_for_the_first_and_holds_up_nobody_else(self):
+        machine = self.machine
+        first = machine.start("first", "build-slot", "gradlew", "test", gate=machine.gate("first"))
+        machine.wait_for("start first")
+
+        second = machine.start("second", "build-slot", "gradlew", "test")
+        self.assertIn("one runs at a time", machine.wait_for_message(second))
+        self.assertEqual(self.finish(machine.start("cargo", "cargo", "test")), [0])
+
+        Path(machine.gate("first")).touch()
+        self.assertEqual(self.finish(first, second), [0, 0])
+        events = machine.events.read_text().split()[1::2]
+        self.assertEqual(events, ["first", "cargo", "cargo", "first", "second", "second"])
 
     def test_a_time_limit_counts_the_work_and_not_the_wait(self):
         machine = self.machine
         limited = [sys.executable, "-c", "import os, signal, sys; signal.alarm(2); os.execvp(sys.argv[1], sys.argv[1:])"]
-        holders = [machine.start("holder", "cargo", "test", gate=machine.gate("holders")) for _ in range(2)]
-        machine.wait_for("start holder", "start holder")
+        holders = [machine.start("holder", "cargo", "test", gate=machine.gate("holders")) for _ in range(3)]
+        machine.wait_for(*["start holder"] * 3)
 
         patient = machine.start("patient", *limited, "cargo", "test")
         machine.wait_for_message(patient)
         time.sleep(3)
         Path(machine.gate("holders")).touch()
-        self.assertEqual(self.finish(*holders, patient), [0, 0, 0])
+        self.assertEqual(self.finish(*holders, patient), [0] * 4)
 
         endless = machine.start("endless", *limited, "cargo", "test", gate=machine.gate("never"))
         self.assertEqual(self.finish(endless), [128 + signal.SIGALRM])
@@ -117,9 +132,9 @@ class BuildSlotTest(unittest.TestCase):
     def test_a_build_inside_a_slot_does_not_ask_for_another(self):
         machine = self.machine
         nested = ["build-slot", "bash", "-c", "sleep 0.5; cargo test"]
-        outer = [machine.start("nested", *nested) for _ in range(2)]
+        outer = [machine.start("nested", *nested) for _ in range(3)]
 
-        self.assertEqual(self.finish(*outer), [0, 0])
+        self.assertEqual(self.finish(*outer), [0] * 3)
 
     def test_two_copies_of_the_wrapper_on_path_do_not_start_each_other(self):
         machine = self.machine
@@ -131,19 +146,19 @@ class BuildSlotTest(unittest.TestCase):
 
     def test_a_stopped_wait_leaves_the_line_and_is_logged(self):
         machine = self.machine
-        holders = [machine.start("holder", "cargo", "test", gate=machine.gate("holders")) for _ in range(2)]
-        machine.wait_for("start holder", "start holder")
+        holders = [machine.start("holder", "cargo", "test", gate=machine.gate("holders")) for _ in range(3)]
+        machine.wait_for(*["start holder"] * 3)
 
         stopped = machine.start("stopped", "cargo", "check")
         message = machine.wait_for_message(stopped)
         holder = f"cargo test in {os.getcwd()} (0 min so far)"
-        self.assertEqual(message, f"build-slot: cargo check waits for a slot, behind: {holder}; {holder}\n")
+        self.assertEqual(message, f"build-slot: cargo check waits for a slot, behind: {holder}; {holder}; {holder}\n")
 
         stopped.terminate()
         self.assertEqual(self.finish(stopped), [128 + signal.SIGTERM])
 
         Path(machine.gate("holders")).touch()
-        self.assertEqual(self.finish(*holders), [0, 0])
+        self.assertEqual(self.finish(*holders), [0] * 3)
         entries = [json.loads(line) for line in (machine.home / "waits.jsonl").read_text().splitlines()]
         gave_up = [entry["label"] for entry in entries if entry["ran"] is None]
         self.assertEqual(gave_up, ["cargo check"])
@@ -151,10 +166,10 @@ class BuildSlotTest(unittest.TestCase):
     @unittest.skipUnless(sys.platform == "darwin", "Linux wakes lock waiters in no promised order")
     def test_builds_run_in_the_order_they_asked(self):
         machine = self.machine
-        busy = machine.start("busy", "cargo", "test", gate=machine.gate("busy"))
-        machine.wait_for("start busy")
+        busy = [machine.start("busy", "cargo", "test", gate=machine.gate("busy")) for _ in range(2)]
+        machine.wait_for("start busy", "start busy")
         freed = machine.start("freed", "cargo", "test", gate=machine.gate("freed"))
-        machine.wait_for("start busy", "start freed")
+        machine.wait_for("start busy", "start busy", "start freed")
 
         waiting = []
         for name in ["one", "two", "three", "four"]:
@@ -165,10 +180,10 @@ class BuildSlotTest(unittest.TestCase):
         Path(machine.gate("freed")).touch()
         self.assertEqual(self.finish(freed, *waiting), [0] * 5)
         Path(machine.gate("busy")).touch()
-        self.assertEqual(self.finish(busy), [0])
+        self.assertEqual(self.finish(*busy), [0, 0])
 
         starts = [line.split()[1] for line in machine.events.read_text().splitlines() if line.startswith("start")]
-        self.assertEqual(starts, ["busy", "freed", "one", "two", "three", "four"])
+        self.assertEqual(starts, ["busy", "busy", "freed", "one", "two", "three", "four"])
 
 
 class WorkersTest(unittest.TestCase):
@@ -193,17 +208,23 @@ class WorkersTest(unittest.TestCase):
         self.assertEqual(
             capped,
             [
-                "cargo test -j 4 -p sync -- -j 8",
-                "cargo mutants -j 1 --jobs=4",
-                "cmake --build backend/build -j4",
+                "cargo test -j 3 -p sync -- -j 8",
+                "cargo mutants -j 1 --jobs=3",
+                "cmake --build backend/build -j3",
                 "cmake --build backend/build --parallel 2",
-                "xcodebuild -scheme Windmill build-for-testing -jobs 4",
-                "xcodebuild test -jobs 4",
+                "xcodebuild -scheme Windmill build-for-testing -jobs 3",
+                "xcodebuild test -jobs 3",
                 "xcodebuild -version",
-                "swift test -j 4 --filter Order",
-                "swift run -j 4 probe -- build",
+                "swift test -j 3 --filter Order",
+                "swift run -j 3 probe -- build",
             ],
         )
+
+
+    def test_gradle_gets_no_more_workers_either(self):
+        self.assertEqual(gradle_command("./gradlew", ["test"]), ["./gradlew", "--max-workers=3", "test"])
+        self.assertEqual(gradle_command("./gradlew", ["test", "--max-workers=8"]), ["./gradlew", "test", "--max-workers=3"])
+        self.assertEqual(gradle_command("./gradlew", ["--max-workers", "2", "test"]), ["./gradlew", "--max-workers", "2", "test"])
 
 
 class WaitLogTest(unittest.TestCase):

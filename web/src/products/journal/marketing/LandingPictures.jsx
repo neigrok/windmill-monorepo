@@ -15,12 +15,12 @@ export function NightWindow({ stage }) {
   return (
     <Night name="jnWindow" stage={stage}>
       <div className="jnWindow-page">
-        <p className="jnWindow-stamp">{t('journal.landing.night.stamp')}<i /></p>
+        <p className="jnWindow-stamp">{t('journal.landing.night.stamp')}</p>
         <p className="jnWindow-earlier">{t('journal.landing.night.earlier')}</p>
         <p className="jnWindow-tonight">{t('journal.landing.night.tonight')}<span className="jnCursor" data-cut="" /></p>
         <div className="jnWindow-echo">
-          <p>{t('journal.landing.night.echo')}</p>
           <p className="jnWindow-date">{t('journal.landing.night.echoDate')}</p>
+          <p>{t('journal.landing.night.echo')}</p>
         </div>
       </div>
     </Night>
@@ -69,11 +69,11 @@ export function WriteBeat({ stage }) {
   );
 }
 
-// Three months pinched down to dots: a lamp step for each day written, hollow for a day nobody wrote.
+// Three months pinched down to dots: one mark for each day written, hollow for a day nobody wrote.
 const YEAR = [
-  { month: t('journal.landing.lookBack.may'), days: [5, 4, 0, 6, 4, 0, 0, 4, 2, 5, 4, 0, 6, 5, 4, 2, 0, 4, 5, 4, 6] },
-  { month: t('journal.landing.lookBack.jun'), days: [4, 0, 0, 0, 5, 4, 6, 4, 0, 2, 4, 5, 4, 0, 4, 6, 5, 4, 0, 4, 2] },
-  { month: t('journal.landing.lookBack.jul'), days: [5, 4, 4, 0, 0, 6, 4, 5, 4, 0, 2, 4, 5, 4, 6, 0, 4, 4, 5, 2, 4] },
+  { month: t('journal.landing.lookBack.may'), days: [1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 1, 0, 1, 1, 1, 1, 0, 1, 1, 1, 1] },
+  { month: t('journal.landing.lookBack.jun'), days: [1, 0, 0, 0, 1, 1, 1, 1, 0, 1, 1, 1, 1, 0, 1, 1, 1, 1, 0, 1, 1] },
+  { month: t('journal.landing.lookBack.jul'), days: [1, 1, 1, 0, 0, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1] },
 ];
 
 export function LookBackBeat({ stage }) {
@@ -85,7 +85,7 @@ export function LookBackBeat({ stage }) {
           {YEAR.map((row) => (
             <p key={row.month}>
               <span>{row.month}</span>
-              {row.days.map((step, index) => <i key={index} className={step ? `is-lamp${step}` : undefined} />)}
+              {row.days.map((written, index) => <i key={index} className={written ? 'is-written' : undefined} />)}
             </p>
           ))}
         </div>

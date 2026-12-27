@@ -1692,9 +1692,9 @@ words centred beneath in balanced lines.
   scale, and 03TW draws the Talk line on the band's surface at 14 px with a 30 px shadow; the build gives the band and
   the line `surface` (12 px) and the band's 15 px shadow, and the band's controls `pill`. Redraw the band and the line on
   the scale's roles.
-- **Talk · the web line's centre beside the echo panel.** At ≥1400 px, where the echo panel shows, the Talk line and the
-  band centre on the viewport rather than on the column. 03TW draws no echo panel, and the band has always sat there, so
-  the line follows the band. The designer rules on where both centre.
+- **Talk · the web line's centre beside the echo notes.** From 1240 px the column stands left of the window's centre, for the
+  echo notes' 300 px, while the Talk line and the band centre on the viewport. 03TW draws no notes, and the band has always
+  sat there, so the line follows the band. The designer rules on where both centre.
 - **Talk · the sign-in door's chrome.** 03.12P draws the Shell's room sign-in under an xmark circle with no title and a
   white *Use email instead*; the built door is the Shell's own, as Roadmap's Fork opens it: *Close*, the title *Sign in*
   and the email door in the Shell's brand. Talk's reason over it is as drawn. Redraw 03.12P on the Shell's door, or rule
@@ -1735,19 +1735,8 @@ words centred beneath in balanced lines.
   words on such a page carry the label. Owner ruling (2026-11-29): the label stays at the page's level and is reworded so it is true of a
   page that holds a voice note, on the iPhone and the web. The words are a designer's to draft and the owner's to
   approve; the work is tracked on the dogfood node `echoes-voice-note-label-is-per-page`.
-- **iOS journal without mood and energy (owner, 2026-11-08).** The iOS room draws no scale rows, no
-  invitation and no ratings on earlier pages; the stored values and sync keep them, and the web still draws
-  all three.
-
-- **Mood and energy entry.** [Input alternatives](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=204-1159)
-  compare quiet rails, a folded picker and a number ribbon. The folded picker is the recommendation,
-  pending entry-frequency and focus/caret checks. Preserve independent optional integers 0–10,
-  null versus zero, Clear, keyboard-up suppression and 44px targets.
-
 - **F22 · Landing accent.** `marketing/landingHead.js` still uses `#C29A4E`; the live day
   accent is `#986B1E`. Align the crawlable shell and verify CTA contrast.
-- **F28 · Echo layout drawings.** Above the margin breakpoint, the echo form is margin-only.
-  Boards showing an in-page desktop form must state a width where that form can appear.
 - **Echo drawings · included passages.** [Caption 33:426](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=33-426)
   still describes a cut passage, withheld words and a free path. `brand-foundations.md` ("Numbers and
   money") requires complete existing passages for everyone, with no new AI cost to read them or subscription paywall.
@@ -1760,10 +1749,6 @@ words centred beneath in balanced lines.
   `ios/ios-redesign.md` §2: the canvas, source pages and the echo sheet. Its lamp is
   `#90651C` (4.82:1 on `#F7F7F5`); the web's day lamp `#986B1E` (`palettes.css`) measures 4.39:1 on
   the same paper, under the 4.5:1 text floor. Move the web and the Figma Day collection to `#90651C`.
-- **The one fact over the scales.** The first-run privacy line is *Only you. No prompts, no fields,
-  nothing to fill in — write a line or a page.* (engine A.3); where the web draws it under the mood and
-  energy scales, *no fields* reads against two fields. Copy owner: reword it (*nothing you have to fill
-  in*) or keep it.
 - **Talk refused sheet · night tertiary.** The approved `Talk sheet · refused`
   ([296:839](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=296-839)) sets the kept line, the take's
   length and *Recording discarded · Undo* in `text/tertiary`, at night `#737476` on the `#161921` card: 3.76:1, under
@@ -1776,23 +1761,14 @@ words centred beneath in balanced lines.
   not yet confirmed.* (`journal.talk.refused.held`). Update the board's line to the web's.
 - **F34 · Type roles.** Reconcile the journal's unassigned first-run, talk, verdict, nudge,
   week-count and narrow scale styles with the named type ramp.
-- **F36 · Phone tools.** Check the fixed `.journal-tools` rail against the writing measure at
-  narrow widths; reserve space or move the rail so it cannot cover text. Journal · Web 03W.31, 03W.37 and 03W.25 (a
-  1280 window at 200 % zoom) draw the rail over the end of today's lines and the scale strip as it stands; during a
-  take the rail holds Stop alone and covers little.
-- **1j · Today's glyphs.** Web `DayMarker` draws no glyphs for today. Decide whether today draws
-  glyphs, a breathing mood pip, on any surface. The motion budget is at most one infinite loop, not a
-  requirement to add one.
-- **4x · Echo quote relocation.** Check first-load marks against current passage text before
-  rendering; later-read relocation alone does not establish correct initial highlights.
-- **4z / 5c · Echo arrival motion.** Reconcile journal's gradual luminance arrival with the shared
-  feedback/ceremony categories and reduced-motion contract. `global.css` clamps transitions to
-  `0s`; journal currently overrides that clamp for its 1200ms arrival ramp.
-- **5a · Held-panel copy.** Review the pin promise and foot line together: the text must explain
-  which page is held and the effect of unpinning without promising that it will stay pinned.
-- **5f · Echo tie tracking.** Evaluate the rule's tracking during compositor scrolling, not only
-  at rest. A rule outside `.journal-scroll` can lag its day row; decide whether to anchor it to
-  the row before relying on a “glued to content” description.
+- **4z / 5c · Echo arrival motion.** An arriving echo draws itself in over 1200 ms of opacity (`--je-kindle-in`), with
+  reduced motion too: a length no shared feedback or ceremony category names.
+- **The page against its boards (J.1–J.6, `601:1398`).** The web follows them but for what they leave open or draw too
+  tight. Up to 712 px the words end 54 px before the column's edge, not 40, so the round buttons never stand over them,
+  and the count on the date line ends with the words. A passage that is copied or spoken says so on its last line at rest,
+  and gives one line of its words for it. A page with several echoes gives all of them whole under it on a narrow window,
+  where J.6 draws one. In an open note's run of dates a day of another year carries its year. Useful, once pressed, takes
+  the lamp's ink and a line under it.
 - **5g · Trail destination.** Check a trail hop before any manual scroll. The destination date
   must clear the fixed trail and remain reachable after layout changes; `openingRef` must not
   repeatedly restore it underneath the bar.
@@ -2556,6 +2532,18 @@ Android. It and the product differ in these places.
 
 ### Native and web differences
 
+- **A finished workout against the last one.** Under *Against last {routine}* the web points every arrow from last time,
+  and names the plan only where a movement fell short of it (*planned 3 × 12 · 140 — did 3 × 10 · 140*). Android's
+  finish screen still points the arrow from the plan under the same heading (`Finish.comparison`): follow the web. The
+  iPhone's receipt has no heading and no arrow, and names *Planned* or *Last time*.
+- **The log's totals under a Movement filter.** The web counts the rows the filter leaves. The shared history document's
+  `summary` (`training-reads.json`) counts each of those workouts whole, on every client and in a shared log's answer, so a
+  shared log filtered to a movement shows no count until its last page is read.
+- **The workout's rack over a long ledger.** The boards draw a ledger that fits. Once the sets outgrow the page the rack
+  stays put, pinned on a phone and 16px over the tab rail on a desk, and the page scrolls the least that shows the newest
+  logged row and the one after it clear of it, the logged one where only one fits: as a movement opens, as a set lands and
+  as the keyboard reaches a row. It does not move while a set is corrected, or, for a set from elsewhere, while a load or
+  reps are typed. The scroll is never animated.
 - **One sign-in question for every room due.** 12n and WD9's note ask one question naming every room due (*… 1 workout,
   2 routines, 3 weigh-ins and 4 journal pages …*); the web asks each due product in turn, gym's and the journal's in the
   shell's words and roadmap's in flow 50's, or in Roadmap Coach 10.4's where its work holds conversations.

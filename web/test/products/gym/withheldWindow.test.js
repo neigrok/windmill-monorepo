@@ -759,6 +759,34 @@ test('the count over the log follows its rows: a held session leaves it, and Und
   assert.deepEqual(count(), ['2 workouts · 2 sets · 10 reps · loads in kg']);
 });
 
+test('under a Movement filter the count is that movement’s, over every page of the scope, and a held session takes only its own from it', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: NOW });
+  browserWith();
+  const workout = (id, startedAt, routineId) => [
+    confirmed('session', id, { startedAt, finishedAt: startedAt + 3_600_000, historyRoutineId: routineId }),
+    confirmed('set', `${id}bench`, { sessionId: id, exerciseId: 'bench-press', setNumber: 1, weightKg: 60, reps: 5, completedAt: startedAt + 600_000, note: '' }),
+    confirmed('set', `${id}squat`, { sessionId: id, exerciseId: 'back-squat', setNumber: 2, weightKg: 100, reps: 8, completedAt: startedAt + 1_200_000, note: '' }),
+  ];
+  const thisYear = Array.from({ length: 60 }, (_, index) => workout(`workout${String(index).padStart(4, '0')}`, NOW - (index + 1) * 86_400_000, 'routineEven'));
+  const lastYear = workout('workoutOld1', new Date(2025, 5, 1, 18).getTime(), 'routineOther');
+  await gymAccount(t, [...thisYear.flat(), ...lastYear]);
+  let hash = '#/gym/log?exercise=bench-press';
+  const logScreen = await roomWith(t, 'products/gym/Log.jsx', (screens, log) => theLog(screens, log, { hash }));
+  const count = () => findByClass(logScreen.screen(), 'gym-log-count').map(textOf);
+  const filteredTo = async (next) => { hash = next; logScreen.view.redraw(); await settle(); return count(); };
+
+  assert.equal(tableOf(logScreen.screen()).bands.length, 50, 'the log holds one page of the 61');
+  assert.deepEqual(count(), ['61 workouts · 61 sets · 305 reps · loads in kg']);
+  assert.deepEqual(await filteredTo('#/gym/log?exercise=bench-press&year=2026'), ['60 workouts · 60 sets · 300 reps · loads in kg']);
+  assert.deepEqual(await filteredTo('#/gym/log?exercise=bench-press&routine=routineOther'), ['1 workout · 1 set · 5 reps · loads in kg']);
+  assert.deepEqual(await filteredTo('#/gym/log?routine=routineOther'), ['1 workout · 2 sets · 13 reps · loads in kg']);
+
+  await filteredTo('#/gym/log?exercise=bench-press');
+  logScreen.log().holdDelete({ kind: 'session', id: 'workout0000' });
+  await settle();
+  assert.deepEqual(count(), ['60 workouts · 60 sets · 300 reps · loads in kg']);
+});
+
 test('the live session’s sets follow the window: a held set leaves the mirror, and Undo puts it back', async (t) => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: NOW });
   browserWith();

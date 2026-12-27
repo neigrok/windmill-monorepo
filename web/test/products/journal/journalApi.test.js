@@ -36,25 +36,18 @@ function wireOf({ url, options }) {
 
 test.afterEach(() => { global.fetch = realFetch; calls = []; });
 
-test('dismissEchoPage — the whole page retires on one call, not one per match', async () => {
+test('dismissEcho — one pairing, keyed on both days so it survives re-derivation', async () => {
   serve(no(204));
-  await journalApi.dismissEchoPage('2026-08-09');
+  await journalApi.dismissEcho('2026-08-09', '2024-01-01');
 
   assert.equal(calls.length, 1);
   assert.deepEqual(wireOf(calls[0]), {
-    path: '/journal/v1/echoes/2026-08-09/dismiss',
+    path: '/journal/v1/echoes/2026-08-09/2024-01-01/dismiss',
     method: 'POST',
     credentials: 'include',
     contentType: 'application/json',
     body: undefined,
   });
-});
-
-test('dismissEcho — one pairing, keyed on both days so it survives re-derivation', async () => {
-  serve(no(204));
-  await journalApi.dismissEcho('2026-08-09', '2024-01-01');
-  assert.equal(wireOf(calls[0]).path, '/journal/v1/echoes/2026-08-09/2024-01-01/dismiss');
-  assert.equal(wireOf(calls[0]).method, 'POST');
 });
 
 test('echoUseful — the positive answer, on the pair the reader gave it about', async () => {
@@ -67,7 +60,6 @@ test('echoUseful — the positive answer, on the pair the reader gave it about',
 test('the echo write doors reject when the server refused, rather than resolving on a 500', async () => {
   const doors = [
     () => journalApi.dismissEcho('2026-08-09', '2024-01-01'),
-    () => journalApi.dismissEchoPage('2026-08-09'),
     () => journalApi.echoUseful('2026-08-09', '2024-01-01'),
     () => journalApi.echoOpened('2026-08-09', '2024-01-01'),
   ];

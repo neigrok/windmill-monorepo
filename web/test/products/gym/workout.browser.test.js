@@ -291,6 +291,86 @@ test('Chromium: Pop out’s open is a step, and a window the browser refuses is 
   });
 });
 
+test('Chromium: the rack stays put and each set logged lands in sight above it, on a desk, in a short window and on a phone', async (t) => {
+  for (const [width, height, sets] of [[1440, 900, 6], [820, 700, 6], [390, 844, 10]]) {
+    const { tab } = await browserWith(t, { width, height });
+    const page = await tab();
+    await withBrowserErrors(page, async () => {
+      await page.getByRole('button', { name: 'Empty workout', exact: true }).click();
+      await page.getByPlaceholder(/Search/).fill('face pull');
+      await page.getByRole('button', { name: /Face Pull/ }).first().click();
+      const measured = () => page.evaluate(() => {
+        const box = (element) => element.getBoundingClientRect();
+        const rack = box(document.querySelector('.gym-live-rack'));
+        const rows = [...document.querySelectorAll('.gym-live-row.is-logged')];
+        const tabs = box(document.querySelector('.gym-tabs'));
+        return { logged: rows.length, newestInSight: box(rows.at(-1)).top >= box(document.querySelector('.gym-scroll')).top && box(rows.at(-1)).bottom <= rack.top,
+          nextInSight: box(rows.at(-1).nextElementSibling).bottom <= rack.top, rackInSight: rack.bottom <= (tabs.height > 0 ? tabs.top : window.innerHeight) };
+      });
+      for (let logged = 1; logged <= sets; logged += 1) {
+        await loggable(page);
+        await page.getByRole('button', { name: 'Log set', exact: true }).evaluate((button) => button.click());
+        await page.waitForFunction((count) => document.querySelectorAll('.gym-live-row.is-logged').length === count, logged);
+        // The row lifts 4px as it lands; it is measured at rest.
+        await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running' || animation.animationName !== 'gym-live-landed'));
+        assert.deepEqual(await measured(), { logged, newestInSight: true, nextInSight: true, rackInSight: true }, `${width} × ${height}`);
+      }
+
+      await page.locator('.gym-scroll').evaluate((scroller) => { scroller.scrollTop = 0; });
+      await page.locator('.gym-live-row.is-logged button').first().focus();
+      for (let set = 1; set < sets; set += 1) await page.keyboard.press('Tab');
+      assert.deepEqual(await page.evaluate(() => {
+        const focused = document.activeElement;
+        return { ordinal: focused.querySelector('.gym-live-ordinal')?.textContent,
+          clear: focused.getBoundingClientRect().bottom <= document.querySelector('.gym-live-rack').getBoundingClientRect().top };
+      }), { ordinal: String(sets), clear: true }, 'a set the keyboard reaches is clear of the rack');
+
+      await page.reload();
+      await page.waitForFunction(() => window.entryReady);
+      await page.evaluate(() => window.mount('#/gym/workout'));
+      await loggable(page);
+      await page.waitForTimeout(100);
+      assert.deepEqual(await measured(), { logged: sets, newestInSight: true, nextInSight: true, rackInSight: true }, 'the workout opens on its newest set');
+    });
+  }
+});
+
+test('Chromium: a set from another tab leaves the page where it is while a load is typed or a set is corrected', async (t) => {
+  const { tab } = await browserWith(t, { width: 820, height: 700 });
+  const page = await tab();
+  await withBrowserErrors(page, async () => {
+    await page.getByRole('button', { name: 'Start', exact: true }).click();
+    await loggable(page);
+    const other = await tab('#/gym/workout');
+    const logThere = async (count) => {
+      await loggable(other);
+      await other.getByRole('button', { name: 'Log set', exact: true }).evaluate((button) => button.click());
+      await page.waitForFunction((logged) => document.querySelectorAll('.gym-live-row.is-logged, .gym-live-row.is-editing').length === logged, count);
+      await page.waitForTimeout(100);
+    };
+    const scrolled = () => page.locator('.gym-scroll').evaluate((scroller) => scroller.scrollTop);
+    const toTop = () => page.locator('.gym-scroll').evaluate((scroller) => { scroller.scrollTop = 0; });
+
+    await toTop();
+    await page.locator('.gym-live-load input').evaluate((input) => input.focus({ preventScroll: true }));
+    await logThere(1);
+    assert.equal(await scrolled(), 0, 'typing in the rack');
+
+    await page.locator('.gym-live-load input').evaluate((input) => input.blur());
+    await page.locator('.gym-live-row.is-logged button').first().click();
+    await page.locator('.gym-live-row.is-editing').waitFor();
+    const correcting = await scrolled();
+    await logThere(2);
+    assert.equal(await scrolled(), correcting, 'correcting a set');
+
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => {
+      const newest = [...document.querySelectorAll('.gym-live-row.is-logged')].at(-1).getBoundingClientRect();
+      return newest.bottom <= document.querySelector('.gym-live-rack').getBoundingClientRect().top;
+    });
+  });
+});
+
 test('Chromium: at a phone’s width the sheets cover the app’s header, take their field’s focus, and Escape or the scrim closes them', async (t) => {
   const { tab } = await browserWith(t, { width: 390, height: 844 });
   const page = await tab();

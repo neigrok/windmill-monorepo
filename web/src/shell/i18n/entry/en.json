@@ -73,7 +73,7 @@
   "shell.signIn.oneDoor": "New here? Same door — your account is created the first time.",
   "shell.signIn.rateLimitedBody": "Check your spam folder first — or try again in 10 minutes.",
   "shell.signIn.rateLimitedTitle": "That's a few links in a row",
-  "shell.signIn.reassurance": "No password. Whatever you have already made on this device is claimed when you sign in — and some rooms only open once you have an account.",
+  "shell.signIn.reassurance": "No password. Whatever you have already made on this device is claimed when you sign in.",
   "shell.signIn.resend": "Resend",
   "shell.signIn.retry": "Retry",
   "shell.signIn.send": "Email me a link",

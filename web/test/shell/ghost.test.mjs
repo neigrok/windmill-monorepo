@@ -43,7 +43,7 @@ test('both product ghosts render their ground and their marks', () => {
   // journal: three days of (one marker + four prose bars), then two scale rows of
   // (label + bed + head + numeral).
   // gym: three cards of (the card itself + one title bar + two line bars).
-  for (const [name, Composition, bars] of [['journal', CanvasGhost, 23], ['gym', RoutinesGhost, 12]]) {
+  for (const [name, Composition, bars] of [['journal', CanvasGhost, 15], ['gym', RoutinesGhost, 12]]) {
     const html = renderToStaticMarkup(React.createElement(Composition));
     assert.match(html, /background:var\(--surface-canvas\)/, `the ${name} ghost draws no ground`);
     assert.match(html, /aria-hidden="true"/, `the ${name} ghost is not hidden from a screen reader`);
