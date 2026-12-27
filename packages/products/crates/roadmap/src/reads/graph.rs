@@ -163,6 +163,38 @@ impl<'a> FollowGraph<'a> {
         self.unlocks[slot].iter().map(|&locked| self.links.steps()[locked]).collect()
     }
 
+    // The step, every step before it and every step after it, in authored order; none where the step is not present.
+    pub fn branch(&self, step: &StepId) -> Option<Vec<&'a Step>> {
+        let slot = self.links.slot(step)?;
+
+        let parents = self.links.all_parents();
+        let mut children = vec![Vec::new(); parents.len()];
+        for (vertex, vertex_parents) in parents.iter().enumerate() {
+            for &parent in vertex_parents {
+                children[parent].push(vertex);
+            }
+        }
+
+        let mut before = BitSet::new();
+        let mut after = BitSet::new();
+        for (adjacent, reached) in [(parents, &mut before), (&children[..], &mut after)] {
+            reached.insert(slot);
+            let mut pending = vec![slot];
+            while let Some(vertex) = pending.pop() {
+                for &next in &adjacent[vertex] {
+                    if !reached.contains(next) {
+                        reached.insert(next);
+                        pending.push(next);
+                    }
+                }
+            }
+        }
+        before.union(&after);
+
+        let present = before.ones().filter(|&vertex| !self.links.is_absent(vertex));
+        Some(present.map(|vertex| self.links.steps()[vertex]).collect())
+    }
+
     pub fn cycles(&self) -> Vec<Vec<&'a StepId>> {
         Components::cycles(self.links.all_parents())
             .into_iter()
@@ -544,5 +576,37 @@ mod tests {
         });
 
         assert_eq!(outcome, Ok(()));
+    }
+
+    #[test]
+    fn a_branch_goes_through_a_missing_step_and_leaves_out_what_stands_beside_it() {
+        let step = |id: &str| Step::new(StepId::new(id).unwrap(), RecordStamp::Unstamped);
+        let edge =
+            |from: &str, to: &str| Edge::new(StepId::new(from).unwrap(), StepId::new(to).unwrap());
+        let roadmap = Roadmap::new(
+            TreeId::new("t_0000000000000001").unwrap(),
+            None,
+            vec![step("first"), step("last"), step("middle"), step("sibling")],
+            vec![
+                edge("first", "missing"),
+                edge("missing", "middle"),
+                edge("middle", "last"),
+                edge("last", "middle"),
+                edge("first", "sibling"),
+            ],
+            vec![],
+            vec![],
+            vec![],
+        )
+        .unwrap();
+        let graph = FollowGraph::new(&roadmap, &[]);
+        let branch = |id: &str| -> Option<Vec<&str>> {
+            let steps = graph.branch(&StepId::new(id).unwrap())?;
+            Some(steps.into_iter().map(|step| step.id().as_str()).collect())
+        };
+
+        assert_eq!(branch("middle"), Some(vec!["first", "last", "middle"]));
+        assert_eq!(branch("sibling"), Some(vec!["first", "sibling"]));
+        assert_eq!(branch("missing"), None);
     }
 }

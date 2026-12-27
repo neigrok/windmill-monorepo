@@ -293,6 +293,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "device_roadmap"
+version = "0.0.0"
+dependencies = [
+ "device_kit",
+ "product_roadmap",
+ "product_vectors",
+ "serde_json",
+ "sync_core",
+ "sync_replica",
+ "sync_replica_sqlite",
+]
+
+[[package]]
 name = "digest"
 version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -12,6 +12,7 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
 | `device_kit` | what every product stands on: its store on this phone, and a person's local days, by the phone's own zone tables |
 | `device_graph` | the Graph's geometry: where every step sits, the framing and the captions, bit for bit the web's |
 | `device_journal` | the journal's room as a phone draws it: tonight's page, the earlier ones, the first open |
+| `device_roadmap` | the roadmaps as a phone draws them: the person's list, and one roadmap's Board |
 | `device_android` | the binding: typed values and calls that only delegate, out of which UniFFI makes the Kotlin |
 
 ## `device_app`
@@ -67,6 +68,27 @@ of those it is given. No screen reads them yet.
   phone: until it is, nothing is said of a first time.
 - **EarlierPages** (`earlier.rs`): the written pages before that day, oldest first, frozen and read in windows (D-8).
 
+## `device_roadmap`
+
+What a roadmap is, what stands, what a step follows and what is owed are `product_roadmap`'s; here is where a phone keeps
+its roadmaps and what the Board shows of one. No screen reads it yet, and nothing is written yet.
+
+- **Roadmaps** (`roadmaps.rs`): roadmap's store, by the registry the contract keeps. It answers the list and one roadmap.
+- **RoadmapReading** (`reading.rs`): the questions of one turn. One roadmap is read with those its steps open and those it
+  stands under, by the server's own `Neighbourhood`. Signed in, a second question asks what the server received of each
+  record, since a view keeps no receipt.
+- **DrawnRecord** (`drawn.rs`): a stored record read into the product's values. **HeldRecords** (`held.rs`): the records
+  of one roadmap, whether they are all of it, and its dates. Both answer the `roadmap` cases of `replica.json`.
+- **RoadmapList** (`list.rs`): the person's own top-level roadmaps, the last changed first, by the `list` and `listing`
+  cases.
+- **OpenRoadmap** (`open.rs`): one roadmap at one moment, with a `BoardRow` for each step. **Board** (`board.rs`): what a
+  `BoardQuery` keeps of it, in three columns that are frozen and read in windows (D-8), by `board.json`. A query asks
+  nothing of the store, so the words being typed cost a fraction of a millisecond.
+
+**The Board of 5,000 steps** takes some 190 ms to read on an M-series Mac, in a release build, and nine tenths of it is
+the library's view of the roadmap's 10,000 records. A mark reads them all again. Android.md §11.5 asks 300 ms and 50 ms
+of a slow phone, so the view has to be made faster, or left standing while only marks change, before the Board's screen.
+
 ## `device_graph`
 
 No call reaches it yet: it joins the app with the Graph's screen. A roadmap goes in and its seats come out, and with an
@@ -109,6 +131,7 @@ build and its page, `drive/probe.mjs`, and the lines of the checks that name it.
 | `device_graph` | nothing |
 | `device_kit` | `sync_replica_sqlite`, `sync_replica`, `sync_core`; `jiff`, without the zones it can bundle |
 | `device_journal` | `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_journal` |
+| `device_roadmap` | `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_roadmap`; its tests, `product_vectors` |
 | `device_android` | `device_app`, `device_kit`, `sync_replica`; `uniffi`, pinned to one version; and by the feature `probe` alone `product_vectors`, `device_journal`, `product_journal` and `sync_core` |
 
 `check-dependencies.sh` enforces the table over every feature, and that no other feature turns the probe on. It also
