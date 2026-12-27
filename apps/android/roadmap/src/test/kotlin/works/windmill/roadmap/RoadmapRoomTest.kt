@@ -1,0 +1,395 @@
+package works.windmill.roadmap
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.ComponentName
+import android.os.Looper
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.AndroidComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.StateRestorationTester
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.v2.runAndroidComposeUiTest
+import java.util.concurrent.TimeUnit.SECONDS
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import works.windmill.design.theme.Palette
+import works.windmill.design.theme.WindmillTheme
+import works.windmill.roadmap.kept.Counts
+import works.windmill.roadmap.kept.FakePlan
+import works.windmill.roadmap.kept.FakeRoadmap
+import works.windmill.roadmap.kept.FakeStep
+import works.windmill.roadmap.kept.Hue
+import works.windmill.roadmap.kept.OpenedRoadmap
+import works.windmill.roadmap.kept.PlannedStep
+import works.windmill.roadmap.kept.Refusal
+import works.windmill.roadmap.kept.RoadmapFake
+import works.windmill.roadmap.kept.RoadmapWork
+import works.windmill.roadmap.kept.StepState
+
+@RunWith(RobolectricTestRunner::class)
+@OptIn(ExperimentalTestApi::class)
+class RoadmapRoomTest {
+    private val big = FakeRoadmap(
+        "big",
+        "Big roadmap",
+        listOf(
+            FakeStep("one", "First task"),
+            FakeStep("two", "Second task", "Bring the ladder", hue = Hue.Olive),
+            FakeStep("three", "Third task", after = setOf("one")),
+            FakeStep("map", "Small tasks", opens = OpenedRoadmap("small", counts = Counts(0, 1))),
+        ),
+    )
+    private val small = FakeRoadmap("small", "Small roadmap", listOf(FakeStep("only", "Only task")))
+    private var store = RoadmapFake(listOf(big, small))
+    private val work by lazy { RoadmapWork(store, CoroutineScope(Dispatchers.Main + SupervisorJob())) }
+    private var isRead by mutableStateOf(true)
+
+    @Before
+    fun `the empty activity is known`() {
+        val app = RuntimeEnvironment.getApplication()
+        shadowOf(app.packageManager).addActivityIfNotPresent(ComponentName(app, ComponentActivity::class.java))
+        RuntimeEnvironment.setQualifiers("en-w412dp-h839dp-mdpi")
+    }
+
+    private fun inRoom(steps: AndroidComposeUiTest<ComponentActivity>.(StateRestorationTester) -> Unit) =
+        runAndroidComposeUiTest<ComponentActivity> {
+            val restoration = StateRestorationTester(this)
+            restoration.setContent {
+                WindmillTheme(Palette.Roadmap) { RoadmapRoom(menu = {}, Roadmap(store.moment, work).takeIf { isRead }) }
+            }
+            waitForIdle()
+            steps(restoration)
+        }
+
+    private fun AndroidComposeUiTest<ComponentActivity>.tap(words: String) {
+        onNode(hasText(words) and hasClickAction()).performClick()
+        waitForIdle()
+    }
+
+    private fun AndroidComposeUiTest<ComponentActivity>.tapSymbol(says: String) {
+        onNodeWithContentDescription(says).performClick()
+        waitForIdle()
+    }
+
+    private fun AndroidComposeUiTest<ComponentActivity>.does(act: String, step: String) {
+        onNode(hasText(step) and hasClickAction()).performCustomAccessibilityActionWithLabel(act)
+        waitForIdle()
+    }
+
+    private fun AndroidComposeUiTest<ComponentActivity>.type(words: String, field: String) {
+        onNode(hasSetTextAction() and (hasContentDescription(field) or hasText(field))).performTextReplacement(words)
+        waitForIdle()
+    }
+
+    private fun AndroidComposeUiTest<ComponentActivity>.goBack() {
+        runOnUiThread { activity!!.onBackPressedDispatcher.onBackPressed() }
+        waitForIdle()
+    }
+
+    private fun AndroidComposeUiTest<ComponentActivity>.wait(seconds: Long) {
+        shadowOf(Looper.getMainLooper()).idleFor(seconds, SECONDS)
+        waitForIdle()
+    }
+
+    // The names of the rows, and the heads between them, from the top down.
+    private fun AndroidComposeUiTest<ComponentActivity>.list(): List<String> {
+        val isListed = SemanticsMatcher("is a row or a head") {
+            it.config.contains(SemanticsActions.OnLongClick) || it.config.contains(SemanticsProperties.Heading)
+        }
+        return onAllNodes(isListed and !hasContentDescription("New step") and !hasSetTextAction())
+            .fetchSemanticsNodes()
+            .sortedBy { it.boundsInRoot.top }
+            .drop(1)
+            .map { it.config[SemanticsProperties.Text].first().text }
+    }
+
+    private fun copy(words: String) {
+        val clipboard = RuntimeEnvironment.getApplication().getSystemService(ClipboardManager::class.java)
+        clipboard.setPrimaryClip(ClipData.newPlainText(null, words))
+    }
+
+    @Test
+    fun `a ring ticks a step off where it stands, and then the step goes and what it unlocked comes up`() = inRoom {
+        assertEquals(listOf("Up next", "First task", "Second task", "Small tasks", "Locked", "Third task"), list())
+
+        onNode(hasText("First task") and hasClickAction()).performTouchInput { click(Offset(28f, centerY)) }
+        waitForIdle()
+        onNodeWithText("1 of 4 done").assertIsDisplayed()
+        assertEquals(listOf("Up next", "First task", "Second task", "Small tasks", "Locked", "Third task"), list())
+
+        wait(seconds = 3)
+        assertEquals(listOf("Up next", "Second task", "Third task", "Small tasks", "Done"), list() + "Done")
+    }
+
+    @Test
+    fun `swipes tick off, open a roadmap and ask before they delete`() = inRoom {
+        onNode(hasText("Second task") and hasClickAction()).performTouchInput { swipeRight() }
+        wait(seconds = 3)
+        assertEquals(listOf("two"), store.steps("big").filter { it.doneAt != null }.map { it.id })
+
+        onNode(hasText("First task") and hasClickAction()).performTouchInput { swipeLeft() }
+        waitForIdle()
+        onNodeWithText("Delete First task?").assertIsDisplayed()
+        tap("Delete step")
+        assertEquals(listOf("two", "three", "map"), store.steps("big").map { it.id })
+
+        onNode(hasText("Small tasks") and hasClickAction()).performTouchInput { swipeRight() }
+        waitForIdle()
+        onNodeWithText("Small roadmap").assertIsDisplayed()
+        goBack()
+        onNodeWithText("Big roadmap").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a step begun from a row comes after it, and is brought into sight`() {
+        val waiting = List(30) { FakeStep("later $it", "Later task $it", after = setOf("one")) }
+        store = RoadmapFake(listOf(big.copy(steps = big.steps + waiting)))
+
+        inRoom {
+            does("Add next step", "First task")
+            onNodeWithText("Lands in Locked · Needs First task").assertIsDisplayed()
+            type("New task", "Name this step")
+            tap("Create")
+
+            assertEquals(setOf("one"), store.steps("big").last().after)
+            onNodeWithText("New task").assertIsDisplayed()
+            assertEquals(setOf("step 1"), work.lit)
+        }
+    }
+
+    @Test
+    fun `what is typed is there again after Android has ended the app, and is made once`() = inRoom { restoration ->
+        tapSymbol("New step")
+        type("New task", "Name this step")
+        type("With a description", "Description")
+        restoration.emulateSaveAndRestore()
+        waitForIdle()
+        tap("Create")
+
+        val made = store.steps("big").last()
+        assertEquals(listOf("step 1", "New task", "With a description"), listOf(made.id, made.title, made.description))
+        assertEquals(5, store.steps("big").size)
+    }
+
+    @Test
+    fun `a refusal is told in the sheet that asked, and the words stay`() = inRoom {
+        store.refusal = Refusal.ChangedElsewhere
+        tapSymbol("New step")
+        type("New task", "Name this step")
+        tap("Create")
+
+        onNodeWithText("This roadmap changed elsewhere.").assertIsDisplayed()
+        onNodeWithText("New task").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a search finds names and descriptions, holds after the app was ended, and Back ends it`() = inRoom { restoration ->
+        tap("Big roadmap")
+        tap("Find a step")
+        type("ladder", "Find a step")
+        assertEquals(listOf("Up next", "Second task"), list())
+
+        restoration.emulateSaveAndRestore()
+        waitForIdle()
+        assertEquals(listOf("Up next", "Second task"), list())
+
+        goBack()
+        assertEquals(listOf("Up next", "First task", "Second task", "Small tasks", "Locked", "Third task"), list())
+    }
+
+    @Test
+    fun `a new step whose name does not match ends the search that would hide it`() = inRoom {
+        tap("Big roadmap")
+        tap("Find a step")
+        type("Paint", "Find a step")
+        tap("New step “Paint”")
+        type("Varnish", "Name this step")
+        tap("Create")
+
+        assertEquals(listOf("Up next", "First task", "Second task", "Small tasks", "Varnish", "Locked", "Third task"), list())
+    }
+
+    @Test
+    fun `several steps are chosen, recolored and deleted, and Back lets them go`() = inRoom {
+        does("Select", "First task")
+        tap("Third task")
+        onNodeWithText("2 selected").assertIsDisplayed()
+        tap("Recolor")
+        tap("Plum")
+        assertEquals(listOf(Hue.Plum, Hue.Olive, Hue.Plum, Hue.Terracotta), store.steps("big").map { it.hue })
+
+        does("Select", "First task")
+        tap("Select all")
+        tap("Second task")
+        tap("Delete 3 steps")
+        onNodeWithText("Delete 3 steps?").assertIsDisplayed()
+        onAllNodes(hasText("Delete 3 steps") and hasClickAction())[1].performClick()
+        waitForIdle()
+        assertEquals(listOf("two"), store.steps("big").map { it.id })
+
+        does("Select", "Second task")
+        goBack()
+        onNodeWithText("Big roadmap").assertIsDisplayed()
+    }
+
+    @Test
+    fun `the last starting step stays, and the foot says why`() = inRoom {
+        store.refusal = Refusal.KeepsOneStart
+        does("Delete step", "First task")
+
+        onNodeWithText("A roadmap keeps one starting step").assertIsDisplayed()
+        assertEquals(4, store.steps("big").size)
+    }
+
+    @Test
+    fun `another roadmap is opened from the list, and the one that is deleted gives way`() = inRoom {
+        tap("Big roadmap")
+        tap("All roadmaps…")
+        tap("Small roadmap")
+        assertEquals(listOf("small"), store.remembered)
+        onNodeWithText("Only task").assertIsDisplayed()
+
+        tap("Small roadmap")
+        tap("All roadmaps…")
+        does("Delete roadmap", "Small roadmap")
+        tap("Delete roadmap")
+        goBack()
+        onNodeWithText("Big roadmap").assertIsDisplayed()
+        assertEquals(listOf("big"), store.moment.roadmaps.map { it.id })
+    }
+
+    @Test
+    fun `a long list is searched, and its cross brings every roadmap back`() {
+        store = RoadmapFake(List(9) { FakeRoadmap("$it", "Roadmap $it", listOf(FakeStep("step", "Big task"))) })
+
+        inRoom {
+            tap("Roadmap 0")
+            tap("All roadmaps…")
+            type("roadmap 7", "Find a roadmap")
+            assertEquals(listOf("Roadmap 7"), list())
+
+            tapSymbol("Close")
+            assertEquals(List(9) { "Roadmap $it" }, list())
+            onNodeWithContentDescription("New roadmap").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun `a roadmap begins with a copied plan, which names it, or with its name alone`() {
+        store = RoadmapFake(emptyList())
+        store.plans["# Learn to sail"] = FakePlan("Learn to sail", listOf(PlannedStep("Tie a knot", Hue.Olive, StepState.UpNext)))
+
+        inRoom {
+            tap("New roadmap")
+            copy("nothing of a plan")
+            tap("A copied plan")
+            onNodeWithText("No text to paste").assertIsDisplayed()
+
+            copy("# Learn to sail")
+            tap("A copied plan")
+            onNodeWithText("Tie a knot").assertIsDisplayed()
+            tap("Create")
+            assertEquals(listOf("Learn to sail"), store.moment.roadmaps.map { it.title })
+            assertEquals(listOf("Up next", "Tie a knot"), list())
+
+            tap("Learn to sail")
+            tap("All roadmaps…")
+            tap("New roadmap")
+            onNode(hasSetTextAction()).performTextInput("Bake bread")
+            waitForIdle()
+            tap("Create")
+            assertEquals(listOf("Up next", "Bake bread"), list())
+        }
+    }
+
+    @Test
+    fun `copied steps are read back before they are added`() {
+        store.plans["- Buy paint"] = FakePlan(null, listOf(PlannedStep("Buy paint", Hue.Gold, StepState.UpNext)))
+
+        inRoom {
+            copy("- Buy paint")
+            onNodeWithContentDescription("New step").performTouchInput { longClick() }
+            waitForIdle()
+            tap("Paste steps")
+            onNodeWithText("Buy paint").assertIsDisplayed()
+            assertEquals(4, store.steps("big").size)
+
+            tap("Add")
+            assertEquals("Buy paint", store.steps("big").last().title)
+            assertEquals(listOf("Up next", "First task", "Second task", "Small tasks", "Buy paint", "Locked", "Third task"), list())
+        }
+    }
+
+    @Test
+    fun `what a person had open outlives the time in which there is nothing to show`() = inRoom {
+        tap("Big roadmap")
+        tap("Find a step")
+        type("ladder", "Find a step")
+        isRead = false
+        waitForIdle()
+        isRead = true
+        waitForIdle()
+
+        assertEquals(listOf("Up next", "Second task"), list())
+    }
+
+    @Test
+    fun `a roadmap deleted on another device closes, and the one it was opened from is seen`() = inRoom {
+        does("Open roadmap", "Small tasks")
+        onNodeWithText("Only task").assertIsDisplayed()
+
+        store.change { roadmaps -> roadmaps.filter { it.id != "small" } }
+        waitForIdle()
+        onNodeWithText("Big roadmap").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a Board of 5,000 steps is read in windows, and each of them once on the way down`() {
+        store = RoadmapFake(listOf(FakeRoadmap("large", "Large roadmap", List(5_000) { FakeStep("$it", "Task $it") })))
+
+        inRoom {
+            assertTrue("${store.windows} windows at first", store.windows <= 6)
+
+            val list = onNode(hasScrollToIndexAction())
+            for (at in 0..5_000 step 10) list.performScrollToIndex(at)
+            waitForIdle()
+
+            onNodeWithText("Task 4999").assertIsDisplayed()
+            assertEquals(100, store.windows)
+        }
+    }
+}
