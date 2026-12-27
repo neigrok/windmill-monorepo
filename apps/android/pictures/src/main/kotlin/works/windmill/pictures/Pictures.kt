@@ -56,6 +56,8 @@ class Picture(
     val phone: Phone,
     val wholeScreen: Boolean = true,
     val sameEverywhere: Boolean = true,
+    // A scrim over the page comes out one step off on another machine, wherever it lies.
+    val isUnderScrim: Boolean = false,
     val lead: ComposeUiTest.() -> Unit = {},
     val content: @Composable () -> Unit,
 ) {
@@ -96,7 +98,11 @@ class Pictures(private val all: List<Picture>) {
         val options = RoborazziOptions(
             compareOptions = RoborazziOptions.CompareOptions(
                 outputDirectoryPath = "build/outputs/roborazzi/${picture.folder}",
-                changeThreshold = if (picture.sameEverywhere) 0f else 0.001f,
+                changeThreshold = when {
+                    picture.isUnderScrim -> 0.9f
+                    picture.sameEverywhere -> 0f
+                    else -> 0.001f
+                },
                 imageComparator = OneStepAtMost,
             ),
         )

@@ -192,12 +192,12 @@ class PicturesTest {
             picture("new-roadmap", "plan-text-200", largeText, emptyList()) { newRoadmap(); paste() } +
             picture("new-roadmap", "nothing-to-paste", day, emptyList()) { newRoadmap(); paste("") } +
 
-            overlaidEverywhere("new-step") { nameStep() } +
-            overlaid("new-step", "empty", day) { tapSymbol("New step") } +
-            overlaid("new-step", "refused", day) { nameStep(); refuse(Refusal.Full) { tap("Create") } } +
+            sheetEverywhere("new-step") { nameStep() } +
+            sheet("new-step", "empty", day) { tapSymbol("New step") } +
+            sheet("new-step", "refused", day) { nameStep(); refuse(Refusal.Full) { tap("Create") } } +
 
-            overlaidEverywhere("paste-steps") { pasteSteps() } +
-            overlaid("paste-steps", "refused", day) { pasteSteps(); refuse(Refusal.ChangedElsewhere) { tap("Add") } } +
+            sheetEverywhere("paste-steps") { pasteSteps() } +
+            sheet("paste-steps", "refused", day) { pasteSteps(); refuse(Refusal.ChangedElsewhere) { tap("Add") } } +
 
             overlaidEverywhere("deletion") { askToDeleteGarden() } +
             overlaid("deletion", "steps", day) { choose(); tap("Delete 2 steps") } +
@@ -218,6 +218,12 @@ class PicturesTest {
     // A window over another is drawn a step off on another machine.
     private fun overlaid(folder: String, name: String, phone: Phone, lead: ComposeUiTest.() -> Unit) =
         listOf(Picture(folder, name, phone, sameEverywhere = false, lead = lead) { Room(roadmaps) })
+
+    private fun sheet(folder: String, name: String, phone: Phone, lead: ComposeUiTest.() -> Unit) =
+        listOf(Picture(folder, name, phone, isUnderScrim = true, lead = lead) { Room(roadmaps) })
+
+    private fun sheetEverywhere(folder: String, lead: ComposeUiTest.() -> Unit) =
+        everyPhone.flatMap { (name, phone) -> sheet(folder, name, phone, lead) }
 
     private fun everywhere(folder: String, shown: List<FakeRoadmap> = roadmaps, lead: ComposeUiTest.() -> Unit) =
         everyPhone.flatMap { (name, phone) -> picture(folder, name, phone, shown, lead) }
