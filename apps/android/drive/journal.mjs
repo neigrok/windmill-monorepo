@@ -114,13 +114,14 @@ async function openFirst() {
 
 async function readBack() {
   console.log('\nReading back');
-  const swipe = (from, to) => phone(`input swipe 300 ${from} 300 ${to} 400`);
+  const [width, height] = [0, 4].map((byte) => picture().readUInt32BE(16 + byte));
+  const swipe = (from, to) => phone(`input swipe ${[width / 2, height * from, width / 2, height * to].map(Math.round).join(' ')} 400`);
   const barStands = () => nodes().some((node) => node.says === 'Journal' && node.y > 0);
 
-  for (let times = 0; times < 3; times += 1) swipe(500, 1_100);
+  for (let times = 0; times < 3; times += 1) swipe(0.3, 0.8);
   await say(await becomes(barStands), 'the bar stands over the days gone by');
   await keepPicture('reading-back');
-  swipe(1_100, 700);
+  swipe(0.8, 0.3);
   await say(await becomes(() => !barStands()), 'and leaves as one reads on');
   await keepPicture('reading-on');
 
@@ -226,7 +227,8 @@ async function pasteLongTexts() {
   await say(await becomes(() => nodes().some((node) => node.text === REFUSED)), '200,000 are refused, and the page says so');
   await say(keyboardIsUp(), 'above the keyboard');
   await keepPicture('too-long', 0);
-  await say(field()?.text === '', 'whole');
+  // A field with no words is read out by its hint.
+  await say(field()?.text === HINT, 'whole');
 }
 
 mkdirSync(pictures, { recursive: true });
