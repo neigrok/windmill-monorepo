@@ -1542,17 +1542,22 @@ words centred beneath in balanced lines.
   directly below it, at y106 in the 744×960 reference, as the Instrument row (I.01, I.04) draws it; 34.01–34.03 still draw
   the filter strip that row replaced. For the designer: redraw or archive 34.01–34.03. Load-error centering remains
   tracked in the Roadmap alignment subtree.
+- **Board · New step against its boards.** New step, two fields ([2269:42292](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=2269-42292), N.1–N.5, the owner's yes of
+  2026-12-27) replaces the composer of 754:74705. The boards draw no phone with a failed save, no phone with its details
+  open and no tablet: the phone keeps *Keep editing* and *Retry* side by side under the message, its rows are 44px, and
+  from 744px the dialog is the desktop's. A prerequisite's row is also heard with its state, and the closed line with the
+  kind and the prerequisites behind it, which no board writes. The prerequisites picker still wears its earlier type,
+  bold and bordered; no approved board redraws it.
 - **Board · New step on an empty roadmap.** An owner's empty roadmap reaches the Board on phone, tablet and desktop. Its New
-  step opens the composer (185:2149, 226:1055); the tablet keeps both the identity action and centered primary action in 33.01–33.03.
+  step opens the composer; the tablet keeps both the identity action and centered primary action in 33.01–33.03.
 - **Board · composer and picker at 744px.** At 744–1023px the owner-approved picker is a page inside
   the 600px composer dialog: back chevron, Prerequisites, *for <draft>*, search, chips, results, Cancel
   and Apply. The implementation uses this page layout. The canon is ✅ 744 09.02–09.04: 470:23411,
   475:23809 and 470:23621, with darks 470:23881, 475:24021 and 470:24091.
 - **Board · picker at 1024–1439px.** The picker opens as a page inside the composer because the anchored panel cannot fit beside the
   centred dialog. From 1440px it opens beside the form. Proposed, awaiting the owner: 15.10.
-- **Board · empty-roadmap Prerequisites row.** With zero candidates the row stays focusable and shows *Prerequisites · None*, but is
-  non-interactive (`aria-disabled`) and cannot open the picker. Proposed, awaiting the owner: hide the row (25.13, 15.13, recommended) or
-  keep it as plain text with no chevron and no focus (25.14, 15.14).
+- **Board · empty-roadmap Prerequisites row.** With zero candidates New step's *Add* stays focusable but dimmed
+  (`aria-disabled`) and cannot open the picker. Proposed, awaiting the owner: hide the row (25.13, 15.13, recommended).
 - **Board · default kind across surfaces.** The composer defaults to Sky, as the blank composer
   frames show. The Graph plants new roots in the first legend kind (Terracotta if none exists),
   and children inherit their parent’s kind. Sky is the Board default; when no legend kind names
@@ -1623,8 +1628,8 @@ words centred beneath in balanced lines.
   Overview/Workspace/History drawings are marked Superseded development target. The [flow index](../index.md#approved-shared-step-editor)
   points to the step page of the step page boards (1801:11072), which carries completion, the private layer, history,
   relationships, deletion and subtree behavior. Approved 46/47 supplies shared-field editing, dirty-navigation protection,
-  conflict decisions and retained draft recovery. New step keeps its separate composer; creation alignment and functional
-  Coach remain unfinished.
+  conflict decisions and retained draft recovery. New step keeps its separate composer; functional Coach remains
+  unfinished.
   Link-copy proposals 15.01–15.02 and
   25.01–25.02 point to approved 37.01–37.15.
   The shared editor keeps the Shell available and presents reader content without owner controls.
