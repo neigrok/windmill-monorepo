@@ -23,6 +23,8 @@ nonisolated struct PageRoom: Equatable, Sendable {
 nonisolated enum JournalRoom { struct Day: Sendable { let day: LocalDay; let document: Document }; struct Document: Sendable { let body: String } }
 
 // What happened between two commits, in its order.
+// CUTBY=scrollTo: SwiftUI makes the cut too, as in the file before.
+nonisolated let cutsBySwiftUI = ProcessInfo.processInfo.environment["CUTBY"] == "scrollTo"
 @MainActor enum Said { static var on = false; static var lines: [String] = [] }
 @MainActor enum Trace {
   static var steps: [(String, Double)] = []
@@ -200,6 +202,7 @@ struct Canvas: View {
   }
   func goes(to page: Int, glides: Bool) {
     said = [("asked", CACurrentMediaTime())]
+    guard glides || cutsBySwiftUI else { said.append(("completion", CACurrentMediaTime())); return }
     withAnimation(glides ? .easeInOut(duration: 0.35) : nil) { arrive(page) } completion: {
       self.said.append(("completion", CACurrentMediaTime()))
       if ProcessInfo.processInfo.environment["AGAIN"] == "at once" { self.arrive(page) }
@@ -501,7 +504,7 @@ struct Shot { let pages: [Int: CGFloat]; let offset: CGFloat; let bare: Bool; le
           if way.hasPrefix("its own") {
             scroll.contentOffset.y = end(); change(stage.journal)
           } else if way.hasPrefix("Write") {
-            stage.canvas?.setOut(for: .today, to: .bottom, glides: false); stage.proxy?.scrollTo("today", anchor: .bottom); change(stage.journal)
+            stage.canvas?.setOut(for: .today, to: .bottom, glides: false); if cutsBySwiftUI { stage.proxy?.scrollTo("today", anchor: .bottom) }; change(stage.journal)
           } else {
             stage.canvas?.setOut(for: .page(LocalDay(n: 1_500)), to: UnitPoint(x: 0.5, y: Stage.edge), glides: false); stage.arrive(1_500); change(stage.journal)
           }
@@ -520,7 +523,7 @@ struct Shot { let pages: [Int: CGFloat]; let offset: CGFloat; let bare: Bool; le
     let changes: [(String, ((Journal) -> Void)?)] = [("nothing changes", nil), ("an older page comes in", { $0.pages.insert(Page(id: 1, height: 1_700), at: 0) }), ("the page above today's grows", { $0.pages[599].height += 30 })]
     for start in ["the end", "the middle"] { for order in ["the way first", "the change first", "the change a turn before", "the change a turn after"] { for (name, change) in changes {
       if change == nil, order != "the way first" { continue }
-      var ends: [String] = [], healed = 0
+      var ends: [String] = []
       for _ in 1...4 {
         Gate.isOpen.withLock { $0 = true }
         let stage = Stage(scene, 600); await stage.settle(700)
@@ -529,17 +532,14 @@ struct Shot { let pages: [Int: CGFloat]; let offset: CGFloat; let bare: Bool; le
         if order == "the change first" { change?(stage.journal) }
         if order == "the change a turn before" { change?(stage.journal); await turn() }
         (stage.journal.led, stage.journal.line) = (1_500, nil); stage.canvas?.setOut(for: .page(LocalDay(n: 1_500)), to: .top, glides: false)
-        let heal = ProcessInfo.processInfo.environment["HEAL"] ?? "none"
-        func isThere() -> Bool { abs(stage.fromLedAtTheTop ?? .infinity) < 1 }
-        withAnimation(nil) { stage.proxy?.scrollTo("led", anchor: .top) } completion: { if heal == "completion", !isThere() { stage.proxy?.scrollTo("led", anchor: .top) } }
-        if heal == "frame" { Task { let frames = DrawnFrames(); await frames.next(); await frames.next(); frames.stop(); if !isThere() { healed += 1; stage.proxy?.scrollTo("led", anchor: .top) } } }
+        if cutsBySwiftUI { withAnimation(nil) { stage.proxy?.scrollTo("led", anchor: .top) } }
         if order == "the change a turn after" { await turn(); change?(stage.journal) }
         if order == "the way first" { change?(stage.journal) }
         await stage.settle(600)
         ends.append(number(stage.top(1_500)))
         stage.window.isHidden = true; stage.window.rootViewController = nil
       }
-      print("CUTS from \(start), \(order), \(name): page 1500 at \(ends.joined(separator: " ")); second cuts \(healed)")
+      print("CUTS from \(start), \(order), \(name): page 1500 at \(ends.joined(separator: " "))")
     } } }
     exit(0)
   }
@@ -648,7 +648,7 @@ struct Shot { let pages: [Int: CGFloat]; let offset: CGFloat; let bare: Bool; le
         let scroll = stage.scroll, near = stage.canvas?.near.days.contains(LocalDay(n: page)) == true
         (stage.journal.led, stage.journal.line) = (page, line); stage.canvas?.setOut(for: Stage.place(page, line)!, to: UnitPoint(x: 0.5, y: 0.5), glides: glides)
         let from = scroll.contentOffset.y
-        withAnimation(glides ? .easeInOut(duration: 0.35) : nil) { stage.proxy?.scrollTo("led", anchor: .center) }
+        if glides || cutsBySwiftUI { withAnimation(glides ? .easeInOut(duration: 0.35) : nil) { stage.proxy?.scrollTo("led", anchor: .center) } }
         var frame = 0
         await Ticks.run { if frame == lands { Gate.isOpen.withLock { $0 = true } }; stage.window.setNeedsLayout(); frame += 1; return frame < 110 }
         await stage.settle(400); Gate.isOpen.withLock { $0 = true }; await stage.settle(400)

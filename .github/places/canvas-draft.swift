@@ -274,24 +274,20 @@ nonisolated final class PageHeights: Sendable {
   }
 
   // Returns once the canvas is on no way: neither on one it was sent on, nor on one of the system's own, let go of by a finger or taken
-  // by the clock or a key, by the scroll view's word. A way that stands still for sixty frames short of its place is over, whatever
-  // keeps it there, and a canvas that has left the screen is on none.
+  // by the clock or a key, by the scroll view's word. The ground is laid out for every frame, and only there a way of ours is found to
+  // be over: before the layout the journal's pages may have changed and stand elsewhere. A way that stands still for sixty frames short
+  // of its place is over, whatever keeps it there, and a canvas that has left the screen is on none.
   func endsItsWay() async {
     let frames = DrawnFrames()
     defer { frames.stop() }
     var stood = (shown, ways), still = 0
-    arrive()
     while isOnItsWay, still < 60 {
+      ground?.setNeedsLayout()
       await frames.next()
       still = (shown, ways) == stood ? still + 1 : 0
       stood = (shown, ways)
-      arrive()
     }
     way = nil
-  }
-
-  private func arrive() {
-    if let scroll = ground?.scroll { _ = arrives(in: scroll) }
   }
 
   // Whether the way has brought the canvas where it leads, and with that the way is over. SwiftUI takes the last step of a glide to where

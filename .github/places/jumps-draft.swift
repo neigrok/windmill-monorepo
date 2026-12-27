@@ -23,6 +23,8 @@ nonisolated struct PageRoom: Equatable, Sendable {
 nonisolated enum JournalRoom { struct Day: Sendable { let day: LocalDay; let document: Document }; struct Document: Sendable { let body: String } }
 
 // What happened between two commits, in its order.
+// CUTBY=scrollTo: SwiftUI makes the cut too, as in the file before.
+nonisolated let cutsBySwiftUI = ProcessInfo.processInfo.environment["CUTBY"] == "scrollTo"
 @MainActor enum Trace {
   static var steps: [(String, Double)] = []
   static var on = false
@@ -196,6 +198,7 @@ struct Canvas: View {
   }
   func goes(to page: Int, glides: Bool) {
     said = [("asked", CACurrentMediaTime())]
+    guard glides || cutsBySwiftUI else { said.append(("completion", CACurrentMediaTime())); return }
     withAnimation(glides ? .easeInOut(duration: 0.35) : nil) { arrive(page) } completion: {
       self.said.append(("completion", CACurrentMediaTime()))
       if ProcessInfo.processInfo.environment["AGAIN"] == "at once" { self.arrive(page) }
