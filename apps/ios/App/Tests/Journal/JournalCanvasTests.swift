@@ -725,7 +725,7 @@ import WindmillPlatform
         }
       }
     }
-    print("LINES \(Locale.app.identifier) \(typeSize) \(differ.count) of 8784 dates differ by half a point or more, at most \(widest): \(differ.prefix(6).joined(separator: "; "))")
+    print("LINES \(Locale.app.identifier) \(typeSize) \(differ.count) of \(typeSize < .xxxLarge ? 0 : 8784) dates differ by half a point or more, at most \(widest): \(differ.prefix(6).joined(separator: "; "))")
     print("ROOMS \(Locale.app.identifier) \(typeSize) \(echoes.pages.count) counts, off by \(off.values.min() ?? 0) to \(off.values.max() ?? 0)")
   }
 
@@ -1614,6 +1614,41 @@ import WindmillPlatform
       }
     }
     print("DUO \(room), \(change), place/cut, moved, back: \(lines.joined(separator: "; "))")
+  }
+
+  // What makes the phone that opens lose its page without the condition in `hold`: the reader's finger, the text's size from the start, how
+  // often it was opened before.
+  @Test(.enabled(if: YearProbe.wrong.contains("ways=opens")), arguments: ["a finger", "none"], ["from the start", "turned"])
+  func thePhoneThatOpensInLargerText(_ finger: String, _ size: String) async throws {
+    let (app, _) = try journal((1...100).map { "Earlier page \($0)." + String(repeating: " Then it rained for an hour.", count: $0 * 7 % 24) })
+    let closed = CGSize(width: 466, height: 678), open = CGSize(width: 951, height: 669)
+    app.account = "account-a"
+    app.journal.type("The evening came slowly on the way home.")
+    let canvas = try Canvas(app, of: closed, at: size == "turned" ? .large : .xxxLarge)
+    defer { canvas.close() }
+    for _ in 0..<4 { try await canvas.settle() }
+    if size == "turned" { canvas.turnText(.xxxLarge); for _ in 0..<4 { try await canvas.settle() } }
+    let scroll = try canvas.scroll(), glass = scroll.adjustedContentInset.top
+    func rolls(_ offset: CGFloat) async throws {
+      if finger == "a finger" { scroll.delegate?.scrollViewWillBeginDragging?(scroll) }
+      scroll.contentOffset.y = offset.rounded()
+      if finger == "a finger" { scroll.delegate?.scrollViewDidEndDragging?(scroll, willDecelerate: false) }
+      for _ in 0..<2 { try await canvas.settle() }
+    }
+    var said: [String] = []
+    for (part, cut) in [(0.8, 0.0), (0.8, 0.1), (0.8, 0.1), (0.2, 0.1), (0.7, 0.1), (0.8, 0.1), (0.9, 0.1), (0.8, 0.5)] as [(CGFloat, CGFloat)] {
+      try await rolls(scroll.contentSize.height * part)
+      let read = try #require(canvas.pages.first { canvas.top(of: $0) > glass && $0.bounds.height > 200 })
+      try await rolls(scroll.contentOffset.y + canvas.top(of: read) - glass + read.bounds.height * cut)
+      let stood = canvas.top(of: read), from = scroll.contentOffset.y
+      canvas.window.frame.size = open
+      for _ in 0..<4 { try await canvas.settle() }
+      let opened = read.window == nil ? "gone" : "\(Int(canvas.top(of: read) - stood))", at = scroll.contentOffset.y, high = scroll.contentSize.height
+      canvas.window.frame.size = closed
+      for _ in 0..<4 { try await canvas.settle() }
+      said.append("\(part)/\(cut) \(opened) from \(Int(from)) to \(Int(at)) of \(Int(high)), back \(read.window == nil ? "gone" : "\(Int(canvas.top(of: read) - stood))")")
+    }
+    print("DUO \(finger), \(size): \(said.joined(separator: "; "))")
   }
 
   // Home by Write from the page above today's, in 1.0's room and in the new one: when each step came and how far it went.
