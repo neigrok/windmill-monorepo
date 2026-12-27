@@ -32,6 +32,7 @@ sync_conformance -> sync_postgres
 sync_conformance -> sync_probe
 sync_conformance -> sync_replica
 sync_replica -> sync_core
+sync_replica_sqlite -> sync_core
 sync_replica_sqlite -> sync_replica
 sync_http -> sync_server
 sync_http -> sync_core'

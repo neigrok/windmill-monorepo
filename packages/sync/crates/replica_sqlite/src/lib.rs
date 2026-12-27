@@ -6,6 +6,7 @@ pub mod errors;
 #[cfg(test)]
 mod failing;
 pub mod file;
+pub mod function;
 pub mod keyed_table;
 #[cfg(test)]
 mod killing;

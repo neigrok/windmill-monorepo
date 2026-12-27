@@ -87,6 +87,7 @@ impl<'r> SqliteHost<'r> {
                 kinds: kinds.into_iter().map(|kind| kind.name().into()).collect(),
             },
             TurnError::LacksDraws { call, draws } => HostError::LacksDraws { call, draws },
+            TurnError::Question(_) => unreachable!("the corpus runs no product's function"),
         }
     }
 }

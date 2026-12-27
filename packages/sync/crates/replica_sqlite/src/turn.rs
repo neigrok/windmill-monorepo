@@ -1,5 +1,8 @@
+use sync_core::declarations::registry::Registry;
+use sync_core::id::RecordId;
 use sync_replica::call::Call;
 use sync_replica::outcome::{Decided, Decision, Reading};
+use sync_replica::queries::record_id::RecordIdQuery;
 use sync_replica::queries::typed_query::TypedQuery;
 use sync_replica::replica::Replica;
 use sync_replica::rounds::Rounds;
@@ -38,6 +41,45 @@ impl<'t> Turn<'t> {
                 Reading::Refused(refusal) => return Err(TurnError::Refused(refusal)),
                 Reading::Corrupt(error) => return Err(TurnError::Corrupt(error)),
             }
+        }
+    }
+
+    pub(crate) fn registry(&self) -> &Registry {
+        self.replica.registry()
+    }
+
+    // An id for a record a function is about to create, minted of random bytes drawn as the question asks for them: more where the ids they made were taken.
+    pub(crate) fn mint_record_id(
+        &self,
+        mut query: RecordIdQuery,
+        entropy: &dyn Entropy,
+    ) -> Result<RecordId, TurnError> {
+        let mut rounds = Rounds::new(query.name());
+        let mut loaded = Slice::default();
+
+        loop {
+            let lacks = match self.replica.read(&query, &loaded) {
+                Reading::Answered(id) => return Ok(id),
+                Reading::Lacks(lacks) => lacks,
+                Reading::Refused(refusal) => return Err(TurnError::Refused(refusal)),
+                Reading::Corrupt(error) => return Err(TurnError::Corrupt(error)),
+            };
+
+            if lacks.draws() > 0 {
+                let more = rounds.draw(lacks.draws()).map_err(TurnError::NothingNew)?;
+                let Some(drawn) = entropy.draw(more) else {
+                    return Err(TurnError::LacksDraws {
+                        call: query.name(),
+                        draws: more,
+                    });
+                };
+                query = query.with_draws(&drawn);
+                continue;
+            }
+
+            rounds.open(lacks.rows()).map_err(TurnError::NothingNew)?;
+            let answered = self.port.load_all(lacks.rows());
+            loaded = loaded.with(answered.map_err(TurnError::File)?);
         }
     }
 

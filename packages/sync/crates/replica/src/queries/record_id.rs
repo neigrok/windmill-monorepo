@@ -53,6 +53,12 @@ impl RecordIdQuery {
         })
     }
 
+    // The same question with more random bytes, which follow those it was given: what those minted stays as it was.
+    pub fn with_draws(mut self, drawn: &[u8]) -> Self {
+        self.draws.extend_from_slice(drawn);
+        self
+    }
+
     // Its arguments: the scope, the type, and the ids already given. It takes the random bytes its host drew, which may be none: it lacks as many as an id takes.
     pub fn decode(registry: &Registry, args: &Json, given: &mut Given) -> Result<Self, FrameFault> {
         let shape = FrameFault::shape;

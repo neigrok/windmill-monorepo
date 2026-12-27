@@ -99,14 +99,18 @@ impl Reader {
         Self { connection }
     }
 
-    // One query over one state of a store, whatever is written meanwhile.
+    // One state of a store, for as many questions as its caller has, whatever is written meanwhile.
+    pub fn turn<'t>(&'t mut self, replica: &'t Replica) -> Result<Turn<'t>, FileFault> {
+        let transaction = self.transaction()?;
+        Ok(Turn::new(replica, StorePort::new(transaction)))
+    }
+
     pub fn read<Q: TypedQuery>(
         &mut self,
         replica: &Replica,
         query: &Q,
     ) -> Result<Q::Answer, TurnError> {
-        let transaction = self.transaction().map_err(TurnError::File)?;
-        Turn::new(replica, StorePort::new(transaction)).read(query)
+        self.turn(replica).map_err(TurnError::File)?.read(query)
     }
 
     // A transaction that holds the state of the file as its first statement finds it.
