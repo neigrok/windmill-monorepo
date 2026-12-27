@@ -4316,8 +4316,8 @@ whose journal holds no written page joins an account without the question of §7
 
 **First run.** The first keystroke retires `placeholder`, and on the iPhone so does the press of Talk that begins a
 take ([Journal Talk](journal-talk.md) R-17). The first page kept retires `privacyLine` and `firstPage` in its own
-commit. `scales` retires when its invitation is answered or dismissed; it appears after `firstPage` retires, and Keep
-after `scales`, both only while a written day exists. A signed-in device waits for its first complete pull before it
+commit. `scales` retires with the first answer a save writes; no client asks for one. Keep appears after `firstPage`
+retires, only while a written day exists. A signed-in device waits for its first complete pull before it
 concludes that an account holds no page. What a person sees of it is
 [brand foundations](../design/brand-foundations.md)' and the
 [boards'](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=1-5).

@@ -72,10 +72,7 @@ const fixture = `
   function Editor() {
     const page = usePages();
     return React.createElement('main', { 'data-landed': page.landed, 'data-save-state': page.saveState, 'data-day': page.today },
-      React.createElement('textarea', { 'aria-label': 'Body', value: page.body, onChange: (event) => page.setBody(event.target.value) }),
-      React.createElement('button', { onClick: () => page.setMood(4) }, 'Mood'),
-      React.createElement('button', { onClick: () => page.setEnergy(7) }, 'Energy'),
-      React.createElement('output', { 'aria-label': 'Scores' }, JSON.stringify([page.mood, page.energy])));
+      React.createElement('textarea', { 'aria-label': 'Body', value: page.body, onChange: (event) => page.setBody(event.target.value) }));
   }
   export function showJournal() { draw(React.createElement(Editor)); }
   export function showAnotherRoom() { draw(React.createElement('h1', null, 'Another room')); }
@@ -142,7 +139,7 @@ function seat(page, { account, text }) {
   }, { account, text });
 }
 
-// The page writes that wait to be sent, oldest first: the day, the words with the text they were typed over, and the answers.
+// The page writes that wait to be sent, oldest first: the day, the words with the text they were typed over, and the fields beside them.
 function queued(page) {
   return page.evaluate(() => engine.device.activeReplica.entries('self/journal').flatMap(({ intent, baseTexts }) => intent.d
     .filter(({ t }) => t === 'page')
@@ -214,7 +211,7 @@ test('Chromium: an equivalent source edit keeps its echo and Read highlights the
   } finally { await context.close(); }
 });
 
-test('Chromium: settled journal saves use remote body updates for later mood and energy edits in two tabs', async () => {
+test('Chromium: two tabs each type over the other\'s latest words, and the page\'s stored mood stays', async () => {
   await ready;
   const context = await browser.newContext();
   try {
@@ -225,24 +222,21 @@ test('Chromium: settled journal saves use remote body updates for later mood and
     await body(second, 'tab one original');
     await second.getByRole('textbox', { name: 'Body' }).fill('tab two newer prose');
     await body(first, 'tab two newer prose');
-    await first.getByRole('button', { name: 'Mood', exact: true }).click();
-    await saves(first, 2);
-    await body(second, 'tab two newer prose');
-    assert.equal(await first.getByRole('textbox', { name: 'Body' }).inputValue(), 'tab two newer prose');
-    await second.getByRole('textbox', { name: 'Body' }).fill('tab two newest prose');
-    await body(first, 'tab two newest prose');
-    await first.getByRole('button', { name: 'Energy', exact: true }).click();
-    await saves(first, 3);
-    await body(second, 'tab two newest prose');
-    await second.waitForFunction(() => document.querySelector('output').textContent === '[4,7]');
+    await first.getByRole('textbox', { name: 'Body' }).fill('tab one last prose');
+    await body(second, 'tab one last prose');
     const day = await today(first);
-    assert.deepEqual(await queued(first), [
-      { day, body: 'tab one original', over: 'account text' },
-      { day, body: 'tab two newer prose', over: 'tab one original' },
-      { day, mood: 4 },
-      { day, body: 'tab two newest prose', over: 'tab two newer prose' },
-      { day, energy: 7 },
-    ]);
+    const drawn = await second.evaluate(async () => {
+      const { pagesOf } = await import('/src/products/journal/pages.js');
+      return pagesOf(engine).map((page) => page.document.fields());
+    });
+    assert.deepEqual({ drawn, queued: await queued(first) }, {
+      drawn: [{ body: 'tab one last prose', mood: 0, energy: null, source: 'typed' }],
+      queued: [
+        { day, body: 'tab one original', over: 'account text' },
+        { day, body: 'tab two newer prose', over: 'tab one original' },
+        { day, body: 'tab one last prose', over: 'tab two newer prose' },
+      ],
+    });
   } finally { await context.close(); }
 });
 
@@ -256,7 +250,6 @@ test('Chromium: a refused save\'s words stand in the editor, and the next save c
       content: { d: [{ t: 'page', id: day, f: { mood: [9, '2:0:a'] }, x: { body: { text: 'account text\n\nrefused words', base: { rev: 1 } } } }] } }), ['self/journal']), day);
     await body(page, 'account text\n\nrefused words');
     await state(page, 'refused');
-    assert.equal(await page.getByRole('status', { name: 'Scores' }).textContent(), '[9,null]');
 
     await page.getByRole('textbox', { name: 'Body' }).fill('account text\n\nfewer words');
     await saves(page, 1);
@@ -289,9 +282,12 @@ test('Chromium: signed out, a key that comes after a save joined another tab\'s 
     const other = await open(context, 'journal-joined-undrawn', null, { signedOut: true });
     await holdClock(writing);
     await writing.getByRole('textbox', { name: 'Body' }).fill('New words');
-    // Both tabs' clocks stand still, and a mood sends the other's words at once.
+    // Both tabs' clocks stand still, and the other's words are saved as it hides.
     await other.getByRole('textbox', { name: 'Body' }).fill('Early words');
-    await other.getByRole('button', { name: 'Mood', exact: true }).click();
+    await other.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden' });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
     await saves(other, 1);
     await writing.waitForFunction(() => engine.device.activeReplica.entries('self/journal').length === 1);
     // The next key arrives as the store lands the save, before a task draws what it left.
@@ -314,7 +310,7 @@ test('Chromium: signed out, a key that comes after a save joined another tab\'s 
     await passStage(writing);
     await body(writing, 'Early words\n\nNew words and more');
     assert.deepEqual({ drawn: await writing.evaluate(() => window.drawnAtKey), queued: await queued(writing) },
-      { drawn: 'New words', queued: [{ day: await today(writing), body: 'Early words\n\nNew words and more', over: '', mood: 4 }] });
+      { drawn: 'New words', queued: [{ day: await today(writing), body: 'Early words\n\nNew words and more', over: '' }] });
   } finally { await context.close(); }
 });
 

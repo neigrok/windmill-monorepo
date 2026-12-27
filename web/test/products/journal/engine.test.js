@@ -1,9 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BrowserSyncEngine, ReplicaChanged } from '../../../src/platform/sync/engine.js';
-import { emptyPage, pagesOf, retireInvitation, savePage, SCOPE } from '../../../src/products/journal/pages.js';
+import { emptyPage, journalRunner, pagesOf, retireInvitation, savePage, SCOPE } from '../../../src/products/journal/pages.js';
 import { PageDocument } from '../../../src/products/journal/domain/page.js';
+import { Talk } from '../../../src/products/journal/domain/talk.js';
+import { HeldPage } from '../../../src/products/journal/domain/talkWriting.js';
 import { registry } from '../../../src/products/journal/registry.js';
+import { exportedPages, journalMarkdown } from '../../../src/products/journal/settings/journalExport.js';
 import { environment, leading, until } from '../../platform/sync/fakes.js';
 import { signIn } from '../../platform/sync/signIn.js';
 import { JournalProduct } from '../../../../packages/api-contract/sync/reference/journal/product.js';
@@ -178,6 +181,54 @@ test('words saved under an account, kept at its sign-out, all stand beside those
   engine.setOnline(true); await converge(engine);
   assert.deepEqual({ page: accountsPage(engine), speaking: speaking(engine) },
     { page: { body: 'Written on the phone.\n\nFirst word. Second word.\n\nSigned-out word.', mood: 7, energy: null, source: 'typed' }, speaking: [] });
+  engine.close();
+});
+
+// The room draws a page's mood and energy nowhere and asks for neither, so nothing a person sees would tell of one lost.
+test('a mood and an energy stay on their page through typing, a sign-in, another device\'s words, a Talk take and an export', async () => {
+  const { env, engine } = await setup();
+  await type(engine, { body: 'Signed out.', mood: 0, energy: 7 });
+  await type(engine, { body: 'Signed out. Typed on.' });
+  const signedOut = opened(engine).document.fields();
+
+  env.transport.account = 'A';
+  assert.equal((await signIn(engine, 'A', { decisions: { journal: 'add' } })).complete, true);
+  await converge(engine);
+  const signedIn = accountsPage(engine);
+
+  const elsewhere = opened(engine);
+  await type(engine, { body: 'Signed out. Typed on. And here.' });
+  await savePage(engine, { ...elsewhere, document: new PageDocument({ ...elsewhere.document.fields(), body: 'Elsewhere. Signed out. Typed on.' }) });
+  await converge(engine);
+  const merged = accountsPage(engine);
+
+  const talk = new Talk();
+  const runner = journalRunner(engine);
+  const callId = '00000000-0000-4000-8000-000000000001';
+  const take = async (input) => {
+    const { saves } = talk.step(input, runner.moment().now.ms, 0, runner.read(SCOPE, HeldPage.read), () => callId);
+    for (const save of saves) assert.equal((await runner.run(save)).kind, 'committed');
+  };
+  const heard = (message) => take({ kind: 'heard', callId, message });
+  await take({ kind: 'press' });
+  await heard({ type: 'started' });
+  await heard({ type: 'turn', turn: 1, text: 'Spoken.' });
+  await take({ kind: 'end' });
+  await heard({ type: 'ended', code: null, text: 'Spoken.' });
+  await converge(engine);
+  const spoken = accountsPage(engine);
+  await take({ kind: 'undo' });
+  await converge(engine);
+
+  assert.deepEqual({ signedOut, signedIn, merged, spoken, undone: accountsPage(engine) }, {
+    signedOut: { body: 'Signed out. Typed on.', mood: 0, energy: 7, source: 'typed' },
+    signedIn: { body: 'Signed out. Typed on.', mood: 0, energy: 7, source: 'typed' },
+    merged: { body: 'Elsewhere. Signed out. Typed on. And here.', mood: 0, energy: 7, source: 'typed' },
+    spoken: { body: 'Elsewhere. Signed out. Typed on. And here.\n\nSpoken.', mood: 0, energy: 7, source: 'spoken' },
+    undone: { body: 'Elsewhere. Signed out. Typed on. And here.', mood: 0, energy: 7, source: 'typed' },
+  });
+  assert.equal(journalMarkdown(await exportedPages(engine)),
+    `# Windmill journal\n\n## ${day}\n\n_mood 0/10 · energy 7/10_\n\nElsewhere. Signed out. Typed on. And here.\n`);
   engine.close();
 });
 
@@ -376,11 +427,11 @@ for (const anonymous of [true, false]) test(`a save the store aborts leaves ${an
   reopened.close();
 });
 
-test('Not now retires only the invitation and writes no page', async () => {
+test('a retired invitation writes no page', async () => {
   const { engine } = await setup();
-  await retireInvitation(engine, 'scales');
+  await retireInvitation(engine, 'placeholder');
   assert.deepEqual(pagesOf(engine), []);
   assert.deepEqual(engine.observe(SCOPE).getSnapshot().drawn.map((row) => [row.t, Object.entries(row.f).map(([name, [value]]) => `${name} ${value}`)]),
-    [['journalState', ['scales retired']]]);
+    [['journalState', ['placeholder retired']]]);
   engine.close();
 });

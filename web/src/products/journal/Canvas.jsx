@@ -3,7 +3,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { usePages, useReadState } from './usePages.js';
 import { DayMarker } from './DayMarker.jsx';
-import { ScaleStrip } from './ScaleStrip.jsx';
 import { PageEchoes } from './echoes/PageEchoes.jsx';
 import { writerTookTheScroll } from './openingGesture.js';
 import { proseRuns } from './links.js';
@@ -35,18 +34,15 @@ function wordCount(body) {
   return trimmed ? trimmed.split(/\s+/).length : 0;
 }
 
-const WHY_LINE = t('journal.canvas.scalesWhy');
-const WHY_READ_MS = 2500;
-
 export function Canvas({ focusDate = null, flyTo = null, echoes = null, talk = null }) {
   const {
     today, history, loading, firstRun,
-    body: typedBody, mood, energy, saveState, landed,
-    setBody, setMood, setEnergy, scalesInvitation, retire, settle,
+    body: typedBody, saveState, landed,
+    setBody, retire, settle,
   } = usePages();
   const readState = useReadState();
   // While a take runs the page is the one Talk shows, its arriving words in the paint alone; once it ends, its words are lit for as
-  // long as Undo is offered and the page is as the take left it. While Talk holds the page it takes no typing and no scale.
+  // long as Undo is offered and the page is as the take left it. While Talk holds the page it takes no typing.
   const talkPage = talk?.snapshot?.page ?? null;
   const taking = talk?.running === true && talkPage !== null;
   const body = taking ? settledText(talkPage) : typedBody;
@@ -97,13 +93,6 @@ export function Canvas({ focusDate = null, flyTo = null, echoes = null, talk = n
   retireRef.current = retire;
   const driver = talk?.driver ?? null;
   useEffect(() => driver?.attach({ settle: () => settleRef.current(), takeBegan: () => retireRef.current('placeholder') }), [driver]);
-
-  const why = scalesInvitation && mood == null ? WHY_LINE : null;
-  useEffect(() => {
-    if (!why) return;
-    const timer = setTimeout(() => retireRef.current?.('scales'), WHY_READ_MS);
-    return () => clearTimeout(timer);
-  }, [why]);
 
   // Grow the composer to its content before the position below measures the bottom — on a change of
   // WIDTH as well as of text. The echo gutter opening re-wraps every line the field holds,
@@ -245,7 +234,6 @@ export function Canvas({ focusDate = null, flyTo = null, echoes = null, talk = n
           <DayMarker
             date={today}
             wordCount={wordCount(body)}
-            isToday
             addressed={today === addressedDay}
             trailing={<SavedNote state={saveState} landed={landed} />}
           />
@@ -272,7 +260,6 @@ export function Canvas({ focusDate = null, flyTo = null, echoes = null, talk = n
             {talk && <TalkElsewhere talk={talk} />}
             {echoes && <PageEchoes echoes={echoes} day={today} standing={today === standingOn} />}
           </div>
-          <ScaleStrip day={today} mood={mood} energy={energy} onMood={holdsPage ? ignore : setMood} onEnergy={holdsPage ? ignore : setEnergy} why={why} />
           {firstRun && <p className="journal-privacy">{t('journal.canvas.privacy')}</p>}
         </article>
       </div>
@@ -291,8 +278,6 @@ function DayBlock({ page, born, highlight = null, echoes = null, standing = fals
     <article className={'journal-day' + (born ? ' journal-born' : '')} data-date={page.day}>
       <DayMarker
         date={page.day}
-        mood={page.mood}
-        energy={page.energy}
         wordCount={wordCount(page.body)}
         addressed={addressed}
       />
@@ -303,8 +288,6 @@ function DayBlock({ page, born, highlight = null, echoes = null, standing = fals
     </article>
   );
 }
-
-const ignore = () => {};
 
 // The writing, with its links live and the flown-to span lit; under the composer, a take's arriving words dim and its passage lit
 // while Undo is offered. All are ranges over the same text, so one pass of runs settles them together rather than one wrapping the

@@ -122,7 +122,8 @@ rulings of 2026-11-08: the room is calm and private, and mood and energy are not
 ## Journal · Web
 
 Figma: Journal file, page [Web](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=203-3). Code: `web/src/products/journal/`. Talk is
-indexed here; the page's sections Journal, States, Mood and energy, Scale motion and the type study are not.
+indexed here; the page's sections Journal, States and the type study are not, and Mood and energy and Scale motion draw what the
+room no longer has.
 
 | Flow | Section | Entry → exit |
 |---|---|---|

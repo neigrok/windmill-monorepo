@@ -41,8 +41,8 @@ export function usePages() {
   const day = writing?.day ?? today;
   const shown = writing ?? pages.find((page) => page.day === day) ?? emptyPage(day);
 
-  const change = (field, value) => {
-    if (engine) editor.change(field, value, shown, replica);
+  const setBody = (body) => {
+    if (engine) editor.type(body, shown, replica);
   };
   const retire = (field) => {
     if (engine) retireInvitation(engine, field, replica.binding)
@@ -52,13 +52,11 @@ export function usePages() {
   const room = engine ? journalRoom(engine, records) : null;
   const isAnonymous = replica?.state === 'anon';
   const written = writtenPages(pages);
-  const { mood, energy, body } = shown.document;
   return { today: day, history: written.filter((each) => each.day < day), loading: !engine,
     firstRun: room?.firstRunKnown && written.length === 0 && room.state.placeholder !== 'retired',
-    scalesInvitation: room?.scaleInvitationDue ?? false, retire, settle: async () => (editor ? editor.settle() : true),
-    body, mood, energy, landed,
+    retire, settle: async () => (editor ? editor.settle() : true),
+    body: shown.document.body, setBody, landed,
     saveState: saveState({ writing, failure, records, isOnline: session.online, isAnonymous, isPending: engine?.device.activeReplica.entries(SCOPE).length > 0 }),
-    setBody: (value) => change('body', value), setMood: (value) => change('mood', value), setEnergy: (value) => change('energy', value),
   };
 }
 

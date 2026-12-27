@@ -87,7 +87,6 @@ export function JournalApp({ hash, aiServices = pageAiServices(API_BASE) }) {
       <EchoLive arrival={echoes.announce} />
       <EchoTrail echoes={echoes} current={focusDate || echoes.today} />
       <BackToTonight echoes={echoes} />
-      <div className="journal-lamp" aria-hidden="true" />
       <div className="journal-tools">
         {!talk.holdsRail && (
           <>
