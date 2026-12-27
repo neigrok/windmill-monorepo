@@ -1,0 +1,282 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="a_copied_plan">Ein kopierter Plan</string>
+    <string name="a_file">Eine Datei</string>
+    <string name="a_goal_as_steps">Plane ein Ziel als Schritte, die einander freischalten.</string>
+    <string name="a_place_to_start">Gib deiner Roadmap einen Startpunkt.</string>
+    <string name="add_steps">Hinzufügen</string>
+    <string name="add_a_step_when_ready">Füge einen Schritt hinzu, wann immer du bereit bist.</string>
+    <string name="add_next_step">Nächsten Schritt hinzufügen</string>
+    <string name="all_roadmaps">Alle Roadmaps</string>
+    <string name="all_roadmaps_and_more">Alle Roadmaps…</string>
+    <plurals name="all_steps_done">
+        <item quantity="one">%1$s Schritt erledigt</item>
+        <item quantity="other">Alle %1$s Schritte erledigt</item>
+    </plurals>
+    <string name="already_done">Bereits erledigt</string>
+    <string name="also_another_one">Entfernt auch den Schritt in einer deiner anderen Roadmaps, der diese Roadmap öffnet</string>
+    <string name="also_another_one_deep">Entfernt auch den Schritt in einer deiner anderen Roadmaps, der einen ihrer Unterbäume öffnet</string>
+    <plurals name="also_in_another">
+        <item quantity="one">Entfernt auch %1$s Schritt in einer deiner anderen Roadmaps, der diese Roadmap öffnet</item>
+        <item quantity="other">Entfernt auch %1$s Schritte in einer deiner anderen Roadmaps, die diese Roadmap öffnen</item>
+    </plurals>
+    <plurals name="also_in_another_deep">
+        <item quantity="one">Entfernt auch %1$s Schritt in einer deiner anderen Roadmaps, der einen ihrer Unterbäume öffnet</item>
+        <item quantity="other">Entfernt auch %1$s Schritte in einer deiner anderen Roadmaps, die diese Roadmap oder ihre Unterbäume öffnen</item>
+    </plurals>
+    <string name="also_in_more">Entfernt auch %1$s, in %2$s, %3$s und %4$s</string>
+    <plurals name="also_in_more_more">
+        <item quantity="one">%1$s weiteren Roadmap</item>
+        <item quantity="other">%1$s weiteren Roadmaps</item>
+    </plurals>
+    <plurals name="also_in_more_steps">
+        <item quantity="one">%1$s Schritt, der diese Roadmap öffnet</item>
+        <item quantity="other">%1$s Schritte, die diese Roadmap öffnen</item>
+    </plurals>
+    <string name="also_in_more_deep">Entfernt auch %1$s, in %2$s, %3$s und %4$s</string>
+    <plurals name="also_in_more_deep_more">
+        <item quantity="one">%1$s weiteren Roadmap</item>
+        <item quantity="other">%1$s weiteren Roadmaps</item>
+    </plurals>
+    <plurals name="also_in_more_deep_steps">
+        <item quantity="one">%1$s Schritt, der einen ihrer Unterbäume öffnet</item>
+        <item quantity="other">%1$s Schritte, die diese Roadmap oder ihre Unterbäume öffnen</item>
+    </plurals>
+    <plurals name="also_in_one">
+        <item quantity="one">Entfernt auch %1$s Schritt in %2$s, der diese Roadmap öffnet</item>
+        <item quantity="other">Entfernt auch %1$s Schritte in %2$s, die diese Roadmap öffnen</item>
+    </plurals>
+    <plurals name="also_in_one_deep">
+        <item quantity="one">Entfernt auch %1$s Schritt, der einen ihrer Unterbäume öffnet in %2$s</item>
+        <item quantity="other">Entfernt auch %1$s Schritte, die diese Roadmap oder ihre Unterbäume öffnen in %2$s</item>
+    </plurals>
+    <plurals name="also_in_two">
+        <item quantity="one">Entfernt auch %1$s Schritt, der diese Roadmap öffnet, in %2$s und %3$s</item>
+        <item quantity="other">Entfernt auch %1$s Schritte, die diese Roadmap öffnen, in %2$s und %3$s</item>
+    </plurals>
+    <plurals name="also_in_two_deep">
+        <item quantity="one">Entfernt auch %1$s Schritt, der einen ihrer Unterbäume öffnet, in %2$s und %3$s</item>
+        <item quantity="other">Entfernt auch %1$s Schritte, die diese Roadmap oder ihre Unterbäume öffnen, in %2$s und %3$s</item>
+    </plurals>
+    <string name="also_in_unnamed">Entfernt auch %1$s, in %2$s</string>
+    <plurals name="also_in_unnamed_roadmaps">
+        <item quantity="one">einer deiner anderen Roadmaps</item>
+        <item quantity="other">%1$s deiner anderen Roadmaps</item>
+    </plurals>
+    <plurals name="also_in_unnamed_steps">
+        <item quantity="one">%1$s Schritt, der diese Roadmap öffnet</item>
+        <item quantity="other">%1$s Schritte, die diese Roadmap öffnen</item>
+    </plurals>
+    <string name="also_in_unnamed_deep">Entfernt auch %1$s, in %2$s</string>
+    <plurals name="also_in_unnamed_deep_roadmaps">
+        <item quantity="one">einer deiner anderen Roadmaps</item>
+        <item quantity="other">%1$s deiner anderen Roadmaps</item>
+    </plurals>
+    <plurals name="also_in_unnamed_deep_steps">
+        <item quantity="one">%1$s Schritt, der einen ihrer Unterbäume öffnet</item>
+        <item quantity="other">%1$s Schritte, die diese Roadmap oder ihre Unterbäume öffnen</item>
+    </plurals>
+    <string name="also_one">Entfernt auch den Schritt in %1$s, der diese Roadmap öffnet</string>
+    <string name="also_one_deep">Entfernt auch den Schritt in %1$s, der einen ihrer Unterbäume öffnet</string>
+    <plurals name="and_more">
+        <item quantity="one">Und %1$s weitere.</item>
+        <item quantity="other">Und %1$s weitere.</item>
+    </plurals>
+    <string name="ask_coach">Coach fragen</string>
+    <string name="branches">Zweige</string>
+    <string name="brick">Ziegel</string>
+    <string name="keep_it">Abbrechen</string>
+    <string name="deletion_is_final">Das lässt sich nicht rückgängig machen.</string>
+    <string name="clear_plan">Löschen</string>
+    <string name="complete">Abschließen</string>
+    <string name="copy_on_device_unread">Die Kopie auf diesem Gerät ließ sich nicht lesen.</string>
+    <string name="copy_on_phone_unread">Die Kopie auf diesem Smartphone ließ sich nicht lesen.</string>
+    <plurals name="count_of_kinds">
+        <item quantity="one">%1$s Kategorie</item>
+        <item quantity="other">%1$s Kategorien</item>
+    </plurals>
+    <plurals name="count_of_links">
+        <item quantity="one">%1$s Link</item>
+        <item quantity="other">%1$s Links</item>
+    </plurals>
+    <plurals name="count_of_steps">
+        <item quantity="one">%1$s Schritt</item>
+        <item quantity="other">%1$s Schritte</item>
+    </plurals>
+    <plurals name="count_of_subtasks">
+        <item quantity="one">%1$s Teilaufgabe</item>
+        <item quantity="other">%1$s Teilaufgaben</item>
+    </plurals>
+    <string name="create">Erstellen</string>
+    <string name="create_alone_plants_one_step">„Erstellen“ allein pflanzt einen Schritt mit dem Namen der Roadmap.</string>
+    <string name="delete">Löschen</string>
+    <string name="delete_question">%1$s löschen?</string>
+    <string name="delete_roadmap">Roadmap löschen</string>
+    <string name="delete_step">Schritt löschen</string>
+    <plurals name="delete_steps">
+        <item quantity="one">%1$s Schritt löschen</item>
+        <item quantity="other">%1$s Schritte löschen</item>
+    </plurals>
+    <plurals name="delete_steps_question">
+        <item quantity="one">%1$s Schritt löschen?</item>
+        <item quantity="other">%1$s Schritte löschen?</item>
+    </plurals>
+    <string name="description">Beschreibung</string>
+    <string name="deselect_all">Auswahl aufheben</string>
+    <string name="discard_step">Schritt verwerfen</string>
+    <string name="discard_step_question">Schritt verwerfen?</string>
+    <string name="steps_done">Erledigt</string>
+    <string name="done_of_total">%1$s von %2$s erledigt</string>
+    <string name="edit_step">Bearbeiten</string>
+    <string name="file_not_opened">Die Datei ließ sich nicht öffnen.</string>
+    <string name="file_not_read">„%1$s“ ließ sich nicht lesen.</string>
+    <string name="file_too_large">„%1$s“ ist zu groß zum Lesen.</string>
+    <string name="find">Suchen</string>
+    <string name="find_a_roadmap">Roadmap finden</string>
+    <string name="find_a_step">Schritt finden</string>
+    <string name="first_steps">Erste Schritte</string>
+    <string name="gold">Gold</string>
+    <string name="graph">Graph</string>
+    <string name="it_goes">%1$s wird mitgelöscht.</string>
+    <string name="keeps_one_starting_step">Eine Roadmap behält einen Startschritt</string>
+    <string name="lands_in_locked">Landet in „Gesperrt“ · Braucht %1$s</string>
+    <plurals name="lands_in_locked_after">
+        <item quantity="one">Landet in „Gesperrt“ · Braucht %1$s Schritt</item>
+        <item quantity="other">Landet in „Gesperrt“ · Braucht %1$s Schritte</item>
+    </plurals>
+    <string name="lands_in_up_next">Landet in „Als Nächstes“</string>
+    <string name="left_another_one">In einer deiner anderen Roadmaps zeigt dann der Schritt, der ihn öffnet, „Nicht gefunden“.</string>
+    <string name="left_another_one_deep">In einer deiner anderen Roadmaps zeigt dann der Schritt, der einen seiner Unterbäume öffnet, „Nicht gefunden“.</string>
+    <plurals name="left_in_another">
+        <item quantity="one">In einer deiner anderen Roadmaps zeigt dann %1$s Schritt, der ihn öffnet, „Nicht gefunden“.</item>
+        <item quantity="other">In einer deiner anderen Roadmaps zeigen dann %1$s Schritte, die ihn öffnen, „Nicht gefunden“.</item>
+    </plurals>
+    <plurals name="left_in_another_deep">
+        <item quantity="one">In einer deiner anderen Roadmaps zeigt dann %1$s Schritt, der einen seiner Unterbäume öffnet, „Nicht gefunden“.</item>
+        <item quantity="other">In einer deiner anderen Roadmaps zeigen dann %1$s Schritte, die ihn oder seine Unterbäume öffnen, „Nicht gefunden“.</item>
+    </plurals>
+    <string name="left_in_more">In %2$s, %3$s und %4$s %1$s „Nicht gefunden“.</string>
+    <plurals name="left_in_more_more">
+        <item quantity="one">%1$s weiteren Roadmap</item>
+        <item quantity="other">%1$s weiteren Roadmaps</item>
+    </plurals>
+    <plurals name="left_in_more_steps">
+        <item quantity="one">zeigt dann %1$s Schritt, der ihn öffnet,</item>
+        <item quantity="other">zeigen dann %1$s Schritte, die ihn öffnen,</item>
+    </plurals>
+    <string name="left_in_more_deep">In %2$s, %3$s und %4$s %1$s „Nicht gefunden“.</string>
+    <plurals name="left_in_more_deep_more">
+        <item quantity="one">%1$s weiteren Roadmap</item>
+        <item quantity="other">%1$s weiteren Roadmaps</item>
+    </plurals>
+    <plurals name="left_in_more_deep_steps">
+        <item quantity="one">zeigt dann %1$s Schritt, der einen seiner Unterbäume öffnet,</item>
+        <item quantity="other">zeigen dann %1$s Schritte, die ihn oder seine Unterbäume öffnen,</item>
+    </plurals>
+    <plurals name="left_in_one">
+        <item quantity="one">In %2$s zeigt dann %1$s Schritt, der ihn öffnet, „Nicht gefunden“.</item>
+        <item quantity="other">In %2$s zeigen dann %1$s Schritte, die ihn öffnen, „Nicht gefunden“.</item>
+    </plurals>
+    <plurals name="left_in_one_deep">
+        <item quantity="one">In %2$s zeigt dann %1$s Schritt, der einen seiner Unterbäume öffnet, „Nicht gefunden“.</item>
+        <item quantity="other">In %2$s zeigen dann %1$s Schritte, die ihn oder seine Unterbäume öffnen, „Nicht gefunden“.</item>
+    </plurals>
+    <plurals name="left_in_two">
+        <item quantity="one">In %2$s und %3$s zeigt dann %1$s Schritt, der ihn öffnet, „Nicht gefunden“.</item>
+        <item quantity="other">In %2$s und %3$s zeigen dann %1$s Schritte, die ihn öffnen, „Nicht gefunden“.</item>
+    </plurals>
+    <plurals name="left_in_two_deep">
+        <item quantity="one">In %2$s und %3$s zeigt dann %1$s Schritt, der einen seiner Unterbäume öffnet, „Nicht gefunden“.</item>
+        <item quantity="other">In %2$s und %3$s zeigen dann %1$s Schritte, die ihn oder seine Unterbäume öffnen, „Nicht gefunden“.</item>
+    </plurals>
+    <string name="left_in_unnamed">In %2$s %1$s „Nicht gefunden“.</string>
+    <plurals name="left_in_unnamed_roadmaps">
+        <item quantity="one">einer deiner anderen Roadmaps</item>
+        <item quantity="other">%1$s deiner anderen Roadmaps</item>
+    </plurals>
+    <plurals name="left_in_unnamed_steps">
+        <item quantity="one">zeigt dann %1$s Schritt, der ihn öffnet,</item>
+        <item quantity="other">zeigen dann %1$s Schritte, die ihn öffnen,</item>
+    </plurals>
+    <string name="left_in_unnamed_deep">In %2$s %1$s „Nicht gefunden“.</string>
+    <plurals name="left_in_unnamed_deep_roadmaps">
+        <item quantity="one">einer deiner anderen Roadmaps</item>
+        <item quantity="other">%1$s deiner anderen Roadmaps</item>
+    </plurals>
+    <plurals name="left_in_unnamed_deep_steps">
+        <item quantity="one">zeigt dann %1$s Schritt, der einen seiner Unterbäume öffnet,</item>
+        <item quantity="other">zeigen dann %1$s Schritte, die ihn oder seine Unterbäume öffnen,</item>
+    </plurals>
+    <string name="left_one">In %1$s zeigt dann der Schritt, der ihn öffnet, „Nicht gefunden“.</string>
+    <string name="left_one_deep">In %1$s zeigt dann der Schritt, der einen seiner Unterbäume öffnet, „Nicht gefunden“.</string>
+    <string name="lines_kept_as_notes">Als Notizen behaltene Zeilen</string>
+    <string name="locked">Gesperrt</string>
+    <string name="loops_back">Führt zurück</string>
+    <string name="open_menu">Menü öffnen</string>
+    <string name="name_this_step">Benenne diesen Schritt</string>
+    <string name="name_your_roadmap">Benenne deine Roadmap</string>
+    <string name="new_roadmap">Neue Roadmap</string>
+    <string name="new_step">Neuer Schritt</string>
+    <string name="new_step_named">Neuer Schritt „%1$s“</string>
+    <string name="no_roadmaps_match">Keine Roadmaps passen zu „%1$s“</string>
+    <string name="no_roadmaps_yet">Noch keine Roadmaps</string>
+    <string name="no_steps_match">Keine Schritte passen zu „%1$s“</string>
+    <string name="no_steps_yet">Noch keine Schritte</string>
+    <string name="no_text_to_paste">Kein Text zum Einfügen</string>
+    <string name="not_found">Nicht gefunden</string>
+    <string name="not_loaded">Nicht geladen</string>
+    <string name="not_saved">Das ließ sich nicht speichern. Versuch es noch einmal.</string>
+    <string name="note">Notiz</string>
+    <string name="olive">Oliv</string>
+    <string name="open">Offen</string>
+    <string name="open_in_graph">Im Graph öffnen</string>
+    <string name="open_roadmap">Roadmap öffnen</string>
+    <string name="paste_steps">Schritte einfügen</string>
+    <string name="pasted_plan">Eingefügter Plan</string>
+    <string name="plum">Pflaume</string>
+    <string name="recolor">Umfärben</string>
+    <string name="reset">Zurücksetzen</string>
+    <string name="roadmap_at_its_limit">Diese Roadmap hat ihre Grenze erreicht.</string>
+    <string name="roadmap_changed_elsewhere">Diese Roadmap wurde anderswo geändert.</string>
+    <string name="roadmap_details">Roadmap-Details</string>
+    <string name="roadmap_goes_with_them">Die Roadmap %1$s wird mitgelöscht.</string>
+    <string name="roadmap_not_loaded">Diese Roadmap ließ sich nicht laden</string>
+    <plurals name="roadmaps_go_with_them">
+        <item quantity="one">%1$s Roadmap wird mitgelöscht.</item>
+        <item quantity="other">%1$s Roadmaps werden mitgelöscht.</item>
+    </plurals>
+    <string name="select">Auswählen</string>
+    <string name="select_all">Alle auswählen</string>
+    <string name="select_steps">Schritte auswählen</string>
+    <plurals name="selected">
+        <item quantity="one">%1$s ausgewählt</item>
+        <item quantity="other">%1$s ausgewählt</item>
+    </plurals>
+    <plurals name="set_aside">
+        <item quantity="one">%1$s zurückgestellt</item>
+        <item quantity="other">%1$s zurückgestellt</item>
+    </plurals>
+    <string name="show_all">Alle anzeigen</string>
+    <string name="sky">Himmel</string>
+    <string name="start_from">Beginnen mit</string>
+    <string name="steps">Schritte</string>
+    <string name="steps_cannot_be_added">Diese Schritte lassen sich nicht hinzufügen.</string>
+    <string name="subtree">Unterbaum</string>
+    <string name="terracotta">Terrakotta</string>
+    <string name="they_go">%1$s werden mitgelöscht.</string>
+    <string name="title_and_counts">%1$s · %2$s von %3$s</string>
+    <string name="title_and_no_steps">%1$s · Keine Schritte</string>
+    <plurals name="to_go">
+        <item quantity="one">noch %1$s</item>
+        <item quantity="other">noch %1$s</item>
+    </plurals>
+    <string name="today">Heute</string>
+    <string name="unlocks">Schaltet %1$s frei</string>
+    <string name="unlocks_and_more">Schaltet %1$s +%2$s frei</string>
+    <string name="unsaved_words_go">Dein ungespeicherter Text wird auch gelöscht.</string>
+    <string name="untitled_roadmap">Unbenannte Roadmap</string>
+    <string name="untitled_step">Schritt ohne Titel</string>
+    <string name="up_next">Als Nächstes</string>
+    <string name="yesterday">Gestern</string>
+    <string name="your_first_step">Dein erster Schritt</string>
+</resources>

@@ -8,7 +8,9 @@
 // purpose: what Android says, which sentence of the iPhone's catalog it stands for, why, and its words in the languages
 // where the iPhone's do not serve. With a name it is about that one sentence, where English says two things alike. Whatever would leave a language empty, wrong or naming an iPhone stops it.
 // A sentence may have parts to fill in, which each language puts where its grammar wants them. One that counts stands in
-// <plurals>, and each language brings the forms that it has.
+// <plurals>, and each language brings the forms that it has. One that counts two things stands in a <string> with a
+// place for each, and what counts stands beside it in <plurals> of its own, under its name and the iPhone's for the part:
+// for a sentence named "left" that counts steps, "left_steps".
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
@@ -137,7 +139,7 @@ function formsOf(key, language) {
 
 function translatedForms(english, language) {
   const key = sources.get(english.other)?.key;
-  if (!key || JSON.stringify(english) !== JSON.stringify(formsOf(key, 'en'))) {
+  if (!key || JSON.stringify(english).toLowerCase() !== JSON.stringify(formsOf(key, 'en')).toLowerCase()) {
     fail(`"${english.other}" does not count as the iPhone does`);
     return {};
   }
@@ -150,6 +152,53 @@ function translatedForms(english, language) {
   return forms;
 }
 
+// Sentences that count two things. Two of them may be one in English around what they count, so each is known by its parts.
+const withParts = (key, language) => {
+  const said = catalog[key].localizations?.[language];
+  const forms = Object.entries(said?.substitutions ?? {}).map(([part, { variations }]) => [
+    part,
+    Object.fromEntries(
+      FORMS.filter((form) => variations.plural[form]).map((form) => [
+        form,
+        written(variations.plural[form].stringUnit.value.replace('%arg', '%lld')),
+      ]),
+    ),
+  ]);
+  return { whole: written((said?.stringUnit?.value ?? '').replace(/%(\d+)\$#@\w+@/g, '%$1$$@')), parts: new Map(forms) };
+};
+const joined = Object.keys(catalog)
+  .filter((key) => catalog[key].localizations?.en?.substitutions)
+  .map((key) => ({ key, ...withParts(key, 'en') }));
+
+// Each sentence of a module that counts two things, and each of its parts, by its name.
+function joinedSentences(sentences) {
+  const english = new Map(sentences);
+  const found = new Map();
+
+  for (const [name, whole] of sentences) {
+    const source = joined.find(
+      (known) =>
+        known.whole === whole &&
+        [...known.parts].every(([part, forms]) => JSON.stringify(english.get(`${name}_${part}`)) === JSON.stringify(forms)),
+    );
+    if (!source) continue;
+
+    found.set(name, (language) => withParts(source.key, language).whole);
+    for (const part of source.parts.keys()) {
+      found.set(`${name}_${part}`, (language) => withParts(source.key, language).parts.get(part) ?? {});
+    }
+  }
+  return found;
+}
+
+// A form may leave its number out, as "one of your roadmaps" does, but not the one that stands for all numbers.
+function checked(name, english, words, language) {
+  const whole = words.other ?? words;
+  if (whole === '' || typeof whole !== 'string') fail(`${name} is not said in ${language}`);
+  else if (parts(whole) !== parts(english.other ?? english)) fail(`${name} has other parts to fill in in ${language}: ${whole}`);
+  return words;
+}
+
 const files = new Map();
 const owners = new Map();
 const spoken = new Set();
@@ -160,13 +209,16 @@ for (const module of readdirSync(asked.app).filter((name) => existsSync(join(ask
   for (const [name, english] of sentences) {
     if (owners.has(name)) fail(`${owners.get(name)} and ${module} both have a sentence named ${name}`);
     owners.set(name, module);
-    spoken.add(name).add(english);
+    spoken.add(name).add(english.other ?? english);
   }
 
+  const joinedHere = joinedSentences(sentences);
   for (const [language, folder] of Object.entries(sentences.length > 0 ? LANGUAGES : {})) {
     const words = sentences.map(([name, english]) => [
       name,
-      typeof english === 'string' ? translated(name, english, language) : translatedForms(english, language),
+      joinedHere.has(name)
+        ? checked(name, english, joinedHere.get(name)(language), language)
+        : typeof english === 'string' ? translated(name, english, language) : translatedForms(english, language),
     ]);
     files.set(join(module, RESOURCES, folder, 'strings.xml'), file(words));
   }
