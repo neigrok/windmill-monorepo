@@ -4,7 +4,24 @@ import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isHeading
+import androidx.compose.ui.test.isPopup
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import java.time.LocalDate
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -47,6 +64,29 @@ class PicturesTest {
             atRest("wide", Phone(840, 852)),
             atRest("bengali-words", Phone(360, 724, language = "bn"), bengaliNight, listOf(bengaliNight.copy(day = nights[1].day))),
             atRest("a-long-night", Phone(412, 839), longNight),
+
+            firstOpen("night", Phone(412, 839, night = true)),
+            firstOpen("day", Phone(412, 839)),
+            firstOpen("german", Phone(360, 724, language = "de")),
+            firstOpen("bengali", Phone(360, 724, language = "bn", night = true)),
+            firstOpen("text-200", Phone(412, 839, textScale = 2f)),
+            firstOpen("too-low-for-the-note", Phone(712, 320)),
+
+            menu("night", Phone(412, 839, night = true)),
+            menu("day", Phone(412, 839)),
+            menu("german", Phone(360, 724, language = "de")),
+            menu("text-200", Phone(412, 839, textScale = 2f)),
+
+            question("night", Phone(412, 839, night = true)),
+            question("day", Phone(412, 839)),
+            question("bengali", Phone(360, 724, language = "bn", night = true)),
+
+            notDeleted("day", Phone(412, 839)),
+            notDeleted("german", Phone(360, 724, language = "de")),
+            notDeleted("text-200", Phone(412, 839, textScale = 2f)),
+
+            readingBack("up", Phone(412, 839), distance = 0f),
+            readingBack("down-again", Phone(412, 839), distance = -300f),
         ),
     )
 
@@ -60,18 +100,69 @@ class PicturesTest {
         override val maxBytes = 131_072
 
         override suspend fun save(day: LocalDate, words: String, over: String) = Saved.NotWritten
+
+        override suspend fun delete(day: LocalDate) = false
     }
 
     private fun atRest(name: String, phone: Phone, page: DayPage = tonight, earlier: List<DayPage> = nights) =
         Picture("at-rest", name, phone) { AtRest(page, earlier) }
 
+    private fun firstOpen(name: String, phone: Phone) =
+        Picture("first-open", name, phone) { AtRest(tonight.copy(words = ""), emptyList(), isFirstOpen = true) }
+
+    private fun menu(name: String, phone: Phone) =
+        Picture("menu", name, phone, sameEverywhere = false, lead = { openMenu() }) { AtRest(tonight, nights) }
+
+    private fun question(name: String, phone: Phone) =
+        Picture("question", name, phone, sameEverywhere = false, lead = { askToDelete() }) { AtRest(tonight, nights) }
+
+    private fun notDeleted(name: String, phone: Phone) = Picture(
+        "not-deleted",
+        name,
+        phone,
+        sameEverywhere = false,
+        lead = {
+            askToDelete()
+            onAllNodes(hasAnyAncestor(isDialog()) and hasClickAction())
+                .onFirst()
+                .performSemanticsAction(SemanticsActions.OnClick)
+        },
+    ) { AtRest(tonight, nights) }
+
+    // Up among the earlier pages, and from there down again.
+    private fun readingBack(name: String, phone: Phone, distance: Float) = Picture(
+        "reading-back",
+        name,
+        phone,
+        lead = {
+            val list = onNode(hasScrollToIndexAction())
+            list.performTouchInput { swipe(Offset(200f, 150f), Offset(200f, 700f), durationMillis = 1_000) }
+            waitForIdle()
+            if (distance < 0) {
+                list.performTouchInput { swipe(Offset(200f, 600f), Offset(200f, 600f + distance), durationMillis = 1_000) }
+            }
+        },
+    ) { AtRest(longNight, List(10) { nights[it % 2].copy(day = nights[0].day.minusDays(10L - it)) }) }
+
+    private fun ComposeUiTest.openMenu() = onAllNodes(hasRole(Role.Button) and isHeading())
+        .onFirst()
+        .performSemanticsAction(SemanticsActions.OnClick)
+
+    private fun ComposeUiTest.askToDelete() {
+        openMenu()
+        onAllNodes(hasAnyAncestor(isPopup()) and hasClickAction()).onLast().performSemanticsAction(SemanticsActions.OnClick)
+    }
+
+    private fun hasRole(role: Role) = SemanticsMatcher.expectValue(SemanticsProperties.Role, role)
+
     @Composable
-    private fun AtRest(page: DayPage, earlier: List<DayPage>) {
+    private fun AtRest(page: DayPage, earlier: List<DayPage>, isFirstOpen: Boolean = false) {
         val scope = rememberCoroutineScope()
-        val writing = remember { Writing(page, NoPages(), scope) }
+        val writing = remember { Writing(Tonight(page, offersHint = true, isFirstOpen), NoPages(), scope) }
+        val deletion = remember { Deletion(NoPages(), scope) }
 
         WindmillTheme(Palette.Journal) {
-            JournalPage(writing, Given(earlier), checkNotNull(LocalActivity.current).window) {
+            JournalPage(writing, deletion, Given(earlier), checkNotNull(LocalActivity.current).window) {
                 IconButton(R.drawable.book_2, "Journal", {})
             }
         }
@@ -81,5 +172,20 @@ class PicturesTest {
     fun `at rest`() = pictures.assertUnchanged("at-rest")
 
     @Test
-    fun `every picture is taken and none is left over`() = pictures.assertComplete(heaviest = 400_000)
+    fun `on a first open`() = pictures.assertUnchanged("first-open")
+
+    @Test
+    fun `an earlier page's menu`() = pictures.assertUnchanged("menu")
+
+    @Test
+    fun `the question before a page is deleted`() = pictures.assertUnchanged("question")
+
+    @Test
+    fun `a page that could not be deleted`() = pictures.assertUnchanged("not-deleted")
+
+    @Test
+    fun `reading back`() = pictures.assertUnchanged("reading-back")
+
+    @Test
+    fun `every picture is taken and none is left over`() = pictures.assertComplete(heaviest = 1_000_000)
 }

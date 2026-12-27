@@ -2,4 +2,5 @@
 <resources>
     <string name="back">Atrás</string>
     <string name="close">Cerrar</string>
+    <string name="dismiss">Cerrar</string>
 </resources>

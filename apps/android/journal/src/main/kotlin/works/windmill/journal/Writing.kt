@@ -12,20 +12,27 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 // The words of the page being written, from the letter to the store. It outlives the screen, and lives on the main thread.
-class Writing(first: DayPage, private val pages: Pages, private val scope: CoroutineScope) {
+class Writing(tonight: Tonight, private val pages: Pages, private val scope: CoroutineScope) {
     // The page last put into the field from outside: at once, or the next letter would be typed over words it never had.
-    var given by mutableStateOf(first)
+    var given by mutableStateOf(tonight.page)
+        private set
+
+    // Whether an empty page says how to begin. It goes for good with the first word.
+    var offersHint by mutableStateOf(tonight.offersHint)
+        private set
+
+    var firstOpen by mutableStateOf(if (tonight.isFirstOpen) FirstOpen.NoteStands else FirstOpen.Over)
         private set
 
     // Why the words are not kept, until a save of them is made.
     var trouble by mutableStateOf<Trouble?>(null)
         private set
 
-    var words = first.words
+    var words = tonight.page.words
         private set
 
     // The text these words were typed over, always one that the field itself has held.
-    private var over = first.words
+    private var over = tonight.page.words
     private var composing = false
 
     // The newest page from outside that the field could not take yet.
@@ -51,6 +58,15 @@ class Writing(first: DayPage, private val pages: Pages, private val scope: Corou
         if (this.field === field) this.field = null
     }
 
+    // The person has come to write, which lifts the note, and has gone again.
+    fun began() {
+        if (firstOpen == FirstOpen.NoteStands) firstOpen = FirstOpen.Written
+    }
+
+    fun ended() {
+        firstOpen = FirstOpen.Over
+    }
+
     // Only a change that makes the page longer is refused, so one that is too long can still be shortened.
     fun admits(next: String): Boolean {
         val bytes = utf8Bytes(next)
@@ -62,6 +78,7 @@ class Writing(first: DayPage, private val pages: Pages, private val scope: Corou
     fun typed(next: String, composing: Boolean) {
         val changed = next != words
         words = next
+        if (next.isNotBlank()) offersHint = false
         this.composing = composing
 
         if (!unsaved) stopWaitingToSave()
@@ -121,6 +138,7 @@ class Writing(first: DayPage, private val pages: Pages, private val scope: Corou
         waiting = null
         words = page.words
         over = page.words
+        if (page.words.isNotBlank()) offersHint = false
         given = page
         field?.put(page.words)
     }
@@ -136,6 +154,9 @@ class Writing(first: DayPage, private val pages: Pages, private val scope: Corou
         pause = null
         limit = null
     }
+
+    // The note of a journal that nobody has written in, and the room it keeps until the first writing ends.
+    enum class FirstOpen { NoteStands, Written, Over }
 
     enum class Trouble { PageFull, NotWritten }
 

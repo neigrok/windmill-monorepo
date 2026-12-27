@@ -4,6 +4,9 @@ import java.time.LocalDate
 
 data class DayPage(val day: LocalDate, val words: String)
 
+// The page to write on as a journal opens, and what the room says beside it while nothing is written.
+data class Tonight(val page: DayPage, val offersHint: Boolean, val isFirstOpen: Boolean)
+
 // The written pages before tonight, oldest first. It never changes, so a list that reads it shows one moment.
 interface EarlierPages {
     val count: Int
@@ -16,6 +19,9 @@ interface Pages {
     val maxBytes: Int
 
     suspend fun save(day: LocalDate, words: String, over: String): Saved
+
+    // Whether the day is empty now. What it held cannot be brought back.
+    suspend fun delete(day: LocalDate): Boolean
 }
 
 sealed interface Saved {

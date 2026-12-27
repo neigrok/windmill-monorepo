@@ -1,6 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="cancel">Cancelar</string>
+    <string name="cannot_be_undone">No se puede deshacer.</string>
+    <string name="copy">Copiar</string>
     <string name="date_line">%1$s %2$s %3$s</string>
+    <string name="delete_page">Eliminar página</string>
+    <string name="delete_page_question">¿Eliminar la página del %1$s?</string>
+    <string name="just_start_typing">Empieza a escribir</string>
+    <string name="just_start_typing_on_two_lines">Empieza a\nescribir</string>
+    <string name="page_not_deleted">No se pudo eliminar la página. Vuelve a intentarlo.</string>
+    <string name="read_only">%1$s, solo lectura</string>
+    <string name="start_anywhere">Empieza por donde quieras.</string>
     <string name="too_long_for_a_page">Es demasiado largo para una página, así que no se ha añadido nada.</string>
     <string name="write">Escribir</string>
 </resources>

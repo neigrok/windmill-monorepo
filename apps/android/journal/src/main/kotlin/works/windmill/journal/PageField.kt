@@ -2,6 +2,8 @@ package works.windmill.journal
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.os.Build
@@ -10,8 +12,10 @@ import android.text.InputFilter
 import android.text.InputType
 import android.text.SpanWatcher
 import android.text.Spannable
+import android.text.SpannableString
 import android.text.Spanned
 import android.text.TextWatcher
+import android.text.style.LeadingMarginSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -31,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -82,6 +87,7 @@ class PageField(private var kept: Int? = null, goesOn: Boolean = false) {
     @Composable
     fun Content(writing: Writing, window: Window, onRefused: () -> Unit, modifier: Modifier = Modifier) {
         val look = look()
+        val hint = if (writing.offersHint) stringResource(R.string.start_anywhere) else null
 
         AndroidView(
             modifier = modifier,
@@ -90,6 +96,7 @@ class PageField(private var kept: Int? = null, goesOn: Boolean = false) {
                     view = field
                     writing.shownIn(field)
                     field.wear(look)
+                    field.invite(hint)
                     field.setSelection((kept ?: field.length()).coerceAtMost(field.length()))
                     if (goesOn) field.post { goOn(window, field) }
                 }
@@ -100,7 +107,10 @@ class PageField(private var kept: Int? = null, goesOn: Boolean = false) {
                 if (view === field) view = null
                 isWritten = false
             },
-            update = { it.wear(look) },
+            update = {
+                it.wear(look)
+                it.invite(hint)
+            },
         )
     }
 
@@ -117,6 +127,7 @@ class PageField(private var kept: Int? = null, goesOn: Boolean = false) {
     private inner class PageView(context: Context, private val writing: Writing, private val onRefused: () -> Unit) :
         EditText(context), Writing.Field {
         private var worn: Look? = null
+        private val lamp = Paint()
         private var isPut = false
 
         init {
@@ -135,6 +146,7 @@ class PageField(private var kept: Int? = null, goesOn: Boolean = false) {
             isSaveEnabled = false
 
             setText(writing.words)
+            settle()
             filters = arrayOf(InputFilter(::admitted))
             addTextChangedListener(Typed())
             text.setSpan(WordDone(), 0, text.length, Spannable.SPAN_INCLUSIVE_INCLUSIVE)
@@ -145,6 +157,32 @@ class PageField(private var kept: Int? = null, goesOn: Boolean = false) {
             isPut = true
             text.replace(change.start, change.end, change.words)
             isPut = false
+            settle()
+        }
+
+        // An empty page is as high as three lines, and stays so while its first ones are written.
+        private fun settle() {
+            if (text.isEmpty()) minLines = EMPTY_LINES else if (!isFocused) minLines = 1
+        }
+
+        fun invite(hint: String?) {
+            if (hint == this.hint?.toString()) return
+
+            this.hint = hint?.let {
+                SpannableString(it).apply { setSpan(LeadingMarginSpan.Standard(besideCaret()), 0, length, 0) }
+            }
+        }
+
+        private fun besideCaret() = (5 * resources.displayMetrics.density).roundToInt()
+
+        // Tonight waits with its caret lit, before there is a keyboard for it to blink over.
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val line = worn?.line ?: return
+            if (isFocused || text.isNotEmpty()) return
+
+            val width = 2 * resources.displayMetrics.density
+            canvas.drawRect(0f, line / 12, width, line * 11 / 12, lamp)
         }
 
         fun wear(look: Look) {
@@ -152,6 +190,8 @@ class PageField(private var kept: Int? = null, goesOn: Boolean = false) {
             worn = look
 
             setTextColor(look.ink.toArgb())
+            setHintTextColor(look.faint.toArgb())
+            lamp.color = look.lamp.toArgb()
             setTextSize(TypedValue.COMPLEX_UNIT_PX, look.size)
             lineHeight = look.line.roundToInt()
             // The room between lines goes under each, and half of it belongs above the first.
@@ -186,6 +226,8 @@ class PageField(private var kept: Int? = null, goesOn: Boolean = false) {
         override fun onFocusChanged(focused: Boolean, direction: Int, previouslyFocusedRect: Rect?) {
             super.onFocusChanged(focused, direction, previouslyFocusedRect)
             isWritten = focused
+            if (focused) writing.began() else writing.ended()
+            settle()
             // The keyboard may leave a word unfinished, and words from another phone would wait for it.
             if (!focused) clearComposingText()
             changes += 1
@@ -226,24 +268,31 @@ class PageField(private var kept: Int? = null, goesOn: Boolean = false) {
         }
     }
 
-    // Sizes in pixels, as Compose counts them, so that tonight's words are set like those of the earlier pages. Large
-    // text grows less than small text, and a line grows with its words.
-    private data class Look(val ink: Color, val lamp: Color, val size: Float, val line: Float)
+    // Sizes in pixels, as Compose counts them, so that tonight's words are set like those of the earlier pages.
+    private data class Look(val ink: Color, val faint: Color, val lamp: Color, val size: Float, val line: Float)
 
     @Composable
     private fun look(): Look {
-        val style = MaterialTheme.typography.bodyLarge
-        val size = with(LocalDensity.current) { style.fontSize.toPx() }
-
         return Look(
             ink = MaterialTheme.colorScheme.onSurface,
+            faint = MaterialTheme.colorScheme.onSurfaceVariant,
             lamp = MaterialTheme.colorScheme.primary,
-            size = size,
-            line = size * (style.lineHeight.value / style.fontSize.value),
+            size = with(LocalDensity.current) { MaterialTheme.typography.bodyLarge.fontSize.toPx() },
+            line = lineHeight(),
         )
     }
 
     companion object {
+        private const val EMPTY_LINES = 3
+
+        // Large text grows less than small text, and a line grows with its words.
+        @Composable
+        fun lineHeight(): Float {
+            val style = MaterialTheme.typography.bodyLarge
+
+            return with(LocalDensity.current) { style.fontSize.toPx() } * (style.lineHeight.value / style.fontSize.value)
+        }
+
         // Where a person was in the words, for the page after a phone is turned or the app is ended.
         val Saver: Saver<PageField, Any> = listSaver(
             save = { listOf(it.view?.selectionEnd ?: it.kept ?: -1, if (it.isWritten) 1 else 0) },

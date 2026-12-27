@@ -11,7 +11,10 @@ import androidx.compose.material3.SnackbarData
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.runtime.key
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -21,11 +24,15 @@ import works.windmill.design.theme.ColumnWidth
 import works.windmill.design.theme.Space
 import works.windmill.design.theme.largeText
 
-// Where a page says what has happened, over its foot. What one must act on stands on the page instead.
+// Where a page says what has happened, over its foot, until it passes or a swipe takes it away. What one must act on stands on the page instead.
 @Composable
 fun SnackbarPlace(said: SnackbarHostState, modifier: Modifier = Modifier) {
     SnackbarHost(said, modifier.widthIn(max = ColumnWidth)) {
-        PassingLine(it, Modifier.padding(horizontal = Space.side, vertical = Space.close))
+        key(it) {
+            SwipeToDismissBox(rememberSwipeToDismissBoxState(), backgroundContent = { }, onDismiss = { _ -> it.dismiss() }) {
+                PassingLine(it, Modifier.padding(horizontal = Space.side, vertical = Space.close))
+            }
+        }
     }
 }
 
@@ -56,5 +63,5 @@ private fun Act(words: String, onClick: () -> Unit) {
 private fun Close(onClick: () -> Unit) {
     val ink = MaterialTheme.colorScheme.inverseOnSurface
 
-    IconButton(onClick) { Icon(painterResource(R.drawable.close), stringResource(R.string.close), tint = ink) }
+    IconButton(onClick) { Icon(painterResource(R.drawable.close), stringResource(R.string.dismiss), tint = ink) }
 }

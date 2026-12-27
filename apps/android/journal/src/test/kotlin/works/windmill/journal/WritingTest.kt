@@ -33,9 +33,12 @@ class WritingTest {
 
             return answer.await()
         }
+
+        override suspend fun delete(day: LocalDate) = true
     }
 
-    private fun TestScope.writing(words: String = "") = Writing(DayPage(tonight, words), pages, backgroundScope)
+    private fun TestScope.writing(words: String = "", isFirstOpen: Boolean = false) =
+        Writing(Tonight(DayPage(tonight, words), offersHint = true, isFirstOpen), pages, backgroundScope)
 
     private fun TestScope.answer(saved: Saved) {
         pages.asked.last().answer.complete(saved)
@@ -214,5 +217,30 @@ class WritingTest {
         assertEquals(half, writing.words)
         assertEquals("ok \uD83D\uDE00", wellFormed("ok \uD83D\uDE00"))
         assertEquals(listOf(1, 2, 3, 4, 3), listOf("a", "é", "ক", "\uD83D\uDE00", "\uD83D").map(::utf8Bytes))
+    }
+
+    @Test
+    fun `the first run's note is lifted once, and its room goes when the first writing ends`() = runTest {
+        val writing = writing(isFirstOpen = true)
+        assertEquals(Writing.FirstOpen.NoteStands, writing.firstOpen)
+
+        writing.began()
+        assertEquals(Writing.FirstOpen.Written, writing.firstOpen)
+
+        writing.ended()
+        writing.began()
+        assertEquals(Writing.FirstOpen.Over, writing.firstOpen)
+    }
+
+    @Test
+    fun `the hint outlasts a blank and goes for good with the first word`() = runTest {
+        val writing = writing()
+
+        writing.typed(" ", composing = false)
+        assertTrue(writing.offersHint)
+
+        writing.typed("Big task", composing = false)
+        writing.typed("", composing = false)
+        assertFalse(writing.offersHint)
     }
 }

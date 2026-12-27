@@ -2,4 +2,5 @@
 <resources>
     <string name="back">Retour</string>
     <string name="close">Fermer</string>
+    <string name="dismiss">Fermer</string>
 </resources>

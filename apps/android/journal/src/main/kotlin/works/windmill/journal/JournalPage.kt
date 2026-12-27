@@ -2,6 +2,8 @@ package works.windmill.journal
 
 import android.view.Window
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,18 +26,19 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.selection.SelectionState
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,11 +50,13 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.LocalPinnableContainer
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -59,6 +64,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import java.time.LocalDate
 import kotlinx.coroutines.launch
 import works.windmill.design.acts.IconButton
 import works.windmill.design.acts.IconButtonStyle
@@ -68,15 +74,26 @@ import works.windmill.design.bars.fade
 import works.windmill.design.over.SnackbarPlace
 import works.windmill.design.theme.ColumnWidth
 import works.windmill.design.theme.Space
+import works.windmill.design.theme.largeText
 
 private val BetweenDays = 40.dp
 
-// Every page of the journal down to tonight's, which is written where it stands. The bar and the foot leave with the
-// keyboard and come back with it: it covers the one, and the other slides away as it rises.
+// Clear of Write, for the note and its page to stand as one, where a window is high enough to spare it.
+private val UnderTheFirstPage = 136.dp
+
+// Every page of the journal down to tonight's, which is written where it stands. The bar and the foot make way for the
+// keyboard and come back as it goes: it covers the one, and the other slides away as it rises, and as a person reads on.
 @Composable
-fun JournalPage(writing: Writing, earlier: EarlierPages, window: Window, menu: @Composable () -> Unit) {
+fun JournalPage(
+    writing: Writing,
+    deletion: Deletion,
+    earlier: EarlierPages,
+    window: Window,
+    menu: @Composable () -> Unit,
+) {
     val field = rememberSaveable(saver = PageField.Saver) { PageField() }
     val list = rememberLazyListState(earlier.count, initialFirstVisibleItemScrollOffset = TO_THE_FOOT)
+    val slidingBar = remember { SlidingBar() }
     val said = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -84,19 +101,35 @@ fun JournalPage(writing: Writing, earlier: EarlierPages, window: Window, menu: @
     val density = LocalDensity.current
     val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val tooLong = stringResource(R.string.too_long_for_a_page)
+    val notDeleted = stringResource(R.string.page_not_deleted)
+
+    val barAway = { slidingBar.away.coerceAtLeast(ime.getBottom(density).toFloat()) }
+    val noteStands = writing.firstOpen == Writing.FirstOpen.NoteStands && earlier.count == 0
+    val hasRoomToSpare = LocalWindowInfo.current.containerDpSize.height >= 600.dp && !largeText
+    val keepsNoteRoom = writing.firstOpen != Writing.FirstOpen.Over && earlier.count == 0 && hasRoomToSpare
+    val underTonight by animateDpAsState(if (keepsNoteRoom) UnderTheFirstPage else Space.part)
 
     // The place that the list kept is of another height, and tonight may lie below it.
     LaunchedEffect(field, list) {
         if (field.goesOn) list.scrollToItem(earlier.count, TO_THE_FOOT)
     }
+    // It stays until the person closes it, or asks for a page again.
+    LaunchedEffect(deletion.hasFailed) {
+        if (deletion.hasFailed) {
+            said.showSnackbar(notDeleted, withDismissAction = true, duration = SnackbarDuration.Indefinite)
+            deletion.acknowledge()
+        }
+    }
     WritingEnds(writing, field)
+    DeletionQuestion(deletion, tonight = writing.given.day)
 
     Scaffold(
+        modifier = Modifier.nestedScroll(slidingBar),
         topBar = {
             TopBar(
-                modifier = Modifier.graphicsLayer {
-                    translationY = -ime.getBottom(density).toFloat().coerceAtMost(size.height)
-                },
+                modifier = Modifier
+                    .onSizeChanged { slidingBar.height = it.height.toFloat() }
+                    .graphicsLayer { translationY = -barAway().coerceAtMost(size.height) },
                 lead = menu,
             )
         },
@@ -107,7 +140,7 @@ fun JournalPage(writing: Writing, earlier: EarlierPages, window: Window, menu: @
                     stringResource(R.string.write),
                     onClick = {
                         scope.launch {
-                            list.scrollToItem(earlier.count, TO_THE_FOOT)
+                            list.animateScrollToFoot(tonight = earlier.count)
                             field.write(window)
                         }
                     },
@@ -134,18 +167,28 @@ fun JournalPage(writing: Writing, earlier: EarlierPages, window: Window, menu: @
                 field,
                 earlier,
                 onWrite = { field.write(window) },
-                bar = PaddingValues(top = bar + Space.side, bottom = Space.part),
+                onDelete = deletion::ask,
+                room = PaddingValues(top = bar + Space.side, bottom = underTonight),
                 modifier = Modifier
                     .weight(1f)
-                    .fade(list) { (bar.toPx() - ime.getBottom(this)).coerceAtLeast(0f) },
+                    .fade(list) { (bar.toPx() - barAway()).coerceAtLeast(0f) },
             ) {
                 DateLine(writing.given.day)
-                field.Content(
-                    writing,
-                    window,
-                    onRefused = { if (said.currentSnackbarData == null) scope.launch { said.showSnackbar(tooLong) } },
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                Box {
+                    field.Content(
+                        writing,
+                        window,
+                        onRefused = {
+                            val standing = said.currentSnackbarData
+                            if (standing?.visuals?.message != tooLong) {
+                                standing?.dismiss()
+                                scope.launch { said.showSnackbar(tooLong) }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (noteStands) InkNote(caret = PageField.lineHeight() / 2, bar = statusBar + bar)
+                }
             }
             SnackbarPlace(said)
         }
@@ -183,14 +226,16 @@ private fun Pages(
     field: PageField,
     earlier: EarlierPages,
     onWrite: () -> Unit,
-    bar: PaddingValues,
+    onDelete: (LocalDate) -> Unit,
+    room: PaddingValues,
     modifier: Modifier,
     tonight: @Composable () -> Unit,
 ) {
     val selected = rememberSaveable(saver = SelectionState.Saver) { SelectionState() }
     val write by rememberUpdatedState(onWrite)
     val pages by rememberUpdatedState(earlier)
-    val room = rememberCaretInSight(field, list)
+    val placed = rememberCaretInSight(field, list)
+    val closesUp = earlier.count > 0 && isKeyboardAway() && !field.isWritten
 
     SelectionContainer(
         selected,
@@ -202,7 +247,7 @@ private fun Pages(
             state = list,
             modifier = Modifier
                 .fillMaxSize()
-                .onPlaced(room)
+                .onPlaced(placed)
                 .pointerInput(list, selected) {
                     // The words are let go of before the finger leaves, so they are looked for as it lands.
                     var letsGo = false
@@ -210,36 +255,44 @@ private fun Pages(
                         if (!letsGo && list.writesAt(tap.y, tonight = pages.count)) write()
                     }
                 },
-            contentPadding = bar,
+            contentPadding = room,
             verticalArrangement = Arrangement.spacedBy(BetweenDays, Alignment.Bottom),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             items(earlier.count, key = { earlier.page(it).day.toString() }) { at ->
                 val page = earlier.page(at)
 
-                Day {
-                    DisableSelection { DateLine(page.day) }
-                    Text(
-                        page.words,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                }
+                Day(closingUp(closesUp)) { EarlierPage(page, onDelete = { onDelete(page.day) }) }
             }
 
             item(TONIGHT) {
                 KeptWhile(field.isWritten)
-                Day { DisableSelection(tonight) }
+                Day(closingUp(closesUp)) { DisableSelection(tonight) }
             }
         }
     }
 }
 
 @Composable
-private fun Day(content: @Composable () -> Unit) {
-    Box(Modifier.widthIn(max = ColumnWidth).fillMaxWidth().padding(horizontal = Space.group)) {
+private fun Day(modifier: Modifier, content: @Composable () -> Unit) {
+    Box(modifier.widthIn(max = ColumnWidth).fillMaxWidth().padding(horizontal = Space.group)) {
         Column(verticalArrangement = Arrangement.spacedBy(Space.line)) { content() }
     }
+}
+
+// The pages close up over one that is deleted. While the keyboard moves, or a line is added, they are to follow at once.
+private fun LazyItemScope.closingUp(isStill: Boolean): Modifier {
+    if (isStill) return Modifier.animateItem(fadeInSpec = null)
+
+    return Modifier.animateItem(fadeInSpec = null, placementSpec = null, fadeOutSpec = null)
+}
+
+@Composable
+private fun isKeyboardAway(): Boolean {
+    val ime = WindowInsets.ime
+    val density = LocalDensity.current
+
+    return remember(ime, density) { derivedStateOf { ime.getBottom(density) == 0 } }.value
 }
 
 // A list lets go of what is scrolled out of sight, and the field would take the keyboard with it.
@@ -282,6 +335,15 @@ private fun LazyListState.writesAt(y: Float, tonight: Int): Boolean {
     val tapped = shown.find { y + top >= it.offset && y + top < it.offset + it.size }
 
     return shown.any { it.index == tonight } && (tapped == null || tapped.index == tonight)
+}
+
+// The way to the foot is seen where the phone has its animations on. A long page's last line lies below its first.
+private suspend fun LazyListState.animateScrollToFoot(tonight: Int) {
+    animateScrollToItem(tonight)
+
+    val page = layoutInfo.visibleItemsInfo.find { it.index == tonight } ?: return
+    val foot = layoutInfo.viewportEndOffset - layoutInfo.afterContentPadding
+    animateScrollBy((page.offset + page.size - foot).toFloat())
 }
 
 private const val TONIGHT = "tonight"
