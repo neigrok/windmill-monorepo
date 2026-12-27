@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="back">ফিরে যান</string>
+    <string name="clear">মুছুন</string>
     <string name="close">বন্ধ করুন</string>
     <string name="dismiss">সরিয়ে দিন</string>
     <string name="try_again">আবার চেষ্টা করুন</string>

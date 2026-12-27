@@ -9,7 +9,7 @@ does below the screens is Rust, in [packages/device](../../packages/device/ARCHI
 | `design` | the look: colours, type, corners, spaces, every symbol (Google's Material Symbols, rounded), the parts a screen is made of, and the stack that pages lie in |
 | `gallery` | every part of `design` on one page, with sample words, and a picture of each |
 | `shell` | the way in, the menu of the rooms, and the pages that belong to no room |
-| `journal`, `gym`, `roadmap` | a room each; so far its bar on its ground, and the gym's three places |
+| `journal`, `gym`, `roadmap` | a room each; so far the journal's page, the gym's routines, whose calls are still to be joined, and the roadmap's bar on its ground |
 | `app` | the one activity, the pages that can stand on it and the ways between them, and what fails told to Sentry |
 | `pictures` | takes a picture of what a module draws and holds it to the one kept; for tests alone |
 
@@ -63,13 +63,15 @@ holds the way in likewise, with French in the place of German, since its name fo
 as About Windmill shows them; and You with work of its own, which no room keeps so far. The stained glass is heavy, so
 three pictures have it, and stripes stand for it in the others.
 
+`gym/pictures` holds the routines, one of them, its editor, the movements to choose from and a movement's form.
+
 A picture is held to the last step of a colour, since every machine draws the same one. A few may not come out quite the
 same on another processor: the menus, the dialogs, the fade, the snackbar, and the round edges of the way in. They are
 marked, and one pixel in a thousand may be a step off there, but none by two. To change a picture, take them all anew,
 and look at each that changed before it is committed:
 
 ```sh
-./gradlew :gallery:testDebugUnitTest :journal:testDebugUnitTest :shell:testDebugUnitTest :app:testProbeUnitTest -Pwindmill.pictures=record
+./gradlew :gallery:testDebugUnitTest :gym:testDebugUnitTest :journal:testDebugUnitTest :shell:testDebugUnitTest :app:testProbeUnitTest -Pwindmill.pictures=record
 ```
 
 Where a test fails, `build/outputs/roborazzi` of the module shows the picture, what is drawn now and what lies between.
@@ -90,8 +92,11 @@ of the iPhone's catalog. So a sentence is the iPhone's to the letter. One that d
 |---|---|
 | `android` | the sentence as the app says it in English |
 | `iphone` | the sentence it stands for, by its key in the iPhone's catalog |
+| `name` | the name of the one sentence it is about, where English says two things alike: *Delete …?* of a page and of a routine |
 | `why` | the reason |
 | `words` | its words by language, as the catalog names them: all seven where the English differs, and otherwise those that the iPhone's do not serve, as where German names the iPhone |
+
+A sentence that counts stands in `<plurals>` with the two forms of English, and each language brings those it has.
 
 It stops at whatever would leave a language empty, wrong or naming an iPhone, a sentence or an entry that the catalog no
 longer has among them. A change of the iPhone's words does not run Android's checks: the next change here says that they

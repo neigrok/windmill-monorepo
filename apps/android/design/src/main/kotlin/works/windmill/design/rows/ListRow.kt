@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
@@ -31,9 +32,10 @@ import works.windmill.design.theme.largeText
 // Name for the thing itself, Body for a plain list or a setting, Quiet for what waits or is over.
 enum class RowVoice { Name, Body, Quiet }
 
-// Where a row stands among its neighbours, which gives it its corners. A Bare one has no ground.
+// Where a row stands among its neighbours, which gives it its corners. A Bare one has no ground, and a Lifted one is held
+// by a finger over the others.
 enum class RowPlace {
-    Top, Middle, Bottom, Alone, Bare;
+    Top, Middle, Bottom, Alone, Bare, Lifted;
 
     companion object {
         fun at(index: Int, count: Int): RowPlace = when {
@@ -65,20 +67,38 @@ fun ListRow(
     lead: (@Composable () -> Unit)? = null,
     trail: (@Composable () -> Unit)? = null,
 ) {
-    val padding = PaddingValues(horizontal = Space.side, vertical = 14.dp)
     val stacked = largeText
     val leading: (@Composable () -> Unit)? =
         if (lead == null || stacked) null else ({ Box(Modifier.padding(end = Space.hair)) { Lead(lead) } })
     val trailing: (@Composable () -> Unit)? =
         if (stacked || (words.meta == null && trail == null)) null else ({ Trail(words.meta, trail) })
-    val content = @Composable { if (stacked) StackedWords(words, voice, lead, trail) else Words(words, voice) }
+
+    ListRow(place, modifier, voice, acts, lead = leading, trail = trailing) {
+        if (stacked) StackedWords(words, voice, lead, trail) else Words(words, voice)
+    }
+}
+
+// A row whose words the page sets itself.
+@Composable
+fun ListRow(
+    place: RowPlace,
+    modifier: Modifier = Modifier,
+    voice: RowVoice = RowVoice.Name,
+    acts: RowActs? = null,
+    padding: PaddingValues = PaddingValues(horizontal = Space.side, vertical = 14.dp),
+    lead: (@Composable () -> Unit)? = null,
+    trail: (@Composable () -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
+    // By day the raised ground is as white as the others, and only its shadow tells it from them.
+    val lifted = if (place == RowPlace.Lifted) modifier.shadow(6.dp, place.shape) else modifier
 
     if (acts == null) {
         SegmentedListItem(
             shapes = place.shapes,
-            modifier = modifier,
-            leadingContent = leading,
-            trailingContent = trailing,
+            modifier = lifted,
+            leadingContent = lead,
+            trailingContent = trail,
             colors = place.colours(voice),
             contentPadding = padding,
             content = content,
@@ -91,9 +111,9 @@ fun ListRow(
         onLongClick = acts.onHold,
         onLongClickLabel = acts.holdSays,
         shapes = place.shapes,
-        modifier = modifier,
-        leadingContent = leading,
-        trailingContent = trailing,
+        modifier = lifted,
+        leadingContent = lead,
+        trailingContent = trail,
         colors = place.colours(voice),
         contentPadding = padding,
         content = content,
@@ -185,26 +205,29 @@ private val RowVoice.ink: Color
         RowVoice.Quiet -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
-// A press lights the row in the shape it has, where Material's own would change it.
-private val RowPlace.shapes: ListItemShapes
+internal val RowPlace.shape: CornerBasedShape
     @Composable get() {
         val end = MaterialTheme.shapes.large
         val joint = MaterialTheme.shapes.small
-        val shape: CornerBasedShape = when (this) {
+
+        return when (this) {
             RowPlace.Top -> joint.copy(topStart = end.topStart, topEnd = end.topEnd)
             RowPlace.Middle -> joint
             RowPlace.Bottom -> joint.copy(bottomStart = end.bottomStart, bottomEnd = end.bottomEnd)
-            RowPlace.Alone, RowPlace.Bare -> end
+            RowPlace.Alone, RowPlace.Bare, RowPlace.Lifted -> end
         }
-
-        return ListItemDefaults.shapes(shape, shape, shape, shape, shape, shape)
     }
+
+// A press lights the row in the shape it has, where Material's own would change it.
+private val RowPlace.shapes: ListItemShapes
+    @Composable get() = shape.let { ListItemDefaults.shapes(it, it, it, it, it, it) }
 
 @Composable
 private fun RowPlace.colours(voice: RowVoice): ListItemColors {
     val ground = when (this) {
         RowPlace.Top, RowPlace.Middle, RowPlace.Bottom, RowPlace.Alone -> MaterialTheme.colorScheme.surfaceContainerLow
         RowPlace.Bare -> Color.Transparent
+        RowPlace.Lifted -> MaterialTheme.colorScheme.surfaceContainerHigh
     }
 
     return ListItemDefaults.segmentedColors(
