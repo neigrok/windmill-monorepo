@@ -291,6 +291,34 @@ test('Chromium: Pop out’s open is a step, and a window the browser refuses is 
   });
 });
 
+test('Chromium: on a desk Log set stays over the tab rail however many sets are logged, and a set the keyboard reaches is clear of the rack', async (t) => {
+  const { tab } = await browserWith(t, { width: 1440, height: 900 });
+  const page = await tab();
+  await withBrowserErrors(page, async () => {
+    await page.getByRole('button', { name: 'Empty workout', exact: true }).click();
+    await page.getByPlaceholder(/Search/).fill('face pull');
+    await page.getByRole('button', { name: /Face Pull/ }).first().click();
+    const overTheRail = () => page.evaluate(() => document.querySelector('.gym-live-rack').getBoundingClientRect().bottom
+      <= document.querySelector('.gym-tabs').getBoundingClientRect().top);
+    const inSight = [];
+    for (let set = 1; set <= 6; set += 1) {
+      await loggable(page);
+      await page.getByRole('button', { name: 'Log set', exact: true }).evaluate((button) => button.click());
+      await page.waitForFunction((count) => document.querySelectorAll('.gym-live-row.is-logged').length === count, set);
+      inSight.push(await overTheRail());
+    }
+    assert.deepEqual(inSight, [true, true, true, true, true, true]);
+
+    await page.locator('.gym-live-row.is-logged button').first().focus();
+    for (let set = 1; set < 6; set += 1) await page.keyboard.press('Tab');
+    assert.deepEqual(await page.evaluate(() => {
+      const focused = document.activeElement;
+      return { ordinal: focused.querySelector('.gym-live-ordinal')?.textContent,
+        clear: focused.getBoundingClientRect().bottom <= document.querySelector('.gym-live-rack').getBoundingClientRect().top };
+    }), { ordinal: '6', clear: true });
+  });
+});
+
 test('Chromium: at a phone’s width the sheets cover the app’s header, take their field’s focus, and Escape or the scrim closes them', async (t) => {
   const { tab } = await browserWith(t, { width: 390, height: 844 });
   const page = await tab();

@@ -106,6 +106,13 @@
    wears the 2px brand box (WD4.2). A load too long for the rack's width at the numeral's size, with its unit beside it,
    draws smaller on the same line, so five characters and kg total fit a phone. */
 .gym-live-rack { box-sizing: border-box; display: flex; flex-direction: column; gap: 16px; padding: 20px 24px 24px; border-radius: var(--gym-card-radius); background: var(--gym-surface); }
+/* On a desk the rack stands under the sets until they outgrow the page, then holds 16px over the tab rail while they pass
+   under it, so Log set stays in sight. The canvas it wears, squared by the clip, keeps a passing set 8px off it. A
+   set the keyboard reaches scrolls clear of the rack, its 327px and the 24 around it. */
+@media (min-width: 800px) {
+  .gym-live-rack { position: sticky; bottom: 16px; box-shadow: 0 0 0 32px var(--gym-canvas); clip-path: inset(-8px -16px -16px); }
+  .gym-scroll:has(.gym-live-row :focus-visible) { scroll-padding-bottom: 351px; }
+}
 .gym-live-load { container-type: inline-size; display: flex; align-items: baseline; justify-content: center; gap: 8px; min-width: 0; border-radius: var(--radius-md); }
 .gym-live-load:focus-within { box-shadow: inset 0 0 0 2px var(--color-brand); }
 .gym-live-load input { box-sizing: content-box; height: var(--weight-leading); width: calc(var(--gym-load-chars, 2) * 0.62em); min-width: 0.62em; max-width: 100%; padding: 0; border: 0;

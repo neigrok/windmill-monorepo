@@ -2555,6 +2555,8 @@ Android. It and the product differ in these places.
 - **The log's totals under a Movement filter.** The web counts the rows the filter leaves. The shared history document's
   `summary` (`training-reads.json`) counts each of those workouts whole, on every client and in a shared log's answer, so a
   shared log filtered to a movement shows no count until its last page is read.
+- **The workout's rack on a desk.** The boards draw it under a short ledger. Once the sets outgrow the page the web holds
+  it 16px over the tab rail, the sets passing under it, as the phone's rack is pinned.
 - **One sign-in question for every room due.** 12n and WD9's note ask one question naming every room due (*… 1 workout,
   2 routines, 3 weigh-ins and 4 journal pages …*); the web asks each due product in turn, gym's and the journal's in the
   shell's words and roadmap's in flow 50's, or in Roadmap Coach 10.4's where its work holds conversations.
