@@ -1,7 +1,7 @@
 package works.windmill.roadmap.kept
 
 // Where the roadmaps are kept, and all that a person does to them. By the time an act is answered, the room has been given
-// the `Roadmaps` that follow from it.
+// the `Roadmaps` that follow from it, all but their list.
 interface RoadmapStore {
     val limits: Limits
 
@@ -9,10 +9,15 @@ interface RoadmapStore {
     // and answered alike, so a tap can be repeated after an answer was lost.
     suspend fun newRoadmapId(): String?
 
-    suspend fun newStepId(): String?
+    // A step's id is free within its own roadmap.
+    suspend fun newStepId(roadmap: String): String?
 
     // The room shows this one from now on, and opens on it the next time.
     suspend fun remember(roadmap: String)
+
+    // For a screen that shows the list. Whoever lists the roadmaps reads each of them, which takes far longer than the Board
+    // of one, so a change to the steps of one waits for this until it is in `Roadmaps.listed`.
+    suspend fun refreshList()
 
     // Ticks a step off or takes that back, and answers with the steps this has unlocked.
     suspend fun mark(roadmap: String, step: String, isDone: Boolean): Ended<Set<String>>
@@ -58,6 +63,9 @@ interface Plan {
     val done: Int
     val notes: Int
     val steps: Rows<PlannedStep>
+
+    // The same plan under the name that a new roadmap is given, which its first step may take.
+    fun named(title: String): Plan
 }
 
 data class PlannedStep(val title: String?, val hue: Hue, val state: StepState)

@@ -27,6 +27,8 @@ data class FakePlan(
     override val notes: Int = 0,
 ) : Plan {
     override val steps = Listed(planned)
+
+    override fun named(title: String) = this
 }
 
 class Listed<T>(private val items: List<T>, private val onAsked: () -> Unit = {}) : Rows<T> {
@@ -64,11 +66,14 @@ class RoadmapFake(roadmaps: List<FakeRoadmap>, setAside: Int = 0) : RoadmapStore
 
     override suspend fun newRoadmapId() = "roadmap ${++made}"
 
-    override suspend fun newStepId() = "step ${++made}"
+    override suspend fun newStepId(roadmap: String) = "step ${++made}"
 
     override suspend fun remember(roadmap: String) {
         remembered += roadmap
     }
+
+    // Its list is never behind.
+    override suspend fun refreshList() = Unit
 
     // What another device has done, which a sync brings.
     fun change(roadmap: String, change: (List<FakeStep>) -> List<FakeStep>) {

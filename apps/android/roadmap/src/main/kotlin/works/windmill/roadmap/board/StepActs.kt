@@ -15,7 +15,6 @@ import works.windmill.roadmap.RoadmapDoors
 import works.windmill.roadmap.RoadmapPages
 import works.windmill.roadmap.kept.OpenRoadmap
 import works.windmill.roadmap.kept.Refusal
-import works.windmill.roadmap.kept.RoadmapStore
 import works.windmill.roadmap.kept.RoadmapWork
 import works.windmill.roadmap.kept.STANDS
 import works.windmill.roadmap.steps.StepDraft
@@ -68,7 +67,7 @@ class StepActs(
         }
 
         scope.launch {
-            val id = work.minted(RoadmapStore::newStepId) ?: return@launch
+            val id = work.minted { newStepId(roadmap.id) } ?: return@launch
             pages.startStep(StepDraft(id, roadmap.id, after, title))
         }
     }

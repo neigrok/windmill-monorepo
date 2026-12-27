@@ -146,22 +146,26 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
                 GroupPage(place.group, reading, roadmap, pages, snackbar)
             }
 
-            RoomPlace.AllRoadmaps -> RoadmapListPage(
-                roadmap.roadmaps,
-                open = stack.lastOrNull(),
-                open.listWords,
-                ListActs(
-                    onOpen = {
-                        pages.show(it)
-                        work.remember(it)
-                    },
-                    onNew = nameRoadmap,
-                    onDelete = work::askAboutRoadmap,
-                    onFind = pages::findInList,
-                    onBack = pages::closeList,
-                ),
-                snackbar,
-            )
+            RoomPlace.AllRoadmaps -> {
+                LaunchedEffect(Unit) { work.store.refreshList() }
+
+                RoadmapListPage(
+                    roadmap.roadmaps,
+                    open = stack.lastOrNull(),
+                    open.listWords,
+                    ListActs(
+                        onOpen = {
+                            pages.show(it)
+                            work.remember(it)
+                        },
+                        onNew = nameRoadmap,
+                        onDelete = work::askAboutRoadmap,
+                        onFind = pages::findInList,
+                        onBack = pages::closeList,
+                    ),
+                    snackbar,
+                )
+            }
 
             RoomPlace.NewRoadmap -> whileOpen(open.roadmap)?.let { draft ->
                 NewRoadmapPage(draft, work, onChange = pages::change, onClose = pages::closeRoadmap, onNoText = { tell(noText) }, snackbar)

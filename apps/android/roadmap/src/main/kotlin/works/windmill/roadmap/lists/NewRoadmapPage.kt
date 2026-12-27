@@ -130,7 +130,7 @@ fun NewRoadmapPage(
 
             val read = plan
             if (read != null) {
-                ReadBack(read, onClear = { onChange(draft.withoutPlan()) })
+                ReadBack(remember(read, draft.title) { read.named(draft.title) }, onClear = { onChange(draft.withoutPlan()) })
             } else {
                 StartFrom(draft, work, onChange = { change(it) }, onNoText)
             }

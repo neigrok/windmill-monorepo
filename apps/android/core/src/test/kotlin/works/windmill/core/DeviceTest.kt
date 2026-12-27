@@ -103,12 +103,15 @@ class DeviceTest {
         val (id, small) = device(backedUp, leftOut).use { device ->
             val plan = readPlan("# Original roadmap\n\n- Big task\n- Last task\n")
             assertEquals(PlanCounts(steps = 3u, branches = 0u, done = 0u, notes = 0u), plan.counts())
-            val made = device.createRoadmap(device.roadmaps().list(), plan, name = "").made() as RoadmapMade.Roadmap
+            val list = device.roadmaps().list()
+            val made = device.mintRoadmapId(list).made() as RoadmapMade.Roadmap
+            assertEquals(made, device.createRoadmap(list, made.id, plan, name = "").made())
 
             val opened = device.board(made.id)
             val start = opened.steps(BoardColumnName.UP_NEXT).single()
-            val typed = TypedStep(" Small task ", "Its words", RoadmapHue.SKY, follows = listOf(start.id))
-            val step = device.createStep(opened, typed).made() as RoadmapMade.Steps
+            val step = device.mintStepId(opened).made() as RoadmapMade.Steps
+            val typed = TypedStep(step.ids.single(), " Small task ", "Its words", RoadmapHue.SKY, follows = listOf(start.id))
+            assertEquals(step, device.createStep(opened, typed).made())
             assertEquals(RoadmapAnswer(RoadmapEnd.Done(nothing), written), device.markStep(opened, start.id, StepMark.COMPLETE))
             val refused = RoadmapEnd.Refused(RoadmapRefusal.KeepsStart)
             assertEquals(refused, device.deleteSteps(opened, listOf(start.id)).end)
@@ -125,10 +128,10 @@ class DeviceTest {
             assertEquals(listOf("Original roadmap"), roadmap.steps(BoardColumnName.DONE).map { it.name })
             assertEquals(setOf("Big task", "Last task", "Small task"), roadmap.steps(BoardColumnName.UP_NEXT).map { it.name }.toSet())
 
-            val board = roadmap.board(everyStep.copy(words = "small"))
+            val board = roadmap.board(everyStep.copy(words = "WORDS"))
             val found = BoardStep(
-                small, "Small task", icon = "", RoadmapHue.SKY, "Its words", BoardColumnName.UP_NEXT,
-                completedAt = null, needs = null, unlocks = emptyList(), opens = null, takesMark = true,
+                small, "Small task", RoadmapHue.SKY, BoardColumnName.UP_NEXT, FoundLine("Its ", "words", ""),
+                unlocks = null, opens = null, stepsToGo = null, completedAt = null, takesMark = true, isKept = false,
             )
             assertEquals(listOf(found), board.window(BoardColumnName.UP_NEXT, first = 0u, count = 10u))
             assertEquals(BoardPlace(BoardColumnName.UP_NEXT, 0u), board.place(small))

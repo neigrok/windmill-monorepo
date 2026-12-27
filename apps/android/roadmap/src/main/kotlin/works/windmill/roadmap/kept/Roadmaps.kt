@@ -6,7 +6,7 @@ import kotlinx.serialization.Serializable
 // A person's roadmaps as they stood at one moment. It never changes: once anything does, another one takes its place, and
 // what was read from this one still shows what it showed.
 interface Roadmaps {
-    // The last changed first.
+    // The last changed first, as they stood when the list was last read: `RoadmapStore.refreshList` brings it up to date.
     val listed: List<Listing>
 
     // The one to show before a person has chosen: the last that was open, or else the last changed. None where there is none.
@@ -41,7 +41,8 @@ interface OpenRoadmap {
     val title: String?
     val counts: Counts
 
-    // The six kinds there are to choose from, and those of them that a step wears, each in the legend's order.
+    // The six kinds there are to choose from, and those of them that narrow a Board, each in the legend's order. Steps that
+    // all wear one leave nothing to narrow.
     val kinds: List<Kind>
     val kindsInUse: List<Kind>
 
