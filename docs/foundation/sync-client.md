@@ -266,7 +266,8 @@ A decision that moved nothing of these names no change, and its `decided` carrie
 entries it enqueued, the records they draw, the device rows its gesture writes, and the scope of a notice it
 wrote in place of a gesture too large. A release names its entries and no record, since a held entry is drawn
 before and after. An `undo` names every entry it ended, the gesture's and each dependent's, with the records
-those drew and the journaled rows it put back. A decision that moves an entry of the active replica names it,
+those drew and the journaled rows it put back. A `dismiss` names the scope of each notice a read showed before
+it, and of one dismissed already names nothing. A decision that moves an entry of the active replica names it,
 whichever decision it is, so that nobody has to know which decisions are silent and the proof below needs no
 exemption: an `engineStart` names the entries whose hold it ended and those it sends again under a new replica
 id, and no record. `seedDevice` alone names none: it is the proof's, and its host reads the store anew. The
