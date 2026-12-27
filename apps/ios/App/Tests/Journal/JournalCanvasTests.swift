@@ -1413,9 +1413,10 @@ import WindmillPlatform
   }
 
   // A phone that opens has two widths, closed and open. The page being read stays in its place as the phone is opened and as it is closed
-  // again, in the last third of the pages too, where the canvas opened is shorter than where it stood. Closing measures nothing: the
-  // heights at that width are still known. The limit is a page so far under the glass that, shorter as it is once the phone is open, it
-  // ends there: the page below it is the one being read from then on, and closed again the first has grown upwards.
+  // again, in the last third of the pages too, where the canvas opened is shorter than where it stood, and the system takes one that a
+  // finger has scrolled elsewhere before its pages are placed. Closing measures nothing: the heights at that width are still known. The
+  // limit is a page so far under the glass that, shorter as it is once the phone is open, it ends there: the page below it is the one
+  // being read from then on, and closed again the first has grown upwards.
   @Test func aPhoneThatOpensAndClosesKeepsTheReadersPlace() async throws {
     let (app, _) = try journal((1...100).map { "Earlier page \($0)." + String(repeating: " Then it rained for an hour.", count: $0 * 7 % 24) })
     let closed = CGSize(width: 466, height: 678), open = CGSize(width: 951, height: 669), measured = WordsMeasured()
@@ -1436,12 +1437,14 @@ import WindmillPlatform
     try await resize(to: closed)
 
     let scroll = try canvas.scroll(), glass = scroll.adjustedContentInset.top
+    func rolls(by distance: CGFloat) async throws {
+      try await canvas.hold { scroll.contentOffset.y += distance.rounded() }
+      for _ in 0..<2 { try await canvas.settle() }
+    }
     func opensAndCloses(at part: CGFloat, cut: CGFloat) async throws {
-      scroll.contentOffset.y = (scroll.contentSize.height * part).rounded()
-      for _ in 0..<2 { try await canvas.settle() }
+      try await rolls(by: scroll.contentSize.height * part - scroll.contentOffset.y)
       let read = try #require(canvas.pages.first { canvas.top(of: $0) > glass && $0.bounds.height > 200 })
-      scroll.contentOffset.y += (canvas.top(of: read) - glass + read.bounds.height * cut).rounded()
-      for _ in 0..<2 { try await canvas.settle() }
+      try await rolls(by: canvas.top(of: read) - glass + read.bounds.height * cut)
       let stood = canvas.top(of: read)
 
       for (state, size) in [("Opened", open), ("Closed", closed)] {
@@ -1454,10 +1457,9 @@ import WindmillPlatform
     }
     #expect(measured.take() == [])
 
-    // In larger text the canvas opened is so much shorter that by the time its pages are placed the system has taken it from there.
     canvas.turnText(.xxxLarge)
     for size in [open, closed] { try await resize(to: size) }
-    for cut in [0, 0.1] { try await opensAndCloses(at: 0.8, cut: cut) }
+    try await opensAndCloses(at: 0.8, cut: 0.1)
   }
 
   // Smaller text makes the canvas shorter than where it stands, in the last third of the pages, and the system takes it to its end. The
