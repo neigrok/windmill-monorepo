@@ -20,8 +20,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { artifact: fingers-18, run: 52039798349, pictures: "" }
-          - { artifact: fingers-26, run: 52039798349, pictures: "" }
+          - { artifact: fingers-18, run: 52039798349, film: clock, pictures: "393,402,411" }
+          - { artifact: fingers-18, run: 52039798349, film: clock-cut, pictures: "468" }
+          - { artifact: fingers-18, run: 52039798349, film: clock-before, pictures: "378,388,398,408,418" }
+          - { artifact: fingers-18, run: 52039798349, film: flights, pictures: "655,800" }
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -34,10 +36,10 @@ jobs:
           github-token: ${{ github.token }}
       - run: |
           sudo apt-get update -q > /dev/null; sudo apt-get install -yq ffmpeg python3-numpy > /dev/null
-          cd "$RUNNER_TEMP"; mkdir -p out; find films -name '*.mp4' -exec ls -l {} \;
-          find films -name '*.mp4' | while read -r film; do name=$(basename "$film" .mp4); echo "== $name"; python3 "$GITHUB_WORKSPACE/.github/film/blanks.py" "$film" 874 "out/$name" "${{ matrix.pictures }}" < /dev/null | tee "out/$name.txt"; done
+          cd "$RUNNER_TEMP"; mkdir -p out; find films -name '${{ matrix.film }}.mp4' -exec ls -l {} \;
+          find films -name '${{ matrix.film }}.mp4' | while read -r film; do name=$(basename "$film" .mp4); echo "== $name"; python3 "$GITHUB_WORKSPACE/.github/film/blanks.py" "$film" 874 "out/$name" "${{ matrix.pictures }}" < /dev/null | tee "out/$name.txt"; done
       - uses: actions/upload-artifact@v4
         with:
-          name: film-${{ matrix.artifact }}
+          name: film-${{ matrix.artifact }}-${{ matrix.film }}
           path: ${{ runner.temp }}/out
           retention-days: 3
