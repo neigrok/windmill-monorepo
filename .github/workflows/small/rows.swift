@@ -188,7 +188,7 @@ nonisolated struct OldStack: Layout {
       placed.append(PagePlace(day: day, top: y, bottom: y + subview.sizeThatFits(page).height))
       y = placed[placed.count - 1].bottom + spacing
     }
-    places.last.withLock { $0 = placed }
+    places.tell(placed)
   }
 }
 nonisolated struct Exact: Layout {
@@ -206,13 +206,13 @@ nonisolated struct Exact: Layout {
   }
   func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
     let width = proposal.replacingUnspecifiedDimensions().width, tops = tops(width)
-    if subviews.isEmpty { places.last.withLock { $0 = tops } }
+    if subviews.isEmpty { places.tell(tops) }
     return CGSize(width: width, height: tops.last?.bottom ?? 0)
   }
   func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
     let tops = tops(bounds.width), of = mounted == nil ? [:] : Dictionary(uniqueKeysWithValues: tops.map { ($0.day.n, $0) })
     for (n, subview) in subviews.enumerated() { let place = mounted == nil ? tops[n] : of[mounted![n]]!; subview.place(at: CGPoint(x: bounds.minX, y: bounds.minY + place.top), proposal: ProposedViewSize(width: bounds.width, height: place.bottom - place.top)) }
-    places.last.withLock { $0 = tops }
+    places.tell(tops)
   }
 }
 @MainActor @Observable final class NearSet { var near: Set<Int> = [] }

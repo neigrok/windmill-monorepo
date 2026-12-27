@@ -36,7 +36,7 @@ struct Pages: View {
   let journal: Journal
   let canvas: CanvasStand
   var body: some View {
-    if !journal.pages.isEmpty { stack.onDisappear { canvas.places.last.withLock { $0 = [] } } }
+    if !journal.pages.isEmpty { stack.onDisappear { canvas.places.tell([]) } }
   }
   var stack: some View {
     PageStack(rooms: journal.pages.map { PageRoom(day: $0.day, tall: $0.height) }, places: canvas.places) {

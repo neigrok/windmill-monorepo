@@ -38,7 +38,7 @@ jobs:
           <?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>probe.$name</string><key>CFBundleExecutable</key><string>$name</string><key>CFBundlePackageType</key><string>APPL</string><key>LSUIElement</key><true/><key>UIDeviceFamily</key><array><integer>2</integer></array><key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><true/></dict></dict></plist>
           P
             xcrun swiftc -O -swift-version 6 -parse-as-library -default-isolation MainActor -target arm64-apple-ios18.0-macabi -sdk $S -Fsystem $S/System/iOSSupport/System/Library/Frameworks \
-              -I $S/System/iOSSupport/usr/lib/swift -L $S/System/iOSSupport/usr/lib/swift $name.swift registrar.swift stubs.swift canvas.swift -o $A/MacOS/$name 2>&1 | grep "error" || true
+              -I $S/System/iOSSupport/usr/lib/swift -L $S/System/iOSSupport/usr/lib/swift $name.swift registrar.swift stubs.swift canvas.swift -o $A/MacOS/$name > build.txt 2>&1 || { grep error build.txt; exit 1; }
             codesign -s - --force $name.app
           done
       - name: The hold
