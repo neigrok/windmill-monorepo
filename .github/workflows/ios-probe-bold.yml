@@ -1,0 +1,31 @@
+name: iOS probe, Bold Text while the app runs
+
+# THROWAWAY, on a branch that is never merged: whether the journal's font gets wider while a program runs.
+
+on:
+  push:
+    branches: [ios-probe-bold]
+
+permissions:
+  contents: read
+
+jobs:
+  bold:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-26, xcode: "26.6", system: iOS-26-5, phone: iPhone-17-Pro }
+          - { runner: macos-15, xcode: "26.3", system: iOS-18-6, phone: iPhone-16-Pro }
+    name: ${{ matrix.system }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          xcrun swiftc -swift-version 5 -target arm64-apple-ios18.0-simulator -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" .github/bold/bold.swift -o "$RUNNER_TEMP/bold"
+          phone=$(xcrun simctl create "Bold" "com.apple.CoreSimulator.SimDeviceType.${{ matrix.phone }}" "com.apple.CoreSimulator.SimRuntime.${{ matrix.system }}")
+          xcrun simctl bootstatus "$phone" -b > /dev/null
+          perl -e 'alarm shift; exec @ARGV' 300 xcrun simctl spawn "$phone" "$RUNNER_TEMP/bold"
