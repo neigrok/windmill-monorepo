@@ -63,18 +63,21 @@ matching the container does not establish that its inherited text is current.
     the designer: redraw those boards on the roles.
   - *iOS and Android.* Both apps draw their own corners until their radius pass (dogfood node
     `radius-scale-native`).
-- **The roadmap Board against the Instrument boards.** The web differs from I.01 and I.02 (Roadmap file `1755:5287`) in
-  four places:
-  - Locked's outline is `--neutral-500`: the drawn border/subtle measures 1.28:1 by day and fails 3:1.
+- **The roadmap Board against its boards.** Up next carries the Board (Roadmap file [2266:40371](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=2266-40371), B.1–B.8, the
+  owner's yes of 2026-12-27) replaces the columns of I.01 and I.02 (`1755:5287`). The web differs from it in these
+  places:
   - Up next's count is `--text-link`: the drawn brand colour measures 3.6:1 by day.
-  - A card's description keeps two lines, as I.01's NOTE and the owner's R4 say; the Step card part draws one.
-  - The phone's column head (dot, 16/24 name, count) is still the earlier one.
-  - The columns and the tablet rail draw no frame (the owner, 2026-12-02); I.01 and I.02 draw a 1px border/subtle
-    hairline.
-  For the designer: redraw Locked's outline and Up next's count at the contrast the web holds, and the columns without a
-  frame. Two more, drawn and built alike, for the designer to judge:
-  - Filled Up next and Done cards part from the canvas only by their hairline: its edge measures 1.28:1 by day and
-    1.24:1 by night, and the fill about 1.1:1 against the canvas. I.01 draws them so.
+  - A step the keyboard stands on keeps the brand focus ring, drawn inside its edge; B.3 gives it the pointer's ink edge,
+    which is also the selected step's.
+  - *Comes after · 2 to go* stands over the row, so nothing moves, and can cover the end of a long name's first line. In
+    a column of 320px or less it says *Comes after* alone. B.3 draws only short names.
+  - From 744 to 1023px, which the section does not draw, one side column still folds to the rail, Up next and the other
+    are equal in width, and the rail's deck wears its column's glyph.
+  - A Locked or Done step that opens a tree shows no pill, as the rows are drawn; its page leads into the tree.
+  For the designer: redraw Up next's count at the contrast the web holds, a long name lit, and the tablet. Two more, drawn
+  and built alike, for the designer to judge:
+  - Up next's cards part from the canvas only by their hairline: its edge measures 1.28:1 by day and 1.24:1 by night, and
+    the fill about 1.1:1 against the canvas. B.1 draws them so.
   - The focus ring and an arriving card's glow are both terracotta edges, and side by side on the Board they read alike
     (seen at 1440 in the review of PR #499).
 - **The roadmap step page against its boards.** The web follows the step page boards (Roadmap file

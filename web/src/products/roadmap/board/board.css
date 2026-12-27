@@ -23,8 +23,7 @@
 }
 
 .st-board {
-  /* Locked's outline is the one edge an unfilled card has, so it holds 3:1 on the canvas: 3.52 by day, 4.72 by night. */
-  --st-board-outline: var(--neutral-500);
+  --st-board-row: 36px; /* a Locked or Done row of one line, which ColumnCards reads too */
   height: 100%;
   overflow-y: auto;
   box-sizing: border-box;
@@ -36,6 +35,7 @@
   background: var(--surface-canvas);
 }
 .st-board--phone {
+  --st-board-row: 44px;
   gap: var(--space-3);
   padding-left: var(--space-4);
   padding-right: var(--space-4);
@@ -59,23 +59,36 @@
   margin-inline: calc(-1 * var(--space-4));
 }
 
-/* ---- A column's run: the cards in view, with a spacer standing in for each stretch not rendered; 4px apart in a column, 6px on
-   the phone (I.01, I.02). ---- */
+/* ---- A column's run: the steps in view, with a spacer standing in for each stretch not rendered. Up next's cards stand 8px
+   apart in a column and 6px on the phone; the rows of Locked and Done touch (B.1, B.7, B.8). ---- */
 .st-board-cards {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  container-type: inline-size;
 }
-.st-board--phone .st-board-cards {
+[data-column="upNext"] > .st-board-cards {
+  gap: 8px;
+}
+.st-board--phone [data-column="upNext"] > .st-board-cards {
   gap: 6px;
 }
 .st-board-cards > * {
   flex-shrink: 0;
 }
+.st-board-item {
+  list-style: none; /* one that travels stands outside its list */
+}
+.st-board-item.is-leaving {
+  overflow: hidden;
+  pointer-events: none;
+}
 
-/* ---- A landing line under its step's card (flow 48, 🧩 Migration / Landing note): quiet, the run's full width. ---- */
+/* ---- A landing line under its step (flow 48, 🧩 Migration / Landing note): quiet, the run's full width. ---- */
 .st-board-landed {
-  margin: 0;
+  margin: 4px 0 0;
   font-family: var(--font-text);
   font-weight: 400;
   font-size: 13px;
@@ -84,83 +97,135 @@
   overflow-wrap: break-word;
 }
 
-/* ---- Show all: the quiet pill ending a folded Done (I.01), 44px high where a thumb presses it. ---- */
+/* ---- Show all: the last row of a folded Done, its words on the names' line (B.4). ---- */
 .st-board-show-all {
   flex-shrink: 0;
-  align-self: center;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 32px;
-  padding: 0 12px;
+  align-self: flex-start;
+  min-height: var(--st-board-row);
+  padding: 0 12px 0 42px;
   border: 0;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-surface);
   background: transparent;
   font-family: var(--font-text);
   font-weight: 500;
-  font-size: 13px;
-  line-height: 18px;
+  font-size: 14px;
+  line-height: 20px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  color: var(--text-secondary);
+  color: var(--text-primary);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
-}
-.st-board--phone .st-board-show-all {
-  height: 44px;
-  padding: 0 16px;
 }
 @media (hover: hover) {
   .st-board-show-all:hover {
     background: var(--surface-hover);
-    color: var(--text-primary);
   }
 }
 .st-board-show-all:focus-visible {
   outline: 2px solid var(--color-brand);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
-/* ---- Step card (🧩 Instrument · Step card): the kind dot, the title, one quiet meta line and the excerpt. Up next and Done are
-   filled surfaces; Locked is an outline on the canvas. Rest, hover, focus-visible, pressed and selected. ---- */
+/* ---- A step (🧩 B · Parts): Up next's is a card, and Locked's and Done's a row with no fill and no edge, its glyph, its
+   name and the steps to go on one line. The place of the ring, the dot or the glyph is 20px on the first line of both. Rest,
+   hover, focus-visible, pressed, selected and lit. ---- */
+.st-board-step {
+  position: relative;
+  min-width: 0;
+}
 .st-board-card {
   display: flex;
   align-items: flex-start;
   gap: 10px;
+  box-sizing: border-box;
   width: 100%;
-  padding: 12px 14px;
-  border: 1px solid var(--border-subtle);
+  min-height: var(--st-board-row);
+  padding: calc((var(--st-board-row) - 22px) / 2) 11px;
+  border: 1px solid transparent;
   border-radius: var(--radius-surface);
-  background: var(--surface-card);
+  background: transparent;
   color: var(--text-secondary);
   text-align: left;
   font: inherit;
   cursor: pointer;
+  transition:
+    border-color var(--duration-fast) var(--ease-standard),
+    box-shadow var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard);
   -webkit-tap-highlight-color: transparent;
 }
-.st-board-card--locked {
-  border-color: var(--st-board-outline);
-  background: transparent;
+.st-board-card--upNext {
+  min-height: 0;
+  padding: 11px 15px 11px 13px;
+  border-color: var(--border-subtle);
+  background: var(--surface-card);
 }
 @media (hover: hover) {
   .st-board-card:hover {
     background: var(--surface-hover);
   }
 }
-.st-board-card:focus-visible {
-  outline: 2px solid var(--color-brand);
-  outline-offset: 2px;
-}
 .st-board-card:active {
   background: var(--surface-sunken);
 }
-.st-board-card--locked:active {
+.st-board-card:is(.st-board-card--locked, .st-board-card--done):active {
   background: var(--surface-hover);
 }
 .st-board-card[aria-current="true"],
 .st-board-card.is-selected {
   border-color: var(--text-primary);
   box-shadow: inset 0 0 0 1px var(--text-primary);
+}
+
+/* ---- Lit (B.3): the step a pointer or the keyboard stands on, and the ones it needs first or that come right after it,
+   which say so on their first line. The words stand over the row, so nothing moves as they come. ---- */
+.st-board-step[data-light="here"] > .st-board-card {
+  border-color: var(--text-primary);
+  box-shadow: inset 0 0 0 1px var(--text-primary);
+  background: var(--surface-card);
+}
+.st-board-step:is([data-light="needed"], [data-light="after"]) > .st-board-card {
+  border-color: var(--border-strong);
+}
+.st-board-step[data-light] > .st-board-card .st-board-card-title {
+  color: var(--text-primary);
+}
+.st-board-around {
+  --st-board-around-ground: var(--surface-canvas);
+  position: absolute;
+  top: calc((var(--st-board-row) - 20px) / 2);
+  right: 12px;
+  max-width: calc(100% - 54px);
+  box-sizing: border-box;
+  padding-left: 24px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: linear-gradient(to right, transparent, var(--st-board-around-ground) 16px);
+  font-family: var(--font-text);
+  font-weight: 400;
+  font-size: 13px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+  pointer-events: none;
+  animation: st-board-card-fade var(--duration-fast) var(--ease-standard);
+}
+/* A narrow column keeps the room for the step's name. */
+@container (max-width: 320px) {
+  .st-board-around-to-go {
+    display: none;
+  }
+}
+.st-board-around--upNext {
+  --st-board-around-ground: var(--surface-card);
+  top: 12px;
+  right: 16px;
+  font-weight: 500;
+}
+.st-board-card:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: -2px;
 }
 
 /* ---- Roadmap Coach's Preview (07 · NOTE): a proposal drawn on the cards, none of which opens. A step it adds is a
@@ -172,7 +237,7 @@
   .st-board-card.is-proposed:hover {
     background: var(--surface-card);
   }
-  .st-board-card--locked.is-proposed:hover {
+  .st-board-card:is(.st-board-card--locked, .st-board-card--done).is-proposed:hover {
     background: transparent;
   }
 }
@@ -213,14 +278,89 @@
   display: block;
 }
 
-/* The kind dot, centred on the title's first line. */
-.st-board-card-dot {
+/* The 20px place before a step's name, on its first line: the column's glyph in a row, the kind's dot in a card nothing here
+   completes, and room for the ring in one it does. */
+.st-board-card-mark {
   flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+}
+.st-board-card-dot {
   width: 6px;
   height: 6px;
-  margin-top: 7px;
   border-radius: 50%;
   background: var(--st-board-kind);
+}
+
+/* ---- The ring: 18px in its kind's ring colour, 3:1 on the card and under the pointer in every kind, day and night. It
+   takes a press on 32px around it, and on 44 where a finger does. ---- */
+.st-board-ring-place {
+  position: absolute;
+  top: 12px;
+  left: 14px;
+  display: flex;
+}
+.st-board-ring {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: transparent;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.st-board-ring::before {
+  content: '';
+  position: absolute;
+  inset: 1px;
+  box-sizing: border-box;
+  border: 1.5px solid var(--st-board-kind-ring);
+  border-radius: 50%;
+  transition: background-color var(--duration-fast) var(--ease-standard);
+}
+.st-board-ring::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+.st-board--phone .st-board-ring::after {
+  inset: -12px;
+}
+@media (pointer: coarse) {
+  .st-board-ring::after {
+    inset: -12px;
+  }
+}
+.st-board-ring > svg {
+  position: relative;
+}
+@media (hover: hover) {
+  .st-board-ring:hover {
+    color: var(--text-secondary);
+  }
+  .st-board-ring:hover::before {
+    background: var(--surface-hover);
+  }
+}
+.st-board-ring:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 1px;
+  border-radius: 50%;
+  color: var(--text-secondary);
+}
+.st-board-ring:is(:active, .is-pressed) {
+  color: var(--surface-card);
+}
+.st-board-ring:is(:active, .is-pressed)::before {
+  background: var(--st-board-kind-ring);
 }
 .st-board-card-content {
   flex: 1;
@@ -243,10 +383,20 @@
   font-weight: 500;
   font-size: 14px;
   line-height: 20px;
-  color: var(--text-secondary);
-}
-.st-board-card--upNext .st-board-card-title {
   color: var(--text-primary);
+}
+.st-board-card:is(.st-board-card--locked, .st-board-card--done) .st-board-card-title {
+  font-weight: 400;
+  color: var(--text-secondary);
+  transition: color var(--duration-fast) var(--ease-standard);
+}
+.st-board-card-to-go {
+  flex-shrink: 0;
+  font-family: var(--font-text);
+  font-weight: 400;
+  font-size: 13px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
 }
 .st-board-card-reason {
   font-family: var(--font-text);
@@ -254,7 +404,6 @@
   font-size: 13px;
   line-height: 18px;
   font-variant-numeric: tabular-nums;
-  color: var(--text-tertiary);
 }
 .st-board-card-excerpt {
   font-family: var(--font-text);
@@ -274,16 +423,15 @@
   max-width: 100%;
   height: 26px;
   box-sizing: border-box;
-  margin-block: 2px;
-  padding: 0 6px 0 7px;
+  padding: 0 5px 0 7px;
   border: 1px solid var(--border-default);
   border-radius: var(--radius-pill);
   font-family: var(--font-text);
   font-weight: 500;
-  font-size: 12px;
-  line-height: 16px;
+  font-size: 13px;
+  line-height: 18px;
   font-variant-numeric: tabular-nums;
-  color: var(--text-secondary);
+  color: var(--text-primary);
 }
 .st-board-tree-pill--missing {
   padding-right: 10px;
@@ -292,6 +440,7 @@
 .st-board-tree-pill-chevron {
   flex-shrink: 0;
   display: inline-flex;
+  color: var(--text-secondary);
 }
 .st-board-tree-pill-chevron,
 .st-board-tree-pill--empty .st-board-tree-pill-glyph {
@@ -327,7 +476,7 @@
     st-board-card-wake var(--duration-slow) var(--ease-soft),
     st-board-card-settle var(--duration-glow) var(--ease-glow);
 }
-.st-board-card--locked.is-arrived {
+.st-board-card:is(.st-board-card--locked, .st-board-card--done).is-arrived {
   --st-board-arrived-edge: var(--color-brand);
   --st-board-arrived-inset: 1px;
 }
@@ -356,27 +505,29 @@
   }
 }
 
-.st-board-card.is-leaving {
-  overflow: hidden;
-  pointer-events: none;
+/* The ring comes and dims with its card. */
+.is-arrived ~ .st-board-ring-place {
+  animation: st-board-card-fade var(--duration-slow) var(--ease-soft);
+}
+.is-restored ~ .st-board-ring-place {
+  animation: st-board-restore var(--duration-base) var(--ease-standard) both;
 }
 
 .st-board-swipe {
-  position: relative;
-  min-width: 0;
   touch-action: pan-y;
 }
-.st-board-swipe > .st-board-card {
-  position: relative;
+.st-board-swipe > :is(.st-board-card, .st-board-ring-place) {
   z-index: 1;
-  width: 100%;
   translate: var(--swipe-offset) 0;
   transition: translate var(--duration-base) var(--ease-standard);
 }
-.st-board-swipe.is-open > .st-board-card {
+.st-board-swipe > .st-board-card {
+  position: relative;
+}
+.st-board-swipe.is-open > :is(.st-board-card, .st-board-ring-place) {
   transition-timing-function: var(--ease-soft);
 }
-.st-board-swipe.is-dragging > .st-board-card {
+.st-board-swipe.is-dragging > :is(.st-board-card, .st-board-ring-place) {
   transition: none;
 }
 .st-board-swipe-complete {
@@ -513,7 +664,7 @@ button.st-board-toast-message {
   to { opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .st-board-swipe > .st-board-card {
+  .st-board-swipe > :is(.st-board-card, .st-board-ring-place) {
     transition: none;
   }
   .st-board-toast {

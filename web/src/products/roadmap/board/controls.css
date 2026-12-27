@@ -172,7 +172,7 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  padding: var(--space-2);
+  padding: var(--space-2) var(--space-3);
 }
 .st-board-column-empty-title {
   margin: 0;

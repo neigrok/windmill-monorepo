@@ -48,14 +48,16 @@ test('boardFrame — a failure, then a roadmap still loading, then one with no s
 test('BoardStates — from 744px the skeleton holds the three columns with their titles, no counts and no spinner', () => {
   const card = '<span class="st-board-skeleton-card st-board-skeleton-card--plain" aria-hidden="true"><span class="st-board-skeleton-dot"></span>'
     + '<span class="st-board-skeleton-lines"><span class="st-board-skeleton-line"></span><span class="st-board-skeleton-line"></span></span></span>';
+  const row = '<span class="st-board-skeleton-card st-board-skeleton-card--row" aria-hidden="true"><span class="st-board-skeleton-dot"></span>'
+    + '<span class="st-board-skeleton-lines"><span class="st-board-skeleton-line"></span></span></span>';
   assert.equal(frame({ loading: true }), [
     '<div class="st-board-columns" aria-busy="true" tabindex="-1">',
     '<section class="st-board-columns-column st-board-columns-column--locked"><h2 class="st-board-columns-heading st-board-columns-heading--locked">',
-    `<span class="st-board-columns-title">Locked</span></h2>${card}${card}${card}</section>`,
+    `<span class="st-board-columns-title">Locked</span></h2>${row}${row}${row}</section>`,
     '<section class="st-board-columns-column st-board-columns-column--upNext"><h2 class="st-board-columns-heading st-board-columns-heading--upNext">',
     `<span class="st-board-columns-accent" aria-hidden="true"></span><span class="st-board-columns-title">Up next</span></h2>${card}${card}</section>`,
     '<section class="st-board-columns-column st-board-columns-column--done"><h2 class="st-board-columns-heading st-board-columns-heading--done">',
-    `<span class="st-board-columns-title">Done</span></h2>${card}${card}${card}</section>`,
+    `<span class="st-board-columns-title">Done</span></h2>${row}${row}${row}</section>`,
     '</div>',
   ].join(''));
 });
@@ -66,7 +68,7 @@ test('BoardStates — the phone skeleton holds Up next over the band, whose tabs
   const tab = (title, selected) => `<span class="st-board-phone-segment" aria-selected="${selected}"><span class="st-board-phone-segment-surface"><span class="st-board-phone-segment-label">${title}</span></span></span>`;
   assert.equal(frame({ loading: true, breakpoint: 'phone' }), [
     '<div class="st-board-phone" aria-busy="true" tabindex="-1"><div class="st-board-phone-panes"><div class="st-board-phone-pane is-shown">',
-    `<h2 class="st-board-phone-heading">Up next</h2>${card('reason')}${card('plain')}${card('reason')}</div></div>`,
+    `<h2 class="st-board-phone-heading"><span class="st-board-columns-title">Up next</span></h2>${card('reason')}${card('plain')}${card('reason')}</div></div>`,
     `<div class="st-board-phone-band st-board-quiet-band" aria-hidden="true"><div class="st-board-phone-segments">${tab('Locked', false)}${tab('Up next', true)}${tab('Done', false)}</div></div>`,
     '</div>',
   ].join(''));
@@ -112,7 +114,7 @@ test('BoardStates — on the phone Roadmap complete stands under the crown in th
     frame({ tree: sail(twoSteps), completed: new Set(['course', 'parts']), breakpoint: 'phone', onShare: () => {}, onNewStep: () => {} }),
   )[1].replace(/<button type="button"[^>]*>/g, '<button>');
   assert.equal(pane, [
-    '<h2 class="st-board-phone-heading">Up next</h2>',
+    '<h2 class="st-board-phone-heading st-board-phone-heading--upNext" aria-label="Up next, 0 steps"><span class="st-board-columns-accent" aria-hidden="true"></span><span class="st-board-columns-title">Up next</span><span class="st-board-columns-count">0</span></h2>',
     '<div class="st-board-complete st-board-complete--phone"><svg/><h3 class="st-board-complete-title">All 2 steps done</h3>',
     '<p class="st-board-state-body">Add a step whenever you’re ready.</p>',
     '<div class="st-board-complete-actions"><button>Share it</button></div></div>',

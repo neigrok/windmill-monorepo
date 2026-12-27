@@ -467,13 +467,23 @@ test('regroup tracks travel, removal and first creation', () => {
   const before = new Board(tree, initialProgress());
   const after = new Board(tree, advanceProgress(initialProgress(), ['wind'], 'complete', 100));
   assert.deepEqual(regroup(before, after), {
-    arrived: new Set(['dock']), leaving: new Set(['wind', 'dock']),
+    arrived: new Set(['dock']), leaving: new Map([['wind', 'done'], ['dock', 'upNext']]),
     moved: [{ id: 'wind', from: 'upNext', to: 'done' }, { id: 'dock', from: 'locked', to: 'upNext' }],
   });
   const empty = new Board(new SkillTree({ id: 't', title: 'T', nodes: [] }), { completed: new Set() });
   const first = new Board(new SkillTree({ id: 't', title: 'T', nodes: [{ id: 'first', label: 'First', prerequisites: [] }] }), { completed: new Set() });
-  assert.deepEqual(regroup(empty, first), { arrived: new Set(['first']), leaving: new Set(), moved: [] });
-  assert.deepEqual(regroup(first, empty), { arrived: new Set(), leaving: new Set(['first']), moved: [] });
+  assert.deepEqual(regroup(empty, first), { arrived: new Set(['first']), leaving: new Map(), moved: [] });
+  assert.deepEqual(regroup(first, empty), { arrived: new Set(), leaving: new Map([['first', null]]), moved: [] });
+});
+
+test('around a step stand its unfinished prerequisites, never the done ones, and the steps right after it', () => {
+  const board = new Board(learnToSail(), initialProgress());
+  assert.deepEqual(['dock', 'wind', 'solo', 'nowhere'].map((id) => board.around(id)), [
+    { needed: ['wind'], after: ['triangle'] },
+    { needed: [], after: ['dock'] },
+    { needed: ['bowline', 'triangle'], after: [] },
+    { needed: [], after: [] },
+  ]);
 });
 
 test('revealing clears only restrictions hiding the step and retains the sort', () => {

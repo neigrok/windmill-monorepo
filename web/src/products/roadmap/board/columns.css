@@ -1,5 +1,5 @@
-/* The Board from 744px: the columns side by side in one scroller under sticky headings, and the tablet's rail. Measures from I.01
-   (the Instrument look) and the rail's 05.01–05.04. */
+/* The Board from 744px: the columns side by side in one scroller under sticky headings, and the tablet's rail. Measures from B.1
+   and the rail's 05.01–05.04. */
 
 .st-board--columns {
   overflow: hidden;
@@ -21,21 +21,26 @@
   padding-bottom: var(--space-6);
 }
 
-/* ---- A full column: no frame and no fill (owner, 2026-12-02); its cards sit 4px inside it. ---- */
+/* ---- A full column: no frame and no fill (owner, 2026-12-02); Up next's cards sit 4px inside it, and the rows of Locked and
+   Done take its width. Where all three stand, Up next is the wider one (B.1); beside a rail the two are equal. ---- */
 .st-board-columns-column {
   flex: 1 1 0;
   min-width: 0;
-  overflow: clip; /* its corners round off the heading, and clipping, unlike scrolling, keeps the heading sticky */
   display: flex;
   flex-direction: column;
-  padding: 0 4px 4px;
-  border-radius: var(--radius-frame);
+  padding: 0 0 4px;
+}
+.st-board-columns-column--upNext {
+  padding-inline: 4px;
+}
+.st-board-columns:not(:has(> .st-board-columns-rail)) {
+  column-gap: var(--space-6);
+}
+.st-board-columns:not(:has(> .st-board-columns-rail)) > .st-board-columns-column--upNext {
+  flex-grow: 1.575;
 }
 .st-board-columns-column > * {
   flex-shrink: 0;
-}
-.st-board-columns-column > .st-board-show-all {
-  margin-top: var(--space-2);
 }
 
 /* ---- Heading: sticky across the frame's width, the name at Label 14/20 and the count at 13/18; Up next is told by its dot
@@ -50,10 +55,14 @@
   gap: var(--space-2);
   height: 46px;
   box-sizing: border-box;
-  margin: 0 -4px;
-  padding: 2px 16px 0;
+  margin: 0;
+  padding: 2px 16px 0 14px;
   background: var(--surface-canvas); /* cards scrolling under it never show through */
   font-family: var(--font-text);
+}
+.st-board-columns-heading--upNext {
+  margin-inline: -4px;
+  padding-left: 16px;
 }
 .st-board-columns-heading.is-scrolled::after {
   content: '';
@@ -92,7 +101,7 @@
 .st-board-columns-heading--upNext .st-board-columns-title {
   color: var(--text-primary);
 }
-.st-board-columns-heading--upNext .st-board-columns-count {
+:is(.st-board-columns-heading--upNext, .st-board-phone-heading--upNext) .st-board-columns-count {
   color: var(--text-link); /* the brand as text: 5.19:1 on the day canvas, where the brand itself is 3.60 */
 }
 
@@ -121,6 +130,7 @@
   align-items: flex-start;
   gap: 0;
   height: auto;
+  margin-inline: -4px;
   padding: 14px 12px 0;
 }
 .st-board-columns-rail .st-board-columns-title {
@@ -157,21 +167,13 @@
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-surface);
   background: var(--surface-card);
-}
-/* Locked's deck is outlined like its cards, on the canvas so the layers behind stay hidden. */
-.st-board-columns-rail--locked .st-board-columns-deck-card {
-  border-color: var(--st-board-outline);
-  background: var(--surface-canvas);
+  color: var(--text-secondary);
 }
 .st-board-columns-deck-layer--behind-0 .st-board-columns-deck-card {
   height: 52px;
 }
-.st-board-columns-deck-dot {
+.st-board-columns-deck-card > svg {
   flex-shrink: 0;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--st-board-kind);
 }
 .st-board-columns-deck-title {
   flex: 1;
@@ -182,10 +184,9 @@
   overflow: hidden;
   overflow-wrap: anywhere;
   font-family: var(--font-text);
-  font-weight: 500;
+  font-weight: 400;
   font-size: 14px;
   line-height: 20px;
-  color: var(--text-secondary);
 }
 .st-board-columns-show {
   flex-shrink: 0;
