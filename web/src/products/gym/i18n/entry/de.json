@@ -12,7 +12,7 @@
   "gym.root.progressTitle": "Fortschritt ohne Schönreden",
   "gym.root.progressText": "Dein geschätztes 1RM pro Übung über die Zeit. Und wo kein Trend ist, wird auch keiner erfunden.",
   "gym.root.browserTitle": "Läuft in deinem Browser",
-  "gym.root.browserText": "Trag dein Training in jedem Browser ein, ganz ohne Konto. Die Handy-Apps sind in der Beta und noch nicht öffentlich.",
+  "gym.root.browserText": "Trag dein Training in jedem Browser ein, ganz ohne Konto. Die iPhone-App gibt's im App Store.",
   "gym.root.composed": "Beispieltraining",
   "gym.root.question": "Schau mal auf mein ganzes Log: Soll ich beim Bankdrücken in Push A hochgehen?",
   "gym.root.answer": "Bankdrücken war in 14 von deinen 41 Trainings dabei, erst 3 × 8 mit 50, inzwischen 3 × 8 mit 60. In den letzten drei hast du jeden Satz geschafft. Mit 62,5 kg bleibt's bei acht Wiederholungen, nur mit 2,5 kg mehr in jedem Satz.",
@@ -172,7 +172,7 @@
   "gym.workout.untitled": "Training",
   "gym.landingHead.title": "Trainingstagebuch für Krafttraining nach Plan | Windmill Training",
   "gym.landingHead.description": "Ein Trainingstagebuch für alle, die nach Plan trainieren. In jedem Satz steht schon deine Vorgabe oder die Zahlen vom letzten Mal, und ein Coach antwortet aus deinem Log.",
-  "gym.landingHead.operatingSystem": "Webbrowser",
+  "gym.landingHead.operatingSystem": "Webbrowser, iOS",
   "gym.routines.movementsHeading": "Übungen",
   "gym.routines.addMovement": "Übung dazunehmen",
   "gym.runtime.setNoWorkout": "Das Training steht nicht mehr im Log, deshalb ist der Satz nicht dazugekommen."

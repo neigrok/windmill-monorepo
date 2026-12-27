@@ -39,7 +39,7 @@
   "roadmap.landingHead.title": "Crea un roadmap paso a paso para cualquier meta | Windmill Roadmap",
   "roadmap.landingHead.description": "Convierte una meta, o lo que quieres aprender, en un roadmap con pasos que se van desbloqueando, como un skill tree. Empieza en tu navegador, sin cuenta.",
   "roadmap.landingHead.imageAlt": "Un skill tree de videojuego de rol dibujado a mano sobre fondo crema, con nodos terracota, dorados y celestes, el logotipo de Windmill y el lema en inglés “Any goal, as a skill tree.”",
-  "roadmap.landingHead.operatingSystem": "Navegador web",
+  "roadmap.landingHead.operatingSystem": "Navegador web, iOS",
   "roadmap.column.upNext": "Te toca",
   "roadmap.step.requires": "Necesita",
   "roadmap.step.opens": "Desbloquea",

@@ -13,7 +13,7 @@ export const journalLandingHead = {
   twitterTitle: t('journal.landingHead.title'),
   twitterDescription: t('journal.landingHead.description'),
   imageAlt: SHARE_CARD_ALT,
-  // Web only until the iPhone app has a public listing; then its platform joins here.
+  // The iPhone app's download address joins here once its public install has been checked.
   schema: [
     {
       '@type': 'SoftwareApplication',

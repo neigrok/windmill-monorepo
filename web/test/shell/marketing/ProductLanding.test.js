@@ -119,7 +119,7 @@ const PAGES = {
       ['h2', 'For the program you already run'], ['h3', 'Your movements'], ['h3', 'Show Coach a picture'], ['h3', 'Bodyweight'],
       ['h2', 'What it will not do'], ['h3', 'No change behind your back'], ['h3', 'No verdict on your body'], ['h3', 'No feed'],
       ['h2', 'What stays on your device, and what does not'], ['h3', 'Asking Coach'], ['h3', 'A share link'], ['h3', 'Your own assistant'],
-      ['h2', 'Where it runs'], ['h3', 'Android'], ['h3', 'iPhone'], ['h3', 'Web'],
+      ['h2', 'Where it runs'], ['h3', 'iPhone'], ['h3', 'Web'], ['h3', 'Android'],
       ['h2', 'Questions'],
       ['h2', 'Bring the program you already run.'],
     ],

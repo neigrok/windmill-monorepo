@@ -12,7 +12,7 @@
   "gym.root.progressTitle": "Progresso de verdade",
   "gym.root.progressText": "O 1RM estimado de cada exercício com o passar do tempo, sem inventar tendência.",
   "gym.root.browserTitle": "No seu navegador",
-  "gym.root.browserText": "Anota um treino em qualquer navegador, sem conta. Os apps de celular ainda são beta e não abriram pra todo mundo.",
+  "gym.root.browserText": "Anota um treino em qualquer navegador, sem conta. O app pra iPhone tá na App Store.",
   "gym.root.composed": "Treino de exemplo",
   "gym.root.question": "Olhando todos os meus treinos, dá pra subir a carga do supino no Push A?",
   "gym.root.answer": "Você fez supino em 14 dos seus 41 treinos, de 3 × 8 com 50 até 3 × 8 com 60. Nos últimos três, você completou todas as séries. Com 62,5 kg, continuam as mesmas oito reps, com 2,5 kg a mais em cada série.",
@@ -172,7 +172,7 @@
   "gym.workout.untitled": "Treino",
   "gym.landingHead.title": "Caderno de treino pra quem segue uma ficha | Windmill Treino",
   "gym.landingHead.description": "Um caderno de treino online pra quem segue uma ficha: anota carga, séries e reps. Cada série abre com a sua meta ou com os números do último treino, e tem um Coach que lê seus treinos antes de responder.",
-  "gym.landingHead.operatingSystem": "Navegador",
+  "gym.landingHead.operatingSystem": "Navegador, iOS",
   "gym.routines.movementsHeading": "Exercícios",
   "gym.routines.addMovement": "Adicionar exercício",
   "gym.runtime.setNoWorkout": "Esse treino não tá mais entre os seus, então a série não entrou."

@@ -12,7 +12,7 @@
   "gym.root.progressTitle": "Progres apa adanya",
   "gym.root.progressText": "Perkiraan one-rep max tiap angkatan dari waktu ke waktu, nggak ada tren yang dibuat-buat.",
   "gym.root.browserTitle": "Di browser kamu",
-  "gym.root.browserText": "Catat latihan di browser apa aja, nggak perlu akun. Aplikasi HP-nya masih beta dan belum dibuka buat umum.",
+  "gym.root.browserText": "Catat latihan di browser apa aja, nggak perlu akun. Aplikasi iPhone-nya ada di App Store.",
   "gym.root.composed": "Contoh latihan",
   "gym.root.question": "Kalau lihat semua log-ku, bench di Push A perlu dinaikin nggak?",
   "gym.root.answer": "Kamu bench di 14 dari 41 latihanmu, dari 3 × 8 di 50 kg sampai 3 × 8 di 60 kg. Di tiga latihan terakhir, semua set-nya beres. Naik ke 62,5 kg, rep-nya tetap delapan dan tiap set nambah 2,5 kg.",
@@ -172,7 +172,7 @@
   "gym.workout.untitled": "Latihan",
   "gym.landingHead.title": "Log Latihan Beban buat yang Latihan Pakai Program | Windmill Gym",
   "gym.landingHead.description": "Log latihan beban buat yang latihan pakai program. Tiap set udah keisi target atau angka latihan terakhirmu, dan ada Coach yang jawab dari log kamu.",
-  "gym.landingHead.operatingSystem": "Browser web",
+  "gym.landingHead.operatingSystem": "Browser web, iOS",
   "gym.routines.movementsHeading": "Gerakan",
   "gym.routines.addMovement": "Tambah gerakan",
   "gym.runtime.setNoWorkout": "Latihan itu udah nggak ada di log, jadi set-nya nggak ditambah."

@@ -92,7 +92,7 @@ The page runs in this order:
    features.
 5. **Your AI, or ours.** Yours → How to connect. Ours: built in, and a free account includes some each
    month; "Windmill One raises the ceiling for one price. It is sold in the Windmill iPhone app." → See pricing.
-6. **Where it runs.** "Web: Roadmap, Gym and Journal. The phone apps are in beta and not public yet."
+6. **Where it runs.** "Roadmap, Gym and Journal, on the web and in the iPhone app. The Android app is not public yet."
 7. **Footer.** Rooms (Roadmap, Gym, Journal) · Your own assistant (Connect) · Windmill (Pricing,
    Changelog, Gallery, Support) · Legal (Privacy, Terms, Refunds); then Feedback and Auto · Light · Dark.
 

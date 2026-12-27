@@ -134,11 +134,11 @@ test('the page says what Windmill is under one h1, with its headings in order', 
     'Ask about your training and the answer comes from your own log, with a receipt of what it read. It proposes a change to your routine, and nothing changes until you apply it. Use Windmill’s Coach, or connect your own assistant to the same log.',
     'Each set opens with your target, or last session’s weight and reps, already filled in.',
     'Estimated one-rep max per lift over time, with no invented trend.',
-    'Log a workout in any browser, with no account. The phone apps are in beta and not public yet.',
+    'Log a workout in any browser, with no account. The iPhone app is on the App Store.',
     'Either way the AI guides, and the work stays yours.',
     'Connect the assistant you already have to Roadmap, Gym or both. What you allow, it can read, change and delete.',
     'Windmill’s own AI is built in, and a free account includes some of it each month. Windmill One raises the ceiling for one price. It is sold in the Windmill iPhone app.',
-    'Web: Roadmap, Gym and Journal. The phone apps are in beta and not public yet.',
+    'Roadmap, Gym and Journal, on the web and in the iPhone app. The Android app is not public yet.',
   ]);
 });
 

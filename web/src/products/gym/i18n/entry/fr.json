@@ -12,7 +12,7 @@
   "gym.root.progressTitle": "Tes vrais progrès",
   "gym.root.progressText": "Ton max estimé sur chaque exo, au fil du temps. Pas de courbe inventée.",
   "gym.root.browserTitle": "Dans ton navigateur",
-  "gym.root.browserText": "Note tes séances dans n’importe quel navigateur, sans compte. Les applis pour téléphone sont en bêta, pas encore ouvertes à tout le monde.",
+  "gym.root.browserText": "Note tes séances dans n’importe quel navigateur, sans compte. L’appli iPhone est sur l’App Store.",
   "gym.root.composed": "Exemple de séance",
   "gym.root.question": "Si tu regardes tout mon carnet, je monte le développé couché dans Push A ?",
   "gym.root.answer": "T’as fait du développé couché dans 14 de tes 41 séances, de 3 × 8 à 50 jusqu’à 3 × 8 à 60. Les trois dernières fois, t’as fini toutes tes séries. À 62,5 kg, tu gardes tes huit reps et tu mets juste 2,5 kg de plus à chaque série.",
@@ -172,7 +172,7 @@
   "gym.workout.untitled": "Séance",
   "gym.landingHead.title": "Carnet de musculation pour suivre ton programme | Windmill Muscu",
   "gym.landingHead.description": "Un carnet de musculation pour ceux qui suivent un programme. Chaque série s’ouvre avec ton objectif ou tes chiffres de la dernière séance, et Coach lit ton carnet avant de répondre.",
-  "gym.landingHead.operatingSystem": "Navigateur web",
+  "gym.landingHead.operatingSystem": "Navigateur web, iOS",
   "gym.routines.movementsHeading": "Exos",
   "gym.routines.addMovement": "Ajouter un exo",
   "gym.runtime.setNoWorkout": "Cette séance a été enlevée du carnet, donc la série s’est pas ajoutée."

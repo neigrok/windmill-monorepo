@@ -12,7 +12,7 @@
   "gym.root.progressTitle": "Honest progress",
   "gym.root.progressText": "Estimated one-rep max per lift over time, with no invented trend.",
   "gym.root.browserTitle": "In your browser",
-  "gym.root.browserText": "Log a workout in any browser, with no account. The phone apps are in beta and not public yet.",
+  "gym.root.browserText": "Log a workout in any browser, with no account. The iPhone app is on the App Store.",
   "gym.root.composed": "Composed session",
   "gym.root.question": "Looking at my whole log, should bench go up in Push A?",
   "gym.root.answer": "You have benched in 14 of your 41 sessions, from 3 × 8 at 50 up to 3 × 8 at 60. In the last three, every set was completed. 62.5 kg keeps the same eight reps and adds 2.5 kg to every set.",
@@ -172,7 +172,7 @@
   "gym.workout.untitled": "Workout",
   "gym.landingHead.title": "Workout Log for Lifters on a Program | Windmill Gym",
   "gym.landingHead.description": "A workout log for lifters on a program. Each set opens with your target or last session’s numbers, and a Coach answers from your log.",
-  "gym.landingHead.operatingSystem": "Web browser",
+  "gym.landingHead.operatingSystem": "Web browser, iOS",
   "gym.routines.movementsHeading": "Movements",
   "gym.routines.addMovement": "Add movement",
   "gym.runtime.setNoWorkout": "That workout isn’t in the log any more, so the set wasn’t added."

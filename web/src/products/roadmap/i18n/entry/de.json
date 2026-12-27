@@ -39,7 +39,7 @@
   "roadmap.landingHead.title": "Skilltree-Planer für echte Ziele | Windmill Roadmap",
   "roadmap.landingHead.description": "Mach aus deinem Ziel oder Lernplan einen Skilltree. Jeder Schritt schaltet sich frei, sobald alles davor erledigt ist. Direkt im Browser, ganz ohne Konto.",
   "roadmap.landingHead.imageAlt": "Ein handgezeichneter Skilltree wie aus einem Rollenspiel, auf cremefarbenem Hintergrund mit Punkten in Terrakotta, Gold und Himmelblau, dazu der Windmill-Schriftzug und der englische Slogan „Any goal, as a skill tree.“",
-  "roadmap.landingHead.operatingSystem": "Webbrowser",
+  "roadmap.landingHead.operatingSystem": "Webbrowser, iOS",
   "roadmap.column.upNext": "Als Nächstes",
   "roadmap.step.requires": "Braucht",
   "roadmap.step.opens": "Schaltet frei",
