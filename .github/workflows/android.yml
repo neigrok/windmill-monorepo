@@ -32,6 +32,7 @@ on:
       - 'packages/api-contract/roadmap-addresses.json'
       - 'packages/api-contract/roadmap-link-urls.json'
       - 'packages/api-contract/gym/domain/training-reads.json'
+      - 'packages/api-contract/gym/domain/units.json'
       - 'packages/api-contract/gym/movements.json'
       - 'packages/api-contract/journal/domain/**'
       - 'packages/api-contract/journal/sync/journal.registry.json'
@@ -171,6 +172,11 @@ jobs:
         if: always()
         timeout-minutes: 10
         run: node drive/roadmap.mjs --built --abi x86_64
+
+      - name: Train a workout
+        if: always()
+        timeout-minutes: 15
+        run: node drive/workout.mjs --built --abi x86_64
 
       - name: Keep what it saw
         if: always()

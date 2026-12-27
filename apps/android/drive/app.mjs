@@ -38,12 +38,22 @@ async function shows(said, where) {
   return (await within(10_000, () => find(said, where))) !== null;
 }
 
-async function tap(said, where) {
-  const part = await within(10_000, () => find(said, where));
-  if (part === null) {
-    throw new Error(`no ${said} on the screen, only: ${words()}`);
-  }
+function touch(part, said) {
+  if (part === null) throw new Error(`no ${said} on the screen, only: ${words()}`);
   phone(`input tap ${part.x} ${part.y}`);
+}
+
+const tap = async (said, where) => touch(await within(10_000, () => find(said, where)), said);
+
+// What still moves stands elsewhere by the time the finger comes, so it is touched only once it was twice in one place.
+async function tapOnceStill(said) {
+  let last;
+  const still = await within(20_000, () => {
+    const before = last;
+    last = find(said);
+    return last && last.x === before?.x && last.y === before?.y ? last : null;
+  });
+  touch(still, said);
 }
 
 const press = (key) => phone(`input keyevent ${key}`);
@@ -75,7 +85,7 @@ async function openByIcon() {
     else swipe([0.5, 0.7], [0.5, 0.1]);
     await sleep(3_000);
   }
-  await tap('Windmill');
+  await tapOnceStill('Windmill');
 }
 
 let taken = 0;
