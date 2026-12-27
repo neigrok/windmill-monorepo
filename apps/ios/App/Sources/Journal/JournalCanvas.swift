@@ -171,29 +171,23 @@ nonisolated final class PageHeights: Sendable {
     return first
   }
 
+  // The canvas has rolled, and the pages it comes to are mounted at once: iOS 18 draws a page that comes near only as the ground is laid
+  // out a frame too late, and the screen stands empty for that frame. They are reckoned over the pages as they stood, for one that has
+  // come in above since would put others here; the ground sees to those next.
   func scrolled(to shown: CGRect) {
     YearProbe.step("told")
     self.shown = shown
+    // As it was: near set by the ground alone. Or over the newest places, which an older page may have moved.
+    if !YearProbe.late { mount(YearProbe.newest ? places.last : stoodOver) }
     ground?.setNeedsLayout()
   }
 
   // The canvas has scrolled, or its pages have come to other places. The page being read is held first, so the pages near the screen
   // are those around the reader, not those an older page would have pushed there.
-  // A trial: the pages come in the very moment the canvas moves.
-  fileprivate func rolled(in scroll: UIScrollView) {
-    shown = scroll.bounds.inset(by: scroll.adjustedContentInset); mount(places.last)
-  }
   fileprivate func stands(in scroll: UIScrollView?) {
     let pages = places.last
-    // A trial: what the system moves as a picture alone, further than the pages mounted, goes there at once.
-    if YearProbe.cut, let scroll, let shown = scroll.layer.presentation(), abs(shown.bounds.minY - scroll.bounds.minY) > scroll.bounds.height, scroll.layer.animationKeys()?.isEmpty == false {
-      YearProbe.say(["cut", String(Int(shown.bounds.minY)), String(Int(scroll.bounds.minY))].joined(separator: " ")); scroll.layer.removeAllAnimations()
-    }
-    // The same as the product might have it: never under a finger or in a glide, and only further than a screen.
-    if YearProbe.land, let scroll, !scroll.isTracking, !scroll.isDragging, !scroll.isDecelerating, let drawn = scroll.layer.presentation()?.bounds, abs(drawn.minY - scroll.bounds.minY) > scroll.bounds.height {
-      YearProbe.say(["lands", String(Int(YearProbe.now())), "drawn", String(Int(drawn.minY)), "stands", String(Int(scroll.bounds.minY)), (scroll.layer.animationKeys() ?? []).joined(separator: "+")].joined(separator: " ")); scroll.layer.removeAllAnimations()
-    }
     if let scroll { hold(pages, in: scroll) }
+    if scroll != nil || !YearProbe.wrong.contains("wrong=hole") { stoodOver = pages }
     mount(pages)
   }
 
@@ -205,7 +199,7 @@ nonisolated final class PageHeights: Sendable {
     if pages != stoodOver, let read, let stood = top(of: read, in: stoodOver), let stands = top(of: read, in: pages), stands != stood {
       scroll.contentOffset.y = (isAtEnd ? stoodAt : scroll.contentOffset.y) + stands - stood
     }
-    (stoodOver, stoodAt) = (pages, scroll.contentOffset.y)
+    stoodAt = scroll.contentOffset.y
     shown.origin.y += stoodAt - came
 
     let top = stoodAt + covered.top - JournalScreen.canvasTop
@@ -253,20 +247,10 @@ struct CanvasGround: UIViewRepresentable {
       return above as? UIScrollView
     }
 
-    private var follows: NSKeyValueObservation?
-    override func didMoveToWindow() {
-      super.didMoveToWindow()
-      if YearProbe.kvo { follows = scroll?.observe(\.contentOffset) { [canvas] scroll, _ in MainActor.assumeIsolated { canvas.rolled(in: scroll) } } }
-    }
     override func layoutSubviews() {
       super.layoutSubviews()
       YearProbe.step("ground")
-      let near = canvas.near
       canvas.stands(in: scroll)
-      // A trial: whoever hosts the canvas lays it out once more where pages have come near in this very layout.
-      guard YearProbe.relay, near != canvas.near else { return }
-      var above = superview
-      while let view = above { if String(describing: type(of: view)).contains("Hosting") { view.setNeedsLayout() }; above = view.superview }
     }
   }
 

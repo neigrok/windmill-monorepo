@@ -16,13 +16,15 @@ import UIKit
     return arguments[at + 1]
   }
   // Each looked up once, for the canvas asks them page by page.
-  nonisolated static let before = value("before") != nil, cut = value("cut") != nil, land = value("land") != nil, kvo = value("kvo") != nil, oldkeys = value("oldkeys") != nil
+  nonisolated static let before = value("before") != nil, late = value("late") != nil || wrong.contains("wrong=late"), newest = value("newest") != nil, oldkeys = value("oldkeys") != nil
   nonisolated static let wrong = ProcessInfo.processInfo.environment["WM_PROBE"] ?? ""
-  nonisolated static let relay = value("relay") != nil, filmed = value("film") != nil
+  nonisolated static let filmed = value("film") != nil
   // What happened to the canvas between two commits, in its order, while it is filmed: told where a commit left the screen bare.
   static var steps: [String] = []
+  static var made = 0
   static func step(_ name: String) {
     guard filmed else { return }
+    if name == "made" { made += 1 }
     steps.append(name + " " + String(Int(now()))); if steps.count > 60 { steps.removeFirst(20) }
   }
   nonisolated static let counts = value("counts") != nil || !wrong.isEmpty
@@ -195,7 +197,7 @@ import UIKit
 @MainActor final class CanvasFilm: NSObject {
   // Set where an older page comes in by itself, for the next frame to tell.
   var came = false, stood = 0.0, checked = 0.0, behind = 0
-  struct Frame { var at = 0.0, offset = 0.0, page = "", y = 0.0, gap = 0.0, held = false, glides = false, came = false }
+  struct Frame { var at = 0.0, offset = 0.0, page = "", y = 0.0, gap = 0.0, held = false, glides = false, came = false, made = 0 }
 
   var model: AppModel?, frames: [Frame] = [], still = 0, walk = 0, since = 0.0, due: [Double] = []
   var asked: String { YearProbe.value("film") ?? "" }
@@ -324,7 +326,7 @@ import UIKit
     if scroll.contentOffset.y < 0 { gap = min(gap, 72) }
 
     var frame = Frame(at: YearProbe.now(), offset: Double(scroll.contentOffset.y), page: words.first?.0 ?? "none", y: Double(top), gap: Double(gap),
-                      held: scroll.isTracking, glides: scroll.isDecelerating)
+                      held: scroll.isTracking, glides: scroll.isDecelerating, made: YearProbe.made)
     if frame.held != (frames.last?.held ?? false) || frame.glides != (frames.last?.glides ?? false) { since = frame.at; due = asked == "held" ? [800, 1_900] : [350] }
     if (asked == "held" && frame.held) || (asked == "glides" && frame.glides), let next = due.first, frame.at - since > next { due.removeFirst(); older() }
     if came { frame.came = true; came = false }
@@ -365,7 +367,7 @@ import UIKit
     if !holes.isEmpty { YearProbe.say("HOLES \(walk): \(holes.prefix(12).joined(separator: "; "))") }
     for (index, frame) in frames.enumerated() where frame.came {
       let after = zip(frames, frames.dropFirst()).dropFirst(max(0, index - 1)).prefix(8).map { $1.at - $0.at }
-      YearProbe.say("ARRIVAL \(walk) \(frame.held ? "held" : frame.glides ? "glides" : "rests") longest \(Int(after.max() ?? 0)) of \(after.map { "\(Int($0))" }.joined(separator: " "))")
+      YearProbe.say("ARRIVAL \(walk) \(frame.held ? "held" : frame.glides ? "glides" : "rests") longest \(Int(after.max() ?? 0)) of \(after.map { "\(Int($0))" }.joined(separator: " ")), pages made \(frames[min(frames.count - 1, index + 7)].made - frames[max(0, index - 1)].made) in them, \(frames.last!.made - frames[0].made) in the walk")
       let around = Array(zip(frames.indices, frames))[max(0, index - 4)...min(frames.count - 1, index + 8)]
       let stays = index == 0 || frames[index - 1].page == frame.page
       YearProbe.say("CAME \(walk) \(frame.held ? "held" : "glides") at frame \(index), the page at the top \(stays ? "stays" : "becomes another") in it: " + around.map { "\($0 == index ? "HERE " : "")\($1.page.suffix(5)) \(($1.y * 10).rounded() / 10)" }.joined(separator: ", "))

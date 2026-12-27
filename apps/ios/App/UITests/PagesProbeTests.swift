@@ -16,7 +16,7 @@ import XCTest
     app.launchArguments = ["-model-server", "-board", "probe-pages-\(days)-\(asked["parts"] ?? "uneven")-\(name.filter(\.isLetter).suffix(24))", "-onboarding-appearance", "light", "-AppleLocale", "en_US", "-AppleLanguages", "(en)",
                            "-year-days", days, "-year-parts", asked["parts"] ?? "uneven", "-year-film", film, "-year-log", log] + (restores ? ["-restore-board"] : [])
       + (before || asked["before"] != nil ? ["-year-before", "yes"] : []) + (asked["cut"] != nil ? ["-year-cut", "yes"] : []) + (echoes ? ["-year-echo", "yes"] : [])
-      + ["oldkeys", "kvo", "relay", "counts"].flatMap { asked[$0] == nil ? [] : ["-year-\($0)", "yes"] }
+      + ["oldkeys", "late", "newest", "counts"].flatMap { asked[$0] == nil ? [] : ["-year-\($0)", "yes"] }
     app.launch()
   }
   func text() -> String { (try? String(contentsOfFile: log, encoding: .utf8)) ?? "" }

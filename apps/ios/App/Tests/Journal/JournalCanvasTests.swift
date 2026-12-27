@@ -112,9 +112,12 @@ import WindmillPlatform
 
     var ground: CanvasGround.Ground? { descendants(host.view).compactMap { $0 as? CanvasGround.Ground }.first }
 
-    // The widest stretch of the screen between one page's words and the next's. A page whose words are missing would stand in it.
+    // The widest stretch of the screen between one page's words and the next's, all of it where no page has any. A page whose words are
+    // missing would stand in it.
     var widestGap: CGFloat {
       let words = pages.map { $0.convert($0.bounds, to: window) }.filter { $0.intersects(window.bounds) }
+      guard !words.isEmpty else { return window.bounds.height }
+
       return zip(words, words.dropFirst()).map { $1.minY - $0.maxY }.max() ?? 0
     }
 
@@ -267,6 +270,39 @@ import WindmillPlatform
 
     let first = try #require(canvas.earlier.first), stands = first.convert(first.bounds, to: scroll).minY
     #expect(first.text == bodies.first && (50...100).contains(stands), "The first page's words stand \(stands) points under the canvas's top, its date above them")
+  }
+
+  // A fling and the way to the beginning of a year take the canvas further in a frame than the pages mounted reach, so those it comes to
+  // are on the screen in that very frame.
+  @Test func pagesComeInTheFrameThatRollsToThem() async throws {
+    let (app, _) = try journal((1...365).map { "Earlier page \($0)." + String(repeating: " A walk by the river.", count: $0 % 30) })
+    let canvas = try Canvas(app)
+    defer { canvas.close() }
+    try await canvas.settle()
+
+    let scroll = try canvas.scroll()
+    var gaps: [CGFloat] = []
+    for _ in 0..<8 {
+      scroll.contentOffset.y -= 3_000
+      CATransaction.flush()
+      gaps.append(canvas.widestGap)
+      try await Task.sleep(for: .milliseconds(20))
+    }
+
+    #expect(gaps.filter { $0 >= 75 } == [], "The screen stood without words in \(gaps.filter { $0 >= 75 }.count) of 8 frames")
+  }
+
+  // Where the ground finds no scroll view around it, the canvas still knows which pages are near: a roll puts none of them away.
+  @Test func aGroundOutsideAnyScrollViewKeepsThePagesNear() throws {
+    let canvas = CanvasStand(), ground = CanvasGround.Ground(canvas), first = try #require(LocalDay("2026-09-01"))
+    canvas.places.tell((0..<28).map { PagePlace(day: first.adding(days: $0), top: CGFloat($0) * 200, bottom: CGFloat($0) * 200 + 160) })
+    canvas.scrolled(to: CGRect(x: 0, y: 2_100, width: 390, height: 800))
+    ground.layoutIfNeeded()
+    let near = canvas.near
+
+    canvas.scrolled(to: CGRect(x: 0, y: 2_110, width: 390, height: 800))
+
+    #expect(near.count == 15 && canvas.near == near)
   }
 
   // A page is as tall on the screen as it was away from it: its words end where its room does. At the largest text a date wraps, and an
