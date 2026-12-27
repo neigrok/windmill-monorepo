@@ -464,9 +464,9 @@ import WindmillPlatform
     #expect(scroll.contentOffset.y == end - 40, "The way that never set out is over")
   }
 
-  // SwiftUI loses a cut asked for as the pages change (iOS 27.0). The canvas goes to the place itself, but only as the pages are laid out:
-  // before that it would go over the pages as they were, and be taken for a reader at its end as the others come in. It goes once, and
-  // stays with the reader after.
+  // SwiftUI loses a cut asked for as the pages change (iOS 18.6, 26.5, 27.0 and 27.2). The canvas goes to the place itself, but
+  // only as the pages are laid out: before that it would go over the pages as they were, and be taken for a reader at its end as
+  // the others come in. It goes once, and stays with the reader after.
   @Test func aLostCutIsMadeByTheCanvasItself() async throws {
     let (canvas, ground, scroll, days) = try stand(over: 100)
     let pages = canvas.places.last, older = PagePlace(day: days[0].adding(days: -1), top: 0, bottom: 960)
@@ -575,9 +575,9 @@ import WindmillPlatform
     #expect(scroll.contentOffset.y == JournalScreen.canvasTop + 15_800)
   }
 
-  // SwiftUI loses a glide asked for in the turn in which the pages change (iOS 27.0). The canvas waits for it as long as it may still set
-  // out, and then goes to the place itself. The page that has come in has carried the canvas along, which is no setting out. A glide that
-  // has moved the canvas and ends elsewhere was taken there, and the canvas stays.
+  // SwiftUI loses a glide asked for as the pages change (iOS 18.6, 26.5, 27.0 and 27.2). The canvas waits for it as long as it may
+  // still set out, and then goes to the place itself. The page that has come in has carried the canvas along, which is no setting
+  // out. A glide that has moved the canvas and ends elsewhere was taken there, and the canvas stays.
   @Test func aGlideThatNeverSetsOutBecomesACut() async throws {
     let (canvas, ground, scroll, days) = try stand(over: 100)
     scroll.contentOffset.y = 9_200
@@ -1112,8 +1112,9 @@ import WindmillPlatform
     #expect(abs(line.midY - middle) < line.height, "The passage stands at \(line.midY), the middle of the screen at \(middle)")
   }
 
-  // Another device's page comes in, or one goes, as an echo leads somewhere: in the turn in which it is opened, and in the one after the
-  // canvas has set out. SwiftUI may lose the way then (iOS 27.0), and the sheet would name a day the canvas doesn't stand on.
+  // Another device's page comes in, or one goes, as an echo leads somewhere: in the turn in which it is opened, and in the one
+  // after the canvas has set out. SwiftUI may lose the way then (iOS 18.6, 26.5, 27.0 and 27.2), and the sheet would name a day the
+  // canvas doesn't stand on.
   @Test(arguments: ["an older page comes in", "a page far above goes", "the page above today's grows"], ["far away", "nearby"])
   func anEchoEndsAtItsPassageAsThePagesChange(_ change: String, _ place: String) async throws {
     let (canvas, matches) = try await echoes(over: Array(repeating: 10, count: 90), of: place == "nearby" ? 87 : 40, then: 10)
@@ -1143,7 +1144,7 @@ import WindmillPlatform
     }
   }
 
-  @Test(arguments: ["the same turn", "a turn before", "a turn after the tap", "a turn after the asking"], ["nearby", "far away"])
+  @Test(.enabled(if: YearProbe.wrong.contains("ways=twenty")), arguments: ["the same turn", "a turn before", "a turn after the tap", "a turn after the asking"], ["nearby", "far away"])
   func twentyEchoesAsThePagesChange(_ moment: String, _ place: String) async throws {
     let (canvas, matches) = try await echoes(over: Array(repeating: 10, count: 90), of: place == "nearby" ? 87 : 40, then: 10)
     let journal = canvas.app.journal, days = journal.earlierPages.map(\.day), stand = try #require(canvas.ground?.canvas), scroll = try canvas.scroll()

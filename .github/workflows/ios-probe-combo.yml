@@ -158,8 +158,8 @@ jobs:
           told en US "days=3"
           walk canvas-tests 1800 "days=3" "$tests WindmillTests/JournalScreenTests"
           # Whether SwiftUI loses an echo's way beside a change: SwiftUI alone, then the canvas as it is.
-          told en US "wrong=second wrong=cut wrong=lost"; walk loses-alone 3000 "days=3" "$tests/twentyEchoesAsThePagesChange(_:_:)"
-          told en US "days=3"; walk loses 3000 "days=3" "$tests/twentyEchoesAsThePagesChange(_:_:)"
+          told en US "ways=twenty wrong=second wrong=cut wrong=lost"; walk loses-alone 3000 "days=3" "$tests/twentyEchoesAsThePagesChange(_:_:)"
+          told en US "ways=twenty"; walk loses 3000 "days=3" "$tests/twentyEchoesAsThePagesChange(_:_:)"
           # red <name> <test> <what is wrong>...
           red() { name=$1; test=$2; shift 2; for wrong in "$@"; do told en US "wrong=$wrong"; walk red-$name-$wrong 400 "wrong=$wrong" "$tests/$test"; done; }
           red once "eachPagesWordsAreMeasuredOnce()" room together zero

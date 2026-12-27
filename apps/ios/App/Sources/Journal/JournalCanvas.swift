@@ -286,11 +286,12 @@ nonisolated final class PageHeights: Sendable {
     if !YearProbe.wrong.contains("wrong=unwatched") { Task { await endsItsWay() } }
   }
 
-  // Returns once the canvas is on no way: neither on one it was sent on, nor on one of the system's own, let go of by a finger or taken
-  // by the clock or a key, by the scroll view's word. The ground is laid out for every frame, and only there a way of ours is found to
-  // be over: before the layout the journal's pages may have changed and stand elsewhere. A glide that has not set out after sixty frames
-  // becomes a cut, for SwiftUI loses one asked for in the turn in which the pages change (iOS 27.0). Any other way that stands still as
-  // long short of its place is over: the clock or a key has taken the canvas elsewhere. One that has left the screen is on no way.
+  // Returns once the canvas is on no way: neither on one it was sent on, nor on one of the system's own, let go of by a finger or
+  // taken by the clock or a key, by the scroll view's word. The ground is laid out for every frame, and only there a way of ours is
+  // found to be over: before the layout the journal's pages may have changed and stand elsewhere. A glide that has not set out
+  // after sixty frames becomes a cut, for SwiftUI loses one asked for as the pages change (iOS 18.6, 26.5, 27.0 and 27.2). Any
+  // other way that stands still as long short of its place is over: the clock or a key has taken the canvas elsewhere. One that has
+  // left the screen is on no way.
   func endsItsWay() async {
     let frames = DrawnFrames()
     defer { frames.stop() }
@@ -367,8 +368,8 @@ nonisolated final class PageHeights: Sendable {
   // As its pages change the canvas goes with the page being read, in the same frame. SwiftUI may have taken it to its end by now, as one
   // that has grown too short for where it stood, or as one moved just before its pages changed (iOS 27.0), so it goes from where it
   // stood. A canvas at rest at its end stays there: of two changes in a turn SwiftUI follows the first alone (iOS 18.6). One that a finger
-  // or a way takes from its end goes with today's page. By as much as the canvas moves under a glide, SwiftUI's takes its end along (iOS
-  // 27.0), so the end just noted is had there too.
+  // or a way takes from its end goes with today's page. SwiftUI's glide moves its own end by as much as the canvas moves under it (iOS
+  // 27.0), so where that end comes to counts as one of the way's ends.
   private func hold(_ pages: [PagePlace], in scroll: UIScrollView) {
     guard let stoodOver, pages != stoodOver else { return }
 

@@ -229,9 +229,9 @@ struct JournalScreen: View {
 
   static let today = "journal-today"
 
-  // The one road to a place on the canvas. Every page has its place from the start, so one step leads there: a glide to today's page or
-  // to one near the screen, a cut to one far from it. SwiftUI leads a glide; the canvas makes a cut itself as its pages are laid out,
-  // for SwiftUI loses a way asked for in the turn in which the journal's pages change (iOS 27.0).
+  // The one road to a place on the canvas. Every page has its place from the start, so one step leads there: a glide to today's
+  // page or to one near the screen, a cut to one far from it. SwiftUI leads a glide; the canvas makes a cut itself as its pages are
+  // laid out, for SwiftUI loses a way asked for as the journal's pages change (iOS 18.6, 26.5, 27.0 and 27.2).
   func bring(_ place: CanvasPlace, to edge: UnitPoint, by scroll: ScrollViewProxy, _ motion: Animation, then arrived: @escaping () -> Void = {}) {
     let isNear = place.earlierDay.map(canvas.near.days.contains) ?? true || YearProbe.wrong.contains("wrong=glides"), glides = isNear && !reduceMotion && !YearProbe.still
     canvas.setOut(for: place, to: edge, glides: glides)
