@@ -118,7 +118,7 @@ jobs:
               -destination "platform=iOS Simulator,id=$phone" -parallel-testing-enabled NO -testLanguage \${LANGUAGE:-en} -testRegion \${REGION:-US} -resultBundlePath "$RUNNER_TEMP/\$1.xcresult" \$(printf -- '-only-testing:%s ' \$4) > "$OUT/\$1.log" 2>&1 && code=0 || code=\$?
             kill -INT \$film || true; wait \$film || true
             case "\$4" in *PagesProbeTests/testFlights*) ;; *) rm -f "$OUT/\$1.mp4" ;; esac
-            echo "== \$1 ends with \$code"; grep -aE "^YEAR|^COUNT|^LOG|^LEFT|^ROOMS|widest →|^SPEAKS|^PAGES|error: -|recorded an issue|Lost connection|Test (Case )?.*(passed|failed)" "$OUT/\$1.log" | grep -av "LOG| TURN" | cut -c1-420 || true
+            echo "== \$1 ends with \$code"; grep -aE "^YEAR|^COUNT|^ASKED|^LOG|^LEFT|^ROOMS|widest →|^SPEAKS|^PAGES|error: -|recorded an issue|Lost connection|Test (Case )?.*(passed|failed)" "$OUT/\$1.log" | grep -av "LOG| TURN" | cut -c1-420 || true
           }
           EOF
 
@@ -149,6 +149,8 @@ jobs:
           walk canvas-tests 1500 "days=3" "WindmillTests/JournalCanvasTests"
           for wrong in width height; do told en US "wrong=$wrong"; walk rooms-red-$wrong 600 "wrong=$wrong" "$rooms"; done
           for wrong in zero together room; do told en US "wrong=$wrong"; walk once-red-$wrong 600 "wrong=$wrong" "$once"; done
+          told en US "wrong=onewidth"; walk widths-red 600 "wrong=onewidth" "WindmillTests/JournalCanvasTests/eachPageIsHeldAtTwoWidths()"
+          told en US "wrong=days"; walk leaves-red 600 "wrong=days" "WindmillTests/JournalCanvasTests/noPageLeavesItsWordsInTheHeights()"
           for spoken in de:DE es:ES fr:FR pt-BR:BR ru:RU bn:BD id:ID; do
             told ${spoken%:*} ${spoken#*:} "days=3"
             walk rooms-${spoken%:*} 600 "days=3" "$rooms"

@@ -307,9 +307,11 @@ import WindmillPlatform
     first.close()
     #expect(measured.take().sorted() == bodies.sorted(), "The room opens")
 
+    print("ASKED as the room opens:", Asked.take())
     if (ProcessInfo.processInfo.environment["WM_PROBE"] ?? "").contains("wrong=room") { app.journal.pageHeights = PageHeights { measured.height(of: $0, in: $1) } }
     let again = try Canvas(app)
     for _ in 0..<4 { try await again.settle() }
+    print("ASKED as it opens again:", Asked.take())
     again.close()
     #expect(measured.take() == [], "The room opens again")
 
@@ -318,7 +320,70 @@ import WindmillPlatform
     let echoes = await echoCounts(in: app)
     defer { canvas.close(); echoes.suspend() }
     try await canvas.settle()
+    print("ASKED as echo counts come:", Asked.take())
     #expect(echoes.pages.count == 26 && measured.take() == [], "\(echoes.pages.count) echo counts come")
+  }
+
+  // The navigation stack tries a room at a width of its own before the room's, each time the room opens, so a page is held at two
+  // widths. At another text size, or with other words, it is measured anew.
+  @Test func eachPageIsHeldAtTwoWidths() throws {
+    let bodies = ["First page, wider than a narrow line.", "Second page, wider than a narrow line."]
+    let (app, _) = try journal(bodies), measured = WordsMeasured()
+    let heights = PageHeights { measured.height(of: $0, in: $1) }, rooms = rooms(of: app.journal, size: 17)
+
+    #expect(heights.measured(rooms, in: 170) != heights.measured(rooms, in: 390) && measured.take() == bodies + bodies)
+    #expect(heights.measured(rooms, in: 170) != heights.measured(rooms, in: 390) && measured.take() == [], "The room opens again")
+
+    _ = heights.measured(self.rooms(of: app.journal, size: 34), in: 390)
+    #expect(measured.take() == bodies, "The text grows")
+    _ = heights.measured(rooms, in: 390)
+    #expect(measured.take() == bodies, "The text is as before")
+  }
+
+  // The heights know a page by its words, so they hold only what the journal still says: nothing of a page deleted, of an account
+  // signed out, or of one whose days another account's pages now fill.
+  @Test func noPageLeavesItsWordsInTheHeights() async throws {
+    let server = ModelBackend(), measured = WordsMeasured()
+    let runtime = try AppRuntime.inMemory(server, modelServer: true, auth: NativeAuth(baseURL: nil, fake: server))
+    let app = try AppModel(runtime: runtime, preferences: #require(UserDefaults(suiteName: UUID().uuidString))), journal = app.journal
+    journal.pageHeights = PageHeights { measured.height(of: $0, in: $1) }
+
+    func write(_ bodies: [String]) throws {
+      for (body, days) in zip(bodies, (1...bodies.count).reversed()) {
+        let then = ActionRunner(replica: runtime.journalEngine, registry: Journal.registry, zone: FixedZone(offsetSeconds: -days * 86_400))
+        #expect(try then.run(SavePage(day: then.moment().today, document: PageDocument(body: body), typedOver: PageDocument())).refusal == nil)
+      }
+      journal.refresh()
+    }
+
+    try await app.signIn(server.identity(email: "john@example.com"))
+    try write(["First page", "Second page", "Third page"])
+    let rooms = rooms(of: journal, size: 17)
+    func measuredAgain() -> [String] {
+      _ = journal.pageHeights.measured(rooms, in: 390)
+      return measured.take()
+    }
+    #expect(measuredAgain() == ["First page", "Second page", "Third page"])
+    #expect(measuredAgain() == [])
+
+    journal.deletePage(rooms[1].day)
+    #expect(journal.earlierPages.map(\.document.body) == ["First page", "Third page"] && measuredAgain() == ["Second page"], "A page is deleted")
+
+    await app.beginSignOut(); await app.finishSignOut(.keep)
+    #expect(app.account == nil && journal.earlierPages == [])
+    #expect(measuredAgain() == ["First page", "Second page", "Third page"], "The account signs out")
+
+    try await app.signIn(server.identity(email: "jane@example.com"))
+    try write(["Jane's first page", "Jane's second page", "Jane's third page"])
+    #expect(journal.earlierPages.map(\.day) == rooms.map(\.day))
+    #expect(measuredAgain() == ["First page", "Second page", "Third page"], "Another account's pages stand on the same days")
+  }
+
+  // The rooms of the journal's earlier pages with words of `size`, and no echoes.
+  func rooms(of journal: JournalModel, size: CGFloat) -> [PageRoom] {
+    journal.earlierPages.map {
+      PageRoom(row: PageRoom.DateRow(day: $0.day, echoes: nil, echoCapsule: 22, typeSize: .large), words: PageRoom.Words(text: $0.document.body, size: size))
+    }
   }
 
   // An echo count of 1 or 12 on two earlier pages of every three.

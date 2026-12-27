@@ -37,7 +37,7 @@ final class JournalModel {
   private(set) var earlierPages: [JournalRoom.Day] = [] {
     didSet {
       echoes.updateBodies(echoBodies)
-      pageHeights.keep(Set(earlierPages.map(\.day)))
+      pageHeights.keep(earlierPages)
     }
   }
   // How tall the canvas has found those pages, which outlives the room's screen.

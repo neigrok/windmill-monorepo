@@ -278,8 +278,9 @@ import UIKit
     for (index, frame) in frames.enumerated() where frame.came {
       let after = zip(frames, frames.dropFirst()).dropFirst(max(0, index - 1)).prefix(8).map { $1.at - $0.at }
       YearProbe.say("ARRIVAL \(walk) \(frame.held ? "held" : frame.glides ? "glides" : "rests") longest \(Int(after.max() ?? 0)) of \(after.map { "\(Int($0))" }.joined(separator: " "))")
-      let around = frames[max(0, index - 4)...min(frames.count - 1, index + 8)]
-      YearProbe.say("CAME \(walk) \(frame.held ? "held" : "glides") at frame \(index): " + around.map { "\($0.page.suffix(5)) \(($0.y * 10).rounded() / 10)" }.joined(separator: ", "))
+      let around = Array(zip(frames.indices, frames))[max(0, index - 4)...min(frames.count - 1, index + 8)]
+      let stays = index == 0 || frames[index - 1].page == frame.page
+      YearProbe.say("CAME \(walk) \(frame.held ? "held" : "glides") at frame \(index), the page at the top \(stays ? "stays" : "becomes another") in it: " + around.map { "\($0 == index ? "HERE " : "")\($1.page.suffix(5)) \(($1.y * 10).rounded() / 10)" }.joined(separator: ", "))
     }
   }
 }

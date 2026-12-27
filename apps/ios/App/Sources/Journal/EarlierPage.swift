@@ -149,7 +149,7 @@ nonisolated struct PageRoom: Equatable, Sendable {
     func height(in width: CGFloat) -> CGFloat {
       let count = echoes.map { drawn(JournalEchoTab.text($0), in: .greatestFiniteMagnitude) }
       // The height test's red: one figure of the count's wrong, its width or its height.
-      let wrong = ProcessInfo.processInfo.environment["WM_PROBE"] ?? ""
+      let wrong = (ProcessInfo.processInfo.environment["WM_PROBE"] ?? "")
       let countWidth = count.map { max(RoomSpace.minimumTarget, echoCapsule, $0.width + 2 * PageRoom.echoSide) + PageRoom.echoSpacing - (wrong.contains("wrong=width") ? 40 : 0) } ?? 0
       let date = drawn(JournalDateStamp.text(day), in: width - countWidth, tracking: JournalType.dateTracking)
       return max(RoomSpace.minimumTarget, date.height, count.map { max(echoCapsule, $0.height) + (wrong.contains("wrong=height") ? 20 : 0) } ?? 0) - 2 * PageRoom.overlap

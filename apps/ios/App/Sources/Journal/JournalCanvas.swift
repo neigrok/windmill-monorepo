@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 import Synchronization
 import DomainKit
+import JournalDomain
 import SyncObservation
 
 // Where an earlier page stands, in points from the top of the pages.
@@ -40,8 +41,7 @@ nonisolated struct PageStack: Layout {
 
   // The navigation stack tries its room at no width before it has one: no page stands there, and none is measured for it.
   private func placed(in width: CGFloat) -> [PagePlace] {
-    let wrong = ProcessInfo.processInfo.environment["WM_PROBE"] ?? ""
-    guard width > 2 * PageRoom.margin || wrong.contains("wrong=zero") else { Asked.tell("refused", width, rooms.count, 0); return [] }
+    guard width > 2 * PageRoom.margin || (ProcessInfo.processInfo.environment["WM_PROBE"] ?? "").contains("wrong=zero") else { Asked.tell("refused", width, rooms.count, 0); return [] }
 
     var top: CGFloat = 0
     return zip(rooms, heights.measured(rooms, in: width)).map { room, height in
@@ -53,17 +53,33 @@ nonisolated struct PageStack: Layout {
 }
 
 // How tall the pages of the canvas are. The journal holds them, not the canvas, so the room opened again measures nothing. A page's
-// date row and its words are measured apart, each again only when it is another or stands in another width: an echo count that comes
-// measures a row, and no words.
+// date row and its words are measured apart, each again only when it is another: an echo count that comes measures a row, and no words.
 nonisolated final class PageHeights: Sendable {
-  private struct Measured {
-    let room: PageRoom
-    let width: CGFloat
-    let row: CGFloat
-    let words: CGFloat
+  // How tall one thing stands at the last two widths asked for: the navigation stack tries a room at a width of its own before the
+  // room's, each time the room opens.
+  private struct Heights<Content: Equatable & Sendable> {
+    let content: Content
+    private var known: [(width: CGFloat, height: CGFloat)] = []
+
+    init(_ content: Content) { self.content = content }
+
+    mutating func height(in width: CGFloat, measured: (Content, CGFloat) -> CGFloat) -> CGFloat {
+      if let known = known.first(where: { $0.width == width }) { return known.height }
+
+      let height = measured(content, width)
+      known = known.suffix((ProcessInfo.processInfo.environment["WM_PROBE"] ?? "").contains("wrong=onewidth") ? 0 : 1) + [(width, height)]
+      return height
+    }
   }
 
-  private let held = Mutex<[LocalDay: Measured]>([:])
+  private struct Page {
+    var row: Heights<PageRoom.DateRow>
+    var words: Heights<PageRoom.Words>
+
+    init(_ room: PageRoom) { (row, words) = (Heights(room.row), Heights(room.words)) }
+  }
+
+  private let held = Mutex<[LocalDay: Page]>([:])
   private let wordsHeight: @Sendable (PageRoom.Words, CGFloat) -> CGFloat
 
   init(wordsHeight: @escaping @Sendable (PageRoom.Words, CGFloat) -> CGFloat = { $0.height(in: $1) }) { self.wordsHeight = wordsHeight }
@@ -72,23 +88,34 @@ nonisolated final class PageHeights: Sendable {
     let inside = width - 2 * PageRoom.margin
     return held.withLock { held in
       rooms.map { room in
-        let known = held[room.day].flatMap { $0.width == width ? $0 : nil }
-        if let known, known.room == room { return known.row + PageRoom.rowSpacing + known.words }
+        var page = held[room.day] ?? Page(room)
+        if page.row.content != room.row { page.row = Heights(room.row) }
+        let was = held[room.day]
+        let rowWhy = was == nil ? "first" : was?.row.content == room.row ? "width" : was?.row.content.echoes != room.row.echoes ? "echoes" : "size"
+        let wordsWhy = was == nil ? "first" : was?.words.content == room.words ? "width" : was?.words.content.size != room.words.size ? "size" : "text"
+        if page.words.content != room.words || (ProcessInfo.processInfo.environment["WM_PROBE"] ?? "").contains("wrong=together") && was?.row.content != room.row { page.words = Heights(room.words) }
 
-        let at = CACurrentMediaTime(), together = (ProcessInfo.processInfo.environment["WM_PROBE"] ?? "").contains("wrong=together")
-        let row = known.flatMap { $0.room.row == room.row ? $0.row : nil } ?? room.row.height(in: inside)
-        if known?.room.row != room.row { Asked.tell("rows", width, 1, (CACurrentMediaTime() - at) * 1000) }
-        let from = CACurrentMediaTime()
-        let words = known.flatMap { $0.room.words == room.words && !together ? $0.words : nil } ?? wordsHeight(room.words, inside)
-        if known?.room.words != room.words { Asked.tell("words", width, 1, (CACurrentMediaTime() - from) * 1000) }
-        held[room.day] = Measured(room: room, width: width, row: row, words: words)
+        let row = page.row.height(in: inside) { content, width in
+          let at = CACurrentMediaTime()
+          defer { Asked.tell("rows-" + rowWhy, width, 1, (CACurrentMediaTime() - at) * 1000) }
+          return content.height(in: width)
+        }
+        let words = page.words.height(in: inside) { content, width in
+          let at = CACurrentMediaTime()
+          defer { Asked.tell("words-" + wordsWhy, width, 1, (CACurrentMediaTime() - at) * 1000) }
+          return wordsHeight(content, width)
+        }
+        held[room.day] = page
         return row + PageRoom.rowSpacing + words
       }
     }
   }
 
-  // The pages that left the journal take their words with them.
-  func keep(_ days: Set<LocalDay>) { held.withLock { held in held = held.filter { days.contains($0.key) } } }
+  // Only what the journal still says is held: a page deleted, signed out or written over by another account's takes its words along.
+  func keep(_ pages: [JournalRoom.Day]) {
+    let bodies = Dictionary(uniqueKeysWithValues: pages.map { ($0.day, $0.document.body) })
+    held.withLock { held in held = held.filter { day, page in (ProcessInfo.processInfo.environment["WM_PROBE"] ?? "").contains("wrong=days") ? bodies[day] != nil : bodies[day] == page.words.content.text } }
+  }
 }
 
 // Whether one page is near the screen. Each page watches its own, so a page that comes near draws no other again.
