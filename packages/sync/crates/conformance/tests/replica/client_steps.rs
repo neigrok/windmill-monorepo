@@ -82,7 +82,7 @@ fn every_claimed_vector_is_run_by_each_kind_of_host() {
     let through_the_door = LEDGER.step(&corpus, &door).unwrap();
 
     let vectors: usize = claimed.values().map(BTreeSet::len).sum();
-    assert_eq!((claimed.len(), vectors), (12, 135));
+    assert_eq!((claimed.len(), vectors), (12, 155));
     assert_eq!(by_calls.answered(), claimed);
     assert_eq!(through_the_door.answered(), claimed);
 }
@@ -169,6 +169,18 @@ fn each_throw_of_a_claimed_vector_is_the_fault_its_vector_names() {
         "supersede fails before a malformed replacement can remove source · unreadable frame 0, shape at args.changes.f",
         "bound-ready supersede is refused as a programming error · malformed, supersede-bound",
         "unknown anonymous supersede gesture throws atomically · malformed, supersede-gesture",
+        "a prediction with a unknown serial field throws without writing its gesture or clock · unreadable frame 0, shape at args.opts.predict.v",
+        "a prediction with a nonserial field throws without writing its gesture or clock · unreadable frame 0, shape at args.opts.predict.v",
+        "a prediction with a zero serial throws without writing its gesture or clock · unreadable frame 0, shape at args.opts.predict.v",
+        "a prediction with a negative serial throws without writing its gesture or clock · unreadable frame 0, shape at args.opts.predict.v",
+        "a prediction with a fractional serial throws without writing its gesture or clock · unreadable frame 0, shape at args.opts.predict.v",
+        "a prediction with a unsafe serial throws without writing its gesture or clock · unreadable frame 0, shape at args.opts.predict.v",
+        "a prediction with a string serial throws without writing its gesture or clock · unreadable frame 0, shape at args.opts.predict.v",
+        "a prediction with a null serial throws without writing its gesture or clock · unreadable frame 0, shape at args.opts.predict.v",
+        "a predicted delete of an absent minted record throws atomically · malformed, absent",
+        "a predicted put keeping absent keyed presence throws atomically · malformed, absent",
+        "a predicted unsupported operation throws atomically · unreadable frame 0, shape at args.opts.predict.op",
+        "a predicted delete of a lifeless record throws · unreadable frame 0, shape at args.opts.predict.op",
         "an update of a record absent from drawn throws · malformed, absent at change 0",
         "a delete of a record absent from drawn throws · malformed, absent at change 0",
         "a client change to a server-written field throws · unreadable frame 0, shape at args.changes.f",
@@ -186,6 +198,7 @@ fn each_throw_of_a_claimed_vector_is_the_fault_its_vector_names() {
         "a gestureId an outbox entry already carries throws · malformed, gesture-taken",
         "a gestureId a notice already carries throws: a too-large gesture's id is not reused · malformed, gesture-taken",
         "a change holding U+0000 throws, as the server would refuse it · malformed, nul at change 0",
+        "a command argument holding U+0000 throws · malformed, nul",
         "an opts.gestureId holding U+0000 throws · malformed, nul",
         "U+0000 throws before the cap check: a gesture over the cap holding it throws rather than answering cap · malformed, nul at change 0",
         "a whole put that leaves out a client-written field throws · unreadable frame 0, shape at args.changes.f",

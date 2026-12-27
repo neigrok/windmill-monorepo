@@ -224,12 +224,12 @@ pub struct Next {
   code}`: `scope-dead`, `cap` and `too-large`. A `cap` comes with its `detail`, `{"type", "cap"}`: the type that
   would grow past its cap and that cap, which are the registry's words, so nothing of a person leaves with
   them. It writes nothing and takes no gesture id. A gesture too large writes its
-  notice and nothing else (engine.md §7.1 step 8). A typed leaf of a value a gesture writes (engine.md §7.1
-  step 4) is not yet held to its rule: the check comes with the commands, whose arguments it reads too. No
-  corpus vector holds the rule for a value a change writes: the three that throw in `write/references.json`
-  are commands without a change, and the one field with typed leaves there is the server's. So the check
-  comes with a test of its own, under a registry where a client writes such a field. Until then a commit
-  takes such a value, and the server refuses it.
+  notice and nothing else (engine.md §7.1 step 8). A typed leaf of a value a gesture writes or
+  predicts, or of its command's arguments (engine.md §7.1 step 4), is held to its rule where the gesture is
+  read. **A gesture may call a command**: `cmd`, with `predict` beside it for what the command is expected to
+  leave in the gesture's own scope. The entry keeps the prediction, which is drawn and never sent, and an answer
+  settles it with the sender's step. A command with `scopedEffects`, whose predictions lie in other scopes
+  (`scopedPredict`), is not read yet and is a fault at `args.opts.cmd`.
 - **`Corrupt`** carries the `BodyError` of a stored body that does not decode and that nothing else holds (§8):
   its table and why, and nothing of the body. A `read` over such a store answers the same type, as every step of
   the corpus does. An evaluation that met such a body and also lacks rows answers `Corrupt`: no further round

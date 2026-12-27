@@ -533,7 +533,7 @@ impl Commit {
                 &LocalId::new(gesture_id.clone(), 0),
                 scope.clone(),
                 LocalRefusal::TooLarge.code(),
-                NoticeContent::new(diff.deltas()),
+                NoticeContent::new(diff.deltas(), diff.cmd().cloned()),
                 self.moment.wall(),
             );
             batch.put(&notice);
@@ -566,7 +566,7 @@ impl Commit {
                 last_order + 1 + index,
                 held_until,
             );
-            let entry = entry.with_base_texts(base_texts);
+            let entry = entry.with_base_texts(base_texts).with_predict(diff.predicted());
             entries.push(entry);
         }
 
