@@ -190,9 +190,14 @@ impl FieldDecl {
         self.parent
     }
 
+    // Whether its values are ids of records: a `ref` on a kind that holds none names nothing.
+    pub fn names_records(&self) -> bool {
+        self.target.is_some() && self.kind.holds_ids()
+    }
+
     // A read by ref finds records by every declared id-holding ref but the parent, which children are read by.
     pub fn is_findable(&self) -> bool {
-        self.target.is_some() && self.kind.holds_ids() && !self.parent
+        self.names_records() && !self.parent
     }
 
     pub fn bounds(&self) -> Option<Bounds> {
@@ -206,6 +211,11 @@ impl FieldDecl {
 
     pub fn domain(&self) -> Option<&Domain> {
         self.domain.as_ref()
+    }
+
+    // Whether its values are places: the records of its type are in the order of such a field.
+    pub fn orders_records(&self) -> bool {
+        self.domain.as_ref().is_some_and(|domain| matches!(domain.shape(), Shape::FracKey))
     }
 
     pub fn opens(&self) -> Option<&[Box<str>]> {

@@ -1,3 +1,6 @@
+use std::collections::BTreeSet;
+
+use sync_core::declarations::commands::{CommandDecl, EngineCommand};
 use sync_core::declarations::leaves::Role;
 use sync_core::declarations::registry::Registry;
 use sync_core::id::{AccountId, GestureId, RecordId, ScopeRef};
@@ -70,6 +73,68 @@ impl EntryOutcome {
             Self::Refused => "refused",
             Self::Discarded => "discarded",
         }
+    }
+}
+
+// An entry that left the outbox, as the corpus lists it: its local id, how it ended and by which event, and for an orphan the refusal whose notice holds its content.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EndedEntry {
+    local_id: LocalId,
+    outcome: EntryOutcome,
+    event: IntentEvent,
+    orphan_of: Option<Box<str>>,
+}
+
+impl EndedEntry {
+    pub fn local_id(&self) -> &LocalId {
+        &self.local_id
+    }
+
+    pub fn to_json(&self) -> Json {
+        let ended = ObjectBuilder::new()
+            .str("localId", &self.local_id.text())
+            .str("outcome", self.outcome.name())
+            .str("event", self.event.name());
+
+        match &self.orphan_of {
+            Some(orphan_of) => ended.str("orphanOf", orphan_of).object(),
+            None => ended.object(),
+        }
+    }
+}
+
+// What a fold takes out of an entry: the deltas at these places in its intent, whether its command goes, with what it predicted, and the guards at these places in its intent, which go only where what the fold starts from is replaced.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct EntryPart {
+    deltas: BTreeSet<usize>,
+    cmd: bool,
+    guards: BTreeSet<usize>,
+}
+
+impl EntryPart {
+    pub fn new(deltas: BTreeSet<usize>, cmd: bool, guards: BTreeSet<usize>) -> Self {
+        Self {
+            deltas,
+            cmd,
+            guards,
+        }
+    }
+
+    pub fn deltas(&self) -> &BTreeSet<usize> {
+        &self.deltas
+    }
+
+    pub fn cmd(&self) -> bool {
+        self.cmd
+    }
+
+    pub fn guards(&self) -> &BTreeSet<usize> {
+        &self.guards
+    }
+
+    // Whether it takes nothing out.
+    pub fn is_none(&self) -> bool {
+        self.deltas.is_empty() && !self.cmd && self.guards.is_empty()
     }
 }
 
@@ -258,7 +323,7 @@ pub struct OutboxEntry {
     stamp: Stamp,
     predict: Option<Vec<RecordDelta>>,
     predictions: Option<Vec<ScopedPrediction>>,
-    // What no decision reads yet is kept as it came: the texts it was edited from, and its bound targets.
+    // What no decision reads yet is kept as it came: the texts its deltas were edited from, each under `jcs([type, id, field])`, and its bound targets.
     base_texts: Option<Object>,
     write_targets: Option<Box<[Json]>>,
     accepted_effects: Option<Vec<EffectReceipt>>,
@@ -303,6 +368,28 @@ impl OutboxEntry {
     // What the law's form repeats of the entry's key and intent.
     const REPEATED: [&str; 3] = ["localId", "gestureId", "scope"];
 
+    // The record an entry touches, with the scope that record lives in, by the search key a walk of the queue's index met the entry at. No body is read for it, so the records the queue touches are named before any entry is whole.
+    pub fn met_touching(met_at: &SearchKey) -> Result<(RecordName, ScopeRef), BodyError> {
+        let names = "a record's type, its id and the scope it lives in, which the search key of a record an entry touches ends with";
+        let [
+            _,
+            _,
+            KeyPart::Text(type_name),
+            KeyPart::Text(id),
+            KeyPart::Text(scope),
+        ] = met_at.parts()
+        else {
+            return Err(KeyError::new(Self::TABLE, 2, names).into());
+        };
+
+        let id = Json::parse(id.as_bytes()).ok().and_then(|id| RecordId::new(&id).ok());
+        let (Some(id), Ok(scope)) = (id, ScopeRef::new(scope)) else {
+            return Err(KeyError::new(Self::TABLE, 3, names).into());
+        };
+
+        Ok((RecordName::new(type_name, id), scope))
+    }
+
     // What the keys of an entry's two bodies begin with, and no other key does.
     pub fn key(handle: &Handle, local_id: &LocalId) -> Vec<KeyPart> {
         vec![
@@ -331,6 +418,82 @@ impl OutboxEntry {
         }
 
         Ok(pair)
+    }
+
+    // An entry a commit enqueues: its gesture's intent of that index, at the gesture's stamp, next in the replica's order. It is held until a deadline, or ready at once.
+    pub fn committed(
+        handle: Handle,
+        lineage: Lineage,
+        intent: Intent,
+        index: u64,
+        stamp: Stamp,
+        commit_order: u64,
+        held_until: Option<u64>,
+    ) -> Self {
+        let state = match held_until {
+            Some(_) => EntryState::Held,
+            None => EntryState::Ready,
+        };
+
+        Self {
+            handle,
+            local_id: LocalId::new(intent.gesture().clone(), index),
+            intent,
+            stamp,
+            predict: None,
+            predictions: None,
+            base_texts: None,
+            write_targets: None,
+            accepted_effects: None,
+            inverse_of: None,
+            state,
+            commit_order,
+            lineage,
+            n: None,
+            digest: None,
+            release_at: held_until.unwrap_or(0),
+            result_seq: None,
+            result_epoch: None,
+            orphan_of: None,
+        }
+    }
+
+    // The entry with the texts its deltas were edited from, which a commit that edits a text keeps beside them.
+    pub fn with_base_texts(self, base_texts: Option<Object>) -> Self {
+        Self { base_texts, ..self }
+    }
+
+    // The entry once its hold is released: ready, with the deadline it was held until. One that is not held stands as it was, as the intent machine has no release from any other state.
+    pub fn released(self) -> Self {
+        match self.state {
+            EntryState::Held => Self {
+                state: EntryState::Ready,
+                ..self
+            },
+            EntryState::Ready | EntryState::Sent | EntryState::Acked => self,
+        }
+    }
+
+    // The entry once its replica is re-identified: one that was sent is ready again, without the number and the digest it went under, which the sender gives it anew. Any other stands as it was.
+    pub fn reidentified(self) -> Self {
+        match self.state {
+            EntryState::Sent => Self {
+                state: EntryState::Ready,
+                n: None,
+                digest: None,
+                result_seq: None,
+                result_epoch: None,
+                ..self
+            },
+            EntryState::Held | EntryState::Ready | EntryState::Acked => self,
+        }
+    }
+
+    // The place in its replica's order that a standing holds, read from that half alone: the next entry's order needs no writing.
+    pub fn standing_order(standing: &Body) -> Result<u64, BodyError> {
+        let standing = standing.json()?;
+        let stands = Members::new(Self::TABLE, "standing", &standing, &Self::STANDING)?;
+        stands.count("commitOrder")
     }
 
     // An entry not yet stored, from the law's form of it: both halves in one object.
@@ -427,13 +590,149 @@ impl OutboxEntry {
         self.state
     }
 
+    // Whether the entry was never sent: held or ready, and under no number. A supersede takes a gesture whose entries all are, so what reads the queue for one and what replaces it ask this one question.
+    pub fn is_unsent(&self) -> bool {
+        match self.state {
+            EntryState::Held | EntryState::Ready => self.n.is_none(),
+            EntryState::Sent | EntryState::Acked => false,
+        }
+    }
+
     pub fn commit_order(&self) -> u64 {
         self.commit_order
+    }
+
+    pub fn intent(&self) -> &Intent {
+        &self.intent
+    }
+
+    // The stamp its gesture wrote at.
+    pub fn stamp(&self) -> Stamp {
+        self.stamp
+    }
+
+    // The device time its hold ends at; 0 of an entry that was never held.
+    pub fn release_at(&self) -> u64 {
+        self.release_at
+    }
+
+    // The inverse request whose slot it is, by that request's id; none of an entry no Undo reserved.
+    pub fn inverse_of(&self) -> Option<&str> {
+        self.inverse_of.as_deref()
+    }
+
+    // What a command predicted in its own scope, where it predicted for no other.
+    pub fn predict(&self) -> &[RecordDelta] {
+        self.predict.as_deref().unwrap_or_default()
     }
 
     // A command's predictions, each in its own scope; none of an entry that is no opted command's.
     pub fn predictions(&self) -> &[ScopedPrediction] {
         self.predictions.as_deref().unwrap_or_default()
+    }
+
+    // Everything its command predicted, each delta in its scope: its scoped predictions, or without them what it predicted in its own scope.
+    pub fn predicted(&self) -> Vec<(&ScopeRef, &RecordDelta)> {
+        let Some(predictions) = &self.predictions else {
+            let own_scope = self.intent.scope();
+            return self.predict().iter().map(|delta| (own_scope, delta)).collect();
+        };
+
+        let scoped = predictions.iter().flat_map(|prediction| {
+            prediction.deltas().iter().map(move |delta| (prediction.scope(), delta))
+        });
+        scoped.collect()
+    }
+
+    // Everything it wrote and predicted, each delta in its scope, whether or not a cursor covers it: what the law's dependents are read from, where `drawn` is what a view folds. With scoped predictions its own deltas stand in the prediction of its own scope, and nowhere without one.
+    pub fn effects(&self) -> Vec<(&ScopeRef, &RecordDelta)> {
+        let own_scope = self.intent.scope();
+        let written = self.intent.written().iter().map(|delta| (own_scope, delta));
+        let Some(predictions) = &self.predictions else {
+            return written.chain(self.predicted()).collect();
+        };
+
+        let mut effects = Vec::new();
+        for prediction in predictions {
+            if prediction.scope() == own_scope {
+                effects.extend(written.clone());
+            }
+            effects.extend(prediction.deltas().iter().map(|delta| (prediction.scope(), delta)));
+        }
+
+        effects
+    }
+
+    // What an Undo offer names of the entry in a scope; none where the entry draws nothing there while it is pending. Without scoped predictions it draws in its own scope, and the offer names what it wrote; with them it draws in the scope of each prediction no cursor covers yet, and the offer names what it draws there.
+    pub fn offered(&self, scope: &ScopeRef) -> Option<Vec<&RecordName>> {
+        if self.predictions.is_none() {
+            let written = self.intent.written().iter().map(RecordDelta::name);
+            return (self.intent.scope() == scope).then(|| written.collect());
+        }
+
+        let draws = self.uncovered().iter().any(|prediction| prediction.scope() == scope);
+        draws.then(|| self.drawn(scope).into_iter().map(|(delta, _)| delta.name()).collect())
+    }
+
+    // The entry as an event ends it; none where the intent machine has no end for the event from the entry's state.
+    pub fn ended(&self, event: IntentEvent) -> Option<EndedEntry> {
+        match EntryState::targets(Some(self.state), event).first()? {
+            EntryPlace::Ended(outcome) => Some(EndedEntry {
+                local_id: self.local_id.clone(),
+                outcome: *outcome,
+                event,
+                orphan_of: self.orphan_of.clone(),
+            }),
+            EntryPlace::Queued(_) => None,
+        }
+    }
+
+    // The entry as a fold leaves it: without a part of its intent, and without what a command that goes predicted and what the server accepted of it.
+    pub fn without(self, part: &EntryPart) -> Self {
+        let intent = self.intent.without(part.deltas(), part.cmd(), part.guards());
+        if !part.cmd() {
+            return Self { intent, ..self };
+        }
+
+        Self {
+            intent,
+            predict: None,
+            predictions: None,
+            accepted_effects: None,
+            ..self
+        }
+    }
+
+    // The entry as a retire of records of a scope ends it: a held entry of the scope that runs no command of its own and whose deltas, of which it has one at least, are each the death of a record named. None of any other.
+    pub fn retired(
+        &self,
+        registry: &Registry,
+        scope: &ScopeRef,
+        names: &BTreeSet<RecordName>,
+    ) -> Option<EndedEntry> {
+        let written = self.intent.written();
+        let removes = written.iter().all(|delta| {
+            delta.life().is_some_and(|life| !life.is_alive()) && names.contains(delta.name())
+        });
+        let only_removes = !written.is_empty() && removes && self.own_command(registry).is_none();
+        if self.intent.scope() != scope || !only_removes {
+            return None;
+        }
+
+        self.ended(IntentEvent::Retire)
+    }
+
+    // The command it runs of its own: none of an entry without a command, and none of one whose command is a capture, which is its deltas' own.
+    pub fn own_command(&self, registry: &Registry) -> Option<&Cmd> {
+        self.intent.cmd().filter(|cmd| {
+            let declared = registry.command_id(cmd.name()).map(|id| registry.command(id));
+            declared.and_then(CommandDecl::engine) != Some(EngineCommand::Capture)
+        })
+    }
+
+    // Whether it is empty, as the law has it: no delta and no command of its own. A fold that leaves an entry so ends it.
+    pub fn is_empty(&self, registry: &Registry) -> bool {
+        self.intent.written().is_empty() && self.own_command(registry).is_none()
     }
 
     // Every record the entry touches, each in the scope it lives in and as often as it is named: those its intent's deltas, guards and command name, those its predictions name, and those its command's targets bound.
@@ -461,12 +760,18 @@ impl OutboxEntry {
         named.cloned().chain(bound).collect()
     }
 
+    // Its command's predictions that no cursor covers yet, which are what the entry still draws, each in its scope; none of an entry without scoped predictions.
+    pub fn uncovered(&self) -> Vec<&ScopedPrediction> {
+        let predictions = self.predictions.iter().flatten();
+        predictions.filter(|prediction| !prediction.covered()).collect()
+    }
+
     // What the entry draws in a scope while it is pending, in order: each delta with the versions the server accepted of it. Without scoped predictions that is what it wrote and predicted in its own scope; with them, each prediction no cursor covers yet, and before its own scope's what it wrote, at the versions its receipt accepted.
     pub fn drawn(&self, scope: &ScopeRef) -> Vec<(&RecordDelta, &[SlotVersion])> {
         let own_scope = self.intent.scope();
         let as_written: &[SlotVersion] = &[];
 
-        let Some(predictions) = &self.predictions else {
+        if self.predictions.is_none() {
             if own_scope != scope {
                 return Vec::new();
             }
@@ -474,14 +779,14 @@ impl OutboxEntry {
             let predicted = self.predict.iter().flatten();
             let deltas = self.intent.written().iter().chain(predicted);
             return deltas.map(|delta| (delta, as_written)).collect();
-        };
+        }
 
         let mut receipts = self.accepted_effects.iter().flatten();
         let receipt = receipts.find(|receipt| receipt.scope() == own_scope);
         let rows = receipt.map(EffectReceipt::rows).unwrap_or_default();
 
         let mut drawn = Vec::new();
-        let uncovered = predictions.iter().filter(|prediction| !prediction.covered());
+        let uncovered = self.uncovered().into_iter();
         for prediction in uncovered.filter(|prediction| prediction.scope() == scope) {
             if prediction.scope() == own_scope {
                 for delta in self.intent.written() {
@@ -1002,5 +1307,145 @@ mod tests {
         let read: Vec<Option<LocalId>> =
             spelled_otherwise.iter().map(|text| LocalId::parse(text)).collect();
         assert_eq!(read, [None, None, None, None, None, None]);
+    }
+
+    #[test]
+    fn an_entry_is_unsent_while_it_is_held_or_ready_under_no_number() {
+        let handle = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());
+        let standings = [
+            r#""state":"held""#,
+            r#""state":"ready""#,
+            r#""state":"ready","n":1"#,
+            r#""state":"sent","n":1"#,
+            r#""state":"acked","n":1,"resultSeq":10,"resultEpoch":"ep-1""#,
+        ];
+
+        let unsent = standings.map(|standing| {
+            let standing = format!(r#"{standing},"lineage":"anon","commitOrder":1"#);
+            queued(&handle, &standing, "").is_unsent()
+        });
+
+        assert_eq!(unsent, [true, true, false, false, false]);
+    }
+
+    // The law's retire ends a gesture whose every delta removes a listed record, which means one delta at least: an entry that holds none is not retired, whether its intent holds an empty list or no list. No commit writes such an entry and a fold that leaves one ends it, so only the rule itself shows it.
+    #[test]
+    fn a_retire_ends_a_held_removal_of_a_listed_record_in_its_scope_and_nothing_else() {
+        let registry = probe_registry();
+        let handle = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());
+        let scope = ScopeRef::new("self/probe").unwrap();
+        let listed = BTreeSet::from([RecordName::new("day", RecordId::named("2026-09-01"))]);
+        let writings = [
+            r#","d":[{"t":"day","id":"2026-09-01","life":["dead","5000:0:r_aaaaaaaaaaaa"]}]"#,
+            // A listed record written and not removed, a removal of a record no list names, and an entry of no delta.
+            r#","d":[{"t":"day","id":"2026-09-01","life":["alive","5000:0:r_aaaaaaaaaaaa"]}]"#,
+            r#","d":[{"t":"day","id":"2026-09-02","life":["dead","5000:0:r_aaaaaaaaaaaa"]}]"#,
+            r#","d":[]"#,
+            "",
+        ];
+
+        let ends = |writing: &str, scope: &ScopeRef| {
+            let entry = format!(
+                r#"{{"localId":"g1/0","gestureId":"g1","lineage":"anon","scope":"self/probe","state":"held","commitOrder":1,
+                    "releaseAt":14000,"stamp":"5000:0:r_aaaaaaaaaaaa","intent":{{"scope":"self/probe","gestureId":"g1"{writing}}}}}"#
+            );
+            let entry = Json::parse(entry.as_bytes()).unwrap();
+            let entry = OutboxEntry::new(handle.clone(), &registry, &entry).unwrap();
+
+            let ended = entry.retired(&registry, scope, &listed);
+            ended.map(|ended| Canonical::new(&ended.to_json()).into_string())
+        };
+        let retired = writings.map(|writing| ends(writing, &scope));
+        let of_another_scope = ends(writings[0], &ScopeRef::new("tree/b_0000000a").unwrap());
+
+        let by_the_retire = r#"{"event":"retire","localId":"g1/0","outcome":"undone"}"#;
+        assert_eq!(
+            retired,
+            [Some(by_the_retire.to_string()), None, None, None, None]
+        );
+        assert_eq!(of_another_scope, None);
+    }
+
+    #[test]
+    fn a_released_hold_is_ready_with_its_deadline_and_no_other_entry_is_moved() {
+        let registry = probe_registry();
+        let handle = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());
+        let standing_as = |standing: &str| {
+            let entry = format!(
+                r#"{{"localId":"g1/0","gestureId":"g1","scope":"self/probe","releaseAt":12000,{standing},
+                    "lineage":"anon","commitOrder":1,"stamp":"5000:0:r_aaaaaaaaaaaa",
+                    "intent":{{"scope":"self/probe","gestureId":"g1",
+                               "d":[{{"t":"card","id":"cardAAAA0001","f":{{"title":["Big task","5000:0:r_aaaaaaaaaaaa"]}}}}]}}}}"#
+            );
+            let entry = Json::parse(entry.as_bytes()).unwrap();
+            OutboxEntry::new(handle.clone(), &registry, &entry).unwrap()
+        };
+        let held = standing_as(r#""state":"held""#);
+        let ready = standing_as(r#""state":"ready""#);
+        let sent = standing_as(r#""state":"sent","n":1"#);
+        let acked = standing_as(r#""state":"acked","n":1,"resultSeq":10,"resultEpoch":"ep-1""#);
+
+        let released = held.clone().released();
+
+        // The entry a store reads ready under the same deadline: nothing but its state moved.
+        assert_eq!(released, ready);
+
+        // It is found among the ready entries and no longer among the holds, and a store that held it writes its standing half alone.
+        let [standing, _] = released.stored().try_into().unwrap();
+        let mut batch = Batch::new();
+        batch.put(&released);
+        assert_eq!(
+            standing.search_keys(),
+            [SearchKey::standing(&handle, "ready", 1)]
+        );
+        assert_eq!(
+            batch.into_writes(loaded(&held)),
+            [StoreWrite::Put(standing)]
+        );
+
+        // Nothing but a hold is released.
+        assert_eq!(ready.clone().released(), ready);
+        assert_eq!(sent.clone().released(), sent);
+        assert_eq!(acked.clone().released(), acked);
+    }
+
+    // With scoped predictions what an entry wrote is an effect once, where the prediction of its own scope stands, and nowhere where its command predicts in other scopes alone. No commit writes the second, since a command's predictions begin with its gesture's scope, and an entry read so decodes all the same.
+    #[test]
+    fn what_an_entry_wrote_is_an_effect_in_the_prediction_of_its_own_scope_and_nowhere_without_one()
+    {
+        let registry = probe_registry();
+        let handle = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());
+        let effects = |predictions: &str| {
+            let entry = format!(
+                r#"{{"localId":"g1/0","gestureId":"g1","scope":"self/probe","releaseAt":0,"state":"ready",
+                    "lineage":"anon","commitOrder":1,"stamp":"5000:0:r_aaaaaaaaaaaa",
+                    "intent":{{"scope":"self/probe","gestureId":"g1",
+                        "cmd":{{"name":"probe.branch","args":{{"parent":"b_00000001","child":"b_00000002","title":"Small tree"}}}},
+                        "d":[{{"t":"card","id":"cardAAAA0001","f":{{"title":["Big task","5000:0:r_aaaaaaaaaaaa"]}}}}]}},
+                    "predictions":[{predictions}]}}"#
+            );
+            let entry = Json::parse(entry.as_bytes()).unwrap();
+            let entry = OutboxEntry::new(handle.clone(), &registry, &entry).unwrap();
+
+            let effects = entry.effects().into_iter();
+            let effects =
+                effects.map(|(scope, delta)| format!("{scope} {}", delta.name().type_name()));
+            effects.collect::<Vec<String>>()
+        };
+        let own = r#"{"scope":"self/probe","d":[{"t":"board","id":"b_00000002"}]}"#;
+        let of_the_tree = r#"{"scope":"tree/b_00000002","d":[{"t":"meta","id":"meta","f":{"title":["Small tree","5000:0:r_aaaaaaaaaaaa"]}}]}"#;
+
+        let in_both = effects(&format!("{own},{of_the_tree}"));
+        let in_the_tree_alone = effects(of_the_tree);
+
+        assert_eq!(
+            in_both,
+            [
+                "self/probe card",
+                "self/probe board",
+                "tree/b_00000002 meta"
+            ]
+        );
+        assert_eq!(in_the_tree_alone, ["tree/b_00000002 meta"]);
     }
 }

@@ -5,7 +5,7 @@ use crate::declarations::pattern::Pattern;
 use crate::declarations::reader::Members;
 use crate::errors::{RegistryError, ValueError, ValueFault, Violation};
 use crate::jcs::Canonical;
-use crate::json::Json;
+use crate::json::{Json, Object};
 use crate::number::Number;
 use crate::stamp::Stamp;
 
@@ -112,6 +112,52 @@ impl Domain {
         }
 
         Ok(Some(current))
+    }
+
+    // A value with every number of it rounded to its domain's quantum, at any depth. A value off its domain's shape is left as it is, for admission to refuse.
+    pub fn rounded(&self, value: &Json) -> Json {
+        match (&self.shape, value) {
+            (
+                Shape::Number {
+                    quantum: Some(quantum),
+                    ..
+                },
+                Json::Number(number),
+            ) => {
+                // A step that takes a number past the finite ones leaves it as it came.
+                let rounded = Number::new(quantum.round(*number));
+                rounded.map_or_else(|_| value.clone(), Json::Number)
+            }
+            (Shape::Array { items, .. }, Json::Array(values)) => {
+                Json::Array(values.iter().map(|value| items.rounded(value)).collect())
+            }
+            (Shape::Object { properties, .. }, Json::Object(object)) => {
+                let members = object.members().iter().map(|(name, value)| {
+                    let property = properties.get(name);
+                    let rounded =
+                        property.map_or_else(|| value.clone(), |inner| inner.rounded(value));
+                    (name.clone(), rounded)
+                });
+                Json::Object(Object::new(members.collect()))
+            }
+            (
+                Shape::String { .. }
+                | Shape::Number { .. }
+                | Shape::Boolean
+                | Shape::FracKey
+                | Shape::Stamp
+                | Shape::Id
+                | Shape::Json
+                | Shape::Array { .. }
+                | Shape::Object { .. },
+                Json::Null
+                | Json::Bool(_)
+                | Json::Number(_)
+                | Json::String(_)
+                | Json::Array(_)
+                | Json::Object(_),
+            ) => value.clone(),
+        }
     }
 
     pub fn check(&self, value: &Json) -> Result<(), ValueError> {
@@ -593,6 +639,43 @@ mod tests {
                 Err("a string is not an order key".to_string()),
                 Err("a string is not an order key".to_string()),
                 Err("a string is not an order key".to_string()),
+            ]
+        );
+    }
+
+    // What a product hands over is rounded where its domain says how. A value that is not of the domain's shape is left as it came: admission refuses that one, with its reason.
+    #[test]
+    fn a_number_is_rounded_to_its_quantum_wherever_its_domain_holds_one() {
+        let domain = |text: &str| Domain::new(&Json::parse(text.as_bytes()).unwrap(), "d").unwrap();
+        let weight = domain(r#"{"type":"number","quantum":0.5}"#);
+        let weights = domain(r#"{"type":"array","items":{"type":"number","quantum":0.5}}"#);
+        let lift =
+            domain(r#"{"type":"object","properties":{"weight":{"type":"number","quantum":0.5}}}"#);
+        let rounded = |domain: &Domain, value: &str| {
+            let value = Json::parse(value.as_bytes()).unwrap();
+            Canonical::new(&domain.rounded(&value)).into_string()
+        };
+
+        let values = [
+            rounded(&weight, "82.26"),
+            rounded(&weight, "-0.25"),
+            rounded(&weight, r#""heavy""#),
+            rounded(&weight, "null"),
+            rounded(&weights, r#"[82.26,"heavy",[82.26]]"#),
+            rounded(&weights, "82.26"),
+            rounded(&lift, r#"{"reps":5.26,"weight":82.26}"#),
+        ];
+
+        assert_eq!(
+            values,
+            [
+                "82.5",
+                "-0.5",
+                r#""heavy""#,
+                "null",
+                r#"[82.5,"heavy",[82.26]]"#,
+                "82.26",
+                r#"{"reps":5.26,"weight":82.5}"#,
             ]
         );
     }

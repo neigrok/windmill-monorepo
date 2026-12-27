@@ -87,8 +87,8 @@ function visit(page, backend, account) {
 }
 
 // One visit of account A's, then a fresh document at `hash` whose `/v1/me` is `me`: held (never answered), `nobody`,
-// answering that no one is signed in, or `A`, answering A and its sync hello. A logout answers 204, as the server's always
-// does; every other `/v1` request is held.
+// answering that no one is signed in, or `A`, answering A, whose tabs gym's service answers each hello and pull, as whichever tab
+// leads the store pulls for them all. A logout answers 204, as the server's always does; every other `/v1` request is held.
 async function boot(t, { seeded, me, hash = '#/gym/routines' }) {
   await ready;
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
@@ -105,9 +105,11 @@ async function boot(t, { seeded, me, hash = '#/gym/routines' }) {
     if (path === '/v1/me' && me === 'nobody') return route.fulfill({ status: 401, contentType: 'application/json', body: '{"error":"sign in"}' });
     if (path === '/v1/me' && me === 'A') return route.fulfill({ status: 200, contentType: 'application/json', body: '{"user":{"id":"A","name":"Ann"},"session":"s1"}' });
     if (path === '/v1/auth/logout') return route.fulfill({ status: 204 });
-    if (path === '/gym/v1/sync/hello' && me === 'A') return route.fulfill({ status: 200, contentType: 'application/json',
-      body: JSON.stringify((await backend.serve('hello')).response.body) });
-    return undefined;
+
+    const [, endpoint] = /^\/gym\/v1\/sync\/(hello|pull)$/.exec(path) ?? [];
+    if (!endpoint || me !== 'A') return undefined;
+    const { response } = await backend.serve(endpoint, route.request().postDataJSON());
+    return route.fulfill({ status: response.status, contentType: 'application/json', body: JSON.stringify(response.body) });
   });
   const page = await context.newPage();
   await withBrowserErrors(page, async () => {
@@ -165,15 +167,11 @@ test('Chromium: a browser signed out draws the room on its own copy', async (t) 
 });
 
 test('Chromium: a re-identify keeps the room, and what is typed in it', async (t) => {
-  const { context, page, backend } = await boot(t, { seeded: true, me: 'A', hash: '#/gym/backfill/routineBootA' });
-  // The service answers this page's pulls, and comes back from a backup as another epoch of itself.
-  await context.route('**/gym/v1/sync/pull', async (route) => {
-    const { response } = await backend.serve('pull', route.request().postDataJSON());
-    await route.fulfill({ status: response.status, contentType: 'application/json', body: JSON.stringify(response.body) });
-  });
+  const { page, backend } = await boot(t, { seeded: true, me: 'A', hash: '#/gym/backfill/routineBootA' });
   await withBrowserErrors(page, async () => {
     await page.getByRole('button', { name: 'Yesterday', exact: true }).click();
     const before = await page.evaluate(() => { window.roomBefore = document.querySelector('.gym-room'); return window.replica().replica; });
+    // The service comes back from a backup as another epoch of itself.
     backend.state.epoch = 'ep-2';
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
     await page.waitForFunction((replica) => window.replica().replica !== replica, before);

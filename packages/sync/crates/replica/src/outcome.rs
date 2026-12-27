@@ -1,22 +1,41 @@
-use sync_core::jcs::Canonical;
+use std::collections::{BTreeMap, BTreeSet};
+
+use sync_core::id::{AccountId, GestureId, RecordId, ReplicaId, ScopeRef};
+use sync_core::jcs::{Canonical, ObjectWriter};
 use sync_core::json::{Json, ObjectBuilder};
+use sync_core::order_key::ListMember;
+use sync_core::stamp::Stamp;
 
 use crate::errors::{BodyError, Refusal};
+use crate::identity::IdKind;
+use crate::instance::actor::EngineActor;
 use crate::instance::open::OpenScope;
 use crate::instance::value::Instance;
 use crate::model::device::Device;
+use crate::model::device_meta::ForkGuard;
+use crate::model::device_row::DeviceRow;
 use crate::model::head::Head;
+use crate::model::outbox_entry::{EndedEntry, LocalId};
+use crate::model::references::RecordName;
 use crate::model::replica_meta::Binding;
+use crate::model::scope_records::SpentId;
+use crate::queries::notices::Notices;
+use crate::queries::queued_commands::QueuedCommands;
+use crate::queries::room::Room;
+use crate::queries::unsent_writes::UnsentWrites;
 use crate::store::batch::StoreWrite;
 use crate::store::selection::Selection;
 use crate::store::slice::Slice;
+use crate::views::named_records::NamedRecords;
 use crate::views::subscription_set::SubscriptionSet;
+use crate::views::undo_offers::UndoOffers;
 use crate::views::view::View;
 
 // What one evaluation of a decision answers.
 #[derive(Debug, PartialEq)]
 pub enum Decision {
-    Decided(Decided),
+    // Boxed: it is by far the largest of the four, and a decision is handed on by value.
+    Decided(Box<Decided>),
     // What the evaluation could not go on without, and the slice it read, which goes back with the answers added.
     Lacks(Lacks, Slice),
     Refused(Refusal),
@@ -28,9 +47,11 @@ pub enum Decision {
 #[derive(Debug, PartialEq)]
 pub struct Decided {
     writes: Vec<StoreWrite>,
+    change: StoreChange,
     answer: Option<DecidedAnswer>,
     instance: Option<Instance>,
     next: Next,
+    events: Vec<Event>,
 }
 
 impl Decided {
@@ -38,14 +59,20 @@ impl Decided {
     pub(crate) fn new() -> Self {
         Self {
             writes: Vec::new(),
+            change: StoreChange::new(),
             answer: None,
             instance: None,
             next: Next::new(),
+            events: Vec::new(),
         }
     }
 
     pub(crate) fn with_writes(self, writes: Vec<StoreWrite>) -> Self {
         Self { writes, ..self }
+    }
+
+    pub(crate) fn with_change(self, change: StoreChange) -> Self {
+        Self { change, ..self }
     }
 
     pub(crate) fn with_answer(self, answer: DecidedAnswer) -> Self {
@@ -66,17 +93,26 @@ impl Decided {
         Self { next, ..self }
     }
 
+    pub(crate) fn with_events(self, events: Vec<Event>) -> Self {
+        Self { events, ..self }
+    }
+
     // What a store that held the slice has to apply, in order.
     pub fn writes(&self) -> &[StoreWrite] {
         &self.writes
     }
 
-    // What its request answers whoever asked; none where the request answers nothing.
-    pub fn answer(&self) -> Option<DecidedAnswer> {
-        self.answer
+    // What the writes move in the active replica, which its host tells its observers and its other tabs once they are in; none where they move nothing a view shows.
+    pub fn change(&self) -> Option<&StoreChange> {
+        Some(&self.change).filter(|change| !change.is_empty())
     }
 
-    // The instance to adopt once the writes are in; none where the request took none.
+    // What its request answers whoever asked; none where the request answers nothing.
+    pub fn answer(&self) -> Option<&DecidedAnswer> {
+        self.answer.as_ref()
+    }
+
+    // The instance to adopt once the writes are in; none where the request took none and made none.
     pub fn instance(&self) -> Option<&Instance> {
         self.instance.as_ref()
     }
@@ -84,19 +120,320 @@ impl Decided {
     pub fn next(&self) -> &Next {
         &self.next
     }
+
+    // What the host tells whoever observes the engine once the writes are in, in order.
+    pub fn events(&self) -> &[Event] {
+        &self.events
+    }
+}
+
+// What a decision tells whoever observes the engine, of a closed list: so far that the active replica has another id.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Event {
+    // `activeReplica()` answers `replica` where it answered `previous`.
+    ActiveReplicaChanged {
+        previous: ReplicaId,
+        replica: ReplicaId,
+    },
+}
+
+impl Event {
+    // The event as the corpus names it. It holds ids and nothing of a person's.
+    pub fn canonical(&self) -> Canonical {
+        match self {
+            Self::ActiveReplicaChanged { previous, replica } => {
+                let event = ObjectBuilder::new()
+                    .str("event", "activeReplicaChanged")
+                    .str("previous", previous.as_str())
+                    .str("replica", replica.as_str());
+                Canonical::new(&event.object())
+            }
+        }
+    }
+}
+
+// What a decision moves in the active replica, named and never carried: whoever observes a scope reads again the records it names there. A record is named where what is drawn of it may differ, a device row by its product and key, an entry where it came into the queue or stands there changed, an entry that left it as the corpus lists one, and a notice by its scope. What moves in another replica is not named, as no view shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StoreChange {
+    records: Vec<(ScopeRef, BTreeSet<RecordName>)>,
+    rows: BTreeMap<Box<str>, BTreeSet<Box<str>>>,
+    entries: Vec<LocalId>,
+    ended: Vec<EndedEntry>,
+    notices: Vec<ScopeRef>,
+}
+
+impl StoreChange {
+    // A change that names nothing, which each `with_` adds to.
+    pub(crate) fn new() -> Self {
+        Self {
+            records: Vec::new(),
+            rows: BTreeMap::new(),
+            entries: Vec::new(),
+            ended: Vec::new(),
+            notices: Vec::new(),
+        }
+    }
+
+    pub(crate) fn with_record(mut self, scope: &ScopeRef, name: &RecordName) -> Self {
+        let named = self.records.iter_mut().find(|(named, _)| named == scope);
+        match named {
+            Some((_, records)) => {
+                records.insert(name.clone());
+            }
+            None => self.records.push((scope.clone(), BTreeSet::from([name.clone()]))),
+        }
+        self
+    }
+
+    pub(crate) fn with_row(mut self, product: &str, row_key: &str) -> Self {
+        self.rows.entry(product.into()).or_default().insert(row_key.into());
+        self
+    }
+
+    pub(crate) fn with_entry(mut self, local_id: &LocalId) -> Self {
+        if !self.entries.contains(local_id) {
+            self.entries.push(local_id.clone());
+        }
+        self
+    }
+
+    pub(crate) fn with_ended(mut self, ended: &[EndedEntry]) -> Self {
+        self.ended.extend_from_slice(ended);
+        self
+    }
+
+    pub(crate) fn with_notice(mut self, scope: &ScopeRef) -> Self {
+        if !self.notices.contains(scope) {
+            self.notices.push(scope.clone());
+        }
+        self
+    }
+
+    // Each scope in which what is drawn of a record may differ, with those records by their names; a scope stands once, in the order the decision came to them.
+    pub fn records(&self) -> &[(ScopeRef, BTreeSet<RecordName>)] {
+        &self.records
+    }
+
+    // The keys of the device rows that were written or deleted, by their product.
+    pub fn rows(&self) -> &BTreeMap<Box<str>, BTreeSet<Box<str>>> {
+        &self.rows
+    }
+
+    // The entries that came into the queue or stand there changed.
+    pub fn entries(&self) -> &[LocalId] {
+        &self.entries
+    }
+
+    // The entries that left the queue, in the order they ended.
+    pub fn ended(&self) -> &[EndedEntry] {
+        &self.ended
+    }
+
+    // The scope of each notice that was written.
+    pub fn notices(&self) -> &[ScopeRef] {
+        &self.notices
+    }
+
+    // Whether it names nothing: a host then tells nobody.
+    pub fn is_empty(&self) -> bool {
+        self.records.is_empty()
+            && self.rows.is_empty()
+            && self.entries.is_empty()
+            && self.ended.is_empty()
+            && self.notices.is_empty()
+    }
+
+    // The change as it leaves the library: names and nothing a record holds.
+    pub fn canonical(&self) -> Canonical {
+        let scopes = self.records.iter().map(|(scope, records)| {
+            let records = records.iter().map(|name| {
+                let record =
+                    ObjectBuilder::new().str("t", name.type_name()).json("id", name.id().to_json());
+                record.object()
+            });
+            ObjectBuilder::new()
+                .str("scope", &scope.to_string())
+                .json("records", Json::Array(records.collect()))
+                .object()
+        });
+        let rows = self.rows.iter().map(|(product, row_keys)| {
+            let row_keys = row_keys.iter().map(|row_key| Json::String(row_key.clone()));
+            ObjectBuilder::new()
+                .str("product", product)
+                .json("keys", Json::Array(row_keys.collect()))
+                .object()
+        });
+        let entries = self.entries.iter().map(|local_id| Json::String(local_id.text().into()));
+        let ended = self.ended.iter().map(EndedEntry::to_json);
+        let notices = self.notices.iter().map(|scope| Json::String(scope.to_string().into()));
+
+        let change = ObjectBuilder::new()
+            .json("scopes", Json::Array(scopes.collect()))
+            .json("rows", Json::Array(rows.collect()))
+            .json("entries", Json::Array(entries.collect()))
+            .json("ended", Json::Array(ended.collect()))
+            .json("notices", Json::Array(notices.collect()));
+        Canonical::new(&change.object())
+    }
 }
 
 // What a decision answers whoever asked for it, of a closed list, each as the corpus's step of its request answers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DecidedAnswer {
     // The scope a subscribe named is known gone, which is final: it is held open and never pulled.
     Gone,
+    Commit(CommitAnswer),
+    Started(EngineStarted),
+    // Whether the active replica holds each notice a dismissal named, in the order it named them: one it holds is left dismissed, and one it does not hold or does not decode is left alone, which is no failure.
+    Dismissed(Vec<bool>),
+    // Whether a release found its entry held, and whether an undo found every entry of its gesture held: what was asked was done, or nothing was.
+    Done(bool),
 }
 
 impl DecidedAnswer {
-    pub fn canonical(self) -> Canonical {
+    pub fn canonical(&self) -> Canonical {
         match self {
             Self::Gone => Canonical::new(&Json::String("gone".into())),
+            Self::Commit(answer) => answer.canonical(),
+            Self::Started(started) => started.canonical(),
+            // What the corpus's step answers of its one notice, for each.
+            Self::Dismissed(held) => {
+                let held = held.iter().map(|held| Json::Bool(*held));
+                Canonical::new(&Json::Array(held.collect()))
+            }
+            Self::Done(done) => Canonical::new(&Json::Bool(*done)),
+        }
+    }
+}
+
+// What an engine start answers: the actor its instance took, whether the fork guard re-identified every replica, and the account of a sign-in left incomplete, which its host resumes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EngineStarted {
+    actor: EngineActor,
+    reidentified: bool,
+    pending_sign_in: Option<AccountId>,
+}
+
+impl EngineStarted {
+    pub(crate) fn new(
+        actor: EngineActor,
+        reidentified: bool,
+        pending_sign_in: Option<AccountId>,
+    ) -> Self {
+        Self {
+            actor,
+            reidentified,
+            pending_sign_in,
+        }
+    }
+
+    pub fn actor(&self) -> &EngineActor {
+        &self.actor
+    }
+
+    pub fn reidentified(&self) -> bool {
+        self.reidentified
+    }
+
+    pub fn pending_sign_in(&self) -> Option<&AccountId> {
+        self.pending_sign_in.as_ref()
+    }
+
+    // The corpus's form of the step's answer.
+    pub fn canonical(&self) -> Canonical {
+        let started = ObjectBuilder::new()
+            .str("actor", self.actor.as_str())
+            .bool("reidentified", self.reidentified);
+        let started = match &self.pending_sign_in {
+            Some(account) => {
+                let pending = ObjectBuilder::new().str("account", account.as_str());
+                started.json("pendingSignIn", pending.object())
+            }
+            None => started,
+        };
+
+        Canonical::new(&started.object())
+    }
+}
+
+// What a commit answers: the receipt of a gesture it wrote, or the law's local refusal, which is a result and no failure.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CommitAnswer {
+    // The entries the gesture was enqueued as, in order, none where it wrote nothing, the gestures it retired and those it superseded, each list in the order they were committed, and its stamp.
+    Committed {
+        local_ids: Vec<LocalId>,
+        retired: Vec<GestureId>,
+        superseded: Vec<GestureId>,
+        stamp: Stamp,
+    },
+    Refused(LocalRefusal),
+}
+
+impl CommitAnswer {
+    // The corpus's form of a commit's answer. `retired` is always there, and `superseded` only where the gesture superseded any.
+    pub fn canonical(&self) -> Canonical {
+        let answer = match self {
+            Self::Committed {
+                local_ids,
+                retired,
+                superseded,
+                stamp,
+            } => {
+                let local_ids = local_ids.iter().map(|id| Json::String(id.text().into()));
+                let gestures = |gestures: &[GestureId]| {
+                    let ids = gestures.iter().map(|gesture| Json::String(gesture.as_str().into()));
+                    Json::Array(ids.collect())
+                };
+                let answer = ObjectBuilder::new()
+                    .json("localIds", Json::Array(local_ids.collect()))
+                    .json("retired", gestures(retired))
+                    .json("stamp", stamp.to_json());
+
+                match superseded.is_empty() {
+                    true => answer,
+                    false => answer.json("superseded", gestures(superseded)),
+                }
+            }
+            Self::Refused(refusal) => {
+                let refused = ObjectBuilder::new().str("refused", refusal.code());
+                match refusal.detail() {
+                    Some(detail) => refused.json("detail", detail),
+                    None => refused,
+                }
+            }
+        };
+        Canonical::new(&answer.object())
+    }
+}
+
+// Why a commit wrote nothing though its request was sound, of the law's closed list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LocalRefusal {
+    // The scope is a tree, or an overlay of one, that the store knows gone or not found, or whose governing record is dead in what is stored.
+    ScopeDead,
+    // The gesture would leave more records of a type in what is stored than its cap, and more than were there. Nothing is written, and no notice.
+    Cap { type_name: Box<str>, cap: u64 },
+    // An intent of the gesture would not fit a push alone. A notice holds what the gesture wrote, and nothing else is written.
+    TooLarge,
+}
+
+impl LocalRefusal {
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::ScopeDead => "scope-dead",
+            Self::Cap { .. } => "cap",
+            Self::TooLarge => "too-large",
+        }
+    }
+
+    // What a product words the refusal from, where there is more to say than its code: the capped type and its cap, both the registry's words, so nothing of a person's.
+    pub fn detail(&self) -> Option<Json> {
+        match self {
+            Self::Cap { type_name, cap } => {
+                let detail = ObjectBuilder::new().str("type", type_name).count("cap", *cap);
+                Some(detail.object())
+            }
+            Self::ScopeDead | Self::TooLarge => None,
         }
     }
 }
@@ -105,12 +442,16 @@ impl DecidedAnswer {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Next {
     send: Vec<Outbound>,
+    keep_guard: Option<ForkGuard>,
 }
 
 impl Next {
     // Nothing to do.
     pub(crate) fn new() -> Self {
-        Self { send: Vec::new() }
+        Self {
+            send: Vec::new(),
+            keep_guard: None,
+        }
     }
 
     pub(crate) fn with_send(mut self, outbound: Outbound) -> Self {
@@ -118,9 +459,18 @@ impl Next {
         self
     }
 
+    pub(crate) fn with_keep_guard(self, keep_guard: Option<ForkGuard>) -> Self {
+        Self { keep_guard, ..self }
+    }
+
     // What the host sends, in order.
     pub fn send(&self) -> &[Outbound] {
         &self.send
+    }
+
+    // The fork guard the store holds once the writes are in, where they gave it a new one: its host keeps a copy of this one outside every backup, and of no guard it minted that is not named here.
+    pub fn keep_guard(&self) -> Option<&ForkGuard> {
+        self.keep_guard.as_ref()
     }
 }
 
@@ -168,26 +518,50 @@ impl Prepared {
     }
 }
 
-// What an evaluation could not go on without: every selection of the level it reached, so that one load brings them all.
+// What an evaluation could not go on without: every selection of the level it reached, so that one load brings them all, or what only its host makes, an id or random bytes, asked for once every row is in.
 #[derive(Debug, PartialEq)]
 pub struct Lacks {
     rows: Vec<Selection>,
+    ids: Vec<IdKind>,
+    draws: usize,
 }
 
 impl Lacks {
     pub(crate) fn new(rows: Vec<Selection>) -> Self {
-        Self { rows }
+        Self {
+            rows,
+            ids: Vec::new(),
+            draws: 0,
+        }
+    }
+
+    pub(crate) fn with_ids(self, ids: Vec<IdKind>) -> Self {
+        Self { ids, ..self }
+    }
+
+    pub(crate) fn with_draws(self, draws: usize) -> Self {
+        Self { draws, ..self }
     }
 
     pub fn rows(&self) -> &[Selection] {
         &self.rows
     }
+
+    // The ids its host mints and hands the same call again with, beside those it gave: one for each kind named, a kind as often as the call lacks an id of it.
+    pub fn ids(&self) -> &[IdKind] {
+        &self.ids
+    }
+
+    // How many random bytes its host hands the same call again with, or more; none where it lacks none.
+    pub fn draws(&self) -> usize {
+        self.draws
+    }
 }
 
 // What one evaluation of a query answers. A read has no writes and no slice to give back: it borrowed the one it read.
 #[derive(Debug)]
-pub enum Reading {
-    Answered(Answer),
+pub enum Reading<A> {
+    Answered(A),
     Lacks(Lacks),
     // The gate of a write turned away, as a decision is: nothing was to be written, and its caller hears the code.
     Refused(Refusal),
@@ -203,11 +577,26 @@ pub enum Answer {
     Subscriptions(SubscriptionSet),
     // None in a store of no active replica.
     Binding(Option<Binding>),
-    Head(Head),
+    Head(Box<Head>),
+    // The records named, each in its three forms.
+    Records(Box<NamedRecords>),
+    // The spent ids among the names asked, in the order of the names.
+    Spent(Vec<SpentId>),
+    // An id its scope neither draws a record under nor spent.
+    RecordId(RecordId),
+    // The device rows asked for that the store holds, in the order of their keys.
+    DeviceRows(Vec<DeviceRow>),
+    Room(Room),
+    // The last member of a list in what is stored; none of an empty list.
+    LastPlace(Option<ListMember>),
+    Notices(Notices),
+    UnsentWrites(UnsentWrites),
+    QueuedCommands(QueuedCommands),
+    UndoOffers(UndoOffers),
 }
 
 impl Answer {
-    // The answer as it leaves the library: the corpus's canonical device, what the corpus's step of the query answers, or the form of a value no step answers.
+    // The answer as it leaves the library: the corpus's canonical device, what the corpus's step of the query answers, or the form of a value no step answers. A host in Rust reads the value itself.
     pub fn canonical(&self) -> Canonical {
         match self {
             Self::Device(device) => device.canonical(),
@@ -216,6 +605,37 @@ impl Answer {
             Self::Binding(Some(binding)) => Canonical::new(&binding.to_json()),
             Self::Binding(None) => Canonical::new(&Json::Null),
             Self::Head(head) => head.canonical(),
+            Self::Records(records) => records.canonical(),
+            // Each in the law's form of a spent id.
+            Self::Spent(spent) => {
+                let mut answer = ObjectWriter::new();
+                let mut ids = answer.array("spent");
+                spent.iter().for_each(|spent| ids.canonical(&spent.canonical()));
+                drop(ids);
+
+                answer.finish()
+            }
+            Self::RecordId(id) => id.canonical().clone(),
+            // Each row's value under its key, as the law's device holds a product's rows.
+            Self::DeviceRows(rows) => {
+                let rows = rows.iter().fold(ObjectBuilder::new(), |rows, row| {
+                    rows.json(row.row_key(), row.value().clone())
+                });
+                Canonical::new(&rows.object())
+            }
+            Self::Room(room) => room.canonical(),
+            // The member's id and its key, or null of an empty list.
+            Self::LastPlace(Some(last)) => {
+                let last = ObjectBuilder::new()
+                    .json("id", last.id().to_json())
+                    .str("key", last.key().as_str());
+                Canonical::new(&last.object())
+            }
+            Self::LastPlace(None) => Canonical::new(&Json::Null),
+            Self::Notices(notices) => notices.canonical(),
+            Self::UnsentWrites(writes) => writes.canonical(),
+            Self::QueuedCommands(commands) => commands.canonical(),
+            Self::UndoOffers(offers) => offers.canonical(),
         }
     }
 }

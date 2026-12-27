@@ -10,11 +10,12 @@ use sync_core::errors::{
 };
 use sync_postgres::errors::MigrateError;
 use sync_probe::errors::ProbeError;
-use sync_replica::errors::{AnswerError, BodyError, FrameFault, Refusal};
+use sync_replica::errors::{AnswerError, BodyError, FrameFault, NothingNew, Refusal};
 use sync_server::errors::{ActionFault, BindingError, EpochError, StoreFault};
 
 use crate::latency::rounds::{Absence, Role};
 use crate::names::{CorpusPath, EntryName};
+use crate::replica::shown::Place;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum CorpusError {
@@ -99,6 +100,13 @@ pub enum CorpusError {
         path: CorpusPath,
         vector: EntryName,
         error: HostError,
+    },
+    // A step moved what its change does not name as it must: the step by its place among the vector's, and each thing that moved.
+    ChangeUnnamed {
+        path: CorpusPath,
+        vector: EntryName,
+        step: usize,
+        moved: Vec<Place>,
     },
 }
 
@@ -244,6 +252,21 @@ impl fmt::Display for CorpusError {
                     vector.as_str()
                 )
             }
+            Self::ChangeUnnamed {
+                path,
+                vector,
+                step,
+                moved,
+            } => {
+                let moved: Vec<String> = moved.iter().map(Place::to_string).collect();
+                write!(
+                    formatter,
+                    "{}: vector {:?}: step {step} moved what its change does not name as it must: {}",
+                    path.as_str(),
+                    vector.as_str(),
+                    moved.join(", ")
+                )
+            }
         }
     }
 }
@@ -348,19 +371,40 @@ impl Error for ServerFault {}
 pub enum HostError {
     Refused(Refusal),
     Corrupt(BodyError),
-    // A `Lacks` that names nothing its transaction was not asked before: the replica's bug or the host's own, and never a wait.
-    NothingNew { call: &'static str, round: usize },
+    NothingNew(NothingNew),
+    // Every row is in and the call lacks ids its host mints, by their kinds: the host that mints none hands the call back to whoever made it.
+    LacksIds {
+        call: &'static str,
+        kinds: Vec<String>,
+    },
+    // Every row is in and the call lacks random bytes, at least so many: the host that draws none hands the call back to whoever made it.
+    LacksDraws {
+        call: &'static str,
+        draws: usize,
+    },
     // The store handed back a record its selection could not have found: the store's bug, and never a decision's to read past.
     Answer(AnswerError),
     // A call's arguments are not what the request or the query of its name reads: the place, and for a device no store can hold, why.
     Arguments(FrameFault),
-    // What a host of the door is answered, in the door's words: no more of a refusal than its code, nor of a corrupt store than its table.
-    DoorRefused { code: String },
-    DoorCorrupt { table: String },
-    // The door could not read the frames its host handed it: the frame, and the word of its fault.
-    DoorUnreadable { frame: usize, fault: String },
+    // What a host of the door is answered, in the door's words: of a refusal its code and, of a malformed gesture, why and at which of its changes; of a corrupt store no more than its table.
+    DoorRefused {
+        code: String,
+        reason: Option<String>,
+        change: Option<usize>,
+    },
+    DoorCorrupt {
+        table: String,
+    },
+    // The door could not read the frames its host handed it: the frame, the word of its fault and, of a fault of shape, its place.
+    DoorUnreadable {
+        frame: usize,
+        fault: String,
+        place: Option<String>,
+    },
     // The host could not read the frames the door answered, at this place of them.
-    OutcomeUnread { place: &'static str },
+    OutcomeUnread {
+        place: &'static str,
+    },
 }
 
 impl fmt::Display for HostError {
@@ -368,9 +412,15 @@ impl fmt::Display for HostError {
         match self {
             Self::Refused(refusal) => write!(formatter, "the replica refused: {refusal}"),
             Self::Corrupt(error) => write!(formatter, "the store is corrupt: {error}"),
-            Self::NothingNew { call, round } => write!(
+            Self::NothingNew(error) => write!(formatter, "{error}"),
+            Self::LacksIds { call, kinds } => write!(
                 formatter,
-                "round {round} of `{call}` lacks nothing that its transaction was not asked for before"
+                "`{call}` lacks ids its host mints: {}",
+                kinds.join(", ")
+            ),
+            Self::LacksDraws { call, draws } => write!(
+                formatter,
+                "`{call}` lacks random bytes its host draws: {draws} or more"
             ),
             Self::Answer(error) => write!(formatter, "the store answered wrongly: {error}"),
             Self::Arguments(fault) => {
@@ -379,14 +429,37 @@ impl fmt::Display for HostError {
                     "the call's arguments are not what its name reads: {fault:?}"
                 )
             }
-            Self::DoorRefused { code } => write!(formatter, "the door refused: {code}"),
+            Self::DoorRefused {
+                code,
+                reason,
+                change,
+            } => {
+                write!(formatter, "the door refused: {code}")?;
+                if let Some(reason) = reason {
+                    write!(formatter, ", {reason}")?;
+                }
+                if let Some(change) = change {
+                    write!(formatter, " at its change {change}")?;
+                }
+                Ok(())
+            }
             Self::DoorCorrupt { table } => {
                 write!(formatter, "the door found the store corrupt in {table}")
             }
-            Self::DoorUnreadable { frame, fault } => write!(
-                formatter,
-                "the door could not read frame {frame} of its call: {fault}"
-            ),
+            Self::DoorUnreadable {
+                frame,
+                fault,
+                place,
+            } => {
+                write!(
+                    formatter,
+                    "the door could not read frame {frame} of its call: {fault}"
+                )?;
+                if let Some(place) = place {
+                    write!(formatter, " at `{place}`")?;
+                }
+                Ok(())
+            }
             Self::OutcomeUnread { place } => {
                 write!(formatter, "the door's outcome cannot be read at `{place}`")
             }
@@ -395,6 +468,12 @@ impl fmt::Display for HostError {
 }
 
 impl Error for HostError {}
+
+impl From<NothingNew> for HostError {
+    fn from(error: NothingNew) -> Self {
+        Self::NothingNew(error)
+    }
+}
 
 // Why a scratch database was not made, or which one was made and is left behind.
 #[derive(Debug)]

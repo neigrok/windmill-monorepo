@@ -8,6 +8,7 @@ use crate::instance::open::{Open, OpenScope};
 use crate::model::intent::ScopedPrediction;
 use crate::model::replica_meta::{ReplicaMeta, ReplicaState, Replicas};
 use crate::model::scope_records::KnownScope;
+use crate::queue::ending::Ending;
 use crate::queue::value::Queue;
 use crate::store::entity::Entity;
 use crate::store::key::Table;
@@ -31,7 +32,10 @@ impl SubscriptionSet {
         queue: &Queue,
         open: &Open,
     ) -> Self {
-        let bound = meta.state() == ReplicaState::Bound;
+        let bound = match meta.state() {
+            ReplicaState::Bound(_) => true,
+            ReplicaState::Anon | ReplicaState::Dormant(_) => false,
+        };
         let is_known = |scope: &ScopeRef| known.iter().any(|known| known.scope() == scope);
         let mut scopes = Vec::new();
 
@@ -76,8 +80,7 @@ impl SubscriptionSet {
 
         // Every scope a command predicted in that no cursor covers yet, in the order the commands were committed.
         if bound {
-            let predictions = queue.entries().iter().flat_map(|entry| entry.predictions());
-            let uncovered = predictions.filter(|prediction| !prediction.covered());
+            let uncovered = queue.entries().iter().flat_map(|entry| entry.uncovered());
             scopes.extend(uncovered.map(ScopedPrediction::scope).cloned());
         }
 
@@ -103,7 +106,10 @@ impl SubscriptionSet {
             return Ok(Some(Self { scopes: Vec::new() }));
         };
         let handle = active.handle();
-        let bound = active.state() == ReplicaState::Bound;
+        let bound = match active.state() {
+            ReplicaState::Bound(_) => true,
+            ReplicaState::Anon | ReplicaState::Dormant(_) => false,
+        };
 
         // What only a bound replica follows is asked of the store for it alone: the governing type's records in the product scope they live in, and its whole queue. That scope may hold far more than them, so nothing of another type is read. A signed-out replica's queue only grows, and nothing of it is followed. All of it is asked for together with what the replica knows of scopes.
         let governor = registry.governor().filter(|_| bound);
@@ -119,12 +125,11 @@ impl SubscriptionSet {
             // A replica that follows no governing record reads no view, and lacks nothing for it.
             None => Some(None),
         };
+        // The queue is read once, and of a bound replica whole. Only a bound replica follows governing records, so what is queued for them is in that one range and is asked for by no other.
+        let whole_queue = bound.then(|| KeySet::replica(Table::OutboxEntry, handle));
+        let queued: Vec<KeySet> = whole_queue.into_iter().collect();
+        let queue = Queue::read(reader, registry, &queued, &Ending::none())?;
         let known = reader.select(&Selection::new(KeySet::replica(Table::KnownScope, handle)));
-        let whole_queue = match bound {
-            true => vec![KeySet::replica(Table::OutboxEntry, handle)],
-            false => Vec::new(),
-        };
-        let queue = Queue::read(reader, registry, &whole_queue)?;
 
         let (Some(source), Some(known), Some(queue)) = (source, known, queue) else {
             return Ok(None);
@@ -132,8 +137,9 @@ impl SubscriptionSet {
 
         // Both views are folded from the one reading.
         let kinds = [ViewKind::Drawn, ViewKind::Stored];
-        let views =
-            source.iter().flat_map(|source| kinds.map(|kind| View::new(registry, kind, source)));
+        let views = source
+            .iter()
+            .flat_map(|source| kinds.map(|kind| View::new(registry, kind, source, &queue)));
         let views: Vec<View> = views.collect();
         let known = known.iter().map(|known| KnownScope::read(known, &[], registry));
         let known = known.collect::<Result<Vec<KnownScope>, BodyError>>()?;
@@ -204,9 +210,10 @@ mod tests {
         });
         let rows: Vec<ConfirmedRow> = rows.map(Result::unwrap).collect();
 
-        let source = ViewSource::new(scope, ViewPart::Whole, rows, Queue::new(entries.to_vec()));
+        let source = ViewSource::new(scope, ViewPart::Whole, rows);
+        let queue = Queue::new(entries.to_vec());
         let kinds = [ViewKind::Drawn, ViewKind::Stored];
-        kinds.map(|kind| View::new(registry, kind, &source)).to_vec()
+        kinds.map(|kind| View::new(registry, kind, &source, &queue)).to_vec()
     }
 
     // A held entry of the queue that writes one record's life in `self/probe`.
@@ -393,7 +400,6 @@ mod tests {
         let known = Selection::new(KeySet::replica(Table::KnownScope, &handle()));
         let queue = Selection::new(KeySet::replica(Table::OutboxEntry, &handle()));
         let product_scope = ScopeRef::new("self/probe").unwrap();
-        let writings = Selection::new(KeySet::touching_scope(&handle(), &product_scope));
         let cursor = CursorRec::key(&handle(), &product_scope);
         let cursor = Selection::new(KeySet::keys(BTreeSet::from([cursor])));
 
@@ -401,7 +407,8 @@ mod tests {
         let bound = asked_after(meta(r#""state":"bound","account":"A""#));
 
         assert_eq!(signed_out, slice::from_ref(&known));
-        assert_eq!(bound, [writings, known, queue, cursor]);
+        // A bound replica's queue is asked whole and once: what is queued for its governing records is in that range, and a second selection would have a store walk an index for bodies the range returns.
+        assert_eq!(bound, [queue, known, cursor]);
     }
 
     // The product scope holds far more than its governing records: the set must read none of the rest.
@@ -428,13 +435,11 @@ mod tests {
         let cursor_key = CursorRec::key(&handle(), &product_scope);
         let cursor_key = Selection::new(KeySet::keys(BTreeSet::from([cursor_key])));
 
-        let writings = Selection::new(KeySet::touching_scope(&handle(), &product_scope));
         let known = Selection::new(KeySet::replica(Table::KnownScope, &handle()));
         let queue = Selection::new(KeySet::replica(Table::OutboxEntry, &handle()));
         let loaded = Slice::new(vec![
             Answered::new(every_replica, metas.collect()).unwrap(),
             Answered::new(cursor_key, cursors.collect()).unwrap(),
-            Answered::met(writings, Vec::new()).unwrap(),
             Answered::new(known, Vec::new()).unwrap(),
             Answered::new(queue, Vec::new()).unwrap(),
         ]);

@@ -310,6 +310,29 @@ impl InverseSlot {
         })
     }
 
+    // The slot once its entry ended without a result: every operation it was to send is skipped by one code. A settled slot keeps no values, so its recipe gives way to its command's name.
+    pub fn skipped(self, code: &str) -> Self {
+        let (command, operations) = match self.recipe {
+            SlotRecipe::Restore {
+                command,
+                operations,
+            } => (command, operations.len() as u64),
+            SlotRecipe::Command { command, .. } | SlotRecipe::Withdrawn { command } => (command, 1),
+        };
+        let outcomes = (0..operations).map(|index| SlotOutcome {
+            index,
+            applied: false,
+            code: Some(code.into()),
+        });
+
+        Self {
+            recipe: SlotRecipe::Withdrawn { command },
+            state: InverseState::Settled,
+            outcomes: Some(outcomes.collect()),
+            ..self
+        }
+    }
+
     pub fn to_json(&self) -> Json {
         let mut slot = ObjectBuilder::new()
             .str("localId", &self.local_id.text())
@@ -514,6 +537,51 @@ impl InverseRequest {
 
     pub fn request_id(&self) -> &GestureId {
         &self.request_id
+    }
+
+    // The act it inverts, which a journal keeps until the request has settled.
+    pub fn source_act_id(&self) -> &GestureId {
+        &self.source_act_id
+    }
+
+    pub fn is_settled(&self) -> bool {
+        self.state == InverseState::Settled
+    }
+
+    // The request once entries ended without a result: each slot that was one of them and had not settled settles skipped by `code`. A request whose every slot has settled then settles itself, with what came of every operation a slot sent and of every one it skipped before sending.
+    pub fn with_ended(self, ended: &[&LocalId], code: &str) -> Self {
+        let slots = self.slots.into_iter().map(|slot| {
+            if ended.contains(&&slot.local_id) && slot.state != InverseState::Settled {
+                return slot.skipped(code);
+            }
+            slot
+        });
+        let slots: Vec<InverseSlot> = slots.collect();
+
+        let unsettled = slots.iter().any(|slot| slot.state != InverseState::Settled);
+        if self.state == InverseState::Settled || unsettled {
+            return Self { slots, ..self };
+        }
+
+        let sent = slots.iter().flat_map(|slot| slot.outcomes.iter().flatten());
+        let applied = sent.clone().filter(|outcome| outcome.applied).count();
+        let skipped_sent = sent.filter(|outcome| !outcome.applied).count();
+        let skipped_unsent: usize =
+            slots.iter().map(|slot| slot.skipped.as_ref().map_or(0, Vec::len)).sum();
+        let result = InverseResult::Settled {
+            request_id: self.request_id.clone(),
+            inverse_act_id: self.inverse_act_id.clone(),
+            changed: slots.iter().any(|slot| slot.changed == Some(true)),
+            applied_count: applied as u64,
+            skipped_count: (skipped_sent + skipped_unsent) as u64,
+        };
+
+        Self {
+            state: InverseState::Settled,
+            result: Some(result),
+            slots,
+            ..self
+        }
     }
 
     pub fn canonical(&self) -> Canonical {

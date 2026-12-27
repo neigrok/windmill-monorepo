@@ -1,37 +1,36 @@
-use std::collections::BTreeSet;
-
 use sync_core::declarations::registry::Registry;
-use sync_core::id::{RecordId, ScopeRef};
+use sync_core::id::ScopeRef;
 use sync_core::json::Json;
 
 use crate::errors::{FrameFault, Stopped};
-use crate::model::references::RecordName;
 use crate::model::replica_meta::Replicas;
-use crate::outcome::Answer;
+use crate::queries::arguments::{ScopeNames, ScopePart, ScopeType};
+use crate::queries::basis::{Basis, BasisPart};
+use crate::queries::typed_query::TypedQuery;
+use crate::queue::ending::Ending;
 use crate::queue::value::Queue;
 use crate::store::slice::SliceReader;
-use crate::views::view::{View, ViewKind, ViewPart, ViewSource};
+use crate::views::view::{View, ViewKind, ViewSource};
 
-// A scope's records in the active replica, as drawn or as stored: all of them, or those named alone.
+// A scope's records in the active replica, as drawn or as stored: all of them, those of one type, or those named alone.
 #[derive(Debug)]
 pub struct ViewQuery {
-    scope: ScopeRef,
+    of: ScopePart,
     kind: ViewKind,
-    part: ViewPart,
 }
 
 impl ViewQuery {
     pub const NAME: &'static str = "view";
 
-    pub fn new(scope: ScopeRef, kind: ViewKind, part: ViewPart) -> Self {
-        Self { scope, kind, part }
+    pub fn new(of: ScopePart, kind: ViewKind) -> Self {
+        Self { of, kind }
     }
 
-    // The arguments of the corpus's step, the scope and whether the held entries are drawn, which ask for every record. With `names`, each a type and an id, the records named are asked for and no other is loaded.
-    pub fn decode(args: &Json) -> Result<Self, FrameFault> {
-        let read = ["names", "scope", "withHeld"];
+    // The arguments of the corpus's step, the scope and whether the held entries are drawn, which ask for every record. With `names`, each a type and an id, the records named are asked for and no other is loaded; with `type`, the records of that type, by the one range their rows are.
+    pub fn decode(registry: &Registry, args: &Json) -> Result<Self, FrameFault> {
+        let read = ["names", "scope", "type", "withHeld"];
         let members = args.as_object().filter(|members| members.holds_only(&read));
-        let no_other = "a scope, whether the held are drawn, and the names of records";
+        let no_other = "a scope, whether the held are drawn, and the names of records or one type";
         let members = members.ok_or(FrameFault::shape("args", no_other))?;
 
         let kind = match members.get("withHeld").and_then(Json::as_bool) {
@@ -39,57 +38,68 @@ impl ViewQuery {
             Some(false) => ViewKind::Stored,
             None => return Err(FrameFault::shape("args.withHeld", "true or false")),
         };
-        let scope = members.get("scope").and_then(Json::as_str);
-        let scope = scope.and_then(|scope| ScopeRef::new(scope).ok());
-        let scope = scope.ok_or(FrameFault::shape("args.scope", "a scope"))?;
-
-        let Some(names) = members.get("names") else {
-            return Ok(Self::new(scope, kind, ViewPart::Whole));
-        };
-        // A name said twice is no list of names: nothing a call says is dropped.
-        let no_names = FrameFault::shape("args.names", "each a type and an id, each once");
-        let mut named = BTreeSet::new();
-        for name in names.as_array().ok_or(no_names.clone())? {
-            let Some([type_name, id]) = name.as_array() else {
-                return Err(no_names);
-            };
-            let name = type_name.as_str().zip(RecordId::new(id).ok());
-            let (type_name, id) = name.ok_or(no_names.clone())?;
-
-            if !named.insert(RecordName::new(type_name, id)) {
-                return Err(no_names);
+        let of = match (members.get("names"), members.get("type")) {
+            (None, None) => {
+                let scope = members.get("scope").and_then(Json::as_str);
+                let scope = scope.and_then(|scope| ScopeRef::new(scope).ok());
+                ScopePart::Whole(scope.ok_or(FrameFault::shape("args.scope", "a scope"))?)
             }
-        }
+            (None, Some(_)) => ScopePart::OneType(ScopeType::decode(registry, members)?),
+            (Some(_), None) => ScopePart::Named(ScopeNames::decode(members)?),
+            (Some(_), Some(_)) => {
+                return Err(FrameFault::shape(
+                    "args",
+                    "the names of records or one type, and not both",
+                ));
+            }
+        };
 
-        Ok(Self::new(scope, kind, ViewPart::Named(named)))
+        Ok(Self::new(of, kind))
+    }
+}
+
+impl TypedQuery for ViewQuery {
+    type Answer = View;
+
+    fn name(&self) -> &'static str {
+        Self::NAME
     }
 
-    pub(crate) fn answer(
+    fn basis(&self) -> Basis {
+        let drawn = self.of.basis();
+        match self.kind {
+            ViewKind::Drawn => drawn,
+            ViewKind::Stored => drawn.with(BasisPart::Queue),
+        }
+    }
+
+    fn answer(
         &self,
         registry: &Registry,
         reader: &mut SliceReader<'_>,
-    ) -> Result<Answer, Stopped> {
+    ) -> Result<Self::Answer, Stopped> {
         let Some(replicas) = Replicas::read(reader, registry)? else {
             return Err(Stopped::Lacking);
         };
+        let scope = self.of.scope();
+        let part = self.of.view_part();
         // A store of no active replica holds nothing a view draws.
         let Some(active) = replicas.active() else {
-            let nothing_queued = Queue::new(Vec::new());
-            let nothing = ViewSource::new(
-                self.scope.clone(),
-                self.part.clone(),
-                Vec::new(),
-                nothing_queued,
-            );
-            return Ok(Answer::View(View::new(registry, self.kind, &nothing)));
+            let nothing = ViewSource::new(scope.clone(), part, Vec::new());
+            let view = View::new(registry, self.kind, &nothing, &Queue::new(Vec::new()));
+            return Ok(view);
         };
+        let handle = active.handle();
 
-        let source = ViewSource::read(reader, registry, active.handle(), &self.scope, &self.part)?;
-        let Some(source) = source else {
+        // The scope's rows and what is queued for them are asked together, so one load brings both.
+        let source = ViewSource::read(reader, registry, handle, scope, &part)?;
+        let writings = part.writings(handle, scope);
+        let queue = Queue::read(reader, registry, &writings, &Ending::none())?;
+        let (Some(source), Some(queue)) = (source, queue) else {
             return Err(Stopped::Lacking);
         };
 
-        let view = View::new(registry, self.kind, &source);
-        Ok(Answer::View(view))
+        let view = View::new(registry, self.kind, &source, &queue);
+        Ok(view)
     }
 }

@@ -1,21 +1,35 @@
 use sync_core::declarations::registry::Registry;
 
-use crate::call::{Call, Heard, Query, Request};
+use crate::call::{Call, Heard, Request};
+use crate::decisions::commit::CommitLimits;
 use crate::errors::Stopped;
 use crate::instance::value::Instance;
 use crate::outcome::{Decision, Lacks, Prepared, Reading};
+use crate::queries::typed_query::TypedQuery;
 use crate::store::batch::Batch;
 use crate::store::key::Table;
 use crate::store::slice::{Slice, SliceReader};
 
-// One product's replica: the registry it decides under, and nothing that changes while its store is open.
+// One product's replica: the registry it decides under and the bounds it holds a gesture to, and nothing that changes while its store is open.
 pub struct Replica {
     registry: Registry,
+    limits: CommitLimits,
 }
 
 impl Replica {
     pub fn new(registry: Registry) -> Self {
-        Self { registry }
+        Self {
+            registry,
+            limits: CommitLimits::new(),
+        }
+    }
+
+    // A replica of the same registry under other bounds, which a corpus vector shrinks and no product sets.
+    pub fn with_limits(&self, limits: CommitLimits) -> Self {
+        Self {
+            registry: self.registry.clone(),
+            limits,
+        }
     }
 
     pub fn registry(&self) -> &Registry {
@@ -42,6 +56,19 @@ impl Replica {
             Request::Subscribe(subscribe) => {
                 subscribe.decide(&self.registry, &mut reader, &mut batch)
             }
+            Request::Commit(commit) => {
+                commit.decide(&self.registry, &self.limits, &mut reader, &mut batch)
+            }
+            Request::EngineStart(start) => start.decide(&self.registry, &mut reader, &mut batch),
+            Request::Dismiss(dismiss) => dismiss.decide(&self.registry, &mut reader, &mut batch),
+            Request::Release(release) => release.decide(&self.registry, &mut reader, &mut batch),
+            Request::ReleaseAll(release_all) => {
+                release_all.decide(&self.registry, &mut reader, &mut batch)
+            }
+            Request::ReleaseDue(release_due) => {
+                release_due.decide(&self.registry, &mut reader, &mut batch)
+            }
+            Request::Undo(undo) => undo.decide(&self.registry, &mut reader, &mut batch),
         };
 
         let rows = reader.into_lacks();
@@ -49,11 +76,26 @@ impl Replica {
             // A body that does not decode ends the evaluation whatever else it lacked, as it ends a reading: no load mends it.
             Err(Stopped::Corrupt(error)) => Decision::Corrupt(error),
             // An evaluation that lacked anything is run again over what it named, whatever it went on to answer.
-            Ok(_) | Err(Stopped::Refused(_) | Stopped::Lacking) if !rows.is_empty() => {
-                Decision::Lacks(Lacks::new(rows), loaded)
+            Ok(_)
+            | Err(
+                Stopped::Refused(_)
+                | Stopped::Lacking
+                | Stopped::LackingIds(_)
+                | Stopped::LackingDraws(_),
+            ) if !rows.is_empty() => Decision::Lacks(Lacks::new(rows), loaded),
+            Ok(decided) => {
+                let decided = decided.with_writes(batch.into_writes(loaded));
+                Decision::Decided(Box::new(decided))
             }
-            Ok(decided) => Decision::Decided(decided.with_writes(batch.into_writes(loaded))),
             Err(Stopped::Refused(refusal)) => Decision::Refused(refusal),
+            // Every row is in, and the decision needs ids its host mints: the same call comes again with them.
+            Err(Stopped::LackingIds(kinds)) => {
+                Decision::Lacks(Lacks::new(rows).with_ids(kinds), loaded)
+            }
+            // Or random bytes, more than its host gave: the same call comes again with as many.
+            Err(Stopped::LackingDraws(draws)) => {
+                Decision::Lacks(Lacks::new(rows).with_draws(draws), loaded)
+            }
             // Stopped as lacking with no lack kept: a `Lacks` that names nothing, which a host reports as this library's bug.
             Err(Stopped::Lacking) => Decision::Lacks(Lacks::new(rows), loaded),
         }
@@ -67,28 +109,26 @@ impl Replica {
     }
 
     // One evaluation of a query over a slice it borrows. A read writes nothing, so it spends nothing.
-    pub fn read(&self, query: &Query, loaded: &Slice) -> Reading {
+    pub fn read<Q: TypedQuery>(&self, query: &Q, loaded: &Slice) -> Reading<Q::Answer> {
         let mut reader = SliceReader::new(loaded);
 
-        let ended = match query {
-            Query::Device(device) => device.answer(&self.registry, &mut reader),
-            Query::View(view) => view.answer(&self.registry, &mut reader),
-            Query::Subscriptions(subscriptions) => {
-                subscriptions.answer(&self.registry, &mut reader)
-            }
-            Query::Binding(binding) => binding.answer(&self.registry, &mut reader),
-            Query::Head(head) => head.answer(&self.registry, &mut reader),
-        };
+        let ended = query.answer(&self.registry, &mut reader);
 
         // A reading ends as a decision does: nothing is answered, and nothing refused, over a body it did not load.
         let rows = reader.into_lacks();
         match ended {
             Err(Stopped::Corrupt(error)) => Reading::Corrupt(error),
-            Ok(_) | Err(Stopped::Refused(_) | Stopped::Lacking) if !rows.is_empty() => {
-                Reading::Lacks(Lacks::new(rows))
-            }
+            Ok(_)
+            | Err(
+                Stopped::Refused(_)
+                | Stopped::Lacking
+                | Stopped::LackingIds(_)
+                | Stopped::LackingDraws(_),
+            ) if !rows.is_empty() => Reading::Lacks(Lacks::new(rows)),
             Ok(answer) => Reading::Answered(answer),
             Err(Stopped::Refused(refusal)) => Reading::Refused(refusal),
+            Err(Stopped::LackingIds(kinds)) => Reading::Lacks(Lacks::new(rows).with_ids(kinds)),
+            Err(Stopped::LackingDraws(draws)) => Reading::Lacks(Lacks::new(rows).with_draws(draws)),
             // Stopped as lacking with no lack kept: a `Lacks` that names nothing, which a host reports as this library's bug.
             Err(Stopped::Lacking) => Reading::Lacks(Lacks::new(rows)),
         }

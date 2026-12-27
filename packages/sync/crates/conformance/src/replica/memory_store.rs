@@ -9,7 +9,7 @@ use sync_replica::store::selection::{Direction, KeySet, Selection};
 use sync_replica::store::slice::{Answered, Met};
 
 // The store port in memory, for the proof: bodies under their keys with their search keys, and nothing of what a key means.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct MemoryStore {
     records: BTreeMap<Key, StoredRecord>,
 }
@@ -126,28 +126,19 @@ mod tests {
     use sync_replica::store::key::{Handle, Table};
 
     use super::*;
+    use crate::probe::load_probe_registry;
 
     #[test]
     fn a_record_put_deleted_with_its_range_and_put_again_is_there() {
         let handle = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());
-        let first_draft = DeviceRow::new(
-            handle.clone(),
-            "probe",
-            "draft",
-            Json::String("First draft".into()),
-        );
-        let second_draft = DeviceRow::new(
-            handle.clone(),
-            "probe",
-            "draft",
-            Json::String("Second draft".into()),
-        );
-        let stale_note = DeviceRow::new(
-            handle.clone(),
-            "probe",
-            "note",
-            Json::String("Stale note".into()),
-        );
+        let registry = load_probe_registry().unwrap();
+        let row = |row_key: &str, text: &str| {
+            let text = Json::String(text.into());
+            DeviceRow::new(handle.clone(), &registry, "probe", row_key, text)
+        };
+        let first_draft = row("draft", "First draft");
+        let second_draft = row("draft", "Second draft");
+        let stale_note = row("note", "Stale note");
 
         let mut store = MemoryStore::holding(stale_note.stored());
         store.apply(&[

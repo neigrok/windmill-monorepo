@@ -78,6 +78,14 @@ impl ForkGuard {
     }
 }
 
+// The copy of the fork guard a host keeps outside every backup, as it reads it at a start. The web keeps none; a phone's may be missing, which a restore or a first launch leaves.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BackupCopy {
+    NotKept,
+    Missing,
+    Held(ForkGuard),
+}
+
 // The one record of a local database: what holds for the device whichever replica is active.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DeviceMeta {
@@ -89,11 +97,13 @@ pub struct DeviceMeta {
     session: Option<Session>,
     former_replicas: Option<Vec<ReplicaId>>,
     store_cleared: Option<AccountId>,
+    // The registry version the store's keys and counts were made for, which the store keeps beside the law's record and no canonical device names. None in a store that never said.
+    keyed_for: Option<u64>,
 }
 
 impl DeviceMeta {
     const TABLE: Table = Table::DeviceMeta;
-    const MEMBERS: [&str; 8] = [
+    const LAW: [&str; 8] = [
         "forkGuard",
         "pendingSignIn",
         "signOut",
@@ -103,14 +113,31 @@ impl DeviceMeta {
         "formerReplicas",
         "storeCleared",
     ];
+    const BODY: [&str; 9] = [
+        "forkGuard",
+        "pendingSignIn",
+        "signOut",
+        "upgradeStop",
+        "cleanupOwed",
+        "session",
+        "formerReplicas",
+        "storeCleared",
+        "keyedFor",
+    ];
 
     pub fn key() -> Key {
         Key::new(Self::TABLE, Vec::new())
     }
 
-    // The device's record from the law's form of it, which is its body.
+    // The device's record from the law's form of it, which says nothing of what its keys were made for.
     pub fn new(meta: &Json) -> Result<Self, BodyError> {
-        let members = Members::new(Self::TABLE, "meta", meta, &Self::MEMBERS)?;
+        let members = Members::new(Self::TABLE, "meta", meta, &Self::LAW)?;
+
+        Self::read_members(&members, None)
+    }
+
+    // The members the law names, which a body and the law's form both hold, with what a body alone says.
+    fn read_members(members: &Members<'_>, keyed_for: Option<u64>) -> Result<Self, BodyError> {
         let part = |member: &'static str, names: &[&str]| match members.get(member) {
             Some(value) => Members::new(Self::TABLE, member, value, names).map(Some),
             None => Ok(None),
@@ -174,7 +201,7 @@ impl DeviceMeta {
         };
         let former_replicas = match members.optional_items("formerReplicas")? {
             Some(ids) => {
-                let ids = ids.iter().map(|id| replica(&members, "formerReplicas", id));
+                let ids = ids.iter().map(|id| replica(members, "formerReplicas", id));
                 Some(ids.collect::<Result<Vec<ReplicaId>, BodyError>>()?)
             }
             None => None,
@@ -192,14 +219,73 @@ impl DeviceMeta {
             session,
             former_replicas,
             store_cleared: part("storeCleared", &["account"])?.as_ref().map(account).transpose()?,
+            keyed_for,
         })
     }
 
-    pub fn is_empty(&self) -> bool {
-        *self == Self::default()
+    pub fn fork_guard(&self) -> Option<&ForkGuard> {
+        self.fork_guard.as_ref()
     }
 
+    // The account of a sign-in left incomplete, which its host resumes at the next start.
+    pub fn pending_sign_in(&self) -> Option<&AccountId> {
+        self.pending_sign_in.as_ref()
+    }
+
+    pub fn keyed_for(&self) -> Option<u64> {
+        self.keyed_for
+    }
+
+    // Whether the store was restored or cloned since its host last saved its copy of the guard: the host keeps a copy, the store holds a guard, and the copy is missing or another. A store that holds no guard has none to differ from.
+    pub fn forked(&self, backup: &BackupCopy) -> bool {
+        match (backup, &self.fork_guard) {
+            (BackupCopy::NotKept, _) | (BackupCopy::Missing | BackupCopy::Held(_), None) => false,
+            (BackupCopy::Missing, Some(_)) => true,
+            (BackupCopy::Held(copy), Some(guard)) => copy != guard,
+        }
+    }
+
+    // Whether a start mints a guard for the store: its host keeps a copy, and the store holds none yet or forked from the one it holds.
+    pub fn lacks_guard(&self, backup: &BackupCopy) -> bool {
+        match backup {
+            BackupCopy::NotKept => false,
+            BackupCopy::Missing | BackupCopy::Held(_) => {
+                self.fork_guard.is_none() || self.forked(backup)
+            }
+        }
+    }
+
+    pub fn with_fork_guard(self, guard: ForkGuard) -> Self {
+        Self {
+            fork_guard: Some(guard),
+            ..self
+        }
+    }
+
+    // The record of a store whose keys and counts a registry of this version made.
+    pub fn with_keyed_for(self, registry_version: u64) -> Self {
+        Self {
+            keyed_for: Some(registry_version),
+            ..self
+        }
+    }
+
+    // Whether the law's record says nothing: what a store keeps beside it is none of it.
+    pub fn is_empty(&self) -> bool {
+        let law = Self {
+            keyed_for: None,
+            ..self.clone()
+        };
+        law == Self::default()
+    }
+
+    // The law's form: the device's record without what a store keeps beside it.
     pub fn canonical(&self) -> Canonical {
+        Canonical::new(&self.law().object())
+    }
+
+    // The members the law names, which a body and the law's form both hold.
+    fn law(&self) -> ObjectBuilder {
         let account = |account: &AccountId| ObjectBuilder::new().str("account", account.as_str());
         let mut meta = ObjectBuilder::new();
 
@@ -248,7 +334,7 @@ impl DeviceMeta {
             meta = meta.json("storeCleared", account(cleared).object());
         }
 
-        Canonical::new(&meta.object())
+        meta
     }
 }
 
@@ -258,13 +344,84 @@ impl Entity for DeviceMeta {
     }
 
     fn decode(bodies: &Bodies<'_>, _: &Registry) -> Result<Self, BodyError> {
-        Self::new(&bodies.whole().json()?)
+        let json = bodies.whole().json()?;
+        let members = Members::new(Self::TABLE, "meta", &json, &Self::BODY)?;
+        let keyed_for = members.optional_count("keyedFor")?;
+
+        Self::read_members(&members, keyed_for)
     }
 }
 
 impl Stored for DeviceMeta {
     fn stored(&self) -> Vec<StoredRecord> {
-        let body = Body::new(Self::key(), self.canonical());
+        let record = match self.keyed_for {
+            Some(registry_version) => self.law().count("keyedFor", registry_version),
+            None => self.law(),
+        };
+
+        let body = Body::new(Self::key(), Canonical::new(&record.object()));
         vec![StoredRecord::new(body, Vec::new())]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::errors::BodyFault;
+
+    #[test]
+    fn a_store_forked_from_a_copy_that_is_missing_or_another_and_takes_a_guard_where_it_holds_none_or_forked()
+     {
+        let first = ForkGuard::new("fg_first");
+        let unguarded = DeviceMeta::default();
+        let guarded = DeviceMeta::default().with_fork_guard(first.clone());
+        let copies = [
+            BackupCopy::NotKept,
+            BackupCopy::Missing,
+            BackupCopy::Held(first),
+            BackupCopy::Held(ForkGuard::new("fg_other")),
+        ];
+        let judged = |meta: &DeviceMeta| {
+            copies.each_ref().map(|copy| (meta.forked(copy), meta.lacks_guard(copy)))
+        };
+
+        // Whether it forked, and whether it takes a guard: for a host that keeps no copy, one whose copy is missing, one that holds the store's own, and one that holds another.
+        assert_eq!(
+            judged(&unguarded),
+            [(false, false), (false, true), (false, true), (false, true)]
+        );
+        assert_eq!(
+            judged(&guarded),
+            [(false, false), (true, true), (false, false), (true, true)]
+        );
+    }
+
+    #[test]
+    fn what_a_store_keeps_beside_the_laws_record_is_in_its_body_and_in_no_canonical_device() {
+        let registry = include_bytes!("../../../../../api-contract/sync/probe.registry.json");
+        let registry = Registry::load(&Json::parse(registry).unwrap()).unwrap();
+        let law = Json::parse(br#"{"forkGuard":"fg_first"}"#).unwrap();
+        let keyed = DeviceMeta::new(&law).unwrap().with_keyed_for(6);
+
+        let [stored] = keyed.stored().try_into().unwrap();
+        let read = DeviceMeta::read(stored.body(), &[], &registry);
+
+        assert_eq!(
+            stored.body().bytes(),
+            br#"{"forkGuard":"fg_first","keyedFor":6}"#
+        );
+        assert_eq!(keyed.canonical().as_str(), r#"{"forkGuard":"fg_first"}"#);
+        assert_eq!(read, Ok(keyed));
+
+        // The law's record of a store that only says what its keys were made for says nothing, and the law's form names no such member.
+        let said_by_a_device = Json::parse(br#"{"keyedFor":6}"#).unwrap();
+        assert!(DeviceMeta::default().with_keyed_for(6).is_empty());
+        assert_eq!(
+            DeviceMeta::new(&said_by_a_device),
+            Err(BodyError::new(
+                Table::DeviceMeta,
+                BodyFault::UnknownMember { place: "meta" }
+            ))
+        );
     }
 }
