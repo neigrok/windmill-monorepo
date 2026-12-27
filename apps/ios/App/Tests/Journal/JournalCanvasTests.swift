@@ -1345,24 +1345,28 @@ import WindmillPlatform
   }
 
   // The pages are lists, far taller than their length tells, and their words are still being measured as the room opens at its end. The
-  // reader stays there, or where the canvas is taken meanwhile, and nothing moves as the heights come in: the page being read stands in
-  // its place, and is the very one that stood there.
-  @Test(arguments: ["the end", "a page far above"]) func heightsThatComeInLeaveTheReaderInPlace(_ place: String) async throws {
+  // reader stays there, or where a finger or an echo takes the canvas meanwhile, and nothing moves as the heights come in: the page being
+  // read stands in its place, and is the very one that stood there.
+  @Test(arguments: ["the end", "a page far above", "an echo's passage"]) func heightsThatComeInLeaveTheReaderInPlace(_ place: String) async throws {
     let (app, _) = try journal((1...100).map { "Earlier page \($0)." + String(repeating: "\nMilk", count: $0 * 7 % 12) })
     let measured = WordsMeasured(heldBack: true), heights = PageHeights { measured.height(of: $0, in: $1) }
     app.account = "account-a"
     if !YearProbe.wrong.contains("hold=old") { app.journal.type("The evening came slowly on the way home.") }
     app.journal.pageHeights = heights
     let canvas = try Canvas(app)
-    defer { measured.letIn(); canvas.close() }
+    defer { measured.letIn(); canvas.close(); app.journal.echoes.suspend() }
     for _ in 0..<4 { try await canvas.settle() }
     let opened = try canvas.fromTheEnd()
     #expect(abs(opened) < 1, "The room opens \(opened) points above its end")
 
-    let scroll = try canvas.scroll()
-    if place != "the end" {
-      try await canvas.roll(by: -(scroll.contentOffset.y * 0.6).rounded())
+    if place == "a page far above" {
+      try await canvas.roll(by: -(try canvas.scroll().contentOffset.y * 0.6).rounded())
       for _ in 0..<2 { try await canvas.settle() }
+    } else if place == "an echo's passage" {
+      let (match, today) = try await echo(of: "Earlier page 40.", in: app)
+      #expect(app.journal.echoes.walk(from: today, to: match))
+      try await canvas.rest()
+      #expect(try canvas.fromTheEnd() > 844, "The echo has led far up")
     }
     let read = try #require(canvas.pages.last { canvas.top(of: $0) < 600 }), stood = canvas.top(of: read)
     #expect(heights.landed.count == 0, "The words are still being measured")
