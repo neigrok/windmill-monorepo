@@ -248,6 +248,7 @@ read the pages and the strings still false.
 | Section | Page | State |
 |---|---|---|
 | [C · Front page](https://www.figma.com/design/uWLMdVmzTcobOh8hbeem81?node-id=272-2508) | `/` | In production: `web/src/shell/marketing/BrandLanding.jsx` |
+| ✅ [The first screen · the land](https://www.figma.com/design/uWLMdVmzTcobOh8hbeem81?node-id=542-2508), F.1, F.4, F.5, F.6 | the front page's first screen, in place of C · Front page's | Built: `web/src/shell/marketing/FrontLand.jsx` |
 | [Mark · night version](https://www.figma.com/design/uWLMdVmzTcobOh8hbeem81?node-id=267-3491) | header and footer on night grounds | In production: `web/public/brand-mark-night.svg` |
 | [C · Pricing](https://www.figma.com/design/uWLMdVmzTcobOh8hbeem81?node-id=284-2508) | `/pricing` | In production: `web/public/pricing.html` |
 | [C · Roadmap page](https://www.figma.com/design/uWLMdVmzTcobOh8hbeem81?node-id=290-2508) | `/roadmap` | In production: `web/src/products/roadmap/marketing/landingPage.js` |

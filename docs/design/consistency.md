@@ -2764,6 +2764,14 @@ store retries and the Close account dialog's store notices are drawn at 🚀 fro
   pages give a control on a phone. With scripts off all four header buttons show at once (Sign in, Start your tree, My
   account, My trees), because only a script stamps `data-auth`. Fix them in the template, or as each page moves to
   the Instrument look.
+- **The mark on the land.** The caption under board F.1 (`545:2712`) turns the mark's sails while the pointer is on the land
+  and once on a phone. The Logo rule in Brand foundations forbids animating the sails on their own, so the front page draws
+  the mark still. Let the sails turn there and write the exception, or drop the caption.
+- **Journal's field, site and store.** On the front page's land Journal's field is the lamp's gold; the App Store header F4
+  keeps it plum. Recolour F4, or keep the two apart on purpose.
+- **C · Front page boards draw the earlier first screen.** The section `272:2508` and READ ME `274:2508` show the AI line and
+  three tools with a line and a link each under the heading. The land (`542:2508`) replaced them; the sections below are
+  unchanged. Redraw the boards' first screens and the READ ME's *Order*, *What the first screen holds* and *One ground*.
 - **C · Pricing board words.** Under With Windmill’s AI the pricing page names Coach in Roadmap beside Coach in Gym,
   its signed-out row reads *Signed out, in a phone app or in Roadmap on the web*, and a used amount pauses the AI until
   it resets or, signed out, until you sign in (`web/public/pricing.html`). Compare the Marketing file's C · Pricing
