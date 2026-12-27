@@ -38,9 +38,10 @@ nonisolated enum JournalType {
 @propertyWrapper struct JournalBodyFont: DynamicProperty {
   @ScaledMetric(relativeTo: .body) private var size = JournalType.bodySize
   @Environment(\.legibilityWeight) private var weight
+  private static let readsWeight = !ProcessInfo.processInfo.arguments.contains("-year-oldkeys")
 
   var wrappedValue: UIFont {
-    if !YearProbe.oldkeys { _ = weight }
+    if Self.readsWeight { _ = weight }
     return .systemFont(ofSize: size)
   }
 }
