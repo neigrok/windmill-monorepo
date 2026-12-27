@@ -845,6 +845,10 @@ above the products, and is not this document's.
   that makes no gesture writes nothing. The function is lent the head, the readers and ids, none twice, and a
   question that failed ends the turn whatever the function makes of it. `Engine::read_through` runs one that only
   reads, over one state of the store, beside the turns. Neither takes an act yet (step 7b).
+  Each question loads a slice of its own, and that stays: over a year of gym work, 200 sessions of 25 sets, on a
+  Mac, one session by its name takes 0.03 ms, ten in ten questions 0.35 ms and in one 0.19 ms, a session's sets
+  0.16 ms and every session 0.7 ms. Every set of the year takes 24 ms, and so do the sets of one exercise, since no
+  key finds the holders of that reference: on a phone neither is read where a screen waits.
 - **No callbacks and no `&mut self`,** as on the web (C-4, C-5). `Replica` is `Send + Sync` with no lock,
   because it is immutable, so a store's writer and its readers share one.
 - **A phone's variant is an argument,** chosen by the host and never a `cfg`, wherever engine.md gives engines
