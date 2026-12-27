@@ -20,6 +20,10 @@ import UIKit
   nonisolated static let before = value("before") != nil, late = value("late") != nil || wrong.contains("wrong=late"), newest = value("newest") != nil, oldkeys = value("oldkeys") != nil
   nonisolated static let wrong = ProcessInfo.processInfo.environment["WM_PROBE"] ?? ""
   nonisolated static let filmed = value("film") != nil
+  // A far place mounts all its pages at once, as before the pages that show came first.
+  nonisolated static let allAtOnce = value("allatonce") != nil || wrong.contains("wrong=far")
+  // The screen's own road to a place on the canvas.
+  static var bring: ((String, UnitPoint, Animation?) -> Void)?
   // What happened to the canvas between two commits, in its order, while it is filmed: told where a commit left the screen bare.
   static var steps: [String] = []
   static var made = 0
@@ -150,7 +154,7 @@ import UIKit
 
   static func quiet(_ phase: Int) {
     say("QUIET \(phase == 1 ? "opening" : "tap") last hold ended \(Int(last)) longest \(Int(longest)) held \(Int(held)) now \(Int(now())), \(memory())")
-    if phase == 1 { say("BUSY \(Int(busy)) by now"); say("ASKED at the opening: \(Asked.take())"); switches() }
+    if phase == 1 { say("BUSY \(Int(busy)) by now"); say("ASKED at the opening: \(Asked.take())"); switches(); if value("film") == "short" { film.shortWays() } }
     guard phase == 1, let window else { return }
     let drawn = layers(in: window.layer).filter { $0.contents != nil }, scale = window.screen.scale
     let pixels = drawn.reduce(0.0) { $0 + $1.bounds.width * $1.bounds.height * $1.contentsScale * $1.contentsScale }
@@ -195,6 +199,14 @@ import UIKit
   unsafeBitCast(method_getImplementation(method), to: Add.self)(CATransaction.self, add, { look() }, 2)
 }
 
+@MainActor final class Ticks: NSObject {
+  let step: () -> Bool; var left: CheckedContinuation<Void, Never>?
+  lazy var link = CADisplayLink(target: self, selector: #selector(tick))
+  init(_ step: @escaping () -> Bool) { self.step = step }
+  @objc func tick() { if !step() { link.invalidate(); left?.resume(); left = nil } }
+  static func run(_ step: @escaping () -> Bool) async { let ticks = Ticks(step); await withCheckedContinuation { ticks.left = $0; ticks.link.add(to: .main, forMode: .common) } }
+}
+
 @MainActor final class CanvasFilm: NSObject {
   // Set where an older page comes in by itself, for the next frame to tell.
   var came = false, stood = 0.0, checked = 0.0, behind = 0
@@ -210,6 +222,46 @@ import UIKit
   // Where the scroll's modifier last said the canvas stands, how far that is from the scroll view's own word at rest, and the commits in
   // which the two differed: a call SwiftUI dropped. Its log tells of the first alone.
   var told: Double?, apart: Double?, untold = 0, untoldBare = 0
+  // What the modifier last called the visible part, beside the scroll view's bounds while the canvas rests: said once for each difference.
+  var toldShows = CGRect.zero, saidBounds = ""
+  func compares(_ scroll: UIScrollView) {
+    func said(_ rect: CGRect) -> String { [rect.minX, rect.minY, rect.width, rect.height].map { String(Int(($0 * 10).rounded()) / 10) }.joined(separator: " ") }
+    let inset = scroll.adjustedContentInset
+    let line = "BOUNDS told \(said(toldShows)), the scroll view \(said(scroll.bounds)), covered above \(Int(inset.top)) and below \(Int(inset.bottom)), of \(Int(scroll.contentSize.height))"
+    guard line != saidBounds else { return }
+    saidBounds = line; YearProbe.say(line)
+  }
+
+  // An echo's short way, from today's page to one about two pages up, twelve times: an older page of about 1,700 points comes in with its
+  // first frame or its second, and in the last two none does. Told: how far the pages on the screen went from one frame to the next.
+  func shortWays() {
+    func places() -> [String: CGFloat] {
+      guard let scroll, let window = YearProbe.window else { return [:] }
+      let words = YearProbe.all(in: scroll) { $0 is UITextView && ($0.accessibilityIdentifier ?? "").hasPrefix("journal-") }
+      return Dictionary(words.map { ($0.accessibilityIdentifier ?? "", $0.convert($0.bounds, to: window)) }.filter { $0.1.intersects(window.bounds) }.map { ($0.0, $0.1.minY) }, uniquingKeysWith: { one, _ in one })
+    }
+    Task {
+      for turn in 0..<12 {
+        YearProbe.bring?(JournalScreen.today, .bottom, nil); try? await Task.sleep(for: .milliseconds(1_500))
+        guard let model, let day = model.journal.earlierPages.dropLast(2).last?.day.text else { return YearProbe.say("SHORT END, no page") }
+
+        let lands = turn < 10 ? turn % 2 : -1
+        var stood = places(), shifts: [String] = [], frame = 0
+        YearProbe.bring?(JournalScreen.place(of: day), .top, .easeInOut(duration: 0.35))
+        await Ticks.run {
+          let stands = places(), common = stood.keys.filter { stands[$0] != nil }.min()
+          shifts.append(common.map { String(Int((stands[$0]! - stood[$0]!).rounded())) } ?? "-")
+          stood = stands
+          if frame == lands { self.older(122) }
+          frame += 1
+          return frame < 70
+        }
+        try? await Task.sleep(for: .milliseconds(600))
+        YearProbe.say("SHORT \(turn), an older page \(lands < 0 ? "never" : "with frame \(lands)"): \(shifts.joined(separator: " ")); its page ends at \(places()["journal-body-" + day].map { String(Int($0)) } ?? "none")")
+      }
+      YearProbe.say("SHORT END")
+    }
+  }
   func sent(_ scroll: UIScrollView) {
     carries = false
     guard let window = YearProbe.window else { return }
@@ -339,6 +391,7 @@ import UIKit
     let rests = frame.offset == stood
     stood = frame.offset
     still = rests && !frame.held ? still + 1 : 0
+    if still > 20, still % 30 == 0 { compares(scroll) }
     if still == 20, let told { apart = told - frame.offset }
     if still < 60 { frames.append(frame) } else if still == 60 { tell() }
   }
@@ -356,9 +409,9 @@ import UIKit
     }
   }
 
-  func older() {
+  func older(_ long: Int = 40) {
     guard let model, let first = model.journal.earlierPages.first?.day else { return }
-    let page = SavePage(day: first.adding(days: -1), document: PageDocument(body: String(repeating: "An older page came in. ", count: 40)), typedOver: PageDocument())
+    let page = SavePage(day: first.adding(days: -1), document: PageDocument(body: String(repeating: "An older page came in. ", count: long)), typedOver: PageDocument())
     _ = try? model.journal.runner.run(page); model.journal.refresh(); came = true
   }
 
@@ -401,7 +454,16 @@ nonisolated enum Asked {
   static func tell(_ what: String, _ width: CGFloat, _ count: Int, _ ms: Double) {
     held.withLock { held in
       if let at = held.firstIndex(where: { $0.what == what && $0.width == Double(width) }) { held[at].count += count; held[at].ms += ms }
-      else { held.append((what, Double(width), count, ms)) }
+      else {
+        held.append((what, Double(width), count, ms))
+        // Which way each width comes: the frames of SwiftUI and UIKit above the first page that is measured at it.
+        guard !YearProbe.wrong.isEmpty, what.hasPrefix("words") else { return }
+        let way = Thread.callStackSymbols.compactMap { line -> String? in
+          let words = line.split(separator: " ", omittingEmptySubsequences: true)
+          return words.count > 3 ? String(words[1].prefix(9)) + ":" + String(words[3].prefix(150)) : nil
+        }.filter { !$0.contains("AttributeGraph") && !$0.hasPrefix("AttributeG") }
+        print("WAY to", width.description, "of", what, "is", way.dropFirst(3).prefix(46).joined(separator: " < "))
+      }
     }
   }
   static func take() -> String {

@@ -175,7 +175,7 @@ nonisolated final class PageHeights: Sendable {
   // out a frame too late, and the screen stands empty for that frame. They are reckoned over the pages as they stood, for one that has
   // come in above since would put others here; the ground sees to those next.
   func scrolled(to shown: CGRect) {
-    YearProbe.step("told"); YearProbe.film.told = Double(shown.minY)
+    YearProbe.step("told"); YearProbe.film.told = Double(shown.minY); YearProbe.film.toldShows = shown
     self.shown = shown
     // As it was: near set by the ground alone. Or over the newest places, which an older page may have moved.
     if !YearProbe.late { mount(YearProbe.newest ? places.last : stoodOver) }
@@ -200,17 +200,25 @@ nonisolated final class PageHeights: Sendable {
       scroll.contentOffset.y = (isAtEnd ? stoodAt : scroll.contentOffset.y) + stands - stood
     }
     stoodAt = scroll.contentOffset.y
-    shown.origin.y += stoodAt - came
+    // The scroll view's own word: of two moves within a frame SwiftUI may tell the first alone.
+    // As it was: from the modifier's last word on.
+    if YearProbe.wrong.contains("wrong=untold") { shown.origin.y += stoodAt - came } else { shown = scroll.bounds }
 
     let top = stoodAt + covered.top - JournalScreen.canvasTop
     read = isAtEnd ? nil : pages.first { $0.bottom > top }.map { .earlier($0.day) } ?? .today
   }
 
+  // Where the canvas comes to a place none of whose pages was mounted, as a finger on the scroll indicator takes it, the pages that show
+  // are mounted in that frame and those around them with the next, so none is made only to be passed.
   private func mount(_ pages: [PagePlace]) {
-    let shown = shown.offsetBy(dx: 0, dy: -JournalScreen.canvasTop).insetBy(dx: 0, dy: -shown.height)
-    let first = pages.firstIndex { $0.bottom > shown.minY } ?? pages.count
-    let last = pages.lastIndex { $0.top < shown.maxY } ?? -1
-    let near = Set(pages[max(0, first - 1)..<min(pages.count, last + 2)].map(\.day))
+    let shown = shown.offsetBy(dx: 0, dy: -JournalScreen.canvasTop)
+    let showing = Set(pages.filter { $0.bottom > shown.minY && $0.top < shown.maxY }.map(\.day))
+    if !YearProbe.allAtOnce, !self.near.isEmpty, !showing.isEmpty, self.near.isDisjoint(with: showing) { ground?.layOutWithTheNextFrame() }
+
+    let first = pages.firstIndex { $0.bottom > shown.minY - shown.height } ?? pages.count
+    let last = pages.lastIndex { $0.top < shown.maxY + shown.height } ?? -1
+    let around = Set(pages[max(0, first - 1)..<min(pages.count, last + 2)].map(\.day))
+    let near = ground?.waitsForTheNextFrame == true ? showing : around
     if near != self.near { YearProbe.step("near " + String(near.subtracting(self.near).count) + " more") }
     withTransaction(\.disablesAnimations, true) {
       for day in near.subtracting(self.near) { nearness(of: day).isNear = true }
@@ -251,6 +259,22 @@ struct CanvasGround: UIViewRepresentable {
       super.layoutSubviews()
       YearProbe.step("ground")
       canvas.stands(in: scroll)
+    }
+
+    private var nextFrame: CADisplayLink?
+    var waitsForTheNextFrame: Bool { nextFrame != nil }
+
+    func layOutWithTheNextFrame() {
+      guard nextFrame == nil else { return }
+      let link = CADisplayLink(target: self, selector: #selector(nextFrameCame))
+      link.add(to: .main, forMode: .common)
+      nextFrame = link
+    }
+
+    @objc private func nextFrameCame() {
+      nextFrame?.invalidate()
+      nextFrame = nil
+      setNeedsLayout()
     }
   }
 

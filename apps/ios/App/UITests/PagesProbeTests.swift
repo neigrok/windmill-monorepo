@@ -16,7 +16,7 @@ import XCTest
     app.launchArguments = ["-model-server", "-server", "https://journal.invalid", "-board", "probe-pages-\(days)-\(asked["parts"] ?? "uneven")-\(name.filter(\.isLetter).suffix(24))", "-onboarding-appearance", "light", "-AppleLocale", "en_US", "-AppleLanguages", "(en)",
                            "-year-days", days, "-year-parts", asked["parts"] ?? "uneven", "-year-film", film, "-year-log", log] + (restores ? ["-restore-board"] : [])
       + (before || asked["before"] != nil ? ["-year-before", "yes"] : []) + (asked["cut"] != nil ? ["-year-cut", "yes"] : []) + (echoes ? ["-year-echo", "yes"] : [])
-      + ["oldkeys", "late", "newest", "counts"].flatMap { asked[$0] == nil ? [] : ["-year-\($0)", "yes"] }
+      + ["oldkeys", "late", "newest", "counts", "allatonce"].flatMap { asked[$0] == nil ? [] : ["-year-\($0)", "yes"] }
     app.launch()
   }
   func text() -> String { (try? String(contentsOfFile: log, encoding: .utf8)) ?? "" }
@@ -107,10 +107,20 @@ import XCTest
             rested(was)
           }
           logRead()
-          for line in text().split(separator: "\n") where ["ARRIVAL", "WALK", "HOLES", "SAID", "SENT", "QUIET opening"].contains(where: line.hasPrefix) { print("COUNT \(days) \(before ? "before" : "new") \(film) \(round) \(line)") }
+          for line in text().split(separator: "\n") where ["ARRIVAL", "CAME", "WALK", "HOLES", "SAID", "SENT", "QUIET opening"].contains(where: line.hasPrefix) { print("COUNT \(days) \(before ? "before" : "new") \(film) \(round) \(line)") }
           app.terminate()
         }
       }
+    }
+  }
+
+  // An echo's short way with an older page coming in as it begins: today's stack, then the new one.
+  func testShortWays() {
+    for before in [true, false] {
+      opened(asked["days"] ?? "90", film: "short", restores: false, before: before)
+      XCTAssertTrue(waits(400) { self.text().contains("SHORT END") })
+      for line in text().split(separator: "\n") where line.hasPrefix("SHORT") { print("COUNT \(before ? "before" : "new") \(line)") }
+      app.terminate()
     }
   }
 

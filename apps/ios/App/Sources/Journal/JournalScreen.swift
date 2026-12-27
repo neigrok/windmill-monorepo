@@ -103,6 +103,7 @@ struct JournalScreen: View {
       }.accessibilityIdentifier("journal-canvas")
         .onScrollGeometryChange(for: CGRect.self) { $0.visibleRect } action: { canvas.scrolled(to: $1) }
         .onScrollPhaseChange { canvas.phase = $1 }
+        .onAppear { YearProbe.bring = { place, edge, motion in bring(place, to: edge, by: scroll, motion) } }
         .defaultScrollAnchor(model.compactAccountSheet ? .top : .bottom)
         .defaultScrollAnchor(.bottom, for: .alignment)
         .contentMargins(.bottom, model.compactAccountSheet ? Self.compactSheetClearance : echoesVisible && model.echoes.sheetDay != nil ? echoSheetHeight : 0, for: .scrollContent)

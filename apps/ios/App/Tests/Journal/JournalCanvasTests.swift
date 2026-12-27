@@ -305,6 +305,47 @@ import WindmillPlatform
     #expect(near.count == 15 && canvas.near == near)
   }
 
+  // Of two moves within one frame SwiftUI may tell the first alone. The canvas rests at the second, and the pages there are mounted.
+  @Test func aMoveNobodyToldOfMountsThePagesItComesTo() throws {
+    let (canvas, ground, scroll, days) = try stand(over: 100)
+    scroll.contentOffset.y = 4_000
+    canvas.scrolled(to: CGRect(x: 0, y: 2_100, width: 390, height: 800))
+    ground.layoutIfNeeded()
+
+    #expect(canvas.near == Set(days[14...28]))
+  }
+
+  // A finger on the scroll indicator takes the canvas past hundreds of pages. The frame that comes to a new place mounts what shows there,
+  // the next one the pages around it. A move that keeps a mounted page on the screen mounts them all at once.
+  @Test func aPlaceFarAwayMountsWhatShowsFirst() async throws {
+    let (canvas, ground, scroll, days) = try stand(over: 100)
+    func near(at y: CGFloat) -> Set<LocalDay> {
+      scroll.contentOffset.y = y
+      canvas.scrolled(to: scroll.bounds)
+      ground.layoutIfNeeded()
+      return canvas.near
+    }
+    #expect(near(at: 2_100) == Set(days[5...19]), "The canvas opens")
+    #expect(near(at: 12_000) == Set(days[59...63]), "It comes to a place far away")
+
+    for _ in 0..<50 where ground.waitsForTheNextFrame { try await Task.sleep(for: .milliseconds(10)) }
+    ground.layoutIfNeeded()
+    #expect(canvas.near == Set(days[54...68]), "The next frame comes")
+    #expect(near(at: 12_900) == Set(days[59...73]), "It rolls on by a screen")
+  }
+
+  // The canvas alone over pages of 160 points, in a scroll view as tall as a phone.
+  private func stand(over pages: Int) throws -> (canvas: CanvasStand, ground: CanvasGround.Ground, scroll: UIScrollView, days: [LocalDay]) {
+    let canvas = CanvasStand(), ground = CanvasGround.Ground(canvas), first = try #require(LocalDay("2026-01-01"))
+    let places = (0..<pages).map { PagePlace(day: first.adding(days: $0), top: CGFloat($0) * 200, bottom: CGFloat($0) * 200 + 160) }
+    canvas.places.tell(places)
+
+    let scroll = UIScrollView(frame: CGRect(x: 0, y: 0, width: 390, height: 800))
+    scroll.contentSize = CGSize(width: 390, height: CGFloat(pages) * 200)
+    scroll.addSubview(ground)
+    return (canvas, ground, scroll, places.map(\.day))
+  }
+
   // A page is as tall on the screen as it was away from it: its words end where its room does. At the largest text a date wraps, and an
   // echo count is taller than a line.
   @Test(arguments: [DynamicTypeSize.large, .xxxLarge, .accessibility5]) func everyPageFillsItsRoom(_ typeSize: DynamicTypeSize) async throws {
