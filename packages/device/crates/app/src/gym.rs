@@ -18,7 +18,7 @@ use sync_replica::instance::presence::Presence;
 use sync_replica_sqlite::function::WritePlan;
 
 use crate::device::Device;
-use crate::door::{Opened, Product};
+use crate::door::{Opened, Performs, Product};
 use crate::report::CallName;
 use crate::turn::{Answer, Changed, Turn};
 
@@ -32,7 +32,6 @@ impl Opened for Gym {
 
 impl Product for Gym {
     type Shown = Program;
-    type Act = GymAct;
     type Refused = Refused;
     type Unreadable = Unreadable;
 
@@ -44,8 +43,16 @@ impl Product for Gym {
 
         Ok(observed.into_parts().0.ok())
     }
+}
 
-    fn act(&self, plan: WritePlan, act: GymAct) -> Result<Acted<Refused, Unreadable>, StoreError> {
+impl Performs<GymAct> for Gym {
+    type Made = ();
+
+    fn perform(
+        &self,
+        plan: WritePlan,
+        act: GymAct,
+    ) -> Result<Acted<Refused, Unreadable>, StoreError> {
         self.act(plan, act)
     }
 }
@@ -276,7 +283,7 @@ mod tests {
     }
 
     fn written() -> Answer<Refused> {
-        Answer::new(End::Done, Turn::default().with_change(Changed::Gym))
+        Answer::new(End::Done(()), Turn::default().with_change(Changed::Gym))
     }
 
     fn refused(refused: Refused) -> Answer<Refused> {
@@ -316,7 +323,7 @@ mod tests {
         let opened = phone.program();
         assert_eq!(phone.device.delete_routine(&opened, id.clone()), written());
         let again = phone.device.delete_routine(&opened, id.clone());
-        assert_eq!(again, Answer::new(End::Done, Turn::default()));
+        assert_eq!(again, Answer::new(End::Done(()), Turn::default()));
 
         let lines = vec![line("back-squat")];
         let typed = TypedRoutine::new(id.clone(), "Bigger day".to_owned(), lines).edited();

@@ -558,7 +558,7 @@ impl From<&Refused> for GymEndOut {
 impl From<&End<Refused>> for GymEndOut {
     fn from(end: &End<Refused>) -> Self {
         match end {
-            End::Done => GymEndOut::Done,
+            End::Done(()) => GymEndOut::Done,
             End::Refused(refused) => GymEndOut::from(refused),
             End::NotWritten => GymEndOut::NotWritten,
             End::NotKnown => GymEndOut::NotKnown,
