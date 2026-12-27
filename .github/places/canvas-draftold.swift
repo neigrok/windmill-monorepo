@@ -244,8 +244,8 @@ nonisolated final class PageHeights: Sendable {
 @MainActor final class CanvasStand {
   // What the reader has before them: the end of the canvas, or a page, today's under all the others included.
   private enum Read { case end, today, earlier(LocalDay) }
-  // A way the canvas was sent on, by a glide or a cut, and every offset it has ended at since the glide began: pages measured on the way
-  // move its place.
+  // A way the canvas was sent on, by a glide or a cut, and every offset it has ended at so far: pages that come in, grow or go on the
+  // way move its place.
   private struct Way { let place: CanvasPlace; let edge: UnitPoint; let glides: Bool; var ends: [CGFloat] = [] }
 
   // The pages within a screen of what shows and the next one on either side, so whoever reads on from page to page always comes to one
@@ -274,35 +274,35 @@ nonisolated final class PageHeights: Sendable {
   }
 
   // Returns once the canvas is on no way: neither on one it was sent on, nor on one of the system's own, let go of by a finger or taken
-  // by the clock or a key, by the scroll view's word. A way that stands still for sixty frames short of its place is over, whatever
-  // keeps it there, and a canvas that has left the screen is on none.
+  // by the clock or a key, by the scroll view's word. The ground is laid out for every frame, and only there a way of ours is found to
+  // be over: before the layout the journal's pages may have changed and stand elsewhere. A glide that stands still for sixty frames short
+  // of its place becomes a cut, for SwiftUI loses one asked for in the turn in which the pages change (iOS 27.0). A cut that stands still
+  // as long is over, whatever keeps it there, and a canvas that has left the screen is on no way.
   func endsItsWay() async {
     let frames = DrawnFrames()
     defer { frames.stop() }
     var stood = (shown, ways), still = 0
-    arrive()
-    while isOnItsWay, still < 60 {
+    while isOnItsWay {
+      ground?.setNeedsLayout()
       await frames.next()
       still = (shown, ways) == stood ? still + 1 : 0
       stood = (shown, ways)
-      arrive()
+      guard still == 60 else { continue }
+      guard let way, way.glides else { break }
+      setOut(for: way.place, to: way.edge, glides: false)
     }
     way = nil
   }
 
-  private func arrive() {
-    if let scroll = ground?.scroll { _ = arrives(in: scroll) }
-  }
-
-  // Whether the way has brought the canvas where it leads, and with that the way is over. SwiftUI takes the last step of a glide to where
-  // the way ended a frame before, and the pages measured since have moved that on: a canvas at rest at an end the way has had goes on to
-  // the one it has now. A cut asked for as the journal's pages change is lost (iOS 27.0), so a canvas that is not there yet goes there.
+  // Whether the way has brought the canvas where it leads, and with that the way is over. A cut is made here. A glide is SwiftUI's, which
+  // takes its last step to where the way ended a frame before, and the pages measured since have moved that on: a canvas at rest at an
+  // end the way has had goes on to the one it has now.
   private func arrives(in scroll: UIScrollView) -> Bool {
     guard let way, let end = end(of: way, in: scroll) else { return false }
     let stands = scroll.contentOffset.y
     guard abs(end - stands) >= 1 else { self.way = nil; return true }
 
-    if phase == .animating || !way.ends.isEmpty, way.ends.last != end { self.way?.ends.append(end) }
+    if way.ends.last != end { self.way?.ends.append(end) }
     guard !way.glides || phase == .idle && way.ends.contains(where: { abs($0 - stands) < 1 }) else { return false }
     scroll.contentOffset.y = end
     return true

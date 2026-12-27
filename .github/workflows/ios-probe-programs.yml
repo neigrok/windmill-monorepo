@@ -1,7 +1,9 @@
-name: iOS probe, glides that never set out
+name: iOS probe, the draft's own canvas in the small program
 
-# THROWAWAY, on a branch that is never merged: how often an echo's near glide never sets out where an older page comes in at its very
-# beginning, with three things the canvas may do then, and the cut the canvas makes itself.
+# THROWAWAY, on a branch that is never merged: the canvas's small programs, one after another on one machine with both older systems.
+# `draft` is the very file that would go into the app, `draftold` the same with the canvas left alone where the page being read has not
+# moved, `ends` the draft with the ways to its end and the longest ones, `cutstoday` 1.0's stack where a way meets a change, `oldest` the
+# draft where an older page meets a glide's beginning.
 
 on:
   push:
@@ -23,9 +25,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "18.6", runner: macos-26, xcode: "26.6", system: iOS-18-6 iPhone-16-Pro, part: ends, fetch: yes }
-          - { name: "26.5", runner: macos-26, xcode: "26.6", system: iOS-26-5 iPhone-17-Pro, part: ends }
-          - { name: "27.2", runner: xcode-27, xcode: "27.3", system: iOS-27-2 iPhone-17-Pro, part: ends }
+          - { name: "18.6, ends", runner: macos-26, xcode: "26.6", system: iOS-18-6 iPhone-16-Pro, part: ends, fetch: yes }
+          - { name: "18.6, ways", runner: macos-26, xcode: "26.6", system: iOS-18-6 iPhone-16-Pro, part: ways, fetch: yes }
+          - { name: "26.5, ends", runner: macos-26, xcode: "26.6", system: iOS-26-5 iPhone-17-Pro, part: ends }
+          - { name: "26.5, ways", runner: macos-26, xcode: "26.6", system: iOS-26-5 iPhone-17-Pro, part: ways }
+          - { name: "27.2, ends", runner: xcode-27, xcode: "27.3", system: iOS-27-2 iPhone-17-Pro, part: ends }
+          - { name: "27.2, ways", runner: xcode-27, xcode: "27.3", system: iOS-27-2 iPhone-17-Pro, part: ways }
     env:
       DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
     steps:
@@ -43,7 +48,7 @@ jobs:
             xcrun swiftc -O -swift-version 6 -parse-as-library -default-isolation MainActor -target arm64-apple-ios18.0-simulator -sdk "$S" "$@" -o $app/$name > build.txt 2>&1 || { echo "$name doesn't build"; grep error: build.txt; return 0; }
             codesign -s - --force $app; echo "$name built"
           }
-          for version in draft ends oldest; do program jumps$version places/jumps-$version.swift places/registrar.swift places/stubs.swift places/canvas-$version.swift; done
+          for version in draft draftold ends cutstoday oldest; do program jumps$version places/jumps-$version.swift places/registrar.swift places/stubs.swift places/canvas-$version.swift; done
       - name: Fetch 18.6
         if: matrix.fetch
         run: |
@@ -63,8 +68,18 @@ jobs:
             phone=$(xcrun simctl create "Programs" "com.apple.CoreSimulator.SimDeviceType.$2" "com.apple.CoreSimulator.SimRuntime.$1") || continue
             xcrun simctl bootstatus "$phone" -b > /dev/null; sleep 90
             export SIMCTL_CHILD_REPS=6 SIMCTL_CHILD_LIMIT=1000
-            for word in today none end today none end; do export SIMCTL_CHILD_ATEND=$word SIMCTL_CHILD_REPS=15; run $1 jumpsoldest 500 OLDEST; done; unset SIMCTL_CHILD_ATEND
-            run $1 jumpsends 400 CUTS; export SIMCTL_CHILD_REPS=3; run $1 jumpsdraft 500
-            export SIMCTL_CHILD_CUTBY=scrollTo; run $1 jumpsends 400 CUTS; run $1 jumpsdraft 500; unset SIMCTL_CHILD_CUTBY
+            if [ "${{ matrix.part }}" = ends ]; then
+              run $1 jumpsends 700 OPENS; run $1 jumpsends 600 TALL; run $1 jumpsends 500 ENDS; run $1 jumpsends 400 CUTS; run $1 jumpscutstoday 400 CUTS
+              run $1 jumpsends 500 FINGER; export SIMCTL_CHILD_PULLS=yes; run $1 jumpsends 500 FINGER; unset SIMCTL_CHILD_PULLS
+              run $1 jumpsends 700 GLIDES; export SIMCTL_CHILD_GIVES=up; run $1 jumpsends 700 GLIDES; unset SIMCTL_CHILD_GIVES; run $1 jumpscutstoday 700 GLIDES
+              for word in today none end; do export SIMCTL_CHILD_ATEND=$word SIMCTL_CHILD_REPS=15; run $1 jumpsoldest 500 OLDEST; done; unset SIMCTL_CHILD_ATEND; export SIMCTL_CHILD_REPS=6
+              run $1 jumpsdraft 900 HELD; run $1 jumpsdraft 800 LOST; run $1 jumpsdraft 100 SAYS
+            else
+              export SIMCTL_CHILD_REPS=3; run $1 jumpsdraft 500; run $1 jumpsdraftold 500; run $1 jumpsdraft 100 LEAVES
+              run $1 jumpsdraft 700 WAYS
+              echo "== the way asked for in the turn that sets the mark"; export SIMCTL_CHILD_LEAD=same; run $1 jumpsdraft 700 WAYS; unset SIMCTL_CHILD_LEAD
+              for edge in 0.5 1; do echo "== EDGE $edge"; export SIMCTL_CHILD_EDGE=$edge; run $1 jumpsdraft 700 WAYS; done; unset SIMCTL_CHILD_EDGE
+              run $1 jumpsdraft 400 ROWS; run $1 jumpsdraft 400 OLDER700; run $1 jumpsdraft 200 TOLD
+            fi
             xcrun simctl shutdown "$phone"
           done

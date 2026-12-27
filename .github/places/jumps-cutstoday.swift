@@ -468,7 +468,7 @@ struct Shot { let pages: [Int: CGFloat]; let offset: CGFloat; let bare: Bool; le
     let changes: [(String, ((Journal) -> Void)?)] = [("nothing changes", nil), ("an older page comes in", { $0.pages.insert(Page(id: 1, height: 1_700), at: 0) }), ("the page above today's grows", { $0.pages[599].height += 30 })]
     for start in ["the end", "the middle"] { for order in ["the way first", "the change first", "the change a turn before", "the change a turn after"] { for (name, change) in changes {
       if change == nil, order != "the way first" { continue }
-      var ends: [String] = [], healed = 0
+      var ends: [String] = []
       for _ in 1...4 {
         Gate.isOpen.withLock { $0 = true }
         let stage = Stage(scene, 600); await stage.settle(700)
@@ -483,7 +483,51 @@ struct Shot { let pages: [Int: CGFloat]; let offset: CGFloat; let bare: Bool; le
         ends.append(number(stage.top(1_500)))
         stage.window.isHidden = true; stage.window.rootViewController = nil
       }
-      print("CUTS from \(start), \(order), \(name): page 1500 at \(ends.joined(separator: " ")); second cuts \(healed)")
+      print("CUTS from \(start), \(order), \(name): page 1500 at \(ends.joined(separator: " "))")
+    } } }
+    exit(0)
+  }
+  if CommandLine.arguments.contains("GLIDES") {
+        let changes: [(String, ((Journal) -> Void)?)] = [("nothing changes", nil), ("an older page comes in", { $0.pages.insert(Page(id: 1, height: 1_700), at: 0) }), ("the page above today's grows", { $0.pages[$0.pages.count - 2].height += 30 }), ("a page far above goes", { $0.pages.remove(at: 3) })]
+    let count = Int(ProcessInfo.processInfo.environment["REPS"] ?? "") ?? 6
+    for home in [false, true] { for order in ["the way first", "the change first", "the change a turn before", "the change a turn after"] { for (name, change) in changes {
+      if change == nil, order != "the way first" { continue }
+      var runs: [String] = [], off = 0
+      for _ in 1...count {
+        Gate.isOpen.withLock { $0 = true }
+        let stage = Stage(scene, 600); await stage.settle(500)
+        let scroll = stage.scroll
+        if home { scroll.contentOffset.y -= 700; await stage.settle(200) }
+        func turn() async { await withCheckedContinuation { left in DispatchQueue.main.async { left.resume() } } }
+        func apart() -> CGFloat {
+          home ? scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height - scroll.contentOffset.y : (stage.top(5_950) ?? 9_999) - (scroll.adjustedContentInset.top > 80 ? 94 : 73)
+        }
+        if order == "the change first" { change?(stage.journal) }
+        if order == "the change a turn before" { change?(stage.journal); await turn() }
+        stage.said = []; let began = CACurrentMediaTime()
+        if home {
+          withAnimation(.easeOut(duration: 0.48)) { stage.proxy?.scrollTo("today", anchor: .bottom) }
+        } else {
+                    withAnimation(.easeInOut(duration: 0.35)) { stage.proxy?.scrollTo(5_950, anchor: .top) }
+        }
+        if order == "the change a turn after" { await turn(); change?(stage.journal) }
+        if order == "the way first" { change?(stage.journal) }
+        var frame = 0, steps = 0, was = scroll.contentOffset.y, tall = scroll.contentSize.height, there = -1
+        await Ticks.run {
+          _ = afterThisCommit {
+            let now = scroll.contentOffset.y, grew = scroll.contentSize.height - tall
+            if abs(now - was) > 0.5, abs(now - was - grew) > 0.5 { steps += 1 }
+            (was, tall) = (now, scroll.contentSize.height)
+            if there < 0, abs(apart()) < 1.5 { there = Int((CACurrentMediaTime() - began) * 1_000) }
+          }
+          stage.window.setNeedsLayout(); frame += 1; return frame < 100
+        }
+        await stage.settle(1_300)
+        if abs(apart()) >= 1.5 { off += 1 }
+        runs.append("\(Int(apart()))/\(steps)/\(there)\(stage.said.contains { $0.0 == "animating" } ? "" : "!")")
+        stage.window.isHidden = true; stage.window.rootViewController = nil
+      }
+      print("GLIDES \(home ? "home" : "to a near page"), \(order), \(name): \(off) of \(count) off; points off/steps/ms to the place, ! never animating: " + runs.joined(separator: " "))
     } } }
     exit(0)
   }

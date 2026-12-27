@@ -352,11 +352,12 @@ struct Shot { let pages: [Int: CGFloat]; let offset: CGFloat; let bare: Bool; le
   }
   // Every way to a page, the heights ready at one frame of it: whether it ends at the page, and whether it ever went away from it.
   if CommandLine.arguments.contains("WAYS") {
-    for (page, glides) in [(1_500, false), (1_500, true), (5_950, true), (5_800, true)] { for lands in [0, 1, 2, 3, 5, 8, 14, 400] {
-      var lines: [String] = []
+    for (target, glides) in [(1_500, false), (5_950, true), (0, true)] { for lands in [0, 1, 2, 3, 5, 8, 14, 400] {
+      var lines: [String] = [], far = 0
       for _ in 0..<(Int(ProcessInfo.processInfo.environment["REPS"] ?? "") ?? 3) {
         Gate.isOpen.withLock { $0 = false }
         let stage = Stage(scene, 600); await stage.settle(500)
+        let page = target > 0 ? target : stage.canvas!.near.days.map(\.n).min()!; far = page
         var apart: [CGFloat] = [], bare = 0, frame = 0, landed = -1, words: [CGFloat?] = []
         stage.leads(to: page, glides: glides)
         await Ticks.run {
@@ -375,7 +376,7 @@ struct Shot { let pages: [Int: CGFloat]; let offset: CGFloat; let bare: Bool; le
         Gate.isOpen.withLock { $0 = true }
         stage.window.isHidden = true; stage.window.rootViewController = nil
       }
-      print("WAY \(glides ? "glides" : "cuts") to \(page), heights ready at \(lands): " + lines.joined(separator: " | "))
+      print("WAY \(glides ? "glides" : "cuts") to \(target > 0 ? "\(target)" : "the farthest near page"), heights ready at \(lands): " + lines.joined(separator: " | ") + "; page \(far)")
     } }
     exit(0)
   }
@@ -526,7 +527,7 @@ struct Shot { let pages: [Int: CGFloat]; let offset: CGFloat; let bare: Bool; le
     await situation("ECHO cut to page 1500, after \(lands) frames", from: { _ in nil }, lands: lands, frames: 80, go: { $0.leads(to: 1_500, glides: false) }, ends: at(1_500))
     await situation("ECHO glides to page 1500, after \(lands) frames", from: { _ in nil }, lands: lands, frames: 110, go: { $0.leads(to: 1_500, glides: true) }, ends: at(1_500))
     await situation("ECHO glides 700 up, after \(lands) frames", from: { _ in nil }, lands: lands, frames: 110, go: { $0.leads(to: 5_950, glides: true) }, ends: at(5_950))
-    await situation("HOME glides to today, after \(lands) frames", from: { $0.contentSize.height * 0.3 }, lands: lands, frames: 110, go: { stage in withAnimation(.easeInOut(duration: 0.35)) { stage.proxy?.scrollTo("today", anchor: .bottom) } }, ends: atEnd)
+    await situation("HOME glides to today, after \(lands) frames", from: { $0.contentSize.height * 0.3 }, lands: lands, frames: 110, go: { stage in stage.canvas?.setOut(for: .today, to: .bottom, glides: true); withAnimation(.easeInOut(duration: 0.35)) { stage.proxy?.scrollTo("today", anchor: .bottom) } }, ends: atEnd)
     await situation("UIKit's way to the beginning, after \(lands) frames", from: { _ in nil }, lands: lands, frames: 110, go: { $0.scroll.setContentOffset(CGPoint(x: 0, y: -$0.scroll.adjustedContentInset.top), animated: true) }, ends: atTop)
   }
   exit(0)
