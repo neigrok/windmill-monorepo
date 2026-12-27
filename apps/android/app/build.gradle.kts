@@ -57,6 +57,9 @@ android {
     testBuildType = "probe"
 }
 
+val hostLibrary = configurations.dependencyScope("hostLibrary")
+val hostLibraryFolder = configurations.resolvable("hostLibraryFolder") { extendsFrom(hostLibrary.get()) }
+
 dependencies {
     implementation(project(":core"))
     implementation(project(":design"))
@@ -72,5 +75,25 @@ dependencies {
     implementation(libs.sentry.android.ndk)
     "probeImplementation"(project(":gallery"))
 
+    // The app opens its stores in a test as on a phone, through the library for this machine.
+    hostLibrary(project(":core", "hostLibrary"))
+    testImplementation(libs.jna)
     testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
+}
+
+abstract class HostLibrary : CommandLineArgumentProvider {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val folder: ConfigurableFileCollection
+
+    override fun asArguments(): List<String> = listOf("-Djna.library.path=${folder.singleFile.path}")
+}
+
+tasks.withType<Test>().configureEach {
+    val library = objects.newInstance<HostLibrary>()
+    library.folder.from(hostLibraryFolder)
+    jvmArgumentProviders.add(library)
+    // Android's cleaner, which frees what the library handed out, stands on one of Java's own that is closed to others.
+    jvmArgs("--add-exports=java.base/jdk.internal.ref=ALL-UNNAMED")
 }

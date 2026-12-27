@@ -1,9 +1,9 @@
 use device_kit::errors::StoreError;
 use device_kit::store::{DataPlace, ProductStore};
+use device_kit::watch::Observed;
 use product_roadmap::PRODUCT;
 use product_roadmap::ids::TreeId;
 use sync_replica::instance::presence::Presence;
-use sync_replica_sqlite::watch::Observed;
 
 use crate::errors::Unreadable;
 use crate::list::RoadmapList;
@@ -86,7 +86,7 @@ mod tests {
             };
 
             let written = self.roadmaps.store().write(plan, write).unwrap();
-            assert!(written.settled().is_some());
+            assert!(written.decided().is_some());
         }
 
         fn make(&self, at: u64, tree: &str, title: &str, steps: Vec<Value>) {

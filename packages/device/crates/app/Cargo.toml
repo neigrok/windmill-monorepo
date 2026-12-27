@@ -7,9 +7,8 @@ publish.workspace = true
 [dependencies]
 device_journal = { path = "../journal" }
 device_kit = { path = "../kit" }
+product_journal = { path = "../../../products/crates/journal" }
 sync_replica = { path = "../../../sync/crates/replica" }
-
-[dev-dependencies]
 sync_replica_sqlite = { path = "../../../sync/crates/replica_sqlite" }
 
 [lints]

@@ -49,5 +49,19 @@
       "pt-BR": "É longo demais para uma página, então nada foi adicionado.",
       "ru": "Это слишком длинно для одной страницы, поэтому ничего не добавилось."
     }
+  },
+  {
+    "android": "Couldn’t open your work",
+    "iphone": "Couldn't open the journal on this phone. %@",
+    "why": "Here it stands for any room, on a tablet too, and never repeats what the system says of the failure.",
+    "words": {
+      "bn": "আপনার কাজ খোলা যায়নি",
+      "de": "Deine Arbeit ließ sich nicht öffnen",
+      "es": "No se pudo abrir tu trabajo",
+      "fr": "Impossible d’ouvrir ton travail",
+      "id": "Pekerjaanmu tidak bisa dibuka",
+      "pt-BR": "Não foi possível abrir o que você fez",
+      "ru": "Не удалось открыть твои данные"
+    }
   }
 ]

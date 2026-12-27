@@ -24,6 +24,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -56,10 +57,11 @@ class JournalPageTest {
     private val tonight = LocalDate.of(2026, 10, 4)
 
     private var keepsPages = false
+    private var saved: (String) -> Saved = Saved::Made
     private val pages = object : Pages {
         override val maxBytes = 20
 
-        override suspend fun save(day: LocalDate, words: String, over: String) = Saved.Made(words)
+        override suspend fun save(day: LocalDate, words: String, over: String) = saved(words)
 
         override suspend fun delete(day: LocalDate): Boolean {
             if (keepsPages) return false
@@ -367,6 +369,59 @@ class JournalPageTest {
             waitForIdle()
             assertTrue(field.isFocused)
             assertEquals(Writing.FirstOpen.Written, first.firstOpen)
+        }
+    }
+
+    @Test
+    fun `a page that could not be saved says so under its words until another try keeps them`() = onPage {
+        val sentence = "This page couldn't be saved. Your writing stays in the editor."
+        saved = { Saved.NotWritten }
+        runOnUiThread {
+            field.append(", done")
+            writing.save()
+        }
+        waitForIdle()
+        onNodeWithText(sentence).assertIsDisplayed()
+
+        onNodeWithText("Try again").performClick()
+        waitForIdle()
+        onNodeWithText(sentence).assertIsDisplayed()
+        assertEquals("Big task, done", field.text.toString())
+
+        saved = Saved::Made
+        onNodeWithText("Try again").performClick()
+        waitForIdle()
+        onNodeWithText(sentence).assertDoesNotExist()
+        assertEquals("Big task, done", field.text.toString())
+    }
+
+    @Test
+    fun `a page that is full asks to be shortened, and offers no try that would change nothing`() = onPage {
+        saved = { Saved.Full }
+        runOnUiThread {
+            field.append(", done")
+            writing.save()
+        }
+        waitForIdle()
+
+        onNodeWithText("This page is full. Shorten it to save what you typed.").assertIsDisplayed()
+        onNodeWithText("Try again").assertDoesNotExist()
+        assertEquals("Big task, done", field.text.toString())
+    }
+
+    @Test
+    fun `under a long page the failure comes into sight by itself`() {
+        val writing = writing(List(80) { "Big task" }.joinToString("\n"))
+        saved = { Saved.NotWritten }
+
+        onPage(writing = writing) {
+            runOnUiThread {
+                field.text.delete(0, 4)
+                writing.save()
+            }
+            waitForIdle()
+
+            onNodeWithText("Try again").assertIsDisplayed()
         }
     }
 }

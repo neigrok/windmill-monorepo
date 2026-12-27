@@ -21,6 +21,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import works.windmill.journal.JournalRoom
 import works.windmill.shell.Room
 
 // Where the frame's parts stand on the boards: S.11 of the Shell, and GY-85 of the Gym for a wide window. The pictures
@@ -31,7 +32,7 @@ class MeasuresTest {
     private fun standingIn(room: Room, window: String, uses: ComposeUiTest.() -> Unit) = runEmptyComposeUiTest {
         RuntimeEnvironment.setQualifiers("$window-mdpi")
         val phone = Robolectric.buildActivity(ComponentActivity::class.java).setup()
-        phone.get().setContent { Windmill(Pages(Page.InRoom(room))) }
+        phone.get().setContent { Windmill(Pages(Page.InRoom(room))) { JournalRoom(it) } }
         waitForIdle()
 
         uses()

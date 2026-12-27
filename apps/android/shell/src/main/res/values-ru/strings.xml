@@ -27,6 +27,7 @@
     <string name="roadmap">Карта</string>
     <string name="sign_in">Войти</string>
     <string name="skip">Пропустить</string>
+    <string name="store_shut">Не удалось открыть твои данные</string>
     <string name="system">Системное</string>
     <string name="three_ways">Три способа расти.</string>
     <string name="three_ways_words">Дерево навыков, дневник и журнал тренировок под одной крышей. Начать можно и без аккаунта.</string>
