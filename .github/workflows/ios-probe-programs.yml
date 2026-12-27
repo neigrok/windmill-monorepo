@@ -1,0 +1,64 @@
+name: iOS probe, the small programs
+
+# THROWAWAY, on a branch that is never merged: the canvas's small programs, one after another on one machine with both older systems.
+# lines: a date's lines measured and drawn. leaves: the frame in which the canvas leaves its end. jumps: the true heights come in.
+
+on:
+  push:
+    branches: [ios-probe-programs]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-probe-programs
+  cancel-in-progress: true
+
+jobs:
+  programs:
+    name: The small programs on 26.5 and 18.6
+    runs-on: macos-26
+    timeout-minutes: 150
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build them
+        working-directory: .github
+        run: |
+          S=$(xcrun --sdk iphonesimulator --show-sdk-path); mkdir -p apps
+          # program <name> <source>...
+          program() {
+            app=apps/$1.app; mkdir -p $app; name=$1; shift
+            cat > $app/Info.plist <<P
+          <?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>probe.$name</string><key>CFBundleExecutable</key><string>$name</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleShortVersionString</key><string>1</string><key>CFBundleVersion</key><string>1</string><key>MinimumOSVersion</key><string>18.0</string><key>UILaunchScreen</key><dict/><key>UIDeviceFamily</key><array><integer>1</integer></array><key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict></dict></plist>
+          P
+            xcrun swiftc -O -swift-version 6 -parse-as-library -default-isolation MainActor -target arm64-apple-ios18.0-simulator -sdk "$S" "$@" -o $app/$name > build.txt 2>&1 || { echo "$name doesn't build"; grep error: build.txt; return 0; }
+            codesign -s - --force $app; echo "$name built"
+          }
+          program lines lines/lines.swift
+          for canvas in leaves/canvas-*.swift; do name=${canvas#leaves/canvas-}; program leaves${name%.swift} leaves/leaves.swift leaves/registrar.swift leaves/stubs.swift $canvas; done
+          for canvas in jumps/canvas-*.swift; do name=${canvas#jumps/canvas-}; program jumps${name%.swift} jumps/jumps.swift jumps/registrar.swift jumps/stubs.swift $canvas; done
+      - name: Fetch 18.6
+        run: |
+          for time in 1 2 3 4; do
+            xcodebuild -downloadPlatform iOS -buildVersion 18.6 2>&1 | tail -2
+            xcrun simctl list runtimes | grep "iOS 18.6" && exit 0
+            sleep 60
+          done
+          exit 70
+      - name: Run them
+        if: ${{ !cancelled() }}
+        working-directory: .github
+        run: |
+          run() { echo "== $2 ${4:-} on $1, load $(sysctl -n vm.loadavg)"; xcrun simctl install "$phone" apps/$2.app; perl -e 'alarm shift; exec @ARGV' $3 xcrun simctl launch --console-pty "$phone" probe.$2 ${4:-} 2>&1 | grep -av "^20..-\|laid out in" | cut -c1-900 || true; }
+          for system in "iOS-26-5 iPhone-17-Pro" "iOS-18-6 iPhone-16-Pro"; do
+            set -- $system
+            phone=$(xcrun simctl create "Programs" "com.apple.CoreSimulator.SimDeviceType.$2" "com.apple.CoreSimulator.SimRuntime.$1") || continue
+            xcrun simctl bootstatus "$phone" -b > /dev/null; sleep 90
+            run $1 lines 150
+            for app in apps/leaves*.app; do run $1 $(basename $app .app) 500; done
+            for app in apps/jumps*.app; do run $1 $(basename $app .app) 720; done
+            run $1 jumpsheld 500 GLIDE700
+            xcrun simctl shutdown "$phone"
+          done
