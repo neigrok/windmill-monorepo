@@ -37,15 +37,15 @@ column under a sticky step bar, its fields edited in place, the owner's private 
 of Requires, Opens, Branch and History, and an operable Shell. Delivery is tracked in the
 [Roadmap alignment subtree](https://windmill.works/#/app/t_63c2c557d482dece). Coach docks beside the
 room only while open; the page draws no slot for it. Existing steps use one inline shared-field editor,
-with conflict and navigation recovery from 46/47. New step retains its separate composer;
-creation alignment remains unfinished. Link-copy recovery follows section 37.
+with conflict and navigation recovery from 46/47. New step retains its separate composer.
+Link-copy recovery follows section 37.
 
 | Flow | Approved source | Entry → exit |
 |---|---|---|
 | Step page | [P.01–P.10](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1801-11072) | Card, node or link → the step page → Back, × or Escape to where it came from; fields in place, the relation line, ⋯ and Delete's confirm, the phone's reach band, Coach docked while open |
 | 18 · Open from Board or Tree | [18](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=754-74703), [keyboard and graph focus](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=766-2400) | Card or node activation, or Enter on the focused node → shared nonmodal editor → source and focus return; bulk selection and connections keep distinct gestures |
 | 19 · Edit a step | [19](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=754-74704) | Superseded layout: fields edit in place on the step page (P.02); recovery follows 46/47 |
-| 20 · Create a step | [20](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=754-74705) | New step → draft and prerequisites → create or cancel |
+| 20 · Create a step | [N.1–N.5](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=2269-42292) | New step → name and description, the rest behind the line that says where it lands → create or cancel |
 | 21 · Laptop workspace | [21](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=822-3609) | Board/Graph entry and focused Graph node → laptop editor |
 | 22 · Coach history and actions | [22](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=832-4672) | The right sidebar is superseded by P.07: Coach docks beside the room only while open; functional Coach history and sending remain deferred |
 | 27 · Mobile web | [27](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=754-74706) | Superseded layout: phones open the step page (P.05, P.06) |
@@ -85,7 +85,8 @@ Outstanding design gaps are tracked in the [consistency ledger](design/consisten
 | Find, filter and sort | [387:26773](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=387-26773) | [209:2396](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=209-2396) | Find a step; the kind strip and sort button these draw are replaced by Display ⌄ (Instrument I.03, I.04) |
 | Roadmap verbs | [260:5150](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=260-5150) | [258:4895](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=258-4895) | Replaced by the verbs in the shell head (Instrument I.01, I.05, I.06); these boards keep the verbs' copy and states |
 | View glyphs | [569:57568](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=569-57568) | [258:1397](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=258-1397) | One pair on every band: Board's outlined columns, Graph's branching tree |
-| Create a step | [232:1086](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=232-1086) | [226:602](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=226-602) · [258:4749](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=258-4749) | New step → prerequisites picker → revealed in its column |
+| 🔨 New step, two fields | [2269:42292](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=2269-42292) (N.1–N.4) | same section (N.5) | Owner approved 2026-12-27: the name, the description and one line that says where the step lands; kind and prerequisites open behind it |
+| Create a step · the prerequisites picker | [232:1086](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=232-1086) | [226:602](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=226-602) · [258:4749](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=258-4749) | New step → prerequisites picker → revealed in its column |
 | Keyboard and gestures | [386:13311](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=386-13311) | [378:16260](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=378-16260) · [398:28881](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=398-28881) | Roving focus and C; swipe to complete; long-press or Select multi-select |
 | Explore a branch | [294:8978](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=294-8978) | [292:8701](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=292-8701) | View branch → scoped Board → Graph and back |
 | Long content | — | [294:10081](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=294-10081) | Retained long-content behavior at 390 and 320; the tabbed layout is superseded by the approved editor above |

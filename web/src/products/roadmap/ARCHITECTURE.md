@@ -1075,7 +1075,8 @@ the title alone.
 ## Creating and editing steps
 
 New step in the head, on the phone band, in the empty state or in the complete state opens the creation-only `StepComposer`.
-`StepDraft` owns its validation, dirty comparison and stable identity; where it lands is the domain's (`EffectsRead.lands`, read by `StepDraft.placement`). The picker changes draft
+It shows the name, the description and the line that says where the step lands; the kind and the prerequisites open behind that line, whose
+glyph and words read them back closed. `StepDraft` owns its validation, dirty comparison and stable identity; where it lands is the domain's (`EffectsRead.lands`, read by `StepDraft.placement`, which counts the steps to go as a Locked step does). The picker changes draft
 prerequisites until Create; a view change or owner loss removes this composer. The host dispatches one
 `CreateNode` with all prerequisite edges stamped together. Failure retains the exact request for Retry. A
 successful create reveals the step in its derived column, clears only hiding query dimensions and offers targeted
@@ -1101,10 +1102,10 @@ invalidates the slot. Stale clipboard, return and focus callbacks cannot affect 
 The composer sits inside its error boundary and portals to `document.body`, covering the viewport
 independently of the shell's containing blocks. In a window of 1440px and wider the picker is anchored beside the form;
 below that it replaces the form, as a page in the 600px dialog from 744px and a full-screen page on phones.
-`StepComposer` owns picker selection and query, so resizing keeps them. With zero candidates the Prerequisites
-row stays focusable but cannot open the picker. The draft starts in Sky; Graph roots start in the first legend
+`StepComposer` owns picker selection and query, so resizing keeps them. With zero candidates Add
+stays focusable but cannot open the picker. The draft starts in Sky; Graph roots start in the first legend
 kind. `composerFocus.js` owns shared layer focus, viewport hooks and `coverBeneath`. The shared `KindChoice`
-lives in `BoardControls.jsx`, and every surface fills it from `kindChoices` in `model/Legend.js` (the domain's `LegendRead.choices`), so the composer, the
+lives in `BoardControls.jsx`, and every surface fills it from `kindChoices` in `model/Legend.js` (the domain's `LegendRead.choices`), as New step fills its list, so the composer, the
 bulk bars, the Graph's dock and its tablet panel show one order and a choice never reorders the row. The dock and the
 tablet panel use it with `follow={false}`: arrow keys only move focus, a press saves at once and the kind in force writes
 nothing. The dock previews a hovered kind on the node and adds Manage kinds beside the heading, which turns the legend on.

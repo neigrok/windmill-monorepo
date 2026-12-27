@@ -160,11 +160,13 @@ step and how many steps are up next.
 
 - **New step** is always visible: the filled, labelled button in the phone's dock, the button in the shell head (a row
   of its ⋯ from 744 to 759px), the primary on an empty roadmap.
-- Fields: Name (required), Description (optional), Kind, Prerequisites, and a read-only placement
-  preview (*Locked · Read the wind isn't done*). No column selector. Commit **Create step** or
-  **Save**; Cancel.
-- Kind offers six choices inline: the legend kinds by name and the unnamed hues by hue name (Build,
-  Learn, Milestone, Brick, Sky, Plum). A choice changes only the draft.
+- New step shows two fields without boxes, the name (required) and the description, then one line that says where the
+  step lands: *Lands in Up next* after the ring in its kind's colour, or *Lands in Locked · 10 to go* after the lock.
+  The dialog grows downward, so the name never moves; on a phone it is a sheet with **Create** resting on the keyboard.
+  Drawn in [New step, two fields](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=2269-42292) (N.1–N.5, approved 2026-12-27).
+- The line opens Kind and Prerequisites in place. Kind offers six choices: the legend kinds by name and the unnamed hues
+  by hue name (Build, Learn, Milestone, Brick, Sky, Plum). Each prerequisite is a row with its column's glyph and a
+  remove button, what is left to do first; **Add** opens the picker. No column selector.
 - Ordinary Graph activation opens the step page, whose fields edit in place.
   Graph naming and tool panels remain for their dedicated gestures; they do not replace the step page.
 - The prerequisite picker shows each candidate's state, groups steps that cannot be prerequisites

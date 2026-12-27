@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { parse } from 'acorn';
-import { beacon, withBrowserErrors, fixtureNodes } from '../browserFixture.js';
+import { beacon, withBrowserErrors, fixtureNodes, openPicker } from '../browserFixture.js';
 import { COMPOSER, DELETE_CONFIRM, DISCARD_DRAFT, LABELS, PICKER, STEP_DETAIL } from '../../../../src/products/roadmap/copy.js';
 import { catalogImports } from '../../../../scripts/catalogs.js';
 
@@ -170,7 +170,7 @@ test('Chromium Tab edges: nested DeleteConfirmation keeps native inner movement,
 
 test('Chromium Tab edges: a replaced picker page ends at Cancel while Apply is disabled', async () => {
   await run('composer', async (page) => {
-    await page.locator('.st-board-draft-needs').click();
+    await openPicker(page);
     await page.getByRole('dialog', { name: PICKER.title, exact: true }).waitFor();
     const first = page.locator('.st-board-picker-back');
     await first.focus();
@@ -180,7 +180,7 @@ test('Chromium Tab edges: a replaced picker page ends at Cancel while Apply is d
     assert.equal(await first.evaluate((element) => element === document.activeElement), true);
     await page.keyboard.press('Escape');
     await page.locator('.st-board-picker').waitFor({ state: 'detached' });
-    await page.waitForFunction(() => document.activeElement.matches('.st-board-draft-needs'));
+    await page.waitForFunction(() => document.activeElement.matches('.st-board-draft-add'));
     assert.equal(await page.getByRole('dialog', { name: COMPOSER.title, exact: true }).count(), 1);
   });
 });
@@ -209,6 +209,6 @@ test('Chromium Tab edges: nested draft confirmation keeps the composer covered u
     assert.equal(await focused(page), DISCARD_DRAFT.keepEditing);
     await page.keyboard.press('Escape');
     await confirmation.waitFor({ state: 'detached' });
-    await page.waitForFunction(() => document.activeElement.matches('.st-board-draft-field input'));
+    await page.waitForFunction(() => document.activeElement.matches('.st-board-draft-name input'));
   });
 });
