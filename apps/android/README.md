@@ -9,7 +9,7 @@ does below the screens is Rust, in [packages/device](../../packages/device/ARCHI
 | `design` | the look: colours, type, corners, spaces, every symbol (Google's Material Symbols, rounded), the parts a screen is made of, and the stack that pages lie in |
 | `gallery` | every part of `design` on one page, with sample words, and a picture of each |
 | `shell` | the way in, the menu of the rooms, and the pages that belong to no room |
-| `journal`, `gym`, `roadmap` | a room each; so far the journal's page, the gym's routines, and the roadmap's bar on its ground |
+| `journal`, `gym`, `roadmap` | a room each; so far the journal's page, the gym's routines and its workout, and the roadmap's bar on its ground |
 | `app` | the one activity, the pages that can stand on it and the ways between them, and what fails told to Sentry |
 | `pictures` | takes a picture of what a module draws and holds it to the one kept; for tests alone |
 
@@ -63,7 +63,9 @@ holds the way in likewise, with French in the place of German, since its name fo
 as About Windmill shows them; and You with work of its own, which no room keeps so far. The stained glass is heavy, so
 three pictures have it, and stripes stand for it in the others.
 
-`gym/pictures` holds the routines, one of them, its editor, the movements to choose from and a movement's form.
+`gym/pictures` holds the routines, one of them, its editor, the movements to choose from and a movement's form; and of a
+workout the rack, the sets it plans, its two sheets, the movement that comes next, the receipt, and what the room shows
+of it while it is hidden.
 
 A picture is held to the last step of a colour, since every machine draws the same one. A few may not come out quite the
 same on another processor: the menus, the dialogs, the fade, the snackbar, and the round edges of the way in. They are

@@ -36,6 +36,7 @@ internal class Dragging(
     private val list: LazyListState,
     private val canPass: (Any) -> Boolean,
     private val onPass: (Any, Any) -> Unit,
+    private val onDrop: (Any) -> Unit,
 ) {
     var held by mutableStateOf<Any?>(null)
         private set
@@ -54,8 +55,10 @@ internal class Dragging(
     }
 
     fun end() {
+        val dropped = held
         held = null
         distance = 0f
+        dropped?.let(onDrop)
     }
 
     fun moveBy(pixels: Float) {
@@ -95,18 +98,29 @@ internal class Dragging(
 }
 
 @Composable
-internal fun rememberDragging(list: LazyListState, canPass: (Any) -> Boolean, onPass: (Any, Any) -> Unit): Dragging {
+internal fun rememberDragging(
+    list: LazyListState,
+    canPass: (Any) -> Boolean,
+    onDrop: (Any) -> Unit = {},
+    onPass: (Any, Any) -> Unit,
+): Dragging {
     val haptics = LocalHapticFeedback.current
     val passable by rememberUpdatedState(canPass)
     val pass by rememberUpdatedState(onPass)
+    val drop by rememberUpdatedState(onDrop)
 
     return remember(list, haptics) {
-        Dragging(list, canPass = { passable(it) }) { held, passed ->
-            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-            // Otherwise the list would follow the row that stood first, when that one is passed.
-            list.requestScrollToItem(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset)
-            pass(held, passed)
-        }
+        Dragging(
+            list,
+            canPass = { passable(it) },
+            onPass = { held, passed ->
+                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                // Otherwise the list would follow the row that stood first, when that one is passed.
+                list.requestScrollToItem(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset)
+                pass(held, passed)
+            },
+            onDrop = { drop(it) },
+        )
     }
 }
 

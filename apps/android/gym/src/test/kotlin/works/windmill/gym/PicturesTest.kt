@@ -33,6 +33,7 @@ import works.windmill.gym.routines.ProgramFake
 import works.windmill.gym.routines.ProgramWork
 import works.windmill.gym.routines.Routine
 import works.windmill.gym.routines.SetTarget
+import works.windmill.gym.workout.WorkoutPicturesTest
 import works.windmill.pictures.Phone
 import works.windmill.pictures.Picture
 import works.windmill.pictures.Pictures
@@ -65,63 +66,62 @@ class PicturesTest {
 
     private val squat = startsWith("Back Squat")
 
-    private val pictures = Pictures(
-        listOf(
-            list("night", night),
-            list("day", day),
-            list("german", german),
-            list("bengali", bengali),
-            list("text-200", largeText),
-            list("wide", wide),
-            Picture("list", "none", day) { Room(emptyList()) },
-            list("menu", day, sameEverywhere = false) { act(hasText("Arms"), SemanticsActions.OnLongClick) },
-            list("question", night, sameEverywhere = false) { askToDelete() },
-            list("question-german", german, sameEverywhere = false) { askToDelete() },
+    private val all = listOf(
+        list("night", night),
+        list("day", day),
+        list("german", german),
+        list("bengali", bengali),
+        list("text-200", largeText),
+        list("wide", wide),
+        Picture("list", "none", day) { Room(emptyList()) },
+        list("menu", day, sameEverywhere = false) { act(hasText("Arms"), SemanticsActions.OnLongClick) },
+        list("question", night, sameEverywhere = false) { askToDelete() },
+        list("question-german", german, sameEverywhere = false) { askToDelete() },
 
-            routine("night", night),
-            routine("day", day),
-            routine("german", german),
-            routine("bengali", bengali),
-            routine("text-200", largeText),
-            routine("wide", wide),
+        routine("night", night),
+        routine("day", day),
+        routine("german", german),
+        routine("bengali", bengali),
+        routine("text-200", largeText),
+        routine("wide", wide),
 
-            editor("night", night),
-            editor("day", day),
-            editor("german", german),
-            editor("text-200", largeText),
-            editor("menu", day, sameEverywhere = false) { act(squat, SemanticsActions.OnLongClick) },
-            editor("dragged", day, sameEverywhere = false) {
-                onNode(squat).performTouchInput {
-                    down(Offset(right - 20f, centerY))
-                    repeat(10) { moveBy(Offset(0f, 5f)) }
-                }
-            },
-            editor("name-missing", day) { type("") },
-            Picture("editor", "new", day, lead = { newRoutine() }) { Room(routines) },
+        editor("night", night),
+        editor("day", day),
+        editor("german", german),
+        editor("text-200", largeText),
+        editor("menu", day, sameEverywhere = false) { act(squat, SemanticsActions.OnLongClick) },
+        editor("dragged", day, sameEverywhere = false) {
+            onNode(squat).performTouchInput {
+                down(Offset(right - 20f, centerY))
+                repeat(10) { moveBy(Offset(0f, 5f)) }
+            }
+        },
+        editor("name-missing", day) { type("") },
+        Picture("editor", "new", day, lead = { newRoutine() }) { Room(routines) },
 
-            picker("night", night),
-            picker("day", day),
-            picker("german", german),
-            picker("text-200", largeText),
-            picker("matches", day) { type("Press up") },
-            picker("older-name", day) { type("underhand") },
+        picker("night", night),
+        picker("day", day),
+        picker("german", german),
+        picker("text-200", largeText),
+        picker("matches", day) { type("Press up") },
+        picker("older-name", day) { type("underhand") },
 
-            form("night", night, squat),
-            form("day", day, squat),
-            form("german", german, squat),
-            form("bengali", bengali, squat),
-            form("text-200", largeText, squat),
-            form("wrong", day, squat) { typeAt(3, "5000") },
-            form("open-plan", day, startsWith("Leg Curl")),
-            form("bodyweight", day, startsWith("Chin-up")),
-            form("varied", night, startsWith("Dumbbell Press")) { act(hasText("16 × 10"), SemanticsActions.OnClick) },
-            form("varied-german", german, startsWith("Dumbbell Press")) { act(hasText("16 × 10"), SemanticsActions.OnClick) },
-            form("varied-text-200", largeText, startsWith("Dumbbell Press")) {
-                act(hasText("16 × 10"), SemanticsActions.OnClick)
-                onAllNodes(isRoot()).onFirst().performTouchInput { swipeUp() }
-            },
-        ),
+        form("night", night, squat),
+        form("day", day, squat),
+        form("german", german, squat),
+        form("bengali", bengali, squat),
+        form("text-200", largeText, squat),
+        form("wrong", day, squat) { typeAt(3, "5000") },
+        form("open-plan", day, startsWith("Leg Curl")),
+        form("bodyweight", day, startsWith("Chin-up")),
+        form("varied", night, startsWith("Dumbbell Press")) { act(hasText("16 × 10"), SemanticsActions.OnClick) },
+        form("varied-german", german, startsWith("Dumbbell Press")) { act(hasText("16 × 10"), SemanticsActions.OnClick) },
+        form("varied-text-200", largeText, startsWith("Dumbbell Press")) {
+            act(hasText("16 × 10"), SemanticsActions.OnClick)
+            onAllNodes(isRoot()).onFirst().performTouchInput { swipeUp() }
+        },
     )
+    private val pictures = Pictures(all)
 
     private fun list(name: String, phone: Phone, sameEverywhere: Boolean = true, lead: ComposeUiTest.() -> Unit = {}) =
         Picture("list", name, phone, sameEverywhere = sameEverywhere, lead = lead) { Room(routines) }
@@ -206,5 +206,6 @@ class PicturesTest {
     fun `a movement's form`() = pictures.assertUnchanged("form")
 
     @Test
-    fun `every picture is taken and none is left over`() = pictures.assertComplete(heaviest = 1_500_000)
+    fun `every picture of the gym is taken and none is left over`() =
+        Pictures(all + WorkoutPicturesTest().all).assertComplete(heaviest = 3_500_000)
 }

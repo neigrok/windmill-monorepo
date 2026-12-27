@@ -50,6 +50,7 @@ fun MovementPicker(
     onNew: (name: String) -> Unit,
     onBack: () -> Unit,
     snackbar: @Composable () -> Unit = {},
+    title: String = stringResource(R.string.add_movement),
 ) {
     val typed = rememberTextFieldState()
     val words = typed.text.toString().trim()
@@ -65,7 +66,7 @@ fun MovementPicker(
     PageColumn(
         bar = {
             Column {
-                TopBar(stringResource(R.string.add_movement), lead = { BackButton(onBack) }) {
+                TopBar(title, lead = { BackButton(onBack) }) {
                     if (words.isEmpty()) {
                         IconButton(Design.drawable.add, stringResource(R.string.new_movement), onClick = { onNew("") })
                     }

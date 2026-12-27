@@ -14,11 +14,13 @@ import works.windmill.design.theme.ColumnWidth
 internal fun PageColumn(
     bar: @Composable () -> Unit,
     snackbar: @Composable () -> Unit,
+    foot: @Composable () -> Unit = {},
     content: @Composable (PaddingValues) -> Unit,
 ) {
     Scaffold(
         modifier = Modifier.wrapContentWidth().widthIn(max = ColumnWidth).imePadding(),
         topBar = bar,
+        bottomBar = foot,
         snackbarHost = snackbar,
         content = content,
     )

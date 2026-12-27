@@ -100,14 +100,24 @@ internal fun loadHelp(equipment: Equipment, isPair: Boolean): Int? = when (equip
     Equipment.Other -> null
 }
 
-// 1:30
-internal fun clock(seconds: Int): String = "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
+// 1:30, and 1:02:05 past the hour.
+internal fun clock(seconds: Int): String {
+    val minutes = seconds / 60 % 60
+    val hours = seconds / 3600
+    val end = (seconds % 60).toString().padStart(2, '0')
+
+    return if (hours == 0) "$minutes:$end" else "$hours:${minutes.toString().padStart(2, '0')}:$end"
+}
 
 // 1 minute 30 seconds, as a person would say it.
 @Composable
-private fun spokenClock(seconds: Int): String {
-    val measures = listOf(Measure(seconds / 60, MeasureUnit.MINUTE), Measure(seconds % 60, MeasureUnit.SECOND))
+internal fun spokenClock(seconds: Int): String {
+    val parts = listOf(
+        Measure(seconds / 3600, MeasureUnit.HOUR),
+        Measure(seconds / 60 % 60, MeasureUnit.MINUTE),
+        Measure(seconds % 60, MeasureUnit.SECOND),
+    )
     val format = MeasureFormat.getInstance(LocalConfiguration.current.locales[0], MeasureFormat.FormatWidth.WIDE)
 
-    return format.formatMeasures(*measures.filter { it.number.toInt() > 0 }.toTypedArray())
+    return format.formatMeasures(*parts.filter { it.number.toInt() > 0 }.ifEmpty { parts.takeLast(1) }.toTypedArray())
 }
