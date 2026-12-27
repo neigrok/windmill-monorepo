@@ -275,7 +275,7 @@ export class ReplicaReading {
   }
 
   // The person's roadmaps as the switcher lists them, for a door or a surface that lists them or goes to the newest (Your
-  // roadmaps, `#/app`, the home card, the landing; a reading of no roadmap): once the device can say what each is, as
+  // roadmaps, `#/app`, Home's row; a reading of no roadmap): once the device can say what each is, as
   // `readEveryRoadmap` waits, and again after each change, the account's or, signed out, the browser's own, with the write
   // door open. Where the copy does not stand within the bound the list is unread (`onUnread`, with why, as `UNSHOWN` names
   // it), and the reading lists it once the copy stands, however late; a copy that could not open leaves it unread.
@@ -299,6 +299,11 @@ export class ReplicaReading {
   list() {
     if (!this.engine) return null;
     return this.roadmap().list(this.engine.getSnapshot().state === 'bound' ? 'account' : 'device');
+  }
+
+  // The one thing to do next on the person's roadmaps, as Home's row says it; unread before the engine stands, as the list is.
+  nextUp() {
+    return this.engine ? this.roadmap().nextUp() : { kind: 'unread' };
   }
 
   // The person's roadmaps a step of `from` may open, as the tree picker lists them, and what the death of the roadmap `id`

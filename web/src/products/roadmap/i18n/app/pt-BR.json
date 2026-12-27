@@ -1,11 +1,3 @@
 {
-  "roadmap.home.resume": "Continuar {name} →",
-  "roadmap.home.start": "Começar seu roadmap →",
-  "roadmap.landing.firstTreeInBrowser": "Não precisa de conta. Seu primeiro roadmap fica no seu navegador.",
-  "roadmap.ago.minutes": "{count, plural, one {# minuto atrás} many {# de minutos atrás} other {# minutos atrás}}",
-  "roadmap.ago.hours": "{count, plural, one {# hora atrás} many {# de horas atrás} other {# horas atrás}}",
-  "roadmap.ago.days": "{count, plural, one {# dia atrás} many {# de dias atrás} other {# dias atrás}}",
-  "roadmap.ago.weeks": "{count, plural, one {# semana atrás} many {# de semanas atrás} other {# semanas atrás}}",
-  "roadmap.resume.summary": "{name} · {progress} feitos",
-  "roadmap.resume.summaryTended": "{name} · {progress} feitos · você mexeu {tended}"
+  "roadmap.home.start": "Começar seu roadmap"
 }

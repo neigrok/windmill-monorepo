@@ -3,12 +3,14 @@ import { compareText } from '../../../platform/domain-kit/entities.js';
 import { Stamp } from '../../../../../packages/api-contract/sync/reference/core/stamp.js';
 import { RoadmapTree } from './records.js';
 import { components, FollowGraph } from './graph.js';
+import { BoardRead } from './reads.js';
 
 /** @typedef {{root:string,parent:import('./records.js').Parent|null,path:{tree:string,step:string,title:string|null}[],depth:number}} Place */
 /** @typedef {{standing:'standing'|'hidden'|'unknown',place:Place|null,title:string|null}} Location */
 /** @typedef {{stamp:string,at:number|null}} LatestMark */
 /** @typedef {{node:string,kind:'subtree'|'pointer',tree:string,status:'loaded'|'unread'|'unknown'|'dangling'}} Opening */
 /** @typedef {{tree:string,done:number,total:number}} Told */
+/** @typedef {{kind:'none'}|{kind:'unread'}|{kind:'step',tree:string,title:string,step:{id:string,label:string},counts:{done:number,total:number}}|{kind:'complete'|'stepless',tree:string,title:string,counts:{done:number,total:number}}} NextUp */
 
 // What stands complete in one roadmap whose openings are known: a present step that opens or owns a roadmap, where its
 // opening does not dangle, exactly when that roadmap is complete, whatever its mark; any other present step, one whose
@@ -279,6 +281,24 @@ export class RoadmapAccount {
       .filter((tree) => tree.own && this.locate(tree.id).standing === 'standing' && this.locate(tree.id).place?.parent === null)
       .sort((a, b) => Number(recency(a) === null) - Number(recency(b) === null) || (recency(b) ?? 0) - (recency(a) ?? 0) || compareText(a.id, b.id))
       .flatMap((tree) => this.listing(tree.id) ?? []);
+  }
+
+  // The one thing to do next: the first step in Up next, as the Board orders it, on the roadmap of theirs that changed last.
+  // `complete` where every step of it is done, `stepless` where none of its steps stands in Up next and it is not complete,
+  // as a roadmap nobody has written a step in; `unread` while the device cannot say what it holds, and `none` where the
+  // person has no roadmap of their own. A roadmap someone else shared is not theirs to go on with, so it is never named.
+  /** @returns {NextUp} */
+  nextUp() {
+    const newest = this.list()[0];
+    if (newest === undefined) return { kind: 'none' };
+    const graph = this.graph(newest.id);
+    if (graph === null) return { kind: 'unread' };
+
+    const { overall: counts, columns } = new BoardRead(graph).result();
+    const roadmap = { tree: newest.id, title: newest.title ?? '', counts };
+    const step = graph.nodes.find((node) => node.id === columns.find((column) => column.name === 'upNext')?.ids[0]);
+    if (step) return { kind: 'step', ...roadmap, step: { id: step.id, label: step.label } };
+    return { kind: counts.total > 0 && counts.done === counts.total ? 'complete' : 'stepless', ...roadmap };
   }
 
   // A roadmap that stands, whoever owns it, as a list shows it: what a reader names a roadmap someone else shared by, and

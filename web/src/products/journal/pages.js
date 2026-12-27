@@ -114,12 +114,3 @@ export function corpus(session, { account = null } = {}) {
   if ((account ?? null) !== (meta.state === 'bound' ? meta.account : null)) return [];
   return writtenPages(pagesOf(engine, engine.observe(SCOPE).getSnapshot()));
 }
-
-// How much of the journal the device's store holds: `device` signed out, where the device's own pages are all there are;
-// `ready` once the account's pages came whole; `loading` while they are on their way, and `failed` while they cannot come.
-export function readState({ state, connection, authPaused, upgradeRequired }, records) {
-  if (state === 'anon') return 'device';
-  if (records.firstPullComplete) return 'ready';
-  if (!records.loaded) return 'loading';
-  return connection === 'online' && !authPaused && !upgradeRequired ? 'loading' : 'failed';
-}

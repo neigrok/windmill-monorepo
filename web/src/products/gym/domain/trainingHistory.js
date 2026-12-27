@@ -389,6 +389,22 @@ export class TrainingHistory {
     }).sort((a, b) => (b.lastTrainedAt ?? -1) - (a.lastTrainedAt ?? -1) || a.position - b.position || compareText(String(a.id), String(b.id)));
   }
 
+  // The one thing to train next: the workout running; else, of the routines trained, the one trained longest ago; else,
+  // with none trained, the first listed. Of two trained at one instant the first listed goes first, and a routine with no
+  // movement is not listed. The log says which was trained longest ago once it is all here: `unread` before the first pull.
+  /** @returns {{kind: 'unread' | 'none'} | {kind: 'running', name: string | null} | {kind: 'routine', id: string, name: string, lastTrainedAt: number | null}} */
+  nextUp() {
+    const running = this.log.open;
+    if (running !== null) return { kind: 'running', name: running.name };
+    if (!this.log.firstPullComplete) return { kind: 'unread' };
+
+    const listed = this.routines();
+    const trained = listed.filter((routine) => routine.lastTrainedAt !== undefined);
+    const next = trained.length ? trained.reduce((oldest, routine) => (routine.lastTrainedAt < oldest.lastTrainedAt ? routine : oldest)) : listed[0];
+    if (next === undefined) return { kind: 'none' };
+    return { kind: 'routine', id: next.id, name: next.name, lastTrainedAt: next.lastTrainedAt ?? null };
+  }
+
   /** @param {string} id @returns {Document | null} */
   routine(id) {
     const routine = this.routines().find((value) => value.id === id);

@@ -1,4 +1,4 @@
-// The home card on the device's copy, in Chromium: it reads the person's roadmaps from the real browser engine, synced with
+// Roadmap's row on Home over the device's copy, in Chromium: it reads what to do next from the real browser engine, synced with
 // the JavaScript reference server under roadmap's binding, while every `/v1/trees` route answers 410 as it does in
 // production (§7).
 
@@ -31,7 +31,7 @@ import { SyncReplicasContext } from '/src/platform/sync/react.js';
 import { SyncReplicas, SyncSession } from '/src/platform/sync/session.js';
 import { StoreName } from '/src/platform/sync/store.js';
 import { signIn } from '/test/platform/sync/signIn.js';
-import { HomeCard } from '/src/products/roadmap/HomeCard.jsx';
+import { HomeRow } from '/src/products/roadmap/HomeRow.jsx';
 import '/src/styles/global.css';
 const params = new URLSearchParams(location.search);
 const account = params.get('account');
@@ -60,36 +60,26 @@ async function openCopy() {
   }
 }
 await openCopy();
-createRoot(document.getElementById('root')).render(React.createElement(SyncReplicasContext.Provider, { value: replicas }, React.createElement(HomeCard)));
+createRoot(document.getElementById('root')).render(React.createElement(SyncReplicasContext.Provider, { value: replicas }, React.createElement('ul', null, React.createElement(HomeRow))));
 `;
 
-const auth = `
-const account = new URLSearchParams(location.search).get('account');
-export const useAuth = () => ({ status: account ? 'signed-in' : 'ghost', user: account ? { name: 'Ada', email: 'ada@example.com' } : null,
-  account: account ? { id: account } : null, confirmed: true, lapsed: false, refresh: async () => null, signOut: async () => {} });
-`;
-
-const plugin = { name: 'roadmap-resume-host', enforce: 'pre',
+const plugin = { name: 'roadmap-home-row-host', enforce: 'pre',
   resolveId(id, importer) {
-    if (id === '/resume-host-entry.js') return '\0resume-entry';
+    if (id === '/home-row-host-entry.js') return '\0home-row-entry';
     const file = id.startsWith('.') && importer && !importer.startsWith('\0') ? resolve(dirname(importer), id) : id;
-    if (file.endsWith('/shell/auth/AuthProvider.jsx')) return '\0resume-auth';
-    if (file.endsWith('/shell/auth/SignInDoor.jsx')) return '\0resume-signin';
-    if (file.endsWith('/telemetry/beacon.js')) return '\0resume-events';
-    if (file.endsWith('/telemetry/sentry.js')) return '\0resume-issues';
+    if (file.endsWith('/telemetry/beacon.js')) return '\0home-row-events';
+    if (file.endsWith('/telemetry/sentry.js')) return '\0home-row-issues';
   },
   load(id) {
-    if (id === '\0resume-entry') return entry;
-    if (id === '\0resume-auth') return auth;
-    if (id === '\0resume-signin') return 'export const useSignInDoor = () => () => {}; export const useSignInDoorHost = () => () => {};';
-    if (id === '\0resume-events') return beacon;
-    if (id === '\0resume-issues') return 'export function captureError(product, operation) { (window.issues ??= []).push(operation); }';
+    if (id === '\0home-row-entry') return entry;
+    if (id === '\0home-row-events') return beacon;
+    if (id === '\0home-row-issues') return 'export function captureError(product, operation) { (window.issues ??= []).push(operation); }';
   },
 };
 
 const { output } = await build({ configFile: false, root, logLevel: 'silent', mode: 'development', plugins: [catalogImports(), plugin],
   build: { write: false, minify: false, sourcemap: false, cssCodeSplit: false, modulePreload: false, target: 'es2022',
-    rollupOptions: { input: '/resume-host-entry.js', output: { entryFileNames: 'host-entry.js' } } } });
+    rollupOptions: { input: '/home-row-host-entry.js', output: { entryFileNames: 'host-entry.js' } } } });
 const files = new Map(output.map((file) => ['/' + file.fileName, file.type === 'chunk' ? file.code : file.source]));
 const stylesheet = [...files.keys()].find((path) => path.endsWith('.css'));
 
@@ -141,9 +131,9 @@ after(async () => {
   http.close();
 });
 
-// What the home card says once its link reads `link`, in a fresh browser: the card's link and line, with how long ago a
-// roadmap was tended said as `recently`. `account` is who is signed in, `plant` the roadmaps the device's copy holds first.
-async function offered({ account = null, plant = [], link }) {
+// What the row says and where it goes, once it says `line`, in a fresh browser. `account` is who is signed in, `plant` the
+// roadmaps the device's copy holds first.
+async function offered({ account = null, plant = [], line }) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
   try {
     const page = await context.newPage();
@@ -153,32 +143,30 @@ async function offered({ account = null, plant = [], link }) {
     const params = new URLSearchParams({ plant: JSON.stringify(plant) });
     if (account) params.set('account', account);
     await page.goto(`${origin}/host?${params}`);
-    const recently = (text) => text.replace(/just now|\d+ minutes? ago/, 'recently');
-    const card = page.locator('.wm-rhc');
-    await card.locator('.wm-rhc-link', { hasText: link }).waitFor();
-    return {
-      home: [await card.locator('.wm-rhc-link').innerText(), recently(await card.locator('.wm-rhc-body').innerText())],
-      failures,
-    };
+    const door = page.getByRole('link', { name: line });
+    await door.waitFor();
+    return { door: [await door.innerText(), await door.getAttribute('href')], failures };
   } finally {
     await context.close();
   }
 }
 
-test('signed in, the home card offers the newest of the account’s roadmaps from the device’s copy with every list route refused', async () => {
-  state = ServerState.empty({ epoch: 'ep-resume', accounts: { u_owner: { name: 'Owner' } } });
+test('signed in, the row goes to the next step of the account’s roadmap that changed last, from the device’s copy with every list route refused', async () => {
+  state = ServerState.empty({ epoch: 'ep-home', accounts: { u_owner: { name: 'Owner' } } });
   refused = 0;
-  const copy = await offered({ account: 'u_owner', link: 'Resume Learn to row →',
-    plant: [[SAIL, 'Learn to sail', ['Choose a course', 'Read the wind', 'Leave the dock'], true], [ROW, 'Learn to row', ['Grip the oars', 'Pull together'], false]] });
-  assert.deepEqual({ copy, refused }, { refused: 0, copy: {
-    home: ['Resume Learn to row →', 'Learn to row · 0/2 done · last tended recently'],
-    failures: [],
-  } });
+  const row = await offered({ account: 'u_owner', line: 'Pull together',
+    plant: [[SAIL, 'Learn to sail', ['Choose a course', 'Read the wind'], false], [ROW, 'Learn to row', ['Grip the oars', 'Pull together'], true]] });
+  assert.deepEqual({ row, refused }, { row: { door: ['Pull together\nLearn to row · 1 of 2', `#/app/${ROW}?step=s1`], failures: [] }, refused: 0 });
 });
 
-test('signed out, the device’s copy offers back the browser’s own roadmap, and asks the server for no list', async () => {
-  state = ServerState.empty({ epoch: 'ep-resume-anon', accounts: {} });
+test('signed out, the row reads the browser’s own roadmap and asks the server for no list, and starts one where there is none', async () => {
+  state = ServerState.empty({ epoch: 'ep-home-anon', accounts: {} });
   refused = 0;
-  const copy = await offered({ link: 'Resume Learn to swim →', plant: [[SAIL, 'Learn to swim', ['Float on your back'], false]] });
-  assert.deepEqual({ copy, refused }, { copy: { home: ['Resume Learn to swim →', 'Learn to swim · 0/1 done'], failures: [] }, refused: 0 });
+  const done = await offered({ line: '1 step done', plant: [[SAIL, 'Learn to swim', ['Float on your back'], true]] });
+  const none = await offered({ line: 'Start your tree' });
+  assert.deepEqual({ done, none, refused }, {
+    done: { door: ['1 step done\nLearn to swim', `#/app/${SAIL}`], failures: [] },
+    none: { door: ['Start your tree\nRoadmap', '#/app/start'], failures: [] },
+    refused: 0,
+  });
 });

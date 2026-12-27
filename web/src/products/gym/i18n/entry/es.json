@@ -1,7 +1,6 @@
 {
   "gym.units.symbol": "{unit, select, lb {lb} other {kg}}",
   "gym.product.name": "Gym",
-  "gym.product.tagline": "Anota tus entrenos",
   "gym.root.kind": "tus entrenos",
   "gym.root.line": "Un Coach que sabe lo que entrenaste.",
   "gym.root.link": "Abrir Gym",
@@ -175,5 +174,9 @@
   "gym.landingHead.operatingSystem": "Navegador web",
   "gym.routines.movementsHeading": "Ejercicios",
   "gym.routines.addMovement": "Agregar ejercicio",
-  "gym.runtime.setNoWorkout": "La serie no se anotó: ese entreno ya no está en tu historial."
+  "gym.runtime.setNoWorkout": "La serie no se anotó: ese entreno ya no está en tu historial.",
+  "gym.routines.start": "Empezar",
+  "gym.routines.inProgress": "En marcha",
+  "gym.routines.loadFailed": "Las rutinas no cargan.",
+  "gym.routines.notStarted": "El entreno no empezó: {reason}."
 }

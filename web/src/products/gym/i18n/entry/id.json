@@ -1,7 +1,6 @@
 {
   "gym.units.symbol": "{unit, select, lb {lb} other {kg}}",
   "gym.product.name": "Gym",
-  "gym.product.tagline": "Catat latihanmu",
   "gym.root.kind": "log latihan",
   "gym.root.line": "Coach yang jawab dari log kamu.",
   "gym.root.link": "Buka log",
@@ -175,5 +174,9 @@
   "gym.landingHead.operatingSystem": "Browser web",
   "gym.routines.movementsHeading": "Gerakan",
   "gym.routines.addMovement": "Tambah gerakan",
-  "gym.runtime.setNoWorkout": "Latihan itu udah nggak ada di log, jadi set-nya nggak ditambah."
+  "gym.runtime.setNoWorkout": "Latihan itu udah nggak ada di log, jadi set-nya nggak ditambah.",
+  "gym.routines.start": "Mulai",
+  "gym.routines.inProgress": "Lagi jalan",
+  "gym.routines.loadFailed": "Rutinitasnya belum kebuka.",
+  "gym.routines.notStarted": "Latihannya belum mulai, soalnya {reason}."
 }

@@ -302,7 +302,6 @@
   "roadmap.column.locked": "Bloqueados",
   "roadmap.complete.body": "Coloca um passo quando quiser.",
   "roadmap.complete.share": "Compartilhar",
-  "roadmap.complete.title": "{total, plural, one {# passo feito} many {Todos os {totalShown} passos feitos} other {Todos os {totalShown} passos feitos}}",
   "roadmap.common.cancel": "Cancelar",
   "roadmap.composer.add": "Adicionar",
   "roadmap.composer.create": "Criar",
@@ -633,7 +632,6 @@
   "roadmap.step.unlocks": "Libera",
   "roadmap.step.unlocksWhen": "Libera quando “{step}” estiver feito.",
   "roadmap.step.unnamed": "Passo sem nome",
-  "roadmap.step.untitled": "Passo sem nome",
   "roadmap.switcher.browse": "Ver roadmaps públicos",
   "roadmap.switcher.costMore": "Também apaga {count, plural, one {{shown} passo que abre esse roadmap} many {{shown} de passos que abrem esse roadmap} other {{shown} passos que abrem esse roadmap}}, em {first}, {second} e {more, plural, one {mais # roadmap} many {mais # de roadmaps} other {mais # roadmaps}}",
   "roadmap.switcher.costOne": "Também apaga {count, plural, one {o passo que abre esse roadmap} many {{shown} de passos que abrem esse roadmap} other {{shown} passos que abrem esse roadmap}} em {tree}",
@@ -777,7 +775,6 @@
   "roadmap.recovery.loading": "Carregando seus roadmaps…",
   "roadmap.recovery.emptyAccount": "Nenhum roadmap nessa conta.",
   "roadmap.recovery.emptyDevice": "Nenhum roadmap nesse aparelho.",
-  "roadmap.recovery.failed": "Seus roadmaps não carregaram.",
   "roadmap.recovery.retry": "Recarregar lista",
   "roadmap.recovery.loaded": "Roadmaps carregados.",
   "roadmap.recovery.noMatches": "Nenhum roadmap bate com isso.",
@@ -879,5 +876,6 @@
   "roadmap.step.stepsLeft": "{count, plural, one {falta {shown} passo} many {faltam {shown} de passos} other {faltam {shown} passos}}",
   "roadmap.step.subtasksLeft": "{count, plural, one {falta {shown} item} many {faltam {shown} de itens} other {faltam {shown} itens}}",
   "roadmap.step.toGo": "{count, plural, one {falta {shown}} many {faltam {shown}} other {faltam {shown}}}",
-  "roadmap.verb.settings": "Configurações"
+  "roadmap.verb.settings": "Configurações",
+  "roadmap.ago.justNow": "agora mesmo"
 }

@@ -895,7 +895,7 @@ test('a reader who goes into a subtree waits for the roadmap above it to be subs
   }
 });
 
-test('the home card and the landing read the person’s roadmaps once the device can say what each is, newest first, and again as they change; with no copy the list is unread, and they tell nothing', async () => {
+test('Home’s row reads the person’s roadmaps once the device can say what each is, newest first, and again as they change; with no copy the list is unread, and it tells nothing', async () => {
   const a = await Harness.open({ registry: roadmapRegistry, product: new RoadmapProduct(), scope: RoadmapScopes.account });
   try {
     const sail = committed(await a.runner.runAct(new CreateRoadmap('Learn to sail', { steps: [{ key: 'wind', label: 'Read the wind' }], links: [] })));
@@ -931,7 +931,7 @@ test('the home card and the landing read the person’s roadmaps once the device
   }
 });
 
-test('the home card, the landing, Your roadmaps and the bare roadmap door wait on a copy that opens late: the list is unread at the bound, saying why, and listed once the copy stands', async () => {
+test('Home’s row, Your roadmaps and the bare roadmap door wait on a copy that opens late: the list is unread at the bound, saying why, and listed once the copy stands', async () => {
   const a = await Harness.open({ registry: roadmapRegistry, product: new RoadmapProduct(), scope: RoadmapScopes.account });
   try {
     const sail = committed(await a.runner.runAct(new CreateRoadmap('Learn to sail', { steps: [{ key: 'wind', label: 'Read the wind' }], links: [] })));

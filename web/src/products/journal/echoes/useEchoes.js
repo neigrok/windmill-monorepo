@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useSyncRecords, useSyncSession } from '../../../platform/sync/react.js';
 import { journalApi } from '../journalApi.js';
-import { localDay } from '../localDay.js';
+import { localDay } from '../../../platform/localDay.js';
 import { hopToHash } from '../openPosition.js';
 import { corpus, SCOPE } from '../pages.js';
 import { arrivals, locate, passageKey, standingPages } from './echoPages.js';

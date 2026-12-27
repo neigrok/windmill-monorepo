@@ -274,7 +274,8 @@ when another tab moved the engine first), `useSeatReplica()` (the seat's replica
 `useSyncEngine(product)` (the engine of a bound replica whose account the shell has settled, or null during boot and
 sign-out), `useSyncRecords(product, scope)` (the scope's snapshot of the replica this tab draws through
 `useSyncExternalStore`, holding the scope for the document, and the placeholder while `useSyncReplica` draws none, so no
-room draws another seat's records) and `useSyncNotices(product)` (the product's notices the same way). Records can observe
+room draws another seat's records), `useSyncNotices(product)` (the product's notices the same way) and
+`useReadState(product, scope)` (whether what the scope draws is the whole of it: loading, failed or ready). Records can observe
 the anonymous replica; only the session owner opens and starts the engine. Each product's route table carries a `sync` group — `prepare(engine)`,
 `onPushResult(answer)`, `pendingDeviceWork`, `adoptDeviceRows`, `rewriteDeviceValue`, `renameDeviceKey`, `mergeDeviceRow`, `liveHint(engine, replica)`, `adoptionAnswer(engine, due)` for a
 sign-in decision the product answers itself, what a sign-in question in the shell's words counts — `signInWork(engine,
