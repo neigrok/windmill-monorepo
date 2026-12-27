@@ -24,8 +24,8 @@ import works.windmill.design.theme.largeText
 // Where a page says what has happened, over its foot. What one must act on stands on the page instead.
 @Composable
 fun SnackbarPlace(said: SnackbarHostState, modifier: Modifier = Modifier) {
-    SnackbarHost(said, modifier.widthIn(max = ColumnWidth).padding(horizontal = Space.side, vertical = Space.close)) {
-        PassingLine(it)
+    SnackbarHost(said, modifier.widthIn(max = ColumnWidth)) {
+        PassingLine(it, Modifier.padding(horizontal = Space.side, vertical = Space.close))
     }
 }
 

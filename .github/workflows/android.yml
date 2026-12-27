@@ -23,6 +23,7 @@ on:
       - 'packages/device/**'
       - 'packages/products/**'
       - 'packages/sync/check-comments.awk'
+      - 'packages/sync/crates/core/**'
       - 'packages/api-contract/roadmap/domain/**'
       - 'packages/api-contract/roadmap/layout/**'
       - 'packages/api-contract/sync/corpus/derive/slug.json'
@@ -109,7 +110,7 @@ jobs:
           node words.mjs --check
 
       - name: The look against Figma, all pictures, Back, and what a report may hold
-        run: ./gradlew :design:testDebugUnitTest :gallery:testDebugUnitTest :shell:testDebugUnitTest :app:testProbeUnitTest --continue
+        run: ./gradlew :design:testDebugUnitTest :gallery:testDebugUnitTest :journal:testDebugUnitTest :shell:testDebugUnitTest :app:testProbeUnitTest --continue
 
       - name: Keep the pictures that differ
         if: failure()
@@ -158,6 +159,11 @@ jobs:
         timeout-minutes: 10
         run: node drive/app.mjs --built --abi x86_64
 
+      - name: Write on the journal's page
+        if: always()
+        timeout-minutes: 10
+        run: node drive/journal.mjs --built --abi x86_64
+
       - name: Keep what it saw
         if: always()
         uses: actions/upload-artifact@v4
@@ -174,4 +180,7 @@ jobs:
         if: failure()
         run: |
           tail -50 emulator.log
-          timeout 30 "$ANDROID_HOME/platform-tools/adb" logcat -d | tail -500
+          timeout 30 "$ANDROID_HOME/platform-tools/adb" logcat -d > said.log
+          echo "Who raised and lowered the keyboard, and what hung:"
+          grep -E 'ImeTracker|InsetsController|InputMethodManager|ANR in' said.log | cut -c1-240 | tail -300
+          tail -500 said.log

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="date_line">%1$s %2$s %3$s</string>
+    <string name="too_long_for_a_page">এক পাতার জন্য এটা বেশি লম্বা, তাই কিছুই যোগ হয়নি।</string>
+    <string name="write">লিখুন</string>
+</resources>

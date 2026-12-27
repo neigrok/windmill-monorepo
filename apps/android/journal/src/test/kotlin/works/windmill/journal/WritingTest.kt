@@ -1,0 +1,218 @@
+package works.windmill.journal
+
+import java.time.LocalDate
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class WritingTest {
+    private val tonight = LocalDate.of(2026, 10, 4)
+    private val tomorrow = LocalDate.of(2026, 10, 5)
+    private val pages = HeldPages()
+
+    // Each save waits until the test answers it.
+    private class HeldPages : Pages {
+        class Asked(val day: LocalDate, val words: String, val over: String, val answer: CompletableDeferred<Saved>)
+
+        val asked = mutableListOf<Asked>()
+        val texts get() = asked.map { "${it.day.dayOfMonth}: ${it.over} -> ${it.words}" }
+        override val maxBytes = 20
+
+        override suspend fun save(day: LocalDate, words: String, over: String): Saved {
+            val answer = CompletableDeferred<Saved>()
+            asked.add(Asked(day, words, over, answer))
+
+            return answer.await()
+        }
+    }
+
+    private fun TestScope.writing(words: String = "") = Writing(DayPage(tonight, words), pages, backgroundScope)
+
+    private fun TestScope.answer(saved: Saved) {
+        pages.asked.last().answer.complete(saved)
+        runCurrent()
+    }
+
+    private fun TestScope.pass(ms: Long) {
+        advanceTimeBy(ms)
+        runCurrent()
+    }
+
+    @Test
+    fun `words are saved 600 ms after the last letter`() = runTest {
+        val writing = writing()
+
+        writing.typed("B", composing = true)
+        pass(500)
+        writing.typed("Bi", composing = true)
+        pass(599)
+        assertEquals(emptyList<String>(), pages.texts)
+
+        pass(1)
+        assertEquals(listOf("4:  -> Bi"), pages.texts)
+    }
+
+    @Test
+    fun `a person who never pauses is saved 3 s after the first unsaved letter`() = runTest {
+        val writing = writing()
+
+        for (letter in 1..10) {
+            writing.typed("a".repeat(letter), composing = false)
+            pass(299)
+        }
+        assertEquals(emptyList<String>(), pages.texts)
+
+        pass(10)
+        assertEquals(listOf("4:  -> ${"a".repeat(10)}"), pages.texts)
+    }
+
+    @Test
+    fun `one save runs at a time, and what was typed meanwhile goes over what was sent`() = runTest {
+        val writing = writing()
+        writing.typed("Big", composing = false)
+        writing.save()
+        runCurrent()
+
+        writing.typed("Big task", composing = false)
+        writing.save()
+        runCurrent()
+        assertEquals(listOf("4:  -> Big"), pages.texts)
+
+        answer(Saved.Made("Big"))
+        assertEquals(listOf("4:  -> Big", "4: Big -> Big task"), pages.texts)
+    }
+
+    @Test
+    fun `a save that failed leaves the words, and the next one carries them all`() = runTest {
+        val writing = writing()
+        writing.typed("Big", composing = false)
+        writing.save()
+        runCurrent()
+        answer(Saved.NotWritten)
+        assertEquals(Writing.Trouble.NotWritten, writing.trouble)
+        assertEquals("Big", writing.words)
+
+        writing.typed("Big task", composing = false)
+        pass(600)
+        assertEquals(listOf("4:  -> Big", "4:  -> Big task"), pages.texts)
+
+        answer(Saved.Made("Big task"))
+        assertNull(writing.trouble)
+    }
+
+    @Test
+    fun `words from another phone wait until a person's own are saved, and the ones read before the save are dropped`() = runTest {
+        val writing = writing("Big")
+        writing.typed("Big task", composing = false)
+        writing.arrived(DayPage(tonight, "Big, read before the save"))
+        assertEquals("Big", writing.given.words)
+
+        writing.save()
+        runCurrent()
+        answer(Saved.Made("Big task and a small one"))
+        assertEquals(DayPage(tonight, "Big task and a small one"), writing.given)
+        assertEquals("Big task and a small one", writing.words)
+    }
+
+    @Test
+    fun `the field has a page from outside before the next letter can be typed`() = runTest {
+        val writing = writing("Big")
+        val put = mutableListOf<String>()
+        val field = object : Writing.Field {
+            override fun put(words: String) {
+                put.add(words)
+            }
+        }
+        writing.shownIn(field)
+        writing.arrived(DayPage(tonight, "Big task"))
+        assertEquals(listOf("Big task"), put)
+
+        writing.leftBy(field)
+        writing.arrived(DayPage(tonight, "Small task"))
+        assertEquals(listOf("Big task"), put)
+    }
+
+    @Test
+    fun `letters typed during a save go over the words sent and not over the joined page`() = runTest {
+        val writing = writing()
+        writing.typed("Big", composing = false)
+        writing.save()
+        runCurrent()
+        writing.typed("Big task", composing = false)
+        answer(Saved.Made("Small, Big"))
+        assertEquals("Big task", writing.words)
+
+        pass(600)
+        assertEquals("4: Big -> Big task", pages.texts.last())
+    }
+
+    @Test
+    fun `a word the keyboard is at work on is never replaced`() = runTest {
+        val writing = writing("Big")
+        writing.typed("Big", composing = true)
+        writing.arrived(DayPage(tonight, "Big task"))
+        assertEquals("Big", writing.words)
+
+        writing.typed("Big", composing = false)
+        assertEquals("Big task", writing.words)
+    }
+
+    @Test
+    fun `at midnight the words are kept on the day they were typed, and only then the new day opens`() = runTest {
+        val writing = writing()
+        writing.typed("Late", composing = false)
+        writing.arrived(DayPage(tomorrow, ""))
+        assertEquals(tonight, writing.given.day)
+
+        pass(600)
+        answer(Saved.Made("Late"))
+        assertEquals(listOf("4:  -> Late"), pages.texts)
+        assertEquals(DayPage(tomorrow, ""), writing.given)
+    }
+
+    @Test
+    fun `letters taken back before a save ask for none`() = runTest {
+        val writing = writing("Big")
+        writing.typed("Bigg", composing = false)
+        writing.typed("Big", composing = false)
+
+        pass(5_000)
+        assertEquals(emptyList<String>(), pages.texts)
+    }
+
+    @Test
+    fun `a full page takes no more, and one past the bound can still be shortened`() = runTest {
+        val full = writing("é".repeat(10))
+        assertFalse(full.admits("é".repeat(10) + "a"))
+        assertTrue(full.admits("é".repeat(9) + "aa"))
+
+        val tooLong = writing("é".repeat(12))
+        assertTrue(tooLong.admits("é".repeat(11)))
+        assertTrue(tooLong.admits("a" + "é".repeat(11)))
+        assertFalse(tooLong.admits("é".repeat(12) + "a"))
+    }
+
+    @Test
+    fun `half an emoji is mended in what is sent and stays as it is in the field`() = runTest {
+        val writing = writing()
+        val half = "ok \uD83D"
+        writing.typed(half, composing = false)
+        writing.save()
+        runCurrent()
+
+        assertEquals("ok \uFFFD", pages.asked.single().words)
+        answer(Saved.NotWritten)
+        assertEquals(half, writing.words)
+        assertEquals("ok \uD83D\uDE00", wellFormed("ok \uD83D\uDE00"))
+        assertEquals(listOf(1, 2, 3, 4, 3), listOf("a", "é", "ক", "\uD83D\uDE00", "\uD83D").map(::utf8Bytes))
+    }
+}

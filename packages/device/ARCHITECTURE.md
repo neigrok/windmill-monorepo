@@ -71,9 +71,10 @@ the probe's calls that only hand values over still go round the entry.
 | Feature | What it adds | Who turns it on |
 |---|---|---|
 | `bindgen` | the program `uniffi-bindgen`, which writes the Kotlin of a built library | the build of the app's `core` |
-| `probe` | `Probe` (`probe.rs`): the shared cases of `product_vectors`, a frozen list read in windows, bytes there and back, a call that panics and one that aborts | the app's `probe` build; never a debug or a release |
+| `probe` | `Probe` (`probe.rs`): the shared cases of `product_vectors`, a frozen list read in windows, bytes there and back, a call that panics and one that aborts; `ProbeJournal` (`probe_journal.rs`): a journal held in memory, for the page to be tried on before there is a store | the app's `probe` build; never a debug or a release |
 
-**The probe goes when both phones have run it** (android.md §12, step 6): the feature, `probe.rs`, the app's `probe`
+**The probe goes when both phones have run it** (android.md §12, step 6), and `probe_journal.rs` once the page writes
+through the store: the feature, `probe.rs`, the app's `probe`
 build and its page, `drive/probe.mjs`, and the lines of the checks that name it.
 `packages/products/crates/vectors` stays, for its own tests are the products' proof.
 
@@ -85,7 +86,7 @@ build and its page, `drive/probe.mjs`, and the lines of the checks that name it.
 | `device_graph` | nothing |
 | `device_kit` | `jiff`, without the zones it can bundle |
 | `device_journal` | `product_journal` |
-| `device_android` | `device_app`; `uniffi`, pinned to one version; `product_vectors`, by the feature `probe` alone |
+| `device_android` | `device_app`; `uniffi`, pinned to one version; and by the feature `probe` alone `product_vectors`, `device_journal`, `device_kit`, `product_journal` and `sync_core` |
 
 `check-dependencies.sh` enforces the table over every feature, and that no other feature turns the probe on. It also
 refuses a crate not named `device_` and a comment that breaks the library's one-line rule.

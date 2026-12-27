@@ -1,0 +1,146 @@
+package works.windmill.journal
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+
+// The words of the page being written, from the letter to the store. It outlives the screen, and lives on the main thread.
+class Writing(first: DayPage, private val pages: Pages, private val scope: CoroutineScope) {
+    // The page last put into the field from outside: at once, or the next letter would be typed over words it never had.
+    var given by mutableStateOf(first)
+        private set
+
+    // Why the words are not kept, until a save of them is made.
+    var trouble by mutableStateOf<Trouble?>(null)
+        private set
+
+    var words = first.words
+        private set
+
+    // The text these words were typed over, always one that the field itself has held.
+    private var over = first.words
+    private var composing = false
+
+    // The newest page from outside that the field could not take yet.
+    private var waiting: DayPage? = null
+
+    private var field: Field? = null
+    private var saving: Job? = null
+    private var dueAfterSaving = false
+    private var pause: Job? = null
+    private var limit: Job? = null
+
+    private val unsaved get() = words != over
+
+    interface Field {
+        fun put(words: String)
+    }
+
+    fun shownIn(field: Field) {
+        this.field = field
+    }
+
+    fun leftBy(field: Field) {
+        if (this.field === field) this.field = null
+    }
+
+    // Only a change that makes the page longer is refused, so one that is too long can still be shortened.
+    fun admits(next: String): Boolean {
+        val bytes = utf8Bytes(next)
+
+        return bytes <= pages.maxBytes || bytes <= utf8Bytes(words)
+    }
+
+    // `composing`: the keyboard is still at work on a word, and a text set from outside would take it away.
+    fun typed(next: String, composing: Boolean) {
+        val changed = next != words
+        words = next
+        this.composing = composing
+
+        if (!unsaved) stopWaitingToSave()
+        if (unsaved && changed) {
+            pause?.cancel()
+            pause = saveAfter(PAUSE)
+            limit = limit ?: saveAfter(LIMIT)
+        }
+        takeWaiting()
+    }
+
+    fun arrived(page: DayPage) {
+        waiting = page
+        takeWaiting()
+    }
+
+    // At once: the keyboard left, the app goes to the back, or a person asked to try again.
+    fun save() {
+        if (!unsaved) return
+        if (saving != null) {
+            dueAfterSaving = true
+            return
+        }
+
+        stopWaitingToSave()
+        val day = given.day
+        val sent = words
+        saving = scope.launch {
+            val saved = pages.save(day, wellFormed(sent), wellFormed(over))
+            saving = null
+            finish(DayPage(day, sent), saved)
+        }
+    }
+
+    private fun finish(sent: DayPage, saved: Saved) {
+        when (saved) {
+            is Saved.Made -> {
+                over = sent.words
+                trouble = null
+                // Whatever waited for this day was read before the save, and lacks it.
+                if (waiting == null || waiting?.day == sent.day) waiting = DayPage(sent.day, saved.words)
+            }
+            Saved.Full -> trouble = Trouble.PageFull
+            Saved.NotWritten -> trouble = Trouble.NotWritten
+        }
+
+        val due = dueAfterSaving
+        dueAfterSaving = false
+        if (due) save()
+        takeWaiting()
+    }
+
+    private fun takeWaiting() {
+        val page = waiting ?: return
+        if (unsaved || saving != null || composing) return
+
+        waiting = null
+        words = page.words
+        over = page.words
+        given = page
+        field?.put(page.words)
+    }
+
+    private fun saveAfter(wait: Duration) = scope.launch {
+        delay(wait)
+        save()
+    }
+
+    private fun stopWaitingToSave() {
+        pause?.cancel()
+        limit?.cancel()
+        pause = null
+        limit = null
+    }
+
+    enum class Trouble { PageFull, NotWritten }
+
+    private companion object {
+        val PAUSE = 600.milliseconds
+        val LIMIT = 3.seconds
+    }
+}

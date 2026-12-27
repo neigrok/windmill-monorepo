@@ -11,13 +11,16 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 
-// What scrolls melts into the page as it nears a bar or a foot, at an edge that has more behind it.
+// What scrolls melts into the page as it nears a bar or a foot, at an edge that has more behind it. `covered` is how much
+// of its top a bar lies over.
 @Composable
 fun Modifier.fade(
     scroll: ScrollableState,
     page: Color = MaterialTheme.colorScheme.surface,
+    covered: Density.() -> Float = { 0f },
 ): Modifier = drawWithContent {
     drawContent()
 
@@ -25,7 +28,8 @@ fun Modifier.fade(
     val clear = page.copy(alpha = 0f)
 
     if (scroll.canScrollBackward) {
-        drawRect(Brush.verticalGradient(listOf(page, clear), startY = 0f, endY = band.height), size = band)
+        val top = covered()
+        drawRect(Brush.verticalGradient(listOf(page, clear), startY = top, endY = top + band.height), Offset(0f, top), band)
     }
     if (scroll.canScrollForward) {
         val top = size.height - band.height

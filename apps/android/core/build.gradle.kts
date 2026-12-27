@@ -172,7 +172,8 @@ tasks.withType<CargoTask>().configureEach {
     target = cargoTarget
     sources.from(
         fileTree(repositoryRoot.dir("packages")) {
-            include("device/**", "products/**", "api-contract/gym/**", "api-contract/roadmap/**")
+            include("device/**", "products/**", "sync/crates/core/**", "sync/Cargo.toml")
+            include("api-contract/gym/**", "api-contract/journal/**", "api-contract/roadmap/**")
             include("api-contract/roadmap-*.json", "api-contract/sync/corpus/derive/slug.json")
             exclude("**/target/**", "**/*.md")
         },
