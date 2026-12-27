@@ -1,7 +1,7 @@
 {
   "journal.product.name": "Diario",
   "journal.root.kind": "tu diario",
-  "journal.root.line": "Lo que escribiste vuelve cuando viene al caso.",
+  "journal.root.verb": "Escribe.",
   "journal.root.link": "Escribir esta noche",
   "journal.root.title": "Lo que escribiste vuelve {break}cuando viene al caso.",
   "journal.root.paragraph": "Cuando tengas cuenta y veinte páginas escritas, al lado de lo que escribes van a ir saliendo cosas que ya habías escrito sobre lo mismo. Nadie las interpreta y nadie les pone nota.",

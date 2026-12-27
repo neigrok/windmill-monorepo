@@ -3,7 +3,7 @@
   "gym.product.name": "Gym",
   "gym.product.tagline": "Catat latihanmu",
   "gym.root.kind": "log latihan",
-  "gym.root.line": "Coach yang jawab dari log kamu.",
+  "gym.root.verb": "Latihan.",
   "gym.root.link": "Buka log",
   "gym.root.title": "Coach yang jawab {break}dari log kamu.",
   "gym.root.paragraph": "Tanya soal latihanmu, jawabannya diambil dari log kamu sendiri, lengkap sama rincian apa aja yang dibaca. Coach bisa ngasih saran buat rutinitasmu, tapi nggak ada yang berubah sebelum sarannya kamu pakai. Pakai Coach dari Windmill, atau sambungin asistenmu sendiri ke log yang sama.",

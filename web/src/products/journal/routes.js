@@ -77,10 +77,10 @@ export const journalRoutes = {
     href: '/journal',
     page: () => import('./marketing/landingPage.js').then((m) => m.journalLandingPage),
     tagline: t('journal.product.tagline'),
-    // What the brand root shows of the journal: its row among the three tools and its section.
+    // What the brand root shows of the journal: its field on the land and its section.
     root: {
+      verb: t('journal.root.verb'),
       kind: t('journal.root.kind'),
-      line: t('journal.root.line'),
       link: { href: home(), label: t('journal.root.link'), to: 'room' },
       title: t('journal.root.title', { break: createElement('br') }),
       paragraph: t('journal.root.paragraph'),

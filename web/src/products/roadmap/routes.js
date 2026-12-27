@@ -138,10 +138,10 @@ export const roadmapRoutes = {
     href: '/roadmap',
     page: () => import('./marketing/landingPage.js').then((m) => m.roadmapLandingPage),
     tagline: t('roadmap.product.tagline'),
-    // What the brand root shows of roadmap: its row among the three tools and its section.
+    // What the brand root shows of roadmap: its field on the land and its section.
     root: {
+      verb: t('roadmap.root.verb'),
       kind: t('roadmap.root.kind'),
-      line: t('roadmap.root.line'),
       link: { href: '#/app/start', label: t('roadmap.root.link'), to: 'room' },
       title: t('roadmap.root.title', { break: createElement('br') }),
       paragraph: t('roadmap.root.paragraph'),

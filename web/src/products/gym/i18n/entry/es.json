@@ -3,7 +3,7 @@
   "gym.product.name": "Gym",
   "gym.product.tagline": "Anota tus entrenos",
   "gym.root.kind": "tus entrenos",
-  "gym.root.line": "Un Coach que sabe lo que entrenaste.",
+  "gym.root.verb": "Entrena.",
   "gym.root.link": "Abrir Gym",
   "gym.root.title": "Un Coach que sabe {break}lo que entrenaste.",
   "gym.root.paragraph": "Pregúntale por tus entrenos y te contesta con lo que tú anotaste, y te muestra qué miró. Si ve algo que mejorar en tu rutina, te lo propone, y no cambia nada hasta que tú lo aceptes. Usa el Coach de Windmill, o conecta tu propio asistente a los mismos entrenos.",

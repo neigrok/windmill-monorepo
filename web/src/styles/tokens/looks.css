@@ -30,3 +30,25 @@
   --look-accent: var(--kind-terracotta);
   --look-pill: var(--kind-terracotta);
 }
+
+/* ============================================================
+   THE LAND — the first screen of the front page, and no other place (docs/design/brand-foundations.md, Landings)
+   ------------------------------------------------------------
+   Three fields outlined in lead: terracotta-600 for Roadmap, the lamp for Journal, verdigris-700 for Gym
+   (shell/marketing/brandLanding.css). The paper and the lead hold at both hours; night lays its veil, black, over every
+   field and takes Journal's to the lamp's low step. Every word stands at or above 4.5:1 on its field, pointed at or not,
+   at both hours.
+   ============================================================ */
+.front-land {
+  --land-lead: #211B13;
+  --land-paper: #F9F5EB;
+  --land-journal: var(--lamp-400);
+  --land-journal-pointed: var(--lamp-500);
+  --land-journal-ink: var(--land-lead);
+}
+[data-theme="dark"] .front-land {
+  --land-veil: 18%;
+  --land-journal: var(--lamp-600);
+  --land-journal-pointed: color-mix(in srgb, var(--lamp-600), black 18%);
+  --land-journal-ink: var(--land-paper);
+}

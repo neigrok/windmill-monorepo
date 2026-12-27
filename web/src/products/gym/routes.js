@@ -94,10 +94,10 @@ export const gymRoutes = {
     href: '/gym',
     page: () => import('./marketing/landingPage.js').then((m) => m.gymLandingPage),
     tagline: t('gym.product.tagline'),
-    // What the brand root shows of gym: its row among the three tools and its section.
+    // What the brand root shows of gym: its field on the land and its section.
     root: {
+      verb: t('gym.root.verb'),
       kind: t('gym.root.kind'),
-      line: t('gym.root.line'),
       link: { href: '#/gym', label: t('gym.root.link'), to: 'room' },
       title: t('gym.root.title', { break: createElement('br') }),
       paragraph: t('gym.root.paragraph'),

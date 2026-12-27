@@ -1,7 +1,7 @@
 {
   "journal.product.name": "Tagebuch",
   "journal.root.kind": "Tagebuch",
-  "journal.root.line": "Was du mal geschrieben hast, taucht wieder auf.",
+  "journal.root.verb": "Schreiben.",
   "journal.root.link": "Heute Abend schreiben",
   "journal.root.title": "Was du mal geschrieben hast, {break}taucht wieder auf.",
   "journal.root.paragraph": "Wenn du ein Konto hast und zwanzig Seiten geschrieben sind, tauchen neben der Seite alte Stellen von dir auf, in denen es um dasselbe geht. Da wird nichts gedeutet, und Noten gibt's auch keine.",
