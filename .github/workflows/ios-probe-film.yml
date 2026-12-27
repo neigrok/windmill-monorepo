@@ -16,26 +16,26 @@ concurrency:
 
 jobs:
   film:
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        artifact: [fingers-18, fingers-27]
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
         with:
-          name: fingers-18
-          path: ${{ runner.temp }}/f18
+          name: ${{ matrix.artifact }}
+          path: ${{ runner.temp }}/films
           run-id: 52020942112
           github-token: ${{ github.token }}
       - run: |
-          cd "$RUNNER_TEMP"; mkdir -p out
-          for tool in blanks sheet; do xcrun swiftc -O "$GITHUB_WORKSPACE/.github/film/$tool.swift" -o $tool; done
-          for name in flights flights-before; do
-            film=$(find f18 -name "$name.mp4"); echo "== $name $film"; ./blanks "$film" 874 | tee out/$name.txt
-          done
-          film=$(find f18 -name flights.mp4)
-          grep -o "^[0-9.]* s" out/flights.txt | cut -d' ' -f1 | awk 'NR==1 || $1 > last + 0.5 {print; last=$1}' | head -8 | while read -r at; do ./sheet "$film" $(echo "$at - 0.1" | bc) 0.0167 12 "out/hole-$at.png" || true; done
+          sudo apt-get update -q > /dev/null; sudo apt-get install -yq ffmpeg python3-numpy > /dev/null
+          cd "$RUNNER_TEMP"; mkdir -p out; find films -name '*.mp4' -exec ls -l {} \;
+          find films -name 'flights*.mp4' | while read -r film; do name=$(basename "$film" .mp4); echo "== $name"; python3 "$GITHUB_WORKSPACE/.github/film/blanks.py" "$film" 874 "out/$name" < /dev/null | tee "out/$name.txt"; done
       - uses: actions/upload-artifact@v4
         with:
-          name: film
+          name: film-${{ matrix.artifact }}
           path: ${{ runner.temp }}/out
           retention-days: 3
