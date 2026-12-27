@@ -14,6 +14,7 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
 | `device_graph` | the Graph's geometry: where every step sits, the framing and the captions, bit for bit the web's |
 | `device_journal` | the journal's room as a phone draws it: tonight's page, the earlier ones, the first open |
 | `device_gym` | the gym's routines and movements as a phone keeps them; the workout, the log and Coach are not here yet |
+| `device_roadmap` | the roadmaps as a phone draws them: the person's list, and one roadmap's Board |
 | `device_android` | the binding: typed values and calls that only delegate, out of which UniFFI makes the Kotlin |
 
 ## `device_app`
@@ -132,6 +133,34 @@ An edit is guarded by the fields it changes. Loads mean what they say only while
 an edit that sets them is guarded by the loading as well. The acts answer the contract's `routines-actions.json` and
 `catalogue-actions.json`; the tests name what they leave out of each, and why.
 
+## `device_roadmap`
+
+What a roadmap is, what stands, what a step follows and what is owed are `product_roadmap`'s; here is where a phone keeps
+its roadmaps, what the Board shows of one, and what a person does to its steps. No screen reads it yet.
+
+- **Roadmaps** (`roadmaps.rs`): roadmap's store, by the registry the contract keeps. It answers the list and one roadmap,
+  and runs an act.
+- **RoadmapReading** (`reading.rs`): the questions of one turn. One roadmap is read with those its steps open and those it
+  stands under, by the server's own `Neighbourhood`. Signed in, a second question asks what the server received of each
+  record, since a view keeps no receipt.
+- **DrawnRecord** (`drawn.rs`): a stored record read into the product's values. **HeldRecords** (`held.rs`): the records
+  of one roadmap, whether they are all of it, and its dates. Both answer the `roadmap` cases of `replica.json`.
+- **RoadmapList** (`list.rs`): the person's own top-level roadmaps, the last changed first, by the `list` and `listing`
+  cases.
+- **OpenRoadmap** (`open.rs`): one roadmap at one moment, with a `BoardRow` for each step. **Board** (`board.rs`): what a
+  `BoardQuery` keeps of it, in three columns that are frozen and read in windows (D-8), by `board.json`. A query asks
+  nothing of the store, so the words being typed cost a fraction of a millisecond.
+- **RoadmapAct** (`acts/act.rs`): what a person does, one file for each: `MarkStep`, `CreateStep`, `ChangeStep`, `MoveStep`
+  and `DeleteStep`, by `progress-actions.json` and `steps-actions.json`. An act reads what it needs and decides in one
+  turn; its `decision` is of values alone, which is what the cases ask. Only making a step reads the whole roadmap.
+- **HeldStep** (`held_step.rs`): a step as an act finds it, drawn, deleted elsewhere or never known. **StepWords**
+  (`words.rs`): what is said of a step, held to its bounds before the store is asked. **LandingNote** (`landing.rs`): the
+  phone's own row of what it made and brought back in a roadmap. It lets go of nothing until something pulls.
+
+**The Board of 5,000 steps** takes some 190 ms to read on an M-series Mac, in a release build, and nine tenths of it is
+the library's view of the roadmap's 10,000 records. A mark reads them all again. Android.md §11.5 asks 300 ms and 50 ms
+of a slow phone, so the view has to be made faster, or left standing while only marks change, before the Board's screen.
+
 ## `device_graph`
 
 No call reaches it yet: it joins the app with the Graph's screen. A roadmap goes in and its seats come out, and with an
@@ -183,6 +212,7 @@ What a form hands back is typed here. An id or a number that cannot be is the ap
 | `device_kit` | `sync_replica_sqlite`, `sync_replica`, `sync_core`; `jiff`, without the zones it can bundle; `rustix`, for the clock that counts sleep |
 | `device_gym` | `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_gym` |
 | `device_journal` | `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_journal` |
+| `device_roadmap` | `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_roadmap`; its tests, `product_vectors` |
 | `device_android` | `device_account`, `device_app`, `device_gym`, `device_journal`, `device_kit`, `product_gym`, `product_journal`, `sync_replica`; `uniffi`, pinned to one version; and by the feature `probe` alone `product_vectors` and `sync_core` |
 
 `check-dependencies.sh` enforces the table over every feature, and that no other feature turns the probe on. It also

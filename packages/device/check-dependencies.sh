@@ -40,7 +40,12 @@ device_journal -> device_kit
 device_journal -> product_journal
 device_journal -> sync_core
 device_journal -> sync_replica
-device_journal -> sync_replica_sqlite'
+device_journal -> sync_replica_sqlite
+device_roadmap -> device_kit
+device_roadmap -> product_roadmap
+device_roadmap -> sync_core
+device_roadmap -> sync_replica
+device_roadmap -> sync_replica_sqlite'
 
 # The crate that alone names the binding's library and the products' shared cases.
 BINDING='device_android'
@@ -84,10 +89,11 @@ while IFS= read -r edge; do
   fi
 done <<<"$edges"
 
-# The shared cases are data the app never ships, so nothing may build them in but the probe, which nothing turns on.
+# The shared cases are data the app never ships, so nothing may build them in but the probe, which nothing turns on. A
+# crate's own tests may read them.
 probe_leaks="$(jq -r --arg binding "$BINDING" --arg probe "$PROBE" --arg vectors "$VECTORS" '
   .packages[] | .name as $crate
-  | (.dependencies[] | select(.name == $vectors)
+  | (.dependencies[] | select(.name == $vectors and ($crate == $binding or .kind != "dev"))
      | if $crate != $binding then "\($crate) depends on \($vectors), and only \($binding) may"
        elif .kind != null or (.optional | not) then "\($crate) depends on \($vectors) outside the feature \($probe)"
        else empty end),

@@ -1,0 +1,172 @@
+use std::error::Error;
+use std::fmt;
+
+use product_roadmap::errors::{AccountError, LinksError, RoadmapError, TextError};
+use product_roadmap::ids::StepId;
+use sync_replica::errors::FrameFault;
+use sync_replica_sqlite::errors::TurnError;
+
+// The rule a stored record breaks, so that no roadmap can be made of it. A step's id is made of its name, so it quotes none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unreadable {
+    Id {
+        type_name: &'static str,
+    },
+    Field {
+        type_name: &'static str,
+        field: &'static str,
+    },
+    Repeated,
+}
+
+impl fmt::Display for Unreadable {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Unreadable::Id { type_name } => {
+                write!(
+                    formatter,
+                    "a stored {type_name} has an id no {type_name} takes"
+                )
+            }
+            Unreadable::Field { type_name, field } => {
+                write!(
+                    formatter,
+                    "a stored {type_name} holds a {field} it cannot have"
+                )
+            }
+            Unreadable::Repeated => formatter.write_str("two stored records are one and the same"),
+        }
+    }
+}
+
+impl Error for Unreadable {}
+
+impl From<RoadmapError> for Unreadable {
+    fn from(error: RoadmapError) -> Unreadable {
+        match error {
+            RoadmapError::DuplicateStep(_)
+            | RoadmapError::DuplicateEdge { .. }
+            | RoadmapError::DuplicateKind(_)
+            | RoadmapError::DuplicateMark(_)
+            | RoadmapError::DuplicatePointer(_) => Unreadable::Repeated,
+        }
+    }
+}
+
+impl From<AccountError> for Unreadable {
+    fn from(error: AccountError) -> Unreadable {
+        match error {
+            AccountError::DuplicateTree(_)
+            | AccountError::DuplicateRoadmap(_)
+            | AccountError::RoadmapWithoutTree(_) => Unreadable::Repeated,
+        }
+    }
+}
+
+// Why a reading stopped: the store did not answer, or a record it holds cannot be read.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ReadingError {
+    Turn(TurnError),
+    Unreadable(Unreadable),
+}
+
+impl ReadingError {
+    // What a function of the store answers: a record that cannot be read is an answer, and a store that failed is none.
+    pub fn answered<A>(read: Result<A, ReadingError>) -> Result<Result<A, Unreadable>, TurnError> {
+        match read {
+            Ok(answer) => Ok(Ok(answer)),
+            Err(ReadingError::Unreadable(unreadable)) => Ok(Err(unreadable)),
+            Err(ReadingError::Turn(error)) => Err(error),
+        }
+    }
+}
+
+impl From<TurnError> for ReadingError {
+    fn from(error: TurnError) -> ReadingError {
+        ReadingError::Turn(error)
+    }
+}
+
+impl From<FrameFault> for ReadingError {
+    fn from(fault: FrameFault) -> ReadingError {
+        ReadingError::Turn(TurnError::from(fault))
+    }
+}
+
+impl From<Unreadable> for ReadingError {
+    fn from(unreadable: Unreadable) -> ReadingError {
+        ReadingError::Unreadable(unreadable)
+    }
+}
+
+// The part of what a person said of a step that breaks a bound of its own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WordsError {
+    Label(TextError),
+    Icon(TextError),
+    Description(TextError),
+    Links(LinksError),
+}
+
+impl fmt::Display for WordsError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            WordsError::Label(error) => write!(formatter, "the step's label {error}"),
+            WordsError::Icon(error) => write!(formatter, "the step's icon {error}"),
+            WordsError::Description(error) => write!(formatter, "the step's description {error}"),
+            WordsError::Links(error) => error.fmt(formatter),
+        }
+    }
+}
+
+impl Error for WordsError {}
+
+// Why an act is not done, told before anything is written.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    // The roadmap never held the step, or does not draw it where the act needs it.
+    Gone(StepId),
+    Taken(StepId),
+    OpensRoadmap(StepId),
+}
+
+// Why an act came to no decision.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ActError {
+    Turn(TurnError),
+    Unreadable(Unreadable),
+    Refused(Refusal),
+}
+
+impl From<ReadingError> for ActError {
+    fn from(error: ReadingError) -> ActError {
+        match error {
+            ReadingError::Turn(error) => ActError::Turn(error),
+            ReadingError::Unreadable(unreadable) => ActError::Unreadable(unreadable),
+        }
+    }
+}
+
+impl From<TurnError> for ActError {
+    fn from(error: TurnError) -> ActError {
+        ActError::Turn(error)
+    }
+}
+
+impl From<FrameFault> for ActError {
+    fn from(fault: FrameFault) -> ActError {
+        ActError::Turn(TurnError::from(fault))
+    }
+}
+
+impl From<Unreadable> for ActError {
+    fn from(unreadable: Unreadable) -> ActError {
+        ActError::Unreadable(unreadable)
+    }
+}
+
+impl From<Refusal> for ActError {
+    fn from(refusal: Refusal) -> ActError {
+        ActError::Refused(refusal)
+    }
+}

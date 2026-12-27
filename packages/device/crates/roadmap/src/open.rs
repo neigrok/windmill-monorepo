@@ -1,0 +1,297 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+use product_roadmap::account::{Account, Counts, Standing};
+use product_roadmap::ids::{StepId, TreeId};
+use product_roadmap::reads::graph::{Debt, FollowGraph, StepState};
+use product_roadmap::reads::progress::Progress;
+use product_roadmap::roadmap::Roadmap;
+use product_roadmap::time::EpochMillis;
+
+use crate::board::{Board, BoardQuery, BoardRow, Needs, OpenedRoadmap};
+
+// What came of asking for a roadmap: there is none that stands, it is still on its way, or here it is.
+pub enum Asked {
+    Missing,
+    Unread,
+    Open(Box<OpenRoadmap>),
+}
+
+impl Asked {
+    pub fn new(account: Account, tree: TreeId) -> Asked {
+        match account.standing(tree) {
+            Standing::Hidden => Asked::Missing,
+            Standing::Unknown if account.tree(tree).is_none() => Asked::Missing,
+            Standing::Unknown => Asked::Unread,
+            Standing::Stands { .. } => match OpenRoadmap::new(account, tree) {
+                Some(open) => Asked::Open(Box::new(open)),
+                None => Asked::Unread,
+            },
+        }
+    }
+}
+
+// One roadmap as the phone held it at one moment, with all that its Board shows of each step, so that the words being typed ask nothing of the store.
+pub struct OpenRoadmap {
+    account: Account,
+    tree: TreeId,
+    counts: Counts,
+    rows: Vec<Arc<BoardRow>>,
+}
+
+impl OpenRoadmap {
+    // None of a roadmap that does not stand or was not read.
+    pub fn new(account: Account, tree: TreeId) -> Option<OpenRoadmap> {
+        let roadmap = account.roadmap(tree)?;
+        let counts = account.counts(tree)?;
+        let rows = OpenRoadmap::board_rows(&account, roadmap)?;
+
+        Some(OpenRoadmap {
+            account,
+            tree,
+            counts,
+            rows,
+        })
+    }
+
+    pub fn title(&self) -> &str {
+        self.account.title(self.tree).unwrap_or_default()
+    }
+
+    pub fn counts(&self) -> Counts {
+        self.counts
+    }
+
+    pub fn row(&self, step: &StepId) -> Option<&Arc<BoardRow>> {
+        self.rows.iter().find(|row| row.step() == step)
+    }
+
+    // Every step that is there, in authored order.
+    pub fn rows(&self) -> &[Arc<BoardRow>] {
+        &self.rows
+    }
+
+    pub fn board(&self, query: &BoardQuery) -> Board {
+        let branch = query.branch().and_then(|step| self.branch(step));
+
+        Board::new(self.counts, &self.rows, branch.as_ref(), query)
+    }
+
+    fn branch(&self, step: &StepId) -> Option<BTreeSet<StepId>> {
+        let roadmap = self.account.roadmap(self.tree)?;
+        let completed = self.account.completed_steps(self.tree);
+        let branch = FollowGraph::new(roadmap, &completed).branch(step)?;
+
+        Some(branch.into_iter().map(|step| step.id().clone()).collect())
+    }
+
+    fn board_rows(account: &Account, roadmap: &Roadmap) -> Option<Vec<Arc<BoardRow>>> {
+        let tree = roadmap.tree();
+        let progress = Progress::new(account, tree)?;
+        let dates: BTreeMap<&StepId, Option<EpochMillis>> =
+            progress.completed().iter().map(|dated| (dated.step(), dated.at())).collect();
+
+        let completed = account.completed_steps(tree);
+        let graph = FollowGraph::new(roadmap, &completed);
+        let debt = Debt::new(&graph);
+
+        let rows = graph.steps().iter().filter_map(|step| {
+            let state = graph.state(step.id())?;
+            let unmet = graph.unmet(step.id());
+            let needs = match (state, unmet.split_first()) {
+                (StepState::Locked, Some((first, others))) => {
+                    let to_go = debt.owed(step.id()).len();
+                    Some(Needs::new(first.id().clone(), others.len(), to_go))
+                }
+                (StepState::Locked, None) | (StepState::Available | StepState::Complete, _) => None,
+            };
+
+            let unlocks = graph.unlocks(step.id());
+            let unlocks = unlocks.into_iter().map(|unlocked| unlocked.id().clone()).collect();
+
+            let opening = account.followed_opening(tree, step.id());
+            let opens = opening.map(|opening| {
+                let counts = account.counts(opening.tree());
+                OpenedRoadmap::new(opening.tree(), opening.status(), counts)
+            });
+
+            let row = BoardRow::new(step, state)
+                .with_completed_at(dates.get(step.id()).copied().flatten())
+                .with_needs(needs)
+                .with_unlocks(unlocks)
+                .with_opens(opens);
+            Some(Arc::new(row))
+        });
+        Some(rows.collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use product_roadmap::records::Hue;
+    use product_vectors::roadmap::records::{Names, RoadmapRecord};
+    use serde_json::{Value, json};
+
+    use product_roadmap::account::OpeningStatus;
+
+    use crate::board::{BoardColumn, BoardOrder};
+
+    use super::*;
+
+    fn asked(query: &Value) -> BoardQuery {
+        let step = |member: &str| query[member].as_str().map(|id| StepId::new(id).unwrap());
+        let orders = [BoardOrder::Nearest, BoardOrder::Newest, BoardOrder::Oldest];
+        let order = query["sort"].as_str().unwrap_or("roadmap");
+        let kinds = query["kinds"].as_array().into_iter().flatten();
+        let hue = |kind: &Value| Hue::palette().into_iter().find(|hue| kind == hue.name()).unwrap();
+
+        BoardQuery::new(orders.into_iter().find(|known| known.name() == order).unwrap())
+            .with_kinds(kinds.map(hue).collect())
+            .with_words(query["search"].as_str().unwrap_or_default())
+            .with_branch(step("branch"))
+            .with_done_expanded(query["doneExpanded"].as_bool().unwrap_or(false))
+            .with_revealed(step("reveal"))
+    }
+
+    fn column(name: &str, column: &BoardColumn) -> Value {
+        let ids = |count: usize| -> Vec<String> {
+            let rows = column.window(0, count).iter();
+            rows.map(|row| row.step().as_str().to_owned()).collect()
+        };
+
+        json!({
+            "name": name,
+            "count": column.count(),
+            "ids": ids(column.count()),
+            "shown": ids(column.shown()),
+            "folded": column.is_folded(),
+        })
+    }
+
+    fn card(row: &BoardRow) -> Value {
+        let name = match row.state() {
+            StepState::Locked => "locked",
+            StepState::Available => "upNext",
+            StepState::Complete => "done",
+        };
+        let needs = row.needs().map(|needs| {
+            json!({ "first": needs.first().as_str(), "extra": needs.extra(), "toGo": needs.to_go() })
+        });
+        let first = row.unlocks().first().filter(|_| row.state() == StepState::Available);
+        let unlocks =
+            first.map(|first| json!({ "first": first.as_str(), "extra": row.unlocks().len() - 1 }));
+
+        json!({
+            "id": row.step().as_str(),
+            "column": name,
+            "needs": needs,
+            "unlocks": unlocks,
+            "unlockCount": row.unlocks().len(),
+        })
+    }
+
+    fn answer(open: &OpenRoadmap, query: &Value) -> Value {
+        let board = open.board(&asked(query));
+        let recovery: Vec<&str> = board.recovery().iter().map(|part| part.name()).collect();
+        let recovery = match recovery[..] {
+            [] => None,
+            [one] => Some(one),
+            _ => Some("both"),
+        };
+        let revealing = board.revealing().map(|parts| -> serde_json::Map<String, Value> {
+            let cleared = |name: &str| match name {
+                "kinds" => json!([]),
+                "search" => json!(""),
+                _ => Value::Null,
+            };
+            parts.iter().map(|part| (part.name().to_owned(), cleared(part.name()))).collect()
+        });
+        let kept =
+            open.rows().iter().filter(|row| board.column(row.state()).place(row.step()).is_some());
+
+        json!({
+            "overall": { "done": board.overall().done(), "total": board.overall().total() },
+            "sort": board.order().name(),
+            "branch": board.branch().map(StepId::as_str),
+            "recovery": recovery,
+            "columns": [
+                column("locked", board.column(StepState::Locked)),
+                column("upNext", board.column(StepState::Available)),
+                column("done", board.column(StepState::Complete)),
+            ],
+            "cards": kept.map(|row| card(row)).collect::<Vec<Value>>(),
+            "revealing": revealing,
+        })
+    }
+
+    #[test]
+    fn the_board_answers_every_query_as_the_shared_cases_say() {
+        let cases = include_str!("../../../../api-contract/roadmap/domain/board.json");
+        let cases: Vec<Value> = serde_json::from_str(cases).unwrap();
+
+        for case in &cases {
+            let input = &case["input"];
+            let trees = input.get("trees").cloned().unwrap_or_else(|| json!([input["tree"]]));
+            let records: Vec<RoadmapRecord> = serde_json::from_value(trees).unwrap();
+            let named = input["tree"].as_str().or(input["tree"]["id"].as_str()).unwrap_or_default();
+            let names = Names::new(&records, None).unwrap();
+            let account = RoadmapRecord::account(&records, &names).unwrap();
+
+            let open = OpenRoadmap::new(account, names.id(named).unwrap()).unwrap();
+            assert_eq!(
+                answer(&open, &input["query"]),
+                case["expect"],
+                "{}",
+                case["name"]
+            );
+        }
+        assert_eq!(cases.len(), 14);
+    }
+
+    fn account(trees: Value) -> (Account, Names) {
+        let records: Vec<RoadmapRecord> = serde_json::from_value(trees).unwrap();
+        let names = Names::new(&records, Some("Gone")).unwrap();
+
+        (RoadmapRecord::account(&records, &names).unwrap(), names)
+    }
+
+    #[test]
+    fn a_step_that_opens_a_roadmap_says_how_far_that_one_is() {
+        let (account, names) = account(json!([
+            { "id": "Home", "nodes": [{ "id": "big", "label": "Big task" }, { "id": "small" }],
+              "pointers": [{ "node": "big", "opens": "Away" }] },
+            { "id": "Away", "nodes": [{ "id": "first" }, { "id": "second" }],
+              "marks": [{ "node": "first", "status": "complete" }] },
+        ]));
+
+        let away = names.id("Away").unwrap();
+        let open = OpenRoadmap::new(account, names.id("Home").unwrap()).unwrap();
+        let opens: Vec<Option<OpenedRoadmap>> = open.rows().iter().map(|row| row.opens()).collect();
+        let half_done = OpenedRoadmap::new(away, OpeningStatus::Loaded, Some(Counts::new(1, 2)));
+        assert_eq!(opens, [Some(half_done), None]);
+    }
+
+    #[test]
+    fn a_roadmap_that_is_gone_is_told_from_one_that_is_still_on_its_way() {
+        let trees = json!([
+            { "id": "Here", "nodes": [{ "id": "big" }] },
+            { "id": "Deleted", "present": false },
+            { "id": "Coming", "read": "unread" },
+            { "id": "Below", "parent": { "tree": "Coming", "step": "big" }, "nodes": [] },
+        ]);
+        let said = |name: &str| {
+            let (account, names) = account(trees.clone());
+            match Asked::new(account, names.id(name).unwrap()) {
+                Asked::Missing => "missing",
+                Asked::Unread => "unread",
+                Asked::Open(_) => "open",
+            }
+        };
+
+        let asked = ["Here", "Deleted", "Gone", "Coming", "Below"];
+        assert_eq!(
+            asked.map(said),
+            ["open", "missing", "missing", "unread", "unread"]
+        );
+    }
+}

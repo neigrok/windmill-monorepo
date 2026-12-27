@@ -359,6 +359,20 @@ impl Roadmap {
         self.steps.iter().rev().filter_map(Step::ord).find(|ord| ord.integer().is_some())
     }
 
+    // The key of a new step: after the steps its first prerequisite leads to, or with none after the first steps, those no link leads to.
+    pub fn next_step_ord(&self, prerequisite: Option<&StepId>) -> FracKey {
+        let live_edges = self.edges.iter().filter(|edge| edge.present());
+        let leading = live_edges.filter(|edge| prerequisite.is_none_or(|from| edge.from() == from));
+        let led_to: BTreeSet<&StepId> = leading.map(Edge::to).collect();
+
+        let siblings = self
+            .steps
+            .iter()
+            .filter(|step| step.present() && led_to.contains(step.id()) == prerequisite.is_some());
+        let keys = siblings.filter_map(Step::ord).filter(|ord| ord.integer().is_some());
+        FracKey::after(keys.max())
+    }
+
     pub fn last_kind_ord(&self) -> Option<&FracKey> {
         self.kinds.iter().rev().filter_map(Kind::ord).find(|ord| ord.integer().is_some())
     }
@@ -535,6 +549,35 @@ mod tests {
             roadmap.step(&StepId::new("late task").unwrap()).map(Step::born),
             Some(&RecordStamp::Minted(Stamp::new(2000, 0, "john")))
         );
+    }
+
+    #[test]
+    fn a_new_step_comes_after_the_present_steps_it_stands_beside() {
+        let step = |id: &str, ord: &str| {
+            Step::new(StepId::new(id).unwrap(), RecordStamp::Unstamped).with_ord(FracKey::new(ord))
+        };
+        let edge =
+            |from: &str, to: &str| Edge::new(StepId::new(from).unwrap(), StepId::new(to).unwrap());
+        let steps = vec![
+            step("big", "a1"),
+            step("broken key", "zz"),
+            step("deleted", "a7").with_present(false),
+            step("small", "a3"),
+            step("deleted small", "a8").with_present(false),
+            step("let go", "a5"),
+        ];
+        let edges = vec![
+            edge("big", "small"),
+            edge("big", "deleted small"),
+            edge("big", "let go").with_present(false),
+        ];
+        let tree = TreeId::new("t_0000000000000001").unwrap();
+        let roadmap = Roadmap::new(tree, None, steps, edges, vec![], vec![], vec![]).ok().unwrap();
+
+        let next = |after: &str| roadmap.next_step_ord(Some(&StepId::new(after).unwrap()));
+        assert_eq!(roadmap.next_step_ord(None), FracKey::new("a6"));
+        assert_eq!(next("big"), FracKey::new("a4"));
+        assert_eq!(next("small"), FracKey::new("a0"));
     }
 
     #[test]

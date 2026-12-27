@@ -175,6 +175,8 @@ struct NodeRecord {
     description: String,
     branch: Option<String>,
     branch_stamp: Option<StampText>,
+    #[serde(rename = "rc")]
+    recorded_at: Option<u64>,
 }
 
 impl NodeRecord {
@@ -195,6 +197,9 @@ impl NodeRecord {
         if let Some(branch) = &self.branch {
             let stamp = StampText::stamp(self.branch_stamp.as_ref())?;
             step = step.with_branch(Some(Branch::new(names.id(branch)?, stamp)));
+        }
+        if let Some(at) = self.recorded_at {
+            step = step.with_recorded_at(EpochMillis::new(at));
         }
         Ok(step)
     }
