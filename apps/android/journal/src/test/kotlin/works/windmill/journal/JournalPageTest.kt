@@ -12,9 +12,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.AndroidComposeUiTest
+import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.StateRestorationTester
+import androidx.compose.ui.test.WindowInsets
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -23,6 +26,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.Insets
+import androidx.core.view.WindowInsetsCompat
 import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -192,6 +197,32 @@ class JournalPageTest {
         assertEquals("Big task", field.text.toString())
         assertEquals("Big task", writing.words)
         onNodeWithText("That’s too long for one page, so nothing was added.").assertExists()
+    }
+
+    @Test
+    fun `what is said stands between the line being written and the keyboard`() = runAndroidComposeUiTest<ComponentActivity> {
+        val keyboard = WindowInsetsCompat.Builder()
+            .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, 300))
+            .build()
+        setContent {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.WindowInsets(keyboard)) {
+                WindmillTheme(Palette.Journal) {
+                    JournalPage(writing, Given(listOf(DayPage(yesterday, "Small task"))), activity!!.window) {}
+                }
+            }
+        }
+        waitForIdle()
+        runOnUiThread {
+            field.requestFocus()
+            field.text.replace(0, 3, "a".repeat(30))
+        }
+        waitForIdle()
+
+        val said = onNodeWithText("That’s too long for one page, so nothing was added.").getUnclippedBoundsInRoot()
+        val place = IntArray(2)
+        field.getLocationInWindow(place)
+        assertTrue("$said is under the keyboard", said.bottom <= 539.dp)
+        assertTrue("$said covers the line at ${place[1]}", said.top >= (place[1] + field.height).dp)
     }
 
     @Test

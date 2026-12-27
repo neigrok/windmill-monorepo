@@ -115,31 +115,38 @@ fun JournalPage(writing: Writing, earlier: EarlierPages, window: Window, menu: @
                 )
             }
         },
-        snackbarHost = { SnackbarPlace(said) },
     ) { edges ->
         val bar = edges.calculateTopPadding() - statusBar
         val foot = PaddingValues(bottom = edges.calculateBottomPadding())
 
-        Pages(
-            list,
-            field,
-            earlier,
-            onWrite = { field.write(window) },
-            bar = PaddingValues(top = bar + Space.side, bottom = Space.part),
-            modifier = Modifier
+        // What is said stands under the page and not over it, or it would cover the line being written.
+        Column(
+            Modifier
                 .padding(top = statusBar)
                 .padding(foot)
                 .consumeWindowInsets(foot)
-                .imePadding()
-                .fade(list) { (bar.toPx() - ime.getBottom(this)).coerceAtLeast(0f) },
+                .imePadding(),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            DateLine(writing.given.day)
-            field.Content(
-                writing,
-                window,
-                onRefused = { if (said.currentSnackbarData == null) scope.launch { said.showSnackbar(tooLong) } },
-                modifier = Modifier.fillMaxWidth(),
-            )
+            Pages(
+                list,
+                field,
+                earlier,
+                onWrite = { field.write(window) },
+                bar = PaddingValues(top = bar + Space.side, bottom = Space.part),
+                modifier = Modifier
+                    .weight(1f)
+                    .fade(list) { (bar.toPx() - ime.getBottom(this)).coerceAtLeast(0f) },
+            ) {
+                DateLine(writing.given.day)
+                field.Content(
+                    writing,
+                    window,
+                    onRefused = { if (said.currentSnackbarData == null) scope.launch { said.showSnackbar(tooLong) } },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            SnackbarPlace(said)
         }
     }
 }

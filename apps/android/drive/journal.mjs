@@ -132,18 +132,21 @@ async function meetAnotherPhone() {
   await say((await becomes(() => field()?.text.includes('too'))) && field().text.includes('done'), 'and typing loses none of them');
 }
 
-// The long one first: a page of 20,000 letters takes longer to read out than the sentence stays.
+// The long one last, for Android 11 on an emulator takes nothing onto the clipboard after it, and on a page begun anew,
+// for one of 20,000 letters takes longer to read out than the sentence stays.
 async function pasteLongTexts() {
   console.log('\nPastes');
   if (!keyboardIsUp()) await write();
-  const before = field()?.text;
-  await paste(200_000);
-  await keepPicture('too-long', 500);
-  await say(await becomes(() => nodes().some((node) => node.text === REFUSED)), '200,000 letters are refused, and the page says so');
-  await say(field()?.text === before, 'whole');
-
   await paste(20_000);
-  await say(await becomes(() => (field()?.text.length ?? 0) > 20_000), '20,000 are taken');
+  await say(await becomes(() => (field()?.text.length ?? 0) > 20_000), '20,000 letters are taken');
+
+  phone(`am force-stop ${APP}`);
+  open();
+  await write();
+  await paste(200_000);
+  await say(await becomes(() => nodes().some((node) => node.text === REFUSED)), '200,000 are refused, and the page says so');
+  await keepPicture('too-long', 0);
+  await say(field()?.text === '', 'whole');
 }
 
 mkdirSync(pictures, { recursive: true });
