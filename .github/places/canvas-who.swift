@@ -169,7 +169,7 @@ nonisolated final class PageHeights: Sendable {
       rooms.map { room in
         var page = held.pages[room.day] ?? Page(room: room)
         if page.room != room { page = page.holding(room) }
-        if drawn.contains(room.day) { page.measure(in: inside, words: wordsHeight) }
+        if drawn.contains(room.day) || drawn.isEmpty && Cure.word == "first" && rooms.suffix(12).contains(room) { page.measure(in: inside, words: wordsHeight) }
         held.pages[room.day] = page
 
         let row = page.row.height(in: inside) ?? room.row.reckoned
@@ -313,7 +313,7 @@ nonisolated final class PageHeights: Sendable {
   // come in above since would put others here; the ground sees to those next. A canvas that leaves its end has a page being read from
   // here on, which one that comes in within the same frame leaves in place.
   func scrolled(to shown: CGRect) {
-    if let scroll = ground?.scroll { Who.say("SwiftUI tells \(Int(shown.minY)) and \(Int(shown.height)) tall; the scroll view stands at \(Int(scroll.contentOffset.y)), tall \(Int(scroll.contentSize.height)), shows \(Int(scroll.bounds.height)), below it \(Int(scroll.adjustedContentInset.bottom)); pages \(places.last == stoodOver ? "as they stood" : "changed, to \(Int(places.last.last?.bottom ?? 0))")") } else { Who.say("SwiftUI tells \(Int(shown.minY)) and \(Int(shown.height)) tall, no scroll view yet") }
+    if let scroll = ground?.scroll { Who.say("SwiftUI tells \(Int(shown.minY)), \(Int(shown.height)) tall; stands at \(Int(scroll.contentOffset.y)) of \(Int(scroll.contentSize.height)), shows \(Int(scroll.bounds.height)); \(phase); pages \(places.last == stoodOver ? "as they stood" : "changed, to \(Int(places.last.last?.bottom ?? 0))")") } else { Who.say("SwiftUI tells \(Int(shown.minY)), \(Int(shown.height)) tall, no scroll view yet") }
     self.shown = shown
     if let scroll = ground?.scroll, places.last == stoodOver { note(stoodOver, in: scroll) }
     mount(stoodOver)
@@ -324,17 +324,18 @@ nonisolated final class PageHeights: Sendable {
   // are those around the reader, not those an older page would have pushed there.
   fileprivate func stands(in scroll: UIScrollView?) {
     let pages = places.last
-    if let scroll { Who.say("ground: stands at \(Int(scroll.contentOffset.y)), tall \(Int(scroll.contentSize.height)), pages \(pages == stoodOver ? "as they stood" : "changed, \(Int(stoodOver.last?.bottom ?? 0)) to \(Int(pages.last?.bottom ?? 0))"), at its end \(isAtEnd(scroll)), read \(read.map { "\($0)" } ?? "none"), stood at \(Int(stoodAt))") }
+    if let scroll { Who.say("ground: stands at \(Int(scroll.contentOffset.y)) of \(Int(scroll.contentSize.height)), pages \(pages == stoodOver ? "as they stood" : "changed, \(Int(stoodOver.last?.bottom ?? 0)) to \(Int(pages.last?.bottom ?? 0))"), at its end \(isAtEnd(scroll)), read \(read.map { "\($0)" } ?? "none"), stood at \(Int(stoodAt)); near \(near.days.count)") }
+    let from = scroll?.contentOffset.y
     if let scroll { hold(pages, in: scroll) }
-    if let scroll { Who.say("  held: stands at \(Int(scroll.contentOffset.y)), at its end \(isAtEnd(scroll)), reads \(read.map { "\($0)" } ?? "none")") }
+    if let scroll, let from, from != scroll.contentOffset.y { Who.say("  held from \(Int(from)) to \(Int(scroll.contentOffset.y))") }
     stoodOver = pages
     mount(pages)
-    Who.say("  near \(near.days.count)")
   }
 
   // The canvas goes with the page being read, in the same frame. SwiftUI may have taken it to its end by now, as one that has grown
   // too short for where it stood, or as one moved just before its pages changed (iOS 27.0), so it goes from where it stood.
   private func hold(_ pages: [PagePlace], in scroll: UIScrollView) {
+    let read = Cure.word == "end" && !stoodOver.isEmpty && !isAtEnd(scroll) ? self.read ?? .today : self.read
     if pages != stoodOver, let read, let stood = top(of: read, in: stoodOver), let stands = top(of: read, in: pages) {
       let stays = (isAtEnd(scroll) ? stoodAt : scroll.contentOffset.y) + stands - stood
       if stays != scroll.contentOffset.y { scroll.contentOffset.y = stays }

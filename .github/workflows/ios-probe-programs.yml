@@ -62,7 +62,7 @@ jobs:
             set -- $system
             phone=$(xcrun simctl create "Programs" "com.apple.CoreSimulator.SimDeviceType.$2" "com.apple.CoreSimulator.SimRuntime.$1") || continue
             xcrun simctl bootstatus "$phone" -b > /dev/null; sleep 90
-            export SIMCTL_CHILD_LIMIT=300
-            run $1 jumpswho 120 OPENS; run $1 jumpswho 120 OPENS
+            export SIMCTL_CHILD_LIMIT=480
+            for cure in none end first; do export SIMCTL_CHILD_CURE=$cure; run $1 jumpswho 500 OPENS; done
             xcrun simctl shutdown "$phone"
           done

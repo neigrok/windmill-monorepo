@@ -23,9 +23,10 @@ nonisolated struct PageRoom: Equatable, Sendable {
 nonisolated enum JournalRoom { struct Day: Sendable { let day: LocalDay; let document: Document }; struct Document: Sendable { let body: String } }
 
 // What happened between two commits, in its order.
+nonisolated enum Cure { static let word = ProcessInfo.processInfo.environment["CURE"] ?? "none" }
 @MainActor enum Who {
-  static var on = false, lines = 0
-  static func say(_ s: String) { guard on, lines < 60 else { return }; lines += 1; print("  " + s) }
+  static var lines: [String] = []
+  static func say(_ s: String) { lines.append(s) }
 }
 @MainActor enum Trace {
   static var steps: [(String, Double)] = []
@@ -479,15 +480,40 @@ struct Shot { let pages: [Int: CGFloat]; let offset: CGFloat; let bare: Bool; le
     exit(0)
   }
   if CommandLine.arguments.contains("OPENS") {
-    for lands in [-1, 300, 300] {
-      print("OPENS, the heights \(lands < 0 ? "in at once" : "held")"); Who.on = true; Who.lines = 0
-      Gate.isOpen.withLock { $0 = lands < 0 }
-      let stage = Stage(scene, 600); await stage.settle(700)
-      func end() -> Int { let scroll = stage.scroll; return Int(scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height - scroll.contentOffset.y) }
-      print("OPENED, from the end \(end()), insets \(stage.scroll.adjustedContentInset)")
+    func end(_ stage: Stage) -> Int { let scroll = stage.scroll; return Int((scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height - scroll.contentOffset.y).rounded()) }
+    print("CURE \(Cure.word)")
+    for (index, count) in [600, 600, 600, 90, 12, 2].enumerated() {
+      Gate.isOpen.withLock { $0 = index == 0 }; Who.lines = []
+      let stage = Stage(scene, count); await stage.settle(700)
+      let opened = end(stage); Who.say("-- the heights are let in")
       Gate.isOpen.withLock { $0 = true }; await stage.settle(500)
-      print("LANDED, from the end \(end())"); Who.on = false
+      print("OPENED \(count) pages, heights \(index == 0 ? "in at once" : "held"): from the end \(opened), after they landed \(end(stage)), insets \(Int(stage.scroll.adjustedContentInset.top)) \(Int(stage.scroll.adjustedContentInset.bottom))")
+      if index < 2 || opened != 0 && index < 4 { print(Who.lines.prefix(40).map { "    " + $0 }.joined(separator: "\n")) }
       stage.window.isHidden = true; stage.window.rootViewController = nil
+    }
+    var shown = 0
+    for (from, lands) in [(0.3, 0), (0.3, 8), (0.3, 200), (0.9, 8), (0.02, 8)] {
+      var ends: [String] = []
+      for _ in 1...6 {
+        Gate.isOpen.withLock { $0 = false }
+        let stage = Stage(scene, 600); await stage.settle(700)
+        let scroll = stage.scroll
+        scroll.contentOffset.y = (scroll.contentSize.height * from).rounded(); await stage.settle(400)
+        Who.lines = ["-- home from \(Int(scroll.contentOffset.y)), tall \(Int(scroll.contentSize.height))"]
+        stage.canvas?.setOut(for: .today, to: .bottom); withAnimation(.easeInOut(duration: 0.35)) { stage.proxy?.scrollTo("today", anchor: .bottom) }
+        var frame = 0, last = -1
+        await Ticks.run {
+          if frame == lands { Gate.isOpen.withLock { $0 = true } }
+          let at = frame; _ = afterThisCommit { if at == 100 { last = end(stage) } }
+          stage.window.setNeedsLayout(); frame += 1; return frame < 130
+        }
+        await stage.settle(500)
+        Gate.isOpen.withLock { $0 = true }; await stage.settle(500)
+        ends.append("\(last)/\(end(stage))")
+        if end(stage) != 0 || last != 0, shown < 3 { shown += 1; print("HOME short:\n" + Who.lines.suffix(36).map { "    " + $0 }.joined(separator: "\n")) }
+        stage.window.isHidden = true; stage.window.rootViewController = nil
+      }
+      print("HOME from \(from), heights at \(lands): from the end at frame 100 / at last: " + ends.joined(separator: " "))
     }
     exit(0)
   }
