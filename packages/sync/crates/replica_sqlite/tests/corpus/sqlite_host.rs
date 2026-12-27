@@ -1,10 +1,13 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::mem;
 use std::path::Path;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use sync_conformance::errors::HostError;
 use sync_conformance::replica::client_steps::{StepCall, StepHost, StepHosts};
+use sync_conformance::replica::shown::Shown;
 use sync_conformance::scratch_folder::ScratchFolder;
 use sync_core::id::{GestureId, ReplicaId};
 use sync_core::jcs::Canonical;
@@ -15,10 +18,14 @@ use sync_replica::given::Given;
 use sync_replica::instance::actor::EngineActor;
 use sync_replica::instance::value::Instance;
 use sync_replica::model::device_meta::ForkGuard;
-use sync_replica::outcome::StoreChange;
-use sync_replica::outcome::{DecidedAnswer, Event};
+use sync_replica::outcome::{Decided, DecidedAnswer, Event, StoreChange};
+use sync_replica::queries::arguments::ScopePart;
+use sync_replica::queries::device::DeviceQuery;
+use sync_replica::queries::kept_view::KeptView;
+use sync_replica::queries::view::ViewQuery;
 use sync_replica::replica::Replica;
 use sync_replica::rounds::Rounds;
+use sync_replica::views::view::ViewKind;
 use sync_replica_sqlite::connections::{Reader, Writer};
 use sync_replica_sqlite::entropy::Entropy;
 use sync_replica_sqlite::errors::TurnError;
@@ -35,6 +42,8 @@ pub struct SqliteHost<'r> {
     events: Vec<Canonical>,
     // What they moved in what the active replica shows, in order.
     changes: Vec<Canonical>,
+    // What is drawn of each scope, kept from decision to decision.
+    kept_views: Vec<KeptView>,
     // The most rounds a decision of each kind of request took.
     most_rounds: BTreeMap<&'static str, usize>,
 }
@@ -52,12 +61,46 @@ impl<'r> SqliteHost<'r> {
             tabs: BTreeMap::new(),
             events: Vec::new(),
             changes: Vec::new(),
+            kept_views: Vec::new(),
             most_rounds: BTreeMap::new(),
         }
     }
 
     pub fn most_rounds(&self) -> &BTreeMap<&'static str, usize> {
         &self.most_rounds
+    }
+
+    // Holds each view kept from before a decision, brought up to date by what the decision names, to a reading of its whole scope after it. A store that does not decode shows nothing to hold one to.
+    fn prove_kept_views(&mut self, decided: &Decided) {
+        let reader = self.reader.get_mut();
+        let registry = self.replica.registry();
+        let kept = mem::take(&mut self.kept_views).into_iter();
+        let mut kept: Vec<KeptView> =
+            kept.filter_map(|kept| kept.after(registry, decided)).collect();
+
+        let Ok(device) = reader.read(self.replica, &DeviceQuery) else {
+            return;
+        };
+        let device = Json::parse(device.canonical().as_str().as_bytes()).unwrap();
+        for scope in Shown::scopes(&device) {
+            let of = ScopePart::Whole(scope.clone());
+            let whole = ViewQuery::new(ScopePart::Whole(scope), ViewKind::Drawn);
+            let Ok(fresh) = reader.read(self.replica, &whole) else {
+                continue;
+            };
+
+            let place = kept.iter().position(|kept| kept.is_of(&of));
+            let Some(before) = place.map(|place| kept.swap_remove(place)) else {
+                self.kept_views.push(KeptView::new(&of, Arc::new(fresh)));
+                continue;
+            };
+            let after = match before.unread() {
+                Some(unread) => before.with_read(reader.read(self.replica, &unread).unwrap()),
+                None => before,
+            };
+            assert_eq!(**after.view(), fresh, "a kept view of {}", of.scope());
+            self.kept_views.push(after);
+        }
     }
 
     // What the call's table names beside its arguments. A tab that never asked holds an instance that only started.
@@ -111,6 +154,7 @@ impl StepHost for SqliteHost<'_> {
         }
         self.events.extend(decided.events().iter().map(Event::canonical));
         self.changes.extend(decided.change().map(StoreChange::canonical));
+        self.prove_kept_views(&decided);
         let most = self.most_rounds.entry(call.name()).or_default();
         *most = rounds.count().max(*most);
 
