@@ -4,6 +4,7 @@ pub mod binding;
 pub mod device;
 pub mod device_rows;
 pub mod head;
+pub mod kept_view;
 pub mod last_place;
 pub mod notices;
 pub mod queued_commands;

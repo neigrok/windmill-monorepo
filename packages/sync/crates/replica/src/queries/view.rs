@@ -26,6 +26,10 @@ impl ViewQuery {
         Self { of, kind }
     }
 
+    pub fn of(&self) -> &ScopePart {
+        &self.of
+    }
+
     // The arguments of the corpus's step, the scope and whether the held entries are drawn, which ask for every record. With `names`, each a type and an id, the records named are asked for and no other is loaded; with `type`, the records of that type, by the one range their rows are.
     pub fn decode(registry: &Registry, args: &Json) -> Result<Self, FrameFault> {
         let read = ["names", "scope", "type", "withHeld"];

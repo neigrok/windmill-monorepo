@@ -125,6 +125,13 @@ impl Decided {
     pub fn events(&self) -> &[Event] {
         &self.events
     }
+
+    // Whether another replica is the active one from here on, which shows other records under every name.
+    pub fn replaces_active_replica(&self) -> bool {
+        self.events.iter().any(|event| match event {
+            Event::ActiveReplicaChanged { .. } => true,
+        })
+    }
 }
 
 // What a decision tells whoever observes the engine, of a closed list: so far that the active replica has another id.

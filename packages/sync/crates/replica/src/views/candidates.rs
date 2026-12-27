@@ -53,7 +53,7 @@ pub struct Candidates {
 }
 
 impl Candidates {
-    // What a slice holds of them in one replica; none where it lacks a body. Two levels: the scope's cursor, with the range of the queue's index that names every record of the type an entry touches; then the rows the reader asks for, the rows of the records the queue touches in the scope, and each entry's other half. The records are read off the index, which names each with the scope it lives in, so their rows are asked before any entry is whole.
+    // What a slice holds of them in one replica, the queue read as an ending leaves it; none where it lacks a body. Two levels: the scope's cursor, with the range of the queue's index that names every record of the type an entry touches; then the rows the reader asks for, the rows of the records the queue touches in the scope, and each entry's other half. The records are read off the index, which names each with the scope it lives in, so their rows are asked before any entry is whole.
     pub(crate) fn read(
         reader: &mut SliceReader<'_>,
         registry: &Registry,
@@ -61,6 +61,7 @@ impl Candidates {
         scope: &ScopeRef,
         type_name: &str,
         confirmed_by: ConfirmedBy<'_>,
+        ending: &Ending,
     ) -> Result<Option<Self>, BodyError> {
         let cursor = reader.find(&CursorRec::key(handle, scope));
         let touching = Selection::new(KeySet::touching_type(handle, type_name));
@@ -69,7 +70,7 @@ impl Candidates {
             reader,
             registry,
             slice::from_ref(touching.key_set()),
-            &Ending::none(),
+            ending,
         )?;
 
         // A scope without a cursor was never pulled: it holds no confirmed row, and its records are what is queued for it alone.
