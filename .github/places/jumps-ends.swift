@@ -26,7 +26,11 @@ nonisolated enum JournalRoom { struct Day: Sendable { let day: LocalDay; let doc
 // CUTBY=scrollTo: SwiftUI makes the cut too, as in the file before.
 nonisolated let cutsBySwiftUI = ProcessInfo.processInfo.environment["CUTBY"] == "scrollTo"
 @MainActor enum Said { static var on = false; static var lines: [String] = [] }
-nonisolated let givesUp = ProcessInfo.processInfo.environment["GIVES"] == "up"
+nonisolated let once = ProcessInfo.processInfo.environment["OVERS"] == "once"
+nonisolated let times = Int(ProcessInfo.processInfo.environment["TIMES"] ?? "") ?? 2
+nonisolated let stopsOthers = ProcessInfo.processInfo.environment["STOPS"] != "no"
+nonisolated let taken = ProcessInfo.processInfo.environment["TAKEN"] ?? "moved"
+nonisolated let givesUp = ProcessInfo.processInfo.environment["GIVES"] == "up" || ProcessInfo.processInfo.environment["ALONE"] == "yes"
 @MainActor enum Trace {
   static var steps: [(String, Double)] = []
   static var on = false
@@ -36,6 +40,8 @@ nonisolated let givesUp = ProcessInfo.processInfo.environment["GIVES"] == "up"
 struct Page: Identifiable, Equatable { let id: Int; var height: CGFloat; var day: LocalDay { LocalDay(n: id) } }
 
 @MainActor @Observable final class Journal {
+  // As the app's own models: SwiftUI may draw the readers of the standard registrar before the change is stored, and they miss it.
+  @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
   var pages: [Page]
   var foot: CGFloat = 400
   var band = false
@@ -707,6 +713,160 @@ struct Shot { let pages: [Int: CGFloat]; let offset: CGFloat; let bare: Bool; le
       }
       print("GLIDES \(home ? "home" : "to a near page"), \(order), \(name): \(off) of \(count) off; points off/steps/ms to the place, ! never animating: " + runs.joined(separator: " "))
     } } }
+    exit(0)
+  }
+  if CommandLine.arguments.contains("CLOCKS") {
+    print("TAKEN \(taken)")
+    for (name, sets, glides) in [("a glide of SwiftUI's", true, true), ("a glide SwiftUI has lost", false, true), ("a glide home", true, false)] { for at in [1, 8, 20] {
+      var runs: [String] = [], off = 0
+      for _ in 1...2 {
+        Gate.isOpen.withLock { $0 = true }
+        let stage = Stage(scene, 40); await stage.settle(500)
+        let scroll = stage.scroll; stage.said = []
+        let page = 350; var path: [Int] = []
+        if !glides { scroll.contentOffset.y -= 700; await stage.settle(200) }
+        if glides { (stage.journal.led, stage.journal.line) = (page, nil); stage.canvas?.setOut(for: .page(LocalDay(n: page)), to: .top, glides: true) } else { stage.canvas?.setOut(for: .today, to: .bottom, glides: true) }
+        if sets { withAnimation(.easeInOut(duration: 0.35)) { stage.proxy?.scrollTo(glides ? "led" : "today", anchor: glides ? .top : .bottom) } }
+        var frame = 0, from: CGFloat = 0
+        await Ticks.run {
+          if frame == at { from = scroll.contentOffset.y; stage.said.append(("clock", CACurrentMediaTime())); beginning(stage) }
+          if [2, 9, 12, 16, 21, 25, 35, 50, 80, 120, 200, 320].contains(frame) { path.append(Int(scroll.contentOffset.y + scroll.adjustedContentInset.top)) }
+          stage.window.setNeedsLayout(); frame += 1; return frame < 330
+        }
+        await stage.settle(1_500)
+        let ends = Int(scroll.contentOffset.y + scroll.adjustedContentInset.top); if ends != 0 { off += 1 }
+        runs.append("\(Int(from + scroll.adjustedContentInset.top)) to \(ends) \(stage.said.map { $0.0 }.joined(separator: " ")) by \(path.map(String.init).joined(separator: " "))")
+        stage.window.isHidden = true; stage.window.rootViewController = nil
+      }
+      print("CLOCKS on \(name) at frame \(at): \(off) of 2 off; from the beginning, before and at last, and what was said: " + runs.joined(separator: " | "))
+    } }
+    exit(0)
+  }
+  if CommandLine.arguments.contains("OVER") {
+    print("STOPS \(stopsOthers ? "yes" : "no")")
+    let only = ProcessInfo.processInfo.environment["ONLY"] == "rolls"
+    for rolls in ["the clock's way", "UIKit's way to the beginning", "a key's way"] + (only ? [] : ["a fling", "a near glide", "the glide home"]) { for (page, glides, ats) in [(1_500, false, only ? [10, 20] : [2, 10, 20, 60]), (5_950, true, [20]), (0, true, [20])] where stopsOthers && !only || !glides { for at in ats {
+      var ends: [String] = [], off = 0
+      for _ in 1...(glides ? min(times, 2) : times) {
+        Gate.isOpen.withLock { $0 = true }
+        let stage = Stage(scene, 600); await stage.settle(500)
+        let scroll = stage.scroll
+        func glide(to page: Int) {
+          if page == 0 { stage.canvas?.setOut(for: .today, to: .bottom, glides: true); withAnimation(.easeOut(duration: 0.48)) { stage.proxy?.scrollTo("today", anchor: .bottom) }; return }
+          (stage.journal.led, stage.journal.line) = (page, nil); stage.canvas?.setOut(for: .page(LocalDay(n: page)), to: .top, glides: true)
+          withAnimation(.easeInOut(duration: 0.35)) { stage.proxy?.scrollTo("led", anchor: .top) }
+        }
+        if rolls == "the glide home" { scroll.contentOffset.y -= 700; await stage.settle(200) }
+        switch rolls {
+        case "the clock's way": beginning(stage)
+        case "UIKit's way to the beginning": scroll.setContentOffset(CGPoint(x: 0, y: -scroll.adjustedContentInset.top), animated: true)
+        case "a key's way":
+          let keys = NSSelectorFromString("_performDirectionalScrollAnimationToTargetOffset:"); typealias Go = @convention(c) (AnyObject, Selector, CGPoint) -> Void
+          guard scroll.responds(to: keys) else { print("OVER no key's way here"); continue }
+          unsafeBitCast(scroll.method(for: keys), to: Go.self)(scroll, keys, CGPoint(x: 0, y: scroll.contentOffset.y - 3_000))
+        case "a fling":
+          let flings = NSSelectorFromString("_simulateScrollWithTranslation:duration:willBeginDragging:didEndDragging:willBeginDecelerating:didEndDecelerating:")
+          typealias Told = @convention(block) () -> Void; typealias Go = @convention(c) (AnyObject, Selector, CGPoint, Double, Told, Told, Told, Told) -> Void
+          guard scroll.responds(to: flings) else { print("OVER no fling here"); continue }
+          unsafeBitCast(scroll.method(for: flings), to: Go.self)(scroll, flings, CGPoint(x: 0, y: 500), 0.1, {}, {}, {}, {})
+        case "a near glide": glide(to: 5_960)
+        default: glide(to: 0)
+        }
+        // The way is asked for once the canvas has set out, and for a fling once the finger is off.
+        var frame = 0, waits = 0, said = "", drawn: [CGFloat] = []
+        let stood = scroll.contentOffset.y
+        await Ticks.run {
+          if frame == 0, waits < 90, scroll.contentOffset.y == stood || rolls == "a fling" && !scroll.isDecelerating { waits += 1; stage.window.setNeedsLayout(); return true }
+          if frame == at {
+            said = "\(waits >= 90 ? "NEVER ROLLED " : "")\(scroll.isScrollAnimating ? "animating " : "")\(scroll.isDecelerating ? "decelerating " : "")from \(Int(scroll.contentOffset.y - stood)) "
+            if glides { glide(to: page) } else {
+              (stage.journal.led, stage.journal.line) = (page, nil); stage.canvas?.setOut(for: .page(LocalDay(n: page)), to: .top, glides: false)
+              if cutsBySwiftUI { withAnimation(nil) { stage.proxy?.scrollTo("led", anchor: .top) } }
+            }
+          }
+          if frame > at { drawn.append(scroll.contentOffset.y) }
+          stage.window.setNeedsLayout(); frame += 1; return frame < at + 120
+        }
+        await stage.settle(500)
+        let place: CGFloat = scroll.adjustedContentInset.top > 80 ? 94 : 73
+        let apart = page == 0 ? scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height - scroll.contentOffset.y : stage.top(page).map { $0 - place } ?? 9_999
+        if abs(apart) >= 1.5 { off += 1 }
+        if let first = drawn.firstIndex(of: scroll.contentOffset.y) { let strays = drawn[first...].filter { $0 != scroll.contentOffset.y }; if !strays.isEmpty { said += "(\(strays.count) frames elsewhere, \(strays.prefix(4).map { String(Int($0)) }.joined(separator: " "))) " } }
+        ends.append("\(said)to \(Int(apart)) at \(Int(scroll.contentOffset.y))")
+        stage.window.isHidden = true; stage.window.rootViewController = nil
+      }
+      print("OVER \(rolls), \(page == 0 ? "home" : glides ? "a near glide" : "a cut far away") asked for at frame \(at): \(off) of \(ends.count) off; " + ends.joined(separator: " | "))
+    } } }
+    exit(0)
+  }
+  if CommandLine.arguments.contains("TWO") {
+    func glide(_ stage: Stage, to page: Int) {
+      if page == 0 { stage.canvas?.setOut(for: .today, to: .bottom, glides: true); withAnimation(.easeOut(duration: 0.48)) { stage.proxy?.scrollTo("today", anchor: .bottom) }; return }
+      (stage.journal.led, stage.journal.line) = (page, nil); stage.canvas?.setOut(for: .page(LocalDay(n: page)), to: .top, glides: true)
+      withAnimation(.easeInOut(duration: 0.35)) { stage.proxy?.scrollTo("led", anchor: .top) }
+    }
+    for (first, second) in [(370, 0), (0, 350), (370, 350)] { for at in [-1, 3, 12, 20, 40] {
+      var ends: [String] = []
+      for _ in 1...3 {
+        Gate.isOpen.withLock { $0 = true }
+        let stage = Stage(scene, 40); await stage.settle(500)
+        let scroll = stage.scroll
+        if first == 0 { scroll.contentOffset.y -= 700; await stage.settle(200) }
+        if at >= 0 { glide(stage, to: first) } else if first > 0 { scroll.contentOffset.y -= 300; await stage.settle(100) }
+        var frame = 0
+        await Ticks.run { if frame == max(at, 0) { glide(stage, to: second) }; stage.window.setNeedsLayout(); frame += 1; return frame < 170 }
+        await stage.settle(300)
+        ends.append(String(Int(scroll.contentOffset.y)))
+        stage.window.isHidden = true; stage.window.rootViewController = nil
+      }
+      print("TWO \(second == 0 ? "home" : "a near page"), asked for \(at < 0 ? "alone" : "at frame \(at) of a glide \(first == 0 ? "home" : "to a near page")"): stands at \(ends.joined(separator: " "))")
+    } }
+    exit(0)
+  }
+  if CommandLine.arguments.contains("ASKS") {
+    let asked = ProcessInfo.processInfo.environment, count = Int(asked["REPS"] ?? "") ?? 14, pages = Int(asked["PAGES"] ?? "") ?? 120, alone = asked["ALONE"] == "yes"
+    print("ASKS \(alone ? "SwiftUI alone" : "the draft"), \(pages) pages")
+    let changes: [(String, ((Journal) -> Void)?)] = [("nothing changes", nil), ("an older page comes in", { $0.pages.insert(Page(id: 1, height: 1_700), at: 0) }), ("the page above today's grows", { $0.pages[$0.pages.count - 2].height += 30 }), ("a page far above goes", { $0.pages.remove(at: 4) })]
+    for way in ["a near glide", "a cut far away", "the glide home"] { for order in ["in the same turn, the way first", "in the same turn, the change first", "the change a turn before", "the change a turn after"] {
+      var all = 0, allOff = 0
+      for (name, change) in changes {
+        if change == nil, order != "in the same turn, the way first" { continue }
+        let home = way == "the glide home", page = way == "a near glide" ? pages * 10 - 50 : 300
+        var ends: [String] = [], off = 0
+        for _ in 1...(home ? max(1, count / 3) : count) {
+          Gate.isOpen.withLock { $0 = true }
+          let stage = Stage(scene, pages); await stage.settle(400)
+          let scroll = stage.scroll
+          if home { scroll.contentOffset.y -= 700; await stage.settle(200) }
+          func turn() async { await withCheckedContinuation { left in DispatchQueue.main.async { left.resume() } } }
+          if order == "in the same turn, the change first" { change?(stage.journal) }
+          if order == "the change a turn before" { change?(stage.journal); await turn() }
+          if home {
+            stage.canvas?.setOut(for: .today, to: .bottom, glides: true)
+            withAnimation(.easeOut(duration: 0.48)) { stage.proxy?.scrollTo("today", anchor: .bottom) }
+          } else {
+            let glides = way == "a near glide"
+            (stage.journal.led, stage.journal.line) = (page, nil); stage.canvas?.setOut(for: .page(LocalDay(n: page)), to: .top, glides: glides || alone)
+            if glides || alone { withAnimation(glides ? .easeInOut(duration: 0.35) : nil) { stage.proxy?.scrollTo("led", anchor: .top) } }
+          }
+          if order == "the change a turn after" { await turn(); change?(stage.journal) }
+          if order == "in the same turn, the way first" { change?(stage.journal) }
+          var was = scroll.contentOffset.y, still = 0, frames = 0
+          await Ticks.run {
+            still = scroll.contentOffset.y == was ? still + 1 : 0
+            was = scroll.contentOffset.y
+            stage.window.setNeedsLayout(); frames += 1; return still < (alone ? 50 : 80) && frames < 400
+          }
+          let apart = home ? scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height - scroll.contentOffset.y : (stage.top(page) ?? 9_999) - (scroll.adjustedContentInset.top > 80 ? 94 : 73)
+          if abs(apart) >= 1.5 { off += 1; ends.append(String(Int(apart))) }
+          stage.window.isHidden = true; stage.window.rootViewController = nil
+        }
+        let asked = home ? max(1, count / 3) : count
+        if change != nil { all += asked; allOff += off }
+        print("  ASKS \(way), \(order), \(name): \(off) of \(asked) off" + (ends.isEmpty ? "" : ", by " + ends.joined(separator: " ")))
+      }
+      print("ASKS \(way), \(order): \(allOff) of \(all) off")
+    } }
     exit(0)
   }
   // The canvas leaves its end by 40 points as an older page comes in above.
