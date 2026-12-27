@@ -1,0 +1,45 @@
+import UIKit
+import CoreText
+// The app's own measure of a page's words, and the same by paragraphs: the same height, and what each costs.
+func attributes(_ size: CGFloat) -> [NSAttributedString.Key: Any] {
+  let p = NSMutableParagraphStyle(); p.lineSpacing = 7; p.paragraphSpacing = 10
+  return [.font: UIFont.systemFont(ofSize: size), .paragraphStyle: p, .foregroundColor: UIColor.label]
+}
+func whole(_ t: String, _ w: CGFloat, _ a: [NSAttributedString.Key: Any]) -> CGFloat { (t as NSString).boundingRect(with: CGSize(width: w, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: a, context: nil).height }
+func core(_ t: String, _ w: CGFloat, _ a: [NSAttributedString.Key: Any]) -> CGFloat { CTFramesetterSuggestFrameSizeWithConstraints(CTFramesetterCreateWithAttributedString(NSAttributedString(string: t, attributes: a)), CFRange(location: 0, length: 0), nil, CGSize(width: w, height: .greatestFiniteMagnitude), nil).height }
+func parts(_ t: String, _ w: CGFloat, _ a: [NSAttributedString.Key: Any]) -> CGFloat {
+  let text = t as NSString, empty = whole(" ", w, a); var height: CGFloat = 0, at = 0, count = 0
+  while at < text.length {
+    var end = 0, ends = 0; text.getParagraphStart(nil, end: &end, contentsEnd: &ends, for: NSRange(location: at, length: 0))
+    height += ends == at ? empty : whole(text.substring(with: NSRange(location: at, length: ends - at)), w, a)
+    count += 1; at = end
+  }
+  if count == 0 { return whole(t, w, a) }
+  if let last = t.unicodeScalars.last, ["\n", "\r", "\u{2029}", "\u{85}"].contains(last) { height += empty; count += 1 }
+  return height + CGFloat(count - 1) * 17
+}
+func kit(_ t: String, _ w: CGFloat, _ a: [NSAttributedString.Key: Any]) -> CGFloat {
+  let view = UITextView(frame: .zero); view.isScrollEnabled = false; view.textContainerInset = .zero; view.textContainer.lineFragmentPadding = 0
+  view.attributedText = NSAttributedString(string: t, attributes: a); return view.sizeThatFits(CGSize(width: w, height: .greatestFiniteMagnitude)).height
+}
+func timed(_ what: () -> CGFloat) -> Double { let s = CACurrentMediaTime(); for _ in 0..<10 { _ = what() }; return (CACurrentMediaTime() - s) * 100 }
+let line = "Then it rained for an hour. "
+@main struct Program {
+  static func main() {
+    let a = attributes(17); _ = whole(line, 354, a)
+    print("system", ProcessInfo.processInfo.operatingSystemVersionString)
+    for (name, text) in [500, 1000, 2000, 4000, 8000].flatMap({ n in [("one paragraph of \(n)", String(repeating: line, count: n / 28)), ("paragraphs of 168, \(n)", (0..<(n / 168)).map { _ in String(repeating: line, count: 6) }.joined(separator: "\n")), ("with empty lines, \(n)", (0..<(n / 168)).map { _ in String(repeating: line, count: 6) }.joined(separator: "\n\n"))] }) {
+      print(String(format: "TIME %-28@ whole %7.2f ms, by paragraph %7.2f, Core Text %7.2f, a text view %7.2f", name as NSString, timed { whole(text, 354, a) }, timed { parts(text, 354, a) }, timed { core(text, 354, a) }, timed { kit(text, 354, a) }))
+    }
+    let texts = ["", " ", "\n", "\n\n\n", "a", "a\n", "a\n\n", "\na", "a\nb", "a\n\nb", "a\r\nb\r\n\r\nc", "a\u{2028}b\u{2029}c", "- one\n- two\n\t- three", String(repeating: line, count: 40), String(repeating: line, count: 9) + "\n\n" + String(repeating: line, count: 7) + "\n",
+      "🌧️ rain all day 🌧️🌧️\nand then 👨‍👩‍👧‍👦 came\n\n🏡", "আজ সারাদিন বৃষ্টি হয়েছে এবং আমি বাড়িতে ছিলাম।\nবিকেলে আলো ফিরে এল।", "Сегодня весь день шёл дождь, и я остался дома.\n\nВечером вернулся свет.", "Donaudampfschifffahrtsgesellschaftskapitänsmützenabzeichenverordnung und noch viel mehr\nRegen", "今日は一日中雨でした。\n夕方に光が戻りました。", "יום ארוך וגשום\nואז חזר האור", "trailing spaces      \n      leading spaces", "https://example.com/a/very/long/path/without/any/space/that/has/to/break/somewhere\nend"]
+    var off = [0, 0, 0], asked = 0
+    for size in [17.0, 23.0, 53.0] { for width in [327.0, 342.0, 354.0] { for text in texts {
+      let a = attributes(size), w = whole(text, width, a), p = parts(text, width, a), c = core(text, width, a), k = kit(text, width, a); asked += 1
+      if abs(w - p) > 0.01 { off[0] += 1; if off[0] < 14 { print("OFF by paragraph \(p), whole \(w), view \(k), size \(size) width \(width): \(text.prefix(30).debugDescription)") } }
+      if abs(w - c) > 0.01 { off[1] += 1; if off[1] < 6 { print("OFF Core Text \(c), whole \(w), view \(k), size \(size): \(text.prefix(30).debugDescription)") } }
+      if k > w + 8 { off[2] += 1; if off[2] < 8 { print("CUT the view needs \(k), whole \(w) + 8, size \(size) width \(width): \(text.prefix(30).debugDescription)") } }
+    } } }
+    print("of \(asked): by paragraph off \(off[0]), Core Text off \(off[1]), cut today \(off[2])")
+  }
+}
