@@ -112,8 +112,8 @@ of those it is given.
 
 ## `device_gym`
 
-What a routine and a movement are is `product_gym`'s, and so is the way an account's words lie over a seed. The calls
-reach Kotlin, and no screen asks them yet.
+What a routine and a movement are is `product_gym`'s, and so is the way an account's words lie over a seed. The room asks
+it for the program; the order of the routines has a call and no way on the screen yet.
 
 - **Gym** (`gym.rs`): the gym's store, with the movements every account has (`seeds.rs`), which are built into the library
   from the contract's list. It answers the program and the catalogue, takes the acts, and mints the ids an editor needs

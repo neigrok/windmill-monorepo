@@ -12,7 +12,7 @@ class DraftsTest {
     private val press = Movement("press", "Press", Equipment.Dumbbell)
     private val squatLine = PlanLine("squat", List(3) { SetTarget(5, 100.0) }, restSeconds = 120)
     private val pressLine = PlanLine("press")
-    private val routine = Routine("legs", "Big routine", position = 2, listOf(squatLine, pressLine))
+    private val routine = Routine("legs", "Big routine", listOf(squatLine, pressLine))
 
     @Test
     fun `a draft is changed until it is as it was opened again`() {

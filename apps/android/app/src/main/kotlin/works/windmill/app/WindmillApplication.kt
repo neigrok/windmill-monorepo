@@ -11,6 +11,7 @@ class WindmillApplication : Application() {
     private val scope = MainScope()
     val remembered = Remembered(PhoneMemory(phone), scope)
     val journal = JournalKeeper(StoredJournal(phone), scope) { maxPageBytes().toInt() }
+    val gym = GymKeeper(StoredGym(phone), LibraryRules, scope)
 
     override fun onCreate() {
         super.onCreate()

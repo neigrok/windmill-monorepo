@@ -39,7 +39,7 @@ class ProgramFake(routines: List<Routine>, private val foremost: List<String> = 
         saves += save
         if (answers != Kept.Made) return answers
 
-        val kept = Routine(save.id, save.name, save.opened?.position ?: 0, save.lines)
+        val kept = Routine(save.id, save.name, save.lines)
         val changed = save.movements.map { it.movement }
         program = Shown(
             program.routines.filter { it.id != save.id } + kept,

@@ -17,7 +17,6 @@ import works.windmill.design.bars.underButtons
 import works.windmill.design.pages.PageStack
 import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
-import works.windmill.gym.GymRoom
 import works.windmill.roadmap.RoadmapRoom
 import works.windmill.shell.AboutWindmill
 import works.windmill.shell.Appearance
@@ -30,7 +29,12 @@ import works.windmill.shell.YouPage
 // The whole app on the screen: each page in its own colours, as light as a person wants them, and the ways from one to
 // another.
 @Composable
-fun Windmill(pages: Pages, remembered: Remembered, journal: @Composable (menu: @Composable () -> Unit) -> Unit) {
+fun Windmill(
+    pages: Pages,
+    remembered: Remembered,
+    journal: @Composable (menu: @Composable () -> Unit) -> Unit,
+    gym: @Composable (menu: @Composable () -> Unit) -> Unit,
+) {
     val appearance = remembered.appearance
     AndroidWears(appearance)
 
@@ -51,7 +55,7 @@ fun Windmill(pages: Pages, remembered: Remembered, journal: @Composable (menu: @
                             },
                         )
                         Page.WhereToStart -> WhereToStart(onRoom = ::enter)
-                        is Page.InRoom -> InRoom(page.room, onRoom = ::enter, onYou = { pages.open(Page.You) }, journal)
+                        is Page.InRoom -> InRoom(page.room, onRoom = ::enter, onYou = { pages.open(Page.You) }, journal, gym)
                         Page.You -> YouPage(
                             appearance,
                             onAppearance = remembered::choose,
@@ -103,6 +107,7 @@ private fun InRoom(
     onRoom: (Room) -> Unit,
     onYou: () -> Unit,
     journal: @Composable (menu: @Composable () -> Unit) -> Unit,
+    gym: @Composable (menu: @Composable () -> Unit) -> Unit,
 ) {
     var menuOpen by rememberSaveable { mutableStateOf(false) }
     val menu = @Composable {
@@ -111,7 +116,7 @@ private fun InRoom(
 
     when (room) {
         Room.Journal -> journal(menu)
-        Room.Gym -> GymRoom(menu)
+        Room.Gym -> gym(menu)
         Room.Roadmap -> RoadmapRoom(menu)
     }
 }

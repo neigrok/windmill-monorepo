@@ -43,7 +43,6 @@ class PicturesTest {
     private val legs = Routine(
         "legs",
         "Legs",
-        position = 1,
         listOf(
             PlanLine("back-squat", List(4) { SetTarget(5, 100.0) }, restSeconds = 120),
             PlanLine("dumbbell-press", listOf(SetTarget(10, 16.0), SetTarget(8, 18.0), SetTarget(6, 20.0)), restSeconds = 90),

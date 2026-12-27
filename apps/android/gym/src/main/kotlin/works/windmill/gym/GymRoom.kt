@@ -67,9 +67,11 @@ private enum class GymPage { Tabs, Routine, Editor, Picker, Form }
 @Composable
 fun GymRoom(menu: @Composable () -> Unit, gym: Gym? = null) {
     val pages = rememberSaveable(saver = RoutinePages.Saver) { RoutinePages() }
+    // Held above both, so the place a person is in stays as the program comes.
+    var chosen by rememberSaveable { mutableIntStateOf(GymTab.Routines.ordinal) }
 
     if (gym == null) {
-        Tabs(menu)
+        Tabs(chosen, onChoose = { chosen = it }, menu)
         return
     }
 
@@ -100,6 +102,8 @@ fun GymRoom(menu: @Composable () -> Unit, gym: Gym? = null) {
     ) { page ->
         when (page) {
             GymPage.Tabs -> Tabs(
+                chosen,
+                onChoose = { chosen = it },
                 menu,
                 onNew = { scope.launch { gym.work.minted(ProgramStore::newRoutineId)?.let(pages::create) } },
                 snackbar = snackbar,
@@ -212,17 +216,18 @@ private fun refusalWords(why: Refusal, store: ProgramStore): String = when (why)
 // the other two, and from them out of the room. What stands in the others comes with steps 13 and 27 of android.md §12.
 @Composable
 private fun Tabs(
+    chosen: Int,
+    onChoose: (Int) -> Unit,
     menu: @Composable () -> Unit,
     onNew: (() -> Unit)? = null,
     snackbar: @Composable () -> Unit = {},
     routines: @Composable () -> Unit = {},
 ) {
-    var chosen by rememberSaveable { mutableIntStateOf(GymTab.Routines.ordinal) }
     val tabs = GymTab.entries.map { Tab(stringResource(it.title), it.symbol, it.filledSymbol) }
     val wide = wideWindow
 
     Row {
-        if (wide) TabRail(tabs, chosen, onChoose = { chosen = it }, header = menu)
+        if (wide) TabRail(tabs, chosen, onChoose, header = menu)
 
         Column(Modifier.weight(1f)) {
             val besideTabs = if (wide) {
@@ -233,7 +238,7 @@ private fun Tabs(
 
             PageStack(
                 pages = listOf(GymTab.Routines, GymTab.entries[chosen]).distinct(),
-                onBack = { chosen = GymTab.Routines.ordinal },
+                onBack = { onChoose(GymTab.Routines.ordinal) },
                 modifier = Modifier.weight(1f).consumeWindowInsets(besideTabs),
             ) { tab ->
                 Scaffold(
@@ -251,7 +256,7 @@ private fun Tabs(
                 }
             }
 
-            if (!wide) TabBar(tabs, chosen, onChoose = { chosen = it })
+            if (!wide) TabBar(tabs, chosen, onChoose)
         }
     }
 }

@@ -5,6 +5,7 @@ use device_app::gym::{TypedMovement, TypedRoutine};
 use device_app::report::CallName;
 use device_app::turn::{Answer, End, Turn};
 use device_gym::errors::Refused;
+use device_gym::routine_save::RoutineSave;
 use device_gym::routines::Program;
 use device_kit::acts::Held;
 use product_gym::errors::{RecordRef, ValueError};
@@ -12,10 +13,78 @@ use product_gym::ids::{MovementId, RoutineId};
 use product_gym::movement::{Equipment, LoadCount, Loading, Movement, Pattern};
 use product_gym::plan::{PlanEntry, SetTarget, Targets};
 use product_gym::routine::Routine;
-use product_gym::values::{HeldLoad, RestSeconds, TargetReps};
+use product_gym::values::{HeldLoad, Load, Name, RestSeconds, TargetReps};
 
 use crate::device::Device;
 use crate::turn::{FailureOut, TurnOut};
+
+// What a routine may hold, for a form to say before it is handed back.
+#[derive(Debug, PartialEq, uniffi::Record)]
+pub struct GymLimits {
+    pub name_length: u32,
+    pub lines: u32,
+    pub sets: u32,
+    pub reps: u32,
+    pub load_kg: u32,
+    pub load_decimals: u32,
+}
+
+#[uniffi::export]
+pub fn gym_limits() -> GymLimits {
+    GymLimits {
+        name_length: *Name::CHARS.end() as u32,
+        lines: *RoutineSave::LINES.end() as u32,
+        sets: *Targets::SCHEME.end() as u32,
+        reps: *TargetReps::RANGE.end(),
+        load_kg: Load::MAX_KG as u32,
+        load_decimals: 2,
+    }
+}
+
+#[derive(Debug, PartialEq, uniffi::Enum)]
+pub enum NameFault {
+    Blank,
+    TooLong,
+}
+
+impl NameFault {
+    fn new(refused: &ValueError) -> Option<NameFault> {
+        match refused {
+            ValueError::TextLength { length, range, .. } if length < range.start() => {
+                Some(NameFault::Blank)
+            }
+            ValueError::TextLength { .. } => Some(NameFault::TooLong),
+            ValueError::NotFinite(_)
+            | ValueError::LoadBound
+            | ValueError::LoadCents
+            | ValueError::Range { .. }
+            | ValueError::Step
+            | ValueError::BodyWeight
+            | ValueError::Day
+            | ValueError::Instant
+            | ValueError::EditEmpty
+            | ValueError::Nul(_) => None,
+        }
+    }
+}
+
+// What is wrong with a routine's or a movement's name as it is typed.
+#[uniffi::export]
+pub fn name_fault(typed: String) -> Result<Option<NameFault>, FailureOut> {
+    FailureOut::or_read("gym.name_fault", || {
+        let refused = Name::typed(&typed).err()?;
+
+        NameFault::new(&refused)
+    })
+}
+
+// Whether a movement loaded like this may carry less than nothing.
+#[uniffi::export]
+pub fn takes_assistance(loading: MovementLoading) -> Result<bool, FailureOut> {
+    FailureOut::or_read("gym.takes_assistance", || {
+        loading.loading().is_some_and(Loading::takes_assistance)
+    })
+}
 
 // An act is asked with the program its editor was opened over.
 #[uniffi::export]
@@ -222,6 +291,8 @@ pub struct MovementOut {
     pub name: String,
     pub pattern: MovementPattern,
     pub loading: MovementLoading,
+    // The names it went by, which the search finds it under too.
+    pub former_names: Vec<String>,
 }
 
 impl From<&Movement> for MovementOut {
@@ -231,6 +302,12 @@ impl From<&Movement> for MovementOut {
             name: movement.name().as_str().to_owned(),
             pattern: MovementPattern::from(movement.pattern()),
             loading: MovementLoading::from(movement.loading()),
+            former_names: movement
+                .aliases()
+                .names()
+                .iter()
+                .map(|name| name.as_str().to_owned())
+                .collect(),
         }
     }
 }
@@ -447,21 +524,10 @@ pub enum GymEndOut {
 impl From<&Refused> for GymEndOut {
     fn from(refused: &Refused) -> Self {
         let refusal = match refused {
-            Refused::Name(error) => match error {
-                ValueError::TextLength { length, range, .. } if length < range.start() => {
-                    GymRefusalOut::NameBlank
-                }
-                ValueError::TextLength { .. } => GymRefusalOut::NameTooLong,
-                ValueError::NotFinite(_)
-                | ValueError::LoadBound
-                | ValueError::LoadCents
-                | ValueError::Range { .. }
-                | ValueError::Step
-                | ValueError::BodyWeight
-                | ValueError::Day
-                | ValueError::Instant
-                | ValueError::EditEmpty
-                | ValueError::Nul(_) => return GymEndOut::NotWritten,
+            Refused::Name(error) => match NameFault::new(error) {
+                Some(NameFault::Blank) => GymRefusalOut::NameBlank,
+                Some(NameFault::TooLong) => GymRefusalOut::NameTooLong,
+                None => return GymEndOut::NotWritten,
             },
             Refused::LineCount => GymRefusalOut::LineCount,
             Refused::SetCount { line } => GymRefusalOut::SetCount { line: *line as u32 },
@@ -540,9 +606,23 @@ impl From<&Answer<Refused>> for GymAnswerOut {
 
 #[cfg(test)]
 mod tests {
-    use product_gym::values::Name;
-
     use super::*;
+
+    #[test]
+    fn the_limits_are_the_last_values_that_are_taken() {
+        let limits = gym_limits();
+        let kg = f64::from(limits.load_kg);
+        let finest = 10f64.powi(-(limits.load_decimals as i32));
+
+        assert!(Load::new(kg).is_ok() && Load::new(kg + 1.0).is_err());
+        assert!(Load::new(finest).is_ok() && Load::new(finest / 10.0).is_err());
+
+        let name = |length: u32| "a".repeat(length as usize);
+        assert_eq!(name_fault(name(limits.name_length)).unwrap(), None);
+        let longer = name_fault(name(limits.name_length + 1)).unwrap();
+        assert_eq!(longer, Some(NameFault::TooLong));
+        assert_eq!(name_fault("  ".to_owned()).unwrap(), Some(NameFault::Blank));
+    }
 
     #[test]
     fn every_pattern_and_every_loading_comes_back_from_kotlin_as_it_went() {

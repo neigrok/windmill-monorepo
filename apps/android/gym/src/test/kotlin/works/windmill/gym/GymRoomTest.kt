@@ -2,6 +2,9 @@ package works.windmill.gym
 
 import android.content.ComponentName
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -9,6 +12,7 @@ import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.StateRestorationTester
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -57,10 +61,11 @@ import works.windmill.gym.routines.SetTarget
 @OptIn(ExperimentalTestApi::class)
 class GymRoomTest {
     private val squats = PlanLine("back-squat", List(3) { SetTarget(5, 100.0) }, restSeconds = 120)
-    private val legs = Routine("legs", "Legs", position = 1, listOf(squats, PlanLine("leg-curl"), PlanLine("chin-up")))
-    private val arms = Routine("arms", "Arms", position = 2, listOf(PlanLine("dumbbell-press")))
+    private val legs = Routine("legs", "Legs", listOf(squats, PlanLine("leg-curl"), PlanLine("chin-up")))
+    private val arms = Routine("arms", "Arms", listOf(PlanLine("dumbbell-press")))
     private val store = ProgramFake(listOf(legs, arms))
     private val work = ProgramWork(store, CoroutineScope(Dispatchers.Main + SupervisorJob()))
+    private var isRead by mutableStateOf(true)
 
     @Before
     fun `the empty activity is known`() {
@@ -73,7 +78,7 @@ class GymRoomTest {
         runAndroidComposeUiTest<ComponentActivity> {
             val restoration = StateRestorationTester(this)
             restoration.setContent {
-                WindmillTheme(Palette.Gym) { GymRoom(menu = {}, Gym(store.program, work)) }
+                WindmillTheme(Palette.Gym) { GymRoom(menu = {}, Gym(store.program, work).takeIf { isRead }) }
             }
             waitForIdle()
             steps(restoration)
@@ -103,6 +108,20 @@ class GymRoomTest {
 
     private fun startsWith(words: String) = SemanticsMatcher("says $words…") { node ->
         node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { it.startsWith(words) }
+    }
+
+    @Test
+    fun `a person who went to the log before the program was read stays there`() {
+        isRead = false
+        inRoom {
+            tap("The log")
+            isRead = true
+            waitForIdle()
+            onAllNodesWithText("The log").assertCountEquals(2)
+
+            goBack()
+            onNodeWithText("Legs").assertIsDisplayed()
+        }
     }
 
     @Test

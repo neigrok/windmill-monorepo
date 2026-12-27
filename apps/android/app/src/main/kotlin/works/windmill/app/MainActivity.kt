@@ -21,9 +21,12 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val firstPage = app.remembered.firstPage ?: return@setContent
-            Windmill(rememberSaveable(saver = Pages.Saver) { Pages(firstPage) }, app.remembered) { menu ->
-                KeptJournal(app.journal, window, menu)
-            }
+            Windmill(
+                rememberSaveable(saver = Pages.Saver) { Pages(firstPage) },
+                app.remembered,
+                journal = { menu -> KeptJournal(app.journal, window, menu) },
+                gym = { menu -> KeptGym(app.gym, menu) },
+            )
         }
     }
 }

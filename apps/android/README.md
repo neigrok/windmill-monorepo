@@ -9,7 +9,7 @@ does below the screens is Rust, in [packages/device](../../packages/device/ARCHI
 | `design` | the look: colours, type, corners, spaces, every symbol (Google's Material Symbols, rounded), the parts a screen is made of, and the stack that pages lie in |
 | `gallery` | every part of `design` on one page, with sample words, and a picture of each |
 | `shell` | the way in, the menu of the rooms, and the pages that belong to no room |
-| `journal`, `gym`, `roadmap` | a room each; so far the journal's page, the gym's routines, whose calls are still to be joined, and the roadmap's bar on its ground |
+| `journal`, `gym`, `roadmap` | a room each; so far the journal's page, the gym's routines, and the roadmap's bar on its ground |
 | `app` | the one activity, the pages that can stand on it and the ways between them, and what fails told to Sentry |
 | `pictures` | takes a picture of what a module draws and holds it to the one kept; for tests alone |
 

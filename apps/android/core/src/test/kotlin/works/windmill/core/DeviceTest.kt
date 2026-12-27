@@ -83,7 +83,7 @@ class DeviceTest {
 
         device(backedUp, leftOut).use { device ->
             val program = device.program()
-            val expected = HeldMovement(press, "Big press", MovementPattern.PRESS, MovementLoading.ONE_DUMBBELL)
+            val expected = HeldMovement(press, "Big press", MovementPattern.PRESS, MovementLoading.ONE_DUMBBELL, formerNames = emptyList())
             assertEquals(listOf(routine), program.routines())
             assertEquals(listOf(expected), program.movements("big"))
 

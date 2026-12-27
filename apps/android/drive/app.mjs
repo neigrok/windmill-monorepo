@@ -1,7 +1,7 @@
 // Goes through the app on a phone as a person does, and says where it stands otherwise than it should: the way in; the
-// rooms and You by their menu; every way back, the gesture and its preview among them; what You offers; the page and
-// the one beneath it after Android has ended the app; the app's own language; a phone turned on its side; and a wide
-// window.
+// rooms and You by their menu; every way back, the gesture and its preview among them; what You offers; a routine that is
+// made and outlives the app; the page and the one beneath it after Android has ended the app; the app's own language; a
+// phone turned on its side; and a wide window.
 //
 //   node drive/app.mjs [--abi arm64-v8a] [--built]
 //
@@ -210,6 +210,25 @@ async function lookAtYou() {
   await shows('Routines', inBar);
 }
 
+async function makeRoutine() {
+  console.log('\nA routine');
+  await tap('New routine');
+  await tap('Add movement');
+  await tap('Back Squat');
+  await tap('Add');
+  await tap('Routine name');
+  await sleep(2_000);
+  phone('input text Big%sday');
+  await keepPicture('new-routine');
+  await tap('Save');
+  say((await shows('Big day')) && (await shows('Routines', inBar)), 'a routine stands in the list once it is saved');
+
+  phone(`am force-stop ${APP}`);
+  await openByIcon();
+  say(await shows('Big day'), 'and is there when the app is opened again');
+  await keepPicture('routines');
+}
+
 async function comeBackAfterItsEnd() {
   console.log('\nAfter Android has ended the app');
   await tap('Gym', inBar);
@@ -308,6 +327,7 @@ try {
   await goThroughRooms();
   await goBack();
   await lookAtYou();
+  await makeRoutine();
   await comeBackAfterItsEnd();
   if (version >= OWN_LANGUAGE) await speakItsOwnLanguage();
   await lieOnItsSide();

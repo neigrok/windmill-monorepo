@@ -20,8 +20,8 @@ interface Program {
     fun search(words: String): List<Movement>
 }
 
-// Where the program is kept, and what it holds to be right. The rules are the library's, and no screen has one of its own.
-interface ProgramStore {
+// What a program holds to be right. The rules are the library's, and no screen has one of its own.
+interface ProgramRules {
     val limits: Limits
 
     // What is wrong with a name as it is typed, beside the name it had, which may be older than a rule.
@@ -29,7 +29,10 @@ interface ProgramStore {
 
     // Whether a movement loaded like this can be made lighter than nothing, by a band or a machine.
     fun takesAssistance(equipment: Equipment, isPair: Boolean): Boolean
+}
 
+// Where the program is kept.
+interface ProgramStore : ProgramRules {
     // Ids for a routine and a movement still to be made, or none where the store cannot say.
     suspend fun newRoutineId(): String?
 
@@ -42,7 +45,7 @@ interface ProgramStore {
 }
 
 @Serializable
-data class Routine(val id: String, val name: String, val position: Int, val lines: List<PlanLine>)
+data class Routine(val id: String, val name: String, val lines: List<PlanLine>)
 
 // A movement of a routine. Without sets its plan is open, and without a rest the app's own holds.
 @Serializable
