@@ -19,9 +19,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - { runner: macos-26, xcode: "26.6", system: iOS-18-6, phone: iPhone-16-Pro, fetch: "18.6" }
           - { runner: macos-15, xcode: "26.3", system: iOS-18-6, phone: iPhone-16-Pro }
-          - { runner: macos-26, xcode: "26.6", system: iOS-26-5, phone: iPhone-17-Pro }
-    name: ${{ matrix.system }}
+    name: ${{ matrix.system }} on ${{ matrix.runner }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
     env:
@@ -41,11 +41,16 @@ jobs:
               lag.swift registrar.swift stubs.swift $canvas -o $name.app/$name > build.txt 2>&1 || { grep error: build.txt; exit 1; }
             codesign -s - --force $name.app
           done
+      - name: Fetch the system
+        if: matrix.fetch
+        run: xcodebuild -downloadPlatform iOS -buildVersion ${{ matrix.fetch }} 2>&1 | tail -2; xcrun simctl list runtimes | grep iOS
       - name: Run them
         working-directory: .github/lag
         run: |
           phone=$(xcrun simctl create "Lag" "com.apple.CoreSimulator.SimDeviceType.${{ matrix.phone }}" "com.apple.CoreSimulator.SimRuntime.${{ matrix.system }}")
-          xcrun simctl bootstatus "$phone" -b > /dev/null
+          xcrun simctl bootstatus "$phone" -b > /dev/null; sleep 90
+          xcrun --sdk iphonesimulator swiftc -swift-version 5 -target arm64-apple-ios18.0-simulator ../bold/bold.swift -o bold
+          xcrun simctl spawn "$phone" "$PWD/bold" 2>&1 | sed "s/^/BOLD /"
           for time in 1 2; do for app in lag*.app; do
             name=${app%.app}; echo "== $name, time $time, load $(sysctl -n vm.loadavg)"
             xcrun simctl install "$phone" $app
