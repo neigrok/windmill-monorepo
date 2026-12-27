@@ -624,6 +624,8 @@ test('the owner is told once, under the card and on the step’s page, of their 
     const afterDelete = await landed(page);
     const changed = await page.evaluate((tree) => window.changeStep(tree, 'dock', { description: 'Cast off the lines' }), TREE);
     await page.locator('.st-board-landed').waitFor();
+    // The step stands again before the server has sent its name back.
+    await card('Leave the dock').waitFor();
     const cameBack = { changed, lines: await landed(page) };
     await card('Leave the dock').click();
     const onPage = await page.getByRole('article', { name: 'Leave the dock', exact: true }).locator('.st-step-landed').innerText();
