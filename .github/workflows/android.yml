@@ -113,7 +113,7 @@ jobs:
           node words.mjs --check
 
       - name: The look against Figma, all pictures, Back, and what a report may hold
-        run: ./gradlew :design:testDebugUnitTest :gallery:testDebugUnitTest :journal:testDebugUnitTest :shell:testDebugUnitTest :app:testProbeUnitTest --continue
+        run: ./gradlew :design:testDebugUnitTest :gallery:testDebugUnitTest :gym:testDebugUnitTest :journal:testDebugUnitTest :shell:testDebugUnitTest :app:testProbeUnitTest --continue
 
       - name: Keep the pictures that differ
         if: failure()

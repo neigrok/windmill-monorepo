@@ -68,8 +68,8 @@ workout the rack, the sets it plans, its two sheets, the movement that comes nex
 of it while it is hidden.
 
 A picture is held to the last step of a colour, since every machine draws the same one. A few may not come out quite the
-same on another processor: the menus, the dialogs, the fade, the snackbar, and the round edges of the way in. They are
-marked, and one pixel in a thousand may be a step off there, but none by two. To change a picture, take them all anew,
+same on another processor: the menus, the dialogs, the sheets and the shade under them, the fade, the snackbar, and the
+round edges of the way in. They are marked, and there a pixel may be a step off, but none by two. To change a picture, take them all anew,
 and look at each that changed before it is committed:
 
 ```sh

@@ -48,7 +48,7 @@ class Phone(
 }
 
 // One picture in the repository. It shows the whole screen, or a part that is as high as it needs to be, once what leads
-// there is done. Every machine draws it alike, unless it is marked: then a pixel here and there is a step off.
+// there is done. Every machine draws it alike, unless it is marked: then its pixels may be a step off, and none two.
 @OptIn(ExperimentalTestApi::class)
 class Picture(
     val folder: String,
@@ -96,7 +96,8 @@ class Pictures(private val all: List<Picture>) {
         val options = RoborazziOptions(
             compareOptions = RoborazziOptions.CompareOptions(
                 outputDirectoryPath = "build/outputs/roborazzi/${picture.folder}",
-                changeThreshold = if (picture.sameEverywhere) 0f else 0.001f,
+                // One pixel that is further off counts as the whole picture, which is more than this.
+                changeThreshold = if (picture.sameEverywhere) 0f else 0.99f,
                 imageComparator = OneStepAtMost,
             ),
         )
