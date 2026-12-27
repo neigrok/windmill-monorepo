@@ -220,22 +220,23 @@ import XCTest
     print("SPEAKS order \(order.prefix(6)) … \(order.suffix(4))")
   }
 
-  // The page's end once the longest band stands at the largest text: eight launches a stack.
+  // The page's end once the longest band stands at the largest text, in a journal's first days and in a long one: four launches a stack.
   func testLosingBoard() {
-    for before in [true, false] {
-      for language in ["de", "ru"] {
-        for turn in 1...4 {
+    for (days, parts) in [("3", "1"), ("13", "uneven"), ("366", "uneven")] {
+      for turn in 1...4 {
+        for before in turn % 2 == 0 ? [true, false] : [false, true] {
+          let language = turn < 3 ? "de" : "ru", name = "LEFT \(before ? "before" : "new") \(days) \(language) \(turn)"
+          log = NSTemporaryDirectory() + "pages-\(UUID().uuidString).log"
           app = XCUIApplication()
-          app.launchArguments = ["-model-server", "-server", "https://journal.invalid", "-board", "journal-talk-limit", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL", "-AppleLanguages", "(\(language))"] + (before ? ["-year-before", "yes"] : [])
+          app.launchArguments = ["-model-server", "-server", "https://journal.invalid", "-board", "journal-talk-limit", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL", "-AppleLanguages", "(\(language))",
+                                 "-year-days", days, "-year-parts", parts, "-year-log", log] + (before ? ["-year-before", "yes"] : [])
           app.launch()
-          let name = "LEFT \(before ? "before" : "new") \(language) \(turn)"
-          guard app.buttons["talk"].waitForExistence(timeout: 40) else { print("\(name): no Talk"); continue }
-          rest(1); app.buttons["talk"].tap()
+          guard app.buttons["talk"].waitForExistence(timeout: 90) else { print("\(name): no Talk, \(text().prefix(300))"); continue }
+          rest(1); let stood = Int(app.textViews["journal-editor"].frame.maxY); app.buttons["talk"].tap()
           guard app.buttons["talk-band-action"].waitForExistence(timeout: 60) else { print("\(name): no band"); continue }
           rest(2)
           let band = Int(app.descendants(matching: .any)["talk-band"].frame.minY), end = Int(app.textViews["journal-editor"].frame.maxY)
-          print("\(name): band from \(band), page ends \(end), \(end > band ? "LOST" : "held")")
-          try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/year-left-\(before ? "before" : "new")-\(language)-\(turn).png"))
+          print("\(name): band from \(band), page ends \(end), before the band \(stood), \(end > band ? "LOST" : "held"), \(text().split(separator: "\n").filter { $0.hasPrefix("FILLED") || $0.hasPrefix("FAILED") }.joined(separator: " "))")
         }
       }
     }
