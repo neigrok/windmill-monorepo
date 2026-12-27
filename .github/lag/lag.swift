@@ -165,8 +165,30 @@ struct Canvas: View {
   static func run(_ step: @escaping () -> Bool) async { let ticks = Ticks(step); await withCheckedContinuation { ticks.left = $0; ticks.link.add(to: .main, forMode: .common) } }
 }
 
+// The canvas goes up by 150 points and rests, sixty times: what a frame with a page made in it costs, and one without.
+@MainActor func mounts(_ scene: UIWindowScene, _ count: Int) async {
+  let stage = Stage(scene, count)
+  await stage.settle(600)
+  let scroll = stage.scroll
+  scroll.contentOffset.y = scroll.contentSize.height * 0.7; await stage.settle()
+  var made: [Double] = [], plain: [Double] = []
+  for _ in 0..<60 {
+    Trace.steps = []
+    let from = CACurrentMediaTime()
+    scroll.contentOffset.y -= 150
+    CATransaction.flush()
+    let took = (CACurrentMediaTime() - from) * 1000
+    if Trace.steps.contains(where: { $0.0 == "made" }) { made.append(took) } else { plain.append(took) }
+    try? await Task.sleep(for: .milliseconds(30))
+  }
+  func middle(_ all: [Double]) -> String { all.isEmpty ? "-" : (all.sorted()[all.count / 2]).formatted(.number.precision(.fractionLength(1))) }
+  print("MOUNTS of \(count) pages: a frame with a page made \(middle(made)) ms (\(made.count), at most \(made.max().map { Int($0) } ?? 0)), one without \(middle(plain)) ms (\(plain.count))")
+  exit(0)
+}
+
 @MainActor func play(_ scene: UIWindowScene) async {
   setvbuf(stdout, nil, _IOLBF, 0)
+  if let count = ProcessInfo.processInfo.environment["PAGES"].flatMap(Int.init) { return await mounts(scene, count) }
   let stage = Stage(scene, 600)
   await stage.settle(600)
   let scroll = stage.scroll
@@ -190,15 +212,26 @@ struct Canvas: View {
 
   func way(_ name: String, _ go: () -> Void) async {
     await stage.settle(400); Trace.steps = []; stage.film = []
-    let from = scroll.contentOffset.y; var seen: [String] = [], bare = 0, drawnFrames = 0, still = 0, last = from
+    let from = scroll.contentOffset.y; var moving: [String] = [], seen: [String] = [], bare = 0, drawnFrames = 0, still = 0, last = from
     go()
     await Ticks.run {
       let drawn = scroll.layer.presentation()?.bounds.minY ?? -1, stands = scroll.contentOffset.y
       if stage.bareAsDrawn { bare += 1 }
+      if moving.isEmpty {
+        func layers(_ layer: CALayer) -> [CALayer] { [layer] + (layer.sublayers ?? []).flatMap(layers) }
+        for layer in layers(stage.window.layer) {
+          for key in layer.animationKeys() ?? [] {
+            guard let animation = layer.animation(forKey: key), moving.count < 6 else { continue }
+            let from = (animation as? CABasicAnimation).map { "\(String(describing: $0.fromValue ?? "-")) to \(String(describing: $0.toValue ?? "-"))\($0.isAdditive ? " added" : "")" } ?? ""
+            moving.append("\(type(of: layer.delegate as AnyObject)) key \(key), \(type(of: animation)) of \((animation as? CAPropertyAnimation)?.keyPath ?? "-") in \(Int(animation.duration * 1000)) ms \(from), bounds \(Int(layer.bounds.minY)) drawn \(Int(layer.presentation()?.bounds.minY ?? 0))")
+          }
+        }
+      }
       drawnFrames += 1; if seen.count < 12 || abs(drawn - stands) > 2 { seen.append("\(Int(stands))/\(Int(drawn))") }
       still = drawn == last ? still + 1 : 0; last = drawn
       return drawnFrames < 180 && (still < 20 || drawnFrames < 30)
     }
+    if !moving.isEmpty { print("MOVED BY " + moving.joined(separator: "; ")) }
     print("WAY \(name): from \(Int(from)) to \(Int(scroll.contentOffset.y)), \(drawnFrames) frames, bare as drawn \(bare), bare after a commit \(stage.film.filter { $0.bare > 0 }.count), keys \(scroll.layer.animationKeys() ?? []); stands/drawn \(seen.prefix(26).joined(separator: " "))")
   }
   scroll.contentOffset.y = end; await stage.settle()
@@ -206,6 +239,14 @@ struct Canvas: View {
   await way("to the end, SwiftUI's motion") { withAnimation(.easeInOut(duration: 0.35)) { stage.proxy?.scrollTo("today", anchor: .bottom) } }
   await way("to a page 700 up, SwiftUI's motion") { withAnimation(.easeInOut(duration: 0.35)) { stage.proxy?.scrollTo(5_950, anchor: .center) } }
   await way("to the beginning, a view's animation") { UIView.animate(withDuration: 0.5) { scroll.contentOffset.y = 0 } }
+  scroll.contentOffset.y = end; await stage.settle()
+  let top = NSSelectorFromString("_scrollToTopIfPossible:")
+  if scroll.responds(to: top) {
+    typealias Go = @convention(c) (AnyObject, Selector, Bool) -> Void
+    await way("to the beginning, as the clock asks") { unsafeBitCast(scroll.method(for: top), to: Go.self)(scroll, top, true) }
+    scroll.contentOffset.y = -scroll.adjustedContentInset.top + 500; await stage.settle()
+    await way("500 to the beginning, as the clock asks") { unsafeBitCast(scroll.method(for: top), to: Go.self)(scroll, top, true) }
+  } else { print("WAY as the clock asks: no such way here") }
   exit(0)
 }
 

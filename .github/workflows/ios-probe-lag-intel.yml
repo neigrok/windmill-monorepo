@@ -50,8 +50,12 @@ jobs:
           xcrun simctl bootstatus "$phone" -b > /dev/null; sleep 90
           xcrun --sdk iphonesimulator swiftc -swift-version 5 -target x86_64-apple-ios18.0-simulator ../bold/bold.swift -o bold
           xcrun simctl spawn "$phone" "$PWD/bold" 2>&1 | sed "s/^/BOLD /"
+          for pages in 90 365 1000; do
+            xcrun simctl install "$phone" lagnow.app
+            SIMCTL_CHILD_PAGES=$pages perl -e 'alarm shift; exec @ARGV' 90 xcrun simctl launch --console-pty "$phone" probe.lagnow 2>&1 | grep -a "MOUNTS\|rror" | cut -c1-300 || true
+          done
           for time in 1 2; do for app in lag*.app; do
             name=${app%.app}; echo "== $name, time $time, load $(sysctl -n vm.loadavg)"
             xcrun simctl install "$phone" $app
-            perl -e 'alarm shift; exec @ARGV' 150 xcrun simctl launch --console-pty "$phone" probe.$name 2>&1 | grep -a "^system\|^ROLL\|^STEPS\|^WAY\|rror" | cut -c1-1100 || true
+            perl -e 'alarm shift; exec @ARGV' 150 xcrun simctl launch --console-pty "$phone" probe.$name 2>&1 | grep -a "^system\|^ROLL\|^STEPS\|^WAY\|^MOVED\|rror" | cut -c1-1500 || true
           done; done
