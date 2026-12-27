@@ -382,7 +382,9 @@ same values, so the corpus's answers serve both hosts.
 the store and return a gesture. The condition under which a product dismisses notices reads it and answers
 yes or no. They run in the host, inside the writer's transaction, before the one `decide` that writes.
 
-- **Their reads are `read`.** The host lends the function readers, and each is a query over the
+- **Their reads are `read`.** Each query is a `TypedQuery`, with the type of its own answer, so a host in Rust
+  reads a value by its type; the closed list the door decodes, `Query`, is one more, answered by the closed list
+  of their answers. The host lends the function readers, and each is a query over the
   transaction's slice. They are what the web's kit reads today through its `Views` and the engine's
   `readMetadata`: a record by type and id, as drawn, stored or confirmed (with its `seq`, `rc` and `ru`, and the
   `rev` of each text); the visible records of a type; the records that refer to one; whether a type has room

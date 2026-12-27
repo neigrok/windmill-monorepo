@@ -382,7 +382,7 @@ impl MalformedReason {
 
 // Why an evaluation ended before it decided: its level asked for what the slice lacks, it needs an id its host did not mint for it or more random bytes than its host gave, its request is turned away, or a body it read does not decode.
 #[derive(Debug)]
-pub(crate) enum Stopped {
+pub enum Stopped {
     Lacking,
     // The ids the call is to come again with beside those it was given, one for each kind named.
     LackingIds(Vec<IdKind>),

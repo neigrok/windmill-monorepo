@@ -1,10 +1,11 @@
 use sync_core::declarations::registry::Registry;
 
-use crate::call::{Call, Heard, Query, Request};
+use crate::call::{Call, Heard, Request};
 use crate::decisions::commit::CommitLimits;
 use crate::errors::Stopped;
 use crate::instance::value::Instance;
 use crate::outcome::{Decision, Lacks, Prepared, Reading};
+use crate::queries::typed_query::TypedQuery;
 use crate::store::batch::Batch;
 use crate::store::key::Table;
 use crate::store::slice::{Slice, SliceReader};
@@ -97,28 +98,10 @@ impl Replica {
     }
 
     // One evaluation of a query over a slice it borrows. A read writes nothing, so it spends nothing.
-    pub fn read(&self, query: &Query, loaded: &Slice) -> Reading {
+    pub fn read<Q: TypedQuery>(&self, query: &Q, loaded: &Slice) -> Reading<Q::Answer> {
         let mut reader = SliceReader::new(loaded);
 
-        let ended = match query {
-            Query::Device(device) => device.answer(&self.registry, &mut reader),
-            Query::View(view) => view.answer(&self.registry, &mut reader),
-            Query::Subscriptions(subscriptions) => {
-                subscriptions.answer(&self.registry, &mut reader)
-            }
-            Query::Binding(binding) => binding.answer(&self.registry, &mut reader),
-            Query::Head(head) => head.answer(&self.registry, &mut reader),
-            Query::Records(records) => records.answer(&self.registry, &mut reader),
-            Query::Spent(spent) => spent.answer(&self.registry, &mut reader),
-            Query::RecordId(record_id) => record_id.answer(&self.registry, &mut reader),
-            Query::DeviceRows(rows) => rows.answer(&self.registry, &mut reader),
-            Query::Referring(referring) => referring.answer(&self.registry, &mut reader),
-            Query::Room(room) => room.answer(&self.registry, &mut reader),
-            Query::LastPlace(last_place) => last_place.answer(&self.registry, &mut reader),
-            Query::Notices(notices) => notices.answer(&self.registry, &mut reader),
-            Query::UnsentWrites(writes) => writes.answer(&self.registry, &mut reader),
-            Query::QueuedCommands(commands) => commands.answer(&self.registry, &mut reader),
-        };
+        let ended = query.answer(&self.registry, &mut reader);
 
         // A reading ends as a decision does: nothing is answered, and nothing refused, over a body it did not load.
         let rows = reader.into_lacks();

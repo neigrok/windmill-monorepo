@@ -4,8 +4,7 @@ use std::os::unix::fs::FileExt;
 
 use rusqlite::config::DbConfig;
 use rusqlite::{Connection, Transaction, TransactionBehavior, ffi};
-use sync_replica::call::Query;
-use sync_replica::outcome::Answer;
+use sync_replica::queries::typed_query::TypedQuery;
 use sync_replica::replica::Replica;
 
 use crate::errors::{FileFault, TurnError};
@@ -101,7 +100,11 @@ impl Reader {
     }
 
     // One query over one state of a store, whatever is written meanwhile.
-    pub fn read(&mut self, replica: &Replica, query: &Query) -> Result<Answer, TurnError> {
+    pub fn read<Q: TypedQuery>(
+        &mut self,
+        replica: &Replica,
+        query: &Q,
+    ) -> Result<Q::Answer, TurnError> {
         let transaction = self.transaction().map_err(TurnError::File)?;
         Turn::new(replica, StorePort::new(transaction)).read(query)
     }
@@ -209,7 +212,7 @@ mod tests {
         let mut writer = file.open_writer().unwrap();
         let mut reader = file.open_reader().unwrap();
         let mut device = || {
-            let answer = reader.read(&replica, &Query::Device(DeviceQuery)).unwrap();
+            let answer = reader.read(&replica, &DeviceQuery).unwrap();
             answer.canonical()
         };
         let empty = device();
@@ -247,7 +250,7 @@ mod tests {
         let folder = ScratchFolder::new("two_connections").unwrap();
         let replica = Replica::new(load_probe_registry().unwrap());
         let first_draft = seed(&replica, "First draft");
-        let device = Query::Device(DeviceQuery);
+        let device = DeviceQuery;
 
         let file = StoreFile::new(&folder.new_store());
         let mut writer = file.open_writer().unwrap();

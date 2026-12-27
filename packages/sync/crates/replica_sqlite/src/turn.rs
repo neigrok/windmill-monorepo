@@ -1,5 +1,6 @@
-use sync_replica::call::{Call, Query};
-use sync_replica::outcome::{Answer, Decided, Decision, Reading};
+use sync_replica::call::Call;
+use sync_replica::outcome::{Decided, Decision, Reading};
+use sync_replica::queries::typed_query::TypedQuery;
 use sync_replica::replica::Replica;
 use sync_replica::rounds::Rounds;
 use sync_replica::store::selection::Selection;
@@ -21,7 +22,7 @@ impl<'t> Turn<'t> {
     }
 
     // One query over the store as the turn found it: evaluated again over what each `Lacks` names.
-    pub fn read(&self, query: &Query) -> Result<Answer, TurnError> {
+    pub fn read<Q: TypedQuery>(&self, query: &Q) -> Result<Q::Answer, TurnError> {
         let mut rounds = Rounds::new(query.name());
         let mut loaded = Slice::default();
 

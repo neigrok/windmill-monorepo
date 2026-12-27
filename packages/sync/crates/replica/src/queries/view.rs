@@ -4,8 +4,8 @@ use sync_core::json::Json;
 
 use crate::errors::{FrameFault, Stopped};
 use crate::model::replica_meta::Replicas;
-use crate::outcome::Answer;
 use crate::queries::arguments::{ScopeNames, ScopePart, ScopeType};
+use crate::queries::typed_query::TypedQuery;
 use crate::queue::value::Queue;
 use crate::store::slice::SliceReader;
 use crate::views::view::{View, ViewKind, ViewSource};
@@ -54,12 +54,20 @@ impl ViewQuery {
 
         Ok(Self::new(of, kind))
     }
+}
 
-    pub(crate) fn answer(
+impl TypedQuery for ViewQuery {
+    type Answer = View;
+
+    fn name(&self) -> &'static str {
+        Self::NAME
+    }
+
+    fn answer(
         &self,
         registry: &Registry,
         reader: &mut SliceReader<'_>,
-    ) -> Result<Answer, Stopped> {
+    ) -> Result<Self::Answer, Stopped> {
         let Some(replicas) = Replicas::read(reader, registry)? else {
             return Err(Stopped::Lacking);
         };
@@ -69,7 +77,7 @@ impl ViewQuery {
         let Some(active) = replicas.active() else {
             let nothing = ViewSource::new(scope.clone(), part, Vec::new());
             let view = View::new(registry, self.kind, &nothing, &Queue::new(Vec::new()));
-            return Ok(Answer::View(view));
+            return Ok(view);
         };
         let handle = active.handle();
 
@@ -82,6 +90,6 @@ impl ViewQuery {
         };
 
         let view = View::new(registry, self.kind, &source, &queue);
-        Ok(Answer::View(view))
+        Ok(view)
     }
 }

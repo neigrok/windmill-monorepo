@@ -708,7 +708,8 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     names by its key, puts each one the active replica holds as dismissed, one dismissed already and one that
     does not decode not at all, and answers for each whether the replica holds it (engine.md D-17). It reads no
     binding and tells no event.
-  - `queries`: one file for each query, as `decisions` has one for each request, which holds the query's own
+  - `queries`: `typed_query` holds `TypedQuery`, a query with the type of its own answer, which every query is and
+    `Query`, the closed list a call names one of, is too. Then one file for each query, as `decisions` has one for each request, which holds the query's own
     type, its arguments' reader and its answer over a `SliceReader`: `device` (`DeviceQuery`, every table asked at
     once), `view` (`ViewQuery`, a scope and drawn or stored) and `subscriptions` (`SubscriptionsQuery`, the
     instance). `Replica::read` names each and says in one place what an evaluation that lacked anything answers.

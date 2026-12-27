@@ -5,8 +5,8 @@ use sync_core::json::{Json, ObjectBuilder};
 use crate::errors::{FrameFault, Stopped};
 use crate::model::cursor_rec::CursorRec;
 use crate::model::replica_meta::Replicas;
-use crate::outcome::Answer;
 use crate::queries::arguments::ScopeType;
+use crate::queries::typed_query::TypedQuery;
 use crate::store::entity::Entity;
 use crate::store::slice::{Found, SliceReader};
 use crate::views::candidates::{Candidates, ConfirmedBy};
@@ -39,19 +39,27 @@ impl RoomQuery {
 
         Self::new(of_type)
     }
+}
 
-    pub(crate) fn answer(
+impl TypedQuery for RoomQuery {
+    type Answer = Room;
+
+    fn name(&self) -> &'static str {
+        Self::NAME
+    }
+
+    fn answer(
         &self,
         registry: &Registry,
         reader: &mut SliceReader<'_>,
-    ) -> Result<Answer, Stopped> {
+    ) -> Result<Self::Answer, Stopped> {
         let Some(replicas) = Replicas::read(reader, registry)? else {
             return Err(Stopped::Lacking);
         };
         let cap = self.cap;
         // A store of no active replica shows no record.
         let Some(active) = replicas.active() else {
-            return Ok(Answer::Room(Room::new(0, cap)));
+            return Ok(Room::new(0, cap));
         };
         let handle = active.handle();
         let scope = self.of_type.scope();
@@ -75,7 +83,7 @@ impl RoomQuery {
         let stored = queued.view(registry, ViewKind::Stored);
         let used = StoredCount::new(confirmed, queued.source(), &stored);
         let room = Room::new(used.count(), cap);
-        Ok(Answer::Room(room))
+        Ok(room)
     }
 }
 

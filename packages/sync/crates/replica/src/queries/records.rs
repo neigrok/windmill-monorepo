@@ -3,8 +3,8 @@ use sync_core::json::Json;
 
 use crate::errors::{FrameFault, Stopped};
 use crate::model::replica_meta::Replicas;
-use crate::outcome::Answer;
 use crate::queries::arguments::ScopeNames;
+use crate::queries::typed_query::TypedQuery;
 use crate::queue::value::Queue;
 use crate::store::slice::SliceReader;
 use crate::views::named_records::NamedRecords;
@@ -34,12 +34,20 @@ impl RecordsQuery {
         let named = ScopeNames::decode(members)?;
         Ok(Self::new(named))
     }
+}
 
-    pub(crate) fn answer(
+impl TypedQuery for RecordsQuery {
+    type Answer = NamedRecords;
+
+    fn name(&self) -> &'static str {
+        Self::NAME
+    }
+
+    fn answer(
         &self,
         registry: &Registry,
         reader: &mut SliceReader<'_>,
-    ) -> Result<Answer, Stopped> {
+    ) -> Result<Self::Answer, Stopped> {
         let Some(replicas) = Replicas::read(reader, registry)? else {
             return Err(Stopped::Lacking);
         };
@@ -49,7 +57,7 @@ impl RecordsQuery {
         let Some(active) = replicas.active() else {
             let nothing = ViewSource::new(scope.clone(), named, Vec::new());
             let records = NamedRecords::new(registry, nothing, &Queue::new(Vec::new()));
-            return Ok(Answer::Records(Box::new(records)));
+            return Ok(records);
         };
         let handle = active.handle();
 
@@ -62,6 +70,6 @@ impl RecordsQuery {
         };
 
         let records = NamedRecords::new(registry, source, &queue);
-        Ok(Answer::Records(Box::new(records)))
+        Ok(records)
     }
 }

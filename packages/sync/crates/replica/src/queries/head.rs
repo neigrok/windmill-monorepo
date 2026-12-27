@@ -7,7 +7,7 @@ use crate::given::Given;
 use crate::instance::value::Instance;
 use crate::model::head::Head;
 use crate::model::replica_meta::{Binding, Replicas};
-use crate::outcome::Answer;
+use crate::queries::typed_query::TypedQuery;
 use crate::store::slice::SliceReader;
 
 // The gate of a write, asked before a product's function runs: the head of the active replica under the binding the write was planned under, at the write's one moment.
@@ -40,20 +40,26 @@ impl HeadQuery {
 
         Ok(Self::new(planned, moment, instance))
     }
+}
 
-    pub(crate) fn answer(
+impl TypedQuery for HeadQuery {
+    type Answer = Head;
+
+    fn name(&self) -> &'static str {
+        Self::NAME
+    }
+
+    fn answer(
         &self,
         registry: &Registry,
         reader: &mut SliceReader<'_>,
-    ) -> Result<Answer, Stopped> {
+    ) -> Result<Self::Answer, Stopped> {
         let Some(replicas) = Replicas::read(reader, registry)? else {
             return Err(Stopped::Lacking);
         };
 
         let actor = self.instance.actor().get();
         let head = Head::new(&replicas, self.planned.as_ref(), actor, &self.moment);
-        let head = head.map_err(Stopped::Refused)?;
-
-        Ok(Answer::Head(Box::new(head)))
+        head.map_err(Stopped::Refused)
     }
 }

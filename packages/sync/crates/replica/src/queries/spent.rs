@@ -4,8 +4,8 @@ use sync_core::json::Json;
 use crate::errors::{FrameFault, Stopped};
 use crate::model::replica_meta::Replicas;
 use crate::model::scope_records::SpentId;
-use crate::outcome::Answer;
 use crate::queries::arguments::ScopeNames;
+use crate::queries::typed_query::TypedQuery;
 use crate::store::entity::Entity;
 use crate::store::slice::{Found, SliceReader};
 
@@ -33,18 +33,26 @@ impl SpentQuery {
         let named = ScopeNames::decode(members)?;
         Ok(Self::new(named))
     }
+}
 
-    pub(crate) fn answer(
+impl TypedQuery for SpentQuery {
+    type Answer = Vec<SpentId>;
+
+    fn name(&self) -> &'static str {
+        Self::NAME
+    }
+
+    fn answer(
         &self,
         registry: &Registry,
         reader: &mut SliceReader<'_>,
-    ) -> Result<Answer, Stopped> {
+    ) -> Result<Self::Answer, Stopped> {
         let Some(replicas) = Replicas::read(reader, registry)? else {
             return Err(Stopped::Lacking);
         };
         // A store of no active replica spent no id.
         let Some(active) = replicas.active() else {
-            return Ok(Answer::Spent(Vec::new()));
+            return Ok(Vec::new());
         };
         let handle = active.handle();
 
@@ -63,6 +71,6 @@ impl SpentQuery {
             }
         }
 
-        Ok(Answer::Spent(spent))
+        Ok(spent)
     }
 }

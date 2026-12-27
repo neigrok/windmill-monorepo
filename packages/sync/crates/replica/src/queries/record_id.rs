@@ -10,8 +10,8 @@ use crate::given::Given;
 use crate::model::references::RecordName;
 use crate::model::replica_meta::Replicas;
 use crate::model::scope_records::SpentId;
-use crate::outcome::Answer;
 use crate::queries::arguments::ScopeType;
+use crate::queries::typed_query::TypedQuery;
 use crate::queue::value::Queue;
 use crate::store::slice::{Found, SliceReader};
 use crate::views::view::{View, ViewKind, ViewPart, ViewSource};
@@ -71,12 +71,20 @@ impl RecordIdQuery {
 
         Self::new(of_type, taken, draws)
     }
+}
 
-    pub(crate) fn answer(
+impl TypedQuery for RecordIdQuery {
+    type Answer = RecordId;
+
+    fn name(&self) -> &'static str {
+        Self::NAME
+    }
+
+    fn answer(
         &self,
         registry: &Registry,
         reader: &mut SliceReader<'_>,
-    ) -> Result<Answer, Stopped> {
+    ) -> Result<Self::Answer, Stopped> {
         let Some(replicas) = Replicas::read(reader, registry)? else {
             return Err(Stopped::Lacking);
         };
@@ -97,7 +105,7 @@ impl RecordIdQuery {
 
             // A store of no active replica draws no record and spent no id.
             let Some(active) = replicas.active() else {
-                return Ok(Answer::RecordId(id));
+                return Ok(id);
             };
             let handle = active.handle();
 
@@ -115,7 +123,7 @@ impl RecordIdQuery {
             // One that is taken is minted again, of the bytes that follow.
             let drawn = View::new(registry, ViewKind::Drawn, &source, &queue);
             if drawn.records().is_empty() && spent == Found::Absent {
-                return Ok(Answer::RecordId(id));
+                return Ok(id);
             }
         }
     }

@@ -12,5 +12,6 @@ pub mod referring;
 pub mod room;
 pub mod spent;
 pub mod subscriptions;
+pub mod typed_query;
 pub mod unsent_writes;
 pub mod view;

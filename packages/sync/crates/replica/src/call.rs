@@ -7,9 +7,11 @@ use crate::decisions::lifecycle::engine_start::EngineStart;
 use crate::decisions::seed_device::SeedDevice;
 use crate::decisions::subscribe::Subscribe;
 use crate::errors::FrameFault;
+use crate::errors::Stopped;
 use crate::given::Given;
 use crate::heard::peer::PeerPost;
 use crate::identity::Minted;
+use crate::outcome::Answer;
 use crate::queries::binding::BindingQuery;
 use crate::queries::device::DeviceQuery;
 use crate::queries::device_rows::DeviceRowsQuery;
@@ -23,8 +25,10 @@ use crate::queries::referring::ReferringQuery;
 use crate::queries::room::RoomQuery;
 use crate::queries::spent::SpentQuery;
 use crate::queries::subscriptions::SubscriptionsQuery;
+use crate::queries::typed_query::TypedQuery;
 use crate::queries::unsent_writes::UnsentWritesQuery;
 use crate::queries::view::ViewQuery;
+use crate::store::slice::SliceReader;
 
 // What `decide` is asked for, of a closed list. A request that is one client step of the corpus has that step's name, and holds what it took of what its host gave.
 #[derive(Debug)]
@@ -132,26 +136,6 @@ pub enum Query {
 }
 
 impl Query {
-    pub fn name(&self) -> &'static str {
-        match self {
-            Self::Device(_) => DeviceQuery::NAME,
-            Self::View(_) => ViewQuery::NAME,
-            Self::Subscriptions(_) => SubscriptionsQuery::NAME,
-            Self::Binding(_) => BindingQuery::NAME,
-            Self::Head(_) => HeadQuery::NAME,
-            Self::Records(_) => RecordsQuery::NAME,
-            Self::Spent(_) => SpentQuery::NAME,
-            Self::RecordId(_) => RecordIdQuery::NAME,
-            Self::DeviceRows(_) => DeviceRowsQuery::NAME,
-            Self::Referring(_) => ReferringQuery::NAME,
-            Self::Room(_) => RoomQuery::NAME,
-            Self::LastPlace(_) => LastPlaceQuery::NAME,
-            Self::Notices(_) => NoticesQuery::NAME,
-            Self::UnsentWrites(_) => UnsentWritesQuery::NAME,
-            Self::QueuedCommands(_) => QueuedCommandsQuery::NAME,
-        }
-    }
-
     // A query by its name, from its arguments and what its host gave beside them, as a request is. A type or a kind of device row it names is held to the registry here, so one the registry does not declare is a fault of the call at its place.
     pub fn decode(
         registry: &Registry,
@@ -184,6 +168,58 @@ impl Query {
         given.finish()?;
 
         Ok(query)
+    }
+}
+
+impl TypedQuery for Query {
+    type Answer = Answer;
+
+    fn name(&self) -> &'static str {
+        match self {
+            Self::Device(_) => DeviceQuery::NAME,
+            Self::View(_) => ViewQuery::NAME,
+            Self::Subscriptions(_) => SubscriptionsQuery::NAME,
+            Self::Binding(_) => BindingQuery::NAME,
+            Self::Head(_) => HeadQuery::NAME,
+            Self::Records(_) => RecordsQuery::NAME,
+            Self::Spent(_) => SpentQuery::NAME,
+            Self::RecordId(_) => RecordIdQuery::NAME,
+            Self::DeviceRows(_) => DeviceRowsQuery::NAME,
+            Self::Referring(_) => ReferringQuery::NAME,
+            Self::Room(_) => RoomQuery::NAME,
+            Self::LastPlace(_) => LastPlaceQuery::NAME,
+            Self::Notices(_) => NoticesQuery::NAME,
+            Self::UnsentWrites(_) => UnsentWritesQuery::NAME,
+            Self::QueuedCommands(_) => QueuedCommandsQuery::NAME,
+        }
+    }
+
+    fn answer(&self, registry: &Registry, reader: &mut SliceReader<'_>) -> Result<Answer, Stopped> {
+        match self {
+            Self::Device(query) => {
+                query.answer(registry, reader).map(|answer| Answer::Device(Box::new(answer)))
+            }
+            Self::View(query) => query.answer(registry, reader).map(Answer::View),
+            Self::Subscriptions(query) => query.answer(registry, reader).map(Answer::Subscriptions),
+            Self::Binding(query) => query.answer(registry, reader).map(Answer::Binding),
+            Self::Head(query) => {
+                query.answer(registry, reader).map(|answer| Answer::Head(Box::new(answer)))
+            }
+            Self::Records(query) => {
+                query.answer(registry, reader).map(|answer| Answer::Records(Box::new(answer)))
+            }
+            Self::Spent(query) => query.answer(registry, reader).map(Answer::Spent),
+            Self::RecordId(query) => query.answer(registry, reader).map(Answer::RecordId),
+            Self::DeviceRows(query) => query.answer(registry, reader).map(Answer::DeviceRows),
+            Self::Referring(query) => query.answer(registry, reader).map(Answer::View),
+            Self::Room(query) => query.answer(registry, reader).map(Answer::Room),
+            Self::LastPlace(query) => query.answer(registry, reader).map(Answer::LastPlace),
+            Self::Notices(query) => query.answer(registry, reader).map(Answer::Notices),
+            Self::UnsentWrites(query) => query.answer(registry, reader).map(Answer::UnsentWrites),
+            Self::QueuedCommands(query) => {
+                query.answer(registry, reader).map(Answer::QueuedCommands)
+            }
+        }
     }
 }
 
