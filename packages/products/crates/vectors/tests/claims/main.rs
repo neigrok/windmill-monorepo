@@ -1,7 +1,9 @@
 #![cfg(test)]
 
 mod coach_message;
+mod effects;
 mod genesis;
+mod written_plan;
 
 use std::fs;
 use std::path::Path;

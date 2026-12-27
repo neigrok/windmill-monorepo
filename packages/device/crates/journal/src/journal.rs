@@ -118,9 +118,15 @@ mod tests {
         let mut phone = Phone::new("opened_again");
         assert!(phone.room().tonight(Day::new("2026-10-04").unwrap()).is_first_open());
 
-        assert_eq!(phone.save("2026-10-03", "Small task", ""), Outcome::Done);
-        assert_eq!(phone.save("2026-10-04", "Big", ""), Outcome::Done);
-        assert_eq!(phone.save("2026-10-04", "Big task", "Big"), Outcome::Done);
+        assert_eq!(
+            phone.save("2026-10-03", "Small task", ""),
+            Outcome::Done(())
+        );
+        assert_eq!(phone.save("2026-10-04", "Big", ""), Outcome::Done(()));
+        assert_eq!(
+            phone.save("2026-10-04", "Big task", "Big"),
+            Outcome::Done(())
+        );
 
         phone.journal = Phone::open(&phone.root);
         let today = Day::new("2026-10-04").unwrap();
@@ -151,7 +157,7 @@ mod tests {
 
         let edit = PageEdit::new(page("2026-10-04", "Big task"), page("2026-10-04", ""));
         let again = phone.act(PageAct::Save(edit));
-        assert_eq!(again.outcome(), Outcome::Done);
+        assert_eq!(again.outcome(), Outcome::Done(()));
         assert!(!again.has_written());
         assert_eq!(phone.tonight("2026-10-04"), "Big task");
     }
@@ -163,7 +169,7 @@ mod tests {
         phone.save("2026-10-03", "Small task", "");
 
         let deleted = phone.act(PageAct::Delete(day));
-        assert_eq!(deleted.outcome(), Outcome::Done);
+        assert_eq!(deleted.outcome(), Outcome::Done(()));
         assert!(deleted.has_written());
         assert_eq!(
             phone.room().earlier(Day::new("2026-10-04").unwrap()).count(),
@@ -171,7 +177,7 @@ mod tests {
         );
 
         let again = phone.act(PageAct::Delete(day));
-        assert_eq!(again.outcome(), Outcome::Done);
+        assert_eq!(again.outcome(), Outcome::Done(()));
         assert!(!again.has_written());
     }
 

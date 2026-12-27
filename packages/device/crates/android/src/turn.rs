@@ -10,6 +10,7 @@ use device_app::turn::{Changed, Turn};
 pub enum ChangedOut {
     Journal,
     Gym,
+    Roadmap,
 }
 
 impl From<&Changed> for ChangedOut {
@@ -17,6 +18,7 @@ impl From<&Changed> for ChangedOut {
         match changed {
             Changed::Journal => ChangedOut::Journal,
             Changed::Gym => ChangedOut::Gym,
+            Changed::Roadmap => ChangedOut::Roadmap,
         }
     }
 }

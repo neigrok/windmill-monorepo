@@ -7,6 +7,7 @@ use crate::model::replica_meta::Replicas;
 use crate::queries::arguments::ScopeType;
 use crate::queries::basis::{Basis, BasisPart};
 use crate::queries::typed_query::TypedQuery;
+use crate::queue::ending::Ending;
 use crate::store::slice::SliceReader;
 use crate::views::candidates::{Candidates, ConfirmedBy};
 use crate::views::list::ListDrop;
@@ -83,7 +84,15 @@ impl TypedQuery for LastPlaceQuery {
                 field: &self.field,
                 limit,
             };
-            let ending = Candidates::read(reader, registry, handle, scope, type_name, last_places)?;
+            let ending = Candidates::read(
+                reader,
+                registry,
+                handle,
+                scope,
+                type_name,
+                last_places,
+                &Ending::none(),
+            )?;
             let Some(ending) = ending else {
                 return Err(Stopped::Lacking);
             };

@@ -12,6 +12,19 @@ use sync_replica::store::slice::{Answered, Met};
 use crate::connections::Writer;
 use crate::errors::FileFault;
 
+// How many turns have written to a file, by the file's own count: it is read in the state a transaction sees and rises in the transaction that writes. So two readings of one count saw one state, whichever connection or process wrote it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct FileTurn(u64);
+
+impl FileTurn {
+    // Where the count stands among the bodies: no table is numbered 0, so no key and no range of keys finds it.
+    const PLACE: [u8; 1] = [0];
+
+    pub fn next(self) -> Self {
+        Self(self.0 + 1)
+    }
+}
+
 // The store port over one transaction of a file: bodies by the bytes of their keys, each with its search keys beside it, and nothing of what a key means.
 pub struct StorePort<'t> {
     transaction: Transaction<'t>,
@@ -112,8 +125,28 @@ impl<'t> StorePort<'t> {
         }
     }
 
-    // The writes of one decision, in their order: a delete takes every record its key set names as the file then stands.
+    // The last turn that wrote what this transaction sees; none did in a file that holds no count yet.
+    pub fn file_turn(&self) -> Result<FileTurn, FileFault> {
+        let count = "SELECT value FROM body WHERE place = ?1";
+        let mut count = self.transaction.prepare_cached(count).map_err(FileFault::new)?;
+        let count = count.query_row([FileTurn::PLACE], |row| row.get(0)).optional();
+        let count: Option<[u8; 8]> = count.map_err(FileFault::new)?;
+
+        Ok(FileTurn(count.map_or(0, u64::from_be_bytes)))
+    }
+
+    // The writes of one decision, in their order: a delete takes every record its key set names as the file then stands. Where there are any the file counts one turn more.
     pub fn apply(&self, writes: &[StoreWrite]) -> Result<(), FileFault> {
+        if writes.is_empty() {
+            return Ok(());
+        }
+        let turn = self.file_turn()?.next();
+        let count = "INSERT INTO body (place, value) VALUES (?1, ?2) \
+                     ON CONFLICT (place) DO UPDATE SET value = excluded.value";
+        let mut count = self.transaction.prepare_cached(count).map_err(FileFault::new)?;
+        let counted = count.execute(params![FileTurn::PLACE, turn.0.to_be_bytes()]);
+        counted.map_err(FileFault::new)?;
+
         for write in writes {
             match write {
                 StoreWrite::Put(record) => self.put(record)?,

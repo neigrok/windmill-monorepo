@@ -108,8 +108,15 @@ impl TypedQuery for ReferringQuery {
 
         if self.via.parent() {
             let children = ConfirmedBy::Parent(&self.target);
-            let children =
-                Candidates::read(reader, registry, handle, scope, type_decl.name(), children)?;
+            let children = Candidates::read(
+                reader,
+                registry,
+                handle,
+                scope,
+                type_decl.name(),
+                children,
+                &Ending::none(),
+            )?;
             let Some(children) = children else {
                 return Err(Stopped::Lacking);
             };

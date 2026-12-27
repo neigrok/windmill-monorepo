@@ -1,6 +1,7 @@
 use sync_replica::model::replica_meta::Binding;
 use sync_replica::outcome::{CommitAnswer, DecidedAnswer, LocalRefusal};
 
+use crate::errors::StoreError;
 use crate::watch::{Watch, Written};
 
 // What a store showed, with whose it is: an act on it goes to nobody else's store.
@@ -33,41 +34,49 @@ pub enum Undrafted<R, U> {
     Unreadable(U),
 }
 
-// How an act ended that its store has answered.
+// How an act ended that its store has answered. Most acts make nothing that whoever did them has to be told of.
 #[derive(Clone, Debug, PartialEq)]
-pub enum Outcome<R, U> {
+pub enum Outcome<R, U, M = ()> {
     // It stands in the store, or stood there already.
-    Done,
+    Done(M),
     Refused(R),
     // The phone's own replica took it for more than it may send.
     NotTaken(LocalRefusal),
     Unreadable(U),
 }
 
+// Why the next part of what an act left to write is still to be written.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Unwritten<U> {
+    NotTaken(LocalRefusal),
+    Unreadable(U),
+    Failed(StoreError),
+}
+
 // An act that the store has answered.
 #[derive(Debug)]
-pub struct Acted<R, U>(Written<Result<(), Undrafted<R, U>>>);
+pub struct Acted<R, U, M = ()>(Written<Result<M, Undrafted<R, U>>>);
 
-impl<R: Clone, U: Clone> Acted<R, U> {
-    pub fn new(written: Written<Result<(), Undrafted<R, U>>>) -> Acted<R, U> {
+impl<R: Clone, U: Clone, M: Clone> Acted<R, U, M> {
+    pub fn new(written: Written<Result<M, Undrafted<R, U>>>) -> Acted<R, U, M> {
         Acted(written)
     }
 
-    pub fn outcome(&self) -> Outcome<R, U> {
-        match self.0.answer() {
+    pub fn outcome(&self) -> Outcome<R, U, M> {
+        let made = match self.0.answer() {
             Err(Undrafted::Refused(refused)) => return Outcome::Refused(refused.clone()),
             Err(Undrafted::Unreadable(unreadable)) => {
                 return Outcome::Unreadable(unreadable.clone());
             }
-            Ok(()) => {}
-        }
+            Ok(made) => made,
+        };
 
         let answer = self.0.decided().and_then(|decided| decided.answer());
         if let Some(DecidedAnswer::Commit(CommitAnswer::Refused(refusal))) = answer {
             return Outcome::NotTaken(refusal.clone());
         }
 
-        Outcome::Done
+        Outcome::Done(made.clone())
     }
 
     // Whether anything was handed to the store. An act that found all as it leaves it writes nothing.
@@ -148,7 +157,7 @@ mod tests {
             cap: 10,
         };
         assert_eq!(too_many.outcome(), Outcome::NotTaken(cap));
-        assert_eq!(ten.outcome(), Outcome::Done);
+        assert_eq!(ten.outcome(), Outcome::Done(()));
 
         drop(store);
         fs::remove_dir_all(&root).unwrap();

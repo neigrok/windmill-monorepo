@@ -1,33 +1,76 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use device_kit::acts::Held;
 use product_roadmap::account::{Account, Counts, Standing};
+use product_roadmap::errors::Capacity;
 use product_roadmap::ids::{StepId, TreeId};
+use product_roadmap::reads::effects::Effects;
 use product_roadmap::reads::graph::{Debt, FollowGraph, StepState};
+use product_roadmap::reads::legend::{Legend, LegendEntry};
 use product_roadmap::reads::progress::Progress;
+use product_roadmap::records::{Hue, Kind};
 use product_roadmap::roadmap::Roadmap;
 use product_roadmap::time::EpochMillis;
+use sync_replica::model::replica_meta::Binding;
 
 use crate::board::{Board, BoardQuery, BoardRow, Needs, OpenedRoadmap};
+use crate::read_plan::PastedSteps;
 
 // What came of asking for a roadmap: there is none that stands, it is still on its way, or here it is.
 pub enum Asked {
     Missing,
     Unread,
-    Open(Box<OpenRoadmap>),
+    Open(Box<Held<OpenRoadmap>>),
 }
 
 impl Asked {
-    pub fn new(account: Account, tree: TreeId) -> Asked {
+    pub fn new(binding: Option<Binding>, account: Account, tree: TreeId) -> Asked {
         match account.standing(tree) {
             Standing::Hidden => Asked::Missing,
             Standing::Unknown if account.tree(tree).is_none() => Asked::Missing,
             Standing::Unknown => Asked::Unread,
             Standing::Stands { .. } => match OpenRoadmap::new(account, tree) {
-                Some(open) => Asked::Open(Box::new(open)),
+                Some(open) => Asked::Open(Box::new(Held::new(binding, open))),
                 None => Asked::Unread,
             },
         }
+    }
+}
+
+// A kind as it is shown and chosen, with how many steps wear it. A hue no kind has claimed has no name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LegendRow {
+    hue: Hue,
+    label: String,
+    description: String,
+    steps: usize,
+}
+
+impl LegendRow {
+    pub fn new(entry: LegendEntry<'_>, owner: Option<&Kind>) -> LegendRow {
+        LegendRow {
+            hue: entry.hue(),
+            label: owner.map_or("", Kind::label).to_owned(),
+            description: owner.map_or("", Kind::description).to_owned(),
+            steps: entry.steps(),
+        }
+    }
+
+    pub fn hue(&self) -> Hue {
+        self.hue
+    }
+
+    pub fn label(&self) -> &str {
+        &self.label
+    }
+
+    pub fn description(&self) -> &str {
+        &self.description
+    }
+
+    pub fn steps(&self) -> usize {
+        self.steps
     }
 }
 
@@ -54,6 +97,10 @@ impl OpenRoadmap {
         })
     }
 
+    pub fn tree(&self) -> TreeId {
+        self.tree
+    }
+
     pub fn title(&self) -> &str {
         self.account.title(self.tree).unwrap_or_default()
     }
@@ -75,6 +122,57 @@ impl OpenRoadmap {
         let branch = query.branch().and_then(|step| self.branch(step));
 
         Board::new(self.counts, &self.rows, branch.as_ref(), query)
+    }
+
+    // The kinds a step may be given: those that have a name, and then each hue that is left.
+    pub fn kinds(&self) -> Vec<LegendRow> {
+        let Some(roadmap) = self.account.roadmap(self.tree) else {
+            return Vec::new();
+        };
+        let legend = Legend::new(roadmap);
+
+        let choices = legend.choices().into_iter();
+        choices.map(|entry| LegendRow::new(entry, legend.owner(entry.hue()))).collect()
+    }
+
+    // The kinds that narrow a Board, which are none where its steps wear one hue.
+    pub fn filters(&self) -> Vec<LegendRow> {
+        let Some(roadmap) = self.account.roadmap(self.tree) else {
+            return Vec::new();
+        };
+        let legend = Legend::new(roadmap);
+
+        let filters = legend.filters().into_iter();
+        filters.map(|entry| LegendRow::new(entry, legend.owner(entry.hue()))).collect()
+    }
+
+    // Of the steps a new one is to follow, those it will wait for, by their names in authored order.
+    pub fn waits(&self, follows: &[StepId]) -> Vec<&Arc<BoardRow>> {
+        let Some(roadmap) = self.account.roadmap(self.tree) else {
+            return Vec::new();
+        };
+        let completed = self.account.completed_steps(self.tree);
+        let graph = FollowGraph::new(roadmap, &completed);
+
+        let waits = Effects::new(&graph, follows).waits();
+        waits.into_iter().filter_map(|step| self.row(step)).collect()
+    }
+
+    // Whether there is room for one more step.
+    pub fn takes_steps(&self) -> bool {
+        let roadmap = self.account.roadmap(self.tree);
+
+        roadmap.is_some_and(|roadmap| {
+            roadmap.refuse_growth(Capacity::Steps, roadmap.present_steps() + 1).is_ok()
+        })
+    }
+
+    // A copied text read into this roadmap, under its first step. None where it holds no step.
+    pub fn pasted(&self, text: &str) -> Option<PastedSteps> {
+        let roadmap = self.account.roadmap(self.tree)?;
+        let completed = self.account.completed_steps(self.tree);
+
+        PastedSteps::new(text, &FollowGraph::new(roadmap, &completed))
     }
 
     fn branch(&self, step: &StepId) -> Option<BTreeSet<StepId>> {
@@ -101,7 +199,7 @@ impl OpenRoadmap {
             let needs = match (state, unmet.split_first()) {
                 (StepState::Locked, Some((first, others))) => {
                     let to_go = debt.owed(step.id()).len();
-                    Some(Needs::new(first.id().clone(), others.len(), to_go))
+                    Some(Needs::new(first, others.len(), to_go))
                 }
                 (StepState::Locked, None) | (StepState::Available | StepState::Complete, _) => None,
             };
@@ -119,7 +217,8 @@ impl OpenRoadmap {
                 .with_completed_at(dates.get(step.id()).copied().flatten())
                 .with_needs(needs)
                 .with_unlocks(unlocks)
-                .with_opens(opens);
+                .with_opens(opens)
+                .with_takes_mark(roadmap.takes_mark(step.id()));
             Some(Arc::new(row))
         });
         Some(rows.collect())
@@ -281,7 +380,7 @@ mod tests {
         ]);
         let said = |name: &str| {
             let (account, names) = account(trees.clone());
-            match Asked::new(account, names.id(name).unwrap()) {
+            match Asked::new(None, account, names.id(name).unwrap()) {
                 Asked::Missing => "missing",
                 Asked::Unread => "unread",
                 Asked::Open(_) => "open",

@@ -151,7 +151,7 @@ impl Answered {
 pub struct Slice {
     answered: Vec<Answered>,
     found: BTreeMap<Key, (usize, usize)>,
-    // The keys asked by name that no answer found a body for.
+    // The keys asked by name that no answer had found by then. A body found since is looked for first.
     absent: BTreeSet<Key>,
     // The answers of each key set, in the order they came.
     asked: BTreeMap<KeySet, Vec<usize>>,
@@ -161,43 +161,33 @@ pub struct Slice {
 
 impl Slice {
     pub fn new(answered: Vec<Answered>) -> Self {
-        let mut found = BTreeMap::new();
-        let mut asked: BTreeMap<KeySet, Vec<usize>> = BTreeMap::new();
-        let mut ranged: BTreeMap<Table, Vec<usize>> = BTreeMap::new();
-        for (answer, answered) in answered.iter().enumerate() {
+        Self::default().with(answered)
+    }
+
+    // The slice with the answers of one more round. A body an earlier answer found stands where it was found, and a key asked by name is known absent where no answer finds its body.
+    pub fn with(mut self, answered: Vec<Answered>) -> Self {
+        for answered in answered {
+            let answer = self.answered.len();
             for (position, body) in answered.bodies().iter().enumerate() {
-                found.entry(body.key().clone()).or_insert((answer, position));
+                self.found.entry(body.key().clone()).or_insert((answer, position));
             }
 
             let key_set = answered.selection.key_set();
-            asked.entry(key_set.clone()).or_default().push(answer);
+            self.asked.entry(key_set.clone()).or_default().push(answer);
             match key_set {
-                KeySet::KeyRange { table, .. } => ranged.entry(*table).or_default().push(answer),
-                KeySet::Keys(_) | KeySet::SearchRange { .. } => {}
+                KeySet::Keys(keys) => {
+                    let unfound = keys.iter().filter(|key| !self.found.contains_key(*key));
+                    self.absent.extend(unfound.cloned());
+                }
+                KeySet::KeyRange { table, .. } => {
+                    self.ranged.entry(*table).or_default().push(answer);
+                }
+                KeySet::SearchRange { .. } => {}
             }
+            self.answered.push(answered);
         }
 
-        // A key asked by name is known absent where no answer found its body, whichever answer named it.
-        let named = answered.iter().filter_map(|answered| match answered.selection.key_set() {
-            KeySet::Keys(keys) => Some(keys),
-            KeySet::KeyRange { .. } | KeySet::SearchRange { .. } => None,
-        });
-        let unfound = named.flatten().filter(|key| !found.contains_key(*key));
-        let absent = unfound.cloned().collect();
-
-        Self {
-            answered,
-            found,
-            absent,
-            asked,
-            ranged,
-        }
-    }
-
-    // The slice with the answers of one more round. A body an earlier answer found stands where it was found.
-    pub fn with(self, answered: Vec<Answered>) -> Self {
-        let earlier = self.answered.into_iter();
-        Self::new(earlier.chain(answered).collect())
+        self
     }
 
     pub fn answered(&self) -> &[Answered] {

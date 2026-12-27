@@ -1,7 +1,6 @@
-use device_kit::draft::{Draft, RecordWrite};
+use device_kit::draft::Draft;
 use product_roadmap::ids::{StepId, TreeId};
 use product_roadmap::records::{Life, Mark, MarkStatus, Pointer};
-use sync_core::json::ObjectBuilder;
 use sync_replica_sqlite::function::WritingDesk;
 
 use crate::acts::act::{Decision, RoadmapAct};
@@ -52,10 +51,7 @@ impl MarkStep {
             return Ok(Decision::new((), None));
         }
 
-        let mark =
-            ObjectBuilder::new().str("status", status.name()).bool("outOfOrder", out_of_order);
-        let write = RecordWrite::new(DrawnRecord::MARK, self.step.as_str());
-        let draft = Draft::new().with(write.with_value("mark", mark.object()));
+        let draft = Draft::new().with(DrawnRecord::marking(&self.step, status, out_of_order));
         Ok(Decision::new(
             (),
             Some((RoadmapScope::Overlay(self.tree), draft)),

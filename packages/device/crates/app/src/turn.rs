@@ -5,6 +5,7 @@ use crate::report::Report;
 pub enum Changed {
     Journal,
     Gym,
+    Roadmap,
 }
 
 // What came of a call, and what whoever made it does next.
@@ -32,6 +33,18 @@ impl Turn {
         self.reports.push(report);
         self
     }
+
+    // The turn of a call that was two: what both of them met is told once.
+    pub fn followed_by(mut self, next: Turn) -> Turn {
+        let changed = next.changed.into_iter().filter(|next| !self.changed.contains(next));
+        let changed: Vec<Changed> = changed.collect();
+        self.changed.extend(changed);
+
+        let reports = next.reports.into_iter().filter(|next| !self.reports.contains(next));
+        let reports: Vec<Report> = reports.collect();
+        self.reports.extend(reports);
+        self
+    }
 }
 
 impl From<Result<Turn, Report>> for Turn {
@@ -45,8 +58,8 @@ impl From<Result<Turn, Report>> for Turn {
 
 // How an act ended for the person who did it.
 #[derive(Clone, Debug, PartialEq)]
-pub enum End<R> {
-    Done,
+pub enum End<R, M = ()> {
+    Done(M),
     Refused(R),
     NotWritten,
     // The phone could not tell whether it was written. The store, read again, shows it.
@@ -54,17 +67,17 @@ pub enum End<R> {
 }
 
 #[derive(Debug, PartialEq)]
-pub struct Answer<R> {
-    end: End<R>,
+pub struct Answer<R, M = ()> {
+    end: End<R, M>,
     turn: Turn,
 }
 
-impl<R> Answer<R> {
-    pub fn new(end: End<R>, turn: Turn) -> Answer<R> {
+impl<R, M> Answer<R, M> {
+    pub fn new(end: End<R, M>, turn: Turn) -> Answer<R, M> {
         Answer { end, turn }
     }
 
-    pub fn end(&self) -> &End<R> {
+    pub fn end(&self) -> &End<R, M> {
         &self.end
     }
 

@@ -1,26 +1,40 @@
+use device_kit::acts::Undrafted;
 use device_kit::draft::Draft;
-use device_kit::watch::{Watch, Written};
-use sync_replica::outcome::{CommitAnswer, DecidedAnswer, LocalRefusal};
+use sync_replica::queries::arguments::ScopeType;
 use sync_replica_sqlite::errors::TurnError;
 use sync_replica_sqlite::function::{Drafted, WritingDesk, WritingFunction};
 
 use crate::drawn::RoadmapScope;
 use crate::errors::{ActError, Refusal, Unreadable};
+use crate::made_note::MadeNote;
 
 // What an act came to: what it made, and what it writes and where. Nothing is written where everything stands already.
 #[derive(Debug)]
 pub struct Decision<M> {
     made: M,
     written: Option<(RoadmapScope, Draft)>,
+    // Where the act makes the roadmap, or writes in more than one go: the note that keeps what is left.
+    note: Option<MadeNote>,
 }
 
 impl<M> Decision<M> {
     pub fn new(made: M, written: Option<(RoadmapScope, Draft)>) -> Decision<M> {
-        Decision { made, written }
+        Decision {
+            made,
+            written,
+            note: None,
+        }
     }
 
-    pub fn into_parts(self) -> (M, Option<(RoadmapScope, Draft)>) {
-        (self.made, self.written)
+    pub fn with_note(self, note: MadeNote) -> Decision<M> {
+        Decision {
+            note: Some(note),
+            ..self
+        }
+    }
+
+    pub fn into_parts(self) -> (M, Option<(RoadmapScope, Draft)>, Option<MadeNote>) {
+        (self.made, self.written, self.note)
     }
 }
 
@@ -31,11 +45,31 @@ pub trait RoadmapAct {
     fn decide(self, desk: &mut WritingDesk<'_, '_>) -> Result<Decision<Self::Made>, ActError>;
 }
 
-// Why nothing was drafted.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Undrafted {
-    Refused(Refusal),
-    Unreadable(Unreadable),
+// Mints ids for the records of one type an act makes. Each is free, and given once.
+pub struct IdMint {
+    scope: RoadmapScope,
+    type_name: &'static str,
+}
+
+impl IdMint {
+    pub fn new(scope: RoadmapScope, type_name: &'static str) -> IdMint {
+        IdMint { scope, type_name }
+    }
+
+    pub fn id<I>(
+        &self,
+        desk: &mut WritingDesk<'_, '_>,
+        read: fn(&str) -> Option<I>,
+    ) -> Result<I, ActError> {
+        let scope = self.scope.reference()?;
+        let of_type = ScopeType::new(desk.store().registry(), scope, self.type_name)?;
+        let minted = desk.mint_record_id(of_type)?.text();
+
+        let id = minted.and_then(|minted| read(&minted));
+        id.ok_or(ActError::from(Unreadable::Id {
+            type_name: self.type_name,
+        }))
+    }
 }
 
 // An act as the store runs it.
@@ -48,7 +82,7 @@ impl<A> Acting<A> {
 }
 
 impl<A: RoadmapAct> WritingFunction for Acting<A> {
-    type Answer = Result<A::Made, Undrafted>;
+    type Answer = Result<A::Made, Undrafted<Refusal, Unreadable>>;
 
     fn run(self, desk: &mut WritingDesk<'_, '_>) -> Result<Drafted<Self::Answer>, TurnError> {
         let decision = match self.0.decide(desk) {
@@ -62,56 +96,15 @@ impl<A: RoadmapAct> WritingFunction for Acting<A> {
             Err(ActError::Turn(error)) => return Err(error),
         };
 
-        let (made, written) = decision.into_parts();
+        let (made, written, note) = decision.into_parts();
         let Some((scope, draft)) = written else {
             return Ok(Drafted::new(Ok(made), None));
         };
+        let draft = match note {
+            Some(note) => draft.with_device_row(&MadeNote::key(note.tree()), note.into_row()?),
+            None => draft,
+        };
         let gesture = draft.gesture(desk.store().registry(), &scope.reference()?)?;
         Ok(Drafted::new(Ok(made), Some(gesture)))
-    }
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum RoadmapOutcome<M> {
-    // It stands in the store, or stood there already.
-    Done(M),
-    Refused(Refusal),
-    // The phone's own replica took it for more than a roadmap holds, or than it may send.
-    NotTaken(LocalRefusal),
-    Unreadable(Unreadable),
-}
-
-// An act that the store has answered.
-#[derive(Debug)]
-pub struct Acted<M>(Written<Result<M, Undrafted>>);
-
-impl<M: Clone> Acted<M> {
-    pub fn new(written: Written<Result<M, Undrafted>>) -> Acted<M> {
-        Acted(written)
-    }
-
-    pub fn outcome(&self) -> RoadmapOutcome<M> {
-        let made = match self.0.answer() {
-            Err(Undrafted::Refused(refusal)) => return RoadmapOutcome::Refused(refusal.clone()),
-            Err(Undrafted::Unreadable(unreadable)) => {
-                return RoadmapOutcome::Unreadable(*unreadable);
-            }
-            Ok(made) => made,
-        };
-
-        let answer = self.0.decided().and_then(|decided| decided.answer());
-        if let Some(DecidedAnswer::Commit(CommitAnswer::Refused(refusal))) = answer {
-            return RoadmapOutcome::NotTaken(refusal.clone());
-        }
-
-        RoadmapOutcome::Done(made.clone())
-    }
-
-    pub fn has_written(&self) -> bool {
-        self.0.decided().is_some()
-    }
-
-    pub fn outdates(&self, watch: &Watch) -> bool {
-        self.0.outdates(watch)
     }
 }

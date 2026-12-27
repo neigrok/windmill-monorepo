@@ -155,7 +155,7 @@ pub enum JournalEndOut {
 impl From<&End<Violation>> for JournalEndOut {
     fn from(end: &End<Violation>) -> Self {
         match end {
-            End::Done => JournalEndOut::Done,
+            End::Done(()) => JournalEndOut::Done,
             End::Refused(violation) => match violation.breach() {
                 Breach::TooLong { .. } => JournalEndOut::TooLong,
                 Breach::Nul | Breach::Below { .. } | Breach::Above { .. } | Breach::NotOneOf => {

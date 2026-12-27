@@ -11,7 +11,7 @@ use sync_replica::store::slice::Slice;
 
 use crate::entropy::Entropy;
 use crate::errors::TurnError;
-use crate::port::StorePort;
+use crate::port::{FileTurn, StorePort};
 
 // One transaction of a store and the replica that is asked inside it. A turn that ends without its commit, dropped by an error or by a panic, leaves the store as it found it.
 pub struct Turn<'t> {
@@ -46,6 +46,11 @@ impl<'t> Turn<'t> {
 
     pub(crate) fn registry(&self) -> &Registry {
         self.replica.registry()
+    }
+
+    // The last turn that wrote the store as this one finds it.
+    pub(crate) fn begins_at(&self) -> Result<FileTurn, TurnError> {
+        self.port.file_turn().map_err(TurnError::File)
     }
 
     // An id for a record a function is about to create, minted of random bytes drawn as the question asks for them: more where the ids they made were taken.

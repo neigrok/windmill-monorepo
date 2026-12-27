@@ -1,8 +1,9 @@
 use std::error::Error;
 use std::fmt;
 
-use product_roadmap::errors::{AccountError, LinksError, RoadmapError, TextError};
-use product_roadmap::ids::StepId;
+use product_roadmap::errors::{AccountError, Capacity, LinksError, RoadmapError, TextError};
+use product_roadmap::ids::{StepId, TreeId};
+use product_roadmap::records::Hue;
 use sync_replica::errors::FrameFault;
 use sync_replica_sqlite::errors::TurnError;
 
@@ -128,6 +129,18 @@ pub enum Refusal {
     Gone(StepId),
     Taken(StepId),
     OpensRoadmap(StepId),
+    // The steps chosen are all that a roadmap starts with, and it keeps one.
+    KeepsStart,
+    // It goes with the step that owns it, and never by itself.
+    OwnedByStep(TreeId),
+    Full(Capacity),
+    // A link of the steps brought, by its place among them, closes a loop.
+    Loop { link: usize },
+    HueWorn { place: usize, hue: Hue },
+    Title(TextError),
+    // A kind or a step of those brought, by its place among them.
+    Kind { place: usize, error: TextError },
+    Step { place: usize, error: WordsError },
 }
 
 // Why an act came to no decision.

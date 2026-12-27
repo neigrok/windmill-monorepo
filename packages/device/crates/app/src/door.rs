@@ -1,9 +1,10 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
-use device_kit::acts::{Acted, Held, Outcome};
+use device_kit::acts::{Acted, Held, Outcome, Unwritten};
 use device_kit::errors::{StoreError, WriteEnd};
 use device_kit::store::DataPlace;
 use sync_replica::instance::presence::Presence;
+use sync_replica::outcome::LocalRefusal;
 use sync_replica_sqlite::function::WritePlan;
 
 use crate::entry::Entry;
@@ -20,7 +21,6 @@ pub(crate) trait Opened: Sized {
 // A product as the app calls it: a store of its own, what it shows, and the acts on that.
 pub(crate) trait Product: Opened {
     type Shown;
-    type Act;
     type Refused: Clone;
     type Unreadable: Clone;
 
@@ -30,12 +30,21 @@ pub(crate) trait Product: Opened {
 
     // None where a stored record is nothing this build knows.
     fn read(&self) -> Result<Option<Held<Self::Shown>>, StoreError>;
+}
 
-    fn act(
+// An act that a product takes, which names what it makes: whoever asked for it is answered with that.
+pub(crate) trait Performs<A>: Product {
+    type Made: Clone;
+
+    #[expect(
+        clippy::type_complexity,
+        reason = "an alias would hide what an act ends with"
+    )]
+    fn perform(
         &self,
         plan: WritePlan,
-        act: Self::Act,
-    ) -> Result<Acted<Self::Refused, Self::Unreadable>, StoreError>;
+        act: A,
+    ) -> Result<Acted<Self::Refused, Self::Unreadable, Self::Made>, StoreError>;
 }
 
 // Why a call has no answer, and where what it wrote stands.
@@ -130,21 +139,33 @@ impl<P: Opened> Door<P> {
 impl<P: Product> Door<P> {
     // What the store holds now, or none where it could not be read.
     pub fn read(&self, call: CallName) -> (Option<Held<P::Shown>>, Turn) {
-        match self.ask(call, P::read) {
-            (Some(Some(held)), turn) => (Some(held), turn),
+        self.look(call, P::read)
+    }
+
+    // One more of its readings, which too has none where a stored record is nothing this build knows.
+    pub fn look<A>(
+        &self,
+        call: CallName,
+        question: impl FnOnce(&P) -> Result<Option<A>, StoreError>,
+    ) -> (Option<A>, Turn) {
+        match self.ask(call, question) {
+            (Some(Some(shown)), turn) => (Some(shown), turn),
             (Some(None), turn) => (None, turn.with_report(Door::<P>::unreadable(call))),
             (None, turn) => (None, turn),
         }
     }
 
-    pub fn act(
+    pub fn act<A>(
         &self,
         call: CallName,
         plan: WritePlan,
-        asked: impl FnOnce() -> Result<P::Act, P::Refused>,
-    ) -> Answer<P::Refused> {
+        asked: impl FnOnce() -> Result<A, P::Refused>,
+    ) -> Answer<P::Refused, P::Made>
+    where
+        P: Performs<A>,
+    {
         let answered = self.call(call, |product| match asked() {
-            Ok(act) => product.act(plan, act).map(Ok),
+            Ok(act) => product.perform(plan, act).map(Ok),
             Err(refused) => Ok(Err(refused)),
         });
 
@@ -158,26 +179,54 @@ impl<P: Product> Door<P> {
         }
     }
 
-    fn ended(call: CallName, acted: &Acted<P::Refused, P::Unreadable>) -> Answer<P::Refused> {
+    fn ended<M: Clone>(
+        call: CallName,
+        acted: &Acted<P::Refused, P::Unreadable, M>,
+    ) -> Answer<P::Refused, M> {
         match acted.outcome() {
-            Outcome::Done if acted.has_written() => {
-                Answer::new(End::Done, Turn::default().with_change(P::CHANGED))
+            Outcome::Done(made) if acted.has_written() => {
+                Answer::new(End::Done(made), Turn::default().with_change(P::CHANGED))
             }
-            Outcome::Done => Answer::new(End::Done, Turn::default()),
+            Outcome::Done(made) => Answer::new(End::Done(made), Turn::default()),
             Outcome::Refused(refused) => Answer::new(End::Refused(refused), Turn::default()),
             Outcome::NotTaken(refusal) => {
-                let cause = Cause::Failure {
-                    word: refusal.code(),
-                    code: None,
-                };
-                let report = Report::new(call, cause);
-                Answer::new(End::NotWritten, Turn::default().with_report(report))
+                let turn = Turn::default().with_report(Door::<P>::not_taken(call, &refusal));
+                Answer::new(End::NotWritten, turn)
             }
             Outcome::Unreadable(_) => {
                 let report = Door::<P>::unreadable(call);
                 Answer::new(End::NotWritten, Turn::default().with_report(report))
             }
         }
+    }
+
+    // Writes what acts left to write. Nobody asked for it, so only what went wrong is told.
+    pub fn finish(
+        &self,
+        call: CallName,
+        work: impl FnOnce(&P) -> Result<Vec<Unwritten<P::Unreadable>>, StoreError>,
+    ) -> Turn {
+        let unwritten = match self.call(call, work) {
+            Ok(unwritten) => unwritten,
+            Err(unanswered) => return unanswered.turn,
+        };
+
+        let turns = unwritten.iter().map(|unwritten| match unwritten {
+            Unwritten::NotTaken(refusal) => {
+                Turn::default().with_report(Door::<P>::not_taken(call, refusal))
+            }
+            Unwritten::Unreadable(_) => Turn::default().with_report(Door::<P>::unreadable(call)),
+            Unwritten::Failed(error) => Unanswered::failed(call, error).turn,
+        });
+        turns.fold(Turn::default(), Turn::followed_by)
+    }
+
+    fn not_taken(call: CallName, refusal: &LocalRefusal) -> Report {
+        let cause = Cause::Failure {
+            word: refusal.code(),
+            code: None,
+        };
+        Report::new(call, cause)
     }
 
     fn unreadable(call: CallName) -> Report {
@@ -211,7 +260,6 @@ mod tests {
 
     impl Product for FailingDisk {
         type Shown = ();
-        type Act = ();
         type Refused = ();
         type Unreadable = ();
 
@@ -221,8 +269,12 @@ mod tests {
         fn read(&self) -> Result<Option<Held<()>>, StoreError> {
             Ok(None)
         }
+    }
 
-        fn act(&self, _: WritePlan, _: ()) -> Result<Acted<(), ()>, StoreError> {
+    impl Performs<()> for FailingDisk {
+        type Made = ();
+
+        fn perform(&self, _: WritePlan, _: ()) -> Result<Acted<(), ()>, StoreError> {
             let fault = FileFault::Failed { code: 10 };
             Err(StoreError::Call(CallError::Unsettled(fault)))
         }
@@ -244,6 +296,20 @@ mod tests {
             door.act(call, plan, || Ok(())),
             Answer::new(End::NotKnown, turn)
         );
+
+        // Of what stays unwritten each reason is told, and one that two of them have is told once.
+        let call = CallName::new("gym.finish");
+        let cap = || LocalRefusal::Cap {
+            type_name: "note".into(),
+            cap: 10,
+        };
+        let unwritten = vec![
+            Unwritten::NotTaken(cap()),
+            Unwritten::Unreadable(()),
+            Unwritten::NotTaken(cap()),
+        ];
+        let turn = told(call, "cap", None).followed_by(told(call, "gym.unreadable", None));
+        assert_eq!(door.finish(call, |_| Ok(unwritten)), turn);
 
         // A record that cannot be read is told by the product's own word alone.
         let call = CallName::new("gym.program");
