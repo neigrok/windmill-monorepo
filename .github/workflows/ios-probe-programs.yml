@@ -43,6 +43,7 @@ jobs:
             xcrun swiftc -O -swift-version 6 -parse-as-library -default-isolation MainActor -target arm64-apple-ios18.0-simulator -sdk "$S" "$@" -o $app/$name > build.txt 2>&1 || { echo "$name doesn't build"; grep error: build.txt; return 0; }
             codesign -s - --force $app; echo "$name built"
           }
+          program speak places/speak.swift
           for version in today offmain fewer; do program jumps$version places/jumps-$version.swift places/registrar.swift places/stubs.swift places/canvas-$version.swift; done
       - name: Fetch 18.6
         if: matrix.fetch
@@ -63,7 +64,7 @@ jobs:
             phone=$(xcrun simctl create "Programs" "com.apple.CoreSimulator.SimDeviceType.$2" "com.apple.CoreSimulator.SimRuntime.$1") || continue
             xcrun simctl bootstatus "$phone" -b > /dev/null; sleep 90
             export SIMCTL_CHILD_REPS=6 SIMCTL_CHILD_LIMIT=1000
-            run $1 jumpsfewer 200 TOLD; run $1 jumpsfewer 100 SAYS
+            run $1 speak 70; run $1 jumpsfewer 200 TOLD; run $1 jumpsfewer 100 SAYS
             for rule in looks place; do echo "== RULE $rule"; export SIMCTL_CHILD_RULE=$rule; run $1 jumpsfewer 800 HELD; run $1 jumpsfewer 700 LOST; done
             export SIMCTL_CHILD_REPS=4; run $1 jumpsfewer 700 WAYS; run $1 jumpsfewer 100 LEAVES
             echo "== the way asked for in the turn that sets the mark"; export SIMCTL_CHILD_LEAD=same; run $1 jumpsfewer 700 WAYS; run $1 jumpsfewer 200 TOLD; unset SIMCTL_CHILD_LEAD
