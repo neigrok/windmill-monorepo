@@ -169,6 +169,22 @@ class JournalPageTest {
     }
 
     @Test
+    fun `words from another phone do not wait for a word that was left unfinished`() = onPage {
+        runOnUiThread {
+            field.requestFocus()
+            BaseInputConnection.setComposingSpans(field.text as Spannable)
+            writing.typed("Big task", composing = true)
+            writing.arrived(DayPage(tonight, "Big task done"))
+        }
+        waitForIdle()
+        assertEquals("Big task", field.text.toString())
+
+        runOnUiThread { field.clearFocus() }
+        waitForIdle()
+        assertEquals("Big task done", field.text.toString())
+    }
+
+    @Test
     fun `what is too long for a page leaves it as it was, and the person is told`() = onPage {
         runOnUiThread { field.text.replace(0, 3, "a".repeat(30)) }
         waitForIdle()

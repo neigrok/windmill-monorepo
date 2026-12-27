@@ -183,6 +183,8 @@ class PageField(private var kept: Int? = null, goesOn: Boolean = false) {
         override fun onFocusChanged(focused: Boolean, direction: Int, previouslyFocusedRect: Rect?) {
             super.onFocusChanged(focused, direction, previouslyFocusedRect)
             isWritten = focused
+            // The keyboard may leave a word unfinished, and words from another phone would wait for it.
+            if (!focused) clearComposingText()
             changes += 1
         }
 

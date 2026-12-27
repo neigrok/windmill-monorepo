@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
-import { allHolds, APP, installProbe, OPTIONS, phone, picture, say, within } from './phone.mjs';
+import { allHolds, APP, installProbe, OPTIONS, phone, picture, say as tell, within } from './phone.mjs';
 
 const BACK = 4;
 const HOME = 3;
@@ -48,9 +48,15 @@ const type = (words) => phone(`input text '${words.replaceAll(' ', '%s')}'`);
 const open = (extras = '') => phone(`am start -W -n ${PAGE} ${extras}`);
 const reads = (words) => becomes(() => field()?.text === words);
 
+// What went wrong is seen best at once.
+async function say(holds, text) {
+  tell(holds, text);
+  if (!holds) await keepPicture('wrong', 0);
+}
+
 let taken = 0;
-async function keepPicture(name) {
-  await sleep(1_000);
+async function keepPicture(name, afterMs = 1_000) {
+  await sleep(afterMs);
   taken += 1;
   writeFileSync(join(pictures, `journal-${taken}-${name}.png`), picture());
 }
@@ -85,45 +91,45 @@ async function paste(letters) {
 async function writeTonight() {
   console.log('\nWriting');
   open();
-  say(await becomes(() => nodes().some((node) => node.text === 'Small task 1')), 'the page opens on the last days');
-  say(!keyboardIsUp(), 'without the keyboard');
+  await say(await becomes(() => nodes().some((node) => node.text === 'Small task 1')), 'the page opens on the last days');
+  await say(!keyboardIsUp(), 'without the keyboard');
   await keepPicture('at-rest');
 
-  say(await write(), 'Write brings the keyboard');
+  await say(await write(), 'Write brings the keyboard');
   type('Big task');
-  say(await reads('Big task'), 'and what is typed stands on the page');
+  await say(await reads('Big task'), 'and what is typed stands on the page');
   await keepPicture('writing');
 
   press(BACK);
-  say(await becomes(() => !keyboardIsUp() && !field()?.focused), 'Back lowers the keyboard and ends the writing');
-  say(phone('dumpsys activity activities').includes('JournalActivity'), 'and leaves the page open');
+  await say(await becomes(() => !keyboardIsUp() && !field()?.focused), 'Back lowers the keyboard and ends the writing');
+  await say(phone('dumpsys activity activities').includes('JournalActivity'), 'and leaves the page open');
 }
 
 async function goElsewhere() {
   console.log('\nTurned, and left for a while');
   await write();
-  say(await turn(1), 'the phone is turned');
-  say(await reads('Big task'), 'the words are there on a phone turned on its side');
-  say(await becomes(() => keyboardIsUp() && field()?.focused), 'and the writing goes on');
+  await say(await turn(1), 'the phone is turned');
+  await say(await reads('Big task'), 'the words are there on a phone turned on its side');
+  await say(await becomes(() => keyboardIsUp() && field()?.focused), 'and the writing goes on');
   await keepPicture('on-its-side');
   await turn(0);
-  say(await becomes(() => keyboardIsUp() && field()?.focused), 'and once more when it is turned back');
+  await say(await becomes(() => keyboardIsUp() && field()?.focused), 'and once more when it is turned back');
   await keepPicture('turned-back');
 
   press(HOME);
   await sleep(1_500);
   open();
-  say(await reads('Big task'), 'the words are there after another app');
-  say(await becomes(() => field()?.focused), 'and the caret is where it was');
+  await say(await reads('Big task'), 'the words are there after another app');
+  await say(await becomes(() => field()?.focused), 'and the caret is where it was');
   await keepPicture('after-another-app');
 }
 
 async function meetAnotherPhone() {
   console.log('\nAnother phone');
   open("--es elsewhere 'done'");
-  say(await reads('Big task done'), "its words join tonight's");
+  await say(await reads('Big task done'), "its words join tonight's");
   type(' too');
-  say((await becomes(() => field()?.text.includes('too'))) && field().text.includes('done'), 'and typing loses none of them');
+  await say((await becomes(() => field()?.text.includes('too'))) && field().text.includes('done'), 'and typing loses none of them');
 }
 
 // The long one first: a page of 20,000 letters takes longer to read out than the sentence stays.
@@ -132,12 +138,12 @@ async function pasteLongTexts() {
   if (!keyboardIsUp()) await write();
   const before = field()?.text;
   await paste(200_000);
-  say(await becomes(() => nodes().some((node) => node.text === REFUSED)), '200,000 letters are refused, and the page says so');
-  await keepPicture('too-long');
-  say(field()?.text === before, 'whole');
+  await keepPicture('too-long', 500);
+  await say(await becomes(() => nodes().some((node) => node.text === REFUSED)), '200,000 letters are refused, and the page says so');
+  await say(field()?.text === before, 'whole');
 
   await paste(20_000);
-  say(await becomes(() => (field()?.text.length ?? 0) > 20_000), '20,000 are taken');
+  await say(await becomes(() => (field()?.text.length ?? 0) > 20_000), '20,000 are taken');
 }
 
 mkdirSync(pictures, { recursive: true });
@@ -155,7 +161,7 @@ try {
   await pasteLongTexts();
 } catch (error) {
   await keepPicture('where-it-ended');
-  say(false, error.message);
+  await say(false, error.message);
 } finally {
   await turn(0);
   phone(`settings put system accelerometer_rotation ${turns}`);
@@ -163,5 +169,5 @@ try {
 
 const crashes = phone('logcat -b crash -d -v raw');
 const whole = !crashes.includes(APP);
-say(whole, `the app has not crashed on the way${whole ? '' : `:\n${crashes}`}`);
+await say(whole, `the app has not crashed on the way${whole ? '' : `:\n${crashes}`}`);
 process.exit(allHolds() ? 0 : 1);
