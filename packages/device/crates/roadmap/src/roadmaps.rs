@@ -545,13 +545,17 @@ mod tests {
             } })
         };
         let beside = json!([
-            { "op": "write", "t": "stepNote", "id": "big", "x": { "text": { "text": "Original words", "from": "" } } },
-            { "op": "write", "t": "stepNote", "id": "small", "x": { "text": { "text": "", "from": "" } } },
-            part("first-part", "big"),
-            part("second-part", "big"),
-            part("other-part", "small"),
-        ]);
+                    { "op": "write", "t": "stepNote", "id": "big", "x": { "text": { "text": "Original words", "from": "" } } },
+        { "op": "write", "t": "stepNote", "id": "small", "x": { "text": { "text": "Other words", "from": "" } } },
+                    part("first-part", "big"),
+                    part("second-part", "big"),
+                    part("other-part", "small"),
+                ]);
         phone.write(7000, &format!("self/overlay/{home}"), beside);
+        let emptied = json!([{ "op": "write", "t": "stepNote", "id": "small", "x": {
+            "text": { "text": "", "from": "Other words" },
+        } }]);
+        phone.write(7500, &format!("self/overlay/{home}"), emptied);
 
         let losses = |steps: &[&str]| {
             let steps = steps.iter().map(|step| StepId::new(step).unwrap()).collect();

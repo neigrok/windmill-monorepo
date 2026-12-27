@@ -114,3 +114,39 @@ impl MadeNote {
         Ok(Some(row.json("left", Json::Array(left.into())).object()))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_roadmap_stays_made_here_while_it_is_written_and_after() {
+        let tree = TreeId::derived(1);
+        let key = MadeNote::key(tree);
+        let kept = |note: MadeNote| {
+            let row = note.into_row().unwrap();
+            row.map(|row| MadeNote::from_row(&key, &row).unwrap())
+        };
+        let parts = || {
+            let scopes = [RoadmapScope::Tree(tree), RoadmapScope::Overlay(tree)];
+            scopes.map(|scope| (scope, Draft::new())).into()
+        };
+
+        let mut writing = kept(MadeNote::new(tree).made_here().with_left(parts())).unwrap();
+        assert!(writing.is_made_here() && !writing.is_finished());
+        let scopes = [writing.next_part(), writing.next_part()];
+        let scopes = scopes.map(|part| part.map(|(scope, _)| scope));
+        let expected = [RoadmapScope::Tree(tree), RoadmapScope::Overlay(tree)];
+        assert_eq!(scopes, expected.map(Some));
+        assert!(kept(writing).is_some_and(|written| written.is_made_here()));
+
+        // Of one that was only pasted into nothing is noted in the end.
+        let mut pasted = kept(MadeNote::new(tree).with_left(parts())).unwrap();
+        assert!(!pasted.is_made_here());
+        while pasted.next_part().is_some() {}
+        assert!(kept(pasted).is_none());
+
+        let broken = Json::parse(br#"{"left":[{"scope":"elsewhere"}]}"#).unwrap();
+        assert!(MadeNote::from_row(&key, &broken).is_err());
+    }
+}
