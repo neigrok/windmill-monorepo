@@ -25,7 +25,7 @@ const FIELDS = {
       <Curves height={285}>
         <path d="M-60 285H0C480 285 960 205 1440 0L1500 -26V6000H-60Z" />
       </Curves>
-      <span className="front-disc"><img src="/brand-mark.svg" alt="" width={88} height={91} /></span>
+      <span className="front-disc"><img src="/brand-mark.svg" alt="" width={356} height={369} /></span>
     </>
   ),
   gym: (
