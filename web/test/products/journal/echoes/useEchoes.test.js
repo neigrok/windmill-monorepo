@@ -11,7 +11,7 @@ function reading(t, { wide = false, pages = [] } = {}) {
   browserWith();
   const { localStorage } = window;
   const { browser } = navigationBrowser(t, { href: '/app/journal#/journal', install: false });
-  globalThis.window = Object.assign(browser, { localStorage, setTimeout: () => 0 });
+  globalThis.window = Object.assign(browser, { localStorage });
   globalThis.window.matchMedia = (media) => ({
     media,
     matches: media.includes('min-width') && wide,

@@ -20,10 +20,7 @@ export function EchoNote({ echoes, page, textRef }) {
   const isLeadNew = echoes.hasArrived(day, lead);
   const landings = echoes.landingsOn(day);
 
-  const open = () => {
-    setOpen(true);
-    echoes.tellOpened(day);
-  };
+  const open = () => setOpen(true);
   const walk = (match) => {
     setOpen(false);
     echoes.walkTo(day, match);

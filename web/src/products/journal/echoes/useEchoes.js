@@ -4,7 +4,6 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useSyncRecords, useSyncSession } from '../../../platform/sync/react.js';
-import { track } from '../../../telemetry/beacon.js';
 import { journalApi } from '../journalApi.js';
 import { localDay } from '../localDay.js';
 import { hopToHash } from '../openPosition.js';
@@ -51,7 +50,6 @@ export function useEchoes({ today = localDay(), account = null, onFly = () => {}
   const era = useRef(0);
   // The passages that are no news: all the first answer held, and each one drawn since. Null until the account has answered.
   const known = useRef(null);
-  const toldOpened = useRef(new Set());
 
   useEffect(() => {
     const query = window.matchMedia(MARGIN_QUERY);
@@ -84,7 +82,6 @@ export function useEchoes({ today = localDay(), account = null, onFly = () => {}
   useEffect(() => {
     era.current += 1;
     known.current = null;
-    toldOpened.current = new Set();
     setAnswer(NOTHING_ANSWERED);
     setRefused(NONE_REFUSED);
     setArrived(NOTHING_ARRIVED);
@@ -124,21 +121,11 @@ export function useEchoes({ today = localDay(), account = null, onFly = () => {}
   // How many times something arrived beside a page since the room opened, so each arrival is drawn as one.
   const landingsOn = useCallback((day) => arrived.landings.get(day) ?? 0, [arrived]);
 
-  // A page's echoes opened, told once a page however often a pointer crosses them.
-  const tellOpened = useCallback((day) => {
-    if (toldOpened.current.has(day)) return;
-    toldOpened.current.add(day);
-    track('journal_echo_ink', { action: 'open' });
-  }, []);
-  const openInk = useCallback((day) => {
-    setOpenDay(day);
-    tellOpened(day);
-  }, [tellOpened]);
+  const openInk = useCallback((day) => setOpenDay(day), []);
   const closeInk = useCallback(() => setOpenDay(null), []);
 
   // "Not useful" takes one passage off its page, and a refusal of the server's puts it back.
   const retireMatch = useCallback((day, match) => {
-    track('journal_echo_dismissed');
     const key = passageKey(day, match);
     setRefused((keys) => new Set([...keys, key]));
     journalApi.dismissEcho(day, match.day).catch(() => {
@@ -151,7 +138,6 @@ export function useEchoes({ today = localDay(), account = null, onFly = () => {}
     const mark = (useful) => setAnswer((pages) => pages.map((page) => (page.day !== day ? page : {
       ...page, matches: page.matches.map((each) => (each.day === match.day ? { ...each, useful } : each)),
     })));
-    track('journal_echo_useful');
     mark(true);
     journalApi.echoUseful(day, match.day).catch(() => mark(false));
   }, []);
@@ -161,7 +147,6 @@ export function useEchoes({ today = localDay(), account = null, onFly = () => {}
   const walkTo = useCallback((triggerDay, match) => {
     const span = locate(bodies(match.day), match.text, match.occurrenceHint);
     if (!span) return;
-    track('journal_echo_opened');
     journalApi.echoOpened(triggerDay, match.day).catch(() => { /* a lost signal changes nothing here */ });
     setHops((current) => {
       const trail = current.length ? current : [today];
@@ -199,7 +184,6 @@ export function useEchoes({ today = localDay(), account = null, onFly = () => {}
     openDay,
     openInk,
     closeInk,
-    tellOpened,
     markUseful,
     retireMatch,
     walkTo,
