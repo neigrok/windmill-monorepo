@@ -8,7 +8,9 @@
     <string name="delete_page_question">%1$s-এর পাতা মুছবেন?</string>
     <string name="just_start_typing">শুধু লিখতে শুরু করুন</string>
     <string name="just_start_typing_on_two_lines">শুধু লিখতে\nশুরু করুন</string>
+    <string name="page_full">এই পাতা ভরে গেছে। যা লিখেছেন তা সেভ করতে পাতাটি ছোট করুন।</string>
     <string name="page_not_deleted">পাতাটি মোছা যায়নি। আবার চেষ্টা করুন।</string>
+    <string name="page_not_saved">এই পাতাটি সেভ করা যায়নি। আপনার লেখা এডিটরেই আছে।</string>
     <string name="read_only">%1$s, শুধু পড়ার জন্য</string>
     <string name="start_anywhere">যেকোনো জায়গা থেকে শুরু করুন।</string>
     <string name="too_long_for_a_page">এক পাতার জন্য এটা বেশি লম্বা, তাই কিছুই যোগ হয়নি।</string>

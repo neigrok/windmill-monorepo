@@ -113,6 +113,46 @@ class WritingTest {
     }
 
     @Test
+    fun `words that failed to save stay as they are, whatever comes from outside, until another try keeps them`() = runTest {
+        val writing = writing()
+        writing.typed("Big task", composing = false)
+        writing.save()
+        runCurrent()
+        answer(Saved.NotWritten)
+
+        writing.arrived(DayPage(tonight, "Small task"))
+        writing.arrived(DayPage(tomorrow, ""))
+        assertEquals("Big task", writing.words)
+        assertEquals(tonight, writing.given.day)
+
+        writing.save()
+        runCurrent()
+        answer(Saved.Made("Big task"))
+        assertEquals(listOf("4:  -> Big task", "4:  -> Big task"), pages.texts)
+        assertNull(writing.trouble)
+    }
+
+    @Test
+    fun `nothing is in trouble once the words that could not be saved are taken back`() = runTest {
+        val writing = writing("Big")
+        writing.typed("Big task", composing = false)
+        writing.save()
+        runCurrent()
+        answer(Saved.Full)
+        assertEquals(Writing.Trouble.PageFull, writing.trouble)
+
+        writing.typed("Big", composing = false)
+        assertNull(writing.trouble)
+
+        writing.typed("Big task", composing = false)
+        writing.save()
+        runCurrent()
+        writing.typed("Big", composing = false)
+        answer(Saved.NotWritten)
+        assertNull(writing.trouble)
+    }
+
+    @Test
     fun `words from another phone wait until a person's own are saved, and the ones read before the save are dropped`() = runTest {
         val writing = writing("Big")
         writing.typed("Big task", composing = false)
