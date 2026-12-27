@@ -23,11 +23,15 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
   phone's build is as silent; a debug build hands such a panic to the hook that stood before, so a failed test says why.
 - **Report** (`report.rs`): the call's name and its `Cause`, and nothing else: a panic's place, or a failure's word, which
   we wrote, with SQLite's own code where it gave one.
-- **Turn** (`turn.rs`): what came of a call. It holds the reports of what failed; what changed, the orders and the lanes
-  with more to do join it with the steps that make them.
-- **Device** (`device.rs`): the stores, so far the journal's, opened as it is made. One that does not open is left as it
-  is, and the making answers the `Report` of it. No step of a store is built yet, so `step` finds nothing to do: that is
-  the call whose cost is measured.
+- **Turn** (`turn.rs`): what came of a call. It holds what changed, for whoever shows it to read it again, and the reports
+  of what failed; the orders and the lanes with more to do join it with the steps that make them.
+- **Device** (`device.rs`): the stores, so far the journal's, opened as it is made, with the phone's clocks and its zone
+  tables. A store that does not open is left as it is, and the making answers the `Report` of it. Zone tables that do not
+  open keep nobody from their stores: `today` then answers none, and the report. No step of a store is built yet, so
+  `step` finds nothing to do: that is the call whose cost is measured.
+- **The journal's calls** (`journal.rs`): the room, a page saved, a page deleted. An act is done on the `HeldRoom` it was
+  asked from, and a store that has gone to another person since does not take it. Its `JournalEnd` is what a person is
+  told, and what we are told is in the turn.
 - **A panic inside a store's turn** passes two crates and neither knows the other. The store's own lane
   (`sync_replica_sqlite`) rolls the turn back, opens the file again for the next one and stops at a second panic in a
   row; the entry above it answers the report. A test holds the two together.
@@ -59,7 +63,10 @@ A `LocalDay` is a day of the calendar that every client keeps, years 1 to 9999, 
 says which one an instant falls on. **The host names the zone and the place of the zone tables; nothing is looked for.**
 `jiff`, which reads them, would by itself open the copy in Android's system folder and not the part that is updated on its
 own, `/apex/com.android.tzdata/etc/tz/tzdata`, and the two can differ: they do on the emulator of Android 11. So the
-binding names the file, and a Mac's folder of zones serves the tests.
+app names the file, and a Mac's folder of zones serves the tests.
+
+`PhoneClock` (`clock.rs`) reads the two clocks that a write is stamped by: the one a person may set, and the one that goes
+on while the phone sleeps, beside the phone's count of its own starts, which it begins anew with.
 
 ## `device_account`
 
@@ -73,7 +80,7 @@ binding names the file, and a Mac's folder of zones serves the tests.
 ## `device_journal`
 
 What a page is and what it may hold are `product_journal`'s; here is where a phone keeps its pages and what the room shows
-of those it is given. No screen reads them yet.
+of those it is given.
 
 - **Journal** (`journal.rs`): the journal's store, by the registry the contract keeps, which is built into the library. It
   answers the room and takes the acts.
@@ -85,7 +92,7 @@ of those it is given. No screen reads them yet.
 - **DrawnRecord** (`drawn.rs`): a stored record read into the journal's values.
 - **Room** (`room.rs`): `tonight` is the page of the day it is asked for, an empty one where there is none, and whether
   the placeholder and the first open's note belong beside it. `Reach` says whether all that the account has is on this
-  phone: until it is, nothing is said of a first time.
+  phone: until it is, nothing is said of a first time. `HeldRoom` is a room with whose it is.
 - **EarlierPages** (`earlier.rs`): the written pages before that day, oldest first, frozen and read in windows (D-8).
 
 ## `device_graph`
@@ -109,29 +116,31 @@ where they end. What cannot answer a `Turn` answers a failure that holds the cal
 The texts of UniFFI's own exceptions are then about the wire, and quote nobody. Two things run outside a call's body, so
 neither may hold anything that can fail: a conversion of ours for an argument, and what an object does as it is let go.
 
-The rule binds from step 7 of android.md §12 on, whose calls are the first to hold a person's words. `Device::new` throws
-`FailedCall`, with the same `Report` a turn holds. The probe's calls that only hand values over still go round the entry.
+`FailedCall` is that failure, with the same `Report` a turn holds: `NotOpened` from `Device::new`, and `NotRead` from a
+picture's parts, which `FailureOut::or_read` hands over. Two kinds of call go round the entry: `max_page_bytes`, which is a
+constant, and the probe's that only hand values over.
+
+A picture is an object that never changes: `HeldJournal` is the journal as it stood at one moment, and `HeldPages` its
+earlier pages, read in windows. After a change another one is asked for.
 
 | Feature | What it adds | Who turns it on |
 |---|---|---|
 | `bindgen` | the program `uniffi-bindgen`, which writes the Kotlin of a built library | the build of the app's `core` |
-| `probe` | `Probe` (`probe.rs`): the shared cases of `product_vectors`, a frozen list read in windows, bytes there and back, a call that panics and one that aborts; `ProbeJournal` (`probe_journal.rs`): a journal held in memory, for the page to be tried on before there is a store | the app's `probe` build; never a debug or a release |
+| `probe` | `Probe` (`probe.rs`): the shared cases of `product_vectors`, a frozen list read in windows, bytes there and back, a call that panics and one that aborts | the app's `probe` build; never a debug or a release |
 
-**The probe goes when both phones have run it** (android.md §12, step 6), and `probe_journal.rs` once the page writes
-through the store: the feature, `probe.rs`, the app's `probe`
-build and its page, `drive/probe.mjs`, and the lines of the checks that name it.
+**The probe goes when both phones have run it** (android.md §12, step 6): the feature, `probe.rs`, the app's `probe` build and its pages, `drive/probe.mjs`, and the lines of the checks that name it.
 `packages/products/crates/vectors` stays, for its own tests are the products' proof.
 
 ## Dependency rule
 
 | Crate | May depend on |
 |---|---|
-| `device_app` | `device_journal`, `device_kit`, `sync_replica` |
+| `device_app` | `device_journal`, `device_kit`, `sync_replica`, `sync_replica_sqlite`, `product_journal` |
 | `device_account` | `sync_replica_sqlite` |
 | `device_graph` | nothing |
-| `device_kit` | `sync_replica_sqlite`, `sync_replica`, `sync_core`; `jiff`, without the zones it can bundle |
+| `device_kit` | `sync_replica_sqlite`, `sync_replica`, `sync_core`; `jiff`, without the zones it can bundle; `rustix`, for the clock that counts sleep |
 | `device_journal` | `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_journal` |
-| `device_android` | `device_app`, `device_kit`, `sync_replica`; `uniffi`, pinned to one version; and by the feature `probe` alone `product_vectors`, `device_journal`, `product_journal` and `sync_core` |
+| `device_android` | `device_app`, `device_journal`, `device_kit`, `product_journal`, `sync_replica`; `uniffi`, pinned to one version; and by the feature `probe` alone `product_vectors` and `sync_core` |
 
 `check-dependencies.sh` enforces the table over every feature, and that no other feature turns the probe on. It also
 refuses a crate not named `device_` and a comment that breaks the library's one-line rule.

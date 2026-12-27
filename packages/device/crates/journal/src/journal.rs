@@ -1,12 +1,12 @@
 use device_kit::errors::StoreError;
 use device_kit::store::{DataPlace, ProductStore};
+use device_kit::watch::Observed;
 use product_journal::errors::Violation;
 use sync_replica::instance::presence::Presence;
 use sync_replica_sqlite::function::WritePlan;
-use sync_replica_sqlite::watch::Observed;
 
 use crate::acts::{Acted, PageAct};
-use crate::room::{ReadRoom, Room};
+use crate::room::{HeldRoom, ReadRoom};
 
 // The journal of a phone: its pages, over a store of their own.
 pub struct Journal {
@@ -27,7 +27,7 @@ impl Journal {
         &self.store
     }
 
-    pub fn room(&self) -> Result<Observed<Result<Room, Violation>>, StoreError> {
+    pub fn room(&self) -> Result<Observed<Result<HeldRoom, Violation>>, StoreError> {
         self.store.read(ReadRoom)
     }
 
@@ -46,14 +46,11 @@ mod tests {
     use product_journal::day::Day;
     use product_journal::page::{Page, WrittenPage};
     use sync_replica::clock::ClockReading;
-    use sync_replica::model::replica_meta::Binding;
-    use sync_replica::queries::binding::BindingQuery;
-    use sync_replica_sqlite::errors::TurnError;
-    use sync_replica_sqlite::function::{LentStore, ReadingFunction};
 
     use super::*;
     use crate::acts::JournalOutcome;
     use crate::edit::PageEdit;
+    use crate::room::Room;
 
     struct Phone {
         root: PathBuf,
@@ -74,7 +71,7 @@ mod tests {
         }
 
         fn act(&self, act: PageAct) -> Acted {
-            let planned = self.journal.store().read(AskBinding).unwrap().into_parts().0;
+            let planned = self.held().binding().cloned();
             let plan = WritePlan::new(planned, ClockReading::new(5000, 1000, "first boot"));
             self.journal.act(plan, act).unwrap()
         }
@@ -84,8 +81,12 @@ mod tests {
             self.act(PageAct::Save(edit)).outcome()
         }
 
-        fn room(&self) -> Room {
+        fn held(&self) -> HeldRoom {
             self.journal.room().unwrap().into_parts().0.unwrap()
+        }
+
+        fn room(&self) -> Room {
+            self.held().room().clone()
         }
 
         fn tonight(&self, day: &str) -> String {
@@ -97,16 +98,6 @@ mod tests {
     impl Drop for Phone {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.root);
-        }
-    }
-
-    struct AskBinding;
-
-    impl ReadingFunction for AskBinding {
-        type Answer = Option<Binding>;
-
-        fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
-            store.read(&BindingQuery)
         }
     }
 
@@ -163,7 +154,7 @@ mod tests {
         let edit = PageEdit::new(page("2026-10-04", "Big task"), page("2026-10-04", ""));
         let again = phone.act(PageAct::Save(edit));
         assert_eq!(again.outcome(), JournalOutcome::Done);
-        assert!(again.settled().is_none());
+        assert!(!again.has_written());
         assert_eq!(phone.tonight("2026-10-04"), "Big task");
     }
 
@@ -175,7 +166,7 @@ mod tests {
 
         let deleted = phone.act(PageAct::Delete(day));
         assert_eq!(deleted.outcome(), JournalOutcome::Done);
-        assert!(deleted.settled().is_some());
+        assert!(deleted.has_written());
         assert_eq!(
             phone.room().earlier(Day::new("2026-10-04").unwrap()).count(),
             0
@@ -183,7 +174,7 @@ mod tests {
 
         let again = phone.act(PageAct::Delete(day));
         assert_eq!(again.outcome(), JournalOutcome::Done);
-        assert!(again.settled().is_none());
+        assert!(!again.has_written());
     }
 
     #[test]
@@ -195,8 +186,7 @@ mod tests {
         let saved = phone.act(PageAct::Save(edit));
         let after = phone.journal.room().unwrap();
 
-        let settled = saved.settled().unwrap();
-        assert!(settled.outdates(before.watch()));
-        assert!(!settled.outdates(after.watch()));
+        assert!(saved.outdates(before.watch()));
+        assert!(!saved.outdates(after.watch()));
     }
 }

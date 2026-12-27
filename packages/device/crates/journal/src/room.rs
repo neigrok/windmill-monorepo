@@ -2,6 +2,7 @@ use product_journal::day::Day;
 use product_journal::errors::Violation;
 use product_journal::first_run::{FirstRun, Invitation};
 use product_journal::page::Page;
+use sync_replica::model::replica_meta::Binding;
 use sync_replica::queries::arguments::ScopePart;
 use sync_replica::queries::binding::BindingQuery;
 use sync_replica::queries::view::ViewQuery;
@@ -21,7 +22,7 @@ pub enum Reach {
 }
 
 // The journal as this phone draws it: a page for every day that has one, and how far the first run has come.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Room {
     pages: Vec<Page>,
     first_run: FirstRun,
@@ -37,13 +38,14 @@ impl Room {
         }
     }
 
+    pub fn page(&self, day: Day) -> Page {
+        let written = self.pages.iter().find(|page| page.day() == day);
+
+        written.cloned().unwrap_or_else(|| Page::empty(day))
+    }
+
     pub fn tonight(&self, today: Day) -> Tonight {
-        let page = self
-            .pages
-            .iter()
-            .find(|page| page.day() == today)
-            .cloned()
-            .unwrap_or_else(|| Page::empty(today));
+        let page = self.page(today);
 
         let offers_placeholder = self.reach == Reach::Whole
             && self.first_run.placeholder() == Invitation::Pending
@@ -68,11 +70,32 @@ impl Room {
     }
 }
 
+// A room with whose it is: what is written from what it shows goes to nobody else's journal.
+#[derive(Clone, Debug)]
+pub struct HeldRoom {
+    binding: Option<Binding>,
+    room: Room,
+}
+
+impl HeldRoom {
+    pub fn new(binding: Option<Binding>, room: Room) -> HeldRoom {
+        HeldRoom { binding, room }
+    }
+
+    pub fn binding(&self) -> Option<&Binding> {
+        self.binding.as_ref()
+    }
+
+    pub fn room(&self) -> &Room {
+        &self.room
+    }
+}
+
 // The room as the store holds it now, or the rule that a stored record breaks.
 pub struct ReadRoom;
 
 impl ReadingFunction for ReadRoom {
-    type Answer = Result<Room, Violation>;
+    type Answer = Result<HeldRoom, Violation>;
 
     fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
         let journal = JournalScope::new()?;
@@ -100,7 +123,10 @@ impl ReadingFunction for ReadRoom {
         });
         let pages: Result<Vec<Page>, Violation> = pages.collect();
 
-        Ok(pages.and_then(|pages| Ok(Room::new(pages, first_run?, reach))))
+        Ok(pages.and_then(|pages| {
+            let room = Room::new(pages, first_run?, reach);
+            Ok(HeldRoom::new(binding, room))
+        }))
     }
 }
 

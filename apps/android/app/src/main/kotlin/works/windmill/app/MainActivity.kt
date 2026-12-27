@@ -18,7 +18,9 @@ class MainActivity : ComponentActivity() {
         WindowCompat.enableEdgeToEdge(window)
 
         setContent {
-            Windmill(rememberSaveable(saver = Pages.Saver) { Pages(Page.Introduction) })
+            Windmill(rememberSaveable(saver = Pages.Saver) { Pages(Page.Introduction) }) { menu ->
+                KeptJournal((application as WindmillApplication).journal, window, menu)
+            }
         }
     }
 }

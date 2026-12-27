@@ -25,4 +25,12 @@ class TextTest {
         assertEquals(Difference(1, 3, "\uD83D\uDE01"), changed("a\uD83D\uDE00b", "a\uD83D\uDE01b"))
         assertEquals(Difference(1, 3, "\uD83C\uDE00"), changed("a\uD83D\uDE00b", "a\uD83C\uDE00b"))
     }
+
+    @Test
+    fun `what no page can hold is replaced, and counted as it is sent`() {
+        val sent = wellFormed("Big\u0000 task \uD83D")
+
+        assertEquals("Big\uFFFD task \uFFFD", sent)
+        assertEquals(sent.toByteArray().size, utf8Bytes("Big\u0000 task \uD83D"))
+    }
 }
