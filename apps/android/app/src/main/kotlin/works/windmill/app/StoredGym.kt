@@ -31,8 +31,10 @@ import works.windmill.gym.routines.SetTarget
 
 // The gym in the phone's store.
 class StoredGym(private val phone: PhoneDevice) : GymStore {
+    private val lane = phone.Lane()
+
     override suspend fun read(): GymMoment? {
-        val (moment, turn) = phone.ask { device ->
+        val (moment, turn) = lane.ask { device ->
             val read = device.gym()
             read.program?.let(::Moment) to read.turn
         }
@@ -44,9 +46,9 @@ class StoredGym(private val phone: PhoneDevice) : GymStore {
     private inner class Moment(private val held: HeldProgram) : GymMoment {
         override val program = StoredProgram(held)
 
-        override suspend fun newRoutineId() = minted(phone.ask { it.mintRoutineId(held) })
+        override suspend fun newRoutineId() = minted(lane.ask { it.mintRoutineId(held) })
 
-        override suspend fun newMovementId() = minted(phone.ask { it.mintMovementId(held) })
+        override suspend fun newMovementId() = minted(lane.ask { it.mintMovementId(held) })
 
         override suspend fun save(save: RoutineSave): GymEnd {
             val typed = TypedRoutine(
@@ -57,10 +59,10 @@ class StoredGym(private val phone: PhoneDevice) : GymStore {
                 save.movements.map(::typedMovement),
             )
 
-            return end(phone.ask { it.saveRoutine(held, typed) }, hasLines = save.lines.isNotEmpty())
+            return end(lane.ask { it.saveRoutine(held, typed) }, hasLines = save.lines.isNotEmpty())
         }
 
-        override suspend fun delete(routine: String) = end(phone.ask { it.deleteRoutine(held, routine) }, hasLines = true)
+        override suspend fun delete(routine: String) = end(lane.ask { it.deleteRoutine(held, routine) }, hasLines = true)
 
         private fun minted(id: MintedId): String? {
             phone.tell(id.turn)

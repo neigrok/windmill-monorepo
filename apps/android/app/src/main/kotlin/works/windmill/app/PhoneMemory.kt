@@ -8,8 +8,10 @@ import works.windmill.shell.Room
 
 // What the app remembers of itself, in the phone's own file.
 class PhoneMemory(private val phone: PhoneDevice) : Memory {
+    private val lane = phone.Lane()
+
     override suspend fun read(): Opening {
-        val shell = phone.ask { it.shell() }
+        val shell = lane.ask { it.shell() }
         phone.tell(shell.turn)
 
         val page = when (val opening = shell.opening) {
@@ -20,7 +22,7 @@ class PhoneMemory(private val phone: PhoneDevice) : Memory {
         return Opening(page, appearance(shell.appearance))
     }
 
-    override suspend fun keepIntroductionSeen() = phone.tell(phone.ask { it.keepIntroductionSeen() })
+    override suspend fun keepIntroductionSeen() = phone.tell(lane.ask { it.keepIntroductionSeen() })
 
     override suspend fun keepAppearance(appearance: Appearance) {
         val kept = when (appearance) {
@@ -28,7 +30,7 @@ class PhoneMemory(private val phone: PhoneDevice) : Memory {
             Appearance.Light -> KeptAppearance.LIGHT
             Appearance.Dark -> KeptAppearance.DARK
         }
-        phone.tell(phone.ask { it.keepAppearance(kept) })
+        phone.tell(lane.ask { it.keepAppearance(kept) })
     }
 
     override suspend fun keepLastRoom(room: Room) {
@@ -37,7 +39,7 @@ class PhoneMemory(private val phone: PhoneDevice) : Memory {
             Room.Gym -> KeptRoom.GYM
             Room.Roadmap -> KeptRoom.ROADMAP
         }
-        phone.tell(phone.ask { it.keepLastRoom(kept) })
+        phone.tell(lane.ask { it.keepLastRoom(kept) })
     }
 
     private fun room(kept: KeptRoom): Room = when (kept) {

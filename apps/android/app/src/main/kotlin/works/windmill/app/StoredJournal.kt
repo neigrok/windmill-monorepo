@@ -12,10 +12,12 @@ import works.windmill.journal.Tonight
 
 // The journal in the phone's store.
 class StoredJournal(private val phone: PhoneDevice) : JournalStore {
+    private val lane = phone.Lane()
+
     override suspend fun today(): LocalDate = phone.today()?.let(LocalDate::parse) ?: LocalDate.now()
 
     override suspend fun read(): JournalMoment? {
-        val read = phone.ask { it.journal() }
+        val read = lane.ask { it.journal() }
         phone.tell(read.turn)
 
         return read.room?.let(::Moment)
@@ -36,9 +38,9 @@ class StoredJournal(private val phone: PhoneDevice) : JournalStore {
         override fun words(day: LocalDate): String = held.page(day.toString())?.words.orEmpty()
 
         override suspend fun save(day: LocalDate, words: String, over: String): WriteEnd =
-            end(phone.ask { it.savePage(held, day.toString(), words, over) })
+            end(lane.ask { it.savePage(held, day.toString(), words, over) })
 
-        override suspend fun delete(day: LocalDate): WriteEnd = end(phone.ask { it.deletePage(held, day.toString()) })
+        override suspend fun delete(day: LocalDate): WriteEnd = end(lane.ask { it.deletePage(held, day.toString()) })
 
         private fun end(answer: JournalAnswer): WriteEnd {
             phone.tell(answer.turn)

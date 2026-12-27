@@ -12,17 +12,20 @@ import works.windmill.core.Report
 import works.windmill.core.Turn
 
 // The library over this phone's stores, made as the first call comes. One that does not open is told by the answer of the
-// call that needed it, and the next such call tries again. One call runs at a time, in the order they were asked for, and
-// never on the main thread.
+// call that needed it, and the next such call tries again. No call runs on the main thread.
 class PhoneDevice(start: () -> DeviceStart, private val tell: (Report) -> Unit) {
-    private val lane = Dispatchers.IO.limitedParallelism(1)
     private val device by lazy { Device(start()) }
 
-    suspend fun <Answer> ask(call: (Device) -> Answer): Answer = withContext(lane) { call(device) }
+    // One for each store: its calls run one at a time, in the order they were asked for, and wait for no other store's.
+    inner class Lane {
+        private val dispatcher = Dispatchers.IO.limitedParallelism(1)
+
+        suspend fun <Answer> ask(call: (Device) -> Answer): Answer = withContext(dispatcher) { call(device) }
+    }
 
     // The day where the phone is, or none where its tables do not say.
     suspend fun today(): String? {
-        val today = ask { it.today(TimeZone.getDefault().id) }
+        val today = withContext(Dispatchers.IO) { device.today(TimeZone.getDefault().id) }
         tell(today.turn)
 
         return today.day
