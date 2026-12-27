@@ -1,0 +1,11 @@
+[package]
+name = "device_account"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+sync_replica_sqlite = { path = "../../../sync/crates/replica_sqlite" }
+
+[lints]
+workspace = true

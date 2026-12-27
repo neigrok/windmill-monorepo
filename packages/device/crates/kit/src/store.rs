@@ -1,6 +1,7 @@
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use sync_core::declarations::registry::Registry;
 use sync_core::json::Json;
@@ -9,11 +10,14 @@ use sync_replica::model::device_meta::ForkGuard;
 use sync_replica::replica::Replica;
 use sync_replica_sqlite::engine::Engine;
 use sync_replica_sqlite::entropy::SystemEntropy;
+use sync_replica_sqlite::errors::{CallError, Stop, TurnError};
 use sync_replica_sqlite::file::StoreFile;
-use sync_replica_sqlite::function::{ReadingFunction, WritePlan, WritingFunction, Written};
-use sync_replica_sqlite::watch::Observed;
+use sync_replica_sqlite::function::{
+    Drafted, LentStore, ReadingFunction, WritePlan, WritingDesk, WritingFunction,
+};
 
 use crate::errors::StoreError;
+use crate::watch::{Observed, Written};
 
 // The two folders of the app a phone gives it: the one its backup copies, and the one no backup holds.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -74,13 +78,72 @@ impl GuardFile {
     }
 }
 
+// All that one product's store is opened by, each time it is.
+struct Opening {
+    store: PathBuf,
+    guard: GuardFile,
+    registry: Registry,
+    presence: Presence,
+}
+
+impl Opening {
+    // A guard that the start made is kept once the start is written: a process that dies between the two names its store anew at the next start and loses nothing.
+    fn open(&self) -> Result<Engine, StoreError> {
+        let guard = self.guard.read().map_err(|error| StoreError::Guard(error.kind()))?;
+
+        let (engine, started) = Engine::new(
+            StoreFile::new(&self.store),
+            Replica::new(self.registry.clone()),
+            Box::new(SystemEntropy),
+            self.presence,
+            guard,
+        )
+        .map_err(StoreError::Start)?;
+        if let Some(guard) = started.next().keep_guard() {
+            self.guard.write(guard).map_err(|error| StoreError::Guard(error.kind()))?;
+        }
+
+        Ok(engine)
+    }
+}
+
+// A function that is still its caller's until it runs, so a call that was never begun can be made again.
+struct Unbegun<'f, F>(&'f mut Option<F>);
+
+impl<F> Unbegun<'_, F> {
+    fn begin(self) -> F {
+        match self.0.take() {
+            Some(function) => function,
+            None => unreachable!("a call that was begun is not made again"),
+        }
+    }
+}
+
+impl<F: ReadingFunction> ReadingFunction for Unbegun<'_, F> {
+    type Answer = F::Answer;
+
+    fn run(self, store: &mut LentStore<'_, '_>) -> Result<F::Answer, TurnError> {
+        self.begin().run(store)
+    }
+}
+
+impl<F: WritingFunction> WritingFunction for Unbegun<'_, F> {
+    type Answer = F::Answer;
+
+    fn run(self, desk: &mut WritingDesk<'_, '_>) -> Result<Drafted<F::Answer>, TurnError> {
+        self.begin().run(desk)
+    }
+}
+
 // One product's store on a phone: its engine, started, with the copy of its guard kept.
 pub struct ProductStore {
-    engine: Engine,
+    opening: Opening,
+    // Locked for a moment, or while the store is opened again, and never through a call.
+    engine: Mutex<Arc<Engine>>,
 }
 
 impl ProductStore {
-    // Opens the product's store, or makes it where there is none, by the registry's own text. A guard that the start made is kept once the start is written: a process that dies between the two names its store anew at the next start and loses nothing.
+    // Opens the product's store, or makes it where there is none, by the registry's own text.
     pub fn new(
         place: &DataPlace,
         product: &str,
@@ -89,32 +152,209 @@ impl ProductStore {
     ) -> Result<ProductStore, StoreError> {
         let registry = Json::parse(registry.as_bytes()).map_err(StoreError::RegistryText)?;
         let registry = Registry::load(&registry).map_err(StoreError::Registry)?;
-        let guard_file = GuardFile::new(place.guard(product));
-        let guard = guard_file.read().map_err(|error| StoreError::Guard(error.kind()))?;
-
-        let (engine, started) = Engine::new(
-            StoreFile::new(&place.store(product)),
-            Replica::new(registry),
-            Box::new(SystemEntropy),
+        let opening = Opening {
+            store: place.store(product),
+            guard: GuardFile::new(place.guard(product)),
+            registry,
             presence,
-            guard,
-        )?;
-        if let Some(guard) = started.next().keep_guard() {
-            guard_file.write(guard).map_err(|error| StoreError::Guard(error.kind()))?;
-        }
+        };
 
-        Ok(ProductStore { engine })
+        let engine = Mutex::new(Arc::new(opening.open()?));
+        Ok(ProductStore { opening, engine })
     }
 
     pub fn read<F: ReadingFunction>(&self, function: F) -> Result<Observed<F::Answer>, StoreError> {
-        Ok(self.engine.read_through(function)?)
+        let mut unbegun = Some(function);
+
+        self.call(|engine| {
+            let observed = engine.read_through(Unbegun(&mut unbegun))?;
+            Ok(Observed::new(engine, observed))
+        })
     }
 
+    // No turn tells of a write whose end is not known, so after one everything shown of the store is to be asked again.
     pub fn write<F: WritingFunction>(
         &self,
         plan: WritePlan,
         function: F,
     ) -> Result<Written<F::Answer>, StoreError> {
-        Ok(self.engine.write_through(plan, function)?)
+        let mut unbegun = Some(function);
+
+        self.call(|engine| {
+            let written = engine.write_through(plan.clone(), Unbegun(&mut unbegun))?;
+            Ok(Written::new(engine, written))
+        })
+    }
+
+    // A commit whose end is not known stops its engine, and only the file, opened again, tells what stands. The call that made it is told so, and the first call after it opens the file: an engine that has stopped begins no call, so none is made twice.
+    fn call<Answered>(
+        &self,
+        mut work: impl FnMut(&Arc<Engine>) -> Result<Answered, CallError<TurnError>>,
+    ) -> Result<Answered, StoreError> {
+        loop {
+            let engine = self.engine().clone();
+
+            match work(&engine) {
+                Err(CallError::Stopped(Stop::Unsettled(_))) => self.reopen(&engine)?,
+                answered => return answered.map_err(StoreError::Call),
+            }
+        }
+    }
+
+    // Of the calls that found one engine stopped the first opens the next. Where it cannot, the stopped one stays, and a later call tries again.
+    fn reopen(&self, stopped: &Arc<Engine>) -> Result<(), StoreError> {
+        let mut engine = self.engine();
+
+        if Arc::ptr_eq(&engine, stopped) {
+            *engine = Arc::new(self.opening.open()?);
+        }
+        Ok(())
+    }
+
+    // A lock left by an opening that panicked holds the engine that was there before it.
+    fn engine(&self) -> MutexGuard<'_, Arc<Engine>> {
+        self.engine.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::process::Command;
+    use std::{env, process};
+
+    use sync_core::id::ScopeRef;
+    use sync_replica::clock::ClockReading;
+    use sync_replica::gestures::gesture::Gesture;
+    use sync_replica::model::replica_meta::Binding;
+    use sync_replica::queries::arguments::{ScopePart, ScopeType};
+    use sync_replica::queries::binding::BindingQuery;
+    use sync_replica::queries::view::ViewQuery;
+    use sync_replica::views::view::ViewKind;
+    use sync_replica_sqlite::errors::FileFault;
+
+    use super::*;
+    use crate::errors::WriteEnd;
+
+    // The days a journal holds a page of, and whose journal it is.
+    struct Days;
+
+    impl ReadingFunction for Days {
+        type Answer = (Vec<String>, Option<Binding>);
+
+        fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
+            let scope = ScopeRef::new("self/journal").unwrap();
+            let pages = ScopeType::new(store.registry(), scope, "page")?;
+            let view = store.read(&ViewQuery::new(ScopePart::OneType(pages), ViewKind::Drawn))?;
+
+            let days = view.records().iter().filter_map(|page| page.name().id().text());
+            Ok((days.map(String::from).collect(), store.read(&BindingQuery)?))
+        }
+    }
+
+    struct WritePage(&'static str);
+
+    impl WritingFunction for WritePage {
+        type Answer = ();
+
+        fn run(self, desk: &mut WritingDesk<'_, '_>) -> Result<Drafted<()>, TurnError> {
+            let day = self.0;
+            let page =
+                format!(r#"[{{"op":"write","t":"page","id":"{day}","x":{{"body":"Big task"}}}}]"#);
+            let page = Json::parse(page.as_bytes()).unwrap();
+            let scope = Json::String("self/journal".into());
+
+            let registry = desk.store().registry();
+            let gesture = Gesture::decode(registry, Some(&scope), Some(&page), None)?;
+            Ok(Drafted::new((), Some(gesture)))
+        }
+    }
+
+    impl ProductStore {
+        fn days(&self) -> Result<Vec<String>, StoreError> {
+            Ok(self.read(Days)?.into_parts().0.0)
+        }
+
+        fn write_page(
+            &self,
+            binding: &Option<Binding>,
+            day: &'static str,
+        ) -> Result<Written<()>, StoreError> {
+            let moment = ClockReading::new(5000, 1000, "first boot");
+            self.write(WritePlan::new(binding.clone(), moment), WritePage(day))
+        }
+    }
+
+    // The disk fails the next sync of the log where a file of this name lies beside it, as the calls of `failing_calls.c` have it.
+    fn fail_next_sync(place: &DataPlace) {
+        File::create(place.store("journal").with_extension("db-wal.no-next-sync")).unwrap();
+    }
+
+    #[test]
+    #[ignore = "its disk fails: the test below runs it, in a process of its own"]
+    fn a_page_whose_commit_is_not_synced() {
+        let root = PathBuf::from(env::var("DEVICE_FAILING_STORE").unwrap());
+        let place = DataPlace::new(&root, &root);
+        let registry = include_str!("../../../../api-contract/journal/sync/journal.registry.json");
+        let store = ProductStore::new(&place, "journal", registry, Presence::new(true)).unwrap();
+        let guard = fs::read(place.guard("journal")).unwrap();
+
+        let ((_, binding), before) = store.read(Days).unwrap().into_parts();
+        let first = store.write_page(&binding, "2026-01-01").unwrap();
+        let (_, shown) = store.read(Days).unwrap().into_parts();
+        assert!(first.outdates(&before));
+        assert!(!first.outdates(&shown));
+
+        fail_next_sync(&place);
+        let met = store.write_page(&binding, "2026-01-02").unwrap_err();
+        let unsettled = CallError::Unsettled(FileFault::Unsettled { code: 1034 });
+        assert_eq!(met, StoreError::Call(unsettled));
+        assert_eq!(met.write_end(), WriteEnd::NotKnown);
+
+        // The opening syncs the log too. A write that comes to a store that does not open was not begun.
+        fail_next_sync(&place);
+        let unopened = store.write_page(&binding, "2026-01-03").unwrap_err();
+        assert!(matches!(unopened, StoreError::Start(CallError::Open(_))));
+        assert_eq!(unopened.write_end(), WriteEnd::NotWritten);
+
+        assert_eq!(store.days().unwrap(), ["2026-01-01", "2026-01-02"]);
+        assert_eq!(fs::read(place.guard("journal")).unwrap(), guard);
+
+        // The new engine counts its turns anew, and this is its first.
+        let next = store.write_page(&binding, "2026-01-03").unwrap();
+        assert!(next.outdates(&shown));
+        assert_eq!(
+            store.days().unwrap(),
+            ["2026-01-01", "2026-01-02", "2026-01-03"]
+        );
+    }
+
+    #[test]
+    fn a_store_whose_commit_has_no_known_end_is_opened_again_and_shows_what_stands() {
+        let root = env::temp_dir().join(format!("device_kit_unsettled_{}", process::id()));
+        fs::create_dir_all(&root).unwrap();
+
+        let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../sync/crates/replica_sqlite/src/failing_calls.c");
+        let calls = root.join("failing_calls");
+        let mut build = Command::new("cc");
+        build.args(["-shared", "-fPIC", "-o"]).arg(&calls).arg(source);
+        assert!(build.status().unwrap().success());
+
+        let stands_before = match cfg!(target_os = "macos") {
+            true => "DYLD_INSERT_LIBRARIES",
+            false => "LD_PRELOAD",
+        };
+        let waiting = "store::tests::a_page_whose_commit_is_not_synced";
+        let ended = Command::new(env::current_exe().unwrap())
+            .args(["--exact", waiting, "--ignored", "--nocapture"])
+            .env(stands_before, calls)
+            .env("DEVICE_FAILING_STORE", &root)
+            .output()
+            .unwrap();
+        fs::remove_dir_all(&root).unwrap();
+
+        let said = [ended.stdout, ended.stderr].concat();
+        let said = String::from_utf8_lossy(&said);
+        assert!(said.contains("1 passed; 0 failed"), "{said}");
     }
 }
