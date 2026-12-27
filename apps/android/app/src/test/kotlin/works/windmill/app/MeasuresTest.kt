@@ -32,7 +32,7 @@ class MeasuresTest {
     private fun standingIn(room: Room, window: String, uses: ComposeUiTest.() -> Unit) = runEmptyComposeUiTest {
         RuntimeEnvironment.setQualifiers("$window-mdpi")
         val phone = Robolectric.buildActivity(ComponentActivity::class.java).setup()
-        phone.get().setContent { Windmill(Pages(Page.InRoom(room))) { JournalRoom(it) } }
+        phone.get().setContent { Windmill(Pages(Page.InRoom(room)), remembersNothing()) { JournalRoom(it) } }
         waitForIdle()
 
         uses()

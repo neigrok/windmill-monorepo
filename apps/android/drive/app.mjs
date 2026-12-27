@@ -234,7 +234,7 @@ async function comeBackAfterItsEnd() {
   if (version >= LIFE_AFTER_BACK) {
     say(await shows('Routines', inBar), 'which stands in the gym still when it is opened again');
   } else {
-    say(await shows('Three ways to grow.'), 'which begins anew when it is opened again');
+    say(await shows('Routines', inBar), 'which opens in the gym, where it was left');
   }
 }
 
@@ -260,12 +260,12 @@ async function speakItsOwnLanguage() {
 
 async function lieOnItsSide() {
   console.log('\nOn its side');
-  phone(`am force-stop ${APP}`);
+  phone(`pm clear ${APP}`);
   phone('settings put system accelerometer_rotation 0');
   phone('settings put system user_rotation 1');
   openApp();
   await sleep(3_000);
-  await shows('Three ways to grow.');
+  say(await shows('Three ways to grow.'), 'an app with nothing kept begins with its introduction');
   await keepPicture('introduction-on-its-side');
 
   await tap('Skip');

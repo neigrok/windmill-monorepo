@@ -19,6 +19,7 @@ bindgen = ["uniffi/cargo-metadata", "uniffi/cli"]
 probe = ["dep:product_vectors", "dep:sync_core"]
 
 [dependencies]
+device_account = { path = "../account" }
 device_app = { path = "../app" }
 device_gym = { path = "../gym" }
 device_journal = { path = "../journal" }

@@ -18,9 +18,17 @@ use sync_replica::instance::presence::Presence;
 use sync_replica_sqlite::function::WritePlan;
 
 use crate::device::Device;
-use crate::door::Product;
+use crate::door::{Opened, Product};
 use crate::report::CallName;
 use crate::turn::{Answer, Changed, Turn};
+
+impl Opened for Gym {
+    const OPENING: CallName = CallName::new("gym.open");
+
+    fn open(place: &DataPlace, presence: Presence) -> Result<Gym, StoreError> {
+        Gym::new(place, presence)
+    }
+}
 
 impl Product for Gym {
     type Shown = Program;
@@ -29,12 +37,7 @@ impl Product for Gym {
     type Unreadable = Unreadable;
 
     const CHANGED: Changed = Changed::Gym;
-    const OPENING: CallName = CallName::new("gym.open");
     const UNREADABLE: &'static str = "gym.unreadable";
-
-    fn open(place: &DataPlace, presence: Presence) -> Result<Gym, StoreError> {
-        Gym::new(place, presence)
-    }
 
     fn read(&self) -> Result<Option<Held<Program>>, StoreError> {
         let observed = self.program()?;

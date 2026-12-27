@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use device_account::phone_file::PhoneFile;
 use device_gym::gym::Gym;
 use device_journal::journal::Journal;
 use device_kit::clock::PhoneClock;
@@ -33,10 +34,11 @@ impl DeviceStart {
     }
 }
 
-// A phone's app below its screens. Each product stands behind a door of its own, so one that is shut shuts no other. No step of their stores is built yet, so none stands undone.
+// A phone's app below its screens. Each product stands behind a door of its own, and so does what belongs to the phone, so one that is shut shuts no other. No step of their stores is built yet, so none stands undone.
 pub struct Device {
     pub(crate) journal: Door<Journal>,
     pub(crate) gym: Door<Gym>,
+    pub(crate) phone: Door<PhoneFile>,
     pub(crate) clock: PhoneClock,
     entry: Entry,
     // Or why there are none, which `today` tells each time it is asked.
@@ -58,6 +60,7 @@ impl Device {
         Device {
             journal: Door::new(place, start.presence),
             gym: Door::new(place, start.presence),
+            phone: Door::new(place, start.presence),
             clock: PhoneClock::new(&start.boot),
             entry,
             zone_tables,

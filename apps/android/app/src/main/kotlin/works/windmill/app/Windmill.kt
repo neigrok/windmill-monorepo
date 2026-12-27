@@ -30,21 +30,31 @@ import works.windmill.shell.YouPage
 // The whole app on the screen: each page in its own colours, as light as a person wants them, and the ways from one to
 // another.
 @Composable
-fun Windmill(pages: Pages, journal: @Composable (menu: @Composable () -> Unit) -> Unit) {
-    var appearance by rememberSaveable { mutableStateOf(Appearance.System) }
+fun Windmill(pages: Pages, remembered: Remembered, journal: @Composable (menu: @Composable () -> Unit) -> Unit) {
+    val appearance = remembered.appearance
     AndroidWears(appearance)
+
+    fun enter(room: Room) {
+        pages.replaceAll(Page.InRoom(room))
+        remembered.entered(room)
+    }
 
     WindmillTheme(Palette.Shell, appearance.dark) {
         PageStack(pages.all, onBack = pages::back) { page ->
             WindmillTheme(page.palette) {
                 Box(Modifier.fillMaxSize().underButtons()) {
                     when (page) {
-                        Page.Introduction -> Introduction(onDone = { pages.replaceAll(Page.WhereToStart) })
-                        Page.WhereToStart -> WhereToStart(onRoom = { pages.replaceAll(Page.InRoom(it)) })
-                        is Page.InRoom -> InRoom(page.room, pages, journal)
+                        Page.Introduction -> Introduction(
+                            onDone = {
+                                pages.replaceAll(Page.WhereToStart)
+                                remembered.introductionSeen()
+                            },
+                        )
+                        Page.WhereToStart -> WhereToStart(onRoom = ::enter)
+                        is Page.InRoom -> InRoom(page.room, onRoom = ::enter, onYou = { pages.open(Page.You) }, journal)
                         Page.You -> YouPage(
                             appearance,
-                            onAppearance = { appearance = it },
+                            onAppearance = remembered::choose,
                             onAbout = { pages.open(Page.AboutWindmill) },
                             onBack = pages::back,
                         )
@@ -88,16 +98,15 @@ private fun AndroidWears(appearance: Appearance) {
 }
 
 @Composable
-private fun InRoom(room: Room, pages: Pages, journal: @Composable (menu: @Composable () -> Unit) -> Unit) {
+private fun InRoom(
+    room: Room,
+    onRoom: (Room) -> Unit,
+    onYou: () -> Unit,
+    journal: @Composable (menu: @Composable () -> Unit) -> Unit,
+) {
     var menuOpen by rememberSaveable { mutableStateOf(false) }
     val menu = @Composable {
-        RoomMenu(
-            room,
-            menuOpen,
-            onOpen = { menuOpen = it },
-            onRoom = { pages.replaceAll(Page.InRoom(it)) },
-            onYou = { pages.open(Page.You) },
-        )
+        RoomMenu(room, menuOpen, onOpen = { menuOpen = it }, onRoom, onYou)
     }
 
     when (room) {

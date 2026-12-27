@@ -11,9 +11,17 @@ use sync_replica::instance::presence::Presence;
 use sync_replica_sqlite::function::WritePlan;
 
 use crate::device::Device;
-use crate::door::Product;
+use crate::door::{Opened, Product};
 use crate::report::CallName;
 use crate::turn::{Answer, Changed, Turn};
+
+impl Opened for Journal {
+    const OPENING: CallName = CallName::new("journal.open");
+
+    fn open(place: &DataPlace, presence: Presence) -> Result<Journal, StoreError> {
+        Journal::new(place, presence)
+    }
+}
 
 impl Product for Journal {
     type Shown = Room;
@@ -22,12 +30,7 @@ impl Product for Journal {
     type Unreadable = Violation;
 
     const CHANGED: Changed = Changed::Journal;
-    const OPENING: CallName = CallName::new("journal.open");
     const UNREADABLE: &'static str = "journal.unreadable";
-
-    fn open(place: &DataPlace, presence: Presence) -> Result<Journal, StoreError> {
-        Journal::new(place, presence)
-    }
 
     fn read(&self) -> Result<Option<Held<Room>>, StoreError> {
         let observed = self.room()?;

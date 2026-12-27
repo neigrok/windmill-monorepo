@@ -5,6 +5,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+device_account = { path = "../account" }
 device_gym = { path = "../gym" }
 device_journal = { path = "../journal" }
 device_kit = { path = "../kit" }

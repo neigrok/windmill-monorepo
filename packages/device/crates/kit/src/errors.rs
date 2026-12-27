@@ -2,7 +2,7 @@ use std::error::Error;
 use std::{fmt, io};
 
 use sync_core::errors::{JsonError, RegistryError};
-use sync_replica_sqlite::errors::{CallError, FileFault, OpenError, Stop, TurnError};
+use sync_replica_sqlite::errors::{CallError, FileFault, OpenError, Stop, TurnError, WriteError};
 
 // Why there is no such day. It never holds the text it was read from, which may be a person's words.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,6 +64,31 @@ pub enum StoreError {
     // The store was not opened, or not started once it was: no call of a product was begun.
     Start(CallError<TurnError>),
     Call(CallError<TurnError>),
+    // Of a plain table beside the products' stores.
+    Table(CallError<WriteError>),
+}
+
+impl From<OpenError> for StoreError {
+    fn from(error: OpenError) -> Self {
+        StoreError::Table(CallError::Open(error))
+    }
+}
+
+impl From<CallError<WriteError>> for StoreError {
+    fn from(error: CallError<WriteError>) -> Self {
+        StoreError::Table(error)
+    }
+}
+
+impl From<CallError<FileFault>> for StoreError {
+    fn from(error: CallError<FileFault>) -> Self {
+        StoreError::Table(match error {
+            CallError::Open(error) => CallError::Open(error),
+            CallError::Failed(fault) => CallError::Failed(WriteError::File(fault)),
+            CallError::Unsettled(fault) => CallError::Unsettled(fault),
+            CallError::Stopped(stop) => CallError::Stopped(stop),
+        })
+    }
 }
 
 impl StoreError {
@@ -76,13 +101,15 @@ impl StoreError {
                 CallError::Open(error) => StoreError::told_of_opening(error),
                 CallError::Failed(error) => StoreError::told_of_turn(error),
                 CallError::Unsettled(fault) => StoreError::told_of_file(fault),
-                CallError::Stopped(stop) => match stop {
-                    Stop::Damaged(fault) | Stop::Unsettled(fault) => {
-                        StoreError::told_of_file(fault)
-                    }
-                    Stop::Corrupt(_) => ("store.corrupt", None),
-                    Stop::Panicked => ("store.panicked", None),
-                },
+                CallError::Stopped(stop) => StoreError::told_of_stop(stop),
+            },
+            StoreError::Table(error) => match error {
+                CallError::Open(error) => StoreError::told_of_opening(error),
+                CallError::Failed(WriteError::File(fault)) | CallError::Unsettled(fault) => {
+                    StoreError::told_of_file(fault)
+                }
+                CallError::Failed(WriteError::Taken { .. }) => ("store.taken", None),
+                CallError::Stopped(stop) => StoreError::told_of_stop(stop),
             },
         }
     }
@@ -93,7 +120,11 @@ impl StoreError {
             StoreError::RegistryText(_)
             | StoreError::Registry(_)
             | StoreError::Guard(_)
-            | StoreError::Start(_) => WriteEnd::NotWritten,
+            | StoreError::Start(_)
+            | StoreError::Table(
+                CallError::Open(_) | CallError::Failed(_) | CallError::Stopped(_),
+            ) => WriteEnd::NotWritten,
+            StoreError::Table(CallError::Unsettled(_)) => WriteEnd::NotKnown,
             StoreError::Call(error) => match error {
                 CallError::Unsettled(_) => WriteEnd::NotKnown,
                 CallError::Open(_) | CallError::Failed(_) | CallError::Stopped(_) => {
@@ -128,6 +159,19 @@ impl StoreError {
                 ) => true,
                 CallError::Stopped(_) => false,
             },
+            StoreError::Table(error) => match error {
+                CallError::Open(OpenError::File(fault))
+                | CallError::Failed(WriteError::File(fault))
+                | CallError::Unsettled(fault) => !StoreError::is_full(fault),
+                CallError::Open(
+                    OpenError::Unmade
+                    | OpenError::Foreign { .. }
+                    | OpenError::Layout { .. }
+                    | OpenError::Setting { .. },
+                )
+                | CallError::Failed(WriteError::Taken { .. }) => true,
+                CallError::Stopped(_) => false,
+            },
         }
     }
 
@@ -141,6 +185,14 @@ impl StoreError {
             | FileFault::Mistyped
             | FileFault::Key(_)
             | FileFault::Answer(_) => false,
+        }
+    }
+
+    fn told_of_stop(stop: &Stop) -> (&'static str, Option<i32>) {
+        match stop {
+            Stop::Damaged(fault) | Stop::Unsettled(fault) => StoreError::told_of_file(fault),
+            Stop::Corrupt(_) => ("store.corrupt", None),
+            Stop::Panicked => ("store.panicked", None),
         }
     }
 
@@ -190,6 +242,7 @@ impl fmt::Display for StoreError {
             }
             StoreError::Start(error) => write!(formatter, "the store did not start: {error}"),
             StoreError::Call(error) => write!(formatter, "{error}"),
+            StoreError::Table(error) => write!(formatter, "the table did not answer: {error}"),
         }
     }
 }

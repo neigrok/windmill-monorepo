@@ -241,6 +241,7 @@ dependencies = [
 name = "device_account"
 version = "0.0.0"
 dependencies = [
+ "device_kit",
  "sync_replica_sqlite",
 ]
 
@@ -248,6 +249,7 @@ dependencies = [
 name = "device_android"
 version = "0.0.0"
 dependencies = [
+ "device_account",
  "device_app",
  "device_gym",
  "device_journal",
@@ -264,6 +266,7 @@ dependencies = [
 name = "device_app"
 version = "0.0.0"
 dependencies = [
+ "device_account",
  "device_gym",
  "device_journal",
  "device_kit",

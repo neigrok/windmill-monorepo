@@ -8,10 +8,13 @@ class WindmillApplication : Application() {
     val failures = FailureReports()
 
     private val phone = PhoneDevice({ PhoneDevice.start(this, filesDir, noBackupFilesDir) }, failures::send)
-    val journal = JournalKeeper(StoredJournal(phone), MainScope()) { maxPageBytes().toInt() }
+    private val scope = MainScope()
+    val remembered = Remembered(PhoneMemory(phone), scope)
+    val journal = JournalKeeper(StoredJournal(phone), scope) { maxPageBytes().toInt() }
 
     override fun onCreate() {
         super.onCreate()
         failures.start(this, BuildConfig.SENTRY_DSN)
+        remembered.read()
     }
 }

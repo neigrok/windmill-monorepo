@@ -63,11 +63,11 @@ class PicturesTest {
                 sameEverywhere = false,
                 lead = { press(hasContentDescription(words(room.title))) },
             ) {
-                Windmill(Pages(Page.InRoom(room))) { JournalRoom(it) }
+                Windmill(Pages(Page.InRoom(room)), remembersNothing()) { JournalRoom(it) }
             }
         }
         val log = Picture(folder, "gym-the-log", phone, lead = { press(hasText(words(Gym.string.the_log))) }) {
-            Windmill(Pages(Page.InRoom(Room.Gym))) { JournalRoom(it) }
+            Windmill(Pages(Page.InRoom(Room.Gym)), remembersNothing()) { JournalRoom(it) }
         }
         val you = Picture(folder, "you", phone, sameEverywhere = false, lead = { openChoices() }) { You() }
 
@@ -75,7 +75,7 @@ class PicturesTest {
     }
 
     @Composable
-    private fun You() = Windmill(Pages(Page.InRoom(Room.Journal)).apply { open(Page.You) }) { JournalRoom(it) }
+    private fun You() = Windmill(Pages(Page.InRoom(Room.Journal)).apply { open(Page.You) }, remembersNothing()) { JournalRoom(it) }
 
     private fun ComposeUiTest.putThreeButtonsAtTheFoot() {
         val page = (onRoot().fetchSemanticsNode().root as ViewRootForTest).view

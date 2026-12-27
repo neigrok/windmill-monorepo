@@ -87,7 +87,7 @@ on while the phone sleeps, beside the phone's count of its own starts, which it 
 - **PhoneFile** (`phone_file.rs`): `phone.db`, over the plain keyed table of `sync_replica_sqlite` (D-10). It lies beside
   the stores, in the folder the phone's backup may copy (D-17), and holds no secret. A caller meets typed values and
   never a key or bytes. A value this build does not know, as after a step back from a newer one, is read as if nothing
-  had been chosen and stays in the file until a person chooses again. No call reaches it yet.
+  had been chosen and stays in the file until a person chooses again.
 - **Shell** (`shell.rs`): whether the introduction was seen, the appearance and the last room, read in one reading, and
   out of them where the app opens. The rest of what D-10 puts here joins with the steps that write it.
 
@@ -177,13 +177,13 @@ What a form hands back is typed here. An id or a number that cannot be is the ap
 
 | Crate | May depend on |
 |---|---|
-| `device_app` | `device_gym`, `device_journal`, `device_kit`, `sync_replica`, `sync_replica_sqlite`, `product_gym`, `product_journal` |
-| `device_account` | `sync_replica_sqlite` |
+| `device_app` | `device_account`, `device_gym`, `device_journal`, `device_kit`, `sync_replica`, `sync_replica_sqlite`, `product_gym`, `product_journal` |
+| `device_account` | `device_kit`, `sync_replica_sqlite` |
 | `device_graph` | nothing |
 | `device_kit` | `sync_replica_sqlite`, `sync_replica`, `sync_core`; `jiff`, without the zones it can bundle; `rustix`, for the clock that counts sleep |
 | `device_gym` | `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_gym` |
 | `device_journal` | `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_journal` |
-| `device_android` | `device_app`, `device_gym`, `device_journal`, `device_kit`, `product_gym`, `product_journal`, `sync_replica`; `uniffi`, pinned to one version; and by the feature `probe` alone `product_vectors` and `sync_core` |
+| `device_android` | `device_account`, `device_app`, `device_gym`, `device_journal`, `device_kit`, `product_gym`, `product_journal`, `sync_replica`; `uniffi`, pinned to one version; and by the feature `probe` alone `product_vectors` and `sync_core` |
 
 `check-dependencies.sh` enforces the table over every feature, and that no other feature turns the probe on. It also
 refuses a crate not named `device_` and a comment that breaks the library's one-line rule.

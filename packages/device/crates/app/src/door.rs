@@ -10,19 +10,23 @@ use crate::entry::Entry;
 use crate::report::{CallName, Cause, Report};
 use crate::turn::{Answer, Changed, End, Turn};
 
+// What stands behind a door: a file of its own on this phone.
+pub(crate) trait Opened: Sized {
+    const OPENING: CallName;
+
+    fn open(place: &DataPlace, presence: Presence) -> Result<Self, StoreError>;
+}
+
 // A product as the app calls it: a store of its own, what it shows, and the acts on that.
-pub(crate) trait Product: Sized {
+pub(crate) trait Product: Opened {
     type Shown;
     type Act;
     type Refused: Clone;
     type Unreadable: Clone;
 
     const CHANGED: Changed;
-    const OPENING: CallName;
     // Which record is not readable, or why, would say something of it: that one is not is all that is told.
     const UNREADABLE: &'static str;
-
-    fn open(place: &DataPlace, presence: Presence) -> Result<Self, StoreError>;
 
     // None where a stored record is nothing this build knows.
     fn read(&self) -> Result<Option<Held<Self::Shown>>, StoreError>;
@@ -65,7 +69,7 @@ impl Unanswered {
     }
 }
 
-// The way to one product. Its store is opened by the first call that comes, and where it does not open the next one tries again: so a store that is shut shuts no other.
+// The way to one store. It is opened by the first call that comes, and where it does not open the next one tries again: so a store that is shut shuts no other.
 pub(crate) struct Door<P> {
     entry: Entry,
     place: DataPlace,
@@ -74,7 +78,7 @@ pub(crate) struct Door<P> {
     product: Mutex<Option<Arc<P>>>,
 }
 
-impl<P: Product> Door<P> {
+impl<P: Opened> Door<P> {
     pub fn new(place: &DataPlace, presence: Presence) -> Door<P> {
         Door {
             entry: Entry::new(),
@@ -84,37 +88,7 @@ impl<P: Product> Door<P> {
         }
     }
 
-    // What the store holds now, or none where it could not be read.
-    pub fn read(&self, call: CallName) -> (Option<Held<P::Shown>>, Turn) {
-        match self.ask(call, P::read) {
-            (Some(Some(held)), turn) => (Some(held), turn),
-            (Some(None), turn) => (None, turn.with_report(Door::<P>::unreadable(call))),
-            (None, turn) => (None, turn),
-        }
-    }
-
-    pub fn act(
-        &self,
-        call: CallName,
-        plan: WritePlan,
-        asked: impl FnOnce() -> Result<P::Act, P::Refused>,
-    ) -> Answer<P::Refused> {
-        let answered = self.call(call, |product| match asked() {
-            Ok(act) => product.act(plan, act).map(Ok),
-            Err(refused) => Ok(Err(refused)),
-        });
-
-        match answered {
-            Ok(Ok(acted)) => Door::<P>::ended(call, &acted),
-            Ok(Err(refused)) => Answer::new(End::Refused(refused), Turn::default()),
-            Err(Unanswered { end, turn }) => match end {
-                WriteEnd::NotWritten => Answer::new(End::NotWritten, turn),
-                WriteEnd::NotKnown => Answer::new(End::NotKnown, turn.with_change(P::CHANGED)),
-            },
-        }
-    }
-
-    // Anything else that is asked of the product, or none where it did not answer.
+    // What is asked of it, or none where it did not answer.
     pub fn ask<A>(
         &self,
         call: CallName,
@@ -150,6 +124,38 @@ impl<P: Product> Door<P> {
         let opened = Arc::new(P::open(&self.place, self.presence)?);
         *product = Some(opened.clone());
         Ok(opened)
+    }
+}
+
+impl<P: Product> Door<P> {
+    // What the store holds now, or none where it could not be read.
+    pub fn read(&self, call: CallName) -> (Option<Held<P::Shown>>, Turn) {
+        match self.ask(call, P::read) {
+            (Some(Some(held)), turn) => (Some(held), turn),
+            (Some(None), turn) => (None, turn.with_report(Door::<P>::unreadable(call))),
+            (None, turn) => (None, turn),
+        }
+    }
+
+    pub fn act(
+        &self,
+        call: CallName,
+        plan: WritePlan,
+        asked: impl FnOnce() -> Result<P::Act, P::Refused>,
+    ) -> Answer<P::Refused> {
+        let answered = self.call(call, |product| match asked() {
+            Ok(act) => product.act(plan, act).map(Ok),
+            Err(refused) => Ok(Err(refused)),
+        });
+
+        match answered {
+            Ok(Ok(acted)) => Door::<P>::ended(call, &acted),
+            Ok(Err(refused)) => Answer::new(End::Refused(refused), Turn::default()),
+            Err(Unanswered { end, turn }) => match end {
+                WriteEnd::NotWritten => Answer::new(End::NotWritten, turn),
+                WriteEnd::NotKnown => Answer::new(End::NotKnown, turn.with_change(P::CHANGED)),
+            },
+        }
     }
 
     fn ended(call: CallName, acted: &Acted<P::Refused, P::Unreadable>) -> Answer<P::Refused> {
@@ -195,6 +201,14 @@ mod tests {
     // A product whose disk fails as it commits.
     struct FailingDisk;
 
+    impl Opened for FailingDisk {
+        const OPENING: CallName = CallName::new("gym.open");
+
+        fn open(_: &DataPlace, _: Presence) -> Result<FailingDisk, StoreError> {
+            Ok(FailingDisk)
+        }
+    }
+
     impl Product for FailingDisk {
         type Shown = ();
         type Act = ();
@@ -202,12 +216,7 @@ mod tests {
         type Unreadable = ();
 
         const CHANGED: Changed = Changed::Gym;
-        const OPENING: CallName = CallName::new("gym.open");
         const UNREADABLE: &'static str = "gym.unreadable";
-
-        fn open(_: &DataPlace, _: Presence) -> Result<FailingDisk, StoreError> {
-            Ok(FailingDisk)
-        }
 
         fn read(&self) -> Result<Option<Held<()>>, StoreError> {
             Ok(None)
