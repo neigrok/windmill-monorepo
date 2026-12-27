@@ -5,5 +5,6 @@ pub mod journal;
 pub mod probe;
 pub mod shell;
 pub mod turn;
+pub mod workout;
 
 uniffi::setup_scaffolding!();

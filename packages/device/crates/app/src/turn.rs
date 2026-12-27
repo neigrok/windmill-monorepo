@@ -24,8 +24,17 @@ impl Turn {
     }
 
     pub fn with_change(mut self, changed: Changed) -> Turn {
-        self.changed.push(changed);
+        if !self.changed.contains(&changed) {
+            self.changed.push(changed);
+        }
         self
+    }
+
+    // Of two calls that came to one act.
+    pub fn followed_by(self, next: &Turn) -> Turn {
+        let changed = next.changed.iter().copied().fold(self, Turn::with_change);
+
+        next.reports.iter().cloned().fold(changed, Turn::with_report)
     }
 
     pub fn with_report(mut self, report: Report) -> Turn {

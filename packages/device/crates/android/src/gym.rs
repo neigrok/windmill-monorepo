@@ -12,6 +12,7 @@ use product_gym::errors::{RecordRef, ValueError};
 use product_gym::ids::{MovementId, RoutineId};
 use product_gym::movement::{Equipment, LoadCount, Loading, Movement, Pattern};
 use product_gym::plan::{PlanEntry, SetTarget, Targets};
+use product_gym::plan_edit::PlanEditRefusal;
 use product_gym::routine::Routine;
 use product_gym::values::{HeldLoad, Load, Name, RestSeconds, TargetReps};
 
@@ -170,6 +171,12 @@ pub struct MintedIdOut {
 #[derive(uniffi::Object)]
 pub struct HeldProgram(Held<Program>);
 
+impl HeldProgram {
+    pub(crate) fn held(&self) -> &Held<Program> {
+        &self.0
+    }
+}
+
 #[uniffi::export]
 impl HeldProgram {
     // In the order the person put them.
@@ -217,7 +224,7 @@ impl From<&Routine> for RoutineOut {
 }
 
 // A line of a routine, as it is shown and as an editor hands it back.
-#[derive(uniffi::Record)]
+#[derive(Debug, PartialEq, uniffi::Record)]
 pub struct PlanLine {
     pub movement: String,
     // None where the line leaves its sets to the lifter.
@@ -254,7 +261,7 @@ impl PlanLine {
 }
 
 // What a line asks of one set; either half may be left to the lifter.
-#[derive(uniffi::Record)]
+#[derive(Debug, PartialEq, uniffi::Record)]
 pub struct PlanSet {
     pub reps: Option<u32>,
     pub load_kg: Option<f64>,
@@ -270,7 +277,7 @@ impl From<&SetTarget> for PlanSet {
 }
 
 impl PlanSet {
-    fn target(&self) -> Option<SetTarget> {
+    pub(crate) fn target(&self) -> Option<SetTarget> {
         let reps = match self.reps {
             Some(reps) => Some(TargetReps::new(i64::from(reps)).ok()?),
             None => None,
@@ -284,7 +291,7 @@ impl PlanSet {
     }
 }
 
-#[derive(uniffi::Record)]
+#[derive(Debug, PartialEq, uniffi::Record)]
 #[uniffi(name = "HeldMovement")]
 pub struct MovementOut {
     pub id: String,
@@ -312,7 +319,7 @@ impl From<&Movement> for MovementOut {
     }
 }
 
-#[derive(uniffi::Enum)]
+#[derive(Debug, PartialEq, uniffi::Enum)]
 pub enum MovementPattern {
     Squat,
     Hinge,
@@ -352,7 +359,7 @@ impl From<MovementPattern> for Pattern {
 }
 
 // What a movement is loaded with. Dumbbells alone are counted.
-#[derive(uniffi::Enum)]
+#[derive(Debug, PartialEq, uniffi::Enum)]
 pub enum MovementLoading {
     Barbell,
     OneDumbbell,
@@ -469,6 +476,8 @@ impl TypedRoutineIn {
 pub enum RecordOut {
     Routine { id: String },
     Movement { id: String },
+    Workout { id: String },
+    Set { id: String },
 }
 
 impl From<&RecordRef> for RecordOut {
@@ -480,13 +489,17 @@ impl From<&RecordRef> for RecordOut {
             RecordRef::Movement(id) => RecordOut::Movement {
                 id: id.as_str().to_owned(),
             },
+            RecordRef::Workout(id) => RecordOut::Workout {
+                id: id.as_str().to_owned(),
+            },
+            RecordRef::Set(id) => RecordOut::Set {
+                id: id.as_str().to_owned(),
+            },
             RecordRef::Note(_)
-            | RecordRef::Workout(_)
             | RecordRef::RoutineProposal(_)
             | RecordRef::WorkoutProposal(_)
-            | RecordRef::Set(_)
             | RecordRef::LogShare(_) => {
-                unreachable!("an act on the program is refused over a routine or a movement")
+                unreachable!("no act here is over a note, a proposal or a shared log")
             }
         }
     }
@@ -509,6 +522,29 @@ pub enum GymRefusalOut {
     Taken { record: RecordOut },
     // What the act changes was changed since by another.
     Stale { record: RecordOut },
+    // One workout is open at a time, and this one is.
+    WorkoutOpen { id: String },
+    WorkoutFinished { id: String },
+    // The phone's clock says no time a workout can begin or end at.
+    WorkoutUndated,
+    MovementUnknown { id: String },
+    // Past the least or the most reps a set can have.
+    Reps,
+    NoteTooLong,
+    SetLoadBound,
+    // Below zero on a movement that nothing assists.
+    SetLoadFloor,
+    SetsSpent,
+    // The workout follows no plan, so there is none to change.
+    PlanAbsent,
+    // The movement is not in the workout, or its plan has no line of it.
+    MovementAbsent { id: String },
+    // It has sets logged, so its line stands as it was lifted.
+    MovementLogged { id: String },
+    // The workout has the movement already.
+    MovementRepeated,
+    // The movements are not the ones that were put in order.
+    OtherMovements,
 }
 
 #[derive(Debug, PartialEq, uniffi::Enum)]
@@ -519,6 +555,31 @@ pub enum GymEndOut {
     NotWritten,
     // Whether it was written shows once the gym is read again.
     NotKnown,
+}
+
+impl From<&PlanEditRefusal> for GymRefusalOut {
+    fn from(refusal: &PlanEditRefusal) -> Self {
+        match refusal {
+            PlanEditRefusal::Logged(id) => GymRefusalOut::MovementLogged {
+                id: id.as_str().to_owned(),
+            },
+            PlanEditRefusal::UnknownMovement(id) => GymRefusalOut::MovementUnknown {
+                id: id.as_str().to_owned(),
+            },
+            PlanEditRefusal::Repeated { .. } => GymRefusalOut::MovementRepeated,
+            PlanEditRefusal::SetCount { line } => GymRefusalOut::SetCount { line: *line as u32 },
+            PlanEditRefusal::LoadBound { line, set } => GymRefusalOut::LoadBound {
+                line: *line as u32,
+                set: *set as u32,
+            },
+            PlanEditRefusal::LineCount => GymRefusalOut::LineCount,
+            PlanEditRefusal::OutOfPlan { .. } => {
+                unreachable!(
+                    "an edit is made over the lines and the sets of the plan it is held to"
+                )
+            }
+        }
+    }
 }
 
 impl From<&Refused> for GymEndOut {
@@ -549,6 +610,27 @@ impl From<&Refused> for GymEndOut {
             Refused::Stale(record) => GymRefusalOut::Stale {
                 record: RecordOut::from(record),
             },
+            Refused::WorkoutOpen(id) => GymRefusalOut::WorkoutOpen {
+                id: id.as_str().to_owned(),
+            },
+            Refused::WorkoutFinished(id) => GymRefusalOut::WorkoutFinished {
+                id: id.as_str().to_owned(),
+            },
+            Refused::WorkoutUndated => GymRefusalOut::WorkoutUndated,
+            Refused::UnknownMovement(id) => GymRefusalOut::MovementUnknown {
+                id: id.as_str().to_owned(),
+            },
+            Refused::SetReps => GymRefusalOut::Reps,
+            Refused::SetNote => GymRefusalOut::NoteTooLong,
+            Refused::SetLoadBound => GymRefusalOut::SetLoadBound,
+            Refused::SetLoadFloor => GymRefusalOut::SetLoadFloor,
+            Refused::SetNumberSpent => GymRefusalOut::SetsSpent,
+            Refused::PlanAbsent => GymRefusalOut::PlanAbsent,
+            Refused::NotInPlan(id) | Refused::NotInWorkout(id) => GymRefusalOut::MovementAbsent {
+                id: id.as_str().to_owned(),
+            },
+            Refused::OtherMovements => GymRefusalOut::OtherMovements,
+            Refused::PlanEdit(refusal) => GymRefusalOut::from(refusal),
         };
 
         GymEndOut::Refused { refusal }
@@ -575,7 +657,7 @@ pub struct GymAnswerOut {
 
 impl GymAnswerOut {
     // The app hands back ids it was given and numbers its form has judged, so one that cannot be is a mistake of its own.
-    fn or_mistaken(
+    pub(crate) fn or_mistaken(
         call: &'static str,
         act: impl FnOnce() -> Option<Answer<Refused>>,
     ) -> GymAnswerOut {

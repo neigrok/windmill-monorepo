@@ -181,8 +181,13 @@ private fun refusal(refusal: GymRefusal, hasLines: Boolean): Refusal = when (ref
     is GymRefusal.LoadFloor -> Refusal.LoadUnderZero
     is GymRefusal.Gone -> when (refusal.record) {
         is GymRecord.Routine -> Refusal.Gone
-        is GymRecord.Movement -> Refusal.Other
+        is GymRecord.Movement, is GymRecord.Workout, is GymRecord.Set -> Refusal.Other
     }
     is GymRefusal.Stale -> Refusal.ChangedElsewhere
     GymRefusal.OtherRoutines, is GymRefusal.Taken -> Refusal.Other
+    // Only an act on a workout is refused by these.
+    is GymRefusal.WorkoutOpen, is GymRefusal.WorkoutFinished, GymRefusal.WorkoutUndated, is GymRefusal.MovementUnknown,
+    GymRefusal.Reps, GymRefusal.NoteTooLong, GymRefusal.SetLoadBound, GymRefusal.SetLoadFloor, GymRefusal.SetsSpent,
+    GymRefusal.PlanAbsent, is GymRefusal.MovementAbsent, is GymRefusal.MovementLogged, GymRefusal.MovementRepeated,
+    GymRefusal.OtherMovements -> Refusal.Other
 }
