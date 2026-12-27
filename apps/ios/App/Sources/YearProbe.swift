@@ -165,7 +165,7 @@ import UIKit
 // screen that stands without words. As `-year-film` asks, an older page comes in while a finger holds the canvas or it glides.
 @MainActor final class CanvasFilm: NSObject {
   // Set where an older page comes in by itself, for the next frame to tell.
-  var came = false, stood = 0.0, checked = 0.0
+  var came = false, stood = 0.0, checked = 0.0, behind = 0
   struct Frame { var at = 0.0, offset = 0.0, page = "", y = 0.0, gap = 0.0, held = false, glides = false, came = false }
 
   var model: AppModel?, frames: [Frame] = [], still = 0, walk = 0, since = 0.0, due: [Double] = []
@@ -234,6 +234,12 @@ import UIKit
       scroll = above as? UIScrollView
     }
     guard let scroll else { return }
+    // The system may move the canvas as a picture alone, its true place already at the way's end.
+    if let shown = scroll.layer.presentation(), abs(shown.bounds.minY - scroll.bounds.minY) > 1, behind < 120 {
+      behind += 1
+      let moves = (scroll.layer.animationKeys() ?? []).map { key in [key, String(Int((scroll.layer.animation(forKey: key)?.duration ?? 0) * 1_000))].joined(separator: "/") }
+      YearProbe.say("BEHIND \(Int(YearProbe.now())): stands at \(Int(scroll.bounds.minY)), shown at \(Int(shown.bounds.minY)), moved by \(moves.joined(separator: " ")), drags \(scroll.isDragging) glides \(scroll.isDecelerating)")
+    }
     let words = YearProbe.all(in: scroll) { $0 is UITextView && ($0.accessibilityIdentifier ?? "").hasPrefix("journal-") }
       .map { ($0.accessibilityIdentifier ?? "", $0.convert($0.bounds, to: window)) }.filter { $0.1.intersects(window.bounds) }.sorted { $0.1.minY < $1.1.minY }
     let top: CGFloat = words.first?.1.minY ?? window.bounds.height

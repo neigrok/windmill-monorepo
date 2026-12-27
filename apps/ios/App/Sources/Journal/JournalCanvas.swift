@@ -170,6 +170,10 @@ nonisolated final class PageHeights: Sendable {
   // are those around the reader, not those an older page would have pushed there.
   fileprivate func stands(in scroll: UIScrollView?) {
     let pages = places.last
+    // A trial: what the system moves as a picture alone, further than the pages mounted, goes there at once.
+    if YearProbe.value("cut") != nil, let scroll, let shown = scroll.layer.presentation(), abs(shown.bounds.minY - scroll.bounds.minY) > scroll.bounds.height, scroll.layer.animationKeys()?.isEmpty == false {
+      YearProbe.say(["cut", String(Int(shown.bounds.minY)), String(Int(scroll.bounds.minY))].joined(separator: " ")); scroll.layer.removeAllAnimations()
+    }
     if let scroll { hold(pages, in: scroll) }
     mount(pages)
   }

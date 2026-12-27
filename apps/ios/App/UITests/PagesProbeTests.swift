@@ -15,7 +15,7 @@ import XCTest
     app = XCUIApplication()
     app.launchArguments = ["-model-server", "-board", "probe-pages-\(days)-\(asked["parts"] ?? "uneven")-\(name.filter(\.isLetter).suffix(24))", "-onboarding-appearance", "light", "-AppleLocale", "en_US", "-AppleLanguages", "(en)",
                            "-year-days", days, "-year-parts", asked["parts"] ?? "uneven", "-year-film", film, "-year-log", log] + (restores ? ["-restore-board"] : [])
-      + (before || asked["before"] != nil ? ["-year-before", "yes"] : [])
+      + (before || asked["before"] != nil ? ["-year-before", "yes"] : []) + (asked["cut"] != nil ? ["-year-cut", "yes"] : [])
     app.launch()
   }
   func text() -> String { (try? String(contentsOfFile: log, encoding: .utf8)) ?? "" }
@@ -124,6 +124,12 @@ import XCTest
     tell("home"); app.terminate()
     opened(asked["days"] ?? "365", film: "none", restores: true)
     XCTAssertTrue(waits(240) { self.text().contains("QUIET opening") })
+    app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 60, dy: 20)).tap(); rest(6); tell("clock")
+  }
+
+  // The clock is tapped at the page's end: the system takes the canvas to its beginning.
+  func testClock() {
+    filled("none")
     app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 60, dy: 20)).tap(); rest(6); tell("clock")
   }
 
