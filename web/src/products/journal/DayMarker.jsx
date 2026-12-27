@@ -1,20 +1,18 @@
-// A stamped date over its page, sticky by CSS.
+// A stamped date over its page, sticky by CSS, with whatever waits at the line's end.
 
 import React from 'react';
 import { stampWeekday } from './echoes/echoDates.js';
 import { t } from './i18n/index.js';
 
-// `addressed` is the echo margin describing THIS page: the date lifts from --journal-ink-dim to lamp
-// and nothing else moves. No weight change and no box of its own — a sticky row that reflowed would
-// change the canvas's geometry, and the reading column never moves, at any scroll speed.
-export function DayMarker({ date, wordCount = 0, trailing = null, addressed = false }) {
+export function DayMarker({ date, wordCount = 0, trailing = null, children }) {
   return (
-    <header className={'journal-marker' + (addressed ? ' is-addressed' : '')}>
+    <header className="journal-marker">
       <span className="journal-meta">
         {stampWeekday(date)}
         {wordCount > 0 && ` · ${t('journal.canvas.wordCount', { count: wordCount })}`}
         {trailing}
       </span>
+      {children}
     </header>
   );
 }

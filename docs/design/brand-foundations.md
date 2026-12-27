@@ -272,7 +272,14 @@ reflections do not become steps, and no agent reads the pages to plan a roadmap.
 **Mood and energy.** No room draws them and none asks for them (owner: the iPhone on 2026-11-08, the web on
 2026-12-27). A page that was answered keeps its values, integers 0–10 or null, through every write either client makes, and
 the export gives them back as they are stored: **0 is a real answer**, and an unset value prints nothing. The months, the
-week and the year say one thing of a day, whether it was written, in one lamp colour.
+week and the year say one thing of a day, whether it was written, in one lamp colour. The page has no lamp of its own: the
+lamp's colour is ink there, for dates, links and the caret, and the light of the microphone while Talk runs.
+
+**Echoes on the web.** An echo is a note beside its page, at the page's date line, and scrolls with it: the older passage and
+its day, in the lamp's ink. The margin it stands in is reserved wherever the window has the width, so no echo moves the
+writing. At rest a note takes one line more than its page and counts what it leaves out; a pointer or the keyboard opens it,
+with Useful and Not useful. A narrow window keeps the count on the date line, and a press opens the passages under the page.
+Nothing says that a page has no echo.
 
 **The first run.** Journal opens on a live page with hand-drawn ink notes over the real canvas, once
 per install, only on a first open with no pages. The notes never block writing — the first keystroke

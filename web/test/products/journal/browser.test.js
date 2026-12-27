@@ -79,11 +79,14 @@ const fixture = `
   export async function showEchoCanvas() {
     const { Canvas } = await import('/src/products/journal/Canvas.jsx');
     const { useEchoes } = await import('/src/products/journal/echoes/useEchoes.js');
+    await import('/src/styles/global.css');
+    await import('/src/products/journal/journal.css');
     function Journal() {
       const [flyTo, onFly] = React.useState(null);
       const echoes = useEchoes({ today: localDay(), account: 'A', onFly });
       window.echoes = echoes;
-      return React.createElement(Canvas, { echoes, flyTo });
+      return React.createElement('section', { className: 'journal-root' + (echoes.marginOpen ? ' has-margin' : ''), 'data-theme': 'dark' },
+        React.createElement(Canvas, { echoes, flyTo }));
     }
     draw(React.createElement(Journal));
   }
@@ -189,12 +192,12 @@ test('Chromium: an equivalent source edit keeps its echo and Read highlights the
     await writeSource(original, 2);
     await page.evaluate(async () => { await (await import('/journal-hook-fixture.js')).showEchoCanvas(); });
     await page.getByRole('button', { name: '1 passage you wrote before', exact: true }).click();
-    await page.locator('.je-ink-open').waitFor();
+    await page.locator('.je-ink').waitFor();
     await writeSource(original.normalize('NFC'), 3);
     await page.waitForFunction(({ sourceDay, original }) => document.querySelector(`[data-date="${sourceDay}"] .journal-prose`).textContent === original,
       { sourceDay, original: original.normalize('NFC') });
-    assert.equal(await page.locator('.je-ink-passage').textContent(), quote);
-    await page.locator('.je-ink-open').click();
+    assert.equal(await page.locator('.je-passage-text').textContent(), quote);
+    await page.locator('.je-passage-open').click();
     await page.locator(`[data-date="${sourceDay}"] .journal-highlight`).waitFor();
     assert.equal(await page.locator('.journal-highlight').textContent(), quote.normalize('NFC'));
     assert.equal(new URL(page.url()).hash, `#/journal/${sourceDay}`);
@@ -203,11 +206,59 @@ test('Chromium: an equivalent source edit keeps its echo and Read highlights the
     await page.evaluate(() => window.echoes.backToTonight());
     await page.getByRole('button', { name: '1 passage you wrote before', exact: true }).click();
     await writeSource('The quoted words are gone.', 4);
-    await page.locator('.je-ink-open').click();
-    await page.waitForFunction(() => !document.querySelector('.je-ink-open'));
+    await page.waitForFunction(() => !document.querySelector('.je-ink, .je-count'));
     assert.equal(new URL(page.url()).hash, '#/journal');
     assert.deepEqual(await page.evaluate(() => window.echoes.hops), []);
     assert.deepEqual(opened, ['/journal/v1/echoes/2026-10-01/2026-05-29/opened']);
+  } finally { await context.close(); }
+});
+
+test('Chromium: beside its page a note at rest ends before the next date, and opening it moves no writing', async () => {
+  await ready;
+  const context = await browser.newContext({ timezoneId: 'UTC', viewport: { width: 1280, height: 800 } });
+  try {
+    const page = await open(context, 'journal-echo-note', '2026-10-01T12:00:00Z');
+    const pages = [
+      ['2026-05-29', 'Older words that go on for long enough to fill more lines than any page beside them has. '.repeat(4).trim()],
+      ['2026-06-01', 'Second words.'],
+      ['2026-06-02', 'Third words.'],
+      ['2026-09-29', 'A short page.'],
+      ['2026-09-30', 'Another short page.'],
+    ];
+    const matches = pages.slice(0, 3).map(([day, text]) => ({ day, text, isSelf: true }));
+    await page.route('**/journal/v1/echoes**', (route) => route.fulfill({ status: 200, json: {
+      floorWaived: true, pages: [{ day: '2026-09-29', matches }, { day: '2026-09-30', matches: matches.slice(0, 1) }],
+    } }));
+    await page.evaluate(async (pages) => {
+      await engine.write(null, (device) => pages.forEach(([id, text]) => device.activeReplica.putConfirmed('self/journal', {
+        t: 'page', id, seq: 2, rc: 1, ru: 2,
+        f: { mood: [null, '2:0:srv'], energy: [null, '2:0:srv'], source: ['typed', '2:0:srv'] },
+        x: { body: { text, rev: 2, merged: false } },
+      })), ['self/journal']);
+      await (await import('/journal-hook-fixture.js')).showEchoCanvas();
+    }, pages);
+    const note = page.locator('[data-date="2026-09-29"] .je-note');
+    const below = page.locator('[data-date="2026-09-30"]');
+    await note.waitFor();
+
+    const rested = await note.boundingBox();
+    const nextDate = await below.boundingBox();
+    assert.ok(rested.y + rested.height <= nextDate.y, `${rested.y + rested.height} reaches past ${nextDate.y}`);
+    assert.deepEqual(await note.locator('.je-passage-date').allTextContents(), ['29 MAY · 4 MO2 more']);
+
+    await note.hover();
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('[data-date="2026-09-30"] .je-note')).opacity === '0');
+    assert.deepEqual(await note.locator('.je-passage-text').allTextContents(), [pages[0][1], 'Second words.']);
+    assert.deepEqual(await note.locator('.je-day').allTextContents(), ['02 JUN']);
+    assert.deepEqual(await below.boundingBox(), nextDate);
+
+    await page.mouse.move(100, 700);
+    await page.waitForFunction(() => !document.querySelector('.je-note.is-open'));
+    await note.locator('.je-passage-open').focus();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => window.location.hash === '#/journal/2026-05-29');
   } finally { await context.close(); }
 });
 

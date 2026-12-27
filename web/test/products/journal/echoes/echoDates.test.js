@@ -5,15 +5,15 @@ import {
   distanceStamp,
   distanceTrail,
   monthsApart,
-  stampCompact,
+  stampBeside,
+  stampDay,
   stampPlain,
-  stampStacked,
 } from '../../../../src/products/journal/echoes/echoDates.js';
 
-test('the three stamps — the margin stacks, the run abbreviates, the trail chip spells the year', () => {
-  assert.deepEqual(stampStacked('2026-03-14'), { head: '14 MAR', year: '2026' });
-  assert.deepEqual(stampStacked('2024-01-01'), { head: '01 JAN', year: '2024' });
-  assert.equal(stampCompact('2025-11-02'), '02 NOV 25');
+test('a passage is stamped by its day, a run of others by the year only where it is not the page’s, a trail chip whole', () => {
+  assert.equal(stampDay('2026-03-14'), '14 MAR');
+  assert.equal(stampBeside('2026-03-14', '2026-08-04'), '14 MAR');
+  assert.equal(stampBeside('2025-11-02', '2026-08-04'), '02 NOV 25');
   assert.equal(stampPlain('2026-03-14'), '14 MAR 2026');
 });
 

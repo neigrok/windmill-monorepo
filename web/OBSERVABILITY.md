@@ -189,6 +189,10 @@ other error, which alone also reports `journal-export` with the error's stack an
 `file` (writing them as Markdown) or `download` (handing the file to the browser). The section's count of those pages
 before any press reports `journal-export` with `step: count` once where it cannot read them, and no event; the export
 stays offered.
+An echo tells what a reader does with it under the iPhone's names, and never a day or a word of it: `journal_echo_ink` with
+`action: open` the first time a page's echoes open in a visit to the room, beside the page or under it; `journal_echo_opened`
+when a passage's page is gone to; `journal_echo_useful` and `journal_echo_dismissed` as each is pressed. A read or an answer
+the server refuses is `journalApi`'s to report.
 Search by meaning emits `journal_search_meaning` once for each opening of search, as its model comes up or does not,
 however often the pages change while it is open: `outcome` `ready`; `needs_connection` (the engine says the browser is
 offline or the server unreachable, and search by meaning never came up in this browser, so the search says it needs a

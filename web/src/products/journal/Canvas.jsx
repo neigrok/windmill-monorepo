@@ -3,7 +3,8 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { usePages, useReadState } from './usePages.js';
 import { DayMarker } from './DayMarker.jsx';
-import { PageEchoes } from './echoes/PageEchoes.jsx';
+import { EchoNote } from './echoes/EchoNote.jsx';
+import { EchoCount, EchoInk } from './echoes/PageEchoes.jsx';
 import { writerTookTheScroll } from './openingGesture.js';
 import { proseRuns } from './links.js';
 import { TalkElsewhere } from './talk/Talk.jsx';
@@ -53,6 +54,7 @@ export function Canvas({ focusDate = null, flyTo = null, echoes = null, talk = n
 
   const scrollRef = useRef(null);
   const textareaRef = useRef(null);
+  const paintRef = useRef(null);
   const columnRef = useRef(null);
   const openingRef = useRef(true);   // the canvas is still opening — the position is ours to take
   const focusedRef = useRef(false);
@@ -72,18 +74,6 @@ export function Canvas({ focusDate = null, flyTo = null, echoes = null, talk = n
     const el = dayElement(date);
     if (el) el.scrollIntoView({ block });
   };
-
-  // Echoes measure inside this canvas from outside it: it hands them the scroller, the day lookup, and
-  // the answer to ONE question about a day row — where its date stamp is on screen — which is what the
-  // margin's tie aims at. A question and not a node, so this canvas stays free to move `.journal-meta`
-  // without breaking a mark drawn somewhere else entirely.
-  const { holdCanvas } = echoes || {};
-  useEffect(() => {
-    if (!holdCanvas) return undefined;
-    const stampRect = (date) => dayElement(date)?.querySelector('.journal-meta')?.getBoundingClientRect() ?? null;
-    holdCanvas({ scroller: scrollRef.current, dayElement, stampRect });
-    return () => holdCanvas(null);
-  }, [holdCanvas]);
 
   // Talk hears the room while it is open: it hands over what was typed before Talk writes the page, and a take that opens lifts the
   // first-run note as a keystroke does.
@@ -119,7 +109,8 @@ export function Canvas({ focusDate = null, flyTo = null, echoes = null, talk = n
     if (!openingRef.current || !scroller) return;
     const landed = focusDate ? dayElement(focusDate) : null;
     if (landed) landed.scrollIntoView({ block: 'start' });
-    else scroller.scrollTop = scroller.scrollHeight;
+    // The column's foot and not the scroller's: an open note may reach past it.
+    else scroller.scrollTop = columnRef.current.offsetTop + columnRef.current.offsetHeight - scroller.clientHeight;
   };
   const takeRef = useRef(takePosition);
   takeRef.current = takePosition;
@@ -186,12 +177,6 @@ export function Canvas({ focusDate = null, flyTo = null, echoes = null, talk = n
     return () => { cancelled = true; if (fade) clearTimeout(fade); };
   }, [flyTo, loading, today]);
 
-  const standingOn = focusDate || today;
-  // The page the echo margin is describing right now — the hook's own answer, run through the swap, so
-  // the row that lights and the panel that names it can never be two different days. Null below the
-  // margin's width: with no panel there is nothing addressing a page, so nothing lights one.
-  const addressedDay = echoes?.shownDay ?? null;
-
   const rendered = [];
   let lastMonth = null;
   for (const page of history) {
@@ -202,14 +187,12 @@ export function Canvas({ focusDate = null, flyTo = null, echoes = null, talk = n
     }
     const dayHighlight = highlight && highlight.day === page.day ? highlight : null;
     rendered.push(
-      <DayBlock
+      <WrittenDay
         key={page.day}
         page={page}
         born={isBorn(page.day)}
         highlight={dayHighlight}
         echoes={echoes}
-        standing={page.day === standingOn}
-        addressed={page.day === addressedDay}
       />,
     );
   }
@@ -230,13 +213,14 @@ export function Canvas({ focusDate = null, flyTo = null, echoes = null, talk = n
           <p className="journal-unread">{t('journal.canvas.unread')}</p>
         )}
 
-        <article className="journal-day journal-today" data-date={today}>
-          <DayMarker
-            date={today}
-            wordCount={wordCount(body)}
-            addressed={today === addressedDay}
-            trailing={<SavedNote state={saveState} landed={landed} />}
-          />
+        <Day
+          className="journal-today"
+          date={today}
+          wordCount={wordCount(body)}
+          trailing={<SavedNote state={saveState} landed={landed} />}
+          echoes={echoes}
+          textRef={paintRef}
+        >
           <div className="journal-page">
             <div className="journal-composer">
               <textarea
@@ -253,15 +237,14 @@ export function Canvas({ focusDate = null, flyTo = null, echoes = null, talk = n
               />
               {/* The field's own glyphs are transparent; these are the ones you read. Same font, same
                   box, same wrapping — so the paint sits exactly on the text the caret is moving through. */}
-              <div className="journal-input-paint" aria-hidden="true">
+              <div ref={paintRef} className="journal-input-paint" aria-hidden="true">
                 <Prose text={painted} inert unsettled={taking ? talkPage.unsettled : []} lit={lit} />
               </div>
             </div>
             {talk && <TalkElsewhere talk={talk} />}
-            {echoes && <PageEchoes echoes={echoes} day={today} standing={today === standingOn} />}
           </div>
           {firstRun && <p className="journal-privacy">{t('journal.canvas.privacy')}</p>}
-        </article>
+        </Day>
       </div>
     </div>
   );
@@ -272,20 +255,32 @@ function MonthDivider({ iso }) {
   return <div className="journal-month">{capitalized(MONTH_YEAR.format(new Date(year, month - 1, 1)))}</div>;
 }
 
-// The writing and its echoes share one positioning context, .journal-page.
-function DayBlock({ page, born, highlight = null, echoes = null, standing = false, addressed = false }) {
+// A page under its date, with the echoes that stand beside it: a note in the margin, or, where the window has none, a count
+// at the end of the date line that opens them under the page. `textRef` is the page's writing.
+function Day({ className = '', date, wordCount, trailing = null, echoes, textRef, children }) {
+  const echoed = echoes?.pageOf(date) ?? null;
+  const hasNote = echoed !== null && echoes.marginOpen;
+  const hasCount = echoed !== null && !echoes.marginOpen;
   return (
-    <article className={'journal-day' + (born ? ' journal-born' : '')} data-date={page.day}>
-      <DayMarker
-        date={page.day}
-        wordCount={wordCount(page.body)}
-        addressed={addressed}
-      />
-      <div className="journal-page">
-        <div className="journal-prose"><Prose text={page.body} highlight={highlight} /></div>
-        {echoes && <PageEchoes echoes={echoes} day={page.day} standing={standing} />}
-      </div>
+    <article className={`journal-day ${className}`} data-date={date}>
+      <DayMarker date={date} wordCount={wordCount} trailing={trailing}>
+        {hasCount && <EchoCount echoes={echoes} page={echoed} />}
+      </DayMarker>
+      {children}
+      {hasCount && echoes.openDay === date && <EchoInk echoes={echoes} page={echoed} />}
+      {hasNote && <EchoNote echoes={echoes} page={echoed} textRef={textRef} />}
     </article>
+  );
+}
+
+function WrittenDay({ page, born, highlight = null, echoes = null }) {
+  const textRef = useRef(null);
+  return (
+    <Day className={born ? 'journal-born' : ''} date={page.day} wordCount={wordCount(page.body)} echoes={echoes} textRef={textRef}>
+      <div className="journal-page">
+        <div ref={textRef} className="journal-prose"><Prose text={page.body} highlight={highlight} /></div>
+      </div>
+    </Day>
   );
 }
 

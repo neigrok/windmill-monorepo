@@ -102,10 +102,12 @@ reach and the browser online too, reporting nothing to Sentry, comes back with t
 without its worker and runtime; it is skipped when
 `public/models` lacks the weights, which `npm run build`'s `prebuild` fetches.
 
-Echo quotations compare in NFC; saved writing retains its original bytes. The domain matcher
-returns whole-grapheme UTF-16 ranges in the current source, with segmentation supplied by the
-echoes boundary. Read rechecks that source before navigating, and equivalent quotation spellings
-share one arrival identity.
+An echo stands beside its page as a note (`echoes/EchoNote.jsx`) where the window has a margin, and behind a count on the
+page's date line (`echoes/PageEchoes.jsx`) where it has none; `useEchoes` asks for that width, reads the account's echoes
+and holds what is open. `echoes/echoPages.js` finds each quotation in the words the device holds: one that is not there is
+not drawn, and a press looks once more before it goes. Quotations compare in NFC; saved writing retains its original
+bytes. The domain matcher returns whole-grapheme UTF-16 ranges in the current source, with segmentation supplied by the
+echoes boundary, and equivalent quotation spellings share one arrival identity.
 
 The shared scenes run on this domain in `test/products/journal/domain/`, each also with its records reversed; the engine and
 Chromium tests of `test/products/journal/` run aborts, restarts, offline writing, refusals and several tabs.
