@@ -149,15 +149,13 @@ class PicturesTest {
         line: SemanticsMatcher,
         sameEverywhere: Boolean = true,
         lead: ComposeUiTest.() -> Unit = {},
-    ): Picture {
-        val openForm: ComposeUiTest.() -> Unit = {
-            editLegs()
-            act(line, SemanticsActions.OnClick)
-            lead()
-        }
-
-        return Picture("form", name, phone, sameEverywhere = sameEverywhere, lead = openForm) { Room(routines) }
-    }
+    ) = Picture(
+        "form",
+        name,
+        phone,
+        sameEverywhere = sameEverywhere,
+        lead = { editLegs(); act(line, SemanticsActions.OnClick); lead() },
+    ) { Room(routines) }
 
     private val hasAddMovement = hasText("Add movement") or hasText("Übung hinzufügen")
 

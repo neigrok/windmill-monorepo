@@ -5,7 +5,7 @@ does below the screens is Rust, in [packages/device](../../packages/device/ARCHI
 
 | Module | What it holds |
 |---|---|
-| `core` | the Rust library for a phone and the Kotlin it is called through, both made by the build; nothing is written by hand |
+| `core` | the Rust library for a phone and the Kotlin it is called through, both made by the build. By hand only `Library`, through which whoever may call first brings it in: two threads that begin with JNA at once can wait for each other without end |
 | `design` | the look: colours, type, corners, spaces, every symbol (Google's Material Symbols, rounded), the parts a screen is made of, and the stack that pages lie in |
 | `gallery` | every part of `design` on one page, with sample words, and a picture of each |
 | `shell` | the way in, the menu of the rooms, and the pages that belong to no room |
