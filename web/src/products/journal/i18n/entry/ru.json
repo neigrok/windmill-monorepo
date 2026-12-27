@@ -1,6 +1,6 @@
 {
   "journal.product.name": "Дневник",
-  "journal.root.kind": "дневник на каждый день",
+  "journal.root.kind": "на каждый день",
   "journal.root.verb": "Пиши.",
   "journal.root.link": "Написать про сегодня",
   "journal.root.title": "Об этом уже было {break}в твоём дневнике.",

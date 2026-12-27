@@ -1,6 +1,6 @@
 {
   "journal.product.name": "Tagebuch",
-  "journal.root.kind": "Tagebuch",
+  "journal.root.kind": "für jeden Tag",
   "journal.root.verb": "Schreiben.",
   "journal.root.link": "Heute Abend schreiben",
   "journal.root.title": "Was du mal geschrieben hast, {break}taucht wieder auf.",
