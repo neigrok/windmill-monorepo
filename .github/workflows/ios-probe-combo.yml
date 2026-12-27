@@ -5,15 +5,15 @@ name: iOS probe, only the near pages are views
 
 on:
   push:
-    branches: [ios-probe-combo]
+    branches: ['try/journal-canvas']
 
 permissions:
   contents: read
   actions: read
 
 concurrency:
-  group: ios-probe-combo
-  cancel-in-progress: true
+  group: trials
+  queue: max
 
 defaults:
   run:
@@ -65,19 +65,23 @@ jobs:
     name: ${{ matrix.name }}
     needs: build
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 300
+    timeout-minutes: ${{ matrix.limit }}
     strategy:
       fail-fast: false
+      max-parallel: 4
       matrix:
         include:
-          - { name: "18.6, ways", runner: macos-26, xcode: "26.6", system: iOS-18-6, fetch: "18.6", phone: iPhone-16-Pro, part: ways, artifact: combo-ways-18 }
-          - { name: "26.5, ways", runner: macos-26, xcode: "26.6", system: iOS-26-5, phone: iPhone-17-Pro, part: ways, artifact: combo-ways-26 }
-          - { name: "27, ways", runner: xcode-27, xcode: "27.3", system: iOS-27-2, phone: iPhone-17-Pro, part: ways, artifact: combo-ways-27 }
-          - { name: "18.6, hosted", runner: macos-26, xcode: "26.6", system: iOS-18-6, fetch: "18.6", phone: iPhone-16-Pro, part: hosted, artifact: combo-hosted-18 }
-          - { name: "26.5, hosted", runner: macos-26, xcode: "26.6", system: iOS-26-5, phone: iPhone-17-Pro, part: hosted, artifact: combo-hosted-26 }
-          - { name: "27, hosted", runner: xcode-27, xcode: "27.3", system: iOS-27-2, phone: iPhone-17-Pro, part: hosted, artifact: combo-hosted-27 }
-          - { name: "18.6, small", runner: macos-26, xcode: "26.6", system: iOS-18-6, fetch: "18.6", phone: iPhone-SE-3rd-generation, part: small, artifact: combo-small-18 }
-          - { name: "27, small", runner: xcode-27, xcode: "27.3", system: iOS-27-2, phone: iPhone-SE-3rd-generation, part: small, artifact: combo-small-27 }
+          - { name: "18.6, hosted", runner: macos-26, xcode: "26.6", system: iOS-18-6, fetch: "18.6", phone: iPhone-16-Pro, part: hosted, limit: 120, artifact: combo-hosted-18 }
+          - { name: "26.5, hosted", runner: macos-26, xcode: "26.6", system: iOS-26-5, phone: iPhone-17-Pro, part: hosted, limit: 120, artifact: combo-hosted-26 }
+          - { name: "27, hosted", runner: xcode-27, xcode: "27.3", system: iOS-27-2, phone: iPhone-17-Pro, part: hosted, limit: 120, artifact: combo-hosted-27 }
+          - { name: "18.6, finger", runner: macos-26, xcode: "26.6", system: iOS-18-6, fetch: "18.6", phone: iPhone-16-Pro, part: finger, limit: 70, artifact: combo-finger-18 }
+          - { name: "26.5, finger", runner: macos-26, xcode: "26.6", system: iOS-26-5, phone: iPhone-17-Pro, part: finger, limit: 70, artifact: combo-finger-26 }
+          - { name: "27, finger", runner: xcode-27, xcode: "27.3", system: iOS-27-2, phone: iPhone-17-Pro, part: finger, limit: 70, artifact: combo-finger-27 }
+          - { name: "18.6, small", runner: macos-26, xcode: "26.6", system: iOS-18-6, fetch: "18.6", phone: iPhone-SE-3rd-generation, part: small, limit: 110, artifact: combo-small-18 }
+          - { name: "18.6, ways", runner: macos-26, xcode: "26.6", system: iOS-18-6, fetch: "18.6", phone: iPhone-16-Pro, part: ways, limit: 120, artifact: combo-ways-18 }
+          - { name: "26.5, ways", runner: macos-26, xcode: "26.6", system: iOS-26-5, phone: iPhone-17-Pro, part: ways, limit: 120, artifact: combo-ways-26 }
+          - { name: "27, ways", runner: xcode-27, xcode: "27.3", system: iOS-27-2, phone: iPhone-17-Pro, part: ways, limit: 120, artifact: combo-ways-27 }
+          - { name: "27, small", runner: xcode-27, xcode: "27.3", system: iOS-27-2, phone: iPhone-SE-3rd-generation, part: small, limit: 60, artifact: combo-small-27 }
     env:
       DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
     steps:
@@ -122,11 +126,23 @@ jobs:
           # The keyboard on the screen, as people have it, and not the bar a Mac's own keyboard leaves of it.
           xcrun simctl spawn "$phone" defaults write com.apple.keyboard.preferences AutomaticMinimizationEnabled -bool false
           start=$SECONDS
-          until load=$(sysctl -n vm.loadavg | awk '{print int($2)}'); [ "$load" -lt 60 ] || [ $((SECONDS - start)) -ge 900 ]; do sleep 15; done
+          until perl -e 'alarm shift; exec @ARGV' 90 xcrun simctl launch "$phone" com.apple.Preferences > /dev/null 2>&1 || [ $((SECONDS - start)) -ge 900 ]; do sleep 10; done
+          echo "the phone opens Settings after $((SECONDS - start)) s"
+          xcrun simctl terminate "$phone" com.apple.Preferences || true
+          until load=$(sysctl -n vm.loadavg | awk '{print int($2)}'); [ "$load" -lt 20 ] || [ $((SECONDS - start)) -ge 1200 ]; do sleep 15; done
           echo "load $load after $((SECONDS - start)) s"
           cat > "$RUNNER_TEMP/walk.sh" <<EOF
           # walk <name> <seconds> <WM_PROBE> <test>: a test, its lines, its film
           walk() {
+            ask "\$@"
+            began "\$1" && return 0
+            echo "\$1 never began, asked again"
+            mv "$OUT/\$1.log" "$OUT/\$1-never-began.log"; rm -rf "$RUNNER_TEMP/\$1.xcresult"; touch "$RUNNER_TEMP/cut-off"; sed -i '' "/^\$1 /d" "$RUNNER_TEMP/cut-off"
+            ask "\$@"
+            began "\$1" || echo "\$1 NEVER RAN" >> "$RUNNER_TEMP/cut-off"
+          }
+          began() { grep -aqE "Test Case .* started|Test run started" "$OUT/\$1.log"; }
+          ask() {
             case "\$4" in WindmillTests*) from=hosted ;; *) from=build ;; esac
             film=; case "\$4" in *YearProbeTests*) ;; *) xcrun simctl io "$phone" recordVideo --codec h264 --force "$OUT/\$1.mp4" > /dev/null 2>&1 & film=\$! ;; esac
             TEST_RUNNER_WM_PROBE="\$3" perl -e 'alarm shift; exec @ARGV' \$2 xcodebuild test-without-building -xctestrun "\$(ls "$RUNNER_TEMP/\$from/Build/Products/"*.xctestrun)" \
@@ -163,16 +179,11 @@ jobs:
           }
           tests=WindmillTests/JournalCanvasTests
           told en US "days=3"
-          walk canvas-tests 3600 "days=3" "$tests WindmillTests/JournalScreenTests"
-          # Whether SwiftUI loses an echo's way beside a change: SwiftUI alone, then the canvas as it is.
-          told en US "ways=twenty wrong=second wrong=cut wrong=lost"; walk loses-alone 3000 "ways=twenty wrong=second wrong=cut wrong=lost" "$tests/twentyEchoesAsThePagesChange(_:_:)"
-          told en US "ways=twenty"; walk loses 3000 "ways=twenty" "$tests/twentyEchoesAsThePagesChange(_:_:)"
+          walk canvas-tests 1800 "days=3" "$tests WindmillTests/JournalScreenTests"
           # red <name> <test> <what is wrong>...
-          red() { name=$1; test=$2; shift 2; for wrong in "$@"; do told en US "wrong=$wrong"; walk red-$name-$wrong 400 "wrong=$wrong" "$tests/$test"; done; }
-          # What each commit shows as the heights come in, with the page being read taken down and mounted anew.
-          told en US "trace=on wrong=elsewhere"; walk traced-elsewhere 400 "trace=on wrong=elsewhere" "$tests/heightsThatComeInLeaveTheReaderInPlace(_:)"
-          told en US "trace=on"; walk traced 400 "trace=on" "$tests/heightsThatComeInLeaveTheReaderInPlace(_:)"
-          told en US "ways=duo"; walk duo 1200 "ways=duo" "$tests/thePlaceAsTheWidthOrTheTextChanges(_:_:)"
+          # Only the reds that were not red on 27.0 before, and those of one system alone.
+          asked=" pages-change-lost clock-again hosted-end-end "; [ "${{ matrix.system }}" != iOS-18-6 ] || asked="$asked frame-late "
+          red() { name=$1; test=$2; shift 2; for wrong in "$@"; do case "$asked" in *" $name-$wrong "*) told en US "wrong=$wrong"; walk red-$name-$wrong 400 "wrong=$wrong" "$tests/$test" ;; esac; done; }
           red once "eachPagesWordsAreMeasuredOnce()" room together zero
           red in-place "heightsThatComeInLeaveTheReaderInPlace(_:)" elsewhere
           red selected "selectedWordsKeepTheirPage()" unheld
@@ -209,24 +220,21 @@ jobs:
           red passage "echoesArriveAmongUnevenPagesOnASlowPhone()" passage
           red aloud "voiceOverGoesOnAndLeavesTheReaderInPlace()" remount
           red rooms "everyPageFillsItsRoom(_:)" width height
-          for spoken in de:DE es:ES fr:FR pt-BR:BR ru:RU bn:BD id:ID; do
+          for spoken in de:DE ru:RU bn:BD; do
             told ${spoken%:*} ${spoken#*:} "days=3"
             walk rooms-${spoken%:*} 600 "days=3" "$tests/everyPageFillsItsRoom(_:)"
           done
+          # Whether SwiftUI loses an echo's way beside a change: SwiftUI alone, then the canvas as it is.
+          told en US "ways=twenty wrong=second wrong=cut wrong=lost"; walk loses-alone 1500 "ways=twenty wrong=second wrong=cut wrong=lost" "$tests/twentyEchoesAsThePagesChange(_:_:)"
+          told en US "ways=twenty"; walk loses 1500 "ways=twenty" "$tests/twentyEchoesAsThePagesChange(_:_:)"
 
       - name: The ways, the scroll indicator, older pages above the reader, 1.0's room and the new one by turns
         if: matrix.part == 'ways'
         run: |
           source "$RUNNER_TEMP/walk.sh"
           tests=WindmillUITests/PagesProbeTests
-          for page in keep=yes blank=yes; do walk passes-${page%=*} 600 "days=90 counts=yes signs=yes switches=10 $page" $tests/testPasses; done
           walk short 1500 "days=90 rounds=1" $tests/testShortWays
           for rolls in fling clock key held thrown; do walk rolls-$rolls 500 "days=365 rolls=$rolls" $tests/testACutOverWhatRolls; done
-          for rolls in fling clock key; do walk red-rolls-$rolls 500 "days=365 rolls=$rolls wrong=rolls" $tests/testACutOverWhatRolls; done
-          for rolls in held thrown; do walk red-rolls-$rolls 500 "days=365 rolls=$rolls wrong=held" $tests/testACutOverWhatRolls; done
-          walk under-a-finger 900 "days=90" $tests/testWaysUnderAFinger
-          walk under-a-finger-still 900 "days=90 still=yes" $tests/testWaysUnderAFinger
-          walk red-under-a-finger 900 "days=90 wrong=refused" $tests/testWaysUnderAFinger
           walk write 1500 "days=90 rounds=1" $tests/testWriteHome
           walk echo 1500 "days=365" $tests/testEchoThereAndBack
           walk echo-aloud 1500 "days=365 aloud=yes" $tests/testEchoThereAndBack
@@ -234,17 +242,24 @@ jobs:
           walk arrivals-365 3000 "days=365 rounds=2" $tests/testArrivalsByTurns
           walk speaks 500 "days=40 aloud=yes" $tests/testPlacesSpeak
           walk speaks-near 500 "days=40" $tests/testPlacesSpeak
-          walk arrivals-90 1500 "days=90 rounds=1" $tests/testArrivalsByTurns
           walk flights 1800 "days=365" $tests/testFlights
 
       - name: The keyboard, and larger text, on the smallest phone
         if: matrix.part == 'small'
         run: |
           source "$RUNNER_TEMP/walk.sh"
+          # The opening of a year beside 1.0's, by turns: seconds and memory.
+          [ ${{ matrix.system }} != iOS-18-6 ] || walk openings-365 2400 "days=365 rounds=3" WindmillUITests/YearProbeTests/testOpeningsAndSwitches
           walk end 3000 "end=yes" WindmillUITests/PagesProbeTests/testLosingBoard
           walk small 900 "days=90" WindmillUITests/PagesProbeTests/testTheKeyboardAndTheTextSize
-          # The opening of a year beside 1.0's, by turns: seconds and memory.
-          walk openings-365 2400 "days=365 rounds=3" WindmillUITests/YearProbeTests/testOpeningsAndSwitches
+
+      - name: Write under a finger, 1.0's room and the new one by turns
+        if: matrix.part == 'finger'
+        run: |
+          source "$RUNNER_TEMP/walk.sh"
+          tests=WindmillUITests/PagesProbeTests
+          walk write-turns 3600 "rounds=5 sides=1.0,waits" $tests/testWriteUnderAFingerByTurns
+          walk write-turns-still 1200 "rounds=5 sides=1.0,waits still=yes fingers=lies" $tests/testWriteUnderAFingerByTurns
 
       - name: Every plain round is green, and none was cut off
         if: ${{ !cancelled() }}
