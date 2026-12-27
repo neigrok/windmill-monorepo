@@ -15,7 +15,7 @@ class StoredJournal(private val phone: PhoneDevice) : JournalStore {
     override suspend fun today(): LocalDate = phone.today()?.let(LocalDate::parse) ?: LocalDate.now()
 
     override suspend fun read(): JournalMoment? {
-        val read = phone.ask { it.journal() } ?: return null
+        val read = phone.ask { it.journal() }
         phone.tell(read.turn)
 
         return read.room?.let(::Moment)
@@ -40,8 +40,7 @@ class StoredJournal(private val phone: PhoneDevice) : JournalStore {
 
         override suspend fun delete(day: LocalDate): WriteEnd = end(phone.ask { it.deletePage(held, day.toString()) })
 
-        private fun end(answer: JournalAnswer?): WriteEnd {
-            if (answer == null) return WriteEnd.NotWritten
+        private fun end(answer: JournalAnswer): WriteEnd {
             phone.tell(answer.turn)
 
             return when (answer.end) {

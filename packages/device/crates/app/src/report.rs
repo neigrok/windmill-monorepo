@@ -7,7 +7,7 @@ use device_kit::errors::{DayError, StoreError, ZoneError};
 pub struct CallName(&'static str);
 
 impl CallName {
-    pub fn new(name: &'static str) -> CallName {
+    pub const fn new(name: &'static str) -> CallName {
         CallName(name)
     }
 

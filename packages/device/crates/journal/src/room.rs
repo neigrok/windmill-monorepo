@@ -1,8 +1,8 @@
+use device_kit::acts::Held;
 use product_journal::day::Day;
 use product_journal::errors::Violation;
 use product_journal::first_run::{FirstRun, Invitation};
 use product_journal::page::Page;
-use sync_replica::model::replica_meta::Binding;
 use sync_replica::queries::arguments::ScopePart;
 use sync_replica::queries::binding::BindingQuery;
 use sync_replica::queries::view::ViewQuery;
@@ -70,32 +70,11 @@ impl Room {
     }
 }
 
-// A room with whose it is: what is written from what it shows goes to nobody else's journal.
-#[derive(Clone, Debug)]
-pub struct HeldRoom {
-    binding: Option<Binding>,
-    room: Room,
-}
-
-impl HeldRoom {
-    pub fn new(binding: Option<Binding>, room: Room) -> HeldRoom {
-        HeldRoom { binding, room }
-    }
-
-    pub fn binding(&self) -> Option<&Binding> {
-        self.binding.as_ref()
-    }
-
-    pub fn room(&self) -> &Room {
-        &self.room
-    }
-}
-
 // The room as the store holds it now, or the rule that a stored record breaks.
 pub struct ReadRoom;
 
 impl ReadingFunction for ReadRoom {
-    type Answer = Result<HeldRoom, Violation>;
+    type Answer = Result<Held<Room>, Violation>;
 
     fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
         let journal = JournalScope::new()?;
@@ -125,7 +104,7 @@ impl ReadingFunction for ReadRoom {
 
         Ok(pages.and_then(|pages| {
             let room = Room::new(pages, first_run?, reach);
-            Ok(HeldRoom::new(binding, room))
+            Ok(Held::new(binding, room))
         }))
     }
 }

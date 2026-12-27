@@ -318,8 +318,9 @@ CREATE INDEX search_by_body ON search (body);
   gives what only Android's own interfaces know: the folders, the machine's boot count, the zone and each change of
   it. A local day is reckoned in Rust from the phone's own zone tables, which the `jiff` library can read on Android
   [S33]; *assumed* until step 8 does it.
-- The first call builds the device off the main thread while the system's splash stands. A store that does not open
-  shows SH-02 and is never deleted by itself.
+- The first call builds the device off the main thread while the system's splash stands, and **each store is opened by
+  the first call that needs it**. One that does not open shows SH-02 in its own room, keeps no other shut and is never
+  deleted by itself; the next call for it tries again.
 - **A store is opened by one request, `engineStart`** (sync-client.md §3.7). The host says whether anybody is present
   and hands it the fork guard's file: its text, or null where the file is missing, and never nothing, since a phone
   always keeps one. It hands no instance: the start answers the first, and the host keeps that one until the process

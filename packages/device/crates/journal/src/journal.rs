@@ -1,3 +1,4 @@
+use device_kit::acts::{Acted, Held};
 use device_kit::errors::StoreError;
 use device_kit::store::{DataPlace, ProductStore};
 use device_kit::watch::Observed;
@@ -5,8 +6,8 @@ use product_journal::errors::Violation;
 use sync_replica::instance::presence::Presence;
 use sync_replica_sqlite::function::WritePlan;
 
-use crate::acts::{Acted, PageAct};
-use crate::room::{HeldRoom, ReadRoom};
+use crate::acts::PageAct;
+use crate::room::{ReadRoom, Room};
 
 // The journal of a phone: its pages, over a store of their own.
 pub struct Journal {
@@ -27,11 +28,15 @@ impl Journal {
         &self.store
     }
 
-    pub fn room(&self) -> Result<Observed<Result<HeldRoom, Violation>>, StoreError> {
+    pub fn room(&self) -> Result<Observed<Result<Held<Room>, Violation>>, StoreError> {
         self.store.read(ReadRoom)
     }
 
-    pub fn act(&self, plan: WritePlan, act: PageAct) -> Result<Acted, StoreError> {
+    pub fn act(
+        &self,
+        plan: WritePlan,
+        act: PageAct,
+    ) -> Result<Acted<Violation, Violation>, StoreError> {
         let written = self.store.write(plan, act)?;
 
         Ok(Acted::new(written))
@@ -43,14 +48,13 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::{env, fs, process};
 
+    use device_kit::acts::Outcome;
     use product_journal::day::Day;
     use product_journal::page::{Page, WrittenPage};
     use sync_replica::clock::ClockReading;
 
     use super::*;
-    use crate::acts::JournalOutcome;
     use crate::edit::PageEdit;
-    use crate::room::Room;
 
     struct Phone {
         root: PathBuf,
@@ -70,23 +74,23 @@ mod tests {
             Journal::new(&DataPlace::new(root, root), Presence::new(true)).unwrap()
         }
 
-        fn act(&self, act: PageAct) -> Acted {
+        fn act(&self, act: PageAct) -> Acted<Violation, Violation> {
             let planned = self.held().binding().cloned();
             let plan = WritePlan::new(planned, ClockReading::new(5000, 1000, "first boot"));
             self.journal.act(plan, act).unwrap()
         }
 
-        fn save(&self, day: &str, typed: &str, typed_over: &str) -> JournalOutcome {
+        fn save(&self, day: &str, typed: &str, typed_over: &str) -> Outcome<Violation, Violation> {
             let edit = PageEdit::new(page(day, typed), page(day, typed_over));
             self.act(PageAct::Save(edit)).outcome()
         }
 
-        fn held(&self) -> HeldRoom {
+        fn held(&self) -> Held<Room> {
             self.journal.room().unwrap().into_parts().0.unwrap()
         }
 
         fn room(&self) -> Room {
-            self.held().room().clone()
+            self.held().shown().clone()
         }
 
         fn tonight(&self, day: &str) -> String {
@@ -114,15 +118,9 @@ mod tests {
         let mut phone = Phone::new("opened_again");
         assert!(phone.room().tonight(Day::new("2026-10-04").unwrap()).is_first_open());
 
-        assert_eq!(
-            phone.save("2026-10-03", "Small task", ""),
-            JournalOutcome::Done
-        );
-        assert_eq!(phone.save("2026-10-04", "Big", ""), JournalOutcome::Done);
-        assert_eq!(
-            phone.save("2026-10-04", "Big task", "Big"),
-            JournalOutcome::Done
-        );
+        assert_eq!(phone.save("2026-10-03", "Small task", ""), Outcome::Done);
+        assert_eq!(phone.save("2026-10-04", "Big", ""), Outcome::Done);
+        assert_eq!(phone.save("2026-10-04", "Big task", "Big"), Outcome::Done);
 
         phone.journal = Phone::open(&phone.root);
         let today = Day::new("2026-10-04").unwrap();
@@ -153,7 +151,7 @@ mod tests {
 
         let edit = PageEdit::new(page("2026-10-04", "Big task"), page("2026-10-04", ""));
         let again = phone.act(PageAct::Save(edit));
-        assert_eq!(again.outcome(), JournalOutcome::Done);
+        assert_eq!(again.outcome(), Outcome::Done);
         assert!(!again.has_written());
         assert_eq!(phone.tonight("2026-10-04"), "Big task");
     }
@@ -165,7 +163,7 @@ mod tests {
         phone.save("2026-10-03", "Small task", "");
 
         let deleted = phone.act(PageAct::Delete(day));
-        assert_eq!(deleted.outcome(), JournalOutcome::Done);
+        assert_eq!(deleted.outcome(), Outcome::Done);
         assert!(deleted.has_written());
         assert_eq!(
             phone.room().earlier(Day::new("2026-10-04").unwrap()).count(),
@@ -173,7 +171,7 @@ mod tests {
         );
 
         let again = phone.act(PageAct::Delete(day));
-        assert_eq!(again.outcome(), JournalOutcome::Done);
+        assert_eq!(again.outcome(), Outcome::Done);
         assert!(!again.has_written());
     }
 

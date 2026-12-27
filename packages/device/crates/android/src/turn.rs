@@ -9,12 +9,14 @@ use device_app::turn::{Changed, Turn};
 #[uniffi(name = "Changed")]
 pub enum ChangedOut {
     Journal,
+    Gym,
 }
 
 impl From<&Changed> for ChangedOut {
     fn from(changed: &Changed) -> Self {
         match changed {
             Changed::Journal => ChangedOut::Journal,
+            Changed::Gym => ChangedOut::Gym,
         }
     }
 }
@@ -80,20 +82,17 @@ impl From<&Report> for ReportOut {
     }
 }
 
-// What a call throws that can answer no turn: it makes what the turns are asked of, or hands over a part of a picture.
+// What a call throws that can answer no turn, since it hands over a part of a picture.
 #[derive(Debug, uniffi::Error)]
 #[uniffi(name = "FailedCall")]
 pub enum FailureOut {
-    NotOpened { report: ReportOut },
     NotRead { report: ReportOut },
 }
 
 impl fmt::Display for FailureOut {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            FailureOut::NotOpened { report } | FailureOut::NotRead { report } => {
-                write!(formatter, "{} failed", report.call)
-            }
+            FailureOut::NotRead { report } => write!(formatter, "{} failed", report.call),
         }
     }
 }
@@ -101,12 +100,6 @@ impl fmt::Display for FailureOut {
 impl Error for FailureOut {}
 
 impl FailureOut {
-    pub fn not_opened(report: &Report) -> FailureOut {
-        FailureOut::NotOpened {
-            report: ReportOut::from(report),
-        }
-    }
-
     // A part of a picture, handed over inside the entry like any call.
     pub fn or_read<Part>(
         call: &'static str,

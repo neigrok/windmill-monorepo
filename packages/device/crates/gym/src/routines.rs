@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use device_kit::acts::Held;
 use device_kit::draft::{Draft, RecordWrite};
 use product_gym::ids::RoutineId;
 use product_gym::movement::Seeds;
@@ -7,6 +8,7 @@ use product_gym::routine::Routine;
 use sync_core::id::RecordId;
 use sync_core::json::Json;
 use sync_core::number::Number;
+use sync_replica::queries::binding::BindingQuery;
 use sync_replica::views::view::ViewKind;
 use sync_replica_sqlite::errors::TurnError;
 use sync_replica_sqlite::function::{LentStore, ReadingFunction};
@@ -41,6 +43,15 @@ impl Routines {
 
     pub fn find(&self, id: &RoutineId) -> Option<&Routine> {
         self.0.iter().find(|routine| routine.id() == id)
+    }
+
+    // Where a new routine goes: after every one that is shown.
+    pub fn next_position(&self) -> u32 {
+        let last = self.0.last().map(Routine::position);
+
+        last.map_or(0, |last| {
+            last.saturating_add(1).min(*Routine::POSITIONS.end())
+        })
     }
 
     // Each routine moved to its place in the order, which names every one that is shown, once.
@@ -104,16 +115,19 @@ impl<'s> ReadProgram<'s> {
         ReadProgram { seeds }
     }
 
-    fn program(&self, store: &mut LentStore<'_, '_>) -> Result<Program, ReadError> {
-        Ok(Program {
+    fn program(&self, store: &mut LentStore<'_, '_>) -> Result<Held<Program>, ReadError> {
+        let program = Program {
             routines: Routines::read(store, ViewKind::Drawn)?,
             catalogue: Catalogue::read(store, self.seeds, ViewKind::Drawn)?,
-        })
+        };
+        let binding = store.read(&BindingQuery)?;
+
+        Ok(Held::new(binding, program))
     }
 }
 
 impl ReadingFunction for ReadProgram<'_> {
-    type Answer = Result<Program, Unreadable>;
+    type Answer = Result<Held<Program>, Unreadable>;
 
     fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
         ReadError::answered(self.program(store))

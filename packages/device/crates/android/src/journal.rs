@@ -1,13 +1,14 @@
 use std::sync::Arc;
 
 use device_app::entry::Entry;
-use device_app::journal::{JournalAnswer, JournalEnd, TypedPage};
+use device_app::journal::TypedPage;
 use device_app::report::CallName;
-use device_app::turn::Turn;
+use device_app::turn::{Answer, End, Turn};
 use device_journal::earlier::EarlierPages;
-use device_journal::room::{HeldRoom, Tonight};
+use device_journal::room::{Room, Tonight};
+use device_kit::acts::Held;
 use product_journal::day::Day;
-use product_journal::errors::Breach;
+use product_journal::errors::{Breach, Violation};
 use product_journal::page::Page;
 
 use crate::device::Device;
@@ -59,7 +60,7 @@ pub struct JournalReadOut {
 
 // The journal as it stood at one moment. It never changes: after a change another one is read.
 #[derive(uniffi::Object)]
-pub struct HeldJournal(HeldRoom);
+pub struct HeldJournal(Held<Room>);
 
 #[uniffi::export]
 impl HeldJournal {
@@ -68,7 +69,7 @@ impl HeldJournal {
         FailureOut::or_read("journal.tonight", || {
             let today = Day::new(&today).ok()?;
 
-            Some(TonightOut::from(&self.0.room().tonight(today)))
+            Some(TonightOut::from(&self.0.shown().tonight(today)))
         })
     }
 
@@ -76,7 +77,7 @@ impl HeldJournal {
         FailureOut::or_read("journal.earlier", || {
             let today = Day::new(&today).ok()?;
 
-            Some(Arc::new(HeldPages(self.0.room().earlier(today))))
+            Some(Arc::new(HeldPages(self.0.shown().earlier(today))))
         })
     }
 
@@ -84,7 +85,7 @@ impl HeldJournal {
         FailureOut::or_read("journal.page", || {
             let day = Day::new(&day).ok()?;
 
-            Some(PageOut::from(&self.0.room().page(day)))
+            Some(PageOut::from(&self.0.shown().page(day)))
         })
     }
 }
@@ -151,18 +152,18 @@ pub enum JournalEndOut {
     NotKnown,
 }
 
-impl From<JournalEnd> for JournalEndOut {
-    fn from(end: JournalEnd) -> Self {
+impl From<&End<Violation>> for JournalEndOut {
+    fn from(end: &End<Violation>) -> Self {
         match end {
-            JournalEnd::Done => JournalEndOut::Done,
-            JournalEnd::Refused(violation) => match violation.breach() {
+            End::Done => JournalEndOut::Done,
+            End::Refused(violation) => match violation.breach() {
                 Breach::TooLong { .. } => JournalEndOut::TooLong,
                 Breach::Nul | Breach::Below { .. } | Breach::Above { .. } | Breach::NotOneOf => {
                     JournalEndOut::NotWritten
                 }
             },
-            JournalEnd::NotWritten => JournalEndOut::NotWritten,
-            JournalEnd::NotKnown => JournalEndOut::NotKnown,
+            End::NotWritten => JournalEndOut::NotWritten,
+            End::NotKnown => JournalEndOut::NotKnown,
         }
     }
 }
@@ -179,7 +180,7 @@ impl JournalAnswerOut {
     fn on_day(
         call: &'static str,
         day: &str,
-        act: impl FnOnce(Day) -> JournalAnswer,
+        act: impl FnOnce(Day) -> Answer<Violation>,
     ) -> JournalAnswerOut {
         let answered = Entry::new().run(CallName::new(call), || {
             Day::new(day).map(|day| JournalAnswerOut::from(&act(day)))
@@ -197,8 +198,8 @@ impl JournalAnswerOut {
     }
 }
 
-impl From<&JournalAnswer> for JournalAnswerOut {
-    fn from(answer: &JournalAnswer) -> Self {
+impl From<&Answer<Violation>> for JournalAnswerOut {
+    fn from(answer: &Answer<Violation>) -> Self {
         JournalAnswerOut {
             end: JournalEndOut::from(answer.end()),
             turn: TurnOut::from(answer.turn()),

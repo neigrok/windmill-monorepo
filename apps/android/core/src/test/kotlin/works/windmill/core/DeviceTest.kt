@@ -2,7 +2,6 @@ package works.windmill.core
 
 import java.io.File
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertThrows
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -22,9 +21,10 @@ class DeviceTest {
     fun `a store that does not open is told by a word of ours`() {
         val folder = phone.newFolder("no_folder").resolve("missing")
 
-        val failed = assertThrows(FailedCall.NotOpened::class.java) { device(folder, folder) }
+        val shut = device(folder, folder).use(Device::journal)
 
-        assertEquals(Report("device.new", Cause.Failure("store.failed", CANNOT_OPEN)), failed.report)
+        val report = Report("journal.open", Cause.Failure("store.failed", CANNOT_OPEN))
+        assertEquals(JournalRead(room = null, Turn(changed = emptyList(), reports = listOf(report))), shut)
     }
 
     @Test
@@ -57,6 +57,43 @@ class DeviceTest {
             assertEquals("", device.room().page("2026-10-04")?.words)
         }
     }
+
+    @Test
+    fun `a routine that was saved is there for the next device over the same stores`() {
+        val backedUp = phone.newFolder("backed_up")
+        val leftOut = phone.newFolder("left_out")
+        val written = Turn(changed = listOf(Changed.GYM), reports = emptyList())
+
+        val (press, routine) = device(backedUp, leftOut).use { device ->
+            val program = device.program()
+            val press = checkNotNull(device.mintMovementId(program).id)
+            val id = checkNotNull(device.mintRoutineId(program).id)
+            val sets = listOf(PlanSet(reps = 5u, loadKg = 82.5), PlanSet(reps = null, loadKg = null))
+            val lines = listOf(PlanLine(press, sets, restSeconds = 90u), PlanLine("back-squat", sets = null, restSeconds = null))
+
+            val made = TypedMovement.New(press, "Big press", MovementPattern.PRESS, MovementLoading.ONE_DUMBBELL)
+            val typed = TypedRoutine(id, isNew = true, "Big day", lines, movements = listOf(made))
+            assertEquals(GymAnswer(GymEnd.Done, written), device.saveRoutine(program, typed))
+
+            val taken = GymRefusal.Taken(GymRecord.Routine(id))
+            val nothing = Turn(changed = emptyList(), reports = emptyList())
+            assertEquals(GymAnswer(GymEnd.Refused(taken), nothing), device.saveRoutine(program, typed))
+            press to HeldRoutine(id, "Big day", lines)
+        }
+
+        device(backedUp, leftOut).use { device ->
+            val program = device.program()
+            val expected = HeldMovement(press, "Big press", MovementPattern.PRESS, MovementLoading.ONE_DUMBBELL)
+            assertEquals(listOf(routine), program.routines())
+            assertEquals(listOf(expected), program.movements("big"))
+
+            val typed = TypedRoutine(routine.id, isNew = false, "Bigger day", routine.lines, movements = emptyList())
+            assertEquals(GymAnswer(GymEnd.Done, written), device.saveRoutine(program, typed))
+            assertEquals(listOf(routine.copy(name = "Bigger day")), device.program().routines())
+        }
+    }
+
+    private fun Device.program(): HeldProgram = checkNotNull(gym().program)
 
     private fun Device.room(): HeldJournal = checkNotNull(journal().room)
 

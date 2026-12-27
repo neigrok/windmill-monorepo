@@ -9,13 +9,17 @@ ALLOWED_EDGES='device_account -> sync_replica_sqlite
 device_android -> device_app
 device_android -> uniffi
 device_android -> product_vectors
+device_android -> device_gym
 device_android -> device_journal
 device_android -> device_kit
+device_android -> product_gym
 device_android -> product_journal
 device_android -> sync_core
 device_android -> sync_replica
+device_app -> device_gym
 device_app -> device_journal
 device_app -> device_kit
+device_app -> product_gym
 device_app -> product_journal
 device_app -> sync_replica
 device_app -> sync_replica_sqlite

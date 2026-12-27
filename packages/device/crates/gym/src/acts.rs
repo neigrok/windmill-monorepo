@@ -1,9 +1,8 @@
+use device_kit::acts::Undrafted;
 use device_kit::draft::Draft;
-use device_kit::watch::{Watch, Written};
 use product_gym::ids::RoutineId;
 use product_gym::movement::Seeds;
 use sync_core::id::RecordId;
-use sync_replica::outcome::{CommitAnswer, DecidedAnswer, LocalRefusal};
 use sync_replica::queries::arguments::ScopeType;
 use sync_replica::views::view::ViewKind;
 use sync_replica_sqlite::errors::TurnError;
@@ -14,54 +13,6 @@ use crate::movement_edit::{HeldMovements, MovementEdit, NewMovement};
 use crate::records::GymScope;
 use crate::routine_save::{HeldRoutines, RoutineSave};
 use crate::routines::Routines;
-
-// Why nothing was drafted.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Undrafted {
-    Refused(Refused),
-    // What the store holds of what the act is over is nothing this build knows.
-    Unreadable(Unreadable),
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum GymOutcome {
-    // It stands in the store, or stood there already.
-    Done,
-    Refused(Refused),
-    // The phone's own replica took it for more than it may send.
-    NotTaken(LocalRefusal),
-    Unreadable(Unreadable),
-}
-
-// An act that the store has answered.
-#[derive(Debug)]
-pub struct Acted(Written<Result<(), Undrafted>>);
-
-impl Acted {
-    pub fn new(written: Written<Result<(), Undrafted>>) -> Acted {
-        Acted(written)
-    }
-
-    pub fn outcome(&self) -> GymOutcome {
-        match self.0.answer() {
-            Err(Undrafted::Refused(refused)) => return GymOutcome::Refused(refused.clone()),
-            Err(Undrafted::Unreadable(unreadable)) => return GymOutcome::Unreadable(*unreadable),
-            Ok(()) => {}
-        }
-
-        let answer = self.0.decided().and_then(|decided| decided.answer());
-        if let Some(DecidedAnswer::Commit(CommitAnswer::Refused(refusal))) = answer {
-            return GymOutcome::NotTaken(refusal.clone());
-        }
-
-        GymOutcome::Done
-    }
-
-    // Whether an answer shown before is to be asked again.
-    pub fn outdates(&self, watch: &Watch) -> bool {
-        self.0.outdates(watch)
-    }
-}
 
 // What a person did to their routines and movements.
 #[derive(Clone, Debug, PartialEq)]
@@ -117,7 +68,7 @@ impl<'s> RunAct<'s> {
 }
 
 impl WritingFunction for RunAct<'_> {
-    type Answer = Result<(), Undrafted>;
+    type Answer = Result<(), Undrafted<Refused, Unreadable>>;
 
     fn run(self, desk: &mut WritingDesk<'_, '_>) -> Result<Drafted<Self::Answer>, TurnError> {
         let draft = match self.act.draft(desk.store(), self.seeds) {

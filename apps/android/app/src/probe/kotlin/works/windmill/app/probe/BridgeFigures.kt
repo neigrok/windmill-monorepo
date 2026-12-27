@@ -22,6 +22,7 @@ data class BridgeFigures(
         fun measure(context: Context): BridgeFigures {
             val loading = timed(::uniffiEnsureInitialized)
             val device = Device(PhoneDevice.start(context, context.filesDir, context.noBackupFilesDir))
+            device.journal()
             val firstAnswer = SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()
 
             return device.use {

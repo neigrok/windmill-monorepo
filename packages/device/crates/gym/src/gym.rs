@@ -1,3 +1,4 @@
+use device_kit::acts::{Acted, Held};
 use device_kit::errors::StoreError;
 use device_kit::store::{DataPlace, ProductStore};
 use device_kit::watch::Observed;
@@ -6,9 +7,9 @@ use product_gym::movement::Seeds;
 use sync_replica::instance::presence::Presence;
 use sync_replica_sqlite::function::WritePlan;
 
-use crate::acts::{Acted, GymAct, MintId, RunAct};
+use crate::acts::{GymAct, MintId, RunAct};
 use crate::catalogue::{Catalogue, ReadCatalogue};
-use crate::errors::Unreadable;
+use crate::errors::{Refused, Unreadable};
 use crate::records::GymScope;
 use crate::routines::{Program, ReadProgram};
 use crate::seeds::SeedList;
@@ -36,7 +37,7 @@ impl Gym {
         &self.store
     }
 
-    pub fn program(&self) -> Result<Observed<Result<Program, Unreadable>>, StoreError> {
+    pub fn program(&self) -> Result<Observed<Result<Held<Program>, Unreadable>>, StoreError> {
         self.store.read(ReadProgram::new(&self.seeds))
     }
 
@@ -44,7 +45,11 @@ impl Gym {
         self.store.read(ReadCatalogue::new(&self.seeds))
     }
 
-    pub fn act(&self, plan: WritePlan, act: GymAct) -> Result<Acted, StoreError> {
+    pub fn act(
+        &self,
+        plan: WritePlan,
+        act: GymAct,
+    ) -> Result<Acted<Refused, Unreadable>, StoreError> {
         let written = self.store.write(plan, RunAct::new(act, &self.seeds))?;
 
         Ok(Acted::new(written))
@@ -80,20 +85,15 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::{env, fs, process};
 
+    use device_kit::acts::Outcome;
     use product_gym::errors::RecordRef;
     use product_gym::movement::{Equipment, LoadCount, Loading, Pattern};
     use product_gym::plan::{PlanEntry, SetTarget, Targets};
     use product_gym::routine::Routine;
     use product_gym::values::{HeldLoad, Name, TargetReps};
     use sync_replica::clock::ClockReading;
-    use sync_replica::model::replica_meta::Binding;
-    use sync_replica::queries::binding::BindingQuery;
-    use sync_replica_sqlite::errors::TurnError;
-    use sync_replica_sqlite::function::{LentStore, ReadingFunction};
 
     use super::*;
-    use crate::acts::GymOutcome;
-    use crate::errors::Refused;
     use crate::movement_edit::{MovementEdit, NewMovement};
     use crate::routine_save::{RoutineSave, StagedMovement};
 
@@ -116,11 +116,11 @@ mod tests {
         }
 
         fn plan(&self) -> WritePlan {
-            let planned = self.gym.store().read(AskBinding).unwrap().into_parts().0;
+            let planned = self.held().binding().cloned();
             WritePlan::new(planned, ClockReading::new(5000, 1000, "first boot"))
         }
 
-        fn act(&self, act: GymAct) -> GymOutcome {
+        fn act(&self, act: GymAct) -> Outcome<Refused, Unreadable> {
             self.gym.act(self.plan(), act).unwrap().outcome()
         }
 
@@ -129,12 +129,16 @@ mod tests {
             let routine =
                 Routine::new(id, Name::new(name), vec![line("back-squat")]).with_position(position);
             let save = RoutineSave::new(None, routine.clone(), vec![]);
-            assert_eq!(self.act(GymAct::SaveRoutine(save)), GymOutcome::Done);
+            assert_eq!(self.act(GymAct::SaveRoutine(save)), Outcome::Done);
             routine
         }
 
-        fn program(&self) -> Program {
+        fn held(&self) -> Held<Program> {
             self.gym.program().unwrap().into_parts().0.unwrap()
+        }
+
+        fn program(&self) -> Program {
+            self.held().shown().clone()
         }
 
         fn routine_names(&self) -> Vec<String> {
@@ -153,16 +157,6 @@ mod tests {
     impl Drop for Phone {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.root);
-        }
-    }
-
-    struct AskBinding;
-
-    impl ReadingFunction for AskBinding {
-        type Answer = Option<Binding>;
-
-        fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
-            store.read(&BindingQuery)
         }
     }
 
@@ -192,7 +186,7 @@ mod tests {
         let routine = Routine::new(routine_id, Name::new("Big day"), lines);
         let staged = vec![StagedMovement::New(press), StagedMovement::Edited(renamed)];
         let save = RoutineSave::new(None, routine.clone(), staged);
-        assert_eq!(phone.act(GymAct::SaveRoutine(save)), GymOutcome::Done);
+        assert_eq!(phone.act(GymAct::SaveRoutine(save)), Outcome::Done);
 
         phone.gym = Phone::open(&phone.root);
         let program = phone.program();
@@ -212,17 +206,17 @@ mod tests {
         let other = phone.add_routine("Other day", 2);
 
         let delete = GymAct::DeleteRoutine(small.id().clone());
-        assert_eq!(phone.act(delete.clone()), GymOutcome::Done);
+        assert_eq!(phone.act(delete.clone()), Outcome::Done);
         assert_eq!(phone.routine_names(), ["Big day", "Other day"]);
 
         let shown = phone.gym.program().unwrap();
         let again = phone.gym.act(phone.plan(), delete).unwrap();
-        assert_eq!(again.outcome(), GymOutcome::Done);
+        assert_eq!(again.outcome(), Outcome::Done);
         assert!(!again.outdates(shown.watch()));
 
         // It can still be undone, and the ones that are shown can be put in order meanwhile.
         let order = vec![other.id().clone(), big.id().clone()];
-        assert_eq!(phone.act(GymAct::ReorderRoutines(order)), GymOutcome::Done);
+        assert_eq!(phone.act(GymAct::ReorderRoutines(order)), Outcome::Done);
         assert_eq!(phone.routine_names(), ["Other day", "Big day"]);
 
         let gone = small.clone().with_name(Name::new("Another name"));
@@ -230,7 +224,7 @@ mod tests {
         let refused = Refused::Gone(RecordRef::Routine(small.id().clone()));
         assert_eq!(
             phone.act(GymAct::SaveRoutine(save)),
-            GymOutcome::Refused(refused)
+            Outcome::Refused(refused)
         );
     }
 

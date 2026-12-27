@@ -20,8 +20,10 @@ probe = ["dep:product_vectors", "dep:sync_core"]
 
 [dependencies]
 device_app = { path = "../app" }
+device_gym = { path = "../gym" }
 device_journal = { path = "../journal" }
 device_kit = { path = "../kit" }
+product_gym = { path = "../../../products/crates/gym" }
 product_journal = { path = "../../../products/crates/journal" }
 product_vectors = { path = "../../../products/crates/vectors", optional = true }
 sync_core = { path = "../../../sync/crates/core", optional = true }

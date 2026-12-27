@@ -4,7 +4,7 @@ use device_app::device;
 use device_kit::store::DataPlace;
 use sync_replica::instance::presence::Presence;
 
-use crate::turn::{FailureOut, TurnOut};
+use crate::turn::TurnOut;
 
 // What only the phone knows as its app starts.
 #[derive(uniffi::Record)]
@@ -34,13 +34,12 @@ pub struct Device(pub(crate) device::Device);
 #[uniffi::export]
 impl Device {
     #[uniffi::constructor]
-    pub fn new(start: DeviceStartIn) -> Result<Device, FailureOut> {
+    pub fn new(start: DeviceStartIn) -> Device {
         let place = DataPlace::new(Path::new(&start.backed_up), Path::new(&start.left_out));
         let presence = Presence::new(start.is_present);
         let start = device::DeviceStart::new(presence, &start.boot, Path::new(&start.zone_tables));
-        let opened = device::Device::new(&place, &start);
 
-        opened.map(Device).map_err(|report| FailureOut::not_opened(&report))
+        Device(device::Device::new(&place, &start))
     }
 
     pub fn today(&self, zone: String) -> TodayOut {

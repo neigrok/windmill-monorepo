@@ -4,6 +4,7 @@ use crate::report::Report;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Changed {
     Journal,
+    Gym,
 }
 
 // What came of a call, and what whoever made it does next.
@@ -39,5 +40,35 @@ impl From<Result<Turn, Report>> for Turn {
             Ok(turn) => turn,
             Err(report) => Turn::default().with_report(report),
         }
+    }
+}
+
+// How an act ended for the person who did it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum End<R> {
+    Done,
+    Refused(R),
+    NotWritten,
+    // The phone could not tell whether it was written. The store, read again, shows it.
+    NotKnown,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Answer<R> {
+    end: End<R>,
+    turn: Turn,
+}
+
+impl<R> Answer<R> {
+    pub fn new(end: End<R>, turn: Turn) -> Answer<R> {
+        Answer { end, turn }
+    }
+
+    pub fn end(&self) -> &End<R> {
+        &self.end
+    }
+
+    pub fn turn(&self) -> &Turn {
+        &self.turn
     }
 }

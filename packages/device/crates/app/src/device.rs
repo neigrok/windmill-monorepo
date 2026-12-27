@@ -1,13 +1,14 @@
 use std::path::{Path, PathBuf};
 
+use device_gym::gym::Gym;
 use device_journal::journal::Journal;
 use device_kit::clock::PhoneClock;
 use device_kit::day::{EpochMillis, LocalDay};
-use device_kit::errors::ZoneError;
 use device_kit::store::DataPlace;
 use device_kit::zone::ZoneTables;
 use sync_replica::instance::presence::Presence;
 
+use crate::door::Door;
 use crate::entry::Entry;
 use crate::report::{CallName, Cause, Report};
 use crate::turn::Turn;
@@ -32,29 +33,35 @@ impl DeviceStart {
     }
 }
 
-// A phone's app below its screens. No step of its stores is built yet, so none stands undone.
+// A phone's app below its screens. Each product stands behind a door of its own, so one that is shut shuts no other. No step of their stores is built yet, so none stands undone.
 pub struct Device {
-    pub(crate) entry: Entry,
-    pub(crate) journal: Journal,
+    pub(crate) journal: Door<Journal>,
+    pub(crate) gym: Door<Gym>,
     pub(crate) clock: PhoneClock,
-    zone_tables: Result<ZoneTables, ZoneError>,
+    entry: Entry,
+    // Or why there are none, which `today` tells each time it is asked.
+    zone_tables: Result<ZoneTables, Cause>,
 }
 
 impl Device {
-    // Opens the stores. One that does not open is left as it is. Zone tables that cannot be read keep nobody from their stores.
-    pub fn new(place: &DataPlace, start: &DeviceStart) -> Result<Device, Report> {
-        let call = CallName::new("device.new");
+    // Opens no store, so nothing of a person's can keep it from being made.
+    pub fn new(place: &DataPlace, start: &DeviceStart) -> Device {
         let entry = Entry::new();
-        let zone_tables = entry.run(call, || ZoneTables::open(&start.zone_tables))?;
-        let opened = entry.run(call, || Journal::new(place, start.presence))?;
-        let journal = opened.map_err(|error| Report::new(call, Cause::from(&error)))?;
+        let opened = entry.run(CallName::new("device.new"), || {
+            ZoneTables::open(&start.zone_tables)
+        });
+        let zone_tables = match opened {
+            Ok(tables) => tables.map_err(Cause::from),
+            Err(report) => Err(report.cause().clone()),
+        };
 
-        Ok(Device {
-            entry,
-            journal,
+        Device {
+            journal: Door::new(place, start.presence),
+            gym: Door::new(place, start.presence),
             clock: PhoneClock::new(&start.boot),
+            entry,
             zone_tables,
-        })
+        }
     }
 
     // The day it is now where the phone is, or none where its tables do not say.
@@ -62,7 +69,7 @@ impl Device {
         let call = CallName::new("device.today");
         let now = self.clock.now();
         let told = self.entry.run(call, || {
-            let tables = self.zone_tables.as_ref().map_err(|error| Cause::from(*error))?;
+            let tables = self.zone_tables.as_ref().map_err(Cause::clone)?;
             let zone = tables.zone(zone).map_err(Cause::from)?;
             let at = EpochMillis::new(i64::try_from(now.wall()).unwrap_or(i64::MAX));
             zone.day(at).map_err(Cause::from)
@@ -86,11 +93,10 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
     use std::{env, fs, process};
 
-    use device_kit::errors::StoreError;
     use sync_replica::clock::ClockReading;
     use sync_replica::model::replica_meta::Binding;
     use sync_replica::queries::binding::BindingQuery;
-    use sync_replica_sqlite::errors::{CallError, Stop, TurnError};
+    use sync_replica_sqlite::errors::TurnError;
     use sync_replica_sqlite::function::{
         Drafted, LentStore, ReadingFunction, WritePlan, WritingDesk, WritingFunction,
     };
@@ -114,7 +120,7 @@ mod tests {
             Phone { root, place }
         }
 
-        fn open(&self) -> Result<Device, Report> {
+        fn open(&self) -> Device {
             let zone_tables = Path::new("/usr/share/zoneinfo");
             Device::new(
                 &self.place,
@@ -161,25 +167,35 @@ mod tests {
 
     impl Device {
         fn whose(&self) -> Option<Binding> {
-            self.journal.store().read(WhoseItIs).unwrap().into_parts().0
+            let call = CallName::new("journal.whose");
+            let (observed, turn) =
+                self.journal.ask(call, |journal| journal.store().read(WhoseItIs));
+            assert_eq!(turn, Turn::default());
+            observed.unwrap().into_parts().0
         }
 
-        fn run_act(
-            &self,
-            planned: &Option<Binding>,
-            act: Act,
-        ) -> Result<Result<(), StoreError>, Report> {
+        fn run_act(&self, planned: &Option<Binding>, act: Act) -> (Option<()>, Turn) {
             let moment = ClockReading::new(5000, 1000, "first boot");
             let plan = WritePlan::new(planned.clone(), moment);
             let call = CallName::new("journal.act");
-            self.entry.run(call, || self.journal.store().write(plan, act).map(|_| ()))
+            self.journal.ask(call, |journal| journal.store().write(plan, act).map(|_| ()))
+        }
+
+        // What is told as the journal does not open.
+        fn journal_report(&self) -> Report {
+            let (room, turn) = self.journal_room();
+            assert!(room.is_none());
+            let [report] = turn.reports() else {
+                panic!("one report, and not {turn:?}");
+            };
+            report.clone()
         }
     }
 
     #[test]
     fn a_zone_that_the_tables_do_not_hold_is_told_and_no_day_is_guessed() {
         let phone = Phone::new("zones");
-        let device = phone.open().unwrap();
+        let device = phone.open();
 
         let (day, turn) = device.today("Europe/Lisbon");
         assert!(day.is_some());
@@ -201,7 +217,7 @@ mod tests {
         let missing = phone.root.join("missing");
         let start = DeviceStart::new(Presence::new(true), "first boot", &missing);
 
-        let device = Device::new(&phone.place, &start).unwrap();
+        let device = Device::new(&phone.place, &start);
 
         assert!(device.journal_room().0.is_some());
         let (day, turn) = device.today("Europe/Lisbon");
@@ -212,17 +228,17 @@ mod tests {
     #[test]
     fn a_store_goes_on_as_it_was_and_one_whose_guard_is_not_there_is_given_another() {
         let phone = Phone::new("guard");
-        let made = phone.open().unwrap().whose();
+        let made = phone.open().whose();
         let guard = phone.guard();
 
-        let opened_again = phone.open().unwrap().whose();
+        let opened_again = phone.open().whose();
         assert!(made.is_some());
         assert_eq!(opened_again, made);
         assert_eq!(phone.guard(), guard);
 
         // A restored store takes a new name to the server and stays the same on the phone.
         fs::remove_file(phone.place.guard("journal")).unwrap();
-        let restored = phone.open().unwrap().whose();
+        let restored = phone.open().whose();
         assert_eq!(restored, made);
         assert_ne!(phone.guard(), guard);
     }
@@ -231,8 +247,7 @@ mod tests {
     #[test]
     fn a_store_lies_where_the_backup_copies_and_its_guard_where_none_does() {
         let phone = Phone::new("folders");
-        let device = phone.open().unwrap();
-        drop(device);
+        phone.open().whose();
 
         let held = ["backed_up", "left_out"].map(|folder| {
             let held = fs::read_dir(phone.root.join(folder)).unwrap();
@@ -245,21 +260,21 @@ mod tests {
     #[test]
     fn a_guard_that_cannot_be_read_is_a_failure_and_one_that_is_no_text_is_replaced() {
         let phone = Phone::new("unread_guard");
-        let whose = phone.open().unwrap().whose();
+        let whose = phone.open().whose();
         let file = phone.place.guard("journal");
 
         fs::write(&file, [0xff, 0xfe]).unwrap();
-        assert_eq!(phone.open().unwrap().whose(), whose);
+        assert_eq!(phone.open().whose(), whose);
         let guard = phone.guard();
 
         fs::set_permissions(&file, Permissions::from_mode(0o000)).unwrap();
 
-        let told = phone.open().err().unwrap();
+        let told = phone.open().journal_report();
         let cause = Cause::Failure {
             word: "store.guard",
             code: None,
         };
-        assert_eq!(told, Report::new(CallName::new("device.new"), cause));
+        assert_eq!(told, Report::new(CallName::new("journal.open"), cause));
 
         fs::set_permissions(&file, Permissions::from_mode(0o600)).unwrap();
         assert_eq!(phone.guard(), guard);
@@ -268,22 +283,31 @@ mod tests {
     #[test]
     fn a_call_that_panics_is_told_the_next_one_is_answered_and_a_second_in_a_row_stops_the_store() {
         let phone = Phone::new("panics");
-        let device = phone.open().unwrap();
+        let device = phone.open();
         let whose = device.whose();
 
-        let told = device.run_act(&whose, Act::Panics).unwrap_err();
+        let (_, turn) = device.run_act(&whose, Act::Panics);
+        let [told] = turn.reports() else {
+            panic!("one report, and not {turn:?}");
+        };
         assert_eq!(told.call(), CallName::new("journal.act"));
         assert!(
             matches!(told.cause(), Cause::Panic(Some(place)) if place.file().ends_with("device.rs"))
         );
-        assert_eq!(device.run_act(&whose, Act::WritesNothing), Ok(Ok(())));
+        assert_eq!(
+            device.run_act(&whose, Act::WritesNothing),
+            (Some(()), Turn::default())
+        );
         assert_eq!(device.whose(), whose);
 
-        let stopped = StoreError::Call(CallError::Stopped(Stop::Panicked));
-        assert!(device.run_act(&whose, Act::Panics).is_err());
-        assert!(device.run_act(&whose, Act::Panics).is_err());
-        assert_eq!(device.run_act(&whose, Act::WritesNothing), Ok(Err(stopped)));
-        assert_eq!(phone.open().unwrap().whose(), whose);
+        // What stopped it was told by the call that met it.
+        assert_eq!(device.run_act(&whose, Act::Panics).1.reports().len(), 1);
+        assert_eq!(device.run_act(&whose, Act::Panics).1.reports().len(), 1);
+        assert_eq!(
+            device.run_act(&whose, Act::WritesNothing),
+            (None, Turn::default())
+        );
+        assert_eq!(phone.open().whose(), whose);
     }
 
     #[test]
@@ -293,12 +317,33 @@ mod tests {
         fs::write(&file, "a page of John Doe's journal, and more of it than a header holds, so that SQLite reads it").unwrap();
         let before = fs::read(&file).unwrap();
 
-        let told = phone.open().err().unwrap();
+        let told = phone.open().journal_report();
         let cause = Cause::Failure {
             word: "store.damaged",
             code: Some(26),
         };
-        assert_eq!(told, Report::new(CallName::new("device.new"), cause));
+        assert_eq!(told, Report::new(CallName::new("journal.open"), cause));
         assert_eq!(fs::read(&file).unwrap(), before);
+    }
+
+    #[test]
+    fn a_gym_that_does_not_open_shuts_no_journal_and_opens_once_it_can() {
+        let phone = Phone::new("damaged_gym");
+        let file = phone.place.store("gym");
+        fs::write(&file, "no store, and more of it than a header holds, so that SQLite reads it, which takes a hundred bytes").unwrap();
+
+        let device = phone.open();
+        let cause = Cause::Failure {
+            word: "store.damaged",
+            code: Some(26),
+        };
+        let shut = Turn::default().with_report(Report::new(CallName::new("gym.open"), cause));
+        assert_eq!(device.gym_program(), (None, shut));
+        assert!(device.journal_room().0.is_some());
+
+        fs::remove_file(&file).unwrap();
+        let (program, turn) = device.gym_program();
+        assert!(program.is_some());
+        assert_eq!(turn, Turn::default());
     }
 }

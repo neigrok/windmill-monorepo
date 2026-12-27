@@ -1,4 +1,5 @@
 pub mod device;
+pub mod gym;
 pub mod journal;
 #[cfg(feature = "probe")]
 pub mod probe;

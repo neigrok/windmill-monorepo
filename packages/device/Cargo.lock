@@ -249,8 +249,10 @@ name = "device_android"
 version = "0.0.0"
 dependencies = [
  "device_app",
+ "device_gym",
  "device_journal",
  "device_kit",
+ "product_gym",
  "product_journal",
  "product_vectors",
  "sync_core",
@@ -262,8 +264,10 @@ dependencies = [
 name = "device_app"
 version = "0.0.0"
 dependencies = [
+ "device_gym",
  "device_journal",
  "device_kit",
+ "product_gym",
  "product_journal",
  "sync_replica",
  "sync_replica_sqlite",

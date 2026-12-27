@@ -1,0 +1,577 @@
+use std::sync::Arc;
+
+use device_app::entry::Entry;
+use device_app::gym::{TypedMovement, TypedRoutine};
+use device_app::report::CallName;
+use device_app::turn::{Answer, End, Turn};
+use device_gym::errors::Refused;
+use device_gym::routines::Program;
+use device_kit::acts::Held;
+use product_gym::errors::{RecordRef, ValueError};
+use product_gym::ids::{MovementId, RoutineId};
+use product_gym::movement::{Equipment, LoadCount, Loading, Movement, Pattern};
+use product_gym::plan::{PlanEntry, SetTarget, Targets};
+use product_gym::routine::Routine;
+use product_gym::values::{HeldLoad, RestSeconds, TargetReps};
+
+use crate::device::Device;
+use crate::turn::{FailureOut, TurnOut};
+
+// An act is asked with the program its editor was opened over.
+#[uniffi::export]
+impl Device {
+    pub fn gym(&self) -> GymReadOut {
+        let (program, turn) = self.0.gym_program();
+
+        GymReadOut {
+            program: program.map(|program| Arc::new(HeldProgram(program))),
+            turn: TurnOut::from(&turn),
+        }
+    }
+
+    pub fn save_routine(&self, program: Arc<HeldProgram>, routine: TypedRoutineIn) -> GymAnswerOut {
+        GymAnswerOut::or_mistaken("gym.save_routine", || {
+            Some(self.0.save_routine(&program.0, routine.typed()?))
+        })
+    }
+
+    // Every routine that is shown, in the order they now stand.
+    pub fn reorder_routines(&self, program: Arc<HeldProgram>, order: Vec<String>) -> GymAnswerOut {
+        GymAnswerOut::or_mistaken("gym.reorder_routines", || {
+            let order = order.iter().map(|id| RoutineId::new(id).ok()).collect::<Option<_>>()?;
+
+            Some(self.0.reorder_routines(&program.0, order))
+        })
+    }
+
+    pub fn delete_routine(&self, program: Arc<HeldProgram>, id: String) -> GymAnswerOut {
+        GymAnswerOut::or_mistaken("gym.delete_routine", || {
+            let id = RoutineId::new(&id).ok()?;
+
+            Some(self.0.delete_routine(&program.0, id))
+        })
+    }
+
+    pub fn save_movement(
+        &self,
+        program: Arc<HeldProgram>,
+        movement: TypedMovementIn,
+    ) -> GymAnswerOut {
+        GymAnswerOut::or_mistaken("gym.save_movement", || {
+            Some(self.0.save_movement(&program.0, movement.typed()?))
+        })
+    }
+
+    pub fn mint_routine_id(&self, program: Arc<HeldProgram>) -> MintedIdOut {
+        let (id, turn) = self.0.mint_routine_id(&program.0);
+
+        MintedIdOut {
+            id: id.map(|id| id.as_str().to_owned()),
+            turn: TurnOut::from(&turn),
+        }
+    }
+
+    pub fn mint_movement_id(&self, program: Arc<HeldProgram>) -> MintedIdOut {
+        let (id, turn) = self.0.mint_movement_id(&program.0);
+
+        MintedIdOut {
+            id: id.map(|id| id.as_str().to_owned()),
+            turn: TurnOut::from(&turn),
+        }
+    }
+}
+
+#[derive(uniffi::Record)]
+#[uniffi(name = "GymRead")]
+pub struct GymReadOut {
+    // None where the gym could not be read.
+    pub program: Option<Arc<HeldProgram>>,
+    pub turn: TurnOut,
+}
+
+// An id for what an editor makes before it is saved, or none where the gym gave none.
+#[derive(uniffi::Record)]
+#[uniffi(name = "MintedId")]
+pub struct MintedIdOut {
+    pub id: Option<String>,
+    pub turn: TurnOut,
+}
+
+// The routines beside the movements their lines name, as they stood at one moment. It never changes: after a change another one is read.
+#[derive(uniffi::Object)]
+pub struct HeldProgram(Held<Program>);
+
+#[uniffi::export]
+impl HeldProgram {
+    // In the order the person put them.
+    pub fn routines(&self) -> Result<Vec<RoutineOut>, FailureOut> {
+        FailureOut::or_read("gym.routines", || {
+            self.0.shown().routines().all().iter().map(RoutineOut::from).collect()
+        })
+    }
+
+    // Those whose name, or a name they went by, holds the words: all of them where there are none.
+    pub fn movements(&self, words: String) -> Result<Vec<MovementOut>, FailureOut> {
+        FailureOut::or_read("gym.movements", || {
+            let found = self.0.shown().catalogue().search(&words).into_iter();
+
+            found.map(MovementOut::from).collect()
+        })
+    }
+
+    // None where the gym has no such movement, or no longer has it.
+    pub fn movement(&self, id: String) -> Result<Option<MovementOut>, FailureOut> {
+        FailureOut::or_read("gym.movement", || {
+            let id = MovementId::new(&id).ok()?;
+
+            self.0.shown().catalogue().find(&id).map(MovementOut::from)
+        })
+    }
+}
+
+#[derive(uniffi::Record)]
+#[uniffi(name = "HeldRoutine")]
+pub struct RoutineOut {
+    pub id: String,
+    pub name: String,
+    pub lines: Vec<PlanLine>,
+}
+
+impl From<&Routine> for RoutineOut {
+    fn from(routine: &Routine) -> Self {
+        RoutineOut {
+            id: routine.id().as_str().to_owned(),
+            name: routine.name().as_str().to_owned(),
+            lines: routine.entries().iter().map(PlanLine::from).collect(),
+        }
+    }
+}
+
+// A line of a routine, as it is shown and as an editor hands it back.
+#[derive(uniffi::Record)]
+pub struct PlanLine {
+    pub movement: String,
+    // None where the line leaves its sets to the lifter.
+    pub sets: Option<Vec<PlanSet>>,
+    pub rest_seconds: Option<u32>,
+}
+
+impl From<&PlanEntry> for PlanLine {
+    fn from(entry: &PlanEntry) -> Self {
+        let sets = entry.targets().sets();
+
+        PlanLine {
+            movement: entry.movement().as_str().to_owned(),
+            sets: sets.map(|sets| sets.iter().map(PlanSet::from).collect()),
+            rest_seconds: entry.targets().rest().map(RestSeconds::count),
+        }
+    }
+}
+
+impl PlanLine {
+    fn entry(&self) -> Option<PlanEntry> {
+        let movement = MovementId::new(&self.movement).ok()?;
+        let sets = match &self.sets {
+            Some(sets) => Some(sets.iter().map(PlanSet::target).collect::<Option<_>>()?),
+            None => None,
+        };
+        let rest = match self.rest_seconds {
+            Some(seconds) => Some(RestSeconds::new(i64::from(seconds)).ok()?),
+            None => None,
+        };
+
+        Some(PlanEntry::new(movement, Targets::new(sets, rest)))
+    }
+}
+
+// What a line asks of one set; either half may be left to the lifter.
+#[derive(uniffi::Record)]
+pub struct PlanSet {
+    pub reps: Option<u32>,
+    pub load_kg: Option<f64>,
+}
+
+impl From<&SetTarget> for PlanSet {
+    fn from(target: &SetTarget) -> Self {
+        PlanSet {
+            reps: target.reps().map(TargetReps::count),
+            load_kg: target.load().map(HeldLoad::kg),
+        }
+    }
+}
+
+impl PlanSet {
+    fn target(&self) -> Option<SetTarget> {
+        let reps = match self.reps {
+            Some(reps) => Some(TargetReps::new(i64::from(reps)).ok()?),
+            None => None,
+        };
+        let load = match self.load_kg {
+            Some(kg) => Some(HeldLoad::new(kg).ok()?),
+            None => None,
+        };
+
+        Some(SetTarget::new(reps, load))
+    }
+}
+
+#[derive(uniffi::Record)]
+#[uniffi(name = "HeldMovement")]
+pub struct MovementOut {
+    pub id: String,
+    pub name: String,
+    pub pattern: MovementPattern,
+    pub loading: MovementLoading,
+}
+
+impl From<&Movement> for MovementOut {
+    fn from(movement: &Movement) -> Self {
+        MovementOut {
+            id: movement.id().as_str().to_owned(),
+            name: movement.name().as_str().to_owned(),
+            pattern: MovementPattern::from(movement.pattern()),
+            loading: MovementLoading::from(movement.loading()),
+        }
+    }
+}
+
+#[derive(uniffi::Enum)]
+pub enum MovementPattern {
+    Squat,
+    Hinge,
+    Press,
+    Pull,
+    Carry,
+    Core,
+    Isolation,
+}
+
+impl From<Pattern> for MovementPattern {
+    fn from(pattern: Pattern) -> Self {
+        match pattern {
+            Pattern::Squat => MovementPattern::Squat,
+            Pattern::Hinge => MovementPattern::Hinge,
+            Pattern::Press => MovementPattern::Press,
+            Pattern::Pull => MovementPattern::Pull,
+            Pattern::Carry => MovementPattern::Carry,
+            Pattern::Core => MovementPattern::Core,
+            Pattern::Isolation => MovementPattern::Isolation,
+        }
+    }
+}
+
+impl From<MovementPattern> for Pattern {
+    fn from(pattern: MovementPattern) -> Self {
+        match pattern {
+            MovementPattern::Squat => Pattern::Squat,
+            MovementPattern::Hinge => Pattern::Hinge,
+            MovementPattern::Press => Pattern::Press,
+            MovementPattern::Pull => Pattern::Pull,
+            MovementPattern::Carry => Pattern::Carry,
+            MovementPattern::Core => Pattern::Core,
+            MovementPattern::Isolation => Pattern::Isolation,
+        }
+    }
+}
+
+// What a movement is loaded with. Dumbbells alone are counted.
+#[derive(uniffi::Enum)]
+pub enum MovementLoading {
+    Barbell,
+    OneDumbbell,
+    PairOfDumbbells,
+    Machine,
+    Cable,
+    Bodyweight,
+    Kettlebell,
+    Other,
+}
+
+impl From<Loading> for MovementLoading {
+    fn from(loading: Loading) -> Self {
+        match loading.equipment() {
+            Equipment::Barbell => MovementLoading::Barbell,
+            Equipment::Dumbbell => match loading.dumbbells() {
+                Some(LoadCount::One) => MovementLoading::OneDumbbell,
+                Some(LoadCount::Pair) | None => MovementLoading::PairOfDumbbells,
+            },
+            Equipment::Machine => MovementLoading::Machine,
+            Equipment::Cable => MovementLoading::Cable,
+            Equipment::Bodyweight => MovementLoading::Bodyweight,
+            Equipment::Kettlebell => MovementLoading::Kettlebell,
+            Equipment::Other => MovementLoading::Other,
+        }
+    }
+}
+
+impl MovementLoading {
+    fn loading(&self) -> Option<Loading> {
+        let (equipment, load_count) = match self {
+            MovementLoading::Barbell => (Equipment::Barbell, LoadCount::Pair),
+            MovementLoading::OneDumbbell => (Equipment::Dumbbell, LoadCount::One),
+            MovementLoading::PairOfDumbbells => (Equipment::Dumbbell, LoadCount::Pair),
+            MovementLoading::Machine => (Equipment::Machine, LoadCount::Pair),
+            MovementLoading::Cable => (Equipment::Cable, LoadCount::Pair),
+            MovementLoading::Bodyweight => (Equipment::Bodyweight, LoadCount::Pair),
+            MovementLoading::Kettlebell => (Equipment::Kettlebell, LoadCount::Pair),
+            MovementLoading::Other => (Equipment::Other, LoadCount::Pair),
+        };
+
+        Loading::new(equipment, i64::from(load_count.count())).ok()
+    }
+}
+
+// A movement as a person left its form.
+#[derive(uniffi::Enum)]
+#[uniffi(name = "TypedMovement")]
+pub enum TypedMovementIn {
+    New {
+        id: String,
+        name: String,
+        pattern: MovementPattern,
+        loading: MovementLoading,
+    },
+    Edited {
+        id: String,
+        name: String,
+        loading: MovementLoading,
+    },
+}
+
+impl TypedMovementIn {
+    fn typed(self) -> Option<TypedMovement> {
+        Some(match self {
+            TypedMovementIn::New {
+                id,
+                name,
+                pattern,
+                loading,
+            } => TypedMovement::New {
+                id: MovementId::new(&id).ok()?,
+                name,
+                pattern: Pattern::from(pattern),
+                loading: loading.loading()?,
+            },
+            TypedMovementIn::Edited { id, name, loading } => TypedMovement::Edited {
+                id: MovementId::new(&id).ok()?,
+                name,
+                loading: loading.loading()?,
+            },
+        })
+    }
+}
+
+// A routine as a person left its editor, with the movements that wait for it.
+#[derive(uniffi::Record)]
+#[uniffi(name = "TypedRoutine")]
+pub struct TypedRoutineIn {
+    pub id: String,
+    pub is_new: bool,
+    pub name: String,
+    pub lines: Vec<PlanLine>,
+    pub movements: Vec<TypedMovementIn>,
+}
+
+impl TypedRoutineIn {
+    fn typed(self) -> Option<TypedRoutine> {
+        let id = RoutineId::new(&self.id).ok()?;
+        let lines = self.lines.iter().map(PlanLine::entry).collect::<Option<_>>()?;
+        let movements = self.movements.into_iter();
+        let movements = movements.map(TypedMovementIn::typed).collect::<Option<_>>()?;
+
+        let routine = TypedRoutine::new(id, self.name, lines).with_movements(movements);
+        match self.is_new {
+            true => Some(routine),
+            false => Some(routine.edited()),
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, uniffi::Enum)]
+#[uniffi(name = "GymRecord")]
+pub enum RecordOut {
+    Routine { id: String },
+    Movement { id: String },
+}
+
+impl From<&RecordRef> for RecordOut {
+    fn from(record: &RecordRef) -> Self {
+        match record {
+            RecordRef::Routine(id) => RecordOut::Routine {
+                id: id.as_str().to_owned(),
+            },
+            RecordRef::Movement(id) => RecordOut::Movement {
+                id: id.as_str().to_owned(),
+            },
+            RecordRef::Note(_)
+            | RecordRef::Workout(_)
+            | RecordRef::RoutineProposal(_)
+            | RecordRef::WorkoutProposal(_)
+            | RecordRef::Set(_)
+            | RecordRef::LogShare(_) => {
+                unreachable!("an act on the program is refused over a routine or a movement")
+            }
+        }
+    }
+}
+
+// Why an act was not done, for the form to say. A line and a set are counted from none.
+#[derive(Debug, PartialEq, uniffi::Enum)]
+#[uniffi(name = "GymRefusal")]
+pub enum GymRefusalOut {
+    NameBlank,
+    NameTooLong,
+    LineCount,
+    SetCount { line: u32 },
+    LoadBound { line: u32, set: u32 },
+    // Below zero on a movement that nothing assists.
+    LoadFloor { line: u32, set: u32 },
+    // The routines are not the ones that were put in order.
+    OtherRoutines,
+    Gone { record: RecordOut },
+    Taken { record: RecordOut },
+    // What the act changes was changed since by another.
+    Stale { record: RecordOut },
+}
+
+#[derive(Debug, PartialEq, uniffi::Enum)]
+#[uniffi(name = "GymEnd")]
+pub enum GymEndOut {
+    Done,
+    Refused { refusal: GymRefusalOut },
+    NotWritten,
+    // Whether it was written shows once the gym is read again.
+    NotKnown,
+}
+
+impl From<&Refused> for GymEndOut {
+    fn from(refused: &Refused) -> Self {
+        let refusal = match refused {
+            Refused::Name(error) => match error {
+                ValueError::TextLength { length, range, .. } if length < range.start() => {
+                    GymRefusalOut::NameBlank
+                }
+                ValueError::TextLength { .. } => GymRefusalOut::NameTooLong,
+                ValueError::NotFinite(_)
+                | ValueError::LoadBound
+                | ValueError::LoadCents
+                | ValueError::Range { .. }
+                | ValueError::Step
+                | ValueError::BodyWeight
+                | ValueError::Day
+                | ValueError::Instant
+                | ValueError::EditEmpty
+                | ValueError::Nul(_) => return GymEndOut::NotWritten,
+            },
+            Refused::LineCount => GymRefusalOut::LineCount,
+            Refused::SetCount { line } => GymRefusalOut::SetCount { line: *line as u32 },
+            Refused::LoadBound(place) => GymRefusalOut::LoadBound {
+                line: place.line as u32,
+                set: place.set as u32,
+            },
+            Refused::LoadFloor(place) => GymRefusalOut::LoadFloor {
+                line: place.line as u32,
+                set: place.set as u32,
+            },
+            Refused::OtherRoutines => GymRefusalOut::OtherRoutines,
+            Refused::Gone(record) => GymRefusalOut::Gone {
+                record: RecordOut::from(record),
+            },
+            Refused::Taken(record) => GymRefusalOut::Taken {
+                record: RecordOut::from(record),
+            },
+            Refused::Stale(record) => GymRefusalOut::Stale {
+                record: RecordOut::from(record),
+            },
+        };
+
+        GymEndOut::Refused { refusal }
+    }
+}
+
+impl From<&End<Refused>> for GymEndOut {
+    fn from(end: &End<Refused>) -> Self {
+        match end {
+            End::Done => GymEndOut::Done,
+            End::Refused(refused) => GymEndOut::from(refused),
+            End::NotWritten => GymEndOut::NotWritten,
+            End::NotKnown => GymEndOut::NotKnown,
+        }
+    }
+}
+
+#[derive(uniffi::Record)]
+#[uniffi(name = "GymAnswer")]
+pub struct GymAnswerOut {
+    pub end: GymEndOut,
+    pub turn: TurnOut,
+}
+
+impl GymAnswerOut {
+    // The app hands back ids it was given and numbers its form has judged, so one that cannot be is a mistake of its own.
+    fn or_mistaken(
+        call: &'static str,
+        act: impl FnOnce() -> Option<Answer<Refused>>,
+    ) -> GymAnswerOut {
+        let answered = Entry::new().run(CallName::new(call), || {
+            act().map(|answer| GymAnswerOut::from(&answer))
+        });
+        let turn = match answered {
+            Ok(Some(answer)) => return answer,
+            Ok(None) => Turn::default(),
+            Err(report) => Turn::default().with_report(report),
+        };
+
+        GymAnswerOut {
+            end: GymEndOut::NotWritten,
+            turn: TurnOut::from(&turn),
+        }
+    }
+}
+
+impl From<&Answer<Refused>> for GymAnswerOut {
+    fn from(answer: &Answer<Refused>) -> Self {
+        GymAnswerOut {
+            end: GymEndOut::from(answer.end()),
+            turn: TurnOut::from(answer.turn()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use product_gym::values::Name;
+
+    use super::*;
+
+    #[test]
+    fn every_pattern_and_every_loading_comes_back_from_kotlin_as_it_went() {
+        for pattern in Pattern::all() {
+            assert_eq!(Pattern::from(MovementPattern::from(pattern)), pattern);
+        }
+
+        for equipment in Equipment::all() {
+            for load_count in 1..=2 {
+                let loading = Loading::new(equipment, load_count).unwrap();
+                let handed_back = MovementLoading::from(loading).loading();
+                assert_eq!(handed_back, Some(loading));
+            }
+        }
+    }
+
+    #[test]
+    fn a_name_is_refused_as_blank_or_as_too_long() {
+        let refusal = |name: &str| {
+            let refused = Refused::Name(Name::typed(name).unwrap_err());
+            GymEndOut::from(&refused)
+        };
+
+        let blank = GymRefusalOut::NameBlank;
+        let too_long = GymRefusalOut::NameTooLong;
+        assert_eq!(refusal("  "), GymEndOut::Refused { refusal: blank });
+        assert_eq!(
+            refusal(&"a".repeat(61)),
+            GymEndOut::Refused { refusal: too_long }
+        );
+    }
+}
