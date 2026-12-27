@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import contextlib
 import fcntl
 import json
 import os
@@ -14,8 +15,8 @@ from pathlib import Path
 from statistics import median
 from typing import IO
 
-SLOT_COUNT = 2
-WORKERS = 4
+SLOT_COUNT = 3
+WORKERS = 3
 WEEK = 7 * 24 * 3600
 HELD = "BUILD_SLOT_HELD"
 STOP_SIGNALS = (signal.SIGHUP, signal.SIGINT, signal.SIGTERM, signal.SIGALRM)
@@ -88,10 +89,29 @@ TOOLS = {
 }
 
 
+# A Gradle build holds several gigabytes, so one runs at a time. `build-slot ./gradlew …` starts it: it has no wrapper.
+GRADLE = "gradlew"
+GRADLE_TOOL = Tool(heavy_words=(), worker_flags=("--max-workers",))
+
+
 class Slots:
     def __init__(self, home: Path, count: int):
         self.home = home
         self.count = count
+
+    # One of a kind that runs alone waits for the one before it outside the line, where it would hold up everybody else.
+    def take_alone(self, kind: str, label: str) -> IO[str]:
+        self.home.mkdir(parents=True, exist_ok=True)
+
+        alone = open(self.home / f"alone-{kind}", "a+")
+        if not self.try_lock(alone):
+            alone.seek(0)
+            print(f"build-slot: {label} waits for {alone.read()}, one runs at a time", file=sys.stderr, flush=True)
+            fcntl.flock(alone, fcntl.LOCK_EX)
+        alone.truncate(0)
+        alone.write(f"{label} in {os.getcwd()}")
+        alone.flush()
+        return alone
 
     def take(self, label: str) -> IO[str]:
         self.home.mkdir(parents=True, exist_ok=True)
@@ -208,6 +228,12 @@ def run(command: list[str], environment: dict[str, str]) -> int:
     return child.wait()
 
 
+def gradle_command(program: str, args: list[str]) -> list[str]:
+    names_workers = any(arg.split("=")[0] == "--max-workers" for arg in args)
+    workers = [] if names_workers else [f"--max-workers={WORKERS}"]
+    return [program, *workers, *GRADLE_TOOL.capped(args)]
+
+
 def run_in_slot(slots: Slots, label: str, command: list[str], environment: dict[str, str]) -> int:
     waits = WaitLog(slots.home / "waits.jsonl")
     asked_at = time.time()
@@ -219,7 +245,10 @@ def run_in_slot(slots: Slots, label: str, command: list[str], environment: dict[
         raise GaveUp(signum)
 
     on_stop_signals(give_up)
+    alone = contextlib.nullcontext()
     try:
+        if label == GRADLE:
+            alone = slots.take_alone("gradle", label)
         slot = slots.take(label)
     except GaveUp as stop:
         waits.add(label, asked_at, time.time() - asked_at, ran=None)
@@ -229,7 +258,7 @@ def run_in_slot(slots: Slots, label: str, command: list[str], environment: dict[
         signal.alarm(seconds_left)
         become(command, environment)
 
-    with slot:
+    with alone, slot:
         started_at = time.time()
         signal.alarm(seconds_left)
         code = run(command, environment | {HELD: "1"})
@@ -263,7 +292,7 @@ def main() -> int:
         return 0
     elif args and not args[0].startswith("-"):
         label = Path(args[0]).name
-        command = args
+        command = gradle_command(args[0], args[1:]) if label == GRADLE else args
         environment = dict(os.environ)
         takes_slot = True
     else:

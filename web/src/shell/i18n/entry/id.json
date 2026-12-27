@@ -73,7 +73,7 @@
   "shell.signIn.oneDoor": "Baru di sini? Caranya sama aja. Akunmu langsung dibikinin pas pertama kali login.",
   "shell.signIn.rateLimitedBody": "Cek folder spam dulu, atau tunggu 10 menit terus coba lagi.",
   "shell.signIn.rateLimitedTitle": "Udah ada beberapa link yang dikirim",
-  "shell.signIn.reassurance": "Nggak pakai password. Yang udah kamu bikin di perangkat ini ditambahin ke akunmu pas kamu login. Beberapa fitur baru bisa dibuka kalau kamu punya akun.",
+  "shell.signIn.reassurance": "Nggak pakai password. Yang udah kamu bikin di perangkat ini ditambahin ke akunmu pas kamu login.",
   "shell.signIn.resend": "Kirim ulang",
   "shell.signIn.retry": "Coba lagi",
   "shell.signIn.send": "Kirim link ke emailku",
