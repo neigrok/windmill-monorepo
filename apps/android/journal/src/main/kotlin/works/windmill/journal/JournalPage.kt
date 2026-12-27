@@ -58,6 +58,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import works.windmill.design.acts.IconButton
 import works.windmill.design.acts.IconButtonStyle
@@ -144,8 +146,8 @@ fun JournalPage(writing: Writing, earlier: EarlierPages, window: Window, menu: @
     }
 }
 
-// Only Back and the keyboard's own arrow end it. Where the window lost the focus first, a person went elsewhere and
-// comes back to the line they were on.
+// Only Back and the keyboard's own arrow end it. Where the window lost the focus, a person went elsewhere and comes back
+// to the line they were on. While a phone is turned, Android may lower the keyboard for a moment and raise it again.
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WritingEnds(writing: Writing, field: PageField) {
@@ -155,12 +157,14 @@ private fun WritingEnds(writing: Writing, field: PageField) {
 
     LaunchedEffect(target, density) {
         var wasUp = false
-        snapshotFlow { target.getBottom(density) > 0 }.collect { isUp ->
-            if (wasUp && !isUp) {
-                writing.save()
-                if (screen.isWindowFocused) field.rest()
-            }
+        snapshotFlow { target.getBottom(density) > 0 }.collectLatest { isUp ->
+            val left = wasUp && !isUp
             wasUp = isUp
+            if (!left) return@collectLatest
+
+            writing.save()
+            delay(KEYBOARD_STAYS_AWAY_MS)
+            if (screen.isWindowFocused) field.rest()
         }
     }
 
@@ -276,6 +280,9 @@ private fun LazyListState.writesAt(y: Float, tonight: Int): Boolean {
 }
 
 private const val TONIGHT = "tonight"
+
+// Android 11 raises it again after some 200 ms.
+private const val KEYBOARD_STAYS_AWAY_MS = 400L
 
 // More than any page is high: the list stops at its own foot.
 private const val TO_THE_FOOT = 1_000_000

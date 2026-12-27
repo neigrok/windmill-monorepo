@@ -55,6 +55,17 @@ async function keepPicture(name) {
   writeFileSync(join(pictures, `journal-${taken}-${name}.png`), picture());
 }
 
+// Android 11 has another name for it.
+async function turn(quarters) {
+  phone(`cmd window user-rotation lock ${quarters} >/dev/null 2>&1; cmd window set-user-rotation lock ${quarters} >/dev/null 2>&1; true`);
+  const isTurned = await becomes(() => {
+    const [width, height] = [0, 4].map((byte) => picture().readUInt32BE(16 + byte));
+    return width > height === (quarters === 1);
+  });
+  await sleep(3_000);
+  return isTurned;
+}
+
 async function write() {
   const button = await within(10_000, () => nodes().find((node) => node.says === 'Write'));
   if (button === null) throw new Error('there is no Write on the page');
@@ -91,13 +102,11 @@ async function writeTonight() {
 async function goElsewhere() {
   console.log('\nTurned, and left for a while');
   await write();
-  phone('settings put system user_rotation 1');
-  await sleep(3_000);
+  say(await turn(1), 'the phone is turned');
   say(await reads('Big task'), 'the words are there on a phone turned on its side');
   say(await becomes(() => keyboardIsUp() && field()?.focused), 'and the writing goes on');
   await keepPicture('on-its-side');
-  phone('settings put system user_rotation 0');
-  await sleep(3_000);
+  await turn(0);
   say(await becomes(() => keyboardIsUp() && field()?.focused), 'and once more when it is turned back');
   await keepPicture('turned-back');
 
@@ -117,17 +126,18 @@ async function meetAnotherPhone() {
   say((await becomes(() => field()?.text.includes('too'))) && field().text.includes('done'), 'and typing loses none of them');
 }
 
+// The long one first: a page of 20,000 letters takes longer to read out than the sentence stays.
 async function pasteLongTexts() {
   console.log('\nPastes');
   if (!keyboardIsUp()) await write();
-  await paste(20_000);
-  say(await becomes(() => (field()?.text.length ?? 0) > 20_000), '20,000 letters are taken');
-  const before = field().text.length;
-
+  const before = field()?.text;
   await paste(200_000);
-  say(await becomes(() => nodes().some((node) => node.text === REFUSED)), '200,000 are refused, and the page says so');
-  say(field()?.text.length === before, 'whole');
+  say(await becomes(() => nodes().some((node) => node.text === REFUSED)), '200,000 letters are refused, and the page says so');
   await keepPicture('too-long');
+  say(field()?.text === before, 'whole');
+
+  await paste(20_000);
+  say(await becomes(() => (field()?.text.length ?? 0) > 20_000), '20,000 are taken');
 }
 
 mkdirSync(pictures, { recursive: true });
@@ -137,8 +147,7 @@ phone('logcat -b crash -c');
 const turns = phone('settings get system accelerometer_rotation');
 
 try {
-  phone('settings put system accelerometer_rotation 0');
-  phone('settings put system user_rotation 0');
+  await turn(0);
 
   await writeTonight();
   await goElsewhere();
@@ -148,7 +157,7 @@ try {
   await keepPicture('where-it-ended');
   say(false, error.message);
 } finally {
-  phone('settings put system user_rotation 0');
+  await turn(0);
   phone(`settings put system accelerometer_rotation ${turns}`);
 }
 
