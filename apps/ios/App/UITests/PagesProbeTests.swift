@@ -107,7 +107,7 @@ import XCTest
             rested(was)
           }
           logRead()
-          for line in text().split(separator: "\n") where ["ARRIVAL", "CAME", "WALK", "HOLES", "SAID", "SENT", "QUIET opening"].contains(where: line.hasPrefix) { print("COUNT \(days) \(before ? "before" : "new") \(film) \(round) \(line)") }
+          for line in text().split(separator: "\n") where ["ARRIVAL", "CAME", "JUMP", "WALK", "HOLES", "SAID", "SENT", "QUIET opening"].contains(where: line.hasPrefix) { print("COUNT \(days) \(before ? "before" : "new") \(film) \(round) \(line)") }
           app.terminate()
         }
       }

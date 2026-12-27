@@ -68,7 +68,7 @@ nonisolated final class PageHeights: Sendable {
       if let known = known.first(where: { $0.width == width }) { return known.height }
 
       let height = measured(content, width)
-      known = known.suffix(YearProbe.wrong.contains("wrong=onewidth") ? 0 : 1) + [(width, height)]
+      known = known.suffix(1) + [(width, height)]
       return height
     }
   }
@@ -86,7 +86,8 @@ nonisolated final class PageHeights: Sendable {
   init(wordsHeight: @escaping @Sendable (PageRoom.Words, CGFloat) -> CGFloat = { $0.height(in: $1) }) { self.wordsHeight = wordsHeight }
 
   func measured(_ rooms: [PageRoom], in width: CGFloat) -> [CGFloat] {
-    let inside = width - 2 * PageRoom.margin
+    // The layout asks for one width twice, a rounding error apart, so it is taken to the hundredth of a point.
+    let inside = YearProbe.wrong.contains("wrong=unrounded") ? width - 2 * PageRoom.margin : ((width - 2 * PageRoom.margin) * 100).rounded() / 100
     return held.withLock { held in
       rooms.map { room in
         var page = held[room.day] ?? Page(room)
@@ -213,7 +214,7 @@ nonisolated final class PageHeights: Sendable {
   private func mount(_ pages: [PagePlace]) {
     let shown = shown.offsetBy(dx: 0, dy: -JournalScreen.canvasTop)
     let showing = Set(pages.filter { $0.bottom > shown.minY && $0.top < shown.maxY }.map(\.day))
-    if !YearProbe.allAtOnce, !self.near.isEmpty, !showing.isEmpty, self.near.isDisjoint(with: showing) { ground?.layOutWithTheNextFrame() }
+    if !YearProbe.allAtOnce, !self.near.isEmpty, !showing.isEmpty || YearProbe.wrong.contains("wrong=tall"), self.near.isDisjoint(with: showing) { ground?.layOutWithTheNextFrame() }
 
     let first = pages.firstIndex { $0.bottom > shown.minY - shown.height } ?? pages.count
     let last = pages.lastIndex { $0.top < shown.maxY + shown.height } ?? -1

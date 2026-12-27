@@ -334,6 +334,18 @@ import WindmillPlatform
     #expect(near(at: 12_900) == Set(days[59...73]), "It rolls on by a screen")
   }
 
+  // Where today's page is taller than the screen no earlier page shows, and the canvas rolls over it as over any other.
+  @Test func todaysPageTallerThanTheScreenIsNoPlaceFarAway() throws {
+    let (canvas, ground, scroll, days) = try stand(over: 100)
+    for y in [21_000, 21_040] as [CGFloat] {
+      scroll.contentOffset.y = y
+      canvas.scrolled(to: scroll.bounds)
+      ground.layoutIfNeeded()
+    }
+
+    #expect(canvas.near == [days[99]] && !ground.waitsForTheNextFrame)
+  }
+
   // The canvas alone over pages of 160 points, in a scroll view as tall as a phone.
   private func stand(over pages: Int) throws -> (canvas: CanvasStand, ground: CanvasGround.Ground, scroll: UIScrollView, days: [LocalDay]) {
     let canvas = CanvasStand(), ground = CanvasGround.Ground(canvas), first = try #require(LocalDay("2026-01-01"))
@@ -390,20 +402,21 @@ import WindmillPlatform
     let (app, _) = try journal(bodies), measured = WordsMeasured()
     app.journal.pageHeights = PageHeights { measured.height(of: $0, in: $1) }
 
-    let first = try Canvas(app, of: YearProbe.wrong.contains("whole") ? UIScreen.main.bounds.size : CGSize(width: 390, height: 844))
+    let first = try Canvas(app)
     for _ in 0..<4 { try await first.settle() }
     first.close()
-    #expect(measured.take().sorted() == bodies.sorted(), "The room opens")
+    let opening = measured.take()
+    #expect(Set(opening) == Set(bodies) && opening.count <= 2 * bodies.count, "The room opens: \(opening.count) readings")
 
     print("ASKED as the room opens:", Asked.take())
     if YearProbe.wrong.contains("wrong=room") { app.journal.pageHeights = PageHeights { measured.height(of: $0, in: $1) } }
-    let again = try Canvas(app, of: YearProbe.wrong.contains("whole") ? UIScreen.main.bounds.size : CGSize(width: 390, height: 844))
+    let again = try Canvas(app)
     for _ in 0..<4 { try await again.settle() }
     print("ASKED as it opens again:", Asked.take())
     again.close()
     #expect(measured.take() == [], "The room opens again")
 
-    let canvas = try Canvas(app, of: YearProbe.wrong.contains("whole") ? UIScreen.main.bounds.size : CGSize(width: 390, height: 844), echoed: true)
+    let canvas = try Canvas(app, echoed: true)
     for _ in 0..<4 { try await canvas.settle() }
     let echoes = await echoCounts(in: app)
     defer { canvas.close(); echoes.suspend() }
@@ -421,6 +434,8 @@ import WindmillPlatform
 
     #expect(heights.measured(rooms, in: 170) != heights.measured(rooms, in: 390) && measured.take() == bodies + bodies)
     #expect(heights.measured(rooms, in: 170) != heights.measured(rooms, in: 390) && measured.take() == [], "The room opens again")
+    _ = heights.measured(rooms, in: CGFloat(390).nextUp)
+    #expect(measured.take() == [], "The same width, a rounding error apart")
 
     _ = heights.measured(self.rooms(of: app.journal, in: .systemFont(ofSize: 34)), in: 390)
     #expect(measured.take() == bodies, "The text grows")

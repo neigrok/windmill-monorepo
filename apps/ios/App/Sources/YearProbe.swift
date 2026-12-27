@@ -210,7 +210,7 @@ import UIKit
 @MainActor final class CanvasFilm: NSObject {
   // Set where an older page comes in by itself, for the next frame to tell.
   var came = false, stood = 0.0, checked = 0.0, behind = 0
-  struct Frame { var at = 0.0, offset = 0.0, page = "", y = 0.0, gap = 0.0, held = false, glides = false, came = false, made = 0 }
+  struct Frame { var at = 0.0, offset = 0.0, page = "", y = 0.0, gap = 0.0, held = false, glides = false, came = false, made = 0, moved: Double? = 0 }
 
   var model: AppModel?, frames: [Frame] = [], still = 0, walk = 0, since = 0.0, due: [Double] = []
   var asked: String { YearProbe.value("film") ?? "" }
@@ -376,8 +376,9 @@ import UIKit
       let moves = (scroll.layer.animationKeys() ?? []).map { key in [key, String(Int((scroll.layer.animation(forKey: key)?.duration ?? 0) * 1_000))].joined(separator: "/") }
       YearProbe.say("BEHIND \(Int(YearProbe.now())): stands at \(Int(scroll.bounds.minY)), shown at \(Int(shown.bounds.minY)), moved by \(moves.joined(separator: " ")), drags \(scroll.isDragging) glides \(scroll.isDecelerating)")
     }
-    let words = YearProbe.all(in: scroll) { $0 is UITextView && ($0.accessibilityIdentifier ?? "").hasPrefix("journal-") }
-      .map { ($0.accessibilityIdentifier ?? "", $0.convert($0.bounds, to: window)) }.filter { $0.1.intersects(window.bounds) }.sorted { $0.1.minY < $1.1.minY }
+    let mounted = YearProbe.all(in: scroll) { $0 is UITextView && ($0.accessibilityIdentifier ?? "").hasPrefix("journal-") }
+      .map { ($0.accessibilityIdentifier ?? "", $0.convert($0.bounds, to: window)) }
+    let words = mounted.filter { $0.1.intersects(window.bounds) }.sorted { $0.1.minY < $1.1.minY }
     let top: CGFloat = words.first?.1.minY ?? window.bounds.height
     var gap: CGFloat = max(0, top - scroll.adjustedContentInset.top), end: CGFloat = words.first?.1.maxY ?? 0
     for (_, place) in words.dropFirst() { gap = max(gap, place.minY - end); end = place.maxY }
@@ -388,6 +389,8 @@ import UIKit
     if frame.held != (frames.last?.held ?? false) || frame.glides != (frames.last?.glides ?? false) { since = frame.at; due = asked == "held" ? [800, 1_900] : [350] }
     if (asked == "held" && frame.held) || (asked == "glides" && frame.glides), let next = due.first, frame.at - since > next { due.removeFirst(); older() }
     if came { frame.came = true; came = false }
+    // How far the page that was at the top in the last frame has gone on the screen since, or that it is mounted no more.
+    if let last = frames.last, last.page != "none" { frame.moved = mounted.first { $0.0 == last.page }.map { Double($0.1.minY) - last.y } }
     let rests = frame.offset == stood
     stood = frame.offset
     still = rests && !frame.held ? still + 1 : 0
@@ -444,6 +447,7 @@ import UIKit
       YearProbe.say("ARRIVAL \(walk) \(frame.held ? "held" : frame.glides ? "glides" : "rests") longest \(Int(after.max() ?? 0)) of \(after.map { "\(Int($0))" }.joined(separator: " ")), pages made \(frames[min(frames.count - 1, index + 7)].made - frames[max(0, index - 1)].made) in them, \(frames.last!.made - frames[0].made) in the walk")
       let around = Array(zip(frames.indices, frames))[max(0, index - 4)...min(frames.count - 1, index + 8)]
       let stays = index == 0 || frames[index - 1].page == frame.page
+      YearProbe.say("JUMP \(walk) \(frame.held ? "held" : frame.glides ? "glides" : "rests") the page at the top went by " + around.map { one in "\(one.0 == index ? "HERE " : "")\(one.1.moved.map { String(($0 * 10).rounded() / 10) } ?? "gone")/\(one.0 == 0 ? 0 : Int(one.1.at - frames[one.0 - 1].at))" }.joined(separator: ", "))
       YearProbe.say("CAME \(walk) \(frame.held ? "held" : "glides") at frame \(index), the page at the top \(stays ? "stays" : "becomes another") in it: " + around.map { "\($0 == index ? "HERE " : "")\($1.page.suffix(5)) \(($1.y * 10).rounded() / 10)" }.joined(separator: ", "))
     }
   }
