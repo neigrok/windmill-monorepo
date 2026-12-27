@@ -437,7 +437,7 @@ private fun MovementRack(
     Rack(
         draft,
         onDraft = { acts.onRack(movement.id, it) },
-        steps = rules.workout.loadSteps(lifted, draft.loadKg ?: 0.0),
+        steps = rules.workout.loadSteps(draft.loadKg ?: 0.0),
         loading = Loading(lifted.equipment, lifted.isPair, rules.program.takesAssistance(lifted.equipment, lifted.isPair)),
         limits = rules.program.limits,
         mostReps = rules.workout.limits.reps,

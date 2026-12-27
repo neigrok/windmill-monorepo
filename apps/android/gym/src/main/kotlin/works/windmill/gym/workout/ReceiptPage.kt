@@ -71,7 +71,7 @@ import works.windmill.gym.routines.Numbers
 import works.windmill.gym.routines.PageColumn
 import works.windmill.gym.routines.numbers
 
-internal class ReceiptActs(val onSaves: (Boolean) -> Unit, val onKeep: () -> Unit, val onDone: () -> Unit)
+internal class ReceiptActs(val onSaves: (Boolean) -> Unit, val onKeep: (() -> Unit)?, val onDone: () -> Unit)
 
 // What the workout came to: the whole of it in one line, the best it passed, and each movement beside its plan. Its routine
 // takes the plan as it was changed on the way, if the person says so.
@@ -129,7 +129,7 @@ internal fun ReceiptPage(
 }
 
 @Composable
-private fun Head(receipt: Receipt, numbers: Numbers, onKeep: () -> Unit) {
+private fun Head(receipt: Receipt, numbers: Numbers, onKeep: (() -> Unit)?) {
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
 
     Column(
@@ -146,7 +146,7 @@ private fun Head(receipt: Receipt, numbers: Numbers, onKeep: () -> Unit) {
         )
         Text(receipt.facts(numbers), color = quiet, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge)
 
-        if (receipt.suggestsKeeping) KeepLine(onKeep)
+        if (receipt.isFirst && onKeep != null) KeepLine(onKeep)
     }
 }
 

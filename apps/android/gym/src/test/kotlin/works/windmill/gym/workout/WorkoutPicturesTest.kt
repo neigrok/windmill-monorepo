@@ -76,7 +76,7 @@ class WorkoutPicturesTest {
             ReceiptLine("Leg Curl", emptyList(), comparison = Comparison.Planned(List(3) { SetTarget(10) })),
         ),
         saving = Saving.Offered,
-        suggestsKeeping = false,
+        isFirst = false,
     )
 
     internal val all = listOf(
@@ -148,8 +148,8 @@ class WorkoutPicturesTest {
         receipt("on-its-side", onItsSide),
         receipt("ended-early", night, receipt.copy(endedEarly = true, minutes = 3, countOfSets = 1, record = null, saving = Saving.None)),
         receipt("routine-changed", day, receipt.copy(saving = Saving.RoutineChanged)),
-        receipt("only-here", night, receipt.copy(suggestsKeeping = true, record = estimated)),
-        receipt("only-here-german", german, receipt.copy(suggestsKeeping = true, record = mostReps, minutes = 84)),
+        receipt("only-here", night, receipt.copy(isFirst = true, record = estimated)),
+        receipt("only-here-german", german, receipt.copy(isFirst = true, record = mostReps, minutes = 84)),
         receipt("not-read", day, given = null),
 
         hidden("night", night),
@@ -312,7 +312,7 @@ class WorkoutPicturesTest {
         WindmillTheme(Palette.Gym) {
             GymRoom(
                 menu = { IconButton(Design.drawable.exercise, "Gym", {}) },
-                Gym(program.program, programWork, Workouts(fake.open, work, fake.isRead)),
+                Gym(program.program, programWork, Workouts(fake.open, work, fake.isRead, onKeep = {})),
             )
         }
     }

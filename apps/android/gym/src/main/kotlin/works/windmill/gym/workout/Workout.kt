@@ -59,7 +59,7 @@ data class WorkoutMovement(
 @Serializable
 data class Lift(val loadKg: Double, val reps: Int)
 
-// `isSent` is false while this phone alone has it.
+// `isSent` is false while it still waits for its person's account.
 @Serializable
 data class LoggedSet(val id: String, val number: Int, val lift: Lift, val note: String = "", val isSent: Boolean = true)
 
@@ -74,7 +74,7 @@ sealed interface AimedLoad {
     // Nobody has planned one, and there is no last time to take it from.
     data object FirstTime : AimedLoad
 
-    // Last time's, which is not read yet.
+    // Last time's, where nobody can say what that was.
     data object Unread : AimedLoad
 }
 
@@ -94,7 +94,7 @@ interface WorkoutRules {
     fun now(): Instant
 
     // The keys of the ladder from this load, from the most taken off to the most put on.
-    fun loadSteps(movement: Movement, loadKg: Double): List<LoadStep>
+    fun loadSteps(loadKg: Double): List<LoadStep>
 }
 
 // Where the workout is kept. By the time an act answers, what it made is in the snapshot. Each one names the workout it is
@@ -192,11 +192,11 @@ data class Receipt(
     val lines: List<ReceiptLine>,
     val saving: Saving,
 
-    // The first workout of a person without an account, who is told where it lies.
-    val suggestsKeeping: Boolean,
+    // Whether there is no other workout in the log.
+    val isFirst: Boolean,
 )
 
-// The one best that it passed, beside the best before it: a load, or reps where `lift` is a record of those.
+// The one best that it passed, of a movement by its name, beside the best before it: a load, or reps where `lift` is a record of those.
 data class Record(
     val kind: RecordKind,
     val movement: String,

@@ -46,8 +46,8 @@ import works.windmill.gym.routines.counted
 import works.windmill.gym.whileOpen
 
 // The workout as it stands, and the work on it, which outlives the screen. Where `isRead` is false it could not be read, and
-// nobody can say whether one is open. `onKeep` leads to an account, for the first workout of a person without one.
-class Workouts(val open: Workout?, val work: WorkoutWork, val isRead: Boolean = true, val onKeep: () -> Unit = {})
+// nobody can say whether one is open. `onKeep` leads a person without an account to one, after their first workout.
+class Workouts(val open: Workout?, val work: WorkoutWork, val isRead: Boolean = true, val onKeep: (() -> Unit)? = null)
 
 // Everything that the pages of a workout share, from the room's side.
 internal class WorkoutPlace(

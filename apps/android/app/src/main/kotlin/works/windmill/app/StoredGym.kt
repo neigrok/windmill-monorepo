@@ -2,17 +2,21 @@ package works.windmill.app
 
 import works.windmill.core.GymAnswer
 import works.windmill.core.GymEnd as StoredEnd
+import works.windmill.core.Device
 import works.windmill.core.GymRecord
 import works.windmill.core.GymRefusal
+import works.windmill.core.HeldGym
 import works.windmill.core.HeldMovement
-import works.windmill.core.HeldProgram
 import works.windmill.core.HeldRoutine
+import works.windmill.core.Library
+import works.windmill.core.MadeMovement
 import works.windmill.core.MintedId
 import works.windmill.core.MovementLoading
 import works.windmill.core.MovementPattern
 import works.windmill.core.NameFault as StoredFault
 import works.windmill.core.PlanLine as StoredLine
 import works.windmill.core.PlanSet
+import works.windmill.core.ReceiptState
 import works.windmill.core.TypedMovement
 import works.windmill.core.TypedRoutine
 import works.windmill.core.gymLimits
@@ -32,25 +36,42 @@ import works.windmill.gym.routines.SetTarget
 // The gym in the phone's store.
 class StoredGym(private val phone: PhoneDevice) : GymStore {
     private val lane = phone.Lane()
+    private val writes = GymWrites(phone, lane)
 
     override suspend fun read(): GymMoment? {
         val (moment, turn) = lane.ask { device ->
             val read = device.gym()
-            read.program?.let(::Moment) to read.turn
+            read.gym?.let(::Moment) to read.turn
         }
         phone.tell(turn)
 
         return moment
     }
 
-    private inner class Moment(private val held: HeldProgram) : GymMoment {
+    override suspend fun receipt(workout: String): AskedReceipt {
+        val (receipt, turn) = lane.ask { device ->
+            val read = device.receipt(workout)
+            val asked = when (val state = read.state) {
+                is ReceiptState.Ended -> AskedReceipt.Told(shownReceipt(state.receipt))
+                ReceiptState.NoneEnded -> AskedReceipt.NoneEnded
+                ReceiptState.NotRead -> AskedReceipt.Unread
+            }
+            asked to read.turn
+        }
+        phone.tell(turn)
+
+        return receipt
+    }
+
+    private inner class Moment(private val held: HeldGym) : GymMoment {
         override val program = StoredProgram(held)
+        override val workout = StoredWorkout(held, writes)
 
         override suspend fun newRoutineId() = minted(lane.ask { it.mintRoutineId(held) })
 
         override suspend fun newMovementId() = minted(lane.ask { it.mintMovementId(held) })
 
-        override suspend fun save(save: RoutineSave): GymEnd {
+        override suspend fun save(save: RoutineSave): GymEnd<Refusal> {
             val typed = TypedRoutine(
                 save.id,
                 isNew = save.opened == null,
@@ -59,26 +80,31 @@ class StoredGym(private val phone: PhoneDevice) : GymStore {
                 save.movements.map(::typedMovement),
             )
 
-            return end(lane.ask { it.saveRoutine(held, typed) }, hasLines = save.lines.isNotEmpty())
+            return writes.write({ it.saveRoutine(held, typed) }) { refusal(it, hasLines = save.lines.isNotEmpty()) }
         }
 
-        override suspend fun delete(routine: String) = end(lane.ask { it.deleteRoutine(held, routine) }, hasLines = true)
+        override suspend fun delete(routine: String) =
+            writes.write({ it.deleteRoutine(held, routine) }) { refusal(it, hasLines = true) }
 
         private fun minted(id: MintedId): String? {
             phone.tell(id.turn)
 
             return id.id
         }
+    }
+}
 
-        private fun end(answer: GymAnswer, hasLines: Boolean): GymEnd {
-            phone.tell(answer.turn)
+// The writes of the gym's one lane, each told how it ended.
+class GymWrites(private val phone: PhoneDevice, private val lane: PhoneDevice.Lane) {
+    suspend fun <Why> write(call: (Device) -> GymAnswer, why: (GymRefusal) -> Why): GymEnd<Why> {
+        val answer = lane.ask(call)
+        phone.tell(answer.turn)
 
-            return when (val end = answer.end) {
-                StoredEnd.Done -> GymEnd.Done
-                is StoredEnd.Refused -> GymEnd.Refused(refusal(end.refusal, hasLines))
-                StoredEnd.NotWritten -> GymEnd.NotWritten
-                StoredEnd.NotKnown -> GymEnd.NotKnown
-            }
+        return when (val end = answer.end) {
+            StoredEnd.Done -> GymEnd.Done
+            is StoredEnd.Refused -> GymEnd.Refused(why(end.refusal))
+            StoredEnd.NotWritten -> GymEnd.NotWritten
+            StoredEnd.NotKnown -> GymEnd.NotKnown
         }
     }
 }
@@ -86,6 +112,7 @@ class StoredGym(private val phone: PhoneDevice) : GymStore {
 // The rules a form asks as it is filled in, by the library.
 object LibraryRules : ProgramRules {
     override val limits by lazy {
+        Library.load()
         val limits = gymLimits()
         Limits(
             nameLength = limits.nameLength.toInt(),
@@ -111,7 +138,7 @@ object LibraryRules : ProgramRules {
         works.windmill.core.takesAssistance(loading(equipment, isPair))
 }
 
-private class StoredProgram(private val held: HeldProgram) : Program {
+private class StoredProgram(private val held: HeldGym) : Program {
     override val routines = held.routines().map(::shownRoutine)
     override val movements = held.movements(words = "").map(::shownMovement)
 
@@ -125,21 +152,23 @@ private class StoredProgram(private val held: HeldProgram) : Program {
     override fun search(words: String) = held.movements(words).mapNotNull { byId[it.id] }
 }
 
+internal fun shownTarget(held: PlanSet) = SetTarget(held.reps?.toInt(), held.loadKg)
+
 private fun shownRoutine(held: HeldRoutine) = Routine(held.id, held.name, held.lines.map(::shownLine))
 
-private fun shownLine(held: StoredLine) = PlanLine(
+internal fun shownLine(held: StoredLine) = PlanLine(
     held.movement,
-    held.sets.orEmpty().map { SetTarget(it.reps?.toInt(), it.loadKg) },
+    held.sets.orEmpty().map(::shownTarget),
     held.restSeconds?.toInt(),
 )
 
-private fun storedLine(line: PlanLine) = StoredLine(
+internal fun storedLine(line: PlanLine) = StoredLine(
     line.movement,
     line.sets.map { PlanSet(it.reps?.toUInt(), it.loadKg) }.ifEmpty { null },
     line.restSeconds?.toUInt(),
 )
 
-private fun shownMovement(held: HeldMovement): Movement {
+internal fun shownMovement(held: HeldMovement): Movement {
     val equipment = when (held.loading) {
         MovementLoading.BARBELL -> Equipment.Barbell
         MovementLoading.ONE_DUMBBELL, MovementLoading.PAIR_OF_DUMBBELLS -> Equipment.Dumbbell
@@ -164,13 +193,15 @@ private fun loading(equipment: Equipment, isPair: Boolean): MovementLoading = wh
 }
 
 // The form asks for no pattern, so a person's own movement is an isolation, as on the iPhone.
-private fun typedMovement(change: MovementChange): TypedMovement {
+internal fun madeMovement(movement: Movement) =
+    MadeMovement(movement.id, movement.name, MovementPattern.ISOLATION, loading(movement.equipment, movement.isPair))
+
+internal fun typedMovement(change: MovementChange): TypedMovement {
     val movement = change.movement
-    val loading = loading(movement.equipment, movement.isPair)
 
     return when (change.opened) {
-        null -> TypedMovement.New(movement.id, movement.name, MovementPattern.ISOLATION, loading)
-        else -> TypedMovement.Edited(movement.id, movement.name, loading)
+        null -> TypedMovement.New(madeMovement(movement))
+        else -> TypedMovement.Edited(movement.id, movement.name, loading(movement.equipment, movement.isPair))
     }
 }
 
@@ -187,7 +218,6 @@ private fun refusal(refusal: GymRefusal, hasLines: Boolean): Refusal = when (ref
     GymRefusal.OtherRoutines, is GymRefusal.Taken -> Refusal.Other
     // Only an act on a workout is refused by these.
     is GymRefusal.WorkoutOpen, is GymRefusal.WorkoutFinished, GymRefusal.WorkoutUndated, is GymRefusal.MovementUnknown,
-    GymRefusal.Reps, GymRefusal.NoteTooLong, GymRefusal.SetLoadBound, GymRefusal.SetLoadFloor, GymRefusal.SetsSpent,
-    GymRefusal.PlanAbsent, is GymRefusal.MovementAbsent, is GymRefusal.MovementLogged, GymRefusal.MovementRepeated,
-    GymRefusal.OtherMovements -> Refusal.Other
+    GymRefusal.Reps, GymRefusal.NoteTooLong, GymRefusal.SetLoadBound, GymRefusal.SetLoadFloor, GymRefusal.SetsSpent, is GymRefusal.OtherSet,
+    GymRefusal.PlanAbsent, is GymRefusal.MovementAbsent, is GymRefusal.MovementLogged, GymRefusal.MovementRepeated -> Refusal.Other
 }

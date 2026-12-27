@@ -40,7 +40,7 @@ class WorkoutFake(private val program: ProgramFake) : WorkoutStore {
 
     override fun now() = time
 
-    override fun loadSteps(movement: Movement, loadKg: Double) =
+    override fun loadSteps(loadKg: Double) =
         listOf(-10.0, -2.5, 2.5, 10.0).map { LoadStep(it, loadKg + it) }
 
     fun walked(plan: PlanLine, logged: List<LoggedSet> = emptyList(), movement: Movement? = null): WorkoutMovement {
@@ -178,7 +178,7 @@ class WorkoutFake(private val program: ProgramFake) : WorkoutStore {
             record = null,
             now.movements.map { walked -> ReceiptLine(walked.movement.name, walked.logged.map { it.lift }) },
             saving = if (now.routine == null) Saving.None else Saving.Offered,
-            suggestsKeeping = false,
+            isFirst = false,
         )
         null
     }

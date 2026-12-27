@@ -8,51 +8,33 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import works.windmill.gym.Gym
 import works.windmill.gym.routines.Kept
+import works.windmill.gym.routines.MovementChange
 import works.windmill.gym.routines.Program
 import works.windmill.gym.routines.ProgramRules
 import works.windmill.gym.routines.ProgramStore
 import works.windmill.gym.routines.ProgramWork
 import works.windmill.gym.routines.Refusal
 import works.windmill.gym.routines.RoutineSave
-
-// Where the gym is kept.
-interface GymStore {
-    // None where it could not be read.
-    suspend fun read(): GymMoment?
-}
-
-// The gym as it stood when it was read. After a write another one is read.
-interface GymMoment {
-    val program: Program
-
-    suspend fun newRoutineId(): String?
-
-    suspend fun newMovementId(): String?
-
-    suspend fun save(save: RoutineSave): GymEnd
-
-    suspend fun delete(routine: String): GymEnd
-}
-
-sealed interface GymEnd {
-    data object Done : GymEnd
-
-    data class Refused(val why: Refusal) : GymEnd
-
-    data object NotWritten : GymEnd
-
-    data object NotKnown : GymEnd
-}
+import works.windmill.gym.workout.WorkoutRules
+import works.windmill.gym.workout.WorkoutWork
+import works.windmill.gym.workout.Workouts
 
 // The gym while the app lives: read as a person comes to it and after each write. It outlives every screen, so what was
 // being saved as the last one went is saved.
-class GymKeeper(private val store: GymStore, rules: ProgramRules, private val scope: CoroutineScope) :
-    ProgramStore, ProgramRules by rules {
-    private var moment by mutableStateOf<GymMoment?>(null)
+class GymKeeper(
+    store: GymStore,
+    rules: ProgramRules,
+    workoutRules: WorkoutRules,
+    private val scope: CoroutineScope,
+) : ProgramStore, ProgramRules by rules {
+    private val newest = NewestGym(store)
     private val work = ProgramWork(this, scope)
+    private val workoutWork = WorkoutWork(WorkoutKeeper(newest, workoutRules), scope)
 
-    // None until the gym is read for the first time.
-    val gym: Gym? by derivedStateOf { moment?.let { Gym(it.program, work) } }
+    // None until the gym is read for the first time. Nobody can sign in yet, so nothing leads to an account.
+    val gym: Gym? by derivedStateOf {
+        newest.moment?.let { Gym(it.program, work, Workouts(newest.workout, workoutWork, newest.isWorkoutRead, onKeep = null)) }
+    }
 
     // It could not be read, and nothing of it is there to show.
     var isShut by mutableStateOf(false)
@@ -60,47 +42,30 @@ class GymKeeper(private val store: GymStore, rules: ProgramRules, private val sc
 
     // A person has come to the gym, or asks for it once more.
     fun look() {
-        scope.launch { isShut = !read() && moment == null }
+        scope.launch { isShut = !newest.read() && newest.moment == null }
     }
 
-    override suspend fun newRoutineId() = moment?.newRoutineId()
+    override suspend fun newRoutineId() = newest.moment?.newRoutineId()
 
-    override suspend fun newMovementId() = moment?.newMovementId()
+    override suspend fun newMovementId() = newest.moment?.newMovementId()
 
     // It is written over the newest program, so what the editor was opened over has to stand there still.
     override suspend fun save(save: RoutineSave): Kept {
-        val moment = moment ?: return Kept.NotWritten
-        moment.program.refusal(save)?.let { return Kept.Refused(it) }
+        val end = newest.write({ now -> now.program.refusal(save)?.let { GymEnd.Refused(it) } ?: now.save(save) }) { _, now ->
+            now.program.holds(save)
+        }
 
-        return when (val end = moment.save(save)) {
-            GymEnd.Done -> {
-                read()
-                Kept.Made
-            }
+        return when (end) {
+            GymEnd.Done -> Kept.Made
             is GymEnd.Refused -> Kept.Refused(end.why)
             GymEnd.NotWritten -> Kept.NotWritten
-            GymEnd.NotKnown -> if (read() && checkNotNull(this.moment).program.holds(save)) Kept.Made else Kept.NotWritten
         }
     }
 
     override suspend fun delete(routine: String): Boolean {
-        val moment = moment ?: return false
+        val end = newest.write({ it.delete(routine) }) { _, now -> now.program.routines.none { it.id == routine } }
 
-        return when (moment.delete(routine)) {
-            GymEnd.Done -> {
-                read()
-                true
-            }
-            is GymEnd.Refused, GymEnd.NotWritten -> false
-            GymEnd.NotKnown -> read() && checkNotNull(this.moment).program.routines.none { it.id == routine }
-        }
-    }
-
-    private suspend fun read(): Boolean {
-        val read = store.read() ?: return false
-        moment = read
-
-        return true
+        return end == GymEnd.Done
     }
 }
 
@@ -116,13 +81,17 @@ private fun Program.refusal(save: RoutineSave): Refusal? {
     }
 }
 
-// Whether all of it stands. A name is kept without the spaces around it.
+// Whether all of it stands.
 private fun Program.holds(save: RoutineSave): Boolean {
     val routine = routines.find { it.id == save.id } ?: return false
-    val holdsMovements = save.movements.all { (_, changed) ->
-        val stored = movement(changed.id)
-        stored != null && stored.name == changed.name.trim() && stored.equipment == changed.equipment && stored.isPair == changed.isPair
-    }
 
-    return routine.name == save.name.trim() && routine.lines == save.lines && holdsMovements
+    return routine.name == save.name.trim() && routine.lines == save.lines && save.movements.all(::holds)
+}
+
+// A name is kept without the spaces around it.
+internal fun Program.holds(change: MovementChange): Boolean {
+    val changed = change.movement
+    val stored = movement(changed.id) ?: return false
+
+    return stored.name == changed.name.trim() && stored.equipment == changed.equipment && stored.isPair == changed.isPair
 }
