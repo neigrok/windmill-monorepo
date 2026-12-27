@@ -1,0 +1,57 @@
+name: iOS probe, from a roll to a mounted page
+
+# THROWAWAY, on a branch that is never merged: the journal's canvas file in a small app on a simulator, every step between two commits.
+
+on:
+  push:
+    branches: [ios-probe-lag-intel]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-probe-lag-intel
+  cancel-in-progress: true
+
+jobs:
+  lag:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15-intel, xcode: "26.3", system: iOS-18-6, phone: iPhone-16-Pro, fetch: "" }
+    name: ${{ matrix.system }} on ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build the programs
+        working-directory: .github/lag
+        run: |
+          S=$(xcrun --sdk iphonesimulator --show-sdk-path)
+          for canvas in canvas-*.swift; do
+            name=lag${canvas#canvas-}; name=${name%.swift}; mkdir -p $name.app
+            cat > $name.app/Info.plist <<P
+          <?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>probe.$name</string><key>CFBundleExecutable</key><string>$name</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleShortVersionString</key><string>1</string><key>CFBundleVersion</key><string>1</string><key>MinimumOSVersion</key><string>18.0</string><key>UILaunchScreen</key><dict/><key>UIDeviceFamily</key><array><integer>1</integer></array><key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict></dict></plist>
+          P
+            xcrun swiftc -O -swift-version 6 -parse-as-library -default-isolation MainActor -target x86_64-apple-ios18.0-simulator -sdk "$S" \
+              lag.swift registrar.swift stubs.swift $canvas -o $name.app/$name > build.txt 2>&1 || { grep error: build.txt; exit 1; }
+            codesign -s - --force $name.app
+          done
+      - name: Fetch the system
+        if: matrix.fetch
+        run: xcodebuild -downloadPlatform iOS -buildVersion ${{ matrix.fetch }} 2>&1 | tail -2; xcrun simctl list runtimes | grep iOS
+      - name: Run them
+        working-directory: .github/lag
+        run: |
+          phone=$(xcrun simctl create "Lag" "com.apple.CoreSimulator.SimDeviceType.${{ matrix.phone }}" "com.apple.CoreSimulator.SimRuntime.${{ matrix.system }}")
+          xcrun simctl bootstatus "$phone" -b > /dev/null; sleep 90
+          xcrun --sdk iphonesimulator swiftc -swift-version 5 -target x86_64-apple-ios18.0-simulator ../bold/bold.swift -o bold
+          xcrun simctl spawn "$phone" "$PWD/bold" 2>&1 | sed "s/^/BOLD /"
+          for time in 1 2; do for app in lag*.app; do
+            name=${app%.app}; echo "== $name, time $time, load $(sysctl -n vm.loadavg)"
+            xcrun simctl install "$phone" $app
+            perl -e 'alarm shift; exec @ARGV' 150 xcrun simctl launch --console-pty "$phone" probe.$name 2>&1 | grep -a "^system\|^ROLL\|^STEPS\|^WAY\|rror" | cut -c1-1100 || true
+          done; done
