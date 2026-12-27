@@ -22,7 +22,7 @@ import EntitlementsProvider from '/src/shell/billing/EntitlementsProvider.jsx';
 import { Shell } from '/src/shell/chrome/Shell.jsx';
 import { AiServiceAskHost } from '/src/shell/ai-services/AiServiceAskHost.jsx';
 import { deviceReplicas } from '/src/shell/replicas.js';
-import { localDay } from '/src/products/journal/localDay.js';
+import { localDay } from '/src/platform/localDay.js';
 import { leaveVisit } from '/test/shell/visit.js';
 import '/src/styles/global.css';
 

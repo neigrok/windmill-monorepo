@@ -12,7 +12,7 @@ import { ReplicaChanged } from '../../platform/sync/engine.js';
 import { captureError } from '../../telemetry/sentry.js';
 import { track } from '../../telemetry/beacon.js';
 import { PageDocument } from './domain/page.js';
-import { watchLocalDay } from './localDay.js';
+import { watchLocalDay } from '../../platform/localDay.js';
 import { LocalRefusal, savePage } from './pages.js';
 
 const TYPING_PAUSE_MS = 600;

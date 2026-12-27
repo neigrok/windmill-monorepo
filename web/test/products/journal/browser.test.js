@@ -16,7 +16,7 @@ const fixture = `
   import { SyncReplicasContext } from '/src/platform/sync/react.js';
   import { StoreName } from '/src/platform/sync/store.js';
   import { usePages } from '/src/products/journal/usePages.js';
-  import { localDay } from '/src/products/journal/localDay.js';
+  import { localDay } from '/src/platform/localDay.js';
   import { signIn } from '/test/platform/sync/signIn.js';
   window.signIn = signIn;
   let root, replicas;
@@ -131,7 +131,7 @@ async function body(page, expected) {
 // `account` seated in this browser's replica, and its page of today landed with it.
 function seat(page, { account, text }) {
   return page.evaluate(async ({ account, text }) => {
-    const { localDay } = await import('/src/products/journal/localDay.js');
+    const { localDay } = await import('/src/platform/localDay.js');
     await engine.write(null, ({ activeReplica: replica }) => {
       Object.assign(replica.meta, { state: 'bound', account, serverEpoch: 'ep-1' });
       replica.cursorOf('self/journal').booted = true;
@@ -152,7 +152,7 @@ function queued(page) {
 const state = (page, expected) => page.waitForFunction((expected) => document.querySelector('main').dataset.saveState === expected, expected);
 // How many of the page's saves have landed.
 const saves = (page, count) => page.waitForFunction((count) => Number(document.querySelector('main').dataset.landed) === count, count);
-const today = (page) => page.evaluate(async () => (await import('/src/products/journal/localDay.js')).localDay());
+const today = (page) => page.evaluate(async () => (await import('/src/platform/localDay.js')).localDay());
 // The page's clock stands still, so what is typed waits staged until the test lets the 600 ms pass. It stops further ahead
 // than any wait of the page's lasts, since a clock can't be stopped at a time a slow page has already passed.
 async function holdClock(page) {

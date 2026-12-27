@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { Search, CalendarRange } from 'lucide-react';
+import { useToday } from '../../platform/localDay.js';
 import { pageAiServices } from '../../platform/ai-services/aiServices.js';
 import { useOpeningAsk } from '../../platform/ai-services/react.js';
 import { API_BASE } from '../../shell/apiBase.js';
@@ -16,7 +17,6 @@ import { ZoomView } from './zoom/ZoomView.jsx';
 import { EchoLive } from './echoes/PageEchoes.jsx';
 import { EchoTrail, BackToTonight } from './echoes/EchoTrail.jsx';
 import { useEchoes } from './echoes/useEchoes.js';
-import { useToday } from './usePages.js';
 import { openPosition, documentEntry } from './openPosition.js';
 import { t } from './i18n/index.js';
 import './journal.css';

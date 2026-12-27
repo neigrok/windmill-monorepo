@@ -1,4 +1,6 @@
-// The writer's local day, "YYYY-MM-DD" — the page key. Local, never UTC.
+import { useEffect, useState } from 'react';
+
+// The person's local day, "YYYY-MM-DD", as the journal keys a page. Local, never UTC.
 export function localDay(date = new Date()) {
   const pad = (n) => String(n).padStart(2, '0');
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
@@ -28,7 +30,7 @@ function browserWake(settle) {
 }
 
 // The local day, now and every time it changes, until the returned stop is called. Two halves: the timer
-// turns the canvas over at midnight, the wake catches a slept-through one. Hearing it twice is harmless.
+// turns the day over at midnight, the wake catches a slept-through one. Hearing it twice is harmless.
 export function watchLocalDay(onDay, {
   setTimer = (run, delay) => setTimeout(run, delay),
   clearTimer = (timer) => clearTimeout(timer),
@@ -46,4 +48,11 @@ export function watchLocalDay(onDay, {
     clearTimer(timer);
     stopWake();
   };
+}
+
+// The local day as a screen draws it, drawn again as it turns over.
+export function useToday() {
+  const [today, setToday] = useState(localDay);
+  useEffect(() => watchLocalDay(setToday), []);
+  return today;
 }

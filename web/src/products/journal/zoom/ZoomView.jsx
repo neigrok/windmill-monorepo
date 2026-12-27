@@ -4,8 +4,8 @@
 
 import React, { useEffect, useMemo } from 'react';
 import { corpus, SCOPE } from '../pages.js';
-import { useSyncRecords, useSyncSession } from '../../../platform/sync/react.js';
-import { useReadState, useToday } from '../usePages.js';
+import { useToday } from '../../../platform/localDay.js';
+import { useReadState, useSyncRecords, useSyncSession } from '../../../platform/sync/react.js';
 import { buildYear } from './yearGrid.js';
 import { weekReadout } from './weekReadout.js';
 import { shortMonth } from '../echoes/echoDates.js';
@@ -23,7 +23,7 @@ export function ZoomView({ onClose, onPick, account = null }) {
   const records = useSyncRecords('journal', SCOPE);
   const session = useSyncSession('journal');
   const pages = useMemo(() => corpus(session, { account }), [session, account, records]);
-  const readState = useReadState();
+  const readState = useReadState('journal', SCOPE);
   const today = useToday();
 
   useEffect(() => {
