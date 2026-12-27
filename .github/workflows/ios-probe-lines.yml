@@ -1,0 +1,43 @@
+name: iOS probe, a date's lines measured and drawn
+
+# THROWAWAY, on a branch that is never merged.
+
+on:
+  push:
+    branches: [ios-probe-lines]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-probe-lines
+  cancel-in-progress: true
+
+jobs:
+  lines:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15, xcode: "26.3", system: iOS-18-6, phone: iPhone-16-Pro }
+          - { runner: macos-26, xcode: "26.6", system: iOS-26-5, phone: iPhone-17-Pro }
+    name: ${{ matrix.system }} on ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build it, run it
+        working-directory: .github/lines
+        run: |
+          mkdir -p lines.app
+          cat > lines.app/Info.plist <<P
+          <?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>probe.lines</string><key>CFBundleExecutable</key><string>lines</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleShortVersionString</key><string>1</string><key>CFBundleVersion</key><string>1</string><key>MinimumOSVersion</key><string>18.0</string><key>UILaunchScreen</key><dict/><key>UIDeviceFamily</key><array><integer>1</integer></array></dict></plist>
+          P
+          xcrun swiftc -O -swift-version 6 -parse-as-library -default-isolation MainActor -target arm64-apple-ios18.0-simulator -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" lines.swift -o lines.app/lines
+          codesign -s - --force lines.app
+          phone=$(xcrun simctl create "Lines" "com.apple.CoreSimulator.SimDeviceType.${{ matrix.phone }}" "com.apple.CoreSimulator.SimRuntime.${{ matrix.system }}")
+          xcrun simctl bootstatus "$phone" -b > /dev/null; sleep 30
+          xcrun simctl install "$phone" lines.app
+          for time in 1 2; do perl -e 'alarm shift; exec @ARGV' 150 xcrun simctl launch --console-pty "$phone" probe.lines || true; done
