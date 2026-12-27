@@ -239,68 +239,87 @@ nonisolated final class PageHeights: Sendable {
   fileprivate(set) var days: Set<LocalDay> = []
 }
 
-// Where the canvas stands over its pages: which of them are near the screen, and the page being read, which stays where the reader
-// has it while pages come in, grow or go above it. The end of the canvas is SwiftUI's to keep (`defaultScrollAnchor`). A plain
-// reference, so a scroll draws nothing anew.
+// Where the canvas stands over its pages: which of them are near the screen, and what is being read, which stays where the reader has it
+// while pages come in, grow or go. A plain reference, so a scroll draws nothing anew.
 @MainActor final class CanvasStand {
-  private enum Read { case today, earlier(LocalDay) }
+  // What the reader has before them: the end of the canvas, or a page, today's under all the others included.
+  private enum Read { case end, today, earlier(LocalDay) }
+  // A way the canvas was sent on, and every offset it has ended at so far: pages measured on the way move its place.
+  private struct Way { let place: CanvasPlace; let edge: UnitPoint; var ends: [CGFloat] = [] }
 
   // The pages within a screen of what shows and the next one on either side, so whoever reads on from page to page always comes to one
   // that is mounted.
   let near = NearPages()
   nonisolated let places = PageStack.Places()
-  // The way the canvas was sent on last, until it stands where the way leads or a finger takes it.
-  private var way: (place: CanvasPlace, edge: UnitPoint)?
+  // The way the canvas was sent on last, until it stands where the way leads or a finger takes it, and how many there have been.
+  private var way: Way?
+  private var ways = 0
   var phase = ScrollPhase.idle { didSet { if isHeld { way = nil } } }
   fileprivate weak var ground: CanvasGround.Ground?
-  // The page being read, today's under all the others included, unless the canvas is at its end.
-  private var read: Read?
+  private var read = Read.end
   // What shows of the canvas.
   private var shown = CGRect.zero
-  // The places the canvas last stood over, and where.
-  private var stoodOver: [PagePlace] = []
+  // The places the canvas last stood over, and where. It has stood nowhere until it is first laid out.
+  private var stoodOver: [PagePlace]?
   private var stoodAt: CGFloat = 0
 
   var isHeld: Bool { phase == .tracking || phase == .interacting }
 
-  func setOut(for place: CanvasPlace, to edge: UnitPoint) { way = (place, edge) }
+  func setOut(for place: CanvasPlace, to edge: UnitPoint) {
+    ways += 1
+    way = Way(place: place, edge: edge)
+    arrive()
+  }
 
   // Returns once the canvas is on no way: neither on one it was sent on, nor on one of the system's own, let go of by a finger or taken
   // by the clock or a key, by the scroll view's word. A way that stands still for sixty frames short of its place is over, whatever
-  // keeps it there.
+  // keeps it there, and a canvas that has left the screen is on none.
   func endsItsWay() async {
     let frames = DrawnFrames()
     defer { frames.stop() }
-    var stood = shown, still = 0
+    var stood = (shown, ways), still = 0
     arrive()
     while isOnItsWay, still < 60 {
       await frames.next()
-      still = shown == stood ? still + 1 : 0
-      stood = shown
+      still = (shown, ways) == stood ? still + 1 : 0
+      stood = (shown, ways)
       arrive()
     }
     way = nil
   }
 
   private func arrive() {
-    if let way, stands(at: way.place, to: way.edge) { self.way = nil }
+    if let scroll = ground?.scroll { _ = arrives(in: scroll) }
+  }
+
+  // A way is over once the canvas stands where it ends. SwiftUI takes the last step to where that was a frame before, and the pages
+  // measured since have moved it on: a canvas at rest at an end the way has had goes on to the one it has now.
+  private func arrives(in scroll: UIScrollView) -> Bool {
+    guard let way, let end = end(of: way, in: scroll) else { return false }
+    let stands = scroll.contentOffset.y, isThere = abs(end - stands) < 1
+    guard isThere || phase == .idle && way.ends.contains(where: { abs($0 - stands) < 1 }) else {
+      if way.ends.last != end { self.way?.ends.append(end) }
+      return false
+    }
+
+    if !isThere { scroll.contentOffset.y = end }
+    self.way = nil
+    return true
   }
 
   private var isOnItsWay: Bool {
-    !isHeld && (way != nil || ground?.scroll.map { $0.isDecelerating || $0.isScrollAnimating } == true)
+    guard let scroll = ground?.scroll else { return false }
+    return way != nil || !isHeld && (scroll.isDecelerating || scroll.isScrollAnimating)
   }
 
-  // Whether the canvas stands where a way there ends, as its pages are placed now. A place beyond the canvas's end is its end.
-  private func stands(at place: CanvasPlace, to edge: UnitPoint) -> Bool {
-    guard let scroll = ground?.scroll else { return false }
-    let covered = scroll.adjustedContentInset, first = -covered.top
-    let last = max(first, scroll.contentSize.height + covered.bottom - scroll.bounds.height)
-    if place == .today { return abs(scroll.contentOffset.y - last) < 1 }
-    guard let mark = places.mark, mark.place == place else { return false }
+  // Where the canvas stands as the way ends, with its pages placed as they are now. A place beyond the canvas's end is its end.
+  private func end(of way: Way, in scroll: UIScrollView) -> CGFloat? {
+    if way.place == .today { return end(of: scroll) }
+    guard let mark = places.mark, mark.place == way.place else { return nil }
 
-    let shows = scroll.bounds.height - covered.top - covered.bottom
-    let end = JournalScreen.canvasTop + mark.top + first + edge.y * (mark.bottom - mark.top - shows)
-    return abs(scroll.contentOffset.y - min(max(end, first), last)) < 1
+    let covered = scroll.adjustedContentInset, shows = scroll.bounds.height - covered.top - covered.bottom
+    let end = JournalScreen.canvasTop + mark.top - covered.top + way.edge.y * (mark.bottom - mark.top - shows)
+    return min(max(end, -covered.top), self.end(of: scroll))
   }
 
   // The canvas has rolled, and the pages it comes to are mounted at once: iOS 18 draws a page that comes near only as the ground is laid
@@ -309,8 +328,8 @@ nonisolated final class PageHeights: Sendable {
   // here on, which one that comes in within the same frame leaves in place.
   func scrolled(to shown: CGRect) {
     self.shown = shown
-    if let scroll = ground?.scroll, places.last == stoodOver { note(stoodOver, in: scroll) }
-    mount(stoodOver)
+    if let stoodOver, places.last == stoodOver, let scroll = ground?.scroll { note(stoodOver, in: scroll) }
+    mount(stoodOver ?? [])
     ground?.setNeedsLayout()
   }
 
@@ -318,32 +337,43 @@ nonisolated final class PageHeights: Sendable {
   // are those around the reader, not those an older page would have pushed there.
   fileprivate func stands(in scroll: UIScrollView?) {
     let pages = places.last
-    if let scroll { hold(pages, in: scroll) }
+    if let scroll {
+      if !arrives(in: scroll) { hold(pages, in: scroll) }
+      // The scroll view's own word: of two moves within a frame SwiftUI may tell the first alone.
+      shown = scroll.bounds
+      note(pages, in: scroll)
+    }
     stoodOver = pages
     mount(pages)
   }
 
-  // The canvas goes with the page being read, in the same frame. SwiftUI may have taken it to its end by now, as one that has grown
-  // too short for where it stood, or as one moved just before its pages changed (iOS 27.0), so it goes from where it stood.
+  // As its pages change the canvas goes with the page being read, in the same frame. SwiftUI may have taken it to its end by now, as one
+  // that has grown too short for where it stood, or as one moved just before its pages changed (iOS 27.0), so it goes from where it
+  // stood. A canvas at its end stays there, unless a way of ours takes it away: of two changes in a turn SwiftUI follows the first
+  // alone (iOS 18.6).
   private func hold(_ pages: [PagePlace], in scroll: UIScrollView) {
-    if pages != stoodOver, let read, let stood = top(of: read, in: stoodOver), let stands = top(of: read, in: pages) {
+    guard let stoodOver, pages != stoodOver else { return }
+
+    if case .end = read {
+      if way == nil, !isAtEnd(scroll) { scroll.contentOffset.y = end(of: scroll) }
+    } else if let stood = top(of: read, in: stoodOver), let stands = top(of: read, in: pages) {
       let stays = (isAtEnd(scroll) ? stoodAt : scroll.contentOffset.y) + stands - stood
       if stays != scroll.contentOffset.y { scroll.contentOffset.y = stays }
     }
-    // The scroll view's own word: of two moves within a frame SwiftUI may tell the first alone.
-    shown = scroll.bounds
-    note(pages, in: scroll)
   }
 
-  // Which page is being read, and where the canvas stands over it.
+  // What is being read, and where the canvas stands over it.
   private func note(_ pages: [PagePlace], in scroll: UIScrollView) {
     stoodAt = scroll.contentOffset.y
     let top = stoodAt + scroll.adjustedContentInset.top - JournalScreen.canvasTop
-    read = isAtEnd(scroll) ? nil : pages.first { $0.bottom > top }.map { .earlier($0.day) } ?? .today
+    read = isAtEnd(scroll) ? .end : pages.first { $0.bottom > top }.map { .earlier($0.day) } ?? .today
   }
 
-  private func isAtEnd(_ scroll: UIScrollView) -> Bool {
-    scroll.contentOffset.y + scroll.bounds.height - scroll.adjustedContentInset.bottom > scroll.contentSize.height - 1
+  private func isAtEnd(_ scroll: UIScrollView) -> Bool { scroll.contentOffset.y > end(of: scroll) - 1 }
+
+  private func end(of scroll: UIScrollView) -> CGFloat {
+    let covered = scroll.adjustedContentInset
+    return max(-covered.top, scroll.contentSize.height + covered.bottom - scroll.bounds.height)
   }
 
   // Where the canvas comes to a place none of whose pages was mounted, as a finger on the scroll indicator takes it, the pages that show
@@ -363,6 +393,7 @@ nonisolated final class PageHeights: Sendable {
 
   private func top(of page: Read, in pages: [PagePlace]) -> CGFloat? {
     switch page {
+    case .end: nil
     case .today: pages.last.map { $0.bottom + JournalScreen.pageSpacing } ?? 0
     case .earlier(let day): pages.first { $0.day == day }?.top
     }
