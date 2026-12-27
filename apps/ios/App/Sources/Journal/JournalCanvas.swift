@@ -39,7 +39,8 @@ nonisolated struct PageStack: Layout {
     places.tell(pages)
   }
 
-  // The navigation stack tries its room at no width before it has one: no page stands there, and none is measured for it.
+  // Before the screen's own width the system asks at 0 and at 48, the margins alone, each time the room opens (iOS 18.6 and 27.2):
+  // no page stands there, and none is measured for it.
   private func placed(in width: CGFloat) -> [PagePlace] {
     guard width > 2 * PageRoom.margin || YearProbe.wrong.contains("wrong=zero") else { Asked.tell("refused", width, rooms.count, 0); return [] }
 

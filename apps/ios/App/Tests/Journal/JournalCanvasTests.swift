@@ -291,6 +291,17 @@ import WindmillPlatform
     }
     #expect(echoes.pages.count == 26 && Set(off.keys) == Set(days), "\(echoes.pages.count) pages have echoes, \(off.count) of 40 were met")
     #expect(off.filter { abs($0.value) >= 1 } == [:], "These pages end off their rooms")
+    // How tall a date's line is measured, and how tall SwiftUI draws it, at the widths a date may have.
+    var lines: Set<String> = []
+    for day in app.journal.earlierPages.map(\.day) {
+      for width in [327, 240, 200] as [CGFloat] {
+        let measured = (JournalDateStamp.text(day) as NSString).boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading],
+                                                                             attributes: [.font: JournalType.dateFont(at: typeSize), .tracking: JournalType.dateTracking], context: nil).height
+        let drawn = UIHostingController(rootView: JournalDateStamp(day: day).environment(\.dynamicTypeSize, typeSize)).sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height
+        lines.insert("\(measured) drawn \(drawn)")
+      }
+    }
+    print("LINES \(Locale.app.identifier) \(typeSize) " + lines.sorted().joined(separator: "; "))
     let rooms = Dictionary(grouping: stand.places.last) { Int(($0.bottom - $0.top).rounded()) }.mapValues(\.count)
     print("ROOMS \(Locale.app.identifier) \(typeSize) \(echoes.pages.count) counts, off by \(off.values.min() ?? 0) to \(off.values.max() ?? 0), heights \(rooms.sorted { $0.key < $1.key }.map { "\($0.key)x\($0.value)" }), \(JournalDateStamp.text(app.journal.earlierPages[0].day))")
   }

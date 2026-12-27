@@ -184,6 +184,14 @@ import UIKit
 
 // Every frame of the canvas while it moves: where it stands, where the page being read stands on the screen, and the widest stretch of the
 // screen that stands without words. As `-year-film` asks, an older page comes in while a finger holds the canvas or it glides.
+// Runs once the transaction under way is committed: the very state the screen is given. Private, so only in the probe.
+@MainActor func afterThisCommit(_ look: @escaping () -> Void) {
+  let add = NSSelectorFromString("addCommitHandler:forPhase:")
+  guard let method = class_getClassMethod(CATransaction.self, add) else { return YearProbe.say("NO commit handler on this system") }
+  typealias Add = @convention(c) (AnyClass, Selector, @escaping @convention(block) () -> Void, Int32) -> Void
+  unsafeBitCast(method_getImplementation(method), to: Add.self)(CATransaction.self, add, { look() }, 2)
+}
+
 @MainActor final class CanvasFilm: NSObject {
   // Set where an older page comes in by itself, for the next frame to tell.
   var came = false, stood = 0.0, checked = 0.0, behind = 0
@@ -194,6 +202,18 @@ import UIKit
   lazy var link = CADisplayLink(target: self, selector: #selector(take))
   weak var scroll: UIScrollView?
   var moves: NSKeyValueObservation?
+  // The commits that carried the canvas somewhere else, and those among them that left the screen bare.
+  var carries = false, carried = 0, sentBare = 0
+  func sent(_ scroll: UIScrollView) {
+    carries = false
+    guard let window = YearProbe.window else { return }
+    let left = scroll.contentOffset.y < 0 ? 0 : Int(gap(in: scroll, window))
+    carried += 1
+    YearProbe.step(left > 90 ? "COMMIT bare" : "COMMIT")
+    guard left > 90 else { return }
+    sentBare += 1
+    if sentBare < 13 { YearProbe.say("SENT bare \(left) at \(Int(YearProbe.now())), stands at \(Int(scroll.contentOffset.y)): " + YearProbe.steps.suffix(22).joined(separator: ", ")) }
+  }
 
   func begin(_ model: AppModel) {
     self.model = model
@@ -201,7 +221,7 @@ import UIKit
     // A frame that looks bare before its commit is looked at again after it: only that was on the screen.
     let after = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, .max) { [weak self] _, _ in
       MainActor.assumeIsolated {
-        YearProbe.step("COMMIT")
+        YearProbe.step("sleeps")
         guard let self, let bare = self.frames.last, bare.gap > 90, bare.at != self.checked, let scroll = self.scroll, let window = YearProbe.window else { return }
         self.checked = bare.at
         let left = Int(self.gap(in: scroll, window))
@@ -281,7 +301,13 @@ import UIKit
       var above = page.superview
       while above != nil, !(above is UIScrollView) { above = above?.superview }
       scroll = above as? UIScrollView
-      moves = scroll?.observe(\.contentOffset) { scroll, _ in MainActor.assumeIsolated { YearProbe.step("moved to \(Int(scroll.contentOffset.y))") } }
+      moves = scroll?.observe(\.contentOffset) { [weak self] scroll, _ in
+        MainActor.assumeIsolated {
+          YearProbe.step("moved to \(Int(scroll.contentOffset.y))")
+          guard let self, !YearProbe.before, !self.carries else { return }
+          self.carries = true; afterThisCommit { [weak self] in self?.sent(scroll) }
+        }
+      }
     }
     guard let scroll else { return }
     // The system may move the canvas as a picture alone, its true place already at the way's end.
@@ -333,7 +359,8 @@ import UIKit
       if abs(moved + rolled) > 1 { shifts += 1; if !came { jumps.append("\(Int(pair.1.at)):\(Int(moved + rolled))") } }
     }
     let widest = frames.map(\.gap).max() ?? 0, bare = frames.filter { $0.gap > 90 }.count
-    YearProbe.say("WALK \(walk) frames \(frames.count) from \(Int(frames[0].offset)) to \(Int(frames.last!.offset)) longest \(Int(longest)) widest \(Int(widest)) bare \(bare) shifts \(shifts) unasked \(jumps)")
+    YearProbe.say("WALK \(walk) frames \(frames.count) from \(Int(frames[0].offset)) to \(Int(frames.last!.offset)) longest \(Int(longest)) widest \(Int(widest)) bare \(bare) shifts \(shifts) unasked \(jumps); \(carried) commits carried the canvas, \(sentBare) of them bare")
+    (carried, sentBare) = (0, 0)
     let holes = zip(frames, frames.dropFirst()).filter { $1.gap > 90 }.map { "\(Int($1.at)) after \(Int($1.at - $0.at)) ms, rolled \(Int($1.offset - $0.offset)), \(Int($1.gap)) above \($1.page.suffix(5))" }
     if !holes.isEmpty { YearProbe.say("HOLES \(walk): \(holes.prefix(12).joined(separator: "; "))") }
     for (index, frame) in frames.enumerated() where frame.came {

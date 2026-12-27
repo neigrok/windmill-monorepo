@@ -126,7 +126,7 @@ jobs:
               -destination "platform=iOS Simulator,id=$phone" -parallel-testing-enabled NO -testLanguage \${LANGUAGE:-en} -testRegion \${REGION:-US} -resultBundlePath "$RUNNER_TEMP/\$1.xcresult" \$(printf -- '-only-testing:%s ' \$4) > "$OUT/\$1.log" 2>&1 && code=0 || code=\$?
             kill -INT \$film || true; wait \$film || true
             case "\$4" in *PagesProbeTests/test[FCWEI]*) ;; *) rm -f "$OUT/\$1.mp4" ;; esac
-            echo "== \$1 ends with \$code"; grep -aE "^YEAR|^COUNT|^ASKED|^LOG|^LEFT|^ROOMS|widest →|^SPEAKS|^PAGES|error: -|recorded an issue|Lost connection|Test (Case )?.*(passed|failed)" "$OUT/\$1.log" | grep -av "LOG| TURN" | cut -c1-420 || true
+            echo "== \$1 ends with \$code"; grep -aE "^YEAR|^COUNT|^ASKED|^LOG|^LEFT|^ROOMS|^LINES|^SENT|widest →|^SPEAKS|^PAGES|error: -|recorded an issue|Lost connection|Test (Case )?.*(passed|failed)" "$OUT/\$1.log" | grep -av "LOG| TURN" | cut -c1-900 || true
           }
           EOF
 
@@ -200,8 +200,12 @@ jobs:
           tests=WindmillUITests/PagesProbeTests
           walk flights 1500 "days=365" $tests/testFlights
           walk flights-kvo 1500 "days=365 kvo=yes" $tests/testFlights
+          walk flights-relay 1500 "days=365 relay=yes" $tests/testFlights
+          walk flights-before 1500 "days=365 before=yes" $tests/testFlights
           walk arrivals-365 1500 "days=365 rounds=2" $tests/testArrivalsByTurns
           walk arrivals-90 1500 "days=90 rounds=2" $tests/testArrivalsByTurns
+          walk arrivals-kvo 1200 "days=365 rounds=1 kvo=yes" $tests/testArrivalsByTurns
+          walk arrivals-relay 1200 "days=365 rounds=1 relay=yes" $tests/testArrivalsByTurns
           walk bold 700 "days=90" $tests/testBoldText
           walk bold-oldkeys 700 "days=90 oldkeys=yes" $tests/testBoldText
           walk bold-before 700 "days=90 before=yes oldkeys=yes" $tests/testBoldText
