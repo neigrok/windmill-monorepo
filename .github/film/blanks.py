@@ -17,16 +17,8 @@ while True:
     at = np.flatnonzero(np.concatenate([[True], rows.max(1) - rows.min(1) > 10, [True]])); gaps = np.diff(at) - 1; widest = int(gaps.argmax())
     lines.append((count, times[count] if count < len(times) else -1, gaps[widest] / scale, 130 + at[widest] / scale, 130 + (at[widest] + gaps[widest]) / scale))
     count += 1
-# The launches show paper from head to foot; the walk begins after the last of them.
-start = max((n for n, _, points, _, _ in lines if points > 600), default=-1) + 1
-walk = lines[start:]
-print(f"{count} pictures {w}x{h}, {len(walk)} after the last launch, from {walk[0][1]:.2f} s to {walk[-1][1]:.2f} s")
+print(f"{count} pictures {w}x{h}")
 with open(f"{out}-all.txt", "w") as all_:
-    for n, time, points, a, b in walk: all_.write(f"{n} {time:.3f} {points:.0f} {a:.0f} {b:.0f}\n")
-last, made = -100, 0
-for n, time, points, a, b in sorted(walk, key=lambda line: -line[2]):
-    if made == 5: break
-    if any(abs(n - other) < 12 for other in ([] if made == 0 else shown)): continue
-    shown = ([] if made == 0 else shown) + [n]; made += 1
-    print(f"picture {n} at {time:.3f} s: {points:.0f} points of paper, from {a:.0f} to {b:.0f}")
-    subprocess.run(["ffmpeg", "-v", "fatal", "-y", "-i", film, "-vf", f"select='between(n,{max(0, n - 4)},{n + 5})',scale=200:-1,tile=10x1:padding=6:color=red", "-fps_mode", "passthrough", "-frames:v", "1", f"{out}-{n}.jpg"])
+    for n, time, points, a, b in lines: all_.write(f"{n} {time:.3f} {points:.0f} {a:.0f} {b:.0f}\n")
+# A strip of small pictures of the whole film, one in every forty, tells which part of it is the walk.
+subprocess.run(["ffmpeg", "-v", "fatal", "-y", "-i", film, "-vf", "select='not(mod(n,40))',scale=80:-1,tile=25x5:padding=3:color=red", "-fps_mode", "passthrough", "-frames:v", "1", f"{out}-strip.jpg"])
