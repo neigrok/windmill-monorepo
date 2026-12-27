@@ -12,11 +12,12 @@ use sync_replica_sqlite::function::LentStore;
 use crate::errors::{ReadError, Refused};
 use crate::records::{GymScope, PlanLines};
 
-// How a person goes through a workout on this phone: the order of its movements, the one they are at, and the plan it started with, kept from the first change they make to it.
+// How a person goes through a workout on this phone: the order of its movements, the one they are at, whether they have hidden it, and the plan it started with, kept from the first change they make to it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Walk {
     order: Vec<MovementId>,
     selected: Option<MovementId>,
+    is_hidden: bool,
     started: Option<Plan>,
     // Whether the phone holds a row of it.
     is_kept: bool,
@@ -38,6 +39,7 @@ impl Walk {
         Walk {
             order: order.filter_map(id).collect(),
             selected: row.get("selected").and_then(id),
+            is_hidden: row.get("hidden").and_then(Json::as_bool).unwrap_or_default(),
             started: row.get("startedPlan").and_then(PlanLines::plan),
             is_kept: true,
         }
@@ -71,6 +73,7 @@ impl Walk {
         ObjectBuilder::new()
             .json("order", Json::Array(order.collect()))
             .json("selected", selected)
+            .bool("hidden", self.is_hidden)
             .json(
                 "startedPlan",
                 self.started.as_ref().map_or(Json::Null, PlanLines::written_plan),
@@ -109,6 +112,10 @@ impl Walk {
         self.selected.as_ref()
     }
 
+    pub fn is_hidden(&self) -> bool {
+        self.is_hidden
+    }
+
     pub fn started(&self) -> Option<&Plan> {
         self.started.as_ref()
     }
@@ -121,29 +128,32 @@ impl Walk {
         self.order.contains(movement)
     }
 
-    pub fn selecting(self, movement: &MovementId) -> Result<Walk, Refused> {
-        if !self.holds(movement) {
+    // At a movement, or where the person was before where none is named.
+    pub fn standing_at(
+        self,
+        movement: Option<&MovementId>,
+        is_hidden: bool,
+    ) -> Result<Walk, Refused> {
+        if let Some(movement) = movement.filter(|movement| !self.holds(movement)) {
             return Err(Refused::NotInWorkout(movement.clone()));
         }
 
         Ok(Walk {
-            selected: Some(movement.clone()),
+            selected: movement.cloned().or(self.selected),
+            is_hidden,
             ..self
         })
     }
 
-    // The order names every movement of the workout, once.
-    pub fn reordered(self, order: &[MovementId]) -> Result<Walk, Refused> {
-        let held: BTreeSet<&MovementId> = self.order.iter().collect();
-        let named: BTreeSet<&MovementId> = order.iter().collect();
-        if named != held || order.len() != held.len() {
-            return Err(Refused::OtherMovements);
-        }
+    // To a place counted from none, and to the end where the walk is shorter.
+    pub fn moving(mut self, movement: &MovementId, to: usize) -> Result<Walk, Refused> {
+        let Some(from) = self.order.iter().position(|held| held == movement) else {
+            return Err(Refused::NotInWorkout(movement.clone()));
+        };
 
-        Ok(Walk {
-            order: order.to_vec(),
-            ..self
-        })
+        let moved = self.order.remove(from);
+        self.order.insert(to.min(self.order.len()), moved);
+        Ok(self)
     }
 
     // The person goes on with what they added.

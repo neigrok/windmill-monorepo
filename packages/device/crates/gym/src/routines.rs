@@ -1,17 +1,13 @@
 use std::collections::BTreeSet;
 
-use device_kit::acts::Held;
 use device_kit::draft::{Draft, RecordWrite};
 use product_gym::ids::RoutineId;
-use product_gym::movement::Seeds;
 use product_gym::routine::Routine;
 use sync_core::id::RecordId;
 use sync_core::json::Json;
 use sync_core::number::Number;
-use sync_replica::queries::binding::BindingQuery;
 use sync_replica::views::view::ViewKind;
-use sync_replica_sqlite::errors::TurnError;
-use sync_replica_sqlite::function::{LentStore, ReadingFunction};
+use sync_replica_sqlite::function::LentStore;
 
 use crate::catalogue::Catalogue;
 use crate::errors::{ReadError, Refused, Unreadable};
@@ -86,12 +82,12 @@ impl Routines {
         Ok(is_moved.then_some(draft))
     }
 
-    // Held, so it can be undone. One that is not shown is deleted already.
+    // One that is not shown is deleted already.
     pub fn deletion(&self, id: &RoutineId) -> Option<Draft> {
         self.find(id)?;
 
         let deletion = RecordWrite::delete(GymScope::ROUTINE, RecordId::named(id.as_str()));
-        Some(Draft::new().with(deletion).held())
+        Some(Draft::new().with(deletion))
     }
 }
 
@@ -103,41 +99,19 @@ pub struct Program {
 }
 
 impl Program {
+    pub fn shown(view: &GymView, catalogue: Catalogue) -> Result<Program, Unreadable> {
+        Ok(Program {
+            routines: Routines::shown(view)?,
+            catalogue,
+        })
+    }
+
     pub fn routines(&self) -> &Routines {
         &self.routines
     }
 
     pub fn catalogue(&self) -> &Catalogue {
         &self.catalogue
-    }
-}
-
-// The program as the phone draws it now.
-pub struct ReadProgram<'s> {
-    seeds: &'s Seeds,
-}
-
-impl<'s> ReadProgram<'s> {
-    pub fn new(seeds: &'s Seeds) -> ReadProgram<'s> {
-        ReadProgram { seeds }
-    }
-
-    fn program(&self, store: &mut LentStore<'_, '_>) -> Result<Held<Program>, ReadError> {
-        let program = Program {
-            routines: Routines::read(store, ViewKind::Drawn)?,
-            catalogue: Catalogue::read(store, self.seeds, ViewKind::Drawn)?,
-        };
-        let binding = store.read(&BindingQuery)?;
-
-        Ok(Held::new(binding, program))
-    }
-}
-
-impl ReadingFunction for ReadProgram<'_> {
-    type Answer = Result<Held<Program>, Unreadable>;
-
-    fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
-        ReadError::answered(self.program(store))
     }
 }
 

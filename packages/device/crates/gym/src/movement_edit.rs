@@ -49,6 +49,11 @@ impl NewMovement {
         self.loading
     }
 
+    // As the gym will show it.
+    pub fn movement(&self) -> Movement {
+        Movement::own(&self.movement, None).edited(None, None, self.loading.dumbbells())
+    }
+
     // A pair of dumbbells is what a record without a count holds, so only a single one is said.
     pub fn drafted(&self, draft: Draft) -> Draft {
         let id = RecordId::named(self.id().as_str());

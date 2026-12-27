@@ -56,13 +56,19 @@ impl<'l> SetBook<'l> {
         Ok(Draft::new().with(created))
     }
 
-    // None where it changes nothing. A load that is left alone is not judged again.
+    // None where the set stands so already. A load that is left alone is not judged again.
     pub fn correct(&self, fix: &SetFix) -> Result<Option<Draft>, Refused> {
         let Some(held) = self.log.drawn().find_set(&fix.id) else {
             return Err(Refused::Gone(RecordRef::Set(fix.id.clone())));
         };
 
-        let fixed = held.set().clone().with_load(fix.load.in_cents()).with_reps(fix.reps);
+        let left = &fix.left;
+        let fixed = held.set().clone().with_load(left.load.in_cents()).with_reps(left.reps);
+        let stands_so = *held == NotedSet::new(fixed.clone(), left.note.clone());
+        if !stands_so && SetValues::from(held) != fix.opened {
+            return Err(Refused::Stale(RecordRef::Set(fix.id.clone())));
+        }
+
         let is_reloaded = fixed.load() != held.set().load();
         if is_reloaded {
             self.refuse_load(&fixed)?;
@@ -75,18 +81,18 @@ impl<'l> SetBook<'l> {
         if fixed.reps() != held.set().reps() {
             update = update.with_value("reps", SetBook::written_reps(fixed.reps()));
         }
-        if fix.note != held.note() {
-            update = update.with_value("note", Json::String(fix.note.as_str().into()));
+        if left.note != held.note() {
+            update = update.with_value("note", Json::String(left.note.as_str().into()));
         }
         Ok((!update.is_empty()).then(|| Draft::new().with(update)))
     }
 
-    // Held, so it can be undone. One that is not drawn is deleted already.
+    // One that is not drawn is deleted already.
     pub fn deletion(&self, id: &SetId) -> Option<Draft> {
         self.log.drawn().find_set(id)?;
 
         let deletion = RecordWrite::delete(GymScope::SET, RecordId::named(id.as_str()));
-        Some(Draft::new().with(deletion).held())
+        Some(Draft::new().with(deletion))
     }
 
     fn refuse_load(&self, set: &LoggedSet) -> Result<(), Refused> {
@@ -108,23 +114,17 @@ impl<'l> SetBook<'l> {
     }
 }
 
-// A set as a person left it after correcting it. The rest of it no one changes.
+// What a form shows of a set and a person may change in it. The rest of it no one changes.
 #[derive(Clone, Debug, PartialEq)]
-pub struct SetFix {
-    id: SetId,
+pub struct SetValues {
     load: HeldLoad,
     reps: Reps,
     note: String,
 }
 
-impl SetFix {
-    pub fn new(id: SetId, load: HeldLoad, reps: i64, note: &str) -> Result<SetFix, Refused> {
-        if !NotedSet::NOTE_BYTES.contains(&note.len()) {
-            return Err(Refused::SetNote);
-        }
-
-        Ok(SetFix {
-            id,
+impl SetValues {
+    pub fn new(load: HeldLoad, reps: i64, note: &str) -> Result<SetValues, Refused> {
+        Ok(SetValues {
             load,
             reps: Reps::new(reps).map_err(|_| Refused::SetReps)?,
             note: note.to_owned(),
@@ -132,24 +132,59 @@ impl SetFix {
     }
 }
 
-// A set as a person logs it, at the moment it is written.
+impl From<&NotedSet> for SetValues {
+    fn from(noted: &NotedSet) -> Self {
+        SetValues {
+            load: noted.set().load(),
+            reps: noted.set().reps(),
+            note: noted.note().to_owned(),
+        }
+    }
+}
+
+// A set as its form was opened, beside what the person left there.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SetFix {
+    id: SetId,
+    opened: SetValues,
+    left: SetValues,
+}
+
+impl SetFix {
+    pub fn new(id: SetId, opened: SetValues, left: SetValues) -> Result<SetFix, Refused> {
+        if !NotedSet::NOTE_BYTES.contains(&left.note.len()) {
+            return Err(Refused::SetNote);
+        }
+
+        Ok(SetFix { id, opened, left })
+    }
+}
+
+// A set as a person logs it, at the moment it is written, by the number they saw waiting: counted from one among the sets of its movement.
 #[derive(Clone, Debug, PartialEq)]
 pub struct NewSet {
     movement: MovementId,
+    number: usize,
     load: HeldLoad,
     reps: Reps,
 }
 
 impl NewSet {
-    pub fn new(movement: MovementId, load: HeldLoad, reps: i64) -> Result<NewSet, Refused> {
+    pub fn new(
+        movement: MovementId,
+        number: usize,
+        load: HeldLoad,
+        reps: i64,
+    ) -> Result<NewSet, Refused> {
         Ok(NewSet {
             movement,
+            number,
             load,
             reps: Reps::new(reps).map_err(|_| Refused::SetReps)?,
         })
     }
 
-    // The walk goes on with it where it was the last one its movement waited for.
+    // A second tap finds that another set waits by now, and logs nothing. The walk goes on with it where it was the last one its movement waited for.
     pub fn draft(
         &self,
         id: SetId,
@@ -172,6 +207,10 @@ impl NewSet {
         let draft = SetBook::new(log, catalogue).log(&noted)?;
 
         let before = log.drawn().logged(standing.workout());
+        if self.number != before.movement_sets(&self.movement).len() + 1 {
+            return Err(Refused::OtherSet(self.movement.clone()));
+        }
+
         let sets = before.sets().iter().cloned().chain([set]).collect();
         let after = LoggedWorkout::new(standing.workout().clone(), sets);
         let shown = walk.beside(&before);

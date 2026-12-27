@@ -24,6 +24,7 @@ use product_roadmap::errors::TextError;
 use product_roadmap::ids::{StepId, TreeId};
 use product_roadmap::records::Hue;
 use product_roadmap::values::TreeTitle;
+use sync_replica::clock::ClockReading;
 use sync_replica::instance::presence::Presence;
 use sync_replica_sqlite::function::WritePlan;
 
@@ -48,7 +49,7 @@ impl Product for Roadmaps {
     const CHANGED: Changed = Changed::Roadmap;
     const UNREADABLE: &'static str = "roadmap.unreadable";
 
-    fn read(&self) -> Result<Option<Held<RoadmapList>>, StoreError> {
+    fn read(&self, _: &ClockReading) -> Result<Option<Held<RoadmapList>>, StoreError> {
         let observed = self.list()?;
 
         Ok(observed.into_parts().0.ok())
@@ -115,7 +116,7 @@ impl Device {
     // The person's roadmaps, or none where they could not be read.
     pub fn roadmaps(&self) -> (Option<Held<RoadmapList>>, Turn) {
         let finished = self.finish_roadmaps();
-        let (list, turn) = self.roadmap.read(CallName::new("roadmap.list"));
+        let (list, turn) = self.roadmap.read(CallName::new("roadmap.list"), &self.clock.now());
 
         (list, finished.followed_by(turn))
     }

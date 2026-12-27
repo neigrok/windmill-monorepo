@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use device_kit::acts::{Acted, Held, Outcome, Unwritten};
 use device_kit::errors::{StoreError, WriteEnd};
 use device_kit::store::DataPlace;
+use sync_replica::clock::ClockReading;
 use sync_replica::instance::presence::Presence;
 use sync_replica::outcome::LocalRefusal;
 use sync_replica_sqlite::function::WritePlan;
@@ -28,8 +29,8 @@ pub(crate) trait Product: Opened {
     // Which record is not readable, or why, would say something of it: that one is not is all that is told.
     const UNREADABLE: &'static str;
 
-    // None where a stored record is nothing this build knows.
-    fn read(&self) -> Result<Option<Held<Self::Shown>>, StoreError>;
+    // What it shows at a moment, or none where a stored record is nothing this build knows.
+    fn read(&self, moment: &ClockReading) -> Result<Option<Held<Self::Shown>>, StoreError>;
 }
 
 // An act that a product takes, which names what it makes: whoever asked for it is answered with that.
@@ -137,9 +138,9 @@ impl<P: Opened> Door<P> {
 }
 
 impl<P: Product> Door<P> {
-    // What the store holds now, or none where it could not be read.
-    pub fn read(&self, call: CallName) -> (Option<Held<P::Shown>>, Turn) {
-        self.look(call, P::read)
+    // What the store shows at a moment, or none where it could not be read.
+    pub fn read(&self, call: CallName, moment: &ClockReading) -> (Option<Held<P::Shown>>, Turn) {
+        self.look(call, |product| product.read(moment))
     }
 
     // One more of its readings, which too has none where a stored record is nothing this build knows.
@@ -242,7 +243,6 @@ impl<P: Product> Door<P> {
 mod tests {
     use std::path::Path;
 
-    use sync_replica::clock::ClockReading;
     use sync_replica_sqlite::errors::{CallError, FileFault};
 
     use super::*;
@@ -266,7 +266,7 @@ mod tests {
         const CHANGED: Changed = Changed::Gym;
         const UNREADABLE: &'static str = "gym.unreadable";
 
-        fn read(&self) -> Result<Option<Held<()>>, StoreError> {
+        fn read(&self, _: &ClockReading) -> Result<Option<Held<()>>, StoreError> {
             Ok(None)
         }
     }
@@ -288,7 +288,8 @@ mod tests {
     fn a_write_whose_end_is_not_known_has_its_store_read_again() {
         let nowhere = Path::new("/nowhere");
         let door = Door::<FailingDisk>::new(&DataPlace::new(nowhere, nowhere), Presence::new(true));
-        let plan = WritePlan::new(None, ClockReading::new(5000, 1000, "first boot"));
+        let moment = ClockReading::new(5000, 1000, "first boot");
+        let plan = WritePlan::new(None, moment.clone());
 
         let call = CallName::new("gym.save_routine");
         let turn = told(call, "store.failed", Some(10)).with_change(Changed::Gym);
@@ -312,7 +313,8 @@ mod tests {
         assert_eq!(door.finish(call, |_| Ok(unwritten)), turn);
 
         // A record that cannot be read is told by the product's own word alone.
-        let call = CallName::new("gym.program");
-        assert_eq!(door.read(call), (None, told(call, "gym.unreadable", None)));
+        let call = CallName::new("gym.picture");
+        let unread = (None, told(call, "gym.unreadable", None));
+        assert_eq!(door.read(call, &moment), unread);
     }
 }

@@ -8,8 +8,7 @@ use sync_core::json::{Json, ObjectBuilder};
 use sync_replica::model::device_row::DeviceRow;
 use sync_replica::queries::device_rows::{DeviceRowsPart, DeviceRowsQuery};
 use sync_replica::views::view::ViewKind;
-use sync_replica_sqlite::errors::TurnError;
-use sync_replica_sqlite::function::{LentStore, ReadingFunction};
+use sync_replica_sqlite::function::LentStore;
 
 use crate::errors::{ReadError, Unreadable};
 use crate::records::{AliasList, GymScope, GymView, StoredRecord};
@@ -126,6 +125,12 @@ impl Catalogue {
         Ok(Catalogue::new(seeds, own, overrides, former_names))
     }
 
+    // With one more, for an act that makes it and uses it at once.
+    pub fn with(mut self, movement: Movement) -> Catalogue {
+        self.0.push(movement);
+        self
+    }
+
     pub fn movements(&self) -> &[Movement] {
         &self.0
     }
@@ -145,25 +150,6 @@ impl Catalogue {
                 holds(movement.name()) || movement.aliases().names().iter().any(holds)
             })
             .collect()
-    }
-}
-
-// The catalogue as the phone draws it now.
-pub struct ReadCatalogue<'s> {
-    seeds: &'s Seeds,
-}
-
-impl<'s> ReadCatalogue<'s> {
-    pub fn new(seeds: &'s Seeds) -> ReadCatalogue<'s> {
-        ReadCatalogue { seeds }
-    }
-}
-
-impl ReadingFunction for ReadCatalogue<'_> {
-    type Answer = Result<Catalogue, Unreadable>;
-
-    fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
-        ReadError::answered(Catalogue::read(store, self.seeds, ViewKind::Drawn))
     }
 }
 
