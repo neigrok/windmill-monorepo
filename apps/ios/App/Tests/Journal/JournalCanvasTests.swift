@@ -162,17 +162,37 @@ import WindmillPlatform
       return scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height - scroll.contentOffset.y
     }
 
-    // Drags the canvas as a finger does, step by step, until `step` finds the place reached.
+    // The canvas under a finger, as its scroll view and the delegate tell of it. Nothing within the app can touch the screen, so for as long
+    // the scroll view is of a class of its own that says so.
+    func hold(_ act: () async throws -> Void) async throws {
+      let scroll = try scroll(), itself: AnyClass = type(of: scroll), name = "\(NSStringFromClass(itself))UnderAFinger"
+      if objc_lookUpClass(name) == nil {
+        let held: AnyClass = try #require(objc_allocateClassPair(itself, name, 0))
+        let isTracking: @convention(block) (UIScrollView) -> Bool = { _ in true }
+        class_addMethod(held, #selector(getter: UIScrollView.isTracking), imp_implementationWithBlock(isTracking), "B@:")
+        objc_registerClassPair(held)
+      }
+      object_setClass(scroll, try #require(objc_lookUpClass(name)))
+      scroll.delegate?.scrollViewWillBeginDragging?(scroll)
+      defer {
+        object_setClass(scroll, itself)
+        scroll.delegate?.scrollViewDidEndDragging?(scroll, willDecelerate: false)
+      }
+      try #require(ground?.canvas.isHeld == true, "The canvas knows of the finger")
+      try await act()
+    }
+
+    // Drags the canvas with a finger, step by step, until `step` finds the place reached.
     func drag(_ step: () -> CGFloat) async throws {
       let scroll = try scroll()
-      scroll.delegate?.scrollViewWillBeginDragging?(scroll)
-      for _ in 0..<400 {
-        let distance = step()
-        if abs(distance) < 1 { break }
-        scroll.contentOffset.y += distance
-        try await Task.sleep(for: .milliseconds(20))
+      try await hold {
+        for _ in 0..<400 {
+          let distance = step()
+          if abs(distance) < 1 { break }
+          scroll.contentOffset.y += distance
+          try await Task.sleep(for: .milliseconds(20))
+        }
       }
-      scroll.delegate?.scrollViewDidEndDragging?(scroll, willDecelerate: false)
       try await settle()
       #expect(abs(step()) < 1, "The drag ended \(step()) points from its place")
     }
@@ -590,7 +610,7 @@ import WindmillPlatform
   }
 
   // Another device's page goes during a glide to an earlier page. The canvas goes along with the page being read, and SwiftUI's glide takes
-  // its end along by as much (iOS 27.0), so it ends short of the place, and the canvas goes on there.
+  // its end along by as much (iOS 26.5 and 27.0), so it ends short of the place, and the canvas goes on there.
   @Test func aGlideDuringWhichAPageGoesEndsAtItsPlace() throws {
     let (canvas, ground, scroll, days) = try stand(over: 100)
     let pages = canvas.places.last
@@ -1086,20 +1106,21 @@ import WindmillPlatform
     #expect(far.contains { $0 > 0.99 }, "The longest step took \(far.max() ?? 0) of the way")
   }
 
-  // A finger on the canvas has it: a way to a page far from the screen does not set out, nor once the finger has left.
-  @Test func aFingerOnTheCanvasEndsAnEchosWay() async throws {
+  // A finger on the canvas has it: the way to a page far from the screen waits until the finger is lifted, and then leads to the passage.
+  @Test func anEchosWayWaitsForTheFingerOnTheCanvas() async throws {
     let (canvas, matches) = try await echoes(over: Array(repeating: 10, count: 90), of: 20, then: 10)
     let echoes = canvas.app.journal.echoes, scroll = try canvas.scroll(), stands = scroll.contentOffset.y
     defer { canvas.close(); echoes.suspend() }
 
-    scroll.delegate?.scrollViewWillBeginDragging?(scroll)
-    echoes.walk(from: canvas.app.journal.editorDay.text, to: matches[0])
+    try await canvas.hold {
+      echoes.walk(from: canvas.app.journal.editorDay.text, to: matches[0])
+      try await canvas.rest()
+      #expect(scroll.contentOffset.y == stands)
+    }
     try await canvas.rest()
-    #expect(scroll.contentOffset.y == stands)
 
-    scroll.delegate?.scrollViewDidEndDragging?(scroll, willDecelerate: false)
-    try await canvas.rest()
-    #expect(scroll.contentOffset.y == stands)
+    let line = try canvas.place(of: matches[0].text), middle = try canvas.middle()
+    #expect(abs(line.midY - middle) < line.height, "The passage stands at \(line.midY), the middle of the screen at \(middle)")
   }
 
   // The passage stands just above the screen, on a page whose middle is far below it: the canvas goes up to the passage and never
@@ -1178,8 +1199,8 @@ import WindmillPlatform
   }
 
   // Another device's page comes in, or one goes, as an echo leads somewhere: in the turn in which it is opened, and in the one
-  // after the canvas has set out, by which a cut may be made. SwiftUI may lose the way then (iOS 18.6, 26.5, 27.0 and 27.2), and the sheet would name a day the
-  // canvas doesn't stand on.
+  // after the canvas has set out, by which a cut may be made. SwiftUI may lose the way then (iOS 18.6, 26.5, 27.0 and 27.2), and the
+  // sheet would name a day the canvas doesn't stand on.
   @Test(arguments: ["an older page comes in", "a page far above goes", "the page above today's grows"], ["far away", "nearby"])
   func anEchoEndsAtItsPassageAsThePagesChange(_ change: String, _ place: String) async throws {
     let (canvas, matches) = try await echoes(over: Array(repeating: 10, count: 90), of: place == "nearby" ? 87 : 40, then: 10)
@@ -1422,6 +1443,31 @@ import WindmillPlatform
     for _ in 0..<4 { try await canvas.settle() }
     #expect(scroll.contentSize.height < stands, "The canvas is \(scroll.contentSize.height) points tall and stood at \(stands)")
     #expect(read.window != nil && abs(canvas.top(of: read) - stood) < 1, "The page stands at \(canvas.top(of: read)), not at \(stood)")
+  }
+
+  // The pages below the one being read go, or smaller text shortens them, until they fill less than a screen from its top on. The canvas
+  // then stands at its end, and not beyond it over nothing, where the page would have kept its place.
+  @Test(arguments: ["The pages below go", "The text is smaller"]) func aCanvasTooShortForTheReaderStandsAtItsEnd(_ change: String) async throws {
+    let (app, _) = try journal((1...40).map { "Earlier page \($0)." + String(repeating: " Then it rained for an hour.", count: 8) })
+    let canvas = try Canvas(app, at: .xxxLarge)
+    defer { canvas.close() }
+    for _ in 0..<4 { try await canvas.settle() }
+
+    let scroll = try canvas.scroll(), read = try #require(canvas.earlier.dropLast(2).last)
+    scroll.contentOffset.y += canvas.top(of: read) - scroll.adjustedContentInset.top
+    for _ in 0..<2 { try await canvas.settle() }
+    try #require(try canvas.fromTheEnd() > 1 && abs(canvas.top(of: read) - scroll.adjustedContentInset.top) < 1, "The page stands at the top")
+    let stood = scroll.contentOffset.y
+
+    if change == "The text is smaller" {
+      canvas.turnText(.small)
+    } else {
+      for page in app.journal.earlierPages.suffix(2) { #expect(try app.journal.runner.run(DeletePage(day: page.day)).refusal == nil) }
+      app.journal.refresh()
+    }
+    for _ in 0..<4 { try await canvas.settle() }
+    let left = try canvas.fromTheEnd()
+    #expect(scroll.contentOffset.y < stood && abs(left) < 1, "\(change), and the canvas stands \(-left) points beyond its end")
   }
 
   // Words selected on a page keep it: the canvas goes to its end, far from the page, and the heights come in meanwhile. The words are

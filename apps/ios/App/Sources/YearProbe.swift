@@ -264,6 +264,12 @@ import UIKit
       say("WRITE stood \(held.map { Int($0) } ?? -1) \(lifted.map { Int($0) } ?? -1) \(Int(last)) lifted after \(Int(liftedAt))")
     }
   }
+  static var fingers = (false, false, false)
+  static func finger(_ tracks: Bool, _ drags: Bool, _ phase: Bool) {
+    guard fingers != (tracks, drags, phase) else { return }
+    fingers = (tracks, drags, phase)
+    say("FINGERS at \(Int(now())): the scroll view tracks \(tracks), drags \(drags), SwiftUI's phase \(phase)")
+  }
   static func all(in view: UIView, _ met: (UIView) -> Bool) -> [UIView] { (met(view) ? [view] : []) + view.subviews.flatMap { all(in: $0, met) } }
   static var window: UIWindow? { UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first }
 }

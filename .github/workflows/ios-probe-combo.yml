@@ -119,6 +119,8 @@ jobs:
           prepare(sys.argv[1], Path.home() / "Library/Developer/CoreSimulator/Devices")' "$phone") || { echo "NOT prepared, booted plainly"; xcrun simctl bootstatus "$phone" -b > /dev/null; }
           xcrun simctl spawn "$phone" defaults write NSGlobalDomain KeyboardContinuousPathEnabled -bool false
           xcrun simctl spawn "$phone" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
+          # The keyboard on the screen, as people have it, and not the bar a Mac's own keyboard leaves of it.
+          xcrun simctl spawn "$phone" defaults write com.apple.keyboard.preferences AutomaticMinimizationEnabled -bool false
           start=$SECONDS
           until load=$(sysctl -n vm.loadavg | awk '{print int($2)}'); [ "$load" -lt 60 ] || [ $((SECONDS - start)) -ge 900 ]; do sleep 15; done
           echo "load $load after $((SECONDS - start)) s"
@@ -178,6 +180,7 @@ jobs:
           red widths "eachPageIsMeasuredOnceInAFont()" unrounded
           red duo "aPhoneThatOpensAndClosesKeepsTheReadersPlace()" oneslot short
           red smaller "smallerTextLeavesTheReaderInPlace()" taken
+          red short "aCanvasTooShortForTheReaderStandsAtItsEnd(_:)" beyond
           red places "thePlacesAreThoseOfThePagesAsTheyAreNow()" oldrooms olddrawn oldlanded oldwidth
           red words "noPageLeavesItsWordsInTheHeights()" days
           red frame "pagesComeInTheFrameThatRollsToThem()" late
@@ -196,6 +199,7 @@ jobs:
           red along "aGlideDuringWhichAPageGoesEndsAtItsPlace()" along last
           red hosted-end "heightsThatComeInLeaveTheReaderInPlace(_:)" end
           red hosted-stays "aReaderWhoComesToTheEndAsThePagesChangeStaysAtIt()" left
+          red hosted-held "anEchosWayWaitsForTheFingerOnTheCanvas()" refused held
           red stays "aReaderWhoComesToTheEndAsThePagesChangeStaysThere()" left
           red left "anOlderPageThatComesInAsTheCanvasLeavesItsEndLeavesTheReaderInPlace()" left
           red glide "aWayNearbyIsAGlideAndOneFarAwayACut()" second glides

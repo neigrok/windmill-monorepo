@@ -305,7 +305,7 @@ nonisolated final class PageHeights: Sendable {
   // The way the canvas was sent on last, until it stands where the way leads or a finger takes it, and how many there have been.
   private var way: Way?
   private var ways = 0
-  var phase = ScrollPhase.idle { didSet { if isHeld, !YearProbe.wrong.contains("wrong=finger") { way = nil } } }
+  var phase = ScrollPhase.idle { didSet { if phase == .tracking || phase == .interacting { YearProbe.write(isHeld ? "finger" : "missed", way != nil) }; if isHeld, !YearProbe.wrong.contains("wrong=finger") { way = nil } } }
   fileprivate weak var ground: CanvasGround.Ground?
   private var read = Read.end
   // What shows of the canvas.
@@ -314,7 +314,7 @@ nonisolated final class PageHeights: Sendable {
   private var stoodOver: [PagePlace]?
   private var stoodAt: CGFloat = 0
 
-  // By the scroll view's word: SwiftUI's phase tells of no finger while the system scrolls under one, as it does for the keyboard.
+  // By the scroll view's word: SwiftUI's phase tells of no finger while the system scrolls under one, as for the keyboard (iOS 27.0).
   var isHeld: Bool { YearProbe.wrong.contains("wrong=phase") ? phase == .tracking || phase == .interacting : ground?.scroll?.isTracking == true }
 
   // The way is seen to its end whether or not somebody waits for it. A canvas under a finger sets out on none: the last one asked for
@@ -384,8 +384,7 @@ nonisolated final class PageHeights: Sendable {
     guard let mark = places.mark, mark.place == way.place else { return nil }
 
     let covered = scroll.adjustedContentInset, shows = scroll.bounds.height - covered.top - covered.bottom
-    let end = JournalScreen.canvasTop + mark.top - covered.top + way.edge.y * (mark.bottom - mark.top - shows)
-    return min(max(end, -covered.top), self.end(of: scroll))
+    return reachable(JournalScreen.canvasTop + mark.top - covered.top + way.edge.y * (mark.bottom - mark.top - shows), in: scroll)
   }
 
   // The canvas has rolled, and the pages it comes to are mounted at once: iOS 18 draws a page that comes near only as the ground is laid
@@ -396,6 +395,7 @@ nonisolated final class PageHeights: Sendable {
     let costs = YearProbe.begins(); defer { YearProbe.ends("scrolled", costs) }
     YearProbe.step("told"); YearProbe.film.told = Double(shown.minY); YearProbe.film.toldShows = shown
     self.shown = shown
+    YearProbe.finger(ground?.scroll?.isTracking == true, ground?.scroll?.isDragging == true, phase == .tracking || phase == .interacting)
     if YearProbe.traces, let scroll = ground?.scroll { print("TRACE told", Int(shown.minY), "to", Int(shown.maxY), "stands", Int(scroll.contentOffset.y), "of", Int(scroll.contentSize.height), "stood at", Int(stoodAt), "pages as they stood", places.last == stoodOver, "way", way != nil) }
     if let stoodOver, places.last == stoodOver, let scroll = ground?.scroll {
       if !YearProbe.wrong.contains("wrong=left") { note(stoodOver, in: scroll) }
@@ -432,7 +432,7 @@ nonisolated final class PageHeights: Sendable {
       if !YearProbe.wrong.contains("wrong=follows"), !isAtEnd(scroll) { scroll.contentOffset.y = end(of: scroll) }
     } else if let stood = top(of: read, in: stoodOver), let stands = top(of: read, in: pages), stands != stood || !YearProbe.wrong.contains("wrong=end") {
       let wasTakenToItsEnd = (isAtEnd(scroll) || stoodAt > end(of: scroll) && !YearProbe.wrong.contains("wrong=short")) && !YearProbe.wrong.contains("wrong=taken")
-      let stays = (wasTakenToItsEnd ? stoodAt : scroll.contentOffset.y) + stands - stood
+      let place = (wasTakenToItsEnd ? stoodAt : scroll.contentOffset.y) + stands - stood, stays = YearProbe.wrong.contains("wrong=beyond") ? place : reachable(place, in: scroll)
       if let end = way?.ends.last, !YearProbe.wrong.contains("wrong=along") { way?.ends.append(end + stays - scroll.contentOffset.y) }
       if stays != scroll.contentOffset.y { scroll.contentOffset.y = stays }
     }
@@ -444,6 +444,11 @@ nonisolated final class PageHeights: Sendable {
     stoodAt = scroll.contentOffset.y
     let top = stoodAt + (YearProbe.readsFromTheScreensEdge ? 0 : scroll.adjustedContentInset.top) - JournalScreen.canvasTop
     read = isAtEnd(scroll) ? .end : pages.first { $0.bottom > top }.map { .earlier($0.day) } ?? .today
+  }
+
+  // The canvas stands neither before its beginning nor beyond its end.
+  private func reachable(_ offset: CGFloat, in scroll: UIScrollView) -> CGFloat {
+    min(max(offset, -scroll.adjustedContentInset.top), end(of: scroll))
   }
 
   private func isAtEnd(_ scroll: UIScrollView) -> Bool { scroll.contentOffset.y > end(of: scroll) - 1 }
