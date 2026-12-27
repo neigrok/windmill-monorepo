@@ -245,6 +245,7 @@ struct Shot { let pages: [Int: CGFloat]; let offset: CGFloat; let bare: Bool; le
     let shifts = zip(shots, shots.dropFirst()).map(shift)
     let landed = shots.firstIndex { $0.passes > 0 } ?? -1
     let around = landed < 0 ? "never landed" : shifts[max(0, landed - 5)..<min(shifts.count, landed + 5)].map { $0.map { "\(Int($0.rounded()))" } ?? "-" }.joined(separator: " ")
+    if CommandLine.arguments.contains("GLIDE700") { print("   offsets from the end: " + shots.map { String(Int(($0.passes > 0 ? 138_566 : tall - 784) - $0.offset)) }.prefix(34).joined(separator: " ")) }
     let jumps = step != 0 || go == nil ? "\(shifts.compactMap { $0 }.filter { abs($0) > 1 }.count) jumps" : "back \(shifts.compactMap { $0 }.filter { $0 < -1 }.count) times"
     print("\(name): \(jumps), bare \(shots.filter(\.bare).count) of \(shots.count); the heights came at shot \(landed), canvas \(Int(tall)) to \(Int(scroll.contentSize.height)); shifts around it \(around); offset \(Int(scroll.contentOffset.y))\(ends.map { ", " + $0(stage) } ?? "")")
     stage.window.isHidden = true; stage.window.rootViewController = nil
@@ -268,6 +269,14 @@ struct Shot { let pages: [Int: CGFloat]; let offset: CGFloat; let bare: Bool; le
   await situation("REST near the beginning", from: { _ in 2_000 }, lands: 10, frames: 60)
   for step in [CGFloat(8), 40, 400, 1_500] { await situation("ROLL up \(Int(step)) a frame", from: { $0.contentSize.height * 0.6 }, lands: 15, frames: 80, step: step) }
   for step in [CGFloat(8), 40, 400, 1_500] { await situation("ROLL down \(Int(step)) a frame", from: { $0.contentSize.height * 0.2 }, lands: 15, frames: 80, step: -step) }
+  await situation("FAR up 3000 a frame", from: { $0.contentSize.height * 0.95 }, lands: 5, frames: 68, step: 3_000)
+  await situation("FAR up 20000 a frame", from: { $0.contentSize.height * 0.95 }, lands: 2, frames: 36, step: 20_000)
+  if CommandLine.arguments.contains("GLIDE700") {
+    for lands in [0, 1, 2, 3, 5, 8, 12, 16, 20, 30] { for _ in 1...4 {
+      await situation("GLIDE700 lands \(lands)", from: { _ in nil }, lands: lands, frames: 70, go: { stage in withAnimation(.easeInOut(duration: 0.35)) { stage.proxy?.scrollTo(5_950, anchor: .top) } }, ends: at(5_950))
+    } }
+    exit(0)
+  }
   for lands in [0, 8, 25] { await situation("CLOCK, the heights after \(lands) frames", from: { _ in nil }, lands: lands, frames: 150, go: beginning, ends: atTop) }
   await situation("CLOCK from 3,000, after 8 frames", from: { _ in 3_000 }, lands: 8, frames: 150, go: beginning, ends: atTop)
   for lands in [0, 8] {

@@ -189,7 +189,8 @@ nonisolated final class PageHeights: Sendable {
       let stays = (isAtEnd(scroll) ? stoodAt : came) + stands - stood
       if stays != came { scroll.contentOffset.y = stays }
     }
-    shown.origin.y += scroll.contentOffset.y - came
+    // What shows is the scroll view's own word here: of two moves within a frame SwiftUI may tell the first alone.
+    shown = scroll.bounds
     note(pages, in: scroll)
   }
 

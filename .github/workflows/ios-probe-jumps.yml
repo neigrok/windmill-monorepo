@@ -23,7 +23,7 @@ jobs:
           - { runner: macos-26, xcode: "26.6", system: iOS-26-5, phone: iPhone-17-Pro }
     name: ${{ matrix.system }} on ${{ matrix.runner }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 70
+    timeout-minutes: 90
     env:
       DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
     steps:
@@ -46,8 +46,9 @@ jobs:
         run: |
           phone=$(xcrun simctl create "Jumps" "com.apple.CoreSimulator.SimDeviceType.${{ matrix.phone }}" "com.apple.CoreSimulator.SimRuntime.${{ matrix.system }}")
           xcrun simctl bootstatus "$phone" -b > /dev/null; sleep 90
-          for time in 1 2; do for app in jumps*.app; do
+          for time in 1; do for app in jumps*.app; do
             name=${app%.app}; echo "== $name, time $time, load $(sysctl -n vm.loadavg)"
             xcrun simctl install "$phone" $app
             perl -e 'alarm shift; exec @ARGV' 720 xcrun simctl launch --console-pty "$phone" probe.$name 2>&1 | grep -a "^system\|heights came\|^NOT\|out of time\|rror" | cut -c1-1500 || true
           done; done
+          echo "== the short glide"; perl -e 'alarm shift; exec @ARGV' 400 xcrun simctl launch --console-pty "$phone" probe.jumpsheld GLIDE700 2>&1 | grep -a "^system\|heights came\|offsets\|out of time\|rror" | cut -c1-600 || true
