@@ -46,12 +46,14 @@ impl ImportSteps {
 
         let landing = planted.noted(landing);
         let parts = planted.into_parts(self.tree, kinds.written(Draft::new()), brought.len());
-        let mut parts = parts.into_iter();
-        let first = parts.next().map(|(scope, draft)| {
+
+        // What an earlier act left goes first. Where the store does not take that, nothing is pasted, and whoever pasted is told.
+        let mut made = made.with_left(parts);
+        let first = made.next_part().map(|(scope, draft)| {
             let key = LandingNote::key(self.tree);
             (scope, draft.with_device_row(&key, Some(landing.row())))
         });
-        Ok(Decision::new(steps, first).with_note(made.with_left(parts.collect())))
+        Ok(Decision::new(steps, first).with_note(made))
     }
 }
 

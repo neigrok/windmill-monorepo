@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
-use device_kit::acts::{Acted, Held, Outcome};
+use device_kit::acts::{Acted, Held, Outcome, Unwritten};
 use device_kit::errors::{StoreError, WriteEnd};
 use device_kit::store::DataPlace;
 use sync_replica::instance::presence::Presence;
@@ -200,20 +200,25 @@ impl<P: Product> Door<P> {
         }
     }
 
-    // Writes what an act left to write. Nobody asked for it, so only what went wrong is told.
+    // Writes what acts left to write. Nobody asked for it, so only what went wrong is told.
     pub fn finish(
         &self,
         call: CallName,
-        work: impl FnOnce(&P) -> Result<Outcome<P::Refused, P::Unreadable>, StoreError>,
+        work: impl FnOnce(&P) -> Result<Vec<Unwritten<P::Unreadable>>, StoreError>,
     ) -> Turn {
-        match self.call(call, work) {
-            Ok(Outcome::Done(()) | Outcome::Refused(_)) => Turn::default(),
-            Ok(Outcome::NotTaken(refusal)) => {
-                Turn::default().with_report(Door::<P>::not_taken(call, &refusal))
+        let unwritten = match self.call(call, work) {
+            Ok(unwritten) => unwritten,
+            Err(unanswered) => return unanswered.turn,
+        };
+
+        let turns = unwritten.iter().map(|unwritten| match unwritten {
+            Unwritten::NotTaken(refusal) => {
+                Turn::default().with_report(Door::<P>::not_taken(call, refusal))
             }
-            Ok(Outcome::Unreadable(_)) => Turn::default().with_report(Door::<P>::unreadable(call)),
-            Err(unanswered) => unanswered.turn,
-        }
+            Unwritten::Unreadable(_) => Turn::default().with_report(Door::<P>::unreadable(call)),
+            Unwritten::Failed(error) => Unanswered::failed(call, error).turn,
+        });
+        turns.fold(Turn::default(), Turn::followed_by)
     }
 
     fn not_taken(call: CallName, refusal: &LocalRefusal) -> Report {
@@ -291,6 +296,20 @@ mod tests {
             door.act(call, plan, || Ok(())),
             Answer::new(End::NotKnown, turn)
         );
+
+        // Of what stays unwritten each reason is told, and one that two of them have is told once.
+        let call = CallName::new("gym.finish");
+        let cap = || LocalRefusal::Cap {
+            type_name: "note".into(),
+            cap: 10,
+        };
+        let unwritten = vec![
+            Unwritten::NotTaken(cap()),
+            Unwritten::Unreadable(()),
+            Unwritten::NotTaken(cap()),
+        ];
+        let turn = told(call, "cap", None).followed_by(told(call, "gym.unreadable", None));
+        assert_eq!(door.finish(call, |_| Ok(unwritten)), turn);
 
         // A record that cannot be read is told by the product's own word alone.
         let call = CallName::new("gym.program");

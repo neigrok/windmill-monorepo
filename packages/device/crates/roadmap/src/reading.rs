@@ -104,16 +104,43 @@ impl ReadingFunction for ReadStepLosses {
     }
 }
 
-// Whose store it is, where an act left something to write.
+// The phone's note of a roadmap that an act has not finished writing: its row as it stands, and whose it is where it can be read.
+pub struct UnfinishedNote {
+    row: DeviceRow,
+    tree: Result<TreeId, Unreadable>,
+}
+
+impl UnfinishedNote {
+    // None of a roadmap that is written.
+    pub fn new(row: DeviceRow) -> Option<UnfinishedNote> {
+        let tree = match MadeNote::from_row(row.row_key(), row.value()) {
+            Ok(note) if note.is_finished() => return None,
+            Ok(note) => Ok(note.tree()),
+            Err(unreadable) => Err(unreadable),
+        };
+
+        Some(UnfinishedNote { row, tree })
+    }
+
+    pub fn row(&self) -> &DeviceRow {
+        &self.row
+    }
+
+    pub fn tree(&self) -> Result<TreeId, Unreadable> {
+        self.tree
+    }
+}
+
+// Every such note, and whose store it is.
 pub struct ReadUnfinished;
 
 impl ReadingFunction for ReadUnfinished {
-    type Answer = Result<Option<Held<()>>, Unreadable>;
+    type Answer = Result<Held<Vec<UnfinishedNote>>, Unreadable>;
 
     fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
         let unfinished = RoadmapReading::new(store).and_then(|mut reading| {
             let unfinished = reading.unfinished()?;
-            Ok(unfinished.map(|_| Held::new(reading.binding, ())))
+            Ok(Held::new(reading.binding, unfinished))
         });
         ReadingError::answered(unfinished)
     }
@@ -331,16 +358,10 @@ impl<'s, 'l, 't> RoadmapReading<'s, 'l, 't> {
         }
     }
 
-    // The note of a roadmap that an act has not finished writing.
-    pub fn unfinished(&mut self) -> Result<Option<MadeNote>, ReadingError> {
-        for row in self.rows(DeviceRowsPart::Kind(MadeNote::KIND.into()))? {
-            let note = MadeNote::from_row(row.row_key(), row.value())?;
-            if !note.is_finished() {
-                return Ok(Some(note));
-            }
-        }
+    pub fn unfinished(&mut self) -> Result<Vec<UnfinishedNote>, ReadingError> {
+        let rows = self.rows(DeviceRowsPart::Kind(MadeNote::KIND.into()))?;
 
-        Ok(None)
+        Ok(rows.into_iter().filter_map(UnfinishedNote::new).collect())
     }
 
     // Those of the phone's own rows named that there are.

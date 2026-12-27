@@ -1,6 +1,7 @@
 use sync_replica::model::replica_meta::Binding;
 use sync_replica::outcome::{CommitAnswer, DecidedAnswer, LocalRefusal};
 
+use crate::errors::StoreError;
 use crate::watch::{Watch, Written};
 
 // What a store showed, with whose it is: an act on it goes to nobody else's store.
@@ -42,6 +43,14 @@ pub enum Outcome<R, U, M = ()> {
     // The phone's own replica took it for more than it may send.
     NotTaken(LocalRefusal),
     Unreadable(U),
+}
+
+// Why the next part of what an act left to write is still to be written.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Unwritten<U> {
+    NotTaken(LocalRefusal),
+    Unreadable(U),
+    Failed(StoreError),
 }
 
 // An act that the store has answered.

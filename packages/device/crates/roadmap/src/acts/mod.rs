@@ -6,6 +6,7 @@ pub mod create_roadmap;
 pub mod create_step;
 pub mod delete_roadmap;
 pub mod delete_steps;
+pub mod drop_left;
 pub mod import_steps;
 pub mod mark_step;
 pub mod move_step;

@@ -1,14 +1,20 @@
-use device_kit::acts::{Acted, Held, Outcome};
+use std::collections::BTreeMap;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+use device_kit::acts::{Acted, Held, Outcome, Unwritten};
 use device_kit::errors::StoreError;
 use device_kit::store::{DataPlace, ProductStore};
 use device_kit::watch::Observed;
 use product_roadmap::PRODUCT;
 use product_roadmap::ids::{StepId, TreeId};
+use sync_core::json::Json;
 use sync_replica::clock::ClockReading;
 use sync_replica::instance::presence::Presence;
+use sync_replica::outcome::LocalRefusal;
 use sync_replica_sqlite::function::WritePlan;
 
 use crate::acts::act::{Acting, RoadmapAct};
+use crate::acts::drop_left::DropLeft;
 use crate::acts::write_left::WriteLeft;
 use crate::errors::{Refusal, Unreadable};
 use crate::list::RoadmapList;
@@ -19,6 +25,8 @@ use crate::reading::{ReadList, ReadRoadmap, ReadRoadmapLosses, ReadStepLosses, R
 // The roadmaps of a phone, over a store of their own.
 pub struct Roadmaps {
     store: ProductStore,
+    // The notes whose next part was not taken since the app started, each by its key and as it stood. One is tried again when it says something else, or at the next start.
+    stuck: Mutex<BTreeMap<Box<str>, Json>>,
 }
 
 impl Roadmaps {
@@ -28,7 +36,8 @@ impl Roadmaps {
     pub fn new(place: &DataPlace, presence: Presence) -> Result<Roadmaps, StoreError> {
         let store = ProductStore::new(place, PRODUCT, Roadmaps::REGISTRY, presence)?;
 
-        Ok(Roadmaps { store })
+        let stuck = Mutex::new(BTreeMap::new());
+        Ok(Roadmaps { store, stuck })
     }
 
     pub fn store(&self) -> &ProductStore {
@@ -71,27 +80,67 @@ impl Roadmaps {
         Ok(Acted::new(written))
     }
 
-    // Writes what acts left to write, as each reading is to find all of it. What the store does not take waits for the next time.
-    pub fn finish(
-        &self,
-        moment: &ClockReading,
-    ) -> Result<Outcome<Refusal, Unreadable>, StoreError> {
+    // Writes what acts left to write, as each reading is to find all of it. Every roadmap has its turn, and one that stays unfinished is told of once.
+    pub fn finish(&self, moment: &ClockReading) -> Result<Vec<Unwritten<Unreadable>>, StoreError> {
         let held = match self.store.read(ReadUnfinished)?.into_parts().0 {
-            Ok(Some(held)) => held,
-            Ok(None) => return Ok(Outcome::Done(())),
-            Err(unreadable) => return Ok(Outcome::Unreadable(unreadable)),
+            Ok(held) => held,
+            Err(unreadable) => return Ok(vec![Unwritten::Unreadable(unreadable)]),
         };
 
-        loop {
+        let mut met = Vec::new();
+        for note in held.shown() {
+            if self.stuck().get(note.row().row_key()) == Some(note.row().value()) {
+                continue;
+            }
+
             let plan = WritePlan::new(held.binding().cloned(), moment.clone());
-            match self.act(plan, WriteLeft)?.outcome() {
+            let unwritten = match note.tree() {
+                Ok(tree) => self.finish_roadmap(tree, &plan)?,
+                Err(unreadable) => Some(Unwritten::Unreadable(unreadable)),
+            };
+            met.extend(unwritten.map(|unwritten| (note.row(), unwritten)));
+        }
+
+        let mut stuck = self.stuck();
+        let new = met.into_iter().filter_map(|(row, unwritten)| {
+            let known = stuck.insert(row.row_key().into(), row.value().clone());
+            known.is_none().then_some(unwritten)
+        });
+        Ok(new.collect())
+    }
+
+    // Its parts in their order, up to the first that the store does not take: that one and those after it stay in the note. A roadmap that is gone has nothing to be finished.
+    fn finish_roadmap(
+        &self,
+        tree: TreeId,
+        plan: &WritePlan,
+    ) -> Result<Option<Unwritten<Unreadable>>, StoreError> {
+        loop {
+            let acted = match self.act(plan.clone(), WriteLeft::new(tree)) {
+                Ok(acted) => acted,
+                Err(error) if error.is_of_the_write() => return Ok(Some(Unwritten::Failed(error))),
+                Err(error) => return Err(error),
+            };
+
+            match acted.outcome() {
                 Outcome::Done(true) => {}
-                Outcome::Done(false) => return Ok(Outcome::Done(())),
-                Outcome::Refused(refusal) => return Ok(Outcome::Refused(refusal)),
-                Outcome::NotTaken(refusal) => return Ok(Outcome::NotTaken(refusal)),
-                Outcome::Unreadable(unreadable) => return Ok(Outcome::Unreadable(unreadable)),
+                Outcome::Done(false) => return Ok(None),
+                Outcome::NotTaken(LocalRefusal::ScopeDead) => {
+                    self.act(plan.clone(), DropLeft::new(tree))?;
+                    return Ok(None);
+                }
+                Outcome::NotTaken(refusal) => return Ok(Some(Unwritten::NotTaken(refusal))),
+                Outcome::Unreadable(unreadable) => {
+                    return Ok(Some(Unwritten::Unreadable(unreadable)));
+                }
+                Outcome::Refused(_) => unreachable!("the rules were asked before it was left"),
             }
         }
+    }
+
+    // A thread that panicked with the lock leaves a map that is whole.
+    fn stuck(&self) -> MutexGuard<'_, BTreeMap<Box<str>, Json>> {
+        self.stuck.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -102,6 +151,7 @@ mod tests {
     use std::time::Instant;
     use std::{env, fs, process};
 
+    use device_kit::draft::Draft;
     use product_roadmap::account::Counts;
     use product_roadmap::reads::graph::StepState;
     use product_roadmap::records::Hue;
@@ -110,10 +160,9 @@ mod tests {
     use product_roadmap::written_plan::kinds::{PlanKind, PlanUse};
     use product_roadmap::written_plan::plan::WrittenPlan;
     use serde_json::{Value, json};
-    use sync_core::json::Json;
+    use sync_core::id::ScopeRef;
     use sync_replica::gestures::gesture::Gesture;
     use sync_replica::model::replica_meta::Binding;
-    use sync_replica::outcome::LocalRefusal;
     use sync_replica::queries::binding::BindingQuery;
     use sync_replica_sqlite::errors::TurnError;
     use sync_replica_sqlite::function::{
@@ -133,6 +182,7 @@ mod tests {
     use crate::acts::rename_roadmap::RenameRoadmap;
     use crate::board::{Board, BoardQuery};
     use crate::losses::Beside;
+    use crate::made_note::MadeNote;
     use crate::open::OpenRoadmap;
     use crate::words::StepWords;
 
@@ -166,12 +216,40 @@ mod tests {
         fn write(&self, at: u64, scope: &str, changes: Value) {
             let plan = self.plan(at);
             let write = WriteChanges {
-                scope: Json::parse(json!(scope).to_string().as_bytes()).unwrap(),
-                changes: Json::parse(changes.to_string().as_bytes()).unwrap(),
+                scope: parsed(&json!(scope)),
+                changes: parsed(&changes),
             };
 
             let written = self.roadmaps.store().write(plan, write).unwrap();
             assert!(written.decided().is_some());
+        }
+
+        // As an app that died leaves the rest of an act.
+        fn leave(&self, at: u64, tree: &str, left: Value) {
+            let row = WriteRow {
+                key: format!("{}:{tree}", MadeNote::KIND),
+                row: parsed(&json!({ "made": true, "left": left })),
+            };
+
+            let written = self.roadmaps.store().write(self.plan(at), row).unwrap();
+            assert!(written.decided().is_some());
+        }
+
+        // The note of a roadmap that is not finished, as it stands.
+        fn left(&self, tree: &str) -> Option<Json> {
+            let held = self.roadmaps.store().read(ReadUnfinished).unwrap().into_parts().0.unwrap();
+            let key = format!("{}:{tree}", MadeNote::KIND);
+            let note = held.shown().iter().find(|note| note.row().row_key() == key);
+            note.map(|note| note.row().value().clone())
+        }
+
+        fn finish(&self, at: u64) -> Vec<Unwritten<Unreadable>> {
+            self.roadmaps.finish(&ClockReading::new(at, 1000, "first boot")).unwrap()
+        }
+
+        fn restart(&mut self) {
+            let place = DataPlace::new(&self.root, &self.root);
+            self.roadmaps = Roadmaps::new(&place, Presence::new(true)).unwrap();
         }
 
         fn make(&self, at: u64, tree: &str, title: &str, steps: Vec<Value>) {
@@ -235,6 +313,30 @@ mod tests {
             )?;
             Ok(Drafted::new((), Some(gesture)))
         }
+    }
+
+    struct WriteRow {
+        key: String,
+        row: Json,
+    }
+
+    impl WritingFunction for WriteRow {
+        type Answer = ();
+
+        fn run(self, desk: &mut WritingDesk<'_, '_>) -> Result<Drafted<()>, TurnError> {
+            let draft = Draft::new().with_device_row(&self.key, Some(self.row));
+            let scope = ScopeRef::new("self/roadmap").unwrap();
+            let gesture = draft.gesture(desk.store().registry(), &scope)?;
+            Ok(Drafted::new((), Some(gesture)))
+        }
+    }
+
+    fn parsed(value: &Value) -> Json {
+        Json::parse(value.to_string().as_bytes()).unwrap()
+    }
+
+    fn steps_left(changes: Vec<Value>) -> Value {
+        json!({ "changes": changes, "retire": [], "scope": "steps" })
     }
 
     fn step(id: &str, label: &str, ord: &str) -> Value {
@@ -425,19 +527,159 @@ mod tests {
         assert!(matches!(unfinished, Asked::Missing));
 
         // The next start writes one part, and dies again.
-        assert_eq!(phone.act(6000, WriteLeft).outcome(), Outcome::Done(true));
+        assert_eq!(
+            phone.act(6000, WriteLeft::new(tree)).outcome(),
+            Outcome::Done(true)
+        );
         let begun = phone.open(&tree.text());
         assert_eq!(begun.shown().title(), "Original roadmap");
         assert!((1..1201).contains(&begun.shown().rows().len()));
 
-        let moment = ClockReading::new(7000, 1000, "first boot");
-        assert_eq!(phone.roadmaps.finish(&moment).unwrap(), Outcome::Done(()));
+        assert_eq!(phone.finish(7000), []);
         let whole = phone.open(&tree.text());
         assert_eq!(whole.shown().counts(), Counts::new(1200, 1201));
 
-        let nothing_left = phone.act(8000, WriteLeft);
+        let nothing_left = phone.act(8000, WriteLeft::new(tree));
         assert_eq!(nothing_left.outcome(), Outcome::Done(false));
         assert!(!nothing_left.has_written());
+    }
+
+    #[test]
+    fn what_is_left_of_a_roadmap_that_is_gone_is_dropped_and_the_next_one_is_finished() {
+        let phone = Phone::new("gone");
+        let [gone, other] = ["t_000000000000000a", "t_000000000000000b"];
+        phone.make(5000, gone, "Original roadmap", vec![]);
+        phone.make(5000, other, "Second roadmap", vec![]);
+        phone.leave(
+            6000,
+            gone,
+            json!([steps_left(vec![step("big", "Big task", "a0")])]),
+        );
+        let left = [
+            steps_left(vec![step("small", "Small task", "a0")]),
+            steps_left(vec![step("last", "Last task", "a1")]),
+        ];
+        phone.leave(6000, other, json!(left));
+
+        let deleted = json!([{ "op": "delete", "t": "tree", "id": gone }]);
+        phone.write(7000, "self/roadmap", deleted);
+
+        assert_eq!(phone.finish(8000), []);
+        assert_eq!(phone.left(gone), None);
+        assert_eq!(phone.left(other), None);
+        let board = phone.open(other).shown().board(&BoardQuery::default());
+        assert_eq!(
+            labels(&board, StepState::Available),
+            ["Small task", "Last task"]
+        );
+    }
+
+    #[test]
+    fn a_part_the_store_refuses_keeps_those_after_it_and_holds_up_no_other_roadmap() {
+        let mut phone = Phone::new("refused");
+        let [full, broken, malformed, other] = [
+            "t_000000000000000a",
+            "t_000000000000000b",
+            "t_000000000000000c",
+            "t_000000000000000d",
+        ];
+        let kind = |place: usize, hue: Hue| {
+            json!({ "op": "create", "t": "kind", "id": format!("kind-{place}"), "f": {
+                "hue": hue.name(), "label": "", "description": "", "ord": format!("a{place}"),
+            } })
+        };
+        let kinds = Hue::palette().into_iter().enumerate().map(|(place, hue)| kind(place, hue));
+        phone.make(5000, full, "Original roadmap", kinds.collect());
+        phone.make(5000, malformed, "Third roadmap", vec![]);
+        phone.make(5000, other, "Second roadmap", vec![]);
+
+        let seventh = steps_left(vec![kind(7, Hue::Plum)]);
+        let full_left = json!([seventh, steps_left(vec![step("big", "Big task", "a0")])]);
+        let mut all_left = vec![steps_left(vec![step("first", "First task", "a0")])];
+        all_left.extend(full_left.as_array().unwrap().clone());
+        phone.leave(6000, full, json!(all_left));
+        let broken_left = json!([{ "scope": "elsewhere" }]);
+        phone.leave(6000, broken, broken_left.clone());
+        let absent = json!({ "op": "update", "t": "node", "id": "absent", "f": { "label": "" } });
+        let malformed_left = json!([steps_left(vec![absent])]);
+        phone.leave(6000, malformed, malformed_left.clone());
+        phone.leave(
+            6000,
+            other,
+            json!([steps_left(vec![step("small", "Small task", "a0")])]),
+        );
+
+        let cap = Unwritten::NotTaken(LocalRefusal::Cap {
+            type_name: "kind".into(),
+            cap: 6,
+        });
+        let unreadable = Unwritten::Unreadable(Unreadable::Field {
+            type_name: MadeNote::KIND,
+            field: "left",
+        });
+        let met = phone.finish(7000);
+        assert_eq!(met[..2], [cap, unreadable]);
+        assert!(matches!(met[2..], [Unwritten::Failed(_)]));
+
+        let is_kept = |phone: &Phone| {
+            let left = [full, broken, malformed, other].map(|tree| phone.left(tree));
+            let expected = [
+                full_left.clone(),
+                broken_left.clone(),
+                malformed_left.clone(),
+            ];
+            let expected =
+                expected.map(|left| Some(parsed(&json!({ "made": true, "left": left }))));
+            left[..3] == expected && left[3].is_none()
+        };
+        assert!(is_kept(&phone));
+        let rows = phone.open(full).shown().rows().to_vec();
+        let written: Vec<&str> = rows.iter().map(|row| row.label()).collect();
+        assert_eq!(written, ["First task"]);
+        assert_eq!(phone.open(other).shown().rows()[0].label(), "Small task");
+
+        // It is told of once, and again after the next start.
+        assert_eq!(phone.finish(8000), []);
+        phone.restart();
+        assert_eq!(phone.finish(9000).len(), 3);
+        assert!(is_kept(&phone));
+    }
+
+    #[test]
+    fn what_is_pasted_goes_after_what_an_earlier_act_left() {
+        let phone = Phone::new("behind");
+        let tree = "t_000000000000000a";
+        let kind = |id: &str, hue: Hue| {
+            json!({ "op": "create", "t": "kind", "id": id, "f": {
+                "hue": hue.name(), "label": "", "description": "", "ord": "a0",
+            } })
+        };
+        let kinds = Hue::palette().into_iter().map(|hue| kind(hue.name(), hue));
+        phone.make(5000, tree, "Original roadmap", kinds.collect());
+        phone.leave(
+            6000,
+            tree,
+            json!([steps_left(vec![kind("seventh", Hue::Plum)])]),
+        );
+        assert_eq!(phone.finish(7000).len(), 1);
+        let left = phone.left(tree);
+
+        let text = "- Big task\n- Small task\n";
+        let pasted = WrittenPlan::new(text, vec![], PlanUse::Pasted);
+        let graft = Graft::pasted(&pasted, None, &BTreeSet::new(), &[]).unwrap();
+        let paste = || ImportSteps::new(TreeId::new(tree).unwrap(), graft.clone());
+        let refused = phone.act(8000, paste());
+        assert!(matches!(refused.outcome(), Outcome::NotTaken(_)));
+        assert_eq!(phone.left(tree), left);
+        assert!(phone.open(tree).shown().rows().is_empty());
+
+        // Once there is room, the paste brings what was left with it.
+        let room = json!([{ "op": "delete", "t": "kind", "id": Hue::Plum.name() }]);
+        phone.write(9000, &format!("tree/{tree}"), room);
+        assert!(phone.act(10_000, paste()).has_written());
+        assert_eq!(phone.finish(11_000), []);
+        assert_eq!(phone.left(tree), None);
+        assert_eq!(phone.open(tree).shown().rows().len(), 2);
     }
 
     #[test]
@@ -459,8 +701,7 @@ mod tests {
         let Outcome::Done(ids) = made.outcome() else {
             panic!("nothing was pasted");
         };
-        let moment = ClockReading::new(7000, 1000, "first boot");
-        assert_eq!(phone.roadmaps.finish(&moment).unwrap(), Outcome::Done(()));
+        assert_eq!(phone.finish(7000), []);
 
         let open = phone.open("t_000000000000000a");
         let board = open.shown().board(&BoardQuery::default());

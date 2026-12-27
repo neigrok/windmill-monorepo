@@ -164,7 +164,10 @@ product's too (`written_plan`).
   library takes one scope's gesture, and a new roadmap is three scopes' and pasted steps two's, in chunks of 500 records.
   So such an act writes its first part with a note of the rest, and `WriteLeft` writes the next part and shortens the note
   in one turn. An app that dies in between goes on at its next reading. Once the library commits several scopes at once,
-  only `Acting` and this note change.
+  only `Acting` and this note change. `Roadmaps::finish` gives every unfinished roadmap its turn, each up to the first part
+  that is not taken: that one and those after it stay in the note, and the roadmap is told of once and tried again when its
+  note says something else or the app starts anew. What is left of a roadmap that is gone goes with its note (`DropLeft`).
+  Steps pasted into a roadmap with something left go behind it, and are not pasted where that is refused.
 - **StepLosses** and **Openers** (`losses.rs`): what goes with a delete, told before it is asked: the roadmaps the steps
   own, what the person keeps beside them, and the steps elsewhere that open what goes. Of the last nothing is said until
   every roadmap of the person's is on the phone. All of them are read only where a roadmap goes.
