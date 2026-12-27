@@ -1,4 +1,5 @@
 use std::iter;
+use std::sync::Arc;
 
 use sync_core::id::{GestureId, RecordId, ReplicaId, ScopeRef};
 use sync_core::order_key::OrderKey;
@@ -198,19 +199,62 @@ impl KeyPart {
         match self {
             Self::Number(number) => iter::once(Self::NUMBER).chain(number.to_be_bytes()).collect(),
             Self::Text(text) => {
-                let mut bytes = vec![Self::TEXT];
-                for byte in text.bytes() {
-                    bytes.push(byte);
-                    // A zero byte ends the text, so one the text holds is followed by the byte that follows no end.
-                    if byte == 0 {
-                        bytes.push(Self::PAST);
+                let mut bytes = Vec::with_capacity(text.len() + 2);
+                bytes.push(Self::TEXT);
+                // A zero byte ends the text, so one the text holds is followed by the byte that follows no end.
+                for (piece, between) in text.split('\0').enumerate() {
+                    if piece > 0 {
+                        bytes.extend([0, Self::PAST]);
                     }
+                    bytes.extend_from_slice(between.as_bytes());
                 }
 
                 bytes.push(0);
                 bytes
             }
         }
+    }
+
+    // The parts that follow the table's number in the bytes of a key or of a search key.
+    fn read_all(bytes: &[u8]) -> Result<Vec<Self>, KeyBytesError> {
+        let mut parts = Vec::new();
+        let mut at = 1;
+        while let Some(kind) = bytes.get(at) {
+            let rest = &bytes[at + 1..];
+
+            if *kind == Self::NUMBER {
+                let eight = rest.first_chunk::<8>().ok_or(KeyBytesError::new(at))?;
+                parts.push(Self::Number(u64::from_be_bytes(*eight)));
+                at += 1 + eight.len();
+                continue;
+            }
+
+            if *kind != Self::TEXT {
+                return Err(KeyBytesError::new(at));
+            }
+
+            // The text runs to the first zero byte that the byte after it does not make part of the text.
+            let mut text = Vec::new();
+            let mut read = 0;
+            loop {
+                let zero = rest[read..].iter().position(|byte| *byte == 0);
+                let zero = read + zero.ok_or(KeyBytesError::new(at))?;
+                text.extend_from_slice(&rest[read..zero]);
+
+                if rest.get(zero + 1) != Some(&Self::PAST) {
+                    read = zero;
+                    break;
+                }
+                text.push(0);
+                read = zero + 2;
+            }
+
+            let text = String::from_utf8(text).map_err(|_| KeyBytesError::new(at))?;
+            parts.push(Self::Text(text.into()));
+            at += 1 + read + 1;
+        }
+
+        Ok(parts)
     }
 
     // An id as keys hold it: its canonical text, so that ids order in a key as rows order.
@@ -227,15 +271,16 @@ impl KeyPart {
     }
 }
 
-// Where one body is kept: its table and the parts that name it there, composed by the entity it holds.
+// Where one body is kept: its table and the parts that name it there, composed by the entity it holds. A copy shares the parts.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Key {
     table: Table,
-    parts: Vec<KeyPart>,
+    parts: Arc<[KeyPart]>,
 }
 
 impl Key {
     pub fn new(table: Table, parts: Vec<KeyPart>) -> Self {
+        let parts = parts.into();
         Self { table, parts }
     }
 
@@ -244,46 +289,7 @@ impl Key {
         let numbered = bytes.first().and_then(|number| Table::numbered(*number));
         let table = numbered.ok_or(KeyBytesError::new(0))?;
 
-        let mut parts = Vec::new();
-        let mut at = 1;
-        while let Some(kind) = bytes.get(at) {
-            let rest = &bytes[at + 1..];
-
-            if *kind == KeyPart::NUMBER {
-                let eight = rest.first_chunk::<8>().ok_or(KeyBytesError::new(at))?;
-                parts.push(KeyPart::Number(u64::from_be_bytes(*eight)));
-                at += 1 + eight.len();
-                continue;
-            }
-
-            if *kind != KeyPart::TEXT {
-                return Err(KeyBytesError::new(at));
-            }
-
-            // The text runs to the first zero byte that the byte after it does not make part of the text.
-            let mut text = Vec::new();
-            let mut read = 0;
-            loop {
-                match (rest.get(read), rest.get(read + 1)) {
-                    (Some(0), Some(&KeyPart::PAST)) => {
-                        text.push(0);
-                        read += 2;
-                    }
-                    (Some(0), _) => break,
-                    (Some(byte), _) => {
-                        text.push(*byte);
-                        read += 1;
-                    }
-                    (None, _) => return Err(KeyBytesError::new(at)),
-                }
-            }
-
-            let text = String::from_utf8(text).map_err(|_| KeyBytesError::new(at))?;
-            parts.push(KeyPart::Text(text.into()));
-            at += 1 + read + 1;
-        }
-
-        Ok(Self { table, parts })
+        Ok(Self::new(table, KeyPart::read_all(bytes)?))
     }
 
     pub fn table(&self) -> Table {
@@ -327,7 +333,7 @@ impl Key {
 
     // How many parts two keys begin alike with: the place of the first in which they differ.
     pub fn shared_parts(&self, other: &Self) -> usize {
-        let parts = self.parts.iter().zip(&other.parts);
+        let parts = self.parts.iter().zip(&*other.parts);
         parts.take_while(|(one, another)| one == another).count()
     }
 
@@ -533,12 +539,11 @@ impl SearchKey {
 
     // A search key from the bytes a table's index hands back with a record it met there. Bytes under another table's number are no search key of this one.
     pub fn read(table: Table, bytes: &[u8]) -> Result<Self, KeyBytesError> {
-        let read = Key::read(bytes)?;
-        if read.table != table {
+        if bytes.first() != Some(&table.number()) {
             return Err(KeyBytesError::new(0));
         }
 
-        Ok(Self(read.parts))
+        Ok(Self(KeyPart::read_all(bytes)?))
     }
 }
 

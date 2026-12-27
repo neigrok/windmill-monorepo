@@ -34,7 +34,7 @@ use crate::store::entity::Entity;
 use crate::store::key::Table;
 use crate::store::selection::{Direction, KeySet, Selection};
 use crate::store::slice::{Found, SliceReader};
-use crate::views::count::StoredCount;
+use crate::views::count::{CappedType, StoredCount};
 use crate::views::list::ListDrop;
 use crate::views::view::{Records, View, ViewKind, ViewPart, ViewSource};
 
@@ -281,16 +281,24 @@ impl Commit {
             ChangeKind::Create
             | ChangeKind::Revive
             | ChangeKind::Put { present: true }
-            | ChangeKind::Write => change.type_decl().cap().is_some(),
+            | ChangeKind::Write => true,
             ChangeKind::Update
             | ChangeKind::Move
             | ChangeKind::Remove
             | ChangeKind::Put { present: false } => false,
         });
-        let capped: BTreeSet<&str> = may_grow.map(|change| change.type_decl().name()).collect();
+        let mut growing: BTreeMap<&str, (u64, u64)> = BTreeMap::new();
+        for change in may_grow {
+            let Some(cap) = change.type_decl().cap() else {
+                continue;
+            };
+            let (_, adds) = growing.entry(change.type_decl().name()).or_insert((cap, 0));
+            *adds += 1;
+        }
         let mut counts: BTreeMap<&str, Option<StoredCount>> = BTreeMap::new();
-        for type_name in capped {
-            let count = StoredCount::read(reader, registry, handle, scope, type_name, &ending)?;
+        for (type_name, (cap, adds)) in growing {
+            let capped = CappedType::new(scope, type_name, cap, adds);
+            let count = StoredCount::read(reader, registry, handle, &capped, &ending)?;
             counts.insert(type_name, count);
         }
 

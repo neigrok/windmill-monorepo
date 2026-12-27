@@ -383,6 +383,15 @@ impl View {
         &self.records
     }
 
+    // The view with the records of these names as a later reading of them alone holds them: one it holds no more is gone, and every other stands as it was.
+    pub fn with_read(self, names: &BTreeSet<RecordName>, read: Self) -> Self {
+        let others = self.records.into_iter().filter(|record| !names.contains(&record.name));
+
+        let mut records: Vec<ViewRecord> = others.chain(read.records).collect();
+        records.sort_by(|one, another| one.name.cmp(&another.name));
+        Self { records }
+    }
+
     // The record of a name as its type reads it; none of a name the view holds no record of.
     pub fn record(&self, name: &RecordName) -> Option<&Record> {
         let at = self.records.binary_search_by(|record| record.name.cmp(name)).ok()?;

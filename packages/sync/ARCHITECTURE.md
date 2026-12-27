@@ -744,6 +744,10 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     `basis` holds `Basis`, what an answer was made from, in the parts a `StoreChange` names (`BasisPart`): a scope, a
     type or records there, a product's rows, the queue, the notices, or the whole store with what the instance holds.
     Every query answers its own, and `Basis::is_touched_by` says of a `Decided` whether the answer may differ after it.
+    `kept_view` holds `KeptView`, what is drawn of a scope's part, kept by a host between the turns of its store. `after`
+    takes in the records a decision's change names, `unread` is the question of those alone, and `with_read` puts
+    their answer in place (`View::with_read`). It ends with the replica it was read of, and where so much has moved
+    that the whole is read sooner. The web's host keeps none yet.
     Step 5's readers are what a product's function reads through (sync-client.md §3.6), and none takes an act yet:
     `records` (`RecordsQuery`, a scope and names: each named record the scope draws, in its three forms),
     `spent` (`SpentQuery`, the spent ids among names), `deviceRows` (`DeviceRowsQuery`, a product's rows by
@@ -802,8 +806,10 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     asked by one range of its index, `KeySet::touching_type`, and the records are read off the search keys the
     walk met (`OutboxEntry::met_touching`), each with the scope it lives in: their rows are asked in the same
     round as each entry's other half, so a reader over candidates keeps a view's three rounds.
-    `StoredCount::new` is the count a cap is held against as a value of what was read, which a commit reads its
-    way and `room` over candidates.
+    `StoredCount::new` is the count a cap is held against as a value of what was read, which `room` and a commit
+    both read over candidates. A commit asks `StoredCount::read`, for a `CappedType`: the search keys of the same
+    range name every record of the type an entry touches, and where even all of them leave the gesture room under
+    the cap no entry is read. Only near its cap is a type counted right.
     `subscription_set` holds `SubscriptionSet`, the scopes a replica is subscribed to (engine.md §7.9), each once,
     in the order the reference builds them. `SubscriptionSet::new` is the law's set and reads no store: the
     replica's meta, the two views of the product scope its governing type lives in, what it knows of scopes, its
@@ -1009,6 +1015,10 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     named type of the product's. A `LentStore` answers either's questions and keeps the first that failed; a
     `WritingDesk` lends the second the head and ids beside it. `Drafted` is what a writing function made, `Written`
     what came of it, and a `WritePlan` the binding and the moment its gate and its commit are both held to.
+    `LentStore::drawn` answers what is drawn of a scope's part from the views the engine keeps.
+  - `kept_views` (its own): `KeptViews`, the four views an engine was asked for last, each at the turn of the file it
+    stands at. A reading is handed one of its own turn alone, and a turn that is settled tells each what it moved; one
+    that did not hear of the turn before is let go.
   - `lane` (its own): `Lane`, the one way to a file from any thread. A call that may write takes the one writer out of
     its lock and puts it back once it has ended, so turns come one at a time, and one that panics closes its
     connection as it unwinds and leaves the lock poisoned, which is how the next call knows. A reading takes a
@@ -1031,7 +1041,8 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     key and a number, and `search` holds each of its search keys beside that number, so a key's index and a search
     key's entry hold no body. A range of search keys is walked by search key and then by key, over the keys alone,
     and each body the walk stops at is read after it: a photo that is not asked for is not read, not even to be
-    sorted. A record written again changes the search keys that changed.
+    sorted. A record written again changes the search keys that changed. `FileTurn` is how many turns have written to
+    the file, which `body` holds under a byte no table is numbered by and the transaction of each turn raises.
   - `errors`: `FileFault`, `OpenError`, `TurnError` and `WriteError` say how a call ended, and `Ending` (its own) which
     of those ends stop the calls after it. `CallError` is what a caller hears: its file did not open; its call failed so
     and nothing was written; its commit is unsettled, so that only the file, opened again, tells whether it was
@@ -1267,7 +1278,7 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
 | `sync_http` | built: `doors`, `actions`, `head`, `exchange`, `allowance`, `answer`, `line`, `connections`, `deadline`, `written`, `routes` (`hello`, `push`, `pull`, `live`), `live` (`handshake`, `socket`, `sockets`), `errors` |
 | `sync_memory` | built: `store`, `tables`, `state`, `gates`, `clock`, `publisher`, `credentials`, `errors` |
 | `sync_replica` | at rest: `store` (`key`, `body`, `selection`, `slice`, `entity`, `batch`), `model` (the records of engine.md §2.5, `intent`, `unread`, `replica_tables`, `device`), `clock`, `errors`. Of the calls: `replica` with `decide`, `read` and `prepare`, `call`, `outcome`; of `instance` `value` and `open`; of `heard` `peer`; of `decisions` `seed_device`, `subscribe`, `commit`, `dismiss`, `lifecycle` and the `holds` (`release`, `release_all`, `release_due`, `undo`); of `queries` a file for each, which `views` answers; `given`; `queue` (`value`, `dependents`, `ending`); `gestures` (`gesture`, `ids`, `diff`); `journal`; `identity` with `mint`; `door`, the byte form of all but `prepare` |
-| `sync_replica_sqlite` | built: a file and the way to it, `file`, `connections`, `lane`, `errors`; the store and its one transaction, `turn`, `port`; the engine over them, `engine`, `asked`, `function`, `entropy`, `watch`; the phone's own entries, `keyed_table` |
+| `sync_replica_sqlite` | built: a file and the way to it, `file`, `connections`, `lane`, `errors`; the store and its one transaction, `turn`, `port`; the engine over them, `engine`, `asked`, `function`, `entropy`, `watch`, `kept_views`; the phone's own entries, `keyed_table` |
 | `sync_probe` | built: `binding`, `tables`, `memory`, `postgres`, `rules`, `commands`, `projection`, `fields`, `errors` |
 | `sync_conformance` | built: the ledger, the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry`, `identity`, `join`, `digest`, `text`, `machine`, `envelope` and `fracindex` runners, the replica's `MemoryStore` and `MemoryHost`, the door's `ByteStore` and `DoorHost`, the client-step runner with the proof of each step's change, the `admit`, `requests`, `pull`, `push`, `live` and `protocol` runners over either store, the `state` round trip, `budgets.json`, the `differential` run against the reference, and the `latency` scenarios with their load test `latencies` and `criterion` suite |
 

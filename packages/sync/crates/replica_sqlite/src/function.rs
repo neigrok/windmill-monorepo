@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 use std::mem;
+use std::sync::Arc;
 
 use sync_core::declarations::registry::Registry;
 use sync_core::id::RecordId;
@@ -7,13 +8,17 @@ use sync_replica::clock::ClockReading;
 use sync_replica::gestures::gesture::{Gesture, SaidChange};
 use sync_replica::model::head::Head;
 use sync_replica::model::replica_meta::Binding;
-use sync_replica::queries::arguments::ScopeType;
+use sync_replica::queries::arguments::{ScopePart, ScopeType};
 use sync_replica::queries::basis::Basis;
+use sync_replica::queries::kept_view::KeptView;
 use sync_replica::queries::record_id::RecordIdQuery;
 use sync_replica::queries::typed_query::TypedQuery;
+use sync_replica::queries::view::ViewQuery;
+use sync_replica::views::view::{View, ViewKind};
 
 use crate::entropy::Entropy;
 use crate::errors::TurnError;
+use crate::kept_views::KeptViews;
 use crate::turn::Turn;
 use crate::watch::Settled;
 
@@ -94,6 +99,7 @@ impl WritePlan {
 // The store as one turn finds it, lent to a product's function for its questions.
 pub struct LentStore<'l, 't> {
     turn: &'l Turn<'t>,
+    kept_views: &'l KeptViews,
     // The first question that failed. It ends the turn whatever the function makes of it: nothing is answered or written beside a store that did not answer.
     failed: Option<TurnError>,
     // What every question so far was answered from.
@@ -101,9 +107,10 @@ pub struct LentStore<'l, 't> {
 }
 
 impl<'l, 't> LentStore<'l, 't> {
-    pub(crate) fn new(turn: &'l Turn<'t>) -> Self {
+    pub(crate) fn new(turn: &'l Turn<'t>, kept_views: &'l KeptViews) -> Self {
         Self {
             turn,
+            kept_views,
             failed: None,
             basis: Basis::default(),
         }
@@ -118,6 +125,32 @@ impl<'l, 't> LentStore<'l, 't> {
         self.basis = mem::take(&mut self.basis).joined(query.basis());
         let answered = self.turn.read(query);
         self.heed(answered)
+    }
+
+    // What is drawn of a scope's part, as a `ViewQuery` answers it. The engine keeps the last few, so asked again after a turn it reads the records that moved and no other. Whoever is done with an answer lets it go: one still held is copied before what moved is put in it.
+    pub fn drawn(&mut self, of: ScopePart) -> Result<Arc<View>, TurnError> {
+        let whole = ViewQuery::new(of, ViewKind::Drawn);
+        self.basis = mem::take(&mut self.basis).joined(whole.basis());
+
+        let drawn = self.up_to_date(&whole);
+        self.heed(drawn)
+    }
+
+    fn up_to_date(&self, whole: &ViewQuery) -> Result<Arc<View>, TurnError> {
+        let of = whole.of();
+        let at = self.turn.begins_at()?;
+
+        let kept = match self.kept_views.take(of, at) {
+            Some(kept) => match kept.unread() {
+                Some(unread) => kept.with_read(self.turn.read(&unread)?),
+                None => kept,
+            },
+            None => KeptView::new(of, Arc::new(self.turn.read(whole)?)),
+        };
+
+        let view = Arc::clone(kept.view());
+        self.kept_views.keep(of, at, kept);
+        Ok(view)
     }
 
     pub(crate) fn heed<A>(&mut self, answered: Result<A, TurnError>) -> Result<A, TurnError> {
@@ -149,9 +182,14 @@ pub struct WritingDesk<'l, 't> {
 }
 
 impl<'l, 't> WritingDesk<'l, 't> {
-    pub(crate) fn new(turn: &'l Turn<'t>, head: Head, entropy: &'l dyn Entropy) -> Self {
+    pub(crate) fn new(
+        turn: &'l Turn<'t>,
+        kept_views: &'l KeptViews,
+        head: Head,
+        entropy: &'l dyn Entropy,
+    ) -> Self {
         Self {
-            store: LentStore::new(turn),
+            store: LentStore::new(turn, kept_views),
             head,
             entropy,
             given: BTreeSet::new(),

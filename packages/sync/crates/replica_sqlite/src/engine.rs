@@ -19,6 +19,7 @@ use crate::file::StoreFile;
 use crate::function::{
     LentStore, ReadingFunction, WritePlan, WritingDesk, WritingFunction, Written,
 };
+use crate::kept_views::KeptViews;
 use crate::lane::Lane;
 use crate::turn::Turn;
 use crate::watch::{Observed, Revision, Settled, Watch};
@@ -32,6 +33,7 @@ pub struct Engine {
     instance: Mutex<Instance>,
     // The turns that ended with their writes in, counted once they are.
     turns: AtomicU64,
+    kept_views: KeptViews,
 }
 
 impl Engine {
@@ -63,6 +65,7 @@ impl Engine {
             entropy,
             instance: Mutex::new(instance),
             turns: AtomicU64::new(0),
+            kept_views: KeptViews::default(),
         };
         Ok((engine, started))
     }
@@ -93,7 +96,7 @@ impl Engine {
         let as_of = self.revision();
         self.lane.read(|reader| {
             let turn = reader.turn(&self.replica).map_err(TurnError::File)?;
-            let mut store = LentStore::new(&turn);
+            let mut store = LentStore::new(&turn, &self.kept_views);
             let answered = function.run(&mut store);
             let watch = Watch::new(store.basis().clone(), as_of);
 
@@ -115,7 +118,7 @@ impl Engine {
             let gate = HeadQuery::new(plan.planned().cloned(), plan.moment().clone(), instance);
             let head = turn.read(&gate)?;
 
-            let mut desk = WritingDesk::new(&turn, head, &*self.entropy);
+            let mut desk = WritingDesk::new(&turn, &self.kept_views, head, &*self.entropy);
             let drafted = function.run(&mut desk);
             let (answer, gesture) = desk.settle(drafted)?.into_parts();
             let Some(gesture) = gesture else {
@@ -142,8 +145,13 @@ impl Engine {
         let instance = self.instance().clone();
         let call = Call::new(asked.request(instance));
         let mut rounds = Rounds::new(call.request().name());
+        let began_at = turn.begins_at()?;
         let decided = turn.decide(call, &*self.entropy, &mut rounds)?;
 
+        // Nothing else writes the file while a turn runs, so one that wrote is the next by the file's count.
+        if !decided.writes().is_empty() {
+            self.kept_views.settle(self.replica.registry(), began_at.next(), &decided);
+        }
         if let Some(instance) = decided.instance() {
             *self.instance() = instance.clone();
         }
@@ -193,7 +201,7 @@ mod tests {
     use sync_replica::queries::room::RoomQuery;
     use sync_replica::queries::view::ViewQuery;
     use sync_replica::store::key::Handle;
-    use sync_replica::views::view::ViewKind;
+    use sync_replica::views::view::{View, ViewKind};
 
     use super::*;
     use crate::entropy::SystemEntropy;
@@ -658,7 +666,12 @@ mod tests {
             let path = folder.new_store();
             let engine = engine(seeded_store(&path), Box::new(SystemEntropy));
             let beside = Connection::open(&path).unwrap();
-            beside.execute("UPDATE body SET value = CAST('Dear diary' AS BLOB)", []).unwrap();
+            beside
+                .execute(
+                    "UPDATE body SET value = CAST('Dear diary' AS BLOB) WHERE place > x'00'",
+                    [],
+                )
+                .unwrap();
             engine
         };
 
@@ -1056,5 +1069,67 @@ mod tests {
             |settled: &Settled| [&boards, &during, &after].map(|watch| settled.outdates(watch));
         assert_eq!(outdated(&first), [false, true, false]);
         assert_eq!(outdated(&second), [false, true, true]);
+    }
+
+    // What is drawn is one value until something it draws moves. A turn of this engine, of another process, one that panicked, the second in a row and the next engine each leave it what the whole scope then reads as.
+    #[test]
+    fn a_view_is_kept_until_its_records_move_and_is_never_old() {
+        struct Drawn(&'static str);
+
+        impl ReadingFunction for Drawn {
+            type Answer = (Arc<View>, View);
+
+            fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
+                let part = |store: &LentStore<'_, '_>| {
+                    let scope = ScopeRef::new("self/probe").unwrap();
+                    ScopePart::OneType(ScopeType::new(store.registry(), scope, self.0).unwrap())
+                };
+
+                let kept = store.drawn(part(store))?;
+                let fresh = store.read(&ViewQuery::new(part(store), ViewKind::Drawn))?;
+                Ok((kept, fresh))
+            }
+        }
+
+        let folder = ScratchFolder::new("kept").unwrap();
+        let path = folder.new_store();
+        let bytes = Arc::new(KnownBytes::default());
+        let engine = engine(seeded_store(&path), Box::new(Arc::clone(&bytes)));
+        let drawn = |engine: &Engine, type_name: &'static str| {
+            let (kept, fresh) = engine.read_through(Drawn(type_name)).unwrap().into_parts().0;
+            assert_eq!(*kept, fresh);
+            kept
+        };
+        let a_run = r#"[{"op":"create","t":"run","id":"lost_run","f":{"startedAt":1000}}]"#;
+        let panics = || {
+            bytes.panics.store(true, Ordering::Relaxed);
+            let caught =
+                panic::catch_unwind(AssertUnwindSafe(|| engine.decide(commit(a_run, "{}"))));
+            bytes.panics.store(false, Ordering::Relaxed);
+            assert!(caught.is_err());
+        };
+
+        let boards = drawn(&engine, "board");
+        let cards = drawn(&engine, "card");
+        engine.decide(create("first_task")).unwrap();
+        assert!(Arc::ptr_eq(&boards, &drawn(&engine, "board")));
+        assert_eq!(cards.records().len(), 0);
+        assert_eq!(drawn(&engine, "card").records().len(), 1);
+
+        let beside = super::tests::engine(StoreFile::new(&path), Box::new(SystemEntropy));
+        beside.decide(create("second_task")).unwrap();
+        assert_eq!(drawn(&engine, "card").records().len(), 2);
+
+        panics();
+        assert_eq!(drawn(&engine, "card").records().len(), 2);
+        engine.decide(create("third_task")).unwrap();
+        assert_eq!(drawn(&engine, "card").records().len(), 3);
+
+        panics();
+        panics();
+        let stopped = engine.read_through(Drawn("card")).map(|_| ()).unwrap_err();
+        assert_eq!(stopped, CallError::Stopped(Stop::Panicked));
+        let next = super::tests::engine(StoreFile::new(&path), Box::new(SystemEntropy));
+        assert_eq!(drawn(&next, "card").records().len(), 3);
     }
 }
