@@ -13,6 +13,7 @@ mod killing;
 mod lane;
 mod port;
 pub mod turn;
+pub mod watch;
 
 // A workspace that does not include `sqlite.toml` would build another SQLite than the tests run over, so it builds none.
 const _: &str = env!(

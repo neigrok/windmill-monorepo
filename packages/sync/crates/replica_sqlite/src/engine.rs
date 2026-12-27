@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use sync_replica::call::{Call, Request};
@@ -7,6 +8,7 @@ use sync_replica::instance::value::Instance;
 use sync_replica::model::device_meta::{BackupCopy, ForkGuard};
 use sync_replica::outcome::{Answer, Decided};
 use sync_replica::queries::head::HeadQuery;
+use sync_replica::queries::typed_query::TypedQuery;
 use sync_replica::replica::Replica;
 use sync_replica::rounds::Rounds;
 
@@ -19,6 +21,7 @@ use crate::function::{
 };
 use crate::lane::Lane;
 use crate::turn::Turn;
+use crate::watch::{Observed, Revision, Settled, Watch};
 
 // The engine of one product's store on a phone, the only one that runs over its file, called from any thread.
 pub struct Engine {
@@ -27,6 +30,8 @@ pub struct Engine {
     entropy: Box<dyn Entropy>,
     // Locked for a moment and never through a call. Only a turn changes it, and the lane lets one run at a time.
     instance: Mutex<Instance>,
+    // The turns that ended with their writes in, counted once they are.
+    turns: AtomicU64,
 }
 
 impl Engine {
@@ -57,12 +62,13 @@ impl Engine {
             lane,
             entropy,
             instance: Mutex::new(instance),
+            turns: AtomicU64::new(0),
         };
         Ok((engine, started))
     }
 
     // One request, decided and written in one turn. The instance it answers is adopted once its writes are in.
-    pub fn decide(&self, asked: AskedRequest) -> Result<Decided, CallError<TurnError>> {
+    pub fn decide(&self, asked: AskedRequest) -> Result<Settled, CallError<TurnError>> {
         self.lane.write(|writer| {
             let turn = writer.turn(&self.replica).map_err(TurnError::File)?;
             self.settle(turn, asked)
@@ -70,22 +76,29 @@ impl Engine {
     }
 
     // One query, over the store and the instance as the last turn before it left them. It waits for no turn.
-    pub fn read(&self, asked: AskedQuery) -> Result<Answer, CallError<TurnError>> {
+    pub fn read(&self, asked: AskedQuery) -> Result<Observed<Answer>, CallError<TurnError>> {
+        let as_of = self.revision();
         let instance = self.instance().clone();
         let query = asked.query(instance);
-        self.lane.read(|reader| reader.read(&self.replica, &query))
+        let answer = self.lane.read(|reader| reader.read(&self.replica, &query))?;
+
+        Ok(Observed::new(answer, Watch::new(query.basis(), as_of)))
     }
 
     // A product's function that reads, over the store as the last turn before it left it, however many questions it asks. It waits for no turn.
     pub fn read_through<F: ReadingFunction>(
         &self,
         function: F,
-    ) -> Result<F::Answer, CallError<TurnError>> {
+    ) -> Result<Observed<F::Answer>, CallError<TurnError>> {
+        let as_of = self.revision();
         self.lane.read(|reader| {
             let turn = reader.turn(&self.replica).map_err(TurnError::File)?;
             let mut store = LentStore::new(&turn);
             let answered = function.run(&mut store);
-            store.settle(answered)
+            let watch = Watch::new(store.basis().clone(), as_of);
+
+            let answer = store.settle(answered)?;
+            Ok(Observed::new(answer, watch))
         })
     }
 
@@ -114,8 +127,8 @@ impl Engine {
                 gesture,
                 moment: plan.moment().clone(),
             };
-            let decided = self.settle(turn, asked)?;
-            Ok(Written::new(answer, Some(decided)))
+            let settled = self.settle(turn, asked)?;
+            Ok(Written::new(answer, Some(settled)))
         })
     }
 
@@ -125,7 +138,7 @@ impl Engine {
     }
 
     // The end of a turn: its one decision, over the instance as the turn before left it, adopted once the writes are in.
-    fn settle(&self, turn: Turn<'_>, asked: AskedRequest) -> Result<Decided, TurnError> {
+    fn settle(&self, turn: Turn<'_>, asked: AskedRequest) -> Result<Settled, TurnError> {
         let instance = self.instance().clone();
         let call = Call::new(asked.request(instance));
         let mut rounds = Rounds::new(call.request().name());
@@ -134,7 +147,14 @@ impl Engine {
         if let Some(instance) = decided.instance() {
             *self.instance() = instance.clone();
         }
-        Ok(decided)
+        // The lane lets one turn run at a time, so this one is the next.
+        let before = self.turns.fetch_add(1, Ordering::AcqRel);
+        Ok(Settled::new(decided, Revision::new(before + 1)))
+    }
+
+    // The last turn that is in. A reading takes it before its transaction begins, so it saw that turn at least.
+    fn revision(&self) -> Revision {
+        Revision::new(self.turns.load(Ordering::Acquire))
     }
 
     // Nothing that can fail runs under this lock, so a poisoned one holds what it held.
@@ -270,8 +290,9 @@ mod tests {
         commit(&create, "{}")
     }
 
-    fn answered(decided: Result<Decided, CallError<TurnError>>) -> String {
-        decided.unwrap().answer().map(DecidedAnswer::canonical).unwrap().into_string()
+    fn answered(settled: Result<Settled, CallError<TurnError>>) -> String {
+        let settled = settled.unwrap();
+        settled.decided().answer().map(DecidedAnswer::canonical).unwrap().into_string()
     }
 
     // A phone's first launch, a wake-up with nobody there, and a store that came back from a backup, which carries no copy of the guard. Each id is minted from one draw, in the order the start names them.
@@ -404,12 +425,12 @@ mod tests {
         );
         engine.decide(subscribe()).unwrap();
         engine.decide(subscribe()).unwrap();
-        let subscriptions = engine.read(AskedQuery::Subscriptions).unwrap().canonical();
+        let subscriptions = engine.read(AskedQuery::Subscriptions).unwrap().answer().canonical();
         let gate = engine.read(AskedQuery::Head {
             planned: Some(john_does()),
             moment: ClockReading::new(5000, 1000, "first boot"),
         });
-        let head = gate.unwrap().canonical();
+        let head = gate.unwrap().answer().canonical();
 
         let fault = FileFault::Unsettled { code: 787 };
         assert_eq!(uncommitted, CallError::Unsettled(fault.clone()));
@@ -544,7 +565,7 @@ mod tests {
 
         let scope = ScopeRef::new("self/probe").unwrap();
         let view = ViewQuery::new(ScopePart::Whole(scope), ViewKind::Drawn);
-        let drawn = engine.read(AskedQuery::View(view)).unwrap().canonical();
+        let drawn = engine.read(AskedQuery::View(view)).unwrap().answer().canonical();
         assert_eq!(
             drawn.as_str(),
             concat!(
@@ -579,7 +600,7 @@ mod tests {
 
         let scope = ScopeRef::new("self/probe").unwrap();
         let view = ViewQuery::new(ScopePart::Whole(scope), ViewKind::Drawn);
-        let view = engine.read(AskedQuery::View(view)).unwrap().canonical();
+        let view = engine.read(AskedQuery::View(view)).unwrap().answer().canonical();
         let view = Json::parse(view.as_str().as_bytes()).unwrap();
         assert_eq!(
             Canonical::new(view.get("visible").unwrap()).as_str(),
@@ -600,7 +621,8 @@ mod tests {
             bytes.panics.store(false, Ordering::Relaxed);
             assert!(caught.is_err());
         };
-        let binding = || engine.read(AskedQuery::Binding).map(|answer| answer.canonical());
+        let binding =
+            || engine.read(AskedQuery::Binding).map(|observed| observed.answer().canonical());
 
         // Its transaction is gone with its connection, and the next turn goes on from what the instance held.
         engine.decide(subscribe()).unwrap();
@@ -668,7 +690,8 @@ mod tests {
         let drawn = || {
             let scope = ScopeRef::new("self/probe").unwrap();
             let view = ViewQuery::new(ScopePart::Whole(scope), ViewKind::Drawn);
-            let Answer::View(view) = engine.read(AskedQuery::View(view)).unwrap() else {
+            let (Answer::View(view), _) = engine.read(AskedQuery::View(view)).unwrap().into_parts()
+            else {
                 panic!("a view is answered a view");
             };
             view.records().len()
@@ -858,9 +881,9 @@ mod tests {
         });
 
         let added = written.iter().filter(|written| *written.answer()).count();
-        let committed = written.iter().filter_map(Written::decided).filter(|decided| {
+        let committed = written.iter().filter_map(Written::settled).filter(|settled| {
             matches!(
-                decided.answer(),
+                settled.decided().answer(),
                 Some(DecidedAnswer::Commit(CommitAnswer::Committed { .. }))
             )
         });
@@ -911,7 +934,7 @@ mod tests {
         // It made no gesture, so nothing was written for it.
         let ids: Vec<&str> = written.answer().iter().map(|id| &**id).collect();
         assert_eq!(ids, ["b_11111111", "b_22222222"]);
-        assert!(written.decided().is_none());
+        assert!(written.settled().is_none());
         assert_eq!(stored(&path), before);
     }
 
@@ -990,6 +1013,48 @@ mod tests {
         let folder = ScratchFolder::new("one_state").unwrap();
         let engine = engine(seeded_store(&folder.new_store()), Box::new(SystemEntropy));
 
-        assert_eq!(engine.read_through(RoomTwice(&engine)).unwrap(), [0, 0]);
+        assert_eq!(
+            engine.read_through(RoomTwice(&engine)).unwrap().answer(),
+            &[0, 0]
+        );
+    }
+
+    // A card is written while the first reading still runs, so its answer is old before anybody has it. A reading begun after that turn has seen it, and only the next one outdates it.
+    #[test]
+    fn an_answer_is_outdated_by_each_later_turn_that_moved_what_it_was_made_from() {
+        struct CardsDuringATurn<'e>(&'e Engine);
+
+        impl ReadingFunction for CardsDuringATurn<'_> {
+            type Answer = Settled;
+
+            fn run(self, store: &mut LentStore<'_, '_>) -> Result<Settled, TurnError> {
+                store.read(&view_of("card"))?;
+                Ok(self.0.decide(create("first_task")).unwrap())
+            }
+        }
+
+        fn view_of(type_name: &str) -> ViewQuery {
+            let registry = load_probe_registry().unwrap();
+            let scope = ScopeRef::new("self/probe").unwrap();
+            let of_type = ScopeType::new(&registry, scope, type_name).unwrap();
+            ViewQuery::new(ScopePart::OneType(of_type), ViewKind::Drawn)
+        }
+
+        let folder = ScratchFolder::new("outdated").unwrap();
+        let engine = engine(seeded_store(&folder.new_store()), Box::new(SystemEntropy));
+        let asked = |type_name: &str| {
+            let observed = engine.read(AskedQuery::View(view_of(type_name))).unwrap();
+            observed.watch().clone()
+        };
+
+        let boards = asked("board");
+        let (first, during) = engine.read_through(CardsDuringATurn(&engine)).unwrap().into_parts();
+        let after = asked("card");
+        let second = engine.decide(create("second_task")).unwrap();
+
+        let outdated =
+            |settled: &Settled| [&boards, &during, &after].map(|watch| settled.outdates(watch));
+        assert_eq!(outdated(&first), [false, true, false]);
+        assert_eq!(outdated(&second), [false, true, true]);
     }
 }

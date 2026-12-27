@@ -16,6 +16,7 @@ use crate::given::Given;
 use crate::heard::peer::PeerPost;
 use crate::identity::Minted;
 use crate::outcome::Answer;
+use crate::queries::basis::Basis;
 use crate::queries::binding::BindingQuery;
 use crate::queries::device::DeviceQuery;
 use crate::queries::device_rows::DeviceRowsQuery;
@@ -219,6 +220,27 @@ impl TypedQuery for Query {
             Self::UnsentWrites(_) => UnsentWritesQuery::NAME,
             Self::QueuedCommands(_) => QueuedCommandsQuery::NAME,
             Self::UndoOffers(_) => UndoOffersQuery::NAME,
+        }
+    }
+
+    fn basis(&self) -> Basis {
+        match self {
+            Self::Device(query) => query.basis(),
+            Self::View(query) => query.basis(),
+            Self::Subscriptions(query) => query.basis(),
+            Self::Binding(query) => query.basis(),
+            Self::Head(query) => query.basis(),
+            Self::Records(query) => query.basis(),
+            Self::Spent(query) => query.basis(),
+            Self::RecordId(query) => query.basis(),
+            Self::DeviceRows(query) => query.basis(),
+            Self::Referring(query) => query.basis(),
+            Self::Room(query) => query.basis(),
+            Self::LastPlace(query) => query.basis(),
+            Self::Notices(query) => query.basis(),
+            Self::UnsentWrites(query) => query.basis(),
+            Self::QueuedCommands(query) => query.basis(),
+            Self::UndoOffers(query) => query.basis(),
         }
     }
 

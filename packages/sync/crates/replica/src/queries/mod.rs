@@ -1,4 +1,5 @@
 pub mod arguments;
+pub mod basis;
 pub mod binding;
 pub mod device;
 pub mod device_rows;

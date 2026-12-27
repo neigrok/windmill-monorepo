@@ -6,6 +6,7 @@ use crate::errors::{FrameFault, Stopped};
 use crate::model::cursor_rec::CursorRec;
 use crate::model::replica_meta::Replicas;
 use crate::queries::arguments::ScopeType;
+use crate::queries::basis::{Basis, BasisPart};
 use crate::queries::typed_query::TypedQuery;
 use crate::store::entity::Entity;
 use crate::store::slice::{Found, SliceReader};
@@ -46,6 +47,10 @@ impl TypedQuery for RoomQuery {
 
     fn name(&self) -> &'static str {
         Self::NAME
+    }
+
+    fn basis(&self) -> Basis {
+        self.of_type.basis().with(BasisPart::Queue)
     }
 
     fn answer(

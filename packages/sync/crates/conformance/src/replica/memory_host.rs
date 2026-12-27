@@ -156,6 +156,25 @@ impl<'r> MemoryHost<'r> {
         Ok(())
     }
 
+    // A call of the table, with what was decided of it.
+    pub fn decide_step(&mut self, call: &StepCall) -> Result<Decided, HostError> {
+        let given = Given::new(
+            call.tab().map(|tab| self.tab(tab)),
+            call.moment().cloned(),
+            call.gesture_ids().map(<[GestureId]>::to_vec),
+            call.draws().map(<[u8]>::to_vec),
+        );
+        let given = given.with_minted(
+            call.replica_ids().map(<[ReplicaId]>::to_vec),
+            call.actors().map(<[EngineActor]>::to_vec),
+            call.fork_guards().map(<[ForkGuard]>::to_vec),
+        );
+        let request = Request::decode(self.replica.registry(), call.name(), call.args(), given);
+        let request = request.map_err(HostError::Arguments)?;
+
+        self.decide(&Call::new(request))
+    }
+
     // The device the store holds, read through `read` from its bodies and from nothing else.
     pub fn device(&self) -> Result<Device, HostError> {
         match self.read(&Query::Device(DeviceQuery))? {
@@ -183,21 +202,7 @@ impl<'r> MemoryHost<'r> {
 // A call of the table is read by the request or the query it names, as the door reads it, and handed what the table names: the instance as the value its tab holds, the clocks' reading, the gesture ids, the random bytes, and the replica ids, actors and fork guards minted for it.
 impl StepHost for MemoryHost<'_> {
     fn request(&mut self, call: &StepCall) -> Result<Canonical, HostError> {
-        let given = Given::new(
-            call.tab().map(|tab| self.tab(tab)),
-            call.moment().cloned(),
-            call.gesture_ids().map(<[GestureId]>::to_vec),
-            call.draws().map(<[u8]>::to_vec),
-        );
-        let given = given.with_minted(
-            call.replica_ids().map(<[ReplicaId]>::to_vec),
-            call.actors().map(<[EngineActor]>::to_vec),
-            call.fork_guards().map(<[ForkGuard]>::to_vec),
-        );
-        let request = Request::decode(self.replica.registry(), call.name(), call.args(), given);
-        let request = request.map_err(HostError::Arguments)?;
-
-        let decided = self.decide(&Call::new(request))?;
+        let decided = self.decide_step(call)?;
 
         let answer = decided.answer().map(DecidedAnswer::canonical);
         Ok(answer.unwrap_or_else(|| Canonical::new(&Json::Null)))

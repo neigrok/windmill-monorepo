@@ -7,6 +7,7 @@ use crate::errors::{FrameFault, Stopped};
 use crate::model::intent::Cmd;
 use crate::model::outbox_entry::{EntryState, OutboxEntry};
 use crate::model::replica_meta::{ReplicaState, Replicas};
+use crate::queries::basis::{Basis, BasisPart};
 use crate::queries::typed_query::TypedQuery;
 use crate::queue::ending::Ending;
 use crate::queue::value::Queue;
@@ -44,6 +45,11 @@ impl TypedQuery for QueuedCommandsQuery {
 
     fn name(&self) -> &'static str {
         Self::NAME
+    }
+
+    // It asks whether anybody signed in to the replica too, which no change names.
+    fn basis(&self) -> Basis {
+        Basis::default().with(BasisPart::Store)
     }
 
     fn answer(

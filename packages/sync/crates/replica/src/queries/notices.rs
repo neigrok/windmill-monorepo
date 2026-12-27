@@ -6,6 +6,7 @@ use sync_core::json::Json;
 use crate::errors::{BodyError, FrameFault, Stopped};
 use crate::model::notice::Notice;
 use crate::model::replica_meta::Replicas;
+use crate::queries::basis::{Basis, BasisPart};
 use crate::queries::typed_query::TypedQuery;
 use crate::store::key::Table;
 use crate::store::selection::{KeySet, Selection};
@@ -46,6 +47,10 @@ impl TypedQuery for NoticesQuery {
 
     fn name(&self) -> &'static str {
         Self::NAME
+    }
+
+    fn basis(&self) -> Basis {
+        Basis::default().with(BasisPart::Notices)
     }
 
     fn answer(

@@ -5,6 +5,7 @@ use crate::errors::{FrameFault, Stopped};
 use crate::model::replica_meta::Replicas;
 use crate::model::scope_records::SpentId;
 use crate::queries::arguments::ScopeNames;
+use crate::queries::basis::Basis;
 use crate::queries::typed_query::TypedQuery;
 use crate::store::entity::Entity;
 use crate::store::slice::{Found, SliceReader};
@@ -40,6 +41,10 @@ impl TypedQuery for SpentQuery {
 
     fn name(&self) -> &'static str {
         Self::NAME
+    }
+
+    fn basis(&self) -> Basis {
+        self.named.basis()
     }
 
     fn answer(

@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::mem;
 
 use sync_core::declarations::registry::Registry;
 use sync_core::id::RecordId;
@@ -6,14 +7,15 @@ use sync_replica::clock::ClockReading;
 use sync_replica::gestures::gesture::{Gesture, SaidChange};
 use sync_replica::model::head::Head;
 use sync_replica::model::replica_meta::Binding;
-use sync_replica::outcome::Decided;
 use sync_replica::queries::arguments::ScopeType;
+use sync_replica::queries::basis::Basis;
 use sync_replica::queries::record_id::RecordIdQuery;
 use sync_replica::queries::typed_query::TypedQuery;
 
 use crate::entropy::Entropy;
 use crate::errors::TurnError;
 use crate::turn::Turn;
+use crate::watch::Settled;
 
 // What a product reads of its store in several questions over one state of it, each asked in the light of those before.
 pub trait ReadingFunction {
@@ -47,24 +49,24 @@ impl<A> Drafted<A> {
     }
 }
 
-// What came of it: the function's answer, and what its gesture's commit decided, none where it made none. A commit may refuse the gesture by a rule of the device, and the answer then tells of a write that is not there.
+// What came of it: the function's answer, and the turn its gesture was committed in, none where it made none. A commit may refuse the gesture by a rule of the device, and the answer then tells of a write that is not there.
 #[derive(Debug)]
 pub struct Written<A> {
     answer: A,
-    decided: Option<Decided>,
+    settled: Option<Settled>,
 }
 
 impl<A> Written<A> {
-    pub(crate) fn new(answer: A, decided: Option<Decided>) -> Self {
-        Self { answer, decided }
+    pub(crate) fn new(answer: A, settled: Option<Settled>) -> Self {
+        Self { answer, settled }
     }
 
     pub fn answer(&self) -> &A {
         &self.answer
     }
 
-    pub fn decided(&self) -> Option<&Decided> {
-        self.decided.as_ref()
+    pub fn settled(&self) -> Option<&Settled> {
+        self.settled.as_ref()
     }
 }
 
@@ -94,11 +96,17 @@ pub struct LentStore<'l, 't> {
     turn: &'l Turn<'t>,
     // The first question that failed. It ends the turn whatever the function makes of it: nothing is answered or written beside a store that did not answer.
     failed: Option<TurnError>,
+    // What every question so far was answered from.
+    basis: Basis,
 }
 
 impl<'l, 't> LentStore<'l, 't> {
     pub(crate) fn new(turn: &'l Turn<'t>) -> Self {
-        Self { turn, failed: None }
+        Self {
+            turn,
+            failed: None,
+            basis: Basis::default(),
+        }
     }
 
     // The declarations a question and a gesture are made by.
@@ -107,6 +115,7 @@ impl<'l, 't> LentStore<'l, 't> {
     }
 
     pub fn read<Q: TypedQuery>(&mut self, query: &Q) -> Result<Q::Answer, TurnError> {
+        self.basis = mem::take(&mut self.basis).joined(query.basis());
         let answered = self.turn.read(query);
         self.heed(answered)
     }
@@ -115,6 +124,10 @@ impl<'l, 't> LentStore<'l, 't> {
         answered.inspect_err(|error| {
             self.failed.get_or_insert_with(|| error.clone());
         })
+    }
+
+    pub(crate) fn basis(&self) -> &Basis {
+        &self.basis
     }
 
     // What the function made, unless a question of its failed.
