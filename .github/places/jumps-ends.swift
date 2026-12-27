@@ -576,6 +576,39 @@ struct Shot { let pages: [Int: CGFloat]; let offset: CGFloat; let bare: Bool; le
     }
     exit(0)
   }
+  // An older page comes in as the way home sets out, just as tall as the way is long: the canvas is carried to where it ended until now.
+  // The second time another way home is asked for in the middle of the first.
+  if CommandLine.arguments.contains("BEGINS") {
+    print("EARLY \(ProcessInfo.processInfo.environment["EARLY"] ?? "no")")
+    for again in [false, true] { for lands in [-1, 0, 1, 2, 3, 5, 8] {
+      var glides: [String] = []
+      for _ in 1...5 {
+        Gate.isOpen.withLock { $0 = true }
+        let stage = Stage(scene, 600); await stage.settle(700)
+        let scroll = stage.scroll
+        func end() -> CGFloat { scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height }
+        func home() { stage.canvas?.setOut(for: .today, to: .bottom, glides: true); withAnimation(.easeOut(duration: 0.48)) { stage.proxy?.scrollTo("today", anchor: .bottom) } }
+        scroll.contentOffset.y = end() - 1_772; await stage.settle(400)
+        if again { home(); await stage.settle(120) }
+        var stood: [Int] = [], frame = 0
+        let tall = (end() - scroll.contentOffset.y).rounded() - 72
+        func older() { stage.journal.pages.insert(Page(id: 1, height: tall), at: 0) }
+        if lands < 0 { older() }
+        home()
+        await Ticks.run {
+          if frame == lands { older() }
+          _ = afterThisCommit { let left = Int((end() - scroll.contentOffset.y).rounded()); if stood.last != left { stood.append(left) } }
+          stage.window.setNeedsLayout(); frame += 1; return frame < 60
+        }
+        await stage.settle(200)
+        let largest = zip(stood, stood.dropFirst()).map { $0 - $1 }.max() ?? 0
+        glides.append("\(stood.count) places, largest step \(largest) of \(stood.first ?? 0), ends \(Int((end() - scroll.contentOffset.y).rounded()))")
+        stage.window.isHidden = true; stage.window.rootViewController = nil
+      }
+      print("BEGINS \(again ? "again in the middle of a way home" : "from rest"), an older page \(lands < 0 ? "in the same turn" : "at frame \(lands)"): " + glides.joined(separator: " | "))
+    } }
+    exit(0)
+  }
   // A finger takes the canvas from its end, or rests there, in the turn in which the journal's pages change: what it holds stays under it.
   if CommandLine.arguments.contains("FINGER") {
     print("PULLS \(ProcessInfo.processInfo.environment["PULLS"] ?? "no")")
@@ -589,7 +622,7 @@ struct Shot { let pages: [Int: CGFloat]; let offset: CGFloat; let bare: Bool; le
         let stage = Stage(scene, 600); await stage.settle(700)
         let scroll = stage.scroll
         func turn() async { await withCheckedContinuation { left in DispatchQueue.main.async { left.resume() } } }
-        scroll.delegate?.scrollViewWillBeginDragging?(scroll); await stage.settle(100)
+        scroll.delegate?.scrollViewWillBeginDragging?(scroll); await stage.settle(100); let isHeld = stage.canvas?.isHeld == true
         let stood = stage.top(9_999)
         if order.hasPrefix("the change first") { change(stage.journal) }
         if order == "the change a turn before" { change(stage.journal); await turn() }
@@ -599,7 +632,7 @@ struct Shot { let pages: [Int: CGFloat]; let offset: CGFloat; let bare: Bool; le
         await stage.settle(250); let held = stage.top(9_999)
         scroll.delegate?.scrollViewDidEndDragging?(scroll, willDecelerate: false); await stage.settle(250)
         func gone(_ now: CGFloat?) -> String { number(now.flatMap { now in stood.map { now - $0 - by } }) }
-        off.append("\(gone(held))/\(gone(stage.top(9_999)))\(stage.canvas?.isHeld == false ? "" : " still held")")
+        off.append("\(gone(held))/\(gone(stage.top(9_999)))\(isHeld ? "" : " not held")\(stage.canvas?.isHeld == false ? "" : " still held")")
         stage.window.isHidden = true; stage.window.rootViewController = nil
       }
       print("FINGER by \(Int(by)), \(order), \(name): today's page off while held / once let go " + off.joined(separator: " "))

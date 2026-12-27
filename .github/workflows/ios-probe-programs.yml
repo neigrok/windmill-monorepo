@@ -70,6 +70,7 @@ jobs:
             if [ "${{ matrix.part }}" = ends ]; then
               run $1 jumpsends 700 OPENS; run $1 jumpsends 600 TALL; run $1 jumpsends 500 ENDS; run $1 jumpsends 400 CUTS; run $1 jumpscutstoday 400 CUTS
               run $1 jumpsends 500 FINGER; export SIMCTL_CHILD_PULLS=yes; run $1 jumpsends 500 FINGER; unset SIMCTL_CHILD_PULLS
+              run $1 jumpsends 400 BEGINS; export SIMCTL_CHILD_EARLY=yes; run $1 jumpsends 400 BEGINS; unset SIMCTL_CHILD_EARLY
               run $1 jumpsdraft 900 HELD; run $1 jumpsdraft 800 LOST; run $1 jumpsdraft 100 SAYS
             else
               export SIMCTL_CHILD_REPS=3; run $1 jumpsdraft 500; run $1 jumpsdraftold 500; run $1 jumpsdraft 100 LEAVES

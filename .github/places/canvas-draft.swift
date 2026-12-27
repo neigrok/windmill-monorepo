@@ -244,7 +244,8 @@ nonisolated final class PageHeights: Sendable {
 @MainActor final class CanvasStand {
   // What the reader has before them: the end of the canvas, or a page, today's under all the others included.
   private enum Read { case end, today, earlier(LocalDay) }
-  // A way the canvas was sent on, by a glide or a cut, and every offset it has ended at so far: pages measured on the way move its place.
+  // A way the canvas was sent on, by a glide or a cut, and every offset it has ended at since the glide began: pages measured on the way
+  // move its place.
   private struct Way { let place: CanvasPlace; let edge: UnitPoint; let glides: Bool; var ends: [CGFloat] = [] }
 
   // The pages within a screen of what shows and the next one on either side, so whoever reads on from page to page always comes to one
@@ -301,7 +302,7 @@ nonisolated final class PageHeights: Sendable {
     let stands = scroll.contentOffset.y
     guard abs(end - stands) >= 1 else { self.way = nil; return true }
 
-    if way.ends.last != end { self.way?.ends.append(end) }
+    if phase == .animating || !way.ends.isEmpty, way.ends.last != end { self.way?.ends.append(end) }
     guard !way.glides || phase == .idle && way.ends.contains(where: { abs($0 - stands) < 1 }) else { return false }
     scroll.contentOffset.y = end
     return true
