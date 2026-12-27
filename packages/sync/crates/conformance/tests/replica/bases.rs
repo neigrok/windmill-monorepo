@@ -195,7 +195,7 @@ fn over_every_step_of_the_corpus_an_answer_that_moved_was_made_from_what_the_ste
 
     LEDGER.step(&corpus, &hosts).unwrap();
 
-    // `queuedCommands` and `spent` move with a command and with a pull, which no step the runner runs yet is.
+    // `spent` moves with a pull, which no step the runner runs yet is.
     let moved = found.moved.borrow();
     assert_eq!(
         moved.keys().copied().collect::<Vec<_>>(),
@@ -203,6 +203,7 @@ fn over_every_step_of_the_corpus_an_answer_that_moved_was_made_from_what_the_ste
             "deviceRows",
             "lastPlace",
             "notices",
+            "queuedCommands",
             "records",
             "referring",
             "room",
