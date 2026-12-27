@@ -1234,7 +1234,8 @@ import WindmillPlatform
       func hasSetOut() -> Bool { stand.isOnItsWay || scroll.contentOffset.y != stood }
       journal.echoes.walk(from: journal.editorDay.text, to: matches[0])
       if turn == 1 {
-        for _ in 0..<1_000 where !hasSetOut() { await withCheckedContinuation { next in DispatchQueue.main.async { next.resume() } } }
+        let latest = ContinuousClock.now + .seconds(5)
+        while !hasSetOut() && .now < latest { await withCheckedContinuation { next in DispatchQueue.main.async { next.resume() } } }
         try #require(hasSetOut(), "The canvas has set out")
       }
       switch change {
@@ -1278,7 +1279,8 @@ import WindmillPlatform
         case "the same turn": try changes()
         case "a turn after the tap": await turn(); try changes()
         case "a turn after the asking":
-          for _ in 0..<1_000 where !stand.isOnItsWay { await turn() }
+          let latest = ContinuousClock.now + .seconds(5)
+          while !stand.isOnItsWay && .now < latest { await turn() }
           try #require(stand.isOnItsWay); try changes()
         default: break
         }
