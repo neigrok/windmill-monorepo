@@ -98,6 +98,15 @@ struct Canvas: View {
   }
 }
 
+// Runs once the transaction under way is committed: the very state the screen is given. Private, so only here.
+@MainActor func afterThisCommit(_ look: @escaping () -> Void) -> Bool {
+  let add = NSSelectorFromString("addCommitHandler:forPhase:")
+  guard let method = class_getClassMethod(CATransaction.self, add) else { return false }
+  typealias Add = @convention(c) (AnyClass, Selector, @escaping @convention(block) () -> Void, Int32) -> Void
+  unsafeBitCast(method_getImplementation(method), to: Add.self)(CATransaction.self, add, { look() }, 2)
+  return true
+}
+
 @MainActor final class Stage {
   let window: UIWindow
   let journal: Journal
@@ -109,6 +118,19 @@ struct Canvas: View {
   var watched: Int?
   var film: [(y: CGFloat?, bare: Int, at: Double)] = []
   var observer: CFRunLoopObserver?
+  // Each commit that carries the canvas somewhere else, and whether pages on the screen were bare in it.
+  var moves: NSKeyValueObservation?
+  var carries = false
+  var sent: [Bool] = []
+  func follow() {
+    moves = scroll.observe(\.contentOffset) { scroll, _ in
+      MainActor.assumeIsolated {
+        Trace.say("moved")
+        guard !self.carries else { return }
+        self.carries = afterThisCommit { self.carries = false; self.sent.append(self.bare > 0); Trace.say(self.bare > 0 ? "SENT bare" : "sent") }
+      }
+    }
+  }
 
   init(_ scene: UIWindowScene, _ count: Int) {
     window = UIWindow(windowScene: scene)
@@ -194,24 +216,25 @@ struct Canvas: View {
   let scroll = stage.scroll
   print("system \(UIDevice.current.systemVersion), \(Int(scroll.contentSize.height)) points of canvas")
   let end = scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height
+  stage.follow()
 
   for roll in [600.0, 1_500, 3_000, 6_000] {
-    scroll.contentOffset.y = end; await stage.settle(); stage.film = []
+    scroll.contentOffset.y = end; await stage.settle(); stage.film = []; stage.sent = []
     var frames = 0
-    await Ticks.run { Trace.say("moved"); scroll.contentOffset.y -= roll; frames += 1; return frames < 14 }
+    await Ticks.run { scroll.contentOffset.y -= roll; frames += 1; return frames < 14 }
     await stage.settle()
-    print("ROLL \(Int(roll)) a frame: \(stage.film.count) commits, bare after \(stage.film.filter { $0.bare > 0 }.count)")
+    print("ROLL \(Int(roll)) a frame: \(stage.sent.count) commits carried the canvas, \(stage.sent.filter { $0 }.count) of them bare; the loop slept \(stage.film.count) times, bare after \(stage.film.filter { $0.bare > 0 }.count)")
   }
   // One roll by itself, step by step.
   scroll.contentOffset.y = end; await stage.settle(); Trace.steps = []
   var frames = 0
-  await Ticks.run { Trace.say("moved"); scroll.contentOffset.y -= 6_000; frames += 1; return frames < 3 }
+  await Ticks.run { scroll.contentOffset.y -= 6_000; frames += 1; return frames < 3 }
   await stage.settle()
   let began = Trace.steps.first?.1 ?? 0
   print("STEPS " + Trace.steps.prefix(40).map { "\($0.0) \((($0.1 - began) * 1000).formatted(.number.precision(.fractionLength(1))))" }.joined(separator: ", "))
 
   func way(_ name: String, _ go: () -> Void) async {
-    await stage.settle(400); Trace.steps = []; stage.film = []
+    await stage.settle(400); Trace.steps = []; stage.film = []; stage.sent = []
     let from = scroll.contentOffset.y; var moving: [String] = [], seen: [String] = [], bare = 0, drawnFrames = 0, still = 0, last = from
     go()
     await Ticks.run {
@@ -232,7 +255,7 @@ struct Canvas: View {
       return drawnFrames < 180 && (still < 20 || drawnFrames < 30)
     }
     if !moving.isEmpty { print("MOVED BY " + moving.joined(separator: "; ")) }
-    print("WAY \(name): from \(Int(from)) to \(Int(scroll.contentOffset.y)), \(drawnFrames) frames, bare as drawn \(bare), bare after a commit \(stage.film.filter { $0.bare > 0 }.count), keys \(scroll.layer.animationKeys() ?? []); stands/drawn \(seen.prefix(26).joined(separator: " "))")
+    print("WAY \(name): from \(Int(from)) to \(Int(scroll.contentOffset.y)), \(drawnFrames) frames, bare as drawn \(bare), \(stage.sent.count) commits carried the canvas, \(stage.sent.filter { $0 }.count) of them bare, bare as the loop slept \(stage.film.filter { $0.bare > 0 }.count), keys \(scroll.layer.animationKeys() ?? []); stands/drawn \(seen.prefix(26).joined(separator: " "))")
   }
   scroll.contentOffset.y = end; await stage.settle()
   await way("to the beginning, UIKit's motion") { scroll.setContentOffset(CGPoint(x: 0, y: -scroll.adjustedContentInset.top), animated: true) }
