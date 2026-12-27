@@ -1,12 +1,12 @@
-name: iOS probe, the small programs
+name: iOS probe, an older page in a short glide
 
 # THROWAWAY, on a branch that is never merged: the canvas's small programs, one after another on one machine with both older systems.
-# Only the near pages are views (fewer) beside every page a place (offmain): the ways to a page, the canvas leaving its end, an older page
-# in the glide, the measured heights coming in.
+# An older page that comes in during a short glide: 1.0's stack with 1.0's way (today) beside the near pages alone (fewer), whose way
+# takes no second step, then takes one once it has ended.
 
 on:
   push:
-    branches: [ios-probe-programs, ios-probe-rest]
+    branches: [ios-probe-older]
 
 permissions:
   contents: read
@@ -19,7 +19,7 @@ jobs:
   programs:
     name: ${{ matrix.name }}
     runs-on: macos-26
-    timeout-minutes: 100
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
@@ -43,8 +43,7 @@ jobs:
             xcrun swiftc -O -swift-version 6 -parse-as-library -default-isolation MainActor -target arm64-apple-ios18.0-simulator -sdk "$S" "$@" -o $app/$name > build.txt 2>&1 || { echo "$name doesn't build"; grep error: build.txt; return 0; }
             codesign -s - --force $app; echo "$name built"
           }
-          program speak places/speak.swift
-          for version in today offmain fewer; do program jumps$version places/jumps-$version.swift places/registrar.swift places/stubs.swift places/canvas-$version.swift; done
+          for version in today fewer; do program jumps$version places/jumps-$version.swift places/registrar.swift places/stubs.swift places/canvas-$version.swift; done
       - name: Fetch 18.6
         if: matrix.fetch
         run: |
@@ -63,13 +62,9 @@ jobs:
             set -- $system
             phone=$(xcrun simctl create "Programs" "com.apple.CoreSimulator.SimDeviceType.$2" "com.apple.CoreSimulator.SimRuntime.$1") || continue
             xcrun simctl bootstatus "$phone" -b > /dev/null; sleep 90
-            export SIMCTL_CHILD_REPS=6 SIMCTL_CHILD_LIMIT=1000
-            run $1 speak 70; run $1 jumpsfewer 200 TOLD; run $1 jumpsfewer 100 SAYS
-            for rule in looks place; do echo "== RULE $rule"; export SIMCTL_CHILD_RULE=$rule; run $1 jumpsfewer 800 HELD; run $1 jumpsfewer 700 LOST; done
-            export SIMCTL_CHILD_REPS=4; run $1 jumpsfewer 700 WAYS; run $1 jumpsfewer 100 LEAVES
-            echo "== the way asked for in the turn that sets the mark"; export SIMCTL_CHILD_LEAD=same; run $1 jumpsfewer 700 WAYS; run $1 jumpsfewer 200 TOLD; unset SIMCTL_CHILD_LEAD
-            for app in fewer today; do run $1 jumps$app 400 ROWS; done
-            run $1 jumpsfewer 400 OLDER700
-            run $1 jumpsfewer 400
+            export SIMCTL_CHILD_LIMIT=1000
+            run $1 jumpstoday 400 OLDER700; run $1 jumpsfewer 400 OLDER700
+            echo "== a second step once the way has ended"; SIMCTL_CHILD_AGAIN=yes run $1 jumpsfewer 400 OLDER700
+            run $1 jumpstoday 200 TOLD
             xcrun simctl shutdown "$phone"
           done

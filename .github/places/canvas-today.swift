@@ -183,6 +183,8 @@ nonisolated final class PageHeights: Sendable {
     return min(max(JournalScreen.canvasTop + page.top + (way.line ?? 0) + first + way.edge * (height - shows), first), last)
   }
 
+  func stands(at way: Way) -> Bool { ground?.scroll.flatMap { scroll in end(of: way, in: scroll).map { abs(scroll.contentOffset.y - $0) < 1 } } == true }
+
   private func arrive() {
     guard let way, let scroll = ground?.scroll, let end = end(of: way, in: scroll) else { return }
     if abs(scroll.contentOffset.y - end) < Self.within { self.way = nil }

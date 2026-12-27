@@ -193,8 +193,19 @@ struct Canvas: View {
   }
   func goes(to page: Int, glides: Bool) {
     said = [("asked", CACurrentMediaTime())]
-    withAnimation(glides ? .easeInOut(duration: 0.35) : nil) { arrive(page) } completion: { self.said.append(("completion", CACurrentMediaTime())) }
+    withAnimation(glides ? .easeInOut(duration: 0.35) : nil) { arrive(page) } completion: {
+      self.said.append(("completion", CACurrentMediaTime()))
+      if ProcessInfo.processInfo.environment["AGAIN"] == "at once" { self.arrive(page) }
+    }
+    // The last step once more when the way has ended beside its place.
+    guard ProcessInfo.processInfo.environment["AGAIN"] == "yes", let canvas else { return }
+    let taken = canvas.taken, way = CanvasStand.Way(day: LocalDay(n: page), line: journal.line, edge: 0)
+    Task {
+      await canvas.endsItsWay()
+      if canvas.taken == taken, !canvas.stands(at: way) { arrive(page); again += 1 }
+    }
   }
+  var again = 0
   // The page and the line in it which stand so far above what the canvas shows at its end.
   func line(_ up: CGFloat) -> (page: Int, line: CGFloat) {
     let at = scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height + scroll.adjustedContentInset.top - up - 50
@@ -386,7 +397,7 @@ struct Shot { let pages: [Int: CGFloat]; let offset: CGFloat; let bare: Bool; le
   if CommandLine.arguments.contains("HELD") {
     for (name, up, glides) in [("100 up", 100.0, true), ("300 up", 300, true), ("700 up", 700, true), ("1,500 pages up", 0, true), ("1,500 pages up", 0, false)] {
       for (holds, ms) in [([], 0), ([1, 4], 60), ([2, 6], 90), ([0, 3, 8], 120), ([10, 14], 90)] as [([Int], Int)] {
-        var lost: [String] = [], came: [Int] = [], count = Int(ProcessInfo.processInfo.environment["REPS"] ?? "") ?? 6
+        var lost: [String] = [], came: [Int] = [], refused = 0, count = Int(ProcessInfo.processInfo.environment["REPS"] ?? "") ?? 6
         for run in 0..<count {
           Gate.isOpen.withLock { $0 = false }
           let stage = Stage(scene, 600); await stage.settle(400)
@@ -394,7 +405,7 @@ struct Shot { let pages: [Int: CGFloat]; let offset: CGFloat; let bare: Bool; le
           var frame = 0, landed = -1, still: CGFloat = 0, was = stage.scroll.contentOffset.y
           // The heights are ready just before the way, with it, and at four frames of it.
           let lands = [-1, 0, 5, 12, 18, 21][run % 6]
-          if lands < 0 { Gate.isOpen.withLock { $0 = true }; await stage.settle(3) }
+          if lands < 0 { Gate.isOpen.withLock { $0 = true } }
           stage.leads(to: to.0, line: up > 0 ? to.1 : nil, glides: glides)
           await Ticks.run {
             if frame == lands { Gate.isOpen.withLock { $0 = true } }
@@ -405,11 +416,11 @@ struct Shot { let pages: [Int: CGFloat]; let offset: CGFloat; let bare: Bool; le
           _ = (still, was); still = 0; was = 0
           await stage.settle(300)
           let off = stage.fromLed ?? 9_999
-          if abs(off) > 1 { lost.append(String(Int(off))) }
+          if landed == 0 { refused += 1 } else if abs(off) > 1 { lost.append(String(Int(off))) }
           came.append(landed)
           stage.window.isHidden = true; stage.window.rootViewController = nil
         }
-        print("HELD \(glides ? "glides" : "cuts") \(name), held \(ms) ms at \(holds): \(lost.count) of \(count) not at the place \(lost.joined(separator: " ")); heights in at \(came.map(String.init).joined(separator: " "))")
+        print("HELD \(glides ? "glides" : "cuts") \(name), held \(ms) ms at \(holds): \(refused) refused, \(lost.count) of \(count - refused) not at the place \(lost.joined(separator: " ")); heights in at \(came.map(String.init).joined(separator: " "))")
       }
     }
     exit(0)
@@ -436,7 +447,7 @@ struct Shot { let pages: [Int: CGFloat]; let offset: CGFloat; let bare: Bool; le
   }
   if CommandLine.arguments.contains("LOST") {
     for (page, glides) in [(1_500, false), (5_950, true)] { for lands in [-2, -1, 0, 1, 2, 3, 4, 8] {
-      var lost = 0, landed: [Int] = []
+      var lost = 0, landed: [Int] = [], asked = 0, refused = 0
       for _ in 0..<(Int(ProcessInfo.processInfo.environment["REPS"] ?? "") ?? 12) {
         Gate.isOpen.withLock { $0 = false }
         let stage = Stage(scene, 600); await stage.settle(400)
@@ -449,11 +460,11 @@ struct Shot { let pages: [Int: CGFloat]; let offset: CGFloat; let bare: Bool; le
           stage.window.setNeedsLayout(); frame += 1; return frame < 70
         }
         await stage.settle(250)
-        if abs(stage.fromLed ?? 9_999) > 1 { lost += 1 }
+        if came == 0 { refused += 1 } else { asked += 1; if abs(stage.fromLed ?? 9_999) > 1 { lost += 1 } }
         landed.append(came)
         stage.window.isHidden = true; stage.window.rootViewController = nil
       }
-      print("LOST \(glides ? "glides" : "cuts") to \(page), heights ready at \(lands): \(lost) of \(landed.count) not at the page; heights in at \(landed.map(String.init).joined(separator: " "))")
+      print("LOST \(glides ? "glides" : "cuts") to \(page), heights ready at \(lands): \(lost) of \(asked) not at the page, \(refused) refused; heights in at \(landed.map(String.init).joined(separator: " "))")
     } }
     exit(0)
   }
