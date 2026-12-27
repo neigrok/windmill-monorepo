@@ -65,9 +65,11 @@ nonisolated final class PageHeights: Sendable {
 
   private struct Page { let room: PageRoom; let width: CGFloat; let height: CGFloat }
   private struct Pass: Equatable { let rooms: [PageRoom]; let width: CGFloat }
-  private struct Held { var pages: [LocalDay: Page] = [:]; var pass: Pass? }
+  private struct Held { var pages: [LocalDay: Page] = [:]; var pass: Pass?; var measured: [Page]? }
 
   let passes: Passes
+  // While the canvas is on a way of its own, what a pass has measured stays out: it would move the place the way leads to.
+  @MainActor var waits = false { didSet { if !waits { comeIn() } } }
   private let held = Mutex(Held())
   private let measure: @Sendable (PageRoom, CGFloat) -> CGFloat
 
@@ -96,7 +98,7 @@ nonisolated final class PageHeights: Sendable {
       let rest = rooms.filter { room in held.pages[room.day].map { $0.width != inside || $0.room != room } ?? true }
       let pass = Pass(rooms: rest, width: inside)
       guard !rest.isEmpty, held.pass.map({ $0.width != inside || !Set(rest.map(\.day)).isSubset(of: Set($0.rooms.map(\.day))) }) ?? true else { return nil }
-      held.pass = pass
+      (held.pass, held.measured) = (pass, nil)
       return pass
     }
     guard let pass else { return }
@@ -105,12 +107,21 @@ nonisolated final class PageHeights: Sendable {
       let measured = pass.rooms.map { Page(room: $0, width: inside, height: measure($0, inside)) }
       let isNews = held.withLock { held in
         guard held.pass == pass else { return false }
-        held.pass = nil
-        for page in measured { held.pages[page.room.day] = page }
+        held.measured = measured
         return true
       }
-      if isNews { await MainActor.run { passes.count += 1 } }
+      if isNews { await MainActor.run { if !waits { comeIn() } } }
     }
+  }
+
+  @MainActor private func comeIn() {
+    let came = held.withLock { held in
+      guard let measured = held.measured else { return false }
+      (held.pass, held.measured) = (nil, nil)
+      for page in measured { held.pages[page.room.day] = page }
+      return true
+    }
+    if came { passes.count += 1 }
   }
 
   // Only what the journal still says is held: a page deleted, signed out or written over by another account's takes its words along.
@@ -150,6 +161,8 @@ nonisolated final class PageHeights: Sendable {
   private var stoodAt: CGFloat = 0
 
   var isHeld: Bool { phase == .tracking || phase == .interacting }
+  // Moving with no finger on it: led to a place, or let go of.
+  var isOnItsWay: Bool { phase == .animating || phase == .decelerating }
 
   @discardableResult func take() -> Int {
     taken += 1

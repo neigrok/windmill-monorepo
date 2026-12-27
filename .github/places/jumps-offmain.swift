@@ -34,6 +34,7 @@ struct Page: Identifiable, Equatable { let id: Int; var height: CGFloat; var day
   var band = false
   // The page an echo leads to, a view wherever it is.
   var led: Int?
+  var line: CGFloat?
   @ObservationIgnored let heights = PageHeights()
   init(_ count: Int) { pages = (1...count).map { Page(id: $0 * 10, height: 60 + CGFloat($0 * 37 % 200)) } }
 }
@@ -100,6 +101,7 @@ struct Canvas: View {
       }.padding(.top, 50).background { CanvasGround(canvas: canvas) }
     }
     .onScrollGeometryChange(for: CGRect.self) { $0.visibleRect } action: { stage.asked += 1; stage.told = $1.minY; Trace.say("told"); canvas.scrolled(to: $1) }
+    .onScrollPhaseChange { canvas.phase = $1; journal.heights.waits = canvas.isOnItsWay }
     .defaultScrollAnchor(.bottom)
     .defaultScrollAnchor(.bottom, for: .alignment)
     .defaultScrollAnchor(nil, for: .sizeChanges)
@@ -173,7 +175,7 @@ struct Canvas: View {
   func top(_ id: Int) -> CGFloat? { words(id).map { $0.convert($0.bounds, to: window).minY } }
   // Pages on the screen that stand without their words.
   var bare: Int {
-    guard let canvas else { return 0 }
+    guard let canvas, !canvas.places.last.isEmpty else { return 999 }
     let words = Set(all(host.view).compactMap { $0 as? Words }.map(\.tag)), offset = scroll.contentOffset.y
     return canvas.places.last.filter { $0.bottom + 50 - offset > 100 && $0.top + 50 - offset < 784 && !words.contains($0.day.n) }.count
   }
@@ -186,7 +188,13 @@ struct Canvas: View {
     guard let drawn = scroll.layer.presentation()?.bounds else { return false }
     return all(host.view).contains { $0 is BlankView && $0.convert($0.bounds, to: scroll).intersects(CGRect(x: 0, y: drawn.minY + 100, width: 390, height: 684)) }
   }
-  func leads(to page: Int, _ way: @escaping () -> Void) { journal.led = page; Task { try? await Task.sleep(for: .milliseconds(20)); way() } }
+  func leads(to page: Int, glides: Bool) {
+    journal.led = page
+    Task { try? await Task.sleep(for: .milliseconds(20)); if glides { withAnimation(.easeInOut(duration: 0.35)) { arrive(page) } } else { arrive(page) } }
+  }
+  func arrive(_ page: Int) { proxy?.scrollTo(page, anchor: .top) }
+  // How far the canvas stands from the place it is led to.
+  var fromLed: CGFloat? { guard let led = journal.led, let place = canvas?.places.last.first(where: { $0.day.n == led }) else { return nil }; return scroll.contentOffset.y - (place.top + 50 - scroll.adjustedContentInset.top) }
   func settle(_ ms: Int = 250) async { try? await Task.sleep(for: .milliseconds(ms)) }
   func change(_ name: String, _ what: () -> Void) async {
     film = [(watched.flatMap(top), bare, CACurrentMediaTime())]; let made = Mark.made
@@ -269,6 +277,46 @@ struct Shot { let pages: [Int: CGFloat]; let offset: CGFloat; let bare: Bool; le
     } }
     exit(0)
   }
+  // Every way to a page, the heights ready at one frame of it: whether it ends at the page, and whether it ever went away from it.
+  if CommandLine.arguments.contains("WAYS") {
+    for (page, glides) in [(1_500, false), (1_500, true), (5_950, true), (5_800, true)] { for lands in [0, 1, 2, 3, 5, 8, 14, 400] {
+      var lines: [String] = []
+      for _ in 0..<(Int(ProcessInfo.processInfo.environment["REPS"] ?? "") ?? 3) {
+        Gate.isOpen.withLock { $0 = false }
+        let stage = Stage(scene, 600); await stage.settle(500)
+        var apart: [CGFloat] = [], bare = 0, frame = 0, landed = -1, words: [CGFloat?] = []
+        stage.leads(to: page, glides: glides)
+        await Ticks.run {
+          if frame == lands { Gate.isOpen.withLock { $0 = true } }
+          let at = frame
+          _ = afterThisCommit { if let now = stage.fromLed { apart.append(now) }; words.append(stage.top(page)); bare += stage.bare > 0 ? 1 : 0; if landed < 0, stage.journal.heights.passes.count > 0 { landed = at } }
+          stage.window.setNeedsLayout(); frame += 1; return frame < 80
+        }
+        await stage.settle(300)
+        let there = apart.firstIndex { abs($0) < 1 } ?? apart.count, ended = stage.top(page)
+        let after = zip(words.dropFirst(there), words.dropFirst(there + 1)).map { abs(($0 ?? 0) - ($1 ?? 9_999)) }.max() ?? -1
+        let away = zip(apart, apart.dropFirst()).filter { abs($1) > abs($0) + 1 }.count
+        stage.arrive(page); await stage.settle(200)
+        lines.append("off by \(number(ended.flatMap { ended in stage.top(page).map { ended - $0 } })), away \(away), there at frame \(there), after that moved \(Int(after)), bare \(bare), heights in at \(landed)")
+        Gate.isOpen.withLock { $0 = true }
+        stage.window.isHidden = true; stage.window.rootViewController = nil
+      }
+      print("WAY \(glides ? "glides" : "cuts") to \(page), heights ready at \(lands): " + lines.joined(separator: " | "))
+    } }
+    exit(0)
+  }
+  // The canvas leaves its end by 40 points as an older page comes in above.
+  if CommandLine.arguments.contains("LEAVES") {
+    for _ in 1...5 {
+      let stage = Stage(scene, 600); await stage.settle(900)
+      let scroll = stage.scroll, tall = scroll.contentSize.height, page = 5_990, stood = stage.top(page)
+      scroll.contentOffset.y -= 40; stage.journal.pages.insert(Page(id: 1, height: 1_700), at: 0)
+      await stage.settle(300)
+      print("LEAVES its end by 40, an older page above: canvas \(Int(scroll.contentSize.height - tall)) taller, off by \(number(stage.top(page).flatMap { now in stood.map { now - $0 - 40 } }))")
+      stage.window.isHidden = true; stage.window.rootViewController = nil
+    }
+    exit(0)
+  }
   await situation("REST at the end", from: { _ in nil }, lands: 10, frames: 60, ends: atEnd)
   await situation("REST in the middle", from: { $0.contentSize.height * 0.5 }, lands: 10, frames: 60)
   await situation("REST near the beginning", from: { _ in 2_000 }, lands: 10, frames: 60)
@@ -282,7 +330,7 @@ struct Shot { let pages: [Int: CGFloat]; let offset: CGFloat; let bare: Bool; le
       let stage = Stage(scene, 600); await stage.settle(700)
       let scroll = stage.scroll, tall = scroll.contentSize.height; var ends: [Int] = [], frame = 0, bare = 0
       let end = tall + scroll.adjustedContentInset.bottom - scroll.bounds.height
-      withAnimation(.easeInOut(duration: 0.35)) { stage.proxy?.scrollTo(5_950, anchor: .top) }
+      stage.leads(to: 5_950, glides: true)
       await Ticks.run {
         if frame == lands { stage.journal.pages.insert(Page(id: 1, height: 1_700), at: 0) }
         _ = afterThisCommit { ends.append(Int(end + (scroll.contentSize.height - tall) - scroll.contentOffset.y)); bare += stage.bare > 0 ? 1 : 0 }
@@ -296,16 +344,16 @@ struct Shot { let pages: [Int: CGFloat]; let offset: CGFloat; let bare: Bool; le
   }
   if CommandLine.arguments.contains("GLIDE700") {
     for lands in [0, 1, 2, 3, 5, 8, 12, 16, 20, 30] { for _ in 1...4 {
-      await situation("GLIDE700 lands \(lands)", from: { _ in nil }, lands: lands, frames: 70, go: { stage in stage.leads(to: 5_950) { withAnimation(.easeInOut(duration: 0.35)) { stage.proxy?.scrollTo(5_950, anchor: .top) } } }, ends: at(5_950))
+      await situation("GLIDE700 lands \(lands)", from: { _ in nil }, lands: lands, frames: 70, go: { $0.leads(to: 5_950, glides: true) }, ends: at(5_950))
     } }
     exit(0)
   }
   for lands in [0, 8, 25] { await situation("CLOCK, the heights after \(lands) frames", from: { _ in nil }, lands: lands, frames: 150, go: beginning, ends: atTop) }
   await situation("CLOCK from 3,000, after 8 frames", from: { _ in 3_000 }, lands: 8, frames: 150, go: beginning, ends: atTop)
   for lands in [0, 8] {
-    await situation("ECHO cut to page 1500, after \(lands) frames", from: { _ in nil }, lands: lands, frames: 80, go: { stage in stage.leads(to: 1_500) { stage.proxy?.scrollTo(1_500, anchor: .top) } }, ends: at(1_500))
-    await situation("ECHO glides to page 1500, after \(lands) frames", from: { _ in nil }, lands: lands, frames: 110, go: { stage in stage.leads(to: 1_500) { withAnimation(.easeInOut(duration: 0.35)) { stage.proxy?.scrollTo(1_500, anchor: .top) } } }, ends: at(1_500))
-    await situation("ECHO glides 700 up, after \(lands) frames", from: { _ in nil }, lands: lands, frames: 110, go: { stage in stage.leads(to: 5_950) { withAnimation(.easeInOut(duration: 0.35)) { stage.proxy?.scrollTo(5_950, anchor: .top) } } }, ends: at(5_950))
+    await situation("ECHO cut to page 1500, after \(lands) frames", from: { _ in nil }, lands: lands, frames: 80, go: { $0.leads(to: 1_500, glides: false) }, ends: at(1_500))
+    await situation("ECHO glides to page 1500, after \(lands) frames", from: { _ in nil }, lands: lands, frames: 110, go: { $0.leads(to: 1_500, glides: true) }, ends: at(1_500))
+    await situation("ECHO glides 700 up, after \(lands) frames", from: { _ in nil }, lands: lands, frames: 110, go: { $0.leads(to: 5_950, glides: true) }, ends: at(5_950))
     await situation("HOME glides to today, after \(lands) frames", from: { $0.contentSize.height * 0.3 }, lands: lands, frames: 110, go: { stage in withAnimation(.easeInOut(duration: 0.35)) { stage.proxy?.scrollTo("today", anchor: .bottom) } }, ends: atEnd)
     await situation("UIKit's way to the beginning, after \(lands) frames", from: { _ in nil }, lands: lands, frames: 110, go: { $0.scroll.setContentOffset(CGPoint(x: 0, y: -$0.scroll.adjustedContentInset.top), animated: true) }, ends: atTop)
   }
@@ -330,7 +378,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 @main struct Program {
   static func main() {
     setvbuf(stdout, nil, _IONBF, 0)
-    DispatchQueue.global().asyncAfter(deadline: .now() + 700) { print("out of time"); exit(3) }
+    DispatchQueue.global().asyncAfter(deadline: .now() + 130) { print("out of time"); exit(3) }
     UIApplicationMain(CommandLine.argc, CommandLine.unsafeArgv, nil, NSStringFromClass(AppDelegate.self))
   }
 }

@@ -1,7 +1,8 @@
 name: iOS probe, the small programs
 
 # THROWAWAY, on a branch that is never merged: the canvas's small programs, one after another on one machine with both older systems.
-# lines: a date's lines measured and drawn. leaves: the frame in which the canvas leaves its end. jumps: the true heights come in.
+# Only the near pages are views (fewer) beside every page a place (offmain): the ways to a page, the canvas leaving its end, an older page
+# in the glide, the measured heights coming in.
 
 on:
   push:
@@ -16,9 +17,15 @@ concurrency:
 
 jobs:
   programs:
-    name: The small programs on 26.5 and 18.6
+    name: ${{ matrix.name }}
     runs-on: macos-26
-    timeout-minutes: 150
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "Programs on 18.6", system: iOS-18-6 iPhone-16-Pro, fetch: yes }
+          - { name: "Programs on 26.5", system: iOS-26-5 iPhone-17-Pro }
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
@@ -36,11 +43,9 @@ jobs:
             xcrun swiftc -O -swift-version 6 -parse-as-library -default-isolation MainActor -target arm64-apple-ios18.0-simulator -sdk "$S" "$@" -o $app/$name > build.txt 2>&1 || { echo "$name doesn't build"; grep error: build.txt; return 0; }
             codesign -s - --force $app; echo "$name built"
           }
-          program lines lines/lines.swift
-          for canvas in leaves/canvas-*.swift; do name=${canvas#leaves/canvas-}; program leaves${name%.swift} leaves/leaves.swift leaves/registrar.swift leaves/stubs.swift $canvas; done
-          program jumpsunnoted jumps/jumps.swift jumps/registrar.swift jumps/stubs.swift jumps/canvas-unnoted.swift
           for version in offmain fewer; do program jumps$version places/jumps-$version.swift places/registrar.swift places/stubs.swift places/canvas-$version.swift; done
       - name: Fetch 18.6
+        if: matrix.fetch
         run: |
           for time in 1 2 3 4; do
             xcodebuild -downloadPlatform iOS -buildVersion 18.6 2>&1 | tail -2
@@ -53,13 +58,12 @@ jobs:
         working-directory: .github
         run: |
           run() { echo "== $2 ${4:-} on $1, load $(sysctl -n vm.loadavg)"; xcrun simctl install "$phone" apps/$2.app; perl -e 'alarm shift; exec @ARGV' $3 xcrun simctl launch --console-pty "$phone" probe.$2 ${4:-} 2>&1 | grep -av "^20..-\|laid out in" | cut -c1-900 || true; }
-          for system in "iOS-26-5 iPhone-17-Pro" "iOS-18-6 iPhone-16-Pro"; do
+          for system in "${{ matrix.system }}"; do
             set -- $system
             phone=$(xcrun simctl create "Programs" "com.apple.CoreSimulator.SimDeviceType.$2" "com.apple.CoreSimulator.SimRuntime.$1") || continue
             xcrun simctl bootstatus "$phone" -b > /dev/null; sleep 90
-            run $1 lines 150
-            for app in apps/leaves*.app; do run $1 $(basename $app .app) 500; done
-            for app in apps/jumps*.app; do run $1 $(basename $app .app) 720; done
-            for app in offmain fewer; do run $1 jumps$app 500 GLIDE700; done
+            for app in fewer offmain; do run $1 jumps$app 500 WAYS; run $1 jumps$app 100 LEAVES; done
+            for app in fewer offmain; do run $1 jumps$app 400 OLDER700; done
+            for app in fewer offmain; do run $1 jumps$app 400; done
             xcrun simctl shutdown "$phone"
           done
