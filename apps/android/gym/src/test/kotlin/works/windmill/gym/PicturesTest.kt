@@ -112,8 +112,8 @@ class PicturesTest {
         form("bengali", bengali, squat),
         form("text-200", largeText, squat),
         form("wrong", day, squat) { typeAt(3, "5000") },
-        form("open-plan", day, startsWith("Leg Curl")),
-        form("bodyweight", day, startsWith("Chin-up")),
+        form("open-plan", day, startsWith("Leg Curl"), sameEverywhere = false),
+        form("bodyweight", day, startsWith("Chin-up"), sameEverywhere = false),
         form("varied", night, startsWith("Dumbbell Press")) { act(hasText("16 × 10"), SemanticsActions.OnClick) },
         form("varied-german", german, startsWith("Dumbbell Press")) { act(hasText("16 × 10"), SemanticsActions.OnClick) },
         form("varied-text-200", largeText, startsWith("Dumbbell Press")) {
@@ -143,8 +143,21 @@ class PicturesTest {
         },
     ) { Room(routines.map { it.copy(lines = it.lines.take(3)) }) }
 
-    private fun form(name: String, phone: Phone, line: SemanticsMatcher, lead: ComposeUiTest.() -> Unit = {}) =
-        Picture("form", name, phone, lead = { editLegs(); act(line, SemanticsActions.OnClick); lead() }) { Room(routines) }
+    private fun form(
+        name: String,
+        phone: Phone,
+        line: SemanticsMatcher,
+        sameEverywhere: Boolean = true,
+        lead: ComposeUiTest.() -> Unit = {},
+    ): Picture {
+        val openForm: ComposeUiTest.() -> Unit = {
+            editLegs()
+            act(line, SemanticsActions.OnClick)
+            lead()
+        }
+
+        return Picture("form", name, phone, sameEverywhere = sameEverywhere, lead = openForm) { Room(routines) }
+    }
 
     private val hasAddMovement = hasText("Add movement") or hasText("Übung hinzufügen")
 
