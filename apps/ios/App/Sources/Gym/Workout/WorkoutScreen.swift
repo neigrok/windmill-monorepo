@@ -249,6 +249,9 @@ struct WorkoutLive: View {
         }
       }
       .padding(.bottom, rackHeight)
+      // The page is as tall as it is offered. Its own height would hold the screen at the most the rack ever took: the rack
+      // would be offered that height, and take it.
+      .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
       .ignoresSafeArea(.keyboard)
       .modifier(GymPage())
       VStack(spacing: 0) {

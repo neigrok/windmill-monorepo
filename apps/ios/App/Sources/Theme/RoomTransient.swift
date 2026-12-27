@@ -5,10 +5,9 @@ import SwiftUI
 // came, a 200 ms fade with Reduce Motion; a band with a way to be dismissed also goes by a swipe down. It floats over the
 // list it answers, so it stands on glass, never on a row's card.
 //
-// At accessibility sizes it stands whole where it fits (`bandLimit`). Where it does not, its sentence scrolls over the
-// control, which stays in sight: a drag then reads the sentence, and the control alone sends the band away.
-//
-// In a column it takes what its neighbours leave it, so their keys and fields stand still as it comes and goes.
+// At the usual sizes it keeps its height whatever room it is given. At accessibility sizes it stands whole where it fits
+// (`bandLimit`). Where it does not, its sentence scrolls over the control, which stays in sight: a drag then reads the
+// sentence, and the control alone sends the band away.
 struct RoomTransient: View {
   let message: String
   let room: RoomColors
@@ -47,11 +46,11 @@ struct RoomTransient: View {
     let motion = RoomMotion.animation(reduceMotion: reduceMotion)
     let reads = typeSize.isAccessibilitySize && reading.scrolls
     Group {
-      if typeSize.isAccessibilitySize { CappedHeight(limit: limit) { card(motion) } } else { card(motion) }
+      if typeSize.isAccessibilitySize { CappedHeight(limit: limit) { card(motion) } }
+      else { card(motion).fixedSize(horizontal: false, vertical: true) }
     }.offset(y: pull)
       .gesture(swipe(motion), isEnabled: dismiss != nil && !reads)
       .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
-      .layoutPriority(-1)
   }
 
   private func card(_ motion: Animation) -> some View {

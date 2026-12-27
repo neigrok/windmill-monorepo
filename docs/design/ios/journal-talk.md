@@ -159,9 +159,10 @@ A press begins when the finger touches Talk (R-21).
   that its sentence scrolls over the control and fades over its last half line while more follows. A
   band that scrolls has no swipe down: a drag reads the sentence, and the control sends the band away.
   In every room the control stays in sight this way, and what stands beside the band keeps its height
-  (`RoomTransient`). The two thirds are the limit of a screen's foot (`ReachBand`). The workout, Gym's
-  *Coach* and log, its proposal sheet and the failed update set none: there the band takes the height
-  its neighbours leave.
+  (`RoomTransient`). The workout is the one exception, while a load is typed: where the keyboard leaves too
+  little room for band and rack, the rack stands in front, and the control is back as the keys go. The two
+  thirds are the limit of a screen's foot (`ReachBand`). The workout, Gym's *Coach* and log, its proposal
+  sheet and the failed update set none: there the band takes the height its neighbours leave.
 
 ## Words
 
