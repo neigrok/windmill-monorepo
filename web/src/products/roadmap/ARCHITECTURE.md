@@ -229,8 +229,8 @@ Settings' export reads the device's copy too (`settings/RoadmapSettingsSection.j
   in `domain/`.
 - **Following.** Each publication of an observed scope is read once it has reached every observation; a roadmap whose
   records did not change answers the reading it answered before. A changed one stands through the room's `onTreeChanged`;
-  the owner's marks go to `RoomProgress.adoptRemote`, as another device's do, and the workspace and guides are seated
-  again. A roadmap that stops standing while the room is open keeps its last picture; the next load says it is not there.
+  the owner's marks go to `RoomProgress.adoptRemote`, as another device's do, with the marks still being written laid
+  over them, and the workspace and guides are seated again. A roadmap that stops standing while the room is open keeps its last picture; the next load says it is not there.
   The room's activity feed is the server's (`GET /v1/trees/{id}/activity`), asked only where the server holds the
   roadmap as the room opens (`served`): a reader's, or one of the account's whose row in the list it has received, whose
   failed read reports once a visit (`roadmap-activity-load`). A roadmap the server has not received, the browser's own
@@ -447,7 +447,7 @@ the person's own marks to what the ledger holds, and a load in that state leaves
 
 | Surface | What it shows of the tree |
 |---|---|
-| Card | A pill between the reason and the excerpt: done of total with a bar, *No steps*, *Loops back* or *Not found*, led by the tree's title where it differs from the step's. A press on it goes in. On phones an Up next card's swipe reveals Open in place of Complete |
+| Up next card | A pill between the reason and the excerpt: done of total with a bar, *No steps*, *Loops back* or *Not found*, led by the tree's title where it differs from the step's. A press on it goes in. The kind's dot stands where the ring would, and on phones the swipe reveals Open in place of Complete. A Locked or Done row shows nothing of the tree |
 | C on a card | Completes nothing: a toast says what completes the step, with Open tree where the tree can be gone into. A tree that is not found has the toast without the action, and an `unread` one has no toast |
 | Step page | The meta line's count says how far the tree is (or that it loops back, or that nothing is at the other end); the step's verb is Open tree, ink while going in is the next thing to do, and no Complete or Reset |
 | Graph node | The tree's mark at its centre (a loop's, or an alert where nothing is found) and done of total on the sub-task arc |
@@ -844,6 +844,18 @@ as the others scroll, Done first; Show swaps which one, a rail offers Show only 
 pane the one scroll (`PhoneSegments.jsx`). Shown with a step selected, the Board opens that step's column (its tab, past the Done
 fold, or out of the rail) and scrolls its card into view.
 
+Up next is the wider column where all three stand and the only one of cards; Locked and Done are lists of rows
+(`StepCard.jsx` draws both). A step is one `<li>` holding its own button and, on an Up next card, the ring beside it that
+completes the step (`BoardActs.complete`, door `ring`): the same act, regroup and toast as C and the swipe. The ring
+stands only where a press on it completes; for a reader, a step that opens a tree, a selection and a Preview the kind's
+dot takes its place. A row's state and what it needs are in its button's name, unseen.
+
+The step a pointer or the keyboard stands on lights the steps around it from 744px (`lighting.js`): `Board.around` names
+its unfinished prerequisites and its direct dependents, and `Lighting` holds the lights outside React's tree, so each card
+reads only its own and a move from step to step draws again only the cards whose light changed. The words stand over the
+row out of the flow, so nothing moves. The latest of pointer and keyboard wins; a touch lights nothing, nor does a card
+a scroll brings under a still pointer, and a step that leaves its column goes dark.
+
 Each column renders only the cards within a view's height of the scroller's view on either side, never less than
 600px, so a fast notch of the wheel lands among cards already drawn (`ColumnCards.jsx`), estimating
 an unmeasured card's height from its text and the column's width, measuring each card as it renders and
@@ -862,8 +874,8 @@ completions and Show all (`Board.shownCards`).
 
 ### Keyboard traversal
 
-The columns are one tab stop with roving focus (`traversal.js`). A stop is a card, Show all or a
-rail's Show. Tab enters on the stop last focused while it still stands, else the stop a column last held (Up
+The columns are entered at one stop with roving focus (`traversal.js`). A stop is a step, Show all or a
+rail's Show; an Up next step's stop is its card and then its ring, where every key acts as it does on the card. Tab enters on the stop last focused while it still stands, else the stop a column last held (Up
 next's before the others'), else the first Up next card, else the first stop of any column. Up and Down move
 within a column, Home and End to its ends, and Left and Right to the neighbouring column's stop at the nearest
 height, skipping an empty column; a rail offers only its Show. Enter is the stop's own button, so a card opens
@@ -875,8 +887,8 @@ column folding to the rail) hands focus to the stop already in the scroller's vi
 own column while that stands, else in Up next, else in any column (`stopInView`); with none in view it rests on
 the phone's column tab, else on the columns' scroller, never on a stop out of view, so a key such as C then has no
 card to act on. C completes the card into Done
-and leaves focus in Up next on the card that takes its place; a refused action moves no focus. A swiped card
-hands focus the same way once it reaches Done. After Try again focus rests on the skeleton until the roadmap
+and leaves focus in Up next on the card that takes its place; a refused action moves no focus. A card completed by its
+ring or its swipe hands focus the same way once it reaches Done. After Try again focus rests on the skeleton until the roadmap
 loads. `boardFocusTarget` owns fallback targets on the displayed Board, never a card out of view: the card asked
 for while it is in view, the roving stop while it is, else the stop in view nearest where the card asked for or
 let go of stood, else the phone's column tab or the columns' scroller, excluding covered, hidden and leaving
@@ -907,8 +919,9 @@ delays only a new toast's entry: a visible toast and its Undo stay available dur
 `gestures.js` owns the phone card's reveal-only swipe. Only Up next cards offer it, and a card that opens a tree
 reveals Open in the same slot. The card preserves
 vertical scrolling, leaves the OS edge alone, claims a horizontal drag after 10px within 30 degrees, tracks to
-96px and resists beyond it. Release settles open or closed and never completes. A real Complete button follows
-the card in DOM order; Tab reveals it, and Escape or leaving focus closes it. Crossing the threshold offers
+96px and resists beyond it. Release settles open or closed and never completes. The ring moves with its card. Complete
+repeats the ring, so while the swipe is closed it is out of the tab order and unheard; Open, which nothing repeats, is
+revealed by Tab. Escape or leaving focus closes the swipe. Crossing the threshold offers
 one 8ms haptic where supported.
 
 On an active owner phone Board, a 500ms touch hold within 10px starts pane-scoped selection. Board and Graph
@@ -1051,7 +1064,7 @@ release that fails as its toast is replaced or left emits the event and says not
 
 ### States
 
-`BoardStates.jsx` draws them. While the roadmap loads, still skeleton cards hold the columns under the identity row
+`BoardStates.jsx` draws them. While the roadmap loads, still skeletons, cards in Up next and rows beside it, hold the columns under the identity row
 and band, with no counts, no spinner and no motion. A failed load says *Couldn't load this roadmap* with Try again, which
 reruns the load. An owner's empty roadmap shows *Your first step* and New step on every band. An empty reader
 roadmap without WebGL2 keeps its identity and zero-step count without the owner title, body or New step offer.
@@ -1288,7 +1301,7 @@ and takes no pick, edit, long press or activation. What the room hands the scene
 (`setModel`) ends a preview.
 
 `BoardView` takes `preview`, each marked step's mark, with `preview.board`'s tree and done steps. A step the proposal
-adds is a dashed ghost card in its column, last in it; one it removes is struck where it stood; one it changes, or whose
+adds is a dashed ghost in its column, last in it; one it removes is struck where it stood; one it changes, or whose
 links change, wears a dot; each says its mark under its title. While `preview` stands every card is `aria-disabled` and
 no card opens, completes, deletes or starts a selection.
 

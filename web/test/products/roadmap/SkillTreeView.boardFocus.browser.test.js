@@ -41,6 +41,9 @@ const standing = (page) => page.evaluate(() => {
     top: Math.round(box.top), inView: box.top >= view.top + 52 && box.bottom <= view.bottom };
 });
 
+// The room moves a completed card and its focus at once; the device's copy holds the mark once its write has landed.
+const marksWritten = (page, ids) => page.waitForFunction((ids) => ids.every((id) => window.session.roadmap().marks.completed.has(id)), ids);
+
 for (const [browserName, width] of [['chromium', 1440], ['webkit', 1440], ['webkit', 1000]]) {
   hostTest(`${browserName} ${width}: C deep in Up next holds the Board and hands focus to the card that takes the completed card’s place, so a second C completes a card in view`, async () => {
     const { page, errors } = await openHost({ browserName, width, height: 900, surface: 'board', large: true, broad: true, milestone: true });
@@ -54,6 +57,7 @@ for (const [browserName, width] of [['chromium', 1440], ['webkit', 1440], ['webk
       await page.keyboard.press('c');
       await page.waitForFunction((id) => document.activeElement.dataset.stepId !== id && document.activeElement.closest('[data-column="upNext"]'), card.next);
       const second = await standing(page);
+      await marksWritten(page, [card.id, card.next]);
       assert.deepEqual({ first, second: { ...second, step: null }, completed: await page.evaluate((ids) => ids.map((id) => window.session.roadmap().marks.completed.has(id)), [card.id, card.next]) }, {
         first: { scrollTop: 30000, step: card.next, column: 'upNext', top: card.top, inView: true },
         second: { scrollTop: 30000, step: null, column: 'upNext', top: card.top, inView: true },

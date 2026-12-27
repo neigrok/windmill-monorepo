@@ -37,12 +37,12 @@ function learnToSail({ extraDone = 0 } = {}) {
 // One line per landmark the reader meets, in document order.
 function outline(props) {
   const html = renderToStaticMarkup(React.createElement(BoardColumns, { selectedId: null, onSelect: () => {}, doneExpanded: false, onExpandDone: () => {}, ...props }));
-  const landmarks = /<section class="st-board-columns-(column|rail) st-board-columns-\w+--(\w+)"|<h2 [^>]*aria-label="([^"]+)"|st-board-card-title">([^<]+)|st-board-columns-deck-layer--behind-(\d)"><span class="st-board-columns-deck-card" style="--st-board-kind:var\(--kind-(\w+)\)">|st-board-columns-deck-title">([^<]+)|st-board-show-all">([^<]+)|st-board-spoken">([^<]+)<\/span><\/button>/g;
-  return [...html.matchAll(landmarks)].map(([, shape, column, heading, card, behind, kind, front, showAll, show]) => {
+  const landmarks = /<section class="st-board-columns-(column|rail) st-board-columns-\w+--(\w+)"|<h2 [^>]*aria-label="([^"]+)"|st-board-card-title">([^<]+)|st-board-columns-deck-layer--behind-(\d)"><span class="st-board-columns-deck-card">|st-board-columns-deck-title">([^<]+)|st-board-show-all">([^<]+)|st-board-spoken">([^<]+)<\/span><\/button>/g;
+  return [...html.matchAll(landmarks)].map(([, shape, column, heading, card, behind, front, showAll, show]) => {
     if (shape) return `${shape} ${column}`;
     if (heading) return `  heading ${heading}`;
     if (card) return `  card ${card}`;
-    if (behind) return `  deck ${behind} behind · ${kind}`;
+    if (behind) return `  deck ${behind} behind`;
     if (front) return `    front ${front}`;
     if (showAll) return `  ${showAll}`;
     return `  button ${show}`;
@@ -99,9 +99,9 @@ test('BoardColumns — on a tablet Done is a rail: its count, the newest complet
     '  card Tie a bowline',
     'rail done',
     '  heading Done, 3 steps',
-    '  deck 2 behind · terracotta',
-    '  deck 1 behind · sky',
-    '  deck 0 behind · terracotta',
+    '  deck 2 behind',
+    '  deck 1 behind',
+    '  deck 0 behind',
     '    front Rig the boat',
     '  button Show Done',
   ]);
@@ -132,7 +132,7 @@ test('BoardColumns — a rail over fewer than three cards stacks only what it ha
   const board = learnToSail();
   board.done.cards = board.done.cards.slice(0, 1);
   const lines = outline({ board, band: 'tablet' });
-  assert.deepEqual(lines.slice(lines.indexOf('rail done')), ['rail done', '  heading Done, 1 step', '  deck 0 behind · terracotta', '    front Rig the boat', '  button Show Done']);
+  assert.deepEqual(lines.slice(lines.indexOf('rail done')), ['rail done', '  heading Done, 1 step', '  deck 0 behind', '    front Rig the boat', '  button Show Done']);
 });
 
 test('BoardColumns — the rail heading counts compactly from 1,000 and keeps the whole number in its spoken name', () => {
@@ -334,11 +334,11 @@ async function openBoardPage({ viewport, band, nodes = learnToSailNodes, complet
 
 const focused = (page) => page.evaluate(() => {
   const element = document.activeElement;
-  return element.querySelector('.st-board-card-title')?.textContent ?? element.textContent;
+  return element.querySelector('.st-board-card-title')?.textContent ?? element.getAttribute('aria-label') ?? element.textContent;
 });
 const events = (page) => page.evaluate(() => window.events ?? []);
 
-test('Chromium: the columns are one tab stop that Tab enters from either side on the first Up next card, then on the card last focused', async () => {
+test('Chromium: Tab enters the columns from either side on one step, its card and then its ring: the first in Up next, then the step last focused', async () => {
   await ready;
   const page = await openBoardPage({ viewport: { width: 1440, height: 900 }, band: 'desktop' });
   try {
@@ -347,9 +347,11 @@ test('Chromium: the columns are one tab stop that Tab enters from either side on
       await page.keyboard.press('Tab');
       assert.equal(await focused(page), 'Read the wind');
       await page.keyboard.press('Tab');
+      assert.equal(await focused(page), 'Complete Read the wind');
+      await page.keyboard.press('Tab');
       assert.equal(await focused(page), 'After the Board');
       await page.keyboard.press('Shift+Tab');
-      assert.equal(await focused(page), 'Read the wind');
+      assert.equal(await focused(page), 'Complete Read the wind');
 
       await page.keyboard.press('ArrowRight');
       await page.keyboard.press('ArrowDown');
@@ -362,7 +364,7 @@ test('Chromium: the columns are one tab stop that Tab enters from either side on
   }
 });
 
-test('Chromium: with the Board scrolling, Tab and Shift+Tab each cross it in exactly one stop', async () => {
+test('Chromium: with the Board scrolling, Tab and Shift+Tab each cross it at one step, stopping at its card and its ring', async () => {
   await ready;
   const nodes = coastalNodes();
   const page = await openBoardPage({ viewport: { width: 1440, height: 900 }, band: 'desktop', nodes, completed: nodes.slice(0, 3200).map((node) => node.id) });
@@ -380,8 +382,8 @@ test('Chromium: with the Board scrolling, Tab and Shift+Tab each cross it in exa
         }
         return stops;
       };
-      assert.deepEqual(await walk('Before the Board', 'Tab'), ['Up next 0', 'After the Board']);
-      assert.deepEqual(await walk('After the Board', 'Shift+Tab'), ['Up next 0', 'Before the Board']);
+      assert.deepEqual(await walk('Before the Board', 'Tab'), ['Up next 0', 'Complete Up next 0', 'After the Board']);
+      assert.deepEqual(await walk('After the Board', 'Shift+Tab'), ['Complete Up next 0', 'Up next 0', 'Before the Board']);
     });
   } finally {
     await page.close();
@@ -401,7 +403,7 @@ test('Chromium: on the desktop the arrow keys rove every card, Locked included, 
       }
       assert.deepEqual(visits, [
         'ArrowDown → Tie a bowline',
-        'ArrowLeft → Sail a triangle',
+        'ArrowLeft → Sail solo',
         'ArrowDown → Sail solo',
         'End → Sail solo',
         'Home → Leave the dock',
@@ -462,7 +464,7 @@ test('Chromium: on a tablet the arrow keys cross into the rail’s Show and back
         'ArrowRight → ShowShow Done',
         'ArrowRight → ShowShow Done',
         'ArrowLeft → Tie a bowline',
-        'ArrowLeft → Sail a triangle',
+        'ArrowLeft → Sail solo',
       ]);
       await page.keyboard.press('ArrowRight');
       await page.keyboard.press('ArrowRight');
@@ -470,8 +472,8 @@ test('Chromium: on a tablet the arrow keys cross into the rail’s Show and back
       assert.equal(await focused(page), 'ShowShow Locked');
       await page.keyboard.press('ArrowRight');
       await page.keyboard.press('ArrowRight');
-      assert.equal(await focused(page), 'Name the boat parts');
-      assert.deepEqual(await page.locator('[tabindex="0"]').evaluateAll((elements) => elements.map((element) => element.textContent)), ['Name the boat parts']);
+      assert.equal(await focused(page), 'Choose a sailing course');
+      assert.deepEqual(await page.locator('[tabindex="0"]').evaluateAll((elements) => elements.map((element) => element.dataset.stepId)), ['course']);
     });
   } finally {
     await page.close();
@@ -632,7 +634,7 @@ test('Chromium: 5,000 steps render a window per column; End and Home rove past u
     await withBrowserErrors(page, async () => {
       const rendered = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-column]')]
         .map((column) => [column.dataset.column, column.querySelectorAll('.st-board-card').length])));
-      assert.deepEqual(await rendered(), { locked: 16, upNext: 19, done: 12 });
+      assert.deepEqual(await rendered(), { locked: 49, upNext: 19, done: 12 });
 
       await page.getByRole('button', { name: 'Show all 3,200' }).click();
       assert.equal(await focused(page), 'Done 3187');
@@ -644,7 +646,7 @@ test('Chromium: 5,000 steps render a window per column; End and Home rove past u
         return { inView: card.top >= view.top && card.bottom <= view.bottom, rendered: scroller.querySelectorAll('.st-board-columns-column--done .st-board-card').length };
       });
       assert.equal(done.inView, true);
-      assert.ok(done.rendered <= 40, `${done.rendered} Done cards rendered`);
+      assert.ok(done.rendered <= 80, `${done.rendered} Done cards rendered`);
       await page.keyboard.press('Home');
       assert.equal(await focused(page), 'Done 3199');
 
@@ -677,11 +679,11 @@ test('Chromium: scrolling the Board end to end through a 1,770-card column keeps
           most = Math.max(most, column.querySelectorAll('.st-board-card').length);
         }
         const heading = column.querySelector('.st-board-columns-heading').getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-        const last = column.querySelector('.st-board-card:last-of-type .st-board-card-title')?.textContent;
+        const last = column.querySelector('.st-board-item:last-of-type .st-board-card-title')?.textContent;
         return { most, heading, last, frames: Math.ceil(scroller.scrollHeight / 1000), ms: Math.round(performance.now() - started), longTasks };
       });
       t.diagnostic(`1,770-card Locked: ${run.frames} scroll steps in ${run.ms} ms, at most ${run.most} cards rendered, ${run.longTasks.length} long tasks (${run.longTasks.map(Math.round).join(', ') || 'none'} ms)`);
-      assert.ok(run.most <= 45, `${run.most} cards rendered at once`);
+      assert.ok(run.most <= 80, `${run.most} cards rendered at once`);
       assert.deepEqual([run.heading, run.last], [0, 'Locked 1769']);
     });
   } finally {
@@ -713,6 +715,79 @@ test('Chromium: C completes only a focused Up next card and leaves focus in Up n
   } finally { await page.close(); }
 });
 
+
+test('Chromium: pressing a ring completes its step without opening it, and focus goes to the card that takes its place', async () => {
+  await ready;
+  const page = await openBoardPage({ viewport: { width: 1440, height: 900 }, band: 'desktop' });
+  try {
+    await withBrowserErrors(page, async () => {
+      await page.getByRole('button', { name: 'Complete Read the wind' }).click();
+      await page.waitForFunction(() => document.activeElement?.dataset.stepId === 'dock');
+      assert.deepEqual(await page.evaluate(() => ({
+        opened: window.selected,
+        focused: document.activeElement.closest('[data-column]').dataset.column,
+        done: [...document.querySelectorAll('[data-column="done"] .st-board-card')].map((card) => card.dataset.stepId),
+      })), { opened: null, focused: 'upNext', done: ['wind', 'rig', 'parts', 'course'] });
+    });
+  } finally { await page.close(); }
+});
+
+test('Chromium: pointing at a step lights only the steps around it, moves nothing, and a touch lights nothing', async () => {
+  await ready;
+  const page = await openBoardPage({ viewport: { width: 1440, height: 900 }, band: 'desktop' });
+  try {
+    await withBrowserErrors(page, async () => {
+      const boxes = () => page.locator('.st-board-item').evaluateAll((items) => items.map((item) => JSON.stringify(item.getBoundingClientRect())));
+      const resting = await boxes();
+      await page.evaluate(() => {
+        window.redrawn = new Set();
+        new MutationObserver((changes) => changes.forEach((change) => window.redrawn.add(change.target.closest('.st-board-item').dataset.stepId)))
+          .observe(document.querySelector('.st-board-columns'), { subtree: true, childList: true, attributes: true, attributeFilter: ['data-light'] });
+      });
+
+      await page.locator('.st-board-card[data-step-id="triangle"]').hover();
+      await page.locator('.st-board-step[data-light="needed"]').waitFor();
+      assert.deepEqual(await page.locator('.st-board-step[data-light]').evaluateAll((steps) => steps.map((step) => (
+        `${step.parentElement.dataset.stepId} ${step.dataset.light} ${step.querySelector('.st-board-around')?.textContent ?? ''}`))), [
+        'dock needed Needed first · 1 to go', 'triangle here ', 'solo after Comes after · 4 to go',
+      ]);
+      assert.deepEqual(await page.evaluate(() => [...window.redrawn].sort()), ['dock', 'solo', 'triangle']);
+      assert.deepEqual(await boxes(), resting);
+
+      await page.mouse.move(1, 899);
+      await page.waitForFunction(() => document.querySelector('.st-board-step[data-light]') === null);
+      await page.locator('.st-board-card[data-step-id="triangle"]').dispatchEvent('pointermove', { pointerType: 'touch' });
+      assert.equal(await page.locator('.st-board-step[data-light]').count(), 0);
+    });
+  } finally { await page.close(); }
+});
+
+test('Chromium: the ring holds 3:1 on its card, at rest and under the pointer, in every kind by day and by night', async () => {
+  await ready;
+  const page = await openBoardPage({ viewport: { width: 1440, height: 900 }, band: 'desktop', completed: [],
+    nodes: ['terracotta', 'olive', 'gold', 'sky', 'brick', 'plum'].map((color) => ({ id: color, label: color, prerequisites: [], color })) });
+  try {
+    await withBrowserErrors(page, async () => {
+      const low = await page.evaluate(() => ['light', 'dark'].flatMap((theme) => {
+        document.documentElement.dataset.theme = theme;
+        const probe = document.querySelector('.st-board').appendChild(document.createElement('i'));
+        const luminance = (colour) => {
+          probe.style.color = colour;
+          return getComputedStyle(probe).color.match(/[\d.]+/g).slice(0, 3).map((channel) => channel / 255)
+            .map((channel) => (channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4))
+            .reduce((sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index], 0);
+        };
+        return [...document.querySelectorAll('.st-board-ring')].flatMap((ring) => ['--surface-card', '--surface-hover', '--surface-sunken'].flatMap((ground) => {
+          const pair = [luminance(getComputedStyle(ring, '::before').borderTopColor), luminance(`var(${ground})`)].sort((a, b) => b - a);
+          const ratio = (pair[0] + 0.05) / (pair[1] + 0.05);
+          return ratio >= 3 ? [] : [`${theme} ${ring.getAttribute('aria-label')} on ${ground} ${ratio.toFixed(2)}`];
+        }));
+      }));
+      assert.deepEqual(low, []);
+      assert.equal(await page.locator('.st-board-ring').count(), 6);
+    });
+  } finally { await page.close(); }
+});
 
 test('Chromium: a loading Board can mount its columns without a stale null displayed board', async () => {
   await ready;
