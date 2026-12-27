@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // Gym web's type: every sheet under products/gym but the landing's pictures, which draw the product rather than being it,
-// and the scripts that write type of their own, as the /app home's card and Settings' gym section do outside the room.
+// and the scripts that write type of their own, as Settings' gym section does outside the room.
 const gym = fileURLToPath(new URL('../../../src/products/gym/', import.meta.url));
 const files = (dir, ending) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
   const at = path.join(dir, entry.name);

@@ -300,7 +300,6 @@
   "roadmap.column.locked": "Bloqué",
   "roadmap.complete.body": "Ajoute une étape quand tu veux.",
   "roadmap.complete.share": "Partager",
-  "roadmap.complete.title": "{total, plural, one {# étape, c’est fait} many {Les {totalShown} étapes, c’est fait} other {Les {totalShown} étapes, c’est fait}}",
   "roadmap.common.cancel": "Annuler",
   "roadmap.composer.create": "Créer l’étape",
   "roadmap.composer.description": "Description · si tu veux",
@@ -634,7 +633,6 @@
   "roadmap.step.unlocks": "Débloque",
   "roadmap.step.unlocksWhen": "Se débloque quand « {step} » est faite.",
   "roadmap.step.unnamed": "Étape sans nom",
-  "roadmap.step.untitled": "Étape sans nom",
   "roadmap.switcher.browse": "Voir les roadmaps publiques",
   "roadmap.switcher.costMore": "Supprime aussi {count, plural, one {{shown} étape qui l’ouvre} many {{shown} d’étapes qui l’ouvrent} other {{shown} étapes qui l’ouvrent}}, dans {first}, {second} et {more, plural, one {# autre roadmap} many {# d’autres roadmaps} other {# autres roadmaps}}",
   "roadmap.switcher.costOne": "Supprime aussi {count, plural, one {l’étape qui l’ouvre} many {les {shown} étapes qui l’ouvrent} other {les {shown} étapes qui l’ouvrent}} dans {tree}",
@@ -778,7 +776,6 @@
   "roadmap.recovery.loading": "Tes roadmaps arrivent…",
   "roadmap.recovery.emptyAccount": "Pas de roadmap dans ce compte.",
   "roadmap.recovery.emptyDevice": "Pas de roadmap sur cet appareil.",
-  "roadmap.recovery.failed": "Tes roadmaps se sont pas chargées.",
   "roadmap.recovery.retry": "Recharger la liste",
   "roadmap.recovery.loaded": "Tes roadmaps sont là.",
   "roadmap.recovery.noMatches": "Pas de roadmap comme ça.",
@@ -880,5 +877,6 @@
   "roadmap.step.stepsLeft": "{count, plural, one {encore {shown} étape} many {encore {shown} d’étapes} other {encore {shown} étapes}}",
   "roadmap.step.subtasksLeft": "{count, plural, one {encore {shown} sous-tâche} many {encore {shown} de sous-tâches} other {encore {shown} sous-tâches}}",
   "roadmap.step.toGo": "{count, plural, one {encore {shown}} many {encore {shown}} other {encore {shown}}}",
-  "roadmap.verb.settings": "Réglages"
+  "roadmap.verb.settings": "Réglages",
+  "roadmap.ago.justNow": "à l’instant"
 }

@@ -300,7 +300,6 @@
   "roadmap.column.locked": "Пока закрыто",
   "roadmap.complete.body": "Захочешь — добавь ещё шаг.",
   "roadmap.complete.share": "Поделиться",
-  "roadmap.complete.title": "{total, plural, =1 {Готов # шаг} one {Всё, готов {totalShown} шаг} few {Всё, готовы {totalShown} шага} many {Всё, готовы {totalShown} шагов} other {Всё, готовы {totalShown} шага}}",
   "roadmap.common.cancel": "Отмена",
   "roadmap.composer.create": "Создать шаг",
   "roadmap.composer.description": "Описание · необязательно",
@@ -634,7 +633,6 @@
   "roadmap.step.unlocks": "Откроет",
   "roadmap.step.unlocksWhen": "Откроется, когда будет готов шаг «{step}».",
   "roadmap.step.unnamed": "Шаг без названия",
-  "roadmap.step.untitled": "Шаг без названия",
   "roadmap.switcher.browse": "Посмотреть публичные роадмапы",
   "roadmap.switcher.costMore": "Вместе с ним в роадмапах «{first}», «{second}» и ещё в {more, plural, one {# роадмапе} few {# роадмапах} many {# роадмапах} other {# роадмапа}} {count, plural, one {удалится {shown} шаг, который в него ведёт} few {удалятся {shown} шага, которые в него ведут} many {удалятся {shown} шагов, которые в него ведут} other {удалятся {shown} шага, которые в него ведут}}",
   "roadmap.switcher.costOne": "Вместе с ним в роадмапе «{tree}» {count, plural, =1 {удалится шаг, который в него ведёт} one {удалится {shown} шаг, который в него ведёт} few {удалятся {shown} шага, которые в него ведут} many {удалятся {shown} шагов, которые в него ведут} other {удалятся {shown} шага, которые в него ведут}}",
@@ -778,7 +776,6 @@
   "roadmap.recovery.loading": "Загружаем твои роадмапы…",
   "roadmap.recovery.emptyAccount": "В этом аккаунте роадмапов нет.",
   "roadmap.recovery.emptyDevice": "На этом устройстве роадмапов нет.",
-  "roadmap.recovery.failed": "Твои роадмапы не загрузились.",
   "roadmap.recovery.retry": "Обновить список",
   "roadmap.recovery.loaded": "Роадмапы загрузились.",
   "roadmap.recovery.noMatches": "Таких роадмапов нет.",
@@ -880,5 +877,6 @@
   "roadmap.step.stepsLeft": "{count, plural, one {остался {shown} шаг} few {осталось {shown} шага} many {осталось {shown} шагов} other {осталось {shown} шага}}",
   "roadmap.step.subtasksLeft": "{count, plural, one {осталась {shown} подзадача} few {осталось {shown} подзадачи} many {осталось {shown} подзадач} other {осталось {shown} подзадачи}}",
   "roadmap.step.toGo": "{count, plural, one {остался {shown}} few {осталось {shown}} many {осталось {shown}} other {осталось {shown}}}",
-  "roadmap.verb.settings": "Настройки"
+  "roadmap.verb.settings": "Настройки",
+  "roadmap.ago.justNow": "только что"
 }

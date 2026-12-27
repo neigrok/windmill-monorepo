@@ -235,6 +235,14 @@ artwork. Child node `9:108` is the standalone mark.
 What each product keeps whatever its screens become. Behaviour is the code's; these are the lines
 a change must not cross.
 
+### Home
+
+Home is today: the date, and one row per room with the one thing to do there. Each room answers for its own row: Roadmap
+names the first step in Up next on the roadmap that changed last, Journal today's page, begun or not, and Gym the workout
+running, or the routine trained longest ago. A press goes straight to the thing named. A row says only what the device
+knows: while its room is still being read it holds its place, and one that could not be read never blocks the others. The
+words of a journal page never show here.
+
 ### Roadmap
 
 - **Colour and state are decoupled.** A node's hue comes from its kind — one of six palette hues

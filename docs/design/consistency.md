@@ -1630,6 +1630,13 @@ words centred beneath in balanced lines.
   through it to the bar. Draw where the ticker stands while a selection bar is up.
 - **Shell · avatar visual.** From 744px the 30px avatar sits inside a 44px target. The signed-in visual uses the filled product
   `Avatar`; 16.01 and 16.02 draw a 28px `--surface-card` chip with an initial.
+- **Home · today, against its boards (H.1–H.7, `1183:8962`).** The web follows them but for these. On a phone the three rows
+  follow the date by 32 px, where H.7 stands them at the foot of the screen: the review of the boards found that gap
+  too loose. A row that could not be read keeps a full row's height, not H.5's 20 px less, so the rows under it never move.
+  Pressing a row does not carry its line into the room's title. Not drawn, and built as the nearest drawn row: Journal out of
+  reach is a plain door, *Today's page*, with no failure and no guess; a routine never trained says *Never trained*; a
+  roadmap with no step gives its own name; Roadmap's failure is the room's sentence, *Couldn't load your roadmaps.* The
+  designer draws these or rules on them.
 - **Shell · signed-out Appearance.** Home, journal and gym keep the ghost avatar's Appearance (Light, Dark, System), Sign in
   and Settings popover at every width. The roadmap room and a room with a status keep their Sign in seat, a ghost pill; a
   signed-out roadmap visitor reaches Appearance through Home's avatar. 16.01's Home signed-out row (626:38890 and dark 627:39049) and Shared Shell

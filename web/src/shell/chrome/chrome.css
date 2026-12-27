@@ -361,85 +361,38 @@ a.wm-switch-btn:hover {
   background: var(--surface-canvas);
 }
 
-/* ---- Home room ---- */
+/* ---- Home: the date, then a row a room (../roomRow.css) ---- */
 
 .wm-home {
+  box-sizing: border-box;
   width: 100%;
-  max-width: 860px;
+  max-width: 728px;
   margin: 0 auto;
-  padding: 22px 24px 40px;
+  padding: 40px 24px;
 }
 
-.wm-home-status {
-  font-size: 13.5px;
-  color: var(--text-tertiary);
-  margin: 0 0 18px;
+.wm-home-date {
+  margin: 0 0 40px;
+  font: 500 32px/40px var(--font-text);
+  letter-spacing: -0.022em;
 }
 
-.wm-home-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 18px;
-}
-
-.wm-home-cell {
-  text-align: left;
-  background: var(--surface-card);
-  border-radius: var(--radius-frame);
-  padding: 20px 22px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.wm-home-cell--resolving {
-  border: 1px solid var(--border-subtle);
-  box-shadow: var(--shadow-sm);
-  min-height: 118px;
-}
-
-.wm-home-cell--preopen {
-  border: 1px dashed var(--border-strong);
-  opacity: 0.75;
-}
-
-.wm-home-cell-head {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-}
-
-.wm-home-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  border: 1.5px solid var(--border-strong);
-}
-
-.wm-home-cell-name {
-  font-family: var(--font-text);
-  font-weight: 500;
-  font-size: 17px;
-  color: var(--text-primary);
-}
-
-.wm-home-cell-tag {
-  font-family: var(--font-text);
-  font-variant-numeric: tabular-nums;
-  font-size: 10.5px;
-  color: var(--text-tertiary);
-}
-
-.wm-home-cell-body {
-  font-size: 14px;
-  color: var(--text-secondary);
+.wm-home-rooms {
   margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.wm-home-cell-link {
-  font-weight: 500;
-  font-size: 13.5px;
-  color: var(--text-link);
+@media (width < 744px) {
+  .wm-home {
+    padding: 24px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .wm-home-date {
+    margin-bottom: 32px;
+    font-size: 28px;
+    line-height: 36px;
+  }
 }
 
 /* ---- Narrow ---- */
@@ -452,10 +405,6 @@ a.wm-switch-btn:hover {
   .wm-switch-btn {
     --wm-tab-side: 6px;
     font-size: 12.5px;
-  }
-
-  .wm-home {
-    padding: 18px 16px 32px;
   }
 }
 

@@ -38,13 +38,6 @@ test('the frame is handed the chrome it is standing in, off the pathname the cal
   assert.equal(gymRoutes.render({ hash: '#/app/start', pathname: '/app/roadmap' }), null);
 });
 
-test('gym brings the cell the /app home grid draws once it is open', () => {
-  assert.notEqual(gymRoutes.shell.HomeCard, undefined);
-  assert.notEqual(gymRoutes.shell.HomeCard, null);
-  assert.equal(fs.existsSync(path.join(GYM, 'HomeCard.jsx')), true);
-  assert.equal(fs.readFileSync(path.join(GYM, 'routes.js'), 'utf8').includes("const HomeCard = lazy(() => import('./HomeCard.jsx')"), true);
-});
-
 test('the registry answers for either state of the flag', () => {
   assert.equal(['open', 'pre-open'].includes(gymRoutes.shell.status), true, gymRoutes.shell.status);
   assert.equal(gymRoutes.shell.room, '/app/gym');
@@ -71,7 +64,6 @@ test('the landing opens on the log, which needs no account, then where it runs, 
     page.first.line,
     page.first.trust,
     gymRoutes.label,
-    gymRoutes.landing.tagline,
     gymRoutes.landing.root.kind,
     gymRoutes.landing.root.line,
     gymRoutes.landing.root.link.label,

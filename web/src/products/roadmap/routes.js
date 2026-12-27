@@ -31,7 +31,7 @@ const importSkillTreeApp = () => import('./index.js').then((m) => ({ default: m.
 const SkillTreeApp = lazy(importSkillTreeApp);
 const BrowsePage = lazy(() => import('./browse/BrowsePage.jsx').then((m) => ({ default: m.BrowsePage })));
 const YourRoadmaps = lazy(() => import('./identity/YourRoadmaps.jsx').then((m) => ({ default: m.YourRoadmaps })));
-const HomeCard = lazy(() => import('./HomeCard.jsx').then((m) => ({ default: m.HomeCard })));
+const HomeRow = lazy(() => import('./HomeRow.jsx').then((m) => ({ default: m.HomeRow })));
 
 const RoadmapSettingsSection = lazy(() => import('./settings/RoadmapSettingsSection.jsx').then((m) => ({ default: m.RoadmapSettingsSection })));
 
@@ -137,7 +137,6 @@ export const roadmapRoutes = {
     head: roadmapLandingHead,
     href: '/roadmap',
     page: () => import('./marketing/landingPage.js').then((m) => m.roadmapLandingPage),
-    tagline: t('roadmap.product.tagline'),
     // What the brand root shows of roadmap: its row among the three tools and its section.
     root: {
       kind: t('roadmap.root.kind'),
@@ -162,6 +161,6 @@ export const roadmapRoutes = {
     signInSeat: true,
     status: 'open',
     landingHref: '/roadmap',
-    HomeCard,
+    HomeRow,
   },
 };

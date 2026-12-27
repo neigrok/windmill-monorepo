@@ -1,0 +1,123 @@
+/* A room's row on Home (RoomRow.jsx). Tokens only. Every row stands at least as high as one with both its lines, so a row
+   that is still being read, or that could not be, moves no other. */
+
+.wm-room-row {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  box-sizing: border-box;
+  min-height: 113px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.wm-room-row-door {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 20px;
+  min-width: 0;
+  padding: 28px 0;
+  border-radius: var(--radius-mark);
+  color: var(--text-primary);
+  text-decoration: none;
+}
+
+.wm-room-row-door:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.wm-room-row-mark {
+  display: inline-flex;
+  flex: none;
+  align-self: flex-start;
+  width: 20px;
+  height: 20px;
+  margin-top: 6px;
+  color: var(--color-brand);
+}
+
+.wm-room-row-words {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.wm-room-row-line {
+  font: 500 24px/32px var(--font-text);
+  letter-spacing: -0.015em;
+  overflow-wrap: anywhere;
+}
+
+.wm-room-row-line--quiet {
+  color: var(--text-secondary);
+}
+
+.wm-room-row-caret {
+  display: inline-block;
+  width: 2px;
+  height: 26px;
+  margin-right: 4px;
+  vertical-align: -5px;
+  background: var(--color-brand);
+}
+
+.wm-room-row-meta {
+  font: 400 14px/20px var(--font-text);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.wm-room-row-chevron {
+  flex: none;
+  color: var(--text-secondary);
+  transition: transform var(--duration-fast) var(--ease-standard);
+}
+
+@media (hover: hover) {
+  .wm-room-row-door:hover .wm-room-row-chevron {
+    transform: translateX(4px);
+  }
+}
+
+@media (width < 744px) {
+  .wm-room-row {
+    gap: 16px;
+    min-height: 95px;
+  }
+
+  .wm-room-row-door {
+    gap: 16px;
+    padding: 22px 0;
+  }
+
+  .wm-room-row-mark {
+    margin-top: 4px;
+  }
+
+  .wm-room-row-words {
+    gap: 2px;
+  }
+
+  .wm-room-row-line {
+    font-size: 20px;
+    line-height: 28px;
+  }
+
+  .wm-room-row-caret {
+    height: 22px;
+    vertical-align: -4px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wm-room-row-chevron {
+    transition: none;
+  }
+
+  .wm-room-row-door:hover .wm-room-row-chevron {
+    transform: none;
+  }
+}

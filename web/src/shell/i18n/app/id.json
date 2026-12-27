@@ -3,13 +3,9 @@
   "shell.chrome.homeMark": "Windmill, beranda",
   "shell.chrome.rooms": "Fitur",
   "shell.chrome.roomActions": "Pilihan lain",
-  "shell.home.notOpen": "belum dibuka",
-  "shell.home.preOpenBody": "{tagline}. Yang ini belum dibuka, kabar terbarunya ada di halaman perkenalannya.",
-  "shell.home.readAbout": "Baca-baca dulu →",
-  "shell.home.statusBoth": "{open} {openCount, plural, other {udah bisa dipakai}} hari ini; {preOpen} {preOpenCount, plural, other {nyusul pas dibuka}}.",
-  "shell.home.statusOpen": "{products} {count, plural, other {udah bisa dipakai}} hari ini.",
-  "shell.home.statusPreOpen": "{products} {count, plural, other {nyusul pas dibuka}}.",
   "shell.install.copy": "Windmill bisa ditaruh di layar utama, dan tetap kebuka walau lagi offline.",
   "shell.install.install": "Pasang",
-  "shell.install.notNow": "Nanti aja"
+  "shell.install.notNow": "Nanti aja",
+  "shell.home.date": "{weekday}, {day} {month}",
+  "shell.common.retry": "Coba lagi"
 }

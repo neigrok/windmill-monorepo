@@ -42,7 +42,6 @@
   "shell.closeAccount.twice": "Schließt du dein Konto, ist Windmill One damit nicht gekündigt. {first} und {second} buchen weiter ab, bis du bei beiden kündigst.",
   "shell.closeAccount.unknown": "Schließt du dein Konto, ist damit kein Abo gekündigt. Hast du Windmill One, kündige es bei {store}.",
   "shell.common.checking": "Schaut nach…",
-  "shell.common.retry": "Nochmal versuchen",
   "shell.common.revoke": "Abschalten",
   "shell.common.revoking": "Wird abgeschaltet…",
   "shell.connect.copied": "Kopiert",

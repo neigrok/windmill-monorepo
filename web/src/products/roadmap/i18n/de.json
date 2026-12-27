@@ -300,7 +300,6 @@
   "roadmap.column.locked": "Gesperrt",
   "roadmap.complete.body": "Schreib einen Schritt rein, wann du magst.",
   "roadmap.complete.share": "Teilen",
-  "roadmap.complete.title": "{total, plural, one {# Schritt geschafft} other {Alle {totalShown} Schritte geschafft}}",
   "roadmap.common.cancel": "Abbrechen",
   "roadmap.composer.create": "Schritt anlegen",
   "roadmap.composer.description": "Beschreibung · optional",
@@ -634,7 +633,6 @@
   "roadmap.step.unlocks": "Schaltet frei",
   "roadmap.step.unlocksWhen": "Wird freigeschaltet, sobald „{step}“ erledigt ist.",
   "roadmap.step.unnamed": "Schritt ohne Namen",
-  "roadmap.step.untitled": "Schritt ohne Namen",
   "roadmap.switcher.browse": "In öffentlichen Roadmaps stöbern",
   "roadmap.switcher.costMore": "Löscht in {first}, {second} und {more, plural, one {# weiteren Roadmap} other {# weiteren Roadmaps}} auch {count, plural, one {{shown} Schritt, der hierher führt} other {{shown} Schritte, die hierher führen}}",
   "roadmap.switcher.costOne": "Löscht in {tree} auch {count, plural, one {den Schritt, der hierher führt} other {{shown} Schritte, die hierher führen}}",
@@ -778,7 +776,6 @@
   "roadmap.recovery.loading": "Deine Roadmaps laden…",
   "roadmap.recovery.emptyAccount": "In diesem Konto sind keine Roadmaps.",
   "roadmap.recovery.emptyDevice": "Auf diesem Gerät sind keine Roadmaps.",
-  "roadmap.recovery.failed": "Deine Roadmaps laden gerade nicht.",
   "roadmap.recovery.retry": "Liste neu laden",
   "roadmap.recovery.loaded": "Deine Roadmaps sind da.",
   "roadmap.recovery.noMatches": "Keine Roadmap passt dazu.",
@@ -880,5 +877,6 @@
   "roadmap.step.stepsLeft": "{count, plural, one {noch {shown} Schritt} other {noch {shown} Schritte}}",
   "roadmap.step.subtasksLeft": "{count, plural, one {noch {shown} Unterpunkt} other {noch {shown} Unterpunkte}}",
   "roadmap.step.toGo": "{count, plural, one {noch {shown}} other {noch {shown}}}",
-  "roadmap.verb.settings": "Einstellungen"
+  "roadmap.verb.settings": "Einstellungen",
+  "roadmap.ago.justNow": "gerade eben"
 }

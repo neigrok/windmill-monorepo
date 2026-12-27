@@ -1,4 +1,5 @@
 {
-  "gym.home.body": "Start a workout here or on your phone — the log, the routines, the long line of showing up.",
-  "gym.home.link": "Open the log →"
+  "gym.home.start": "Start a workout",
+  "gym.home.trained": "Trained {ago}",
+  "gym.home.continue": "Continue"
 }

@@ -13,7 +13,6 @@
   "roadmap.root.shareText": "Publish a tree with one link. Anyone can copy it and make it theirs.",
   "roadmap.root.request": "Request",
   "roadmap.root.requestText": "Plan how I learn to sail",
-  "roadmap.product.tagline": "Map what you’re learning",
   "roadmap.scene.byline": "Windmill demo",
   "roadmap.scene.capsizeDrill": "Capsize drill",
   "roadmap.scene.cleatsHitches": "Cleats & hitches",
@@ -34,7 +33,6 @@
   "roadmap.scene.tidesCurrents": "Tides & currents",
   "roadmap.scene.weatherWindows": "Weather windows",
   "roadmap.scene.whippingSplicing": "Whipping & splicing",
-  "roadmap.ago.justNow": "just now",
   "roadmap.common.untitled": "Untitled roadmap",
   "roadmap.landingHead.title": "Skill Tree Maker for Real-Life Goals | Windmill Roadmap",
   "roadmap.landingHead.description": "Turn a goal or a learning plan into a skill tree. Each step unlocks when its prerequisites are done. Start in your browser, no account needed.",
@@ -49,5 +47,8 @@
   "roadmap.step.completedOutcomeMany": "{count, plural, one {{shown} step} other {{shown} steps}} up next",
   "roadmap.step.finishToUnlock": "Finish {step} to unlock",
   "roadmap.quests.readout": "{count, plural, one {# step · {estimate}} other {# steps · {estimate}}}",
-  "roadmap.workspace.note": "Note"
+  "roadmap.workspace.note": "Note",
+  "roadmap.complete.title": "{total, plural, one {# step done} other {All {totalShown} steps done}}",
+  "roadmap.recovery.failed": "Couldn’t load your roadmaps.",
+  "roadmap.step.untitled": "Untitled step"
 }

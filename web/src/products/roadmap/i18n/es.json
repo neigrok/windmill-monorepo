@@ -300,7 +300,6 @@
   "roadmap.column.locked": "Bloqueado",
   "roadmap.complete.body": "Ponle un paso cuando quieras.",
   "roadmap.complete.share": "Compartirlo",
-  "roadmap.complete.title": "{total, plural, one {# paso hecho} many {Ya están los {totalShown} pasos} other {Ya están los {totalShown} pasos}}",
   "roadmap.common.cancel": "Cancelar",
   "roadmap.composer.create": "Crear paso",
   "roadmap.composer.description": "Descripción · opcional",
@@ -634,7 +633,6 @@
   "roadmap.step.unlocks": "Desbloquea",
   "roadmap.step.unlocksWhen": "Se desbloquea al terminar “{step}”.",
   "roadmap.step.unnamed": "Paso sin nombre",
-  "roadmap.step.untitled": "Paso sin nombre",
   "roadmap.switcher.browse": "Ver roadmaps públicos",
   "roadmap.switcher.costMore": "{count, plural, one {También se borra {shown} paso que lo abre} many {También se borran {shown} de pasos que lo abren} other {También se borran {shown} pasos que lo abren}}, en {first}, {second} y {more, plural, one {# roadmap más} many {# de roadmaps más} other {# roadmaps más}}",
   "roadmap.switcher.costOne": "{count, plural, one {También se borra el paso que lo abre} many {También se borran {shown} de pasos que lo abren} other {También se borran {shown} pasos que lo abren}} en {tree}",
@@ -778,7 +776,6 @@
   "roadmap.recovery.loading": "Cargando tus roadmaps…",
   "roadmap.recovery.emptyAccount": "En esta cuenta no hay roadmaps.",
   "roadmap.recovery.emptyDevice": "En este dispositivo no hay roadmaps.",
-  "roadmap.recovery.failed": "Tus roadmaps no cargan.",
   "roadmap.recovery.retry": "Cargar otra vez",
   "roadmap.recovery.loaded": "Aquí están tus roadmaps.",
   "roadmap.recovery.noMatches": "No sale ningún roadmap.",
@@ -880,5 +877,6 @@
   "roadmap.step.stepsLeft": "{count, plural, one {falta {shown} paso} many {faltan {shown} de pasos} other {faltan {shown} pasos}}",
   "roadmap.step.subtasksLeft": "{count, plural, one {falta {shown} tarea} many {faltan {shown} de tareas} other {faltan {shown} tareas}}",
   "roadmap.step.toGo": "{count, plural, one {falta {shown}} many {faltan {shown}} other {faltan {shown}}}",
-  "roadmap.verb.settings": "Ajustes"
+  "roadmap.verb.settings": "Ajustes",
+  "roadmap.ago.justNow": "hace un momento"
 }

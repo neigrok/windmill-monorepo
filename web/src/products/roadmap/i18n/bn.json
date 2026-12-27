@@ -300,7 +300,6 @@
   "roadmap.column.locked": "লক",
   "roadmap.complete.body": "যখন ইচ্ছে একটা ধাপ যোগ করো।",
   "roadmap.complete.share": "শেয়ার করো",
-  "roadmap.complete.title": "{total, plural, one {#টা ধাপ শেষ} other {{totalShown}টা ধাপই শেষ}}",
   "roadmap.common.cancel": "থাক",
   "roadmap.composer.create": "ধাপ বানাও",
   "roadmap.composer.description": "বর্ণনা · না দিলেও চলে",
@@ -634,7 +633,6 @@
   "roadmap.step.unlocks": "এরপর খুলবে",
   "roadmap.step.unlocksWhen": "‘{step}’ শেষ হলে খুলে যাবে।",
   "roadmap.step.unnamed": "নাম ছাড়া ধাপ",
-  "roadmap.step.untitled": "নাম ছাড়া ধাপ",
   "roadmap.switcher.browse": "পাবলিক রোডম্যাপ দেখো",
   "roadmap.switcher.costMore": "{first}, {second} আর {more, plural, one {আরও #টা রোডম্যাপের} other {আরও #টা রোডম্যাপের}} যে {count, plural, one {{shown}টা ধাপ থেকে এটা খোলে, সেটাও} other {{shown}টা ধাপ থেকে এটা খোলে, সেগুলোও}} মুছে যাবে",
   "roadmap.switcher.costOne": "{tree} রোডম্যাপের যে {count, plural, one {ধাপ থেকে এটা খোলে, সেটাও} other {{shown}টা ধাপ থেকে এটা খোলে, সেগুলোও}} মুছে যাবে",
@@ -778,7 +776,6 @@
   "roadmap.recovery.loading": "তোমার রোডম্যাপগুলো আসছে…",
   "roadmap.recovery.emptyAccount": "এই অ্যাকাউন্টে কোনো রোডম্যাপ নেই।",
   "roadmap.recovery.emptyDevice": "এই ডিভাইসে কোনো রোডম্যাপ নেই।",
-  "roadmap.recovery.failed": "তোমার রোডম্যাপগুলো লোড হলো না।",
   "roadmap.recovery.retry": "তালিকাটা আবার আনো",
   "roadmap.recovery.loaded": "রোডম্যাপগুলো চলে এসেছে।",
   "roadmap.recovery.noMatches": "কোনো রোডম্যাপ মেলেনি।",
@@ -880,5 +877,6 @@
   "roadmap.step.stepsLeft": "{count, plural, one {আর {shown}টা ধাপ বাকি} other {আর {shown}টা ধাপ বাকি}}",
   "roadmap.step.subtasksLeft": "{count, plural, one {আর {shown}টা সাবটাস্ক বাকি} other {আর {shown}টা সাবটাস্ক বাকি}}",
   "roadmap.step.toGo": "{count, plural, one {আর {shown}টা বাকি} other {আর {shown}টা বাকি}}",
-  "roadmap.verb.settings": "সেটিংস"
+  "roadmap.verb.settings": "সেটিংস",
+  "roadmap.ago.justNow": "এইমাত্র"
 }

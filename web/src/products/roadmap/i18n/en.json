@@ -300,7 +300,6 @@
   "roadmap.column.locked": "Locked",
   "roadmap.complete.body": "Add a step whenever you’re ready.",
   "roadmap.complete.share": "Share it",
-  "roadmap.complete.title": "{total, plural, one {# step done} other {All {totalShown} steps done}}",
   "roadmap.common.cancel": "Cancel",
   "roadmap.composer.create": "Create step",
   "roadmap.composer.description": "Description · optional",
@@ -634,7 +633,6 @@
   "roadmap.step.unlocks": "Unlocks",
   "roadmap.step.unlocksWhen": "Unlocks when ‘{step}’ is done.",
   "roadmap.step.unnamed": "Unnamed step",
-  "roadmap.step.untitled": "Untitled step",
   "roadmap.switcher.browse": "Browse trees planted in public",
   "roadmap.switcher.costMore": "Also removes {count, plural, one {{shown} step that opens it} other {{shown} steps that open it}}, in {first}, {second} and {more, plural, one {# more tree} other {# more trees}}",
   "roadmap.switcher.costOne": "Also removes {count, plural, one {the step that opens it} other {{shown} steps that open it}} in {tree}",
@@ -778,7 +776,6 @@
   "roadmap.recovery.loading": "Loading your roadmaps…",
   "roadmap.recovery.emptyAccount": "No roadmaps in this account.",
   "roadmap.recovery.emptyDevice": "No roadmaps on this device.",
-  "roadmap.recovery.failed": "Couldn’t load your roadmaps.",
   "roadmap.recovery.retry": "Retry list",
   "roadmap.recovery.loaded": "Roadmaps loaded.",
   "roadmap.recovery.noMatches": "No matching roadmaps.",
@@ -880,5 +877,6 @@
   "roadmap.step.stepsLeft": "{count, plural, one {{shown} step to go} other {{shown} steps to go}}",
   "roadmap.step.subtasksLeft": "{count, plural, one {{shown} subtask to go} other {{shown} subtasks to go}}",
   "roadmap.step.toGo": "{count, plural, one {{shown} to go} other {{shown} to go}}",
-  "roadmap.verb.settings": "Settings"
+  "roadmap.verb.settings": "Settings",
+  "roadmap.ago.justNow": "just now"
 }

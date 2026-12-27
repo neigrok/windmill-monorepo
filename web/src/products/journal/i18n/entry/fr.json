@@ -23,7 +23,6 @@
   "journal.root.echoDay": "18 avril",
   "journal.root.echoPassage": "« J’ai pris le chemin de la rivière. Dix minutes sans mon téléphone, et je m’entendais à nouveau penser. »",
   "journal.root.echoSource": "De tes pages à toi",
-  "journal.product.tagline": "Revenir sur ta journée",
   "journal.signedOutWork.counted": "{count, plural, one {# page} many {# de pages} other {# pages}}",
   "journal.signedOutWork.many": "des pages",
   "journal.landingHead.title": "Journal intime avec recherche par le sens | Windmill Journal",

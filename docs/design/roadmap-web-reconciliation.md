@@ -38,7 +38,7 @@ No-render branches are documented as gates rather than invented screens.
 
 | ID | Deployed family / retained specimen | Figma nodes | Source |
 |---|---|---|---|
-| 01 | Resolution, load/error, desktop empty, HomeCard | [35:24](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=35-24), [41:31](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=41-31), [36:91](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=36-91) | `SkillTreeApp.jsx; SkillTreeView.jsx; HomeCard.jsx` |
+| 01 | Resolution, load/error, desktop empty; the row on Home | [35:24](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=35-24), [41:31](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=41-31), [36:91](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=36-91) | `SkillTreeApp.jsx; SkillTreeView.jsx; HomeRow.jsx` |
 | 02 | Local/synced/lapsed, capacity/refused save, ownership demotion | [47:49](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=47-49) | `SkillTreeView.jsx` |
 | 03 | Quest roster, phone shelf, split start, planting/failure | [45:428](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=45-428), [184:797](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=184-797), [184:1237](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=184-1237) | `quests/QuestShelf.jsx; quests/QuestThumb.jsx` |
 | 04 | Blank birth, name, planting/failure, paste/file drop | [42:37](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=42-37), [42:61](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=42-61), [184:1237](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=184-1237) | `paste/NewTreeBirth.jsx` |
