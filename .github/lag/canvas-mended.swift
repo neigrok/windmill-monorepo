@@ -36,7 +36,8 @@ nonisolated struct PageStack: Layout {
     places.tell(pages)
   }
 
-  // The navigation stack tries its room at no width before it has one: no page stands there, and none is measured for it.
+  // Before the screen's own width the system asks at 0 and at 48, the margins alone, each time the room opens (iOS 18.6 and 27.2):
+  // no page stands there, and none is measured for it.
   private func placed(in width: CGFloat) -> [PagePlace] {
     guard width > 2 * PageRoom.margin else { return [] }
 
@@ -147,6 +148,9 @@ nonisolated final class PageHeights: Sendable {
     return first
   }
 
+  // The canvas has rolled, and the pages it comes to are mounted at once: iOS 18 draws a page that comes near only as the ground is laid
+  // out a frame too late, and the screen stands empty for that frame. They are reckoned over the pages as they stood, for one that has
+  // come in above since would put others here; the ground sees to those next.
   func scrolled(to shown: CGRect) {
     self.shown = shown
     mount(stoodOver)
@@ -158,6 +162,7 @@ nonisolated final class PageHeights: Sendable {
   fileprivate func stands(in scroll: UIScrollView?) {
     let pages = places.last
     if let scroll { hold(pages, in: scroll) }
+    stoodOver = pages
     mount(pages)
   }
 
@@ -169,7 +174,7 @@ nonisolated final class PageHeights: Sendable {
     if pages != stoodOver, let read, let stood = top(of: read, in: stoodOver), let stands = top(of: read, in: pages), stands != stood {
       scroll.contentOffset.y = (isAtEnd ? stoodAt : scroll.contentOffset.y) + stands - stood
     }
-    (stoodOver, stoodAt) = (pages, scroll.contentOffset.y)
+    stoodAt = scroll.contentOffset.y
     shown.origin.y += stoodAt - came
 
     let top = stoodAt + covered.top - JournalScreen.canvasTop
@@ -181,7 +186,6 @@ nonisolated final class PageHeights: Sendable {
     let first = pages.firstIndex { $0.bottom > shown.minY } ?? pages.count
     let last = pages.lastIndex { $0.top < shown.maxY } ?? -1
     let near = Set(pages[max(0, first - 1)..<min(pages.count, last + 2)].map(\.day))
-    if near != self.near { Trace.say("near") }
     withTransaction(\.disablesAnimations, true) {
       for day in near.subtracting(self.near) { nearness(of: day).isNear = true }
       for day in self.near.subtracting(near) { nearness(of: day).isNear = false }
@@ -218,7 +222,7 @@ struct CanvasGround: UIViewRepresentable {
     }
 
     override func layoutSubviews() {
-      super.layoutSubviews(); Trace.say("ground")
+      super.layoutSubviews()
       canvas.stands(in: scroll)
     }
   }

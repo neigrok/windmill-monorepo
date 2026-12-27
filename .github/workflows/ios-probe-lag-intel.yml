@@ -52,5 +52,6 @@ jobs:
           for time in 1 2; do for app in lag*.app; do
             name=${app%.app}; echo "== $name, time $time, load $(sysctl -n vm.loadavg)"
             xcrun simctl install "$phone" $app
-            perl -e 'alarm shift; exec @ARGV' 150 xcrun simctl launch --console-pty "$phone" probe.$name 2>&1 | grep -a "^system\|^OPENED\|^ARRIVALS\|^ROLL\|^STEPS\|^WAY\|^MOVED\|rror" | cut -c1-1500 || true
+            SIMCTL_CHILD_OS_ACTIVITY_DT_MODE=enable perl -e 'alarm shift; exec @ARGV' 200 xcrun simctl launch --console-pty "$phone" probe.$name > said.txt 2>&1 || true
+            grep -a "^system\|^OPENED\|^OFTEN\|^CONTROL\|^ARRIVALS\|^ROLL\|^STEPS\|^WAY\|^MOVED\|rror\|out of time\|multiple times per frame" said.txt | cut -c1-900 || true
           done; done

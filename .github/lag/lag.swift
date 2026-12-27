@@ -88,7 +88,7 @@ struct Canvas: View {
         Mark(id: 9999).frame(height: journal.foot).id("today")
       }.padding(.top, 50).background { CanvasGround(canvas: canvas) }
     }
-    .onScrollGeometryChange(for: CGRect.self) { $0.visibleRect } action: { stage.asked += 1; Trace.say("told"); canvas.scrolled(to: $1) }
+    .onScrollGeometryChange(for: CGRect.self) { $0.visibleRect } action: { stage.asked += 1; stage.told = $1.minY; Trace.say("told"); canvas.scrolled(to: $1) }
     .defaultScrollAnchor(.bottom)
     .defaultScrollAnchor(.bottom, for: .alignment)
     .defaultScrollAnchor(nil, for: .sizeChanges)
@@ -113,6 +113,9 @@ struct Canvas: View {
   var host: UIViewController!
   var canvas: CanvasStand?
   var asked = 0
+  // Where the modifier last said the canvas stands, how far that is from the scroll view's own word when both rest, and the commits in
+  // which the two differed: the calls that didn't come.
+  var told: CGFloat = 0, apart: CGFloat = 0, behind = 0
   var proxy: ScrollViewProxy?
   // Every state the window was committed in: where the page asked for stood, and how much of the screen's pages lacked their words.
   var watched: Int?
@@ -130,7 +133,7 @@ struct Canvas: View {
       MainActor.assumeIsolated {
         Trace.say("moved")
         guard !self.carries else { return }
-        self.carries = afterThisCommit { self.carries = false; self.sent.append(self.bare > 0)
+        self.carries = afterThisCommit { self.carries = false; self.sent.append(self.bare > 0); if abs(self.told - scroll.contentOffset.y - self.apart) > 1 { self.behind += 1 }
           let words = self.all(self.host.view).compactMap { $0 as? Words }.map { ($0.tag, $0.convert($0.bounds, to: self.window)) }.filter { $0.1.maxY > 100 && $0.1.minY < 784 }
           if let top = words.min(by: { $0.1.minY < $1.1.minY }) { self.stands.append((top.0, top.1.minY, self.rolled)) }
           Trace.say(self.bare > 0 ? "SENT bare" : "sent") }
@@ -214,9 +217,36 @@ struct Canvas: View {
   exit(0)
 }
 
+// The control: a modifier whose own action changes what it watches, so SwiftUI does drop calls. Three bursts, to see whether it says so
+// each time.
+@MainActor @Observable final class Loop { var tall: CGFloat = 1_000; @ObservationIgnored var calls = 0; @ObservationIgnored var left = 0; @ObservationIgnored var told: CGFloat = 0 }
+struct LoopView: View {
+  let loop: Loop
+  var body: some View {
+    ScrollView { Color.gray.frame(height: loop.tall) }
+      .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { _, height in
+        loop.calls += 1; loop.told = height
+        if loop.left > 0 { loop.left -= 1; loop.tall += 10 }
+      }
+  }
+}
+@MainActor func control(_ scene: UIWindowScene) async {
+  let window = UIWindow(windowScene: scene), loop = Loop()
+  window.frame = CGRect(x: 0, y: 0, width: 390, height: 844); window.rootViewController = UIHostingController(rootView: LoopView(loop: loop)); window.isHidden = false
+  try? await Task.sleep(for: .milliseconds(300))
+  for burst in 1...3 {
+    (loop.calls, loop.left) = (0, 12)
+    loop.tall += 10
+    try? await Task.sleep(for: .milliseconds(500))
+    print("CONTROL burst \(burst): \(loop.calls) calls of 13 wanted, stands at \(Int(loop.tall)), told \(Int(loop.told))")
+  }
+  window.isHidden = true
+}
+
 @MainActor func play(_ scene: UIWindowScene) async {
   setvbuf(stdout, nil, _IOLBF, 0)
   if let count = ProcessInfo.processInfo.environment["PAGES"].flatMap(Int.init) { return await mounts(scene, count) }
+  await control(scene); print("CONTROL ends")
   let stage = Stage(scene, 600)
   await stage.settle(600)
   let scroll = stage.scroll
@@ -232,12 +262,25 @@ struct Canvas: View {
     await stage.settle()
     print("ROLL \(Int(roll)) a frame: \(stage.sent.count) commits carried the canvas, \(stage.sent.filter { $0 }.count) of them bare; the loop slept \(stage.film.count) times, bare after \(stage.film.filter { $0.bare > 0 }.count)")
   }
+  // The canvas is moved several times within one frame, laid out each time or not: whether the modifier tells of the last of them.
+  for laid in [false, true] {
+    for times in [1, 2, 3, 4, 6] {
+      scroll.contentOffset.y = end; await stage.settle(400); stage.apart = stage.told - scroll.contentOffset.y
+      (stage.asked, stage.behind, stage.sent) = (0, 0, []); var frames = 0
+      await Ticks.run {
+        for _ in 0..<times { scroll.contentOffset.y -= 1_600; if laid { stage.host.view.layoutIfNeeded() } }
+        frames += 1; return frames < 10
+      }
+      await stage.settle()
+      print("OFTEN \(times) moves a frame\(laid ? ", laid out each time" : ""): \(stage.asked) calls in 10 frames, \(stage.sent.count) commits, \(stage.behind) of them with a place not told, \(stage.sent.filter { $0 }.count) of them bare")
+    }
+  }
   // The canvas rolls up from its middle, and an older page comes in above it at every tenth frame: whether the page being read keeps to
   // the roll, and how many pages are made for it.
   for roll in [40.0, 400, 1_500] {
     for arrives in [false, true] {
       scroll.contentOffset.y = (scroll.contentSize.height * 0.6).rounded(); await stage.settle(400)
-      (stage.stands, stage.sent, stage.rolled) = ([], [], 0)
+      (stage.stands, stage.sent, stage.rolled, stage.behind, stage.apart) = ([], [], 0, 0, stage.told - scroll.contentOffset.y)
       let made = Mark.made; var frames = 0
       await Ticks.run {
         if arrives && frames % 10 == 5 { let first = stage.journal.pages[0]; stage.journal.pages.insert(Page(id: first.id - 1, height: 1_700), at: 0) }
@@ -246,7 +289,7 @@ struct Canvas: View {
       }
       await stage.settle()
       let jumps = zip(stage.stands, stage.stands.dropFirst()).filter { $0.id == $1.id && abs($1.y - $0.y - ($1.rolled - $0.rolled)) > 1 }.map { "\(Int($1.y - $0.y - ($1.rolled - $0.rolled)))" }
-      print("ARRIVALS \(arrives ? 4 : 0) at \(Int(roll)) a frame: \(stage.sent.count) commits, \(stage.sent.filter { $0 }.count) of them bare, \(jumps.count) jumps \(jumps.prefix(6)), \(Mark.made - made) pages made")
+      print("ARRIVALS \(arrives ? 4 : 0) at \(Int(roll)) a frame: \(stage.sent.count) commits, \(stage.sent.filter { $0 }.count) of them bare, \(jumps.count) jumps \(jumps.prefix(6)), \(Mark.made - made) pages made, \(stage.behind) with a place not told")
     }
   }
   // One roll by itself, step by step.
@@ -315,7 +358,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 @main struct Program {
   static func main() {
     setvbuf(stdout, nil, _IONBF, 0)
-    DispatchQueue.global().asyncAfter(deadline: .now() + 75) { print("out of time"); exit(3) }
+    DispatchQueue.global().asyncAfter(deadline: .now() + 130) { print("out of time"); exit(3) }
     UIApplicationMain(CommandLine.argc, CommandLine.unsafeArgv, nil, NSStringFromClass(AppDelegate.self))
   }
 }
