@@ -36,8 +36,19 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
 A `ProductStore` (`store.rs`) is one product's store on this phone: its engine, started, by the registry's own text. A
 `DataPlace` is the two folders the phone gives: the one its backup may copy, where the store lies, and the one no backup
 holds, where the copy of the store's guard lies. So a restored store finds no copy, or another's, and takes a new name to
-the server. A guard's copy that cannot be read is a failure and not a missing one, and one that is no text is another's. `StoreError::told` gives each failure
-the word a report names it by.
+the server. A guard's copy that cannot be read is a failure and not a missing one, and one that is no text is another's.
+
+A commit that fails may leave its write in the file, and then its engine takes no more calls. The call answers that this is
+not known, and **the first call after it opens the file again and shows what stands**. No call is made twice: one that finds
+its engine stopped was never begun. An opening that fails leaves the next call to try again. A second panic in a row and a
+file that is damaged stay stopped until the process ends.
+
+Each engine counts its turns from none, so a `Watch` (`watch.rs`) names the engine its count is of, and a write by another
+outdates it whatever the counts say. No turn tells of a write whose end is not known: after one, everything shown is asked
+again.
+
+Of a `StoreError`, `told` is the word a report names it by, `write_end` is whether the write is not there or not known, and
+`is_reported` is whether we hear of it: not of a full disk, nor of a call that a stopped store refused.
 
 A `Draft` (`draft.rs`) is what one act writes, all of it or nothing: the `RecordWrite`s it makes and the gestures of
 earlier acts it takes the place of, with the fields it is guarded by, what it ends of the queue, its rows on the phone
