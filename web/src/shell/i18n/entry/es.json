@@ -73,7 +73,7 @@
   "shell.signIn.oneDoor": "¿Es tu primera vez? Entra igual: la cuenta se crea sola.",
   "shell.signIn.rateLimitedBody": "Mira primero en spam, o prueba otra vez en 10 minutos.",
   "shell.signIn.rateLimitedTitle": "Ya van varios links seguidos",
-  "shell.signIn.reassurance": "Sin contraseña. Lo que ya hiciste en este dispositivo pasa a tu cuenta cuando entras. Y hay secciones que solo abren si tienes una.",
+  "shell.signIn.reassurance": "Sin contraseña. Lo que ya hiciste en este dispositivo pasa a tu cuenta cuando entras.",
   "shell.signIn.resend": "Mandar otra vez",
   "shell.signIn.retry": "Probar otra vez",
   "shell.signIn.send": "Mándame un link",

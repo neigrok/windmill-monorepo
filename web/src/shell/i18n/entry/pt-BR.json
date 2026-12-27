@@ -73,7 +73,7 @@
   "shell.signIn.oneDoor": "Primeira vez aqui? É por aqui também: sua conta é criada na hora.",
   "shell.signIn.rateLimitedBody": "Olha primeiro na pasta de spam, ou tenta de novo em 10 minutos.",
   "shell.signIn.rateLimitedTitle": "Já foram vários links seguidos",
-  "shell.signIn.reassurance": "Não tem senha. O que você já fez nesse aparelho vai pra sua conta quando você entra. E tem partes do Windmill que só abrem pra quem tem conta.",
+  "shell.signIn.reassurance": "Não tem senha. O que você já fez nesse aparelho vai pra sua conta quando você entra.",
   "shell.signIn.resend": "Mandar de novo",
   "shell.signIn.retry": "Tentar de novo",
   "shell.signIn.send": "Mandar link por e-mail",

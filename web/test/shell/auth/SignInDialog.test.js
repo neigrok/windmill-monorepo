@@ -24,3 +24,11 @@ for (const [code, expected] of [[null, 'Check your email'], ['rate_limited', "Th
     }
   });
 }
+
+test('the sign-in door says what signing in does with the work on this device, and holds no room behind an account', async (t) => {
+  browserWith();
+  const { SignInDialog } = await loadScreen('shell/auth/SignInDialog.jsx');
+  const view = renderHook(t, () => SignInDialog({ open: true, onClose() {}, onSend: async () => {} }));
+  assert.deepEqual(elementsOf(view.tree).filter((element) => element.type === 'p').map(textOf).at(-1),
+    'No password. Whatever you have already made on this device is claimed when you sign in.');
+});

@@ -73,7 +73,7 @@
   "shell.signIn.oneDoor": "C’est ta première fois ? C’est ici aussi : ton compte se crée quand tu te connectes.",
   "shell.signIn.rateLimitedBody": "Regarde d’abord dans tes spams, ou réessaie dans 10 minutes.",
   "shell.signIn.rateLimitedTitle": "Ça fait beaucoup de liens d’un coup",
-  "shell.signIn.reassurance": "Pas de mot de passe. Ce que t’as déjà créé sur cet appareil va dans ton compte quand tu te connectes, et certaines parties s’ouvrent seulement avec un compte.",
+  "shell.signIn.reassurance": "Pas de mot de passe. Ce que t’as déjà créé sur cet appareil va dans ton compte quand tu te connectes.",
   "shell.signIn.resend": "Renvoyer",
   "shell.signIn.retry": "Réessayer",
   "shell.signIn.send": "M’envoyer un lien par mail",

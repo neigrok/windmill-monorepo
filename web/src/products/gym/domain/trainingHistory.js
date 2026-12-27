@@ -280,6 +280,16 @@ export class TrainingHistory {
       progress.asOf, progress.isComplete);
   }
 
+  // What the log's rows add up to in a scope, every page of it: under a movement, that movement's sets alone. The shared
+  // history document's `summary` counts each workout whole.
+  /** @param {HistoryQuery} query @returns {Document} */
+  rowTotals(query = {}) {
+    const scoped = this.scopedSessions(query);
+    const shown = scoped.flatMap((session) => this.log.setsFor(session.id))
+      .filter((set) => !query.exercise || set.exerciseId.record === query.exercise);
+    return { sessions: scoped.length, ...totals(shown, this.catalogue) };
+  }
+
   /** @param {HistoryQuery} query */
   history(query = {}) {
     const scoped = this.scopedSessions(query);
