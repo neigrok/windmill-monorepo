@@ -812,8 +812,9 @@ export function createGymApi(engine, { event = gymStep, recovered = gymRecovery,
         ? new Reader(reader.views, SCOPE, new Moment(reader.moment.now, namedZone(args[0].timeZone))) : reader;
       const history = new TrainingHistory(source);
       const document = history[name](...args);
-      return name === 'history' && args[0]?.projection === 'progress'
-        ? { ...document, progress: history.progressIn(args[0]) } : document;
+      if (name !== 'history') return document;
+      return { ...document, summary: history.rowTotals(args[0]),
+        ...(args[0]?.projection === 'progress' ? { progress: history.progressIn(args[0]) } : {}) };
     })])),
     // A copy before its first pull of gym's scope may hold part of the history, so it reads no last time and claims nothing.
     lastTime: async (exerciseId) => read((reader) => (reader.firstPullComplete() ? new TrainingHistory(reader).lastTime(exerciseId) : null)),
