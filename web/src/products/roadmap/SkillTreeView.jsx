@@ -175,7 +175,7 @@ export function SkillTreeView({ treeId, demo = false }) {
   const tabletEditor = editor === 'tablet';
   desktopEditorRef.current = desktopEditor;
   const who = { owner, reader, role: demo ? 'demo' : owner ? 'owner' : 'reader', demo, shared, phone, breakpoint, desktopEditor, tabletEditor };
-  useEffect(() => { if (knownReader) sceneRef.current?.setReadOnly?.(); }, [knownReader, scene]);
+  useLayoutEffect(() => { scene?.setReadOnly(!desktopEditor); }, [scene, desktopEditor]);
   const states = useMemo(() => (tree ? domainReading(tree, progress).states : new Map()), [tree, progress]);
   useEffect(() => { sceneRef.current?.applyStates(states); }, [states]);
   const shareStats = useMemo(() => (tree ? ShareStats.from(tree, states) : null), [tree, states]);
@@ -314,6 +314,11 @@ export function SkillTreeView({ treeId, demo = false }) {
   }, [breakpoint, phone, boardHeld, showToast]);
   const boardTree = useMemo(() => (boardHeld && tree ? boardHeld.projected(tree) : tree), [boardHeld, tree]);
   room.standingTreeRef.current = boardTree;
+  const drawnTree = canvasView ? boardTree : tree;
+  useLayoutEffect(() => {
+    selection.follow(drawnTree);
+    tablet.follow(drawnTree);
+  }, [drawnTree]);
   const heldGraphModel = useMemo(() => {
     if (!canvasView || !boardHeld || !boardTree || !renderModel) return renderModel;
     const positions = new Map(renderModel.nodes.map((node) => [node.id, { x: node.x, y: node.y }]));
@@ -460,7 +465,7 @@ export function SkillTreeView({ treeId, demo = false }) {
     toggleShortcuts: () => setShortcutsOpen((visible) => !visible),
     toggleOverlay: (overlay) => overlays.toggle(overlay, 'key'),
     openComposer,
-    selectEveryStep: () => selectAll(projectionRef.current?.nodes.map((node) => node.id) ?? []),
+    selectEveryStep: () => selectAll(boardTree?.nodes.map((node) => node.id) ?? []),
     focusFind: () => {
       const find = identityRef.current?.querySelector('.st-board-find-input');
       const folded = identityRef.current?.querySelector('.st-board-find-toggle');

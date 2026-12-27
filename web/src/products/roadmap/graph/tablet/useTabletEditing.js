@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import { illegalTargets, edgeFor } from './aim.js';
 import { GRAPH_TOAST } from '../../copy.js';
 
@@ -13,7 +13,7 @@ export function activeSurface({ multiMode, aim, removing, selectedNode }) {
 
 // The tablet owner's Graph: tap to connect, tap a link to remove it, hold to select several; each write offers its own Undo.
 export function useTabletEditing({ tabletEditor, scene, tree, nodesById, selectedNode, projectionRef, selection, editing, onActivate }) {
-  const { multiMode, selectedIdRef, setSelectedId, enterMulti, toggleMember } = selection;
+  const { multiMode, selectedIdRef, setSelectedId, enterMulti, holdSteps, endMulti, toggleMember } = selection;
   const { announce, handleRename, handleCreateChild, handleConnect, handleDeleteEdge, handleSetKind } = editing;
   const [aim, setAim] = useState(null); // { sourceId, direction: 'unlocks'|'needs' } | null
   const [removing, setRemoving] = useState(null); // { from, to } | null
@@ -22,6 +22,21 @@ export function useTabletEditing({ tabletEditor, scene, tree, nodesById, selecte
     setAim(null);
     setRemoving(null);
   }, []);
+
+  // A tablet's tool ends with the tablet's editor. What is selected passes from the one editor to the other.
+  useLayoutEffect(() => {
+    if (!tabletEditor) return undefined;
+    holdSteps();
+    return () => {
+      stopEditing();
+      endMulti();
+    };
+  }, [tabletEditor, holdSteps, stopEditing, endMulti]);
+
+  // The question to remove a link goes with the link, once the Graph draws the roadmap without it.
+  const follow = (drawn) => {
+    if (removing && drawn && !drawn.edges.some(({ from, to }) => from === removing.from && to === removing.to)) setRemoving(null);
+  };
 
   const removeLink = useCallback(() => {
     const { from, to } = removing;
@@ -58,7 +73,8 @@ export function useTabletEditing({ tabletEditor, scene, tree, nodesById, selecte
     setAim((current) => (current ? { ...current, direction: current.direction === 'unlocks' ? 'needs' : 'unlocks' } : current));
   }, []);
 
-  useEffect(() => {
+  // With the panel's own drawing, not after it: a tap goes by the tool on the screen, however soon it comes.
+  useLayoutEffect(() => {
     if (!scene) return undefined;
     if (!tabletEditor) { scene.setEditTap(null); return undefined; }
     scene.setEditTap((x, y, nodeId) => {
@@ -84,7 +100,7 @@ export function useTabletEditing({ tabletEditor, scene, tree, nodesById, selecte
     return () => scene.setEditTap(null);
   }, [scene, tabletEditor, multiMode, aim, tree, nodesById, handleConnect, announce, setSelectedId, toggleMember, onActivate]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!scene) return undefined;
     if (!tabletEditor) { scene.setLongPress(null); return undefined; }
     scene.setLongPress((id) => {
@@ -109,7 +125,7 @@ export function useTabletEditing({ tabletEditor, scene, tree, nodesById, selecte
   }, [scene, aim, tree, nodesById]);
 
   return {
-    aim, removing, stopEditing, setAim, setRemoving, surface: activeSurface({ multiMode, aim, removing, selectedNode }),
+    aim, removing, follow, stopEditing, setAim, setRemoving, surface: activeSurface({ multiMode, aim, removing, selectedNode }),
     renameStep, recolorStep, addStepUnder, enterAim, flipAimDirection, removeLink,
   };
 }

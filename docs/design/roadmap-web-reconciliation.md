@@ -26,7 +26,9 @@ provide navigation.
 The model is locked/available/complete. Bubble is the default layout. Owners default to the Board on
 every band and visitors to the Graph; birth trees open on the Graph, and an owner's empty tree on the
 Board. Phone is below 744px, tablet 744–1023px, desktop 1024px and up. Ordinary step activation opens the
-step page. The 320px tablet panel and 360px desktop inspector remain for Graph naming and tools. No checkout or plan section is offered: the web holds none.
+step page. The 320px tablet panel and 360px desktop inspector remain for Graph naming and tools. A tablet's tool ends with the
+tablet's editor; the selected steps pass over, links do not. What leaves the roadmap leaves the selection. No checkout or
+plan section is offered: the web holds none.
 
 ## Reference family map
 
