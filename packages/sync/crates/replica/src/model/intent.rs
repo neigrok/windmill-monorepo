@@ -113,6 +113,27 @@ impl RecordDelta {
         Self::as_written(registry, scope, name, registers, written.object())
     }
 
+    // The delta with the serials a command predicts for its record. A serial names no record and places none, so what the delta touches stands.
+    pub fn with_serials(self, serials: &[(&str, Serial)]) -> Self {
+        if serials.is_empty() {
+            return self;
+        }
+
+        let numbers = serials.iter().fold(ObjectBuilder::new(), |numbers, (field, serial)| {
+            numbers.count(field, serial.get())
+        });
+        let held = self.written.as_object().map(Object::members).unwrap_or_default();
+        let written = held.iter().fold(ObjectBuilder::new(), |written, (name, member)| {
+            written.json(name, member.clone())
+        });
+        let written = written.json(Part::Serials.name(), numbers.object());
+
+        Self {
+            written: written.object(),
+            ..self
+        }
+    }
+
     // A delta from its form and the registers that form holds, as both its ways in make it: what it touches, and the place each order field it writes takes in its list.
     fn as_written(
         registry: &Registry,
@@ -330,6 +351,24 @@ pub struct Cmd {
 }
 
 impl Cmd {
+    // A command called from `scope` by its name and its arguments.
+    pub fn new(registry: &Registry, scope: &ScopeRef, name: &str, args: Json) -> Self {
+        let cmd = Self {
+            name: name.into(),
+            args,
+            touched: Vec::new(),
+        };
+        let declared = registry.command_id(name).map(|id| registry.command(id));
+        let touched = declared.map(|declared| {
+            Traversal::command(registry, declared).references(scope, &cmd.to_json())
+        });
+
+        Self {
+            touched: touched.unwrap_or_default(),
+            ..cmd
+        }
+    }
+
     // A command called from `scope`, by the wire's shape: one its registry does not declare is kept as it came, and touches nothing.
     pub fn decode(
         table: Table,
@@ -341,15 +380,7 @@ impl Cmd {
         let name = members.text("name")?;
         let args = members.required("args")?;
 
-        let declared = registry.command_id(name).map(|id| registry.command(id));
-        let touched =
-            declared.map(|declared| Traversal::command(registry, declared).references(scope, cmd));
-
-        Ok(Self {
-            name: name.into(),
-            args: args.clone(),
-            touched: touched.unwrap_or_default(),
-        })
+        Ok(Self::new(registry, scope, name, args.clone()))
     }
 
     pub fn name(&self) -> &str {
@@ -380,19 +411,20 @@ impl Intent {
     // The wire's members; `n` rides there too, and is read by the entry, whose standing it is.
     const MEMBERS: [&str; 6] = ["scope", "gestureId", "d", "guard", "cmd", "n"];
 
-    // What a gesture wrote for one scope without a command: its deltas and the guards that go with them. An intent holds neither list where it is empty.
+    // What a gesture wrote for one scope: its deltas, the guards that go with them and the command it calls. An intent holds neither list where it is empty.
     pub fn new(
         scope: ScopeRef,
         gesture: GestureId,
         deltas: Vec<RecordDelta>,
         guards: Vec<Guard>,
+        cmd: Option<Cmd>,
     ) -> Self {
         Self {
             scope,
             gesture,
             deltas: Some(deltas).filter(|deltas| !deltas.is_empty()),
             guards: Some(guards).filter(|guards| !guards.is_empty()),
-            cmd: None,
+            cmd,
         }
     }
 

@@ -1,21 +1,28 @@
-use product_gym::ids::{MovementId, RoutineId};
+use std::sync::Arc;
+
+use product_gym::ids::{MovementId, RoutineId, SetId, WorkoutId};
 use product_gym::movement::{
     Aliases, Equipment, LoadCount, MovementOverride, OwnMovement, Pattern, Step,
 };
-use product_gym::plan::{PlanEntry, SetTarget, Targets};
+use product_gym::plan::{Plan, PlanEntry, SetTarget, Targets};
 use product_gym::routine::Routine;
-use product_gym::values::{HeldLoad, Name, RestSeconds, TargetReps};
+use product_gym::time::EpochMillis;
+use product_gym::values::{HeldLoad, Name, Reps, RestSeconds, Revision, SetNumber, TargetReps};
+use product_gym::workout::{ClosedBy, Finish, LoggedSet, NotedSet, Workout};
 use sync_core::id::ScopeRef;
 use sync_core::json::{Json, ObjectBuilder};
 use sync_core::number::Number;
 use sync_core::record::Record;
 use sync_replica::errors::FrameFault;
 use sync_replica::queries::arguments::{ScopePart, ScopeType};
+use sync_replica::queries::undo_offers::UndoOffersQuery;
 use sync_replica::queries::view::ViewQuery;
-use sync_replica::views::view::ViewKind;
+use sync_replica::views::view::{View, ViewKind};
 use sync_replica_sqlite::function::LentStore;
 
 use crate::errors::{ReadError, Unreadable};
+use crate::rest::RestPreference;
+use crate::workout::log::StoredWorkout;
 
 // The gym's one scope, and the names its records stand under.
 pub struct GymScope {
@@ -26,6 +33,12 @@ impl GymScope {
     pub const ROUTINE: &'static str = "routine";
     pub const OWN_MOVEMENT: &'static str = "exercise";
     pub const MOVEMENT_OVERRIDE: &'static str = "exerciseName";
+    pub const WORKOUT: &'static str = "session";
+    pub const SET: &'static str = "set";
+    // One record, which goes by the name of its type.
+    pub const PREFERENCES: &'static str = "prefs";
+    // The kind of the phone's own rows of how a workout is gone through, one a workout.
+    pub const WALK: &'static str = "rack";
     // The phone's own row of the names movements went by.
     pub const FORMER_NAMES: &'static str = "rack:catalogue";
 
@@ -51,15 +64,76 @@ impl GymScope {
         let of_type = ScopeType::new(store.registry(), self.scope.clone(), type_name)?;
         let view = store.read(&ViewQuery::new(ScopePart::OneType(of_type), kind))?;
 
-        let mut values = Vec::new();
-        for shown in view.records().iter().filter(|shown| shown.is_visible()) {
-            let (Some(id), Some(record)) = (shown.name().id().text(), shown.record()) else {
-                return Err(Unreadable::new(type_name, "id").into());
-            };
-            values.push(read(&id, &StoredRecord::new(type_name, record))?);
-        }
+        Ok(GymView(Arc::new(view)).records(type_name, read)?)
+    }
+}
 
-        Ok(values)
+// Every record of the gym's that one reading showed.
+#[derive(Clone, Debug)]
+pub struct GymView(Arc<View>);
+
+impl GymView {
+    pub fn drawn(store: &mut LentStore<'_, '_>) -> Result<GymView, ReadError> {
+        let gym = GymScope::new()?;
+
+        Ok(GymView(store.drawn(ScopePart::Whole(gym.scope))?))
+    }
+
+    pub fn stored(store: &mut LentStore<'_, '_>) -> Result<GymView, ReadError> {
+        let gym = GymScope::new()?;
+        let stored = ViewQuery::new(ScopePart::Whole(gym.scope), ViewKind::Stored);
+
+        Ok(GymView(Arc::new(store.read(&stored)?)))
+    }
+
+    // Those of one type, each read by its id.
+    pub fn records<T>(
+        &self,
+        type_name: &'static str,
+        read: fn(&str, &StoredRecord<'_>) -> Result<T, Unreadable>,
+    ) -> Result<Vec<T>, Unreadable> {
+        let shown = self.0.records().iter().filter(|shown| shown.is_visible());
+        let of_type = shown.filter(|shown| shown.name().type_name() == type_name);
+
+        let values = of_type.map(|shown| {
+            let (Some(id), Some(record)) = (shown.name().id().text(), shown.record()) else {
+                return Err(Unreadable::new(type_name, "id"));
+            };
+            read(&id, &StoredRecord::new(type_name, record))
+        });
+        values.collect()
+    }
+}
+
+// The gym as one turn holds it: as it is drawn, and as it stands without what may still be undone. The engine keeps what is drawn between its turns, so asked for again it costs what moved since; what stands beneath a deletion is read whole.
+#[derive(Debug)]
+pub struct HeldGym {
+    drawn: GymView,
+    // None while nothing can be undone, for then the two are the same.
+    stored: Option<GymView>,
+}
+
+impl HeldGym {
+    pub fn read(store: &mut LentStore<'_, '_>) -> Result<HeldGym, ReadError> {
+        let gym = GymScope::new()?;
+        let undoable = store.read(&UndoOffersQuery::new(gym.scope))?;
+        let stored = match undoable.offers().is_empty() {
+            true => None,
+            false => Some(GymView::stored(store)?),
+        };
+
+        Ok(HeldGym {
+            drawn: GymView::drawn(store)?,
+            stored,
+        })
+    }
+
+    pub fn drawn(&self) -> &GymView {
+        &self.drawn
+    }
+
+    pub fn stored(&self) -> &GymView {
+        self.stored.as_ref().unwrap_or(&self.drawn)
     }
 }
 
@@ -88,7 +162,83 @@ impl<'r> StoredRecord<'r> {
             None => 0,
         };
 
-        Ok(Routine::new(id, name, lines).with_position(position))
+        let routine = Routine::new(id, name, lines).with_position(position);
+        Ok(match stored.revision("revision")? {
+            Some(revision) => routine.with_revision(revision),
+            None => routine,
+        })
+    }
+
+    pub fn workout(id: &str, stored: &StoredRecord<'_>) -> Result<StoredWorkout, Unreadable> {
+        let id = WorkoutId::new(id).map_err(|_| stored.unreadable("id"))?;
+        let started_at = stored.required("startedAt", stored.instant("startedAt")?)?;
+        let routine = stored.routine_id("routineId")?;
+        let history_routine = stored.routine_id("historyRoutineId")?;
+        let display_name = stored.word("displayName")?.map(str::to_owned);
+
+        let workout = Workout::new(id, started_at)
+            .with_routine(routine, history_routine)
+            .with_display_name(display_name);
+        let workout = match stored.instant("finishedAt")? {
+            Some(at) => workout.with_finish(Finish::new(at, stored.closed_by()?)),
+            None => workout,
+        };
+        let workout = match stored.revision("planRevision")? {
+            Some(revision) => workout.with_plan_revision(revision),
+            None => workout,
+        };
+
+        let started_from = stored.revision("routineRevision")?;
+        Ok(match stored.value("plan").map(PlanLines::plan) {
+            Some(Some(plan)) => StoredWorkout::new(workout.with_plan(plan), started_from),
+            Some(None) => {
+                StoredWorkout::new(workout, started_from).with_plan_fault(stored.unreadable("plan"))
+            }
+            None => StoredWorkout::new(workout, started_from),
+        })
+    }
+
+    pub fn noted_set(id: &str, stored: &StoredRecord<'_>) -> Result<NotedSet, Unreadable> {
+        let workout = stored.word("sessionId")?.and_then(|id| WorkoutId::new(id).ok());
+        let movement = stored.word("exerciseId")?.and_then(|id| MovementId::new(id).ok());
+        let load = stored.value("weightKg").and_then(Json::as_number);
+        let load = load.and_then(|load| HeldLoad::new(load.get()).ok());
+        let reps = stored.value("reps").and_then(Json::as_number);
+        let reps = reps.and_then(Number::safe_integer).and_then(|reps| Reps::new(reps).ok());
+
+        let set = LoggedSet::new(
+            SetId::new(id).map_err(|_| stored.unreadable("id"))?,
+            stored.required("sessionId", workout)?,
+            stored.required("exerciseId", movement)?,
+            stored.required("weightKg", load)?,
+            stored.required("reps", reps)?,
+            stored.required("completedAt", stored.instant("completedAt")?)?,
+        );
+        let set = match stored.set_number()? {
+            Some(number) => set.with_number(number),
+            None => set,
+        };
+        Ok(NotedSet::new(
+            set,
+            stored.word("note")?.unwrap_or_default().to_owned(),
+        ))
+    }
+
+    pub fn rest(_: &str, stored: &StoredRecord<'_>) -> Result<RestPreference, Unreadable> {
+        let rest = match stored.value("restSeconds") {
+            Some(rest) => {
+                let rest = rest.as_number().and_then(Number::safe_integer);
+                let rest = rest.and_then(|rest| RestSeconds::new(rest).ok());
+                Some(stored.required("restSeconds", rest)?)
+            }
+            None => None,
+        };
+        let has_sound = match stored.value("restSound") {
+            Some(sound) => stored.required("restSound", sound.as_bool())?,
+            None => RestPreference::default().has_sound(),
+        };
+
+        Ok(RestPreference::new(rest, has_sound))
     }
 
     pub fn own_movement(id: &str, stored: &StoredRecord<'_>) -> Result<OwnMovement, Unreadable> {
@@ -125,6 +275,54 @@ impl<'r> StoredRecord<'r> {
             load_count,
             stored.aliases()?,
         ))
+    }
+
+    fn instant(&self, field: &'static str) -> Result<Option<EpochMillis>, Unreadable> {
+        let Some(value) = self.value(field) else {
+            return Ok(None);
+        };
+
+        let millis = value.as_number().and_then(Number::safe_count);
+        self.required(field, millis.map(EpochMillis::new)).map(Some)
+    }
+
+    fn revision(&self, field: &'static str) -> Result<Option<Revision>, Unreadable> {
+        let Some(value) = self.value(field) else {
+            return Ok(None);
+        };
+
+        let revision = value.as_number().and_then(Number::safe_integer);
+        let revision = revision.and_then(|revision| Revision::new(revision).ok());
+        self.required(field, revision).map(Some)
+    }
+
+    fn routine_id(&self, field: &'static str) -> Result<Option<RoutineId>, Unreadable> {
+        let Some(id) = self.word(field)? else {
+            return Ok(None);
+        };
+
+        self.required(field, RoutineId::new(id).ok()).map(Some)
+    }
+
+    fn closed_by(&self) -> Result<Option<ClosedBy>, Unreadable> {
+        let Some(word) = self.word("closedBy")? else {
+            return Ok(None);
+        };
+
+        let closed_by = ClosedBy::all().into_iter().find(|closed_by| closed_by.name() == word);
+        self.required("closedBy", closed_by).map(Some)
+    }
+
+    // None until the account has numbered it.
+    fn set_number(&self) -> Result<Option<SetNumber>, Unreadable> {
+        let declared = self.record.type_decl().field("setNumber");
+        let Some(serial) = declared.and_then(|declared| self.record.serial(declared)) else {
+            return Ok(None);
+        };
+
+        let number = i64::try_from(serial.get()).ok();
+        let number = number.and_then(|number| SetNumber::new(number).ok());
+        self.required("setNumber", number).map(Some)
     }
 
     fn name(&self, field: &'static str) -> Result<Option<Name>, Unreadable> {
@@ -210,10 +408,35 @@ impl Kilograms {
     }
 }
 
-// The lines of a routine, as its record holds them.
+// An instant, as a record and a command hold it.
+pub struct Instant;
+
+impl Instant {
+    pub fn written(at: EpochMillis) -> Json {
+        Json::Number(Number::count(at.millis()))
+    }
+}
+
+// The lines of a routine and the plan of a workout, as their records hold them.
 pub struct PlanLines;
 
 impl PlanLines {
+    pub fn plan(plan: &Json) -> Option<Plan> {
+        let routine_name = plan.get("routine")?.as_str()?.to_owned();
+
+        Some(Plan::new(
+            routine_name,
+            PlanLines::read(plan.get("entries")?)?,
+        ))
+    }
+
+    pub fn written_plan(plan: &Plan) -> Json {
+        ObjectBuilder::new()
+            .str("routine", plan.routine_name())
+            .json("entries", PlanLines::written(plan.entries()))
+            .object()
+    }
+
     pub fn read(lines: &Json) -> Option<Vec<PlanEntry>> {
         lines.as_array()?.iter().map(PlanLines::line).collect()
     }
@@ -239,10 +462,7 @@ impl PlanLines {
     fn line(line: &Json) -> Option<PlanEntry> {
         let movement = MovementId::new(line.get("exerciseId")?.as_str()?).ok()?;
         let sets = match line.get("sets") {
-            Some(sets) => {
-                let sets = sets.as_array()?.iter().map(PlanLines::set);
-                Some(sets.collect::<Option<Vec<SetTarget>>>()?)
-            }
+            Some(sets) => Some(PlanLines::sets(sets)?),
             None => None,
         };
         let rest = match line.get("restSeconds") {
@@ -251,6 +471,10 @@ impl PlanLines {
         };
 
         Some(PlanEntry::new(movement, Targets::new(sets, rest)))
+    }
+
+    pub fn sets(sets: &Json) -> Option<Vec<SetTarget>> {
+        sets.as_array()?.iter().map(PlanLines::set).collect()
     }
 
     fn set(set: &Json) -> Option<SetTarget> {

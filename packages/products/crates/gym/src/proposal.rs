@@ -276,6 +276,11 @@ impl Diff {
         (changed + moved) as u32
     }
 
+    // Which of its lines the document moved, counted from none.
+    pub fn moved_lines(&self, base: &[PlanEntry]) -> BTreeSet<usize> {
+        self.moved(base).into_iter().map(|place| place.to).collect()
+    }
+
     // The lines the document moved: the ones that cross a line at its old place, and the rest outside their longest run.
     fn moved(&self, base: &[PlanEntry]) -> Vec<Place> {
         let mut unmatched: Vec<(usize, &PlanEntry)> = base.iter().enumerate().collect();

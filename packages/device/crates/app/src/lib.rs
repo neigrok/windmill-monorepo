@@ -7,3 +7,4 @@ pub mod report;
 pub mod roadmap;
 pub mod shell;
 pub mod turn;
+pub mod workout;

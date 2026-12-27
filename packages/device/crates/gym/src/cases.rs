@@ -1,12 +1,19 @@
+use std::sync::Arc;
+
 use product_gym::errors::{RecordRef, ValueError};
-use product_gym::ids::{MovementId, RoutineId};
+use product_gym::ids::{MovementId, RoutineId, SetId, WorkoutId};
 use product_gym::movement::{
     Aliases, Equipment, LoadCount, Loading, Movement, MovementOverride, OwnMovement, Pattern,
     Seeds, Step,
 };
+use product_gym::plan::Targets;
+use product_gym::plan_edit::PlanEditRefusal;
 use product_gym::routine::Routine;
-use product_gym::values::Name;
+use product_gym::time::EpochMillis;
+use product_gym::values::{HeldLoad, Name, Reps};
+use product_gym::workout::{LoggedSet, NotedSet};
 use sync_core::declarations::registry::Registry;
+use sync_core::declarations::types::TypeDecl;
 use sync_core::json::{Json, ObjectBuilder};
 use sync_core::record::Record;
 use sync_replica::gestures::gesture::{Gesture, SaidChange};
@@ -17,9 +24,11 @@ use crate::catalogue::{Catalogue, FormerNames};
 use crate::errors::{Refused, TargetPlace, Unreadable};
 use crate::movement_edit::HeldMovements;
 use crate::records::{GymScope, PlanLines, StoredRecord};
+use crate::rest::RestPreference;
 use crate::routine_save::HeldRoutines;
 use crate::routines::Routines;
 use crate::seeds::SeedList;
+use crate::workout::log::{HeldLog, WorkoutLog};
 
 // The cases of one file of the contract, and what they are answered over.
 pub struct CaseFile {
@@ -150,7 +159,33 @@ impl<'f> Case<'f> {
             .with_position(position as u32)
     }
 
-    // What the account holds of one type. A case that names nothing stored stores what it draws.
+    // A set's number among its fields, where a few of the cases wrote it, is the serial it is.
+    fn record(row: &Json, declared: &Arc<TypeDecl>) -> Record {
+        let fields = row.get("f").unwrap().as_object().unwrap().members().iter();
+        let fields = fields.filter(|(name, _)| &**name != "setNumber");
+        let fields = fields.fold(ObjectBuilder::new(), |fields, (name, value)| {
+            fields.json(name, value.clone())
+        });
+        let number = row.get("f").unwrap().get("setNumber").and_then(Json::as_array);
+        let number = number
+            .map(|stamped| ObjectBuilder::new().json("setNumber", stamped[0].clone()).object());
+
+        let serials = row.get("v").cloned().or(number);
+        let parts = [
+            ("f", Some(fields.object())),
+            ("x", row.get("x").cloned()),
+            ("v", serials),
+            ("life", row.get("life").cloned()),
+            ("born", row.get("born").cloned()),
+        ];
+        let parts = parts.into_iter().filter_map(|(part, value)| Some((part, value?)));
+        let record = parts.fold(ObjectBuilder::new(), |record, (part, value)| {
+            record.json(part, value)
+        });
+        Record::decode(declared, &record.object()).unwrap()
+    }
+
+    // What the account holds of one type. A case that names nothing stored stores what it draws, and a record that is dead is in neither.
     fn records<T>(
         &self,
         view: &str,
@@ -159,17 +194,15 @@ impl<'f> Case<'f> {
     ) -> Result<Vec<T>, Unreadable> {
         let records = self.case.get("input").unwrap().get("records").unwrap();
         let rows = records.get(view).or(records.get("drawn")).unwrap().as_array().unwrap();
-        let rows = rows.iter().filter(|row| Case::text(row, "t") == Some(type_name));
+        let rows = rows.iter().filter(|row| {
+            let life = row.get("life").and_then(Json::as_array);
+            let is_dead = life.is_some_and(|life| life[0].as_str() == Some("dead"));
+            Case::text(row, "t") == Some(type_name) && !is_dead
+        });
 
         rows.map(|row| {
-            let parts = ["f", "x", "life", "born"].into_iter();
-            let parts = parts.filter_map(|part| Some((part, row.get(part)?)));
-            let record = parts.fold(ObjectBuilder::new(), |record, (part, value)| {
-                record.json(part, value.clone())
-            });
-
             let declared = self.file.registry.type_decl(type_name).unwrap();
-            let record = Record::decode(declared, &record.object()).unwrap();
+            let record = Case::record(row, declared);
             read(
                 Case::text(row, "id").unwrap(),
                 &StoredRecord::new(type_name, &record),
@@ -198,6 +231,52 @@ impl<'f> Case<'f> {
     pub fn routines(&self, view: &str) -> Routines {
         let routines = self.records(view, GymScope::ROUTINE, StoredRecord::routine);
         Routines::new(routines.unwrap())
+    }
+
+    pub fn now(&self) -> EpochMillis {
+        let now = self.case.get("input").unwrap().get("now").unwrap();
+        EpochMillis::new(now.as_number().unwrap().safe_count().unwrap())
+    }
+
+    pub fn log(&self, view: &str) -> WorkoutLog {
+        let workouts = self.records(view, GymScope::WORKOUT, StoredRecord::workout);
+        let sets = self.records(view, GymScope::SET, StoredRecord::noted_set);
+        WorkoutLog::new(workouts.unwrap(), sets.unwrap())
+    }
+
+    pub fn held_log(&self) -> HeldLog {
+        HeldLog::new(self.log("drawn"), self.log("stored"), self.now())
+    }
+
+    pub fn rest(&self) -> RestPreference {
+        let kept = self.records("drawn", GymScope::PREFERENCES, StoredRecord::rest);
+        kept.unwrap().first().copied().unwrap_or_default()
+    }
+
+    // A set as a form or a result shows it.
+    pub fn set(form: &Json) -> Result<NotedSet, ValueError> {
+        let fields = form.get("fields").unwrap();
+        let number = |name: &str| fields.get(name).unwrap().as_number().unwrap();
+        let set = LoggedSet::new(
+            SetId::new(Case::text(form, "id").unwrap()).unwrap(),
+            WorkoutId::new(Case::text(fields, "sessionId").unwrap()).unwrap(),
+            MovementId::new(Case::text(fields, "exerciseId").unwrap()).unwrap(),
+            HeldLoad::new(number("weightKg").get())?,
+            Reps::new(number("reps").safe_integer().unwrap())?,
+            EpochMillis::entered(number("completedAt").safe_integer().unwrap())?,
+        );
+
+        NotedSet::entered(set, Case::text(fields, "note").unwrap())
+    }
+
+    // The line of a plan that a read is asked over, or an open one where it names none.
+    pub fn targets(asked: &Json) -> Targets {
+        let Some(line) = asked.get("planEntry") else {
+            return Targets::default();
+        };
+
+        let lines = PlanLines::read(&Json::Array(Box::new([line.clone()]))).unwrap();
+        lines[0].targets().clone()
     }
 
     pub fn held_movements(&self) -> HeldMovements {
@@ -249,6 +328,12 @@ impl<'f> Case<'f> {
             .json("guard", written.get("guards").unwrap().clone())
             .json("retire", written.get("retire").unwrap().clone())
             .json("local", rows.object());
+        let opts = match written.get("cmd").filter(|command| **command != Json::Null) {
+            Some(command) => opts
+                .json("cmd", command.clone())
+                .json("predict", written.get("predict").unwrap().clone()),
+            None => opts,
+        };
 
         let scope = Json::String("self/gym".into());
         let changes = written.get("changes");
@@ -261,7 +346,90 @@ impl<'f> Case<'f> {
         .unwrap()
     }
 
-    // A refusal as the contract writes it, of an act over one type of record.
+    // A refusal as the contract writes it, of an act over a workout or a set, which it names where the account would.
+    pub fn workout_refusal(type_name: &str, id: &str, refused: &Refused) -> Json {
+        let subject = format!(r#""subject":{{"t":"{type_name}","id":"{id}"}}"#);
+        let coded = |name: &str, code: &str, detail: &str| {
+            format!(
+                r#"{{"{name}":{{"code":"{code}",{subject},"detail":{detail},"path":"predicted"}}}}"#
+            )
+        };
+        let invalid = |rule: &str, path: &str, reason: &str| {
+            format!(r#"{{"invalid":{{"rule":"{rule}","path":"{path}",{reason}}}}}"#)
+        };
+        let custom = |custom: &str| format!(r#""reason":"custom","custom":"{custom}""#);
+
+        let form = match refused {
+            Refused::Gone(_) => format!(r#"{{"gone":{{{subject},"path":"predicted"}}}}"#),
+            Refused::Taken(_) => format!(r#"{{"taken":{{{subject},"path":"predicted"}}}}"#),
+            Refused::Stale(_) => format!(r#"{{"stale":{{{subject},"path":"predicted"}}}}"#),
+            Refused::WorkoutOpen(_) => coded("sessionOpen", "session-open", "null"),
+            Refused::WorkoutFinished(_) => coded("sessionFinished", "session-finished", "null"),
+            Refused::WorkoutUndated => coded("badInstant", "bad-instant", "null"),
+            Refused::UnknownMovement(_) => coded("unknownExercise", "unknown-exercise", "null"),
+            Refused::SetNumberSpent => invalid(
+                "set.setNumber",
+                "setNumber",
+                r#""reason":"above","max":2147483647"#,
+            ),
+            Refused::SetLoadBound => invalid(
+                "set.loadBound",
+                "weightKg",
+                r#""reason":"above","max":2000"#,
+            ),
+            Refused::SetLoadFloor => {
+                invalid("set.loadFloor", "weightKg", r#""reason":"below","min":0"#)
+            }
+            Refused::PlanAbsent => invalid("session.plan.absent", "plan", &custom("absent")),
+            Refused::PlanEdit(refusal) => match refusal {
+                PlanEditRefusal::OutOfPlan { edit } => {
+                    let path = format!("operations.{edit}");
+                    invalid("session.plan.operation", &path, &custom("outOfRange"))
+                }
+                PlanEditRefusal::Logged(movement) => {
+                    let detail = format!(r#"{{"exerciseId":"{}"}}"#, movement.as_str());
+                    coded("planLogged", "plan-logged", &detail)
+                }
+                PlanEditRefusal::UnknownMovement(_) => {
+                    coded("unknownExercise", "unknown-exercise", "null")
+                }
+                PlanEditRefusal::Repeated { edit } => {
+                    let path = format!("operations.{edit}.exerciseId");
+                    invalid("session.plan.duplicate", &path, &custom("duplicate"))
+                }
+                PlanEditRefusal::SetCount { line } => {
+                    let path = format!("plan.entries.{line}.sets");
+                    invalid(
+                        "routine.entries.sets",
+                        &path,
+                        r#""reason":"tooMany","max":20"#,
+                    )
+                }
+                PlanEditRefusal::LoadBound { line, set } => {
+                    let path = format!("plan.entries.{line}.sets.{set}.weightKg");
+                    invalid("routine.loadBound", &path, r#""reason":"above","max":2000"#)
+                }
+                PlanEditRefusal::LineCount => {
+                    let reason = r#""reason":"tooMany","max":50"#;
+                    invalid("session.plan.entries", "plan.entries", reason)
+                }
+            },
+            Refused::Name(_)
+            | Refused::LineCount
+            | Refused::SetCount { .. }
+            | Refused::LoadBound(_)
+            | Refused::LoadFloor(_)
+            | Refused::OtherRoutines
+            | Refused::SetReps
+            | Refused::SetNote
+            | Refused::NotInPlan(_)
+            | Refused::NotInWorkout(_)
+            | Refused::OtherMovements => panic!("no case refuses {refused:?}"),
+        };
+        Json::parse(form.as_bytes()).unwrap()
+    }
+
+    // A refusal as the contract writes it, of an act over a routine or a movement.
     pub fn refusal(type_name: &str, refused: &Refused) -> Json {
         let load = |rule: &str, place: &TargetPlace, bound: &str| {
             let TargetPlace { line, set } = place;
@@ -297,9 +465,23 @@ impl<'f> Case<'f> {
             Refused::Gone(of) => subject("gone", of),
             Refused::Taken(of) => subject("taken", of),
             Refused::Stale(of) => subject("stale", of),
-            Refused::Name(_) | Refused::LineCount | Refused::SetCount { .. } => {
-                panic!("no case refuses {refused:?}")
-            }
+            Refused::Name(_)
+            | Refused::LineCount
+            | Refused::SetCount { .. }
+            | Refused::WorkoutOpen(_)
+            | Refused::WorkoutFinished(_)
+            | Refused::WorkoutUndated
+            | Refused::UnknownMovement(_)
+            | Refused::SetReps
+            | Refused::SetNote
+            | Refused::SetLoadBound
+            | Refused::SetLoadFloor
+            | Refused::SetNumberSpent
+            | Refused::PlanAbsent
+            | Refused::NotInPlan(_)
+            | Refused::PlanEdit(_)
+            | Refused::NotInWorkout(_)
+            | Refused::OtherMovements => panic!("no case refuses {refused:?}"),
         };
         Json::parse(form.as_bytes()).unwrap()
     }

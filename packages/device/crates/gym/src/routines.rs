@@ -15,7 +15,7 @@ use sync_replica_sqlite::function::{LentStore, ReadingFunction};
 
 use crate::catalogue::Catalogue;
 use crate::errors::{ReadError, Refused, Unreadable};
-use crate::records::{GymScope, StoredRecord};
+use crate::records::{GymScope, GymView, StoredRecord};
 
 // A person's routines, in the order they put them.
 #[derive(Clone, Debug, PartialEq)]
@@ -33,6 +33,13 @@ impl Routines {
     pub fn read(store: &mut LentStore<'_, '_>, kind: ViewKind) -> Result<Routines, ReadError> {
         let gym = GymScope::new()?;
         let routines = gym.read_all(store, kind, GymScope::ROUTINE, StoredRecord::routine)?;
+
+        Ok(Routines::new(routines))
+    }
+
+    // As a reading that holds more than the routines showed them.
+    pub fn shown(view: &GymView) -> Result<Routines, Unreadable> {
+        let routines = view.records(GymScope::ROUTINE, StoredRecord::routine)?;
 
         Ok(Routines::new(routines))
     }

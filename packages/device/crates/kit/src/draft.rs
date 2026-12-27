@@ -156,6 +156,8 @@ pub struct Draft {
     device_rows: ObjectBuilder,
     superseded: Vec<GestureId>,
     is_held: bool,
+    command: Option<Json>,
+    predicted: Vec<Json>,
 }
 
 impl Draft {
@@ -167,6 +169,14 @@ impl Draft {
         if !write.is_empty() {
             self.changes.push(write.into_change());
         }
+        self
+    }
+
+    // Asks the account to do what its own rules decide, and shows meanwhile what it is expected to leave of a record.
+    pub fn calling(mut self, name: &str, args: Json, predicted: RecordWrite) -> Draft {
+        let command = ObjectBuilder::new().str("name", name).json("args", args);
+        self.command = Some(command.object());
+        self.predicted.push(predicted.into_change());
         self
     }
 
@@ -211,6 +221,7 @@ impl Draft {
         let is_changes_alone = self.guards.is_empty()
             && self.superseded.is_empty()
             && self.device_rows.is_empty()
+            && self.command.is_none()
             && !self.is_held;
         if !is_changes_alone {
             return Err(FrameFault::shape("later", "a draft of changes alone"));
@@ -249,6 +260,12 @@ impl Draft {
             .json("retire", Json::Array(self.retired.into()))
             .json("local", self.device_rows.object())
             .json("supersede", Json::Array(superseded));
+        let opts = match self.command {
+            Some(command) => {
+                opts.json("cmd", command).json("predict", Json::Array(self.predicted.into()))
+            }
+            None => opts,
+        };
 
         let scope = Json::String(scope.to_string().into());
         let changes = Json::Array(self.changes.into());
@@ -258,10 +275,12 @@ impl Draft {
 
 #[cfg(test)]
 mod tests {
+    use sync_core::number::Number;
+
     use super::*;
 
-    fn gesture(changes: &str, opts: &str, registry: &Registry) -> Gesture<SaidChange> {
-        let scope = Json::String("tree/t_0123456789abcdef".into());
+    fn gesture(scope: &str, changes: &str, opts: &str, registry: &Registry) -> Gesture<SaidChange> {
+        let scope = Json::String(scope.into());
         let changes = Json::parse(changes.as_bytes()).unwrap();
         let opts = Json::parse(opts.as_bytes()).unwrap();
         Gesture::decode(registry, Some(&scope), Some(&changes), Some(&opts)).unwrap()
@@ -298,6 +317,7 @@ mod tests {
             .guarding("node", &small, &["ord"])
             .superseding(&[GestureId::new("g1")]);
         let expected = gesture(
+            "tree/t_0123456789abcdef",
             r#"[{"op":"create","t":"node","id":"big-task","f":{"label":"Big task"}},
                 {"op":"update","t":"node","id":"small-task","f":{"label":"Small task"}},
                 {"op":"move","t":"node","id":"small-task","anchor":{"field":"ord","below":"big-task"}},
@@ -316,8 +336,32 @@ mod tests {
             .with_device_row(row, None)
             .held();
         let expected = gesture(
+            "tree/t_0123456789abcdef",
             r#"[{"op":"delete","t":"node","id":"big-task"}]"#,
             r#"{"hold":true,"retire":[{"t":"edge","id":["big-task","small-task"]}],"local":{"landing:t_0123456789abcdef":null}}"#,
+            &registry,
+        );
+        assert_eq!(draft.gesture(&registry, &scope), Ok(expected));
+    }
+
+    #[test]
+    fn a_command_goes_with_what_it_is_expected_to_leave() {
+        let registry = include_str!("../../../../api-contract/gym/sync/gym.registry.json");
+        let registry = Registry::load(&Json::parse(registry.as_bytes()).unwrap()).unwrap();
+        let scope = ScopeRef::new("self/gym").unwrap();
+
+        let finished = Json::Number(Number::count(2000));
+        let args = ObjectBuilder::new().str("sessionId", "workout1");
+        let args = args.json("finishedAt", finished.clone()).object();
+        let predicted = RecordWrite::update("session", RecordId::named("workout1"))
+            .with_value("finishedAt", finished);
+        let draft = Draft::new().calling("gym.finish", args, predicted);
+
+        let expected = gesture(
+            "self/gym",
+            "[]",
+            r#"{"cmd":{"name":"gym.finish","args":{"sessionId":"workout1","finishedAt":2000}},
+                "predict":[{"op":"update","t":"session","id":"workout1","f":{"finishedAt":2000}}]}"#,
             &registry,
         );
         assert_eq!(draft.gesture(&registry, &scope), Ok(expected));
@@ -339,6 +383,12 @@ mod tests {
         assert_eq!(kept.gesture(&registry, &scope), written);
 
         assert!(draft().held().into_row().is_err());
+        let called = draft().calling(
+            "tree.start",
+            Json::Null,
+            RecordWrite::put("edge", link.clone(), true),
+        );
+        assert!(called.into_row().is_err());
         assert!(Draft::from_row(&Json::Array([].into())).is_none());
     }
 }
