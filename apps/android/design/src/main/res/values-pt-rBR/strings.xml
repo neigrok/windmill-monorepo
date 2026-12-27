@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="back">Voltar</string>
+    <string name="clear">Limpar</string>
     <string name="close">Fechar</string>
     <string name="dismiss">Dispensar</string>
     <string name="try_again">Tentar de novo</string>

@@ -90,8 +90,11 @@ of the iPhone's catalog. So a sentence is the iPhone's to the letter. One that d
 |---|---|
 | `android` | the sentence as the app says it in English |
 | `iphone` | the sentence it stands for, by its key in the iPhone's catalog |
+| `name` | the name of the one sentence it is about, where English says two things alike: *Delete …?* of a page and of a routine |
 | `why` | the reason |
 | `words` | its words by language, as the catalog names them: all seven where the English differs, and otherwise those that the iPhone's do not serve, as where German names the iPhone |
+
+A sentence that counts stands in `<plurals>` with the two forms of English, and each language brings those it has.
 
 It stops at whatever would leave a language empty, wrong or naming an iPhone, a sentence or an entry that the catalog no
 longer has among them. A change of the iPhone's words does not run Android's checks: the next change here says that they

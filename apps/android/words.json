@@ -28,6 +28,7 @@
   },
   {
     "android": "Delete %@?",
+    "name": "delete_page_question",
     "iphone": "journal.delete-page.question",
     "why": "The iPhone's catalog keeps the question under a name."
   },

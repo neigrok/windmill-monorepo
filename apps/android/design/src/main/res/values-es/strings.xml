@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="back">Atrás</string>
+    <string name="clear">Borrar</string>
     <string name="close">Cerrar</string>
     <string name="dismiss">Cerrar</string>
     <string name="try_again">Reintentar</string>
