@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::slice;
+use std::sync::Arc;
 
 use product_roadmap::account::Account;
 use product_roadmap::ids::{AccountId, StepId, TreeId};
@@ -281,9 +282,18 @@ impl<'s, 'l, 't> RoadmapReading<'s, 'l, 't> {
     }
 
     // A part of a scope as it is drawn, and beside it what the server received of each record, which no view keeps.
-    fn scope(&mut self, part: ScopePart) -> Result<(View, Option<NamedRecords>), ReadingError> {
+    fn scope(
+        &mut self,
+        part: ScopePart,
+    ) -> Result<(Arc<View>, Option<NamedRecords>), ReadingError> {
         let scope = part.scope().clone();
-        let view = self.store.read(&ViewQuery::new(part, ViewKind::Drawn))?;
+        let view = match part {
+            // The store keeps few of what it drew, and one record is read as fast anew.
+            ScopePart::Named(_) => {
+                Arc::new(self.store.read(&ViewQuery::new(part, ViewKind::Drawn))?)
+            }
+            ScopePart::Whole(_) | ScopePart::OneType(_) => self.store.drawn(part)?,
+        };
         if !self.is_signed_in {
             return Ok((view, None));
         }
