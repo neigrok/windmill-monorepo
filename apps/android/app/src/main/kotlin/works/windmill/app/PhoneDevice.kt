@@ -8,13 +8,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import works.windmill.core.Device
 import works.windmill.core.DeviceStart
+import works.windmill.core.Library
 import works.windmill.core.Report
 import works.windmill.core.Turn
 
 // The library over this phone's stores, made as the first call comes. One that does not open is told by the answer of the
 // call that needed it, and the next such call tries again. No call runs on the main thread.
 class PhoneDevice(start: () -> DeviceStart, private val tell: (Report) -> Unit) {
-    private val device by lazy { Device(start()) }
+    private val device by lazy {
+        Library.load()
+        Device(start())
+    }
 
     // One for each store: its calls run one at a time, in the order they were asked for, and wait for no other store's.
     inner class Lane {
