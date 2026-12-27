@@ -148,6 +148,66 @@ class DeviceTest {
 
     private fun Device.openWorkout(): HeldWorkout = (workout().state as WorkoutState.Open).workout
 
+    @Test
+    fun `a roadmap whose step was done is there for the next device over the same stores`() {
+        val backedUp = phone.newFolder("backed_up")
+        val leftOut = phone.newFolder("left_out")
+        val written = Turn(changed = listOf(Changed.ROADMAP), reports = emptyList())
+        val nothing = RoadmapMade.Nothing
+
+        val (id, small) = device(backedUp, leftOut).use { device ->
+            val plan = readPlan("# Original roadmap\n\n- Big task\n- Last task\n")
+            assertEquals(PlanCounts(steps = 3u, branches = 0u, done = 0u, notes = 0u), plan.counts())
+            val made = device.createRoadmap(device.roadmaps().list(), plan, name = "").made() as RoadmapMade.Roadmap
+
+            val opened = device.board(made.id)
+            val start = opened.steps(BoardColumnName.UP_NEXT).single()
+            val typed = TypedStep(" Small task ", "Its words", RoadmapHue.SKY, follows = listOf(start.id))
+            val step = device.createStep(opened, typed).made() as RoadmapMade.Steps
+            assertEquals(RoadmapAnswer(RoadmapEnd.Done(nothing), written), device.markStep(opened, start.id, StepMark.COMPLETE))
+            val refused = RoadmapEnd.Refused(RoadmapRefusal.KeepsStart)
+            assertEquals(refused, device.deleteSteps(opened, listOf(start.id)).end)
+            made.id to step.ids.single()
+        }
+
+        device(backedUp, leftOut).use { device ->
+            val counts = RoadmapCounts(done = 1u, total = 4u)
+            val listed = device.roadmaps().list().listed("ORIGINAL").single()
+            assertEquals(listOf(id, "Original roadmap", counts), listOf(listed.id, listed.title, listed.counts))
+
+            val roadmap = device.board(id)
+            assertEquals(RoadmapHead(id, "Original roadmap", counts, takesSteps = true), roadmap.head())
+            assertEquals(listOf("Original roadmap"), roadmap.steps(BoardColumnName.DONE).map { it.name })
+            assertEquals(setOf("Big task", "Last task", "Small task"), roadmap.steps(BoardColumnName.UP_NEXT).map { it.name }.toSet())
+
+            val board = roadmap.board(everyStep.copy(words = "small"))
+            val found = BoardStep(
+                small, "Small task", icon = "", RoadmapHue.SKY, "Its words", BoardColumnName.UP_NEXT,
+                completedAt = null, needs = null, unlocks = emptyList(), opens = null, takesMark = true,
+            )
+            assertEquals(listOf(found), board.window(BoardColumnName.UP_NEXT, first = 0u, count = 10u))
+            assertEquals(BoardPlace(BoardColumnName.UP_NEXT, 0u), board.place(small))
+            assertEquals(ColumnShape(count = 0u, shown = 0u, isFolded = false), board.shape().done)
+        }
+    }
+
+    private val everyStep = BoardQuery(
+        BoardOrder.NEAREST, hues = emptyList(), words = "", branch = null, isDoneExpanded = false, revealed = null,
+    )
+
+    // Two rows at a time, as a screen takes them.
+    private fun HeldRoadmap.steps(column: BoardColumnName): List<BoardStep> {
+        val board = board(everyStep)
+        val windows = generateSequence(0u) { first -> first + 2u }.map { first -> board.window(column, first, count = 2u) }
+        return windows.takeWhile { it.isNotEmpty() }.flatten().toList()
+    }
+
+    private fun Device.board(id: String): HeldRoadmap = (openRoadmap(id).roadmap as AskedRoadmap.Open).roadmap
+
+    private fun RoadmapsRead.list(): HeldRoadmaps = checkNotNull(roadmaps)
+
+    private fun RoadmapAnswer.made(): RoadmapMade = (end as RoadmapEnd.Done).made
+
     private fun Device.program(): HeldProgram = checkNotNull(gym().program)
 
     private fun Device.room(): HeldJournal = checkNotNull(journal().room)

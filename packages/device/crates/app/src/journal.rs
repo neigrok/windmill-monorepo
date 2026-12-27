@@ -11,7 +11,7 @@ use sync_replica::instance::presence::Presence;
 use sync_replica_sqlite::function::WritePlan;
 
 use crate::device::Device;
-use crate::door::{Opened, Product};
+use crate::door::{Opened, Performs, Product};
 use crate::report::CallName;
 use crate::turn::{Answer, Changed, Turn};
 
@@ -25,7 +25,6 @@ impl Opened for Journal {
 
 impl Product for Journal {
     type Shown = Room;
-    type Act = PageAct;
     type Refused = Violation;
     type Unreadable = Violation;
 
@@ -37,8 +36,12 @@ impl Product for Journal {
 
         Ok(observed.into_parts().0.ok())
     }
+}
 
-    fn act(
+impl Performs<PageAct> for Journal {
+    type Made = ();
+
+    fn perform(
         &self,
         plan: WritePlan,
         act: PageAct,
@@ -148,14 +151,14 @@ mod tests {
         let changed = Turn::default().with_change(Changed::Journal);
 
         let saved = phone.device.save_page(&phone.room(), typed);
-        assert_eq!(saved, Answer::new(End::Done, changed.clone()));
+        assert_eq!(saved, Answer::new(End::Done(()), changed.clone()));
         assert_eq!(phone.room().shown().page(day).document().body(), "Big task");
 
         let again = phone.device.save_page(&phone.room(), typed);
-        assert_eq!(again, Answer::new(End::Done, Turn::default()));
+        assert_eq!(again, Answer::new(End::Done(()), Turn::default()));
 
         let deleted = phone.device.delete_page(&phone.room(), day);
-        assert_eq!(deleted, Answer::new(End::Done, changed));
+        assert_eq!(deleted, Answer::new(End::Done(()), changed));
         assert_eq!(phone.room().shown().page(day), Page::empty(day));
     }
 

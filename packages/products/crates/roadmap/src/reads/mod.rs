@@ -1,5 +1,6 @@
 pub mod activity;
 pub mod diagnostics;
+pub mod effects;
 pub mod graph;
 pub mod guides;
 pub mod head;

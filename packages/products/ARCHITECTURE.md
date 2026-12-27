@@ -105,7 +105,11 @@ Outside its tests it depends only on `sha2`, a pure hash with no I/O.
   `TreeRead` is one roadmap as its caller reads it, what each step opens to him decided there; `summaries` lists
   an owner's top-level roadmaps from their dates; `share`'s `SharedRoadmap` is what a roadmap's share page tells
   anyone with its link (its title, present steps, forks and `Lineage`, the source named only as `Source` names it),
-  none where that reader may not read it or it does not stand.
+  none where that reader may not read it or it does not stand. `effects` tells before an act what it would do: whether
+  steps are all that a roadmap starts with, what follows them, what a new step waits for, and where steps brought in land.
+- **Written plans** (`written_plan/`): a copied text or a file read as steps by the grammar every client keeps, which
+  cannot fail: `WrittenPlan` is the reading, `Planting` a roadmap of its own, `Graft` the steps as they go into one that
+  stands, and `Placement` the order they are written in. The device's crates ask it; no service does.
 - **Branches** (`branches.rs`): the owner's tree records, held and read as branches: where a subtree hangs, its
   root, the alive subtrees under a roadmap and under a step (each seat mapped to its live trees), and how deep a
   subtree sits; `with_writes` lands a gesture's tree writes and indexes them again. The account holds one, and the
@@ -292,6 +296,8 @@ nobody claims fails.
   `sync/corpus/derive/slug.json` through `Roadmap::derived_step_id`; every case of `roadmap-link-urls.json` through
   `Links::shown_url` and of `roadmap-addresses.json` through `AppOrigin`; and `BornLegend::genesis` against the
   `DEFAULT_KINDS` of `genesis.js`.
+  Beside them, of the devices' files: `effects.json`, and the plans of `api-contract/roadmap/plan` that are read, where
+  each test names what it leaves out.
 - **Journal:** the 42 cases of [values.json](../api-contract/journal/domain/values.json) on a page and the first run. Its
   other 29 are of Talk's mark, a row of a device's store that the engine judges, and the corpus's other files wait by name.
 - **Gym:** the server's cases of [training-reads.json](../api-contract/gym/domain/training-reads.json), and Coach's types

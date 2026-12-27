@@ -216,6 +216,32 @@ impl Draft {
         self
     }
 
+    // As a row of the phone's keeps it until its turn comes. Only a draft of changes alone waits so.
+    pub fn into_row(self) -> Result<Json, FrameFault> {
+        let is_changes_alone = self.guards.is_empty()
+            && self.superseded.is_empty()
+            && self.device_rows.is_empty()
+            && self.command.is_none()
+            && !self.is_held;
+        if !is_changes_alone {
+            return Err(FrameFault::shape("later", "a draft of changes alone"));
+        }
+
+        let row = ObjectBuilder::new().json("changes", Json::Array(self.changes.into()));
+        Ok(row.json("retire", Json::Array(self.retired.into())).object())
+    }
+
+    // None of a row that `into_row` did not make.
+    pub fn from_row(row: &Json) -> Option<Draft> {
+        let listed = |member: &str| row.get(member).and_then(Json::as_array);
+
+        Some(Draft {
+            changes: listed("changes")?.to_vec(),
+            retired: listed("retire")?.to_vec(),
+            ..Draft::default()
+        })
+    }
+
     pub fn gesture(
         self,
         registry: &Registry,
@@ -339,5 +365,30 @@ mod tests {
             &registry,
         );
         assert_eq!(draft.gesture(&registry, &scope), Ok(expected));
+    }
+
+    #[test]
+    fn a_draft_of_changes_alone_comes_back_from_the_row_it_waited_in() {
+        let registry = include_str!("../../../../api-contract/roadmap/sync/roadmap.registry.json");
+        let registry = Registry::load(&Json::parse(registry.as_bytes()).unwrap()).unwrap();
+        let scope = ScopeRef::new("tree/t_0123456789abcdef").unwrap();
+        let link = [Json::String("big".into()), Json::String("small".into())];
+        let link = RecordId::new(&Json::Array(link.into())).unwrap();
+        let draft = || {
+            Draft::new().with(RecordWrite::put("edge", link.clone(), true)).retiring("edge", &link)
+        };
+
+        let kept = Draft::from_row(&draft().into_row().unwrap()).unwrap();
+        let written = draft().gesture(&registry, &scope);
+        assert_eq!(kept.gesture(&registry, &scope), written);
+
+        assert!(draft().held().into_row().is_err());
+        let called = draft().calling(
+            "tree.start",
+            Json::Null,
+            RecordWrite::put("edge", link.clone(), true),
+        );
+        assert!(called.into_row().is_err());
+        assert!(Draft::from_row(&Json::Array([].into())).is_none());
     }
 }

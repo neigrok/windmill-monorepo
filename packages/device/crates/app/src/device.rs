@@ -7,6 +7,7 @@ use device_kit::clock::PhoneClock;
 use device_kit::day::{EpochMillis, LocalDay};
 use device_kit::store::DataPlace;
 use device_kit::zone::ZoneTables;
+use device_roadmap::roadmaps::Roadmaps;
 use sync_replica::instance::presence::Presence;
 
 use crate::door::Door;
@@ -38,6 +39,7 @@ impl DeviceStart {
 pub struct Device {
     pub(crate) journal: Door<Journal>,
     pub(crate) gym: Door<Gym>,
+    pub(crate) roadmap: Door<Roadmaps>,
     pub(crate) phone: Door<PhoneFile>,
     pub(crate) clock: PhoneClock,
     entry: Entry,
@@ -60,6 +62,7 @@ impl Device {
         Device {
             journal: Door::new(place, start.presence),
             gym: Door::new(place, start.presence),
+            roadmap: Door::new(place, start.presence),
             phone: Door::new(place, start.presence),
             clock: PhoneClock::new(&start.boot),
             entry,

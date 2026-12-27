@@ -1,16 +1,16 @@
 use std::collections::BTreeSet;
 
 use device_kit::draft::{Draft, RecordWrite};
+use product_roadmap::errors::Capacity;
 use product_roadmap::ids::{StepId, TreeId};
 use product_roadmap::records::EdgeKey;
 use product_roadmap::roadmap::Roadmap;
 use sync_core::json::Json;
-use sync_replica::queries::arguments::ScopeType;
 use sync_replica_sqlite::function::WritingDesk;
 
-use crate::acts::act::{Decision, RoadmapAct};
+use crate::acts::act::{Decision, IdMint, RoadmapAct};
 use crate::drawn::{DrawnRecord, RoadmapScope};
-use crate::errors::{ActError, Refusal, Unreadable};
+use crate::errors::{ActError, Refusal};
 use crate::landing::LandingNote;
 use crate::reading::RoadmapReading;
 use crate::words::StepWords;
@@ -66,6 +66,12 @@ impl CreateStep {
             return Err(Refusal::Taken(id).into());
         }
 
+        let room = roadmap.refuse_growth(Capacity::Steps, roadmap.present_steps() + 1);
+        room.map_err(|_| Refusal::Full(Capacity::Steps))?;
+        let links = roadmap.present_edges() + self.prerequisites.len();
+        let room = roadmap.refuse_growth(Capacity::Edges, links);
+        room.map_err(|_| Refusal::Full(Capacity::Edges))?;
+
         let ord = roadmap.next_step_ord(self.prerequisites.first());
         let made = RecordWrite::create(DrawnRecord::STEP, DrawnRecord::step_id(&id));
         let made = made.with_value("ord", Json::String(ord.as_str().into()));
@@ -87,7 +93,7 @@ impl CreateStep {
 
         let held = self.prerequisites.iter().filter_map(|from| roadmap.step(from));
         let names = held.map(|step| (step.id().clone(), step.label().to_owned())).collect();
-        let note = note.with_made(id.clone(), links, names);
+        let note = note.with_made(vec![id.clone()], links, names);
         let draft = draft.with_device_row(&LandingNote::key(self.tree), Some(note.row()));
 
         Ok(Decision::new(
@@ -109,13 +115,8 @@ impl RoadmapAct for CreateStep {
         let id = match &self.given {
             Some(given) => given.clone(),
             None => {
-                let scope = RoadmapScope::Tree(self.tree).reference()?;
-                let steps = ScopeType::new(desk.store().registry(), scope, DrawnRecord::STEP)?;
-                let minted = desk.mint_record_id(steps)?.text();
-                let minted = minted.and_then(|minted| StepId::new(&minted).ok());
-                minted.ok_or(Unreadable::Id {
-                    type_name: DrawnRecord::STEP,
-                })?
+                let mint = IdMint::new(RoadmapScope::Tree(self.tree), DrawnRecord::STEP);
+                mint.id(desk, |id| StepId::new(id).ok())?
             }
         };
 

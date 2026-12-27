@@ -14,7 +14,7 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
 | `device_graph` | the Graph's geometry: where every step sits, the framing and the captions, bit for bit the web's |
 | `device_journal` | the journal's room as a phone draws it: tonight's page, the earlier ones, the first open |
 | `device_gym` | the gym's routines, movements and the workout under way as a phone keeps them; the log and Coach are not here yet |
-| `device_roadmap` | the roadmaps as a phone draws them: the person's list, and one roadmap's Board |
+| `device_roadmap` | the roadmaps as a phone draws them: the person's list, one roadmap's Board, and what is done to them there |
 | `device_android` | the binding: typed values and calls that only delegate, out of which UniFFI makes the Kotlin |
 
 ## `device_app`
@@ -31,11 +31,11 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
   and cannot fail. Zone tables that do not open keep nobody from their stores: `today` then answers none, and the report.
   No step of a store is built yet, so `step` finds nothing to do: that is the call whose cost is measured.
 - **Door** (`door.rs`): the way to one product. Its store is opened by the first call that needs it, and where it does not
-  open that call answers the report, under the name `journal.open` or `gym.open`, and the next one tries again. **So a
+  open that call answers the report, under the name `journal.open`, `gym.open` or `roadmap.open`, and the next one tries again. **So a
   store that is shut shuts no other**, and nothing is done to its file. Whatever a product shows and whatever is done to it
   passes here, so what a person and we are told of an act that ended one way or another stands once.
-- **Product** (`door.rs`): what a product has to be for that: how it opens, what it shows, its acts, and its own words for
-  a report.
+- **Product** (`door.rs`): what a product has to be for that: how it opens, what it shows and its own words for a report.
+  `Performs` is one act of it and what that act makes, so roadmap's many acts and the gym's one enum pass the same door.
 - **The journal's calls** (`journal.rs`): the room, a page saved, a page deleted.
 - **The gym's calls** (`gym.rs`): the program, a routine saved, put in order or deleted, a movement saved by itself, and the
   ids an editor needs. A `TypedRoutine` says whether it is new, so an editor left open over a routine that is gone since
@@ -44,6 +44,9 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
   `Seen`: here, nothing, or not read, so a gym that does not open is never shown as one with no workout. The account
   deletes no open workout, so discarding one finishes it first, in two turns; a phone that dies between them is left with
   a finished one.
+- **The roadmaps' calls** (`roadmap.rs`): the list, one roadmap, what a delete takes with it, and the acts. Both readings
+  first write what an act left to write, so none finds a roadmap half made. Finishing is a call of its own: where the disk
+  is full it is told, and the roadmaps are read all the same.
 - An act is done on what it was asked from, `Held` with whose it is, and a store that has gone to another person since does
   not take it. The `End` of its `Answer` (`turn.rs`) is what a person is told, and what we are told is in the turn.
 - **A panic inside a store's turn** passes two crates and neither knows the other. The store's own lane
@@ -73,11 +76,12 @@ A `Draft` (`draft.rs`) is what one act writes, all of it or nothing: the `Record
 earlier acts it takes the place of, with the fields it is guarded by, what it ends of the queue, its rows on the phone
 and whether it is held. A draft may be `calling` a command of the server's instead, with the one write the phone expects
 of it. It becomes the replica's gesture by the registry, so a field no registry declares
-fails the turn.
+fails the turn. A draft of changes alone can wait in a row of the phone's, for an act that writes in more than one go.
 
 `Held` (`acts.rs`) is what a store showed, with whose it is. An act on it ends as `Acted`, whose `Outcome` is the same four
 for every product: done, refused by a rule of the product's, not taken by the phone's own replica, or over a record that
-this build cannot read. Which rules those are, and what a record says, stay the product's.
+this build cannot read. Which rules those are, and what a record says, stay the product's. One that is done answers what
+it made, a new step's id, and most acts make nothing.
 
 A `LocalDay` is a day of the calendar that every client keeps, years 1 to 9999, held to the kit's shared cases. A `Zone`
 says which one an instant falls on. **The host names the zone and the place of the zone tables; nothing is looked for.**
@@ -175,7 +179,8 @@ test tells the numbers, and no phone has.
 ## `device_roadmap`
 
 What a roadmap is, what stands, what a step follows and what is owed are `product_roadmap`'s; here is where a phone keeps
-its roadmaps, what the Board shows of one, and what a person does to its steps. No screen reads it yet.
+its roadmaps, what the Board shows of one, and what a person does to them there. The grammar of a written plan is the
+product's too (`written_plan`).
 
 - **Roadmaps** (`roadmaps.rs`): roadmap's store, by the registry the contract keeps. It answers the list and one roadmap,
   and runs an act.
@@ -189,16 +194,34 @@ its roadmaps, what the Board shows of one, and what a person does to its steps. 
 - **OpenRoadmap** (`open.rs`): one roadmap at one moment, with a `BoardRow` for each step. **Board** (`board.rs`): what a
   `BoardQuery` keeps of it, in three columns that are frozen and read in windows (D-8), by `board.json`. A query asks
   nothing of the store, so the words being typed cost a fraction of a millisecond.
-- **RoadmapAct** (`acts/act.rs`): what a person does, one file for each: `MarkStep`, `CreateStep`, `ChangeStep`, `MoveStep`
-  and `DeleteStep`, by `progress-actions.json` and `steps-actions.json`. An act reads what it needs and decides in one
-  turn; its `decision` is of values alone, which is what the cases ask. Only making a step reads the whole roadmap.
+- **RoadmapAct** (`acts/act.rs`): what a person does, one file for each: a roadmap made, renamed and deleted; steps made,
+  pasted, marked, changed, moved, recolored and deleted, by `progress-actions.json`, `steps-actions.json` and
+  `roadmaps-actions.json`. An act reads what it needs and decides in one turn; its `decision` is of values alone, which is
+  what the cases ask. The tests name what they leave out of each file, and why. Several steps are recolored or deleted in
+  one gesture, and a delete that would leave a roadmap without a first step is refused.
+- **MadeNote** (`made_note.rs`): the phone's own row of a roadmap it made, or has not finished writing. A transaction of the
+  library takes one scope's gesture, and a new roadmap is three scopes' and pasted steps two's, in chunks of 500 records.
+  So such an act writes its first part with a note of the rest, and `WriteLeft` writes the next part and shortens the note
+  in one turn. An app that dies in between goes on at its next reading. Once the library commits several scopes at once,
+  only `Acting` and this note change. `Roadmaps::finish` gives every unfinished roadmap its turn, each up to the first part
+  that is not taken: that one and those after it stay in the note, and the roadmap is told of once and tried again when its
+  note says something else or the app starts anew. What is left of a roadmap that is gone goes with its note (`DropLeft`).
+  Steps pasted into a roadmap with something left go behind it, and are not pasted where that is refused.
+- **StepLosses** and **Openers** (`losses.rs`): what goes with a delete, told before it is asked: the roadmaps the steps
+  own, what the person keeps beside them, and the steps elsewhere that open what goes. Of the last nothing is said until
+  every roadmap of the person's is on the phone. All of them are read only where a roadmap goes.
+- **ReadPlan** and **PastedSteps** (`read_plan.rs`): a text read back before anything of it is written, each step in the
+  column it will land in.
 - **HeldStep** (`held_step.rs`): a step as an act finds it, drawn, deleted elsewhere or never known. **StepWords**
   (`words.rs`): what is said of a step, held to its bounds before the store is asked. **LandingNote** (`landing.rs`): the
   phone's own row of what it made and brought back in a roadmap. It lets go of nothing until something pulls.
 
-**The Board of 5,000 steps** takes some 190 ms to read on an M-series Mac, in a release build, and nine tenths of it is
-the library's view of the roadmap's 10,000 records. A mark reads them all again. Android.md §11.5 asks 300 ms and 50 ms
-of a slow phone, so the view has to be made faster, or left standing while only marks change, before the Board's screen.
+**The Board of 5,000 steps** is read in some 10 ms after a mark, on an M-series Mac in a release build, and in some 130 ms
+the first time; android.md §11.5 asks 50 ms and 300 ms of a slow phone. The library keeps the last four views it drew
+(`sync_replica_sqlite`), and a Board needs its roadmap's, its overlay's and the list's. **The list reads every roadmap**, so
+with twenty of them it takes some 90 ms and lets the Board's views go, and the Board's next reading takes some 60 ms. A
+screen therefore reads the list when it is opened and not after each mark. A window of 50 rows takes microseconds, and a
+query a fraction of a millisecond. The ignored tests of `device_roadmap` and `device_android` tell these times.
 
 ## `device_graph`
 
@@ -227,12 +250,14 @@ constant, and the probe's that only hand values over.
 
 A picture is an object that never changes: `HeldJournal` is the journal as it stood at one moment, and `HeldPages` its
 earlier pages, read in windows. `HeldProgram` is the gym's routines and movements, `HeldWorkout` the open workout and
-`HeldReceipt` one that is over. After a change another one is asked for,
+`HeldReceipt` one that is over. `HeldRoadmaps` is the list, `HeldRoadmap` one roadmap whose steps stay in Rust, and
+`HeldBoard` what a query sees of it, of which a screen takes the rows in view. `HeldPlan` and `HeldPaste` are texts read
+back. After a change another one is asked for,
 and an act is asked with the one its editor was opened over.
 
 What a form hands back is typed here. An id or a number that cannot be is the app's own mistake, and the act answers
 `NotWritten`: a form judges its numbers before it saves, and the rules that the store alone can judge come back as a
-`GymRefusal`, by the line and the set.
+`GymRefusal`, by the line and the set, or as a `RoadmapRefusal`.
 
 | Feature | What it adds | Who turns it on |
 |---|---|---|
@@ -246,14 +271,14 @@ What a form hands back is typed here. An id or a number that cannot be is the ap
 
 | Crate | May depend on |
 |---|---|
-| `device_app` | `device_account`, `device_gym`, `device_journal`, `device_kit`, `sync_replica`, `sync_replica_sqlite`, `product_gym`, `product_journal` |
+| `device_app` | `device_account`, `device_gym`, `device_journal`, `device_kit`, `device_roadmap`, `sync_replica`, `sync_replica_sqlite`, `product_gym`, `product_journal`, `product_roadmap` |
 | `device_account` | `device_kit`, `sync_replica_sqlite` |
 | `device_graph` | nothing |
 | `device_kit` | `sync_replica_sqlite`, `sync_replica`, `sync_core`; `jiff`, without the zones it can bundle; `rustix`, for the clock that counts sleep |
 | `device_gym` | `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_gym` |
 | `device_journal` | `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_journal` |
 | `device_roadmap` | `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_roadmap`; its tests, `product_vectors` |
-| `device_android` | `device_account`, `device_app`, `device_gym`, `device_journal`, `device_kit`, `product_gym`, `product_journal`, `sync_replica`; `uniffi`, pinned to one version; and by the feature `probe` alone `product_vectors` and `sync_core` |
+| `device_android` | `device_account`, `device_app`, `device_gym`, `device_journal`, `device_kit`, `device_roadmap`, `product_gym`, `product_journal`, `product_roadmap`, `sync_replica`; `uniffi`, pinned to one version; and by the feature `probe` alone `product_vectors` and `sync_core` |
 
 `check-dependencies.sh` enforces the table over every feature, and that no other feature turns the probe on. It also
 refuses a crate not named `device_` and a comment that breaks the library's one-line rule.

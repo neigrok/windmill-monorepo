@@ -1,0 +1,1305 @@
+use std::sync::Arc;
+
+use device_app::entry::Entry;
+use device_app::report::CallName;
+use device_app::roadmap::TypedStep;
+use device_app::turn::{Answer, End, Turn};
+use device_kit::acts::Held;
+use device_roadmap::acts::mark_step::StepMark;
+use device_roadmap::board::{Board, BoardColumn, BoardOrder, BoardQuery, BoardRow, QueryPart};
+use device_roadmap::errors::{Refusal, WordsError};
+use device_roadmap::list::{Listing, RoadmapList};
+use device_roadmap::losses::{Openers, OwnedRoadmap, StepLosses};
+use device_roadmap::open::{Asked, LegendRow, OpenRoadmap};
+use device_roadmap::read_plan::{LandingStep, PastedSteps, PlanCounts, ReadPlan};
+use product_roadmap::account::{Counts, OpeningStatus};
+use product_roadmap::errors::{Capacity, TextError};
+use product_roadmap::ids::{StepId, TreeId};
+use product_roadmap::reads::graph::StepState;
+use product_roadmap::records::Hue;
+use product_roadmap::roadmap::Roadmap;
+use product_roadmap::values::{StepDescription, StepLabel, TreeTitle};
+
+use crate::device::Device;
+use crate::turn::{FailureOut, TurnOut};
+
+// What a roadmap may hold, for a form to say before it is handed back. Texts are counted in code points.
+#[derive(Debug, PartialEq, uniffi::Record)]
+pub struct RoadmapLimits {
+    pub name_length: u32,
+    pub step_name_length: u32,
+    pub description_length: u32,
+    pub steps: u32,
+    // The most of a file that is read as a plan.
+    pub plan_bytes: u32,
+}
+
+#[uniffi::export]
+pub fn roadmap_limits() -> RoadmapLimits {
+    RoadmapLimits {
+        name_length: TreeTitle::MAX_CHARS as u32,
+        step_name_length: StepLabel::MAX_CHARS as u32,
+        description_length: StepDescription::MAX_CHARS as u32,
+        steps: Roadmap::MAX_STEPS as u32,
+        plan_bytes: ReadPlan::MAX_BYTES as u32,
+    }
+}
+
+// A copied plan or a file read back, or an empty text for a roadmap that is only named. It takes time with its length, so it is not asked where frames are drawn.
+#[uniffi::export]
+pub fn read_plan(text: String) -> Result<Arc<HeldPlan>, FailureOut> {
+    FailureOut::or_read("roadmap.read_plan", || {
+        Arc::new(HeldPlan(ReadPlan::new(&text)))
+    })
+}
+
+// An act is asked with what its screen was opened over.
+#[uniffi::export]
+impl Device {
+    pub fn roadmaps(&self) -> RoadmapsReadOut {
+        let (list, turn) = self.0.roadmaps();
+
+        RoadmapsReadOut {
+            roadmaps: list.map(|list| Arc::new(HeldRoadmaps(list))),
+            turn: TurnOut::from(&turn),
+        }
+    }
+
+    pub fn open_roadmap(&self, id: String) -> RoadmapReadOut {
+        let Ok(tree) = TreeId::new(&id) else {
+            return RoadmapReadOut {
+                roadmap: AskedRoadmapOut::Missing,
+                turn: TurnOut::from(&Turn::default()),
+            };
+        };
+        let (asked, turn) = self.0.open_roadmap(tree);
+
+        RoadmapReadOut {
+            roadmap: match asked {
+                Some(Asked::Open(open)) => AskedRoadmapOut::Open {
+                    roadmap: Arc::new(HeldRoadmap(*open)),
+                },
+                Some(Asked::Missing) => AskedRoadmapOut::Missing,
+                Some(Asked::Unread) => AskedRoadmapOut::OnItsWay,
+                None => AskedRoadmapOut::NotRead,
+            },
+            turn: TurnOut::from(&turn),
+        }
+    }
+
+    // What goes with some steps, to be told before their delete is asked.
+    pub fn step_losses(&self, roadmap: Arc<HeldRoadmap>, steps: Vec<String>) -> StepLossesReadOut {
+        let steps = steps.iter().filter_map(|step| StepId::new(step).ok()).collect();
+        let (losses, turn) = self.0.step_losses(&roadmap.0, steps);
+
+        StepLossesReadOut {
+            losses: losses.as_ref().map(StepLossesOut::from),
+            turn: TurnOut::from(&turn),
+        }
+    }
+
+    // What goes with a roadmap: its own steps, and what opens it from elsewhere.
+    pub fn roadmap_losses(&self, id: String) -> RoadmapLossesReadOut {
+        let Ok(tree) = TreeId::new(&id) else {
+            return RoadmapLossesReadOut {
+                losses: None,
+                turn: TurnOut::from(&Turn::default()),
+            };
+        };
+        let (losses, turn) = self.0.roadmap_losses(tree);
+
+        RoadmapLossesReadOut {
+            losses: losses.map(|openers| RoadmapLossesOut {
+                openers: openers.as_ref().map(OpenersOut::from),
+            }),
+            turn: TurnOut::from(&turn),
+        }
+    }
+
+    // Of a plan that was read, under the name typed or its own.
+    pub fn create_roadmap(
+        &self,
+        roadmaps: Arc<HeldRoadmaps>,
+        plan: Arc<HeldPlan>,
+        name: String,
+    ) -> RoadmapAnswerOut {
+        RoadmapAnswerOut::or_mistaken("roadmap.create", || {
+            Some(self.0.create_roadmap(&roadmaps.0, &plan.0, &name))
+        })
+    }
+
+    pub fn delete_roadmap(&self, roadmaps: Arc<HeldRoadmaps>, id: String) -> RoadmapAnswerOut {
+        RoadmapAnswerOut::or_mistaken("roadmap.delete", || {
+            let tree = TreeId::new(&id).ok()?;
+
+            Some(self.0.delete_roadmap(&roadmaps.0, tree))
+        })
+    }
+
+    pub fn rename_roadmap(&self, roadmap: Arc<HeldRoadmap>, name: String) -> RoadmapAnswerOut {
+        RoadmapAnswerOut::or_mistaken("roadmap.rename", || {
+            Some(self.0.rename_roadmap(&roadmap.0, &name))
+        })
+    }
+
+    pub fn create_step(&self, roadmap: Arc<HeldRoadmap>, step: TypedStepIn) -> RoadmapAnswerOut {
+        RoadmapAnswerOut::or_mistaken("roadmap.create_step", || {
+            Some(self.0.create_step(&roadmap.0, step.typed()?))
+        })
+    }
+
+    // The steps come out in the order they were read back.
+    pub fn paste_steps(
+        &self,
+        roadmap: Arc<HeldRoadmap>,
+        pasted: Arc<HeldPaste>,
+    ) -> RoadmapAnswerOut {
+        RoadmapAnswerOut::or_mistaken("roadmap.paste_steps", || {
+            Some(self.0.paste_steps(&roadmap.0, &pasted.0))
+        })
+    }
+
+    pub fn mark_step(
+        &self,
+        roadmap: Arc<HeldRoadmap>,
+        step: String,
+        mark: StepMarkIn,
+    ) -> RoadmapAnswerOut {
+        RoadmapAnswerOut::or_mistaken("roadmap.mark_step", || {
+            let step = StepId::new(&step).ok()?;
+
+            Some(self.0.mark_step(&roadmap.0, step, StepMark::from(mark)))
+        })
+    }
+
+    // Below another of the steps drawn beside it, or above them all where none is named.
+    pub fn move_step(
+        &self,
+        roadmap: Arc<HeldRoadmap>,
+        step: String,
+        below: Option<String>,
+        siblings: Vec<String>,
+    ) -> RoadmapAnswerOut {
+        RoadmapAnswerOut::or_mistaken("roadmap.move_step", || {
+            let step = StepId::new(&step).ok()?;
+            let below = match below {
+                Some(below) => Some(StepId::new(&below).ok()?),
+                None => None,
+            };
+
+            Some(self.0.move_step(&roadmap.0, step, below, step_ids(&siblings)?))
+        })
+    }
+
+    pub fn recolor_steps(
+        &self,
+        roadmap: Arc<HeldRoadmap>,
+        steps: Vec<String>,
+        hue: RoadmapHue,
+    ) -> RoadmapAnswerOut {
+        RoadmapAnswerOut::or_mistaken("roadmap.recolor_steps", || {
+            Some(self.0.recolor_steps(&roadmap.0, step_ids(&steps)?, Hue::from(hue)))
+        })
+    }
+
+    pub fn delete_steps(&self, roadmap: Arc<HeldRoadmap>, steps: Vec<String>) -> RoadmapAnswerOut {
+        RoadmapAnswerOut::or_mistaken("roadmap.delete_steps", || {
+            Some(self.0.delete_steps(&roadmap.0, step_ids(&steps)?))
+        })
+    }
+}
+
+fn step_ids(steps: &[String]) -> Option<Vec<StepId>> {
+    steps.iter().map(|step| StepId::new(step).ok()).collect()
+}
+
+#[derive(uniffi::Record)]
+#[uniffi(name = "RoadmapsRead")]
+pub struct RoadmapsReadOut {
+    // None where the roadmaps could not be read.
+    pub roadmaps: Option<Arc<HeldRoadmaps>>,
+    pub turn: TurnOut,
+}
+
+#[derive(uniffi::Record)]
+#[uniffi(name = "RoadmapRead")]
+pub struct RoadmapReadOut {
+    pub roadmap: AskedRoadmapOut,
+    pub turn: TurnOut,
+}
+
+#[derive(uniffi::Enum)]
+#[uniffi(name = "AskedRoadmap")]
+pub enum AskedRoadmapOut {
+    Open { roadmap: Arc<HeldRoadmap> },
+    // It was deleted, or never was.
+    Missing,
+    // The phone knows of it and has not received it.
+    OnItsWay,
+    NotRead,
+}
+
+// The person's own roadmaps as they stood at one moment, the last changed first. It never changes: after a change another one is read.
+#[derive(uniffi::Object)]
+pub struct HeldRoadmaps(Held<RoadmapList>);
+
+#[uniffi::export]
+impl HeldRoadmaps {
+    pub fn count(&self) -> Result<u32, FailureOut> {
+        FailureOut::or_read("roadmap.count", || self.0.shown().listings().len() as u32)
+    }
+
+    // Those whose title holds the words: all of them where there are none.
+    pub fn listed(&self, words: String) -> Result<Vec<ListedRoadmapOut>, FailureOut> {
+        FailureOut::or_read("roadmap.listed", || {
+            self.0.shown().search(&words).into_iter().map(ListedRoadmapOut::from).collect()
+        })
+    }
+}
+
+#[derive(Debug, PartialEq, uniffi::Record)]
+#[uniffi(name = "ListedRoadmap")]
+pub struct ListedRoadmapOut {
+    pub id: String,
+    // None of these of one still on its way.
+    pub title: Option<String>,
+    pub counts: Option<RoadmapCountsOut>,
+    pub hue: Option<RoadmapHue>,
+    // Epoch milliseconds.
+    pub updated_at: Option<u64>,
+}
+
+impl From<&Listing> for ListedRoadmapOut {
+    fn from(listing: &Listing) -> Self {
+        ListedRoadmapOut {
+            id: listing.tree().text(),
+            title: listing.title().map(str::to_owned),
+            counts: listing.counts().map(RoadmapCountsOut::from),
+            hue: listing.hue().map(RoadmapHue::from),
+            updated_at: listing.updated_at().map(|at| at.millis()),
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, uniffi::Record)]
+#[uniffi(name = "RoadmapCounts")]
+pub struct RoadmapCountsOut {
+    pub done: u32,
+    pub total: u32,
+}
+
+impl From<Counts> for RoadmapCountsOut {
+    fn from(counts: Counts) -> Self {
+        RoadmapCountsOut {
+            done: counts.done() as u32,
+            total: counts.total() as u32,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, uniffi::Enum)]
+pub enum RoadmapHue {
+    Terracotta,
+    Olive,
+    Gold,
+    Brick,
+    Sky,
+    Plum,
+}
+
+impl From<Hue> for RoadmapHue {
+    fn from(hue: Hue) -> Self {
+        match hue {
+            Hue::Terracotta => RoadmapHue::Terracotta,
+            Hue::Olive => RoadmapHue::Olive,
+            Hue::Gold => RoadmapHue::Gold,
+            Hue::Brick => RoadmapHue::Brick,
+            Hue::Sky => RoadmapHue::Sky,
+            Hue::Plum => RoadmapHue::Plum,
+        }
+    }
+}
+
+impl From<RoadmapHue> for Hue {
+    fn from(hue: RoadmapHue) -> Self {
+        match hue {
+            RoadmapHue::Terracotta => Hue::Terracotta,
+            RoadmapHue::Olive => Hue::Olive,
+            RoadmapHue::Gold => Hue::Gold,
+            RoadmapHue::Brick => Hue::Brick,
+            RoadmapHue::Sky => Hue::Sky,
+            RoadmapHue::Plum => Hue::Plum,
+        }
+    }
+}
+
+// One roadmap as it stood at one moment. Its steps stay here, and a screen takes those it draws. It never changes: after a change another one is read.
+#[derive(uniffi::Object)]
+pub struct HeldRoadmap(Held<OpenRoadmap>);
+
+#[uniffi::export]
+impl HeldRoadmap {
+    pub fn head(&self) -> Result<RoadmapHeadOut, FailureOut> {
+        FailureOut::or_read("roadmap.head", || RoadmapHeadOut::from(self.0.shown()))
+    }
+
+    // The kinds a step may be given: those that have a name, and then each hue that is left.
+    pub fn kinds(&self) -> Result<Vec<StepKindOut>, FailureOut> {
+        FailureOut::or_read("roadmap.kinds", || {
+            self.0.shown().kinds().iter().map(StepKindOut::from).collect()
+        })
+    }
+
+    // The kinds that Find offers, which are none where the steps wear one hue.
+    pub fn filters(&self) -> Result<Vec<StepKindOut>, FailureOut> {
+        FailureOut::or_read("roadmap.filters", || {
+            self.0.shown().filters().iter().map(StepKindOut::from).collect()
+        })
+    }
+
+    // None of a step that is not there.
+    pub fn step(&self, id: String) -> Result<Option<BoardStepOut>, FailureOut> {
+        FailureOut::or_read("roadmap.step", || {
+            let step = StepId::new(&id).ok()?;
+
+            self.0.shown().row(&step).map(|row| BoardStepOut::from(&**row))
+        })
+    }
+
+    pub fn board(&self, query: BoardQueryIn) -> Result<Arc<HeldBoard>, FailureOut> {
+        FailureOut::or_read("roadmap.query", || {
+            Arc::new(HeldBoard(self.0.shown().board(&query.query())))
+        })
+    }
+
+    // Of the steps a new one is to follow, those it will wait for. It lands in Up next where there are none.
+    pub fn waits(&self, follows: Vec<String>) -> Result<Vec<BoardStepOut>, FailureOut> {
+        FailureOut::or_read("roadmap.waits", || {
+            let follows: Vec<StepId> =
+                follows.iter().filter_map(|step| StepId::new(step).ok()).collect();
+            let waits = self.0.shown().waits(&follows).into_iter();
+
+            waits.map(|row| BoardStepOut::from(&**row)).collect()
+        })
+    }
+
+    // A copied text read into this roadmap, or none where it holds no step.
+    pub fn read_pasted(&self, text: String) -> Result<Option<Arc<HeldPaste>>, FailureOut> {
+        FailureOut::or_read("roadmap.read_pasted", || {
+            self.0.shown().pasted(&text).map(|pasted| Arc::new(HeldPaste(pasted)))
+        })
+    }
+}
+
+#[derive(Debug, PartialEq, uniffi::Record)]
+#[uniffi(name = "RoadmapHead")]
+pub struct RoadmapHeadOut {
+    pub id: String,
+    pub title: String,
+    pub counts: RoadmapCountsOut,
+    // Whether there is room for one more step.
+    pub takes_steps: bool,
+}
+
+impl From<&OpenRoadmap> for RoadmapHeadOut {
+    fn from(open: &OpenRoadmap) -> Self {
+        RoadmapHeadOut {
+            id: open.tree().text(),
+            title: open.title().to_owned(),
+            counts: RoadmapCountsOut::from(open.counts()),
+            takes_steps: open.takes_steps(),
+        }
+    }
+}
+
+// A kind with how many steps wear its hue. A hue that no kind has claimed has no name.
+#[derive(Debug, PartialEq, uniffi::Record)]
+#[uniffi(name = "StepKind")]
+pub struct StepKindOut {
+    pub hue: RoadmapHue,
+    pub name: String,
+    pub description: String,
+    pub steps: u32,
+}
+
+impl From<&LegendRow> for StepKindOut {
+    fn from(row: &LegendRow) -> Self {
+        StepKindOut {
+            hue: RoadmapHue::from(row.hue()),
+            name: row.label().to_owned(),
+            description: row.description().to_owned(),
+            steps: row.steps() as u32,
+        }
+    }
+}
+
+// Where a step stands, by the name its column has.
+#[derive(Clone, Copy, Debug, PartialEq, uniffi::Enum)]
+pub enum BoardColumnName {
+    UpNext,
+    Locked,
+    Done,
+}
+
+impl From<StepState> for BoardColumnName {
+    fn from(state: StepState) -> Self {
+        match state {
+            StepState::Available => BoardColumnName::UpNext,
+            StepState::Locked => BoardColumnName::Locked,
+            StepState::Complete => BoardColumnName::Done,
+        }
+    }
+}
+
+impl From<BoardColumnName> for StepState {
+    fn from(name: BoardColumnName) -> Self {
+        match name {
+            BoardColumnName::UpNext => StepState::Available,
+            BoardColumnName::Locked => StepState::Locked,
+            BoardColumnName::Done => StepState::Complete,
+        }
+    }
+}
+
+// A step as the Board shows it.
+#[derive(Debug, PartialEq, uniffi::Record)]
+#[uniffi(name = "BoardStep")]
+pub struct BoardStepOut {
+    pub id: String,
+    pub name: String,
+    pub icon: String,
+    pub hue: RoadmapHue,
+    pub description: String,
+    pub column: BoardColumnName,
+    // Epoch milliseconds, of a step that is done and whose time is known.
+    pub completed_at: Option<u64>,
+    // Of a locked step alone.
+    pub needs: Option<StepNeedsOut>,
+    // The steps that wait for this one alone.
+    pub unlocks: Vec<String>,
+    pub opens: Option<OpenedRoadmapOut>,
+    // Whether a person may complete or reset it. One that opens a roadmap is as done as that one.
+    pub takes_mark: bool,
+}
+
+impl From<&BoardRow> for BoardStepOut {
+    fn from(row: &BoardRow) -> Self {
+        BoardStepOut {
+            id: row.step().as_str().to_owned(),
+            name: row.label().to_owned(),
+            icon: row.icon().to_owned(),
+            hue: RoadmapHue::from(row.hue()),
+            description: row.description().to_owned(),
+            column: BoardColumnName::from(row.state()),
+            completed_at: row.completed_at().map(|at| at.millis()),
+            needs: row.needs().map(|needs| StepNeedsOut {
+                first: needs.first().as_str().to_owned(),
+                first_name: needs.first_label().to_owned(),
+                others: needs.extra() as u32,
+                steps_to_go: needs.to_go() as u32,
+            }),
+            unlocks: row.unlocks().iter().map(|step| step.as_str().to_owned()).collect(),
+            opens: row.opens().map(|opened| OpenedRoadmapOut {
+                id: opened.tree().text(),
+                state: OpenedRoadmapState::from(opened.status()),
+                counts: opened.counts().map(RoadmapCountsOut::from),
+            }),
+            takes_mark: row.takes_mark(),
+        }
+    }
+}
+
+// Why a step is locked: the first step it still follows, how many more, and how many stand before it however far back.
+#[derive(Debug, PartialEq, uniffi::Record)]
+#[uniffi(name = "StepNeeds")]
+pub struct StepNeedsOut {
+    pub first: String,
+    pub first_name: String,
+    pub others: u32,
+    pub steps_to_go: u32,
+}
+
+#[derive(Debug, PartialEq, uniffi::Record)]
+#[uniffi(name = "OpenedRoadmap")]
+pub struct OpenedRoadmapOut {
+    pub id: String,
+    pub state: OpenedRoadmapState,
+    pub counts: Option<RoadmapCountsOut>,
+}
+
+#[derive(Debug, PartialEq, uniffi::Enum)]
+pub enum OpenedRoadmapState {
+    Here,
+    OnItsWay,
+    // The phone does not know of it, which it may once it has heard of all.
+    NotKnown,
+    Gone,
+}
+
+impl From<OpeningStatus> for OpenedRoadmapState {
+    fn from(status: OpeningStatus) -> Self {
+        match status {
+            OpeningStatus::Loaded => OpenedRoadmapState::Here,
+            OpeningStatus::Unread => OpenedRoadmapState::OnItsWay,
+            OpeningStatus::Unknown => OpenedRoadmapState::NotKnown,
+            OpeningStatus::Dangling => OpenedRoadmapState::Gone,
+        }
+    }
+}
+
+// How Up next and Locked are ordered. Done is always the last completed first.
+#[derive(Debug, PartialEq, uniffi::Enum)]
+#[uniffi(name = "BoardOrder")]
+pub enum BoardOrderIn {
+    Nearest,
+    Newest,
+    Oldest,
+}
+
+// What a Board is asked: an order, and what narrows it.
+#[derive(uniffi::Record)]
+#[uniffi(name = "BoardQuery")]
+pub struct BoardQueryIn {
+    pub order: BoardOrderIn,
+    // Every kind where none is named.
+    pub hues: Vec<RoadmapHue>,
+    // What Find holds.
+    pub words: String,
+    // The step around which a branch is shown.
+    pub branch: Option<String>,
+    pub is_done_expanded: bool,
+    // A step to be shown, of which the Board says what alone hides it.
+    pub revealed: Option<String>,
+}
+
+impl BoardQueryIn {
+    fn query(self) -> BoardQuery {
+        let order = match self.order {
+            BoardOrderIn::Nearest => BoardOrder::Nearest,
+            BoardOrderIn::Newest => BoardOrder::Newest,
+            BoardOrderIn::Oldest => BoardOrder::Oldest,
+        };
+
+        BoardQuery::new(order)
+            .with_kinds(self.hues.into_iter().map(Hue::from).collect())
+            .with_words(&self.words)
+            .with_branch(self.branch.and_then(|step| StepId::new(&step).ok()))
+            .with_done_expanded(self.is_done_expanded)
+            .with_revealed(self.revealed.and_then(|step| StepId::new(&step).ok()))
+    }
+}
+
+// A part of a query that can hide a step, and that is cleared to show it.
+#[derive(Debug, PartialEq, uniffi::Enum)]
+#[uniffi(name = "QueryPart")]
+pub enum QueryPartOut {
+    Kinds,
+    Words,
+    Branch,
+}
+
+impl From<&QueryPart> for QueryPartOut {
+    fn from(part: &QueryPart) -> Self {
+        match part {
+            QueryPart::Kinds => QueryPartOut::Kinds,
+            QueryPart::Search => QueryPartOut::Words,
+            QueryPart::Branch => QueryPartOut::Branch,
+        }
+    }
+}
+
+// A roadmap's Board as one query sees it. It never changes, so its rows are taken in windows as they come into view.
+#[derive(uniffi::Object)]
+pub struct HeldBoard(Board);
+
+#[uniffi::export]
+impl HeldBoard {
+    pub fn shape(&self) -> Result<BoardShapeOut, FailureOut> {
+        FailureOut::or_read("roadmap.shape", || BoardShapeOut::from(&self.0))
+    }
+
+    // What there is of the rows asked for.
+    pub fn window(
+        &self,
+        column: BoardColumnName,
+        first: u32,
+        count: u32,
+    ) -> Result<Vec<BoardStepOut>, FailureOut> {
+        FailureOut::or_read("roadmap.window", || {
+            let column = self.0.column(StepState::from(column));
+            let rows = column.window(first as usize, count as usize).iter();
+
+            rows.map(|row| BoardStepOut::from(&**row)).collect()
+        })
+    }
+
+    // Where a step stands, folded away or not, or none where the query hides it.
+    pub fn place(&self, step: String) -> Result<Option<BoardPlaceOut>, FailureOut> {
+        FailureOut::or_read("roadmap.place", || {
+            let step = StepId::new(&step).ok()?;
+            let (state, index) = self.0.place(&step)?;
+
+            Some(BoardPlaceOut {
+                column: BoardColumnName::from(state),
+                index: index as u32,
+            })
+        })
+    }
+}
+
+#[derive(Debug, PartialEq, uniffi::Record)]
+#[uniffi(name = "BoardPlace")]
+pub struct BoardPlaceOut {
+    pub column: BoardColumnName,
+    pub index: u32,
+}
+
+// All that a Board says beside its rows.
+#[derive(Debug, PartialEq, uniffi::Record)]
+#[uniffi(name = "BoardShape")]
+pub struct BoardShapeOut {
+    // Of the whole roadmap, whatever the query keeps.
+    pub overall: RoadmapCountsOut,
+    pub up_next: ColumnShapeOut,
+    pub locked: ColumnShapeOut,
+    pub done: ColumnShapeOut,
+    // None where the step it was asked around is not there.
+    pub branch: Option<String>,
+    // What an empty Board offers to clear.
+    pub recovery: Vec<QueryPartOut>,
+    // None where the step to be shown is not there.
+    pub revealing: Option<Vec<QueryPartOut>>,
+}
+
+impl From<&Board> for BoardShapeOut {
+    fn from(board: &Board) -> Self {
+        let revealing = board.revealing();
+
+        BoardShapeOut {
+            overall: RoadmapCountsOut::from(board.overall()),
+            up_next: ColumnShapeOut::from(board.column(StepState::Available)),
+            locked: ColumnShapeOut::from(board.column(StepState::Locked)),
+            done: ColumnShapeOut::from(board.column(StepState::Complete)),
+            branch: board.branch().map(|step| step.as_str().to_owned()),
+            recovery: board.recovery().iter().map(QueryPartOut::from).collect(),
+            revealing: revealing.map(|parts| parts.iter().map(QueryPartOut::from).collect()),
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, uniffi::Record)]
+#[uniffi(name = "ColumnShape")]
+pub struct ColumnShapeOut {
+    pub count: u32,
+    // How many of them stand on the Board: all, or the first few while it is folded.
+    pub shown: u32,
+    pub is_folded: bool,
+}
+
+impl From<&BoardColumn> for ColumnShapeOut {
+    fn from(column: &BoardColumn) -> Self {
+        ColumnShapeOut {
+            count: column.count() as u32,
+            shown: column.shown() as u32,
+            is_folded: column.is_folded(),
+        }
+    }
+}
+
+// How much a text was read as. A note is a line that nothing else fitted.
+#[derive(Debug, PartialEq, uniffi::Record)]
+#[uniffi(name = "PlanCounts")]
+pub struct PlanCountsOut {
+    pub steps: u32,
+    pub branches: u32,
+    pub done: u32,
+    pub notes: u32,
+}
+
+impl From<PlanCounts> for PlanCountsOut {
+    fn from(counts: PlanCounts) -> Self {
+        PlanCountsOut {
+            steps: counts.steps as u32,
+            branches: counts.branches as u32,
+            done: counts.done as u32,
+            notes: counts.notes as u32,
+        }
+    }
+}
+
+// A step that is read and not yet written, and the column it will land in.
+#[derive(Debug, PartialEq, uniffi::Record)]
+#[uniffi(name = "LandingStep")]
+pub struct LandingStepOut {
+    pub name: String,
+    pub hue: RoadmapHue,
+    pub column: BoardColumnName,
+}
+
+impl From<&LandingStep> for LandingStepOut {
+    fn from(step: &LandingStep) -> Self {
+        LandingStepOut {
+            name: step.label().to_owned(),
+            hue: RoadmapHue::from(step.hue()),
+            column: BoardColumnName::from(step.state()),
+        }
+    }
+}
+
+// A plan read back before a roadmap is made of it.
+#[derive(uniffi::Object)]
+pub struct HeldPlan(ReadPlan);
+
+#[uniffi::export]
+impl HeldPlan {
+    // Empty where the plan has no name of its own.
+    pub fn title(&self) -> Result<String, FailureOut> {
+        FailureOut::or_read("roadmap.plan_title", || self.0.title().to_owned())
+    }
+
+    pub fn counts(&self) -> Result<PlanCountsOut, FailureOut> {
+        FailureOut::or_read("roadmap.plan_counts", || {
+            PlanCountsOut::from(self.0.counts())
+        })
+    }
+
+    // Whether a roadmap can be made under the name typed so far, or under the plan's own where none is.
+    pub fn is_named(&self, name: String) -> Result<bool, FailureOut> {
+        FailureOut::or_read("roadmap.plan_is_named", || self.0.is_named(&name))
+    }
+
+    // The first of its steps under the name typed so far, which the very first one may take.
+    pub fn first_steps(&self, name: String, count: u32) -> Result<Vec<LandingStepOut>, FailureOut> {
+        FailureOut::or_read("roadmap.plan_steps", || {
+            self.0.first_steps(&name, count as usize).iter().map(LandingStepOut::from).collect()
+        })
+    }
+}
+
+// Copied steps read into a roadmap that stands, before they are added.
+#[derive(uniffi::Object)]
+pub struct HeldPaste(PastedSteps);
+
+#[uniffi::export]
+impl HeldPaste {
+    pub fn counts(&self) -> Result<PlanCountsOut, FailureOut> {
+        FailureOut::or_read("roadmap.paste_counts", || {
+            PlanCountsOut::from(self.0.counts())
+        })
+    }
+
+    // What there is of the steps asked for.
+    pub fn window(&self, first: u32, count: u32) -> Result<Vec<LandingStepOut>, FailureOut> {
+        FailureOut::or_read("roadmap.paste_steps", || {
+            let steps = self.0.landing().iter().skip(first as usize).take(count as usize);
+
+            steps.map(LandingStepOut::from).collect()
+        })
+    }
+}
+
+#[derive(uniffi::Record)]
+#[uniffi(name = "StepLossesRead")]
+pub struct StepLossesReadOut {
+    // None where they could not be read.
+    pub losses: Option<StepLossesOut>,
+    pub turn: TurnOut,
+}
+
+// What goes with the steps that are to be deleted, for the question to say.
+#[derive(Debug, PartialEq, uniffi::Record)]
+#[uniffi(name = "StepLosses")]
+pub struct StepLossesOut {
+    // Those of the steps chosen that still stand.
+    pub steps: u32,
+    // They are all that the roadmap starts with, so their delete is refused.
+    pub keeps_start: bool,
+    // The roadmaps they own, which go with them.
+    pub owned: Vec<OwnedRoadmapOut>,
+    pub notes: u32,
+    pub subtasks: u32,
+    pub links: u32,
+    // None while a roadmap that may hold one is still on its way.
+    pub openers: Option<OpenersOut>,
+}
+
+impl From<&StepLosses> for StepLossesOut {
+    fn from(losses: &StepLosses) -> Self {
+        let beside = losses.beside();
+
+        StepLossesOut {
+            steps: losses.steps() as u32,
+            keeps_start: losses.keeps_start(),
+            owned: losses.owned().iter().map(OwnedRoadmapOut::from).collect(),
+            notes: beside.notes as u32,
+            subtasks: beside.subtasks as u32,
+            links: beside.links as u32,
+            openers: losses.openers().map(OpenersOut::from),
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, uniffi::Record)]
+#[uniffi(name = "OwnedRoadmap")]
+pub struct OwnedRoadmapOut {
+    pub title: Option<String>,
+    // None of one still on its way.
+    pub steps: Option<u32>,
+}
+
+impl From<&OwnedRoadmap> for OwnedRoadmapOut {
+    fn from(owned: &OwnedRoadmap) -> Self {
+        OwnedRoadmapOut {
+            title: owned.title().map(str::to_owned),
+            steps: owned.steps().map(|steps| steps as u32),
+        }
+    }
+}
+
+#[derive(uniffi::Record)]
+#[uniffi(name = "RoadmapLossesRead")]
+pub struct RoadmapLossesReadOut {
+    // None where they could not be read.
+    pub losses: Option<RoadmapLossesOut>,
+    pub turn: TurnOut,
+}
+
+#[derive(Debug, PartialEq, uniffi::Record)]
+#[uniffi(name = "RoadmapLosses")]
+pub struct RoadmapLossesOut {
+    // None while a roadmap that may hold one is still on its way.
+    pub openers: Option<OpenersOut>,
+}
+
+// The steps elsewhere that open a roadmap which goes. They stay, and have nothing to open.
+#[derive(Debug, PartialEq, uniffi::Record)]
+#[uniffi(name = "RoadmapOpeners")]
+pub struct OpenersOut {
+    pub steps: u32,
+    // The titles of the roadmaps that hold them, as they are listed, and none of a hidden one.
+    pub roadmaps: Vec<Option<String>>,
+    // One of them opens a roadmap under the one that goes, and not that one.
+    pub opens_under: bool,
+}
+
+impl From<&Openers> for OpenersOut {
+    fn from(openers: &Openers) -> Self {
+        OpenersOut {
+            steps: openers.steps() as u32,
+            roadmaps: openers.roadmaps().to_vec(),
+            opens_under: openers.opens_under(),
+        }
+    }
+}
+
+// A step as a person left its form.
+#[derive(uniffi::Record)]
+#[uniffi(name = "TypedStep")]
+pub struct TypedStepIn {
+    pub name: String,
+    pub description: String,
+    pub hue: RoadmapHue,
+    pub follows: Vec<String>,
+}
+
+impl TypedStepIn {
+    fn typed(self) -> Option<TypedStep> {
+        let follows = step_ids(&self.follows)?;
+
+        Some(TypedStep::new(
+            self.name,
+            self.description,
+            Hue::from(self.hue),
+            follows,
+        ))
+    }
+}
+
+#[derive(uniffi::Enum)]
+#[uniffi(name = "StepMark")]
+pub enum StepMarkIn {
+    Complete,
+    // Done before what it follows, by the person's word.
+    CompleteOutOfOrder,
+    Reset,
+}
+
+impl From<StepMarkIn> for StepMark {
+    fn from(mark: StepMarkIn) -> Self {
+        match mark {
+            StepMarkIn::Complete => StepMark::Complete {
+                out_of_order: false,
+            },
+            StepMarkIn::CompleteOutOfOrder => StepMark::Complete { out_of_order: true },
+            StepMarkIn::Reset => StepMark::Reset,
+        }
+    }
+}
+
+// What an act made, by the ids it gave.
+#[derive(Debug, PartialEq, uniffi::Enum)]
+#[uniffi(name = "RoadmapMade")]
+pub enum MadeOut {
+    Nothing,
+    Roadmap { id: String },
+    Steps { ids: Vec<String> },
+}
+
+impl From<&()> for MadeOut {
+    fn from(_: &()) -> Self {
+        MadeOut::Nothing
+    }
+}
+
+impl From<&TreeId> for MadeOut {
+    fn from(tree: &TreeId) -> Self {
+        MadeOut::Roadmap { id: tree.text() }
+    }
+}
+
+impl From<&StepId> for MadeOut {
+    fn from(step: &StepId) -> Self {
+        MadeOut::Steps {
+            ids: vec![step.as_str().to_owned()],
+        }
+    }
+}
+
+impl From<&Vec<StepId>> for MadeOut {
+    fn from(steps: &Vec<StepId>) -> Self {
+        MadeOut::Steps {
+            ids: steps.iter().map(|step| step.as_str().to_owned()).collect(),
+        }
+    }
+}
+
+// What is wrong with a text.
+#[derive(Debug, PartialEq, uniffi::Enum)]
+#[uniffi(name = "TextFault")]
+pub enum TextFaultOut {
+    Blank,
+    TooLong,
+    // It holds a character that is no text.
+    NoText,
+}
+
+impl From<&TextError> for TextFaultOut {
+    fn from(error: &TextError) -> Self {
+        match error {
+            TextError::Blank => TextFaultOut::Blank,
+            TextError::TooLong { .. } => TextFaultOut::TooLong,
+            TextError::Nul => TextFaultOut::NoText,
+        }
+    }
+}
+
+// What a roadmap holds no more of.
+#[derive(Debug, PartialEq, uniffi::Enum)]
+#[uniffi(name = "RoadmapPart")]
+pub enum RoadmapPartOut {
+    Steps,
+    Links,
+    Kinds,
+}
+
+impl From<Capacity> for RoadmapPartOut {
+    fn from(capacity: Capacity) -> Self {
+        match capacity {
+            Capacity::Steps => RoadmapPartOut::Steps,
+            Capacity::Edges => RoadmapPartOut::Links,
+            Capacity::Kinds => RoadmapPartOut::Kinds,
+        }
+    }
+}
+
+// Why an act was not done, for the screen to say. A place counts from none among the steps or the kinds brought at once.
+#[derive(Debug, PartialEq, uniffi::Enum)]
+#[uniffi(name = "RoadmapRefusal")]
+pub enum RoadmapRefusalOut {
+    StepGone { step: String },
+    StepTaken { step: String },
+    // It is as done as the roadmap it opens, and takes no mark.
+    OpensRoadmap { step: String },
+    // The steps are all that the roadmap starts with, and it keeps one.
+    KeepsStart,
+    // It goes with the step that owns it.
+    OwnedByStep,
+    Full { part: RoadmapPartOut },
+    Loop,
+    HueWorn { hue: RoadmapHue },
+    Name { fault: TextFaultOut },
+    KindText { place: u32, fault: TextFaultOut },
+    StepName { place: u32, fault: TextFaultOut },
+    StepDescription { place: u32, fault: TextFaultOut },
+    StepIcon { place: u32, fault: TextFaultOut },
+    StepLinks { place: u32 },
+}
+
+impl From<&Refusal> for RoadmapRefusalOut {
+    fn from(refusal: &Refusal) -> Self {
+        match refusal {
+            Refusal::Gone(step) => RoadmapRefusalOut::StepGone {
+                step: step.as_str().to_owned(),
+            },
+            Refusal::Taken(step) => RoadmapRefusalOut::StepTaken {
+                step: step.as_str().to_owned(),
+            },
+            Refusal::OpensRoadmap(step) => RoadmapRefusalOut::OpensRoadmap {
+                step: step.as_str().to_owned(),
+            },
+            Refusal::KeepsStart => RoadmapRefusalOut::KeepsStart,
+            Refusal::OwnedByStep(_) => RoadmapRefusalOut::OwnedByStep,
+            Refusal::Full(capacity) => RoadmapRefusalOut::Full {
+                part: RoadmapPartOut::from(*capacity),
+            },
+            Refusal::Loop { .. } => RoadmapRefusalOut::Loop,
+            Refusal::HueWorn { hue, .. } => RoadmapRefusalOut::HueWorn {
+                hue: RoadmapHue::from(*hue),
+            },
+            Refusal::Title(error) => RoadmapRefusalOut::Name {
+                fault: TextFaultOut::from(error),
+            },
+            Refusal::Kind { place, error } => RoadmapRefusalOut::KindText {
+                place: *place as u32,
+                fault: TextFaultOut::from(error),
+            },
+            Refusal::Step { place, error } => {
+                let place = *place as u32;
+                match error {
+                    WordsError::Label(error) => RoadmapRefusalOut::StepName {
+                        place,
+                        fault: TextFaultOut::from(error),
+                    },
+                    WordsError::Description(error) => RoadmapRefusalOut::StepDescription {
+                        place,
+                        fault: TextFaultOut::from(error),
+                    },
+                    WordsError::Icon(error) => RoadmapRefusalOut::StepIcon {
+                        place,
+                        fault: TextFaultOut::from(error),
+                    },
+                    WordsError::Links(_) => RoadmapRefusalOut::StepLinks { place },
+                }
+            }
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, uniffi::Enum)]
+#[uniffi(name = "RoadmapEnd")]
+pub enum RoadmapEndOut {
+    Done { made: MadeOut },
+    Refused { refusal: RoadmapRefusalOut },
+    NotWritten,
+    // Whether it was written shows once the roadmaps are read again.
+    NotKnown,
+}
+
+#[derive(uniffi::Record)]
+#[uniffi(name = "RoadmapAnswer")]
+pub struct RoadmapAnswerOut {
+    pub end: RoadmapEndOut,
+    pub turn: TurnOut,
+}
+
+impl RoadmapAnswerOut {
+    // The app hands back ids it was given, so one that cannot be is a mistake of its own.
+    fn or_mistaken<M>(
+        call: &'static str,
+        act: impl FnOnce() -> Option<Answer<Refusal, M>>,
+    ) -> RoadmapAnswerOut
+    where
+        for<'m> MadeOut: From<&'m M>,
+    {
+        let answered = Entry::new().run(CallName::new(call), || {
+            act().map(|answer| RoadmapAnswerOut::from(&answer))
+        });
+        let turn = match answered {
+            Ok(Some(answer)) => return answer,
+            Ok(None) => Turn::default(),
+            Err(report) => Turn::default().with_report(report),
+        };
+
+        RoadmapAnswerOut {
+            end: RoadmapEndOut::NotWritten,
+            turn: TurnOut::from(&turn),
+        }
+    }
+}
+
+impl<M> From<&Answer<Refusal, M>> for RoadmapAnswerOut
+where
+    for<'m> MadeOut: From<&'m M>,
+{
+    fn from(answer: &Answer<Refusal, M>) -> Self {
+        let end = match answer.end() {
+            End::Done(made) => RoadmapEndOut::Done {
+                made: MadeOut::from(made),
+            },
+            End::Refused(refusal) => RoadmapEndOut::Refused {
+                refusal: RoadmapRefusalOut::from(refusal),
+            },
+            End::NotWritten => RoadmapEndOut::NotWritten,
+            End::NotKnown => RoadmapEndOut::NotKnown,
+        };
+
+        RoadmapAnswerOut {
+            end,
+            turn: TurnOut::from(answer.turn()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+    use std::{env, fs, process};
+
+    use super::*;
+    use crate::device::DeviceStartIn;
+
+    #[test]
+    fn every_hue_and_every_column_comes_back_from_kotlin_as_it_went() {
+        for hue in Hue::palette() {
+            assert_eq!(Hue::from(RoadmapHue::from(hue)), hue);
+        }
+
+        for state in [StepState::Available, StepState::Locked, StepState::Complete] {
+            assert_eq!(StepState::from(BoardColumnName::from(state)), state);
+        }
+    }
+
+    #[test]
+    fn the_limits_are_the_last_values_that_are_taken() {
+        let limits = roadmap_limits();
+        let text = |length: u32| "a".repeat(length as usize);
+
+        assert!(TreeTitle::new(&text(limits.name_length)).is_ok());
+        assert!(TreeTitle::new(&text(limits.name_length + 1)).is_err());
+        assert!(StepLabel::new(&text(limits.step_name_length)).is_ok());
+        assert!(StepLabel::new(&text(limits.step_name_length + 1)).is_err());
+        assert!(StepDescription::new(&text(limits.description_length)).is_ok());
+        assert!(StepDescription::new(&text(limits.description_length + 1)).is_err());
+    }
+
+    #[test]
+    fn a_text_refused_says_of_which_step_it_is_and_what_is_wrong_with_it() {
+        let refused =
+            |error: WordsError| RoadmapRefusalOut::from(&Refusal::Step { place: 2, error });
+
+        let too_long = TextError::TooLong {
+            chars: 201,
+            max_chars: 200,
+        };
+        let expected = RoadmapRefusalOut::StepName {
+            place: 2,
+            fault: TextFaultOut::TooLong,
+        };
+        assert_eq!(refused(WordsError::Label(too_long)), expected);
+
+        let expected = RoadmapRefusalOut::StepDescription {
+            place: 2,
+            fault: TextFaultOut::NoText,
+        };
+        assert_eq!(refused(WordsError::Description(TextError::Nul)), expected);
+    }
+
+    #[test]
+    #[ignore = "it measures, and only a release build tells anything"]
+    fn the_time_the_calls_of_a_board_take_is_told() {
+        let root = env::temp_dir().join(format!("android_roadmap_{}", process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let folder = root.to_str().unwrap().to_owned();
+        let device = Device::new(DeviceStartIn {
+            backed_up: folder.clone(),
+            left_out: folder,
+            is_present: true,
+            boot: "first boot".to_owned(),
+            zone_tables: "/usr/share/zoneinfo".to_owned(),
+        });
+        let list = || device.roadmaps().roadmaps.unwrap();
+        let plant = |steps: usize| {
+            let lines = (1..steps).map(|step| match step % 4 {
+                1 => format!("- Task {step}\n"),
+                _ => format!("  - Task {step}\n"),
+            });
+            let lines: String = lines.collect();
+            let started = Instant::now();
+            let plan = read_plan(format!("# Roadmap of {steps}\n\n{lines}")).unwrap();
+            let read = started.elapsed();
+            let answer = device.create_roadmap(list(), plan, String::new());
+            println!(
+                "a plan of {steps} read in {read:?}, made in {:?}",
+                started.elapsed()
+            );
+            match answer.end {
+                RoadmapEndOut::Done {
+                    made: MadeOut::Roadmap { id },
+                } => id,
+                RoadmapEndOut::Done { .. }
+                | RoadmapEndOut::Refused { .. }
+                | RoadmapEndOut::NotWritten
+                | RoadmapEndOut::NotKnown => panic!("no roadmap was made"),
+            }
+        };
+        let big = plant(5000);
+        for other in 1..20 {
+            plant(100 + other);
+        }
+
+        let open = || {
+            let started = Instant::now();
+            let read = device.open_roadmap(big.clone());
+            println!("opened in {:?}", started.elapsed());
+            match read.roadmap {
+                AskedRoadmapOut::Open { roadmap } => roadmap,
+                AskedRoadmapOut::Missing | AskedRoadmapOut::OnItsWay | AskedRoadmapOut::NotRead => {
+                    panic!("it is not open")
+                }
+            }
+        };
+        let query = |words: &str| BoardQueryIn {
+            order: BoardOrderIn::Nearest,
+            hues: Vec::new(),
+            words: words.to_owned(),
+            branch: None,
+            is_done_expanded: false,
+            revealed: None,
+        };
+        let mark = |roadmap: &Arc<HeldRoadmap>| {
+            let board = roadmap.board(query("")).unwrap();
+            let next = board.window(BoardColumnName::UpNext, 0, 1).unwrap().remove(0);
+            device.mark_step(roadmap.clone(), next.id, StepMarkIn::Complete);
+        };
+        open();
+        for _ in 0..3 {
+            println!("- after a mark");
+            mark(&open());
+            let roadmap = open();
+
+            let started = Instant::now();
+            let board = roadmap.board(query("")).unwrap();
+            println!("the Board in {:?}", started.elapsed());
+            let started = Instant::now();
+            let rows = board.window(BoardColumnName::Locked, 2000, 50).unwrap();
+            println!("a window of {} in {:?}", rows.len(), started.elapsed());
+            let started = Instant::now();
+            roadmap.board(query("task 49")).unwrap();
+            println!("found in {:?}", started.elapsed());
+
+            println!("- after a mark and then the list");
+            mark(&roadmap);
+            let started = Instant::now();
+            assert_eq!(list().count().unwrap(), 20);
+            println!("the list in {:?}", started.elapsed());
+            let started = Instant::now();
+            list();
+            println!("the list again in {:?}", started.elapsed());
+            let roadmap = open();
+            let started = Instant::now();
+            device.step_losses(roadmap, vec![rows[0].id.clone()]);
+            println!("what goes with a step in {:?}", started.elapsed());
+        }
+        fs::remove_dir_all(&root).unwrap();
+    }
+}

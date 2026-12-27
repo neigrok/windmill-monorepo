@@ -2,6 +2,7 @@ use std::error::Error;
 use std::{fmt, io};
 
 use sync_core::errors::{JsonError, RegistryError};
+use sync_replica::errors::Refusal;
 use sync_replica_sqlite::errors::{CallError, FileFault, OpenError, Stop, TurnError, WriteError};
 
 // Why there is no such day. It never holds the text it was read from, which may be a person's words.
@@ -131,6 +132,31 @@ impl StoreError {
                     WriteEnd::NotWritten
                 }
             },
+        }
+    }
+
+    // Whether what was written is at fault, and not the store: it would fail so each time, and another write would not.
+    pub fn is_of_the_write(&self) -> bool {
+        match self {
+            StoreError::Call(CallError::Failed(error)) => match error {
+                TurnError::Refused(Refusal::Malformed(_)) | TurnError::Question(_) => true,
+                TurnError::Refused(
+                    Refusal::StoreNotEmpty { .. } | Refusal::NotWritable | Refusal::ReplicaChanged,
+                )
+                | TurnError::File(_)
+                | TurnError::Corrupt(_)
+                | TurnError::NothingNew(_)
+                | TurnError::LacksIds { .. }
+                | TurnError::LacksDraws { .. } => false,
+            },
+            StoreError::Call(
+                CallError::Open(_) | CallError::Unsettled(_) | CallError::Stopped(_),
+            )
+            | StoreError::RegistryText(_)
+            | StoreError::Registry(_)
+            | StoreError::Guard(_)
+            | StoreError::Start(_)
+            | StoreError::Table(_) => false,
         }
     }
 

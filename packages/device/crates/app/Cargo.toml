@@ -9,8 +9,10 @@ device_account = { path = "../account" }
 device_gym = { path = "../gym" }
 device_journal = { path = "../journal" }
 device_kit = { path = "../kit" }
+device_roadmap = { path = "../roadmap" }
 product_gym = { path = "../../../products/crates/gym" }
 product_journal = { path = "../../../products/crates/journal" }
+product_roadmap = { path = "../../../products/crates/roadmap" }
 sync_replica = { path = "../../../sync/crates/replica" }
 sync_replica_sqlite = { path = "../../../sync/crates/replica_sqlite" }
 

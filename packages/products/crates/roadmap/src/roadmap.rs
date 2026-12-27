@@ -385,6 +385,12 @@ impl Roadmap {
         self.pointers.get(step)
     }
 
+    // Whether the person says by a mark that its step is done. The roadmap a step opens says it of any other.
+    pub fn takes_mark(&self, step: &StepId) -> bool {
+        let owns_roadmap = self.step(step).is_some_and(|step| step.branch().is_some());
+        !owns_roadmap && !self.pointer(step).is_some_and(Life::present)
+    }
+
     pub fn marks(&self) -> Vec<&Mark> {
         self.marks.values().collect()
     }

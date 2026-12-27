@@ -75,7 +75,7 @@ impl HeldStep {
 
     // A change carries the step's life, so one that was deleted comes back with it, and the phone notes that it did.
     pub fn revival(&self) -> RecordWrite {
-        RecordWrite::revive(DrawnRecord::STEP, DrawnRecord::step_id(&self.id))
+        DrawnRecord::revival(&self.id)
     }
 
     pub fn draft(self, revival: RecordWrite) -> (RoadmapScope, Draft) {

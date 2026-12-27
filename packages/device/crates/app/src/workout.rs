@@ -120,12 +120,12 @@ impl Device {
         let finished = self.finish_workout(open);
         match finished.end() {
             End::NotWritten | End::NotKnown => return finished,
-            End::Done | End::Refused(_) => {}
+            End::Done(()) | End::Refused(_) => {}
         }
 
         let call = CallName::new("gym.discard_workout");
         let discarded = self.in_workout(call, open, || Ok(WorkoutAct::Discard));
-        let turn = finished.turn().clone().followed_by(discarded.turn());
+        let turn = finished.turn().clone().followed_by(discarded.turn().clone());
         Answer::new(discarded.end().clone(), turn)
     }
 
@@ -248,7 +248,7 @@ mod tests {
     }
 
     fn written() -> Answer<Refused> {
-        Answer::new(End::Done, Turn::default().with_change(Changed::Gym))
+        Answer::new(End::Done(()), Turn::default().with_change(Changed::Gym))
     }
 
     fn refused(refused: Refused) -> Answer<Refused> {
@@ -274,7 +274,7 @@ mod tests {
         let gone = Refused::Gone(RecordRef::Workout(id));
         assert_eq!(logged(5), refused(gone));
         let again = phone.device.discard_workout(&open);
-        assert_eq!(again, Answer::new(End::Done, Turn::default()));
+        assert_eq!(again, Answer::new(End::Done(()), Turn::default()));
     }
 
     #[test]
