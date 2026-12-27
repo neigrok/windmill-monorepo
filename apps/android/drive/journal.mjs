@@ -200,7 +200,8 @@ async function goElsewhere() {
 // What was typed is on the disk 600 ms after the last letter, whatever ends the app then.
 async function endTheApp() {
   console.log('\nEnded while writing');
-  await write();
+  // Write lies under the keyboard while it is up, and a tap there would be one on its keys.
+  if (!keyboardIsUp()) await write();
   type(' kept');
   await sleep(3_000);
   phone(`am force-stop ${APP}`);
@@ -208,6 +209,8 @@ async function endTheApp() {
   await say(await reads('Big task kept'), 'the words are there when the app is opened again');
   await say(nodes().some((node) => node.text === 'Small task 2'), 'and so are the days before');
   await keepPicture('opened-again');
+
+  await say(await write(), 'and Write goes on from there');
 }
 
 async function meetAnotherPhone() {
