@@ -1,5 +1,6 @@
 package works.windmill.journal
 
+import android.content.ClipboardManager
 import android.content.ComponentName
 import android.text.Spannable
 import android.view.View
@@ -9,6 +10,9 @@ import android.widget.EditText
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.AndroidComposeUiTest
@@ -23,6 +27,7 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import androidx.compose.ui.unit.dp
@@ -50,12 +55,26 @@ class JournalPageTest {
     private val yesterday = LocalDate.of(2026, 10, 3)
     private val tonight = LocalDate.of(2026, 10, 4)
 
+    private var keepsPages = false
     private val pages = object : Pages {
         override val maxBytes = 20
 
         override suspend fun save(day: LocalDate, words: String, over: String) = Saved.Made(words)
+
+        override suspend fun delete(day: LocalDate): Boolean {
+            if (keepsPages) return false
+
+            shown = shown.filter { it.day != day }
+            return true
+        }
     }
-    private val writing = Writing(DayPage(tonight, "Big task"), pages, CoroutineScope(Dispatchers.Main + SupervisorJob()))
+    private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+    private val writing = writing("Big task")
+    private val deletion = Deletion(pages, scope)
+    private var shown by mutableStateOf(listOf(DayPage(yesterday, "Small task")))
+
+    private fun writing(words: String, isFirstOpen: Boolean = false) =
+        Writing(Tonight(DayPage(tonight, words), offersHint = true, isFirstOpen), pages, scope)
 
     private class Given(private val pages: List<DayPage>) : EarlierPages {
         override val count = pages.size
@@ -71,11 +90,13 @@ class JournalPageTest {
     }
 
     private fun onPage(
-        earlier: List<DayPage> = listOf(DayPage(yesterday, "Small task")),
+        earlier: List<DayPage> = shown,
+        writing: Writing = this.writing,
         steps: AndroidComposeUiTest<ComponentActivity>.() -> Unit,
     ) = runAndroidComposeUiTest<ComponentActivity> {
+        shown = earlier
         setContent {
-            WindmillTheme(Palette.Journal) { JournalPage(writing, Given(earlier), activity!!.window) {} }
+            WindmillTheme(Palette.Journal) { JournalPage(writing, deletion, Given(shown), activity!!.window) {} }
         }
         waitForIdle()
         steps()
@@ -168,7 +189,7 @@ class JournalPageTest {
             val screen = StateRestorationTester(this)
             screen.setContent {
                 WindmillTheme(Palette.Journal) {
-                    Box(Modifier.height(height)) { JournalPage(writing, Given(earlier), activity!!.window) {} }
+                    Box(Modifier.height(height)) { JournalPage(writing, deletion, Given(earlier), activity!!.window) {} }
                 }
             }
             onNodeWithContentDescription("Write").performClick()
@@ -218,7 +239,7 @@ class JournalPageTest {
         setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.WindowInsets(keyboard)) {
                 WindmillTheme(Palette.Journal) {
-                    JournalPage(writing, Given(listOf(DayPage(yesterday, "Small task"))), activity!!.window) {}
+                    JournalPage(writing, deletion, Given(shown), activity!!.window) {}
                 }
             }
         }
@@ -251,5 +272,101 @@ class JournalPageTest {
         waitForIdle()
         assertEquals("One Big task", field.text.toString())
         assertEquals(7, field.selectionEnd)
+    }
+
+    @Test
+    fun `a press just over an earlier page's date opens its menu, and Copy takes the page's words`() = onPage {
+        val date = onNodeWithText("SAT 3 OCT")
+        date.performTouchInput { click(Offset(10f, -12f)) }
+        onNodeWithText("Copy").performClick()
+        waitForIdle()
+
+        val clipboard = activity!!.getSystemService(ClipboardManager::class.java)
+        assertEquals("Small task", clipboard.primaryClip?.getItemAt(0)?.text.toString())
+        onNodeWithText("Copy").assertDoesNotExist()
+        assertFalse(field.isFocused)
+    }
+
+    @Test
+    fun `a page is deleted only once the question is answered, which names the year when it is not this one`() {
+        val lastYear = DayPage(LocalDate.of(2025, 12, 31), "Old task")
+
+        onPage(listOf(lastYear) + shown) {
+            onNodeWithText("WED 31 DEC").performTouchInput { longClick() }
+            onNodeWithText("Delete page").performClick()
+            onNodeWithText("Delete December 31, 2025?").assertExists()
+            onNodeWithText("Cancel").performClick()
+            waitForIdle()
+            assertEquals(listOf("Old task", "Small task"), shown.map(DayPage::words))
+
+            onNodeWithText("SAT 3 OCT").performTouchInput { longClick() }
+            onNodeWithText("Delete page").performClick()
+            onNodeWithText("Delete October 3?").assertExists()
+            onNodeWithText("Delete page").performClick()
+            waitForIdle()
+            assertEquals(listOf("Old task"), shown.map(DayPage::words))
+            onNodeWithText("Small task").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun `TalkBack hears an earlier day in full and that it is read only, and deletes it from there`() = onPage {
+        val date = onNodeWithContentDescription("October 3, 2026, read only")
+        date.performCustomAccessibilityActionWithLabel("Delete page")
+        waitForIdle()
+
+        assertEquals(yesterday, deletion.asked)
+    }
+
+    @Test
+    fun `a page that could not be deleted is said under the last line until it is closed`() {
+        val earlier = (1L..40L).map { DayPage(yesterday.minusDays(40 - it), "Small task $it") }
+        keepsPages = true
+
+        onPage(earlier) {
+            runOnUiThread {
+                deletion.ask(yesterday)
+                deletion.confirm()
+            }
+            waitForIdle()
+
+            val said = onNodeWithText("Couldn’t delete the page. Try again.").getUnclippedBoundsInRoot()
+            val place = IntArray(2)
+            field.getLocationInWindow(place)
+            assertTrue("$said covers the line at ${place[1]}", said.top >= (place[1] + field.height).dp)
+
+            onNodeWithContentDescription("Dismiss").performClick()
+            waitForIdle()
+            assertFalse(deletion.hasFailed)
+        }
+    }
+
+    @Test
+    fun `what is too long is said even where another sentence stands`() = onPage {
+        keepsPages = true
+        runOnUiThread {
+            deletion.ask(yesterday)
+            deletion.confirm()
+        }
+        waitForIdle()
+
+        runOnUiThread { field.text.replace(0, 3, "a".repeat(30)) }
+        waitForIdle()
+        onNodeWithText("That’s too long for one page, so nothing was added.").assertExists()
+    }
+
+    @Test
+    fun `on a first open the page says how to begin, and the first tap writes and lifts the note`() {
+        val first = writing("", isFirstOpen = true)
+
+        onPage(earlier = emptyList(), first) {
+            assertEquals("Start anywhere.", field.hint.toString())
+            assertEquals(Writing.FirstOpen.NoteStands, first.firstOpen)
+
+            list.performTouchInput { click(Offset(200f, 300f)) }
+            waitForIdle()
+            assertTrue(field.isFocused)
+            assertEquals(Writing.FirstOpen.Written, first.firstOpen)
+        }
     }
 }

@@ -2,4 +2,5 @@
 <resources>
     <string name="back">ফিরে যান</string>
     <string name="close">বন্ধ করুন</string>
+    <string name="dismiss">সরিয়ে দিন</string>
 </resources>

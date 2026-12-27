@@ -1,6 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="cancel">Отмена</string>
+    <string name="cannot_be_undone">Это нельзя отменить.</string>
+    <string name="copy">Копировать</string>
     <string name="date_line">%1$s, %2$s %3$s</string>
+    <string name="delete_page">Удалить страницу</string>
+    <string name="delete_page_question">Удалить страницу за %1$s?</string>
+    <string name="just_start_typing">Просто начни печатать</string>
+    <string name="just_start_typing_on_two_lines">Просто начни\nпечатать</string>
+    <string name="page_not_deleted">Не удалось удалить страницу. Попробуй ещё раз.</string>
+    <string name="read_only">%1$s, только чтение</string>
+    <string name="start_anywhere">Начни с чего угодно.</string>
     <string name="too_long_for_a_page">Это слишком длинно для одной страницы, поэтому ничего не добавилось.</string>
     <string name="write">Писать</string>
 </resources>

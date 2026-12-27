@@ -80,7 +80,9 @@ for (const { android, iphone, why, words } of differing) {
   if (!said) fail(`words.json: the iPhone's catalog no longer has "${iphone}"`);
   if (!why) fail(`words.json: "${android}" gives no reason`);
 
-  const alike = said && (said.localizations?.en?.stringUnit?.value ?? iphone) === android;
+  // A capital is English's own: the other languages write a menu like a sentence on the iPhone too.
+  const english = said?.localizations?.en?.stringUnit?.value ?? iphone;
+  const alike = said && english.toLowerCase() === android.toLowerCase();
   sources.set(written(android), { key: alike ? iphone : null, words: words ?? {} });
 }
 

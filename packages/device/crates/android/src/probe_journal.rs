@@ -2,7 +2,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use device_journal::earlier::EarlierPages;
-use device_journal::room::{Reach, Room};
+use device_journal::room::{Reach, Room, Tonight};
 use device_kit::day::EpochMillis;
 use device_kit::zone::ZoneTables;
 use product_journal::day::Day;
@@ -33,11 +33,11 @@ impl ProbeJournal {
         Page::MAX_BODY_BYTES as u32
     }
 
-    pub fn tonight(&self, today: String) -> Option<ProbePage> {
+    pub fn tonight(&self, today: String) -> Option<ProbeTonight> {
         let today = Day::new(&today).ok()?;
         let tonight = self.room().tonight(today);
 
-        Some(ProbePage::from(tonight.page()))
+        Some(ProbeTonight::from(&tonight))
     }
 
     pub fn earlier(&self, today: String) -> Option<Arc<ProbePages>> {
@@ -65,6 +65,16 @@ impl ProbeJournal {
         pages.push(page);
 
         Some(joined)
+    }
+
+    // A day that holds nothing is deleted already.
+    pub fn delete(&self, day: String) -> bool {
+        let Ok(day) = Day::new(&day) else {
+            return false;
+        };
+        self.pages().retain(|page| page.day() != day);
+
+        true
     }
 }
 
@@ -114,6 +124,23 @@ impl From<&Page> for ProbePage {
     }
 }
 
+#[derive(uniffi::Record)]
+pub struct ProbeTonight {
+    pub page: ProbePage,
+    pub offers_placeholder: bool,
+    pub is_first_open: bool,
+}
+
+impl From<&Tonight> for ProbeTonight {
+    fn from(tonight: &Tonight) -> Self {
+        ProbeTonight {
+            page: ProbePage::from(tonight.page()),
+            offers_placeholder: tonight.offers_placeholder(),
+            is_first_open: tonight.is_first_open(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -140,8 +167,22 @@ mod tests {
             None
         );
         assert_eq!(
-            journal.tonight(day.clone()).map(|page| page.words),
+            journal.tonight(day.clone()).map(|tonight| tonight.page.words),
             Some("One Big task done".to_owned())
         );
+    }
+    #[test]
+    fn a_deleted_page_is_gone_from_the_earlier_ones_and_deleting_it_again_is_no_failure() {
+        let journal = ProbeJournal::new();
+        for (day, words) in [("2026-10-02", "Big task"), ("2026-10-03", "Small task")] {
+            journal.save(day.to_owned(), words.to_owned(), String::new());
+        }
+
+        assert!(journal.delete("2026-10-02".to_owned()));
+        assert!(journal.delete("2026-10-02".to_owned()));
+
+        let earlier = journal.earlier("2026-10-04".to_owned()).unwrap();
+        let words: Vec<String> = earlier.window(0, 10).into_iter().map(|page| page.words).collect();
+        assert_eq!(words, ["Small task"]);
     }
 }
