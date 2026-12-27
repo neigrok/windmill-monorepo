@@ -213,20 +213,3 @@ struct CanvasGround: UIViewRepresentable {
   func makeUIView(context: Context) -> Ground { Ground(canvas) }
   func updateUIView(_ ground: Ground, context: Context) {}
 }
-
-// THROWAWAY: what the canvas asked for since the probe last said it.
-nonisolated enum Asked {
-  static let held = Mutex<[(what: String, width: Int, count: Int, ms: Double)]>([])
-  static func tell(_ what: String, _ width: CGFloat, _ count: Int, _ ms: Double) {
-    held.withLock { held in
-      if let at = held.firstIndex(where: { $0.what == what && $0.width == Int(width) }) { held[at].count += count; held[at].ms += ms }
-      else { held.append((what, Int(width), count, ms)) }
-    }
-  }
-  static func take() -> String {
-    held.withLock { held in
-      defer { held = [] }
-      return held.isEmpty ? "nothing" : held.map { "\($0.count) \($0.what) at \($0.width) in \(Int($0.ms.rounded())) ms" }.joined(separator: ", ")
-    }
-  }
-}
