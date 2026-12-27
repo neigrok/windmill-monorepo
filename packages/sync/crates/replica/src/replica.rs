@@ -116,6 +116,8 @@ impl Replica {
             Query::Room(room) => room.answer(&self.registry, &mut reader),
             Query::LastPlace(last_place) => last_place.answer(&self.registry, &mut reader),
             Query::Notices(notices) => notices.answer(&self.registry, &mut reader),
+            Query::UnsentWrites(writes) => writes.answer(&self.registry, &mut reader),
+            Query::QueuedCommands(commands) => commands.answer(&self.registry, &mut reader),
         };
 
         // A reading ends as a decision does: nothing is answered, and nothing refused, over a body it did not load.

@@ -22,12 +22,14 @@ use sync_replica::queries::device_rows::DeviceRowsQuery;
 use sync_replica::queries::head::HeadQuery;
 use sync_replica::queries::last_place::LastPlaceQuery;
 use sync_replica::queries::notices::NoticesQuery;
+use sync_replica::queries::queued_commands::QueuedCommandsQuery;
 use sync_replica::queries::record_id::RecordIdQuery;
 use sync_replica::queries::records::RecordsQuery;
 use sync_replica::queries::referring::ReferringQuery;
 use sync_replica::queries::room::RoomQuery;
 use sync_replica::queries::spent::SpentQuery;
 use sync_replica::queries::subscriptions::SubscriptionsQuery;
+use sync_replica::queries::unsent_writes::UnsentWritesQuery;
 use sync_replica::queries::view::ViewQuery;
 use sync_replica::views::view::ViewKind;
 
@@ -117,6 +119,22 @@ impl StepCall {
             .json("names", Json::Array(names.into()));
 
         Self::new(SpentQuery::NAME, args.object())
+    }
+
+    // The query for the gestures that wrote the records named and were never sent, oldest first.
+    pub fn unsent_writes(scope: &ScopeRef, names: &[Json]) -> Self {
+        let args = ObjectBuilder::new()
+            .str("scope", &scope.to_string())
+            .json("names", Json::Array(names.into()));
+
+        Self::new(UnsentWritesQuery::NAME, args.object())
+    }
+
+    // The query for the commands the queue holds for a scope, as they were committed.
+    pub fn queued_commands(scope: &ScopeRef) -> Self {
+        let args = ObjectBuilder::new().str("scope", &scope.to_string());
+
+        Self::new(QueuedCommandsQuery::NAME, args.object())
     }
 
     // The query for an id of a record a function is about to create, with the ids it was given before and the random bytes drawn for it so far.
