@@ -7,6 +7,7 @@ use crate::given::Given;
 use crate::instance::value::Instance;
 use crate::model::head::Head;
 use crate::model::replica_meta::{Binding, Replicas};
+use crate::queries::basis::{Basis, BasisPart};
 use crate::queries::typed_query::TypedQuery;
 use crate::store::slice::SliceReader;
 
@@ -47,6 +48,11 @@ impl TypedQuery for HeadQuery {
 
     fn name(&self) -> &'static str {
         Self::NAME
+    }
+
+    // The clock and the numbers a write goes on from move with every commit.
+    fn basis(&self) -> Basis {
+        Basis::default().with(BasisPart::Store)
     }
 
     fn answer(

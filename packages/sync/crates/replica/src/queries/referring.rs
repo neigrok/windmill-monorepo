@@ -6,6 +6,7 @@ use sync_core::json::Json;
 use crate::errors::{FrameFault, Stopped};
 use crate::model::replica_meta::Replicas;
 use crate::queries::arguments::ScopeType;
+use crate::queries::basis::{Basis, BasisPart};
 use crate::queries::typed_query::TypedQuery;
 use crate::queue::ending::Ending;
 use crate::queue::value::Queue;
@@ -76,6 +77,14 @@ impl TypedQuery for ReferringQuery {
 
     fn name(&self) -> &'static str {
         Self::NAME
+    }
+
+    fn basis(&self) -> Basis {
+        let drawn = self.of_type.basis();
+        match self.kind {
+            ViewKind::Drawn => drawn,
+            ViewKind::Stored => drawn.with(BasisPart::Queue),
+        }
     }
 
     fn answer(

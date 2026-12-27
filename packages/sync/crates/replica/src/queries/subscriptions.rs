@@ -4,6 +4,7 @@ use sync_core::json::Json;
 use crate::errors::{FrameFault, Stopped};
 use crate::given::Given;
 use crate::instance::value::Instance;
+use crate::queries::basis::{Basis, BasisPart};
 use crate::queries::typed_query::TypedQuery;
 use crate::store::slice::SliceReader;
 use crate::views::subscription_set::SubscriptionSet;
@@ -37,6 +38,11 @@ impl TypedQuery for SubscriptionsQuery {
 
     fn name(&self) -> &'static str {
         Self::NAME
+    }
+
+    // Its scopes are held open in the instance, which no change tells of.
+    fn basis(&self) -> Basis {
+        Basis::default().with(BasisPart::Store)
     }
 
     fn answer(

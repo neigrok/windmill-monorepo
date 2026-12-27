@@ -7,6 +7,7 @@ use sync_core::json::Json;
 use crate::errors::{BodyError, FrameFault, Stopped};
 use crate::model::device_row::DeviceRow;
 use crate::model::replica_meta::Replicas;
+use crate::queries::basis::{Basis, BasisPart};
 use crate::queries::typed_query::TypedQuery;
 use crate::store::body::Body;
 use crate::store::entity::Entity;
@@ -118,6 +119,15 @@ impl TypedQuery for DeviceRowsQuery {
 
     fn name(&self) -> &'static str {
         Self::NAME
+    }
+
+    fn basis(&self) -> Basis {
+        let keys = match &self.part {
+            DeviceRowsPart::Keys(keys) => Some(keys.clone()),
+            // A change names a row by its key alone, so any row of the product may be one of the kind.
+            DeviceRowsPart::Kind(_) => None,
+        };
+        Basis::default().with(BasisPart::DeviceRows(self.product.as_str().into(), keys))
     }
 
     fn answer(

@@ -3,6 +3,7 @@ use sync_core::json::Json;
 
 use crate::errors::{FrameFault, Stopped};
 use crate::model::replica_meta::{Binding, ReplicaMeta, Replicas};
+use crate::queries::basis::{Basis, BasisPart};
 use crate::queries::typed_query::TypedQuery;
 use crate::store::slice::SliceReader;
 
@@ -28,6 +29,10 @@ impl TypedQuery for BindingQuery {
 
     fn name(&self) -> &'static str {
         Self::NAME
+    }
+
+    fn basis(&self) -> Basis {
+        Basis::default().with(BasisPart::Store)
     }
 
     // The active replica's binding; none in a store of no active replica, under which no write is planned.

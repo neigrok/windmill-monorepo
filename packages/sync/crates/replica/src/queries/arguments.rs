@@ -8,6 +8,7 @@ use sync_core::json::{Json, Object};
 
 use crate::errors::FrameFault;
 use crate::model::references::RecordName;
+use crate::queries::basis::{Basis, BasisPart};
 use crate::views::view::ViewPart;
 
 // The records a reader of one type is asked of: a scope, and a type that scope holds, as a gesture's change names one.
@@ -47,6 +48,11 @@ impl ScopeType {
     pub fn type_decl(&self) -> &Arc<TypeDecl> {
         &self.type_decl
     }
+
+    pub(crate) fn basis(&self) -> Basis {
+        let type_name = self.type_decl.name().into();
+        Basis::default().with(BasisPart::Type(self.scope.clone(), type_name))
+    }
 }
 
 // The records a reader by name is asked of: a scope, and the names of records there, each a type and an id as a view's `visible` names one.
@@ -83,6 +89,10 @@ impl ScopeNames {
     pub fn names(&self) -> &BTreeSet<RecordName> {
         &self.names
     }
+
+    pub(crate) fn basis(&self) -> Basis {
+        Basis::default().with(BasisPart::Records(self.scope.clone(), self.names.clone()))
+    }
 }
 
 // The records a view is asked of: all a scope holds, those of one type, or those named. Each holds its scope with what was held to it where it was made.
@@ -99,6 +109,14 @@ impl ScopePart {
             Self::Whole(scope) => scope,
             Self::OneType(of_type) => of_type.scope(),
             Self::Named(named) => named.scope(),
+        }
+    }
+
+    pub(crate) fn basis(&self) -> Basis {
+        match self {
+            Self::Whole(scope) => Basis::default().with(BasisPart::Scope(scope.clone())),
+            Self::OneType(of_type) => of_type.basis(),
+            Self::Named(named) => named.basis(),
         }
     }
 

@@ -901,6 +901,14 @@ above the products, and is not this document's.
   instance as the last turn left it and a connection no other reading uses, and waits for no turn, however long
   one is. So its instance may be one turn older than the store it then sees: only the subscription set reads the
   instance, and whoever watches that asks again after a change.
+- **What changed is told by the calls, and never by a callback.** An answer of `Engine::read` or `read_through`
+  comes with a `Watch`: what it was made from, its `Basis`, and the last turn that was in when it began. A turn
+  answers what it decided as a `Settled`, which knows which turn it was. Whoever shows an answer asks each later
+  `Settled` whether it outdates the answer's watch, and asks again where it does. A reading runs beside the turns, so
+  one that began before a turn ended may have missed it, however late its answer comes: then the turn outdates it.
+  Each query says its own `Basis`, by what it asks alone, and `TypedQuery` requires it, so a new one cannot forget to;
+  a function's is that of its questions together. A basis may name more than its answer took and never less, so the
+  worst it costs is one reading that finds nothing new. A new active replica outdates every answer.
 - **An engine starts in its first turn.** Opening one runs `engineStart` (§3.7) and answers the engine with what
   the start decided: its answer, its events, and the guard its `next` names, whose copy the caller writes (§6).
   Two things only the caller knows, so both are arguments and neither is guessed. One is whether anybody is
@@ -2068,8 +2076,8 @@ of what they read. The commit then reads its count over candidates too, which mo
 **A phone's host is not a step here.** `sync_replica_sqlite` is android.md's step 7, begun once step 3c has the
 calls. Its store, its one transaction, the engine over them and the phone's own entries stand (§5.4), with every
 claimed vector through the transaction. The engine starts by `engineStart` since step 5's S. A product's
-function runs inside the writer's transaction (§5.4), of one scope and one gesture. With it come still what changed, the report of a decision past
-`ROUNDS_ALARM`, `prepare` with the first thing a phone hears, a phone's `leaving`, and the law's vectors for a
+function runs inside the writer's transaction (§5.4), of one scope and one gesture, and each answer knows which later
+turns outdate it. With it come still the report of a decision past `ROUNDS_ALARM`, `prepare` with the first thing a phone hears, a phone's `leaving`, and the law's vectors for a
 start with nobody present (L-6). No step of the web waits for any of it, and none of it changes a type a web
 step builds: `engineStart` is told who is present from step 5, and `due` answers what a store owes and whether
 its engine rests from the step that builds it. Step 5b serves the web as well, which takes it with step 12 or

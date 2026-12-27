@@ -11,6 +11,7 @@ use crate::model::references::RecordName;
 use crate::model::replica_meta::Replicas;
 use crate::model::scope_records::SpentId;
 use crate::queries::arguments::ScopeType;
+use crate::queries::basis::{Basis, BasisPart};
 use crate::queries::typed_query::TypedQuery;
 use crate::queue::ending::Ending;
 use crate::queue::value::Queue;
@@ -85,6 +86,11 @@ impl TypedQuery for RecordIdQuery {
 
     fn name(&self) -> &'static str {
         Self::NAME
+    }
+
+    // It is asked for one write and shown nobody.
+    fn basis(&self) -> Basis {
+        Basis::default().with(BasisPart::Store)
     }
 
     fn answer(

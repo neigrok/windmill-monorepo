@@ -7,6 +7,7 @@ use sync_core::json::Json;
 use crate::errors::{FrameFault, Stopped};
 use crate::model::outbox_entry::EntryState;
 use crate::model::replica_meta::Replicas;
+use crate::queries::basis::{Basis, BasisPart};
 use crate::queries::typed_query::TypedQuery;
 use crate::queue::ending::Ending;
 use crate::queue::value::Queue;
@@ -46,6 +47,10 @@ impl TypedQuery for UndoOffersQuery {
 
     fn name(&self) -> &'static str {
         Self::NAME
+    }
+
+    fn basis(&self) -> Basis {
+        Basis::default().with(BasisPart::Queue)
     }
 
     fn answer(

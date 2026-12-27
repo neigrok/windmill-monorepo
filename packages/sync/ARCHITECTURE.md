@@ -741,6 +741,9 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     type, its arguments' reader and its answer over a `SliceReader`: `device` (`DeviceQuery`, every table asked at
     once), `view` (`ViewQuery`, a scope and drawn or stored) and `subscriptions` (`SubscriptionsQuery`, the
     instance). `Replica::read` names each and says in one place what an evaluation that lacked anything answers.
+    `basis` holds `Basis`, what an answer was made from, in the parts a `StoreChange` names (`BasisPart`): a scope, a
+    type or records there, a product's rows, the queue, the notices, or the whole store with what the instance holds.
+    Every query answers its own, and `Basis::is_touched_by` says of a `Decided` whether the answer may differ after it.
     Step 5's readers are what a product's function reads through (sync-client.md §3.6), and none takes an act yet:
     `records` (`RecordsQuery`, a scope and names: each named record the scope draws, in its three forms),
     `spent` (`SpentQuery`, the spent ids among names), `deviceRows` (`DeviceRowsQuery`, a product's rows by
@@ -1018,6 +1021,8 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     what the start decided, with the guard to keep a copy of.
   - `keyed_table`: `KeyedTable`, the entries of a phone that belong to no product, through a lane of their own. An
     `Entry` is a value under a key, both bytes. An `EntryWrite` puts one, adds one whose key must be free, or deletes.
+  - `watch`: `Observed`, an answer with the `Watch` over it, a `Basis` and the `Revision` of the last turn it surely
+    saw; and `Settled`, what a turn decided with the turn's own `Revision`, which says whether it outdates a `Watch`.
   - `asked`: `AskedRequest` and `AskedQuery`, the requests and the queries a product makes, without the instance,
     which is the engine's to give.
   - `entropy`: `Entropy`, where the random bytes of its ids come from, and `SystemEntropy`, the system's.
@@ -1102,7 +1107,8 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
   vector with another step waits by name in `waiting_steps.json`. It holds every step to its change: `shown`'s
   `Shown` is what the active replica shows whoever observes it, read through the queries before and after the
   step, and a record, a device row, an entry or a notice that moved unnamed fails the vector as
-  `CorpusError::ChangeUnnamed`. The entries a vector's steps ended are those its changes named ended. `Ledger::step` runs every claimed vector through the hosts it is
+  `CorpusError::ChangeUnnamed`. The `replica` tests hold the other half, `bases`: every query is asked before each step
+  and after it, and one whose answer moved must have been touched by the step. The entries a vector's steps ended are those its changes named ended. `Ledger::step` runs every claimed vector through the hosts it is
   handed and answers what each file's run found: a claim claims every kind of host, one of another crate's too,
   so a host with a store of its own is proven beside that store and no server's tests build it. The `replica` tests
   need no database: every device of the three corpora is seeded through `decide`, in one round, read back through
@@ -1261,7 +1267,7 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
 | `sync_http` | built: `doors`, `actions`, `head`, `exchange`, `allowance`, `answer`, `line`, `connections`, `deadline`, `written`, `routes` (`hello`, `push`, `pull`, `live`), `live` (`handshake`, `socket`, `sockets`), `errors` |
 | `sync_memory` | built: `store`, `tables`, `state`, `gates`, `clock`, `publisher`, `credentials`, `errors` |
 | `sync_replica` | at rest: `store` (`key`, `body`, `selection`, `slice`, `entity`, `batch`), `model` (the records of engine.md §2.5, `intent`, `unread`, `replica_tables`, `device`), `clock`, `errors`. Of the calls: `replica` with `decide`, `read` and `prepare`, `call`, `outcome`; of `instance` `value` and `open`; of `heard` `peer`; of `decisions` `seed_device`, `subscribe`, `commit`, `dismiss`, `lifecycle` and the `holds` (`release`, `release_all`, `release_due`, `undo`); of `queries` a file for each, which `views` answers; `given`; `queue` (`value`, `dependents`, `ending`); `gestures` (`gesture`, `ids`, `diff`); `journal`; `identity` with `mint`; `door`, the byte form of all but `prepare` |
-| `sync_replica_sqlite` | built: a file and the way to it, `file`, `connections`, `lane`, `errors`; the store and its one transaction, `turn`, `port`; the engine over them, `engine`, `asked`, `function`, `entropy`; the phone's own entries, `keyed_table`. Not yet: what changed (sync-client.md §12) |
+| `sync_replica_sqlite` | built: a file and the way to it, `file`, `connections`, `lane`, `errors`; the store and its one transaction, `turn`, `port`; the engine over them, `engine`, `asked`, `function`, `entropy`, `watch`; the phone's own entries, `keyed_table` |
 | `sync_probe` | built: `binding`, `tables`, `memory`, `postgres`, `rules`, `commands`, `projection`, `fields`, `errors` |
 | `sync_conformance` | built: the ledger, the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry`, `identity`, `join`, `digest`, `text`, `machine`, `envelope` and `fracindex` runners, the replica's `MemoryStore` and `MemoryHost`, the door's `ByteStore` and `DoorHost`, the client-step runner with the proof of each step's change, the `admit`, `requests`, `pull`, `push`, `live` and `protocol` runners over either store, the `state` round trip, `budgets.json`, the `differential` run against the reference, and the `latency` scenarios with their load test `latencies` and `criterion` suite |
 

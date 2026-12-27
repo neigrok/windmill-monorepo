@@ -3,6 +3,7 @@ use sync_core::json::Json;
 
 use crate::errors::{FrameFault, Stopped};
 use crate::model::device::Device;
+use crate::queries::basis::{Basis, BasisPart};
 use crate::queries::typed_query::TypedQuery;
 use crate::store::key::Table;
 use crate::store::selection::{KeySet, Selection};
@@ -30,6 +31,10 @@ impl TypedQuery for DeviceQuery {
 
     fn name(&self) -> &'static str {
         Self::NAME
+    }
+
+    fn basis(&self) -> Basis {
+        Basis::default().with(BasisPart::Store)
     }
 
     // Every table is asked at once, so one load brings the store.
