@@ -45,6 +45,14 @@ impl fmt::Display for ZoneError {
 
 impl Error for ZoneError {}
 
+// Where a write stands that was not answered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WriteEnd {
+    NotWritten,
+    // Only the store, asked again, tells.
+    NotKnown,
+}
+
 // Why a product's store did not answer. None of what it says quotes a person.
 #[derive(Clone, Debug, PartialEq)]
 pub enum StoreError {
@@ -53,6 +61,8 @@ pub enum StoreError {
     Registry(RegistryError),
     // The copy of the store's guard could not be read or kept.
     Guard(io::ErrorKind),
+    // The store was not opened, or not started once it was: no call of a product was begun.
+    Start(CallError<TurnError>),
     Call(CallError<TurnError>),
 }
 
@@ -62,29 +72,96 @@ impl StoreError {
         match self {
             StoreError::RegistryText(_) | StoreError::Registry(_) => ("store.registry", None),
             StoreError::Guard(_) => ("store.guard", None),
-            StoreError::Call(CallError::Open(error)) => match error {
-                OpenError::File(fault) => StoreError::told_of_file(fault),
-                OpenError::Unmade => ("store.gone", None),
-                OpenError::Foreign { .. } => ("store.foreign", None),
-                OpenError::Layout { .. } => ("store.layout", None),
-                OpenError::Setting { .. } => ("store.setting", None),
+            StoreError::Start(error) | StoreError::Call(error) => match error {
+                CallError::Open(error) => StoreError::told_of_opening(error),
+                CallError::Failed(error) => StoreError::told_of_turn(error),
+                CallError::Unsettled(fault) => StoreError::told_of_file(fault),
+                CallError::Stopped(stop) => match stop {
+                    Stop::Damaged(fault) | Stop::Unsettled(fault) => {
+                        StoreError::told_of_file(fault)
+                    }
+                    Stop::Corrupt(_) => ("store.corrupt", None),
+                    Stop::Panicked => ("store.panicked", None),
+                },
             },
-            StoreError::Call(CallError::Failed(error)) => match error {
-                TurnError::File(fault) => StoreError::told_of_file(fault),
-                TurnError::Refused(_) => ("store.refused", None),
-                TurnError::Corrupt(_) => ("store.corrupt", None),
-                TurnError::NothingNew(_) => ("store.nothing_new", None),
-                TurnError::LacksIds { .. } | TurnError::LacksDraws { .. } => {
-                    ("store.no_random", None)
+        }
+    }
+
+    // Where the write stands that ended so. A start writes too, and nothing of the product's.
+    pub fn write_end(&self) -> WriteEnd {
+        match self {
+            StoreError::RegistryText(_)
+            | StoreError::Registry(_)
+            | StoreError::Guard(_)
+            | StoreError::Start(_) => WriteEnd::NotWritten,
+            StoreError::Call(error) => match error {
+                CallError::Unsettled(_) => WriteEnd::NotKnown,
+                CallError::Open(_) | CallError::Failed(_) | CallError::Stopped(_) => {
+                    WriteEnd::NotWritten
                 }
-                TurnError::Question(_) => ("store.question", None),
             },
-            StoreError::Call(CallError::Unsettled(fault)) => StoreError::told_of_file(fault),
-            StoreError::Call(CallError::Stopped(stop)) => match stop {
-                Stop::Damaged(fault) | Stop::Unsettled(fault) => StoreError::told_of_file(fault),
-                Stop::Corrupt(_) => ("store.corrupt", None),
-                Stop::Panicked => ("store.panicked", None),
+        }
+    }
+
+    // Whether we are to hear of it. A full disk is the person's to clear, and what stopped a store was told by the call that met it.
+    pub fn is_reported(&self) -> bool {
+        match self {
+            StoreError::RegistryText(_) | StoreError::Registry(_) => true,
+            StoreError::Guard(kind) => *kind != io::ErrorKind::StorageFull,
+            StoreError::Start(error) | StoreError::Call(error) => match error {
+                CallError::Open(OpenError::File(fault))
+                | CallError::Failed(TurnError::File(fault))
+                | CallError::Unsettled(fault) => !StoreError::is_full(fault),
+                CallError::Open(
+                    OpenError::Unmade
+                    | OpenError::Foreign { .. }
+                    | OpenError::Layout { .. }
+                    | OpenError::Setting { .. },
+                )
+                | CallError::Failed(
+                    TurnError::Refused(_)
+                    | TurnError::Corrupt(_)
+                    | TurnError::NothingNew(_)
+                    | TurnError::LacksIds { .. }
+                    | TurnError::LacksDraws { .. }
+                    | TurnError::Question(_),
+                ) => true,
+                CallError::Stopped(_) => false,
             },
+        }
+    }
+
+    fn is_full(fault: &FileFault) -> bool {
+        match fault {
+            FileFault::Full { .. } => true,
+            FileFault::Damaged { .. }
+            | FileFault::Busy { .. }
+            | FileFault::Failed { .. }
+            | FileFault::Unsettled { .. }
+            | FileFault::Mistyped
+            | FileFault::Key(_)
+            | FileFault::Answer(_) => false,
+        }
+    }
+
+    fn told_of_opening(error: &OpenError) -> (&'static str, Option<i32>) {
+        match error {
+            OpenError::File(fault) => StoreError::told_of_file(fault),
+            OpenError::Unmade => ("store.gone", None),
+            OpenError::Foreign { .. } => ("store.foreign", None),
+            OpenError::Layout { .. } => ("store.layout", None),
+            OpenError::Setting { .. } => ("store.setting", None),
+        }
+    }
+
+    fn told_of_turn(error: &TurnError) -> (&'static str, Option<i32>) {
+        match error {
+            TurnError::File(fault) => StoreError::told_of_file(fault),
+            TurnError::Refused(_) => ("store.refused", None),
+            TurnError::Corrupt(_) => ("store.corrupt", None),
+            TurnError::NothingNew(_) => ("store.nothing_new", None),
+            TurnError::LacksIds { .. } | TurnError::LacksDraws { .. } => ("store.no_random", None),
+            TurnError::Question(_) => ("store.question", None),
         }
     }
 
@@ -101,12 +178,6 @@ impl StoreError {
     }
 }
 
-impl From<CallError<TurnError>> for StoreError {
-    fn from(error: CallError<TurnError>) -> Self {
-        StoreError::Call(error)
-    }
-}
-
 impl fmt::Display for StoreError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -117,9 +188,43 @@ impl fmt::Display for StoreError {
             StoreError::Guard(kind) => {
                 write!(formatter, "the copy of the store's guard failed: {kind}")
             }
+            StoreError::Start(error) => write!(formatter, "the store did not start: {error}"),
             StoreError::Call(error) => write!(formatter, "{error}"),
         }
     }
 }
 
 impl Error for StoreError {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_full_disk_and_a_store_that_had_stopped_are_not_reported() {
+        let full = FileFault::Full { code: 13 };
+        let damaged = FileFault::Damaged { code: 11 };
+        let is_reported = [
+            StoreError::Guard(io::ErrorKind::StorageFull),
+            StoreError::Start(CallError::Open(OpenError::File(full.clone()))),
+            StoreError::Call(CallError::Failed(TurnError::File(full))),
+            StoreError::Call(CallError::Stopped(Stop::Damaged(damaged.clone()))),
+            StoreError::Call(CallError::Failed(TurnError::File(damaged))),
+            StoreError::Guard(io::ErrorKind::PermissionDenied),
+        ]
+        .map(|error| error.is_reported());
+
+        assert_eq!(is_reported, [false, false, false, false, true, true]);
+    }
+
+    // The start is a turn of the store's own, and the write that waited for it was not begun.
+    #[test]
+    fn a_write_that_waited_for_a_start_with_no_known_end_was_not_written() {
+        let unsettled = FileFault::Unsettled { code: 1034 };
+        let started = StoreError::Start(CallError::Unsettled(unsettled.clone()));
+        let called = StoreError::Call(CallError::Unsettled(unsettled));
+
+        assert_eq!(started.write_end(), WriteEnd::NotWritten);
+        assert_eq!(called.write_end(), WriteEnd::NotKnown);
+    }
+}
