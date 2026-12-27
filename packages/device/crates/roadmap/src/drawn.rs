@@ -1,3 +1,4 @@
+use device_kit::draft::RecordWrite;
 use product_roadmap::ids::{FracKey, KindId, StepId, TreeId};
 use product_roadmap::records::{
     Branch, Edge, EdgeKey, Hue, Kind, Link, Mark, MarkStatus, Meta, Parent, Pointer, Step, Tree,
@@ -5,7 +6,7 @@ use product_roadmap::records::{
 };
 use product_roadmap::time::{EpochMillis, RecordStamp, Stamp};
 use sync_core::id::{RecordId, ScopeRef};
-use sync_core::json::Json;
+use sync_core::json::{Json, ObjectBuilder};
 use sync_core::record::{Record, Register};
 use sync_core::stamp;
 use sync_replica::errors::FrameFault;
@@ -67,6 +68,9 @@ impl<'r> DrawnRecord<'r> {
     pub const KIND: &'static str = "kind";
     pub const MARK: &'static str = "progress";
     pub const POINTER: &'static str = "pointer";
+    pub const NOTE: &'static str = "stepNote";
+    pub const SUBTASK: &'static str = "subtask";
+    pub const OWN_LINK: &'static str = "stepLink";
 
     pub fn new(name: &'r RecordName, record: &'r Record) -> DrawnRecord<'r> {
         DrawnRecord {
@@ -79,6 +83,18 @@ impl<'r> DrawnRecord<'r> {
 
     pub fn step_id(step: &StepId) -> RecordId {
         RecordId::named(step.as_str())
+    }
+
+    // A change carries the step's life, so one that was deleted comes back with it.
+    pub fn revival(step: &StepId) -> RecordWrite {
+        RecordWrite::revive(DrawnRecord::STEP, DrawnRecord::step_id(step))
+    }
+
+    pub fn marking(step: &StepId, status: MarkStatus, out_of_order: bool) -> RecordWrite {
+        let mark =
+            ObjectBuilder::new().str("status", status.name()).bool("outOfOrder", out_of_order);
+
+        RecordWrite::new(DrawnRecord::MARK, step.as_str()).with_value("mark", mark.object())
     }
 
     pub fn edge_id(edge: &EdgeKey) -> Result<RecordId, FrameFault> {
@@ -253,6 +269,29 @@ impl<'r> DrawnRecord<'r> {
         Ok(opens.map(|opens| {
             Pointer::new(step, opens, self.set_at("opens")).with_present(self.record.is_alive())
         }))
+    }
+
+    // The step that something the person keeps beside one belongs to. A note is named by its step, and is none once it is empty.
+    pub fn beside(&self, type_name: &'static str) -> Result<Option<StepId>, Unreadable> {
+        if !self.record.is_alive() {
+            return Ok(None);
+        }
+
+        let is_note = type_name == DrawnRecord::NOTE;
+        let text = self.record.type_decl().field("text");
+        let text = text.and_then(|text| self.record.text(text));
+        if is_note && text.is_none_or(|text| text.text().is_empty()) {
+            return Ok(None);
+        }
+        let step = match is_note {
+            true => self.name.id().text(),
+            false => self.text(type_name, "step")?.map(Box::from),
+        };
+        let broken = Unreadable::Field {
+            type_name,
+            field: "step",
+        };
+        step.and_then(|step| StepId::new(&step).ok()).ok_or(broken).map(Some)
     }
 
     fn id(&self, type_name: &'static str) -> Result<Box<str>, Unreadable> {

@@ -2,13 +2,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::slice;
 use std::sync::Arc;
 
+use device_kit::acts::Held;
 use product_roadmap::account::Account;
 use product_roadmap::ids::{AccountId, StepId, TreeId};
 use product_roadmap::reads::neighbourhood::{Neighbourhood, Reach, Records, Wave};
-use product_roadmap::records::{Life, Mark, Pointer, Step, Tree};
+use product_roadmap::records::{Life, Mark, Meta, Pointer, Step, Tree};
 use product_roadmap::roadmap::Roadmap;
 use product_roadmap::time::EpochMillis;
 use sync_core::id::RecordId;
+use sync_replica::model::device_row::DeviceRow;
 use sync_replica::model::references::RecordName;
 use sync_replica::model::replica_meta::Binding;
 use sync_replica::queries::arguments::{ScopeNames, ScopePart, ScopeType};
@@ -28,17 +30,92 @@ use crate::held::{Arrival, HeldRecords, RoadmapDates};
 use crate::held_step::HeldStep;
 use crate::landing::LandingNote;
 use crate::list::RoadmapList;
+use crate::losses::{Beside, Openers, OwnedRoadmap, StepLosses};
+use crate::made_note::MadeNote;
 use crate::open::Asked;
 
 // The person's own list of roadmaps, as the store holds it now.
 pub struct ReadList;
 
 impl ReadingFunction for ReadList {
-    type Answer = Result<RoadmapList, Unreadable>;
+    type Answer = Result<Held<RoadmapList>, Unreadable>;
 
     fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
-        let list = RoadmapReading::new(store).and_then(|mut reading| reading.list());
+        let list = RoadmapReading::new(store).and_then(|mut reading| {
+            let (account, own) = reading.whole()?;
+            Ok(Held::new(reading.binding, RoadmapList::new(&account, &own)))
+        });
         ReadingError::answered(list)
+    }
+}
+
+// What a roadmap's delete would take from others, which every roadmap of the person's is read for.
+pub struct ReadRoadmapLosses {
+    tree: TreeId,
+}
+
+impl ReadRoadmapLosses {
+    pub fn new(tree: TreeId) -> ReadRoadmapLosses {
+        ReadRoadmapLosses { tree }
+    }
+}
+
+impl ReadingFunction for ReadRoadmapLosses {
+    type Answer = Result<Option<Openers>, Unreadable>;
+
+    fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
+        let losses = RoadmapReading::new(store).and_then(|mut reading| {
+            let (account, own) = reading.whole()?;
+            Ok(Openers::new(&account, &own, &[self.tree]))
+        });
+        ReadingError::answered(losses)
+    }
+}
+
+// What goes with the steps of a roadmap that are to be deleted. Every roadmap is read only where one goes with them.
+pub struct ReadStepLosses {
+    tree: TreeId,
+    steps: Vec<StepId>,
+}
+
+impl ReadStepLosses {
+    pub fn new(tree: TreeId, steps: Vec<StepId>) -> ReadStepLosses {
+        ReadStepLosses { tree, steps }
+    }
+}
+
+impl ReadingFunction for ReadStepLosses {
+    type Answer = Result<StepLosses, Unreadable>;
+
+    fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
+        let losses = RoadmapReading::new(store).and_then(|mut reading| {
+            let account = reading.around(self.tree)?;
+            let beside = reading.beside(self.tree, &self.steps)?;
+            let losses = StepLosses::new(&account, self.tree, &self.steps, beside);
+            if losses.owned().is_empty() {
+                return Ok(losses);
+            }
+
+            let (account, own) = reading.whole()?;
+            let ending: Vec<TreeId> = losses.owned().iter().map(OwnedRoadmap::tree).collect();
+            Ok(losses.with_openers(Openers::new(&account, &own, &ending)))
+        });
+        ReadingError::answered(losses)
+    }
+}
+
+// Whose store it is, where an act left something to write.
+pub struct ReadUnfinished;
+
+impl ReadingFunction for ReadUnfinished {
+    type Answer = Result<Option<Held<()>>, Unreadable>;
+
+    fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
+        let unfinished = RoadmapReading::new(store).and_then(|mut reading| {
+            let unfinished = reading.unfinished()?;
+            Ok(unfinished.map(|_| Held::new(reading.binding, ())))
+        });
+        ReadingError::answered(unfinished)
     }
 }
 
@@ -57,14 +134,18 @@ impl ReadingFunction for ReadRoadmap {
     type Answer = Result<Asked, Unreadable>;
 
     fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
-        let account = RoadmapReading::new(store).and_then(|mut reading| reading.around(self.tree));
-        ReadingError::answered(account.map(|account| Asked::new(account, self.tree)))
+        let asked = RoadmapReading::new(store).and_then(|mut reading| {
+            let account = reading.around(self.tree)?;
+            Ok(Asked::new(reading.binding, account, self.tree))
+        });
+        ReadingError::answered(asked)
     }
 }
 
 // Roadmap's questions of the store in one turn. A phone nobody signed in to holds nothing a server received, so nothing is asked of that.
 pub struct RoadmapReading<'s, 'l, 't> {
     store: &'s mut LentStore<'l, 't>,
+    binding: Option<Binding>,
     is_signed_in: bool,
 }
 
@@ -73,16 +154,19 @@ impl<'s, 'l, 't> RoadmapReading<'s, 'l, 't> {
         store: &'s mut LentStore<'l, 't>,
     ) -> Result<RoadmapReading<'s, 'l, 't>, ReadingError> {
         let binding = store.read(&BindingQuery)?;
-        let is_signed_in =
-            binding.is_some_and(|binding| binding != Binding::new(binding.handle().clone(), None));
+        let is_signed_in = binding
+            .as_ref()
+            .is_some_and(|binding| *binding != Binding::new(binding.handle().clone(), None));
 
         Ok(RoadmapReading {
             store,
+            binding,
             is_signed_in,
         })
     }
 
-    pub fn list(&mut self) -> Result<RoadmapList, ReadingError> {
+    // Every roadmap of the person's own, with the dates of each.
+    pub fn whole(&mut self) -> Result<(Account, BTreeMap<TreeId, RoadmapDates>), ReadingError> {
         let trees = self.trees(&Records::Every)?;
 
         let mut roadmaps = Vec::new();
@@ -94,8 +178,7 @@ impl<'s, 'l, 't> RoadmapReading<'s, 'l, 't> {
         }
 
         let account = Account::new(RoadmapReading::owner(), trees, roadmaps);
-        let account = account.map_err(Unreadable::from)?;
-        Ok(RoadmapList::new(&account, &own))
+        Ok((account.map_err(Unreadable::from)?, own))
     }
 
     pub fn around(&mut self, tree: TreeId) -> Result<Account, ReadingError> {
@@ -193,14 +276,88 @@ impl<'s, 'l, 't> RoadmapReading<'s, 'l, 't> {
         Ok((mark.transpose()?, pointer.transpose()?.flatten()))
     }
 
-    pub fn note(&mut self, tree: TreeId) -> Result<LandingNote, ReadingError> {
-        let key = DeviceRowsPart::Keys(BTreeSet::from([LandingNote::key(tree).into()]));
-        let scope = RoadmapScope::Tree(tree).reference()?;
-        let row = DeviceRowsQuery::new(self.store.registry(), &scope, key)?;
+    // What the person keeps beside the steps named: their notes, their subtasks and their own links.
+    pub fn beside(&mut self, tree: TreeId, steps: &[StepId]) -> Result<Beside, ReadingError> {
+        let overlay = ScopePart::Whole(RoadmapScope::Overlay(tree).reference()?);
+        let view = self.store.drawn(overlay)?;
 
-        let rows = self.store.read(&row)?;
+        let mut beside = Beside::default();
+        for held in RoadmapReading::drawn(&view, None) {
+            let (type_name, count) = match held.type_name() {
+                DrawnRecord::NOTE => (DrawnRecord::NOTE, &mut beside.notes),
+                DrawnRecord::SUBTASK => (DrawnRecord::SUBTASK, &mut beside.subtasks),
+                DrawnRecord::OWN_LINK => (DrawnRecord::OWN_LINK, &mut beside.links),
+                _ => continue,
+            };
+            if held.beside(type_name)?.is_some_and(|step| steps.contains(&step)) {
+                *count += 1;
+            }
+        }
+        Ok(beside)
+    }
+
+    pub fn every_tree(&mut self) -> Result<Vec<Tree>, ReadingError> {
+        self.trees(&Records::Every)
+    }
+
+    pub fn meta(&mut self, tree: TreeId) -> Result<Option<Meta>, ReadingError> {
+        let name = RecordName::new(DrawnRecord::META, RecordId::named(DrawnRecord::META));
+        let scope = RoadmapScope::Tree(tree).reference()?;
+        let named = ScopePart::Named(ScopeNames::new(scope, BTreeSet::from([name.clone()])));
+        let view = self.store.read(&ViewQuery::new(named, ViewKind::Drawn))?;
+
+        let meta = view.record(&name).map(|record| DrawnRecord::new(&name, record).meta());
+        Ok(meta.transpose()?)
+    }
+
+    pub fn note(&mut self, tree: TreeId) -> Result<LandingNote, ReadingError> {
+        let rows = self.rows(DeviceRowsPart::Keys(BTreeSet::from([LandingNote::key(
+            tree,
+        )
+        .into()])))?;
+
         let note = rows.first().map(|row| LandingNote::new(row.value()));
         Ok(note.unwrap_or_default())
+    }
+
+    pub fn made_note(&mut self, tree: TreeId) -> Result<MadeNote, ReadingError> {
+        let rows = self.rows(DeviceRowsPart::Keys(BTreeSet::from([
+            MadeNote::key(tree).into()
+        ])))?;
+
+        match rows.first() {
+            Some(row) => Ok(MadeNote::from_row(row.row_key(), row.value())?),
+            None => Ok(MadeNote::new(tree)),
+        }
+    }
+
+    // The note of a roadmap that an act has not finished writing.
+    pub fn unfinished(&mut self) -> Result<Option<MadeNote>, ReadingError> {
+        for row in self.rows(DeviceRowsPart::Kind(MadeNote::KIND.into()))? {
+            let note = MadeNote::from_row(row.row_key(), row.value())?;
+            if !note.is_finished() {
+                return Ok(Some(note));
+            }
+        }
+
+        Ok(None)
+    }
+
+    // Those of the phone's own rows named that there are.
+    pub fn held_rows(
+        &mut self,
+        keys: BTreeSet<Box<str>>,
+    ) -> Result<BTreeSet<Box<str>>, ReadingError> {
+        let rows = self.rows(DeviceRowsPart::Keys(keys))?;
+
+        Ok(rows.iter().map(|row| row.row_key().into()).collect())
+    }
+
+    fn rows(&mut self, part: DeviceRowsPart) -> Result<Vec<DeviceRow>, ReadingError> {
+        let scope = RoadmapScope::Account.reference()?;
+        let rows = DeviceRowsQuery::new(self.store.registry(), &scope, part)?;
+
+        Ok(self.store.read(&rows)?)
     }
 
     fn step_names(tree: TreeId, steps: &[StepId]) -> Result<ScopeNames, ReadingError> {
@@ -272,12 +429,9 @@ impl<'s, 'l, 't> RoadmapReading<'s, 'l, 't> {
             return Ok(Arrival::Whole);
         }
 
-        let note = DeviceRowsPart::Keys(BTreeSet::from([format!("made:{}", tree.text()).into()]));
-        let scope = RoadmapScope::Tree(tree).reference()?;
-        let notes = DeviceRowsQuery::new(self.store.registry(), &scope, note)?;
-        match self.store.read(&notes)?.is_empty() {
-            true => Ok(Arrival::Partial),
-            false => Ok(Arrival::MadeHere),
+        match self.made_note(tree)?.is_made_here() {
+            true => Ok(Arrival::MadeHere),
+            false => Ok(Arrival::Partial),
         }
     }
 

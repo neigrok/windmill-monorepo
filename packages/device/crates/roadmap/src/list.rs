@@ -96,6 +96,33 @@ impl RoadmapList {
     pub fn listings(&self) -> &[Listing] {
         &self.listings
     }
+
+    // Those whose title holds the words: all of them where there are none.
+    pub fn search(&self, words: &str) -> Vec<&Listing> {
+        let needle = words.trim().to_lowercase();
+        let holds = |listing: &&Listing| {
+            let title = listing.title().unwrap_or_default();
+            needle.is_empty() || title.to_lowercase().contains(&needle)
+        };
+
+        self.listings.iter().filter(holds).collect()
+    }
+
+    // Each followed by the roadmaps under it, depth first, as the steps that own them stand.
+    pub fn with_subtrees(&self, account: &Account) -> Vec<TreeId> {
+        let mut waiting: Vec<TreeId> = self.listings.iter().rev().map(Listing::tree).collect();
+        let mut listed = Vec::new();
+        while let Some(tree) = waiting.pop() {
+            listed.push(tree);
+
+            let steps = account.roadmap(tree).map(Roadmap::steps).unwrap_or_default();
+            let owned = steps.iter().filter_map(|step| account.owned_subtree(tree, step.id()));
+            let owned = owned.filter(|&owned| account.standing(owned).stands());
+            waiting.extend(owned.collect::<Vec<TreeId>>().into_iter().rev());
+        }
+
+        listed
+    }
 }
 
 #[cfg(test)]

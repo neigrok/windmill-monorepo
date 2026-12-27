@@ -44,14 +44,14 @@ impl LandingNote {
         }
     }
 
-    // A step made here, which no note holds yet, with the links made with it and the names their steps had.
+    // Steps made here, which no note holds yet, with the links made with them and the names their steps had.
     pub fn with_made(
         mut self,
-        step: StepId,
+        steps: Vec<StepId>,
         links: Vec<EdgeKey>,
         names: Vec<(StepId, String)>,
     ) -> LandingNote {
-        self.steps.push(step);
+        self.steps.extend(steps);
         self.links.extend(links);
 
         let mut renamed: BTreeMap<StepId, String> = names.iter().cloned().collect();
@@ -111,11 +111,11 @@ mod tests {
         ];
         let link = |to: &str| EdgeKey::new(step("big"), step(to));
         let note = LandingNote::default()
-            .with_made(step("one"), vec![link("one")], first)
+            .with_made(vec![step("one")], vec![link("one")], first)
             .with_revived(step("big"))
             .with_revived(step("big"))
             .with_made(
-                step("two"),
+                vec![step("two")],
                 vec![link("two")],
                 vec![(step("big"), "Renamed task".to_owned())],
             );
@@ -128,7 +128,7 @@ mod tests {
     #[test]
     fn a_note_keeps_the_newest_names_of_as_many_steps_as_a_roadmap_holds() {
         let names = (0..10_002).map(|place| (step(&format!("step {place}")), "Task".to_owned()));
-        let note = LandingNote::default().with_made(step("new"), vec![], names.collect());
+        let note = LandingNote::default().with_made(vec![step("new")], vec![], names.collect());
 
         assert_eq!(note.names.len(), 10_000);
         assert_eq!(

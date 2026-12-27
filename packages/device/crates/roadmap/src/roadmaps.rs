@@ -1,16 +1,20 @@
+use device_kit::acts::{Acted, Held, Outcome};
 use device_kit::errors::StoreError;
 use device_kit::store::{DataPlace, ProductStore};
 use device_kit::watch::Observed;
 use product_roadmap::PRODUCT;
-use product_roadmap::ids::TreeId;
+use product_roadmap::ids::{StepId, TreeId};
+use sync_replica::clock::ClockReading;
 use sync_replica::instance::presence::Presence;
 use sync_replica_sqlite::function::WritePlan;
 
-use crate::acts::act::{Acted, Acting, RoadmapAct};
-use crate::errors::Unreadable;
+use crate::acts::act::{Acting, RoadmapAct};
+use crate::acts::write_left::WriteLeft;
+use crate::errors::{Refusal, Unreadable};
 use crate::list::RoadmapList;
+use crate::losses::{Openers, StepLosses};
 use crate::open::Asked;
-use crate::reading::{ReadList, ReadRoadmap};
+use crate::reading::{ReadList, ReadRoadmap, ReadRoadmapLosses, ReadStepLosses, ReadUnfinished};
 
 // The roadmaps of a phone, over a store of their own.
 pub struct Roadmaps {
@@ -31,7 +35,7 @@ impl Roadmaps {
         &self.store
     }
 
-    pub fn list(&self) -> Result<Observed<Result<RoadmapList, Unreadable>>, StoreError> {
+    pub fn list(&self) -> Result<Observed<Result<Held<RoadmapList>, Unreadable>>, StoreError> {
         self.store.read(ReadList)
     }
 
@@ -39,7 +43,26 @@ impl Roadmaps {
         self.store.read(ReadRoadmap::new(tree))
     }
 
-    pub fn act<A: RoadmapAct>(&self, plan: WritePlan, act: A) -> Result<Acted<A::Made>, StoreError>
+    pub fn step_losses(
+        &self,
+        tree: TreeId,
+        steps: Vec<StepId>,
+    ) -> Result<Observed<Result<StepLosses, Unreadable>>, StoreError> {
+        self.store.read(ReadStepLosses::new(tree, steps))
+    }
+
+    pub fn roadmap_losses(
+        &self,
+        tree: TreeId,
+    ) -> Result<Observed<Result<Option<Openers>, Unreadable>>, StoreError> {
+        self.store.read(ReadRoadmapLosses::new(tree))
+    }
+
+    pub fn act<A: RoadmapAct>(
+        &self,
+        plan: WritePlan,
+        act: A,
+    ) -> Result<Acted<Refusal, Unreadable, A::Made>, StoreError>
     where
         A::Made: Clone,
     {
@@ -47,20 +70,47 @@ impl Roadmaps {
 
         Ok(Acted::new(written))
     }
+
+    // Writes what acts left to write, as each reading is to find all of it. What the store does not take waits for the next time.
+    pub fn finish(
+        &self,
+        moment: &ClockReading,
+    ) -> Result<Outcome<Refusal, Unreadable>, StoreError> {
+        let held = match self.store.read(ReadUnfinished)?.into_parts().0 {
+            Ok(Some(held)) => held,
+            Ok(None) => return Ok(Outcome::Done(())),
+            Err(unreadable) => return Ok(Outcome::Unreadable(unreadable)),
+        };
+
+        loop {
+            let plan = WritePlan::new(held.binding().cloned(), moment.clone());
+            match self.act(plan, WriteLeft)?.outcome() {
+                Outcome::Done(true) => {}
+                Outcome::Done(false) => return Ok(Outcome::Done(())),
+                Outcome::Refused(refusal) => return Ok(Outcome::Refused(refusal)),
+                Outcome::NotTaken(refusal) => return Ok(Outcome::NotTaken(refusal)),
+                Outcome::Unreadable(unreadable) => return Ok(Outcome::Unreadable(unreadable)),
+            }
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
     use std::path::PathBuf;
     use std::time::Instant;
     use std::{env, fs, process};
 
     use product_roadmap::account::Counts;
-    use product_roadmap::ids::StepId;
     use product_roadmap::reads::graph::StepState;
+    use product_roadmap::records::Hue;
+    use product_roadmap::values::TreeTitle;
+    use product_roadmap::written_plan::imported::{Graft, Planting};
+    use product_roadmap::written_plan::kinds::{PlanKind, PlanUse};
+    use product_roadmap::written_plan::plan::WrittenPlan;
     use serde_json::{Value, json};
     use sync_core::json::Json;
-    use sync_replica::clock::ClockReading;
     use sync_replica::gestures::gesture::Gesture;
     use sync_replica::model::replica_meta::Binding;
     use sync_replica::outcome::LocalRefusal;
@@ -71,14 +121,18 @@ mod tests {
     };
 
     use super::*;
-    use crate::acts::act::RoadmapOutcome;
     use crate::acts::change_step::ChangeStep;
+    use crate::acts::create_roadmap::CreateRoadmap;
     use crate::acts::create_step::CreateStep;
-    use crate::acts::delete_step::DeleteStep;
+    use crate::acts::delete_roadmap::DeleteRoadmap;
+    use crate::acts::delete_steps::DeleteSteps;
+    use crate::acts::import_steps::ImportSteps;
     use crate::acts::mark_step::{MarkStep, StepMark};
     use crate::acts::move_step::MoveStep;
+    use crate::acts::recolor_steps::RecolorSteps;
+    use crate::acts::rename_roadmap::RenameRoadmap;
     use crate::board::{Board, BoardQuery};
-    use crate::errors::Refusal;
+    use crate::losses::Beside;
     use crate::open::OpenRoadmap;
     use crate::words::StepWords;
 
@@ -102,7 +156,7 @@ mod tests {
             WritePlan::new(planned, ClockReading::new(at, 1000, "first boot"))
         }
 
-        fn act<A: RoadmapAct>(&self, at: u64, act: A) -> Acted<A::Made>
+        fn act<A: RoadmapAct>(&self, at: u64, act: A) -> Acted<Refusal, Unreadable, A::Made>
         where
             A::Made: Clone,
         {
@@ -139,7 +193,7 @@ mod tests {
             self.write(at, &format!("self/overlay/{tree}"), write);
         }
 
-        fn open(&self, tree: &str) -> Box<OpenRoadmap> {
+        fn open(&self, tree: &str) -> Box<Held<OpenRoadmap>> {
             let read = self.roadmaps.open(TreeId::new(tree).unwrap()).unwrap();
             match read.into_parts().0.unwrap() {
                 Asked::Open(open) => open,
@@ -210,18 +264,22 @@ mod tests {
         phone.make(5000, "t_000000000000000a", "Original roadmap", steps);
         phone.make(6000, "t_000000000000000b", "Second roadmap", vec![]);
 
-        let board = phone.open("t_000000000000000a").board(&BoardQuery::default());
+        let board = phone.open("t_000000000000000a").shown().board(&BoardQuery::default());
         assert_eq!(labels(&board, StepState::Available), ["Small task"]);
         assert_eq!(labels(&board, StepState::Locked), ["Big task", "Last task"]);
 
         phone.mark(7000, "t_000000000000000a", "small");
-        let board = phone.open("t_000000000000000a").board(&BoardQuery::default());
+        let board = phone.open("t_000000000000000a").shown().board(&BoardQuery::default());
         assert_eq!(labels(&board, StepState::Complete), ["Small task"]);
         assert_eq!(labels(&board, StepState::Available), ["Big task"]);
 
         let list = phone.roadmaps.list().unwrap().into_parts().0.unwrap();
-        let listed: Vec<(Option<&str>, Option<Counts>)> =
-            list.listings().iter().map(|listing| (listing.title(), listing.counts())).collect();
+        let listed: Vec<(Option<&str>, Option<Counts>)> = list
+            .shown()
+            .listings()
+            .iter()
+            .map(|listing| (listing.title(), listing.counts()))
+            .collect();
         assert_eq!(
             listed,
             [
@@ -239,7 +297,7 @@ mod tests {
         phone.make(6000, "t_000000000000000b", "Second roadmap", vec![]);
         let opened = || -> Option<String> {
             let open = phone.open("t_000000000000000a");
-            let row = open.row(&StepId::new("big").unwrap()).unwrap();
+            let row = open.shown().row(&StepId::new("big").unwrap()).unwrap();
             row.opens().map(|opens| opens.tree().text())
         };
 
@@ -262,7 +320,7 @@ mod tests {
         phone.make(5000, "t_000000000000000a", "Original roadmap", vec![]);
         let words = |label: &str| StepWords::default().with_label(label).unwrap();
         let made = |at: u64, act: CreateStep| {
-            let RoadmapOutcome::Done(made) = phone.act(at, act).outcome() else {
+            let Outcome::Done(made) = phone.act(at, act).outcome() else {
                 panic!("no step was made at {at}");
             };
             made
@@ -285,22 +343,16 @@ mod tests {
             None,
             vec![first.clone(), second.clone()],
         );
-        assert_eq!(
-            phone.act(9000, to_the_top).outcome(),
-            RoadmapOutcome::Done(())
-        );
+        assert_eq!(phone.act(9000, to_the_top).outcome(), Outcome::Done(()));
         let renamed = ChangeStep::new(tree, first.clone(), words("Renamed small task"));
-        assert_eq!(
-            phone.act(10_000, renamed).outcome(),
-            RoadmapOutcome::Done(())
-        );
+        assert_eq!(phone.act(10_000, renamed).outcome(), Outcome::Done(()));
         let complete = StepMark::Complete {
             out_of_order: false,
         };
         let marked = phone.act(11_000, MarkStep::new(tree, big.clone(), complete));
         assert!(marked.has_written());
 
-        let board = phone.open("t_000000000000000a").board(&BoardQuery::default());
+        let board = phone.open("t_000000000000000a").shown().board(&BoardQuery::default());
         assert_eq!(labels(&board, StepState::Complete), ["Big task"]);
         assert_eq!(
             labels(&board, StepState::Available),
@@ -308,25 +360,22 @@ mod tests {
         );
 
         let marked_again = phone.act(12_000, MarkStep::new(tree, big, complete));
-        assert_eq!(marked_again.outcome(), RoadmapOutcome::Done(()));
+        assert_eq!(marked_again.outcome(), Outcome::Done(()));
         assert!(!marked_again.has_written());
         let missing = phone.act(12_000, MarkStep::new(tree, id("missing"), complete));
         assert_eq!(
             missing.outcome(),
-            RoadmapOutcome::Refused(Refusal::Gone(id("missing")))
+            Outcome::Refused(Refusal::Gone(id("missing")))
         );
 
-        assert!(phone.act(13_000, DeleteStep::new(tree, first.clone())).has_written());
-        assert!(!phone.act(14_000, DeleteStep::new(tree, first.clone())).has_written());
-        let board = phone.open("t_000000000000000a").board(&BoardQuery::default());
+        assert!(phone.act(13_000, DeleteSteps::new(tree, vec![first.clone()])).has_written());
+        assert!(!phone.act(14_000, DeleteSteps::new(tree, vec![first.clone()])).has_written());
+        let board = phone.open("t_000000000000000a").shown().board(&BoardQuery::default());
         assert_eq!(labels(&board, StepState::Available), ["Second small task"]);
 
         let revived = ChangeStep::new(tree, first, words("Revived small task"));
-        assert_eq!(
-            phone.act(15_000, revived).outcome(),
-            RoadmapOutcome::Done(())
-        );
-        let board = phone.open("t_000000000000000a").board(&BoardQuery::default());
+        assert_eq!(phone.act(15_000, revived).outcome(), Outcome::Done(()));
+        let board = phone.open("t_000000000000000a").shown().board(&BoardQuery::default());
         assert_eq!(
             labels(&board, StepState::Available),
             ["Second small task", "Revived small task"]
@@ -354,7 +403,192 @@ mod tests {
         let deleted = json!([{ "op": "delete", "t": "tree", "id": "t_000000000000000a" }]);
         phone.write(9000, "self/roadmap", deleted);
         let refused = mark(10_000, StepMark::Reset).outcome();
-        assert_eq!(refused, RoadmapOutcome::NotTaken(LocalRefusal::ScopeDead));
+        assert_eq!(refused, Outcome::NotTaken(LocalRefusal::ScopeDead));
+    }
+
+    #[test]
+    fn a_roadmap_is_whole_though_the_app_died_as_it_was_made() {
+        let phone = Phone::new("unfinished");
+        let steps: String = (0..1200).map(|step| format!("- [x] Task {step}\n")).collect();
+        let text = format!("Original roadmap\n{steps}");
+        let planting = Planting::planned(
+            &WrittenPlan::new(&text, PlanKind::genesis(), PlanUse::Planted),
+            "",
+        )
+        .unwrap();
+
+        let made = phone.act(5000, CreateRoadmap::new(planting));
+        let Outcome::Done(tree) = made.outcome() else {
+            panic!("no roadmap was made");
+        };
+        let unfinished = phone.roadmaps.open(tree).unwrap().into_parts().0.unwrap();
+        assert!(matches!(unfinished, Asked::Missing));
+
+        // The next start writes one part, and dies again.
+        assert_eq!(phone.act(6000, WriteLeft).outcome(), Outcome::Done(true));
+        let begun = phone.open(&tree.text());
+        assert_eq!(begun.shown().title(), "Original roadmap");
+        assert!((1..1201).contains(&begun.shown().rows().len()));
+
+        let moment = ClockReading::new(7000, 1000, "first boot");
+        assert_eq!(phone.roadmaps.finish(&moment).unwrap(), Outcome::Done(()));
+        let whole = phone.open(&tree.text());
+        assert_eq!(whole.shown().counts(), Counts::new(1200, 1201));
+
+        let nothing_left = phone.act(8000, WriteLeft);
+        assert_eq!(nothing_left.outcome(), Outcome::Done(false));
+        assert!(!nothing_left.has_written());
+    }
+
+    #[test]
+    fn steps_are_pasted_under_the_first_one_with_their_marks_and_their_new_kinds() {
+        let phone = Phone::new("pasted");
+        let tree = TreeId::new("t_000000000000000a").unwrap();
+        phone.make(
+            5000,
+            "t_000000000000000a",
+            "Original roadmap",
+            vec![step("big", "Big task", "a0")],
+        );
+
+        let text = "# Second roadmap\n\n## Small kind\n\n- [x] Small task\n- Last task\n";
+        let pasted = WrittenPlan::new(text, vec![], PlanUse::Pasted);
+        let under = StepId::new("big").unwrap();
+        let graft = Graft::pasted(&pasted, Some(under.clone()), &BTreeSet::from([under]), &[]);
+        let made = phone.act(6000, ImportSteps::new(tree, graft.clone().unwrap()));
+        let Outcome::Done(ids) = made.outcome() else {
+            panic!("nothing was pasted");
+        };
+        let moment = ClockReading::new(7000, 1000, "first boot");
+        assert_eq!(phone.roadmaps.finish(&moment).unwrap(), Outcome::Done(()));
+
+        let open = phone.open("t_000000000000000a");
+        let board = open.shown().board(&BoardQuery::default());
+        assert_eq!(ids.len(), 4);
+        assert_eq!(labels(&board, StepState::Available), ["Big task"]);
+        assert_eq!(labels(&board, StepState::Complete), ["Small task"]);
+        assert_eq!(
+            labels(&board, StepState::Locked),
+            ["Second roadmap", "Small kind", "Last task"]
+        );
+
+        // Its new kind has a hue that by now is the roadmap's own.
+        let again = phone.act(8000, ImportSteps::new(tree, graft.unwrap()));
+        let hue = Hue::palette()[0];
+        assert_eq!(
+            again.outcome(),
+            Outcome::Refused(Refusal::HueWorn { place: 0, hue })
+        );
+    }
+
+    #[test]
+    fn several_steps_are_recoloured_and_deleted_at_once_and_a_start_is_kept() {
+        let phone = Phone::new("several");
+        let tree = TreeId::new("t_000000000000000a").unwrap();
+        let ids = |steps: &[&str]| -> Vec<StepId> {
+            steps.iter().map(|step| StepId::new(step).unwrap()).collect()
+        };
+        let steps = vec![
+            step("big", "Big task", "a0"),
+            step("small", "Small task", "a1"),
+            step("last", "Last task", "a2"),
+            link("big", "small"),
+            link("big", "last"),
+        ];
+        phone.make(5000, "t_000000000000000a", "Original roadmap", steps);
+
+        let chosen = ids(&["big", "small", "missing"]);
+        let recolor = || RecolorSteps::new(tree, chosen.clone(), Hue::Plum);
+        assert!(phone.act(6000, recolor()).has_written());
+        assert!(!phone.act(7000, recolor()).has_written());
+        let hues = || -> Vec<Hue> {
+            let open = phone.open("t_000000000000000a");
+            open.shown().rows().iter().map(|row| row.hue()).collect()
+        };
+        assert_eq!(hues(), [Hue::Plum, Hue::Plum, Hue::UNNAMED]);
+
+        let every_start = phone.act(8000, DeleteSteps::new(tree, ids(&["big", "small"])));
+        assert_eq!(every_start.outcome(), Outcome::Refused(Refusal::KeepsStart));
+        let others = phone.act(9000, DeleteSteps::new(tree, ids(&["small", "last"])));
+        assert_eq!(others.outcome(), Outcome::Done(()));
+        assert_eq!(hues(), [Hue::Plum]);
+
+        // A step deleted since it was chosen does not come back with its new hue.
+        let gone = phone.act(10_000, RecolorSteps::new(tree, ids(&["small"]), Hue::Olive));
+        assert!(!gone.has_written());
+    }
+
+    #[test]
+    fn a_delete_tells_what_goes_with_it_before_it_is_asked() {
+        let phone = Phone::new("losses");
+        let [home, other] = ["t_000000000000000a", "t_000000000000000b"];
+        let tree = |id: &str| TreeId::new(id).unwrap();
+        let steps = vec![
+            step("big", "Big task", "a0"),
+            step("small", "Small task", "a1"),
+        ];
+        phone.make(5000, home, "Original roadmap", steps);
+        phone.make(
+            6000,
+            other,
+            "Second roadmap",
+            vec![step("opener", "Opener", "a0")],
+        );
+
+        let opens = json!([{
+            "op": "put", "t": "pointer", "id": "opener", "present": true, "f": { "opens": home },
+        }]);
+        phone.write(7000, &format!("self/overlay/{other}"), opens);
+        let part = |id: &str, step: &str| {
+            json!({ "op": "create", "t": "subtask", "id": id, "f": {
+                "step": step, "label": "Small part", "ord": "a0",
+            } })
+        };
+        let beside = json!([
+            { "op": "write", "t": "stepNote", "id": "big", "x": { "text": { "text": "Original words", "from": "" } } },
+            { "op": "write", "t": "stepNote", "id": "small", "x": { "text": { "text": "", "from": "" } } },
+            part("first-part", "big"),
+            part("second-part", "big"),
+            part("other-part", "small"),
+        ]);
+        phone.write(7000, &format!("self/overlay/{home}"), beside);
+
+        let losses = |steps: &[&str]| {
+            let steps = steps.iter().map(|step| StepId::new(step).unwrap()).collect();
+            phone.roadmaps.step_losses(tree(home), steps).unwrap().into_parts().0.unwrap()
+        };
+        let one = losses(&["big"]);
+        assert_eq!((one.steps(), one.keeps_start()), (1, false));
+        let beside = |notes: usize, subtasks: usize| Beside {
+            notes,
+            subtasks,
+            links: 0,
+        };
+        assert_eq!(one.beside(), beside(1, 2));
+        assert_eq!(losses(&["small"]).beside(), beside(0, 1));
+        let both = losses(&["big", "small", "missing"]);
+        assert_eq!((both.steps(), both.keeps_start()), (2, true));
+        assert_eq!(both.beside(), beside(1, 3));
+
+        let whole = phone.roadmaps.roadmap_losses(tree(home)).unwrap().into_parts().0.unwrap();
+        let whole = whole.unwrap();
+        assert_eq!(whole.steps(), 1);
+        assert_eq!(whole.roadmaps(), [Some("Second roadmap".to_owned())]);
+
+        assert!(phone.act(8000, DeleteRoadmap::new(tree(home))).has_written());
+        assert!(!phone.act(9000, DeleteRoadmap::new(tree(home))).has_written());
+        let title = TreeTitle::new("Renamed roadmap").unwrap();
+        assert!(phone.act(9000, RenameRoadmap::new(tree(other), title)).has_written());
+
+        let list = phone.roadmaps.list().unwrap().into_parts().0.unwrap();
+        let titles: Vec<Option<&str>> =
+            list.shown().listings().iter().map(|listing| listing.title()).collect();
+        assert_eq!(titles, [Some("Renamed roadmap")]);
+        let found = |words: &str| list.shown().search(words).len();
+        assert_eq!(
+            [found(" RENAMED "), found("original"), found("")],
+            [1, 0, 1]
+        );
     }
 
     #[test]
@@ -387,12 +621,12 @@ mod tests {
             let started = Instant::now();
             let open = phone.open("t_000000000000000a");
             let read = started.elapsed();
-            let board = open.board(&BoardQuery::default());
+            let board = open.shown().board(&BoardQuery::default());
             println!("read {read:?}, with the Board {:?}", started.elapsed());
             assert_eq!(board.overall().total(), 5000 + round as usize);
 
             let started = Instant::now();
-            let found = open.board(&BoardQuery::default().with_words("task 49"));
+            let found = open.shown().board(&BoardQuery::default().with_words("task 49"));
             println!(
                 "found {} in {:?}",
                 found.column(StepState::Locked).count(),
@@ -413,7 +647,7 @@ mod tests {
             let made = phone.act(6000 + round, CreateStep::new(tree, words, vec![]));
             assert!(made.has_written());
             println!("made a step in {:?}", started.elapsed());
-            assert!(open.row(&StepId::new("step-0").unwrap()).is_some());
+            assert!(open.shown().row(&StepId::new("step-0").unwrap()).is_some());
         }
     }
 }

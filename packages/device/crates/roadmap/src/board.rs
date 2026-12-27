@@ -13,14 +13,16 @@ use product_roadmap::time::EpochMillis;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Needs {
     first: StepId,
+    first_label: String,
     extra: usize,
     to_go: usize,
 }
 
 impl Needs {
-    pub fn new(first: StepId, extra: usize, to_go: usize) -> Needs {
+    pub fn new(first: &Step, extra: usize, to_go: usize) -> Needs {
         Needs {
-            first,
+            first: first.id().clone(),
+            first_label: first.label().to_owned(),
             extra,
             to_go,
         }
@@ -28,6 +30,10 @@ impl Needs {
 
     pub fn first(&self) -> &StepId {
         &self.first
+    }
+
+    pub fn first_label(&self) -> &str {
+        &self.first_label
     }
 
     pub fn extra(&self) -> usize {
@@ -83,6 +89,7 @@ pub struct BoardRow {
     needs: Option<Needs>,
     unlocks: Vec<StepId>,
     opens: Option<OpenedRoadmap>,
+    takes_mark: bool,
 }
 
 impl BoardRow {
@@ -99,6 +106,7 @@ impl BoardRow {
             needs: None,
             unlocks: Vec::new(),
             opens: None,
+            takes_mark: true,
         }
     }
 
@@ -119,6 +127,10 @@ impl BoardRow {
 
     pub fn with_opens(self, opens: Option<OpenedRoadmap>) -> BoardRow {
         BoardRow { opens, ..self }
+    }
+
+    pub fn with_takes_mark(self, takes_mark: bool) -> BoardRow {
+        BoardRow { takes_mark, ..self }
     }
 
     pub fn step(&self) -> &StepId {
@@ -161,6 +173,11 @@ impl BoardRow {
 
     pub fn opens(&self) -> Option<OpenedRoadmap> {
         self.opens
+    }
+
+    // Whether a person may say it is done or not. One that opens a roadmap is as done as that one.
+    pub fn takes_mark(&self) -> bool {
+        self.takes_mark
     }
 }
 
@@ -430,6 +447,13 @@ impl Board {
         self.revealing.as_deref()
     }
 
+    // The column a step stands in and its place there, or none where the query hides it.
+    pub fn place(&self, step: &StepId) -> Option<(StepState, usize)> {
+        let states = [StepState::Available, StepState::Locked, StepState::Complete];
+
+        states.into_iter().find_map(|state| Some((state, self.column(state).place(step)?)))
+    }
+
     pub fn column(&self, state: StepState) -> &BoardColumn {
         match state {
             StepState::Available => &self.up_next,
@@ -464,9 +488,10 @@ mod tests {
 
     #[test]
     fn the_nearest_steps_come_first_and_of_those_the_ones_that_unlock_most() {
+        let first = Step::new(id(0), RecordStamp::Unstamped);
         let locked = |place: usize, to_go: usize, unlocks: usize| {
             row(place, StepState::Locked)
-                .with_needs(Some(Needs::new(id(0), 0, to_go)))
+                .with_needs(Some(Needs::new(&first, 0, to_go)))
                 .with_unlocks((20..20 + unlocks).map(id).collect())
         };
         let rows = vec![

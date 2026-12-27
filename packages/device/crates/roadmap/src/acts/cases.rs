@@ -1,9 +1,15 @@
 use std::collections::BTreeSet;
+use std::slice;
 
-use product_roadmap::errors::{LinksError, TextError};
-use product_roadmap::ids::{StepId, TreeId};
-use product_roadmap::records::{Hue, Link, Step};
+use device_kit::draft::Draft;
+use product_roadmap::errors::{Capacity, LinksError, TextError};
+use product_roadmap::ids::{KindId, StepId, TreeId};
+use product_roadmap::records::{EdgeKey, Hue, Link, Step, Tree};
 use product_roadmap::roadmap::Roadmap;
+use product_roadmap::values::TreeTitle;
+use product_roadmap::written_plan::imported::{Graft, Planting};
+use product_roadmap::written_plan::kinds::PlanKind;
+use product_roadmap::written_plan::plan::PlanStep;
 use serde_json::{Value, json};
 use sync_core::declarations::registry::Registry;
 use sync_core::json::Json;
@@ -11,16 +17,22 @@ use sync_replica::gestures::gesture::{Gesture, SaidChange};
 
 use crate::acts::act::Decision;
 use crate::acts::change_step::ChangeStep;
+use crate::acts::create_roadmap::CreateRoadmap;
 use crate::acts::create_step::CreateStep;
-use crate::acts::delete_step::DeleteStep;
+use crate::acts::delete_roadmap::DeleteRoadmap;
+use crate::acts::delete_steps::DeleteSteps;
+use crate::acts::import_steps::ImportSteps;
 use crate::acts::mark_step::{MarkStep, StepMark};
 use crate::acts::move_step::MoveStep;
+use crate::acts::planted_kinds::PlantedKinds;
+use crate::acts::rename_roadmap::RenameRoadmap;
 use crate::cases::CaseRecord;
-use crate::drawn::DrawnRecord;
+use crate::drawn::{DrawnRecord, RoadmapScope};
 use crate::errors::{ActError, Refusal, WordsError};
 use crate::held::{Arrival, HeldRecords};
 use crate::held_step::HeldStep;
 use crate::landing::LandingNote;
+use crate::made_note::MadeNote;
 use crate::words::StepWords;
 
 fn parsed(value: &Value) -> Json {
@@ -78,16 +90,50 @@ impl Scene {
         let is_spent = self.spent.contains(step);
         HeldStep::new(self.tree, step.clone(), drawn, is_spent, self.note.clone())
     }
+}
 
-    // The gesture a decision writes, and none where it writes nothing.
-    fn written<M>(
-        &self,
-        registry: &Registry,
-        decision: Decision<M>,
-    ) -> Option<(String, Gesture<SaidChange>)> {
-        let (scope, draft) = decision.into_parts().1?;
+// The gestures a decision writes, the first and those its note keeps, and none where it writes nothing.
+fn written<M>(registry: &Registry, decision: Decision<M>) -> Vec<Segment> {
+    let (_, first, note) = decision.into_parts();
+    let Some((scope, draft)) = first else {
+        return Vec::new();
+    };
+    let Some(mut note) = note else {
+        return vec![Segment::new(registry, scope, draft)];
+    };
+
+    let made = MadeNote::new(note.tree());
+    let made = if note.is_made_here() {
+        made.made_here()
+    } else {
+        made
+    };
+    let draft = match made.into_row().unwrap() {
+        Some(row) => draft.with_device_row(&MadeNote::key(note.tree()), Some(row)),
+        None => draft,
+    };
+    let mut segments = vec![Segment::new(registry, scope, draft)];
+    while let Some((scope, draft)) = note.next_part() {
+        segments.push(Segment::new(registry, scope, draft));
+    }
+    segments
+}
+
+// One scope's part of what an act writes.
+#[derive(Debug, PartialEq)]
+struct Segment {
+    scope: String,
+    gesture: Gesture<SaidChange>,
+}
+
+impl Segment {
+    fn new(registry: &Registry, scope: RoadmapScope, draft: Draft) -> Segment {
         let scope = scope.reference().unwrap();
-        Some((scope.to_string(), draft.gesture(registry, &scope).unwrap()))
+
+        Segment {
+            scope: scope.to_string(),
+            gesture: draft.gesture(registry, &scope).unwrap(),
+        }
     }
 }
 
@@ -113,12 +159,38 @@ fn words(said: &Value) -> Result<StepWords, WordsError> {
     Ok(words)
 }
 
+fn too_long(rule: &str, path: &str, error: &TextError) -> Value {
+    match error {
+        TextError::TooLong { chars, max_chars } => json!({ "invalid": {
+            "rule": rule, "path": path, "reason": "tooLong",
+            "max": max_chars, "unit": "chars", "measured": chars,
+        } }),
+        TextError::Nul | TextError::Blank => panic!("no case refuses {error}"),
+    }
+}
+
+// The steps a case brings, each under its key.
+fn brought(said: &Value, done: &Value) -> (Vec<PlanStep>, Vec<EdgeKey>) {
+    let hue = |step: &Value| {
+        let named = step["color"].as_str();
+        let hue = Hue::palette().into_iter().find(|hue| Some(hue.name()) == named);
+        hue.unwrap_or(Hue::UNNAMED)
+    };
+    let done: Vec<StepId> = done.as_array().into_iter().flatten().map(id).collect();
+    let steps = said["steps"].as_array().into_iter().flatten().map(|step| {
+        let key = id(&step["key"]);
+        let is_done = done.contains(&key);
+        PlanStep::new(key, step["label"].as_str().unwrap().to_owned(), hue(step)).with_done(is_done)
+    });
+
+    let links = said["links"].as_array().into_iter().flatten();
+    let links = links.map(|link| EdgeKey::new(id(&link[0]), id(&link[1])));
+    (steps.collect(), links.collect())
+}
+
 fn words_refused(error: &WordsError) -> Value {
     let invalid = match error {
-        WordsError::Label(TextError::TooLong { chars, max_chars }) => json!({
-            "rule": "node.label", "path": "label", "reason": "tooLong",
-            "max": max_chars, "unit": "chars", "measured": chars,
-        }),
+        WordsError::Label(error) => return too_long("node.label", "label", error),
         WordsError::Links(LinksError::Url {
             index,
             error: TextError::Blank,
@@ -128,10 +200,9 @@ fn words_refused(error: &WordsError) -> Value {
         WordsError::Links(LinksError::TooMany { max_links, .. }) => json!({
             "rule": "node.links", "path": "links", "reason": "tooMany", "max": max_links,
         }),
-        WordsError::Label(_)
-        | WordsError::Icon(_)
-        | WordsError::Description(_)
-        | WordsError::Links(_) => panic!("no case refuses {error}"),
+        WordsError::Icon(_) | WordsError::Description(_) | WordsError::Links(_) => {
+            panic!("no case refuses {error}")
+        }
     };
     json!({ "invalid": invalid })
 }
@@ -144,24 +215,47 @@ fn refused(refusal: &Refusal) -> Value {
         Refusal::OpensRoadmap(_) => json!({ "invalid": {
             "rule": "progress.opening", "path": "step", "reason": "custom", "custom": "opens",
         } }),
+        Refusal::OwnedByStep(tree) => json!({ "notARoot": {
+            "code": "not-a-root", "subject": { "t": "tree", "id": tree.text() },
+            "detail": null, "path": "predicted",
+        } }),
+        Refusal::Loop { link } => json!({ "invalid": {
+            "rule": "edge.cycle", "path": format!("links.{link}"), "reason": "custom", "custom": "loop",
+        } }),
+        Refusal::HueWorn { place, .. } => json!({ "invalid": {
+            "rule": "kind.hue.worn", "path": format!("kinds.{place}.hue"), "reason": "custom",
+            "custom": "worn",
+        } }),
+        Refusal::Title(error) => too_long("meta.title", "title", error),
+        Refusal::Kind { place, error } => {
+            too_long("kind.label", &format!("kinds.{place}.label"), error)
+        }
+        Refusal::Step { place, error } => {
+            let mut refused = words_refused(error);
+            let path = format!(
+                "steps.{place}.{}",
+                refused["invalid"]["path"].as_str().unwrap()
+            );
+            refused["invalid"]["path"] = json!(path);
+            refused
+        }
+        Refusal::KeepsStart | Refusal::Full(_) => panic!("no case refuses {refusal:?}"),
     }
 }
 
-fn expected(
-    registry: &Registry,
-    decision: &Value,
-) -> Result<Option<(String, Gesture<SaidChange>)>, Value> {
+fn expected(registry: &Registry, decision: &Value) -> Result<Vec<Segment>, Value> {
     if let Some(refusal) = decision.get("refuse") {
         return Err(refusal.clone());
     }
     let Some(segments) = decision["write"]["segments"].as_array() else {
         assert!(decision.get("unchanged").is_some());
-        return Ok(None);
-    };
-    let [segment] = &segments[..] else {
-        panic!("an act here writes one scope");
+        return Ok(Vec::new());
     };
 
+    Ok(segments.iter().map(|segment| expected_segment(registry, segment)).collect())
+}
+
+fn expected_segment(registry: &Registry, segment: &Value) -> Segment {
     let gesture = &segment["gesture"];
     let rows = gesture["local"].as_array().unwrap().iter();
     let rows = rows.map(|row| {
@@ -181,10 +275,10 @@ fn expected(
         Some(&parsed(&gesture["changes"])),
         Some(&parsed(&opts)),
     );
-    Ok(Some((
-        segment["scope"].as_str().unwrap().to_owned(),
-        decoded.unwrap(),
-    )))
+    Segment {
+        scope: segment["scope"].as_str().unwrap().to_owned(),
+        gesture: decoded.unwrap(),
+    }
 }
 
 #[test]
@@ -217,7 +311,7 @@ fn a_step_is_marked_as_the_shared_cases_say() {
             scene.roadmap.pointer(&step),
         );
 
-        let answer = decision.map(|decision| scene.written(&registry, decision));
+        let answer = decision.map(|decision| written(&registry, decision));
         let answer = answer.map_err(|refusal| refused(&refusal));
         assert_eq!(
             answer,
@@ -264,7 +358,7 @@ fn a_step_is_made_changed_moved_and_deleted_as_the_shared_cases_say() {
                     let named = act.named().into_iter();
                     let spent = named.filter(|step| scene.spent.contains(step)).collect();
                     match act.decision(made.clone(), &scene.roadmap, &spent, scene.note.clone()) {
-                        Ok(decision) => Ok(scene.written(&registry, decision)),
+                        Ok(decision) => Ok(written(&registry, decision)),
                         Err(ActError::Refused(refusal)) => Err(refused(&refusal)),
                         Err(error) => panic!("{name}: {error:?}"),
                     }
@@ -274,7 +368,7 @@ fn a_step_is_made_changed_moved_and_deleted_as_the_shared_cases_say() {
                 let step = id(&asked["step"]);
                 let act = ChangeStep::new(tree, step.clone(), words(&asked["changes"]).unwrap());
                 let decision = act.decision(scene.step(&step)).map_err(|refusal| refused(&refusal));
-                decision.map(|decision| scene.written(&registry, decision))
+                decision.map(|decision| written(&registry, decision))
             }
             "MoveStep" => {
                 let step = id(&asked["step"]);
@@ -285,15 +379,111 @@ fn a_step_is_made_changed_moved_and_deleted_as_the_shared_cases_say() {
                 let act = MoveStep::new(tree, step.clone(), below, siblings);
                 let decision = act.decision(scene.step(&step), &held);
                 let decision = decision.map_err(|refusal| refused(&refusal));
-                decision.map(|decision| scene.written(&registry, decision))
+                decision.map(|decision| written(&registry, decision))
             }
+            // One that a roadmap starts with alone is refused before this decision, which the cases delete.
             "DeleteStep" => {
-                let step = id(&asked["step"]);
-                let decision = DeleteStep::new(tree, step.clone()).decision(&scene.step(&step));
-                Ok(scene.written(&registry, decision))
+                let act = DeleteSteps::new(tree, vec![id(&asked["step"])]);
+                Ok(written(&registry, act.decision(&scene.roadmap)))
             }
-            // What a step follows is changed on its own page, and a pasted plan comes later.
-            "ChangePrerequisites" | "ImportSteps" => continue,
+            "ImportSteps" => {
+                let (steps, links) = brought(&asked["imported"], &asked["done"]);
+                let under = Some(&asked["under"]).filter(|under| under.is_string()).map(id);
+                let known = under.as_ref().map(|under| scene.step(under).refuse_unknown());
+                let mut minted = ids(&input["ids"]);
+                minted.extend(steps.iter().skip(minted.len()).map(|step| step.key().clone()));
+                let act = ImportSteps::new(tree, Graft::new(steps, links, under));
+                let (roadmap, note) = (&scene.roadmap, scene.note.clone());
+                match known
+                    .unwrap_or(Ok(()))
+                    .map_err(ActError::from)
+                    .and_then(|()| act.decision(&[], minted, roadmap, note, MadeNote::new(tree)))
+                {
+                    Ok(decision) => Ok(written(&registry, decision)),
+                    Err(ActError::Refused(refusal)) => Err(refused(&refusal)),
+                    Err(error) => panic!("{name}: {error:?}"),
+                }
+            }
+            // What a step follows is changed on its own page.
+            "ChangePrerequisites" => continue,
+            other => panic!("no act is called {other}"),
+        };
+        answered += 1;
+
+        let expected = expected(&registry, &case["expect"]["decision"]);
+        assert_eq!(answer, expected, "{name}");
+    }
+    assert_eq!(answered, 29);
+}
+
+#[test]
+fn a_roadmap_is_made_named_and_deleted_as_the_shared_cases_say() {
+    let registry = CaseRecord::registry();
+    let cases = include_str!("../../../../../api-contract/roadmap/domain/roadmaps-actions.json");
+    let cases: Vec<Value> = serde_json::from_str(cases).unwrap();
+
+    let mut answered = 0;
+    for case in &cases {
+        let name = case["name"].as_str().unwrap();
+        let input = &case["input"];
+        let asked = &input["input"];
+        let tree = |id: &Value| TreeId::new(id.as_str().unwrap()).unwrap();
+        let answer = match input["action"].as_str().unwrap() {
+            "CreateRoadmap" => {
+                let (steps, links) = brought(&asked["steps"], &Value::Null);
+                let follows = |step: &PlanStep| {
+                    let link = links.iter().find(|link| link.to() == step.key());
+                    link.map(|link| link.from().clone())
+                };
+                let steps = steps.into_iter().map(|step| {
+                    let follows = follows(&step);
+                    step.with_follows(follows)
+                });
+                let steps: Vec<PlanStep> = steps.collect();
+                let kinds = asked["kinds"].as_array().map(|kinds| legend(kinds));
+
+                let minted = input["ids"].as_array().unwrap();
+                let (own, planted) = minted[1..].split_at(kinds.as_ref().map_or(0, Vec::len));
+                let own: Vec<KindId> =
+                    own.iter().map(|id| KindId::new(id.as_str().unwrap()).unwrap()).collect();
+                let mut planted: Vec<StepId> = planted.iter().map(id).collect();
+                planted.extend(steps.iter().skip(planted.len()).map(|step| step.key().clone()));
+                let title = asked["title"].as_str().unwrap().to_owned();
+                let act = CreateRoadmap::new(Planting::new(title, kinds, steps));
+                match act.decision(tree(&minted[0]), &own, &planted) {
+                    Ok(decision) => Ok(written(&registry, decision)),
+                    Err(ActError::Refused(refusal)) => Err(refused(&refusal)),
+                    Err(error) => panic!("{name}: {error:?}"),
+                }
+            }
+            "DeleteRoadmap" => {
+                let rows = input["scopes"]["self/roadmap"]["drawn"].as_array().unwrap();
+                // What Coach keeps of a roadmap goes with it once the phone holds Coach.
+                if rows.iter().any(|row| row["t"] != DrawnRecord::TREE) {
+                    continue;
+                }
+
+                let trees: Vec<CaseRecord> =
+                    rows.iter().map(|row| CaseRecord::new(&registry, row, &[])).collect();
+                let trees = trees.iter().map(|held| held.drawn().tree().unwrap());
+                let trees: Vec<Tree> = trees.collect();
+                let act = DeleteRoadmap::new(tree(&asked["tree"]));
+                let mut notes = act.notes(&trees);
+                notes.retain(|key| input["device"].get(&**key).is_some());
+
+                let decision = act.decision(&trees, &notes);
+                let decision = decision.map_err(|refusal| refused(&refusal));
+                decision.map(|decision| written(&registry, decision))
+            }
+            // A guide is written on the roadmap's own page.
+            "WriteRoadmap" if asked.get("title").is_some() && asked.get("guide").is_none() => {
+                let title = TreeTitle::new(asked["title"].as_str().unwrap()).unwrap();
+                let scene = Scene::new(&registry, input);
+                let decision = RenameRoadmap::new(scene.tree, title).decision(scene.roadmap.meta());
+                Ok(written(&registry, decision))
+            }
+            // Who sees a roadmap is sharing's, a subtree is made on its step's page, and Coach's proposals are Coach's.
+            "WriteRoadmap" | "SetVisibility" | "CreateSubtree" => continue,
             other => panic!("no act is called {other}"),
         };
         answered += 1;
@@ -304,5 +494,58 @@ fn a_step_is_made_changed_moved_and_deleted_as_the_shared_cases_say() {
             "{name}"
         );
     }
-    assert_eq!(answered, 21);
+    assert_eq!(answered, 15);
+}
+
+// Pasted steps bring their new kinds so. The other acts on kinds belong to the kinds' own page.
+#[test]
+fn a_kind_is_brought_as_the_shared_cases_say_of_one_that_is_made() {
+    let registry = CaseRecord::registry();
+    let cases = include_str!("../../../../../api-contract/roadmap/domain/kinds-actions.json");
+    let cases: Vec<Value> = serde_json::from_str(cases).unwrap();
+    let made = cases.iter().filter(|case| case["input"]["action"] == "CreateKind");
+
+    let mut answered = 0;
+    for case in made {
+        answered += 1;
+        let scene = Scene::new(&registry, &case["input"]);
+        let kind = legend(slice::from_ref(&case["input"]["input"]["kind"])).remove(0);
+        let id = KindId::new(case["input"]["ids"][0].as_str().unwrap()).unwrap();
+
+        let scope = RoadmapScope::Tree(scene.tree);
+        let answer = match PlantedKinds::new(&[(kind, id)], &scene.roadmap) {
+            Ok(kinds) => Ok(vec![Segment::new(
+                &registry,
+                scope,
+                kinds.written(Draft::new()),
+            )]),
+            Err(ActError::Refused(Refusal::Full(Capacity::Kinds))) => Err(json!({ "full": {
+                "type": "kind", "cap": Roadmap::MAX_KINDS, "path": "predicted",
+            } })),
+            Err(ActError::Refused(refusal)) => {
+                let mut refused = refused(&refusal);
+                let path = refused["invalid"]["path"].as_str().unwrap().replace("kinds.0.", "");
+                refused["invalid"]["path"] = json!(path);
+                Err(refused)
+            }
+            Err(error) => panic!("{}: {error:?}", case["name"]),
+        };
+        assert_eq!(
+            answer,
+            expected(&registry, &case["expect"]["decision"]),
+            "{}",
+            case["name"]
+        );
+    }
+    assert_eq!(answered, 5);
+}
+
+fn legend(said: &[Value]) -> Vec<PlanKind> {
+    let kinds = said.iter().enumerate().map(|(place, kind)| {
+        let text = |member: &str| kind[member].as_str().unwrap_or_default();
+        let hue = Hue::palette().into_iter().find(|hue| hue.name() == text("hue")).unwrap();
+        let id = KindId::new(&format!("kind-{place}")).unwrap();
+        PlanKind::new(id, hue, text("label"), text("description"))
+    });
+    kinds.collect()
 }

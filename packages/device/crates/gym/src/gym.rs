@@ -129,7 +129,7 @@ mod tests {
             let routine =
                 Routine::new(id, Name::new(name), vec![line("back-squat")]).with_position(position);
             let save = RoutineSave::new(None, routine.clone(), vec![]);
-            assert_eq!(self.act(GymAct::SaveRoutine(save)), Outcome::Done);
+            assert_eq!(self.act(GymAct::SaveRoutine(save)), Outcome::Done(()));
             routine
         }
 
@@ -186,7 +186,7 @@ mod tests {
         let routine = Routine::new(routine_id, Name::new("Big day"), lines);
         let staged = vec![StagedMovement::New(press), StagedMovement::Edited(renamed)];
         let save = RoutineSave::new(None, routine.clone(), staged);
-        assert_eq!(phone.act(GymAct::SaveRoutine(save)), Outcome::Done);
+        assert_eq!(phone.act(GymAct::SaveRoutine(save)), Outcome::Done(()));
 
         phone.gym = Phone::open(&phone.root);
         let program = phone.program();
@@ -206,17 +206,17 @@ mod tests {
         let other = phone.add_routine("Other day", 2);
 
         let delete = GymAct::DeleteRoutine(small.id().clone());
-        assert_eq!(phone.act(delete.clone()), Outcome::Done);
+        assert_eq!(phone.act(delete.clone()), Outcome::Done(()));
         assert_eq!(phone.routine_names(), ["Big day", "Other day"]);
 
         let shown = phone.gym.program().unwrap();
         let again = phone.gym.act(phone.plan(), delete).unwrap();
-        assert_eq!(again.outcome(), Outcome::Done);
+        assert_eq!(again.outcome(), Outcome::Done(()));
         assert!(!again.outdates(shown.watch()));
 
         // It can still be undone, and the ones that are shown can be put in order meanwhile.
         let order = vec![other.id().clone(), big.id().clone()];
-        assert_eq!(phone.act(GymAct::ReorderRoutines(order)), Outcome::Done);
+        assert_eq!(phone.act(GymAct::ReorderRoutines(order)), Outcome::Done(()));
         assert_eq!(phone.routine_names(), ["Other day", "Big day"]);
 
         let gone = small.clone().with_name(Name::new("Another name"));
