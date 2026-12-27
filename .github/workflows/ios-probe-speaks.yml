@@ -1,0 +1,43 @@
+name: iOS probe, what VoiceOver is given
+
+# THROWAWAY, on a branch that is never merged: the accessibility tree of a journal of 40 days, of today's stack and of the new one, over a build
+# that another run has made.
+on:
+  push:
+    branches: [ios-probe-speaks]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ios-probe-speaks
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+    working-directory: apps/ios/App
+jobs:
+  speaks:
+    name: 27, what VoiceOver is given
+    runs-on: xcode-27
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+      TZ: UTC
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: pages-build
+          path: ${{ runner.temp }}/handoff
+          run-id: 52065604307
+          github-token: ${{ github.token }}
+      - name: Both trees
+        run: |
+          mkdir -p "$RUNNER_TEMP/build"; tar -C "$RUNNER_TEMP/build" -xzf "$RUNNER_TEMP/handoff/pages.tgz"
+          phone=$(xcrun simctl create "Pages" com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro com.apple.CoreSimulator.SimRuntime.iOS-27-2)
+          xcrun simctl bootstatus "$phone" -b > /dev/null; sleep 120
+          for asked in "days=40 before=yes" "days=40"; do
+            TEST_RUNNER_WM_PROBE="$asked" perl -e 'alarm shift; exec @ARGV' 700 xcodebuild test-without-building -xctestrun "$(ls "$RUNNER_TEMP/build/"*.xctestrun)" -destination "platform=iOS Simulator,id=$phone" \
+              -parallel-testing-enabled NO -testLanguage en -testRegion US -only-testing:WindmillUITests/PagesProbeTests/testPlacesSpeak > walk.log 2>&1 && code=0 || code=$?
+            echo "== $asked ends with $code"; grep -aE "^SPEAKS|error: -" walk.log | cut -c1-400 || true
+          done
