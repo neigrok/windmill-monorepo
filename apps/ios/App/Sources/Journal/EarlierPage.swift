@@ -22,8 +22,8 @@ struct EarlierPages: View {
 
   var body: some View {
     if !model.earlierPages.isEmpty {
-      if YearProbe.value("before") == nil {
-        PageStack(rooms: model.earlierPages.map(room), heights: model.pageHeights, places: canvas.places) { pages }.onDisappear { canvas.places.tell([]) }
+      if !YearProbe.before {
+        PageStack(rooms: rooms, heights: model.pageHeights, places: canvas.places) { pages }.onDisappear { canvas.places.tell([]) }
       } else if #available(iOS 27, *) {
         LazyVStack(alignment: .leading, spacing: JournalScreen.pageSpacing) { pages }.scrollTargetLayout()
       } else {
@@ -40,10 +40,14 @@ struct EarlierPages: View {
         }
   }
 
-  func room(of page: JournalRoom.Day) -> PageRoom {
-    PageRoom(row: PageRoom.DateRow(day: page.day, echoes: echoesVisible ? model.echoes.pages[page.day.text]?.matches.count : nil,
-                                   echoCapsule: echoCapsule, font: JournalType.dateFont(at: typeSize)),
-             words: PageRoom.Words(text: page.document.body, font: bodyFont))
+  // Every page is set in the same two fonts, each made once.
+  var rooms: [PageRoom] {
+    let dateFont = JournalType.dateFont(at: typeSize), bodyFont = bodyFont
+    return model.earlierPages.map { page in
+      PageRoom(row: PageRoom.DateRow(day: page.day, echoes: echoesVisible ? model.echoes.pages[page.day.text]?.matches.count : nil,
+                                     echoCapsule: echoCapsule, font: dateFont),
+               words: PageRoom.Words(text: page.document.body, font: bodyFont))
+    }
   }
 }
 
@@ -69,7 +73,7 @@ struct EarlierPage: View {
   static let passagePlace = "journal-echo-passage"
 
   var body: some View {
-    if YearProbe.value("before") != nil || nearness.isNear || destination != nil || selection.heldDay == page.day.text { mounted } else { place }
+    if YearProbe.before || nearness.isNear || destination != nil || selection.heldDay == page.day.text { mounted } else { place }
   }
 
   var place: some View {
@@ -149,7 +153,7 @@ nonisolated struct PageRoom: Equatable, Sendable {
     func height(in width: CGFloat) -> CGFloat {
       let count = echoes.map { drawn(JournalEchoTab.text($0), in: .greatestFiniteMagnitude) }
       // The height test's red: one figure of the count's wrong, its width or its height.
-      let wrong = (ProcessInfo.processInfo.environment["WM_PROBE"] ?? "")
+      let wrong = YearProbe.wrong
       let countWidth = count.map { max(RoomSpace.minimumTarget, echoCapsule, $0.width + 2 * PageRoom.echoSide) + PageRoom.echoSpacing - (wrong.contains("wrong=width") ? 40 : 0) } ?? 0
       let date = drawn(JournalDateStamp.text(day), in: width - countWidth, tracking: JournalType.dateTracking)
       return max(RoomSpace.minimumTarget, date.height, count.map { max(echoCapsule, $0.height) + (wrong.contains("wrong=height") ? 20 : 0) } ?? 0) - 2 * PageRoom.overlap

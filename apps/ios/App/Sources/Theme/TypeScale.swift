@@ -40,7 +40,7 @@ nonisolated enum JournalType {
   @Environment(\.legibilityWeight) private var weight
 
   var wrappedValue: UIFont {
-    if YearProbe.value("oldkeys") == nil { _ = weight }
+    if !YearProbe.oldkeys { _ = weight }
     return .systemFont(ofSize: size)
   }
 }

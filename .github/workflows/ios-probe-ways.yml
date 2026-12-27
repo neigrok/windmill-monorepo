@@ -70,14 +70,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "18.6, ways", runner: macos-15, xcode: "26.3", system: iOS-18-6, phone: iPhone-16-Pro, part: ways, artifact: ways-18 }
-          - { name: "18.6, flings", runner: macos-15, xcode: "26.3", system: iOS-18-6, phone: iPhone-16-Pro, part: flings, artifact: flings-18 }
+          - { name: "18.6, ways", runner: macos-26, xcode: "26.6", system: iOS-18-6, fetch: "18.6", phone: iPhone-16-Pro, part: ways, artifact: ways-18 }
+          - { name: "18.6, flings", runner: macos-26, xcode: "26.6", system: iOS-18-6, fetch: "18.6", phone: iPhone-16-Pro, part: flings, artifact: flings-18 }
           - { name: "27, openings", runner: xcode-27, xcode: "27.3", system: iOS-27-2, phone: iPhone-17-Pro, part: openings, artifact: openings-27 }
           - { name: "26.5, ways", runner: macos-26, xcode: "26.6", system: iOS-26-5, phone: iPhone-17-Pro, part: ways, artifact: ways-26 }
           - { name: "27, ways", runner: xcode-27, xcode: "27.3", system: iOS-27-2, phone: iPhone-17-Pro, part: ways, artifact: ways-27 }
-          - { name: "18.6, openings", runner: macos-15, xcode: "26.3", system: iOS-18-6, phone: iPhone-16-Pro, part: openings, artifact: openings-18 }
+          - { name: "18.6, openings", runner: macos-26, xcode: "26.6", system: iOS-18-6, fetch: "18.6", phone: iPhone-16-Pro, part: openings, artifact: openings-18 }
           - { name: "27, hosted", runner: xcode-27, xcode: "27.3", system: iOS-27-2, phone: iPhone-17-Pro, part: hosted, artifact: hosted-27 }
-          - { name: "18.6, hosted", runner: macos-15, xcode: "26.3", system: iOS-18-6, phone: iPhone-16-Pro, part: hosted, artifact: hosted-18 }
+          - { name: "18.6, hosted", runner: macos-26, xcode: "26.6", system: iOS-18-6, fetch: "18.6", phone: iPhone-16-Pro, part: hosted, artifact: hosted-18 }
           - { name: "26.5, flings", runner: macos-26, xcode: "26.6", system: iOS-26-5, phone: iPhone-17-Pro, part: flings, artifact: flings-26 }
           - { name: "26.5, hosted", runner: macos-26, xcode: "26.6", system: iOS-26-5, phone: iPhone-17-Pro, part: hosted, artifact: hosted-26 }
     env:
@@ -92,6 +92,10 @@ jobs:
         with:
           name: pages-build
           path: ${{ runner.temp }}/handoff
+      # The 18.6 system on the newer machines, for the older ones hardly come.
+      - name: Fetch the system
+        if: matrix.fetch
+        run: xcodebuild -downloadPlatform iOS -buildVersion ${{ matrix.fetch }} 2>&1 | tail -2; xcrun simctl list runtimes | grep iOS
 
       - name: Unpack the build and prepare a phone, Apple's keyboard lesson counted as shown
         timeout-minutes: 45
@@ -168,6 +172,7 @@ jobs:
         run: |
           source "$RUNNER_TEMP/walk.sh"
           turns=WindmillUITests/YearProbeTests/testOpeningsAndSwitches
+          walk openings-counted 900 "days=365 rounds=1 counts=yes" $turns
           walk openings-365 2400 "days=365 rounds=5" $turns
           walk openings-long 2400 "days=150 parts=24 rounds=3" $turns
           walk openings-90 1800 "days=90 rounds=5" $turns
@@ -177,10 +182,12 @@ jobs:
         run: |
           source "$RUNNER_TEMP/walk.sh"
           tests=WindmillUITests/PagesProbeTests
-          walk clock 900 "days=365 kvo=yes" $tests/testClock
-          walk write 900 "days=365 kvo=yes" $tests/testWriteFromTheBeginning
-          walk echo 900 "days=365 kvo=yes" $tests/testEchoThereAndBack
-          walk indicator 900 "days=365 kvo=yes" $tests/testIndicator
+          walk clock 900 "days=365" $tests/testClock
+          walk clock-kvo 900 "days=365 kvo=yes" $tests/testClock
+          walk clock-relay 900 "days=365 relay=yes" $tests/testClock
+          walk write-kvo 900 "days=365 kvo=yes" $tests/testWriteFromTheBeginning
+          walk echo-kvo 900 "days=365 kvo=yes" $tests/testEchoThereAndBack
+          walk indicator-kvo 900 "days=365 kvo=yes" $tests/testIndicator
           walk clock-before 900 "days=365 before=yes" $tests/testClock
           walk write-before 900 "days=365 before=yes" $tests/testWriteFromTheBeginning
           walk echo-before 900 "days=365 before=yes" $tests/testEchoThereAndBack
@@ -191,12 +198,13 @@ jobs:
         run: |
           source "$RUNNER_TEMP/walk.sh"
           tests=WindmillUITests/PagesProbeTests
+          walk flights 1500 "days=365" $tests/testFlights
+          walk flights-kvo 1500 "days=365 kvo=yes" $tests/testFlights
+          walk arrivals-365 1500 "days=365 rounds=2" $tests/testArrivalsByTurns
+          walk arrivals-90 1500 "days=90 rounds=2" $tests/testArrivalsByTurns
           walk bold 700 "days=90" $tests/testBoldText
           walk bold-oldkeys 700 "days=90 oldkeys=yes" $tests/testBoldText
           walk bold-before 700 "days=90 before=yes oldkeys=yes" $tests/testBoldText
-          walk flights 1500 "days=365" $tests/testFlights
-          walk flights-kvo 1500 "days=365 kvo=yes" $tests/testFlights
-          walk flights-before 1500 "days=365 before=yes" $tests/testFlights
 
       - name: Take the crash reports along
         if: ${{ !cancelled() }}

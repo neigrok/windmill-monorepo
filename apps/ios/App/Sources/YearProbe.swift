@@ -15,6 +15,17 @@ import UIKit
     guard let at = arguments.firstIndex(of: "-year-" + name), at + 1 < arguments.count else { return nil }
     return arguments[at + 1]
   }
+  // Each looked up once, for the canvas asks them page by page.
+  nonisolated static let before = value("before") != nil, cut = value("cut") != nil, land = value("land") != nil, kvo = value("kvo") != nil, oldkeys = value("oldkeys") != nil
+  nonisolated static let wrong = ProcessInfo.processInfo.environment["WM_PROBE"] ?? ""
+  nonisolated static let relay = value("relay") != nil, filmed = value("film") != nil
+  // What happened to the canvas between two commits, in its order, while it is filmed: told where a commit left the screen bare.
+  static var steps: [String] = []
+  static func step(_ name: String) {
+    guard filmed else { return }
+    steps.append(name + " " + String(Int(now()))); if steps.count > 60 { steps.removeFirst(20) }
+  }
+  nonisolated static let counts = value("counts") != nil || !wrong.isEmpty
   nonisolated static let log = value("log")
   nonisolated static func say(_ line: String) {
     guard let log, let out = fopen(log, "a") else { return }
@@ -182,6 +193,7 @@ import UIKit
   var asked: String { YearProbe.value("film") ?? "" }
   lazy var link = CADisplayLink(target: self, selector: #selector(take))
   weak var scroll: UIScrollView?
+  var moves: NSKeyValueObservation?
 
   func begin(_ model: AppModel) {
     self.model = model
@@ -189,9 +201,12 @@ import UIKit
     // A frame that looks bare before its commit is looked at again after it: only that was on the screen.
     let after = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, .max) { [weak self] _, _ in
       MainActor.assumeIsolated {
+        YearProbe.step("COMMIT")
         guard let self, let bare = self.frames.last, bare.gap > 90, bare.at != self.checked, let scroll = self.scroll, let window = YearProbe.window else { return }
         self.checked = bare.at
-        YearProbe.say("HOLE of \(Int(bare.gap)) at \(Int(bare.at)): after the commit \(Int(self.gap(in: scroll, window)))")
+        let left = Int(self.gap(in: scroll, window))
+        YearProbe.say("HOLE of \(Int(bare.gap)) at \(Int(bare.at)): after the commit \(left)")
+        if left > 90 { YearProbe.say("STEPS " + YearProbe.steps.suffix(26).joined(separator: ", ")) }
       }
     }
     CFRunLoopAddObserver(CFRunLoopGetMain(), after, .commonModes)
@@ -266,6 +281,7 @@ import UIKit
       var above = page.superview
       while above != nil, !(above is UIScrollView) { above = above?.superview }
       scroll = above as? UIScrollView
+      moves = scroll?.observe(\.contentOffset) { scroll, _ in MainActor.assumeIsolated { YearProbe.step("moved to \(Int(scroll.contentOffset.y))") } }
     }
     guard let scroll else { return }
     // The system may move the canvas as a picture alone, its true place already at the way's end.

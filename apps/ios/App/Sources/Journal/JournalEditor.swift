@@ -81,7 +81,7 @@ struct JournalBodyText: UIViewRepresentable {
   func sizeThatFits(_ proposal: ProposedViewSize, uiView: JournalEditorView, context: Context) -> CGSize? {
     guard let width = proposal.width, width.isFinite, width > 0 else { return nil }
     let text = minimumLines > 0 ? (self.text.isEmpty ? Self.placeholder : self.text + " ") : self.text
-    if let last = context.coordinator.measured, last.width == width, (YearProbe.value("oldkeys") != nil ? last.font.pointSize == font.pointSize : last.font == font), last.text.utf8.elementsEqual(text.utf8) {
+    if let last = context.coordinator.measured, last.width == width, (YearProbe.oldkeys ? last.font.pointSize == font.pointSize : last.font == font), last.text.utf8.elementsEqual(text.utf8) {
       return CGSize(width: width, height: last.height)
     }
     let floor = (font.lineHeight + JournalType.lineSpacing) * CGFloat(minimumLines)
@@ -115,6 +115,7 @@ struct JournalBodyText: UIViewRepresentable {
       bar.sizeToFit()
       view.inputAccessoryView = bar
     }
+    YearProbe.step("made")
     let editor = JournalEditorView(textView: view)
     editor.wordsTap.addTarget(context.coordinator, action: #selector(Coordinator.tappedWords))
     return editor
@@ -173,7 +174,7 @@ struct JournalBodyText: UIViewRepresentable {
       let underlined: Bool
       // The keys of 1.0: a font's size alone.
       static func == (one: Styling, other: Styling) -> Bool {
-        (YearProbe.value("oldkeys") != nil ? one.font.pointSize == other.font.pointSize : one.font == other.font) && one.unsettled == other.unsettled && one.underlined == other.underlined
+        (YearProbe.oldkeys ? one.font.pointSize == other.font.pointSize : one.font == other.font) && one.unsettled == other.unsettled && one.underlined == other.underlined
       }
     }
 
