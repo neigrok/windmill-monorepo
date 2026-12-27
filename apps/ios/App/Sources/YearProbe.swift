@@ -57,8 +57,18 @@ import UIKit
   static func prepare(_ model: AppModel, restored: Bool) async {
     guard let days = value("days").flatMap(Int.init) else { return }
     say("STARTS at \(Int(now()))"); app = model
+    if value("echo") != nil, let server = model.runtime?.auth.fake { do { try await model.signIn(server.identity(email: "echo-probe@example.com")) } catch { say("FAILED \(error)") } }
     if !restored { do { try fill(model, days) } catch { say("FAILED \(error)") } }
     model.openRoom(.journal)
+    // Tonight's echo leads to the year's first page.
+    if value("echo") != nil {
+      let today = model.journal.today, first = today.adding(days: 1 - days)
+      let match = JournalEchoMatch(day: first.text, text: "Earlier page \(days - 1).", isSelf: true, source: "typed", useful: false, occurrenceHint: 0)
+      let response = JournalEchoResponse(pages: [JournalEchoPage(day: today.text, matches: [match])], pagesWritten: days, floorWaived: false, firstEchoEver: false)
+      model.journal.echoes = JournalEchoes(service: JournalEchoFixtureService(response: response), preferences: model.preferences, telemetry: model.telemetry)
+      model.refresh()
+      say("ECHO \(today.text) \(first.text)")
+    }
     meter()
     if value("film") != nil { film.begin(model) }
     Task {
@@ -217,6 +227,30 @@ import UIKit
     }
   }
 
+  // Bold Text goes on while the app runs, and off again: what each mounted page has of the canvas, and what its words take.
+  func bolder() {
+    typealias Set = @convention(c) (Bool) -> Void
+    guard let symbol = dlsym(dlopen("/usr/lib/libAccessibility.dylib", RTLD_NOW), "_AXSSetEnhanceTextLegibilityEnabled") else { return YearProbe.say("BOLD has no switch") }
+    let set = unsafeBitCast(symbol, to: Set.self)
+    Task {
+      rooms("BOLD off, as it opened")
+      set(true); try? await Task.sleep(for: .seconds(4)); rooms("BOLD on")
+      if let scroll { scroll.contentOffset.y -= 3 * scroll.bounds.height }
+      try? await Task.sleep(for: .seconds(2)); rooms("BOLD on, three screens up")
+      set(false); try? await Task.sleep(for: .seconds(4)); rooms("BOLD off again")
+    }
+  }
+  func rooms(_ name: String) {
+    guard let scroll, let window = YearProbe.window else { return }
+    let words = YearProbe.all(in: scroll) { $0 is UITextView && ($0.accessibilityIdentifier ?? "").hasPrefix("journal-") }.compactMap { $0 as? UITextView }
+      .map { ($0, $0.convert($0.bounds, to: window)) }.filter { $0.1.intersects(window.bounds.insetBy(dx: 0, dy: -window.bounds.height)) }.sorted { $0.1.minY < $1.1.minY }
+    let said = words.map { view, place in
+      let needs = JournalBodyText.height(for: view.text, width: place.width, font: .systemFont(ofSize: view.font?.pointSize ?? 17)), drawn = view.font.map { JournalBodyText.height(for: view.text, width: place.width, font: $0) } ?? 0
+      return "\(view.accessibilityIdentifier?.suffix(5) ?? "") has \(Int(place.height)) draws \(Int(drawn)) in \(view.font?.fontName.suffix(9) ?? "none") would take \(Int(needs))"
+    }
+    YearProbe.say("\(name): \(UIAccessibility.isBoldTextEnabled ? "bold" : "plain"); " + said.joined(separator: "; "))
+  }
+
   func gap(in scroll: UIScrollView, _ window: UIWindow) -> CGFloat {
     let words = YearProbe.all(in: scroll) { $0 is UITextView && ($0.accessibilityIdentifier ?? "").hasPrefix("journal-") }.map { $0.convert($0.bounds, to: window) }
       .filter { $0.intersects(window.bounds) }.sorted { $0.minY < $1.minY }
@@ -266,9 +300,14 @@ import UIKit
 
   func tell() {
     defer { frames = [] }
+    if let scroll, let window = YearProbe.window, let bar = scroll.subviews.filter({ String(describing: type(of: $0)).contains("ScrollIndicator") && $0.bounds.height > $0.bounds.width }).first {
+      let place = bar.convert(bar.bounds, to: window)
+      YearProbe.say("INDICATOR \(Int(place.midX)) \(Int(place.midY)) \(Int(place.height))")
+    }
     guard frames.count > 65 else { return }
     walk += 1
     if asked == "size" { grows() }
+    if asked == "bold", walk == 1 { bolder() }
     // The page's own motion on the screen from frame to frame, while the same page stands topmost, and how far it departs from the canvas's.
     var jumps: [String] = [], shifts = 0, longest = 0.0
     for (index, pair) in zip(frames, frames.dropFirst()).enumerated() {

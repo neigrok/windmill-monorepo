@@ -28,12 +28,20 @@ nonisolated enum JournalType {
     return UIFont(descriptor: font.fontDescriptor.addingAttributes([.featureSettings: [digits]]), size: 0)
   }
 
-  static func bodyFont(size: CGFloat) -> UIFont {
-    .systemFont(ofSize: size)
-  }
-
   static func handFont(size: CGFloat) -> UIFont {
     UIFont(name: "Caveat-Regular", size: size) ?? .systemFont(ofSize: size)
+  }
+}
+
+// The font of the journal's words, as the phone's settings have it now. UIKit gives the system's font in the weight Bold Text asks for
+// and tells no view when that changes: reading the weight here draws whoever takes the font again.
+@propertyWrapper struct JournalBodyFont: DynamicProperty {
+  @ScaledMetric(relativeTo: .body) private var size = JournalType.bodySize
+  @Environment(\.legibilityWeight) private var weight
+
+  var wrappedValue: UIFont {
+    if YearProbe.value("oldkeys") == nil { _ = weight }
+    return .systemFont(ofSize: size)
   }
 }
 

@@ -18,7 +18,7 @@ import WindmillPlatform
     view.isScrollEnabled = false
     view.textContainerInset = .zero
     view.textContainer.lineFragmentPadding = 0
-    view.attributedText = NSAttributedString(string: text, attributes: JournalBodyText.attributes(fontSize: 17))
+    view.attributedText = NSAttributedString(string: text, attributes: JournalBodyText.attributes(font: .systemFont(ofSize: 17)))
     let editor = JournalEditorView(textView: view)
     editor.frame = CGRect(x: 0, y: 0, width: 320, height: 1000)
     editor.layoutIfNeeded()
@@ -28,7 +28,7 @@ import WindmillPlatform
   @Test func journalEditorInkAnswersEachAppearanceWithItsColumn() throws {
     let light = UITraitCollection(userInterfaceStyle: .light)
     let dark = UITraitCollection(userInterfaceStyle: .dark)
-    let ink = try #require(JournalBodyText.attributes(fontSize: JournalType.bodySize)[.foregroundColor] as? UIColor)
+    let ink = try #require(JournalBodyText.attributes(font: .systemFont(ofSize: JournalType.bodySize))[.foregroundColor] as? UIColor)
     // Independent §2 values: Day ink in light, Night ink in dark, and the window tints the rooms lend UIKit.
     let colors: [(UIColor, [CGFloat])] = [
       (ink.resolvedColor(with: light), [22, 30, 40]),
@@ -286,11 +286,11 @@ import WindmillPlatform
       defer { view.resignFirstResponder(); editor.removeFromSuperview() }
       var published = "aaaa", reports = [String?]()
       var reportedBeforePublication = false
-      let coordinator = JournalBodyText(text: published, focused: .constant(edit.focused), fontSize: 17, didType: { text, _ in
+      let coordinator = JournalBodyText(text: published, focused: .constant(edit.focused), font: .systemFont(ofSize: 17), didType: { text, _ in
         reportedBeforePublication = !reports.isEmpty
         published = text
       }, didEditAtEnd: { reports.append($0) }).makeCoordinator()
-      coordinator.updateText(view, text: published, styling: .init(fontSize: 17, unsettled: [], underlined: false), fades: false)
+      coordinator.updateText(view, text: published, styling: .init(font: .systemFont(ofSize: 17), unsettled: [], underlined: false), fades: false)
       view.delegate = coordinator
       if edit.focused { #expect(view.becomeFirstResponder()) }
       #expect(view.isFirstResponder == edit.focused)
@@ -303,7 +303,7 @@ import WindmillPlatform
         #expect(view.selectedRange == NSRange(location: edit.selection.location + 1, length: 0))
         if edit.selection.length == 1 {
           published = "An unrelated update."
-          coordinator.updateText(view, text: published, styling: .init(fontSize: 17, unsettled: [], underlined: false), fades: false)
+          coordinator.updateText(view, text: published, styling: .init(font: .systemFont(ofSize: 17), unsettled: [], underlined: false), fades: false)
           #expect(view.text == published)
           #expect(reports == ["aaaa"])
         }
@@ -491,7 +491,7 @@ import WindmillPlatform
     app.openJournal(); app.journal.editing = true
     func shown() -> (view: JournalTextView, coordinator: JournalBodyText.Coordinator) {
       let view = editor(app.journal.document.body).textView
-      let coordinator = JournalBodyText(text: app.journal.document.body, focused: .constant(true), fontSize: 17,
+      let coordinator = JournalBodyText(text: app.journal.document.body, focused: .constant(true), font: .systemFont(ofSize: 17),
                                         didType: { app.journal.type($0, over: $1) }, didCompose: { app.journal.composing = $0 }).makeCoordinator()
       view.delegate = coordinator
       return (view, coordinator)
@@ -510,23 +510,23 @@ import WindmillPlatform
   @Test func anUpdateReenteredByAChangeCannotRewindTyping() {
     let view = editor("A page.").textView
     var published = view.text ?? ""
-    let coordinator = JournalBodyText(text: published, focused: .constant(true), fontSize: 17).makeCoordinator()
-    coordinator.parent = JournalBodyText(text: published, focused: .constant(true), fontSize: 17, didType: { text, shown in
+    let coordinator = JournalBodyText(text: published, focused: .constant(true), font: .systemFont(ofSize: 17)).makeCoordinator()
+    coordinator.parent = JournalBodyText(text: published, focused: .constant(true), font: .systemFont(ofSize: 17), didType: { text, shown in
       #expect(shown == published)
-      coordinator.updateText(view, text: published, styling: .init(fontSize: 17, unsettled: [], underlined: false), fades: false)
+      coordinator.updateText(view, text: published, styling: .init(font: .systemFont(ofSize: 17), unsettled: [], underlined: false), fades: false)
       published = text
     })
-    coordinator.updateText(view, text: published, styling: .init(fontSize: 17, unsettled: [], underlined: false), fades: false)
+    coordinator.updateText(view, text: published, styling: .init(font: .systemFont(ofSize: 17), unsettled: [], underlined: false), fades: false)
     view.selectedRange = NSRange(location: published.utf16.count, length: 0)
     view.delegate = coordinator
     for character in " At the end." {
       view.insertText(String(character))
-      coordinator.updateText(view, text: published, styling: .init(fontSize: 17, unsettled: [], underlined: false), fades: false)
+      coordinator.updateText(view, text: published, styling: .init(font: .systemFont(ofSize: 17), unsettled: [], underlined: false), fades: false)
       #expect(view.text == published)
       #expect(view.selectedRange == NSRange(location: published.utf16.count, length: 0))
     }
     #expect(published == "A page. At the end.")
-    coordinator.updateText(view, text: "External page.", styling: .init(fontSize: 19, unsettled: [], underlined: false), fades: false)
+    coordinator.updateText(view, text: "External page.", styling: .init(font: .systemFont(ofSize: 19), unsettled: [], underlined: false), fades: false)
     #expect(view.text == "External page.")
     #expect(view.font?.pointSize == 19)
   }
@@ -548,11 +548,11 @@ import WindmillPlatform
     let view = JournalTextView()
     view.frame = CGRect(x: 0, y: 0, width: 320, height: 300)
     controller.view.addSubview(view)
-    let coordinator = JournalBodyText(text: "", focused: .constant(false), fontSize: 17).makeCoordinator()
+    let coordinator = JournalBodyText(text: "", focused: .constant(false), font: .systemFont(ofSize: 17)).makeCoordinator()
 
-    let arriving = JournalBodyText.Coordinator.Styling(fontSize: 17, unsettled: [NSRange(location: 11, length: 9), NSRange(location: 21, length: 4)], underlined: false)
+    let arriving = JournalBodyText.Coordinator.Styling(font: .systemFont(ofSize: 17), unsettled: [NSRange(location: 11, length: 9), NSRange(location: 21, length: 4)], underlined: false)
     coordinator.updateText(view, text: "Up early.\n\nWalked to Then", styling: arriving, fades: true)
-    let settledFirst = JournalBodyText.Coordinator.Styling(fontSize: 17, unsettled: [NSRange(location: 32, length: 4)], underlined: false)
+    let settledFirst = JournalBodyText.Coordinator.Styling(font: .systemFont(ofSize: 17), unsettled: [NSRange(location: 32, length: 4)], underlined: false)
     coordinator.updateText(view, text: "Up early.\n\nWalked to the river. Then", styling: settledFirst, fades: true)
     CATransaction.flush()
     let fading = view.layer.animationKeys() ?? []
@@ -561,12 +561,12 @@ import WindmillPlatform
     CATransaction.flush()
     let offOverTheSamePage = view.layer.animationKeys() ?? []
 
-    let settledNext = JournalBodyText.Coordinator.Styling(fontSize: 17, unsettled: [NSRange(location: 50, length: 4)], underlined: false)
+    let settledNext = JournalBodyText.Coordinator.Styling(font: .systemFont(ofSize: 17), unsettled: [NSRange(location: 50, length: 4)], underlined: false)
     coordinator.updateText(view, text: "Up early.\n\nWalked to the river. Then tea at home. Rain", styling: settledNext, fades: true)
     CATransaction.flush()
     let fadingAgain = view.layer.animationKeys() ?? []
 
-    let saved = JournalBodyText.Coordinator.Styling(fontSize: 17, unsettled: [], underlined: false)
+    let saved = JournalBodyText.Coordinator.Styling(font: .systemFont(ofSize: 17), unsettled: [], underlined: false)
     coordinator.updateText(view, text: "Up early.\n\nWalked to the river. Then tea at home.", styling: saved, fades: false)
     CATransaction.flush()
     let offOverTheSavedPage = view.layer.animationKeys() ?? []
@@ -579,8 +579,8 @@ import WindmillPlatform
   // of the words the recovery put in place, and the next keystroke lands after them (R-16).
   @Test func aPageReadIntoTheEditorKeepsTheCaretAtItsOffset() {
     let view = editor("").textView
-    let coordinator = JournalBodyText(text: "", focused: .constant(true), fontSize: 17).makeCoordinator()
-    let styling = JournalBodyText.Coordinator.Styling(fontSize: 17, unsettled: [], underlined: false)
+    let coordinator = JournalBodyText(text: "", focused: .constant(true), font: .systemFont(ofSize: 17)).makeCoordinator()
+    let styling = JournalBodyText.Coordinator.Styling(font: .systemFont(ofSize: 17), unsettled: [], underlined: false)
     coordinator.updateText(view, text: "Up early.\n\nWalked to", styling: styling, fades: false)
     view.selectedRange = NSRange(location: 20, length: 0)
     coordinator.updateText(view, text: "Up early.\n\nWalked to the river.", styling: styling, fades: false)
@@ -601,8 +601,8 @@ import WindmillPlatform
                     (NSRange(location: 0, length: 43), NSRange(location: 0, length: 44))])
   func aTextReplacedUnderASelectionKeepsItsPlaceInTheText(_ selection: NSRange, _ kept: NSRange) {
     let view = editor("").textView
-    let coordinator = JournalBodyText(text: "", focused: .constant(true), fontSize: 17).makeCoordinator()
-    let styling = JournalBodyText.Coordinator.Styling(fontSize: 17, unsettled: [], underlined: false)
+    let coordinator = JournalBodyText(text: "", focused: .constant(true), font: .systemFont(ofSize: 17)).makeCoordinator()
+    let styling = JournalBodyText.Coordinator.Styling(font: .systemFont(ofSize: 17), unsettled: [], underlined: false)
     coordinator.updateText(view, text: "Up early.\n\nWalked to the shop. Home by six.", styling: styling, fades: false)
     view.selectedRange = selection
     coordinator.updateText(view, text: "Up early.\n\nWalked to the river. Home by six.", styling: styling, fades: false)
@@ -643,9 +643,9 @@ import WindmillPlatform
     let initial = "An e\u{301} before. I remembered the cafe\u{301} by the river."
     let revised = initial.precomposedStringWithCanonicalMapping
     let view = editor(initial).textView
-    let coordinator = JournalBodyText(text: initial, focused: .constant(false), fontSize: 17).makeCoordinator()
-    coordinator.updateText(view, text: initial, styling: .init(fontSize: 17, unsettled: [], underlined: false), fades: false)
-    coordinator.updateText(view, text: revised, styling: .init(fontSize: 17, unsettled: [], underlined: false), fades: false)
+    let coordinator = JournalBodyText(text: initial, focused: .constant(false), font: .systemFont(ofSize: 17)).makeCoordinator()
+    coordinator.updateText(view, text: initial, styling: .init(font: .systemFont(ofSize: 17), unsettled: [], underlined: false), fades: false)
+    coordinator.updateText(view, text: revised, styling: .init(font: .systemFont(ofSize: 17), unsettled: [], underlined: false), fades: false)
     #expect((view.text ?? "").utf8.elementsEqual(revised.utf8))
     let quote = "I remembered the café by the river."
     let range = try #require(JournalEchoMatch(day: "2026-05-29", text: quote).range(in: revised))

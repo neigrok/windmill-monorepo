@@ -325,17 +325,19 @@ import WindmillPlatform
   }
 
   // The navigation stack tries a room at a width of its own before the room's, each time the room opens, so a page is held at two
-  // widths. At another text size, or with other words, it is measured anew.
+  // widths. In another font, larger or bolder, or with other words, it is measured anew.
   @Test func eachPageIsHeldAtTwoWidths() throws {
     let bodies = ["First page, wider than a narrow line.", "Second page, wider than a narrow line."]
     let (app, _) = try journal(bodies), measured = WordsMeasured()
-    let heights = PageHeights { measured.height(of: $0, in: $1) }, rooms = rooms(of: app.journal, size: 17)
+    let heights = PageHeights { measured.height(of: $0, in: $1) }, rooms = rooms(of: app.journal, in: .systemFont(ofSize: 17))
 
     #expect(heights.measured(rooms, in: 170) != heights.measured(rooms, in: 390) && measured.take() == bodies + bodies)
     #expect(heights.measured(rooms, in: 170) != heights.measured(rooms, in: 390) && measured.take() == [], "The room opens again")
 
-    _ = heights.measured(self.rooms(of: app.journal, size: 34), in: 390)
+    _ = heights.measured(self.rooms(of: app.journal, in: .systemFont(ofSize: 34)), in: 390)
     #expect(measured.take() == bodies, "The text grows")
+    _ = heights.measured(self.rooms(of: app.journal, in: .systemFont(ofSize: 34, weight: .semibold)), in: 390)
+    #expect(measured.take() == bodies, "The text turns bold")
     _ = heights.measured(rooms, in: 390)
     #expect(measured.take() == bodies, "The text is as before")
   }
@@ -358,7 +360,7 @@ import WindmillPlatform
 
     try await app.signIn(server.identity(email: "john@example.com"))
     try write(["First page", "Second page", "Third page"])
-    let rooms = rooms(of: journal, size: 17)
+    let rooms = rooms(of: journal, in: .systemFont(ofSize: 17))
     func measuredAgain() -> [String] {
       _ = journal.pageHeights.measured(rooms, in: 390)
       return measured.take()
@@ -379,10 +381,10 @@ import WindmillPlatform
     #expect(measuredAgain() == ["First page", "Second page", "Third page"], "Another account's pages stand on the same days")
   }
 
-  // The rooms of the journal's earlier pages with words of `size`, and no echoes.
-  func rooms(of journal: JournalModel, size: CGFloat) -> [PageRoom] {
+  // The rooms of the journal's earlier pages with their words in `font`, and no echoes.
+  func rooms(of journal: JournalModel, in font: UIFont) -> [PageRoom] {
     journal.earlierPages.map {
-      PageRoom(row: PageRoom.DateRow(day: $0.day, echoes: nil, echoCapsule: 22, typeSize: .large), words: PageRoom.Words(text: $0.document.body, size: size))
+      PageRoom(row: PageRoom.DateRow(day: $0.day, echoes: nil, echoCapsule: 22, font: JournalType.dateFont(at: .large)), words: PageRoom.Words(text: $0.document.body, font: font))
     }
   }
 

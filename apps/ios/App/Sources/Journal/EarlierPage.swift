@@ -17,7 +17,7 @@ struct EarlierPages: View {
   @Binding var echoDetent: PresentationDetent
   let echoFocus: AccessibilityFocusState<String?>.Binding
   @Environment(\.dynamicTypeSize) private var typeSize
-  @ScaledMetric(relativeTo: .body) private var bodySize = JournalType.bodySize
+  @JournalBodyFont private var bodyFont
   @ScaledMetric(relativeTo: .caption) private var echoCapsule = PageRoom.echoCapsule
 
   var body: some View {
@@ -42,8 +42,8 @@ struct EarlierPages: View {
 
   func room(of page: JournalRoom.Day) -> PageRoom {
     PageRoom(row: PageRoom.DateRow(day: page.day, echoes: echoesVisible ? model.echoes.pages[page.day.text]?.matches.count : nil,
-                                   echoCapsule: echoCapsule, typeSize: typeSize),
-             words: PageRoom.Words(text: page.document.body, size: bodySize))
+                                   echoCapsule: echoCapsule, font: JournalType.dateFont(at: typeSize)),
+             words: PageRoom.Words(text: page.document.body, font: bodyFont))
   }
 }
 
@@ -65,7 +65,7 @@ struct EarlierPage: View {
   @Binding var laidOut: JournalEchoDestination?
   @Binding var echoDetent: PresentationDetent
   let echoFocus: AccessibilityFocusState<String?>.Binding
-  @ScaledMetric(relativeTo: .body) private var bodySize = JournalType.bodySize
+  @JournalBodyFont private var bodyFont
   static let passagePlace = "journal-echo-passage"
 
   var body: some View {
@@ -100,7 +100,7 @@ struct EarlierPage: View {
     let passage = destination.flatMap { destination in
       destination.text.flatMap { JournalEchoMatch(day: destination.day, text: $0, occurrenceHint: destination.occurrenceHint).range(in: text) }
     }
-    return JournalBodyText(text: text, focused: .constant(false), fontSize: bodySize, editable: false,
+    return JournalBodyText(text: text, focused: .constant(false), font: bodyFont, editable: false,
                            didTapWords: {
                              withAnimation(.easeOut(duration: 0.2)) { model.canvasTapped() }
                              letGoOfOtherWords()
@@ -112,7 +112,7 @@ struct EarlierPage: View {
         if destination != nil {
           GeometryReader { geo in
             VStack(spacing: 0) {
-              Color.clear.frame(height: passage.map { JournalBodyText.passageOffset(in: text, range: $0, width: geo.size.width, fontSize: bodySize) } ?? 0)
+              Color.clear.frame(height: passage.map { JournalBodyText.passageOffset(in: text, range: $0, width: geo.size.width, font: bodyFont) } ?? 0)
               Color.clear.frame(height: 1).id(Self.passagePlace)
                 .onGeometryChange(for: Bool.self) { $0.size.height > 0 } action: { ready in if ready { laidOut = destination } }
               Spacer(minLength: 0)
@@ -144,7 +144,7 @@ nonisolated struct PageRoom: Equatable, Sendable {
     let day: LocalDay
     let echoes: Int?
     let echoCapsule: CGFloat
-    let typeSize: DynamicTypeSize
+    let font: UIFont
 
     func height(in width: CGFloat) -> CGFloat {
       let count = echoes.map { drawn(JournalEchoTab.text($0), in: .greatestFiniteMagnitude) }
@@ -157,16 +157,16 @@ nonisolated struct PageRoom: Equatable, Sendable {
 
     private func drawn(_ line: String, in width: CGFloat, tracking: CGFloat = 0) -> CGSize {
       let size = (line as NSString).boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading],
-                                                 attributes: [.font: JournalType.dateFont(at: typeSize), .tracking: tracking], context: nil).size
+                                                 attributes: [.font: font, .tracking: tracking], context: nil).size
       return CGSize(width: size.width.rounded(.up), height: size.height.rounded(.up))
     }
   }
 
   struct Words: Equatable, Sendable {
     let text: String
-    let size: CGFloat
+    let font: UIFont
 
-    func height(in width: CGFloat) -> CGFloat { JournalBodyText.height(for: text, width: width, fontSize: size) }
+    func height(in width: CGFloat) -> CGFloat { JournalBodyText.height(for: text, width: width, font: font) }
   }
 }
 

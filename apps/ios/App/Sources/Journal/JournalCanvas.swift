@@ -92,7 +92,7 @@ nonisolated final class PageHeights: Sendable {
         if page.row.content != room.row { page.row = Heights(room.row) }
         let was = held[room.day]
         let rowWhy = was == nil ? "first" : was?.row.content == room.row ? "width" : was?.row.content.echoes != room.row.echoes ? "echoes" : "size"
-        let wordsWhy = was == nil ? "first" : was?.words.content == room.words ? "width" : was?.words.content.size != room.words.size ? "size" : "text"
+        let wordsWhy = was == nil ? "first" : was?.words.content == room.words ? "width" : was?.words.content.font != room.words.font ? "size" : "text"
         if page.words.content != room.words || (ProcessInfo.processInfo.environment["WM_PROBE"] ?? "").contains("wrong=together") && was?.row.content != room.row { page.words = Heights(room.words) }
 
         let row = page.row.height(in: inside) { content, width in
@@ -168,11 +168,19 @@ nonisolated final class PageHeights: Sendable {
 
   // The canvas has scrolled, or its pages have come to other places. The page being read is held first, so the pages near the screen
   // are those around the reader, not those an older page would have pushed there.
+  // A trial: the pages come in the very moment the canvas moves.
+  fileprivate func rolled(in scroll: UIScrollView) {
+    shown = scroll.bounds.inset(by: scroll.adjustedContentInset); mount(places.last)
+  }
   fileprivate func stands(in scroll: UIScrollView?) {
     let pages = places.last
     // A trial: what the system moves as a picture alone, further than the pages mounted, goes there at once.
     if YearProbe.value("cut") != nil, let scroll, let shown = scroll.layer.presentation(), abs(shown.bounds.minY - scroll.bounds.minY) > scroll.bounds.height, scroll.layer.animationKeys()?.isEmpty == false {
       YearProbe.say(["cut", String(Int(shown.bounds.minY)), String(Int(scroll.bounds.minY))].joined(separator: " ")); scroll.layer.removeAllAnimations()
+    }
+    // The same as the product might have it: never under a finger or in a glide, and only further than a screen.
+    if YearProbe.value("land") != nil, let scroll, !scroll.isTracking, !scroll.isDragging, !scroll.isDecelerating, let drawn = scroll.layer.presentation()?.bounds, abs(drawn.minY - scroll.bounds.minY) > scroll.bounds.height {
+      YearProbe.say(["lands", String(Int(YearProbe.now())), "drawn", String(Int(drawn.minY)), "stands", String(Int(scroll.bounds.minY)), (scroll.layer.animationKeys() ?? []).joined(separator: "+")].joined(separator: " ")); scroll.layer.removeAllAnimations()
     }
     if let scroll { hold(pages, in: scroll) }
     mount(pages)
@@ -233,6 +241,11 @@ struct CanvasGround: UIViewRepresentable {
       return above as? UIScrollView
     }
 
+    private var follows: NSKeyValueObservation?
+    override func didMoveToWindow() {
+      super.didMoveToWindow()
+      if YearProbe.value("kvo") != nil { follows = scroll?.observe(\.contentOffset) { [canvas] scroll, _ in MainActor.assumeIsolated { canvas.rolled(in: scroll) } } }
+    }
     override func layoutSubviews() {
       super.layoutSubviews()
       canvas.stands(in: scroll)

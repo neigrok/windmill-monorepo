@@ -25,7 +25,7 @@ import UIKit
 struct JournalBodyText: UIViewRepresentable {
   let text: String
   @Binding var focused: Bool
-  let fontSize: CGFloat
+  let font: UIFont
   var editable = true
   var appendRequest = 0
   var inkVisible = false
@@ -53,19 +53,19 @@ struct JournalBodyText: UIViewRepresentable {
   var selection: PageSelection? = nil
   static let placeholder = String(localized: "Start anywhere.")
 
-  nonisolated static func attributes(fontSize: CGFloat) -> [NSAttributedString.Key: Any] {
+  nonisolated static func attributes(font: UIFont) -> [NSAttributedString.Key: Any] {
     let paragraph = NSMutableParagraphStyle()
     paragraph.lineSpacing = JournalType.lineSpacing
     paragraph.paragraphSpacing = 10
-    return [.font: JournalType.bodyFont(size: fontSize), .paragraphStyle: paragraph, .foregroundColor: JournalPalette.uiInk]
+    return [.font: font, .paragraphStyle: paragraph, .foregroundColor: JournalPalette.uiInk]
   }
 
-  nonisolated static func height(for text: String, width: CGFloat, fontSize: CGFloat) -> CGFloat {
-    (text as NSString).boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: attributes(fontSize: fontSize), context: nil).height + 8
+  nonisolated static func height(for text: String, width: CGFloat, font: UIFont) -> CGFloat {
+    (text as NSString).boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: attributes(font: font), context: nil).height + 8
   }
 
-  static func passageOffset(in text: String, range: NSRange, width: CGFloat, fontSize: CGFloat) -> CGFloat {
-    let storage = NSTextStorage(string: text, attributes: attributes(fontSize: fontSize))
+  static func passageOffset(in text: String, range: NSRange, width: CGFloat, font: UIFont) -> CGFloat {
+    let storage = NSTextStorage(string: text, attributes: attributes(font: font))
     let layout = NSLayoutManager(), container = NSTextContainer(size: CGSize(width: width, height: .greatestFiniteMagnitude))
     container.lineFragmentPadding = 0
     layout.addTextContainer(container); storage.addLayoutManager(layout)
@@ -81,12 +81,12 @@ struct JournalBodyText: UIViewRepresentable {
   func sizeThatFits(_ proposal: ProposedViewSize, uiView: JournalEditorView, context: Context) -> CGSize? {
     guard let width = proposal.width, width.isFinite, width > 0 else { return nil }
     let text = minimumLines > 0 ? (self.text.isEmpty ? Self.placeholder : self.text + " ") : self.text
-    if let last = context.coordinator.measured, last.width == width, last.fontSize == fontSize, last.text.utf8.elementsEqual(text.utf8) {
+    if let last = context.coordinator.measured, last.width == width, (YearProbe.value("oldkeys") != nil ? last.font.pointSize == font.pointSize : last.font == font), last.text.utf8.elementsEqual(text.utf8) {
       return CGSize(width: width, height: last.height)
     }
-    let floor = (JournalType.bodyFont(size: fontSize).lineHeight + JournalType.lineSpacing) * CGFloat(minimumLines)
-    let height = max(floor, Self.height(for: text, width: width, fontSize: fontSize))
-    context.coordinator.measured = (text, width, fontSize, height)
+    let floor = (font.lineHeight + JournalType.lineSpacing) * CGFloat(minimumLines)
+    let height = max(floor, Self.height(for: text, width: width, font: font))
+    context.coordinator.measured = (text, width, font, height)
     return CGSize(width: width, height: height)
   }
 
@@ -161,22 +161,26 @@ struct JournalBodyText: UIViewRepresentable {
     editor.isUserInteractionEnabled = focused || !editable
   }
 
-  var styling: Coordinator.Styling { Coordinator.Styling(fontSize: fontSize, unsettled: unsettled, underlined: underlinesUnsettled) }
+  var styling: Coordinator.Styling { Coordinator.Styling(font: font, unsettled: unsettled, underlined: underlinesUnsettled) }
 
   func makeCoordinator() -> Coordinator { Coordinator(self) }
 
   final class Coordinator: NSObject, UITextViewDelegate {
-    // How the words are set: their size, and Talk's runs not yet settled with whether they are underlined.
+    // How the words are set: their font, and Talk's runs not yet settled with whether they are underlined.
     struct Styling: Equatable {
-      let fontSize: CGFloat
+      let font: UIFont
       let unsettled: [NSRange]
       let underlined: Bool
+      // The keys of 1.0: a font's size alone.
+      static func == (one: Styling, other: Styling) -> Bool {
+        (YearProbe.value("oldkeys") != nil ? one.font.pointSize == other.font.pointSize : one.font == other.font) && one.unsettled == other.unsettled && one.underlined == other.underlined
+      }
     }
 
     var parent: JournalBodyText
     var styling: Styling?
-    // The last measure, so a layout pass that changes neither the words, the width nor the size measures nothing.
-    var measured: (text: String, width: CGFloat, fontSize: CGFloat, height: CGFloat)?
+    // The last measure, so a layout pass that changes neither the words, the width nor the font measures nothing.
+    var measured: (text: String, width: CGFloat, font: UIFont, height: CGFloat)?
     var initialized = false
     // The text the view holds, as it was last set here or left by the change last told.
     var shown = ""
@@ -204,8 +208,8 @@ struct JournalBodyText: UIViewRepresentable {
         : textChanged ? Self.keptSelection(view.selectedRange, from: view.text ?? "", to: text) : view.selectedRange
       let set = {
         if textChanged { view.text = text }
-        let attributes = JournalBodyText.attributes(fontSize: styling.fontSize)
-        view.font = attributes[.font] as? UIFont
+        let attributes = JournalBodyText.attributes(font: styling.font)
+        view.font = styling.font
         view.textStorage.setAttributes(attributes, range: NSRange(location: 0, length: view.textStorage.length))
         for run in styling.unsettled where NSMaxRange(run) <= view.textStorage.length {
           view.textStorage.addAttribute(.foregroundColor, value: JournalPalette.uiInkDim, range: run)

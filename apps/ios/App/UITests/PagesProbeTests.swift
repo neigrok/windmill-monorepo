@@ -3,7 +3,7 @@ import XCTest
 // THROWAWAY, never merged. The canvas under a real finger: a year of uneven pages read from its end to its beginning, an older page coming in
 // while the finger holds and while the canvas glides, the flight to the beginning and back, and the page's end behind the taller band.
 @MainActor final class PagesProbeTests: XCTestCase {
-  var app = XCUIApplication(), log = ""
+  var app = XCUIApplication(), log = "", echoes = false
   var asked: [String: String] {
     Dictionary(uniqueKeysWithValues: (ProcessInfo.processInfo.environment["WM_PROBE"] ?? "").split(separator: " ").map { $0.split(separator: "=").map(String.init) }.filter { $0.count == 2 }.map { ($0[0], $0[1]) })
   }
@@ -15,7 +15,8 @@ import XCTest
     app = XCUIApplication()
     app.launchArguments = ["-model-server", "-board", "probe-pages-\(days)-\(asked["parts"] ?? "uneven")-\(name.filter(\.isLetter).suffix(24))", "-onboarding-appearance", "light", "-AppleLocale", "en_US", "-AppleLanguages", "(en)",
                            "-year-days", days, "-year-parts", asked["parts"] ?? "uneven", "-year-film", film, "-year-log", log] + (restores ? ["-restore-board"] : [])
-      + (before || asked["before"] != nil ? ["-year-before", "yes"] : []) + (asked["cut"] != nil ? ["-year-cut", "yes"] : [])
+      + (before || asked["before"] != nil ? ["-year-before", "yes"] : []) + (asked["cut"] != nil ? ["-year-cut", "yes"] : []) + (echoes ? ["-year-echo", "yes"] : [])
+      + ["oldkeys", "kvo", "land"].flatMap { asked[$0] == nil ? [] : ["-year-\($0)", "yes"] }
     app.launch()
   }
   func text() -> String { (try? String(contentsOfFile: log, encoding: .utf8)) ?? "" }
@@ -25,8 +26,8 @@ import XCTest
   func tell(_ name: String) { print("LOG \(name)\n" + text().split(separator: "\n").filter { !$0.hasPrefix("TURN") }.map { "LOG| \($0)" }.joined(separator: "\n") + "\nLOG END") }
   func rest(_ seconds: Double) { _ = XCTWaiter.wait(for: [XCTestExpectation(description: "rest")], timeout: seconds) }
 
-  // One finger along points at their times, by place alone, so the app is asked for none of its elements.
-  func finger(_ way: [(CGPoint, Double)]) {
+  // One finger after another, each along points at their times, by place alone, so the app is asked for none of its elements.
+  func fingers(_ ways: [[(CGPoint, Double)]]) {
     typealias Begin = @convention(c) (AnyObject, Selector, CGPoint, Double) -> Unmanaged<AnyObject>
     typealias Move = @convention(c) (AnyObject, Selector, CGPoint, Double) -> Void
     typealias Lift = @convention(c) (AnyObject, Selector, Double) -> Void
@@ -35,13 +36,24 @@ import XCTest
     let record = (recordKind.alloc() as AnyObject).perform(NSSelectorFromString("initWithName:"), with: "drag").takeUnretainedValue()
     let begin = NSSelectorFromString("initForTouchAtPoint:offset:"), move = NSSelectorFromString("moveToPoint:atOffset:")
     let lift = NSSelectorFromString("liftUpAtOffset:"), send = NSSelectorFromString("synthesizeWithError:")
-    let fresh = pathKind.alloc() as AnyObject
-    let path = unsafeBitCast(fresh.method(for: begin), to: Begin.self)(fresh, begin, way[0].0, way[0].1).takeUnretainedValue()
-    for (point, at) in way.dropFirst() { unsafeBitCast(path.method(for: move), to: Move.self)(path, move, point, at) }
-    unsafeBitCast(path.method(for: lift), to: Lift.self)(path, lift, way.last!.1 + 0.01)
-    _ = record.perform(NSSelectorFromString("addPointerEventPath:"), with: path)
+    for way in ways {
+      let fresh = pathKind.alloc() as AnyObject
+      let path = unsafeBitCast(fresh.method(for: begin), to: Begin.self)(fresh, begin, way[0].0, way[0].1).takeUnretainedValue()
+      for (point, at) in way.dropFirst() { unsafeBitCast(path.method(for: move), to: Move.self)(path, move, point, at) }
+      unsafeBitCast(path.method(for: lift), to: Lift.self)(path, lift, way.last!.1 + 0.01)
+      _ = record.perform(NSSelectorFromString("addPointerEventPath:"), with: path)
+    }
     var failure: NSError?
     if !unsafeBitCast(record.method(for: send), to: Send.self)(record, send, &failure) { XCTFail("not sent: \(String(describing: failure))") }
+  }
+  func finger(_ way: [(CGPoint, Double)]) { fingers([way]) }
+  // From one place to another in steps of a frame.
+  func steps(from: CGPoint, to: CGPoint, at begins: Double, in seconds: Double) -> [(CGPoint, Double)] {
+    let count = max(2, Int(seconds * 60))
+    return (1...count).map { step in
+      let part = CGFloat(step) / CGFloat(count)
+      return (CGPoint(x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part), begins + seconds * Double(step) / Double(count))
+    }
   }
   // Down the screen in steps of a frame, so the canvas goes up: `points` in `seconds`, then held still for `holds`.
   func drag(_ points: CGFloat, in seconds: Double, holds: Double = 0) {
@@ -127,10 +139,58 @@ import XCTest
     app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 60, dy: 20)).tap(); rest(6); tell("clock")
   }
 
-  // The clock is tapped at the page's end: the system takes the canvas to its beginning.
+  // The clock is tapped at the page's end, and again half a screen under the beginning: the system takes the canvas there each time.
   func testClock() {
     filled("none")
-    app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 60, dy: 20)).tap(); rest(6); tell("clock")
+    let clock = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 60, dy: 20))
+    clock.tap(); rest(6)
+    drag(-420, in: 0.5); rest(4)
+    clock.tap(); rest(5); tell("clock")
+  }
+
+  // *Write* at the year's beginning leads home to today's page.
+  func testWriteFromTheBeginning() {
+    filled("none")
+    app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 60, dy: 20)).tap(); rest(6)
+    app.buttons["write-today"].tap(); rest(6)
+    print("PAGES home: keyboard \(app.keyboards.firstMatch.exists), today's page \(app.textViews["journal-editor"].frame), the keyboard's top \(app.keyboards.firstMatch.frame.minY)")
+    tell("write")
+  }
+
+  // Bold Text goes on over the open journal, and off again.
+  func testBoldText() {
+    filled("bold")
+    let before = walks; drag(420, in: 0.08); rested(before); rest(14)
+    tell("bold")
+  }
+
+  // A finger takes the scroll indicator from the canvas's end to its beginning in two seconds, and back.
+  func testIndicator() {
+    filled("none")
+    drag(60, in: 0.3); XCTAssertTrue(waits(15) { self.text().contains("INDICATOR") }); rest(1)
+    guard let bar = text().split(separator: "\n").last(where: { $0.hasPrefix("INDICATOR") })?.split(separator: " ").compactMap({ Double($0) }), bar.count == 3 else { return XCTFail("no indicator") }
+    let end = CGPoint(x: bar[0], y: bar[1]), beginning = CGPoint(x: bar[0], y: 130), still = CGPoint(x: 190, y: 500)
+    let shown = [(still, 0.0)] + steps(from: still, to: CGPoint(x: 190, y: 470), at: 0, in: 0.25)
+    let way = [(end, 0.5), (CGPoint(x: end.x, y: end.y - 0.5), 1.1)] + steps(from: end, to: beginning, at: 1.1, in: 2) + [(beginning, 3.6)] + steps(from: beginning, to: end, at: 3.6, in: 2)
+    fingers([shown, way]); rest(9); tell("indicator")
+  }
+
+  // Tonight's echo leads to the year's first page, and Back to tonight leads home.
+  func testEchoThereAndBack() {
+    let days = asked["days"] ?? "365"
+    echoes = true
+    opened(days, film: "none", restores: false)
+    XCTAssertTrue(waits(400) { self.text().contains("QUIET opening") && self.text().contains("ECHO") })
+    let said = text().split(separator: "\n").first { $0.hasPrefix("ECHO") }?.split(separator: " ").map(String.init) ?? []
+    guard said.count == 3 else { return XCTFail("no echo") }
+    let count = app.buttons["journal-echo-\(said[1])"], open = app.buttons["echo-open-\(said[2])"], back = app.buttons["echo-back-to-tonight"]
+    XCTAssertTrue(count.waitForExistence(timeout: 60)); count.tap()
+    XCTAssertTrue(open.waitForExistence(timeout: 30)); rest(2); open.tap()
+    XCTAssertTrue(back.waitForExistence(timeout: 30)); rest(4)
+    print("PAGES echo: light \(app.descendants(matching: .any)["echo-light"].exists), the first page at \(app.textViews["journal-body-\(said[2])"].frame)")
+    back.tap(); rest(5)
+    print("PAGES back: today's page at \(app.textViews["journal-editor"].frame)")
+    tell("echo")
   }
 
   // What VoiceOver is given for a page whose words are not mounted, and in what order it meets the pages.

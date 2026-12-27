@@ -26,7 +26,7 @@ struct TodayPage: View {
   // The page's words after a change made at its end, until the canvas has followed them.
   @State private var writtenAtEnd: String?
   @Environment(\.accessibilityDifferentiateWithoutColor) private var systemDifferentiates
-  @ScaledMetric(relativeTo: .body) private var bodySize = JournalType.bodySize
+  @JournalBodyFont private var bodyFont
   private var differentiatesWithoutColor: Bool { systemDifferentiates || model.runtime?.settings.board?.contains("-DWC") == true }
 
   var body: some View {
@@ -36,7 +36,7 @@ struct TodayPage: View {
         JournalDateStamp(day: model.editorDay).accessibilityIdentifier("journal-date").frame(maxWidth: .infinity, alignment: .leading)
       }.padding(.bottom, 12)
       ZStack(alignment: .topLeading) {
-        JournalBodyText(text: page.text, focused: $focused, fontSize: bodySize,
+        JournalBodyText(text: page.text, focused: $focused, font: bodyFont,
                         editable: model.editorEditable, appendRequest: appendRequest,
                         inkVisible: noteStands,
                         didType: { model.type($0, over: $1) }, didEditAtEnd: { writtenAtEnd = $0 }, didCompose: { model.composing = $0 },
@@ -47,7 +47,7 @@ struct TodayPage: View {
           .allowsHitTesting(focused || model.editorReadOnly || model.talkHolds)
         if page.text.isEmpty && !focused && !model.talkHolds {
           HStack(alignment: .top, spacing: 3) {
-            Rectangle().fill(JournalPalette.lamp).frame(width: 1.5, height: bodySize * 1.4)
+            Rectangle().fill(JournalPalette.lamp).frame(width: 1.5, height: bodyFont.pointSize * 1.4)
             if model.showPlaceholder {
               Text(JournalBodyText.placeholder).font(JournalType.body).lineSpacing(JournalType.lineSpacing).foregroundStyle(JournalPalette.inkFaint)
             }
