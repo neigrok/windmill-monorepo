@@ -59,7 +59,10 @@ async function write() {
   const button = await within(10_000, () => nodes().find((node) => node.says === 'Write'));
   if (button === null) throw new Error('there is no Write on the page');
   phone(`input tap ${button.x} ${button.y}`);
-  return becomes(keyboardIsUp);
+  const isUp = await becomes(keyboardIsUp);
+  // It says that it is up before it takes letters, in any field.
+  await sleep(2_000);
+  return isUp;
 }
 
 async function paste(letters) {
@@ -95,12 +98,15 @@ async function goElsewhere() {
   await keepPicture('on-its-side');
   phone('settings put system user_rotation 0');
   await sleep(3_000);
+  say(await becomes(() => keyboardIsUp() && field()?.focused), 'and once more when it is turned back');
+  await keepPicture('turned-back');
 
   press(HOME);
   await sleep(1_500);
   open();
   say(await reads('Big task'), 'the words are there after another app');
   say(await becomes(() => field()?.focused), 'and the caret is where it was');
+  await keepPicture('after-another-app');
 }
 
 async function meetAnotherPhone() {

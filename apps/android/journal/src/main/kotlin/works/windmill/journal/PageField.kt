@@ -17,6 +17,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.Window
 import android.view.inputmethod.BaseInputConnection
+import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -124,6 +125,8 @@ class PageField(private var kept: Int? = null, goesOn: Boolean = false) {
             if (Build.VERSION.SDK_INT >= 35) isLocalePreferredLineHeightForMinimumUsed = false
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                 InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
+            // On a phone on its side the keyboard would cover the journal with a page of its own.
+            imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_FLAG_NO_EXTRACT_UI
             importantForAutofill = IMPORTANT_FOR_AUTOFILL_NO
             // Android's store of what a screen held is too small for a long page.
             isSaveEnabled = false
