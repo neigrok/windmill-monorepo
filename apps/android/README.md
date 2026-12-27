@@ -9,7 +9,7 @@ does below the screens is Rust, in [packages/device](../../packages/device/ARCHI
 | `design` | the look: colours, type, corners, spaces, every symbol (Google's Material Symbols, rounded), the parts a screen is made of, and the stack that pages lie in |
 | `gallery` | every part of `design` on one page, with sample words, and a picture of each |
 | `shell` | the way in, the menu of the rooms, and the pages that belong to no room |
-| `journal`, `gym`, `roadmap` | a room each; so far the journal's page, the gym's routines, and the roadmap's bar on its ground |
+| `journal`, `gym`, `roadmap` | a room each; so far the journal's page, the gym's routines, and the roadmap's Board with the list of all roadmaps |
 | `app` | the one activity, the pages that can stand on it and the ways between them, and what fails told to Sentry |
 | `pictures` | takes a picture of what a module draws and holds it to the one kept; for tests alone |
 
@@ -36,6 +36,7 @@ else stand in `gradle/libs.versions.toml`, and Gradle's own in the wrapper.
 | `./gradlew :design:testDebugUnitTest` | the theme against what Figma says, and what may stand on each colour |
 | `./gradlew :gallery:testDebugUnitTest` | every part against its picture |
 | `./gradlew :journal:testDebugUnitTest` | the journal's page against its pictures, where a tap writes, when what is typed is saved, and how a page is deleted |
+| `./gradlew :roadmap:testDebugUnitTest` | the Board against its pictures, how its steps are ticked off, found, chosen, made and deleted, and how much of 5,000 steps is read |
 | `./gradlew :shell:testDebugUnitTest` | the way in against its pictures, and how large its own may be |
 | `./gradlew :app:testProbeUnitTest` | the app's own tests on the Mac: Back, the pages after Android has ended the app, the frame against its pictures, and what a report of a failure holds |
 | `node words.mjs` | writes the seven languages beside English; with `--check` it says where they are not the iPhone's |
@@ -64,6 +65,9 @@ as About Windmill shows them; and You with work of its own, which no room keeps 
 three pictures have it, and stripes stand for it in the others.
 
 `gym/pictures` holds the routines, one of them, its editor, the movements to choose from and a movement's form.
+`roadmap/pictures` holds the Board, several steps chosen, a search, all roadmaps, a new roadmap, a new step, copied steps
+and the questions before a deletion: by day, by night, at the largest text, on a phone 320 dp wide, on its side and in
+German. The menus stand in a folder of their own.
 
 A picture is held to the last step of a colour, since every machine draws the same one. A few may not come out quite the
 same on another processor: the menus, the dialogs, the fade, the snackbar, and the round edges of the way in. They are
@@ -71,7 +75,7 @@ marked, and one pixel in a thousand may be a step off there, but none by two. To
 and look at each that changed before it is committed:
 
 ```sh
-./gradlew :gallery:testDebugUnitTest :gym:testDebugUnitTest :journal:testDebugUnitTest :shell:testDebugUnitTest :app:testProbeUnitTest -Pwindmill.pictures=record
+./gradlew :gallery:testDebugUnitTest :gym:testDebugUnitTest :journal:testDebugUnitTest :roadmap:testDebugUnitTest :shell:testDebugUnitTest :app:testProbeUnitTest -Pwindmill.pictures=record
 ```
 
 Where a test fails, `build/outputs/roborazzi` of the module shows the picture, what is drawn now and what lies between.

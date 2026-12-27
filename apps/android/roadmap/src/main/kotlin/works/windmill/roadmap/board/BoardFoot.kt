@@ -1,0 +1,215 @@
+package works.windmill.roadmap.board
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.material3.Icon
+import androidx.compose.material3.InputChip
+import androidx.compose.material3.InputChipDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import works.windmill.design.R as Design
+import works.windmill.design.acts.Button
+import works.windmill.design.acts.ButtonState
+import works.windmill.design.acts.DoorButton
+import works.windmill.design.acts.Hold
+import works.windmill.design.acts.IconButton
+import works.windmill.design.acts.IconButtonStyle
+import works.windmill.design.acts.SearchField
+import works.windmill.design.bars.Foot
+import works.windmill.design.bars.WideAct
+import works.windmill.design.over.Menu
+import works.windmill.design.over.MenuHead
+import works.windmill.design.over.MenuItem
+import works.windmill.design.theme.Space
+import works.windmill.design.theme.widest
+import works.windmill.roadmap.Finding
+import works.windmill.roadmap.R
+import works.windmill.roadmap.colour
+import works.windmill.roadmap.counted
+import works.windmill.roadmap.kept.Chosen
+import works.windmill.roadmap.kept.Hue
+import works.windmill.roadmap.kept.Kind
+import works.windmill.roadmap.kindName
+import works.windmill.roadmap.number
+
+// What stands at the foot of a Board that is only read: Coach, a search where there is much to search, and the plus, which
+// offers a second way when a finger is held on it.
+@Composable
+fun BoardFoot(onCoach: (() -> Unit)?, onFind: (() -> Unit)?, onNew: () -> Unit, onPaste: () -> Unit) {
+    var isMenuOpen by rememberSaveable { mutableStateOf(false) }
+    val round = @Composable {
+        if (onFind != null) IconButton(Design.drawable.search, stringResource(R.string.find), onFind, style = IconButtonStyle.Neutral)
+
+        Box {
+            IconButton(
+                Design.drawable.add,
+                stringResource(R.string.new_step),
+                onNew,
+                style = IconButtonStyle.Neutral,
+                hold = Hold(stringResource(R.string.open_menu)) { isMenuOpen = true },
+            )
+            Menu(isMenuOpen, onDismiss = { isMenuOpen = false }, atEnd = true) {
+                MenuItem(
+                    stringResource(R.string.new_step),
+                    onClick = {
+                        isMenuOpen = false
+                        onNew()
+                    },
+                    symbol = Design.drawable.add,
+                )
+                MenuItem(
+                    stringResource(R.string.paste_steps),
+                    onClick = {
+                        isMenuOpen = false
+                        onPaste()
+                    },
+                    symbol = Design.drawable.assignment,
+                )
+            }
+        }
+    }
+
+    Foot {
+        if (onCoach == null) {
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(Space.close, Alignment.End)) { round() }
+        } else {
+            WideAct({ DoorButton(stringResource(R.string.ask_coach), Design.drawable.forum, onCoach) }) { round() }
+        }
+    }
+}
+
+// The search in the foot's place, over the keyboard. The kind that was picked stands in the field before the words.
+@Composable
+fun FindFoot(finding: Finding, kinds: List<Kind>, onFind: (Finding) -> Unit, onClose: () -> Unit) {
+    val typed = rememberTextFieldState(finding.words)
+    val latest by rememberUpdatedState(finding)
+    val find by rememberUpdatedState(onFind)
+    val field = remember { FocusRequester() }
+    val kind = kinds.find { it.hue == finding.kind }
+
+    LaunchedEffect(typed) {
+        field.requestFocus()
+        snapshotFlow { typed.text.toString() }.collect { if (it != latest.words) find(latest.copy(words = it)) }
+    }
+
+    Foot {
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.close), verticalAlignment = Alignment.CenterVertically) {
+            SearchField(
+                typed,
+                hint = stringResource(R.string.find_a_step).takeIf { kind == null },
+                Modifier.weight(1f).focusRequester(field),
+                within = kind?.let { { KindChip(it, onRemove = { onFind(finding.copy(kind = null)) }) } },
+                clearSymbol = Design.drawable.cancel_filled,
+            )
+            IconButton(Design.drawable.close, stringResource(Design.string.close), onClose, style = IconButtonStyle.Neutral)
+        }
+    }
+}
+
+@Composable
+private fun KindChip(kind: Kind, onRemove: () -> Unit) {
+    InputChip(
+        selected = false,
+        onClick = onRemove,
+        label = { Text(kindName(kind)) },
+        leadingIcon = { Icon(painterResource(Design.drawable.disc), contentDescription = null, tint = kind.hue.colour) },
+        trailingIcon = { Icon(painterResource(Design.drawable.close), stringResource(Design.string.clear)) },
+        shape = MaterialTheme.shapes.large,
+        colors = InputChipDefaults.inputChipColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            labelColor = MaterialTheme.colorScheme.onSurface,
+            trailingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        ),
+        border = null,
+    )
+}
+
+// What can be done to the steps that are ticked. The symbols give way first where both do not fit on a line, and then the
+// line does.
+@Composable
+fun ChoiceFoot(chosen: Chosen, kinds: List<Kind>, isBusy: Boolean, onRecolour: (Hue) -> Unit, onDelete: () -> Unit) {
+    var isMenuOpen by rememberSaveable { mutableStateOf(false) }
+    val haptics = LocalHapticFeedback.current
+    val can = if (chosen.count > 0 && !isBusy) ButtonState.Enabled else ButtonState.Disabled
+
+    val recolour = stringResource(R.string.recolor)
+    val delete = counted(R.plurals.delete_steps, chosen.count)
+    val type = MaterialTheme.typography.titleMedium
+    val words = widest(listOf(recolour), type) + widest(listOf(delete), type)
+
+    Foot {
+        BoxWithConstraints {
+            // Each button has 24 dp at both of its sides, and a symbol takes 32.
+            val left = maxWidth - Space.close - Space.group * 4 - words
+            val hasSymbols = left >= 64.dp
+
+            val first = @Composable { modifier: Modifier ->
+                Box(modifier) {
+                    Button(
+                        recolour,
+                        onClick = { isMenuOpen = true },
+                        Modifier.fillMaxWidth().takeIf { left < 0.dp } ?: Modifier,
+                        state = can,
+                        symbol = Design.drawable.palette.takeIf { hasSymbols },
+                    )
+                    KindsMenu(isMenuOpen, chosen, kinds, onDismiss = { isMenuOpen = false }) { hue ->
+                        isMenuOpen = false
+                        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                        onRecolour(hue)
+                    }
+                }
+            }
+            val second = @Composable { modifier: Modifier ->
+                Button(delete, onDelete, modifier, state = can, symbol = Design.drawable.delete.takeIf { hasSymbols })
+            }
+
+            if (left >= 0.dp) {
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.close)) {
+                    first(Modifier)
+                    second(Modifier.weight(1f))
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(Space.close)) {
+                    first(Modifier.fillMaxWidth())
+                    second(Modifier.fillMaxWidth())
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun KindsMenu(isOpen: Boolean, chosen: Chosen, kinds: List<Kind>, onDismiss: () -> Unit, onPick: (Hue) -> Unit) {
+    val kind = chosen.kind
+    val worn = if (kind != null) kindName(kind) else counted(R.plurals.count_of_kinds, chosen.kinds)
+
+    Menu(isOpen, onDismiss) {
+        MenuHead("${counted(R.plurals.count_of_steps, chosen.count)} · $worn")
+        for (choice in kinds) {
+            MenuItem(kindName(choice), onClick = { onPick(choice.hue) }, symbol = Design.drawable.disc, tint = choice.hue.colour)
+        }
+    }
+}

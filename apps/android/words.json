@@ -182,5 +182,186 @@
       "pt-BR": "Essa rotina não está mais no seu programa",
       "ru": "Этого комплекса больше нет в твоей программе"
     }
+  },
+  {
+    "android": "A copied plan",
+    "iphone": "A Copied Plan",
+    "why": "Android writes a row like a sentence."
+  },
+  {
+    "android": "A file",
+    "iphone": "A File",
+    "why": "Android writes a row like a sentence."
+  },
+  {
+    "android": "Add next step",
+    "iphone": "Add Next Step",
+    "why": "Android writes what a menu does like a sentence."
+  },
+  {
+    "android": "All roadmaps…",
+    "iphone": "All Roadmaps…",
+    "why": "Android writes what a menu does like a sentence."
+  },
+  {
+    "android": "All roadmaps",
+    "iphone": "All Roadmaps",
+    "why": "Android writes the name of a page like a sentence."
+  },
+  {
+    "android": "Delete roadmap",
+    "iphone": "Delete Roadmap",
+    "why": "Android writes what a menu does like a sentence."
+  },
+  {
+    "android": "Delete step",
+    "iphone": "Delete Step",
+    "why": "Android writes what a menu does like a sentence."
+  },
+  {
+    "android": "Delete %lld steps",
+    "iphone": "Delete %lld Steps",
+    "why": "Android writes what a button does like a sentence."
+  },
+  {
+    "android": "Deselect all",
+    "iphone": "Deselect All",
+    "why": "Android writes what a button does like a sentence."
+  },
+  {
+    "android": "Discard step",
+    "iphone": "Discard Step",
+    "why": "Android writes what a button does like a sentence."
+  },
+  {
+    "android": "Discard step?",
+    "iphone": "Discard Step?",
+    "why": "Android writes a question like a sentence."
+  },
+  {
+    "android": "New roadmap",
+    "iphone": "New Roadmap",
+    "why": "Android writes what a button does like a sentence."
+  },
+  {
+    "android": "New step “%@”",
+    "iphone": "New Step “%@”",
+    "why": "Android writes what a button does like a sentence."
+  },
+  {
+    "android": "Open roadmap",
+    "iphone": "Open Roadmap",
+    "why": "Android writes what a menu does like a sentence."
+  },
+  {
+    "android": "Paste steps",
+    "iphone": "Paste Steps",
+    "why": "Android writes what a menu does like a sentence."
+  },
+  {
+    "android": "Roadmap details",
+    "iphone": "Roadmap Details",
+    "why": "Android writes what a menu does like a sentence."
+  },
+  {
+    "android": "Select all",
+    "iphone": "Select All",
+    "why": "Android writes what a button does like a sentence."
+  },
+  {
+    "android": "Select steps",
+    "iphone": "Select Steps",
+    "why": "Android writes what a menu does like a sentence."
+  },
+  {
+    "android": "%lld selected",
+    "iphone": "%lld Selected",
+    "why": "Android writes the name of a page like a sentence."
+  },
+  {
+    "android": "%lld set aside",
+    "iphone": "%lld Set Aside",
+    "why": "Android writes what a menu does like a sentence."
+  },
+  {
+    "android": "Show all",
+    "iphone": "Show All",
+    "why": "Android writes what a button does like a sentence."
+  },
+  {
+    "android": "Done",
+    "name": "steps_done",
+    "iphone": "roadmap.board.done",
+    "why": "Steps that are done. The catalog’s own Done is what a button says."
+  },
+  {
+    "android": "The copy on this phone couldn’t be read.",
+    "iphone": "The copy on this iPhone couldn’t be read.",
+    "why": "The iPhone’s sentence names an iPhone.",
+    "words": {
+      "bn": "এই ফোনের কপিটি পড়া যায়নি।",
+      "de": "Die Kopie auf diesem Smartphone ließ sich nicht lesen.",
+      "es": "No se pudo leer la copia de este teléfono.",
+      "fr": "La copie sur ce téléphone n’a pas pu être lue.",
+      "id": "Salinan di ponsel ini tidak bisa dibaca.",
+      "pt-BR": "Não foi possível ler a cópia neste celular.",
+      "ru": "Не удалось прочитать копию на этом телефоне."
+    }
+  },
+  {
+    "android": "The copy on this device couldn’t be read.",
+    "iphone": "The copy on this iPhone couldn’t be read.",
+    "why": "The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "এই ডিভাইসের কপিটি পড়া যায়নি।",
+      "de": "Die Kopie auf diesem Gerät ließ sich nicht lesen.",
+      "es": "No se pudo leer la copia de este dispositivo.",
+      "fr": "La copie sur cet appareil n’a pas pu être lue.",
+      "id": "Salinan di perangkat ini tidak bisa dibaca.",
+      "pt-BR": "Não foi possível ler a cópia neste dispositivo.",
+      "ru": "Не удалось прочитать копию на этом устройстве."
+    }
+  },
+  {
+    "android": "No roadmaps match “%@”",
+    "iphone": "No steps match “%@”",
+    "why": "The iPhone’s system says this under its own search. Android’s says nothing.",
+    "words": {
+      "bn": "“%@”-এর সঙ্গে কোনো রোডম্যাপ মেলে না",
+      "de": "Keine Roadmaps passen zu „%@“",
+      "es": "Ninguna hoja de ruta coincide con “%@”",
+      "fr": "Aucun parcours ne correspond à « %@ »",
+      "id": "Tidak ada roadmap yang cocok dengan “%@”",
+      "pt-BR": "Nenhum roteiro corresponde a “%@”",
+      "ru": "По запросу «%@» карт не найдено"
+    }
+  },
+  {
+    "android": "That wasn’t saved. Try again.",
+    "iphone": "Your choice couldn’t be saved. Try again.",
+    "why": "One line for whatever the store could not write, where the iPhone has one for each.",
+    "words": {
+      "bn": "সেভ করা যায়নি। আবার চেষ্টা করুন।",
+      "de": "Das ließ sich nicht speichern. Versuch es noch einmal.",
+      "es": "No se pudo guardar. Vuelve a intentarlo.",
+      "fr": "Ça n’a pas pu être enregistré. Réessaie.",
+      "id": "Tidak bisa disimpan. Coba lagi.",
+      "pt-BR": "Não foi possível salvar. Tente de novo.",
+      "ru": "Не удалось сохранить. Попробуй ещё раз."
+    }
+  },
+  {
+    "android": "Open the menu",
+    "iphone": "Open",
+    "why": "TalkBack says what a held finger does. The iPhone’s own reader needs no words for it.",
+    "words": {
+      "bn": "মেনু খুলুন",
+      "de": "Menü öffnen",
+      "es": "Abrir el menú",
+      "fr": "Ouvrir le menu",
+      "id": "Buka menu",
+      "pt-BR": "Abrir o menu",
+      "ru": "Открыть меню"
+    }
   }
 ]
