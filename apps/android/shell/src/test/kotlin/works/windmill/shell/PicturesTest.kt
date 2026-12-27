@@ -17,6 +17,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import works.windmill.design.acts.IconButton
 import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
 import works.windmill.pictures.Phone
@@ -53,6 +54,12 @@ class PicturesTest {
                 you("on-a-narrow-phone", Phone(320, 640)),
                 you("on-a-tablet", wide),
                 you("text-200", Phone(412, 839, textScale = 2f)),
+                shut("day", Phone(412, 839)),
+                shut("night", Phone(412, 839, night = true)),
+                shut("german-in-a-room", Phone(360, 724, language = "de")) { Menu() },
+                shut("bengali-in-a-room", Phone(360, 724, language = "bn", night = true)) { Menu() },
+                shut("text-200-in-a-room", Phone(360, 724, language = "pt-rBR", textScale = 2f)) { Menu() },
+                shut("on-its-side-in-a-room", Phone(712, 320)) { Menu() },
             ),
     )
 
@@ -91,6 +98,12 @@ class PicturesTest {
     private fun you(name: String, phone: Phone) = Picture("you", name, phone) {
         Shell { YouPage(Appearance.System, onAppearance = {}, onAbout = {}, onBack = {}, kept = "35 workouts") }
     }
+
+    private fun shut(name: String, phone: Phone, menu: (@Composable () -> Unit)? = null) =
+        Picture("store-shut", name, phone) { Shell { StoreShut(onTryAgain = {}, menu) } }
+
+    @Composable
+    private fun Menu() = IconButton(works.windmill.design.R.drawable.book_2, "Journal", {})
 
     // Each has the mill, a round picture or an arch in it, and machines draw such edges a step apart.
     private fun picture(
@@ -160,6 +173,9 @@ class PicturesTest {
     fun `You says what this phone alone holds, and calls a tablet a device`() = pictures.assertUnchanged("you")
 
     @Test
-    fun `there is a picture of each and of nothing else, and together they weigh less than 1540 KB`() =
-        pictures.assertComplete(heaviest = 1_540_000)
+    fun `a store that cannot be opened says one thing, alone and in a room's place`() = pictures.assertUnchanged("store-shut")
+
+    @Test
+    fun `there is a picture of each and of nothing else, and together they weigh less than 1600 KB`() =
+        pictures.assertComplete(heaviest = 1_600_000)
 }
