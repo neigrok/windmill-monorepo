@@ -57,7 +57,8 @@ Of a `StoreError`, `told` is the word a report names it by, `write_end` is wheth
 `is_reported` is whether we hear of it: not of a full disk, nor of a call that a stopped store refused.
 
 A `Draft` (`draft.rs`) is what one act writes, all of it or nothing: the `RecordWrite`s it makes and the gestures of
-earlier acts it takes the place of. It becomes the replica's gesture by the registry, so a field no registry declares
+earlier acts it takes the place of, with the fields it is guarded by, what it ends of the queue, its rows on the phone
+and whether it is held. It becomes the replica's gesture by the registry, so a field no registry declares
 fails the turn.
 
 A `LocalDay` is a day of the calendar that every client keeps, years 1 to 9999, held to the kit's shared cases. A `Zone`
