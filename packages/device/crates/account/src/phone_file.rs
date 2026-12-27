@@ -1,0 +1,159 @@
+use std::path::Path;
+
+use sync_replica_sqlite::errors::{CallError, FileFault, OpenError, WriteError};
+use sync_replica_sqlite::keyed_table::{Entry, EntryWrite, KeyedTable};
+
+use crate::shell::{Appearance, Room, Shell};
+
+// What belongs to the phone and to no product, in a file of its own beside the stores.
+pub struct PhoneFile {
+    table: KeyedTable,
+}
+
+impl PhoneFile {
+    // Every key of the shell begins so, and one reading takes them all.
+    const SHELL: &'static [u8] = b"shell/";
+    const INTRODUCTION: &'static [u8] = b"shell/introduction";
+    const APPEARANCE: &'static [u8] = b"shell/appearance";
+    const LAST_ROOM: &'static [u8] = b"shell/last_room";
+
+    const SEEN: &'static [u8] = b"seen";
+
+    pub fn new(path: &Path) -> Result<PhoneFile, OpenError> {
+        let table = KeyedTable::new(path)?;
+
+        Ok(PhoneFile { table })
+    }
+
+    // A value of a newer build's is read as none, and stays in the file until a person chooses again.
+    pub fn shell(&self) -> Result<Shell, CallError<FileFault>> {
+        let entries = self.table.entries(PhoneFile::SHELL, usize::MAX)?;
+        let value = |key: &[u8]| entries.iter().find(|entry| entry.key() == key).map(Entry::value);
+
+        let introduction_seen = value(PhoneFile::INTRODUCTION) == Some(PhoneFile::SEEN);
+        let appearance = Appearance::all()
+            .into_iter()
+            .find(|appearance| value(PhoneFile::APPEARANCE) == Some(appearance.name().as_bytes()));
+        let last_room = Room::all()
+            .into_iter()
+            .find(|room| value(PhoneFile::LAST_ROOM) == Some(room.name().as_bytes()));
+
+        Ok(Shell::new(
+            introduction_seen,
+            appearance.unwrap_or_default(),
+            last_room,
+        ))
+    }
+
+    pub fn keep_introduction_seen(&self) -> Result<(), CallError<WriteError>> {
+        let seen = Entry::new(PhoneFile::INTRODUCTION, PhoneFile::SEEN);
+
+        self.table.write(&[EntryWrite::Put(seen)])
+    }
+
+    pub fn keep_appearance(&self, appearance: Appearance) -> Result<(), CallError<WriteError>> {
+        let chosen = Entry::new(PhoneFile::APPEARANCE, appearance.name().as_bytes());
+
+        self.table.write(&[EntryWrite::Put(chosen)])
+    }
+
+    pub fn keep_last_room(&self, room: Room) -> Result<(), CallError<WriteError>> {
+        let entered = Entry::new(PhoneFile::LAST_ROOM, room.name().as_bytes());
+
+        self.table.write(&[EntryWrite::Put(entered)])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+    use std::{env, fs, process};
+
+    use super::*;
+    use crate::shell::Opening;
+
+    // A folder of the test's own, which goes with it.
+    struct Folder(PathBuf);
+
+    impl Folder {
+        fn new(test: &str) -> Folder {
+            let folder = env::temp_dir().join(format!("device_account_{test}_{}", process::id()));
+            fs::create_dir_all(&folder).unwrap();
+            Folder(folder)
+        }
+
+        fn file(&self) -> PathBuf {
+            self.0.join("phone.db")
+        }
+
+        fn shell(&self) -> Shell {
+            PhoneFile::new(&self.file()).unwrap().shell().unwrap()
+        }
+    }
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn the_app_opens_as_it_was_left_each_time_it_is_opened_anew() {
+        let folder = Folder::new("left");
+        assert_eq!(folder.shell().opening(), Opening::Introduction);
+        assert_eq!(folder.shell().appearance(), Appearance::System);
+
+        PhoneFile::new(&folder.file()).unwrap().keep_introduction_seen().unwrap();
+        assert_eq!(folder.shell().opening(), Opening::WhereToStart);
+
+        for room in Room::all() {
+            PhoneFile::new(&folder.file()).unwrap().keep_last_room(room).unwrap();
+            assert_eq!(folder.shell().opening(), Opening::InRoom(room));
+        }
+
+        for appearance in Appearance::all() {
+            PhoneFile::new(&folder.file()).unwrap().keep_appearance(appearance).unwrap();
+            assert_eq!(folder.shell().appearance(), appearance);
+        }
+        assert_eq!(folder.shell().opening(), Opening::InRoom(Room::Roadmap));
+    }
+
+    #[test]
+    fn what_a_newer_build_wrote_is_read_as_none_and_stays_until_it_is_chosen_again() {
+        let folder = Folder::new("newer");
+        let table = KeyedTable::new(&folder.file()).unwrap();
+        let newer = [
+            Entry::new(b"shell/introduction", b"seen"),
+            Entry::new(b"shell/appearance", b"sepia"),
+            Entry::new(b"shell/last_room", &[0xff]),
+            Entry::new(b"shell/corner", b"left"),
+        ];
+        table.write(&newer.map(EntryWrite::Put)).unwrap();
+
+        let phone_file = PhoneFile::new(&folder.file()).unwrap();
+        assert_eq!(
+            phone_file.shell(),
+            Ok(Shell::new(true, Appearance::System, None))
+        );
+
+        phone_file.keep_appearance(Appearance::Dark).unwrap();
+        assert_eq!(
+            phone_file.shell(),
+            Ok(Shell::new(true, Appearance::Dark, None))
+        );
+        assert_eq!(table.value(b"shell/appearance"), Ok(Some(b"dark".to_vec())));
+        assert_eq!(table.value(b"shell/last_room"), Ok(Some(vec![0xff])));
+        assert_eq!(table.value(b"shell/corner"), Ok(Some(b"left".to_vec())));
+    }
+
+    #[test]
+    fn a_damaged_file_is_told_and_left_as_it_was() {
+        let folder = Folder::new("damaged");
+        let damaged = "Original entity ".repeat(100);
+        fs::write(folder.file(), &damaged).unwrap();
+
+        let told = PhoneFile::new(&folder.file()).err();
+        assert_eq!(told, Some(OpenError::File(FileFault::Damaged { code: 26 })));
+        assert_eq!(fs::read_to_string(folder.file()).unwrap(), damaged);
+    }
+}
