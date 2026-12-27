@@ -16,6 +16,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.Window
+import android.view.WindowInsets
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
@@ -73,7 +74,9 @@ class PageField(private var kept: Int? = null, goesOn: Boolean = false) {
     }
 
     fun rest() {
-        view?.clearFocus()
+        val field = view ?: return
+        field.windowInsetsController?.hide(WindowInsets.Type.ime())
+        field.clearFocus()
     }
 
     @Composable

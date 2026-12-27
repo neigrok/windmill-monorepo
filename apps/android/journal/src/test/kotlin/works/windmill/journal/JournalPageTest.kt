@@ -104,6 +104,17 @@ class JournalPageTest {
     }
 
     @Test
+    fun `Back ends the writing where the keyboard has not taken it, and leaves the page open`() = onPage {
+        runOnUiThread { field.requestFocus() }
+        waitForIdle()
+        runOnUiThread { activity!!.onBackPressedDispatcher.onBackPressed() }
+        waitForIdle()
+
+        assertFalse(field.isFocused)
+        assertFalse(activity!!.isFinishing)
+    }
+
+    @Test
     fun `a tap on an earlier page's words writes nothing`() = onPage {
         onNodeWithText("Small task").performTouchInput { click() }
         waitForIdle()

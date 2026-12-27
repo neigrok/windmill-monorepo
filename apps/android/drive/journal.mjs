@@ -16,6 +16,7 @@ import { allHolds, APP, installProbe, OPTIONS, phone, picture, say as tell, with
 const BACK = 4;
 const HOME = 3;
 const PASTE = 279;
+const SENTENCES_STAY = 'accessibility_non_interactive_ui_timeout_ms';
 const PAGE = `${APP}/.probe.JournalActivity`;
 const REFUSED = 'That’s too long for one page, so nothing was added.';
 
@@ -127,9 +128,14 @@ async function goElsewhere() {
 async function meetAnotherPhone() {
   console.log('\nAnother phone');
   open("--es elsewhere 'done'");
-  await say(await reads('Big task done'), "its words join tonight's");
   type(' too');
-  await say((await becomes(() => field()?.text.includes('too'))) && field().text.includes('done'), 'and typing loses none of them');
+  await say(await becomes(() => field()?.text.includes('too')), 'its words take nothing from under the caret');
+
+  // They wait for as long as the keyboard holds a word.
+  press(BACK);
+  const joined = await becomes(() => ['done', 'too'].every((word) => field()?.text.includes(word)));
+  await say(joined, "and join tonight's once the writing ends");
+  await keepPicture('joined');
 }
 
 // The long one last, for Android 11 on an emulator takes nothing onto the clipboard after it, and on a page begun anew,
@@ -143,8 +149,11 @@ async function pasteLongTexts() {
   phone(`am force-stop ${APP}`);
   open();
   await write();
+  // A sentence stays for as long as a person has asked Android for, and a slow phone is read out slowly.
+  phone(`settings put secure ${SENTENCES_STAY} 60000`);
   await paste(200_000);
   await say(await becomes(() => nodes().some((node) => node.text === REFUSED)), '200,000 are refused, and the page says so');
+  await say(keyboardIsUp(), 'above the keyboard');
   await keepPicture('too-long', 0);
   await say(field()?.text === '', 'whole');
 }
@@ -168,6 +177,7 @@ try {
 } finally {
   await turn(0);
   phone(`settings put system accelerometer_rotation ${turns}`);
+  phone(`settings delete secure ${SENTENCES_STAY}`);
 }
 
 const crashes = phone('logcat -b crash -d -v raw');

@@ -1,6 +1,7 @@
 package works.windmill.journal
 
 import android.view.Window
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -159,13 +160,18 @@ private fun WritingEnds(writing: Writing, field: PageField) {
     val target = WindowInsets.imeAnimationTarget
     val screen = LocalWindowInfo.current
 
+    fun end() {
+        writing.save()
+        field.rest()
+    }
+
     LaunchedEffect(writing, field, target, density, screen) {
         val keyboards = snapshotFlow { Keyboard(target.getBottom(density) > 0, screen.isWindowFocused) }
-        Keyboard.watch(keyboards) {
-            writing.save()
-            field.rest()
-        }
+        Keyboard.watch(keyboards, ::end)
     }
+
+    // The keyboard takes Back for itself, but not always, and one with keys of its own never does.
+    BackHandler(enabled = field.isWritten, onBack = ::end)
 
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { writing.save() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { writing.save() }
