@@ -49,24 +49,42 @@ nonisolated struct PageStack: Layout {
   // (iOS 27.0).
   struct Led: LayoutValueKey { static let defaultValue: CanvasPlace? = nil }
 
+  // The places as they were last reckoned. SwiftUI asks for them some nine times as the room opens, and each reckoning costs something
+  // for every page, so they stand until anything they hang on is another: that alone decides, whatever else SwiftUI has changed.
+  struct Reckoned {
+    struct Basis: Equatable { let rooms: [PageRoom]; let drawn: Set<LocalDay>; let landed: Int; let width: CGFloat }
+
+    let basis: Basis
+    let pages: [PagePlace]
+    let placeOfDay: [LocalDay: PagePlace]
+    // The pages among them that are not measured yet.
+    let rest: [PageRoom]
+  }
+
   let rooms: [PageRoom]
   let heights: PageHeights
   // How often heights have come in: another number is another layout.
   let landed: Int
   let canvas: CanvasStand
 
-  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+  func makeCache(subviews: Subviews) -> Reckoned? { nil }
+  func updateCache(_ cache: inout Reckoned?, subviews: Subviews) {}
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Reckoned?) -> CGSize {
+    let costs = YearProbe.begins(); defer { YearProbe.ends("sizeThatFits", costs) }
     let width = proposal.replacingUnspecifiedDimensions().width
-    return CGSize(width: width, height: placed(subviews, in: width).last?.bottom ?? 0)
+    if YearProbe.traces { print("TRACE asked at", width) }
+    return CGSize(width: width, height: reckoned(subviews, in: width, &cache)?.pages.last?.bottom ?? 0)
   }
 
-  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-    let pages = placed(subviews, in: bounds.width), placeOfDay = Dictionary(uniqueKeysWithValues: pages.map { ($0.day, $0) })
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Reckoned?) {
+    let costs = YearProbe.begins(); defer { YearProbe.ends("placeSubviews", costs) }
+    let reckoned = reckoned(subviews, in: bounds.width, &cache)
     var mark: Places.Mark?
     for subview in subviews {
-      if let page = subview[Viewed.self].flatMap({ placeOfDay[$0.day] }) {
+      if let page = subview[Viewed.self].flatMap({ reckoned?.placeOfDay[$0.day] }) {
         put(subview, from: page.top, to: page.bottom, in: bounds)
-      } else if let place = subview[Led.self], let page = place.earlierDay.flatMap({ placeOfDay[$0] }) {
+      } else if let place = subview[Led.self], let page = place.earlierDay.flatMap({ reckoned?.placeOfDay[$0] }) {
         let stands = self.mark(at: place, on: page, in: bounds.width)
         put(subview, from: stands.top, to: stands.bottom, in: bounds)
         mark = stands
@@ -74,8 +92,9 @@ nonisolated struct PageStack: Layout {
         subview.place(at: bounds.origin, proposal: .zero)
       }
     }
-    canvas.places.tell(pages, mark: mark)
-    heights.measureTheRest(of: rooms, in: bounds.width, for: canvas)
+    if YearProbe.traces { print("TRACE places at", bounds.width, "end at", Int(reckoned?.pages.last?.bottom ?? 0), "as before", reckoned?.pages == canvas.places.last) }
+    canvas.places.tell(reckoned?.pages ?? [], mark: mark)
+    if let reckoned { heights.measure(reckoned.rest, in: bounds.width, for: canvas) }
   }
 
   private func put(_ subview: Subviews.Element, from top: CGFloat, to bottom: CGFloat, in bounds: CGRect) {
@@ -92,16 +111,25 @@ nonisolated struct PageStack: Layout {
 
   // Before the screen's own width the system asks at 0 and at 48, the margins alone, each time the room opens (iOS 18.6 and 27.2):
   // no page stands there, and none is measured for it.
-  private func placed(_ subviews: Subviews, in width: CGFloat) -> [PagePlace] {
-    guard width > 2 * PageRoom.margin || YearProbe.wrong.contains("wrong=zero") else { Asked.tell("refused", width, rooms.count, 0); return [] }
+  private func reckoned(_ subviews: Subviews, in width: CGFloat, _ cache: inout Reckoned?) -> Reckoned? {
+    let costs = YearProbe.begins(); defer { YearProbe.ends("reckoned", costs) }
+    guard width > 2 * PageRoom.margin || YearProbe.wrong.contains("wrong=zero") else { Asked.tell("refused", width, rooms.count, 0); return nil }
 
     let drawn = Set(subviews.compactMap { subview in subview[Viewed.self].flatMap { $0.isDrawn ? $0.day : nil } })
+    let wrong = YearProbe.wrong
+    let basis = Reckoned.Basis(rooms: wrong.contains("wrong=oldrooms") ? [] : rooms, drawn: wrong.contains("wrong=olddrawn") ? [] : drawn,
+                               landed: wrong.contains("wrong=oldlanded") ? 0 : landed, width: wrong.contains("wrong=oldwidth") ? 0 : PageHeights.inside(width))
+    if let cache, cache.basis == basis { return cache }
+
+    let (heights, rest) = heights.heights(of: rooms, drawn: drawn, in: width)
     var top: CGFloat = 0
-    return zip(rooms, heights.heights(of: rooms, drawn: drawn, in: width)).map { room, height in
+    let pages = zip(rooms, heights).map { room, height in
       let page = PagePlace(day: room.day, top: top, bottom: top + height)
       top = page.bottom + JournalScreen.pageSpacing
       return page
     }
+    cache = Reckoned(basis: basis, pages: pages, placeOfDay: Dictionary(uniqueKeysWithValues: pages.map { ($0.day, $0) }), rest: rest)
+    return cache
   }
 }
 
@@ -116,13 +144,13 @@ nonisolated final class PageHeights: Sendable {
     fileprivate(set) var count = 0
   }
 
-  // How tall one thing stands at the last two widths asked for: the navigation stack tries a room at a width of its own before the
-  // room's, each time the room opens.
+  // How tall one thing stands at the last two widths asked for: a phone that opens has two, closed and open, and goes from one to the
+  // other and back.
   private struct Measured {
     private var known: [(width: CGFloat, height: CGFloat)] = []
 
     func height(in width: CGFloat) -> CGFloat? { known.first { $0.width == width }?.height }
-    mutating func take(_ height: CGFloat, in width: CGFloat) { known = known.filter { $0.width != width }.suffix(1) + [(width, height)] }
+    mutating func take(_ height: CGFloat, in width: CGFloat) { known = known.filter { $0.width != width }.suffix(YearProbe.wrong.contains("wrong=oneslot") ? 0 : 1) + [(width, height)] }
   }
 
   private struct Page {
@@ -172,26 +200,32 @@ nonisolated final class PageHeights: Sendable {
     self.wordsHeight = wordsHeight
   }
 
-  func heights(of rooms: [PageRoom], drawn: Set<LocalDay>, in width: CGFloat) -> [CGFloat] {
+  func heights(of rooms: [PageRoom], drawn: Set<LocalDay>, in width: CGFloat) -> (heights: [CGFloat], rest: [PageRoom]) {
+    let costs = YearProbe.begins(); defer { YearProbe.ends("heights", costs) }
     let inside = Self.inside(width)
     return held.withLock { held in
-      rooms.map { room in
+      YearProbe.changes(YearProbe.counts ? rooms.compactMap { room in held.pages[room.day].flatMap { $0.room == room ? nil : (old: $0.room, new: room) } } : [])
+      var rest: [PageRoom] = []
+      let heights = rooms.map { room in
         var page = held.pages[room.day] ?? Page(room: room)
         if page.room != room { page = page.holding(room) }
-        if drawn.contains(room.day) || YearProbe.wrong.contains("wrong=every") { page.measure(in: inside, words: wordsHeight) }
+        if drawn.contains(room.day) || YearProbe.every { page.measure(in: inside, words: wordsHeight) }
         held.pages[room.day] = page
+        if !page.isMeasured(in: inside) { rest.append(room) }
 
         let row = page.row.height(in: inside) ?? room.row.reckoned
         return row + PageRoom.rowSpacing + (page.words.height(in: inside) ?? room.words.reckoned(in: inside))
       }
+      return (heights, rest)
     }
   }
 
   // One pass for the pages not measured yet, unless one for them is under way. Another text, width or font is another pass, and what an
   // older one brings is thrown away. Heights that came in while the canvas is on a way would move the place it leads to, so they wait
   // until it has ended.
-  func measureTheRest(of rooms: [PageRoom], in width: CGFloat, for canvas: CanvasStand) {
-    guard let pass = pass(for: rooms, in: Self.inside(width)) else { return }
+  func measure(_ rest: [PageRoom], in width: CGFloat, for canvas: CanvasStand) {
+    guard !rest.isEmpty, let pass = pass(for: rest, in: Self.inside(width)) else { return }
+    YearProbe.passes(pass.number, at: pass.width, for: pass.pages.count, in: ObjectIdentifier(canvas))
 
     Task.detached(priority: .userInitiated) { [self] in
       var pages = pass.pages
@@ -208,7 +242,8 @@ nonisolated final class PageHeights: Sendable {
   }
 
   private func pass(for rooms: [PageRoom], in width: CGFloat) -> Pass? {
-    held.withLock { held in
+    let costs = YearProbe.begins(); defer { YearProbe.ends("pass", costs) }
+    return held.withLock { held in
       let rest = rooms.compactMap { held.pages[$0.day] }.filter { !$0.isMeasured(in: width) }
       guard !rest.isEmpty, held.pass?.covers(rest, in: width) != true else { return nil }
 
@@ -228,17 +263,21 @@ nonisolated final class PageHeights: Sendable {
       for (day, page) in pages where held.pages[day]?.room == page.room { held.pages[day] = page }
       return true
     }
+    YearProbe.lands(pass.number, at: pass.width, taken: isWanted)
     if isWanted { landed.count += 1 }
   }
 
   // The layout asks for one width twice, a rounding error apart, so it is taken to the hundredth of a point.
-  private static func inside(_ width: CGFloat) -> CGFloat { YearProbe.wrong.contains("wrong=unrounded") ? width - 2 * PageRoom.margin : ((width - 2 * PageRoom.margin) * 100).rounded() / 100 }
+  fileprivate static func inside(_ width: CGFloat) -> CGFloat { YearProbe.wrong.contains("wrong=unrounded") ? width - 2 * PageRoom.margin : ((width - 2 * PageRoom.margin) * 100).rounded() / 100 }
 
   // Only what the journal still says is held: a page deleted, signed out or written over by another account's takes its words along.
   func keep(_ pages: [JournalRoom.Day]) {
+    let costs = YearProbe.begins(); defer { YearProbe.ends("keep", costs) }
     let bodies = Dictionary(uniqueKeysWithValues: pages.map { ($0.day, $0.document.body) })
     held.withLock { held in
-      held.pages = held.pages.filter { day, page in YearProbe.wrong.contains("wrong=days") ? bodies[day] != nil : bodies[day] == page.room.words.text }
+      let were = held.pages.count
+      held.pages = held.pages.filter { day, page in YearProbe.byDay ? bodies[day] != nil : bodies[day] == page.room.words.text }
+      YearProbe.keeps(were, held.pages.count, of: pages.count)
       if held.pass?.pages.allSatisfy({ day, page in bodies[day] == page.room.words.text }) == false { held.pass = nil }
     }
   }
@@ -275,13 +314,24 @@ nonisolated final class PageHeights: Sendable {
   private var stoodOver: [PagePlace]?
   private var stoodAt: CGFloat = 0
 
-  var isHeld: Bool { phase == .tracking || phase == .interacting }
+  // By the scroll view's word: SwiftUI's phase tells of no finger while the system scrolls under one, as it does for the keyboard.
+  var isHeld: Bool { YearProbe.wrong.contains("wrong=phase") ? phase == .tracking || phase == .interacting : ground?.scroll?.isTracking == true }
 
-  // The way is seen to its end whether or not somebody waits for it. A canvas under a finger sets out on none.
+  // The way is seen to its end whether or not somebody waits for it. A canvas under a finger sets out on none: the last one asked for
+  // waits until the finger is lifted.
   func setOut(for place: CanvasPlace, to edge: UnitPoint, glides: Bool) {
-    guard !isHeld || YearProbe.wrong.contains("wrong=held") else { return }
+    ways += YearProbe.wrong.contains("wrong=anew") ? 0 : 1
+    guard !isHeld || YearProbe.wrong.contains("wrong=held") else {
+      if YearProbe.wrong.contains("wrong=refused") { return }
+      let asked = ways, frames = DrawnFrames()
+      Task {
+        while isHeld { await frames.next() }
+        frames.stop()
+        if ways == asked || YearProbe.wrong.contains("wrong=first") { setOut(for: place, to: edge, glides: glides) }
+      }
+      return
+    }
 
-    if !YearProbe.wrong.contains("wrong=anew") { ways += 1 }
     if way == nil || !YearProbe.wrong.contains("wrong=replaced") { way = Way(place: place, edge: edge, glides: glides) }
     if !YearProbe.wrong.contains("wrong=unwatched") { Task { await endsItsWay() } }
   }
@@ -339,20 +389,25 @@ nonisolated final class PageHeights: Sendable {
   }
 
   // The canvas has rolled, and the pages it comes to are mounted at once: iOS 18 draws a page that comes near only as the ground is laid
-  // out a frame too late, and the screen stands empty for that frame. They are reckoned over the pages as they stood, for one that has
-  // come in above since would put others here; the ground sees to those next. A canvas that leaves its end has a page being read from
-  // here on, which one that comes in within the same frame leaves in place.
+  // out a frame too late, and the screen stands empty for that frame. A canvas that leaves its end has a page being read from here on,
+  // which one that comes in within the same frame leaves in place. Once the journal's pages have changed, SwiftUI may tell of a place
+  // the reader is not taken to, where the page being read is not mounted. The ground sees to those, since it holds the reader first.
   func scrolled(to shown: CGRect) {
+    let costs = YearProbe.begins(); defer { YearProbe.ends("scrolled", costs) }
     YearProbe.step("told"); YearProbe.film.told = Double(shown.minY); YearProbe.film.toldShows = shown
     self.shown = shown
-    if !YearProbe.wrong.contains("wrong=left"), let stoodOver, places.last == stoodOver, let scroll = ground?.scroll { note(stoodOver, in: scroll) }
-    if !YearProbe.late { mount(stoodOver ?? []) }
+    if YearProbe.traces, let scroll = ground?.scroll { print("TRACE told", Int(shown.minY), "to", Int(shown.maxY), "stands", Int(scroll.contentOffset.y), "of", Int(scroll.contentSize.height), "stood at", Int(stoodAt), "pages as they stood", places.last == stoodOver, "way", way != nil) }
+    if let stoodOver, places.last == stoodOver, let scroll = ground?.scroll {
+      if !YearProbe.wrong.contains("wrong=left") { note(stoodOver, in: scroll) }
+      if !YearProbe.late { mount(stoodOver) }
+    } else if YearProbe.wrong.contains("wrong=elsewhere") { mount(stoodOver ?? []) }
     ground?.setNeedsLayout()
   }
 
   // The canvas has scrolled, or its pages have come to other places. The page being read is held first, so the pages near the screen
   // are those around the reader, not those an older page would have pushed there.
   fileprivate func stands(in scroll: UIScrollView?) {
+    let costs = YearProbe.begins(); defer { YearProbe.ends("stands", costs) }
     let pages = places.last
     if let scroll {
       let came = scroll.contentOffset.y
@@ -365,18 +420,19 @@ nonisolated final class PageHeights: Sendable {
     mount(pages)
   }
 
-  // As its pages change the canvas goes with the page being read, in the same frame. SwiftUI may have taken it to its end by now, as one
-  // that has grown too short for where it stood, or as one moved just before its pages changed (iOS 27.0), so it goes from where it
-  // stood. A canvas at rest at its end stays there: of two changes in a turn SwiftUI follows the first alone (iOS 18.6). One that a finger
-  // or a way takes from its end goes with today's page. SwiftUI's glide moves its own end by as much as the canvas moves under it (iOS
-  // 27.0), so where that end comes to counts as one of the way's ends.
+  // As its pages change the canvas goes with the page being read, in the same frame. It goes from where it stood if by now the system has
+  // taken it to its end: a canvas grown too short for where it stood, as on a phone being opened or with smaller text, or one moved just
+  // before its pages changed (iOS 27.0). A canvas at rest at its end stays there: of two changes in a turn SwiftUI follows the first
+  // alone (iOS 18.6). One that a finger or a way takes from its end goes with today's page. SwiftUI's glide moves its own end by as much
+  // as the canvas moves under it (iOS 26.5 and 27.0), so where that end comes to counts as one of the way's ends.
   private func hold(_ pages: [PagePlace], in scroll: UIScrollView) {
     guard let stoodOver, pages != stoodOver else { return }
 
     if case .end = read, !isHeld || YearProbe.wrong.contains("wrong=pulls"), !isOnItsWay || YearProbe.wrong.contains("wrong=drags") {
       if !YearProbe.wrong.contains("wrong=follows"), !isAtEnd(scroll) { scroll.contentOffset.y = end(of: scroll) }
     } else if let stood = top(of: read, in: stoodOver), let stands = top(of: read, in: pages), stands != stood || !YearProbe.wrong.contains("wrong=end") {
-      let stays = (isAtEnd(scroll) ? stoodAt : scroll.contentOffset.y) + stands - stood
+      let wasTakenToItsEnd = (isAtEnd(scroll) || stoodAt > end(of: scroll) && !YearProbe.wrong.contains("wrong=short")) && !YearProbe.wrong.contains("wrong=taken")
+      let stays = (wasTakenToItsEnd ? stoodAt : scroll.contentOffset.y) + stands - stood
       if let end = way?.ends.last, !YearProbe.wrong.contains("wrong=along") { way?.ends.append(end + stays - scroll.contentOffset.y) }
       if stays != scroll.contentOffset.y { scroll.contentOffset.y = stays }
     }
@@ -386,7 +442,7 @@ nonisolated final class PageHeights: Sendable {
   private func note(_ pages: [PagePlace], in scroll: UIScrollView) {
     if pages == stoodOver || YearProbe.wrong.contains("wrong=carried"), scroll.contentOffset.y != stoodAt { way?.hasSetOut = true }
     stoodAt = scroll.contentOffset.y
-    let top = stoodAt + scroll.adjustedContentInset.top - JournalScreen.canvasTop
+    let top = stoodAt + (YearProbe.readsFromTheScreensEdge ? 0 : scroll.adjustedContentInset.top) - JournalScreen.canvasTop
     read = isAtEnd(scroll) ? .end : pages.first { $0.bottom > top }.map { .earlier($0.day) } ?? .today
   }
 
@@ -409,6 +465,7 @@ nonisolated final class PageHeights: Sendable {
     let around = Set(pages[max(0, first - 1)..<min(pages.count, last + 2)].map(\.day))
     let come = ground?.waitsForTheNextFrame == true ? showing : around
     guard come != near.days else { return }
+    if YearProbe.traces { print("TRACE mounts", come.min()?.text ?? "none", "to", come.max()?.text ?? "none", "where", near.days.min()?.text ?? "none", "to", near.days.max()?.text ?? "none", "stood") }
     YearProbe.step("near " + String(come.subtracting(near.days).count) + " more")
     withTransaction(\.disablesAnimations, true) { near.days = come }
   }

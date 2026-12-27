@@ -141,7 +141,8 @@ struct JournalBodyTextOf10: UIViewRepresentable {
     let coordinator = context.coordinator
     DispatchQueue.main.async {
       if coordinator.parent.editable && coordinator.parent.focused {
-        view.becomeFirstResponder()
+        let took = view.becomeFirstResponder()
+        YearProbe.write("responds", took, view.window != nil, view.window?.isKeyWindow == true, view.convert(view.bounds, to: nil).minY)
         view.selectedRange = NSRange(location: view.textStorage.length, length: 0)
       } else if view.isFirstResponder { view.resignFirstResponder() }
       let page = coordinator.parent
@@ -279,6 +280,7 @@ struct JournalBodyTextOf10: UIViewRepresentable {
       if !parent.focused { textView.resignFirstResponder() }
     }
     func textViewDidEndEditing(_ textView: UITextView) {
+      YearProbe.write("ended", parent.focused)
       composing = false
       if parent.focused { parent.focused = false }
     }

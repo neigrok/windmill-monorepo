@@ -95,7 +95,8 @@ jobs:
         if: matrix.fetch
         run: |
           for time in 1 2 3 4; do
-            xcodebuild -downloadPlatform iOS -buildVersion ${{ matrix.fetch }} 2>&1 | tail -2
+            xcrun simctl list runtimes > /dev/null || true
+            xcodebuild -downloadPlatform iOS -buildVersion ${{ matrix.fetch }} 2>&1 | tail -2 || true
             xcrun simctl list runtimes | grep "iOS ${{ matrix.fetch }}" && exit 0
             sleep 60
           done
@@ -125,12 +126,14 @@ jobs:
           # walk <name> <seconds> <WM_PROBE> <test>: a test, its lines, its film
           walk() {
             case "\$4" in WindmillTests*) from=hosted ;; *) from=build ;; esac
-            xcrun simctl io "$phone" recordVideo --codec h264 --force "$OUT/\$1.mp4" > /dev/null 2>&1 & film=\$!
+            film=; case "\$4" in *YearProbeTests*) ;; *) xcrun simctl io "$phone" recordVideo --codec h264 --force "$OUT/\$1.mp4" > /dev/null 2>&1 & film=\$! ;; esac
             TEST_RUNNER_WM_PROBE="\$3" perl -e 'alarm shift; exec @ARGV' \$2 xcodebuild test-without-building -xctestrun "\$(ls "$RUNNER_TEMP/\$from/Build/Products/"*.xctestrun)" \
               -destination "platform=iOS Simulator,id=$phone" -parallel-testing-enabled NO -testLanguage \${LANGUAGE:-en} -testRegion \${REGION:-US} -resultBundlePath "$RUNNER_TEMP/\$1.xcresult" \$(printf -- '-only-testing:%s ' \$4) > "$OUT/\$1.log" 2>&1 && code=0 || code=\$?
-            kill -INT \$film || true; wait \$film || true
+            [ -z "\$film" ] || { kill -INT \$film || true; wait \$film || true; }
             case "\$4" in *PagesProbeTests/test[FCWEI]*) ;; *) rm -f "$OUT/\$1.mp4" ;; esac
-            echo "== \$1 ends with \$code"; grep -aE "^YEAR|^COUNT|^ASKED|^LOG|^LEFT|^ROOMS|^LINES|^SENT|^SAID|widest →|^SPEAKS|^PAGES|error: -|recorded an issue|Lost connection|Test (Case )?.*(passed|failed)" "$OUT/\$1.log" | grep -av "LOG| TURN" | cut -c1-900 || true
+            echo "== \$1 ends with \$code"
+            case "\$1 \$code" in *" 142"|canvas-tests\ [1-9]*|rooms-*\ [1-9]*) echo "\$1 ended with \$code" >> "$RUNNER_TEMP/cut-off" ;; esac
+            grep -aE "^YEAR|^COUNT|^ASKED|^LOG|^LEFT|^ROOMS|^LINES|^SENT|^SAID|widest →|^SPEAKS|^PAGES|^DUO|^HOME|^TRACE commit|^TRACE told|error: -|recorded an issue|Lost connection|Test (Case )?.*(passed|failed)" "$OUT/\$1.log" | grep -av "LOG| TURN" | cut -c1-900 || true
           }
           EOF
 
@@ -156,17 +159,26 @@ jobs:
           }
           tests=WindmillTests/JournalCanvasTests
           told en US "days=3"
-          walk canvas-tests 1800 "days=3" "$tests WindmillTests/JournalScreenTests"
+          walk canvas-tests 3600 "days=3" "$tests WindmillTests/JournalScreenTests"
           # Whether SwiftUI loses an echo's way beside a change: SwiftUI alone, then the canvas as it is.
-          told en US "ways=twenty wrong=second wrong=cut wrong=lost"; walk loses-alone 3000 "days=3" "$tests/twentyEchoesAsThePagesChange(_:_:)"
-          told en US "ways=twenty"; walk loses 3000 "days=3" "$tests/twentyEchoesAsThePagesChange(_:_:)"
+          told en US "ways=twenty wrong=second wrong=cut wrong=lost"; walk loses-alone 3000 "ways=twenty wrong=second wrong=cut wrong=lost" "$tests/twentyEchoesAsThePagesChange(_:_:)"
+          told en US "ways=twenty"; walk loses 3000 "ways=twenty" "$tests/twentyEchoesAsThePagesChange(_:_:)"
           # red <name> <test> <what is wrong>...
           red() { name=$1; test=$2; shift 2; for wrong in "$@"; do told en US "wrong=$wrong"; walk red-$name-$wrong 400 "wrong=$wrong" "$tests/$test"; done; }
+          # What each commit shows as the heights come in, with the page being read taken down and mounted anew.
+          told en US "trace=on wrong=elsewhere"; walk traced-elsewhere 400 "trace=on wrong=elsewhere" "$tests/heightsThatComeInLeaveTheReaderInPlace(_:)"
+          told en US "trace=on"; walk traced 400 "trace=on" "$tests/heightsThatComeInLeaveTheReaderInPlace(_:)"
+          told en US "ways=duo"; walk duo 1200 "ways=duo" "$tests/thePlaceAsTheWidthOrTheTextChanges(_:_:)"
           red once "eachPagesWordsAreMeasuredOnce()" room together zero
+          red in-place "heightsThatComeInLeaveTheReaderInPlace(_:)" elsewhere
+          red selected "selectedWordsKeepTheirPage()" unheld
           red rest "theRestIsMeasuredAwayFromTheMainThreadAndComesInOnce()" every onmain twice
           red late "heightsThatComeTooLateAreThrownAway()" stale nowait
           red way "aWayEndsWhereItLeadsOrWhereItIsTaken()" arrives finger replaced limit anew gone
-          red widths "eachPageIsHeldAtTwoWidths()" unrounded
+          red widths "eachPageIsMeasuredOnceInAFont()" unrounded
+          red duo "aPhoneThatOpensAndClosesKeepsTheReadersPlace()" oneslot short
+          red smaller "smallerTextLeavesTheReaderInPlace()" taken
+          red places "thePlacesAreThoseOfThePagesAsTheyAreNow()" oldrooms olddrawn oldlanded oldwidth
           red words "noPageLeavesItsWordsInTheHeights()" days
           red frame "pagesComeInTheFrameThatRollsToThem()" late
           red outside "aGroundOutsideAnyScrollViewKeepsThePagesNear()" hole
@@ -177,7 +189,7 @@ jobs:
           red at-end "aCanvasAtItsEndStaysThereAsItsPagesChange()" follows drags pulls unwatched
           red lost-cut "aLostCutIsMadeByTheCanvasItself()" cut goes outside
           red lost-glide "aGlideThatNeverSetsOutBecomesACut()" lost carried again
-          red held "aCanvasUnderAFingerSetsOutOnNoWay()" held
+          red held "aWayAskedForUnderAFingerComesOnceItIsLifted()" refused held phase first
           red rolls "anEchoFarAwayStopsWhatStillRolls()" rolls
           red clock "theClockDuringAnEchosWayIsNotUndone()" again
           red last "theLastStepOfAWayGoesOnToWhereTheWayEndsNow()" last goes
@@ -201,12 +213,14 @@ jobs:
         run: |
           source "$RUNNER_TEMP/walk.sh"
           tests=WindmillUITests/PagesProbeTests
+          for page in keep=yes blank=yes; do walk passes-${page%=*} 600 "days=90 counts=yes signs=yes switches=10 $page" $tests/testPasses; done
           walk short 1500 "days=90 rounds=1" $tests/testShortWays
-          for rolls in fling clock key held; do walk rolls-$rolls 500 "days=365 rolls=$rolls" $tests/testACutOverWhatRolls; done
+          for rolls in fling clock key held thrown; do walk rolls-$rolls 500 "days=365 rolls=$rolls" $tests/testACutOverWhatRolls; done
           for rolls in fling clock key; do walk red-rolls-$rolls 500 "days=365 rolls=$rolls wrong=rolls" $tests/testACutOverWhatRolls; done
-          walk red-rolls-held 500 "days=365 rolls=held wrong=held" $tests/testACutOverWhatRolls
+          for rolls in held thrown; do walk red-rolls-$rolls 500 "days=365 rolls=$rolls wrong=held" $tests/testACutOverWhatRolls; done
           walk under-a-finger 900 "days=90" $tests/testWaysUnderAFinger
           walk under-a-finger-still 900 "days=90 still=yes" $tests/testWaysUnderAFinger
+          walk red-under-a-finger 900 "days=90 wrong=refused" $tests/testWaysUnderAFinger
           walk write 1500 "days=90 rounds=1" $tests/testWriteHome
           walk echo 1500 "days=365" $tests/testEchoThereAndBack
           walk echo-aloud 1500 "days=365 aloud=yes" $tests/testEchoThereAndBack
@@ -223,6 +237,12 @@ jobs:
           source "$RUNNER_TEMP/walk.sh"
           walk end 3000 "end=yes" WindmillUITests/PagesProbeTests/testLosingBoard
           walk small 900 "days=90" WindmillUITests/PagesProbeTests/testTheKeyboardAndTheTextSize
+          # The opening of a year beside 1.0's, by turns: seconds and memory.
+          walk openings-365 2400 "days=365 rounds=3" WindmillUITests/YearProbeTests/testOpeningsAndSwitches
+
+      - name: Every plain round is green, and none was cut off
+        if: ${{ !cancelled() }}
+        run: if [ -s "$RUNNER_TEMP/cut-off" ]; then cat "$RUNNER_TEMP/cut-off"; exit 1; fi
 
       - name: Take the crash reports along
         if: ${{ !cancelled() }}

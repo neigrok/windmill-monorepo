@@ -153,7 +153,8 @@ struct JournalScreenOf10: View {
         }
     }
       .onAppear { model.screenViewed("journal"); focused = model.editing; model.recordInvitations() }
-      .onChange(of: focused) { _, value in
+      .onChange(of: focused) { was, value in
+        YearProbe.write("focused", was, value)
         if value { model.echoes.close(); selection.clear() }
         writeRequest += 1
         model.editing = value
@@ -217,11 +218,13 @@ struct JournalScreenOf10: View {
 
   // The room's Write brings today into view, then opens the keyboard on it, unless something took the page meanwhile.
   func write(_ scroll: ScrollViewProxy) {
+    YearProbe.write("tapped", model.writable, canvas.phase)
     guard model.writable else { return }
     model.dismissTalkBand()
     writeRequest += 1
     let request = writeRequest
     bring(Self.today, to: .bottom, by: scroll, .easeOut(duration: 0.48)) {
+      YearProbe.write("arrived", writeRequest == request, model.writable, canvas.phase)
       if writeRequest == request && model.writable { focused = true }
     }
   }

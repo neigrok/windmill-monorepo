@@ -154,7 +154,8 @@ struct JournalScreen: View {
         }
     }
       .onAppear { model.screenViewed("journal"); focused = model.editing; model.recordInvitations() }
-      .onChange(of: focused) { _, value in
+      .onChange(of: focused) { was, value in
+        YearProbe.write("focused", was, value)
         if value { model.echoes.close(); selection.clear() }
         writeRequest += 1
         model.editing = value
@@ -218,11 +219,13 @@ struct JournalScreen: View {
 
   // The room's Write brings today into view, then opens the keyboard on it, unless something took the page meanwhile.
   func write(_ scroll: ScrollViewProxy) {
+    YearProbe.write("tapped", model.writable, canvas.isHeld)
     guard model.writable else { return }
     model.dismissTalkBand()
     writeRequest += 1
     let request = writeRequest
     bring(.today, to: .bottom, by: scroll, .easeOut(duration: 0.48)) {
+      YearProbe.write("arrived", writeRequest == request, model.writable, canvas.isHeld)
       if writeRequest == request && model.writable { focused = true }
     }
   }
@@ -230,10 +233,11 @@ struct JournalScreen: View {
   static let today = "journal-today"
 
   // The one road to a place on the canvas. Every page has its place from the start, so one step leads there: a glide to today's
-  // page or to one near the screen, a cut to one far from it. SwiftUI leads a glide; the canvas makes a cut itself as its pages are
-  // laid out, for SwiftUI loses a way asked for as the journal's pages change (iOS 18.6, 26.5, 27.0 and 27.2).
+  // page or to one near the screen, a cut to one far from it. Asked for under a finger, it is a cut that waits until the finger is
+  // lifted. SwiftUI leads a glide; the canvas makes a cut itself as its pages are laid out, for SwiftUI loses a way asked for as the
+  // journal's pages change (iOS 18.6, 26.5, 27.0 and 27.2).
   func bring(_ place: CanvasPlace, to edge: UnitPoint, by scroll: ScrollViewProxy, _ motion: Animation, then arrived: @escaping () -> Void = {}) {
-    let isNear = place.earlierDay.map(canvas.near.days.contains) ?? true || YearProbe.wrong.contains("wrong=glides"), glides = isNear && !reduceMotion && !YearProbe.still
+    let isNear = place.earlierDay.map(canvas.near.days.contains) ?? true || YearProbe.wrong.contains("wrong=glides"), glides = isNear && !reduceMotion && !YearProbe.still && (!canvas.isHeld || YearProbe.wrong.contains("wrong=refused"))
     canvas.setOut(for: place, to: edge, glides: glides)
     led = place
     guard glides else { Task { await canvas.endsItsWay(); arrived() }; return }

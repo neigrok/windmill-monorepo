@@ -45,7 +45,7 @@ import XCTest
       for before in round.isMultiple(of: 2) ? [false, true] : [true, false] {
         launch(days, parts, restores: true, more: ["-year-switches", "6"] + (before ? ["-year-before", "yes"] : []))
         XCTAssertTrue(waits(120) { self.said("SWITCHES END") })
-        for line in text().split(separator: "\n") where ["OPENED", "BUSY", "ASKED", "SWITCH ", "QUIET"].contains(where: line.hasPrefix) { print("COUNT \(days) \(before ? "before" : "new") \(round) \(line)") }
+        for line in text().split(separator: "\n") where ["OPENED", "BUSY", "ASKED", "COSTS", "SWITCH ", "QUIET"].contains(where: line.hasPrefix) { print("COUNT \(days) \(before ? "before" : "new") \(round) \(line)") }
         app.terminate()
       }
     }
@@ -57,7 +57,7 @@ import XCTest
     log = NSTemporaryDirectory() + "year-\(UUID().uuidString).log"
     app = XCUIApplication()
     app.launchArguments = ["-model-server", "-server", "https://journal.invalid", "-board", "probe-year-\(days)-\(parts)", "-onboarding-appearance", "light", "-AppleLocale", "en_US", "-AppleLanguages", "(en)",
-                           "-year-days", days, "-year-parts", parts, "-year-log", log] + ["bare", "before", "counts", "late"].filter { ProcessInfo.processInfo.environment["WM_PROBE"]?.contains("\($0)=yes") == true }.flatMap { ["-year-" + $0, "yes"] } + (restores ? ["-restore-board"] : []) + more
+                           "-year-days", days, "-year-parts", parts, "-year-log", log] + ["bare", "before", "counts", "late", "costs"].filter { ProcessInfo.processInfo.environment["WM_PROBE"]?.contains("\($0)=yes") == true }.flatMap { ["-year-" + $0, "yes"] } + (restores ? ["-restore-board"] : []) + more
     app.launch()
   }
 

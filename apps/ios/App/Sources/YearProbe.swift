@@ -41,7 +41,45 @@ import UIKit
     if name == "made" { made += 1 }
     steps.append(name + " " + String(Int(now()))); if steps.count > 60 { steps.removeFirst(20) }
   }
-  nonisolated static let counts = value("counts") != nil || !wrong.isEmpty
+  nonisolated static let counts = value("counts") != nil || !wrong.isEmpty, traces = wrong.contains("trace=")
+  nonisolated static func passes(_ number: Int, at width: CGFloat, for pages: Int, in canvas: ObjectIdentifier) {
+    tells("PASS \(number) at \(width) for \(pages) pages, canvas \(String(UInt(bitPattern: canvas.hashValue) % 0xffff, radix: 16))")
+  }
+  nonisolated static func lands(_ number: Int, at width: CGFloat, taken: Bool) { tells("LANDS \(number) at \(width), \(taken ? "taken" : "thrown away")") }
+  nonisolated static func tells(_ line: String) { guard counts else { return }; print(line); say(line) }
+  // Why pages are measured again: how many the journal let go of, and what of the others has changed.
+  nonisolated static func keeps(_ held: Int, _ left: Int, of pages: Int) { if left != held { tells("KEEPS \(left) of \(held) held, the journal has \(pages)") } }
+  nonisolated static func changes(_ all: [(old: PageRoom, new: PageRoom)]) {
+    guard counts, !all.isEmpty else { return }
+    func count(_ differ: ((old: PageRoom, new: PageRoom)) -> Bool) -> Int { all.filter(differ).count }
+    tells("CHANGES \(all.count): text \(count { $0.old.words.text != $0.new.words.text }), font \(count { $0.old.words.font != $0.new.words.font }), date font \(count { $0.old.row.font != $0.new.row.font }), echoes \(count { $0.old.row.echoes != $0.new.row.echoes }), capsule \(count { $0.old.row.echoCapsule != $0.new.row.echoCapsule }); \(all[0].old.words.font) to \(all[0].new.words.font)")
+  }
+  // What stands on today's page as the room opens, and what earlier the journal had already said.
+  static func todays() { if let journal = app?.journal { say("PLACE of today's page: placeholder \(journal.showPlaceholder), keep \(journal.keepDue), written \(journal.document.isWritten) \(journal.document.body.prefix(24)), error \(journal.error == nil ? "none" : "one")") } }
+  // 1.0's room in a hosted window, for the test that turns this on.
+  static var hostsBefore = false
+  nonisolated static let costs = value("costs") != nil
+  nonisolated static let costing = Mutex<[String: (count: Int, ms: Double)]>([:])
+  nonisolated static func begins() -> Double { costs ? CACurrentMediaTime() : 0 }
+  nonisolated static func ends(_ what: String, _ from: Double) {
+    guard costs else { return }
+    let took = (CACurrentMediaTime() - from) * 1_000
+    costing.withLock { let was = $0[what] ?? (0, 0); $0[what] = (was.count + 1, was.ms + took) }
+  }
+  nonisolated static func spends() {
+    guard costs else { return }
+    let all = costing.withLock { let all = $0; $0 = [:]; return all }
+    say("COSTS " + all.sorted { $0.value.ms > $1.value.ms }.map { String(format: "%@ %d in %.1f", $0.key, $0.value.count, $0.value.ms) }.joined(separator: "; "))
+  }
+  // Asked once a page, so read once a launch.
+  nonisolated static let every = wrong.contains("wrong=every"), byDay = wrong.contains("wrong=days")
+  // A cure to compare.
+  static var readsFromTheScreensEdge = false
+  // Write's way to the keyboard: tapped (writable, held), arrived (the last asked, writable, held), focused (from, to), responds (took, in a
+  // window, the key one, where the editor stands), ended (focused).
+  static var tapped = 0.0, callers = ""
+  static func write(_ step: String, _ says: Any...) { if step == "tapped" { tapped = now(); follows() }; say("WRITE " + step + says.map { " " + String(describing: $0) }.joined()) }
+  nonisolated static let moves = value("moves") != nil
   nonisolated static let log = value("log")
   nonisolated static func say(_ line: String) {
     guard let log, let out = fopen(log, "a") else { return }
@@ -109,12 +147,12 @@ import UIKit
   static func fill(_ model: AppModel, _ days: Int) throws {
     guard let runtime = model.runtime else { return }
     let parts = value("parts").flatMap(Int.init) ?? 3, uneven = value("parts") == "uneven" ? [3, 40, 1, 12, 0, 25, 6, 18, 2, 30, 9] : []
-    model.journal.markInkShown(); model.keepDismissed = true; model.preferences.set(true, forKey: "keepDismissed")
+    model.journal.markInkShown(); if value("keep") == nil { model.keepDismissed = true; model.preferences.set(true, forKey: "keepDismissed") }
     let lines = ["I walked along the river in the morning and wrote down what I saw. ", "The baker had run out of rye, so I took the white loaf. ",
                  "John Doe called about the big task and we moved it to Friday. ", "It rained for an hour and then the light came back. ",
                  "I read two chapters before sleep. "]
     var length = 0
-    for offset in 0..<days {
+    for offset in (value("blank") == nil ? 0 : 1)..<days {
       let body = !uneven.isEmpty ? "Earlier page \(offset)." + String(repeating: " Then it rained for an hour.", count: uneven[offset % uneven.count]) : (0..<parts).map { part in (0..<3).map { lines[(offset * 3 + part * 2 + $0) % lines.count] }.joined() }.joined(separator: "\n\n")
       let saved = try runtime.journalRunner(daysAgo: offset).run(SavePage(day: model.journal.today.adding(days: -offset), document: PageDocument(body: body), typedOver: PageDocument()))
       guard saved.refusal == nil else { throw AppFailure(message: "page \(offset) refused") }
@@ -163,7 +201,7 @@ import UIKit
 
   static func quiet(_ phase: Int) {
     say("QUIET \(phase == 1 ? "opening" : "tap") last hold ended \(Int(last)) longest \(Int(longest)) held \(Int(held)) now \(Int(now())), \(memory())")
-    if phase == 1 { say("BUSY \(Int(busy)) by now"); say("ASKED at the opening: \(Asked.take())"); switches(); if value("film") == "short" { film.shortWays() }; if value("film") == "rolls" { film.cutsOverWhatRolls() } }
+    if phase == 1 { say("BUSY \(Int(busy)) by now"); todays(); say("ASKED at the opening: \(Asked.take())"); switches(); if value("film") == "short" { film.shortWays() }; if value("film") == "rolls" { film.cutsOverWhatRolls() } }
     guard phase == 1, let window else { return }
     let drawn = layers(in: window.layer).filter { $0.contents != nil }, scale = window.screen.scale
     let pixels = drawn.reduce(0.0) { $0 + $1.bounds.width * $1.bounds.height * $1.contentsScale * $1.contentsScale }
@@ -183,10 +221,24 @@ import UIKit
         try? await Task.sleep(for: .milliseconds(1_500))
         let from = now()
         (shown, busy, most, woke) = (0, 0, 0, from)
+        spends()
         model.switchRoom(.journal)
         try? await Task.sleep(for: .milliseconds(1_500))
         say("ASKED at switch \(number): \(Asked.take())")
         say(String(format: "SWITCH %d shown after %.1f busy %.1f most %.1f", number, shown - from, busy, most))
+        spends()
+      }
+      if value("signs") != nil, let server = model.runtime?.auth.fake {
+        say("PASSES an echo's sheet opens")
+        model.journal.echoes.open(model.journal.today.text); try? await Task.sleep(for: .seconds(3))
+        say("PASSES and closes, sheet \(model.journal.echoes.sheetDay ?? "none")")
+        model.journal.echoes.close(); try? await Task.sleep(for: .seconds(2))
+        say("PASSES signs out")
+        await model.beginSignOut(); await model.finishSignOut(.keep); try? await Task.sleep(for: .seconds(3))
+        say("PASSES signs in, was signed in: \(model.account != nil)")
+        do { try await model.signIn(server.identity(email: "echo-probe@example.com")) } catch { say("FAILED \(error)") }
+        try? await Task.sleep(for: .seconds(1)); model.openRoom(.journal); try? await Task.sleep(for: .seconds(6))
+        say("PASSES end with \(model.journal.earlierPages.count) earlier pages, signed in: \(model.account != nil)")
       }
       say("SWITCHES END")
     }
@@ -194,6 +246,24 @@ import UIKit
   static weak var app: AppModel?
 
   static func layers(in layer: CALayer) -> [CALayer] { [layer] + (layer.sublayers ?? []).flatMap(layers) }
+  static func follows() {
+    Task {
+      var page: UIView?, scroll: UIScrollView?, held: CGFloat?, lifted: CGFloat?, liftedAt = 0.0, last: CGFloat = 0
+      let from = now()
+      await Ticks.run {
+        if scroll == nil, let window, let found = all(in: window, { $0.accessibilityIdentifier == "journal-editor" }).first {
+          var above = found.superview
+          while above != nil, !(above is UIScrollView) { above = above?.superview }
+          (page, scroll) = (found, above as? UIScrollView)
+        }
+        guard let page, let scroll else { return now() - from < 7_000 }
+        last = page.convert(page.bounds, to: nil).minY
+        if scroll.isTracking { held = last } else if held != nil, lifted == nil { (lifted, liftedAt) = (last, now() - from) }
+        return now() - from < 7_000
+      }
+      say("WRITE stood \(held.map { Int($0) } ?? -1) \(lifted.map { Int($0) } ?? -1) \(Int(last)) lifted after \(Int(liftedAt))")
+    }
+  }
   static func all(in view: UIView, _ met: (UIView) -> Bool) -> [UIView] { (met(view) ? [view] : []) + view.subviews.flatMap { all(in: $0, met) } }
   static var window: UIWindow? { UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first }
 }
@@ -243,7 +313,7 @@ import UIKit
 
   // A cut to a page far away, asked for once the canvas has rolled by itself for eight frames, or once a finger has held it for thirty.
   func cutsOverWhatRolls() {
-    let held = YearProbe.value("rolls") == "held"
+    let held = ["held", "thrown"].contains(YearProbe.value("rolls"))
     Task {
       for turn in 0..<6 {
         YearProbe.bring?(nil, .bottom, nil); try? await Task.sleep(for: .seconds(2))
@@ -390,6 +460,12 @@ import UIKit
       moves = scroll?.observe(\.contentOffset) { [weak self] scroll, _ in
         MainActor.assumeIsolated {
           YearProbe.step("moved to \(Int(scroll.contentOffset.y))")
+          if YearProbe.tapped > 0, YearProbe.value("who") != nil {
+            let by = Thread.callStackSymbols.dropFirst(4).filter { !$0.contains("Foundation") && !$0.contains("libswift") }.prefix(40)
+              .map { $0.split(separator: " ", omittingEmptySubsequences: true).dropFirst(3).prefix(8).joined(separator: " ") }.prefix(16).joined(separator: " < ")
+            YearProbe.write("moved", Int(YearProbe.now() - YearProbe.tapped), Int(scroll.contentOffset.y), scroll.isTracking, scroll.isDecelerating, scroll.isScrollAnimating, Int(scroll.adjustedContentInset.bottom), by == YearProbe.callers ? "same" : by)
+            YearProbe.callers = by
+          }
           guard let self, YearProbe.commits, !self.carries else { return }
           self.carries = true; afterThisCommit { [weak self] in self?.sent(scroll) }
         }

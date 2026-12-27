@@ -10,15 +10,21 @@ import XCTest
 
   override func setUp() async throws { continueAfterFailure = true; executionTimeAllowance = 3_000 }
 
+  var faults: String?
   func opened(_ days: String, film: String, restores: Bool, before: Bool = false, commits: Bool = false) {
     log = NSTemporaryDirectory() + "pages-\(UUID().uuidString).log"
     app = XCUIApplication()
     app.launchArguments = ["-model-server", "-server", "https://journal.invalid", "-board", "probe-pages-\(days)-\(asked["parts"] ?? "uneven")-\(name.filter(\.isLetter).suffix(24))", "-onboarding-appearance", "light", "-AppleLocale", "en_US", "-AppleLanguages", "(en)",
                            "-year-days", days, "-year-parts", asked["parts"] ?? "uneven", "-year-film", film, "-year-log", log] + (restores ? ["-restore-board"] : [])
       + (before || asked["before"] != nil ? ["-year-before", "yes"] : []) + (commits ? ["-year-commits", "yes"] : []) + (echoes ? ["-year-echo", "yes"] : [])
-      + ["oldkeys", "late", "counts", "allatonce", "aloud"].flatMap { asked[$0] == nil ? [] : ["-year-\($0)", "yes"] }
+      + ["oldkeys", "late", "counts", "allatonce", "aloud", "keep", "blank", "signs"].flatMap { asked[$0] == nil ? [] : ["-year-\($0)", "yes"] }
+    if let switches = asked["switches"] { app.launchArguments += ["-year-switches", switches] }
     if let rolls = asked["rolls"] { app.launchArguments += ["-year-rolls", rolls] }
+    if asked["motion"] != "off" { app.launchArguments += ["-year-moves", "yes"] }
     if asked["still"] != nil { app.launchArguments += ["-year-still", "yes"] }
+    if asked["who"] != nil { app.launchArguments += ["-year-who", "yes"] }
+    if asked["pool"] != nil { app.launchEnvironment["LIBDISPATCH_COOPERATIVE_POOL_STRICT"] = "1" }
+    if let faults { app.launchEnvironment["WM_PROBE"] = faults }
     if let wrong = asked["wrong"] { app.launchEnvironment["WM_PROBE"] = "wrong=\(wrong)" }
     app.launch()
   }
@@ -146,6 +152,7 @@ import XCTest
       case "clock": app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 60, dy: 20)).tap()
       case "key": app.typeKey(XCUIKeyboardKey.home, modifierFlags: [])
       case "held": drag(300, in: 0.4, holds: 2.5)
+      case "thrown": finger([(CGPoint(x: 190, y: 190), 0.0)] + steps(from: CGPoint(x: 190, y: 190), to: CGPoint(x: 190, y: 290), at: 0, in: 0.3) + [(CGPoint(x: 190, y: 290.5), 2.5)] + steps(from: CGPoint(x: 190, y: 290), to: CGPoint(x: 190, y: 690), at: 2.5, in: 0.08))
       default: drag(420, in: 0.08)
       }
     }
@@ -163,7 +170,7 @@ import XCTest
       let at = CGPoint(x: button.frame.midX, y: button.frame.midY), from = CGPoint(x: 190, y: 180), to = CGPoint(x: 190, y: 240)
       fingers([[(from, 0.0)] + steps(from: from, to: to, at: 0, in: 0.3) + [(CGPoint(x: 190, y: 240.5), 3)], [(at, 1.5), (at, 1.56)]])
     }
-    for before in [true, false] {
+    for before in asked["order"] == "new" ? [false, true] : [true, false] {
       let side = "\(before ? "1.0" : "new")\(asked["still"] == nil ? "" : ", motion reduced")"
       opened(days, film: "none", restores: false, before: before)
       XCTAssertTrue(waits(400) { self.text().contains("QUIET opening") && self.text().contains("ECHO") })
@@ -173,7 +180,9 @@ import XCTest
       XCTAssertTrue(write.waitForExistence(timeout: 30))
       for _ in 0..<2 { drag(420, in: 0.2); rest(2) }
       holds(write); rest(4)
-      print("COUNT under a finger, \(side), Write: keyboard \(keyboard.exists) from \(keyboard.frame.minY), today's page \(editor.exists ? "\(editor.frame)" : "none")")
+      print("COUNT under a finger, \(side), Write: keyboard \(keyboard.exists ? "from \(keyboard.frame.minY) of \(app.frame.maxY)" : "none"), today's page \(editor.exists ? "\(editor.frame)" : "none")")
+      for line in text().split(separator: "\n") where line.hasPrefix("WRITE") { print("COUNT under a finger, \(side), \(line)") }
+      XCTAssertTrue(keyboard.exists, "\(side): Write opens the keyboard")
       app.terminate()
 
       opened(days, film: "none", restores: false, before: before)
@@ -186,6 +195,51 @@ import XCTest
       print("COUNT under a finger, \(side), echo: sheet's Open \(open.exists), light \(app.descendants(matching: .any)["echo-light"].exists), Back \(app.buttons["echo-back-to-tonight"].exists), today's page from \(stood) to \(editor.exists ? "\(editor.frame.minY)" : "none"), the passage's page \(app.textViews["journal-body-\(said[2])"].exists)")
       app.terminate()
     }
+  }
+
+  // The passes that measure the pages' words: at the first opening, over switches there and back, with an echo's sheet, and as the person
+  // signs out and in again.
+  func testPasses() {
+    echoes = asked["echo"] != "no"; executionTimeAllowance = 900
+    for restores in [false, true] {
+      opened(asked["days"] ?? "90", film: "none", restores: restores)
+      XCTAssertTrue(waits(170) { self.text().contains("SWITCHES END") })
+      for line in text().split(separator: "\n") where ["OPENED", "QUIET", "PASS", "LANDS", "ASKED", "SWITCH", "FAILED", "PLACE", "FILLED", "KEEPS", "CHANGES"].contains(where: line.hasPrefix) { print("COUNT passes, \(restores ? "opened again" : "filled"): \(line)") }
+      app.terminate()
+    }
+  }
+
+  // Write under a finger, by turns: 1.0, ours that refuses the way as SwiftUI's phase tells of the finger, the same by the scroll view's word,
+  // and ours that lets the way wait. A finger that lies still, one that moved before it lay still, and one that throws as it lifts.
+  func testWriteUnderAFingerByTurns() {
+    let rounds = Int(asked["rounds"] ?? "") ?? 5, days = asked["days"] ?? "90", kinds = (asked["fingers"] ?? "lies,moved,throws").split(separator: ",").map(String.init)
+    let sides = [("1.0", nil), ("refuses", "wrong=refused wrong=phase"), ("refuses, tracking", "wrong=refused"), ("waits", nil)] as [(String, String?)]
+    var filled = false, inSight: [String: Int] = [:]
+    for round in 0..<rounds {
+      for kind in kinds {
+        for (number, side) in (sides[(round % 4)...] + sides[..<(round % 4)]).enumerated() {
+          faults = side.1
+          opened(days, film: "none", restores: filled, before: side.0 == "1.0")
+          filled = true
+          XCTAssertTrue(waits(170) { self.text().contains("QUIET opening") })
+          let write = app.buttons["write-today"], keyboard = app.keyboards.firstMatch
+          XCTAssertTrue(write.waitForExistence(timeout: 30))
+          for _ in 0..<2 { drag(420, in: 0.2); rest(1.5) }
+          let at = CGPoint(x: write.frame.midX, y: write.frame.midY), from = CGPoint(x: 190, y: 180), lies = CGPoint(x: 190, y: 240)
+          var way = kind == "moved" ? [(from, 0.0)] + steps(from: from, to: lies, at: 0, in: 0.3) : [(lies, 0.0)]
+          while way.last!.1 < 2.95 { way.append((CGPoint(x: 190, y: 240 + (way.count % 2 == 0 ? 0.2 : 0)), way.last!.1 + 0.05)) }
+          if kind == "throws" { way += steps(from: lies, to: CGPoint(x: 190, y: 540), at: way.last!.1, in: 0.08) }
+          fingers([way, [(at, 1.5), (at, 1.56)]])
+          let said = waits(20) { self.text().contains("WRITE stood") }
+          let places = text().split(separator: "\n").first { $0.hasPrefix("WRITE stood") }?.split(separator: " ").compactMap { Int($0) } ?? []
+          let top = keyboard.exists ? keyboard.frame.minY : -1, line = places.count == 4 ? CGFloat(places[2]) : -9_999, seen = top > 0 && line > 40 && line + 40 < top
+          if seen { inSight["\(kind), \(side.0)", default: 0] += 1 }
+          print("COUNT write \(round + 1).\(number + 1) \(kind), \(side.0): today's page before the lift \(places.first ?? -9_999), at it \(places.dropFirst().first ?? -9_999), at last \(places.dropFirst(2).first ?? -9_999), keyboard from \(top) of \(app.frame.maxY), \(said ? seen ? "in sight" : "NOT in sight" : "nothing said"), lifted after \(places.last ?? -1)")
+          app.terminate()
+        }
+      }
+    }
+    for kind in kinds { for side in sides { print("COUNT write, in sight: \(kind), \(side.0) \(inSight["\(kind), \(side.0)"] ?? 0) of \(rounds)") } }
   }
 
   // Home by Write from two screens up, and from the beginning.

@@ -7,7 +7,7 @@ import DomainKit
   private weak var page: UITextView?
   private var day: String?
   // The day of the page with words selected, which keeps its text view wherever it stands.
-  var heldDay: LocalDay? { (page?.selectedRange.length ?? 0) > 0 ? day.flatMap(LocalDay.init) : nil }
+  var heldDay: LocalDay? { !YearProbe.wrong.contains("wrong=unheld") && (page?.selectedRange.length ?? 0) > 0 ? day.flatMap(LocalDay.init) : nil }
 
   func hold(_ page: UITextView, day: String?) {
     if page !== self.page { clear() }
@@ -148,7 +148,8 @@ struct JournalBodyText: UIViewRepresentable {
     let coordinator = context.coordinator
     DispatchQueue.main.async {
       if coordinator.parent.editable && coordinator.parent.focused {
-        view.becomeFirstResponder()
+        let took = view.becomeFirstResponder()
+        YearProbe.write("responds", took, view.window != nil, view.window?.isKeyWindow == true, view.convert(view.bounds, to: nil).minY)
         view.selectedRange = NSRange(location: view.textStorage.length, length: 0)
       } else if view.isFirstResponder { view.resignFirstResponder() }
       let page = coordinator.parent
@@ -286,6 +287,7 @@ struct JournalBodyText: UIViewRepresentable {
       if !parent.focused { textView.resignFirstResponder() }
     }
     func textViewDidEndEditing(_ textView: UITextView) {
+      YearProbe.write("ended", parent.focused)
       composing = false
       if parent.focused { parent.focused = false }
     }

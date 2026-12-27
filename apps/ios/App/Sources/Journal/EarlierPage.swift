@@ -42,6 +42,7 @@ struct EarlierPages: View {
 
   // Every page is set in the same two fonts, each made once.
   var rooms: [PageRoom] {
+    let costs = YearProbe.begins(); defer { YearProbe.ends("rooms", costs) }
     let dateFont = JournalType.dateFont(at: typeSize), bodyFont = bodyFont
     return model.earlierPages.map { page in
       PageRoom(row: PageRoom.DateRow(day: page.day, echoes: echoesVisible ? model.echoes.pages[page.day.text]?.matches.count : nil,
@@ -66,7 +67,7 @@ struct PageViews: View {
 
   var body: some View {
     let drawn = near.days.union([destination.flatMap { LocalDay($0.day) }, selection.heldDay].compactMap { $0 })
-    let pages = model.earlierPages.map { (page: $0, isDrawn: drawn.contains($0.day)) }
+    let views = YearProbe.begins(), pages = model.earlierPages.map { (page: $0, isDrawn: drawn.contains($0.day)) }, _: Void = YearProbe.ends("views", views)
     ForEach(readAloud && !YearProbe.wrong.contains("wrong=aloud") ? pages : pages.filter(\.isDrawn), id: \.page.day) { page, isDrawn in
       Group {
         if isDrawn {
@@ -159,9 +160,9 @@ nonisolated struct PageRoom: Equatable, Sendable {
 
     func height(in width: CGFloat) -> CGFloat {
       let count = echoes.map { drawn(JournalEchoTab.text($0), in: .greatestFiniteMagnitude) }
-      // The height test's red: one figure of the count's wrong, its width or its height.
+      // The height test's red: the count takes no width, or is taller than it is.
       let wrong = YearProbe.wrong
-      let countWidth = count.map { max(RoomSpace.minimumTarget, echoCapsule, $0.width + 2 * PageRoom.echoSide) + PageRoom.echoSpacing - (wrong.contains("wrong=width") ? 40 : 0) } ?? 0
+      let countWidth = count.map { max(RoomSpace.minimumTarget, echoCapsule, $0.width + 2 * PageRoom.echoSide) + PageRoom.echoSpacing } .map { wrong.contains("wrong=width") ? 0 : $0 } ?? 0
       let date = drawn(JournalDateStamp.text(day), in: width - countWidth, tracking: JournalType.dateTracking)
       return max(RoomSpace.minimumTarget, date.height, count.map { max(echoCapsule, $0.height) + (wrong.contains("wrong=height") ? 20 : 0) } ?? 0) - 2 * PageRoom.overlap
     }
