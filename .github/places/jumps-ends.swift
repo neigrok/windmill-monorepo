@@ -26,7 +26,6 @@ nonisolated enum JournalRoom { struct Day: Sendable { let day: LocalDay; let doc
 // CUTBY=scrollTo: SwiftUI makes the cut too, as in the file before.
 nonisolated let cutsBySwiftUI = ProcessInfo.processInfo.environment["CUTBY"] == "scrollTo"
 @MainActor enum Said { static var on = false; static var lines: [String] = [] }
-nonisolated let once = ProcessInfo.processInfo.environment["OVERS"] == "once"
 nonisolated let times = Int(ProcessInfo.processInfo.environment["TIMES"] ?? "") ?? 2
 nonisolated let stopsOthers = ProcessInfo.processInfo.environment["STOPS"] != "no"
 nonisolated let taken = ProcessInfo.processInfo.environment["TAKEN"] ?? "moved"
@@ -418,7 +417,7 @@ struct Shot { let pages: [Int: CGFloat]; let offset: CGFloat; let bare: Bool; le
     exit(0)
   }
   if CommandLine.arguments.contains("HELD") {
-    for (name, up, glides) in [("100 up", 100.0, true), ("300 up", 300, true), ("700 up", 700, true), ("1,500 pages up", 0, true), ("1,500 pages up", 0, false)] {
+    for (name, up, glides) in [("100 up", 100.0, true), ("300 up", 300, true), ("700 up", 700, true), ("1,500 pages up", 0, false)] {
       for (holds, ms) in [([], 0), ([1, 4], 60), ([2, 6], 90), ([0, 3, 8], 120), ([10, 14], 90)] as [([Int], Int)] {
         var lost: [String] = [], came: [Int] = [], refused = 0, count = Int(ProcessInfo.processInfo.environment["REPS"] ?? "") ?? 6
         for run in 0..<count {
@@ -900,7 +899,7 @@ struct Shot { let pages: [Int: CGFloat]; let offset: CGFloat; let bare: Bool; le
         _ = afterThisCommit { ends.append(Int(end + (scroll.contentSize.height - tall) - scroll.contentOffset.y)); bare += stage.bare > 0 ? 1 : 0 }
         stage.window.setNeedsLayout(); frame += 1; return frame < 40
       }
-      await stage.settle(200)
+      await stage.settle(1_800)
       print("OLDER at \(lands): grew \(Int(scroll.contentSize.height - tall)), bare \(bare), ends at \(number(stage.top(5_950))); from the end \(ends.prefix(26).map(String.init).joined(separator: " "))")
       stage.window.isHidden = true; stage.window.rootViewController = nil
     } }

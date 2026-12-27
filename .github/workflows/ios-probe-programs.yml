@@ -23,9 +23,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "18.6, what SwiftUI loses", runner: macos-26, xcode: "26.6", system: iOS-18-6 iPhone-16-Pro, fetch: yes }
-          - { name: "26.5, what SwiftUI loses", runner: macos-26, xcode: "26.6", system: iOS-26-5 iPhone-17-Pro }
-          - { name: "27.2, what SwiftUI loses", runner: xcode-27, xcode: "27.3", system: iOS-27-2 iPhone-17-Pro }
+          - { name: "18.6, the draft with its line", runner: macos-26, xcode: "26.6", system: iOS-18-6 iPhone-16-Pro, fetch: yes }
+          - { name: "26.5, the draft with its line", runner: macos-26, xcode: "26.6", system: iOS-26-5 iPhone-17-Pro }
     env:
       DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
     steps:
@@ -43,7 +42,7 @@ jobs:
             xcrun swiftc -O -swift-version 6 -parse-as-library -default-isolation MainActor -target arm64-apple-ios18.0-simulator -sdk "$S" "$@" -o $app/$name > build.txt 2>&1 || { echo "$name doesn't build"; grep error: build.txt; return 0; }
             codesign -s - --force $app; echo "$name built"
           }
-          for version in ends cutstoday; do program jumps$version places/jumps-$version.swift places/registrar.swift places/stubs.swift places/canvas-$version.swift; done
+          for version in ends; do program jumps$version places/jumps-$version.swift places/registrar.swift places/stubs.swift places/canvas-$version.swift; done
       - name: Fetch 18.6
         if: matrix.fetch
         run: |
@@ -62,9 +61,6 @@ jobs:
             set -- $system
             phone=$(xcrun simctl create "Programs" "com.apple.CoreSimulator.SimDeviceType.$2" "com.apple.CoreSimulator.SimRuntime.$1") || continue
             xcrun simctl bootstatus "$phone" -b > /dev/null; sleep 90
-            export SIMCTL_CHILD_REPS=14 SIMCTL_CHILD_LIMIT=1800
-            export SIMCTL_CHILD_ALONE=yes; run $1 jumpsends 1700 ASKS; unset SIMCTL_CHILD_ALONE
-            run $1 jumpscutstoday 1700 ASKS; run $1 jumpsends 1700 ASKS
-            export SIMCTL_CHILD_TIMES=10 SIMCTL_CHILD_ONLY=rolls; run $1 jumpsends 900 OVER
+            export SIMCTL_CHILD_REPS=14 SIMCTL_CHILD_LIMIT=1800; run $1 jumpsends 1800 ASKS
             xcrun simctl shutdown "$phone"
           done
