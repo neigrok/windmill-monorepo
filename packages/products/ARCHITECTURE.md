@@ -219,6 +219,8 @@ composed before it is kept, as every client composes it.
   proposal changes line by line, built from two documents, and the one place its document and change count are read
   back. `Proposal<I>` is what a routine's proposal and a workout's share: its diff, its source, the revision it was
   made over and its state, with the one ladder from pending to applied, dismissed or superseded.
+- **The plan of an open workout** (`plan_edit.rs`): `PlanRevision` takes a lifter's `PlanEdit`s one after another and
+  answers the plan they make, or the first rule one breaks. A line no edit touched stands as it was frozen.
 - **Values** (`values.rs`, `ids.rs`, `time.rs`): built only within their bounds, each bound a constant of its type.
   A load is the exception: a record may hold one from before today's bounds, so records carry `HeldLoad`, and only
   `HeldLoad::entered` makes the `Load` a write is judged by. `Held` does the same for a message's calls and receipt.
@@ -242,7 +244,9 @@ composed before it is kept, as every client composes it.
 - **Reads** (`reads/`): what a person or an agent is told of the log, each from the workouts it is given: the last
   time, a movement's record and progress, a workout's review, the statistics, the log's rows, the history with its
   totals and facets, and the receipt of what a read covered. `Standing` holds the bests of every movement up to a
-  point in the log and takes the next workout, so a page of the log is one walk whatever its length.
+  point in the log and takes the next workout, so a page of the log is one walk whatever its length. `Prefill` is what the
+  next set of a movement starts from, and `PlanChanges` what a workout changed in its plan and whether its routine may
+  take it; a phone reads both.
 
 ## `product_journal`
 
