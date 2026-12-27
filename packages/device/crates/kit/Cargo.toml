@@ -1,0 +1,16 @@
+[package]
+name = "device_kit"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The zone tables are the phone's own, so none are bundled, and the host names the zone and where its tables lie.
+jiff = { version = "1.1.1", default-features = false, features = ["std", "tz-fat", "tzdb-concatenated", "tzdb-zoneinfo"] }
+
+[dev-dependencies]
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+
+[lints]
+workspace = true

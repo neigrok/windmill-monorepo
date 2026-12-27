@@ -6,6 +6,7 @@ publish.workspace = true
 
 [dependencies]
 product_gym = { path = "../gym" }
+product_journal = { path = "../journal" }
 product_roadmap = { path = "../roadmap" }
 serde = { version = "1.0.228", features = ["derive"] }
 # The corpus writes estimates to their last digit, which serde_json reads to its last digit only with this feature.

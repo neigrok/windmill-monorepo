@@ -11,7 +11,7 @@ value. What puts a product on the sync engine, on PostgreSQL or on a screen belo
 |---|---|---|
 | `product_roadmap` | roadmaps, their steps, what opens and completes them, and every edit of them | [roadmap's service](../../services/roadmap/ARCHITECTURE.md) |
 | `product_gym` | routines, movements, workouts, proposals, and what a log says | [gym's service](../../services/gym/ARCHITECTURE.md) |
-| `product_journal` | a journal's day, and a page's words | [journal's service](../../services/journal/ARCHITECTURE.md) |
+| `product_journal` | a journal's day, its page and the first run | [journal's service](../../services/journal/ARCHITECTURE.md) |
 
 Beside them stands `product_vectors`, which is no product: it puts the contract's shared cases to them ([below](#product_vectors)).
 
@@ -252,9 +252,14 @@ Specified in [journal-service.md](../../docs/foundation/journal-service.md) §5.
 - **Clock** (`clock.rs`): an instant the server's wall clock reads, and the month it falls in.
 - **Document** (`document.rs`): a page's words and how they arrived, with the one test for writing, over ECMAScript's
   whitespace. `Debug` prints a body's length, and never a word.
-- **Errors** (`errors.rs`): why a text names no day.
+- **Page** (`page.rs`): a day with its document and the person's answers on the two scales, where zero is an answer.
+  `Page::new` takes the fields as a store holds them and refuses the first that breaks its rule.
+- **First run** (`first_run.rs`): what a journal shows only at its beginning, each `Invitation` pending or retired.
+- **Errors** (`errors.rs`): why a text names no day, and the `Violation` of a refused value: its field and the bound that
+  refused it, and never the value.
 
-A page's text, its ratings and its older versions are the engine's, and what a page echoes is the service's own.
+A phone stands on the page and the first run. The service judges neither: there a page's text, its ratings and its older
+versions are the engine's, and what a page echoes is the service's own.
 
 ## `product_vectors`
 
@@ -265,7 +270,7 @@ workspace's tests, and on a phone's own processor before an upload ([android.md]
   `VectorFile::answer_cases` puts its cases to the product.
 - **Verdict** (`verdict.rs`): how many cases of a file were claimed, and each answer that differs. Numbers are compared by
   their value and everything else whole.
-- **Gym, roadmap** (`gym/`, `roadmap/`): a file's cases as they are written, the records built from them, and an answer in
+- **Gym, journal, roadmap** (`gym/`, `journal/`, `roadmap/`): a file's cases as they are written, the records built from them, and an answer in
   the case's own shape. A case that is not shaped as read, or a read that nobody is named for, is a `CaseError` and never
   a pass.
 
@@ -283,6 +288,8 @@ nobody claims fails.
   `sync/corpus/derive/slug.json` through `Roadmap::derived_step_id`; every case of `roadmap-link-urls.json` through
   `Links::shown_url` and of `roadmap-addresses.json` through `AppOrigin`; and `BornLegend::genesis` against the
   `DEFAULT_KINDS` of `genesis.js`.
+- **Journal:** the 42 cases of [values.json](../api-contract/journal/domain/values.json) on a page and the first run. Its
+  other 29 are of Talk's mark, a row of a device's store that the engine judges, and the corpus's other files wait by name.
 - **Gym:** the server's cases of [training-reads.json](../api-contract/gym/domain/training-reads.json), and Coach's types
   against `coach-message.schema.json`. Loads are compared exactly, so a decoder must read a JSON number to the nearest
   `f64`: `serde_json` does so only with its `float_roundtrip` feature. That a door answers the same shape is proven at

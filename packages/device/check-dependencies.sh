@@ -7,7 +7,9 @@ set -euo pipefail
 # into the app on a person's phone.
 ALLOWED_EDGES='device_android -> device_app
 device_android -> uniffi
-device_android -> product_vectors'
+device_android -> product_vectors
+device_kit -> jiff
+device_journal -> product_journal'
 
 # The crate that alone names the binding's library and the products' shared cases.
 BINDING='device_android'

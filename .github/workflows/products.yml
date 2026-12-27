@@ -20,9 +20,11 @@ on:
       - 'packages/api-contract/gym/domain/training-reads.json'
       - 'packages/api-contract/gym/domain/coach-message.schema.json'
       - 'packages/api-contract/gym/movements.json'
+      - 'packages/api-contract/journal/domain/**'
       - '.github/workflows/products.yml'
       - '!packages/products/**/*.md'
       - '!packages/api-contract/roadmap/domain/**/*.md'
+      - '!packages/api-contract/journal/domain/**/*.md'
   pull_request:
     paths:
       - 'packages/products/**'
@@ -35,9 +37,11 @@ on:
       - 'packages/api-contract/gym/domain/training-reads.json'
       - 'packages/api-contract/gym/domain/coach-message.schema.json'
       - 'packages/api-contract/gym/movements.json'
+      - 'packages/api-contract/journal/domain/**'
       - '.github/workflows/products.yml'
       - '!packages/products/**/*.md'
       - '!packages/api-contract/roadmap/domain/**/*.md'
+      - '!packages/api-contract/journal/domain/**/*.md'
   workflow_dispatch:
   workflow_call:
 

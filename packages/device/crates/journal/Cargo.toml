@@ -1,0 +1,11 @@
+[package]
+name = "device_journal"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+product_journal = { path = "../../../products/crates/journal" }
+
+[lints]
+workspace = true
