@@ -191,4 +191,6 @@ jobs:
           timeout 30 "$ANDROID_HOME/platform-tools/adb" logcat -d > said.log
           echo "Who raised and lowered the keyboard, and what hung:"
           grep -E 'ImeTracker|InsetsController|InputMethodManager|ANR in' said.log | cut -c1-240 | tail -300
+          echo "Which processes and pages came and went:"
+          grep -E 'Activity(Task)?Manager: .*works.windmill' said.log | cut -c1-240 | tail -200
           tail -500 said.log

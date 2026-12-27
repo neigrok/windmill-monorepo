@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
-import { allHolds, APP, installProbe, OPTIONS, phone, picture, say as tell, within } from './phone.mjs';
+import { allHolds, APP, installProbe, open, OPTIONS, phone, picture, say as tell, within } from './phone.mjs';
 
 const BACK = 4;
 const HOME = 3;
@@ -49,7 +49,7 @@ const keyboardIsUp = () => /mInputShown=true/.test(phone('dumpsys input_method')
 const becomes = async (holds) => (await within(10_000, holds)) !== null;
 const press = (key) => phone(`input keyevent ${key}`);
 const type = (words) => phone(`input text '${words.replaceAll(' ', '%s')}'`);
-const open = (extras = '') => phone(`am start -W -n ${PAGE} ${extras}`);
+const openPage = (extras = '') => open(PAGE, extras);
 const reads = (words) => becomes(() => field()?.text === words);
 
 // What went wrong is seen best at once.
@@ -91,14 +91,14 @@ async function write() {
 }
 
 async function paste(letters) {
-  open(`--ei copied ${letters}`);
+  await openPage(`--ei copied ${letters}`);
   await sleep(1_500);
   press(PASTE);
 }
 
 async function openFirst() {
   console.log('\nA first open');
-  open('--ez first true');
+  await openPage('--ez first true');
   await say(await becomes(() => nodes().some((node) => node.text === HINT)), 'an empty journal says where to start');
   await keepPicture('first-open');
 
@@ -141,7 +141,7 @@ async function askToDelete() {
 
 async function deletePage() {
   console.log('\nDeleting a page');
-  open('--ez keeps true');
+  await openPage('--ez keeps true');
   await askToDelete();
   await tap('Delete page', (node) => node.text === 'Delete page');
   await say(await becomes(() => nodes().some((node) => node.text === KEPT)), 'one that could not be deleted is said');
@@ -150,7 +150,7 @@ async function deletePage() {
   await tap('Dismiss', (node) => node.says === 'Dismiss');
   await say(await becomes(() => !nodes().some((node) => node.text === KEPT)), 'until it is closed');
 
-  open('--ez keeps false');
+  await openPage('--ez keeps false');
   await askToDelete();
   await tap('Cancel', (node) => node.text === 'Cancel');
   await sleep(1_000);
@@ -163,7 +163,7 @@ async function deletePage() {
 
 async function writeTonight() {
   console.log('\nWriting');
-  open();
+  await openPage();
   await say(await becomes(() => nodes().some((node) => node.text === 'Small task 1')), 'the page opens on the last days');
   await say(!keyboardIsUp(), 'without the keyboard');
   await keepPicture('at-rest');
@@ -191,7 +191,7 @@ async function goElsewhere() {
 
   press(HOME);
   await sleep(1_500);
-  open();
+  await openPage();
   await say(await reads('Big task'), 'the words are there after another app');
   await say(await becomes(() => field()?.focused), 'and the caret is where it was');
   await keepPicture('after-another-app');
@@ -205,7 +205,7 @@ async function endTheApp() {
   type(' kept');
   await sleep(3_000);
   phone(`am force-stop ${APP}`);
-  open('--ez stays true');
+  await openPage('--ez stays true');
   await say(await reads('Big task kept'), 'the words are there when the app is opened again');
   await say(nodes().some((node) => node.text === 'Small task 2'), 'and so are the days before');
   await keepPicture('opened-again');
@@ -215,7 +215,7 @@ async function endTheApp() {
 
 async function meetAnotherPhone() {
   console.log('\nAnother phone');
-  open("--es elsewhere 'done'");
+  await openPage("--es elsewhere 'done'");
   type(' too');
   await say(await becomes(() => field()?.text.includes('too')), 'its words take nothing from under the caret');
 
@@ -235,7 +235,7 @@ async function pasteLongTexts() {
   await say(await becomes(() => (field()?.text.length ?? 0) > 20_000), '20,000 letters are taken');
 
   phone(`am force-stop ${APP}`);
-  open();
+  await openPage();
   await write();
   // A sentence stays for as long as a person has asked Android for, and a slow phone is read out slowly.
   phone(`settings put secure ${SENTENCES_STAY} 60000`);
