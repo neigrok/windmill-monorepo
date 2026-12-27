@@ -36,7 +36,7 @@ class ProbeTest {
             val report = probe.fail().reports.single()
 
             assertEquals("probe.fail", report.call)
-            assertEquals("crates/android/src/probe.rs", report.file)
+            assertEquals("crates/android/src/probe.rs", (report.cause as Cause.Panic).file)
             assertArrayEquals(byteArrayOf(1, 2, 3), probe.echo(byteArrayOf(1, 2, 3)))
         }
     }

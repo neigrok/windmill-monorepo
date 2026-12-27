@@ -1,5 +1,6 @@
 package works.windmill.app.probe
 
+import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.os.Process
 import android.os.SystemClock
@@ -17,14 +18,14 @@ data class BridgeFigures(
     val emptyCall: CallCost,
 ) {
     companion object {
-        fun measure(app: ApplicationInfo): BridgeFigures {
+        fun measure(context: Context): BridgeFigures {
             val loading = timed(::uniffiEnsureInitialized)
-            val device = Device()
+            val device = Device(context.filesDir.path, context.noBackupFilesDir.path, isPresent = true)
             val firstAnswer = SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()
 
             return device.use {
                 BridgeFigures(
-                    libraryBytes = libraryBytes(app),
+                    libraryBytes = libraryBytes(context.applicationInfo),
                     loading = loading,
                     firstAnswer = firstAnswer.milliseconds,
                     emptyCall = CallCost.measure { device.step() },

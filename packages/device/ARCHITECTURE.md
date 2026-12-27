@@ -9,7 +9,7 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
 | Crate | What it is |
 |---|---|
 | `device_app` | the composition root: the one `Device`, what a call answers, and the one entry every call passes |
-| `device_kit` | what every product stands on: so far a person's local days, by the phone's own zone tables |
+| `device_kit` | what every product stands on: its store on this phone, and a person's local days, by the phone's own zone tables |
 | `device_graph` | the Graph's geometry: where every step sits, the framing and the captions, bit for bit the web's |
 | `device_journal` | the journal's room as a phone draws it: tonight's page, the earlier ones, the first open |
 | `device_android` | the binding: typed values and calls that only delegate, out of which UniFFI makes the Kotlin |
@@ -20,13 +20,24 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
   the `Report` of it (D-13). The panic hook keeps the file and the line and says no word, since a panic's words may
   quote a person's and Rust's own hook writes them to stderr, which a host may put into its log. Outside a call a
   phone's build is as silent; a debug build hands such a panic to the hook that stood before, so a failed test says why.
-- **Report** (`report.rs`): the call's name and the panic's place, and nothing else.
+- **Report** (`report.rs`): the call's name and its `Cause`, and nothing else: a panic's place, or a failure's word, which
+  we wrote, with SQLite's own code where it gave one.
 - **Turn** (`turn.rs`): what came of a call. It holds the reports of what failed; what changed, the orders and the lanes
   with more to do join it with the steps that make them.
-- **Device** (`device.rs`): it holds no store yet, so its one call, `step`, finds nothing to do. That is the call whose
-  cost is measured.
+- **Device** (`device.rs`): the stores, so far the journal's, opened as it is made. One that does not open is left as it
+  is, and the making answers the `Report` of it. No step of a store is built yet, so `step` finds nothing to do: that is
+  the call whose cost is measured.
+- **A panic inside a store's turn** passes two crates and neither knows the other. The store's own lane
+  (`sync_replica_sqlite`) rolls the turn back, opens the file again for the next one and stops at a second panic in a
+  row; the entry above it answers the report. A test holds the two together.
 
 ## `device_kit`
+
+A `ProductStore` (`store.rs`) is one product's store on this phone: its engine, started, by the registry's own text. A
+`DataPlace` is the two folders the phone gives: the one its backup may copy, where the store lies, and the one no backup
+holds, where the copy of the store's guard lies. So a restored store finds no copy, or another's, and takes a new name to
+the server. A guard's copy that cannot be read is a failure and not a missing one, and one that is no text is another's. `StoreError::told` gives each failure
+the word a report names it by.
 
 A `LocalDay` is a day of the calendar that every client keeps, years 1 to 9999, held to the kit's shared cases. A `Zone`
 says which one an instant falls on. **The host names the zone and the place of the zone tables; nothing is looked for.**
@@ -36,9 +47,10 @@ binding names the file, and a Mac's folder of zones serves the tests.
 
 ## `device_journal`
 
-No call reaches it yet: it joins the app with the journal's screen. What a page is and what it may hold are
-`product_journal`'s; here is what the room shows of the pages it is given.
+What a page is and what it may hold are `product_journal`'s; here is where a phone keeps its pages and what the room shows
+of those it is given. No screen reads them yet.
 
+- **Journal** (`journal.rs`): the journal's store, by the registry the contract keeps, which is built into the library.
 - **Room** (`room.rs`): `tonight` is the page of the day it is asked for, an empty one where there is none, and whether
   the placeholder and the first open's note belong beside it. `Reach` says whether all that the account has is on this
   phone: until it is, nothing is said of a first time.
@@ -65,8 +77,8 @@ where they end. What cannot answer a `Turn` answers a failure that holds the cal
 The texts of UniFFI's own exceptions are then about the wire, and quote nobody. Two things run outside a call's body, so
 neither may hold anything that can fail: a conversion of ours for an argument, and what an object does as it is let go.
 
-The rule binds from step 7 of android.md §12 on, whose calls are the first to hold a person's words. `Device::new` and
-the probe's calls that only hand values over still go round the entry.
+The rule binds from step 7 of android.md §12 on, whose calls are the first to hold a person's words. `Device::new` throws
+`FailedCall`, with the same `Report` a turn holds. The probe's calls that only hand values over still go round the entry.
 
 | Feature | What it adds | Who turns it on |
 |---|---|---|
@@ -82,11 +94,11 @@ build and its page, `drive/probe.mjs`, and the lines of the checks that name it.
 
 | Crate | May depend on |
 |---|---|
-| `device_app` | nothing yet |
+| `device_app` | `device_journal`, `device_kit`, `sync_replica` |
 | `device_graph` | nothing |
-| `device_kit` | `jiff`, without the zones it can bundle |
-| `device_journal` | `product_journal` |
-| `device_android` | `device_app`; `uniffi`, pinned to one version; and by the feature `probe` alone `product_vectors`, `device_journal`, `device_kit`, `product_journal` and `sync_core` |
+| `device_kit` | `sync_replica_sqlite`, `sync_replica`, `sync_core`; `jiff`, without the zones it can bundle |
+| `device_journal` | `device_kit`, `sync_replica`, `product_journal` |
+| `device_android` | `device_app`, `device_kit`, `sync_replica`; `uniffi`, pinned to one version; and by the feature `probe` alone `product_vectors`, `device_journal`, `product_journal` and `sync_core` |
 
 `check-dependencies.sh` enforces the table over every feature, and that no other feature turns the probe on. It also
 refuses a crate not named `device_` and a comment that breaks the library's one-line rule.
@@ -95,6 +107,9 @@ The lints are those of the other workspaces, and `panic!` and unchecked indexing
 `panic!` is the probe's, which says so where it stands.
 
 ## Checks
+
+Cargo runs inside this folder: its configuration takes SQLite's flags from `sync_replica_sqlite`, and a build without
+them stops.
 
 `cargo fmt --check`, `cargo clippy --all-targets --all-features --locked -- -D warnings`, `./check-dependencies.sh` and
 `cargo test --all-features --locked`. What the Kotlin side proves of the binding is in

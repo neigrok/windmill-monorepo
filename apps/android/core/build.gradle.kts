@@ -121,11 +121,15 @@ abstract class BuildPhoneLibrary @Inject constructor(processes: ExecOperations) 
                 else -> error("windmill.abis names $abi, and the library is built for arm64-v8a and x86_64 alone")
             }
             val variables = triple.uppercase().replace('-', '_')
+            val compiler = "$hostTools/bin/$triple${minSdk.get()}-clang"
 
             runCargo(
                 listOf("build", "--release", "--lib", "--target", triple) + featureArguments(features.get()),
                 mapOf(
-                    "CARGO_TARGET_${variables}_LINKER" to "$hostTools/bin/$triple${minSdk.get()}-clang",
+                    "CARGO_TARGET_${variables}_LINKER" to compiler,
+                    "CC_${triple.replace('-', '_')}" to compiler,
+                    "AR_${triple.replace('-', '_')}" to "$hostTools/bin/llvm-ar",
+                    "CFLAGS_${triple.replace('-', '_')}" to "-ffile-prefix-map=$cargoHome=cargo",
                     "CARGO_ENCODED_RUSTFLAGS" to rustFlags.joinToString("\u001f"),
                 ),
             )
@@ -172,7 +176,8 @@ tasks.withType<CargoTask>().configureEach {
     target = cargoTarget
     sources.from(
         fileTree(repositoryRoot.dir("packages")) {
-            include("device/**", "products/**", "sync/crates/core/**", "sync/Cargo.toml")
+            include("device/**", "products/**", "sync/crates/core/**", "sync/crates/replica/**", "sync/crates/replica_sqlite/**")
+            include("sync/Cargo.toml")
             include("api-contract/gym/**", "api-contract/journal/**", "api-contract/roadmap/**")
             include("api-contract/roadmap-*.json", "api-contract/sync/corpus/derive/slug.json")
             exclude("**/target/**", "**/*.md")

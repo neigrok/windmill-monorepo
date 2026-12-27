@@ -12,8 +12,17 @@ device_android -> device_journal
 device_android -> device_kit
 device_android -> product_journal
 device_android -> sync_core
+device_android -> sync_replica
+device_app -> device_journal
+device_app -> device_kit
+device_app -> sync_replica
 device_kit -> jiff
-device_journal -> product_journal'
+device_kit -> sync_core
+device_kit -> sync_replica
+device_kit -> sync_replica_sqlite
+device_journal -> device_kit
+device_journal -> product_journal
+device_journal -> sync_replica'
 
 # The crate that alone names the binding's library and the products' shared cases.
 BINDING='device_android'
