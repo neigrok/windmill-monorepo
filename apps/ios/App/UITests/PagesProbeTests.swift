@@ -17,6 +17,9 @@ import XCTest
                            "-year-days", days, "-year-parts", asked["parts"] ?? "uneven", "-year-film", film, "-year-log", log] + (restores ? ["-restore-board"] : [])
       + (before || asked["before"] != nil ? ["-year-before", "yes"] : []) + (commits ? ["-year-commits", "yes"] : []) + (echoes ? ["-year-echo", "yes"] : [])
       + ["oldkeys", "late", "counts", "allatonce", "aloud"].flatMap { asked[$0] == nil ? [] : ["-year-\($0)", "yes"] }
+    if let rolls = asked["rolls"] { app.launchArguments += ["-year-rolls", rolls] }
+    if asked["still"] != nil { app.launchArguments += ["-year-still", "yes"] }
+    if let wrong = asked["wrong"] { app.launchEnvironment["WM_PROBE"] = "wrong=\(wrong)" }
     app.launch()
   }
   func text() -> String { (try? String(contentsOfFile: log, encoding: .utf8)) ?? "" }
@@ -132,6 +135,58 @@ import XCTest
 
   // An echo's short way with an older page coming in as it begins, and without one.
   func testShortWays() { byTurns("short", film: "short", counted: false) { XCTAssertTrue(waits(400) { self.text().contains("SHORT END") }) } }
+
+  // A cut asked for while the canvas rolls, after a fling, by the clock or by a key, and while a finger holds it.
+  func testACutOverWhatRolls() {
+    let rolls = asked["rolls"] ?? "fling"
+    opened(asked["days"] ?? "365", film: "rolls", restores: false)
+    for turn in 0..<6 {
+      guard waits(240, { self.text().contains("ROLLS ready \(turn)") }) else { XCTFail("not ready \(turn)"); break }
+      switch rolls {
+      case "clock": app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 60, dy: 20)).tap()
+      case "key": app.typeKey(XCUIKeyboardKey.home, modifierFlags: [])
+      case "held": drag(300, in: 0.4, holds: 2.5)
+      default: drag(420, in: 0.08)
+      }
+    }
+    XCTAssertTrue(waits(60) { self.text().contains("ROLLS END") })
+    for line in text().split(separator: "\n") where line.hasPrefix("ROLLS") && !line.contains("ready") { print("COUNT \(rolls) \(line)") }
+    app.terminate()
+  }
+
+  // One finger holds the canvas a screen or two up, another taps Write, and then an echo's Open: what opens, and what stands in sight once
+  // both are off.
+  func testWaysUnderAFinger() {
+    let days = asked["days"] ?? "90"
+    echoes = true
+    func holds(_ button: XCUIElement) {
+      let at = CGPoint(x: button.frame.midX, y: button.frame.midY), from = CGPoint(x: 190, y: 180), to = CGPoint(x: 190, y: 240)
+      fingers([[(from, 0.0)] + steps(from: from, to: to, at: 0, in: 0.3) + [(CGPoint(x: 190, y: 240.5), 3)], [(at, 1.5), (at, 1.56)]])
+    }
+    for before in [true, false] {
+      let side = "\(before ? "1.0" : "new")\(asked["still"] == nil ? "" : ", motion reduced")"
+      opened(days, film: "none", restores: false, before: before)
+      XCTAssertTrue(waits(400) { self.text().contains("QUIET opening") && self.text().contains("ECHO") })
+      let said = text().split(separator: "\n").first { $0.hasPrefix("ECHO") }?.split(separator: " ").map(String.init) ?? []
+      guard said.count == 3 else { return XCTFail("no echo") }
+      let write = app.buttons["write-today"], editor = app.textViews["journal-editor"], keyboard = app.keyboards.firstMatch
+      XCTAssertTrue(write.waitForExistence(timeout: 30))
+      for _ in 0..<2 { drag(420, in: 0.2); rest(2) }
+      holds(write); rest(4)
+      print("COUNT under a finger, \(side), Write: keyboard \(keyboard.exists) from \(keyboard.frame.minY), today's page \(editor.exists ? "\(editor.frame)" : "none")")
+      app.terminate()
+
+      opened(days, film: "none", restores: false, before: before)
+      XCTAssertTrue(waits(400) { self.text().contains("QUIET opening") && self.text().contains("ECHO") })
+      let count = app.buttons["journal-echo-\(said[1])"], open = app.buttons["echo-open-\(said[2])"]
+      XCTAssertTrue(count.waitForExistence(timeout: 60)); count.tap()
+      XCTAssertTrue(open.waitForExistence(timeout: 30)); rest(2)
+      let stood = editor.frame.minY
+      holds(open); rest(4)
+      print("COUNT under a finger, \(side), echo: sheet's Open \(open.exists), light \(app.descendants(matching: .any)["echo-light"].exists), Back \(app.buttons["echo-back-to-tonight"].exists), today's page from \(stood) to \(editor.exists ? "\(editor.frame.minY)" : "none"), the passage's page \(app.textViews["journal-body-\(said[2])"].exists)")
+      app.terminate()
+    }
+  }
 
   // Home by Write from two screens up, and from the beginning.
   func testWriteHome() {

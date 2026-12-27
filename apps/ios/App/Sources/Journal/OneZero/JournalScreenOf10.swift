@@ -231,7 +231,7 @@ struct JournalScreenOf10: View {
 
   // The one road to a place on the canvas, at once where it has no motion.
   func bring(_ place: String, to edge: UnitPoint, by scroll: ScrollViewProxy, _ motion: Animation?, then arrived: @escaping () -> Void = {}) {
-    withAnimation(reduceMotion ? nil : motion) { scroll.scrollTo(place, anchor: edge) } completion: { arrived() }
+    withAnimation(reduceMotion || YearProbe.still ? nil : motion) { scroll.scrollTo(place, anchor: edge) } completion: { arrived() }
   }
 
   func validEchoDestination(_ destination: JournalEchoDestination) -> Bool {

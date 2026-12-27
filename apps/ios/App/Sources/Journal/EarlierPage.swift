@@ -171,7 +171,7 @@ nonisolated struct PageRoom: Equatable, Sendable {
     private func drawn(_ line: String, in width: CGFloat, tracking: CGFloat = 0) -> CGSize {
       let size = (line as NSString).boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading],
                                                  attributes: [.font: font, .tracking: tracking], context: nil).size
-      return CGSize(width: size.width.rounded(.up), height: size.height.rounded(.up))
+      return CGSize(width: size.width.rounded(.up), height: size.height)
     }
   }
 

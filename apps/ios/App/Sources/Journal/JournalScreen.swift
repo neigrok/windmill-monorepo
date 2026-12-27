@@ -104,7 +104,7 @@ struct JournalScreen: View {
             .id(Self.today)
         }.padding(.top, Self.canvasTop).background { CanvasGround(canvas: canvas) }
       }.accessibilityIdentifier("journal-canvas")
-        .onAppear { YearProbe.bring = { day, edge, motion in bring(day.map { .page($0) } ?? .today, to: edge, by: scroll, motion) } }
+        .onAppear { YearProbe.bring = { day, edge, motion in bring(day.map { .page($0) } ?? .today, to: edge, by: scroll, motion ?? .easeOut(duration: 0.3)) } }
         .onScrollGeometryChange(for: CGRect.self) { $0.visibleRect } action: { canvas.scrolled(to: $1) }
         .onScrollPhaseChange { canvas.phase = $1 }
         .defaultScrollAnchor(model.compactAccountSheet ? .top : .bottom)
@@ -229,13 +229,17 @@ struct JournalScreen: View {
 
   static let today = "journal-today"
 
-  // The one road to a place on the canvas, at once where it has no motion.
-  func bring(_ place: CanvasPlace, to edge: UnitPoint, by scroll: ScrollViewProxy, _ motion: Animation?, then arrived: @escaping () -> Void = {}) {
-    canvas.setOut(for: place, to: edge)
+  // The one road to a place on the canvas. Every page has its place from the start, so one step leads there: a glide to today's page or
+  // to one near the screen, a cut to one far from it. SwiftUI leads a glide; the canvas makes a cut itself as its pages are laid out,
+  // for SwiftUI loses a way asked for in the turn in which the journal's pages change (iOS 27.0).
+  func bring(_ place: CanvasPlace, to edge: UnitPoint, by scroll: ScrollViewProxy, _ motion: Animation, then arrived: @escaping () -> Void = {}) {
+    let isNear = place.earlierDay.map(canvas.near.days.contains) ?? true || YearProbe.wrong.contains("wrong=glides"), glides = isNear && !reduceMotion && !YearProbe.still
+    canvas.setOut(for: place, to: edge, glides: glides)
     led = place
-    withAnimation(reduceMotion ? nil : motion) { scroll.scrollTo(place == .today ? Self.today : EarlierPages.mark, anchor: edge) } completion: {
+    guard glides else { Task { await canvas.endsItsWay(); arrived() }; return }
+    withAnimation(motion) { scroll.scrollTo(place == .today ? Self.today : EarlierPages.mark, anchor: edge) } completion: {
       // As it was: the last step again in the completion, which SwiftUI tells at once.
-      if YearProbe.wrong.contains("wrong=cut") { scroll.scrollTo(place == .today ? Self.today : EarlierPages.mark, anchor: edge) }
+      if YearProbe.wrong.contains("wrong=second") { scroll.scrollTo(place == .today ? Self.today : EarlierPages.mark, anchor: edge) }
       arrived()
     }
   }

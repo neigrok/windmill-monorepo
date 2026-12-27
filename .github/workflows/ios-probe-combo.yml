@@ -157,12 +157,15 @@ jobs:
           tests=WindmillTests/JournalCanvasTests
           told en US "days=3"
           walk canvas-tests 1800 "days=3" "$tests WindmillTests/JournalScreenTests"
+          # Whether SwiftUI loses an echo's way beside a change: SwiftUI alone, then the canvas as it is.
+          told en US "wrong=second wrong=cut wrong=lost"; walk loses-alone 3000 "days=3" "$tests/twentyEchoesAsThePagesChange(_:_:)"
+          told en US "days=3"; walk loses 3000 "days=3" "$tests/twentyEchoesAsThePagesChange(_:_:)"
           # red <name> <test> <what is wrong>...
           red() { name=$1; test=$2; shift 2; for wrong in "$@"; do told en US "wrong=$wrong"; walk red-$name-$wrong 400 "wrong=$wrong" "$tests/$test"; done; }
           red once "eachPagesWordsAreMeasuredOnce()" room together zero
           red rest "theRestIsMeasuredAwayFromTheMainThreadAndComesInOnce()" every onmain twice
           red late "heightsThatComeTooLateAreThrownAway()" stale nowait
-          red way "aWayEndsWhereItLeadsOrWhereItIsTaken()" arrives finger replaced limit
+          red way "aWayEndsWhereItLeadsOrWhereItIsTaken()" arrives finger replaced limit anew gone
           red widths "eachPageIsHeldAtTwoWidths()" unrounded
           red words "noPageLeavesItsWordsInTheHeights()" days
           red frame "pagesComeInTheFrameThatRollsToThem()" late
@@ -170,8 +173,20 @@ jobs:
           red untold "aMoveNobodyToldOfMountsThePagesItComesTo()" untold
           red tall "todaysPageTallerThanTheScreenIsNoPlaceFarAway()" tall
           red far "aPlaceFarAwayMountsWhatShowsFirst()" far
+          red end "aCanvasTakenToItsEndComesBackToTheReader()" end
+          red at-end "aCanvasAtItsEndStaysThereAsItsPagesChange()" follows drags pulls unwatched
+          red lost-cut "aLostCutIsMadeByTheCanvasItself()" cut goes outside
+          red lost-glide "aGlideThatNeverSetsOutBecomesACut()" lost carried again
+          red held "aCanvasUnderAFingerSetsOutOnNoWay()" held
+          red rolls "anEchoFarAwayStopsWhatStillRolls()" rolls
+          red clock "theClockDuringAnEchosWayIsNotUndone()" again
+          red last "theLastStepOfAWayGoesOnToWhereTheWayEndsNow()" last goes
+          red hosted-end "heightsThatComeInLeaveTheReaderInPlace(_:)" end
+          red hosted-stays "aReaderWhoComesToTheEndAsThePagesChangeStaysAtIt()" left
+          red stays "aReaderWhoComesToTheEndAsThePagesChangeStaysThere()" left
           red left "anOlderPageThatComesInAsTheCanvasLeavesItsEndLeavesTheReaderInPlace()" left
-          red glide "aWayNearbyIsAGlide()" cut
+          red glide "aWayNearbyIsAGlideAndOneFarAwayACut()" second glides
+          red pages-change "anEchoEndsAtItsPassageAsThePagesChange(_:_:)" cut lost
           red passage "echoesArriveAmongUnevenPagesOnASlowPhone()" passage
           red aloud "voiceOverGoesOnAndLeavesTheReaderInPlace()" remount
           red rooms "everyPageFillsItsRoom(_:)" width height
@@ -186,6 +201,11 @@ jobs:
           source "$RUNNER_TEMP/walk.sh"
           tests=WindmillUITests/PagesProbeTests
           walk short 1500 "days=90 rounds=1" $tests/testShortWays
+          for rolls in fling clock key held; do walk rolls-$rolls 500 "days=365 rolls=$rolls" $tests/testACutOverWhatRolls; done
+          for rolls in fling clock key; do walk red-rolls-$rolls 500 "days=365 rolls=$rolls wrong=rolls" $tests/testACutOverWhatRolls; done
+          walk red-rolls-held 500 "days=365 rolls=held wrong=held" $tests/testACutOverWhatRolls
+          walk under-a-finger 900 "days=90" $tests/testWaysUnderAFinger
+          walk under-a-finger-still 900 "days=90 still=yes" $tests/testWaysUnderAFinger
           walk write 1500 "days=90 rounds=1" $tests/testWriteHome
           walk echo 1500 "days=365" $tests/testEchoThereAndBack
           walk echo-aloud 1500 "days=365 aloud=yes" $tests/testEchoThereAndBack

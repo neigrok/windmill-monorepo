@@ -25,7 +25,7 @@ import UIKit
   // The screen's own road to a place on the canvas.
   static var bring: ((LocalDay?, UnitPoint, Animation?) -> Void)?
   // Whether the room is as VoiceOver has it, and whether the commits that carry the canvas are counted, which walks its views at each.
-  nonisolated static let aloud = value("aloud") != nil, commits = value("commits") != nil
+  nonisolated static let aloud = value("aloud") != nil, still = value("still") != nil, commits = value("commits") != nil
   static var spent: [String: (count: Int, ms: Double)] = [:]
   static func time<T>(_ what: String, _ work: () -> T) -> T {
     guard filmed else { return work() }
@@ -163,7 +163,7 @@ import UIKit
 
   static func quiet(_ phase: Int) {
     say("QUIET \(phase == 1 ? "opening" : "tap") last hold ended \(Int(last)) longest \(Int(longest)) held \(Int(held)) now \(Int(now())), \(memory())")
-    if phase == 1 { say("BUSY \(Int(busy)) by now"); say("ASKED at the opening: \(Asked.take())"); switches(); if value("film") == "short" { film.shortWays() } }
+    if phase == 1 { say("BUSY \(Int(busy)) by now"); say("ASKED at the opening: \(Asked.take())"); switches(); if value("film") == "short" { film.shortWays() }; if value("film") == "rolls" { film.cutsOverWhatRolls() } }
     guard phase == 1, let window else { return }
     let drawn = layers(in: window.layer).filter { $0.contents != nil }, scale = window.screen.scale
     let pixels = drawn.reduce(0.0) { $0 + $1.bounds.width * $1.bounds.height * $1.contentsScale * $1.contentsScale }
@@ -239,6 +239,35 @@ import UIKit
     let line = "BOUNDS told \(said(toldShows)), the scroll view \(said(scroll.bounds)), covered above \(Int(inset.top)) and below \(Int(inset.bottom)), of \(Int(scroll.contentSize.height))"
     guard line != saidBounds else { return }
     saidBounds = line; YearProbe.say(line)
+  }
+
+  // A cut to a page far away, asked for once the canvas has rolled by itself for eight frames, or once a finger has held it for thirty.
+  func cutsOverWhatRolls() {
+    let held = YearProbe.value("rolls") == "held"
+    Task {
+      for turn in 0..<6 {
+        YearProbe.bring?(nil, .bottom, nil); try? await Task.sleep(for: .seconds(2))
+        guard let scroll, let window = YearProbe.window, let page = model?.journal.earlierPages.dropFirst(20).first?.day else { return YearProbe.say("ROLLS END, no page") }
+        YearProbe.say("ROLLS ready \(turn)")
+
+        var was = scroll.contentOffset.y, met = 0, frames = 0
+        await Ticks.run {
+          let at = scroll.contentOffset.y
+          met = (held ? scroll.isTracking : at != was && !scroll.isTracking) ? met + 1 : 0
+          was = at; frames += 1
+          return met < (held ? 30 : 8) && frames < 1_800
+        }
+        let how = [scroll.isTracking ? "a finger holds it" : "", scroll.isDecelerating ? "decelerating" : "", met == 0 ? "NEVER ROLLED" : ""].joined(separator: " ")
+        let from = scroll.contentOffset.y
+        YearProbe.bring?(page, .top, nil)
+        try? await Task.sleep(for: .milliseconds(400))
+        let soon = scroll.contentOffset.y
+        try? await Task.sleep(for: .seconds(4))
+        let words = YearProbe.all(in: scroll) { $0.accessibilityIdentifier == "journal-body-" + page.text }.first
+        YearProbe.say("ROLLS \(turn) \(how) from \(Int(from)), at \(Int(soon)) after 400 ms and \(Int(scroll.contentOffset.y)) at last, its page at \(words.map { String(Int($0.convert($0.bounds, to: window).minY)) } ?? "none")")
+      }
+      YearProbe.say("ROLLS END")
+    }
   }
 
   // An echo's short way, from today's page to one about two pages up, twelve times: an older page of about 1,700 points comes in with its
