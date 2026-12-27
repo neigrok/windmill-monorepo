@@ -2548,6 +2548,10 @@ Android. It and the product differ in these places.
 
 ### Native and web differences
 
+- **A finished workout against the last one.** Under *Against last {routine}* the web points every arrow from last time,
+  and names the plan only where a movement fell short of it (*planned 3 × 12 · 140 — did 3 × 10 · 140*). Android's
+  finish screen still points the arrow from the plan under the same heading (`Finish.comparison`): follow the web. The
+  iPhone's receipt has no heading and no arrow, and names *Planned* or *Last time*.
 - **One sign-in question for every room due.** 12n and WD9's note ask one question naming every room due (*… 1 workout,
   2 routines, 3 weigh-ins and 4 journal pages …*); the web asks each due product in turn, gym's and the journal's in the
   shell's words and roadmap's in flow 50's, or in Roadmap Coach 10.4's where its work holds conversations.
