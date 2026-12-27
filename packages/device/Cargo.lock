@@ -275,7 +275,9 @@ version = "0.0.0"
 dependencies = [
  "device_kit",
  "product_journal",
+ "sync_core",
  "sync_replica",
+ "sync_replica_sqlite",
 ]
 
 [[package]]

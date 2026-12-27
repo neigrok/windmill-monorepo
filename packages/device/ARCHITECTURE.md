@@ -39,6 +39,10 @@ holds, where the copy of the store's guard lies. So a restored store finds no co
 the server. A guard's copy that cannot be read is a failure and not a missing one, and one that is no text is another's. `StoreError::told` gives each failure
 the word a report names it by.
 
+A `Draft` (`draft.rs`) is what one act writes, all of it or nothing: the `RecordWrite`s it makes and the gestures of
+earlier acts it takes the place of. It becomes the replica's gesture by the registry, so a field no registry declares
+fails the turn.
+
 A `LocalDay` is a day of the calendar that every client keeps, years 1 to 9999, held to the kit's shared cases. A `Zone`
 says which one an instant falls on. **The host names the zone and the place of the zone tables; nothing is looked for.**
 `jiff`, which reads them, would by itself open the copy in Android's system folder and not the part that is updated on its
@@ -50,7 +54,14 @@ binding names the file, and a Mac's folder of zones serves the tests.
 What a page is and what it may hold are `product_journal`'s; here is where a phone keeps its pages and what the room shows
 of those it is given. No screen reads them yet.
 
-- **Journal** (`journal.rs`): the journal's store, by the registry the contract keeps, which is built into the library.
+- **Journal** (`journal.rs`): the journal's store, by the registry the contract keeps, which is built into the library. It
+  answers the room and takes the acts.
+- **PageEdit** (`edit.rs`): a page beside the one it was typed over: what a save writes, and what it retires of the first
+  run. **HeldDay** (`held.rs`): the day as the store holds it in the write's own turn, which makes the draft. Signed out
+  there is no server to join two edits, so the phone joins them and writes the day whole in the place of its earlier
+  saves. Both answer the contract's `page-actions.json`.
+- **PageAct** (`acts.rs`): a page saved or deleted, and its `JournalOutcome`.
+- **DrawnRecord** (`drawn.rs`): a stored record read into the journal's values.
 - **Room** (`room.rs`): `tonight` is the page of the day it is asked for, an empty one where there is none, and whether
   the placeholder and the first open's note belong beside it. `Reach` says whether all that the account has is on this
   phone: until it is, nothing is said of a first time.
@@ -97,7 +108,7 @@ build and its page, `drive/probe.mjs`, and the lines of the checks that name it.
 | `device_app` | `device_journal`, `device_kit`, `sync_replica` |
 | `device_graph` | nothing |
 | `device_kit` | `sync_replica_sqlite`, `sync_replica`, `sync_core`; `jiff`, without the zones it can bundle |
-| `device_journal` | `device_kit`, `sync_replica`, `product_journal` |
+| `device_journal` | `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_journal` |
 | `device_android` | `device_app`, `device_kit`, `sync_replica`; `uniffi`, pinned to one version; and by the feature `probe` alone `product_vectors`, `device_journal`, `product_journal` and `sync_core` |
 
 `check-dependencies.sh` enforces the table over every feature, and that no other feature turns the probe on. It also

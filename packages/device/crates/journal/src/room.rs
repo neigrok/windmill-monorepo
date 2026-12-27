@@ -1,8 +1,17 @@
 use product_journal::day::Day;
+use product_journal::errors::Violation;
 use product_journal::first_run::{FirstRun, Invitation};
 use product_journal::page::Page;
+use sync_replica::queries::arguments::ScopePart;
+use sync_replica::queries::binding::BindingQuery;
+use sync_replica::queries::view::ViewQuery;
+use sync_replica::views::view::ViewKind;
+use sync_replica_sqlite::errors::TurnError;
+use sync_replica_sqlite::function::{LentStore, ReadingFunction};
 
+use crate::drawn::{DrawnRecord, JournalScope};
 use crate::earlier::EarlierPages;
+use crate::held::Keeper;
 
 // Whether this phone holds all that the account has. Until it does, a page it lacks may still be on its way.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,6 +65,42 @@ impl Room {
         self.reach == Reach::Whole
             && self.first_run.first_page() == Invitation::Pending
             && !self.pages.iter().any(|page| page.document().has_writing())
+    }
+}
+
+// The room as the store holds it now, or the rule that a stored record breaks.
+pub struct ReadRoom;
+
+impl ReadingFunction for ReadRoom {
+    type Answer = Result<Room, Violation>;
+
+    fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
+        let journal = JournalScope::new()?;
+        let first_run_name = journal.first_run();
+        let whole = ScopePart::Whole(journal.scope().clone());
+        let view = store.read(&ViewQuery::new(whole, ViewKind::Drawn))?;
+
+        // Signed in, all the account has is here once a pull says so, and nothing pulls yet.
+        let binding = store.read(&BindingQuery)?;
+        let reach = if Keeper::is_phone(binding.as_ref()) {
+            Reach::Whole
+        } else {
+            Reach::Partial
+        };
+
+        let first_run = view.record(&first_run_name).map_or(Ok(FirstRun::default()), |record| {
+            DrawnRecord::new(record).first_run()
+        });
+        let drawn_pages =
+            view.records().iter().filter(|drawn| drawn.name().type_name() == JournalScope::PAGE);
+        let pages = drawn_pages.filter_map(|drawn| {
+            let id = drawn.name().id().text()?;
+            let day = Day::new(&id).ok()?;
+            drawn.record().map(|record| DrawnRecord::new(record).page(day))
+        });
+        let pages: Result<Vec<Page>, Violation> = pages.collect();
+
+        Ok(pages.and_then(|pages| Ok(Room::new(pages, first_run?, reach))))
     }
 }
 

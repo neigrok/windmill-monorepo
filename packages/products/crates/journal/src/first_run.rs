@@ -23,6 +23,14 @@ impl Invitation {
             Invitation::Retired => "retired",
         }
     }
+
+    // One retired on either side is retired: it never comes back.
+    pub fn joined(self, other: Invitation) -> Invitation {
+        match self {
+            Invitation::Pending => other,
+            Invitation::Retired => Invitation::Retired,
+        }
+    }
 }
 
 // The first run's fields as a store holds them, each absent where nothing was written.
@@ -56,6 +64,33 @@ impl FirstRun {
             first_page,
             scales,
         })
+    }
+
+    // What the first words of a journal retire.
+    pub fn with_words(self) -> FirstRun {
+        FirstRun {
+            placeholder: Invitation::Retired,
+            privacy_line: Invitation::Retired,
+            first_page: Invitation::Retired,
+            ..self
+        }
+    }
+
+    // What the first answer on a scale retires.
+    pub fn with_answer(self) -> FirstRun {
+        FirstRun {
+            scales: Invitation::Retired,
+            ..self
+        }
+    }
+
+    pub fn joined(self, other: FirstRun) -> FirstRun {
+        FirstRun {
+            placeholder: self.placeholder.joined(other.placeholder),
+            privacy_line: self.privacy_line.joined(other.privacy_line),
+            first_page: self.first_page.joined(other.first_page),
+            scales: self.scales.joined(other.scales),
+        }
     }
 
     pub fn placeholder(self) -> Invitation {
