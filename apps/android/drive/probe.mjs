@@ -165,6 +165,9 @@ phone(`am start -S -n ${APP}/.probe.ProbeActivity --es report http://127.0.0.1:$
 const report = await collector.report(120_000);
 if (report === null) {
   say(false, 'the probe handed over no report within two minutes');
+  const [process] = phone(`pidof ${APP} || true`).split(' ');
+  console.log(process ? `         its process ${process} still runs, and said:` : '         its process is gone. Of crashes the phone says:');
+  console.log(phone(process ? `logcat -d -t 80 --pid=${process}` : 'logcat -b crash -d -t 80'));
 } else {
   console.log(`         ${report.libraryBytes} bytes, loaded in ${report.loadingMs} ms, first answer after ${report.firstAnswerMs} ms`);
   for (const [name, cost] of Object.entries(report.callsUs)) {
