@@ -50,6 +50,8 @@ enum class RowPlace {
 // How far neighbours of one group stand apart.
 val RowGap = 2.dp
 
+private val RowPadding = PaddingValues(horizontal = Space.side, vertical = 14.dp)
+
 // What a tap and a held finger do. TalkBack says `holdSays` for the second, since nothing on the row shows it.
 class RowActs(val onTap: () -> Unit, val holdSays: String? = null, val onHold: (() -> Unit)? = null)
 
@@ -64,6 +66,7 @@ fun ListRow(
     voice: RowVoice = RowVoice.Name,
     place: RowPlace = RowPlace.Alone,
     acts: RowActs? = null,
+    padding: PaddingValues = RowPadding,
     lead: (@Composable () -> Unit)? = null,
     trail: (@Composable () -> Unit)? = null,
 ) {
@@ -73,7 +76,7 @@ fun ListRow(
     val trailing: (@Composable () -> Unit)? =
         if (stacked || (words.meta == null && trail == null)) null else ({ Trail(words.meta, trail) })
 
-    ListRow(place, modifier, voice, acts, lead = leading, trail = trailing) {
+    ListRow(place, modifier, voice, acts, padding, lead = leading, trail = trailing) {
         if (stacked) StackedWords(words, voice, lead, trail) else Words(words, voice)
     }
 }
@@ -85,7 +88,7 @@ fun ListRow(
     modifier: Modifier = Modifier,
     voice: RowVoice = RowVoice.Name,
     acts: RowActs? = null,
-    padding: PaddingValues = PaddingValues(horizontal = Space.side, vertical = 14.dp),
+    padding: PaddingValues = RowPadding,
     lead: (@Composable () -> Unit)? = null,
     trail: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,

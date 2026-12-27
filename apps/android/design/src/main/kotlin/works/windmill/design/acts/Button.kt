@@ -1,17 +1,20 @@
 package works.windmill.design.acts
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -41,6 +44,7 @@ fun Button(
     size: ButtonSize = ButtonSize.Large,
     state: ButtonState = ButtonState.Enabled,
     textAlign: TextAlign = TextAlign.Center,
+    @DrawableRes symbol: Int? = null,
 ) {
     val ground = style.ground
     val ink = style.ink
@@ -63,6 +67,9 @@ fun Button(
     ) {
         if (state == ButtonState.Working) {
             Progress(size.ring, colour = ink)
+            Spacer(Modifier.width(Space.close))
+        } else if (symbol != null) {
+            Icon(painterResource(symbol), contentDescription = null)
             Spacer(Modifier.width(Space.close))
         }
 

@@ -5,11 +5,16 @@ import androidx.annotation.DrawableRes
 import androidx.collection.intListOf
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenuPopup
@@ -21,7 +26,9 @@ import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.SelectableDropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -62,8 +69,10 @@ fun Menu(
             shapes = MenuDefaults.groupShapes(MaterialTheme.shapes.medium, MaterialTheme.shapes.medium),
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
             contentPadding = PaddingValues(vertical = Space.hair),
-            content = items,
-        )
+        ) {
+            // One that is longer than the window scrolls.
+            Column(Modifier.verticalScroll(rememberScrollState()), content = items)
+        }
     }
 }
 
@@ -118,7 +127,7 @@ fun MenuItem(
     )
 }
 
-// One of several, of which one holds. It is lit and ticked, so that colour never says it alone.
+// One of several, of which one holds. It is lit and ticked, so that colour never says it alone, and a long menu opens on it.
 @Composable
 fun MenuChoice(
     words: String,
@@ -129,10 +138,14 @@ fun MenuChoice(
 ) {
     val ink = MaterialTheme.colorScheme.onSurface
     val shape = MaterialTheme.shapes.small
+    val place = remember { BringIntoViewRequester() }
+
+    LaunchedEffect(Unit) { if (chosen) place.bringIntoView() }
 
     SelectableDropdownMenuItem(
         selected = chosen,
         onClick = onClick,
+        modifier = Modifier.bringIntoViewRequester(place),
         text = { Label(words) },
         shapes = MenuDefaults.itemShapes(shape, shape),
         leadingIcon = symbol?.let { { Icon(painterResource(it), contentDescription = null) } },

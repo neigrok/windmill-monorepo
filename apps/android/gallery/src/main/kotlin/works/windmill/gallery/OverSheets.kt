@@ -11,19 +11,29 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import works.windmill.design.R
 import works.windmill.design.acts.Button
+import works.windmill.design.acts.ButtonSize
+import works.windmill.design.acts.ButtonStyle
 import works.windmill.design.over.Answer
+import works.windmill.design.over.BottomSheet
 import works.windmill.design.over.Dialog
 import works.windmill.design.over.Menu
 import works.windmill.design.over.MenuChoice
 import works.windmill.design.over.MenuDivider
 import works.windmill.design.over.MenuItem
 import works.windmill.design.over.PassingLine
+import works.windmill.design.over.SheetHead
+import works.windmill.design.rows.ListRow
+import works.windmill.design.rows.RowPlace
+import works.windmill.design.rows.RowVoice
+import works.windmill.design.rows.RowWords
 
 internal val overSheets = listOf(
     Sheet("Menu", overPage = true) { Opening("A step’s menu") { StepMenu(it) } },
     Sheet("Menu of rooms", overPage = true) { Opening("Rooms") { RoomMenu(it) } },
     Sheet("Dialog", overPage = true) { Opening("Discard") { DiscardQuestion(it) } },
     Sheet("Dialog with three answers", overPage = true) { Opening("Sign out") { SignOutQuestion(it) } },
+    Sheet("Bottom sheet", overPage = true) { Opening("This roadmap") { RoadmapSteps(it) } },
+    Sheet("Bottom sheet of a form", overPage = true) { Opening("Rename") { StepForm(it) } },
     Sheet("Snackbar", sameEverywhere = false) { InColumn { PassingLines() } },
 )
 
@@ -81,6 +91,24 @@ private fun SignOutQuestion(close: () -> Unit) {
         no = "Cancel",
         other = Answer("Discard the changes", destroys = true, act = close),
     )
+}
+
+@Composable
+private fun RoadmapSteps(close: () -> Unit) {
+    BottomSheet(isOpen = true, onClose = close) {
+        SheetHead("This roadmap")
+        for (step in listOf("Tie a bowline", "Leave the dock")) ListRow(RowWords(step), voice = RowVoice.Body, place = RowPlace.Bare)
+    }
+}
+
+@Composable
+private fun StepForm(close: () -> Unit) {
+    BottomSheet(isOpen = true, onClose = close) {
+        SheetHead("Rename", line = "Tie a bowline", onClose = close) {
+            Button("Save", close, style = ButtonStyle.Text, size = ButtonSize.Small)
+        }
+        ListRow(RowWords("Its links stay as they are"), voice = RowVoice.Quiet, place = RowPlace.Bare)
+    }
 }
 
 @Composable
