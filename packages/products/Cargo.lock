@@ -155,6 +155,7 @@ name = "product_vectors"
 version = "0.0.0"
 dependencies = [
  "product_gym",
+ "product_journal",
  "product_roadmap",
  "serde",
  "serde_json",

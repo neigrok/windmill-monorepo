@@ -23,6 +23,7 @@ fn the_products_answer_every_case_they_claim_as_the_files_expect() {
         claimed,
         [
             ("gym/domain/training-reads.json", 59),
+            ("journal/domain/values.json", 42),
             ("roadmap/domain/account.json", 13),
             ("roadmap/domain/diagnostics.json", 7),
             ("roadmap/domain/graph.json", 13),
@@ -35,6 +36,25 @@ fn the_products_answer_every_case_they_claim_as_the_files_expect() {
             ("roadmap-addresses.json", 24),
             ("roadmap-link-urls.json", 17),
         ]
+    );
+}
+
+#[test]
+fn every_other_file_of_the_journal_s_corpus_waits_by_name() {
+    let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../api-contract");
+    let claimed: Vec<&str> = VectorFile::all().map(VectorFile::path).to_vec();
+
+    let mut waiting: Vec<String> = fs::read_dir(corpus.join("journal/domain"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name.ends_with(".json"))
+        .filter(|name| !claimed.contains(&format!("journal/domain/{name}").as_str()))
+        .collect();
+    waiting.sort();
+
+    assert_eq!(
+        waiting,
+        ["echo-quotes.json", "page-actions.json", "rules.json"]
     );
 }
 

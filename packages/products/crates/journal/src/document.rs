@@ -8,6 +8,10 @@ pub enum Source {
 }
 
 impl Source {
+    pub fn all() -> [Source; 2] {
+        [Source::Typed, Source::Spoken]
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Source::Typed => "typed",

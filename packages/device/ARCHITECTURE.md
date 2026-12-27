@@ -11,6 +11,7 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
 | `device_app` | the composition root: the one `Device`, what a call answers, and the one entry every call passes |
 | `device_kit` | what every product stands on: so far a person's local days, by the phone's own zone tables |
 | `device_graph` | the Graph's geometry: where every step sits, the framing and the captions, bit for bit the web's |
+| `device_journal` | the journal's room as a phone draws it: tonight's page, the earlier ones, the first open |
 | `device_android` | the binding: typed values and calls that only delegate, out of which UniFFI makes the Kotlin |
 
 ## `device_app`
@@ -32,6 +33,16 @@ says which one an instant falls on. **The host names the zone and the place of t
 `jiff`, which reads them, would by itself open the copy in Android's system folder and not the part that is updated on its
 own, `/apex/com.android.tzdata/etc/tz/tzdata`, and the two can differ: they do on the emulator of Android 11. So the
 binding names the file, and a Mac's folder of zones serves the tests.
+
+## `device_journal`
+
+No call reaches it yet: it joins the app with the journal's screen. What a page is and what it may hold are
+`product_journal`'s; here is what the room shows of the pages it is given.
+
+- **Room** (`room.rs`): `tonight` is the page of the day it is asked for, an empty one where there is none, and whether
+  the placeholder and the first open's note belong beside it. `Reach` says whether all that the account has is on this
+  phone: until it is, nothing is said of a first time.
+- **EarlierPages** (`earlier.rs`): the written pages before that day, oldest first, frozen and read in windows (D-8).
 
 ## `device_graph`
 
@@ -73,6 +84,7 @@ build and its page, `drive/probe.mjs`, and the lines of the checks that name it.
 | `device_app` | nothing yet |
 | `device_graph` | nothing |
 | `device_kit` | `jiff`, without the zones it can bundle |
+| `device_journal` | `product_journal` |
 | `device_android` | `device_app`; `uniffi`, pinned to one version; `product_vectors`, by the feature `probe` alone |
 
 `check-dependencies.sh` enforces the table over every feature, and that no other feature turns the probe on. It also

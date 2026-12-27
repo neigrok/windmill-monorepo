@@ -788,7 +788,7 @@ rows of the table of screens that must be drawn. A step waits for its own boards
 | # | Step | What it proves | Needs | Boards |
 |---|---|---|---|---|
 | 7 | **`sync_replica_sqlite`.** The replica on SQLite: the store, the loop, the readers, what changed, the panic's path, `phone.db`. | The client's corpus through SQLite; a kill at every step over real files; a photo beside a key's neighbours; no `WITHOUT ROWID` under a value. Every exported function runs in the one entry ([the binding's rule](../../packages/device/ARCHITECTURE.md)), and a check says so: the entry alone can make what a call answers, and the library's own list of its functions holds none that answers anything else. | client 3c to begin, client 4 to end | — |
-| 8 | **`kit`.** Drafts, acts, refusals, ids, local days and zones. | The kit's vectors. | 7; the readers of client 7b, which wait for nothing of client 5 to 7 | — |
+| 8 | **`kit`.** Drafts, acts, refusals and ids. Its local days and zones came before step 7, with the journal's reads: they need no store. | The kit's vectors. | 7; the readers of client 7b, which wait for nothing of client 5 to 7 | — |
 
 **Signed out: each room whole on one phone.** The three strings, 9, 10 to 13 and 14 to 17, can go side by side after
 step 8. Each needs client 5 as well: only its `engineStart` makes a store's first replica and first instance, and

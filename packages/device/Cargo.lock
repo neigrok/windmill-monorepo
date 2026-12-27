@@ -243,6 +243,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "device_journal"
+version = "0.0.0"
+dependencies = [
+ "product_journal",
+]
+
+[[package]]
 name = "device_kit"
 version = "0.0.0"
 dependencies = [
@@ -484,6 +491,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "product_journal"
+version = "0.0.0"
+
+[[package]]
 name = "product_roadmap"
 version = "0.0.0"
 dependencies = [
@@ -495,6 +506,7 @@ name = "product_vectors"
 version = "0.0.0"
 dependencies = [
  "product_gym",
+ "product_journal",
  "product_roadmap",
  "serde",
  "serde_json",

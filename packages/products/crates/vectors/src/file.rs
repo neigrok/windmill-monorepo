@@ -1,5 +1,6 @@
 use crate::errors::CaseError;
 use crate::gym::training_reads;
+use crate::journal::values;
 use crate::roadmap::{addresses, link_urls, reads, slugs};
 use crate::verdict::Verdict;
 
@@ -7,6 +8,7 @@ use crate::verdict::Verdict;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VectorFile {
     GymTrainingReads,
+    JournalValues,
     RoadmapAccount,
     RoadmapDiagnostics,
     RoadmapGraph,
@@ -21,9 +23,10 @@ pub enum VectorFile {
 }
 
 impl VectorFile {
-    pub fn all() -> [VectorFile; 12] {
+    pub fn all() -> [VectorFile; 13] {
         [
             VectorFile::GymTrainingReads,
+            VectorFile::JournalValues,
             VectorFile::RoadmapAccount,
             VectorFile::RoadmapDiagnostics,
             VectorFile::RoadmapGraph,
@@ -42,6 +45,7 @@ impl VectorFile {
     pub fn path(self) -> &'static str {
         match self {
             VectorFile::GymTrainingReads => "gym/domain/training-reads.json",
+            VectorFile::JournalValues => "journal/domain/values.json",
             VectorFile::RoadmapAccount => "roadmap/domain/account.json",
             VectorFile::RoadmapDiagnostics => "roadmap/domain/diagnostics.json",
             VectorFile::RoadmapGraph => "roadmap/domain/graph.json",
@@ -60,6 +64,9 @@ impl VectorFile {
         match self {
             VectorFile::GymTrainingReads => {
                 include_str!("../../../../api-contract/gym/domain/training-reads.json")
+            }
+            VectorFile::JournalValues => {
+                include_str!("../../../../api-contract/journal/domain/values.json")
             }
             VectorFile::RoadmapAccount => {
                 include_str!("../../../../api-contract/roadmap/domain/account.json")
@@ -101,6 +108,7 @@ impl VectorFile {
     pub fn answer_cases(self) -> Result<Verdict, CaseError> {
         match self {
             VectorFile::GymTrainingReads => training_reads::answer_cases(self.text()),
+            VectorFile::JournalValues => values::answer_cases(self.text()),
             VectorFile::RoadmapAccount
             | VectorFile::RoadmapDiagnostics
             | VectorFile::RoadmapGraph
