@@ -249,6 +249,9 @@ struct WorkoutLive: View {
         }
       }
       .padding(.bottom, rackHeight)
+      // The page is as tall as it is offered. Its own height would hold the screen at the most the rack ever took: the rack
+      // would be offered that height, and take it.
+      .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
       .ignoresSafeArea(.keyboard)
       .modifier(GymPage())
       VStack(spacing: 0) {
@@ -262,8 +265,6 @@ struct WorkoutLive: View {
                 .fill(GymPalette.card).ignoresSafeArea(edges: .bottom)
             }
             .padding(.top, RoomSpace.related)
-            // The band takes what the rack leaves it, so the keys stand still as it comes.
-            .layoutPriority(1)
         }
       }.frame(maxWidth: .infinity).background(GymPalette.canvas)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rackHeight = $0 }

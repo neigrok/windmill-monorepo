@@ -409,24 +409,73 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
     XCTAssertEqual(cards.map(\.fit), Array(repeating: CardFit(height: .room, endsOnTheLastRow: true), count: 3))
   }
 
-  // The rack is asked for its height before the band over it, so its keys stand where they stood as a band comes and goes.
-  func testTheRackStandsStillAsItsBandComesAndGoes() async throws {
-    for type in [DynamicTypeSize.large, .accessibility1, .accessibility5] {
-      let (_, gym) = try fixture(planned: false, count: 6)
-      let window = try host(WorkoutScreen(gym: gym).environment(\.dynamicTypeSize, type), appearance: .dark)
-      defer { window.isHidden = true; window.rootViewController = nil }
+  // The rack stands whole at the screen's foot, and keeps its place while a band comes, says more and goes, or stands there
+  // from the first layout on. At accessibility sizes the band takes the room between the bar and the rack, and no more.
+  func testTheRackStandsWholeAndStillWhateverItsBandSays() async throws {
+    let messages = [[nil, GymModel.unreadable, WorkoutState.orderUnread, nil], ["The plan changed on another phone. Check the current set before you go on.", nil]]
+    for (phone, onSE) in [("the suite's phone", false), ("an SE", true)] {
+      for type in [DynamicTypeSize.large, .accessibility1, .accessibility3, .accessibility5] {
+        var rest: CGRect?
+        for said in messages {
+          let (_, gym) = try fixture()
+          gym.workout.message = said[0]
+          let window = try host(WorkoutScreen(gym: gym).environment(\.dynamicTypeSize, type), appearance: .light, onSE: onSE)
+          defer { window.isHidden = true; window.rootViewController = nil }
 
-      var loads: [CGRect] = [], pages: [CGFloat] = []
-      for message in [nil, "The workout changed. Check the current set.", nil] {
-        gym.workout.message = message
-        pages.append(try await settledLedgerCard(in: window).frame.height)
-        let load = try XCTUnwrap(views(window, UITextField.self).first)
-        loads.append(load.convert(load.bounds, to: window))
+          for message in said {
+            let place = "\(phone), \(type), \(message ?? "no band")"
+            gym.workout.message = message
+            let stand = try await settledRack(in: window)
+            if rest == nil {
+              rest = stand.load
+              let foot = try onSE ? XCTUnwrap(window.rootViewController?.children.first).view.frame.maxY : window.bounds.height - window.safeAreaInsets.bottom
+              let log = try XCTUnwrap(try recognizedWords(in: window, attachment: place).last { $0.text == "Log set" }, place)
+              let words = (1 - log.box.midY) * window.bounds.height
+              XCTAssertEqual(words, foot - RoomSpace.inset - 32, accuracy: 5, "\(place): Log set, 64 points high, stands whole over the screen's foot")
+            }
+            XCTAssertEqual(stand.load, rest, place)
+
+            guard type.isAccessibilitySize, message != nil else { continue }
+            let sentence = try XCTUnwrap(stand.sentence, place)
+            let size = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(type))
+            let line = UIFont.preferredFont(forTextStyle: .footnote, compatibleWith: size).lineHeight
+            XCTAssertGreaterThanOrEqual(sentence.minY, stand.barFoot, "\(place): the band stands under the bar")
+            XCTAssertGreaterThanOrEqual(sentence.height, line.rounded(.down), "\(place): a line of it is in sight")
+          }
+        }
       }
-
-      XCTAssertLessThan(pages[1], pages[0], "\(type): the band stands over the rack")
-      XCTAssertEqual(loads, Array(repeating: loads[0], count: 3), "\(type)")
     }
+  }
+
+  // Where the rack's load, the sentence of a band that may scroll, and the bar's foot stand in the window.
+  struct RackStand: Equatable {
+    let load: CGRect
+    let sentence: CGRect?
+    let barFoot: CGFloat
+  }
+
+  func rackStand(in window: UIWindow) throws -> RackStand {
+    let pager = try XCTUnwrap(controllers(try XCTUnwrap(window.rootViewController)).lazy.compactMap { $0 as? UIPageViewController }.first)
+    let load = try XCTUnwrap(views(window, UITextField.self).first)
+    let bar = try XCTUnwrap(views(window, UINavigationBar.self).first)
+    let sentence = views(window, UIScrollView.self).first { !$0.isDescendant(of: pager.view) }
+    return RackStand(load: load.convert(load.bounds, to: window), sentence: sentence.map { $0.convert($0.bounds, to: window) },
+                     barFoot: bar.convert(bar.bounds, to: window).maxY)
+  }
+
+  // The rack once it has stopped moving: unchanged over two looks a tenth of a second apart, or as it is after four seconds.
+  func settledRack(in window: UIWindow) async throws -> RackStand {
+    try await Task.sleep(for: .milliseconds(300))
+    window.layoutIfNeeded()
+    var stand = try rackStand(in: window)
+    for _ in 0..<40 {
+      try await Task.sleep(for: .milliseconds(100))
+      window.layoutIfNeeded()
+      let next = try rackStand(in: window), still = next == stand
+      stand = next
+      if still { break }
+    }
+    return stand
   }
 
   // Coach opens over a load being typed, whatever its text reads as: the field has let go of it by the time Coach stands, and going

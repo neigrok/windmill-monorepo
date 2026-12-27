@@ -8,9 +8,9 @@ import Testing
     RoomTransient(message: message, room: .gym, actionTitle: "Dismiss", actionSymbol: "xmark", action: {}, dismiss: {})
   }
 
-  func bandHeight(_ message: String, limit: CGFloat, typeSize: DynamicTypeSize) -> CGFloat {
+  func bandHeight(_ message: String, limit: CGFloat, typeSize: DynamicTypeSize, offered: CGFloat = 2000) -> CGFloat {
     let host = UIHostingController(rootView: band(message).environment(\.bandLimit, limit).environment(\.dynamicTypeSize, typeSize))
-    return host.sizeThatFits(in: CGSize(width: 375, height: 2000)).height
+    return host.sizeThatFits(in: CGSize(width: 375, height: offered)).height
   }
 
   // The screen as it stands after a moment on a phone 375 points wide.
@@ -56,6 +56,13 @@ import Testing
 
     let usual = bandHeight(message, limit: .infinity, typeSize: .xxxLarge)
     #expect(bandHeight(message, limit: 20, typeSize: .xxxLarge) == usual)
+  }
+
+  @Test func atTheUsualSizesABandKeepsItsHeightInAnyRoom() {
+    let message = "The plan changed on another phone. Read it again before you save."
+    let whole = bandHeight(message, limit: .infinity, typeSize: .xxxLarge)
+    let heights = [100, 60, 20].map { bandHeight(message, limit: .infinity, typeSize: .xxxLarge, offered: $0) }
+    #expect(heights == [whole, whole, whole])
   }
 
   @Test func aSentenceThatFitsToThePointNeitherScrollsNorFades() async throws {
