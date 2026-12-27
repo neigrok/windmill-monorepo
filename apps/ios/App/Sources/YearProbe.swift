@@ -331,17 +331,17 @@ import UIKit
 }
 // THROWAWAY: what the canvas asked for since the probe last said it.
 nonisolated enum Asked {
-  static let held = Mutex<[(what: String, width: Int, count: Int, ms: Double)]>([])
+  static let held = Mutex<[(what: String, width: Double, count: Int, ms: Double)]>([])
   static func tell(_ what: String, _ width: CGFloat, _ count: Int, _ ms: Double) {
     held.withLock { held in
-      if let at = held.firstIndex(where: { $0.what == what && $0.width == Int(width) }) { held[at].count += count; held[at].ms += ms }
-      else { held.append((what, Int(width), count, ms)) }
+      if let at = held.firstIndex(where: { $0.what == what && $0.width == Double(width) }) { held[at].count += count; held[at].ms += ms }
+      else { held.append((what, Double(width), count, ms)) }
     }
   }
   static func take() -> String {
     held.withLock { held in
       defer { held = [] }
-      return held.isEmpty ? "nothing" : held.map { [String($0.count), $0.what, "at", String($0.width), "in", String(Int($0.ms.rounded())), "ms"].joined(separator: " ") }.joined(separator: ", ")
+      return held.isEmpty ? "nothing" : held.map { [String($0.count), $0.what, "at", $0.width.formatted(.number.precision(.fractionLength(0...4))), "in", String(Int($0.ms.rounded())), "ms"].joined(separator: " ") }.joined(separator: ", ")
     }
   }
 }

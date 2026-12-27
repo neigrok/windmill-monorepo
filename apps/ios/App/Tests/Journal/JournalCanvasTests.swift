@@ -302,20 +302,20 @@ import WindmillPlatform
     let (app, _) = try journal(bodies), measured = WordsMeasured()
     app.journal.pageHeights = PageHeights { measured.height(of: $0, in: $1) }
 
-    let first = try Canvas(app)
+    let first = try Canvas(app, of: (ProcessInfo.processInfo.environment["WM_PROBE"] ?? "").contains("whole") ? UIScreen.main.bounds.size : CGSize(width: 390, height: 844))
     for _ in 0..<4 { try await first.settle() }
     first.close()
     #expect(measured.take().sorted() == bodies.sorted(), "The room opens")
 
     print("ASKED as the room opens:", Asked.take())
     if (ProcessInfo.processInfo.environment["WM_PROBE"] ?? "").contains("wrong=room") { app.journal.pageHeights = PageHeights { measured.height(of: $0, in: $1) } }
-    let again = try Canvas(app)
+    let again = try Canvas(app, of: (ProcessInfo.processInfo.environment["WM_PROBE"] ?? "").contains("whole") ? UIScreen.main.bounds.size : CGSize(width: 390, height: 844))
     for _ in 0..<4 { try await again.settle() }
     print("ASKED as it opens again:", Asked.take())
     again.close()
     #expect(measured.take() == [], "The room opens again")
 
-    let canvas = try Canvas(app, echoed: true)
+    let canvas = try Canvas(app, of: (ProcessInfo.processInfo.environment["WM_PROBE"] ?? "").contains("whole") ? UIScreen.main.bounds.size : CGSize(width: 390, height: 844), echoed: true)
     for _ in 0..<4 { try await canvas.settle() }
     let echoes = await echoCounts(in: app)
     defer { canvas.close(); echoes.suspend() }

@@ -151,7 +151,10 @@ jobs:
           walk once 600 "days=3" "$once"
           walk rooms-en 600 "days=3" "$rooms"
           walk canvas-tests 1500 "days=3" "WindmillTests/JournalCanvasTests"
-          for wrong in width height; do told en US "wrong=$wrong"; walk rooms-red-$wrong 600 "wrong=$wrong" "$rooms"; done
+          # In Portuguese the date beside a count wraps into one line more, in English it doesn't.
+          told pt-BR BR "wrong=width"; walk rooms-red-width 600 "wrong=width" "$rooms"
+          told en US "wrong=height"; walk rooms-red-height 600 "wrong=height" "$rooms"
+          told en US "whole=yes"; walk once-whole 600 "whole=yes" "$once"
           for wrong in zero together room; do told en US "wrong=$wrong"; walk once-red-$wrong 600 "wrong=$wrong" "$once"; done
           told en US "wrong=onewidth"; walk widths-red 600 "wrong=onewidth" "WindmillTests/JournalCanvasTests/eachPageIsHeldAtTwoWidths()"
           told en US "wrong=days"; walk leaves-red 600 "wrong=days" "WindmillTests/JournalCanvasTests/noPageLeavesItsWordsInTheHeights()"
@@ -174,10 +177,10 @@ jobs:
         run: |
           source "$RUNNER_TEMP/walk.sh"
           tests=WindmillUITests/PagesProbeTests
-          walk clock 900 "days=365 land=yes" $tests/testClock
-          walk write 900 "days=365 land=yes" $tests/testWriteFromTheBeginning
-          walk echo 900 "days=365 land=yes" $tests/testEchoThereAndBack
-          walk indicator 900 "days=365 land=yes" $tests/testIndicator
+          walk clock 900 "days=365 kvo=yes" $tests/testClock
+          walk write 900 "days=365 kvo=yes" $tests/testWriteFromTheBeginning
+          walk echo 900 "days=365 kvo=yes" $tests/testEchoThereAndBack
+          walk indicator 900 "days=365 kvo=yes" $tests/testIndicator
           walk clock-before 900 "days=365 before=yes" $tests/testClock
           walk write-before 900 "days=365 before=yes" $tests/testWriteFromTheBeginning
           walk echo-before 900 "days=365 before=yes" $tests/testEchoThereAndBack
@@ -191,8 +194,8 @@ jobs:
           walk bold 700 "days=90" $tests/testBoldText
           walk bold-oldkeys 700 "days=90 oldkeys=yes" $tests/testBoldText
           walk bold-before 700 "days=90 before=yes oldkeys=yes" $tests/testBoldText
-          walk flights 1500 "days=365 land=yes" $tests/testFlights
-          walk flights-kvo 1500 "days=365 land=yes kvo=yes" $tests/testFlights
+          walk flights 1500 "days=365" $tests/testFlights
+          walk flights-kvo 1500 "days=365 kvo=yes" $tests/testFlights
           walk flights-before 1500 "days=365 before=yes" $tests/testFlights
 
       - name: Take the crash reports along
