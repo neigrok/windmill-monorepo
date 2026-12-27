@@ -1,0 +1,102 @@
+package works.windmill.gym.routines
+
+import kotlinx.serialization.Serializable
+
+// What a person trains: their routines, and every movement they can put into one. It never changes, so a list that reads
+// it shows one moment.
+interface Program {
+    // In the order a list shows them.
+    val routines: List<Routine>
+
+    // Every movement by its name.
+    val movements: List<Movement>
+
+    // The few that a person trains most, to stand before the others. None until the log can tell.
+    val foremost: List<Movement>
+
+    fun movement(id: String): Movement?
+
+    // The movements that go by these words or went by them once.
+    fun search(words: String): List<Movement>
+}
+
+// Where the program is kept, and what it holds to be right. The rules are the library's, and no screen has one of its own.
+interface ProgramStore {
+    val limits: Limits
+
+    // What is wrong with a name as it is typed, beside the name it had, which may be older than a rule.
+    fun nameFault(typed: String, before: String?): NameFault?
+
+    // Whether a movement loaded like this can be made lighter than nothing, by a band or a machine.
+    fun takesAssistance(equipment: Equipment, isPair: Boolean): Boolean
+
+    // Ids for a routine and a movement still to be made, or none where the store cannot say.
+    suspend fun newRoutineId(): String?
+
+    suspend fun newMovementId(): String?
+
+    suspend fun save(save: RoutineSave): Kept
+
+    // Whether the routine is gone now. One that was gone already is.
+    suspend fun delete(routine: String): Boolean
+}
+
+@Serializable
+data class Routine(val id: String, val name: String, val position: Int, val lines: List<PlanLine>)
+
+// A movement of a routine. Without sets its plan is open, and without a rest the app's own holds.
+@Serializable
+data class PlanLine(val movement: String, val sets: List<SetTarget> = emptyList(), val restSeconds: Int? = null)
+
+// Without reps as many as one can, and without a load that of last time.
+@Serializable
+data class SetTarget(val reps: Int? = null, val loadKg: Double? = null)
+
+// `isPair` says how many dumbbells it is lifted with, and nothing of any other equipment.
+@Serializable
+data class Movement(
+    val id: String,
+    val name: String,
+    val equipment: Equipment,
+    val isPair: Boolean = true,
+    val formerNames: List<String> = emptyList(),
+)
+
+@Serializable
+enum class Equipment { Barbell, Dumbbell, Bodyweight, Machine, Cable, Kettlebell, Other }
+
+// A new movement has not been opened, and one that is changed was opened as it stood then.
+@Serializable
+data class MovementChange(val opened: Movement?, val movement: Movement)
+
+// A routine beside what was opened in the editor, none where it is new, with the movements changed on the way. All of it is
+// kept or nothing.
+data class RoutineSave(
+    val opened: Routine?,
+    val id: String,
+    val name: String,
+    val lines: List<PlanLine>,
+    val movements: List<MovementChange>,
+)
+
+data class Limits(
+    val nameLength: Int,
+    val movements: Int,
+    val sets: Int,
+    val reps: Int,
+    val loadKg: Int,
+    val loadDecimals: Int,
+)
+
+enum class NameFault { Missing, TooLong }
+
+sealed interface Kept {
+    data object Made : Kept
+
+    data class Refused(val why: Refusal) : Kept
+
+    data object NotWritten : Kept
+}
+
+// Why a routine is not kept as it is. The other reasons cannot be mended in the editor.
+enum class Refusal { Name, NoMovement, TooManyMovements, Targets, LoadUnderZero, ChangedElsewhere, Gone, Other }

@@ -64,5 +64,123 @@
       "pt-BR": "Não foi possível abrir o que você fez",
       "ru": "Не удалось открыть твои данные"
     }
+  },
+  {
+    "android": "Last time",
+    "iphone": "rack.placeholder.last-time",
+    "why": "The iPhone’s catalog keeps it under a name."
+  },
+  {
+    "android": "last",
+    "iphone": "gym-readout.last",
+    "why": "The iPhone’s catalog keeps it under a name."
+  },
+  {
+    "android": "max",
+    "iphone": "gym-readout.max",
+    "why": "The iPhone’s catalog keeps it under a name."
+  },
+  {
+    "android": "Open",
+    "iphone": "planned-sets.open",
+    "why": "A plan without a number of sets. The catalog’s own Open is what a button does."
+  },
+  {
+    "android": "Your past %@ workouts stay in the log.",
+    "iphone": "%@ suggested this. Your past %@ workouts stay in the log.",
+    "why": "Here a person deletes the routine themselves, and nobody has suggested it.",
+    "words": {
+      "bn": "আপনার আগের %@ ওয়ার্কআউটগুলো লগে থেকে যায়।",
+      "de": "Deine bisherigen Trainings (%@) bleiben im Protokoll.",
+      "es": "Tus entrenamientos anteriores de %@ se quedan en el registro.",
+      "fr": "Tes séances %@ passées restent dans le carnet.",
+      "id": "Latihan %@ sebelumnya tetap ada di log.",
+      "pt-BR": "Seus treinos anteriores de %@ continuam no registro.",
+      "ru": "Твои прошлые тренировки «%@» остаются в журнале."
+    }
+  },
+  {
+    "android": "Fewer sets",
+    "iphone": "Fewer reps",
+    "why": "The iPhone’s stepper says it by itself.",
+    "words": {
+      "bn": "সেট কমান",
+      "de": "Weniger Sätze",
+      "es": "Menos series",
+      "fr": "Moins de séries",
+      "id": "Kurangi set",
+      "pt-BR": "Menos séries",
+      "ru": "Меньше подходов"
+    }
+  },
+  {
+    "android": "More sets",
+    "iphone": "More reps",
+    "why": "The iPhone’s stepper says it by itself.",
+    "words": {
+      "bn": "সেট বাড়ান",
+      "de": "Mehr Sätze",
+      "es": "Más series",
+      "fr": "Plus de séries",
+      "id": "Tambah set",
+      "pt-BR": "Mais séries",
+      "ru": "Больше подходов"
+    }
+  },
+  {
+    "android": "Sets, 1 to %@.",
+    "iphone": "Load, 0 or more.",
+    "why": "On the iPhone a stepper goes no further. Here the number is typed.",
+    "words": {
+      "bn": "সেট, 1 থেকে %@।",
+      "de": "Sätze: 1 bis %@.",
+      "es": "Series: de 1 a %@.",
+      "fr": "Séries, de 1 à %@.",
+      "id": "Set, 1 sampai %@.",
+      "pt-BR": "Séries, de 1 a %@.",
+      "ru": "Подходы — от 1 до %@."
+    }
+  },
+  {
+    "android": "Reps, 1 to %@.",
+    "iphone": "Load, 0 or more.",
+    "why": "On the iPhone a stepper goes no further. Here the number is typed.",
+    "words": {
+      "bn": "রেপ, 1 থেকে %@।",
+      "de": "Wdh.: 1 bis %@.",
+      "es": "Reps: de 1 a %@.",
+      "fr": "Rép., de 1 à %@.",
+      "id": "Rep, 1 sampai %@.",
+      "pt-BR": "Reps, de 1 a %@.",
+      "ru": "Повторения — от 1 до %@."
+    }
+  },
+  {
+    "android": "Load, %@ or less.",
+    "iphone": "Load, 0 or more.",
+    "why": "The iPhone says no more than that the routine could not be saved.",
+    "words": {
+      "bn": "ওজন, %@ বা তার কম।",
+      "de": "Gewicht: höchstens %@.",
+      "es": "Peso: %@ o menos.",
+      "fr": "Charge, %@ ou moins.",
+      "id": "Beban, %@ atau kurang.",
+      "pt-BR": "Carga, %@ ou menos.",
+      "ru": "Вес — до %@."
+    }
+  },
+  {
+    "android": "That routine is no longer in your program",
+    "iphone": "That routine is no longer in your program.",
+    "why": "It heads a page here, and a title has no full stop.",
+    "words": {
+      "bn": "রুটিনটি আর আপনার প্রোগ্রামে নেই",
+      "de": "Diese Routine ist nicht mehr in deinem Programm",
+      "es": "Esa rutina ya no está en tu programa",
+      "fr": "Cette routine n’est plus dans ton programme",
+      "id": "Rutinitas itu sudah tidak ada di programmu",
+      "pt-BR": "Essa rotina não está mais no seu programa",
+      "ru": "Этого комплекса больше нет в твоей программе"
+    }
   }
 ]
