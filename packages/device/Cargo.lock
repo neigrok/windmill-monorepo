@@ -238,6 +238,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "device_account"
+version = "0.0.0"
+dependencies = [
+ "sync_replica_sqlite",
+]
+
+[[package]]
 name = "device_android"
 version = "0.0.0"
 dependencies = [
