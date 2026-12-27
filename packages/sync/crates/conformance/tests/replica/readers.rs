@@ -1,9 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use sync_conformance::errors::HostError;
-use sync_conformance::probe::{PROBE_REGISTRY, load_probe_registry};
+use sync_conformance::probe::{PROBE_REGISTRY, load_probe_registry, load_registry};
 use sync_conformance::replica::client_steps::{StepCall, StepHost};
 use sync_conformance::replica::door_host::DoorHost;
 use sync_conformance::replica::memory_host::MemoryHost;
@@ -911,7 +912,7 @@ fn over_every_corpus_device_the_records_that_name_one_a_types_room_and_a_lists_l
                     let stored_shown = shown(&stored, type_name);
 
                     // The holders of every id a record the view holds names in a field that names records, shown or not, and of one that none names: those of them the view shows.
-                    let naming = type_decl.fields().iter().filter(|field| field.target().is_some());
+                    let naming = type_decl.fields().iter().filter(|field| field.names_records());
                     for via in naming {
                         for (kind, whole) in
                             [(ViewKind::Drawn, &drawn), (ViewKind::Stored, &stored)]
@@ -1139,7 +1140,7 @@ fn a_lists_last_member_follows_what_is_queued_and_asks_a_longer_range_where_the_
             &format!(r#""f":{{"ord":["{ord}","1000:0:r_aaaaaaaaaaaa"],"#),
         )
     };
-    let rows: Vec<String> =
+    let nine: Vec<String> =
         (1..=9).map(|n| placed(&format!("card000{n}"), &format!("a{n}"))).collect();
     // A ready entry that writes cards: each a delta of the probe.
     let ready = |gesture: &str, order: u64, deltas: &[String]| {
@@ -1156,10 +1157,10 @@ fn a_lists_last_member_follows_what_is_queued_and_asks_a_longer_range_where_the_
     let deleted =
         |id: &str| format!(r#"{{"t":"card","id":"{id}","life":["dead","5000:0:r_aaaaaaaaaaaa"]}}"#);
 
-    let asked = |outbox: &[String]| {
+    let asked = |rows: &[String], outbox: &[String]| {
         let parts = format!(
             r#"{},"outbox":[{}]"#,
-            confirmed(&registry, "self/probe", &rows),
+            confirmed(&registry, "self/probe", rows),
             outbox.join(",")
         );
         let replica = Replica::new(load_probe_registry().unwrap());
@@ -1175,32 +1176,180 @@ fn a_lists_last_member_follows_what_is_queued_and_asks_a_longer_range_where_the_
     };
 
     assert_eq!(
-        asked(&[]),
+        asked(&nine, &[]),
         (3, r#"{"id":"card0009","key":"a9"}"#.to_string())
     );
     // The first card moved below the last.
     let below_the_last = [ready("g_first", 1, &[moved("card0001", "aA")])];
     assert_eq!(
-        asked(&below_the_last),
+        asked(&nine, &below_the_last),
         (3, r#"{"id":"card0001","key":"aA"}"#.to_string())
     );
     // The last card deleted, and held: what is stored still shows it.
     let last_deleted = [ready("g_first", 1, &[deleted("card0009")])];
     assert_eq!(
-        asked(&last_deleted),
+        asked(&nine, &last_deleted),
         (3, r#"{"id":"card0008","key":"a8"}"#.to_string())
     );
     let held = [ready("g_first", 1, &[deleted("card0009")]).replace("ready", "held")];
     assert_eq!(
-        asked(&held),
+        asked(&nine, &held),
         (3, r#"{"id":"card0009","key":"a9"}"#.to_string())
+    );
+
+    // The last three deleted: the range's own fourth row is the last, and nothing it left out stands behind that one.
+    let last_three = ["card0007", "card0008", "card0009"].map(deleted);
+    let end_shortened = [ready("g_first", 1, &last_three)];
+    assert_eq!(
+        asked(&nine, &end_shortened),
+        (3, r#"{"id":"card0006","key":"a6"}"#.to_string())
     );
 
     // The last four cards deleted: the first range tells nothing below its fourth row, so a longer one is asked, once.
     let last_four = ["card0006", "card0007", "card0008", "card0009"].map(deleted);
     let end_taken = [ready("g_first", 1, &last_four)];
     assert_eq!(
-        asked(&end_taken),
+        asked(&nine, &end_taken),
         (4, r#"{"id":"card0005","key":"a5"}"#.to_string())
     );
+    // The last four moved to the top: each is found, before the range's fourth row, and none is the last.
+    let to_the_top = ["card0006", "card0007", "card0008", "card0009"].map(|id| moved(id, "a0V"));
+    let end_moved = [ready("g_first", 1, &to_the_top)];
+    assert_eq!(
+        asked(&nine, &end_moved),
+        (4, r#"{"id":"card0005","key":"a5"}"#.to_string())
+    );
+
+    // Twenty cards whose last seventeen are deleted: the range is lengthened until it reaches past them.
+    let twenty: Vec<String> =
+        (10..30).map(|n| placed(&format!("card00{n}"), &format!("b{n}"))).collect();
+    let last_seventeen: Vec<String> = (13..30).map(|n| deleted(&format!("card00{n}"))).collect();
+    let far_end_taken = [ready("g_first", 1, &last_seventeen)];
+    assert_eq!(
+        asked(&twenty, &far_end_taken),
+        (5, r#"{"id":"card0012","key":"b12"}"#.to_string())
+    );
+
+    // Six cards at one place behind a first: the range's fourth row is known by its id among them, so the last of them needs no longer range.
+    let level: Vec<String> =
+        (1..=7).map(|n| placed(&format!("card000{n}"), if n > 1 { "a9" } else { "a1" })).collect();
+    assert_eq!(
+        asked(&level, &[]),
+        (3, r#"{"id":"card0007","key":"a9"}"#.to_string())
+    );
+    // The last four of them moved to the top and the first card moved to their place: the third card stands there behind it, and only a longer range tells.
+    let mut moves =
+        ["card0004", "card0005", "card0006", "card0007"].map(|id| moved(id, "a0V")).to_vec();
+    moves.push(moved("card0001", "a9"));
+    let level_end_moved = [ready("g_first", 1, &moves)];
+    assert_eq!(
+        asked(&level, &level_end_moved),
+        (4, r#"{"id":"card0003","key":"a9"}"#.to_string())
+    );
+}
+
+// A roadmap keeps its dead kinds, and each of its trees has kinds of its own. A dead kind the queue touches was counted by no cursor, so it takes nothing off the count; a pull that is still arriving is counted in rows nothing shows yet; and a kind queued in another tree is no candidate, so no row is asked for it.
+#[test]
+fn a_types_room_counts_no_dead_row_no_arriving_one_and_none_of_another_scope() {
+    let roadmap = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../api-contract/roadmap/sync/roadmap.registry.json");
+    let registry = load_registry(&roadmap).unwrap();
+    let tree = "tree/t_0000000000000001";
+    let kind = |id: &str, life: &str| {
+        format!(
+            r#"{{"t":"kind","id":"{id}","life":["{life}","1000:0:r_aaaaaaaaaaaa"],"born":"1000:0:r_aaaaaaaaaaaa","f":{{"label":["Big task","1000:0:r_aaaaaaaaaaaa"]}},"seq":1,"rc":1000,"ru":1000}}"#
+        )
+    };
+    let relabelled = |order: u64, scope: &str, id: &str| {
+        format!(
+            r#"{{"localId":"g_{order}/0","gestureId":"g_{order}","lineage":"John Doe","scope":"{scope}","state":"ready",
+                "commitOrder":{order},"releaseAt":0,"stamp":"5000:0:r_aaaaaaaaaaaa",
+                "intent":{{"scope":"{scope}","gestureId":"g_{order}",
+                           "d":[{{"t":"kind","id":"{id}","f":{{"label":["Small task","5000:0:r_aaaaaaaaaaaa"]}}}}]}}}}"#
+        )
+    };
+
+    let rows = [
+        kind("alpha", "alive"),
+        kind("beta", "alive"),
+        kind("gamma", "dead"),
+    ];
+    let arriving = [kind("alpha", "alive")];
+    let arriving_digest = confirmed(&registry, tree, &arriving);
+    let arriving_digest = arriving_digest.split(r#""digest":""#).nth(1).unwrap();
+    let arriving_digest = arriving_digest.split('"').next().unwrap();
+    let parts = format!(
+        r#"{},"staging":{{"{tree}":{{"digest":"{arriving_digest}","rows":[{}]}}}},"outbox":[{},{}]"#,
+        confirmed(&registry, tree, &rows),
+        arriving.join(","),
+        relabelled(1, tree, "gamma"),
+        relabelled(2, "tree/t_0000000000000002", "delta"),
+    );
+    let replica = Replica::new(registry);
+    let mut host = MemoryHost::new(&replica);
+    host.request(&StepCall::seed_device(&device(&parts))).unwrap();
+
+    let call = StepCall::room(&ScopeRef::new(tree).unwrap(), "kind");
+    let given = Given::new(None, None, None, None);
+    let query = Query::decode(replica.registry(), call.name(), call.args(), given).unwrap();
+    let (lacked, room) = rounds(&replica, &host, &query);
+
+    // The dead kind's row and the other half of each entry; no row of the other tree's.
+    assert_eq!(lacked[2], ["3 by key of ConfirmedRow and OutboxEntry"]);
+    assert_eq!(room.as_str(), r#"{"cap":6,"used":2}"#);
+}
+
+// The holders of a reference are read in the view that was asked for, a parent's children by their key and any other reference's by the type's rows: what a held entry writes is drawn, and is not yet stored.
+#[test]
+fn the_holders_of_a_reference_are_those_of_the_view_that_is_asked() {
+    let held = |order: u64, scope: &str, delta: &str| {
+        format!(
+            r#"{{"localId":"g_{order}/0","gestureId":"g_{order}","lineage":"John Doe","scope":"{scope}","state":"held",
+                "commitOrder":{order},"releaseAt":9000,"stamp":"5000:0:r_aaaaaaaaaaaa",
+                "intent":{{"scope":"{scope}","gestureId":"g_{order}","d":[{delta}]}}}}"#
+        )
+    };
+    let lap = r#"{"t":"lap","id":"lap00001","born":"5000:0:r_aaaaaaaaaaaa","life":["alive","5000:0:r_aaaaaaaaaaaa"],"f":{"runId":["run00001","5000:0:r_aaaaaaaaaaaa"]}}"#;
+    let mark = r#"{"t":"mark","id":"oak","f":{"done":[true,"5000:0:r_aaaaaaaaaaaa"],"opens":["b_00000002","5000:0:r_aaaaaaaaaaaa"]}}"#;
+    let outbox = format!(
+        r#","outbox":[{},{}]"#,
+        held(1, "self/probe", lap),
+        held(2, "self/overlay/b_00000001", mark),
+    );
+    let replica = Replica::new(load_probe_registry().unwrap());
+    let mut host = MemoryHost::new(&replica);
+    host.request(&StepCall::seed_device(&device(&outbox))).unwrap();
+
+    let shown = |scope: &str, type_name: &str, via: &str, id: &str| {
+        let scope = ScopeRef::new(scope).unwrap();
+        let id = Json::String(id.into());
+        [ViewKind::Drawn, ViewKind::Stored].map(|kind| {
+            let holders = host.query(&StepCall::referring(&scope, kind, type_name, via, &id));
+            let holders = Json::parse(holders.unwrap().as_str().as_bytes()).unwrap();
+            Canonical::new(holders.get("visible").unwrap()).into_string()
+        })
+    };
+    let laps = shown("self/probe", "lap", "runId", "run00001");
+    let marks = shown("self/overlay/b_00000001", "mark", "opens", "b_00000002");
+
+    assert_eq!(laps, [r#"[["lap","lap00001"]]"#, "[]"]);
+    assert_eq!(marks, [r#"[["mark","oak"]]"#, "[]"]);
+}
+
+// A `ref` says what a field's ids name, so on a kind that holds no ids it names nothing: no reader is made that would find nothing for ever.
+#[test]
+fn a_text_that_declares_a_ref_is_no_field_to_find_records_by() {
+    let registry = concat!(
+        r#"{"registry":"small","version":1,"minVersion":1,"products":{"small":{"surfaces":["web"]}},"commands":[],"#,
+        r#""types":[{"type":"note","scope":"product:small","identity":"keyed","idPattern":"^k[0-9]$","life":true,"#,
+        r#""deadRows":"keep","origins":["replica"],"#,
+        r#""fields":{"memo":{"kind":"text","writer":"client","unit":"chars","max":100,"ref":"note"}}}]}"#,
+    );
+    let registry = Registry::load(&Json::parse(registry.as_bytes()).unwrap()).unwrap();
+    let scope = ScopeRef::new("self/small").unwrap();
+
+    let notes = ScopeType::new(&registry, scope, "note").unwrap();
+    let by_memo = ReferringQuery::new(notes, "memo", RecordId::named("k1"), ViewKind::Drawn);
+    let names_no_record = FrameFault::shape("args.via", "a field of its type that names a record");
+    assert_eq!(by_memo.err(), Some(names_no_record));
 }

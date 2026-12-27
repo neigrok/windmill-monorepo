@@ -35,7 +35,7 @@ impl ReferringQuery {
         kind: ViewKind,
     ) -> Result<Self, FrameFault> {
         let declared = of_type.type_decl().field(via);
-        let naming = declared.filter(|declared| declared.target().is_some()).cloned();
+        let naming = declared.filter(|declared| declared.names_records()).cloned();
         let via = naming.ok_or(Self::NO_FIELD)?;
 
         Ok(Self {

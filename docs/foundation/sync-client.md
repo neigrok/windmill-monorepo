@@ -414,16 +414,19 @@ yes or no. They run in the host, inside the writer's transaction, before the one
   many records of it what is stored shows, beside the cap: the cursor's count set right by the records the
   queue touches, and no other row of the type. `lastPlace` takes a type and the field its records are in the
   order of, and answers the last member of that list in what is stored, its id and its key, which a drop at the
-  bottom is dropped below (D-25): the last few confirmed places, and a longer range only where the queue took
-  all of those from the end. These three fold *candidates*: the rows their own key met, with the records of the
+  bottom is dropped below (D-25): the last few confirmed places, and a longer range where none of those is still
+  at the end, since the queue took them from it or they are dead records their type keeps. Where a held move of
+  that last record waits, a drop below it goes by where the move draws it: the commit looks its anchor up as drawn
+  first. These three fold *candidates*: the rows their own key met, with the records of the
   type that the queue touches in the scope. Those are read off the queue's index, which names each record with
   the scope it lives in, so their rows are asked before any entry is whole. A type its scope does not hold, a
   kind or a key its product does not declare, a type whose ids are not minted or that has no cap, and a field
   that names no record or orders no list are faults of the call. A reader is held to them where it is made,
   once: a call's decoder reads the JSON and makes the reader by the constructor a host in Rust makes it by, so
   both are told the same fault of the same argument, and no host checks one again. **None takes an act yet:** the first room writes through none, and step 7b adds the argument to all of
-  them at once. Each names what it lacks in a view's three rounds at most: the replicas, then all that the
-  active handle keys, then what the cursor's row set and the entries met name. Names by the thousand are asked
+  them at once. Each names what it lacks in a view's three rounds: the replicas, then all that the
+  active handle keys, then what the cursor's row set and the entries met name. Two may take more: `lastPlace` one
+  for each longer range, and `recordId` one for each id it finds taken. Names by the thousand are asked
   as two are, their rows as one selection of keys, so 5,000 names cost work that grows in a line.
 - **The gate is the head.** Before the function runs the host asks `head` under the binding the write was
   planned under, at the write's one moment. It answers the replica's id, the binding, the instance's actor and

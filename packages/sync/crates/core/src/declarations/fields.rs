@@ -190,9 +190,14 @@ impl FieldDecl {
         self.parent
     }
 
+    // Whether its values are ids of records: a `ref` on a kind that holds none names nothing.
+    pub fn names_records(&self) -> bool {
+        self.target.is_some() && self.kind.holds_ids()
+    }
+
     // A read by ref finds records by every declared id-holding ref but the parent, which children are read by.
     pub fn is_findable(&self) -> bool {
-        self.target.is_some() && self.kind.holds_ids() && !self.parent
+        self.names_records() && !self.parent
     }
 
     pub fn bounds(&self) -> Option<Bounds> {

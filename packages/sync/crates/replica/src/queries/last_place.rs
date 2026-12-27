@@ -78,14 +78,15 @@ impl LastPlaceQuery {
             let stored = ending.view(registry, ViewKind::Stored);
             let last: Option<ListMember> = stored.members(type_name, &self.field).into_iter().max();
 
-            // The place the last row of a cut range has in the list: no row the range left out has a greater one. A range that was cut tells nothing below that place, so a member found at it or below it, or none, is asked again of a longer range.
+            // The member the last row of a cut range is by its row: every row the range left out stands before it, those at its own place by their ids. A range that was cut tells nothing before that member, so one found before it, or none, is asked again of a longer range.
             let is_cut = ending.met().len() >= limit;
             let cut_at = ending.met().last().and_then(|row| {
                 let mut places = row.row()?.record().lattices().places();
-                places.find(|(placed, _)| placed.name() == &*self.field).map(|(_, key)| key)
+                let (_, key) = places.find(|(placed, _)| placed.name() == &*self.field)?;
+                Some(ListMember::new(row.id().clone(), key.clone()))
             });
             let is_within_reach = match (&last, &cut_at) {
-                (Some(last), Some(cut_at)) => last.key() > cut_at,
+                (Some(last), Some(cut_at)) => last >= cut_at,
                 (Some(_) | None, Some(_) | None) => false,
             };
             if !is_cut || is_within_reach {
