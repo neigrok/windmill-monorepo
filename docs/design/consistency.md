@@ -2555,8 +2555,11 @@ Android. It and the product differ in these places.
 - **The log's totals under a Movement filter.** The web counts the rows the filter leaves. The shared history document's
   `summary` (`training-reads.json`) counts each of those workouts whole, on every client and in a shared log's answer, so a
   shared log filtered to a movement shows no count until its last page is read.
-- **The workout's rack on a desk.** The boards draw it under a short ledger. Once the sets outgrow the page the web holds
-  it 16px over the tab rail, the sets passing under it, as the phone's rack is pinned.
+- **The workout's rack over a long ledger.** The boards draw a ledger that fits. Once the sets outgrow the page the rack
+  stays put, pinned on a phone and 16px over the tab rail on a desk, and the page scrolls the least that shows the newest
+  logged row and the one after it clear of it, the logged one where only one fits: as a movement opens, as a set lands and
+  as the keyboard reaches a row. It does not move while a set is corrected, or, for a set from elsewhere, while a load or
+  reps are typed. The scroll is never animated.
 - **One sign-in question for every room due.** 12n and WD9's note ask one question naming every room due (*… 1 workout,
   2 routines, 3 weigh-ins and 4 journal pages …*); the web asks each due product in turn, gym's and the journal's in the
   shell's words and roadmap's in flow 50's, or in Roadmap Coach 10.4's where its work holds conversations.

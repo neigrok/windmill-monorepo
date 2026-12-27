@@ -77,6 +77,8 @@
   border-bottom: 1px solid var(--gym-line); color: var(--gym-ink-faint); }
 .gym-live-row:last-child { border-bottom: 0; }
 .gym-live-row > button { all: unset; box-sizing: border-box; flex: 1; align-self: stretch; display: flex; align-items: center; gap: 12px; cursor: pointer; }
+/* A set scrolled to, as it lands or as the keyboard reaches it, stops 8px clear of the rack. */
+.gym-live-row { scroll-margin: 8px 0 calc(var(--gym-live-rack-height, 0px) + var(--gym-live-rack-foot, 0px) + 8px); }
 .gym-live-row > button:focus-visible { outline: 2px solid var(--color-brand); outline-offset: -2px; border-radius: 8px; }
 .gym-live-ordinal { flex: none; width: 16px; font: var(--gym-type-small); color: var(--gym-ink-faint); }
 .gym-live-reading { flex: 1; min-width: 0; font: var(--gym-type-subhead); font-weight: 400; }
@@ -107,11 +109,10 @@
    draws smaller on the same line, so five characters and kg total fit a phone. */
 .gym-live-rack { box-sizing: border-box; display: flex; flex-direction: column; gap: 16px; padding: 20px 24px 24px; border-radius: var(--gym-card-radius); background: var(--gym-surface); }
 /* On a desk the rack stands under the sets until they outgrow the page, then holds 16px over the tab rail while they pass
-   under it, so Log set stays in sight. The canvas it wears, squared by the clip, keeps a passing set 8px off it. A
-   set the keyboard reaches scrolls clear of the rack, its 327px and the 24 around it. */
+   under it, so Log set stays in sight. The canvas it wears, squared by the clip, keeps a passing set 8px off it. */
 @media (min-width: 800px) {
-  .gym-live-rack { position: sticky; bottom: 16px; box-shadow: 0 0 0 32px var(--gym-canvas); clip-path: inset(-8px -16px -16px); }
-  .gym-scroll:has(.gym-live-row :focus-visible) { scroll-padding-bottom: 351px; }
+  .gym-live { --gym-live-rack-foot: 16px; }
+  .gym-live-rack { position: sticky; bottom: var(--gym-live-rack-foot); box-shadow: 0 0 0 32px var(--gym-canvas); clip-path: inset(-8px -16px -16px); }
 }
 .gym-live-load { container-type: inline-size; display: flex; align-items: baseline; justify-content: center; gap: 8px; min-width: 0; border-radius: var(--radius-md); }
 .gym-live-load:focus-within { box-shadow: inset 0 0 0 2px var(--color-brand); }
@@ -245,7 +246,7 @@
 /* ── Narrow: the toolbar leads, the index is a sheet, and the rack is pinned in the reach band where the tab rail was ── */
 @media (max-width: 799px) {
   .gym-root .gym-column:has(> .gym-live) { padding-top: 8px; }
-  .gym-live { gap: 16px; padding-bottom: 340px; }
+  .gym-live { gap: 16px; padding-bottom: calc(var(--gym-live-rack-height, 328px) + 12px); }
   .gym-live.has-panel .gym-live-hand { display: flex; }
   .gym-live > .gym-live-back { display: none; }
   .gym-live-tools { display: flex; gap: 4px; flex: none; }

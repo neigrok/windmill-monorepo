@@ -178,6 +178,20 @@ function useFitBelow(panel, shown) {
   }, [panel, shown]);
 }
 
+// The rack's height as laid out, kept on the page as `--gym-live-rack-height`: what the page leaves under its sets.
+function useRackHeight(rack) {
+  useLayoutEffect(() => {
+    const node = rack.current;
+    const page = node?.closest?.('.gym-live');
+    if (!page) return undefined;
+    const measure = () => { if (node.offsetHeight > 0) page.style.setProperty('--gym-live-rack-height', `${node.offsetHeight}px`); };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [rack]);
+}
+
 // A movement's scheme in the index: a plan of the same reps at zero load on every set reads as bodyweight, as The log reads
 // it; any other, its plan's reading.
 function indexScheme(entry) {
@@ -479,6 +493,42 @@ function Clocks({ view, clocks }) {
   );
 }
 
+// The least scroll that shows a row clear of the rack: the browser's own, to the row's scroll margin. The edge is named here
+// because Chromium's `nearest` leaves a row alone while its box is in the page, though the rack covers it.
+function showRow(row) {
+  const { top, bottom } = row.getBoundingClientRect();
+  const rack = row.closest('.gym-live').querySelector('.gym-live-rack').getBoundingClientRect();
+  const page = row.closest('.gym-scroll').getBoundingClientRect();
+  if (bottom > rack.top) row.scrollIntoView({ block: 'end' });
+  else if (top < page.top) row.scrollIntoView({ block: 'start' });
+}
+
+// The page scrolls no further than shows the newest logged row and the one after it clear of the rack, as a movement opens and
+// as a set lands; where only one fits, the logged one. A correction under way holds it until it closes, and a set from
+// elsewhere leaves a lifter typing in the rack where they are.
+function useNewestInSight({ exerciseId, loggedIds, correcting }) {
+  const list = useRef(null);
+  const seen = useRef({ exerciseId: null, newest: null, count: 0 });
+  const newest = loggedIds.at(-1) ?? null;
+  const count = loggedIds.length;
+  useEffect(() => {
+    if (correcting) return;
+    const opened = seen.current.exerciseId !== exerciseId;
+    const landed = seen.current.newest !== newest && count > seen.current.count;
+    seen.current = { exerciseId, newest, count };
+    if (!opened && !landed) return;
+
+    const typing = document.activeElement?.matches?.('.gym-live-rack input');
+    if (typing && !loggedHere.has(newest)) return;
+
+    const row = list.current?.children[count - 1];
+    const next = list.current?.children[count];
+    if (next) showRow(next);
+    if (row) showRow(row);
+  }, [exerciseId, newest, count, correcting]);
+  return list;
+}
+
 // The movement's sets (Gym / Workout / Ledger row): a logged row is a button that corrects it in place on a desk and in a
 // sheet on a phone; a set that lands from elsewhere settles in brand-soft, one logged here lifts.
 function Ledger({ view, log, api, name, swiped }) {
@@ -506,9 +556,12 @@ function Ledger({ view, log, api, name, swiped }) {
   };
   const hidden = log.hidden('set');
   const rows = view.ledger.filter((row) => row.kind !== 'logged' || !hidden.has(row.set.id));
+  const list = useNewestInSight({ exerciseId: view.movement.exerciseId, loggedIds: rows.flatMap((row) => (row.kind === 'logged' ? [row.set.id] : [])),
+    correcting: fixing !== null });
   return (
     <>
-      <ol className="gym-live-ledger" {...swiped}>
+      <ol className="gym-live-ledger" ref={list} {...swiped}
+        onFocus={(event) => { if (event.target.matches(':focus-visible')) showRow(event.target.closest('.gym-live-row')); }}>
         {rows.map((row) => {
           const arriving = landed && row.set?.id === landed.id ? (landed.here ? ' is-landed' : ' is-arrived') : '';
           if (row.kind === 'logged' && fixing?.id === row.set.id && !narrow) {
@@ -667,6 +720,8 @@ function Rack({ view, log, api, exercise, waiting }) {
   const [typed, setTyped] = useState(null);
   const [typedReps, setTypedReps] = useState(null);
   const [busy, setBusy] = useState(false);
+  const form = useRef(null);
+  useRackHeight(form);
   const rack = view.rack;
   const shown = typed ?? shownLoad(rack.weightKg);
   const basis = loadBasisLabel(exercise, rack.weightKg, KG);
@@ -722,7 +777,7 @@ function Rack({ view, log, api, exercise, waiting }) {
     } finally { setBusy(false); }
   };
   return (
-    <form className="gym-live-rack" onSubmit={logSet}
+    <form className="gym-live-rack" ref={form} onSubmit={logSet}
       onMouseDown={(event) => { if (event.target.closest?.('button[type="submit"]')) event.preventDefault(); }}>
       <label className="gym-live-load">
         <input inputMode="decimal" enterKeyHint="done" value={shown} aria-label={t('gym.workout.loadIn', { basis })}
