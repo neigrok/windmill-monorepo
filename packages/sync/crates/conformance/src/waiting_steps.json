@@ -1,41 +1,19 @@
 {
   "commit/deltas.json": [
-    "a predicted delete validates its serials but emits only death and born",
-    "predicted keyed puts create, keep alive, remove, keep dead and revive without a born",
     "values round to the quantum half away from zero in IEEE doubles",
     "a keyed put that makes a record present again writes every field it names, though its dead row in drawn still shows the value, so one sync brings the record back whole"
   ],
   "commit/grouping.json": [
     "once the delete is released and acked its slot is free: the create fits",
-    "a command is one intent carrying its prediction on the entry",
-    "a command with deltas is one intent",
     "a board death pulled from the product scope makes its tree and overlay known gone: commits refuse scope-dead and write nothing"
   ],
   "commit/retire.json": [
-    "a whole put after a held delete of its fact, without a retire, out-stamps it: the fact is drawn alive, and both are sent",
-    "a held gesture carrying a command is not retired: the put makes the record anew"
-  ],
-  "commit/supersede.json": [
-    "a retire beside a supersede folds once, as a replacement: a later guard on the record the retired delete's dependent command predicted goes too, and the retired gesture ends by retire",
-    "a supersede of a death folds silently, as a replacement, the command that inherits its life and the lap its own entry writes about the run it predicts"
+    "a whole put after a held delete of its fact, without a retire, out-stamps it: the fact is drawn alive, and both are sent"
   ],
   "commit/throws.json": [
     "a predicted delete with a unknown serial field throws before any write or push",
     "a predicted delete with a zero serial throws before any write or push",
-    "a prediction with a unknown serial field throws without writing its gesture or clock",
-    "a prediction with a nonserial field throws without writing its gesture or clock",
-    "a prediction with a zero serial throws without writing its gesture or clock",
-    "a prediction with a negative serial throws without writing its gesture or clock",
-    "a prediction with a fractional serial throws without writing its gesture or clock",
-    "a prediction with a unsafe serial throws without writing its gesture or clock",
-    "a prediction with a string serial throws without writing its gesture or clock",
-    "a prediction with a null serial throws without writing its gesture or clock",
-    "a predicted delete of an absent minted record throws atomically",
-    "a predicted put keeping absent keyed presence throws atomically",
-    "a predicted unsupported operation throws atomically",
-    "a predicted delete of a lifeless record throws",
-    "a gestureId a dormant replica's outbox entry carries throws: gesture ids are unique on the device",
-    "a command argument holding U+0000 throws"
+    "a gestureId a dormant replica's outbox entry carries throws: gesture ids are unique on the device"
   ],
   "hold/release.json": [
     "numbering stops before an entry that would take the request body, its jcs, over PUSH_MAX_BYTES; the next push sends it",

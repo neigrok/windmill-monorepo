@@ -130,6 +130,14 @@ class KeptNames {
   }
 }
 
+const running = () => phone(`pidof ${APP} || true`).split(' ')[0];
+
+// What the phone knows of a process that did not do what it was started for.
+function tellOf(process) {
+  console.log(process ? `         its process ${process} still ran, and said:` : '         its process was gone. Of crashes the phone says:');
+  console.log(phone(process ? `logcat -d -t 80 --pid=${process}` : 'logcat -b crash -d -t 80'));
+}
+
 const share = (sorted, part) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * part))];
 
 // A busy emulator now and then waits for the first frame in vain, and answers with no time.
@@ -165,9 +173,7 @@ phone(`am start -S -n ${APP}/.probe.ProbeActivity --es report http://127.0.0.1:$
 const report = await collector.report(120_000);
 if (report === null) {
   say(false, 'the probe handed over no report within two minutes');
-  const [process] = phone(`pidof ${APP} || true`).split(' ');
-  console.log(process ? `         its process ${process} still runs, and said:` : '         its process is gone. Of crashes the phone says:');
-  console.log(phone(process ? `logcat -d -t 80 --pid=${process}` : 'logcat -b crash -d -t 80'));
+  tellOf(running());
 } else {
   console.log(`         ${report.libraryBytes} bytes, loaded in ${report.loadingMs} ms, first answer after ${report.firstAnswerMs} ms`);
   for (const [name, cost] of Object.entries(report.callsUs)) {
@@ -233,11 +239,15 @@ adb('logcat', '-c');
 for (const { way, told, places, where } of failures) {
   phone(`am start -S -n ${APP}/.probe.ProbeActivity --es fail ${way}`);
   await sleep(3_000);
+  const failed = running();
   phone(`am start -S -W -n ${APP}/.MainActivity`);
 
   const event = await collector.event(told, 30_000);
   say(event !== null, `${way}: it is told`);
-  if (event === null) continue;
+  if (event === null) {
+    tellOf(failed);
+    continue;
+  }
 
   const named = places(event);
   say(named.some(where), `${way}: it names where${named.some(where) ? '' : `, and here only ${named.join(', ') || 'nothing'}`}`);

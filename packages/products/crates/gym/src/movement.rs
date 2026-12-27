@@ -150,6 +150,21 @@ impl Loading {
         self.dumbbells
     }
 
+    // What the number of a load says of what is lifted.
+    pub fn unit(self) -> LoadUnit {
+        match self.equipment {
+            Equipment::Barbell => LoadUnit::Total,
+            Equipment::Dumbbell => match self.dumbbells {
+                Some(LoadCount::Pair) => LoadUnit::Each,
+                Some(LoadCount::One) | None => LoadUnit::Plain,
+            },
+            Equipment::Bodyweight => LoadUnit::Added,
+            Equipment::Machine | Equipment::Cable | Equipment::Kettlebell | Equipment::Other => {
+                LoadUnit::Plain
+            }
+        }
+    }
+
     // A bar or a pair of dumbbells carries nothing below zero; one dumbbell and every other loading may assist.
     pub fn takes_assistance(self) -> bool {
         match self.equipment {
@@ -162,6 +177,15 @@ impl Loading {
             | Equipment::Other => true,
         }
     }
+}
+
+// How a load is read: of each dumbbell, of the bar with its plates, over the body's own weight, or as it stands. A load means the same on two movements only where they read it alike.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LoadUnit {
+    Each,
+    Total,
+    Added,
+    Plain,
 }
 
 // The smallest change of load a movement takes, in kilograms.

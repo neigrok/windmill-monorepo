@@ -487,6 +487,14 @@ impl LoggedWorkout {
         self.sets.last().map_or(self.workout.started_at, LoggedSet::completed_at)
     }
 
+    // When a set logged now is done: after every one before it, though the clock has not moved past them.
+    pub fn next_instant(&self, now: EpochMillis) -> EpochMillis {
+        match self.sets.last() {
+            Some(last) => now.max(last.completed_at.after(Duration::from_millis(1))),
+            None => now,
+        }
+    }
+
     pub fn is_stale(&self, now: EpochMillis) -> bool {
         self.workout.is_open() && self.last_activity().after(Workout::STALE_AFTER) <= now
     }

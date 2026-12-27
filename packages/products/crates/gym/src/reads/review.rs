@@ -2,7 +2,7 @@ use std::cmp::Ordering;
 use std::time::Duration;
 
 use crate::ids::MovementId;
-use crate::plan::PlanEntry;
+use crate::plan::{PlanEntry, SetTarget};
 use crate::reads::progress::{Mark, PerformedSet, Progress, WorkoutProgress};
 use crate::reads::standing::{Bests, Standing};
 use crate::values::{HeldLoad, Kg, Reps};
@@ -192,6 +192,23 @@ impl ComparedMovement {
     pub fn planned(&self) -> Option<&PlanEntry> {
         self.planned.as_ref()
     }
+
+    // Whether its heaviest set did fewer reps than the plan's heaviest asked, at no more than that load.
+    pub fn fell_short(&self) -> bool {
+        let targets = self.planned.as_ref().and_then(|line| line.targets().sets());
+        let targets = targets.unwrap_or_default();
+        let load = |target: &SetTarget| target.load().map(HeldLoad::kg);
+        let heaviest = targets.iter().filter(|target| target.load().is_some());
+        let heaviest = heaviest.rev().max_by(|left, right| {
+            load(left).unwrap_or_default().total_cmp(&load(right).unwrap_or_default())
+        });
+
+        let Some(asked) = heaviest.or(targets.first()) else {
+            return false;
+        };
+        let is_fewer = asked.reps().is_some_and(|reps| self.now.reps < reps.logged());
+        is_fewer && load(asked).is_none_or(|load| self.now.load.kg() <= load)
+    }
 }
 
 // A workout beside the last one of the same routine.
@@ -307,7 +324,7 @@ impl Review {
 mod tests {
     use super::*;
     use crate::ids::{RoutineId, SetId, WorkoutId};
-    use crate::plan::{Plan, SetTarget, Targets};
+    use crate::plan::{Plan, Targets};
     use crate::time::EpochMillis;
     use crate::values::TargetReps;
     use crate::workout::{ClosedBy, Finish};
@@ -503,5 +520,30 @@ mod tests {
             ),
             "e1rm press 100x5 over 90x5"
         );
+    }
+
+    #[test]
+    fn a_movement_falls_short_only_of_the_plan_s_heaviest_set() {
+        let target = |reps: i64, kg: Option<f64>| {
+            let load = kg.map(|kg| HeldLoad::new(kg).unwrap());
+            SetTarget::new(Some(TargetReps::new(reps).unwrap()), load)
+        };
+        let fell_short = |kg: f64, reps: i64, targets: &[SetTarget]| {
+            let movement = MovementId::new("squat").unwrap();
+            let now = TopSet::new(&[&set("set-0001", "squat", kg, reps)]).unwrap();
+            let targets = Targets::new(Some(targets.to_vec()), None);
+            let planned = PlanEntry::new(movement.clone(), targets);
+            ComparedMovement::new(movement, now, None, Some(planned)).fell_short()
+        };
+
+        let ramp = [target(8, Some(60.0)), target(5, Some(100.0))];
+        assert!(fell_short(100.0, 4, &ramp));
+        assert!(fell_short(90.0, 4, &ramp));
+        assert!(!fell_short(100.0, 5, &ramp));
+        assert!(!fell_short(110.0, 3, &ramp));
+
+        let unloaded = [target(8, None)];
+        assert!(fell_short(110.0, 7, &unloaded));
+        assert!(!fell_short(110.0, 7, &[]));
     }
 }

@@ -27,12 +27,12 @@ impl NoticeContent {
     // The containers a written delta lies under in the deepest form the law keeps one in, a notice's where the delta is a dependent's: the notice, its content, the dependents, the dependent's content and its deltas. An entry holds its deltas under fewer, so a written delta that fits here fits wherever it comes to lie. A prediction's delta lies deeper in the same form, and gets a number of its own with the commands. The number is the law's form's, so that every client takes or refuses one gesture alike: this store keeps that form one container down, beside its position, in a body its own parser reads.
     pub const CONTAINERS_OVER_A_DELTA: usize = 5;
 
-    // What a commit refused before it enqueued it: the deltas of the gesture, in the notice's own scope.
-    pub fn new(deltas: Vec<RecordDelta>) -> Self {
+    // What a commit refused before it enqueued it: the deltas of the gesture and the command it called, in the notice's own scope.
+    pub fn new(deltas: Vec<RecordDelta>, cmd: Option<Cmd>) -> Self {
         Self {
             scope: None,
             deltas: Some(deltas).filter(|deltas| !deltas.is_empty()),
-            cmd: None,
+            cmd,
             predictions: None,
             dependents: None,
         }

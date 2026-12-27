@@ -229,7 +229,7 @@ impl<P: Product> Door<P> {
         Report::new(call, cause)
     }
 
-    fn unreadable(call: CallName) -> Report {
+    pub fn unreadable(call: CallName) -> Report {
         let cause = Cause::Failure {
             word: P::UNREADABLE,
             code: None,

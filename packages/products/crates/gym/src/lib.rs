@@ -9,6 +9,7 @@ pub mod intent;
 pub mod movement;
 pub mod note;
 pub mod plan;
+pub mod plan_edit;
 pub mod proposal;
 pub mod reads;
 pub mod routine;

@@ -12,7 +12,7 @@ use sync_replica_sqlite::errors::TurnError;
 use sync_replica_sqlite::function::{LentStore, ReadingFunction};
 
 use crate::errors::{ReadError, Unreadable};
-use crate::records::{AliasList, GymScope, StoredRecord};
+use crate::records::{AliasList, GymScope, GymView, StoredRecord};
 
 // The names movements went by, as this phone keeps them: a search by an old name finds its movement before the account has answered the rename.
 #[derive(Clone, Debug, PartialEq)]
@@ -111,6 +111,19 @@ impl Catalogue {
         let former_names = FormerNames::read(store)?;
 
         Ok(Catalogue::new(seeds, own, overrides, &former_names))
+    }
+
+    // As a reading that holds more than the movements showed them.
+    pub fn shown(
+        view: &GymView,
+        seeds: &Seeds,
+        former_names: &FormerNames,
+    ) -> Result<Catalogue, Unreadable> {
+        let own = view.records(GymScope::OWN_MOVEMENT, StoredRecord::own_movement)?;
+        let overrides =
+            view.records(GymScope::MOVEMENT_OVERRIDE, StoredRecord::movement_override)?;
+
+        Ok(Catalogue::new(seeds, own, overrides, former_names))
     }
 
     pub fn movements(&self) -> &[Movement] {

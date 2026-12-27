@@ -1,5 +1,6 @@
 use std::fmt;
 use std::ops::RangeInclusive;
+use std::time::Duration;
 
 use unicode_normalization::UnicodeNormalization;
 
@@ -96,6 +97,8 @@ pub struct HeldLoad(Kg);
 
 impl HeldLoad {
     pub const ZERO: HeldLoad = HeldLoad(Kg::new(0.0));
+    // Where a lifter who has never lifted a movement begins.
+    pub const EMPTY_BAR: HeldLoad = HeldLoad(Kg::new(20.0));
 
     pub fn new(kg: f64) -> Result<HeldLoad, ValueError> {
         if !kg.is_finite() {
@@ -112,6 +115,20 @@ impl HeldLoad {
 
     pub fn entered(self) -> Result<Load, ValueError> {
         Load::new(self.kg())
+    }
+
+    pub fn is_past_bound(self) -> bool {
+        self.kg().abs() > Load::MAX_KG
+    }
+
+    // To the cent a record keeps it in, half away from zero. One so large that it has no cents is left alone.
+    pub fn in_cents(self) -> HeldLoad {
+        let cents = (self.kg() * 100.0).round();
+
+        match cents.abs() < 1.0 / f64::EPSILON {
+            true => HeldLoad(Kg::new(cents / 100.0 + 0.0)),
+            false => self,
+        }
     }
 }
 
@@ -175,6 +192,7 @@ pub struct Reps(Whole);
 
 impl Reps {
     pub const RANGE: RangeInclusive<u32> = 1..=500;
+    pub const FIRST_TIME: Reps = Reps(Whole(5));
 
     pub fn new(reps: i64) -> Result<Reps, ValueError> {
         Whole::new("a set's reps", reps, Reps::RANGE).map(Reps)
@@ -196,6 +214,11 @@ impl TargetReps {
         Whole::new("a target's reps", reps, TargetReps::RANGE).map(TargetReps)
     }
 
+    // As a set that meets the target logs them.
+    pub fn logged(self) -> Reps {
+        Reps(self.0)
+    }
+
     pub fn count(self) -> u32 {
         self.0.0
     }
@@ -209,6 +232,11 @@ impl RestSeconds {
 
     pub fn new(seconds: i64) -> Result<RestSeconds, ValueError> {
         Whole::new("a rest's seconds", seconds, RestSeconds::RANGE).map(RestSeconds)
+    }
+
+    // It is over the moment the time since the last set comes to it.
+    pub fn is_over(self, since_last_set: Duration) -> bool {
+        since_last_set >= Duration::from_secs(u64::from(self.count()))
     }
 
     pub fn count(self) -> u32 {
