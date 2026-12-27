@@ -188,19 +188,27 @@ struct Canvas: View {
     guard let drawn = scroll.layer.presentation()?.bounds else { return false }
     return all(host.view).contains { $0 is BlankView && $0.convert($0.bounds, to: scroll).intersects(CGRect(x: 0, y: drawn.minY + 100, width: 390, height: 684)) }
   }
-  func leads(to page: Int, glides: Bool) {
-    journal.led = page
-    canvas?.take()
-    Task {
-      try? await Task.sleep(for: .milliseconds(20))
-      said = [("asked", CACurrentMediaTime())]
-      withAnimation(glides ? .easeInOut(duration: 0.35) : nil) { arrive(page) } completion: { self.said.append(("completion", CACurrentMediaTime())) }
-    }
+  func leads(to page: Int, line: CGFloat? = nil, glides: Bool) {
+    (journal.led, journal.line) = (page, line)
+    canvas?.setOut(on: .init(day: LocalDay(n: page), line: line, edge: 0))
+    // In the app the sheet's way is asked for in the turn that sets the mark.
+    guard ProcessInfo.processInfo.environment["LEAD"] != "same" else { return goes(to: page, glides: glides) }
+    Task { try? await Task.sleep(for: .milliseconds(20)); goes(to: page, glides: glides) }
+  }
+  func goes(to page: Int, glides: Bool) {
+    said = [("asked", CACurrentMediaTime())]
+    withAnimation(glides ? .easeInOut(duration: 0.35) : nil) { arrive(page) } completion: { self.said.append(("completion", CACurrentMediaTime())) }
+  }
+  // The page and the line in it which stand so far above what the canvas shows at its end.
+  func line(_ up: CGFloat) -> (page: Int, line: CGFloat) {
+    let at = scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height + scroll.adjustedContentInset.top - up - 50
+    let page = canvas!.places.last.first { $0.bottom + 40 > at }!
+    return (page.day.n, max(0, at - page.top))
   }
   var said: [(String, Double)] = []
   func arrive(_ page: Int) { proxy?.scrollTo(page, anchor: .top) }
   // How far the canvas stands from the place it is led to.
-  var fromLed: CGFloat? { guard let led = journal.led, let place = canvas?.places.last.first(where: { $0.day.n == led }) else { return nil }; return scroll.contentOffset.y - (place.top + 50 - scroll.adjustedContentInset.top) }
+  var fromLed: CGFloat? { guard let led = journal.led, let place = canvas?.places.last.first(where: { $0.day.n == led }) else { return nil }; return scroll.contentOffset.y - (place.top + (journal.line ?? 0) + 50 - scroll.adjustedContentInset.top) }
   func settle(_ ms: Int = 250) async { try? await Task.sleep(for: .milliseconds(ms)) }
   func change(_ name: String, _ what: () -> Void) async {
     film = [(watched.flatMap(top), bare, CACurrentMediaTime())]; let made = Mark.made
@@ -302,7 +310,7 @@ struct Shot { let pages: [Int: CGFloat]; let offset: CGFloat; let bare: Bool; le
         func left() -> CGFloat { name == "HOME" ? scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height - scroll.contentOffset.y : scroll.contentOffset.y + scroll.adjustedContentInset.top }
         var was = stands(), against: [Int] = [], frame = 0, came = -1, arrived = -1
         switch name {
-        case "HOME": stage.canvas?.take(); withAnimation(.easeInOut(duration: 0.35)) { stage.proxy?.scrollTo("today", anchor: .bottom) }
+        case "HOME": stage.canvas?.setOut(on: .init(day: nil, edge: 1)); withAnimation(.easeInOut(duration: 0.35)) { stage.proxy?.scrollTo("today", anchor: .bottom) }
         case "CLOCK": beginning(stage)
         default: scroll.setContentOffset(CGPoint(x: 0, y: -scroll.adjustedContentInset.top), animated: true)
         }
@@ -345,6 +353,7 @@ struct Shot { let pages: [Int: CGFloat]; let offset: CGFloat; let bare: Bool; le
         let there = apart.firstIndex { abs($0) < 1 } ?? apart.count, ended = stage.top(page)
         let after = zip(words.dropFirst(there), words.dropFirst(there + 1)).map { abs(($0 ?? 0) - ($1 ?? 9_999)) }.max() ?? -1
         let away = zip(apart, apart.dropFirst()).filter { abs($1) > abs($0) + 1 }.count
+        if away > 0 { print("   away: " + zip(apart, apart.dropFirst()).enumerated().filter { abs($1.1) > abs($1.0) + 1 }.map { "frame \($0 + 1) \(Int($1.0)) to \(Int($1.1))" }.joined(separator: ", ") + "; the first frames " + apart.prefix(6).map { String(Int($0)) }.joined(separator: " ")) }
         stage.arrive(page); await stage.settle(200)
         lines.append("off by \(number(ended.flatMap { ended in stage.top(page).map { ended - $0 } })), away \(away), there at frame \(there), after that moved \(Int(after)), bare \(bare), heights in at \(landed)")
         Gate.isOpen.withLock { $0 = true }
@@ -375,6 +384,57 @@ struct Shot { let pages: [Int: CGFloat]; let offset: CGFloat; let bare: Bool; le
         stage.window.isHidden = true; stage.window.rootViewController = nil
       }
       print("TOLD \(name), ms after it was asked for: " + lines.joined(separator: " | "))
+    }
+    exit(0)
+  }
+  if CommandLine.arguments.contains("HELD") {
+    for (name, up, glides) in [("100 up", 100.0, true), ("300 up", 300, true), ("700 up", 700, true), ("1,500 pages up", 0, true), ("1,500 pages up", 0, false)] {
+      for (holds, ms) in [([], 0), ([1, 4], 60), ([2, 6], 90), ([0, 3, 8], 120), ([10, 14], 90)] as [([Int], Int)] {
+        var lost: [String] = [], came: [Int] = [], count = Int(ProcessInfo.processInfo.environment["REPS"] ?? "") ?? 6
+        for run in 0..<count {
+          Gate.isOpen.withLock { $0 = false }
+          let stage = Stage(scene, 600); await stage.settle(400)
+          let to = up > 0 ? stage.line(up) : (1_500, 0)
+          var frame = 0, landed = -1, still: CGFloat = 0, was = stage.scroll.contentOffset.y
+          // The heights are ready just before the way, with it, and at four frames of it.
+          let lands = [-1, 0, 5, 12, 18, 21][run % 6]
+          if lands < 0 { Gate.isOpen.withLock { $0 = true }; await stage.settle(3) }
+          stage.leads(to: to.0, line: up > 0 ? to.1 : nil, glides: glides)
+          await Ticks.run {
+            if frame == lands { Gate.isOpen.withLock { $0 = true } }
+            if holds.contains(frame) { Thread.sleep(forTimeInterval: Double(ms) / 1_000) }
+            if landed < 0, stage.journal.heights.passes.count > 0 { landed = frame }
+            stage.window.setNeedsLayout(); frame += 1; return frame < 110
+          }
+          _ = (still, was); still = 0; was = 0
+          await stage.settle(300)
+          let off = stage.fromLed ?? 9_999
+          if abs(off) > 1 { lost.append(String(Int(off))) }
+          came.append(landed)
+          stage.window.isHidden = true; stage.window.rootViewController = nil
+        }
+        print("HELD \(glides ? "glides" : "cuts") \(name), held \(ms) ms at \(holds): \(lost.count) of \(count) not at the place \(lost.joined(separator: " ")); heights in at \(came.map(String.init).joined(separator: " "))")
+      }
+    }
+    exit(0)
+  }
+  // What the scroll view says of the system's own ways: the clock, a key's, and a finger that lets go (as its delegate is told).
+  if CommandLine.arguments.contains("SAYS") {
+    for name in ["TOP", "CLOCK"] {
+      Gate.isOpen.withLock { $0 = true }
+      let stage = Stage(scene, 600); await stage.settle(800)
+      let scroll = stage.scroll, began = CACurrentMediaTime(); var says: [String] = [], was = "", moved = scroll.contentOffset.y, frame = 0, last = 0
+      stage.said = []
+      if name == "TOP" { scroll.setContentOffset(CGPoint(x: 0, y: -scroll.adjustedContentInset.top), animated: true) } else { beginning(stage) }
+      says.append("at once \(scroll.isScrollAnimating ? "animating" : "-") \(scroll.isDecelerating ? "decelerating" : "-")")
+      await Ticks.run {
+        let now = "\(scroll.isScrollAnimating ? "animating" : "-") \(scroll.isDecelerating ? "decelerating" : "-") \(scroll.isDragging ? "dragging" : "-")"
+        if now != was { says.append("\(Int((CACurrentMediaTime() - began) * 1_000)) ms \(now)"); was = now }
+        if scroll.contentOffset.y != moved { moved = scroll.contentOffset.y; last = Int((CACurrentMediaTime() - began) * 1_000) }
+        stage.window.setNeedsLayout(); frame += 1; return frame < 130
+      }
+      print("SAYS \(name): " + says.joined(separator: ", ") + "; the last move at \(last) ms; phases " + stage.said.map { "\($0.0) \(Int(($0.1 - began) * 1_000))" }.joined(separator: ", "))
+      stage.window.isHidden = true; stage.window.rootViewController = nil
     }
     exit(0)
   }
@@ -474,7 +534,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 @main struct Program {
   static func main() {
     setvbuf(stdout, nil, _IONBF, 0)
-    DispatchQueue.global().asyncAfter(deadline: .now() + 130) { print("out of time"); exit(3) }
+    DispatchQueue.global().asyncAfter(deadline: .now() + (Double(ProcessInfo.processInfo.environment["LIMIT"] ?? "") ?? 130)) { print("out of time"); exit(3) }
     UIApplicationMain(CommandLine.argc, CommandLine.unsafeArgv, nil, NSStringFromClass(AppDelegate.self))
   }
 }

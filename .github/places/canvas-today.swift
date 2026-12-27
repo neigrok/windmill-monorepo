@@ -109,9 +109,9 @@ nonisolated final class PageHeights: Sendable {
     }
   }
 
-  // Heights that come in while the canvas is on a way would move the place it leads to, so they wait until it stands still.
+  // Heights that come in while the canvas is on a way would move the place it leads to, so they wait until it has ended.
   @MainActor private func comeIn(_ measured: [Page], by pass: Pass) async {
-    await canvas?.rest()
+    await canvas?.endsItsWay()
     let isNews = held.withLock { held in
       guard held.pass == pass else { return false }
       held.pass = nil
@@ -147,7 +147,7 @@ nonisolated final class PageHeights: Sendable {
   let places = PageStack.Places()
   // How often the canvas has been taken, by a finger or by a way to a place. Each ends the way the canvas was on.
   private(set) var taken = 0
-  var phase = ScrollPhase.idle { didSet { if isHeld { take() } } }
+  var phase = ScrollPhase.idle { didSet { if isHeld { take(); way = nil } } }
   fileprivate weak var ground: CanvasGround.Ground?
   // The page being read, today's under all the others included, unless the canvas is at its end.
   private var read: Read?
@@ -164,8 +164,63 @@ nonisolated final class PageHeights: Sendable {
     return taken
   }
 
-  // Until three frames in a row have found the canvas where it stood, with no way asked for since, or a finger holds it.
-  func rest() async {
+  // A way the canvas was sent on, until it stands where the way leads: a page or a line so far down in it, at the edge named of what shows.
+  struct Way { let day: LocalDay?; var line: CGFloat?; let edge: CGFloat }
+  private(set) var way: Way?
+
+  func setOut(on way: Way) {
+    take()
+    self.way = way
+  }
+
+  // Where the canvas stands at the end of the way, over the pages as they are placed now. A place beyond the canvas's end is its end.
+  private func end(of way: Way, in scroll: UIScrollView) -> CGFloat? {
+    let first = -scroll.adjustedContentInset.top, last = max(first, scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height)
+    guard let day = way.day else { return last }
+    guard let page = places.last.first(where: { $0.day == day }) else { return nil }
+    let height = way.line == nil ? page.bottom - page.top : 1
+    let shows = scroll.bounds.height - scroll.adjustedContentInset.top - scroll.adjustedContentInset.bottom
+    return min(max(JournalScreen.canvasTop + page.top + (way.line ?? 0) + first + way.edge * (height - shows), first), last)
+  }
+
+  private func arrive() {
+    guard let way, let scroll = ground?.scroll, let end = end(of: way, in: scroll) else { return }
+    if abs(scroll.contentOffset.y - end) < Self.within { self.way = nil }
+  }
+  static let within = CGFloat(Double(ProcessInfo.processInfo.environment["WITHIN"] ?? "") ?? 1)
+
+  // On a way it was sent on, or on one of the system's own, by the scroll view's word: let go of by a finger, the clock, a key.
+  private var isOnItsWay: Bool { !isHeld && (way != nil || ground?.scroll.map { $0.isDecelerating || $0.isScrollAnimating } == true) }
+
+  // Returns once the canvas is on no way. One that stands still for sixty frames short of its place is over, whatever kept it.
+  func endsItsWay() async {
+    if ProcessInfo.processInfo.environment["RULE"] == "looks" { return await rest() }
+    var stood = shown, still = 0
+    arrive()
+    guard isOnItsWay else { return }
+    for await _ in Self.drawnFrames() {
+      still = shown == stood ? still + 1 : 0
+      stood = shown
+      arrive()
+      if still == 60 { way = nil }
+      if !isOnItsWay || still == 60 { return }
+    }
+  }
+
+  // The frames as they are drawn, for as long as somebody waits for them.
+  private static func drawnFrames() -> AsyncStream<Void> {
+    final class Frame: NSObject { let drawn: () -> Void; init(_ drawn: @escaping () -> Void) { self.drawn = drawn }; @objc func came() { drawn() } }
+    return AsyncStream(bufferingPolicy: .bufferingNewest(1)) { frames in
+      let link = CADisplayLink(target: Frame { frames.yield() }, selector: #selector(Frame.came))
+      link.add(to: .main, forMode: .common)
+      let held = Held(link: link)
+      frames.onTermination = { _ in Task { @MainActor in held.link.invalidate() } }
+    }
+  }
+  private struct Held: @unchecked Sendable { let link: CADisplayLink }
+
+  // The older rule: until three looks in a row have found the canvas where it stood, with no way asked for since, or a finger holds it.
+  private func rest() async {
     var stood = (shown, taken), frames = 0
     while !isHeld, frames < 3 {
       try? await Task.sleep(for: .milliseconds(17))

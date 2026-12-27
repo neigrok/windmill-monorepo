@@ -62,11 +62,13 @@ jobs:
             set -- $system
             phone=$(xcrun simctl create "Programs" "com.apple.CoreSimulator.SimDeviceType.$2" "com.apple.CoreSimulator.SimRuntime.$1") || continue
             xcrun simctl bootstatus "$phone" -b > /dev/null; sleep 90
-            export SIMCTL_CHILD_REPS=6
-            for app in fewer; do run $1 jumps$app 200 TOLD; run $1 jumps$app 700 LOST; run $1 jumps$app 500 WAYS; run $1 jumps$app 100 LEAVES; done
-            for app in today fewer; do run $1 jumps$app 400 ROWS; done
+            export SIMCTL_CHILD_REPS=6 SIMCTL_CHILD_LIMIT=1000
+            run $1 jumpsfewer 200 TOLD; run $1 jumpsfewer 100 SAYS
+            for rule in looks place; do echo "== RULE $rule"; export SIMCTL_CHILD_RULE=$rule; run $1 jumpsfewer 800 HELD; run $1 jumpsfewer 700 LOST; done
+            export SIMCTL_CHILD_REPS=4; run $1 jumpsfewer 700 WAYS; run $1 jumpsfewer 100 LEAVES
+            echo "== the way asked for in the turn that sets the mark"; export SIMCTL_CHILD_LEAD=same; run $1 jumpsfewer 700 WAYS; run $1 jumpsfewer 200 TOLD; unset SIMCTL_CHILD_LEAD
+            for app in fewer today; do run $1 jumps$app 400 ROWS; done
             run $1 jumpsfewer 400 OLDER700
             run $1 jumpsfewer 400
-            for app in offmain; do run $1 jumps$app 700 LOST; run $1 jumps$app 500 WAYS; done
             xcrun simctl shutdown "$phone"
           done
