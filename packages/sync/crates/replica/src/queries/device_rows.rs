@@ -7,7 +7,7 @@ use sync_core::json::Json;
 use crate::errors::{BodyError, FrameFault, Stopped};
 use crate::model::device_row::DeviceRow;
 use crate::model::replica_meta::Replicas;
-use crate::outcome::Answer;
+use crate::queries::typed_query::TypedQuery;
 use crate::store::body::Body;
 use crate::store::entity::Entity;
 use crate::store::selection::{KeySet, Selection};
@@ -111,18 +111,26 @@ impl DeviceRowsQuery {
 
         Self::new(registry, &scope, part)
     }
+}
 
-    pub(crate) fn answer(
+impl TypedQuery for DeviceRowsQuery {
+    type Answer = Vec<DeviceRow>;
+
+    fn name(&self) -> &'static str {
+        Self::NAME
+    }
+
+    fn answer(
         &self,
         registry: &Registry,
         reader: &mut SliceReader<'_>,
-    ) -> Result<Answer, Stopped> {
+    ) -> Result<Self::Answer, Stopped> {
         let Some(replicas) = Replicas::read(reader, registry)? else {
             return Err(Stopped::Lacking);
         };
         // A store of no active replica holds no product's row.
         let Some(active) = replicas.active() else {
-            return Ok(Answer::DeviceRows(Vec::new()));
+            return Ok(Vec::new());
         };
         let handle = active.handle();
         let product = self.product.as_str();
@@ -156,6 +164,6 @@ impl DeviceRowsQuery {
         // A key names candidates: a row a walk met under a kind that its key is not of, as the registry now declares it, is none of that kind.
         let rows = rows.into_iter().filter(|row| self.part.holds(row));
 
-        Ok(Answer::DeviceRows(rows.collect()))
+        Ok(rows.collect())
     }
 }

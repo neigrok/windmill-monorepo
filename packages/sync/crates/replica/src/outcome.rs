@@ -400,8 +400,8 @@ impl Lacks {
 
 // What one evaluation of a query answers. A read has no writes and no slice to give back: it borrowed the one it read.
 #[derive(Debug)]
-pub enum Reading {
-    Answered(Answer),
+pub enum Reading<A> {
+    Answered(A),
     Lacks(Lacks),
     // The gate of a write turned away, as a decision is: nothing was to be written, and its caller hears the code.
     Refused(Refusal),

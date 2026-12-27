@@ -14,6 +14,7 @@ use sync_replica::model::device::Device;
 use sync_replica::model::device_meta::ForkGuard;
 use sync_replica::outcome::{Answer, Decided, DecidedAnswer, Decision, Event, Reading};
 use sync_replica::queries::device::DeviceQuery;
+use sync_replica::queries::typed_query::TypedQuery;
 use sync_replica::replica::Replica;
 use sync_replica::rounds::Rounds;
 use sync_replica::store::slice::{Answered, Slice};

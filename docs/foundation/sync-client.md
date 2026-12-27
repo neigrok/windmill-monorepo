@@ -382,7 +382,9 @@ same values, so the corpus's answers serve both hosts.
 the store and return a gesture. The condition under which a product dismisses notices reads it and answers
 yes or no. They run in the host, inside the writer's transaction, before the one `decide` that writes.
 
-- **Their reads are `read`.** The host lends the function readers, and each is a query over the
+- **Their reads are `read`.** Each query is a `TypedQuery`, with the type of its own answer, so a host in Rust
+  reads a value by its type; the closed list the door decodes, `Query`, is one more, answered by the closed list
+  of their answers. The host lends the function readers, and each is a query over the
   transaction's slice. They are what the web's kit reads today through its `Views` and the engine's
   `readMetadata`: a record by type and id, as drawn, stored or confirmed (with its `seq`, `rc` and `ru`, and the
   `rev` of each text); the visible records of a type; the records that refer to one; whether a type has room
@@ -797,7 +799,11 @@ above the products, and is not this document's.
   types (§3.2). The door stays the web's, and the corpus passes through both (§9).
 - **The loop is the same,** inside one `BEGIN IMMEDIATE`, where a load is synchronous: the host loads what a
   `Lacks` names and evaluates again. A product's function is a function of the host, reads through `read`, and
-  is never run twice (§3.6).
+  is never run twice (§3.6). `Engine::write_through` runs one in a turn: the gate, then the function over the
+  store as the turn finds it, then the commit of the gesture it made, so nothing it read has changed by then. One
+  that makes no gesture writes nothing. The function is lent the head, the readers and ids, none twice, and a
+  question that failed ends the turn whatever the function makes of it. `Engine::read_through` runs one that only
+  reads, over one state of the store, beside the turns. Neither takes an act yet (step 7b).
 - **No callbacks and no `&mut self`,** as on the web (C-4, C-5). `Replica` is `Send + Sync` with no lock,
   because it is immutable, so a store's writer and its readers share one.
 - **A phone's variant is an argument,** chosen by the host and never a `cfg`, wherever engine.md gives engines
@@ -1993,8 +1999,8 @@ of what they read. The commit then reads its count over candidates too, which mo
 
 **A phone's host is not a step here.** `sync_replica_sqlite` is android.md's step 7, begun once step 3c has the
 calls. Its store, its one transaction, the engine over them and the phone's own entries stand (§5.4), with every
-claimed vector through the transaction. The engine starts by `engineStart` since step 5's S. With it come still
-a product's function inside the writer's transaction (§3.6), what changed, the report of a decision past
+claimed vector through the transaction. The engine starts by `engineStart` since step 5's S. A product's
+function runs inside the writer's transaction (§5.4), of one scope and one gesture. With it come still what changed, the report of a decision past
 `ROUNDS_ALARM`, `prepare` with the first thing a phone hears, a phone's `leaving`, and the law's vectors for a
 start with nobody present (L-6). No step of the web waits for any of it, and none of it changes a type a web
 step builds: `engineStart` is told who is present from step 5, and `due` answers what a store owes and whether

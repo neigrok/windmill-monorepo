@@ -6,7 +6,7 @@ use sync_core::json::Json;
 use crate::errors::{BodyError, FrameFault, Stopped};
 use crate::model::notice::Notice;
 use crate::model::replica_meta::Replicas;
-use crate::outcome::Answer;
+use crate::queries::typed_query::TypedQuery;
 use crate::store::key::Table;
 use crate::store::selection::{KeySet, Selection};
 use crate::store::slice::SliceReader;
@@ -39,19 +39,27 @@ impl NoticesQuery {
 
         Self::new(registry, product)
     }
+}
 
-    pub(crate) fn answer(
+impl TypedQuery for NoticesQuery {
+    type Answer = Notices;
+
+    fn name(&self) -> &'static str {
+        Self::NAME
+    }
+
+    fn answer(
         &self,
         registry: &Registry,
         reader: &mut SliceReader<'_>,
-    ) -> Result<Answer, Stopped> {
+    ) -> Result<Self::Answer, Stopped> {
         let Some(replicas) = Replicas::read(reader, registry)? else {
             return Err(Stopped::Lacking);
         };
         // A store of no active replica holds no notice.
         let Some(active) = replicas.active() else {
             let none = Notices::new(Vec::new(), registry, &self.product);
-            return Ok(Answer::Notices(none));
+            return Ok(none);
         };
 
         // Every body the replica keeps as a notice, by its key and not by its position: one that does not decode may have none.
@@ -65,7 +73,7 @@ impl NoticesQuery {
         let decoded = decoded.collect::<Result<Vec<Option<Notice>>, BodyError>>()?;
 
         let notices = Notices::new(decoded, registry, &self.product);
-        Ok(Answer::Notices(notices))
+        Ok(notices)
     }
 }
 

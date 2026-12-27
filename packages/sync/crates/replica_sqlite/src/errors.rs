@@ -2,7 +2,9 @@ use std::error::Error;
 use std::{fmt, io};
 
 use rusqlite::ffi;
-use sync_replica::errors::{AnswerError, BodyError, KeyBytesError, NothingNew, Refusal};
+use sync_replica::errors::{
+    AnswerError, BodyError, FrameFault, KeyBytesError, NothingNew, Refusal,
+};
 use sync_replica::identity::IdKind;
 
 // How a call may end without an answer, and what then stops every call after it.
@@ -198,6 +200,15 @@ pub enum TurnError {
         call: &'static str,
         draws: usize,
     },
+    // A product's function asked what is no question of its store, such as a type its scope does not hold: that function's bug.
+    Question(FrameFault),
+}
+
+// A function makes its questions as it runs, so one it cannot make ends it as one that failed does.
+impl From<FrameFault> for TurnError {
+    fn from(fault: FrameFault) -> Self {
+        Self::Question(fault)
+    }
 }
 
 impl fmt::Display for TurnError {
@@ -221,6 +232,12 @@ impl fmt::Display for TurnError {
                     "`{call}` lacks {draws} random bytes, and none were given"
                 )
             }
+            Self::Question(fault) => {
+                write!(
+                    formatter,
+                    "a function asked what is no question of its store: {fault}"
+                )
+            }
         }
     }
 }
@@ -235,7 +252,8 @@ impl Ending for TurnError {
             Self::Refused(_)
             | Self::NothingNew(_)
             | Self::LacksIds { .. }
-            | Self::LacksDraws { .. } => None,
+            | Self::LacksDraws { .. }
+            | Self::Question(_) => None,
         }
     }
 }

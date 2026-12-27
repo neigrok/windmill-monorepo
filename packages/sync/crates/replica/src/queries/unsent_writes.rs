@@ -7,8 +7,8 @@ use sync_core::json::Json;
 
 use crate::errors::{FrameFault, Stopped};
 use crate::model::replica_meta::Replicas;
-use crate::outcome::Answer;
 use crate::queries::arguments::ScopeNames;
+use crate::queries::typed_query::TypedQuery;
 use crate::queue::value::Queue;
 use crate::store::selection::KeySet;
 use crate::store::slice::SliceReader;
@@ -37,19 +37,27 @@ impl UnsentWritesQuery {
         let named = ScopeNames::decode(members)?;
         Ok(Self::new(named))
     }
+}
 
-    pub(crate) fn answer(
+impl TypedQuery for UnsentWritesQuery {
+    type Answer = UnsentWrites;
+
+    fn name(&self) -> &'static str {
+        Self::NAME
+    }
+
+    fn answer(
         &self,
         registry: &Registry,
         reader: &mut SliceReader<'_>,
-    ) -> Result<Answer, Stopped> {
+    ) -> Result<Self::Answer, Stopped> {
         let Some(replicas) = Replicas::read(reader, registry)? else {
             return Err(Stopped::Lacking);
         };
         // Only a replica nobody signed in to holds a queue that was never sent, and a store of no active replica holds none.
         let anonymous = replicas.active().filter(|active| active.state().account().is_none());
         let Some(active) = anonymous else {
-            return Ok(Answer::UnsentWrites(UnsentWrites::default()));
+            return Ok(UnsentWrites::default());
         };
         let handle = active.handle();
         let scope = self.named.scope();
@@ -64,7 +72,7 @@ impl UnsentWritesQuery {
         };
 
         let writes = UnsentWrites::new(&queue, &self.named);
-        Ok(Answer::UnsentWrites(writes))
+        Ok(writes)
     }
 }
 

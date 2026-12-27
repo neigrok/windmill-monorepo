@@ -11,7 +11,7 @@ use crate::model::references::RecordName;
 use crate::views::view::ViewPart;
 
 // The records a reader of one type is asked of: a scope, and a type that scope holds, as a gesture's change names one.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct ScopeType {
     scope: ScopeRef,
     type_decl: Arc<TypeDecl>,

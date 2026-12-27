@@ -4,8 +4,8 @@ use sync_core::order_key::ListMember;
 
 use crate::errors::{FrameFault, Stopped};
 use crate::model::replica_meta::Replicas;
-use crate::outcome::Answer;
 use crate::queries::arguments::ScopeType;
+use crate::queries::typed_query::TypedQuery;
 use crate::store::slice::SliceReader;
 use crate::views::candidates::{Candidates, ConfirmedBy};
 use crate::views::list::ListDrop;
@@ -46,18 +46,26 @@ impl LastPlaceQuery {
 
         Self::new(of_type, field)
     }
+}
 
-    pub(crate) fn answer(
+impl TypedQuery for LastPlaceQuery {
+    type Answer = Option<ListMember>;
+
+    fn name(&self) -> &'static str {
+        Self::NAME
+    }
+
+    fn answer(
         &self,
         registry: &Registry,
         reader: &mut SliceReader<'_>,
-    ) -> Result<Answer, Stopped> {
+    ) -> Result<Self::Answer, Stopped> {
         let Some(replicas) = Replicas::read(reader, registry)? else {
             return Err(Stopped::Lacking);
         };
         // A store of no active replica holds no list.
         let Some(active) = replicas.active() else {
-            return Ok(Answer::LastPlace(None));
+            return Ok(None);
         };
         let handle = active.handle();
         let scope = self.of_type.scope();
@@ -90,7 +98,7 @@ impl LastPlaceQuery {
                 (Some(_) | None, Some(_) | None) => false,
             };
             if !is_cut || is_within_reach {
-                return Ok(Answer::LastPlace(last));
+                return Ok(last);
             }
             limit = limit.saturating_mul(ListDrop::ROUND_GROWTH);
         }

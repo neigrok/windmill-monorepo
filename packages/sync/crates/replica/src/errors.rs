@@ -382,7 +382,7 @@ impl MalformedReason {
 
 // Why an evaluation ended before it decided: its level asked for what the slice lacks, it needs an id its host did not mint for it or more random bytes than its host gave, its request is turned away, or a body it read does not decode.
 #[derive(Debug)]
-pub(crate) enum Stopped {
+pub enum Stopped {
     Lacking,
     // The ids the call is to come again with beside those it was given, one for each kind named.
     LackingIds(Vec<IdKind>),
@@ -591,6 +591,27 @@ impl FrameFault {
     }
 }
 
+impl fmt::Display for FrameFault {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Cut => formatter.write_str("the bytes end inside it"),
+            Self::Missing => formatter.write_str("it is named and is not there"),
+            Self::NamedTwice => formatter.write_str("it is named twice"),
+            Self::Unnamed => formatter.write_str("it is named by nothing"),
+            Self::NotJson(error) => write!(formatter, "it is not JSON at byte {}", error.at()),
+            Self::Shape { place, expected } => write!(formatter, "`{place}` is not {expected}"),
+            Self::Key(error) => write!(formatter, "it is no key: {error}"),
+            Self::Stray => formatter.write_str(
+                "it is the key a record was met at, and its selection could not have met it there",
+            ),
+            Self::Device(error) => {
+                write!(formatter, "its device is not one a store holds: {error}")
+            }
+            Self::Entropy(error) => write!(formatter, "it mints no id: {error}"),
+        }
+    }
+}
+
 // Frames that are no call: the frame at fault, by its index, and why. A host's fault or another build's, and never a product's.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FrameError {
@@ -614,37 +635,7 @@ impl FrameError {
 
 impl fmt::Display for FrameError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let frame = self.frame;
-        match &self.fault {
-            FrameFault::Cut => write!(formatter, "the bytes end inside frame {frame}"),
-            FrameFault::Missing => write!(formatter, "frame {frame} is named and is not there"),
-            FrameFault::NamedTwice => write!(formatter, "frame {frame} is named twice"),
-            FrameFault::Unnamed => write!(formatter, "frame {frame} is named by nothing"),
-            FrameFault::NotJson(error) => {
-                write!(
-                    formatter,
-                    "frame {frame} is not JSON at byte {}",
-                    error.at()
-                )
-            }
-            FrameFault::Shape { place, expected } => {
-                write!(formatter, "`{place}` of frame {frame} is not {expected}")
-            }
-            FrameFault::Key(error) => write!(formatter, "frame {frame} is no key: {error}"),
-            FrameFault::Stray => write!(
-                formatter,
-                "frame {frame} is the key a record was met at, and its selection could not have met it there"
-            ),
-            FrameFault::Device(error) => {
-                write!(
-                    formatter,
-                    "the device of frame {frame} is not one a store holds: {error}"
-                )
-            }
-            FrameFault::Entropy(error) => {
-                write!(formatter, "frame {frame} mints no id: {error}")
-            }
-        }
+        write!(formatter, "frame {}: {}", self.frame, self.fault)
     }
 }
 

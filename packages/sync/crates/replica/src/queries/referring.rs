@@ -5,8 +5,8 @@ use sync_core::json::Json;
 
 use crate::errors::{FrameFault, Stopped};
 use crate::model::replica_meta::Replicas;
-use crate::outcome::Answer;
 use crate::queries::arguments::ScopeType;
+use crate::queries::typed_query::TypedQuery;
 use crate::queue::value::Queue;
 use crate::store::slice::SliceReader;
 use crate::views::candidates::{Candidates, ConfirmedBy};
@@ -68,12 +68,20 @@ impl ReferringQuery {
 
         Self::new(of_type, via, target, kind)
     }
+}
 
-    pub(crate) fn answer(
+impl TypedQuery for ReferringQuery {
+    type Answer = View;
+
+    fn name(&self) -> &'static str {
+        Self::NAME
+    }
+
+    fn answer(
         &self,
         registry: &Registry,
         reader: &mut SliceReader<'_>,
-    ) -> Result<Answer, Stopped> {
+    ) -> Result<Self::Answer, Stopped> {
         let Some(replicas) = Replicas::read(reader, registry)? else {
             return Err(Stopped::Lacking);
         };
@@ -84,7 +92,7 @@ impl ReferringQuery {
         let Some(active) = replicas.active() else {
             let nothing = ViewSource::new(scope.clone(), of_type, Vec::new());
             let view = View::new(registry, self.kind, &nothing, &Queue::new(Vec::new()));
-            return Ok(Answer::View(view));
+            return Ok(view);
         };
         let handle = active.handle();
 
@@ -97,7 +105,7 @@ impl ReferringQuery {
             };
 
             let view = children.view(registry, self.kind);
-            return Ok(Answer::View(view.referring(&self.via, &self.target)));
+            return Ok(view.referring(&self.via, &self.target));
         }
 
         let source = ViewSource::read(reader, registry, handle, scope, &of_type)?;
@@ -108,6 +116,6 @@ impl ReferringQuery {
         };
 
         let view = View::new(registry, self.kind, &source, &queue);
-        Ok(Answer::View(view.referring(&self.via, &self.target)))
+        Ok(view.referring(&self.via, &self.target))
     }
 }

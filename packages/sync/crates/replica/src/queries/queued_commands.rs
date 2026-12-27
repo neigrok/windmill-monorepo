@@ -7,7 +7,7 @@ use crate::errors::{FrameFault, Stopped};
 use crate::model::intent::Cmd;
 use crate::model::outbox_entry::{EntryState, OutboxEntry};
 use crate::model::replica_meta::{ReplicaState, Replicas};
-use crate::outcome::Answer;
+use crate::queries::typed_query::TypedQuery;
 use crate::queue::value::Queue;
 use crate::store::selection::KeySet;
 use crate::store::slice::SliceReader;
@@ -36,18 +36,26 @@ impl QueuedCommandsQuery {
 
         Ok(Self::new(scope))
     }
+}
 
-    pub(crate) fn answer(
+impl TypedQuery for QueuedCommandsQuery {
+    type Answer = QueuedCommands;
+
+    fn name(&self) -> &'static str {
+        Self::NAME
+    }
+
+    fn answer(
         &self,
         registry: &Registry,
         reader: &mut SliceReader<'_>,
-    ) -> Result<Answer, Stopped> {
+    ) -> Result<Self::Answer, Stopped> {
         let Some(replicas) = Replicas::read(reader, registry)? else {
             return Err(Stopped::Lacking);
         };
         // A store of no active replica holds no queue.
         let Some(active) = replicas.active() else {
-            return Ok(Answer::QueuedCommands(QueuedCommands::default()));
+            return Ok(QueuedCommands::default());
         };
 
         // Every entry that writes the scope, as its whole view asks: the queue keeps no key for those that carry a command.
@@ -57,7 +65,7 @@ impl QueuedCommandsQuery {
         };
 
         let commands = QueuedCommands::new(&queue, &self.scope, active.state());
-        Ok(Answer::QueuedCommands(commands))
+        Ok(commands)
     }
 }
 

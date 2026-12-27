@@ -6,6 +6,7 @@ use sync_replica::instance::presence::Presence;
 use sync_replica::instance::value::Instance;
 use sync_replica::model::device_meta::{BackupCopy, ForkGuard};
 use sync_replica::outcome::{Answer, Decided};
+use sync_replica::queries::head::HeadQuery;
 use sync_replica::replica::Replica;
 use sync_replica::rounds::Rounds;
 
@@ -13,7 +14,11 @@ use crate::asked::{AskedQuery, AskedRequest};
 use crate::entropy::Entropy;
 use crate::errors::{CallError, FileFault, TurnError};
 use crate::file::StoreFile;
+use crate::function::{
+    LentStore, ReadingFunction, WritePlan, WritingDesk, WritingFunction, Written,
+};
 use crate::lane::Lane;
+use crate::turn::Turn;
 
 // The engine of one product's store on a phone, the only one that runs over its file, called from any thread.
 pub struct Engine {
@@ -59,16 +64,8 @@ impl Engine {
     // One request, decided and written in one turn. The instance it answers is adopted once its writes are in.
     pub fn decide(&self, asked: AskedRequest) -> Result<Decided, CallError<TurnError>> {
         self.lane.write(|writer| {
-            let instance = self.instance().clone();
-            let call = Call::new(asked.request(instance));
-            let mut rounds = Rounds::new(call.request().name());
             let turn = writer.turn(&self.replica).map_err(TurnError::File)?;
-            let decided = turn.decide(call, &*self.entropy, &mut rounds)?;
-
-            if let Some(instance) = decided.instance() {
-                *self.instance() = instance.clone();
-            }
-            Ok(decided)
+            self.settle(turn, asked)
         })
     }
 
@@ -79,9 +76,65 @@ impl Engine {
         self.lane.read(|reader| reader.read(&self.replica, &query))
     }
 
+    // A product's function that reads, over the store as the last turn before it left it, however many questions it asks. It waits for no turn.
+    pub fn read_through<F: ReadingFunction>(
+        &self,
+        function: F,
+    ) -> Result<F::Answer, CallError<TurnError>> {
+        self.lane.read(|reader| {
+            let turn = reader.turn(&self.replica).map_err(TurnError::File)?;
+            let mut store = LentStore::new(&turn);
+            let answered = function.run(&mut store);
+            store.settle(answered)
+        })
+    }
+
+    // A product's function that writes, in one turn: the gate, the function over the store as it stands there, and the commit of the gesture it made. Where it made none, or a step before the commit failed, the store is left as it was.
+    pub fn write_through<F: WritingFunction>(
+        &self,
+        plan: WritePlan,
+        function: F,
+    ) -> Result<Written<F::Answer>, CallError<TurnError>> {
+        self.lane.write(|writer| {
+            let turn = writer.turn(&self.replica).map_err(TurnError::File)?;
+
+            let instance = self.instance().clone();
+            let gate = HeadQuery::new(plan.planned().cloned(), plan.moment().clone(), instance);
+            let head = turn.read(&gate)?;
+
+            let mut desk = WritingDesk::new(&turn, head, &*self.entropy);
+            let drafted = function.run(&mut desk);
+            let (answer, gesture) = desk.settle(drafted)?.into_parts();
+            let Some(gesture) = gesture else {
+                return Ok(Written::new(answer, None));
+            };
+
+            let asked = AskedRequest::Commit {
+                planned: plan.planned().cloned(),
+                gesture,
+                moment: plan.moment().clone(),
+            };
+            let decided = self.settle(turn, asked)?;
+            Ok(Written::new(answer, Some(decided)))
+        })
+    }
+
     // Leaves nothing in the store's log of what the turns before removed, which whoever removed what must not stay on the phone asks for.
     pub fn empty_log(&self) -> Result<(), CallError<FileFault>> {
         self.lane.empty_log()
+    }
+
+    // The end of a turn: its one decision, over the instance as the turn before left it, adopted once the writes are in.
+    fn settle(&self, turn: Turn<'_>, asked: AskedRequest) -> Result<Decided, TurnError> {
+        let instance = self.instance().clone();
+        let call = Call::new(asked.request(instance));
+        let mut rounds = Rounds::new(call.request().name());
+        let decided = turn.decide(call, &*self.entropy, &mut rounds)?;
+
+        if let Some(instance) = decided.instance() {
+            *self.instance() = instance.clone();
+        }
+        Ok(decided)
     }
 
     // Nothing that can fail runs under this lock, so a poisoned one holds what it held.
@@ -102,21 +155,22 @@ mod tests {
     use rusqlite::Connection;
     use sync_conformance::probe::load_probe_registry;
     use sync_conformance::scratch_folder::ScratchFolder;
-    use sync_core::id::{AccountId, ReplicaId, ScopeRef, TreeId};
+    use sync_core::id::{AccountId, RecordId, ReplicaId, ScopeRef, TreeId};
     use sync_core::jcs::Canonical;
     use sync_core::json::Json;
     use sync_replica::call::{Query, Request};
     use sync_replica::clock::ClockReading;
     use sync_replica::decisions::seed_device::SeedDevice;
     use sync_replica::errors::{Malformed, MalformedReason, Refusal};
-    use sync_replica::gestures::gesture::Gesture;
+    use sync_replica::gestures::gesture::{Gesture, SaidChange};
     use sync_replica::identity::IdKind;
     use sync_replica::instance::open::OpenScope;
     use sync_replica::model::device::Device;
     use sync_replica::model::replica_meta::Binding;
-    use sync_replica::outcome::DecidedAnswer;
-    use sync_replica::queries::arguments::ScopePart;
+    use sync_replica::outcome::{CommitAnswer, DecidedAnswer};
+    use sync_replica::queries::arguments::{ScopePart, ScopeType};
     use sync_replica::queries::device::DeviceQuery;
+    use sync_replica::queries::room::RoomQuery;
     use sync_replica::queries::view::ViewQuery;
     use sync_replica::store::key::Handle;
     use sync_replica::views::view::ViewKind;
@@ -125,6 +179,7 @@ mod tests {
     use crate::entropy::SystemEntropy;
     use crate::errors::Stop;
     use crate::failing::FailingDisk;
+    use crate::function::Drafted;
     use crate::killing::DoomedWrite;
 
     // The bytes 0, 1, 2 and on, from one further at each draw, so every id is known. A gesture's has 36 symbols to choose from, so the 37th is the first again. Where a test says so it has none to give, or panics, as any code a turn runs might.
@@ -187,16 +242,18 @@ mod tests {
         AskedRequest::Subscribe(OpenScope::Tree(tree))
     }
 
-    // John Doe's gesture in the probe's own scope.
-    fn commit(changes: &str, opts: &str) -> AskedRequest {
+    // A gesture in the probe's own scope.
+    fn gesture(changes: &str, opts: &str) -> Gesture<SaidChange> {
         let registry = load_probe_registry().unwrap();
         let [changes, opts] = [changes, opts].map(|part| Json::parse(part.as_bytes()).unwrap());
         let scope = Json::String("self/probe".into());
-        let gesture = Gesture::decode(&registry, Some(&scope), Some(&changes), Some(&opts));
+        Gesture::decode(&registry, Some(&scope), Some(&changes), Some(&opts)).unwrap()
+    }
 
+    fn commit(changes: &str, opts: &str) -> AskedRequest {
         AskedRequest::Commit {
             planned: Some(john_does()),
-            gesture: Box::new(gesture.unwrap()),
+            gesture: Box::new(gesture(changes, opts)),
             moment: ClockReading::new(5000, 1000, "first boot"),
         }
     }
@@ -756,5 +813,183 @@ mod tests {
             "engine::tests::gestures_behind_one_that_was_not_synced",
             &folder,
         );
+    }
+
+    // John Doe adds a card where there is room for one, and hears whether there was.
+    struct AddCard;
+
+    impl WritingFunction for AddCard {
+        type Answer = bool;
+
+        fn run(self, desk: &mut WritingDesk<'_, '_>) -> Result<Drafted<bool>, TurnError> {
+            let scope = ScopeRef::new("self/probe").unwrap();
+            let card = ScopeType::new(desk.store().registry(), scope, "card")?;
+            let room = desk.store().read(&RoomQuery::new(card.clone())?)?;
+            if room.used() == room.cap() {
+                return Ok(Drafted::new(false, None));
+            }
+
+            let id = desk.mint_record_id(card)?.text().unwrap();
+            let gesture = gesture(
+                &format!(r#"[{{"op":"create","t":"card","id":"{id}"}}]"#),
+                "{}",
+            );
+            Ok(Drafted::new(true, Some(gesture)))
+        }
+    }
+
+    fn plan() -> WritePlan {
+        WritePlan::new(
+            Some(john_does()),
+            ClockReading::new(5000, 1000, "first boot"),
+        )
+    }
+
+    // Eight at once, over a type that has room for three. Were the count read before the turn, more than three would find room, and the commit would refuse them.
+    #[test]
+    fn what_a_writing_function_read_still_holds_when_its_gesture_is_committed() {
+        let folder = ScratchFolder::new("room_for_three").unwrap();
+        let engine = engine(seeded_store(&folder.new_store()), Box::new(SystemEntropy));
+
+        let written: Vec<Written<bool>> = thread::scope(|scope| {
+            let writers: Vec<_> =
+                (0..8).map(|_| scope.spawn(|| engine.write_through(plan(), AddCard))).collect();
+            writers.into_iter().map(|writer| writer.join().unwrap().unwrap()).collect()
+        });
+
+        let added = written.iter().filter(|written| *written.answer()).count();
+        let committed = written.iter().filter_map(Written::decided).filter(|decided| {
+            matches!(
+                decided.answer(),
+                Some(DecidedAnswer::Commit(CommitAnswer::Committed { .. }))
+            )
+        });
+        assert_eq!((added, committed.count()), (3, 3));
+    }
+
+    // The first two draws are the same eight bytes, so the second board's would mint the first one's id, and eight more are drawn.
+    #[test]
+    fn a_writing_function_is_given_no_id_twice() {
+        struct SameBytesTwice(AtomicU8);
+
+        impl Entropy for SameBytesTwice {
+            fn draw(&self, count: usize) -> Option<Vec<u8>> {
+                let draws = self.0.fetch_add(1, Ordering::Relaxed);
+                Some(vec![draws / 2; count])
+            }
+        }
+
+        struct TwoBoards;
+
+        impl WritingFunction for TwoBoards {
+            type Answer = Vec<Box<str>>;
+
+            fn run(
+                self,
+                desk: &mut WritingDesk<'_, '_>,
+            ) -> Result<Drafted<Vec<Box<str>>>, TurnError> {
+                let scope = ScopeRef::new("self/probe").unwrap();
+                let board = ScopeType::new(desk.store().registry(), scope, "board")?;
+                let first = desk.mint_record_id(board.clone())?;
+                let second = desk.mint_record_id(board)?;
+
+                let ids = [first, second].iter().filter_map(RecordId::text).collect();
+                Ok(Drafted::new(ids, None))
+            }
+        }
+
+        let folder = ScratchFolder::new("two_boards").unwrap();
+        let path = folder.new_store();
+        let engine = engine(
+            seeded_store(&path),
+            Box::new(SameBytesTwice(AtomicU8::new(1))),
+        );
+        let before = stored(&path);
+
+        let written = engine.write_through(plan(), TwoBoards).unwrap();
+
+        // It made no gesture, so nothing was written for it.
+        let ids: Vec<&str> = written.answer().iter().map(|id| &**id).collect();
+        assert_eq!(ids, ["b_11111111", "b_22222222"]);
+        assert!(written.decided().is_none());
+        assert_eq!(stored(&path), before);
+    }
+
+    // The turn does not commit beside a question that failed, nor run a function whose gate is shut.
+    #[test]
+    fn a_write_whose_reading_failed_or_whose_binding_is_gone_leaves_the_store_as_it_was() {
+        struct NeverRun;
+
+        impl WritingFunction for NeverRun {
+            type Answer = ();
+
+            fn run(self, _: &mut WritingDesk<'_, '_>) -> Result<Drafted<()>, TurnError> {
+                unreachable!("the gate is shut")
+            }
+        }
+
+        // It asks for an id after the source has run dry, and goes on without one.
+        struct GoesOn;
+
+        impl WritingFunction for GoesOn {
+            type Answer = ();
+
+            fn run(self, desk: &mut WritingDesk<'_, '_>) -> Result<Drafted<()>, TurnError> {
+                let scope = ScopeRef::new("self/probe").unwrap();
+                let board = ScopeType::new(desk.store().registry(), scope, "board")?;
+                let _ignored = desk.mint_record_id(board);
+
+                let create = r#"[{"op":"create","t":"card","id":"big_task"}]"#;
+                Ok(Drafted::new(
+                    (),
+                    Some(gesture(create, r#"{"gestureId":"Big gesture"}"#)),
+                ))
+            }
+        }
+
+        let folder = ScratchFolder::new("left_alone").unwrap();
+        let path = folder.new_store();
+        let bytes = Arc::new(KnownBytes::default());
+        let engine = engine(seeded_store(&path), Box::new(Arc::clone(&bytes)));
+        let before = stored(&path);
+
+        bytes.empty.store(true, Ordering::Relaxed);
+        let without_an_id = engine.write_through(plan(), GoesOn).unwrap_err();
+        let signed_out = WritePlan::new(None, ClockReading::new(5000, 1000, "first boot"));
+        let under_no_binding = engine.write_through(signed_out, NeverRun).unwrap_err();
+
+        let lacking = TurnError::LacksDraws {
+            call: "recordId",
+            draws: 8,
+        };
+        assert_eq!(without_an_id, CallError::Failed(lacking));
+        let refused = TurnError::Refused(Refusal::ReplicaChanged);
+        assert_eq!(under_no_binding, CallError::Failed(refused));
+        assert_eq!(stored(&path), before);
+    }
+
+    // A card is written between its two questions, by a turn that does not wait for it.
+    #[test]
+    fn a_reading_function_reads_one_state_of_the_store() {
+        struct RoomTwice<'e>(&'e Engine);
+
+        impl ReadingFunction for RoomTwice<'_> {
+            type Answer = [u64; 2];
+
+            fn run(self, store: &mut LentStore<'_, '_>) -> Result<[u64; 2], TurnError> {
+                let scope = ScopeRef::new("self/probe").unwrap();
+                let room = RoomQuery::new(ScopeType::new(store.registry(), scope, "card")?)?;
+
+                let before = store.read(&room)?.used();
+                self.0.decide(create("big_task")).unwrap();
+                let after = store.read(&room)?.used();
+                Ok([before, after])
+            }
+        }
+
+        let folder = ScratchFolder::new("one_state").unwrap();
+        let engine = engine(seeded_store(&folder.new_store()), Box::new(SystemEntropy));
+
+        assert_eq!(engine.read_through(RoomTwice(&engine)).unwrap(), [0, 0]);
     }
 }

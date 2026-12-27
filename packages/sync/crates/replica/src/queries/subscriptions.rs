@@ -4,7 +4,7 @@ use sync_core::json::Json;
 use crate::errors::{FrameFault, Stopped};
 use crate::given::Given;
 use crate::instance::value::Instance;
-use crate::outcome::Answer;
+use crate::queries::typed_query::TypedQuery;
 use crate::store::slice::SliceReader;
 use crate::views::subscription_set::SubscriptionSet;
 
@@ -30,13 +30,21 @@ impl SubscriptionsQuery {
 
         Ok(Self::new(instance))
     }
+}
 
-    pub(crate) fn answer(
+impl TypedQuery for SubscriptionsQuery {
+    type Answer = SubscriptionSet;
+
+    fn name(&self) -> &'static str {
+        Self::NAME
+    }
+
+    fn answer(
         &self,
         registry: &Registry,
         reader: &mut SliceReader<'_>,
-    ) -> Result<Answer, Stopped> {
+    ) -> Result<Self::Answer, Stopped> {
         let set = SubscriptionSet::read(reader, registry, self.instance.open())?;
-        set.map(Answer::Subscriptions).ok_or(Stopped::Lacking)
+        set.ok_or(Stopped::Lacking)
     }
 }

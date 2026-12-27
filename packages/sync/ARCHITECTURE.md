@@ -708,7 +708,8 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     names by its key, puts each one the active replica holds as dismissed, one dismissed already and one that
     does not decode not at all, and answers for each whether the replica holds it (engine.md D-17). It reads no
     binding and tells no event.
-  - `queries`: one file for each query, as `decisions` has one for each request, which holds the query's own
+  - `queries`: `typed_query` holds `TypedQuery`, a query with the type of its own answer, which every query is and
+    `Query`, the closed list a call names one of, is too. Then one file for each query, as `decisions` has one for each request, which holds the query's own
     type, its arguments' reader and its answer over a `SliceReader`: `device` (`DeviceQuery`, every table asked at
     once), `view` (`ViewQuery`, a scope and drawn or stored) and `subscriptions` (`SubscriptionsQuery`, the
     instance). `Replica::read` names each and says in one place what an evaluation that lacked anything answers.
@@ -940,6 +941,10 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     its host after the store holds what it stands for. A turn that ends any other way leaves the store as it found
     it, but for a commit that failed otherwise than for want of room, which says that it does not know. The
     `Rounds` are its host's, which can tell of a call that took too many.
+  - `function`: what a product's code runs through. `ReadingFunction` and `WritingFunction` are the two kinds, each a
+    named type of the product's. A `LentStore` answers either's questions and keeps the first that failed; a
+    `WritingDesk` lends the second the head and ids beside it. `Drafted` is what a writing function made, `Written`
+    what came of it, and a `WritePlan` the binding and the moment its gate and its commit are both held to.
   - `lane` (its own): `Lane`, the one way to a file from any thread. A call that may write takes the one writer out of
     its lock and puts it back once it has ended, so turns come one at a time, and one that panics closes its
     connection as it unwinds and leaves the lock poisoned, which is how the next call knows. A reading takes a
@@ -1192,7 +1197,7 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
 | `sync_http` | built: `doors`, `actions`, `head`, `exchange`, `allowance`, `answer`, `line`, `connections`, `deadline`, `written`, `routes` (`hello`, `push`, `pull`, `live`), `live` (`handshake`, `socket`, `sockets`), `errors` |
 | `sync_memory` | built: `store`, `tables`, `state`, `gates`, `clock`, `publisher`, `credentials`, `errors` |
 | `sync_replica` | at rest: `store` (`key`, `body`, `selection`, `slice`, `entity`, `batch`), `model` (the records of engine.md §2.5, `intent`, `unread`, `replica_tables`, `device`), `clock`, `errors`. Of the calls: `replica` with `decide`, `read` and `prepare`, `call`, `outcome`; of `instance` `value` and `open`; of `heard` `peer`; of `decisions` `seed_device` and `subscribe`; of `queries` `device`, `view` and `subscriptions`, which `views` answers (`view`, `subscription_set`); `identity` with `mint`; `door`, the byte form of all but `prepare` |
-| `sync_replica_sqlite` | built: a file and the way to it, `file`, `connections`, `lane`, `errors`; the store and its one transaction, `turn`, `port`; the engine over them, `engine`, `asked`, `entropy`; the phone's own entries, `keyed_table`. Not yet: a product's function inside the writer's transaction, and what changed (sync-client.md §12) |
+| `sync_replica_sqlite` | built: a file and the way to it, `file`, `connections`, `lane`, `errors`; the store and its one transaction, `turn`, `port`; the engine over them, `engine`, `asked`, `function`, `entropy`; the phone's own entries, `keyed_table`. Not yet: what changed (sync-client.md §12) |
 | `sync_probe` | built: `binding`, `tables`, `memory`, `postgres`, `rules`, `commands`, `projection`, `fields`, `errors` |
 | `sync_conformance` | built: the ledger, the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry`, `identity`, `join`, `digest`, `text`, `machine`, `envelope` and `fracindex` runners, the replica's `MemoryStore` and `MemoryHost`, the door's `ByteStore` and `DoorHost`, the client-step runner's frame, the `admit`, `requests`, `pull`, `push`, `live` and `protocol` runners over either store, the `state` round trip, `budgets.json`, the `differential` run against the reference, and the `latency` scenarios with their load test `latencies` and `criterion` suite |
 
