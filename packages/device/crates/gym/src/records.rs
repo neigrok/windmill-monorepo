@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use product_gym::ids::{MovementId, RoutineId, SetId, WorkoutId};
 use product_gym::movement::{
     Aliases, Equipment, LoadCount, MovementOverride, OwnMovement, Pattern, Step,
@@ -62,20 +64,26 @@ impl GymScope {
         let of_type = ScopeType::new(store.registry(), self.scope.clone(), type_name)?;
         let view = store.read(&ViewQuery::new(ScopePart::OneType(of_type), kind))?;
 
-        Ok(GymView(view).records(type_name, read)?)
+        Ok(GymView(Arc::new(view)).records(type_name, read)?)
     }
 }
 
 // Every record of the gym's that one reading showed.
 #[derive(Clone, Debug)]
-pub struct GymView(View);
+pub struct GymView(Arc<View>);
 
 impl GymView {
-    pub fn read(store: &mut LentStore<'_, '_>, kind: ViewKind) -> Result<GymView, ReadError> {
+    pub fn drawn(store: &mut LentStore<'_, '_>) -> Result<GymView, ReadError> {
         let gym = GymScope::new()?;
-        let view = store.read(&ViewQuery::new(ScopePart::Whole(gym.scope), kind))?;
 
-        Ok(GymView(view))
+        Ok(GymView(store.drawn(ScopePart::Whole(gym.scope))?))
+    }
+
+    pub fn stored(store: &mut LentStore<'_, '_>) -> Result<GymView, ReadError> {
+        let gym = GymScope::new()?;
+        let stored = ViewQuery::new(ScopePart::Whole(gym.scope), ViewKind::Stored);
+
+        Ok(GymView(Arc::new(store.read(&stored)?)))
     }
 
     // Those of one type, each read by its id.
@@ -97,7 +105,7 @@ impl GymView {
     }
 }
 
-// The gym as one turn holds it: as it is drawn, and as it stands without what may still be undone. A reading costs as much as everything that waits to be sent, whichever type it is asked of, so a workout reads all it needs at once.
+// The gym as one turn holds it: as it is drawn, and as it stands without what may still be undone. The engine keeps what is drawn between its turns, so asked for again it costs what moved since; what stands beneath a deletion is read whole.
 #[derive(Debug)]
 pub struct HeldGym {
     drawn: GymView,
@@ -111,11 +119,11 @@ impl HeldGym {
         let undoable = store.read(&UndoOffersQuery::new(gym.scope))?;
         let stored = match undoable.offers().is_empty() {
             true => None,
-            false => Some(GymView::read(store, ViewKind::Stored)?),
+            false => Some(GymView::stored(store)?),
         };
 
         Ok(HeldGym {
-            drawn: GymView::read(store, ViewKind::Drawn)?,
+            drawn: GymView::drawn(store)?,
             stored,
         })
     }

@@ -166,11 +166,11 @@ and a read is told its moment.
   started from it. Signed out no routine has a revision, so the phone compares it with the plan its walk kept.
 
 The last time and the record are among all that was ever lifted, so a workout is read from every workout and set there is.
-A reading costs as much as everything that waits to be sent, whichever type it is asked of, so `HeldGym` (`records.rs`) asks
-for all of it at once, and a second time only while something can still be undone. With 6,000 unsent sets of 300 workouts
-a set takes 60 to 105 ms to write on a busy M-series Mac, in a release build, and 150 to 250 ms to be on the screen. Android.md §11.5
-asks 100 ms of a slow phone, so the library's reading of its queue has to be made faster before a person who never signs in
-has lifted for years. A test tells the numbers.
+`HeldGym` (`records.rs`) takes what is drawn from the view the engine keeps between its turns, so a set costs what moved
+and not all that waits to be sent. The first reading after a start is whole, and so is the second view, of what stands
+without what may still be undone, while there is such a thing. With 6,000 unsent sets of 300 workouts a set takes 5 ms to
+write on an M-series Mac, in a release build, and 20 ms to be on the screen; read whole each time it took 50 and 110. A
+test tells the numbers, and no phone has.
 
 ## `device_roadmap`
 
