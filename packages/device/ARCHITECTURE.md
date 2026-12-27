@@ -9,6 +9,7 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
 | Crate | What it is |
 |---|---|
 | `device_app` | the composition root: the one `Device`, what a call answers, and the one entry every call passes |
+| `device_kit` | what every product stands on: so far a person's local days, by the phone's own zone tables |
 | `device_graph` | the Graph's geometry: where every step sits, the framing and the captions, bit for bit the web's |
 | `device_android` | the binding: typed values and calls that only delegate, out of which UniFFI makes the Kotlin |
 
@@ -23,6 +24,14 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
   with more to do join it with the steps that make them.
 - **Device** (`device.rs`): it holds no store yet, so its one call, `step`, finds nothing to do. That is the call whose
   cost is measured.
+
+## `device_kit`
+
+A `LocalDay` is a day of the calendar that every client keeps, years 1 to 9999, held to the kit's shared cases. A `Zone`
+says which one an instant falls on. **The host names the zone and the place of the zone tables; nothing is looked for.**
+`jiff`, which reads them, would by itself open the copy in Android's system folder and not the part that is updated on its
+own, `/apex/com.android.tzdata/etc/tz/tzdata`, and the two can differ: they do on the emulator of Android 11. So the
+binding names the file, and a Mac's folder of zones serves the tests.
 
 ## `device_graph`
 
@@ -63,6 +72,7 @@ build and its page, `drive/probe.mjs`, and the lines of the checks that name it.
 |---|---|
 | `device_app` | nothing yet |
 | `device_graph` | nothing |
+| `device_kit` | `jiff`, without the zones it can bundle |
 | `device_android` | `device_app`; `uniffi`, pinned to one version; `product_vectors`, by the feature `probe` alone |
 
 `check-dependencies.sh` enforces the table over every feature, and that no other feature turns the probe on. It also
