@@ -85,7 +85,7 @@
     <string name="ask_coach">Coach-কে জিজ্ঞেস করুন</string>
     <string name="branches">শাখা</string>
     <string name="brick">ইটরঙা</string>
-    <string name="keep_it">বাতিল</string>
+    <string name="leave_it">বাতিল</string>
     <string name="deletion_is_final">এটি আর ফেরানো যাবে না।</string>
     <string name="clear_plan">মুছুন</string>
     <string name="complete">সম্পন্ন করুন</string>
@@ -226,7 +226,7 @@
     <string name="not_found">পাওয়া যায়নি</string>
     <string name="not_loaded">লোড করা যায়নি</string>
     <string name="not_saved">সেভ করা যায়নি। আবার চেষ্টা করুন।</string>
-    <string name="note">নোট</string>
+    <string name="its_note">নোট</string>
     <string name="olive">জলপাই</string>
     <string name="open">খোলা</string>
     <string name="open_in_graph">গ্রাফে খুলুন</string>

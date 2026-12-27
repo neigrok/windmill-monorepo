@@ -129,12 +129,22 @@ function translated(name, english, language) {
   return words;
 }
 
-// The forms of a sentence that counts, as the iPhone has them. Android asks for "other" where it knows no better.
+// The forms of a sentence that counts, as the iPhone has them. Android asks for "other" where it knows no better. Where
+// the count is one part among others, the iPhone keeps the forms of that part alone, and each makes a whole sentence here.
 const FORMS = ['zero', 'one', 'two', 'few', 'many', 'other'];
 function formsOf(key, language) {
-  const plural = catalog[key]?.localizations?.[language]?.variations?.plural ?? {};
-  const said = FORMS.filter((form) => plural[form]).map((form) => [form, written(plural[form].stringUnit.value)]);
-  return Object.fromEntries(said);
+  const said = catalog[key]?.localizations?.[language];
+  const [name, counted] = Object.entries(said?.substitutions ?? {})[0] ?? [];
+  const plural = (counted ?? said)?.variations?.plural ?? {};
+
+  const whole = (form) => {
+    const words = plural[form].stringUnit.value;
+    if (!counted) return words;
+
+    const part = words.replace('%arg', () => `%${counted.argNum}$lld`);
+    return said.stringUnit.value.replace(new RegExp(`%(?:\\d+\\$)?#@${name}@`), () => part);
+  };
+  return Object.fromEntries(FORMS.filter((form) => plural[form]).map((form) => [form, written(whole(form))]));
 }
 
 function translatedForms(english, language) {
@@ -167,7 +177,7 @@ const withParts = (key, language) => {
   return { whole: written((said?.stringUnit?.value ?? '').replace(/%(\d+)\$#@\w+@/g, '%$1$$@')), parts: new Map(forms) };
 };
 const joined = Object.keys(catalog)
-  .filter((key) => catalog[key].localizations?.en?.substitutions)
+  .filter((key) => Object.keys(catalog[key].localizations?.en?.substitutions ?? {}).length > 1)
   .map((key) => ({ key, ...withParts(key, 'en') }));
 
 // Each sentence of a module that counts two things, and each of its parts, by its name.

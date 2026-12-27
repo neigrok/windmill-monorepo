@@ -363,5 +363,53 @@
       "pt-BR": "Abrir o menu",
       "ru": "Открыть меню"
     }
+  },
+  {
+    "android": "default",
+    "iphone": "gym-readout.default-rest",
+    "why": "The iPhone’s catalog keeps it under a name."
+  },
+  {
+    "android": "open",
+    "iphone": "gym-readout.open",
+    "why": "The iPhone’s catalog keeps it under a name."
+  },
+  {
+    "android": "Discard changes?",
+    "iphone": "Discard Changes?",
+    "why": "Android writes what a dialog asks like a sentence."
+  },
+  {
+    "android": "Hide workout",
+    "iphone": "Hide Workout",
+    "why": "Android writes what a menu does like a sentence."
+  },
+  {
+    "android": "Gym could not be read from this phone",
+    "iphone": "Gym could not be read from this phone. Try again.",
+    "why": "It heads a page here, whose button offers to try again.",
+    "words": {
+      "bn": "এই ফোন থেকে জিম পড়া যায়নি",
+      "de": "Das Protokoll ließ sich von diesem Smartphone nicht lesen",
+      "es": "No se pudo leer el Gimnasio desde este teléfono",
+      "fr": "L’espace Entraînement n’a pas pu être lu depuis ce téléphone",
+      "id": "Gym tidak bisa dibaca dari ponsel ini",
+      "pt-BR": "Não foi possível ler o Treino neste celular",
+      "ru": "Не удалось загрузить тренировки на этом телефоне"
+    }
+  },
+  {
+    "android": "Gym could not be read from this device",
+    "iphone": "Gym could not be read from this phone. Try again.",
+    "why": "The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "এই ডিভাইস থেকে জিম পড়া যায়নি",
+      "de": "Das Protokoll ließ sich von diesem Gerät nicht lesen",
+      "es": "No se pudo leer el Gimnasio desde este dispositivo",
+      "fr": "L’espace Entraînement n’a pas pu être lu depuis cet appareil",
+      "id": "Gym tidak bisa dibaca dari perangkat ini",
+      "pt-BR": "Não foi possível ler o Treino neste dispositivo",
+      "ru": "Не удалось загрузить тренировки на этом устройстве"
+    }
   }
 ]

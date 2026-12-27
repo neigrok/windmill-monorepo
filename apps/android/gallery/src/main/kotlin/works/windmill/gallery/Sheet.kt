@@ -19,7 +19,7 @@ import works.windmill.design.rows.RowWords
 import works.windmill.design.theme.Space
 
 // One part of the design in all its forms, or a part that comes over the page, which stands open from the start.
-// It is drawn alike by every machine, unless it is marked: then a pixel here and there is a step of a colour off.
+// It is drawn alike by every machine, unless it is marked: then its pixels may be a step of a colour off, and none two.
 class Sheet(
     val name: String,
     val overPage: Boolean = false,

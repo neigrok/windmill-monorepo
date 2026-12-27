@@ -95,7 +95,7 @@ fun NewStepSheet(
             title = stringResource(R.string.discard_step_question),
             yes = Answer(stringResource(R.string.discard_step), destroys = true, act = onClose),
             onNo = { asksToDiscard = false },
-            no = stringResource(R.string.keep_it),
+            no = stringResource(R.string.leave_it),
         )
     }
 }

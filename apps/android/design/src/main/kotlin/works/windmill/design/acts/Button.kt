@@ -70,7 +70,7 @@ fun Button(
             Progress(size.ring, colour = ink)
             Spacer(Modifier.width(Space.close))
         } else if (symbol != null) {
-            Icon(painterResource(symbol), contentDescription = null, Modifier.size(24.dp))
+            Icon(painterResource(symbol), contentDescription = null)
             Spacer(Modifier.width(Space.close))
         }
 

@@ -47,7 +47,7 @@ internal fun DeletionQuestion(work: RoadmapWork) {
         },
         onNo = work::cancel,
         text = cost(deletion),
-        no = stringResource(R.string.keep_it),
+        no = stringResource(R.string.leave_it),
     )
 }
 
@@ -77,7 +77,7 @@ private fun belongings(own: Belongings): String? {
             subtree.steps == null -> stringResource(R.string.subtree)
             else -> counted(R.plurals.count_of_steps, subtree.steps)
         },
-        if (own.hasNote) stringResource(R.string.note) else null,
+        if (own.hasNote) stringResource(R.string.its_note) else null,
         if (own.subtasks > 0) counted(R.plurals.count_of_subtasks, own.subtasks) else null,
         if (own.links > 0) counted(R.plurals.count_of_links, own.links) else null,
     )

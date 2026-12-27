@@ -17,6 +17,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.selectAll
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -56,26 +57,12 @@ import works.windmill.design.theme.Space
 // A number as it is typed and as it is shown, which are one value: "72," is 72 already, and nothing is nothing.
 class Typed<T>(val value: T, val read: (String) -> T, val write: (T) -> String, val onValue: (T) -> Unit)
 
-// A number in its own small field. While it is typed the letters stay the person's own; afterwards, and when something
-// else changes the number, it is written anew. `whenEmpty` says what no number means.
+// The letters of a number. While it is typed they stay the person's own; afterwards, and when something else changes the
+// number, it is written anew.
 @Composable
-internal fun <T> NumberField(
-    number: Typed<T>,
-    says: String,
-    whenEmpty: String,
-    input: InputTransformation,
-    keyboard: KeyboardType,
-    modifier: Modifier = Modifier,
-    fault: String? = null,
-    ground: Color = MaterialTheme.colorScheme.secondaryContainer,
-    narrowest: Dp = 80.dp,
-    label: String? = null,
-) {
+internal fun <T> numberText(number: Typed<T>, isTyping: Boolean): TextFieldState {
     val text = rememberTextFieldState(number.write(number.value))
-    val touches = remember { MutableInteractionSource() }
-    val isTyping by touches.collectIsFocusedAsState()
     val current by rememberUpdatedState(number)
-    val focus = LocalFocusManager.current
 
     LaunchedEffect(text) {
         snapshotFlow { text.text.toString() }.collect { typed ->
@@ -90,6 +77,28 @@ internal fun <T> NumberField(
     }
     // The first digit takes the place of the number that was there.
     LaunchedEffect(isTyping) { if (isTyping) text.edit { selectAll() } }
+
+    return text
+}
+
+// A number in its own small field. `whenEmpty` says what no number means.
+@Composable
+internal fun <T> NumberField(
+    number: Typed<T>,
+    says: String,
+    whenEmpty: String,
+    input: InputTransformation,
+    keyboard: KeyboardType,
+    modifier: Modifier = Modifier,
+    fault: String? = null,
+    ground: Color = MaterialTheme.colorScheme.secondaryContainer,
+    narrowest: Dp = 80.dp,
+    label: String? = null,
+) {
+    val touches = remember { MutableInteractionSource() }
+    val isTyping by touches.collectIsFocusedAsState()
+    val text = numberText(number, isTyping)
+    val focus = LocalFocusManager.current
 
     val shape = MaterialTheme.shapes.medium
     val ink = if (fault == null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error

@@ -1,8 +1,9 @@
 package works.windmill.gym.routines
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -73,7 +75,7 @@ internal fun TargetsDraft.fault(limits: Limits, isAssistable: Boolean): TargetFa
 }
 
 @Composable
-private fun TargetFault.words(limits: Limits): String = when (this) {
+internal fun TargetFault.words(limits: Limits): String = when (this) {
     TargetFault.Sets -> stringResource(R.string.sets_out_of_range, limits.sets)
     TargetFault.Reps -> stringResource(R.string.reps_out_of_range, limits.reps)
     TargetFault.LoadUnderZero -> stringResource(R.string.load_not_under_zero)
@@ -196,14 +198,18 @@ private fun SetCard(
     }
 }
 
+// One set, which opens under itself. `isNext` marks the one that a workout logs now, and `onHold` opens its menu.
 @Composable
-private fun SetRow(
+internal fun SetRow(
     at: Int,
     target: SetTarget,
     isOpen: Boolean,
     onOpen: () -> Unit,
     loading: Loading,
     limits: Limits,
+    modifier: Modifier = Modifier,
+    isNext: Boolean = false,
+    onHold: (() -> Unit)? = null,
     onTarget: (SetTarget) -> Unit,
 ) {
     val fault = target.fault(limits, loading.isAssistable)
@@ -212,9 +218,9 @@ private fun SetRow(
 
     Column(Modifier.fillMaxWidth().background(ground)) {
         Row(
-            Modifier
+            modifier
                 .fillMaxWidth()
-                .clickable(onClick = onOpen)
+                .combinedClickable(onLongClick = onHold, onClick = onOpen)
                 .heightIn(min = 48.dp)
                 .padding(horizontal = Space.side),
             verticalAlignment = Alignment.CenterVertically,
@@ -222,7 +228,7 @@ private fun SetRow(
             Text(
                 "${at + 1}",
                 modifier = Modifier.widthIn(min = 32.dp).semantics { contentDescription = name },
-                color = if (isOpen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (isOpen || isNext) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium,
             )
             Text(
@@ -231,6 +237,9 @@ private fun SetRow(
                 color = MaterialTheme.colorScheme.onSurface,
                 style = MaterialTheme.typography.bodyLarge,
             )
+            if (isNext) {
+                Box(Modifier.padding(end = Space.line).size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+            }
             Icon(
                 painterResource(Design.drawable.keyboard_arrow_down),
                 contentDescription = null,
@@ -286,7 +295,7 @@ private fun SetRow(
 
 // The load with the key that turns its sign, where its equipment has one.
 @Composable
-private fun LoadField(
+internal fun LoadField(
     kg: Double?,
     onLoad: (Double?) -> Unit,
     loading: Loading,

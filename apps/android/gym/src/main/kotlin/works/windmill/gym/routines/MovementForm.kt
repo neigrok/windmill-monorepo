@@ -57,7 +57,7 @@ private val Choices = listOf(
 private val Rests = listOf(30, 60, 90, 120, 150, 180, 240, 300)
 
 // A movement and what it aims at in this routine. Its verb puts it into the editor's draft, and nothing is kept before the
-// routine is.
+// routine is. A workout plans its sets elsewhere, so there `isPlanned` is false and its verb keeps the movement at once.
 @Composable
 fun MovementForm(
     draft: MovementDraft,
@@ -65,6 +65,9 @@ fun MovementForm(
     store: ProgramStore,
     onDone: () -> Unit,
     onClose: () -> Unit,
+    isPlanned: Boolean = true,
+    isSaving: Boolean = false,
+    snackbar: @Composable () -> Unit = {},
 ) {
     val now by rememberUpdatedState(draft)
     val change by rememberUpdatedState(onChange)
@@ -82,10 +85,11 @@ fun MovementForm(
                     if (draft.isAdding) R.string.add else R.string.save,
                     onDone,
                     isReady = fault == null && canBe && (draft.isAdding || draft.isChanged),
+                    isWorking = isSaving,
                 )
             }
         },
-        snackbar = {},
+        snackbar = snackbar,
     ) { inside ->
         Column(
             Modifier
@@ -105,6 +109,8 @@ fun MovementForm(
             )
 
             EquipmentRows(draft, { change(it) }, Modifier.padding(top = Space.line))
+            if (!isPlanned) return@Column
+
             if (!draft.isNew) QuietLine(stringResource(R.string.name_and_equipment_apply_everywhere))
 
             SectionHead(stringResource(R.string.targets), voice = HeadVoice.Quiet)
@@ -166,9 +172,9 @@ private fun EquipmentRows(draft: MovementDraft, onChange: (MovementDraft) -> Uni
 }
 
 @Composable
-private fun RestRow(seconds: Int?, onRest: (Int?) -> Unit, modifier: Modifier = Modifier) {
+internal fun RestRow(seconds: Int?, onRest: (Int?) -> Unit, modifier: Modifier = Modifier, choices: List<Int> = Rests) {
     val default = stringResource(R.string.default_rest)
-    val rests = (Rests + listOfNotNull(seconds)).distinct().sorted()
+    val rests = (choices + listOfNotNull(seconds)).distinct().sorted()
 
     Box(modifier) {
         ChoiceRow(

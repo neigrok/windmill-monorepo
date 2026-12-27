@@ -85,7 +85,7 @@
     <string name="ask_coach">Ask Coach</string>
     <string name="branches">Branches</string>
     <string name="brick">Brick</string>
-    <string name="keep_it">Cancel</string>
+    <string name="leave_it">Cancel</string>
     <string name="deletion_is_final">You can’t undo this.</string>
     <string name="clear_plan">Clear</string>
     <string name="complete">Complete</string>
@@ -226,7 +226,7 @@
     <string name="not_found">Not found</string>
     <string name="not_loaded">Couldn’t load</string>
     <string name="not_saved">That wasn’t saved. Try again.</string>
-    <string name="note">note</string>
+    <string name="its_note">note</string>
     <string name="olive">Olive</string>
     <string name="open">Open</string>
     <string name="open_in_graph">Open in Graph</string>

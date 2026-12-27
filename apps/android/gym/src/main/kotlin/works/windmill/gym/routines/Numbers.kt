@@ -13,14 +13,27 @@ private const val MINUS = '−'
 // Loads as a person's language writes them, in Latin digits, and as they are typed. A keyboard may have only the other
 // language's decimal mark, so either is taken for the one that is shown.
 class Numbers(locale: Locale, private val decimals: Int) {
-    val mark = DecimalFormatSymbols.getInstance(locale).decimalSeparator
+    private val theirs = DecimalFormatSymbols.getInstance(locale)
+    val mark = theirs.decimalSeparator
 
-    private val format = DecimalFormat("0").apply {
-        decimalFormatSymbols = DecimalFormatSymbols(Locale.ROOT).apply { decimalSeparator = mark }
+    private val format = latin("0")
+    private val sum = latin("#,##0")
+
+    private fun latin(pattern: String) = DecimalFormat(pattern).apply {
+        decimalFormatSymbols = DecimalFormatSymbols(Locale.ROOT).apply {
+            decimalSeparator = mark
+            groupingSeparator = theirs.groupingSeparator
+        }
         maximumFractionDigits = decimals
     }
 
     fun load(kg: Double): String = format.format(kg).replace('-', MINUS)
+
+    // By how much a key changes a load: +2.5.
+    fun step(kg: Double): String = if (kg > 0) "+${load(kg)}" else load(kg)
+
+    // The kilograms of a whole workout, with a mark at the thousands.
+    fun volume(kg: Double): String = sum.format(kg)
 
     // None where no number is typed yet: an empty field is no load, and never a load of 0.
     fun typedLoad(text: String): Double? =

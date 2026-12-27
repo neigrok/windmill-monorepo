@@ -117,7 +117,7 @@
     <string name="ask_coach">Спросить Coach</string>
     <string name="branches">Ветки</string>
     <string name="brick">Кирпичный</string>
-    <string name="keep_it">Отмена</string>
+    <string name="leave_it">Отмена</string>
     <string name="deletion_is_final">Это нельзя отменить.</string>
     <string name="clear_plan">Очистить</string>
     <string name="complete">Завершить</string>
@@ -300,7 +300,7 @@
     <string name="not_found">Не найдена</string>
     <string name="not_loaded">Не удалось загрузить</string>
     <string name="not_saved">Не удалось сохранить. Попробуй ещё раз.</string>
-    <string name="note">заметка</string>
+    <string name="its_note">заметка</string>
     <string name="olive">Оливковый</string>
     <string name="open">Свободно</string>
     <string name="open_in_graph">Открыть на графе</string>

@@ -101,7 +101,7 @@
     <string name="ask_coach">Perguntar ao Coach</string>
     <string name="branches">Ramos</string>
     <string name="brick">Tijolo</string>
-    <string name="keep_it">Cancelar</string>
+    <string name="leave_it">Cancelar</string>
     <string name="deletion_is_final">Não dá para desfazer.</string>
     <string name="clear_plan">Limpar</string>
     <string name="complete">Concluir</string>
@@ -263,7 +263,7 @@
     <string name="not_found">Não encontrado</string>
     <string name="not_loaded">Não foi possível carregar</string>
     <string name="not_saved">Não foi possível salvar. Tente de novo.</string>
-    <string name="note">nota</string>
+    <string name="its_note">nota</string>
     <string name="olive">Oliva</string>
     <string name="open">Em aberto</string>
     <string name="open_in_graph">Abrir no Mapa</string>

@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -265,9 +266,8 @@ internal fun ActRow(
     modifier: Modifier = Modifier,
     destroys: Boolean = false,
     isPossible: Boolean = true,
+    ink: Color = if (destroys) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
 ) {
-    val ink = if (destroys) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-
     ListRow(
         place = place,
         modifier = modifier.alpha(if (isPossible) 1f else RESTING),

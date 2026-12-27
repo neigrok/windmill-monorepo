@@ -153,6 +153,24 @@ test('a sentence that counts two things has a place for each, and is known by wh
   );
 });
 
+test('a sentence that counts one of its parts has a whole sentence for each form', () => {
+  const partly = (value, forms) => ({ stringUnit: { value }, substitutions: { sets: { argNum: 2, ...counted(forms) } } });
+  const it = app({
+    gym: { sets_of_all: { one: '%1$s of %2$s set', other: '%1$s of %2$s sets' } },
+    iphone: {
+      '%lld of %lld sets': {
+        localizations: {
+          ...Object.fromEntries(LANGUAGES.map((language) => [language, partly('%2$#@sets@: %1$lld', { other: '%arg Satz' })])),
+          en: partly('%1$lld of %2$#@sets@', { one: '%arg set', other: '%arg sets' }),
+        },
+      },
+    },
+  });
+
+  assert.deepEqual(it.run(), []);
+  assert.deepEqual(it.spoken('gym', 'de'), { other: '%2$s Satz: %1$s' });
+});
+
 test('a part to fill in is a text, a number too, and stands where each language puts it', () => {
   const it = app({
     shell: { page: 'Page %1$s of %2$s', saved: '%1$s is saved' },

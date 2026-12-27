@@ -85,7 +85,7 @@
     <string name="ask_coach">Coach fragen</string>
     <string name="branches">Zweige</string>
     <string name="brick">Ziegel</string>
-    <string name="keep_it">Abbrechen</string>
+    <string name="leave_it">Abbrechen</string>
     <string name="deletion_is_final">Das lässt sich nicht rückgängig machen.</string>
     <string name="clear_plan">Löschen</string>
     <string name="complete">Abschließen</string>
@@ -226,7 +226,7 @@
     <string name="not_found">Nicht gefunden</string>
     <string name="not_loaded">Nicht geladen</string>
     <string name="not_saved">Das ließ sich nicht speichern. Versuch es noch einmal.</string>
-    <string name="note">Notiz</string>
+    <string name="its_note">Notiz</string>
     <string name="olive">Oliv</string>
     <string name="open">Offen</string>
     <string name="open_in_graph">Im Graph öffnen</string>

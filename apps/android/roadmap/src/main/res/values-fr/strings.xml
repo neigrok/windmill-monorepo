@@ -101,7 +101,7 @@
     <string name="ask_coach">Demander à Coach</string>
     <string name="branches">Branches</string>
     <string name="brick">Brique</string>
-    <string name="keep_it">Annuler</string>
+    <string name="leave_it">Annuler</string>
     <string name="deletion_is_final">C’est irréversible.</string>
     <string name="clear_plan">Effacer</string>
     <string name="complete">Terminer</string>
@@ -263,7 +263,7 @@
     <string name="not_found">Introuvable</string>
     <string name="not_loaded">Chargement impossible</string>
     <string name="not_saved">Ça n’a pas pu être enregistré. Réessaie.</string>
-    <string name="note">note</string>
+    <string name="its_note">note</string>
     <string name="olive">Olive</string>
     <string name="open">Libre</string>
     <string name="open_in_graph">Ouvrir dans le graphe</string>

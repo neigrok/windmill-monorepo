@@ -9,7 +9,7 @@ does below the screens is Rust, in [packages/device](../../packages/device/ARCHI
 | `design` | the look: colours, type, corners, spaces, every symbol (Google's Material Symbols, rounded), the parts a screen is made of, and the stack that pages lie in |
 | `gallery` | every part of `design` on one page, with sample words, and a picture of each |
 | `shell` | the way in, the menu of the rooms, and the pages that belong to no room |
-| `journal`, `gym`, `roadmap` | a room each; so far the journal's page, the gym's routines, and the roadmap's Board with the list of all roadmaps |
+| `journal`, `gym`, `roadmap` | a room each; so far the journal's page, the gym's routines and its workout, and the roadmap's Board with the list of all roadmaps |
 | `app` | the one activity, the pages that can stand on it and the ways between them, and what fails told to Sentry |
 | `pictures` | takes a picture of what a module draws and holds it to the one kept; for tests alone |
 
@@ -65,15 +65,17 @@ holds the way in likewise, with French in the place of German, since its name fo
 as About Windmill shows them; and You with work of its own, which no room keeps so far. The stained glass is heavy, so
 three pictures have it, and stripes stand for it in the others.
 
-`gym/pictures` holds the routines, one of them, its editor, the movements to choose from and a movement's form.
+`gym/pictures` holds the routines, one of them, its editor, the movements to choose from and a movement's form; and of a
+workout the rack, the sets it plans, its two sheets, the movement that comes next, the receipt, and what the room shows
+of it while it is hidden.
 `roadmap/pictures` holds the Board, several steps chosen, a search, all roadmaps, a new roadmap, a new step, copied steps
 and the questions before a deletion: by day, by night, at the largest text, on a phone 320 dp wide, on its side and in
 German. The menus stand in a folder of their own.
 
 A picture is held to the last step of a colour, since every machine draws the same one. A few may not come out quite the
-same on another processor: the menus, the dialogs, the fade, the snackbar, and the round edges of the way in. They are
-marked, and one pixel in a thousand may be a step off there, but none by two. To change a picture, take them all anew,
-and look at each that changed before it is committed:
+same on another processor: the menus, the dialogs, the sheets and the shade under them, the fade, the snackbar, and the
+round edges of the way in. They are marked, and there any pixel may be a step off, but none by two. To change a picture,
+take them all anew, and look at each that changed before it is committed:
 
 ```sh
 ./gradlew :gallery:testDebugUnitTest :gym:testDebugUnitTest :journal:testDebugUnitTest :roadmap:testDebugUnitTest :shell:testDebugUnitTest :app:testProbeUnitTest -Pwindmill.pictures=record

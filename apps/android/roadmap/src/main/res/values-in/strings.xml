@@ -69,7 +69,7 @@
     <string name="ask_coach">Tanya Coach</string>
     <string name="branches">Cabang</string>
     <string name="brick">Bata</string>
-    <string name="keep_it">Batal</string>
+    <string name="leave_it">Batal</string>
     <string name="deletion_is_final">Ini tidak bisa diurungkan.</string>
     <string name="clear_plan">Hapus</string>
     <string name="complete">Selesaikan</string>
@@ -189,7 +189,7 @@
     <string name="not_found">Tidak ditemukan</string>
     <string name="not_loaded">Tidak bisa dimuat</string>
     <string name="not_saved">Tidak bisa disimpan. Coba lagi.</string>
-    <string name="note">catatan</string>
+    <string name="its_note">catatan</string>
     <string name="olive">Zaitun</string>
     <string name="open">Bebas</string>
     <string name="open_in_graph">Buka di Grafik</string>
