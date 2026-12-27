@@ -2,12 +2,15 @@ use std::cmp::Reverse;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use product_roadmap::account::{Counts, OpeningStatus};
+use product_roadmap::account::{Account, Counts, Opening, OpeningKind, OpeningStatus};
 use product_roadmap::folders::FolderName;
 use product_roadmap::ids::{StepId, TreeId};
 use product_roadmap::reads::graph::StepState;
 use product_roadmap::records::{Hue, Step};
 use product_roadmap::time::EpochMillis;
+
+use crate::chosen_steps::ChosenSteps;
+use crate::found_line::FoundLine;
 
 // Why a step is locked: the first step it still follows, how many more, and how many stand before it however far back.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -45,33 +48,85 @@ impl Needs {
     }
 }
 
+// The steps that wait for one alone, in authored order, and the name of the first of them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unlocks {
+    steps: Vec<StepId>,
+    first_label: String,
+}
+
+impl Unlocks {
+    // None where no step waits.
+    pub fn new(steps: &[&Step]) -> Option<Unlocks> {
+        let first = steps.first()?;
+
+        Some(Unlocks {
+            steps: steps.iter().map(|step| step.id().clone()).collect(),
+            first_label: first.label().to_owned(),
+        })
+    }
+
+    pub fn steps(&self) -> &[StepId] {
+        &self.steps
+    }
+
+    pub fn first_label(&self) -> &str {
+        &self.first_label
+    }
+
+    pub fn extra(&self) -> usize {
+        self.steps.len() - 1
+    }
+}
+
 // The roadmap a step opens, and how far it is done where the phone has read it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OpenedRoadmap {
     tree: TreeId,
     status: OpeningStatus,
+    title: Option<String>,
     counts: Option<Counts>,
+    loops_back: bool,
 }
 
 impl OpenedRoadmap {
-    pub fn new(tree: TreeId, status: OpeningStatus, counts: Option<Counts>) -> OpenedRoadmap {
+    // What a step of a roadmap opens, as the account holds it.
+    pub fn new(account: &Account, tree: TreeId, opening: &Opening) -> OpenedRoadmap {
+        let opened = opening.tree();
+        let title = match opening.kind() {
+            OpeningKind::Pointer => account.title(opened).map(str::to_owned),
+            OpeningKind::Subtree => None,
+        };
+
         OpenedRoadmap {
-            tree,
-            status,
-            counts,
+            tree: opened,
+            status: opening.status(),
+            title,
+            counts: account.counts(opened),
+            loops_back: account.shares_a_loop(tree, opened) && !account.is_complete(opened),
         }
     }
 
-    pub fn tree(self) -> TreeId {
+    pub fn tree(&self) -> TreeId {
         self.tree
     }
 
-    pub fn status(self) -> OpeningStatus {
+    pub fn status(&self) -> OpeningStatus {
         self.status
     }
 
-    pub fn counts(self) -> Option<Counts> {
+    // None of one the step owns, which is named as the step is, and of one the phone has not read.
+    pub fn title(&self) -> Option<&str> {
+        self.title.as_deref()
+    }
+
+    pub fn counts(&self) -> Option<Counts> {
         self.counts
+    }
+
+    // It leads back to the roadmap the step stands in, so neither is ever done.
+    pub fn loops_back(&self) -> bool {
+        self.loops_back
     }
 }
 
@@ -87,9 +142,10 @@ pub struct BoardRow {
     completed_at: Option<EpochMillis>,
     state: StepState,
     needs: Option<Needs>,
-    unlocks: Vec<StepId>,
+    unlocks: Option<Unlocks>,
     opens: Option<OpenedRoadmap>,
     takes_mark: bool,
+    is_kept: bool,
 }
 
 impl BoardRow {
@@ -104,9 +160,10 @@ impl BoardRow {
             completed_at: None,
             state,
             needs: None,
-            unlocks: Vec::new(),
+            unlocks: None,
             opens: None,
             takes_mark: true,
+            is_kept: false,
         }
     }
 
@@ -121,7 +178,7 @@ impl BoardRow {
         BoardRow { needs, ..self }
     }
 
-    pub fn with_unlocks(self, unlocks: Vec<StepId>) -> BoardRow {
+    pub fn with_unlocks(self, unlocks: Option<Unlocks>) -> BoardRow {
         BoardRow { unlocks, ..self }
     }
 
@@ -131,6 +188,10 @@ impl BoardRow {
 
     pub fn with_takes_mark(self, takes_mark: bool) -> BoardRow {
         BoardRow { takes_mark, ..self }
+    }
+
+    pub fn with_is_kept(self, is_kept: bool) -> BoardRow {
+        BoardRow { is_kept, ..self }
     }
 
     pub fn step(&self) -> &StepId {
@@ -166,18 +227,22 @@ impl BoardRow {
         self.needs.as_ref()
     }
 
-    // The steps that wait for this one alone, in authored order.
-    pub fn unlocks(&self) -> &[StepId] {
-        &self.unlocks
+    pub fn unlocks(&self) -> Option<&Unlocks> {
+        self.unlocks.as_ref()
     }
 
-    pub fn opens(&self) -> Option<OpenedRoadmap> {
-        self.opens
+    pub fn opens(&self) -> Option<&OpenedRoadmap> {
+        self.opens.as_ref()
     }
 
     // Whether a person may say it is done or not. One that opens a roadmap is as done as that one.
     pub fn takes_mark(&self) -> bool {
         self.takes_mark
+    }
+
+    // It is all that the roadmap starts with, so its delete is refused.
+    pub fn is_kept(&self) -> bool {
+        self.is_kept
     }
 }
 
@@ -204,7 +269,8 @@ impl BoardOrder {
         match self {
             BoardOrder::Nearest => rows.sort_by_key(|row| {
                 let to_go = row.needs().map_or(0, Needs::to_go);
-                (to_go, Reverse(row.unlocks.len()))
+                let unlocks = row.unlocks().map_or(0, |unlocks| unlocks.steps().len());
+                (to_go, Reverse(unlocks))
             }),
             BoardOrder::Newest => rows.sort_by_key(|row| Reverse(row.created_at)),
             BoardOrder::Oldest => {
@@ -368,6 +434,7 @@ impl BoardColumn {
 pub struct Board {
     overall: Counts,
     order: BoardOrder,
+    needle: String,
     branch: Option<StepId>,
     recovery: Vec<QueryPart>,
     revealing: Option<Vec<QueryPart>>,
@@ -412,6 +479,7 @@ impl Board {
         Board {
             overall,
             order: query.order,
+            needle: query.needle.clone(),
             branch: branch.and(query.branch.clone()),
             recovery: query.recovery(),
             revealing,
@@ -454,6 +522,24 @@ impl Board {
         states.into_iter().find_map(|state| Some((state, self.column(state).place(step)?)))
     }
 
+    // Where the words looked for stand in a step's description, if its name does not say them.
+    pub fn found(&self, row: &BoardRow) -> Option<FoundLine> {
+        if self.needle.is_empty() || row.label.to_lowercase().contains(&self.needle) {
+            return None;
+        }
+
+        FoundLine::new(&row.description, &self.needle)
+    }
+
+    // The steps ticked, or all that the query keeps but for those.
+    pub fn chosen(&self, ticked: &BTreeSet<StepId>, is_all_but: bool) -> ChosenSteps {
+        let columns = [&self.up_next, &self.locked, &self.done];
+        let kept: Vec<&BoardRow> =
+            columns.into_iter().flat_map(|column| &column.rows).map(|row| &**row).collect();
+
+        ChosenSteps::new(&kept, ticked, is_all_but)
+    }
+
     pub fn column(&self, state: StepState) -> &BoardColumn {
         match state {
             StepState::Available => &self.up_next,
@@ -492,7 +578,7 @@ mod tests {
         let locked = |place: usize, to_go: usize, unlocks: usize| {
             row(place, StepState::Locked)
                 .with_needs(Some(Needs::new(&first, 0, to_go)))
-                .with_unlocks((20..20 + unlocks).map(id).collect())
+                .with_unlocks(Unlocks::new(&vec![&first; unlocks]))
         };
         let rows = vec![
             locked(1, 2, 3),
@@ -530,6 +616,55 @@ mod tests {
         assert_eq!(places(thirteen.window(12, usize::MAX)), ["step 13"]);
         assert_eq!(places(thirteen.window(20, 5)), Vec::<&str>::new());
         assert_eq!(thirteen.place(&id(13)), Some(12));
+    }
+
+    #[test]
+    fn words_that_a_name_holds_are_not_looked_for_in_its_description() {
+        let row = |place: usize, label: &str| {
+            let step = Step::new(id(place), RecordStamp::Unstamped).with_label(label.to_owned());
+            let step = step.with_description("Read the big book".to_owned());
+            BoardRow::new(&step, StepState::Available)
+        };
+
+        let rows = vec![row(1, "Big task"), row(2, "Small task")];
+        let board = board(rows.clone(), &BoardQuery::default().with_words(" BIG "));
+        assert_eq!(board.found(&rows[0]), None);
+        assert_eq!(
+            board.found(&rows[1]),
+            FoundLine::new("Read the big book", "big")
+        );
+    }
+
+    #[test]
+    fn a_choice_is_of_the_steps_ticked_or_of_all_the_others_that_the_board_shows() {
+        let worn = |place: usize, hue: Hue, state: StepState| {
+            let step = Step::new(id(place), RecordStamp::Unstamped).with_color(hue);
+            BoardRow::new(&step, state)
+        };
+        let rows = vec![
+            worn(1, Hue::Plum, StepState::Available),
+            worn(2, Hue::Sky, StepState::Locked),
+            worn(3, Hue::Olive, StepState::Complete),
+        ];
+        let query = BoardQuery::default().with_kinds(BTreeSet::from([Hue::Plum, Hue::Sky]));
+        let board = board(rows, &query);
+        let chosen = |ticked: &[usize], is_all_but: bool| {
+            let ticked = ticked.iter().copied().map(id).collect();
+            let chosen = board.chosen(&ticked, is_all_but);
+            (
+                chosen.steps().to_vec(),
+                chosen.is_everything(),
+                chosen.hues().to_vec(),
+            )
+        };
+
+        assert_eq!(chosen(&[2, 3], false), (vec![id(2)], false, vec![Hue::Sky]));
+        assert_eq!(chosen(&[2], true), (vec![id(1)], false, vec![Hue::Plum]));
+        assert_eq!(
+            chosen(&[], true),
+            (vec![id(1), id(2)], true, vec![Hue::Sky, Hue::Plum])
+        );
+        assert_eq!(chosen(&[], false), (vec![], false, vec![]));
     }
 
     #[test]

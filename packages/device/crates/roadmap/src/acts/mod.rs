@@ -9,6 +9,7 @@ pub mod delete_steps;
 pub mod drop_left;
 pub mod import_steps;
 pub mod mark_step;
+pub mod mint_id;
 pub mod move_step;
 mod planted_kinds;
 mod planted_steps;

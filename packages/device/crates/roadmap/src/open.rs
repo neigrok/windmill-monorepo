@@ -14,7 +14,7 @@ use product_roadmap::roadmap::Roadmap;
 use product_roadmap::time::EpochMillis;
 use sync_replica::model::replica_meta::Binding;
 
-use crate::board::{Board, BoardQuery, BoardRow, Needs, OpenedRoadmap};
+use crate::board::{Board, BoardQuery, BoardRow, Needs, OpenedRoadmap, Unlocks};
 use crate::read_plan::PastedSteps;
 
 // What came of asking for a roadmap: there is none that stands, it is still on its way, or here it is.
@@ -71,6 +71,33 @@ impl LegendRow {
 
     pub fn steps(&self) -> usize {
         self.steps
+    }
+}
+
+// Where a step that is still to be made will stand, in the hue a new one wears.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NewStepLanding {
+    waits: Vec<String>,
+}
+
+impl NewStepLanding {
+    // As on the iPhone, whose form begins with it.
+    pub const HUE: Hue = Hue::Sky;
+
+    pub fn new(waits: Vec<String>) -> NewStepLanding {
+        NewStepLanding { waits }
+    }
+
+    // The names of the steps it will wait for, in authored order.
+    pub fn waits(&self) -> &[String] {
+        &self.waits
+    }
+
+    pub fn state(&self) -> StepState {
+        match self.waits.is_empty() {
+            true => StepState::Available,
+            false => StepState::Locked,
+        }
     }
 }
 
@@ -146,16 +173,25 @@ impl OpenRoadmap {
         filters.map(|entry| LegendRow::new(entry, legend.owner(entry.hue()))).collect()
     }
 
-    // Of the steps a new one is to follow, those it will wait for, by their names in authored order.
-    pub fn waits(&self, follows: &[StepId]) -> Vec<&Arc<BoardRow>> {
+    // Where a new step stands that follows these.
+    pub fn landing(&self, follows: &[StepId]) -> NewStepLanding {
         let Some(roadmap) = self.account.roadmap(self.tree) else {
-            return Vec::new();
+            return NewStepLanding::new(Vec::new());
         };
         let completed = self.account.completed_steps(self.tree);
         let graph = FollowGraph::new(roadmap, &completed);
 
         let waits = Effects::new(&graph, follows).waits();
-        waits.into_iter().filter_map(|step| self.row(step)).collect()
+        let waits = waits.into_iter().filter_map(|step| self.row(step));
+        NewStepLanding::new(waits.map(|row| row.label().to_owned()).collect())
+    }
+
+    // The steps that were not there yet at an earlier moment, in authored order.
+    pub fn steps_since(&self, earlier: &OpenRoadmap) -> Vec<&StepId> {
+        let held: BTreeSet<&StepId> = earlier.rows.iter().map(|row| row.step()).collect();
+        let steps = self.rows.iter().map(|row| row.step());
+
+        steps.filter(|step| !held.contains(step)).collect()
     }
 
     // Whether there is room for one more step.
@@ -192,6 +228,7 @@ impl OpenRoadmap {
         let completed = account.completed_steps(tree);
         let graph = FollowGraph::new(roadmap, &completed);
         let debt = Debt::new(&graph);
+        let kept = Effects::new(&graph, &[]).kept();
 
         let rows = graph.steps().iter().filter_map(|step| {
             let state = graph.state(step.id())?;
@@ -204,21 +241,16 @@ impl OpenRoadmap {
                 (StepState::Locked, None) | (StepState::Available | StepState::Complete, _) => None,
             };
 
-            let unlocks = graph.unlocks(step.id());
-            let unlocks = unlocks.into_iter().map(|unlocked| unlocked.id().clone()).collect();
-
             let opening = account.followed_opening(tree, step.id());
-            let opens = opening.map(|opening| {
-                let counts = account.counts(opening.tree());
-                OpenedRoadmap::new(opening.tree(), opening.status(), counts)
-            });
+            let opens = opening.map(|opening| OpenedRoadmap::new(account, tree, opening));
 
             let row = BoardRow::new(step, state)
                 .with_completed_at(dates.get(step.id()).copied().flatten())
                 .with_needs(needs)
-                .with_unlocks(unlocks)
+                .with_unlocks(Unlocks::new(&graph.unlocks(step.id())))
                 .with_opens(opens)
-                .with_takes_mark(roadmap.takes_mark(step.id()));
+                .with_takes_mark(roadmap.takes_mark(step.id()))
+                .with_is_kept(kept == Some(step.id()));
             Some(Arc::new(row))
         });
         Some(rows.collect())
@@ -230,8 +262,6 @@ mod tests {
     use product_roadmap::records::Hue;
     use product_vectors::roadmap::records::{Names, RoadmapRecord};
     use serde_json::{Value, json};
-
-    use product_roadmap::account::OpeningStatus;
 
     use crate::board::{BoardColumn, BoardOrder};
 
@@ -276,16 +306,17 @@ mod tests {
         let needs = row.needs().map(|needs| {
             json!({ "first": needs.first().as_str(), "extra": needs.extra(), "toGo": needs.to_go() })
         });
-        let first = row.unlocks().first().filter(|_| row.state() == StepState::Available);
-        let unlocks =
-            first.map(|first| json!({ "first": first.as_str(), "extra": row.unlocks().len() - 1 }));
+        let unlocks = row.unlocks().filter(|_| row.state() == StepState::Available);
+        let unlocks = unlocks.map(
+            |unlocks| json!({ "first": unlocks.steps()[0].as_str(), "extra": unlocks.extra() }),
+        );
 
         json!({
             "id": row.step().as_str(),
             "column": name,
             "needs": needs,
             "unlocks": unlocks,
-            "unlockCount": row.unlocks().len(),
+            "unlockCount": row.unlocks().map_or(0, |unlocks| unlocks.steps().len()),
         })
     }
 
@@ -355,19 +386,89 @@ mod tests {
     }
 
     #[test]
-    fn a_step_that_opens_a_roadmap_says_how_far_that_one_is() {
+    fn a_step_that_opens_a_roadmap_says_which_and_how_far_that_one_is() {
         let (account, names) = account(json!([
-            { "id": "Home", "nodes": [{ "id": "big", "label": "Big task" }, { "id": "small" }],
-              "pointers": [{ "node": "big", "opens": "Away" }] },
-            { "id": "Away", "nodes": [{ "id": "first" }, { "id": "second" }],
+            { "id": "Home", "nodes": [{ "id": "big", "label": "Big task" }, { "id": "small" },
+                { "id": "own", "label": "Small roadmap", "branch": "Below" }, { "id": "back" }],
+              "pointers": [{ "node": "big", "opens": "Away" }, { "node": "back", "opens": "Loop" }] },
+            { "id": "Away", "meta": { "title": "Second roadmap" }, "nodes": [{ "id": "first" }, { "id": "second" }],
               "marks": [{ "node": "first", "status": "complete" }] },
+            { "id": "Below", "parent": { "tree": "Home", "step": "own" }, "nodes": [{ "id": "one" }] },
+            { "id": "Loop", "meta": { "title": "Last roadmap" }, "nodes": [{ "id": "home" }],
+              "pointers": [{ "node": "home", "opens": "Home" }] },
         ]));
 
-        let away = names.id("Away").unwrap();
         let open = OpenRoadmap::new(account, names.id("Home").unwrap()).unwrap();
-        let opens: Vec<Option<OpenedRoadmap>> = open.rows().iter().map(|row| row.opens()).collect();
-        let half_done = OpenedRoadmap::new(away, OpeningStatus::Loaded, Some(Counts::new(1, 2)));
-        assert_eq!(opens, [Some(half_done), None]);
+        let opens = open.rows().iter().filter_map(|row| {
+            let opened = row.opens()?;
+            let step = row.step().as_str();
+            Some((
+                step,
+                names.name(opened.tree()),
+                opened.title(),
+                opened.counts(),
+                opened.loops_back(),
+            ))
+        });
+        let mut opens: Vec<_> = opens.collect();
+        opens.sort_by_key(|(step, ..)| *step);
+        assert_eq!(
+            opens,
+            [
+                (
+                    "back",
+                    "Loop",
+                    Some("Last roadmap"),
+                    Some(Counts::new(0, 1)),
+                    true
+                ),
+                (
+                    "big",
+                    "Away",
+                    Some("Second roadmap"),
+                    Some(Counts::new(1, 2)),
+                    false
+                ),
+                ("own", "Below", None, Some(Counts::new(0, 1)), false),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_new_step_lands_locked_by_what_is_not_done_of_the_steps_it_follows() {
+        let steps =
+            json!([{ "id": "done", "label": "Done task" }, { "id": "big", "label": "Big task" }]);
+        let marks = json!([{ "node": "done", "status": "complete" }]);
+        let (account, names) = account(json!([{ "id": "Home", "nodes": steps, "marks": marks }]));
+        let open = OpenRoadmap::new(account, names.id("Home").unwrap()).unwrap();
+        let landing = |follows: &[&str]| {
+            let follows: Vec<StepId> = follows.iter().map(|id| StepId::new(id).unwrap()).collect();
+            let landing = open.landing(&follows);
+            (landing.state(), landing.waits().to_vec())
+        };
+
+        assert_eq!(landing(&[]), (StepState::Available, vec![]));
+        assert_eq!(
+            landing(&["done", "missing"]),
+            (StepState::Available, vec![])
+        );
+        let big = vec!["Big task".to_owned()];
+        assert_eq!(landing(&["done", "big"]), (StepState::Locked, big));
+    }
+
+    #[test]
+    fn the_one_step_a_roadmap_starts_with_is_kept_and_no_other() {
+        let kept = |links: Value| -> Vec<String> {
+            let steps = json!([{ "id": "big" }, { "id": "small" }]);
+            let (account, names) =
+                account(json!([{ "id": "Home", "nodes": steps, "edges": links }]));
+            let open = OpenRoadmap::new(account, names.id("Home").unwrap()).unwrap();
+            let kept = open.rows().iter().filter(|row| row.is_kept());
+            kept.map(|row| row.step().as_str().to_owned()).collect()
+        };
+
+        assert_eq!(kept(json!([{ "from": "big", "to": "small" }])), ["big"]);
+        assert_eq!(kept(json!([])), Vec::<String>::new());
     }
 
     #[test]

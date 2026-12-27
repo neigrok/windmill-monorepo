@@ -40,7 +40,9 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
 - **The gym's calls** (`gym.rs`): the program, a routine saved, put in order or deleted, a movement saved by itself, and the
   ids an editor needs. A `TypedRoutine` says whether it is new, so an editor left open over a routine that is gone since
   does not make it again.
-- **The roadmaps' calls** (`roadmap.rs`): the list, one roadmap, what a delete takes with it, and the acts. Both readings
+- **The roadmaps' calls** (`roadmap.rs`): the list, one roadmap, what a delete takes with it, and the acts. The ids of a new
+  roadmap and a new step are handed out before the act that uses them, so what is asked twice under one id is made once,
+  and the second time refused as taken. The roadmap last open is kept in `phone.db`, and is no roadmap's own. Both readings
   first write what an act left to write, so none finds a roadmap half made. Finishing is a call of its own: where the disk
   is full it is told, and the roadmaps are read all the same.
 - An act is done on what it was asked from, `Held` with whose it is, and a store that has gone to another person since does
@@ -152,9 +154,12 @@ product's too (`written_plan`).
   of one roadmap, whether they are all of it, and its dates. Both answer the `roadmap` cases of `replica.json`.
 - **RoadmapList** (`list.rs`): the person's own top-level roadmaps, the last changed first, by the `list` and `listing`
   cases.
-- **OpenRoadmap** (`open.rs`): one roadmap at one moment, with a `BoardRow` for each step. **Board** (`board.rs`): what a
+- **OpenRoadmap** (`open.rs`): one roadmap at one moment, with a `BoardRow` for each step, and the steps it has that an
+  earlier moment had not. **NewStepLanding**: where a step will stand, and in which colour. **Board** (`board.rs`): what a
   `BoardQuery` keeps of it, in three columns that are frozen and read in windows (D-8), by `board.json`. A query asks
-  nothing of the store, so the words being typed cost a fraction of a millisecond.
+  nothing of the store, so the words being typed cost a fraction of a millisecond. **FoundLine** (`found_line.rs`) is the
+  part of a description that the words were found in. **ChosenSteps** (`chosen_steps.rs`) are those ticked on a Board, or
+  all of its but them.
 - **RoadmapAct** (`acts/act.rs`): what a person does, one file for each: a roadmap made, renamed and deleted; steps made,
   pasted, marked, changed, moved, recolored and deleted, by `progress-actions.json`, `steps-actions.json` and
   `roadmaps-actions.json`. An act reads what it needs and decides in one turn; its `decision` is of values alone, which is

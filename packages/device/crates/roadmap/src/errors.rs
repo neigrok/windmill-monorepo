@@ -128,6 +128,7 @@ pub enum Refusal {
     // The roadmap never held the step, or does not draw it where the act needs it.
     Gone(StepId),
     Taken(StepId),
+    TakenRoadmap(TreeId),
     OpensRoadmap(StepId),
     // The steps chosen are all that a roadmap starts with, and it keeps one.
     KeepsStart,

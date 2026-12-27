@@ -17,6 +17,8 @@ impl PhoneFile {
     const APPEARANCE: &'static [u8] = b"shell/appearance";
     const LAST_ROOM: &'static [u8] = b"shell/last_room";
 
+    const LAST_ROADMAP: &'static [u8] = b"roadmap/last_open";
+
     const SEEN: &'static [u8] = b"seen";
 
     pub fn new(path: &Path) -> Result<PhoneFile, StoreError> {
@@ -61,6 +63,19 @@ impl PhoneFile {
         let entered = Entry::new(PhoneFile::LAST_ROOM, room.name().as_bytes());
 
         Ok(self.table.write(&[EntryWrite::Put(entered)])?)
+    }
+
+    // The roadmap that was open last, by the id it was kept under.
+    pub fn last_roadmap(&self) -> Result<Option<String>, StoreError> {
+        let kept = self.table.value(PhoneFile::LAST_ROADMAP)?;
+
+        Ok(kept.and_then(|id| String::from_utf8(id).ok()))
+    }
+
+    pub fn keep_last_roadmap(&self, id: &str) -> Result<(), StoreError> {
+        let opened = Entry::new(PhoneFile::LAST_ROADMAP, id.as_bytes());
+
+        Ok(self.table.write(&[EntryWrite::Put(opened)])?)
     }
 }
 
@@ -118,6 +133,13 @@ mod tests {
             assert_eq!(folder.shell().appearance(), appearance);
         }
         assert_eq!(folder.shell().opening(), Opening::InRoom(Room::Roadmap));
+
+        let last_roadmap = || PhoneFile::new(&folder.file()).unwrap().last_roadmap();
+        assert_eq!(last_roadmap(), Ok(None));
+        for id in ["Original roadmap", "Second roadmap"] {
+            PhoneFile::new(&folder.file()).unwrap().keep_last_roadmap(id).unwrap();
+            assert_eq!(last_roadmap(), Ok(Some(id.to_owned())));
+        }
     }
 
     #[test]

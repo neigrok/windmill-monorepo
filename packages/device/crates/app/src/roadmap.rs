@@ -1,3 +1,4 @@
+use device_account::phone_file::PhoneFile;
 use device_kit::acts::{Acted, Held};
 use device_kit::errors::StoreError;
 use device_kit::store::DataPlace;
@@ -8,6 +9,7 @@ use device_roadmap::acts::delete_roadmap::DeleteRoadmap;
 use device_roadmap::acts::delete_steps::DeleteSteps;
 use device_roadmap::acts::import_steps::ImportSteps;
 use device_roadmap::acts::mark_step::{MarkStep, StepMark};
+use device_roadmap::acts::mint_id::{MintRoadmapId, MintStepId};
 use device_roadmap::acts::move_step::MoveStep;
 use device_roadmap::acts::recolor_steps::RecolorSteps;
 use device_roadmap::acts::rename_roadmap::RenameRoadmap;
@@ -71,6 +73,7 @@ where
 // A step as a person left its form.
 #[derive(Clone, Debug)]
 pub struct TypedStep {
+    id: StepId,
     name: String,
     description: String,
     hue: Hue,
@@ -78,8 +81,15 @@ pub struct TypedStep {
 }
 
 impl TypedStep {
-    pub fn new(name: String, description: String, hue: Hue, follows: Vec<StepId>) -> TypedStep {
+    pub fn new(
+        id: StepId,
+        name: String,
+        description: String,
+        hue: Hue,
+        follows: Vec<StepId>,
+    ) -> TypedStep {
         TypedStep {
+            id,
             name,
             description,
             hue,
@@ -96,7 +106,7 @@ impl TypedStep {
 
         let words = StepWords::default().with_color(self.hue).with_label(name).map_err(refused)?;
         let words = words.with_description(&self.description).map_err(refused)?;
-        Ok(CreateStep::new(tree, words, self.follows))
+        Ok(CreateStep::new(tree, words, self.follows).with_id(self.id))
     }
 }
 
@@ -108,6 +118,20 @@ impl Device {
         let (list, turn) = self.roadmap.read(CallName::new("roadmap.list"));
 
         (list, finished.followed_by(turn))
+    }
+
+    // The one of them that is shown before a person chooses. Where the phone cannot say which was open last, it is the last changed.
+    pub fn first_roadmap(&self, list: &Held<RoadmapList>) -> (Option<TreeId>, Turn) {
+        let (kept, turn) =
+            self.phone.ask(CallName::new("phone.last_roadmap"), PhoneFile::last_roadmap);
+        let last_open = kept.flatten().and_then(|id| TreeId::new(&id).ok());
+
+        (list.shown().first(last_open), turn)
+    }
+
+    pub fn keep_last_roadmap(&self, tree: TreeId) -> Turn {
+        let call = CallName::new("phone.keep_last_roadmap");
+        self.phone.ask(call, |phone| phone.keep_last_roadmap(&tree.text())).1
     }
 
     pub fn open_roadmap(&self, tree: TreeId) -> (Option<Asked>, Turn) {
@@ -139,10 +163,28 @@ impl Device {
         })
     }
 
+    // Ids for what a person begins to make. An act that is asked for once more under one finds it taken, and makes nothing twice.
+    pub fn mint_roadmap_id(&self, list: &Held<RoadmapList>) -> Answer<Refusal, TreeId> {
+        self.roadmap.act(
+            CallName::new("roadmap.mint_roadmap_id"),
+            self.roadmap_plan(list),
+            || Ok(MintRoadmapId),
+        )
+    }
+
+    pub fn mint_step_id(&self, open: &Held<OpenRoadmap>) -> Answer<Refusal, StepId> {
+        self.roadmap.act(
+            CallName::new("roadmap.mint_step_id"),
+            self.roadmap_plan(open),
+            || Ok(MintStepId::new(open.shown().tree())),
+        )
+    }
+
     // Of a plan that was read, or under a name alone.
     pub fn create_roadmap(
         &self,
         list: &Held<RoadmapList>,
+        id: TreeId,
         plan: &ReadPlan,
         typed_name: &str,
     ) -> Answer<Refusal, TreeId> {
@@ -151,7 +193,8 @@ impl Device {
             self.roadmap_plan(list),
             || {
                 let planting = plan.planting(typed_name);
-                planting.map(CreateRoadmap::new).ok_or(Refusal::Title(TextError::Blank))
+                let creation = planting.map(|planting| CreateRoadmap::new(planting).with_id(id));
+                creation.ok_or(Refusal::Title(TextError::Blank))
             },
         )
     }
@@ -309,16 +352,22 @@ mod tests {
 
         fn plant(&self, name: &str, text: &str) -> TreeId {
             let plan = ReadPlan::new(text);
-            match self.device.create_roadmap(&self.list(), &plan, name).end() {
-                End::Done(tree) => *tree,
-                End::Refused(_) | End::NotWritten | End::NotKnown => panic!("no roadmap was made"),
-            }
+            let list = self.list();
+            let id = made(self.device.mint_roadmap_id(&list));
+            made(self.device.create_roadmap(&list, id, &plan, name))
         }
     }
 
     impl Drop for Phone {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.root);
+        }
+    }
+
+    fn made<M: Clone>(answer: Answer<Refusal, M>) -> M {
+        match answer.end() {
+            End::Done(made) => made.clone(),
+            End::Refused(_) | End::NotWritten | End::NotKnown => panic!("nothing was made"),
         }
     }
 
@@ -339,7 +388,8 @@ mod tests {
     #[test]
     fn a_name_alone_makes_a_roadmap_of_one_step_that_has_it() {
         let phone = Phone::new("named");
-        let blank = phone.device.create_roadmap(&phone.list(), &ReadPlan::new(""), "  ");
+        let id = made(phone.device.mint_roadmap_id(&phone.list()));
+        let blank = phone.device.create_roadmap(&phone.list(), id, &ReadPlan::new(""), "  ");
         assert_eq!(blank, refused(Refusal::Title(TextError::Blank)));
 
         let tree = phone.plant("  Original roadmap ", "");
@@ -365,24 +415,33 @@ mod tests {
         assert_eq!(blank, refused(Refusal::Title(TextError::Blank)));
         assert_eq!(phone.device.rename_roadmap(&open, " Renamed "), written());
 
+        let id = made(phone.device.mint_step_id(&open));
         let step = |name: &str| {
             let follows = vec![first.clone()];
-            TypedStep::new(name.to_owned(), "Its words".to_owned(), Hue::Sky, follows)
+            TypedStep::new(
+                id.clone(),
+                name.to_owned(),
+                "Its words".to_owned(),
+                Hue::Sky,
+                follows,
+            )
         };
         let nameless = phone.device.create_step(&open, step(" "));
         let error = WordsError::Label(TextError::Blank);
         assert_eq!(nameless, refused(Refusal::Step { place: 0, error }));
-        let made = phone.device.create_step(&open, step(" New task "));
-        let End::Done(made) = made.end() else {
-            panic!("no step was made");
-        };
+        assert_eq!(
+            made(phone.device.create_step(&open, step(" New task "))),
+            id
+        );
+        let again = phone.device.create_step(&open, step("Another task"));
+        assert_eq!(again, refused(Refusal::Taken(id.clone())));
 
         let complete = StepMark::Complete {
             out_of_order: false,
         };
         let marked = phone.device.mark_step(&open, first.clone(), complete);
         assert_eq!(marked, written());
-        let steps = vec![first.clone(), made.clone()];
+        let steps = vec![first.clone(), id.clone()];
         let recolored = phone.device.recolor_steps(&open, steps, Hue::Plum);
         assert_eq!(recolored, written());
         assert_eq!(
@@ -403,12 +462,14 @@ mod tests {
         let mut available = labels(after.shown(), StepState::Available);
         available.sort();
         assert_eq!(available, ["Big task", "New task", "Small task"]);
-        assert_eq!(
-            after.shown().row(made).map(|row| row.hue()),
-            Some(Hue::Plum)
-        );
+        assert_eq!(after.shown().row(&id).map(|row| row.hue()), Some(Hue::Plum));
 
+        let again = phone.device.create_roadmap(&phone.list(), tree, &ReadPlan::new(""), "Another");
+        assert_eq!(again, refused(Refusal::TakenRoadmap(tree)));
         assert_eq!(phone.device.delete_roadmap(&phone.list(), tree), written());
+        let deleted =
+            phone.device.create_roadmap(&phone.list(), tree, &ReadPlan::new(""), "Another");
+        assert_eq!(deleted, refused(Refusal::TakenRoadmap(tree)));
         let missing = phone.device.open_roadmap(tree).0;
         assert!(matches!(missing, Some(Asked::Missing)));
         assert!(phone.list().shown().listings().is_empty());
@@ -429,6 +490,21 @@ mod tests {
         let after = phone.open(tree);
         assert_eq!(labels(after.shown(), StepState::Complete), ["Big task"]);
         assert_eq!(labels(after.shown(), StepState::Locked), ["Small task"]);
+    }
+
+    #[test]
+    fn the_roadmap_that_was_open_last_is_the_first_to_be_shown_again() {
+        let phone = Phone::new("last_open");
+        assert_eq!(
+            phone.device.first_roadmap(&phone.list()),
+            (None, Turn::default())
+        );
+
+        let trees = ["Original roadmap", "Second roadmap"].map(|name| phone.plant(name, ""));
+        for tree in trees {
+            assert_eq!(phone.device.keep_last_roadmap(tree), Turn::default());
+            assert_eq!(phone.device.first_roadmap(&phone.list()).0, Some(tree));
+        }
     }
 
     #[test]
