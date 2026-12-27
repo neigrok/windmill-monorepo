@@ -464,6 +464,12 @@ impl OutboxEntry {
         Self { base_texts, ..self }
     }
 
+    // The entry with what its command predicts in its own scope, which is drawn until the command's answer is in and never sent.
+    pub fn with_predict(self, predicted: &[RecordDelta]) -> Self {
+        let predict = Some(predicted.to_vec()).filter(|predicted| !predicted.is_empty());
+        Self { predict, ..self }
+    }
+
     // The entry once its hold is released: ready, with the deadline it was held until. One that is not held stands as it was, as the intent machine has no release from any other state.
     pub fn released(self) -> Self {
         match self.state {

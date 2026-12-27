@@ -3,13 +3,17 @@ use std::sync::Arc;
 
 use sync_core::declarations::fields::{FieldKind, Writer};
 use sync_core::declarations::identity::{Identity, IdentityKind};
+use sync_core::declarations::leaves::LeafBase;
 use sync_core::declarations::registry::Registry;
 use sync_core::declarations::types::TypeDecl;
+use sync_core::delta::{TextBase, TextWrite};
 use sync_core::id::{DerivedStem, GestureId, MintRecipe, ProductName, RecordId, ScopeRef};
 use sync_core::json::Json;
 use sync_core::order_key::OrderKey;
+use sync_core::record::Text;
 
 use crate::errors::FrameFault;
+use crate::gestures::command::{Command, Prediction};
 use crate::model::references::RecordName;
 
 // What a change does to its record. A delete of a keyed record is a put that removes it, and a move is dropped at its anchor and writes the one field that places it.
@@ -59,8 +63,18 @@ impl TextEdit {
         &self.text
     }
 
-    pub fn edited_from(&self) -> Option<&str> {
-        self.edited_from.as_deref()
+    // What it writes over the text that is shown: none where that is the text already. One edited from the confirmed head's text is based on that head's rev, and any other on the text it was edited from, which is the one shown where it says none.
+    pub fn write(&self, shown: &str, head: Option<&Text>) -> Option<TextWrite> {
+        if &*self.text == shown {
+            return None;
+        }
+
+        let from = self.edited_from.as_deref().unwrap_or(shown);
+        let base = match head.filter(|head| head.text() == from) {
+            Some(head) => TextBase::Rev(head.rev()),
+            None => TextBase::Text(from.into()),
+        };
+        Some(TextWrite::new(&self.text, base))
     }
 }
 
@@ -207,6 +221,9 @@ impl SaidChange {
 
             let rounded =
                 field.domain().map_or_else(|| value.clone(), |domain| domain.rounded(value));
+            let leaves =
+                registry.check_leaves(type_decl.leaves(), LeafBase::Field(field.id()), &rounded);
+            leaves.map_err(|_| no_values.clone())?;
             fields.push((name.clone(), rounded));
         }
 
@@ -382,12 +399,13 @@ impl Change {
     }
 }
 
-// One gesture: the changes of one scope in order, the registers it is held to, the device rows of its product it writes, what it ends of the queue before it is diffed, and how it is grouped and named. Its request says it as a gesture of said changes, read by the argument and the registry alone, so what a decision refuses of it is what only the store can tell. Once its commit chose each id a create left to it and each place an anchor left to it, it is a gesture of changes, which a diff takes.
+// One gesture: the changes of one scope in order, the command it calls, the registers it is held to, the device rows of its product it writes, what it ends of the queue before it is diffed, and how it is grouped and named. Its request says it as a gesture of said changes, read by the argument and the registry alone, so what a decision refuses of it is what only the store can tell. Once its commit chose each id a create left to it and each place an anchor left to it, it is a gesture of changes, which a diff takes.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Gesture<C> {
     scope: ScopeRef,
     product: ProductName,
     changes: Vec<C>,
+    command: Option<Command>,
     guarded: Vec<(RecordName, Box<str>)>,
     device_rows: Vec<(Box<str>, Option<Json>)>,
     retired: BTreeSet<RecordName>,
@@ -445,16 +463,18 @@ impl Gesture<SaidChange> {
 
         let read = [
             "atomic",
+            "cmd",
             "gestureId",
             "guard",
             "hold",
             "local",
+            "predict",
             "retire",
             "supersede",
         ];
         let no_opts = shape(
             "args.opts",
-            "guards, device rows, what it ends, whether it is atomic or held, and a gesture id",
+            "a command and what it predicts, guards, device rows, what it ends, whether it is atomic or held, and a gesture id",
         );
         let opts = match opts {
             Some(opts) => {
@@ -468,6 +488,8 @@ impl Gesture<SaidChange> {
             Some(flag) => flag.as_bool().ok_or(shape(place, "true or false")),
             None => Ok(false),
         };
+
+        let command = Command::decode(registry, &scope, member("cmd"), member("predict"))?;
 
         // A guard names one register of a record of the scope, whoever writes it. One listed twice guards once, where it was listed first.
         let no_guard = shape(
@@ -566,6 +588,7 @@ impl Gesture<SaidChange> {
             scope,
             product: product.name().clone(),
             changes,
+            command,
             guarded,
             device_rows,
             retired,
@@ -576,7 +599,7 @@ impl Gesture<SaidChange> {
         })
     }
 
-    // Every record it names: those it changes under an id it gives, those it guards, and those it drops a change below. A commit reads these, and of the scope's other records only what an id or a place it is left to choose asks.
+    // Every record it names: those it changes under an id it gives, those its command predicts, those it guards, and those it drops a change below. A commit reads these, and of the scope's other records only what an id or a place it is left to choose asks.
     pub fn names(&self) -> BTreeSet<RecordName> {
         let changed = self.changes.iter().filter_map(|change| match &change.id {
             SaidId::Given(id) => Some(RecordName::new(change.type_decl.name(), id.clone())),
@@ -586,9 +609,11 @@ impl Gesture<SaidChange> {
             let below = change.anchor.as_ref()?.below.clone()?;
             Some(RecordName::new(change.type_decl.name(), below))
         });
+        let predictions = self.command.iter().flat_map(Command::predictions);
+        let predicted = predictions.map(Prediction::name).cloned();
         let guarded = self.guarded.iter().map(|(name, _)| name.clone());
 
-        changed.chain(dropped_below).chain(guarded).collect()
+        changed.chain(dropped_below).chain(predicted).chain(guarded).collect()
     }
 
     // The gesture a diff takes: each change under the name its record came to have and with the key it was dropped at, one of each for each change, in their order. A change that carries no anchor was dropped at no key.
@@ -604,6 +629,7 @@ impl Gesture<SaidChange> {
             scope: self.scope.clone(),
             product: self.product.clone(),
             changes: changes.collect(),
+            command: self.command.clone(),
             guarded: self.guarded.clone(),
             device_rows: self.device_rows.clone(),
             retired: self.retired.clone(),
@@ -629,6 +655,11 @@ impl<C> Gesture<C> {
         &self.changes
     }
 
+    // The command it calls, with what that predicts; none of a gesture that only changes records.
+    pub fn command(&self) -> Option<&Command> {
+        self.command.as_ref()
+    }
+
     // The registers it is held to, each a record's name and a lattice field of its type, in the order they were listed.
     pub fn guarded(&self) -> &[(RecordName, Box<str>)] {
         &self.guarded
@@ -649,9 +680,9 @@ impl<C> Gesture<C> {
         &self.superseded
     }
 
-    // Whether it is one intent: an atomic gesture is, and a held one, which is undone whole.
+    // Whether it is one intent: an atomic gesture is, a held one, which is undone whole, and one that calls a command.
     pub fn is_one_intent(&self) -> bool {
-        self.atomic || self.hold
+        self.atomic || self.hold || self.command.is_some()
     }
 
     pub fn hold(&self) -> bool {
@@ -734,7 +765,7 @@ mod tests {
         // Its opts: a member this build does not read, a flag that is none, an id that is no string, and guards that are no list or say more than a register's name.
         let opts = |opts: &str| faulted("self/probe", renamed, opts);
         let opted = [
-            opts(r#"{"predict":[]}"#),
+            opts(r#"{"scopedPredict":[]}"#),
             opts(r#"{"atomic":1}"#),
             opts(r#"{"hold":"yes"}"#),
             opts(r#"{"gestureId":7}"#),
@@ -752,6 +783,31 @@ mod tests {
                 Some("args.opts.gestureId"),
                 Some("args.opts.guard"),
                 Some("args.opts.guard"),
+            ]
+        );
+
+        // The command it calls: one that says more than a name and arguments, one that predicts in other scopes, a prediction of no command, and predictions that are no list, that change what is no record of the scope, or that number what is no serial.
+        let calls = [
+            opts(r#"{"cmd":{"name":"probe.end","args":{},"scope":"self/probe"}}"#),
+            opts(r#"{"predict":[]}"#),
+            opts(r#"{"cmd":{"name":"probe.end","args":{}},"predict":{}}"#),
+            opts(
+                r#"{"cmd":{"name":"probe.end","args":{}},"predict":[{"op":"update","t":"tag","id":"elm"}]}"#,
+            ),
+            opts(r#"{"cmd":{"name":"probe.end","args":{}},"predict":[{"op":"update","t":"run"}]}"#),
+            opts(
+                r#"{"cmd":{"name":"probe.end","args":{}},"predict":[{"op":"update","t":"run","id":"run00001","v":{"endedAt":1}}]}"#,
+            ),
+        ];
+        assert_eq!(
+            calls,
+            [
+                Some("args.opts.cmd"),
+                Some("args.opts.predict"),
+                Some("args.opts.predict"),
+                Some("args.opts.predict.t"),
+                Some("args.opts.predict.id"),
+                Some("args.opts.predict.v"),
             ]
         );
 
