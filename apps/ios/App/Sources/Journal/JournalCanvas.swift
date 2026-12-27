@@ -175,7 +175,7 @@ nonisolated final class PageHeights: Sendable {
   // out a frame too late, and the screen stands empty for that frame. They are reckoned over the pages as they stood, for one that has
   // come in above since would put others here; the ground sees to those next.
   func scrolled(to shown: CGRect) {
-    YearProbe.step("told")
+    YearProbe.step("told"); YearProbe.film.told = Double(shown.minY)
     self.shown = shown
     // As it was: near set by the ground alone. Or over the newest places, which an older page may have moved.
     if !YearProbe.late { mount(YearProbe.newest ? places.last : stoodOver) }

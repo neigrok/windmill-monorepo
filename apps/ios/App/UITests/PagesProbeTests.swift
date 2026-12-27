@@ -13,7 +13,7 @@ import XCTest
   func opened(_ days: String, film: String, restores: Bool, before: Bool = false) {
     log = NSTemporaryDirectory() + "pages-\(UUID().uuidString).log"
     app = XCUIApplication()
-    app.launchArguments = ["-model-server", "-board", "probe-pages-\(days)-\(asked["parts"] ?? "uneven")-\(name.filter(\.isLetter).suffix(24))", "-onboarding-appearance", "light", "-AppleLocale", "en_US", "-AppleLanguages", "(en)",
+    app.launchArguments = ["-model-server", "-server", "https://journal.invalid", "-board", "probe-pages-\(days)-\(asked["parts"] ?? "uneven")-\(name.filter(\.isLetter).suffix(24))", "-onboarding-appearance", "light", "-AppleLocale", "en_US", "-AppleLanguages", "(en)",
                            "-year-days", days, "-year-parts", asked["parts"] ?? "uneven", "-year-film", film, "-year-log", log] + (restores ? ["-restore-board"] : [])
       + (before || asked["before"] != nil ? ["-year-before", "yes"] : []) + (asked["cut"] != nil ? ["-year-cut", "yes"] : []) + (echoes ? ["-year-echo", "yes"] : [])
       + ["oldkeys", "late", "newest", "counts"].flatMap { asked[$0] == nil ? [] : ["-year-\($0)", "yes"] }
@@ -23,7 +23,9 @@ import XCTest
   func waits(_ seconds: Double, _ met: @escaping () -> Bool) -> Bool {
     XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in met() }, object: nil)], timeout: seconds) == .completed
   }
-  func tell(_ name: String) { print("LOG \(name)\n" + text().split(separator: "\n").filter { !$0.hasPrefix("TURN") }.map { "LOG| \($0)" }.joined(separator: "\n") + "\nLOG END") }
+  // SwiftUI's own log is read once a walk rests, so its line comes a little after the walk's.
+  func logRead() { _ = waits(8) { self.text().split(separator: "\n").filter { $0.hasPrefix("SAID") }.count >= self.walks } }
+  func tell(_ name: String) { logRead(); print("LOG \(name)\n" + text().split(separator: "\n").filter { !$0.hasPrefix("TURN") }.map { "LOG| \($0)" }.joined(separator: "\n") + "\nLOG END") }
   func rest(_ seconds: Double) { _ = XCTWaiter.wait(for: [XCTestExpectation(description: "rest")], timeout: seconds) }
 
   // One finger after another, each along points at their times, by place alone, so the app is asked for none of its elements.
@@ -104,7 +106,8 @@ import XCTest
             if film == "held" && turn > 0 { drag(200, in: 1.6, holds: 1.2) } else { drag(420, in: 0.08) }
             rested(was)
           }
-          for line in text().split(separator: "\n") where ["ARRIVAL", "WALK", "HOLES", "QUIET opening"].contains(where: line.hasPrefix) { print("COUNT \(days) \(before ? "before" : "new") \(film) \(round) \(line)") }
+          logRead()
+          for line in text().split(separator: "\n") where ["ARRIVAL", "WALK", "HOLES", "SAID", "SENT", "QUIET opening"].contains(where: line.hasPrefix) { print("COUNT \(days) \(before ? "before" : "new") \(film) \(round) \(line)") }
           app.terminate()
         }
       }
@@ -213,7 +216,7 @@ import XCTest
       for language in ["de", "ru"] {
         for turn in 1...4 {
           app = XCUIApplication()
-          app.launchArguments = ["-model-server", "-board", "journal-talk-limit", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL", "-AppleLanguages", "(\(language))"] + (before ? ["-year-before", "yes"] : [])
+          app.launchArguments = ["-model-server", "-server", "https://journal.invalid", "-board", "journal-talk-limit", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL", "-AppleLanguages", "(\(language))"] + (before ? ["-year-before", "yes"] : [])
           app.launch()
           let name = "LEFT \(before ? "before" : "new") \(language) \(turn)"
           guard app.buttons["talk"].waitForExistence(timeout: 40) else { print("\(name): no Talk"); continue }

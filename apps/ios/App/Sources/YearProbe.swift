@@ -2,6 +2,7 @@
 import DomainKit
 import Foundation
 import JournalDomain
+import OSLog
 import SwiftUI
 import SyncCore
 import Synchronization
@@ -206,12 +207,17 @@ import UIKit
   var moves: NSKeyValueObservation?
   // The commits that carried the canvas somewhere else, and those among them that left the screen bare.
   var carries = false, carried = 0, sentBare = 0
+  // Where the scroll's modifier last said the canvas stands, how far that is from the scroll view's own word at rest, and the commits in
+  // which the two differed: a call SwiftUI dropped. Its log tells of the first alone.
+  var told: Double?, apart: Double?, untold = 0, untoldBare = 0
   func sent(_ scroll: UIScrollView) {
     carries = false
     guard let window = YearProbe.window else { return }
     let left = scroll.contentOffset.y < 0 ? 0 : Int(gap(in: scroll, window))
     carried += 1
-    YearProbe.step(left > 90 ? "COMMIT bare" : "COMMIT")
+    let isUntold = if let told, let apart { abs(told - Double(scroll.contentOffset.y) - apart) > 1 } else { false }
+    if isUntold { untold += 1; if left > 90 { untoldBare += 1 } }
+    YearProbe.step((left > 90 ? "COMMIT bare" : "COMMIT") + (isUntold ? " untold" : ""))
     guard left > 90 else { return }
     sentBare += 1
     if sentBare < 13 { YearProbe.say("SENT bare \(left) at \(Int(YearProbe.now())), stands at \(Int(scroll.contentOffset.y)): " + YearProbe.steps.suffix(22).joined(separator: ", ")) }
@@ -333,7 +339,21 @@ import UIKit
     let rests = frame.offset == stood
     stood = frame.offset
     still = rests && !frame.held ? still + 1 : 0
+    if still == 20, let told { apart = told - frame.offset }
     if still < 60 { frames.append(frame) } else if still == 60 { tell() }
+  }
+
+  // What SwiftUI said in this walk of a scroll's modifier it wouldn't call again in a frame, read once the canvas rests.
+  func tellOfTheLog(from began: Double) {
+    let walk = walk, until = YearProbe.now(), date = Date()
+    Task.detached(priority: .utility) {
+      guard let store = try? OSLogStore(scope: .currentProcessIdentifier),
+            let said = try? store.getEntries(at: store.position(date: date.addingTimeInterval((began - until) / 1_000)), matching: NSPredicate(format: "composedMessage CONTAINS %@", "multiple times per frame")) else {
+        return YearProbe.say("SAID \(walk): the log can't be read")
+      }
+      let lines = said.map { "\(Int(until + $0.date.timeIntervalSince(date) * 1_000)) \($0.composedMessage.prefix(90))" }
+      YearProbe.say("SAID \(walk): \(lines.count) times\(lines.isEmpty ? "" : ": ")\(lines.prefix(6).joined(separator: "; "))")
+    }
   }
 
   func older() {
@@ -361,8 +381,9 @@ import UIKit
       if abs(moved + rolled) > 1 { shifts += 1; if !came { jumps.append("\(Int(pair.1.at)):\(Int(moved + rolled))") } }
     }
     let widest = frames.map(\.gap).max() ?? 0, bare = frames.filter { $0.gap > 90 }.count
-    YearProbe.say("WALK \(walk) frames \(frames.count) from \(Int(frames[0].offset)) to \(Int(frames.last!.offset)) longest \(Int(longest)) widest \(Int(widest)) bare \(bare) shifts \(shifts) unasked \(jumps); \(carried) commits carried the canvas, \(sentBare) of them bare")
-    (carried, sentBare) = (0, 0)
+    YearProbe.say("WALK \(walk) frames \(frames.count) from \(Int(frames[0].offset)) to \(Int(frames.last!.offset)) longest \(Int(longest)) widest \(Int(widest)) bare \(bare) shifts \(shifts) unasked \(jumps); \(carried) commits carried the canvas, \(sentBare) of them bare, \(untold) with a place not told, \(untoldBare) of those bare")
+    (carried, sentBare, untold, untoldBare) = (0, 0, 0, 0)
+    tellOfTheLog(from: frames[0].at)
     let holes = zip(frames, frames.dropFirst()).filter { $1.gap > 90 }.map { "\(Int($1.at)) after \(Int($1.at - $0.at)) ms, rolled \(Int($1.offset - $0.offset)), \(Int($1.gap)) above \($1.page.suffix(5))" }
     if !holes.isEmpty { YearProbe.say("HOLES \(walk): \(holes.prefix(12).joined(separator: "; "))") }
     for (index, frame) in frames.enumerated() where frame.came {
