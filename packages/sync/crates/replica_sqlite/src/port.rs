@@ -254,10 +254,11 @@ mod tests {
             "a\0b",
             "\u{ffff}",
             "\u{10000}",
+            "rack",
         ] {
             for value in 0..3 {
                 let value = Json::String(format!("Draft {value}").into());
-                let row = DeviceRow::new(handle.clone(), "probe", text, value);
+                let row = DeviceRow::new(handle.clone(), replica.registry(), "probe", text, value);
                 row.stored().iter().for_each(&mut pooled);
             }
         }
@@ -350,7 +351,7 @@ mod tests {
 
         assert_eq!(
             (pool.len(), asked, found, stopped, met_again),
-            (439, 26_400, 86_849, 1_992, 14_578)
+            (442, 26_400, 86_234, 1_995, 13_524)
         );
     }
 

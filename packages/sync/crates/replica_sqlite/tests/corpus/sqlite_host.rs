@@ -113,7 +113,12 @@ impl StepHost for SqliteHost<'_> {
     }
 
     fn query(&self, call: &StepCall) -> Result<Canonical, HostError> {
-        let query = Query::decode(call.name(), call.args(), self.given(call));
+        let query = Query::decode(
+            self.replica.registry(),
+            call.name(),
+            call.args(),
+            self.given(call),
+        );
         let query = query.map_err(HostError::Arguments)?;
 
         let answer = self.reader.borrow_mut().read(self.replica, &query);
