@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { provideReplicas, renderHook } from '../gym/harness.mjs';
+import { provideReplicas, renderHook } from '../../products/gym/harness.mjs';
 import { BrowserSyncEngine } from '../../../src/platform/sync/engine.js';
-import { readState, SCOPE } from '../../../src/products/journal/pages.js';
+import { readState, useReadState } from '../../../src/platform/sync/react.js';
+import { SCOPE } from '../../../src/products/journal/pages.js';
 import { registry } from '../../../src/products/journal/registry.js';
-import { useReadState } from '../../../src/products/journal/usePages.js';
-import { environment, heldReplicas, leading, until } from '../../platform/sync/fakes.js';
-import { signIn } from '../../platform/sync/signIn.js';
+import { environment, heldReplicas, leading, until } from './fakes.js';
+import { signIn } from './signIn.js';
 import { JournalProduct } from '../../../../packages/api-contract/sync/reference/journal/product.js';
 import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';
 import { hello, pull } from '../../../../packages/api-contract/sync/reference/server/pull.js';
@@ -29,7 +29,7 @@ test('a journal on its way is not one out of reach: only a server that does not 
   await engine.start();
   await leading(engine);
   provideReplicas(t, heldReplicas(engine, { signedIn: true }));
-  const drawn = renderHook(t, () => useReadState(), { live: true });
+  const drawn = renderHook(t, () => useReadState('journal', SCOPE), { live: true });
   const reads = [drawn.tree];
 
   env.transport.account = 'A';

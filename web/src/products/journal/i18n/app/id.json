@@ -1,6 +1,5 @@
 {
-  "journal.home.newBody": "Malam ini, tiga baris juga cukup.",
-  "journal.home.newLink": "Mulai nulis →",
-  "journal.home.writerBody": "Kursornya udah nunggu.",
-  "journal.home.writerLink": "Buka jurnal →"
+  "journal.home.start": "Mulai nulis",
+  "journal.home.keep": "Lanjut nulis",
+  "journal.home.today": "Halaman hari ini"
 }

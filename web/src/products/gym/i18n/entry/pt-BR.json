@@ -1,7 +1,6 @@
 {
   "gym.units.symbol": "{unit, select, lb {lb} other {kg}}",
   "gym.product.name": "Treino",
-  "gym.product.tagline": "Anota seus treinos",
   "gym.root.kind": "caderno de treino",
   "gym.root.verb": "Treina.",
   "gym.root.link": "Abrir o caderno",
@@ -175,5 +174,9 @@
   "gym.landingHead.operatingSystem": "Navegador",
   "gym.routines.movementsHeading": "Exercícios",
   "gym.routines.addMovement": "Adicionar exercício",
-  "gym.runtime.setNoWorkout": "Esse treino não tá mais entre os seus, então a série não entrou."
+  "gym.runtime.setNoWorkout": "Esse treino não tá mais entre os seus, então a série não entrou.",
+  "gym.routines.start": "Começar",
+  "gym.routines.inProgress": "Acontecendo agora",
+  "gym.routines.loadFailed": "As fichas não carregaram.",
+  "gym.routines.notStarted": "O treino não começou: {reason}."
 }

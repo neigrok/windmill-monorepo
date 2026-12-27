@@ -19,7 +19,7 @@ const GymApp = lazy(importGymApp);
 // Every .jsx here must be lazy: a top-level import would stop plain Node from reading the registry.
 const RoutinesGhost = lazy(() => import('./RoutinesGhost.jsx').then((m) => ({ default: m.RoutinesGhost })));
 
-const HomeCard = lazy(() => import('./HomeCard.jsx').then((m) => ({ default: m.HomeCard })));
+const HomeRow = lazy(() => import('./HomeRow.jsx').then((m) => ({ default: m.HomeRow })));
 
 const GymSettingsSection = lazy(() => import('./settings/GymSettingsSection.jsx').then((m) => ({ default: m.GymSettingsSection })));
 
@@ -93,7 +93,6 @@ export const gymRoutes = {
     head: gymLandingHead,
     href: '/gym',
     page: () => import('./marketing/landingPage.js').then((m) => m.gymLandingPage),
-    tagline: t('gym.product.tagline'),
     // What the brand root shows of gym: its field on the land and its section.
     root: {
       verb: t('gym.root.verb'),
@@ -120,7 +119,7 @@ export const gymRoutes = {
     // Every surface derives gym's state from this word; nothing outside this line spells it by hand.
     status: 'open',
     landingHref: '/gym',
-    HomeCard,
+    HomeRow,
     Ghost: RoutinesGhost,
   },
 };

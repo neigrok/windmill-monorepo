@@ -1,7 +1,6 @@
 {
   "gym.units.symbol": "{unit, select, lb {фнт} other {кг}}",
   "gym.product.name": "Тренировки",
-  "gym.product.tagline": "Веди журнал тренировок",
   "gym.root.kind": "журнал тренировок",
   "gym.root.verb": "Качайся.",
   "gym.root.link": "Открыть журнал",
@@ -175,5 +174,9 @@
   "gym.landingHead.operatingSystem": "Браузер",
   "gym.routines.movementsHeading": "Упражнения",
   "gym.routines.addMovement": "Добавить упражнение",
-  "gym.runtime.setNoWorkout": "Этой тренировки в журнале больше нет, так что подход не добавился."
+  "gym.runtime.setNoWorkout": "Этой тренировки в журнале больше нет, так что подход не добавился.",
+  "gym.routines.start": "Начать",
+  "gym.routines.inProgress": "Идёт",
+  "gym.routines.loadFailed": "Планы не загрузились.",
+  "gym.routines.notStarted": "Тренировка не началась — {reason}."
 }

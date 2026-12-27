@@ -1,7 +1,6 @@
 {
   "gym.units.symbol": "{unit, select, lb {lb} other {kg}}",
   "gym.product.name": "Training",
-  "gym.product.tagline": "Dein Trainingslog",
   "gym.root.kind": "Trainingslog",
   "gym.root.verb": "Trainieren.",
   "gym.root.link": "Log öffnen",
@@ -175,5 +174,9 @@
   "gym.landingHead.operatingSystem": "Webbrowser",
   "gym.routines.movementsHeading": "Übungen",
   "gym.routines.addMovement": "Übung dazunehmen",
-  "gym.runtime.setNoWorkout": "Das Training steht nicht mehr im Log, deshalb ist der Satz nicht dazugekommen."
+  "gym.runtime.setNoWorkout": "Das Training steht nicht mehr im Log, deshalb ist der Satz nicht dazugekommen.",
+  "gym.routines.start": "Starten",
+  "gym.routines.inProgress": "Läuft",
+  "gym.routines.loadFailed": "Die Routinen laden gerade nicht.",
+  "gym.routines.notStarted": "Das Training läuft noch nicht – {reason}."
 }

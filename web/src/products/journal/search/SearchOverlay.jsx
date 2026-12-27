@@ -3,13 +3,14 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { useSearch } from './useSearch.js';
-import { useReadState } from '../usePages.js';
+import { useReadState } from '../../../platform/sync/react.js';
+import { SCOPE } from '../pages.js';
 import { stampWeekday } from '../echoes/echoDates.js';
 import { t } from '../i18n/index.js';
 
 export function SearchOverlay({ open, onClose, onSelect, account = null }) {
   const { ready, indexing, sharpening, mode, needsConnection, version, search } = useSearch(open, account);
-  const readState = useReadState();
+  const readState = useReadState('journal', SCOPE);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState([]);
   const inputRef = useRef(null);

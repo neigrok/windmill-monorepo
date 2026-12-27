@@ -3,13 +3,9 @@
   "shell.chrome.homeMark": "Windmill — হোম",
   "shell.chrome.rooms": "Windmill-এর অ্যাপ",
   "shell.chrome.roomActions": "আরও অপশন",
-  "shell.home.notOpen": "এখনো খোলেনি",
-  "shell.home.preOpenBody": "{tagline} — এটা এখনো খোলেনি। কতদূর হলো, এর নিজের পাতায় লেখা আছে।",
-  "shell.home.readAbout": "আরও জানো →",
-  "shell.home.statusBoth": "{open} {openCount, plural, one {এখনই চলছে} other {এখনই চলছে}}। {preOpen} {preOpenCount, plural, one {খুললেই চলে আসবে} other {খুললেই চলে আসবে}}।",
-  "shell.home.statusOpen": "{products} {count, plural, one {এখনই চলছে} other {এখনই চলছে}}।",
-  "shell.home.statusPreOpen": "{products} {count, plural, one {খুললেই চলে আসবে} other {খুললেই চলে আসবে}}।",
   "shell.install.copy": "Windmill হোম স্ক্রিনে রেখে দাও, নেট না থাকলেও খুলবে।",
   "shell.install.install": "ইনস্টল করো",
-  "shell.install.notNow": "এখন না"
+  "shell.install.notNow": "এখন না",
+  "shell.home.date": "{weekday}, {day} {month}",
+  "shell.common.retry": "আবার চেষ্টা করো"
 }

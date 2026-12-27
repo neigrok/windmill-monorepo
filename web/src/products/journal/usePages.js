@@ -1,27 +1,14 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useSyncExternalStore } from 'react';
 import { ReplicaChanged } from '../../platform/sync/engine.js';
 import { useSyncRecords, useSyncReplica, useSyncSession } from '../../platform/sync/react.js';
 import { captureError } from '../../telemetry/sentry.js';
 import { pageEditor } from './editor.js';
-import { localDay, watchLocalDay } from './localDay.js';
-import { emptyPage, journalRoom, pagesOf, readState, retireInvitation, SCOPE, writtenPages } from './pages.js';
+import { useToday } from '../../platform/localDay.js';
+import { emptyPage, journalRoom, pagesOf, retireInvitation, SCOPE, writtenPages } from './pages.js';
 
 // The editor of a page whose engine is not open: nothing is typed.
 const NOTHING_TYPED = Object.freeze({ writing: null, failure: null, landed: 0 });
 const CLOSED = Object.freeze({ subscribe: () => () => {}, getSnapshot: () => NOTHING_TYPED });
-
-export function useToday() {
-  const [today, setToday] = useState(localDay);
-  useEffect(() => watchLocalDay(setToday), []);
-  return today;
-}
-
-// How much of the journal this tab draws from the store (`readState`), told anew as the server answers or stops answering.
-export function useReadState() {
-  const replica = useSyncReplica('journal');
-  const records = useSyncRecords('journal', SCOPE);
-  return replica ? readState(replica.engine.getSnapshot(), records) : 'loading';
-}
 
 // Today's page and the days before it, from the replica this tab draws (`useSyncReplica`): nothing of another seat's while the
 // shell catches up. What the tab has typed and not saved stands over the store's page, whatever room it was typed in and
@@ -55,7 +42,7 @@ export function usePages() {
   return { today: day, history: written.filter((each) => each.day < day), loading: !engine,
     firstRun: room?.firstRunKnown && written.length === 0 && room.state.placeholder !== 'retired',
     retire, settle: async () => (editor ? editor.settle() : true),
-    body: shown.document.body, setBody, landed,
+    body: shown.document.body, isBegun: shown.document.isWritten, setBody, landed,
     saveState: saveState({ writing, failure, records, isOnline: session.online, isAnonymous, isPending: engine?.device.activeReplica.entries(SCOPE).length > 0 }),
   };
 }

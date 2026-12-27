@@ -15,7 +15,7 @@ import { t } from './i18n/entry/index.js';
 let room = null;
 const importJournalApp = () => (room ??= import('./JournalApp.jsx')).then((m) => ({ default: m.JournalApp }));
 const JournalApp = lazy(importJournalApp);
-const HomeCard = lazy(() => import('./HomeCard.jsx').then((m) => ({ default: m.HomeCard })));
+const HomeRow = lazy(() => import('./HomeRow.jsx').then((m) => ({ default: m.HomeRow })));
 // Lazy like everything on the registry: a top-level .jsx import would stop plain Node reading it. The
 // chrome renders it behind its own Suspense boundary, because a fallback may not itself suspend.
 const CanvasGhost = lazy(() => import('./CanvasGhost.jsx').then((m) => ({ default: m.CanvasGhost })));
@@ -76,7 +76,6 @@ export const journalRoutes = {
     head: journalLandingHead,
     href: '/journal',
     page: () => import('./marketing/landingPage.js').then((m) => m.journalLandingPage),
-    tagline: t('journal.product.tagline'),
     // What the brand root shows of the journal: its field on the land and its section.
     root: {
       verb: t('journal.root.verb'),
@@ -100,7 +99,7 @@ export const journalRoutes = {
     scope: { brand: 'journal' },
     status: 'open',
     landingHref: '/journal',
-    HomeCard,
+    HomeRow,
     Ghost: CanvasGhost,
   },
 };

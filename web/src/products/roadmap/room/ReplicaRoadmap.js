@@ -252,6 +252,11 @@ export class ReplicaRoadmap {
     });
   }
 
+  // The one thing to do next on the person's roadmaps (`RoadmapAccount.nextUp`), unread until the device has read their list.
+  nextUp() {
+    return this.listRead ? this.account.nextUp() : { kind: 'unread' };
+  }
+
   // The person's roadmaps as the switcher lists them, in the domain's order, each in the hue most of its steps wear.
   // `place` says where they live: `account` for a replica bound to an account, else this device.
   list(place) {

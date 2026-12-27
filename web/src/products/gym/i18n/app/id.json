@@ -1,4 +1,5 @@
 {
-  "gym.home.body": "Mulai latihan di sini atau di HP. Log, rutinitas, dan semua latihan yang udah kamu jalanin ada di sini.",
-  "gym.home.link": "Buka log →"
+  "gym.home.start": "Mulai latihan",
+  "gym.home.trained": "Terakhir {ago}",
+  "gym.home.continue": "Lanjut"
 }

@@ -132,10 +132,10 @@ const LANDINGS = PRODUCTS.flatMap((product) => {
   return [page, ...importsOf(page).filter(({ dynamic }) => dynamic).map(({ specifier }) => targetOf(page, specifier))];
 });
 const LANDING_LOADED = new Set([...entryLoaded(LANDINGS)].filter((file) => !ENTRY_LOADED.has(file)));
-// The app's chrome and home: the /app chrome App.jsx loads lazily and each product's home card. The settings page:
+// The app's chrome and home: the /app chrome App.jsx loads lazily and each product's row on Home. The settings page:
 // the page App.jsx loads lazily and each product's settings sections. A door names where its route table keeps them.
 const DOORS = {
-  app: [[path.join(SRC, 'shell', 'App.jsx'), /^\.\/chrome\//], ...PRODUCTS.map((product) => [path.join(PRODUCTS_DIR, product.id, 'routes.js'), /^\.\/HomeCard\.jsx$/])],
+  app: [[path.join(SRC, 'shell', 'App.jsx'), /^\.\/chrome\//], ...PRODUCTS.map((product) => [path.join(PRODUCTS_DIR, product.id, 'routes.js'), /^\.\/HomeRow\.jsx$/])],
   settings: [[path.join(SRC, 'shell', 'App.jsx'), /^\.\/settings\//], ...PRODUCTS.map((product) => [path.join(PRODUCTS_DIR, product.id, 'routes.js'), /^\.\/settings\//])],
 };
 const doorRoots = (doors) => doors.map(([file, door]) => importsOf(file).filter(({ specifier, dynamic }) => dynamic && door.test(specifier)).map(({ specifier }) => targetOf(file, specifier)));
@@ -270,7 +270,7 @@ test('every product answers its landing on one pathname — shell.landingHref is
 
 // The brand root composes a field of its land and a section off `landing.root` alone, for the
 // products that are OPEN. A product still holding itself shut brings neither, and keeps only its place in
-// the header and the footer. ShellHome reads `landing.tagline` for it instead.
+// the header and the footer.
 //
 // A picture is either a lazy exotic (what every product declares today) or a plain function component.
 const isComponent = (value) => typeof value === 'function'
@@ -321,12 +321,8 @@ test('the brand root composes a field and a section for the open products only',
   assert.equal(BRAND_LANDING.includes('PRODUCTS.map('), false, 'a field or a section is still composed off every product, open or shut');
 });
 
-const taglineMissing = PRODUCTS
-  .filter((p) => !isText(p.landing?.tagline))
-  .map((p) => `product "${p.id}" declares no landing.tagline — ShellHome names a pre-open product by it`);
-
-test('every product brings a tagline', () => {
-  assert.deepEqual(taglineMissing, []);
+test('every open product brings its row on Home', () => {
+  assert.deepEqual(OPEN.filter((product) => !isComponent(product.shell.HomeRow)).map((product) => product.id), []);
 });
 
 // The device hand-off seam (audit JOURNAL-1 / WEB-4). The shell owns the MOMENT an account is

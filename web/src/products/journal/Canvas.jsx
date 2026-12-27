@@ -1,7 +1,9 @@
 // The canvas — one continuous scroll, oldest at the top, today at the bottom.
 
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { usePages, useReadState } from './usePages.js';
+import { useReadState } from '../../platform/sync/react.js';
+import { SCOPE } from './pages.js';
+import { usePages } from './usePages.js';
 import { DayMarker } from './DayMarker.jsx';
 import { EchoNote } from './echoes/EchoNote.jsx';
 import { EchoCount, EchoInk } from './echoes/PageEchoes.jsx';
@@ -41,7 +43,7 @@ export function Canvas({ focusDate = null, flyTo = null, echoes = null, talk = n
     body: typedBody, saveState, landed,
     setBody, retire, settle,
   } = usePages();
-  const readState = useReadState();
+  const readState = useReadState('journal', SCOPE);
   // While a take runs the page is the one Talk shows, its arriving words in the paint alone; once it ends, its words are lit for as
   // long as Undo is offered and the page is as the take left it. While Talk holds the page it takes no typing.
   const talkPage = talk?.snapshot?.page ?? null;

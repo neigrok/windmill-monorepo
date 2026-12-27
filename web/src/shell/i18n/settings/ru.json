@@ -42,7 +42,6 @@
   "shell.closeAccount.twice": "Закроешь аккаунт — Windmill One сам не отменится. {first} и {second} будут списывать деньги, пока ты не отменишь подписку и там, и там.",
   "shell.closeAccount.unknown": "Закроешь аккаунт — подписка сама не отменится. Если у тебя есть Windmill One, отмени его через {store}.",
   "shell.common.checking": "Проверяем…",
-  "shell.common.retry": "Ещё раз",
   "shell.common.revoke": "Отключить",
   "shell.common.revoking": "Отключаем…",
   "shell.connect.copied": "Скопировано",

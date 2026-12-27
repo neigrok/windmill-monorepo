@@ -1,7 +1,6 @@
 {
   "gym.units.symbol": "{unit, select, lb {lb} other {kg}}",
   "gym.product.name": "জিম",
-  "gym.product.tagline": "ট্রেনিংয়ের হিসাব লিখে রাখো",
   "gym.root.kind": "ওয়ার্কআউট লগ",
   "gym.root.verb": "গড়ো।",
   "gym.root.link": "লগ খোলো",
@@ -175,5 +174,9 @@
   "gym.landingHead.operatingSystem": "ওয়েব ব্রাউজার",
   "gym.routines.movementsHeading": "এক্সারসাইজ",
   "gym.routines.addMovement": "এক্সারসাইজ যোগ করো",
-  "gym.runtime.setNoWorkout": "ওয়ার্কআউটটা আর লগে নেই, তাই সেটটা যোগ হলো না।"
+  "gym.runtime.setNoWorkout": "ওয়ার্কআউটটা আর লগে নেই, তাই সেটটা যোগ হলো না।",
+  "gym.routines.start": "শুরু করো",
+  "gym.routines.inProgress": "চলছে",
+  "gym.routines.loadFailed": "রুটিনগুলো লোড হলো না।",
+  "gym.routines.notStarted": "ওয়ার্কআউট শুরু হলো না — {reason}।"
 }

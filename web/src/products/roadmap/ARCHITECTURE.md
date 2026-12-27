@@ -11,7 +11,7 @@ point for the component showcase.
 | Area | Responsibility |
 |---|---|
 | `SkillTreeView.jsx` | The room's composition: it wires the hooks in `room/` and mounts every surface below |
-| `i18n/`, `copy.js`, `resume.js`, `reportFailure.js` | The catalogs every visible string reads from; the words and count sentences several surfaces read; the newest roadmap as the home card and the landing offer it back, and the person's roadmaps it is read from; the static-name Sentry report |
+| `i18n/`, `copy.js`, `reportFailure.js` | The catalogs every visible string reads from; the words and count sentences several surfaces read; the static-name Sentry report |
 | `registry.js`, `rails.js` | Roadmap's registry, and its rails: that registry, the store `wm-sync/roadmap`, the address `/roadmap` its replica syncs under, and the key `/v1/me` names its replica by |
 | `accountAnswers.js` | Roadmap's part in a sign-in, a sign-out and an account closure: the words its question asks, what it counts, and what the browser forgets |
 | `OpeningMarks.jsx` | The marks of a step that opens a tree, its subtree or the tree its pointer names: one glyph and one bar for the Board, the step, the Graph's chrome and a node's centre |
@@ -36,8 +36,8 @@ point for the component showcase.
 | `marketing/` | Product landing, metadata and self-playing scenes |
 
 Every string a person sees is a `roadmap.*` message: in `i18n/entry/en.json` when a file the brand root loads shows
-it (the route table, the landing head, the brand root's picture and `resume.js`, which the
-home card and the landing share), in `i18n/app/en.json` when the home card shows it, in `i18n/settings/en.json`
+it (the route table, the landing head and the brand root's picture) or when Home's row and the room share it, in
+`i18n/app/en.json` when only Home's row shows it, in `i18n/settings/en.json`
 when a settings section or a module it imports shows it, in `i18n/landing/en.json` when the landing page shows it,
 and in `i18n/en.json` otherwise. A surface's own copy is a `t()` call at
 its site; a word or a count sentence several surfaces read is a `copy.js` export. A count, a date or a clock is spelled
@@ -333,15 +333,13 @@ Settings' export reads the device's copy too (`settings/RoadmapSettingsSection.j
   device can say what each roadmap is. Where the copy does not open within `FIRST_COPY_MS` the reading tells why
   (`roadmap_load`) and the door waits, going once the copy opens, however late; where the copy cannot open at all it
   cannot say which, so it stays.
-- **The person's roadmaps outside the room.** The home card and the landing offer the newest of the person's roadmaps
-  back through `useYourRoadmaps` (`resume.js`), which reads the copy's list (`ReplicaReading.followRoadmaps`, a reading
-  of no roadmap) once the device can say what each roadmap is, and again as it changes: the account's signed in and the
-  browser's own signed out. It loads the reading with its first use, so neither surface carries the room's modules; the
-  landing's cache of the list
-  still stands for the first paint of a person signed in. A list the copy has not read is unread, not empty: the home
-  card and the landing keep what they held, so the cache stands and nothing overwrites it, and the landing's chrome
-  waits on the copy, signed out too, until the copy lists the roadmaps, does not open within
-  `FIRST_COPY_MS`, or cannot open at all; a copy that opens after its bound is listed then. The demo's coach reads the
+- **What to do next, outside the room.** Home's row (`HomeRow.jsx`) names the first step in Up next, in the Board's
+  order, on the person's own roadmap that changed last: the domain's answer (`RoadmapAccount.nextUp`), read through
+  `ReplicaReading.nextUp` once the device can say what each roadmap is and again as it changes, the account's signed in
+  and the browser's own signed out. With every step done it says how many, on a roadmap nobody has written it names the
+  roadmap, and with none it goes to the quests; a roadmap the person only reads is never named. The row loads the reading
+  with its first use, so Home carries none of the room's modules. It holds its place until the copy answers; a copy that
+  cannot is unread, not empty, and the row says so with Retry, which pulls and reads again. The demo's coach reads the
   copy's list to know whether a person signed in owns a roadmap. Each row carries the hue most of its roadmap's steps
   wear as `dominantKind` (the domain's `listing`), none while the device has not read it.
   The rows run newest first by the server's last receipt of each roadmap or, of one the server has received nothing of,
@@ -1077,7 +1075,8 @@ the title alone.
 ## Creating and editing steps
 
 New step in the head, on the phone band, in the empty state or in the complete state opens the creation-only `StepComposer`.
-`StepDraft` owns its validation, dirty comparison and stable identity; where it lands is the domain's (`EffectsRead.lands`, read by `StepDraft.placement`). The picker changes draft
+It shows the name, the description and the line that says where the step lands; the kind and the prerequisites open behind that line, whose
+glyph and words read them back closed. `StepDraft` owns its validation, dirty comparison and stable identity; where it lands is the domain's (`EffectsRead.lands`, read by `StepDraft.placement`, which counts the steps to go as a Locked step does). The picker changes draft
 prerequisites until Create; a view change or owner loss removes this composer. The host dispatches one
 `CreateNode` with all prerequisite edges stamped together. Failure retains the exact request for Retry. A
 successful create reveals the step in its derived column, clears only hiding query dimensions and offers targeted
@@ -1103,10 +1102,10 @@ invalidates the slot. Stale clipboard, return and focus callbacks cannot affect 
 The composer sits inside its error boundary and portals to `document.body`, covering the viewport
 independently of the shell's containing blocks. In a window of 1440px and wider the picker is anchored beside the form;
 below that it replaces the form, as a page in the 600px dialog from 744px and a full-screen page on phones.
-`StepComposer` owns picker selection and query, so resizing keeps them. With zero candidates the Prerequisites
-row stays focusable but cannot open the picker. The draft starts in Sky; Graph roots start in the first legend
+`StepComposer` owns picker selection and query, so resizing keeps them. With zero candidates Add
+stays focusable but cannot open the picker. The draft starts in Sky; Graph roots start in the first legend
 kind. `composerFocus.js` owns shared layer focus, viewport hooks and `coverBeneath`. The shared `KindChoice`
-lives in `BoardControls.jsx`, and every surface fills it from `kindChoices` in `model/Legend.js` (the domain's `LegendRead.choices`), so the composer, the
+lives in `BoardControls.jsx`, and every surface fills it from `kindChoices` in `model/Legend.js` (the domain's `LegendRead.choices`), as New step fills its list, so the composer, the
 bulk bars, the Graph's dock and its tablet panel show one order and a choice never reorders the row. The dock and the
 tablet panel use it with `follow={false}`: arrow keys only move focus, a press saves at once and the kind in force writes
 nothing. The dock previews a hovered kind on the node and adds Manage kinds beside the heading, which turns the legend on.
