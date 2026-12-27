@@ -7,6 +7,7 @@ import React, { useCallback, useContext, useEffect, useId, useMemo, useRef, useS
 import './phone.css';
 import { track } from '../../../telemetry/beacon.js';
 import { ColumnCards } from './ColumnCards.jsx';
+import { ColumnHeading } from './BoardColumns.jsx';
 import { UpNextRest } from './BoardStates.jsx';
 import { ActiveFilters, BulkBar, FindStep, NewStep, PaneEmpty } from './BoardControls.jsx';
 import { PhoneDisplay } from '../display/Display.jsx';
@@ -21,20 +22,18 @@ export function PhoneSegments({
   board, focusBoard = board, beforeBand = null, shown, onShow, selectedId, onSelect, onAnchor, doneExpanded, onExpandDone,
   query = new BoardQuery(), worn = [], onQuery, onNewStep, onComplete, onDelete,
   selection = null, selectionAnnouncement = null, selectable, kinds = [], sharedKind = null, onHold, onKinds, onRecolor, onDeleteSelection, onDoneSelection,
-  arrived = new Set(), leaving = new Set(), dimmed = new Set(), pinned = new Set(), settle, counts = board, marks = null,
+  arrived = new Set(), leaving = new Map(), dimmed = new Set(), pinned = new Set(), settle, counts = board, marks = null,
 }) {
   const [scrolled, setScrolled] = useState({ locked: false, upNext: false, done: false });
   const tabs = useRef({});
   const dockDisplay = useRef(null);
-  const completedBySwipe = useRef(null);
-  const completeStep = useRef(onComplete);
-  completeStep.current = onComplete;
-  const completeFromSwipe = useCallback((id, door) => {
+  const completedByHand = useRef(null);
+  const completeFromCard = useCallback((id, door) => {
     const card = document.querySelector(`.st-board-phone-pane.is-shown .st-board-card[data-step-id="${CSS.escape(id)}"]`)?.getBoundingClientRect();
-    if (!completeStep.current?.(id, door)) return false;
-    completedBySwipe.current = { id, y: card ? (card.top + card.bottom) / 2 : null };
+    if (!onComplete(id, door)) return false;
+    completedByHand.current = { id, y: card ? (card.top + card.bottom) / 2 : null };
     return true;
-  }, []);
+  }, [onComplete]);
   const idPrefix = useId();
   const tabId = (name) => `${idPrefix}tab-${name}`;
   const panelId = (name) => `${idPrefix}panel-${name}`;
@@ -74,12 +73,13 @@ export function PhoneSegments({
   }, [focusBoard, board, layout, shown, doneExpanded]);
   const roving = useRovingFocus(layout, { existingIds: focusBoard.states, recoveryLayout, onDelete, fallback: () => tabs.current[shown], onComplete });
 
-  // A swiped card that reached Done hands focus to the card in view nearest where it stood, else to its column's tab.
+  // A card completed by its swipe or its ring hands focus, once it reached Done, to the card in view nearest where it stood, else to its
+  // column's tab.
   useEffect(() => {
-    const swiped = completedBySwipe.current;
-    if (!swiped || board.columnOf(swiped.id) !== 'done') return;
-    completedBySwipe.current = null;
-    (stopInView(roving.ref.current, { column: shown, y: swiped.y, excludeId: swiped.id }) ?? tabs.current[shown])?.focus({ preventScroll: true });
+    const completed = completedByHand.current;
+    if (!completed || board.columnOf(completed.id) !== 'done') return;
+    completedByHand.current = null;
+    (stopInView(roving.ref.current, { column: shown, y: completed.y, excludeId: completed.id }) ?? tabs.current[shown])?.focus({ preventScroll: true });
   }, [board, shown]);
 
   const expandDone = () => {
@@ -94,7 +94,7 @@ export function PhoneSegments({
       <div className="st-board-phone-panes" ref={roving.ref}
         onFocus={(event) => {
           roving.onFocus(event);
-          settle?.(event.target.dataset.stepId);
+          settle?.(event.target.closest('.st-board-item')?.dataset.stepId);
         }}
         onBlur={roving.onBlur} onKeyDown={roving.onKeyDown}>
         {board.columns.map((column) => {
@@ -112,7 +112,7 @@ export function PhoneSegments({
             data-board-scroller=""
             onScroll={(event) => handleScroll(column.name, event)}
           >
-            <h2 className="st-board-phone-heading">{COLUMN_TITLES[column.name]}</h2>
+            <ColumnHeading className="st-board-phone-heading" column={counts[column.name]} compact />
             {resting && upNextRest}
             {!resting && empty && <PaneEmpty query={query} onQuery={onQuery} />}
             {!resting && !empty && (
@@ -122,7 +122,7 @@ export function PhoneSegments({
                 selection={selection}
                 selectable={selectable}
                 onHold={column.name === shown ? onHold : undefined}
-                onComplete={onComplete ? completeFromSwipe : undefined}
+                onComplete={onComplete ? completeFromCard : undefined}
                 stopId={roving.stopIn(column.name)}
                 pendingId={roving.pendingIn(column.name)}
                 arrived={arrived}

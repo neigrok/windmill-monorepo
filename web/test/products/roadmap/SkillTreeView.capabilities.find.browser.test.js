@@ -31,7 +31,7 @@ for (const width of everyWidth) {
       } finally { await page.close(); }
     });
 
-    hostTest(`§2.5 Find by description (G8-L2): the card shows its excerpt, not the hit, at ${width}px for ${role}`, async () => {
+    hostTest(`§2.5 Find by description (G8-L2): the Locked row it finds stays its name and its steps to go, at ${width}px for ${role}`, async () => {
       const { page, errors } = await openHost({ width, role, surface: 'board', described: true });
       try {
         const find = await openFind(page, width);
@@ -39,9 +39,10 @@ for (const width of everyWidth) {
         await page.waitForFunction(() => document.querySelectorAll('.st-board-card').length === 1);
         assert.deepEqual(await cardIds(page), ['dock']);
         assert.deepEqual(await page.locator('.st-board-card[data-step-id="dock"]').evaluate((card) => ({
-          excerpt: card.querySelector('.st-board-card-excerpt').textContent,
+          name: card.querySelector('.st-board-card-title').textContent,
+          toGo: card.querySelector('.st-board-card-to-go').textContent,
           highlighted: card.querySelectorAll('mark').length,
-        })), { excerpt: 'Cast off on an ebb tide after checking the fenders.', highlighted: 0 });
+        })), { name: 'Leave the dock', toGo: '1 to go', highlighted: 0 });
         assert.deepEqual(errors, []);
       } finally { await page.close(); }
     });

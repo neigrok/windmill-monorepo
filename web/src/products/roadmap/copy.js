@@ -196,6 +196,13 @@ export function landingNote(lines) {
   return lines.map(landingLine).join(' ');
 }
 
+// What a step pointed at makes of the steps around it: what it needs first and what comes right after it.
+export const AROUND = { needed: t('roadmap.card.neededFirst'), after: t('roadmap.card.comesAfter') };
+
+export function stepsToGo({ toGo }) {
+  return t('roadmap.step.toGo', { count: toGo, shown: formatCount(toGo) });
+}
+
 export function lockedStatus({ toGo }) {
   return t('roadmap.card.lockedStatus', { toGo, toGoShown: formatCount(toGo) });
 }

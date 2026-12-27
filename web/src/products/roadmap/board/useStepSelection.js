@@ -237,7 +237,7 @@ export function useStepSelection({ tree, board, shown, doneExpanded, active, ena
     const id = state.focus === 'start' ? state.visit.id : state.last;
     const shownIds = board?.shownCards(column, { doneExpanded }).cards.map((card) => card.id) ?? [];
     const stillShown = shown === column && shownIds.includes(id) && !leaving.has(id);
-    const starter = stillShown ? root.current?.querySelector(`.st-board-phone-pane.is-shown .st-board-card:not(.is-leaving)[data-step-id="${CSS.escape(id)}"]`) : null;
+    const starter = stillShown ? root.current?.querySelector(`.st-board-phone-pane.is-shown .st-board-item:not(.is-leaving) .st-board-card[data-step-id="${CSS.escape(id)}"]`) : null;
     const fallback = state.focus === 'restore' ? boardFocusTarget(root.current, { cards: false }) : null;
     const target = starter ?? fallback;
     if (!target) return;
