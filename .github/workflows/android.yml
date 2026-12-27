@@ -30,11 +30,14 @@ on:
       - 'packages/api-contract/roadmap-link-urls.json'
       - 'packages/api-contract/gym/domain/training-reads.json'
       - 'packages/api-contract/gym/movements.json'
+      - 'packages/api-contract/journal/domain/**'
+      - 'packages/api-contract/domain-kit/time/day.json'
       - '.github/workflows/android.yml'
       - '!apps/android/**/*.md'
       - '!packages/device/**/*.md'
       - '!packages/products/**/*.md'
       - '!packages/api-contract/roadmap/domain/**/*.md'
+      - '!packages/api-contract/journal/domain/**/*.md'
       - '!packages/api-contract/roadmap/layout/**/*.md'
   pull_request:
     paths: *paths
