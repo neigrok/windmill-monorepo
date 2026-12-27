@@ -16,6 +16,11 @@ nonisolated struct JournalEchoDestination: Equatable {
   let day: String
   var text: String? = nil
   var occurrenceHint: Int? = nil
+
+  // Where in the page's words the passage stands that the echo leads to.
+  func passage(in body: String) -> NSRange? {
+    text.flatMap { JournalEchoMatch(day: day, text: $0, occurrenceHint: occurrenceHint).range(in: body) }
+  }
 }
 
 extension JournalEchoMatch {
@@ -108,9 +113,7 @@ extension JournalEchoMatch {
     if let sheetDay, pages[sheetDay] == nil { self.sheetDay = nil; introducing = nil; hops = [] }
     if let arrivalDay, pages[arrivalDay] == nil { self.arrivalDay = nil }
     firstEchoDay = firstEver && !preferences.bool(forKey: "journalFirstEchoSeen") ? pages.keys.max() : nil
-    if let destination, let text = destination.text,
-       JournalEchoMatch(day: destination.day, text: text, occurrenceHint: destination.occurrenceHint)
-        .range(in: bodies[destination.day] ?? "") == nil { self.destination = nil }
+    if let destination, destination.text != nil, destination.passage(in: bodies[destination.day] ?? "") == nil { self.destination = nil }
   }
 
   func poll() async {

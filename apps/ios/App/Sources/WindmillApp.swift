@@ -199,11 +199,12 @@ struct AppStartup: ViewModifier {
 struct RootScreen: View {
   @Bindable var model: AppModel
   @Environment(\.dynamicTypeSize) var typeSize
+  @Environment(\.accessibilityVoiceOverEnabled) var voiceOver
   var body: some View {
     Group {
       if let restore = model.restore, !restore.opened { arrival(restore) }
       else if model.welcome { WhereToStart(model: model).onAppear { model.screenViewed("welcome") } }
-      else if model.selectedRoom == .journal { JournalScreen(model: model.journal, app: model) }
+      else if model.selectedRoom == .journal { if YearProbe.before { JournalScreenOf10(model: model.journal, app: model) } else { JournalScreen(model: model.journal, app: model, readAloud: voiceOver || YearProbe.aloud) } }
       else if model.selectedRoom == .roadmap, let roadmap = model.roadmap { RoadmapRoom(roadmap: roadmap, app: model) }
       else { GymRoom(gym: model.gym, app: model) }
     }

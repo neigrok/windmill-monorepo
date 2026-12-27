@@ -64,7 +64,7 @@ struct JournalBodyText: UIViewRepresentable {
     (text as NSString).boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: attributes(font: font), context: nil).height + 8
   }
 
-  static func passageOffset(in text: String, range: NSRange, width: CGFloat, font: UIFont) -> CGFloat {
+  nonisolated static func passageOffset(in text: String, range: NSRange, width: CGFloat, font: UIFont) -> CGFloat {
     let storage = NSTextStorage(string: text, attributes: attributes(font: font))
     let layout = NSLayoutManager(), container = NSTextContainer(size: CGSize(width: width, height: .greatestFiniteMagnitude))
     container.lineFragmentPadding = 0
@@ -79,18 +79,21 @@ struct JournalBodyText: UIViewRepresentable {
 
   // The page sizes itself to its words at the width it is offered.
   func sizeThatFits(_ proposal: ProposedViewSize, uiView: JournalEditorView, context: Context) -> CGSize? {
+    YearProbe.time("sized") {
     guard let width = proposal.width, width.isFinite, width > 0 else { return nil }
     let text = minimumLines > 0 ? (self.text.isEmpty ? Self.placeholder : self.text + " ") : self.text
-    if let last = context.coordinator.measured, last.width == width, (YearProbe.oldkeys ? last.font.pointSize == font.pointSize : last.font == font), last.text.utf8.elementsEqual(text.utf8) {
+    if let last = context.coordinator.measured, last.width == width, last.font == font, last.text.utf8.elementsEqual(text.utf8) {
       return CGSize(width: width, height: last.height)
     }
     let floor = (font.lineHeight + JournalType.lineSpacing) * CGFloat(minimumLines)
     let height = max(floor, Self.height(for: text, width: width, font: font))
     context.coordinator.measured = (text, width, font, height)
     return CGSize(width: width, height: height)
+    }
   }
 
   func makeUIView(context: Context) -> JournalEditorView {
+    YearProbe.time("made") {
     #if DEBUG && targetEnvironment(simulator)
     let view = ProcessInfo.processInfo.arguments.contains("-journal-layout-test") ? JournalLayoutTextView() : JournalTextView()
     #else
@@ -119,9 +122,11 @@ struct JournalBodyText: UIViewRepresentable {
     let editor = JournalEditorView(textView: view)
     editor.wordsTap.addTarget(context.coordinator, action: #selector(Coordinator.tappedWords))
     return editor
+    }
   }
 
   func updateUIView(_ editor: JournalEditorView, context: Context) {
+    YearProbe.time("updated") {
     let view = editor.textView, writing = editable && focused
     context.coordinator.parent = self
     // A text view closed to typing or to touches resigns first responder at once, and inside this update its keyboard's leaving
@@ -153,6 +158,7 @@ struct JournalBodyText: UIViewRepresentable {
       view.unmarkText()
       coordinator.updateText(view, text: page.text, styling: page.styling, fades: page.settlesWithFade)
     }
+    }
   }
 
   // The page takes typing while it may be written, and touches while it is written or only read. Any other touch on it is the
@@ -172,10 +178,6 @@ struct JournalBodyText: UIViewRepresentable {
       let font: UIFont
       let unsettled: [NSRange]
       let underlined: Bool
-      // The keys of 1.0: a font's size alone.
-      static func == (one: Styling, other: Styling) -> Bool {
-        (YearProbe.oldkeys ? one.font.pointSize == other.font.pointSize : one.font == other.font) && one.unsettled == other.unsettled && one.underlined == other.underlined
-      }
     }
 
     var parent: JournalBodyText

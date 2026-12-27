@@ -3,41 +3,41 @@ import DomainKit
 import JournalDomain
 import WindmillPlatform
 
-// The pages above today's, oldest first. Every page stands in its place at its whole height, so nothing on the canvas is guessed and
-// put right later, and only the pages near the screen are mounted: a journal of years costs what its nearest pages cost.
+// The pages above today's, oldest first. Every page has its place at its whole height, so nothing on the canvas jumps as others come
+// near, and only the pages near the screen are views: a journal of years costs what its nearest pages cost.
 struct EarlierPages: View {
   let model: JournalModel
   let canvas: CanvasStand
   let echoesVisible: Bool
+  // Where a way leads, which the mark stands at.
+  let led: CanvasPlace?
   // Where an echo led, while its light stands.
   let destination: JournalEchoDestination?
   let still: Bool
+  // Whether VoiceOver reads the room. It finds a page by its view alone, so every page is one.
+  let readAloud: Bool
   let selection: PageSelection
-  @Binding var laidOut: JournalEchoDestination?
   @Binding var echoDetent: PresentationDetent
   let echoFocus: AccessibilityFocusState<String?>.Binding
   @Environment(\.dynamicTypeSize) private var typeSize
   @JournalBodyFont private var bodyFont
   @ScaledMetric(relativeTo: .caption) private var echoCapsule = PageRoom.echoCapsule
+  static let mark = "journal-led"
 
   var body: some View {
     if !model.earlierPages.isEmpty {
-      if !YearProbe.before {
-        PageStack(rooms: rooms, heights: model.pageHeights, places: canvas.places) { pages }.onDisappear { canvas.places.tell([]) }
-      } else if #available(iOS 27, *) {
-        LazyVStack(alignment: .leading, spacing: JournalScreen.pageSpacing) { pages }.scrollTargetLayout()
-      } else {
-        VStack(alignment: .leading, spacing: JournalScreen.pageSpacing) { pages }
-      }
+      PageStack(rooms: rooms, heights: model.pageHeights, landed: model.pageHeights.landed.count, canvas: canvas) {
+        // The stack also needs a view that is always there: SwiftUI asks one without any for no places, and no page is near before its
+        // place is known.
+        Color.clear.allowsHitTesting(false).accessibilityHidden(true).id(Self.mark).layoutValue(key: PageStack.Led.self, value: led)
+        pages
+      }.onDisappear { canvas.places.tell([]) }
     }
   }
+
   var pages: some View {
-        ForEach(model.earlierPages, id: \.day) { page in
-          EarlierPage(model: model, page: page, nearness: canvas.nearness(of: page.day), today: model.editorDay, echoesVisible: echoesVisible,
-                      destination: destination?.day == page.day.text ? destination : nil, still: still, selection: selection,
-                      laidOut: $laidOut, echoDetent: $echoDetent, echoFocus: echoFocus)
-            .id(JournalScreen.place(of: page.day.text))
-        }
+    PageViews(model: model, near: canvas.near, echoesVisible: echoesVisible, destination: destination, still: still, readAloud: readAloud,
+              selection: selection, echoDetent: $echoDetent, echoFocus: echoFocus)
   }
 
   // Every page is set in the same two fonts, each made once.
@@ -51,37 +51,53 @@ struct EarlierPages: View {
   }
 }
 
+// The earlier pages that are views: those near the screen, the one with words selected and the one an echo leads to, wherever they are.
+// A page that comes near asks nothing of the stack around them. For VoiceOver the others stand in their places too, empty and spoken.
+struct PageViews: View {
+  let model: JournalModel
+  let near: NearPages
+  let echoesVisible: Bool
+  let destination: JournalEchoDestination?
+  let still: Bool
+  let readAloud: Bool
+  let selection: PageSelection
+  @Binding var echoDetent: PresentationDetent
+  let echoFocus: AccessibilityFocusState<String?>.Binding
+
+  var body: some View {
+    let pages = model.earlierPages.map { (page: $0, isDrawn: near.days.contains($0.day) || $0.day.text == destination?.day || $0.day.text == selection.heldDay) }
+    ForEach(readAloud && !YearProbe.wrong.contains("wrong=aloud") ? pages : pages.filter(\.isDrawn), id: \.page.day) { page, isDrawn in
+      Group {
+        if isDrawn {
+          EarlierPage(model: model, page: page, today: model.editorDay, echoesVisible: echoesVisible,
+                      destination: destination?.day == page.day.text ? destination : nil, still: still, selection: selection,
+                      echoDetent: $echoDetent, echoFocus: echoFocus)
+        } else {
+          Color.clear.accessibilityElement().accessibilityAddTraits(.isStaticText).accessibilityIdentifier("journal-body-\(page.day.text)")
+            .accessibilityLabel(JournalBodyText.spokenName(day: page.day.text)).accessibilityValue(page.document.body)
+        }
+      }.layoutValue(key: PageStack.Viewed.self, value: PageStack.ViewedPage(day: page.day, isDrawn: isDrawn))
+    }.id(YearProbe.wrong.contains("wrong=remount") && readAloud)
+  }
+}
+
 // An earlier page as the canvas draws it, read-only: its date, which holds the page's menu, its echo count, and its words.
 // It holds values and takes no closure, so a word typed on today's page draws no earlier page again. A tap on it writes
-// nothing and lets go of words selected on another page. Away from the screen only its place is left, empty, which VoiceOver reads
-// all the same. The page with words selected and the one an echo leads to stay mounted wherever they are.
+// nothing and lets go of words selected on another page.
 struct EarlierPage: View {
   let model: JournalModel
   let page: JournalRoom.Day
-  let nearness: PageNearness
   let today: LocalDay
   let echoesVisible: Bool
   // Where an echo led, while it led to this page.
   let destination: JournalEchoDestination?
   let still: Bool
   let selection: PageSelection
-  // The destination the page has laid out, its passage where the echo leads to one, so the canvas can go there.
-  @Binding var laidOut: JournalEchoDestination?
   @Binding var echoDetent: PresentationDetent
   let echoFocus: AccessibilityFocusState<String?>.Binding
   @JournalBodyFont private var bodyFont
-  static let passagePlace = "journal-echo-passage"
 
   var body: some View {
-    if YearProbe.before || nearness.isNear || destination != nil || selection.heldDay == page.day.text { mounted } else { place }
-  }
-
-  var place: some View {
-    Color.clear.accessibilityElement().accessibilityAddTraits(.isStaticText).accessibilityIdentifier("journal-body-\(page.day.text)")
-      .accessibilityLabel(JournalBodyText.spokenName(day: page.day.text)).accessibilityValue(page.document.body)
-  }
-
-  var mounted: some View {
     VStack(alignment: .leading, spacing: PageRoom.rowSpacing) {
       JournalDateRow(model: model, day: page.day, echoesVisible: echoesVisible, echoDetent: $echoDetent) {
         JournalDateStamp(day: page.day).frame(maxWidth: .infinity, minHeight: RoomSpace.minimumTarget, alignment: .leading)
@@ -100,30 +116,15 @@ struct EarlierPage: View {
   func letGoOfOtherWords() { selection.clear(besides: page.day.text) }
 
   var words: some View {
-    let text = page.document.body
-    let passage = destination.flatMap { destination in
-      destination.text.flatMap { JournalEchoMatch(day: destination.day, text: $0, occurrenceHint: destination.occurrenceHint).range(in: text) }
-    }
+    let text = page.document.body, lights = echoesVisible && !model.echoes.hops.isEmpty
     return JournalBodyText(text: text, focused: .constant(false), font: bodyFont, editable: false,
                            didTapWords: {
                              withAnimation(.easeOut(duration: 0.2)) { model.canvasTapped() }
                              letGoOfOtherWords()
                            },
-                           highlightedRange: passage.flatMap { echoesVisible && !model.echoes.hops.isEmpty ? $0 : nil },
+                           highlightedRange: lights ? destination?.passage(in: text) : nil,
                            day: page.day.text, selection: selection)
       .accessibilityFocused(echoFocus, equals: page.day.text)
-      .overlay(alignment: .topLeading) {
-        if destination != nil {
-          GeometryReader { geo in
-            VStack(spacing: 0) {
-              Color.clear.frame(height: passage.map { JournalBodyText.passageOffset(in: text, range: $0, width: geo.size.width, font: bodyFont) } ?? 0)
-              Color.clear.frame(height: 1).id(Self.passagePlace)
-                .onGeometryChange(for: Bool.self) { $0.size.height > 0 } action: { ready in if ready { laidOut = destination } }
-              Spacer(minLength: 0)
-            }
-          }.id(destination?.id).allowsHitTesting(false).accessibilityHidden(true)
-        }
-      }
   }
 }
 
@@ -142,6 +143,11 @@ nonisolated struct PageRoom: Equatable, Sendable {
   let words: Words
   var day: LocalDay { row.day }
 
+  // How far down the page the line stands that a passage of its words begins on.
+  func offset(of passage: NSRange, in width: CGFloat) -> CGFloat {
+    row.height(in: width) + Self.rowSpacing + JournalBodyText.passageOffset(in: words.text, range: passage, width: width, font: words.font)
+  }
+
   // `JournalDateRow` as it lays itself out: the count takes what its figures need, the date wraps in what is left, and each is as tall
   // as a finger needs, of which the row gives a part away to the space around it.
   struct DateRow: Equatable, Sendable {
@@ -159,6 +165,9 @@ nonisolated struct PageRoom: Equatable, Sendable {
       return max(RoomSpace.minimumTarget, date.height, count.map { max(echoCapsule, $0.height) + (wrong.contains("wrong=height") ? 20 : 0) } ?? 0) - 2 * PageRoom.overlap
     }
 
+    // About how tall the row is until it is measured: as tall as one with a single line.
+    var reckoned: CGFloat { max(RoomSpace.minimumTarget, font.lineHeight) - 2 * PageRoom.overlap }
+
     private func drawn(_ line: String, in width: CGFloat, tracking: CGFloat = 0) -> CGSize {
       let size = (line as NSString).boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading],
                                                  attributes: [.font: font, .tracking: tracking], context: nil).size
@@ -171,6 +180,13 @@ nonisolated struct PageRoom: Equatable, Sendable {
     let font: UIFont
 
     func height(in width: CGFloat) -> CGFloat { JournalBodyText.height(for: text, width: width, font: font) }
+
+    // About how tall the words are until they are measured, from how long they are: a line holds some two letters for each point of
+    // their font's size.
+    func reckoned(in width: CGFloat) -> CGFloat {
+      let lines = max(1, (CGFloat(text.utf16.count) * font.pointSize * 0.48 / width).rounded(.up))
+      return lines * (font.lineHeight + JournalType.lineSpacing) + 8
+    }
   }
 }
 

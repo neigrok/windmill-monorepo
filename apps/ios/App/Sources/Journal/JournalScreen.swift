@@ -9,6 +9,8 @@ import WindmillPlatform
 struct JournalScreen: View {
   @Bindable var model: JournalModel
   let app: AppModel
+  // Whether VoiceOver reads the room.
+  var readAloud = false
   // The empty page's caret on screen while the first run's note stands, which its arrow points at.
   @State var inkCaret: CGRect?
   @State var focused = false
@@ -21,9 +23,9 @@ struct JournalScreen: View {
   @State var selection = PageSelection()
   @State var echoHighlight: JournalEchoDestination?
   @State var echoDestination: JournalEchoDestination?
-  // The destination that its page, once mounted, has laid out, so that it has a place on the canvas.
-  @State var echoLaidOut: JournalEchoDestination?
   @State var canvas = CanvasStand()
+  // Where the last way led.
+  @State var led: CanvasPlace?
   @State var echoNavigationAccount: String?
   @State var echoDetent = PresentationDetent.medium
   @State var echoSheetHeight: CGFloat = 0
@@ -87,8 +89,9 @@ struct JournalScreen: View {
     return ScrollViewReader { scroll in
       ScrollView {
         VStack(alignment: .leading, spacing: Self.pageSpacing) {
-          EarlierPages(model: model, canvas: canvas, echoesVisible: echoesVisible, destination: echoNavigationAccount == app.account ? echoHighlight : nil,
-                       still: reduceMotion, selection: selection, laidOut: $echoLaidOut, echoDetent: $echoDetent, echoFocus: $echoFocus)
+          EarlierPages(model: model, canvas: canvas, echoesVisible: echoesVisible, led: led,
+                       destination: echoNavigationAccount == app.account ? echoHighlight : nil, still: reduceMotion, readAloud: readAloud,
+                       selection: selection, echoDetent: $echoDetent, echoFocus: $echoFocus)
           TodayPage(model: model, echoesVisible: echoesVisible, noteStands: noteStands, still: reduceMotion, selection: selection,
                     appendRequest: appendRequest, scroll: scroll, focused: $focused, inkCaret: $inkCaret, echoDetent: $echoDetent, echoFocus: $echoFocus)
             .padding(.horizontal, 24).padding(.bottom, noteRoom ? Self.inkClearance : 24)
@@ -101,9 +104,9 @@ struct JournalScreen: View {
             .id(Self.today)
         }.padding(.top, Self.canvasTop).background { CanvasGround(canvas: canvas) }
       }.accessibilityIdentifier("journal-canvas")
+        .onAppear { YearProbe.bring = { day, edge, motion in bring(day.map { .page($0) } ?? .today, to: edge, by: scroll, motion) } }
         .onScrollGeometryChange(for: CGRect.self) { $0.visibleRect } action: { canvas.scrolled(to: $1) }
         .onScrollPhaseChange { canvas.phase = $1 }
-        .onAppear { YearProbe.bring = { place, edge, motion in bring(place, to: edge, by: scroll, motion) } }
         .defaultScrollAnchor(model.compactAccountSheet ? .top : .bottom)
         .defaultScrollAnchor(.bottom, for: .alignment)
         .contentMargins(.bottom, model.compactAccountSheet ? Self.compactSheetClearance : echoesVisible && model.echoes.sheetDay != nil ? echoSheetHeight : 0, for: .scrollContent)
@@ -113,14 +116,11 @@ struct JournalScreen: View {
         .gesture(TapGesture().onEnded { writeOnTheCanvas() }, including: focused ? .subviews : .all)
         .simultaneousGesture(TapGesture().onEnded { model.canvasTapped(writes: tapWrites) })
         .task(id: echoDestination) {
-          echoLaidOut = nil
           guard let destination = echoDestination, validEchoDestination(destination) else { echoHighlight = nil; return }
           focused = false
           echoHighlight = destination
-          do {
-            try await follow(destination, by: scroll)
-            try await Task.sleep(for: .milliseconds(2600))
-          } catch { return }
+          follow(destination, by: scroll)
+          do { try await Task.sleep(for: .milliseconds(2600)) } catch { return }
           echoHighlight = nil
         }
         .modifier(JournalBar(model: model, talkKey: $talkKey, still: reduceMotion, tapOnly: typeSize.isAccessibilitySize, writing: focused,
@@ -149,8 +149,8 @@ struct JournalScreen: View {
         .defaultScrollAnchor(model.talkHolds ? .bottom : nil, for: .sizeChanges)
         // The page whose count opened the sheet rises to stand above it, unless a passage holds the canvas.
         .onChange(of: echoSheetHeight) { _, height in
-          guard height > 0, let day = model.echoes.sheetDay, model.echoes.hops.isEmpty else { return }
-          bring(day == model.editorDay.text ? Self.today : Self.place(of: day), to: .bottom, by: scroll, .easeOut(duration: 0.3))
+          guard height > 0, let day = model.echoes.sheetDay.flatMap(LocalDay.init), model.echoes.hops.isEmpty else { return }
+          bring(day == model.editorDay ? .today : .page(day), to: .bottom, by: scroll, .easeOut(duration: 0.3))
         }
     }
       .onAppear { model.screenViewed("journal"); focused = model.editing; model.recordInvitations() }
@@ -222,20 +222,20 @@ struct JournalScreen: View {
     model.dismissTalkBand()
     writeRequest += 1
     let request = writeRequest
-    bring(Self.today, to: .bottom, by: scroll, .easeOut(duration: 0.48)) {
+    bring(.today, to: .bottom, by: scroll, .easeOut(duration: 0.48)) {
       if writeRequest == request && model.writable { focused = true }
     }
   }
 
   static let today = "journal-today"
-  static func place(of day: String) -> String { "journal-day-\(day)" }
 
-  // The one road to a place on the canvas, at once where it has no motion. A page that comes in above on the way moves the place, so
-  // the last step is taken once more, unless a finger or another way has taken the canvas.
-  func bring(_ place: String, to edge: UnitPoint, by scroll: ScrollViewProxy, _ motion: Animation?, then arrived: @escaping () -> Void = {}) {
-    let taken = canvas.take()
-    withAnimation(reduceMotion ? nil : motion) { scroll.scrollTo(place, anchor: edge) } completion: {
-      if canvas.taken == taken { scroll.scrollTo(place, anchor: edge) }
+  // The one road to a place on the canvas, at once where it has no motion.
+  func bring(_ place: CanvasPlace, to edge: UnitPoint, by scroll: ScrollViewProxy, _ motion: Animation?, then arrived: @escaping () -> Void = {}) {
+    canvas.setOut(for: place, to: edge)
+    led = place
+    withAnimation(reduceMotion ? nil : motion) { scroll.scrollTo(place == .today ? Self.today : EarlierPages.mark, anchor: edge) } completion: {
+      // As it was: the last step again in the completion, which SwiftUI tells at once.
+      if YearProbe.wrong.contains("wrong=cut") { scroll.scrollTo(place == .today ? Self.today : EarlierPages.mark, anchor: edge) }
       arrived()
     }
   }
@@ -244,9 +244,7 @@ struct JournalScreen: View {
     guard app.account != nil, echoNavigationAccount == app.account else { return false }
     if destination.day == model.editorDay.text { return true }
     guard let body = model.echoBodies[destination.day] else { return false }
-    return destination.text.map {
-      JournalEchoMatch(day: destination.day, text: $0, occurrenceHint: destination.occurrenceHint).range(in: body) != nil
-    } ?? true
+    return destination.text == nil || destination.passage(in: body) != nil
   }
 
   var noteStands: Bool { model.inkVisible && !focused && model.sheet == nil }

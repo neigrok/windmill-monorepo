@@ -10,13 +10,13 @@ import XCTest
 
   override func setUp() async throws { continueAfterFailure = true; executionTimeAllowance = 3_000 }
 
-  func opened(_ days: String, film: String, restores: Bool, before: Bool = false) {
+  func opened(_ days: String, film: String, restores: Bool, before: Bool = false, commits: Bool = false) {
     log = NSTemporaryDirectory() + "pages-\(UUID().uuidString).log"
     app = XCUIApplication()
     app.launchArguments = ["-model-server", "-server", "https://journal.invalid", "-board", "probe-pages-\(days)-\(asked["parts"] ?? "uneven")-\(name.filter(\.isLetter).suffix(24))", "-onboarding-appearance", "light", "-AppleLocale", "en_US", "-AppleLanguages", "(en)",
                            "-year-days", days, "-year-parts", asked["parts"] ?? "uneven", "-year-film", film, "-year-log", log] + (restores ? ["-restore-board"] : [])
-      + (before || asked["before"] != nil ? ["-year-before", "yes"] : []) + (asked["cut"] != nil ? ["-year-cut", "yes"] : []) + (echoes ? ["-year-echo", "yes"] : [])
-      + ["oldkeys", "late", "newest", "counts", "allatonce"].flatMap { asked[$0] == nil ? [] : ["-year-\($0)", "yes"] }
+      + (before || asked["before"] != nil ? ["-year-before", "yes"] : []) + (commits ? ["-year-commits", "yes"] : []) + (echoes ? ["-year-echo", "yes"] : [])
+      + ["oldkeys", "late", "counts", "allatonce", "aloud"].flatMap { asked[$0] == nil ? [] : ["-year-\($0)", "yes"] }
     app.launch()
   }
   func text() -> String { (try? String(contentsOfFile: log, encoding: .utf8)) ?? "" }
@@ -107,20 +107,42 @@ import XCTest
             rested(was)
           }
           logRead()
-          for line in text().split(separator: "\n") where ["ARRIVAL", "CAME", "JUMP", "WALK", "HOLES", "SAID", "SENT", "QUIET opening"].contains(where: line.hasPrefix) { print("COUNT \(days) \(before ? "before" : "new") \(film) \(round) \(line)") }
+          for line in text().split(separator: "\n") where ["ARRIVAL", "CAME", "JUMP", "WALK", "LONG", "SAID", "SENT", "QUIET opening"].contains(where: line.hasPrefix) { print("COUNT \(days) \(before ? "before" : "new") \(film) \(round) \(line)") }
           app.terminate()
         }
       }
     }
   }
 
-  // An echo's short way with an older page coming in as it begins: today's stack, then the new one.
-  func testShortWays() {
-    for before in [true, false] {
-      opened(asked["days"] ?? "90", film: "short", restores: false, before: before)
-      XCTAssertTrue(waits(400) { self.text().contains("SHORT END") })
-      for line in text().split(separator: "\n") where line.hasPrefix("SHORT") { print("COUNT \(before ? "before" : "new") \(line)") }
-      app.terminate()
+  // One walk by both rooms in turn over one journal, `rounds` times, then once more each with every commit that carries the canvas counted.
+  func byTurns(_ name: String, film: String = "none", counted: Bool = true, _ walk: () -> Void) {
+    let days = asked["days"] ?? "365", rounds = Int(asked["rounds"] ?? "") ?? 2
+    opened(days, film: "none", restores: false)
+    XCTAssertTrue(waits(400) { self.text().contains("QUIET opening") }); app.terminate()
+    for round in 1...(counted ? rounds + 1 : rounds) {
+      for before in round.isMultiple(of: 2) ? [false, true] : [true, false] {
+        opened(days, film: film, restores: true, before: before, commits: round > rounds)
+        XCTAssertTrue(waits(240) { self.text().contains("QUIET opening") })
+        walk(); logRead()
+        for line in text().split(separator: "\n") where ["WALK", "LONG", "SHORT", "SENT", "STANDS"].contains(where: line.hasPrefix) { print("COUNT \(name) \(days) \(before ? "1.0" : "new") \(round) \(line)") }
+        app.terminate()
+      }
+    }
+  }
+
+  // An echo's short way with an older page coming in as it begins, and without one.
+  func testShortWays() { byTurns("short", film: "short", counted: false) { XCTAssertTrue(waits(400) { self.text().contains("SHORT END") }) } }
+
+  // Home by Write from two screens up, and from the beginning.
+  func testWriteHome() {
+    byTurns("write", counted: false) {
+      for fling in [false, true] {
+        let was = walks
+        if fling { app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 60, dy: 20)).tap() } else { drag(420, in: 0.08) }
+        rested(was); let above = walks
+        app.buttons["write-today"].tap(); rested(above); rest(2)
+        app.buttons["done-writing"].tap(); rest(3)
+      }
     }
   }
 
@@ -179,31 +201,37 @@ import XCTest
 
   // A finger takes the scroll indicator from the canvas's end to its beginning in two seconds, and back.
   func testIndicator() {
-    filled("none")
-    drag(60, in: 0.3); XCTAssertTrue(waits(15) { self.text().contains("INDICATOR") }); rest(1)
-    guard let bar = text().split(separator: "\n").last(where: { $0.hasPrefix("INDICATOR") })?.split(separator: " ").compactMap({ Double($0) }), bar.count == 3 else { return XCTFail("no indicator") }
-    let end = CGPoint(x: bar[0], y: bar[1]), beginning = CGPoint(x: bar[0], y: 130), still = CGPoint(x: 190, y: 500)
-    let shown = [(still, 0.0)] + steps(from: still, to: CGPoint(x: 190, y: 470), at: 0, in: 0.25)
-    let way = [(end, 0.5), (CGPoint(x: end.x, y: end.y - 0.5), 1.1)] + steps(from: end, to: beginning, at: 1.1, in: 2) + [(beginning, 3.6)] + steps(from: beginning, to: end, at: 3.6, in: 2)
-    fingers([shown, way]); rest(9); tell("indicator")
+    byTurns("indicator") {
+      let was = walks
+      drag(60, in: 0.3); XCTAssertTrue(waits(15) { self.text().contains("INDICATOR") }); rest(1)
+      guard let bar = text().split(separator: "\n").last(where: { $0.hasPrefix("INDICATOR") })?.split(separator: " ").compactMap({ Double($0) }), bar.count == 3 else { return XCTFail("no indicator") }
+      let end = CGPoint(x: bar[0], y: bar[1]), beginning = CGPoint(x: bar[0], y: 130), still = CGPoint(x: 190, y: 500)
+      let shown = [(still, 0.0)] + steps(from: still, to: CGPoint(x: 190, y: 470), at: 0, in: 0.25)
+      let way = [(end, 0.5), (CGPoint(x: end.x, y: end.y - 0.5), 1.1)] + steps(from: end, to: beginning, at: 1.1, in: 2) + [(beginning, 3.6)] + steps(from: beginning, to: end, at: 3.6, in: 2)
+      fingers([shown, way]); XCTAssertTrue(waits(30) { self.walks > was }); rest(4)
+    }
   }
 
   // Tonight's echo leads to the year's first page, and Back to tonight leads home.
   func testEchoThereAndBack() {
     let days = asked["days"] ?? "365"
     echoes = true
-    opened(days, film: "none", restores: false)
-    XCTAssertTrue(waits(400) { self.text().contains("QUIET opening") && self.text().contains("ECHO") })
-    let said = text().split(separator: "\n").first { $0.hasPrefix("ECHO") }?.split(separator: " ").map(String.init) ?? []
-    guard said.count == 3 else { return XCTFail("no echo") }
-    let count = app.buttons["journal-echo-\(said[1])"], open = app.buttons["echo-open-\(said[2])"], back = app.buttons["echo-back-to-tonight"]
-    XCTAssertTrue(count.waitForExistence(timeout: 60)); count.tap()
-    XCTAssertTrue(open.waitForExistence(timeout: 30)); rest(2); open.tap()
-    XCTAssertTrue(back.waitForExistence(timeout: 30)); rest(4)
-    print("PAGES echo: light \(app.descendants(matching: .any)["echo-light"].exists), the first page at \(app.textViews["journal-body-\(said[2])"].frame)")
-    back.tap(); rest(5)
-    print("PAGES back: today's page at \(app.textViews["journal-editor"].frame)")
-    tell("echo")
+    for before in [true, false] {
+      opened(days, film: "none", restores: false, before: before)
+      XCTAssertTrue(waits(400) { self.text().contains("QUIET opening") && self.text().contains("ECHO") })
+      let said = text().split(separator: "\n").first { $0.hasPrefix("ECHO") }?.split(separator: " ").map(String.init) ?? []
+      guard said.count == 3 else { return XCTFail("no echo") }
+      let count = app.buttons["journal-echo-\(said[1])"], open = app.buttons["echo-open-\(said[2])"], back = app.buttons["echo-back-to-tonight"]
+      XCTAssertTrue(count.waitForExistence(timeout: 60)); count.tap()
+      XCTAssertTrue(open.waitForExistence(timeout: 30)); rest(2); open.tap()
+      XCTAssertTrue(back.waitForExistence(timeout: 30)); rest(4)
+      print("COUNT echo \(days) \(before ? "1.0" : "new") light \(app.descendants(matching: .any)["echo-light"].exists), the first page at \(app.textViews["journal-body-\(said[2])"].frame)")
+      back.tap(); rest(5)
+      print("COUNT echo \(days) \(before ? "1.0" : "new") back: today's page at \(app.textViews["journal-editor"].frame)")
+      logRead()
+      for line in text().split(separator: "\n") where ["WALK", "LONG"].contains(where: line.hasPrefix) { print("COUNT echo \(days) \(before ? "1.0" : "new") \(line)") }
+      app.terminate()
+    }
   }
 
   // What VoiceOver is given for a page whose words are not mounted, and in what order it meets the pages.

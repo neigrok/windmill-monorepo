@@ -23,7 +23,16 @@ import UIKit
   // A far place mounts all its pages at once, as before the pages that show came first.
   nonisolated static let allAtOnce = value("allatonce") != nil || wrong.contains("wrong=far")
   // The screen's own road to a place on the canvas.
-  static var bring: ((String, UnitPoint, Animation?) -> Void)?
+  static var bring: ((LocalDay?, UnitPoint, Animation?) -> Void)?
+  // Whether the room is as VoiceOver has it, and whether the commits that carry the canvas are counted, which walks its views at each.
+  nonisolated static let aloud = value("aloud") != nil, commits = value("commits") != nil
+  static var spent: [String: (count: Int, ms: Double)] = [:]
+  static func time<T>(_ what: String, _ work: () -> T) -> T {
+    guard filmed else { return work() }
+    let from = CACurrentMediaTime(), done = work(), was = spent[what] ?? (0, 0)
+    spent[what] = (was.count + 1, was.ms + (CACurrentMediaTime() - from) * 1_000)
+    return done
+  }
   // What happened to the canvas between two commits, in its order, while it is filmed: told where a commit left the screen bare.
   static var steps: [String] = []
   static var made = 0
@@ -210,7 +219,7 @@ import UIKit
 @MainActor final class CanvasFilm: NSObject {
   // Set where an older page comes in by itself, for the next frame to tell.
   var came = false, stood = 0.0, checked = 0.0, behind = 0
-  struct Frame { var at = 0.0, offset = 0.0, page = "", y = 0.0, gap = 0.0, held = false, glides = false, came = false, made = 0, moved: Double? = 0 }
+  struct Frame { var at = 0.0, offset = 0.0, page = "", y = 0.0, gap = 0.0, held = false, glides = false, came = false, made = 0, moved: Double? = 0, today = false, spent: [String: (count: Int, ms: Double)] = [:] }
 
   var model: AppModel?, frames: [Frame] = [], still = 0, walk = 0, since = 0.0, due: [Double] = []
   var asked: String { YearProbe.value("film") ?? "" }
@@ -242,12 +251,12 @@ import UIKit
     }
     Task {
       for turn in 0..<12 {
-        YearProbe.bring?(JournalScreen.today, .bottom, nil); try? await Task.sleep(for: .milliseconds(1_500))
-        guard let model, let day = model.journal.earlierPages.dropLast(2).last?.day.text else { return YearProbe.say("SHORT END, no page") }
+        YearProbe.bring?(nil, .bottom, nil); try? await Task.sleep(for: .milliseconds(1_500))
+        guard let model, let page = model.journal.earlierPages.dropLast(2).last?.day else { return YearProbe.say("SHORT END, no page") }
 
-        let lands = turn < 10 ? turn % 2 : -1
+        let day = page.text, lands = turn < 10 ? turn % 2 : -1
         var stood = places(), shifts: [String] = [], frame = 0
-        YearProbe.bring?(JournalScreen.place(of: day), .top, .easeInOut(duration: 0.35))
+        YearProbe.bring?(page, .top, .easeInOut(duration: 0.35))
         await Ticks.run {
           let stands = places(), common = stood.keys.filter { stands[$0] != nil }.min()
           shifts.append(common.map { String(Int((stands[$0]! - stood[$0]!).rounded())) } ?? "-")
@@ -278,18 +287,6 @@ import UIKit
   func begin(_ model: AppModel) {
     self.model = model
     link.add(to: .main, forMode: .common)
-    // A frame that looks bare before its commit is looked at again after it: only that was on the screen.
-    let after = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, .max) { [weak self] _, _ in
-      MainActor.assumeIsolated {
-        YearProbe.step("sleeps")
-        guard let self, let bare = self.frames.last, bare.gap > 90, bare.at != self.checked, let scroll = self.scroll, let window = YearProbe.window else { return }
-        self.checked = bare.at
-        let left = Int(self.gap(in: scroll, window))
-        YearProbe.say("HOLE of \(Int(bare.gap)) at \(Int(bare.at)): after the commit \(left)")
-        if left > 90 { YearProbe.say("STEPS " + YearProbe.steps.suffix(26).joined(separator: ", ")) }
-      }
-    }
-    CFRunLoopAddObserver(CFRunLoopGetMain(), after, .commonModes)
     // An older page comes in the very moment the keyboard starts to, and again as it goes.
     for moment in [UIResponder.keyboardWillShowNotification, UIResponder.keyboardWillHideNotification] where asked == "keyboard" {
       NotificationCenter.default.addObserver(forName: moment, object: nil, queue: nil) { _ in
@@ -364,7 +361,7 @@ import UIKit
       moves = scroll?.observe(\.contentOffset) { [weak self] scroll, _ in
         MainActor.assumeIsolated {
           YearProbe.step("moved to \(Int(scroll.contentOffset.y))")
-          guard let self, !YearProbe.before, !self.carries else { return }
+          guard let self, YearProbe.commits, !self.carries else { return }
           self.carries = true; afterThisCommit { [weak self] in self?.sent(scroll) }
         }
       }
@@ -386,6 +383,7 @@ import UIKit
 
     var frame = Frame(at: YearProbe.now(), offset: Double(scroll.contentOffset.y), page: words.first?.0 ?? "none", y: Double(top), gap: Double(gap),
                       held: scroll.isTracking, glides: scroll.isDecelerating, made: YearProbe.made)
+    frame.spent = YearProbe.spent; frame.today = words.contains { $0.0 == "journal-editor" }
     if frame.held != (frames.last?.held ?? false) || frame.glides != (frames.last?.glides ?? false) { since = frame.at; due = asked == "held" ? [800, 1_900] : [350] }
     if (asked == "held" && frame.held) || (asked == "glides" && frame.glides), let next = due.first, frame.at - since > next { due.removeFirst(); older() }
     if came { frame.came = true; came = false }
@@ -428,20 +426,16 @@ import UIKit
     walk += 1
     if asked == "size" { grows() }
     if asked == "bold", walk == 1 { bolder() }
-    // The page's own motion on the screen from frame to frame, while the same page stands topmost, and how far it departs from the canvas's.
-    var jumps: [String] = [], shifts = 0, longest = 0.0
-    for (index, pair) in zip(frames, frames.dropFirst()).enumerated() {
-      longest = max(longest, pair.1.at - pair.0.at)
-      guard pair.0.page == pair.1.page, pair.0.page != "none" else { continue }
-      let moved = pair.1.y - pair.0.y, rolled = pair.1.offset - pair.0.offset, came = frames[max(0, index - 2)...min(frames.count - 1, index + 2)].contains { $0.came }
-      if abs(moved + rolled) > 1 { shifts += 1; if !came { jumps.append("\(Int(pair.1.at)):\(Int(moved + rolled))") } }
+    let longest = zip(frames, frames.dropFirst()).map { $1.at - $0.at }.max() ?? 0
+    let steps = zip(frames, frames.dropFirst()).map { abs($1.offset - $0.offset) }.filter { $0 > 0.5 }
+    let commits = YearProbe.commits ? "\(sentBare) of \(carried) commits that carried the canvas were bare, \(untold) with a place not told" : "commits not counted"
+    YearProbe.say("WALK \(walk) frames \(frames.count) from \(Int(frames[0].offset)) to \(Int(frames.last!.offset)), moved in \(steps.count) of them by \(Int(steps.max() ?? 0)) at most, longest \(Int(longest)) ms; \(commits)")
+    for (one, next) in zip(frames, frames.dropFirst()) where next.at - one.at > 100 {
+      let spent = next.spent.map { what, now in (what, now.count - (one.spent[what]?.count ?? 0), now.ms - (one.spent[what]?.ms ?? 0)) }.filter { $0.1 > 0 }.sorted { $0.2 > $1.2 }
+      YearProbe.say("LONG \(walk) \(Int(next.at - one.at)) ms at \(Int(next.at)), rolled \(Int(next.offset - one.offset)), today's page \(one.today ? "on" : "off") the screen, then \(next.today ? "on" : "off"): " + spent.map { "\($0.0) \($0.1) in \(Int($0.2.rounded())) ms" }.joined(separator: ", "))
     }
-    let widest = frames.map(\.gap).max() ?? 0, bare = frames.filter { $0.gap > 90 }.count
-    YearProbe.say("WALK \(walk) frames \(frames.count) from \(Int(frames[0].offset)) to \(Int(frames.last!.offset)) longest \(Int(longest)) widest \(Int(widest)) bare \(bare) shifts \(shifts) unasked \(jumps); \(carried) commits carried the canvas, \(sentBare) of them bare, \(untold) with a place not told, \(untoldBare) of those bare")
     (carried, sentBare, untold, untoldBare) = (0, 0, 0, 0)
     tellOfTheLog(from: frames[0].at)
-    let holes = zip(frames, frames.dropFirst()).filter { $1.gap > 90 }.map { "\(Int($1.at)) after \(Int($1.at - $0.at)) ms, rolled \(Int($1.offset - $0.offset)), \(Int($1.gap)) above \($1.page.suffix(5))" }
-    if !holes.isEmpty { YearProbe.say("HOLES \(walk): \(holes.prefix(12).joined(separator: "; "))") }
     for (index, frame) in frames.enumerated() where frame.came {
       let after = zip(frames, frames.dropFirst()).dropFirst(max(0, index - 1)).prefix(8).map { $1.at - $0.at }
       YearProbe.say("ARRIVAL \(walk) \(frame.held ? "held" : frame.glides ? "glides" : "rests") longest \(Int(after.max() ?? 0)) of \(after.map { "\(Int($0))" }.joined(separator: " ")), pages made \(frames[min(frames.count - 1, index + 7)].made - frames[max(0, index - 1)].made) in them, \(frames.last!.made - frames[0].made) in the walk")
