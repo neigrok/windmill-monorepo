@@ -1,5 +1,7 @@
 use std::panic::Location;
 
+use device_kit::errors::StoreError;
+
 // The name a call goes by in a report: its product's, then its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CallName(&'static str);
@@ -39,23 +41,41 @@ impl From<&Location<'_>> for PanicPlace {
     }
 }
 
-// All that is told of a call that failed. A panic's own words are left out, since they may quote a person's.
+// Why a call failed. A panic's own words are left out, since they may quote a person's, and a failure goes by a word of ours, with SQLite's code where it gave one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Cause {
+    // It is absent where the panic named no place.
+    Panic(Option<PanicPlace>),
+    Failure {
+        word: &'static str,
+        code: Option<i32>,
+    },
+}
+
+impl From<&StoreError> for Cause {
+    fn from(error: &StoreError) -> Self {
+        let (word, code) = error.told();
+        Cause::Failure { word, code }
+    }
+}
+
+// All that is told of a call that failed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Report {
     call: CallName,
-    place: Option<PanicPlace>,
+    cause: Cause,
 }
 
 impl Report {
-    pub fn new(call: CallName, place: Option<PanicPlace>) -> Report {
-        Report { call, place }
+    pub fn new(call: CallName, cause: Cause) -> Report {
+        Report { call, cause }
     }
 
     pub fn call(&self) -> CallName {
         self.call
     }
 
-    pub fn place(&self) -> Option<&PanicPlace> {
-        self.place.as_ref()
+    pub fn cause(&self) -> &Cause {
+        &self.cause
     }
 }

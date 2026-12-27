@@ -10,9 +10,10 @@ import io.sentry.protocol.Mechanism
 import io.sentry.protocol.SentryException
 import io.sentry.protocol.SentryStackFrame
 import io.sentry.protocol.SentryStackTrace
+import works.windmill.core.Cause
 import works.windmill.core.Report
 
-// What failed, told to us: a crash of the app or of its library, and a call that panicked. SentReport says how much.
+// What failed, told to us: a crash of the app or of its library, and a call that failed. SentReport says how much.
 class FailureReports {
     fun start(context: Context, dsn: String) {
         if (dsn.isEmpty()) return
@@ -43,32 +44,42 @@ class FailureReports {
         }
     }
 
-    // A message does not leave, so a panic is told as an exception whose stack is the call and the place in it.
+    // A message does not leave, so a failed call is told as an exception whose stack is the call, and the place of a panic in it.
     fun send(report: Report) {
         val call = SentryStackFrame()
         call.function = report.call
         call.setInApp(true)
 
-        val place = report.file?.let { file ->
-            val frame = SentryStackFrame()
-            frame.filename = file
-            frame.lineno = report.line?.toInt()
-            frame.setInApp(true)
-            frame
-        }
-
+        val failed = SentryException()
         val caught = Mechanism()
-        caught.type = "panic"
         caught.setHandled(true)
+        failed.mechanism = caught
 
-        val panic = SentryException()
-        panic.type = "RustPanic"
-        panic.stacktrace = SentryStackTrace(listOfNotNull(call, place))
-        panic.mechanism = caught
+        when (val cause = report.cause) {
+            is Cause.Panic -> {
+                failed.type = "RustPanic"
+                caught.type = "panic"
+                failed.stacktrace = SentryStackTrace(listOfNotNull(call, place(cause)))
+            }
+
+            is Cause.Failure -> {
+                failed.type = listOfNotNull(cause.word, cause.code).joinToString(" ")
+                caught.type = "failure"
+                failed.stacktrace = SentryStackTrace(listOf(call))
+            }
+        }
 
         val event = SentryEvent()
         event.level = SentryLevel.ERROR
-        event.exceptions = listOf(panic)
+        event.exceptions = listOf(failed)
         Sentry.captureEvent(event)
+    }
+
+    private fun place(panic: Cause.Panic): SentryStackFrame? = panic.file?.let { file ->
+        val frame = SentryStackFrame()
+        frame.filename = file
+        frame.lineno = panic.line?.toInt()
+        frame.setInApp(true)
+        frame
     }
 }

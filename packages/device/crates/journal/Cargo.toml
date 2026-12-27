@@ -5,7 +5,9 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+device_kit = { path = "../kit" }
 product_journal = { path = "../../../products/crates/journal" }
+sync_replica = { path = "../../../sync/crates/replica" }
 
 [lints]
 workspace = true

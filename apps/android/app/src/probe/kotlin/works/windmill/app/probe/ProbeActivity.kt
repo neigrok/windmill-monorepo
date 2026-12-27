@@ -51,7 +51,7 @@ class ProbeActivity : ComponentActivity() {
     private fun report() {
         lifecycleScope.launch {
             val found = withContext(Dispatchers.Default) {
-                val bridge = BridgeFigures.measure(applicationInfo)
+                val bridge = BridgeFigures.measure(applicationContext)
                 Probe().use { probe -> ProbeReport.measure(probe, bridge) }
             }
 

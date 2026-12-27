@@ -1,0 +1,1 @@
+include = ["../../sync/crates/replica_sqlite/sqlite.toml"]

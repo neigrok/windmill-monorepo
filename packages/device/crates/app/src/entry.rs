@@ -2,7 +2,7 @@ use std::cell::RefCell;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::Once;
 
-use crate::report::{CallName, PanicPlace, Report};
+use crate::report::{CallName, Cause, PanicPlace, Report};
 
 static HOOK: Once = Once::new();
 
@@ -69,7 +69,7 @@ impl Entry {
         let answered = panic::catch_unwind(AssertUnwindSafe(work));
         let watch = WATCH.replace(outer_watch);
 
-        answered.map_err(|_| Report::new(call, watch.place()))
+        answered.map_err(|_| Report::new(call, Cause::Panic(watch.place())))
     }
 }
 
@@ -86,6 +86,13 @@ mod tests {
 
     use super::*;
 
+    fn panicked_at(report: &Report) -> Option<(&str, u32)> {
+        match report.cause() {
+            Cause::Panic(place) => place.as_ref().map(|place| (place.file(), place.line())),
+            Cause::Failure { .. } => None,
+        }
+    }
+
     #[test]
     fn a_call_that_panics_answers_its_name_and_the_place_and_none_of_the_panic_s_words() {
         let entry = Entry::new();
@@ -96,10 +103,7 @@ mod tests {
 
         let report = failed.unwrap_err();
         assert_eq!(report.call().as_str(), "gym.log_set");
-        assert_eq!(
-            report.place().map(|place| (place.file(), place.line())),
-            Some((file!(), line))
-        );
+        assert_eq!(panicked_at(&report), Some((file!(), line)));
         assert!(!format!("{report:?}").contains("John Doe"));
     }
 
@@ -132,10 +136,7 @@ mod tests {
 
         let report = failed.unwrap_err();
         assert_eq!(report.call().as_str(), "gym.finish");
-        assert_eq!(
-            report.place().map(|place| (place.file(), place.line())),
-            Some((file!(), line))
-        );
+        assert_eq!(panicked_at(&report), Some((file!(), line)));
     }
 
     #[test]

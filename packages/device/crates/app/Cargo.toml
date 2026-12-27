@@ -4,5 +4,13 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[dependencies]
+device_journal = { path = "../journal" }
+device_kit = { path = "../kit" }
+sync_replica = { path = "../../../sync/crates/replica" }
+
+[dev-dependencies]
+sync_replica_sqlite = { path = "../../../sync/crates/replica_sqlite" }
+
 [lints]
 workspace = true
