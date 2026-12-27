@@ -10,6 +10,7 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
 |---|---|
 | `device_app` | the composition root: the one `Device`, what a call answers, and the one entry every call passes |
 | `device_kit` | what every product stands on: its store on this phone, and a person's local days, by the phone's own zone tables |
+| `device_account` | what belongs to the phone and to no product, in a file of its own |
 | `device_graph` | the Graph's geometry: where every step sits, the framing and the captions, bit for bit the web's |
 | `device_journal` | the journal's room as a phone draws it: tonight's page, the earlier ones, the first open |
 | `device_gym` | the gym's routines and movements as a phone keeps them; the workout, the log and Coach are not here yet |
@@ -61,6 +62,15 @@ says which one an instant falls on. **The host names the zone and the place of t
 `jiff`, which reads them, would by itself open the copy in Android's system folder and not the part that is updated on its
 own, `/apex/com.android.tzdata/etc/tz/tzdata`, and the two can differ: they do on the emulator of Android 11. So the
 binding names the file, and a Mac's folder of zones serves the tests.
+
+## `device_account`
+
+- **PhoneFile** (`phone_file.rs`): `phone.db`, over the plain keyed table of `sync_replica_sqlite` (D-10). It lies beside
+  the stores, in the folder the phone's backup may copy (D-17), and holds no secret. A caller meets typed values and
+  never a key or bytes. A value this build does not know, as after a step back from a newer one, is read as if nothing
+  had been chosen and stays in the file until a person chooses again. No call reaches it yet.
+- **Shell** (`shell.rs`): whether the introduction was seen, the appearance and the last room, read in one reading, and
+  out of them where the app opens. The rest of what D-10 puts here joins with the steps that write it.
 
 ## `device_journal`
 
@@ -142,6 +152,7 @@ build and its page, `drive/probe.mjs`, and the lines of the checks that name it.
 | Crate | May depend on |
 |---|---|
 | `device_app` | `device_journal`, `device_kit`, `sync_replica` |
+| `device_account` | `sync_replica_sqlite` |
 | `device_graph` | nothing |
 | `device_kit` | `sync_replica_sqlite`, `sync_replica`, `sync_core`; `jiff`, without the zones it can bundle |
 | `device_gym` | `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_gym` |
