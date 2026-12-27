@@ -264,12 +264,12 @@ export class ReplicaSession {
     return nodeIds.map((id) => (status === 'complete' ? Complete(this.treeId, id) : Reset(this.treeId, id)));
   }
 
-  // The owner's marks, out of the Undo stack, decided first; false where the domain refuses one, so the room marks nothing.
+  // The owner's marks, out of the Undo stack, decided first; false where the domain refuses one, so the room marks
+  // nothing, else the write, which settles once the replica holds the marks or has said why not.
   markProgress(nodeIds, status) {
     const acts = this.marksOf(Array.isArray(nodeIds) ? nodeIds : [nodeIds], status);
     if (this.refusedOf(acts, 'mark')) return false;
-    this.settle(acts, 'mark');
-    return true;
+    return this.settle(acts, 'mark');
   }
 
   // One step's mark whose maker keeps its Undo (Roadmap Coach's direct write): decided and written as the owner's marks

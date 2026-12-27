@@ -272,8 +272,8 @@ test('an Undo a later write stands in the way of is skipped and says so: a title
     const { receipt: renamed } = await tools.run('update_node', { treeId: tree, nodeId: steps.knot, label: 'Coach\'s title' });
     await room.session.dispatch({ kind: 'RenameNode', id: steps.knot, label: 'The person\'s title' }).landed;
     const { receipt: completed } = await tools.run('set_progress', { treeId: tree, nodeId: steps.dock, status: 'complete' });
-    assert.equal(room.session.markProgress(steps.dock, 'none'), true);
-    assert.equal(room.session.markProgress(steps.dock, 'complete'), true);
+    assert.notEqual(room.session.markProgress(steps.dock, 'none'), false);
+    assert.notEqual(room.session.markProgress(steps.dock, 'complete'), false);
     await a.sync();
 
     assert.deepEqual(await undone(a, tools, renamed, completed), ['skipped', 'skipped']);
@@ -295,7 +295,7 @@ test('a door that wrote nothing is no-change or roadmap-not-ready, never a succe
     const before = standingOf(room.reading);
     const { tools } = coachOver(room, tree, { standing: () => before });
     await room.session.dispatch({ kind: 'RenameNode', id: steps.knot, label: 'Tie a cleat hitch' }).landed;
-    assert.equal(room.session.markProgress(steps.dock, 'complete'), true);
+    assert.notEqual(room.session.markProgress(steps.dock, 'complete'), false);
     await room.session.dispatch({ kind: 'AddEdge', from: steps.dock, to: steps.knot }).landed;
     await until(() => room.reading.roadmap().marks.completed.has(steps.dock), 1000);
     const persons = [...room.session.undoStack];

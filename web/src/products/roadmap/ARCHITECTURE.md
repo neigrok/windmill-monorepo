@@ -229,8 +229,8 @@ Settings' export reads the device's copy too (`settings/RoadmapSettingsSection.j
   in `domain/`.
 - **Following.** Each publication of an observed scope is read once it has reached every observation; a roadmap whose
   records did not change answers the reading it answered before. A changed one stands through the room's `onTreeChanged`;
-  the owner's marks go to `RoomProgress.adoptRemote`, as another device's do, and the workspace and guides are seated
-  again. A roadmap that stops standing while the room is open keeps its last picture; the next load says it is not there.
+  the owner's marks go to `RoomProgress.adoptRemote`, as another device's do, with the marks still being written laid
+  over them, and the workspace and guides are seated again. A roadmap that stops standing while the room is open keeps its last picture; the next load says it is not there.
   The room's activity feed is the server's (`GET /v1/trees/{id}/activity`), asked only where the server holds the
   roadmap as the room opens (`served`): a reader's, or one of the account's whose row in the list it has received, whose
   failed read reports once a visit (`roadmap-activity-load`). A roadmap the server has not received, the browser's own
