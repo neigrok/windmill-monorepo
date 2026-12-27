@@ -13,7 +13,6 @@ import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.StateRestorationTester
-import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
@@ -167,6 +166,8 @@ class WorkoutTest {
         waitForIdle()
 
         assertEquals(listOf("100.0 × 5"), lifted.first())
+        mainClock.advanceTimeBy(500)
+        onNodeWithText("The workout changed. Check the current set.").assertDoesNotExist()
     }
 
     @Test
@@ -204,6 +205,7 @@ class WorkoutTest {
 
     @Test
     fun `the rest is counted from the last set, however long the app was away`() = inWorkout {
+        store.time += Duration.ofMinutes(1)
         tapSymbol("Log set")
         store.time += Duration.ofSeconds(97)
         mainClock.advanceTimeBy(1_000)
@@ -211,7 +213,8 @@ class WorkoutTest {
 
         store.time += Duration.ofMinutes(70)
         mainClock.advanceTimeBy(1_000)
-        onAllNodesWithText("1:11:37", useUnmergedTree = true).assertCountEquals(2)
+        onNodeWithText("1:11:37", useUnmergedTree = true).assertExists()
+        onNodeWithText("1:12:37", useUnmergedTree = true).assertExists()
     }
 
     @Test
