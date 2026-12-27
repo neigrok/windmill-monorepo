@@ -13,7 +13,7 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
 | `device_account` | what belongs to the phone and to no product, in a file of its own |
 | `device_graph` | the Graph's geometry: where every step sits, the framing and the captions, bit for bit the web's |
 | `device_journal` | the journal's room as a phone draws it: tonight's page, the earlier ones, the first open |
-| `device_gym` | the gym's routines and movements as a phone keeps them; the workout, the log and Coach are not here yet |
+| `device_gym` | the gym's routines, movements and the workout under way as a phone keeps them; the log and Coach are not here yet |
 | `device_roadmap` | the roadmaps as a phone draws them: the person's list, and one roadmap's Board |
 | `device_android` | the binding: typed values and calls that only delegate, out of which UniFFI makes the Kotlin |
 
@@ -40,6 +40,10 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
 - **The gym's calls** (`gym.rs`): the program, a routine saved, put in order or deleted, a movement saved by itself, and the
   ids an editor needs. A `TypedRoutine` says whether it is new, so an editor left open over a routine that is gone since
   does not make it again.
+- **The workout's calls** (`workout.rs`): the open workout, a receipt, a start, and the acts on either. What a read found is
+  `Seen`: here, nothing, or not read, so a gym that does not open is never shown as one with no workout. The account
+  deletes no open workout, so discarding one finishes it first, in two turns; a phone that dies between them is left with
+  a finished one.
 - An act is done on what it was asked from, `Held` with whose it is, and a store that has gone to another person since does
   not take it. The `End` of its `Answer` (`turn.rs`) is what a person is told, and what we are told is in the turn.
 - **A panic inside a store's turn** passes two crates and neither knows the other. The store's own lane
@@ -67,7 +71,8 @@ Of a `StoreError`, `told` is the word a report names it by, `write_end` is wheth
 
 A `Draft` (`draft.rs`) is what one act writes, all of it or nothing: the `RecordWrite`s it makes and the gestures of
 earlier acts it takes the place of, with the fields it is guarded by, what it ends of the queue, its rows on the phone
-and whether it is held. It becomes the replica's gesture by the registry, so a field no registry declares
+and whether it is held. A draft may be `calling` a command of the server's instead, with the one write the phone expects
+of it. It becomes the replica's gesture by the registry, so a field no registry declares
 fails the turn.
 
 `Held` (`acts.rs`) is what a store showed, with whose it is. An act on it ends as `Acted`, whose `Outcome` is the same four
@@ -126,12 +131,46 @@ it for the program; the order of the routines has a call and no way on the scree
   store holds of them in the write's own turn, and answers what is left to write.
 - **RoutineSave** (`routine_save.rs`): a routine beside the one its editor was opened over, with the movements that wait for
   it: all of it is written at once. What the editor left alone is not judged again.
-- **GymAct** (`acts.rs`): one of the five acts.
+- **GymAct** (`acts.rs`): one act: the five on routines and movements, a workout's start, what is done in one (`WorkoutAct`),
+  and the usual rest.
+- **RestPreference** (`rest.rs`): how long a person rests where a movement has no rest of its own. Only what changed is
+  written, and nothing guards it.
 - **StoredRecord** (`records.rs`): a stored record read into the gym's values, and a routine's lines written back.
 
 An edit is guarded by the fields it changes. Loads mean what they say only while a movement is loaded as the form showed, so
-an edit that sets them is guarded by the loading as well. The acts answer the contract's `routines-actions.json` and
-`catalogue-actions.json`; the tests name what they leave out of each, and why.
+an edit that sets them is guarded by the loading as well. The acts answer the contract's `routines-actions.json`,
+`catalogue-actions.json`, `training-actions.json`, `workout-plan-actions.json` and `rest-settings-actions.json`, and the
+reads what concerns a workout in `training-reads.json`; the tests name what they leave out of each, and why.
+
+### `workout/`
+
+A workout begins and ends by the server's own commands, `gym.start` and `gym.finish`, and shows what the phone expects of
+them until the server answers. Its sets are plain records. Nothing here reads a clock: an act is at the moment of its write,
+and a read is told its moment.
+
+- **HeldLog** (`log.rs`): every workout and set, as they are drawn and as they stand without what may still be undone. It
+  says which workout is open and closes one that nobody touched for four hours, by `product_gym`'s rule. That is told
+  with each read and written by nobody, so a phone that slept, or died, shows the same.
+- **WorkoutStart** (`start.rs`) freezes the routine's plan into the workout. **WorkoutEnding** (`ending.rs`) finishes it or
+  discards one that is over. One workout is open at a time.
+- **SetBook** (`sets.rs`): a set logged, corrected or deleted. A set's id and its instant are made in the turn that writes
+  it. A load that a correction leaves alone is not judged again.
+- **PlanChange** (`plan.rs`): the plan of the workout under a person's edits, over the plan they saw; the edits' own rules
+  are `product_gym`'s `PlanRevision`. **WorkoutEdit** (`edit.rs`) names them by their movement, and moves the walk in the same turn.
+- **Walk** (`walk.rs`): the phone's own row of one workout: the order of its movements, the one the person is at, and the
+  plan it started with, kept from the first change. Moving a movement changes the walk alone and never the plan. A walk
+  that is missing or not readable leaves the plan's own order. The next start forgets it.
+- **OpenWorkout** (`open.rs`): what the rack shows, with what each next set starts from, by `product_gym`'s `Prefill`.
+- **WorkoutReceipt** (`receipt.rs`): what was lifted, beside the plan or the last time, the record, and what became of the
+  plan. `PlanKeeping` saves that plan into the routine through `RoutineSave`, only while the routine stands as the workout
+  started from it. Signed out no routine has a revision, so the phone compares it with the plan its walk kept.
+
+The last time and the record are among all that was ever lifted, so a workout is read from every workout and set there is.
+A reading costs as much as everything that waits to be sent, whichever type it is asked of, so `HeldGym` (`records.rs`) asks
+for all of it at once, and a second time only while something can still be undone. With 6,000 unsent sets of 300 workouts
+a set takes 60 to 105 ms to write on a busy M-series Mac, in a release build, and 150 to 250 ms to be on the screen. Android.md §11.5
+asks 100 ms of a slow phone, so the library's reading of its queue has to be made faster before a person who never signs in
+has lifted for years. A test tells the numbers.
 
 ## `device_roadmap`
 
@@ -187,7 +226,8 @@ hands over. Two kinds of call go round the entry: `max_page_bytes`, which is a
 constant, and the probe's that only hand values over.
 
 A picture is an object that never changes: `HeldJournal` is the journal as it stood at one moment, and `HeldPages` its
-earlier pages, read in windows. `HeldProgram` is the gym's routines and movements. After a change another one is asked for,
+earlier pages, read in windows. `HeldProgram` is the gym's routines and movements, `HeldWorkout` the open workout and
+`HeldReceipt` one that is over. After a change another one is asked for,
 and an act is asked with the one its editor was opened over.
 
 What a form hands back is typed here. An id or a number that cannot be is the app's own mistake, and the act answers
