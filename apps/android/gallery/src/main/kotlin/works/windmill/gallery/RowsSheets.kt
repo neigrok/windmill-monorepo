@@ -23,7 +23,7 @@ import works.windmill.design.rows.RowWords
 import works.windmill.design.rows.SectionHead
 
 internal val rowsSheets = listOf(
-    Sheet("Row") { InColumn { Rows() } },
+    Sheet("Row", sameEverywhere = false) { InColumn { Rows() } },
     Sheet("Section head") { Heads() },
 )
 
@@ -54,6 +54,7 @@ private fun Rows() {
         voice = RowVoice.Quiet,
         lead = { Symbol(R.drawable.flag, size = 20) },
     )
+    ListRow(RowWords("Raise the sail", "Held by a finger"), place = RowPlace.Lifted, acts = acts)
     ListRow(RowWords("Account", "jane@example.com"), voice = RowVoice.Body, place = RowPlace.Bare, acts = acts)
     ListRow(RowWords("A long name that is cut where every row opens its own page", shortened = true), acts = acts)
 }

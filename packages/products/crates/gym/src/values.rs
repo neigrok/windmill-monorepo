@@ -264,6 +264,8 @@ pub struct Name(Words);
 
 impl Name {
     pub const BYTES: RangeInclusive<usize> = 1..=240;
+    // What an app lets a person type, tighter than what a record may hold.
+    pub const CHARS: RangeInclusive<usize> = 1..=60;
 
     pub fn new(text: &str) -> Name {
         Name(Words::new(text.to_owned()))
@@ -272,6 +274,12 @@ impl Name {
     // A name a door is given, composed and trimmed as every client enters one.
     pub fn entered(typed: &str) -> Result<Name, ValueError> {
         let entered = EnteredText::new(typed).within_bytes("a name", Name::BYTES)?;
+        Ok(Name(entered.into_words()))
+    }
+
+    // A name a person typed on a device.
+    pub fn typed(typed: &str) -> Result<Name, ValueError> {
+        let entered = EnteredText::new(typed).within_chars("a name", Name::CHARS)?;
         Ok(Name(entered.into_words()))
     }
 

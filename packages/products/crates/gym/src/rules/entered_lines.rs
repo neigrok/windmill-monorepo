@@ -104,12 +104,7 @@ impl<'a> EnteredLines<'a> {
 
     // A line whose sets some held line of its movement had already keeps them, whatever the bounds say of them today.
     fn newly_set(&self) -> impl Iterator<Item = &'a PlanEntry> {
-        self.entered.iter().filter(|entry| {
-            !self.held.iter().any(|line| {
-                line.movement() == entry.movement()
-                    && line.targets().sets() == entry.targets().sets()
-            })
-        })
+        self.entered.iter().filter(|entry| !entry.is_held_in(self.held))
     }
 }
 

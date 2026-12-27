@@ -407,6 +407,7 @@ pub struct Step {
     description: String,
     links: Vec<Link>,
     branch: Option<Branch>,
+    recorded_at: Option<EpochMillis>,
 }
 
 impl Step {
@@ -423,6 +424,7 @@ impl Step {
             description: String::new(),
             links: Vec::new(),
             branch: None,
+            recorded_at: None,
         }
     }
 
@@ -471,6 +473,13 @@ impl Step {
         Step { branch, ..self }
     }
 
+    pub fn with_recorded_at(self, recorded_at: EpochMillis) -> Step {
+        Step {
+            recorded_at: Some(recorded_at),
+            ..self
+        }
+    }
+
     pub fn id(&self) -> &StepId {
         &self.id
     }
@@ -517,6 +526,18 @@ impl Step {
 
     pub fn branch(&self) -> Option<&Branch> {
         self.branch.as_ref()
+    }
+
+    pub fn recorded_at(&self) -> Option<EpochMillis> {
+        self.recorded_at
+    }
+
+    // When the person made the step: its birth's time, else the server's receipt where the birth holds no time.
+    pub fn created_at(&self) -> Option<EpochMillis> {
+        match self.born.minted() {
+            Some(born) if born.ms() > 0 => Some(born.epoch_millis()),
+            Some(_) | None => self.recorded_at,
+        }
     }
 }
 
@@ -1001,6 +1022,23 @@ mod tests {
                 "Empty key",
                 "Big task"
             ]
+        );
+    }
+
+    #[test]
+    fn a_step_born_at_no_time_was_made_when_the_server_received_it() {
+        let step = |born: RecordStamp| Step::new(StepId::new("step").unwrap(), born);
+        let received = EpochMillis::new(3000);
+
+        let born = step(RecordStamp::Minted(Stamp::new(1000, 0, "phone")));
+        let born_at_no_time = step(RecordStamp::Minted(Stamp::new(0, 1, "phone")));
+        let unstamped = step(RecordStamp::Unstamped);
+
+        assert_eq!(unstamped.created_at(), None);
+        assert_eq!(
+            [born, born_at_no_time, unstamped]
+                .map(|step| step.with_recorded_at(received).created_at().map(EpochMillis::millis)),
+            [Some(1000), Some(3000), Some(3000)]
         );
     }
 }

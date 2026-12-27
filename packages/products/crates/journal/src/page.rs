@@ -80,6 +80,18 @@ impl Page {
         })
     }
 
+    // The same page with other words in it.
+    pub fn with_body(&self, body: String) -> Result<Page, Violation> {
+        let written = WrittenPage {
+            body: Some(body),
+            mood: self.mood.map(|mood| i64::from(mood.number())),
+            energy: self.energy.map(|energy| i64::from(energy.number())),
+            source: Some(self.document.source().name().to_owned()),
+        };
+
+        Page::new(self.day, written)
+    }
+
     // The page of a day on which nothing was written.
     pub fn empty(day: Day) -> Page {
         Page {

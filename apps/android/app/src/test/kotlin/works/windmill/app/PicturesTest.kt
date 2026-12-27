@@ -22,6 +22,8 @@ import works.windmill.pictures.Picture
 import works.windmill.pictures.Pictures
 import works.windmill.pictures.press
 import works.windmill.shell.R as Shell
+import works.windmill.gym.GymRoom
+import works.windmill.journal.JournalRoom
 import works.windmill.shell.Room
 
 // The frame around the rooms. What stands in a room has its pictures in the room's own module.
@@ -62,11 +64,11 @@ class PicturesTest {
                 sameEverywhere = false,
                 lead = { press(hasContentDescription(words(room.title))) },
             ) {
-                Windmill(Pages(Page.InRoom(room)))
+                Windmill(Pages(Page.InRoom(room)), remembersNothing(), journal = { JournalRoom(it) }, gym = { GymRoom(it) })
             }
         }
         val log = Picture(folder, "gym-the-log", phone, lead = { press(hasText(words(Gym.string.the_log))) }) {
-            Windmill(Pages(Page.InRoom(Room.Gym)))
+            Windmill(Pages(Page.InRoom(Room.Gym)), remembersNothing(), journal = { JournalRoom(it) }, gym = { GymRoom(it) })
         }
         val you = Picture(folder, "you", phone, sameEverywhere = false, lead = { openChoices() }) { You() }
 
@@ -74,7 +76,7 @@ class PicturesTest {
     }
 
     @Composable
-    private fun You() = Windmill(Pages(Page.InRoom(Room.Journal)).apply { open(Page.You) })
+    private fun You() = Windmill(Pages(Page.InRoom(Room.Journal)).apply { open(Page.You) }, remembersNothing(), journal = { JournalRoom(it) }, gym = { GymRoom(it) })
 
     private fun ComposeUiTest.putThreeButtonsAtTheFoot() {
         val page = (onRoot().fetchSemanticsNode().root as ViewRootForTest).view

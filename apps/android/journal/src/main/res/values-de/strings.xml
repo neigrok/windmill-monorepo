@@ -8,7 +8,9 @@
     <string name="delete_page_question">Seite vom %1$s löschen?</string>
     <string name="just_start_typing">Schreib einfach los</string>
     <string name="just_start_typing_on_two_lines">Schreib einfach\nlos</string>
+    <string name="page_full">Diese Seite ist voll. Kürze sie, um das Geschriebene zu speichern.</string>
     <string name="page_not_deleted">Die Seite ließ sich nicht löschen. Versuch es noch einmal.</string>
+    <string name="page_not_saved">Diese Seite ließ sich nicht speichern. Dein Text bleibt im Editor.</string>
     <string name="read_only">%1$s, nur lesen</string>
     <string name="start_anywhere">Fang irgendwo an.</string>
     <string name="too_long_for_a_page">Das ist zu lang für eine Seite, deshalb wurde nichts hinzugefügt.</string>

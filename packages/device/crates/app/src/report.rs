@@ -1,13 +1,13 @@
 use std::panic::Location;
 
-use device_kit::errors::StoreError;
+use device_kit::errors::{DayError, StoreError, ZoneError};
 
 // The name a call goes by in a report: its product's, then its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CallName(&'static str);
 
 impl CallName {
-    pub fn new(name: &'static str) -> CallName {
+    pub const fn new(name: &'static str) -> CallName {
         CallName(name)
     }
 
@@ -56,6 +56,27 @@ impl From<&StoreError> for Cause {
     fn from(error: &StoreError) -> Self {
         let (word, code) = error.told();
         Cause::Failure { word, code }
+    }
+}
+
+impl From<ZoneError> for Cause {
+    fn from(error: ZoneError) -> Self {
+        let word = match error {
+            ZoneError::TablesUnread => "zone.tables",
+            ZoneError::Unknown => "zone.unknown",
+        };
+        Cause::Failure { word, code: None }
+    }
+}
+
+impl From<DayError> for Cause {
+    fn from(error: DayError) -> Self {
+        let word = match error {
+            DayError::Form => "day.form",
+            DayError::Absent => "day.absent",
+            DayError::BeyondCalendar => "day.beyond_calendar",
+        };
+        Cause::Failure { word, code: None }
     }
 }
 

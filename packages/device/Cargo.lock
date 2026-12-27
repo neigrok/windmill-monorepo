@@ -241,6 +241,7 @@ dependencies = [
 name = "device_account"
 version = "0.0.0"
 dependencies = [
+ "device_kit",
  "sync_replica_sqlite",
 ]
 
@@ -248,9 +249,12 @@ dependencies = [
 name = "device_android"
 version = "0.0.0"
 dependencies = [
+ "device_account",
  "device_app",
+ "device_gym",
  "device_journal",
  "device_kit",
+ "product_gym",
  "product_journal",
  "product_vectors",
  "sync_core",
@@ -262,8 +266,12 @@ dependencies = [
 name = "device_app"
 version = "0.0.0"
 dependencies = [
+ "device_account",
+ "device_gym",
  "device_journal",
  "device_kit",
+ "product_gym",
+ "product_journal",
  "sync_replica",
  "sync_replica_sqlite",
 ]
@@ -277,12 +285,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "device_gym"
+version = "0.0.0"
+dependencies = [
+ "device_kit",
+ "product_gym",
+ "sync_core",
+ "sync_replica",
+ "sync_replica_sqlite",
+]
+
+[[package]]
 name = "device_journal"
 version = "0.0.0"
 dependencies = [
  "device_kit",
  "product_journal",
+ "sync_core",
  "sync_replica",
+ "sync_replica_sqlite",
 ]
 
 [[package]]
@@ -290,7 +311,21 @@ name = "device_kit"
 version = "0.0.0"
 dependencies = [
  "jiff",
+ "rustix",
  "serde",
+ "serde_json",
+ "sync_core",
+ "sync_replica",
+ "sync_replica_sqlite",
+]
+
+[[package]]
+name = "device_roadmap"
+version = "0.0.0"
+dependencies = [
+ "device_kit",
+ "product_roadmap",
+ "product_vectors",
  "serde_json",
  "sync_core",
  "sync_replica",

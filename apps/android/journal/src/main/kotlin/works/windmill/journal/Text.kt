@@ -1,8 +1,9 @@
 package works.windmill.journal
 
 private const val REPLACEMENT = '\uFFFD'
+private const val NUL = '\u0000'
 
-// How long a text is once it is sent, with each half of an emoji mended.
+// How long a text is once it is sent, mended.
 internal fun utf8Bytes(text: String): Int {
     var bytes = 0
     var at = 0
@@ -10,6 +11,7 @@ internal fun utf8Bytes(text: String): Int {
         val char = text[at]
         val paired = char.isHighSurrogate() && at + 1 < text.length && text[at + 1].isLowSurrogate()
         bytes += when {
+            char == NUL -> 3
             char < '\u0080' -> 1
             char < '\u0800' -> 2
             paired -> 4
@@ -21,14 +23,15 @@ internal fun utf8Bytes(text: String): Int {
     return bytes
 }
 
-// Rust holds no half of a surrogate pair, which a text has where an emoji was cut or a keyboard is in the middle of one.
+// Rust holds no half of a surrogate pair, which a text has where an emoji was cut or a keyboard is in the middle of one. No
+// page holds U+0000, which a paste may bring.
 internal fun wellFormed(text: String): String {
     val mended = StringBuilder(text)
     for (at in text.indices) {
         val whole = when {
             text[at].isHighSurrogate() -> at + 1 < text.length && text[at + 1].isLowSurrogate()
             text[at].isLowSurrogate() -> at > 0 && text[at - 1].isHighSurrogate()
-            else -> true
+            else -> text[at] != NUL
         }
         if (!whole) mended.setCharAt(at, REPLACEMENT)
     }

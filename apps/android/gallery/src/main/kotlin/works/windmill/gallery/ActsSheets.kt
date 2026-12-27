@@ -16,14 +16,19 @@ import works.windmill.design.acts.ButtonStyle
 import works.windmill.design.acts.Field
 import works.windmill.design.acts.IconButton
 import works.windmill.design.acts.IconButtonStyle
+import works.windmill.design.acts.OnOff
 import works.windmill.design.acts.Progress
 import works.windmill.design.acts.ProgressSize
+import works.windmill.design.acts.SearchField
+import works.windmill.design.acts.TwoChoices
 import works.windmill.design.theme.Space
 
 internal val actsSheets = listOf(
     Sheet("Button") { InColumn { Buttons() } },
     Sheet("Icon button and progress") { InColumn { Rounds() } },
     Sheet("Field") { InColumn { Fields() } },
+    Sheet("Search field") { InColumn { SearchFields() } },
+    Sheet("Choices") { InColumn { Choices() } },
 )
 
 @Composable
@@ -75,4 +80,20 @@ private fun Fields() {
         labelShown = false,
         severalLines = true,
     )
+}
+
+@Composable
+private fun SearchFields() {
+    SearchField(rememberTextFieldState(), "Search movements")
+    SearchField(rememberTextFieldState("Row"), "Search movements")
+}
+
+@Composable
+private fun Choices() {
+    for (isSecond in listOf(false, true)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.side), verticalAlignment = Alignment.CenterVertically) {
+            TwoChoices("One", "Two", isSecond, onChoose = {})
+            OnOff(isSecond)
+        }
+    }
 }

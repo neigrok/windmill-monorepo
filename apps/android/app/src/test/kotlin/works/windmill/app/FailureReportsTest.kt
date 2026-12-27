@@ -105,13 +105,13 @@ class FailureReportsTest {
     fun `a call that failed leaves as the call and our word for the failure`() {
         start()
 
-        failures.send(Report("device.new", Cause.Failure("store.damaged", 26)))
+        failures.send(Report("journal.open", Cause.Failure("store.damaged", 26)))
 
         val report = """
             {"timestamp":"1970-01-01T00:00:00.000Z",
             "exception":{"values":[
             {"type":"store.damaged 26",
-            "stacktrace":{"frames":[{"function":"device.new","in_app":true}]},
+            "stacktrace":{"frames":[{"function":"journal.open","in_app":true}]},
             "mechanism":{"type":"failure","handled":true}}]},
             "level":"error",
             "contexts":{},

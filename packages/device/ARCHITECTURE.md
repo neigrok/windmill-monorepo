@@ -13,6 +13,8 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
 | `device_account` | what belongs to the phone and to no product, in a file of its own |
 | `device_graph` | the Graph's geometry: where every step sits, the framing and the captions, bit for bit the web's |
 | `device_journal` | the journal's room as a phone draws it: tonight's page, the earlier ones, the first open |
+| `device_gym` | the gym's routines and movements as a phone keeps them; the workout, the log and Coach are not here yet |
+| `device_roadmap` | the roadmaps as a phone draws them: the person's list, and one roadmap's Board |
 | `device_android` | the binding: typed values and calls that only delegate, out of which UniFFI makes the Kotlin |
 
 ## `device_app`
@@ -23,11 +25,23 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
   phone's build is as silent; a debug build hands such a panic to the hook that stood before, so a failed test says why.
 - **Report** (`report.rs`): the call's name and its `Cause`, and nothing else: a panic's place, or a failure's word, which
   we wrote, with SQLite's own code where it gave one.
-- **Turn** (`turn.rs`): what came of a call. It holds the reports of what failed; what changed, the orders and the lanes
-  with more to do join it with the steps that make them.
-- **Device** (`device.rs`): the stores, so far the journal's, opened as it is made. One that does not open is left as it
-  is, and the making answers the `Report` of it. No step of a store is built yet, so `step` finds nothing to do: that is
-  the call whose cost is measured.
+- **Turn** (`turn.rs`): what came of a call. It holds what changed, for whoever shows it to read it again, and the reports
+  of what failed; the orders and the lanes with more to do join it with the steps that make them.
+- **Device** (`device.rs`): a door for each product, with the phone's clocks and its zone tables. Making it opens no store
+  and cannot fail. Zone tables that do not open keep nobody from their stores: `today` then answers none, and the report.
+  No step of a store is built yet, so `step` finds nothing to do: that is the call whose cost is measured.
+- **Door** (`door.rs`): the way to one product. Its store is opened by the first call that needs it, and where it does not
+  open that call answers the report, under the name `journal.open` or `gym.open`, and the next one tries again. **So a
+  store that is shut shuts no other**, and nothing is done to its file. Whatever a product shows and whatever is done to it
+  passes here, so what a person and we are told of an act that ended one way or another stands once.
+- **Product** (`door.rs`): what a product has to be for that: how it opens, what it shows, its acts, and its own words for
+  a report.
+- **The journal's calls** (`journal.rs`): the room, a page saved, a page deleted.
+- **The gym's calls** (`gym.rs`): the program, a routine saved, put in order or deleted, a movement saved by itself, and the
+  ids an editor needs. A `TypedRoutine` says whether it is new, so an editor left open over a routine that is gone since
+  does not make it again.
+- An act is done on what it was asked from, `Held` with whose it is, and a store that has gone to another person since does
+  not take it. The `End` of its `Answer` (`turn.rs`) is what a person is told, and what we are told is in the turn.
 - **A panic inside a store's turn** passes two crates and neither knows the other. The store's own lane
   (`sync_replica_sqlite`) rolls the turn back, opens the file again for the next one and stops at a second panic in a
   row; the entry above it answers the report. A test holds the two together.
@@ -37,34 +51,115 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
 A `ProductStore` (`store.rs`) is one product's store on this phone: its engine, started, by the registry's own text. A
 `DataPlace` is the two folders the phone gives: the one its backup may copy, where the store lies, and the one no backup
 holds, where the copy of the store's guard lies. So a restored store finds no copy, or another's, and takes a new name to
-the server. A guard's copy that cannot be read is a failure and not a missing one, and one that is no text is another's. `StoreError::told` gives each failure
-the word a report names it by.
+the server. A guard's copy that cannot be read is a failure and not a missing one, and one that is no text is another's.
+
+A commit that fails may leave its write in the file, and then its engine takes no more calls. The call answers that this is
+not known, and **the first call after it opens the file again and shows what stands**. No call is made twice: one that finds
+its engine stopped was never begun. An opening that fails leaves the next call to try again. A second panic in a row and a
+file that is damaged stay stopped until the process ends.
+
+Each engine counts its turns from none, so a `Watch` (`watch.rs`) names the engine its count is of, and a write by another
+outdates it whatever the counts say. No turn tells of a write whose end is not known: after one, everything shown is asked
+again.
+
+Of a `StoreError`, `told` is the word a report names it by, `write_end` is whether the write is not there or not known, and
+`is_reported` is whether we hear of it: not of a full disk, nor of a call that a stopped store refused.
+
+A `Draft` (`draft.rs`) is what one act writes, all of it or nothing: the `RecordWrite`s it makes and the gestures of
+earlier acts it takes the place of, with the fields it is guarded by, what it ends of the queue, its rows on the phone
+and whether it is held. It becomes the replica's gesture by the registry, so a field no registry declares
+fails the turn.
+
+`Held` (`acts.rs`) is what a store showed, with whose it is. An act on it ends as `Acted`, whose `Outcome` is the same four
+for every product: done, refused by a rule of the product's, not taken by the phone's own replica, or over a record that
+this build cannot read. Which rules those are, and what a record says, stay the product's.
 
 A `LocalDay` is a day of the calendar that every client keeps, years 1 to 9999, held to the kit's shared cases. A `Zone`
 says which one an instant falls on. **The host names the zone and the place of the zone tables; nothing is looked for.**
 `jiff`, which reads them, would by itself open the copy in Android's system folder and not the part that is updated on its
 own, `/apex/com.android.tzdata/etc/tz/tzdata`, and the two can differ: they do on the emulator of Android 11. So the
-binding names the file, and a Mac's folder of zones serves the tests.
+app names the file, and a Mac's folder of zones serves the tests.
+
+`PhoneClock` (`clock.rs`) reads the two clocks that a write is stamped by: the one a person may set, and the one that goes
+on while the phone sleeps, beside the phone's count of its own starts, which it begins anew with.
 
 ## `device_account`
 
 - **PhoneFile** (`phone_file.rs`): `phone.db`, over the plain keyed table of `sync_replica_sqlite` (D-10). It lies beside
   the stores, in the folder the phone's backup may copy (D-17), and holds no secret. A caller meets typed values and
   never a key or bytes. A value this build does not know, as after a step back from a newer one, is read as if nothing
-  had been chosen and stays in the file until a person chooses again. No call reaches it yet.
+  had been chosen and stays in the file until a person chooses again.
 - **Shell** (`shell.rs`): whether the introduction was seen, the appearance and the last room, read in one reading, and
   out of them where the app opens. The rest of what D-10 puts here joins with the steps that write it.
 
 ## `device_journal`
 
 What a page is and what it may hold are `product_journal`'s; here is where a phone keeps its pages and what the room shows
-of those it is given. No screen reads them yet.
+of those it is given.
 
-- **Journal** (`journal.rs`): the journal's store, by the registry the contract keeps, which is built into the library.
+- **Journal** (`journal.rs`): the journal's store, by the registry the contract keeps, which is built into the library. It
+  answers the room and takes the acts.
+- **PageEdit** (`edit.rs`): a page beside the one it was typed over: what a save writes, and what it retires of the first
+  run. **HeldDay** (`held.rs`): the day as the store holds it in the write's own turn, which makes the draft. Signed out
+  there is no server to join two edits, so the phone joins them and writes the day whole in the place of its earlier
+  saves. Both answer the contract's `page-actions.json`.
+- **PageAct** (`acts.rs`): a page saved or deleted, and its `JournalOutcome`.
+- **DrawnRecord** (`drawn.rs`): a stored record read into the journal's values.
 - **Room** (`room.rs`): `tonight` is the page of the day it is asked for, an empty one where there is none, and whether
   the placeholder and the first open's note belong beside it. `Reach` says whether all that the account has is on this
   phone: until it is, nothing is said of a first time.
 - **EarlierPages** (`earlier.rs`): the written pages before that day, oldest first, frozen and read in windows (D-8).
+
+## `device_gym`
+
+What a routine and a movement are is `product_gym`'s, and so is the way an account's words lie over a seed. The room asks
+it for the program; the order of the routines has a call and no way on the screen yet.
+
+- **Gym** (`gym.rs`): the gym's store, with the movements every account has (`seeds.rs`), which are built into the library
+  from the contract's list. It answers the program and the catalogue, takes the acts, and mints the ids an editor needs
+  before it saves.
+- **Program** (`routines.rs`): the routines in their order, beside the catalogue of the same moment. An order is held to the
+  routines that are **shown**, so one whose deletion can still be undone keeps nobody from moving the rest.
+- **Catalogue** (`catalogue.rs`): every movement by its name, and the search. `FormerNames` is the phone's own row of the
+  names movements went by, so an old name finds its movement before the account has answered the rename.
+- **MovementEdit** (`movement_edit.rs`): a movement beside the one its form was opened over. `HeldMovements` is what the
+  store holds of them in the write's own turn, and answers what is left to write.
+- **RoutineSave** (`routine_save.rs`): a routine beside the one its editor was opened over, with the movements that wait for
+  it: all of it is written at once. What the editor left alone is not judged again.
+- **GymAct** (`acts.rs`): one of the five acts.
+- **StoredRecord** (`records.rs`): a stored record read into the gym's values, and a routine's lines written back.
+
+An edit is guarded by the fields it changes. Loads mean what they say only while a movement is loaded as the form showed, so
+an edit that sets them is guarded by the loading as well. The acts answer the contract's `routines-actions.json` and
+`catalogue-actions.json`; the tests name what they leave out of each, and why.
+
+## `device_roadmap`
+
+What a roadmap is, what stands, what a step follows and what is owed are `product_roadmap`'s; here is where a phone keeps
+its roadmaps, what the Board shows of one, and what a person does to its steps. No screen reads it yet.
+
+- **Roadmaps** (`roadmaps.rs`): roadmap's store, by the registry the contract keeps. It answers the list and one roadmap,
+  and runs an act.
+- **RoadmapReading** (`reading.rs`): the questions of one turn. One roadmap is read with those its steps open and those it
+  stands under, by the server's own `Neighbourhood`. Signed in, a second question asks what the server received of each
+  record, since a view keeps no receipt.
+- **DrawnRecord** (`drawn.rs`): a stored record read into the product's values. **HeldRecords** (`held.rs`): the records
+  of one roadmap, whether they are all of it, and its dates. Both answer the `roadmap` cases of `replica.json`.
+- **RoadmapList** (`list.rs`): the person's own top-level roadmaps, the last changed first, by the `list` and `listing`
+  cases.
+- **OpenRoadmap** (`open.rs`): one roadmap at one moment, with a `BoardRow` for each step. **Board** (`board.rs`): what a
+  `BoardQuery` keeps of it, in three columns that are frozen and read in windows (D-8), by `board.json`. A query asks
+  nothing of the store, so the words being typed cost a fraction of a millisecond.
+- **RoadmapAct** (`acts/act.rs`): what a person does, one file for each: `MarkStep`, `CreateStep`, `ChangeStep`, `MoveStep`
+  and `DeleteStep`, by `progress-actions.json` and `steps-actions.json`. An act reads what it needs and decides in one
+  turn; its `decision` is of values alone, which is what the cases ask. Only making a step reads the whole roadmap.
+- **HeldStep** (`held_step.rs`): a step as an act finds it, drawn, deleted elsewhere or never known. **StepWords**
+  (`words.rs`): what is said of a step, held to its bounds before the store is asked. **LandingNote** (`landing.rs`): the
+  phone's own row of what it made and brought back in a roadmap. It lets go of nothing until something pulls.
+
+**The Board of 5,000 steps** takes some 190 ms to read on an M-series Mac, in a release build, and nine tenths of it is
+the library's view of the roadmap's 10,000 records. A mark reads them all again. Android.md §11.5 asks 300 ms and 50 ms
+of a slow phone, so the view has to be made faster, or left standing while only marks change, before the Board's screen.
 
 ## `device_graph`
 
@@ -87,29 +182,38 @@ where they end. What cannot answer a `Turn` answers a failure that holds the cal
 The texts of UniFFI's own exceptions are then about the wire, and quote nobody. Two things run outside a call's body, so
 neither may hold anything that can fail: a conversion of ours for an argument, and what an object does as it is let go.
 
-The rule binds from step 7 of android.md §12 on, whose calls are the first to hold a person's words. `Device::new` throws
-`FailedCall`, with the same `Report` a turn holds. The probe's calls that only hand values over still go round the entry.
+`FailedCall` is that failure, with the same `Report` a turn holds: a picture's parts throw it, which `FailureOut::or_read`
+hands over. Two kinds of call go round the entry: `max_page_bytes`, which is a
+constant, and the probe's that only hand values over.
+
+A picture is an object that never changes: `HeldJournal` is the journal as it stood at one moment, and `HeldPages` its
+earlier pages, read in windows. `HeldProgram` is the gym's routines and movements. After a change another one is asked for,
+and an act is asked with the one its editor was opened over.
+
+What a form hands back is typed here. An id or a number that cannot be is the app's own mistake, and the act answers
+`NotWritten`: a form judges its numbers before it saves, and the rules that the store alone can judge come back as a
+`GymRefusal`, by the line and the set.
 
 | Feature | What it adds | Who turns it on |
 |---|---|---|
 | `bindgen` | the program `uniffi-bindgen`, which writes the Kotlin of a built library | the build of the app's `core` |
-| `probe` | `Probe` (`probe.rs`): the shared cases of `product_vectors`, a frozen list read in windows, bytes there and back, a call that panics and one that aborts; `ProbeJournal` (`probe_journal.rs`): a journal held in memory, for the page to be tried on before there is a store | the app's `probe` build; never a debug or a release |
+| `probe` | `Probe` (`probe.rs`): the shared cases of `product_vectors`, a frozen list read in windows, bytes there and back, a call that panics and one that aborts | the app's `probe` build; never a debug or a release |
 
-**The probe goes when both phones have run it** (android.md §12, step 6), and `probe_journal.rs` once the page writes
-through the store: the feature, `probe.rs`, the app's `probe`
-build and its page, `drive/probe.mjs`, and the lines of the checks that name it.
+**The probe goes when both phones have run it** (android.md §12, step 6): the feature, `probe.rs`, the app's `probe` build and its pages, `drive/probe.mjs`, and the lines of the checks that name it.
 `packages/products/crates/vectors` stays, for its own tests are the products' proof.
 
 ## Dependency rule
 
 | Crate | May depend on |
 |---|---|
-| `device_app` | `device_journal`, `device_kit`, `sync_replica` |
-| `device_account` | `sync_replica_sqlite` |
+| `device_app` | `device_account`, `device_gym`, `device_journal`, `device_kit`, `sync_replica`, `sync_replica_sqlite`, `product_gym`, `product_journal` |
+| `device_account` | `device_kit`, `sync_replica_sqlite` |
 | `device_graph` | nothing |
-| `device_kit` | `sync_replica_sqlite`, `sync_replica`, `sync_core`; `jiff`, without the zones it can bundle |
-| `device_journal` | `device_kit`, `sync_replica`, `product_journal` |
-| `device_android` | `device_app`, `device_kit`, `sync_replica`; `uniffi`, pinned to one version; and by the feature `probe` alone `product_vectors`, `device_journal`, `product_journal` and `sync_core` |
+| `device_kit` | `sync_replica_sqlite`, `sync_replica`, `sync_core`; `jiff`, without the zones it can bundle; `rustix`, for the clock that counts sleep |
+| `device_gym` | `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_gym` |
+| `device_journal` | `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_journal` |
+| `device_roadmap` | `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_roadmap`; its tests, `product_vectors` |
+| `device_android` | `device_account`, `device_app`, `device_gym`, `device_journal`, `device_kit`, `product_gym`, `product_journal`, `sync_replica`; `uniffi`, pinned to one version; and by the feature `probe` alone `product_vectors` and `sync_core` |
 
 `check-dependencies.sh` enforces the table over every feature, and that no other feature turns the probe on. It also
 refuses a crate not named `device_` and a comment that breaks the library's one-line rule.

@@ -318,8 +318,9 @@ CREATE INDEX search_by_body ON search (body);
   gives what only Android's own interfaces know: the folders, the machine's boot count, the zone and each change of
   it. A local day is reckoned in Rust from the phone's own zone tables, which the `jiff` library can read on Android
   [S33]; *assumed* until step 8 does it.
-- The first call builds the device off the main thread while the system's splash stands. A store that does not open
-  shows SH-02 and is never deleted by itself.
+- The first call builds the device off the main thread while the system's splash stands, and **each store is opened by
+  the first call that needs it**. One that does not open shows SH-02 in its own room, keeps no other shut and is never
+  deleted by itself; the next call for it tries again.
 - **A store is opened by one request, `engineStart`** (sync-client.md §3.7). The host says whether anybody is present
   and hands it the fork guard's file: its text, or null where the file is missing, and never nothing, since a phone
   always keeps one. It hands no instance: the start answers the first, and the host keeps that one until the process
@@ -396,7 +397,8 @@ What Android does, and what the design makes of it:
   Back, which would then find no menu and take the page. The stack, and what a page keeps for itself, go into the state
   that Android holds for an app it has ended, so a person comes back to the same page with the same ones beneath. An
   update may no longer know a page it finds there; then the app opens as if nothing were kept. What must outlive a swipe
-  out of the list of apps waits for `phone.db`.
+  out of the list of apps lies in `phone.db`: that the introduction was seen, the appearance and the last room. The splash
+  stands until that is read, so the first page is the right one and as light as it should be.
 - **Light, dark, or as the phone is.** A person's choice is told to the outermost theme, and every theme within follows
   it. Android is told too, for what it draws itself: the clock and the buttons over a page and, from Android 12 on, the
   splash of the next start. A change of it, or the phone's own at dusk, starts no page anew. The ground of the page goes
@@ -757,7 +759,7 @@ of §11.3, on the release build.
 
 | What | Aim | First measured |
 |---|---|---|
-| The library for one processor, stripped | 7 MB; passing it stops the work for a look | step 3 |
+| The library for one processor, stripped, in the release | 7 MB; passing it stops the work for a look. 4.0 MB for a phone at step 10, 3.0 MB before the gym | step 3 |
 | A call that does nothing, there and back | 20 µs | step 3 |
 | From a tap on the icon to the last room drawn | 1 s | step 9 |
 | From *Log set* to the set on the screen | 100 ms for nineteen in twenty | step 11 |

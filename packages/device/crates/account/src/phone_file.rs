@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use sync_replica_sqlite::errors::{CallError, FileFault, OpenError, WriteError};
+use device_kit::errors::StoreError;
 use sync_replica_sqlite::keyed_table::{Entry, EntryWrite, KeyedTable};
 
 use crate::shell::{Appearance, Room, Shell};
@@ -19,14 +19,14 @@ impl PhoneFile {
 
     const SEEN: &'static [u8] = b"seen";
 
-    pub fn new(path: &Path) -> Result<PhoneFile, OpenError> {
+    pub fn new(path: &Path) -> Result<PhoneFile, StoreError> {
         let table = KeyedTable::new(path)?;
 
         Ok(PhoneFile { table })
     }
 
     // A value of a newer build's is read as none, and stays in the file until a person chooses again.
-    pub fn shell(&self) -> Result<Shell, CallError<FileFault>> {
+    pub fn shell(&self) -> Result<Shell, StoreError> {
         let entries = self.table.entries(PhoneFile::SHELL, usize::MAX)?;
         let value = |key: &[u8]| entries.iter().find(|entry| entry.key() == key).map(Entry::value);
 
@@ -45,22 +45,22 @@ impl PhoneFile {
         ))
     }
 
-    pub fn keep_introduction_seen(&self) -> Result<(), CallError<WriteError>> {
+    pub fn keep_introduction_seen(&self) -> Result<(), StoreError> {
         let seen = Entry::new(PhoneFile::INTRODUCTION, PhoneFile::SEEN);
 
-        self.table.write(&[EntryWrite::Put(seen)])
+        Ok(self.table.write(&[EntryWrite::Put(seen)])?)
     }
 
-    pub fn keep_appearance(&self, appearance: Appearance) -> Result<(), CallError<WriteError>> {
+    pub fn keep_appearance(&self, appearance: Appearance) -> Result<(), StoreError> {
         let chosen = Entry::new(PhoneFile::APPEARANCE, appearance.name().as_bytes());
 
-        self.table.write(&[EntryWrite::Put(chosen)])
+        Ok(self.table.write(&[EntryWrite::Put(chosen)])?)
     }
 
-    pub fn keep_last_room(&self, room: Room) -> Result<(), CallError<WriteError>> {
+    pub fn keep_last_room(&self, room: Room) -> Result<(), StoreError> {
         let entered = Entry::new(PhoneFile::LAST_ROOM, room.name().as_bytes());
 
-        self.table.write(&[EntryWrite::Put(entered)])
+        Ok(self.table.write(&[EntryWrite::Put(entered)])?)
     }
 }
 
@@ -68,6 +68,8 @@ impl PhoneFile {
 mod tests {
     use std::path::PathBuf;
     use std::{env, fs, process};
+
+    use sync_replica_sqlite::errors::{FileFault, OpenError};
 
     use super::*;
     use crate::shell::Opening;
@@ -153,7 +155,8 @@ mod tests {
         fs::write(folder.file(), &damaged).unwrap();
 
         let told = PhoneFile::new(&folder.file()).err();
-        assert_eq!(told, Some(OpenError::File(FileFault::Damaged { code: 26 })));
+        let damaged_file = OpenError::File(FileFault::Damaged { code: 26 });
+        assert_eq!(told, Some(StoreError::from(damaged_file)));
         assert_eq!(fs::read_to_string(folder.file()).unwrap(), damaged);
     }
 }

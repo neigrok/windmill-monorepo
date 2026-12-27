@@ -132,6 +132,19 @@ class KeptNames {
 
 const share = (sorted, part) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * part))];
 
+// A busy emulator now and then waits for the first frame in vain, and answers with no time.
+async function coldStart() {
+  let answer = '';
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    answer = phone(`am start -S -W -n ${APP}/.MainActivity`);
+    const time = /TotalTime: (\d+)/.exec(answer);
+    if (time !== null) return Number(time[1]);
+    console.log('         a start was not timed, so it is made again');
+    await sleep(3_000);
+  }
+  throw new Error(`Android timed none of three starts:\n${answer}`);
+}
+
 installProbe(asked);
 
 const collector = new Collector();
@@ -141,8 +154,7 @@ adb('reverse', `tcp:${COLLECTOR_PORT}`, `tcp:${COLLECTOR_PORT}`);
 console.log('\nThe start, cold, from the tap to the first frame');
 const starts = [];
 for (let start = 0; start < Number(asked.starts); start += 1) {
-  const answer = phone(`am start -S -W -n ${APP}/.MainActivity`);
-  starts.push(Number(/TotalTime: (\d+)/.exec(answer)[1]));
+  starts.push(await coldStart());
   await sleep(500);
 }
 starts.sort((one, other) => one - other);
@@ -153,6 +165,9 @@ phone(`am start -S -n ${APP}/.probe.ProbeActivity --es report http://127.0.0.1:$
 const report = await collector.report(120_000);
 if (report === null) {
   say(false, 'the probe handed over no report within two minutes');
+  const [process] = phone(`pidof ${APP} || true`).split(' ');
+  console.log(process ? `         its process ${process} still runs, and said:` : '         its process is gone. Of crashes the phone says:');
+  console.log(phone(process ? `logcat -d -t 80 --pid=${process}` : 'logcat -b crash -d -t 80'));
 } else {
   console.log(`         ${report.libraryBytes} bytes, loaded in ${report.loadingMs} ms, first answer after ${report.firstAnswerMs} ms`);
   for (const [name, cost] of Object.entries(report.callsUs)) {

@@ -54,4 +54,4 @@ val wideWindow: Boolean
     }
 
 // What a control rests at while it cannot be used, its ground and its words alike.
-internal const val RESTING = 0.38f
+const val RESTING = 0.38f

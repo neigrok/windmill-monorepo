@@ -1,7 +1,7 @@
-// Writes on the journal's page as a person does, over a journal that Rust holds in memory, and says where the page does
+// Writes on the journal's page as a person does, over a store of the page's own, and says where the page does
 // otherwise than it should: a journal that nobody has written in says how to begin; an earlier page is deleted once it is
 // asked for twice, or stays and says so; the keyboard comes with Write and goes with Back; the words outlive a phone turned on its
-// side and another app; another phone's words join a person's own; and a paste is taken or refused whole.
+// side, another app and the end of ours; another phone's words join a person's own; and a paste is taken or refused whole.
 //
 //   node drive/journal.mjs [--abi arm64-v8a] [--built]
 //
@@ -197,6 +197,22 @@ async function goElsewhere() {
   await keepPicture('after-another-app');
 }
 
+// What was typed is on the disk 600 ms after the last letter, whatever ends the app then.
+async function endTheApp() {
+  console.log('\nEnded while writing');
+  // Write lies under the keyboard while it is up, and a tap there would be one on its keys.
+  if (!keyboardIsUp()) await write();
+  type(' kept');
+  await sleep(3_000);
+  phone(`am force-stop ${APP}`);
+  open('--ez stays true');
+  await say(await reads('Big task kept'), 'the words are there when the app is opened again');
+  await say(nodes().some((node) => node.text === 'Small task 2'), 'and so are the days before');
+  await keepPicture('opened-again');
+
+  await say(await write(), 'and Write goes on from there');
+}
+
 async function meetAnotherPhone() {
   console.log('\nAnother phone');
   open("--es elsewhere 'done'");
@@ -227,8 +243,8 @@ async function pasteLongTexts() {
   await say(await becomes(() => nodes().some((node) => node.text === REFUSED)), '200,000 are refused, and the page says so');
   await say(keyboardIsUp(), 'above the keyboard');
   await keepPicture('too-long', 0);
-  // A field with no words is read out by its hint.
-  await say(field()?.text === HINT, 'whole');
+  // A journal with pages in it has no hint left to be read out.
+  await say(field()?.text === '', 'whole');
 }
 
 mkdirSync(pictures, { recursive: true });
@@ -245,6 +261,7 @@ try {
   await readBack();
   await deletePage();
   await goElsewhere();
+  await endTheApp();
   await meetAnotherPhone();
   await pasteLongTexts();
 } catch (error) {

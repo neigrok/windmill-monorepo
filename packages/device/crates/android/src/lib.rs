@@ -1,8 +1,9 @@
 pub mod device;
+pub mod gym;
+pub mod journal;
 #[cfg(feature = "probe")]
 pub mod probe;
-#[cfg(feature = "probe")]
-pub mod probe_journal;
+pub mod shell;
 pub mod turn;
 
 uniffi::setup_scaffolding!();

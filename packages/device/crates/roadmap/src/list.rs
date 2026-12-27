@@ -1,0 +1,177 @@
+use std::cmp::Reverse;
+use std::collections::BTreeMap;
+
+use product_roadmap::account::{Account, Counts, Standing};
+use product_roadmap::ids::TreeId;
+use product_roadmap::reads::legend::Legend;
+use product_roadmap::records::{Hue, Life, Step};
+use product_roadmap::roadmap::Roadmap;
+use product_roadmap::time::EpochMillis;
+
+use crate::held::RoadmapDates;
+
+// A roadmap that stands, as a list shows it. One still on its way has no title, no counts and no hue.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Listing {
+    tree: TreeId,
+    title: Option<String>,
+    counts: Option<Counts>,
+    updated_at: Option<EpochMillis>,
+    hue: Option<Hue>,
+}
+
+impl Listing {
+    pub fn new(account: &Account, tree: TreeId, dates: RoadmapDates) -> Option<Listing> {
+        if !account.standing(tree).stands() {
+            return None;
+        }
+
+        Some(Listing {
+            tree,
+            title: account.title(tree).map(str::to_owned),
+            counts: account.counts(tree),
+            updated_at: dates.updated_at(),
+            hue: account.roadmap(tree).and_then(Listing::worn_hue),
+        })
+    }
+
+    pub fn tree(&self) -> TreeId {
+        self.tree
+    }
+
+    pub fn title(&self) -> Option<&str> {
+        self.title.as_deref()
+    }
+
+    pub fn counts(&self) -> Option<Counts> {
+        self.counts
+    }
+
+    pub fn updated_at(&self) -> Option<EpochMillis> {
+        self.updated_at
+    }
+
+    pub fn hue(&self) -> Option<Hue> {
+        self.hue
+    }
+
+    // The hue most of its steps wear, and of hues that tie the one of the step with the smallest id, as the server's list has it.
+    fn worn_hue(roadmap: &Roadmap) -> Option<Hue> {
+        let legend = Legend::new(roadmap);
+        let most = Hue::palette().into_iter().map(|hue| legend.steps(hue)).max()?;
+
+        let present = roadmap.steps().iter().filter(|step| step.present());
+        let wearing_most = present.filter(|step| legend.steps(step.color()) == most);
+        wearing_most.min_by_key(|step| step.id()).map(Step::color)
+    }
+}
+
+// The person's own top-level roadmaps, the last changed first.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RoadmapList {
+    listings: Vec<Listing>,
+}
+
+impl RoadmapList {
+    // Each roadmap in the person's own list comes with its dates.
+    pub fn new(account: &Account, own: &BTreeMap<TreeId, RoadmapDates>) -> RoadmapList {
+        let mut roots: Vec<(TreeId, RoadmapDates)> = own
+            .iter()
+            .map(|(&tree, &dates)| (tree, dates))
+            .filter(|&(tree, _)| match account.standing(tree) {
+                Standing::Stands { depth, .. } => depth == 0,
+                Standing::Hidden | Standing::Unknown => false,
+            })
+            .collect();
+        // One without any time comes last.
+        roots.sort_by_key(|&(tree, dates)| (Reverse(dates.latest()), tree));
+
+        let listings =
+            roots.into_iter().filter_map(|(tree, dates)| Listing::new(account, tree, dates));
+        RoadmapList {
+            listings: listings.collect(),
+        }
+    }
+
+    pub fn listings(&self) -> &[Listing] {
+        &self.listings
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use product_vectors::roadmap::records::{Names, RoadmapRecord};
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    fn answer(listing: &Listing, names: &Names) -> Value {
+        let counts = listing.counts();
+
+        json!({
+            "id": names.name(listing.tree()),
+            "title": listing.title(),
+            "counts": counts.map(|counts| json!({ "done": counts.done(), "total": counts.total() })),
+            "updatedAt": listing.updated_at().map(EpochMillis::millis),
+            "hue": listing.hue().map(Hue::name),
+        })
+    }
+
+    #[test]
+    fn roadmaps_are_listed_as_the_shared_cases_say() {
+        let cases = include_str!("../../../../api-contract/roadmap/domain/replica.json");
+        let cases: Vec<Value> = serde_json::from_str(cases).unwrap();
+        let time = |tree: &Value, member: &str| tree[member].as_u64().map(EpochMillis::new);
+        let dates =
+            |tree: &Value| RoadmapDates::new(time(tree, "updatedAt"), time(tree, "stampedAt"));
+
+        let mut answered = 0;
+        for case in &cases {
+            let input = &case["input"];
+            let operation = input["operation"].as_str().unwrap();
+            if !["list", "listing"].contains(&operation) {
+                continue;
+            }
+            answered += 1;
+
+            let records: Vec<RoadmapRecord> =
+                serde_json::from_value(input["trees"].clone()).unwrap();
+            let names = Names::new(&records, None).unwrap();
+            let account = RoadmapRecord::account(&records, &names).unwrap();
+            let trees = input["trees"].as_array().unwrap();
+            let id = |tree: &Value| names.id(tree["id"].as_str().unwrap()).unwrap();
+
+            let listed = if operation == "list" {
+                let own = trees.iter().filter(|tree| tree["own"] == true);
+                let own = own.map(|tree| (id(tree), dates(tree))).collect();
+                let list = RoadmapList::new(&account, &own);
+                list.listings().iter().map(|listing| answer(listing, &names)).collect()
+            } else {
+                let tree = trees.iter().find(|tree| tree["id"] == input["tree"]).unwrap();
+                let listing = Listing::new(&account, id(tree), dates(tree));
+                listing.map_or(Value::Null, |listing| answer(&listing, &names))
+            };
+            assert_eq!(listed, case["expect"], "{}", case["name"]);
+        }
+        assert_eq!(answered, 10);
+    }
+
+    #[test]
+    fn hues_that_tie_go_to_the_step_with_the_smallest_id_of_those_that_wear_them() {
+        let nodes = json!([
+            { "id": "b", "color": "plum" },
+            { "id": "c", "color": "olive" },
+            { "id": "d", "color": "plum" },
+            { "id": "e", "color": "olive" },
+            { "id": "a", "color": "gold" },
+        ]);
+        let records = json!([{ "id": "Home", "nodes": nodes }]);
+        let records: Vec<RoadmapRecord> = serde_json::from_value(records).unwrap();
+        let names = Names::new(&records, None).unwrap();
+        let account = RoadmapRecord::account(&records, &names).unwrap();
+
+        let home = names.id("Home").unwrap();
+        let listing = Listing::new(&account, home, RoadmapDates::default()).unwrap();
+        assert_eq!(listing.hue(), Some(Hue::Plum));
+    }
+}

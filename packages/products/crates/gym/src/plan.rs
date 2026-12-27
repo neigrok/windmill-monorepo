@@ -71,6 +71,13 @@ impl PlanEntry {
     pub fn targets(&self) -> &Targets {
         &self.targets
     }
+
+    // Whether one of these lines asked the same sets of the same movement already.
+    pub fn is_held_in(&self, lines: &[PlanEntry]) -> bool {
+        lines.iter().any(|line| {
+            line.movement == self.movement && line.targets.sets() == self.targets.sets()
+        })
+    }
 }
 
 // A workout's plan: the lines it froze at its start, or was revised to since, under its routine's name that day.

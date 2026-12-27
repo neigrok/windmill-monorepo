@@ -1,0 +1,52 @@
+package works.windmill.app
+
+import android.content.Context
+import android.provider.Settings
+import java.io.File
+import java.util.TimeZone
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import works.windmill.core.Device
+import works.windmill.core.DeviceStart
+import works.windmill.core.Library
+import works.windmill.core.Report
+import works.windmill.core.Turn
+
+// The library over this phone's stores, made as the first call comes. One that does not open is told by the answer of the
+// call that needed it, and the next such call tries again. No call runs on the main thread.
+class PhoneDevice(start: () -> DeviceStart, private val tell: (Report) -> Unit) {
+    private val device by lazy {
+        Library.load()
+        Device(start())
+    }
+
+    // One for each store: its calls run one at a time, in the order they were asked for, and wait for no other store's.
+    inner class Lane {
+        private val dispatcher = Dispatchers.IO.limitedParallelism(1)
+
+        suspend fun <Answer> ask(call: (Device) -> Answer): Answer = withContext(dispatcher) { call(device) }
+    }
+
+    // The day where the phone is, or none where its tables do not say.
+    suspend fun today(): String? {
+        val today = withContext(Dispatchers.IO) { device.today(TimeZone.getDefault().id) }
+        tell(today.turn)
+
+        return today.day
+    }
+
+    fun tell(turn: Turn) = turn.reports.forEach(tell)
+
+    companion object {
+        // The part of Android that is updated on its own, and not the copy in the system's folder.
+        private const val ZONE_TABLES = "/apex/com.android.tzdata/etc/tz/tzdata"
+
+        fun start(context: Context, backedUp: File, leftOut: File) = DeviceStart(
+            backedUp = backedUp.path,
+            leftOut = leftOut.path,
+            isPresent = true,
+            boot = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0).toString(),
+            zoneTables = ZONE_TABLES,
+        )
+    }
+}
