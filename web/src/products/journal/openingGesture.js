@@ -2,8 +2,8 @@
 //
 // The canvas opens ON tonight and keeps re-taking that position while the page is still being laid
 // out — the room's height settles, the account's window lands above tonight, the webfonts swap and
-// re-flow every line, an echo tab appears and re-wraps the page it hangs off. Until the writer says
-// otherwise, every one of those has to be corrected.
+// re-flow every line, an echo opens under its page. Until the writer says otherwise, every one of
+// those has to be corrected.
 //
 // So the opening ends on a GESTURE and never on a scroll event. A scroll event cannot say who
 // caused it: Chrome scrolls this canvas itself — anchoring compensation, a clamp when the content

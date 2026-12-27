@@ -52,20 +52,15 @@ export class PageEditor {
     return this.writing !== null && this.writing.phase !== 'saved';
   }
 
-  // The person changed `field` of `shown`, the writing or the device's page their screen drew, under the seat it drew
-  // (`useSyncReplica`). Words wait for the typing to pause; an answer is saved at once.
-  change(field, value, shown, { binding, state }) {
+  // The person typed `body` over `shown`, the writing or the device's page their screen drew, under the seat it drew
+  // (`useSyncReplica`). The page keeps everything else it holds, the mood and energy the room no longer asks for included.
+  type(body, shown, { binding, state }) {
     // A writing drawn is changed as it stands now, saved since or typed on since; so is one typed since the page was drawn.
     const isWriting = shown.phase !== undefined || this.isUnsaved();
     const { day, document, refusals, typedOver, next } = isWriting ? this.writing : shown;
-    const changed = { day, refusals, binding, isAnonymous: state === 'anon', phase: 'staged',
-      document: new PageDocument({ ...document.fields(), [field]: value }), typedOver: next ?? typedOver };
-    if (field !== 'body') {
-      this.send(changed);
-      return;
-    }
+    this.hold({ day, refusals, binding, isAnonymous: state === 'anon', phase: 'staged',
+      document: new PageDocument({ ...document.fields(), body }), typedOver: next ?? typedOver });
 
-    this.hold(changed);
     this.timers.clearTimeout(this.pause);
     this.pause = this.timers.setTimeout(() => this.flush(), TYPING_PAUSE_MS);
   }

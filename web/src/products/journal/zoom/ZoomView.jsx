@@ -8,19 +8,11 @@ import { useSyncRecords, useSyncSession } from '../../../platform/sync/react.js'
 import { useReadState, useToday } from '../usePages.js';
 import { buildYear } from './yearGrid.js';
 import { weekReadout } from './weekReadout.js';
-import { energyBars, moodBand } from '../scaleBands.js';
 import { shortMonth } from '../echoes/echoDates.js';
 import { APP_LOCALE, FORMAT_LOCALE } from '../../../platform/i18n/index.js';
 import { t } from '../i18n/index.js';
 
 const WEEKDAY_INITIAL = new Intl.DateTimeFormat(FORMAT_LOCALE, { weekday: 'narrow' });
-
-// Eleven hues in a 15px cell is not a design, it is a hope: the grid reads the five bands.
-function cellColor(day) {
-  if (!day.written) return 'transparent';
-  if (day.mood == null) return 'color-mix(in srgb, var(--lamp-400) 55%, transparent)';
-  return `var(--mood-${moodBand(day.mood)})`;
-}
 
 function dow(iso) {
   const [y, m, d] = iso.split('-').map(Number);
@@ -58,12 +50,7 @@ export function ZoomView({ onClose, onPick, account = null }) {
           <div className="journal-week-arc">
             {week.days.map((day) => (
               <div key={day.date} className="journal-week-day">
-                <span className="journal-week-mood" style={{ background: cellColor(day) }} />
-                <span className={'journal-week-energy' + (day.energy != null ? ' is-set' : '')}>
-                  {[1, 2, 3].map((step) => (
-                    <span key={step} className={'journal-week-bar' + (step <= energyBars(day.energy) ? ' is-on' : '')} />
-                  ))}
-                </span>
+                <span className={'journal-week-cell' + (day.written ? ' is-written' : '')} />
                 <span className="journal-week-dow">{dow(day.date)}</span>
               </div>
             ))}
@@ -89,7 +76,6 @@ export function ZoomView({ onClose, onPick, account = null }) {
                   key={day.date}
                   type="button"
                   className={'journal-zoom-cell' + (day.written ? ' is-written' : '') + (day.date === today ? ' is-today' : '')}
-                  style={{ background: cellColor(day) }}
                   onClick={() => onPick(day.date)}
                   aria-label={day.written ? day.date : t('journal.zoom.nothingWritten', { day: day.date })}
                   title={day.date}

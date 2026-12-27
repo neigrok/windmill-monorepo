@@ -2441,16 +2441,14 @@ the room itself does it, over the notices its caller must give (`JournalRoom(rea
 retirement is monotone; a later device writing `pending` cannot re-offer it. This state follows the
 user through sign-in and reinstall, and does not make an account hold a journal page.
 
-- Mood and energy are visible on first open, unasked; the invitation after keeping a page does
-  not control the scales' visibility.
 - First input retires `placeholder`, a press of Talk that begins a take among it on the iPhone; deleting that input
   does not bring the placeholder back.
 - The first save of words retires `privacyLine` and `firstPage` in the same plan as the page: one atomic intent, so a
   refusal cannot admit only the retirement. The UI marks the first kept page only after that local transaction succeeds.
   The privacy fact is "Only you. No prompts, no fields, nothing to fill in — write a line or a page.", which the web
   alone draws.
-- The mood and energy invitation is due after the first page is kept, while `scales` is pending.
-  An answer or **Not now** retires `scales`; neither scale is required to keep a page.
+- No client asks for mood or energy. `scales` stays in the state for what older builds retired, and a save that writes an
+  answer retires it still.
 
 The once-per-install ink-note flag is app device settings, outside the replicated journal state.
 It survives sign-in. Automatic ink requires both that flag and established absence of pages; an
@@ -2459,9 +2457,8 @@ first keystroke, and nothing reopens it. Arrow frames, fonts, accessibility fall
 state belong to the UI.
 
 A save status names its real durability. Signed out, kept content is saved on this phone and the
-quiet Keep invitation opens the shell's sign-in door. The web shows it only after the scale invitation is
-answered or dismissed, one invitation at a time; the iPhone asks no scales question, so it shows Keep once the
-first page is kept (`JournalRoom.keepDue`). Signed-in pages never show Keep.
+quiet Keep invitation opens the shell's sign-in door: the iPhone shows it once the first page is kept
+(`JournalRoom.keepDue`). Signed-in pages never show Keep.
 Signed in, locally committed content is still pending backup until the account confirms it;
 only then may the meta line say **backed up**.
 Offline or refused content keeps its truthful local/pending state. No page shows a spinner or a
