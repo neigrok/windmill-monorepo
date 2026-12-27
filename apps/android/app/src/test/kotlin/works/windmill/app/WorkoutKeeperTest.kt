@@ -8,7 +8,6 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -157,6 +156,7 @@ class WorkoutKeeperTest {
 
         assertEquals(listOf(Outcome.Made(opened.open.id), refused(WorkoutRefusal.SetChanged)), taps)
         assertEquals(1, opened.open.countOfSets)
+        assertEquals(1, opened.store.mostAtOnce)
     }
 
     @Test
@@ -331,10 +331,18 @@ class WorkoutKeeperTest {
         assertNull(opened.workouts.open)
         assertEquals(1, opened.gym.program.routines.size)
 
+        // A second try is told of the one that it made, and shows it.
+        opened.store.opens = true
+        assertEquals(refused(WorkoutRefusal.AlreadyOpen), opened.work.start(routine))
+        assertTrue(opened.workouts.isRead)
+        val id = opened.open.id
+
+        opened.store.opens = false
+        assertEquals(Outcome.Made(id), opened.log("back-squat", 1))
+        assertFalse(opened.workouts.isRead)
         opened.store.opens = true
         opened.work.readAgain()
-        assertTrue(opened.workouts.isRead)
-        assertNotNull(opened.workouts.open)
+        assertEquals(1, opened.open.countOfSets)
     }
 
     @Test

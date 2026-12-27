@@ -27,6 +27,11 @@ class UnsteadyGym(private val store: GymStore) : GymStore by store {
     var writes = true
     var end: GymEnd<Nothing>? = null
 
+    // How many writes were under way together at most.
+    var mostAtOnce = 0
+        private set
+    private var underWay = 0
+
     override suspend fun read() = if (opens) store.read()?.let(::Moment) else null
 
     inner class Moment(private val moment: GymMoment) : GymMoment by moment {
@@ -72,7 +77,10 @@ class UnsteadyGym(private val store: GymStore) : GymStore by store {
     }
 
     private suspend fun <Why> ended(write: suspend () -> GymEnd<Why>): GymEnd<Why> {
+        underWay += 1
+        mostAtOnce = maxOf(mostAtOnce, underWay)
         val actual = if (writes) write() else GymEnd.NotWritten
+        underWay -= 1
 
         return end ?: actual
     }

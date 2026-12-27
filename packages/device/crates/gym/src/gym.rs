@@ -388,6 +388,9 @@ mod tests {
         let open = Outcome::Refused(Refused::WorkoutOpen(first.clone()));
         assert_eq!(phone.act(GymAct::StartWorkout(None)), open);
 
+        let gone = RoutineId::new("small-day").unwrap();
+        let absent = Outcome::Refused(Refused::Gone(RecordRef::Routine(gone.clone())));
+
         // It closes itself at its last set, and what was left in it is where the next one starts from.
         phone.now += Workout::STALE_AFTER.as_millis() as u64;
         assert_eq!(phone.open_workout(), None);
@@ -397,6 +400,7 @@ mod tests {
             EpochMillis::new(5000)
         );
 
+        assert_eq!(phone.act(GymAct::StartWorkout(Some(gone))), absent);
         let second = phone.start(None);
         assert_ne!(second, first);
         assert_eq!(
@@ -703,6 +707,8 @@ mod tests {
         );
 
         // Only a movement that takes assistance goes below nothing.
+        let open = phone.open_workout().unwrap();
+        assert!(open.movements().iter().all(|movement| !movement.may_change()));
         assert_eq!(phone.log_set(&id, "pull-up", -20.0), Outcome::Done(()));
         let floor = Outcome::Refused(Refused::SetLoadFloor);
         assert_eq!(phone.log_set(&id, "back-squat", -20.0), floor);
@@ -763,6 +769,7 @@ mod tests {
         let receipt = phone.receipt(&first).unwrap();
         assert!(receipt.review().record().is_none());
         assert!(receipt.is_first());
+        assert_eq!(receipt.minutes(), 1);
         // Sets logged before the clock moved stand in the order they were logged.
         let instants = receipt.movements()[0].sets().iter();
         let instants = instants.map(|noted| noted.set().completed_at().millis());
@@ -849,7 +856,10 @@ mod tests {
     }
 
     // Twenty sets of a workout, all in one turn.
-    struct AddSets(WorkoutId);
+    struct AddSets {
+        workout: WorkoutId,
+        reps: u64,
+    }
 
     impl WritingFunction for AddSets {
         type Answer = Result<(), Undrafted<(), ()>>;
@@ -862,10 +872,10 @@ mod tests {
             let draft = (0..20).fold(Draft::new(), |draft, set| {
                 let id = RecordId::named(&format!("set-{now}-{set}"));
                 let set = RecordWrite::create(GymScope::SET, id)
-                    .with_value("sessionId", text(self.0.as_str()))
+                    .with_value("sessionId", text(self.workout.as_str()))
                     .with_value("exerciseId", text("back-squat"))
                     .with_value("weightKg", number(80))
-                    .with_value("reps", number(5))
+                    .with_value("reps", number(self.reps))
                     .with_value("note", text(""))
                     .with_value("completedAt", number(now + set));
                 draft.with(set)
@@ -878,13 +888,40 @@ mod tests {
     }
 
     #[test]
+    fn a_set_that_nobody_can_read_hides_the_workout_and_leaves_the_routines() {
+        let phone = Phone::new("unreadable");
+        let routine = phone.add_day("Big day", &["back-squat"]);
+        let id = phone.start(Some(&routine));
+        let unread = AddSets {
+            workout: id,
+            reps: 0,
+        };
+        let added = phone.gym.store.write(phone.plan(), unread).unwrap();
+        assert_eq!(Acted::new(added).outcome(), Outcome::Done(()));
+
+        let gym = phone.held();
+        assert!(gym.shown().workout().is_err());
+        assert_eq!(gym.shown().program().routines().all().len(), 1);
+    }
+
+    #[test]
     #[ignore = "it measures, and only a release build tells anything"]
     fn the_time_a_set_takes_after_three_hundred_workouts_is_told() {
         let mut phone = Phone::new("measured");
         for _ in 0..300 {
             phone.now += 3_600_000;
             let past = phone.start(None);
-            let added = phone.gym.store.write(phone.plan(), AddSets(past.clone())).unwrap();
+            let added = phone
+                .gym
+                .store
+                .write(
+                    phone.plan(),
+                    AddSets {
+                        workout: past.clone(),
+                        reps: 5,
+                    },
+                )
+                .unwrap();
             assert_eq!(Acted::new(added).outcome(), Outcome::Done(()));
             phone.now += 60_000;
             assert_eq!(
