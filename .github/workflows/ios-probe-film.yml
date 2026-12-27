@@ -19,7 +19,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        artifact: [fingers-18, fingers-27]
+        include:
+          - { artifact: fingers-18, run: 52020942112, pictures: "502,512,525,546,587,622,3738" }
+          - { artifact: fingers-26, run: 52026019683, pictures: "" }
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -28,12 +30,12 @@ jobs:
         with:
           name: ${{ matrix.artifact }}
           path: ${{ runner.temp }}/films
-          run-id: 52020942112
+          run-id: ${{ matrix.run }}
           github-token: ${{ github.token }}
       - run: |
           sudo apt-get update -q > /dev/null; sudo apt-get install -yq ffmpeg python3-numpy > /dev/null
           cd "$RUNNER_TEMP"; mkdir -p out; find films -name '*.mp4' -exec ls -l {} \;
-          find films -name 'flights*.mp4' | while read -r film; do name=$(basename "$film" .mp4); echo "== $name"; python3 "$GITHUB_WORKSPACE/.github/film/blanks.py" "$film" 874 "out/$name" < /dev/null | tee "out/$name.txt"; done
+          find films -name 'flights*.mp4' | while read -r film; do name=$(basename "$film" .mp4); echo "== $name"; python3 "$GITHUB_WORKSPACE/.github/film/blanks.py" "$film" 874 "out/$name" "${{ matrix.pictures }}" < /dev/null | tee "out/$name.txt"; done
       - uses: actions/upload-artifact@v4
         with:
           name: film-${{ matrix.artifact }}

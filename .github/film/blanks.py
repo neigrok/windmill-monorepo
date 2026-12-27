@@ -22,3 +22,6 @@ with open(f"{out}-all.txt", "w") as all_:
     for n, time, points, a, b in lines: all_.write(f"{n} {time:.3f} {points:.0f} {a:.0f} {b:.0f}\n")
 # A strip of small pictures of the whole film, one in every forty, tells which part of it is the walk.
 subprocess.run(["ffmpeg", "-v", "fatal", "-y", "-i", film, "-vf", "select='not(mod(n,40))',scale=80:-1,tile=25x5:padding=3:color=red", "-fps_mode", "passthrough", "-frames:v", "1", f"{out}-strip.jpg"])
+# The pictures asked for by number, seven before each and two after it.
+for number in [int(n) for n in (sys.argv[4] if len(sys.argv) > 4 else "").split(",") if n]:
+    subprocess.run(["ffmpeg", "-v", "fatal", "-y", "-i", film, "-vf", f"select='between(n,{max(0, number - 7)},{number + 2})',scale=200:-1,tile=10x1:padding=6:color=red", "-fps_mode", "passthrough", "-frames:v", "1", f"{out}-{number}.jpg"])
