@@ -1,0 +1,53 @@
+name: iOS probe, the true heights come in
+
+# THROWAWAY, on a branch that is never merged: the canvas whose heights come from a pass away from the main thread, in a small app.
+
+on:
+  push:
+    branches: [ios-probe-jumps]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-probe-jumps
+  cancel-in-progress: true
+
+jobs:
+  jumps:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15, xcode: "26.3", system: iOS-18-6, phone: iPhone-16-Pro }
+          - { runner: macos-26, xcode: "26.6", system: iOS-26-5, phone: iPhone-17-Pro }
+    name: ${{ matrix.system }} on ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 70
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build the programs
+        working-directory: .github/jumps
+        run: |
+          S=$(xcrun --sdk iphonesimulator --show-sdk-path)
+          for canvas in canvas-*.swift; do
+            name=jumps${canvas#canvas-}; name=${name%.swift}; mkdir -p $name.app
+            cat > $name.app/Info.plist <<P
+          <?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>probe.$name</string><key>CFBundleExecutable</key><string>$name</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleShortVersionString</key><string>1</string><key>CFBundleVersion</key><string>1</string><key>MinimumOSVersion</key><string>18.0</string><key>UILaunchScreen</key><dict/><key>UIDeviceFamily</key><array><integer>1</integer></array><key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict></dict></plist>
+          P
+            xcrun swiftc -O -swift-version 6 -parse-as-library -default-isolation MainActor -target arm64-apple-ios18.0-simulator -sdk "$S" \
+              jumps.swift registrar.swift stubs.swift $canvas -o $name.app/$name > build.txt 2>&1 || { grep error: build.txt; exit 1; }
+            codesign -s - --force $name.app
+          done
+      - name: Run them
+        working-directory: .github/jumps
+        run: |
+          phone=$(xcrun simctl create "Jumps" "com.apple.CoreSimulator.SimDeviceType.${{ matrix.phone }}" "com.apple.CoreSimulator.SimRuntime.${{ matrix.system }}")
+          xcrun simctl bootstatus "$phone" -b > /dev/null; sleep 90
+          for time in 1 2; do for app in jumps*.app; do
+            name=${app%.app}; echo "== $name, time $time, load $(sysctl -n vm.loadavg)"
+            xcrun simctl install "$phone" $app
+            perl -e 'alarm shift; exec @ARGV' 720 xcrun simctl launch --console-pty "$phone" probe.$name 2>&1 | grep -a "^system\|heights came\|^NOT\|out of time\|rror" | cut -c1-1500 || true
+          done; done
