@@ -165,6 +165,10 @@ impl ActSource {
         })
     }
 
+    pub fn local_id(&self) -> &LocalId {
+        &self.local_id
+    }
+
     pub fn preimages(&self) -> &[Preimage] {
         &self.preimages
     }
@@ -229,6 +233,21 @@ impl ReversibleAct {
 
     pub fn act_id(&self) -> &GestureId {
         &self.act_id
+    }
+
+    // Whether the product's stack still keeps the act.
+    pub fn retained(&self) -> bool {
+        self.retained
+    }
+
+    // The device rows the act wrote, each as it read before and as the act left it; none of an act that wrote none.
+    pub fn local(&self) -> &[JournaledRow] {
+        self.local.as_deref().unwrap_or_default()
+    }
+
+    // One source for each segment of the act that left an entry.
+    pub fn sources(&self) -> &[ActSource] {
+        &self.sources
     }
 
     pub fn canonical(&self) -> Canonical {

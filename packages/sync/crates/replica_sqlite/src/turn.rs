@@ -94,7 +94,7 @@ impl<'t> Turn<'t> {
 
         let decided = loop {
             let (lacks, read) = match self.replica.decide(&call, loaded) {
-                Decision::Decided(decided) => break decided,
+                Decision::Decided(decided) => break *decided,
                 Decision::Lacks(lacks, read) => (lacks, read),
                 Decision::Refused(refusal) => return Err(TurnError::Refused(refusal)),
                 Decision::Corrupt(error) => return Err(TurnError::Corrupt(error)),

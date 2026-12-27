@@ -269,17 +269,25 @@ impl Notice {
         }
     }
 
-    // Whether a product's read shows the notice: its type reads it, it tells of a refusal in one of the product's scopes, and the product has not dismissed it.
-    pub fn is_shown_to(&self, registry: &Registry, product: &ProductName) -> bool {
+    // The scope whose product's reads show the notice; none where no read does, since its type does not read it or its product dismissed it.
+    pub fn shown_in(&self) -> Option<&ScopeRef> {
         match &self.told {
             Told::Read {
-                scope, dismissed, ..
-            } => {
-                let owning = registry.owning_product(scope);
-                !dismissed && owning.is_some_and(|owning| owning.name() == product)
+                scope,
+                dismissed: false,
+                ..
+            } => Some(scope),
+            Told::Read {
+                dismissed: true, ..
             }
-            Told::Hidden(_) => false,
+            | Told::Hidden(_) => None,
         }
+    }
+
+    // Whether a product's read shows the notice: its type reads it, it tells of a refusal in one of the product's scopes, and the product has not dismissed it.
+    pub fn is_shown_to(&self, registry: &Registry, product: &ProductName) -> bool {
+        let owning = self.shown_in().and_then(|scope| registry.owning_product(scope));
+        owning.is_some_and(|owning| owning.name() == product)
     }
 
     // The notice as its product dismissed it: no read shows it until content folds into it again. One dismissed already is the same notice.

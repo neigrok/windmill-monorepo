@@ -354,7 +354,7 @@ fn a_notice_whose_bytes_do_not_parse_is_counted_and_ends_no_reading_and_one_unde
 
 // A dismissal answers for each notice it names, in their order, whether the active replica holds it. It holds neither another replica's nor one that does not decode, bytes that do not parse among them, and leaves both alone. So of three it writes one body: the notice it holds, dismissed, in its place. Dismissed again it is held still, and nothing is written. A dismissal is two rounds: the replicas, then the notices it names.
 #[test]
-fn a_dismissal_of_three_answers_for_each_and_writes_the_one_its_replica_holds_and_dismissed_again_writes_nothing()
+fn a_dismissal_of_three_answers_for_each_and_writes_and_names_the_one_its_replica_holds_and_dismissed_again_does_neither()
  {
     let replica = Replica::new(load_probe_registry().unwrap());
     let door = Door::new(&fs::read(PROBE_REGISTRY).unwrap()).unwrap();
@@ -404,6 +404,11 @@ fn a_dismissal_of_three_answers_for_each_and_writes_the_one_its_replica_holds_an
     );
     assert_eq!(by_calls.most_rounds().get("dismiss"), Some(&2));
 
+    // Its change names the scope of the notice a read showed before it, and the second dismissal, which moved nothing, names none.
+    let named = r#"{"ended":[],"entries":[],"notices":["self/probe"],"rows":[],"scopes":[]}"#;
+    let told: Vec<&str> = by_calls.changes().iter().map(Canonical::as_str).collect();
+    assert_eq!(told, [named]);
+
     // Through the door the same is answered, and both stores hold the same device after: the first notice dismissed where it stood, the second as it was.
     let answered = [
         through_the_door.request(&StepCall::dismiss(&three)).unwrap(),
@@ -414,6 +419,7 @@ fn a_dismissal_of_three_answers_for_each_and_writes_the_one_its_replica_holds_an
         ["[true,false,false]", "[true]"]
     );
     assert_eq!(through_the_door.most_rounds().get("dismiss"), Some(&2));
+    assert_eq!(through_the_door.changes(), by_calls.changes());
 
     let dismissed = notice("g_first", "self/probe", card(), r#","dismissed":true"#);
     let left = two_replicas(&[dismissed, johns[1].clone()]);

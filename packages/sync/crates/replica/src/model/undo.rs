@@ -191,6 +191,25 @@ pub enum VersionReference {
 }
 
 impl VersionReference {
+    // The entry it waits on: its own where it is pending, and where it is a field's absence, the one its record's birth is pending on. A journal keeps the act such an entry is a source of.
+    pub fn pending(&self) -> Option<&LocalId> {
+        match self {
+            Self::Pending { local_id, .. } => Some(local_id),
+            Self::FieldAbsent {
+                record_birth: Some(birth),
+                ..
+            } => match &**birth {
+                Self::Pending { local_id, .. } => Some(local_id),
+                Self::Accepted { .. } | Self::Unbound | Self::FieldAbsent { .. } => None,
+            },
+            Self::Accepted { .. }
+            | Self::Unbound
+            | Self::FieldAbsent {
+                record_birth: None, ..
+            } => None,
+        }
+    }
+
     pub fn decode(table: Table, reference: &Json) -> Result<Self, BodyError> {
         let members = |names: &[&str]| Members::new(table, "reference", reference, names);
 
@@ -476,6 +495,24 @@ impl JournaledRow {
             })
         });
         rows.collect::<Result<Vec<Self>, BodyError>>().map(Some)
+    }
+
+    pub fn product(&self) -> &str {
+        &self.product
+    }
+
+    pub fn key(&self) -> &str {
+        &self.key
+    }
+
+    // What the row read before its act, null where it was absent: what an Undo puts back.
+    pub fn before(&self) -> &Json {
+        &self.before
+    }
+
+    // What its act left in the row, null where it deleted it: an Undo puts the row back only where it still reads this.
+    pub fn written(&self) -> &Json {
+        &self.written
     }
 
     pub fn to_json(&self) -> Json {

@@ -3,6 +3,10 @@ use sync_core::json::Json;
 
 use crate::decisions::commit::Commit;
 use crate::decisions::dismiss::Dismiss;
+use crate::decisions::holds::release::Release;
+use crate::decisions::holds::release_all::ReleaseAll;
+use crate::decisions::holds::release_due::ReleaseDue;
+use crate::decisions::holds::undo::Undo;
 use crate::decisions::lifecycle::engine_start::EngineStart;
 use crate::decisions::seed_device::SeedDevice;
 use crate::decisions::subscribe::Subscribe;
@@ -26,6 +30,7 @@ use crate::queries::room::RoomQuery;
 use crate::queries::spent::SpentQuery;
 use crate::queries::subscriptions::SubscriptionsQuery;
 use crate::queries::typed_query::TypedQuery;
+use crate::queries::undo_offers::UndoOffersQuery;
 use crate::queries::unsent_writes::UnsentWritesQuery;
 use crate::queries::view::ViewQuery;
 use crate::store::slice::SliceReader;
@@ -38,6 +43,10 @@ pub enum Request {
     Commit(Box<Commit>),
     EngineStart(EngineStart),
     Dismiss(Dismiss),
+    Release(Release),
+    ReleaseAll(ReleaseAll),
+    ReleaseDue(ReleaseDue),
+    Undo(Undo),
 }
 
 impl Request {
@@ -48,6 +57,10 @@ impl Request {
             Self::Commit(_) => Commit::NAME,
             Self::EngineStart(_) => EngineStart::NAME,
             Self::Dismiss(_) => Dismiss::NAME,
+            Self::Release(_) => Release::NAME,
+            Self::ReleaseAll(_) => ReleaseAll::NAME,
+            Self::ReleaseDue(_) => ReleaseDue::NAME,
+            Self::Undo(_) => Undo::NAME,
         }
     }
 
@@ -67,6 +80,10 @@ impl Request {
             }
             EngineStart::NAME => Self::EngineStart(EngineStart::decode(args, &mut given)?),
             Dismiss::NAME => Self::Dismiss(Dismiss::decode(args)?),
+            Release::NAME => Self::Release(Release::decode(args)?),
+            ReleaseAll::NAME => Self::ReleaseAll(ReleaseAll::decode(args)?),
+            ReleaseDue::NAME => Self::ReleaseDue(ReleaseDue::decode(args, &mut given)?),
+            Undo::NAME => Self::Undo(Undo::decode(args)?),
             _ => return Err(FrameFault::shape("request", "a request of the closed list")),
         };
         given.finish()?;
@@ -95,9 +112,13 @@ impl Call {
         let request = match self.request {
             Request::Commit(commit) => Request::Commit(Box::new(commit.with_minted(minted))),
             Request::EngineStart(start) => Request::EngineStart(start.with_minted(minted)),
-            request @ (Request::SeedDevice(_) | Request::Subscribe(_) | Request::Dismiss(_)) => {
-                request
-            }
+            request @ (Request::SeedDevice(_)
+            | Request::Subscribe(_)
+            | Request::Dismiss(_)
+            | Request::Release(_)
+            | Request::ReleaseAll(_)
+            | Request::ReleaseDue(_)
+            | Request::Undo(_)) => request,
         };
         Self::new(request)
     }
@@ -109,7 +130,11 @@ impl Call {
             request @ (Request::SeedDevice(_)
             | Request::Subscribe(_)
             | Request::EngineStart(_)
-            | Request::Dismiss(_)) => request,
+            | Request::Dismiss(_)
+            | Request::Release(_)
+            | Request::ReleaseAll(_)
+            | Request::ReleaseDue(_)
+            | Request::Undo(_)) => request,
         };
         Self::new(request)
     }
@@ -133,6 +158,7 @@ pub enum Query {
     Notices(NoticesQuery),
     UnsentWrites(UnsentWritesQuery),
     QueuedCommands(QueuedCommandsQuery),
+    UndoOffers(UndoOffersQuery),
 }
 
 impl Query {
@@ -163,6 +189,7 @@ impl Query {
             NoticesQuery::NAME => Self::Notices(NoticesQuery::decode(registry, args)?),
             UnsentWritesQuery::NAME => Self::UnsentWrites(UnsentWritesQuery::decode(args)?),
             QueuedCommandsQuery::NAME => Self::QueuedCommands(QueuedCommandsQuery::decode(args)?),
+            UndoOffersQuery::NAME => Self::UndoOffers(UndoOffersQuery::decode(args)?),
             _ => return Err(FrameFault::shape("query", "a query of the closed list")),
         };
         given.finish()?;
@@ -191,6 +218,7 @@ impl TypedQuery for Query {
             Self::Notices(_) => NoticesQuery::NAME,
             Self::UnsentWrites(_) => UnsentWritesQuery::NAME,
             Self::QueuedCommands(_) => QueuedCommandsQuery::NAME,
+            Self::UndoOffers(_) => UndoOffersQuery::NAME,
         }
     }
 
@@ -219,6 +247,7 @@ impl TypedQuery for Query {
             Self::QueuedCommands(query) => {
                 query.answer(registry, reader).map(Answer::QueuedCommands)
             }
+            Self::UndoOffers(query) => query.answer(registry, reader).map(Answer::UndoOffers),
         }
     }
 }
