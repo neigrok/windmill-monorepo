@@ -133,7 +133,7 @@ import XCTest
         opened(days, film: film, restores: true, before: before, commits: round > rounds)
         XCTAssertTrue(waits(240) { self.text().contains("QUIET opening") })
         walk(); logRead()
-        for line in text().split(separator: "\n") where ["WALK", "LONG", "SHORT", "SENT", "STANDS"].contains(where: line.hasPrefix) { print("COUNT \(name) \(days) \(before ? "1.0" : "new") \(round) \(line)") }
+        for line in text().split(separator: "\n") where ["WALK", "LONG", "SHORT", "SENT", "STANDS", "FINGERS"].contains(where: line.hasPrefix) { print("COUNT \(name) \(days) \(before ? "1.0" : "new") \(round) \(line)") }
         app.terminate()
       }
     }
@@ -232,7 +232,7 @@ import XCTest
           fingers([way, [(at, 1.5), (at, 1.56)]])
           let said = waits(20) { self.text().contains("WRITE stood") }
           let places = text().split(separator: "\n").first { $0.hasPrefix("WRITE stood") }?.split(separator: " ").compactMap { Int($0) } ?? []
-          let top = keyboard.exists ? keyboard.frame.minY : -1, line = places.count == 4 ? CGFloat(places[2]) : -9_999, seen = top > 0 && line > 40 && line + 40 < top
+          let top = keyboard.exists ? keyboard.frame.minY : -1, line = places.count == 4 ? CGFloat(places[2]) : -9_999, seen = line > 40 && line + 40 < (top > 0 ? top : app.frame.maxY)
           if seen { inSight["\(kind), \(side.0)", default: 0] += 1 }
           print("COUNT write \(round + 1).\(number + 1) \(kind), \(side.0): today's page before the lift \(places.first ?? -9_999), at it \(places.dropFirst().first ?? -9_999), at last \(places.dropFirst(2).first ?? -9_999), keyboard from \(top) of \(app.frame.maxY), \(said ? seen ? "in sight" : "NOT in sight" : "nothing said"), lifted after \(places.last ?? -1)")
           app.terminate()

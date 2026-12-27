@@ -135,6 +135,8 @@ jobs:
             case "\$4" in *PagesProbeTests/test[FCWEI]*) ;; *) rm -f "$OUT/\$1.mp4" ;; esac
             echo "== \$1 ends with \$code"
             case "\$1 \$code" in *" 142"|canvas-tests\ [1-9]*|rooms-*\ [1-9]*) echo "\$1 ended with \$code" >> "$RUNNER_TEMP/cut-off" ;; esac
+            # A hosted test that was asked for by name and skipped is no answer.
+            case "\$1" in canvas-tests) ;; *) ! grep -aq "^.*Test .*) skipped" "$OUT/\$1.log" || echo "\$1 was skipped" >> "$RUNNER_TEMP/cut-off" ;; esac
             grep -aE "^YEAR|^COUNT|^ASKED|^LOG|^LEFT|^ROOMS|^LINES|^SENT|^SAID|widest →|^SPEAKS|^PAGES|^DUO|^HOME|^TRACE commit|^TRACE told|error: -|recorded an issue|Lost connection|Test (Case )?.*(passed|failed)" "$OUT/\$1.log" | grep -av "LOG| TURN" | cut -c1-900 || true
           }
           EOF

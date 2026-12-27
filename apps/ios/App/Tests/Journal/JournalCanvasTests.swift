@@ -1093,6 +1093,28 @@ import WindmillPlatform
 
     let echo = try await steps { journal.echoes.walk(from: journal.editorDay.text, to: matches[0]) }
     let home = try await steps { journal.echoes.stand(on: journal.editorDay.text) }
+    if YearProbe.wrong.contains("keyboard=first") {
+      for turn in ["first", "second", "third"] {
+        let from = scroll.contentOffset.y - 700
+        try await canvas.drag { max(from - scroll.contentOffset.y, -100) }
+        let way = try await steps {
+          let foot = canvas.window.bounds.height - scroll.adjustedContentInset.bottom
+          try #require(canvas.controls(below: foot).first as? UIControl).performPrimaryAction()
+        }
+        print("GLIDE Write, the \(turn) keyboard of the launch:", way.count, "steps, the longest", way.max() ?? 0, "of the way")
+        journal.editing = false
+        try await canvas.rest()
+      }
+      return
+    }
+    // iOS loads its keyboard with the first field of a launch, and a glide that brings it stands still meanwhile, in 1.0 as here.
+    let field = UITextField()
+    canvas.window.addSubview(field)
+    field.becomeFirstResponder()
+    try await canvas.rest()
+    field.removeFromSuperview()
+    try await canvas.rest()
+
     let above = scroll.contentOffset.y - 700
     try await canvas.drag { max(above - scroll.contentOffset.y, -100) }
     let write = try await steps {
@@ -1445,15 +1467,15 @@ import WindmillPlatform
     #expect(read.window != nil && abs(canvas.top(of: read) - stood) < 1, "The page stands at \(canvas.top(of: read)), not at \(stood)")
   }
 
-  // The pages below the one being read go, or smaller text shortens them, until they fill less than a screen from its top on. The canvas
+  // The page below the one being read goes, or smaller text shortens them all, until they fill less than a screen from its top on. The canvas
   // then stands at its end, and not beyond it over nothing, where the page would have kept its place.
-  @Test(arguments: ["The pages below go", "The text is smaller"]) func aCanvasTooShortForTheReaderStandsAtItsEnd(_ change: String) async throws {
+  @Test(arguments: ["The page below goes", "The text is smaller"]) func aCanvasTooShortForTheReaderStandsAtItsEnd(_ change: String) async throws {
     let (app, _) = try journal((1...40).map { "Earlier page \($0)." + String(repeating: " Then it rained for an hour.", count: 8) })
     let canvas = try Canvas(app, at: .xxxLarge)
     defer { canvas.close() }
     for _ in 0..<4 { try await canvas.settle() }
 
-    let scroll = try canvas.scroll(), read = try #require(canvas.earlier.dropLast(2).last)
+    let scroll = try canvas.scroll(), read = try #require(canvas.earlier.dropLast().last)
     scroll.contentOffset.y += canvas.top(of: read) - scroll.adjustedContentInset.top
     for _ in 0..<2 { try await canvas.settle() }
     try #require(try canvas.fromTheEnd() > 1 && abs(canvas.top(of: read) - scroll.adjustedContentInset.top) < 1, "The page stands at the top")
@@ -1462,7 +1484,7 @@ import WindmillPlatform
     if change == "The text is smaller" {
       canvas.turnText(.small)
     } else {
-      for page in app.journal.earlierPages.suffix(2) { #expect(try app.journal.runner.run(DeletePage(day: page.day)).refusal == nil) }
+      #expect(try app.journal.runner.run(DeletePage(day: try #require(app.journal.earlierPages.last).day)).refusal == nil)
       app.journal.refresh()
     }
     for _ in 0..<4 { try await canvas.settle() }
