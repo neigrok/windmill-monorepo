@@ -13,6 +13,7 @@ class ProbeTest {
         assertEquals(
             listOf(
                 "gym/domain/training-reads.json" to 59u,
+                "journal/domain/values.json" to 42u,
                 "roadmap/domain/account.json" to 13u,
                 "roadmap/domain/diagnostics.json" to 7u,
                 "roadmap/domain/graph.json" to 13u,
