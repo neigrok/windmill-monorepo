@@ -759,7 +759,7 @@ of §11.3, on the release build.
 
 | What | Aim | First measured |
 |---|---|---|
-| The library for one processor, stripped | 7 MB; passing it stops the work for a look | step 3 |
+| The library for one processor, stripped, in the release | 7 MB; passing it stops the work for a look. 4.0 MB for a phone at step 10, 3.0 MB before the gym | step 3 |
 | A call that does nothing, there and back | 20 µs | step 3 |
 | From a tap on the icon to the last room drawn | 1 s | step 9 |
 | From *Log set* to the set on the screen | 100 ms for nineteen in twenty | step 11 |

@@ -5,7 +5,8 @@ set -euo pipefail
 
 BUILD="${1:?usage: check-app.sh <release|probe> [processors]}"
 
-# The library for one processor as a phone receives it. Passing it stops the work for a look (android.md, Budgets).
+# The library for one processor as a phone receives it. Passing it stops the work for a look (android.md, Budgets). The
+# probe's holds the shared cases and calls of its own, and goes to nobody, so its size is only told.
 LIBRARY_BUDGET=7000000
 
 # What an app may ask of the system, exactly. The last is the build's own, by which no other app reaches its receivers.
@@ -97,7 +98,7 @@ while IFS= read -r processor; do
 
   size="$(wc -c <"$library" | tr -d ' ')"
   echo "check-app.sh: the library for $processor is $size bytes"
-  (( size <= LIBRARY_BUDGET )) || fail "the library for $processor is $size bytes, over its budget of $LIBRARY_BUDGET"
+  [[ "$BUILD" == probe ]] || (( size <= LIBRARY_BUDGET )) || fail "the library for $processor is $size bytes, over its budget of $LIBRARY_BUDGET"
 
   if folder="$(strings "$library" | grep -m1 -oE "$MACHINE_PATHS.{0,60}")"; then
     fail "the library for $processor names a folder of the machine that built it: $folder"
