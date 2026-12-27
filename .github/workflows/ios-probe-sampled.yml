@@ -1,0 +1,113 @@
+name: iOS probe, the fling on 18.6, sampled
+
+# THROWAWAY, on a branch that is never merged: the journal's canvas with every page in its place and words only near the screen, beside
+# today's stack, on iOS 27.2 and on iOS 18.6. The app is built once, with the iOS 27 SDK.
+
+on:
+  push:
+    branches: [ios-probe-sampled]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: ios-probe-sampled
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+    working-directory: apps/ios/App
+
+env:
+  TZ: UTC
+  IOS_SENTRY_DSN: https://nonproduction@example.invalid/1
+  OUT: ${{ github.workspace }}/evidence
+
+jobs:
+  walks:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 170
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "18.6 on macos-26, sampled", runner: macos-26, xcode: "26.6", system: iOS-18-6, phone: iPhone-16-Pro, artifact: sampled-18-26, fetch: "18.6" }
+          - { name: "18.6 on macos-15, sampled", runner: macos-15, xcode: "26.3", system: iOS-18-6, phone: iPhone-16-Pro, artifact: sampled-18-15, fetch: "" }
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          sudo xcode-select -s "/Applications/Xcode_${{ matrix.xcode }}.app"
+          sudo mdutil -a -i off || true
+          sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize
+      - uses: actions/download-artifact@v4
+        with:
+          name: pages-build
+          path: ${{ runner.temp }}/handoff
+          run-id: 52039798349
+          github-token: ${{ github.token }}
+      - name: Fetch the system
+        if: matrix.fetch
+        run: xcodebuild -downloadPlatform iOS -buildVersion ${{ matrix.fetch }} 2>&1 | tail -2; xcrun simctl list runtimes | grep iOS
+
+      - name: Unpack the build and prepare a phone, Apple's keyboard lesson counted as shown
+        timeout-minutes: 45
+        run: |
+          mkdir -p "$OUT" "$RUNNER_TEMP/build/Build/Products"
+          tar -C "$RUNNER_TEMP/build/Build/Products" -xzf "$RUNNER_TEMP/handoff/pages.tgz"
+          # The hosted tests run from a copy with the library beside the app; the walks drive the app as it was built.
+          mkdir -p "$RUNNER_TEMP/hosted/Build/Products"
+          tar -C "$RUNNER_TEMP/hosted/Build/Products" -xzf "$RUNNER_TEMP/handoff/pages.tgz"; rm "$RUNNER_TEMP/handoff/pages.tgz"
+          if [ "${{ matrix.xcode }}" != 27.3 ]; then tar -C "$RUNNER_TEMP/hosted/Build/Products/Debug-iphonesimulator" -xzf "$RUNNER_TEMP/handoff/library.tgz"; fi
+          phone=$(xcrun simctl create "Pages" "com.apple.CoreSimulator.SimDeviceType.${{ matrix.phone }}" "com.apple.CoreSimulator.SimRuntime.${{ matrix.system }}")
+          (cd Tools && python3 -c '
+          import sys
+          from pathlib import Path
+          from prepare_simulator import prepare
+          prepare(sys.argv[1], Path.home() / "Library/Developer/CoreSimulator/Devices")' "$phone") || { echo "NOT prepared, booted plainly"; xcrun simctl bootstatus "$phone" -b > /dev/null; }
+          xcrun simctl spawn "$phone" defaults write NSGlobalDomain KeyboardContinuousPathEnabled -bool false
+          xcrun simctl spawn "$phone" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
+          start=$SECONDS
+          until load=$(sysctl -n vm.loadavg | awk '{print int($2)}'); [ "$load" -lt 60 ] || [ $((SECONDS - start)) -ge 900 ]; do sleep 15; done
+          echo "load $load after $((SECONDS - start)) s"
+          cat > "$RUNNER_TEMP/walk.sh" <<EOF
+          # walk <name> <seconds> <WM_PROBE> <test>: a test, its lines, its film
+          walk() {
+            case "\$4" in WindmillTests*) from=hosted ;; *) from=build ;; esac
+            xcrun simctl io "$phone" recordVideo --codec h264 --force "$OUT/\$1.mp4" > /dev/null 2>&1 & film=\$!
+            TEST_RUNNER_WM_PROBE="\$3" perl -e 'alarm shift; exec @ARGV' \$2 xcodebuild test-without-building -xctestrun "\$(ls "$RUNNER_TEMP/\$from/Build/Products/"*.xctestrun)" \
+              -destination "platform=iOS Simulator,id=$phone" -parallel-testing-enabled NO -testLanguage \${LANGUAGE:-en} -testRegion \${REGION:-US} -resultBundlePath "$RUNNER_TEMP/\$1.xcresult" \$(printf -- '-only-testing:%s ' \$4) > "$OUT/\$1.log" 2>&1 && code=0 || code=\$?
+            kill -INT \$film || true; wait \$film || true
+            case "\$4" in *PagesProbeTests/test[FCWEI]*) ;; *) rm -f "$OUT/\$1.mp4" ;; esac
+            echo "== \$1 ends with \$code"; grep -aE "^YEAR|^COUNT|^ASKED|^LOG|^LEFT|^ROOMS|widest →|^SPEAKS|^PAGES|error: -|recorded an issue|Lost connection|Test (Case )?.*(passed|failed)" "$OUT/\$1.log" | grep -av "LOG| TURN" | cut -c1-420 || true
+          }
+          EOF
+
+      - name: The flings, sampled
+        run: |
+          source "$RUNNER_TEMP/walk.sh"
+          # The program that flings, from its opening on, ten seconds at a time, one stack in 1 ms.
+          watch() { n=0; while :; do now=$(pgrep -x Windmill | tail -1); if [ -n "$now" ]; then n=$((n + 1)); sample "$now" 10 1 -mayDie -file "$OUT/$1-$now-$n.sample" > /dev/null 2>&1; fi; sleep 0.1; done; }
+          for kind in "flings days=365 whole=6" "flings-before days=365 whole=6 before=yes"; do
+            name=${kind%% *}; watch "$name" & watcher=$!
+            walk "$name" 700 "${kind#* }" WindmillUITests/PagesProbeTests/testFlights
+            kill $watcher || true
+          done
+          ls -la "$OUT"
+
+      - name: Take the crash reports along
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p "$OUT/crashes"; cp ~/Library/Logs/DiagnosticReports/Windmill* "$OUT/crashes/" 2>/dev/null || true; ls "$OUT/crashes"; ls -la "$OUT"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            ${{ env.OUT }}
+            /tmp/year-*.png
+          retention-days: 3
