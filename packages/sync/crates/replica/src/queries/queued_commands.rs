@@ -8,6 +8,7 @@ use crate::model::intent::Cmd;
 use crate::model::outbox_entry::{EntryState, OutboxEntry};
 use crate::model::replica_meta::{ReplicaState, Replicas};
 use crate::queries::typed_query::TypedQuery;
+use crate::queue::ending::Ending;
 use crate::queue::value::Queue;
 use crate::store::selection::KeySet;
 use crate::store::slice::SliceReader;
@@ -60,7 +61,7 @@ impl TypedQuery for QueuedCommandsQuery {
 
         // Every entry that writes the scope, as its whole view asks: the queue keeps no key for those that carry a command.
         let written = [KeySet::touching_scope(active.handle(), &self.scope)];
-        let Some(queue) = Queue::read(reader, registry, &written)? else {
+        let Some(queue) = Queue::read(reader, registry, &written, &Ending::none())? else {
             return Err(Stopped::Lacking);
         };
 

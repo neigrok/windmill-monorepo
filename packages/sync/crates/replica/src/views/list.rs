@@ -9,6 +9,7 @@ use crate::errors::BodyError;
 use crate::model::confirmed_row::ConfirmedRow;
 use crate::model::cursor_rec::CursorRec;
 use crate::model::references::RecordName;
+use crate::queue::ending::Ending;
 use crate::queue::value::Queue;
 use crate::store::entity::Entity;
 use crate::store::key::{Handle, SearchKey, Table};
@@ -60,13 +61,14 @@ impl<'g> ListDrop<'g> {
         })
     }
 
-    // The key the record is dropped at: between the record it is dropped below and the first member of the list in what is stored whose key is past that one's, or before the first of all at the top. None where the slice lacks a body. The queue's places past the anchor are asked whole, the confirmed ones a few at a time, and each record met is folded by its name in what is stored, since a queued move or delete may have taken it from the place its row has. A range that was cut tells nothing past its last row's place, so a member found past there, or none, is asked again of a longer range.
+    // The key the record is dropped at: between the record it is dropped below and the first member of the list in what is stored whose key is past that one's, or before the first of all at the top. None where the slice lacks a body. The queue is read as an ending leaves it: its places past the anchor are asked whole, the confirmed ones a few at a time, and each record met is folded by its name in what is stored, since a queued move or delete may have taken it from the place its row has. A range that was cut tells nothing past its last row's place, so a member found past there, or none, is asked again of a longer range.
     pub(crate) fn key(
         &self,
         reader: &mut SliceReader<'_>,
         registry: &Registry,
         handle: &Handle,
         scope: &ScopeRef,
+        ending: &Ending,
     ) -> Result<Option<OrderKey>, BodyError> {
         let type_name = self.dropped.type_name();
         let above = self.above.as_ref();
@@ -80,7 +82,7 @@ impl<'g> ListDrop<'g> {
 
         let queued_list = SearchKey::queued_list(handle, scope, type_name, self.field);
         let queued_places = KeySet::list(Table::OutboxEntry, queued_list, above);
-        let placing = Queue::read(reader, registry, &[queued_places])?;
+        let placing = Queue::read(reader, registry, &[queued_places], ending)?;
         let queued: Option<BTreeSet<RecordName>> = placing.as_ref().map(|placing| {
             let drawn_there = placing.entries().iter().flat_map(|entry| entry.drawn(scope));
             let of_the_list =
@@ -109,7 +111,7 @@ impl<'g> ListDrop<'g> {
             let candidates = ViewPart::Named(met.chain(queued.iter().cloned()).collect());
             let source = ViewSource::read(reader, registry, handle, scope, &candidates)?;
             let writings = candidates.writings(handle, scope);
-            let queue = Queue::read(reader, registry, &writings)?;
+            let queue = Queue::read(reader, registry, &writings, ending)?;
             let (Some(source), Some(queue)) = (source, queue) else {
                 return Ok(None);
             };

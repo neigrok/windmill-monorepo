@@ -41,6 +41,7 @@ use sync_replica::views::view::ViewKind;
 use crate::corpus::{CorpusFile, Vector};
 use crate::errors::{CorpusError, HostError};
 use crate::names::EntryName;
+use crate::probe::load_probe_registry;
 use crate::replica::shown::Shown;
 
 // The runner's table: one call by the name the replica knows it by, with the arguments of the corpus's step of that name, and what its host hands it beside them. A host hands exactly that, so a call the table gives too little or too much is found by the call. Each call is written here once, for every host.
@@ -462,7 +463,7 @@ impl Stepped {
     }
 }
 
-// The client-step runner, as far as it is built: it gives each vector a host of its own, seeds its device, and runs the steps that commit a gesture, open a scope, start the engine, end a hold, take a held gesture back, read a product's notices and dismiss one. It holds each step's change to what the step moved in what the active replica shows.
+// The client-step runner, as far as it is built: it gives each vector a host of its own, seeds its device, and runs the steps that commit a gesture, open a scope, start the engine, end a hold, take a held gesture back, read a view, read a product's notices and dismiss one. It holds each step's change to what the step moved in what the active replica shows.
 pub struct StepRunner<'h> {
     hosts: &'h dyn StepHosts,
 }
@@ -849,6 +850,41 @@ impl<'h> StepRunner<'h> {
                     };
 
                     parsed(host.request(&StepCall::undo(gesture_id)).map_err(failed)?)?
+                }
+                Some("view") => {
+                    let scope = step.get("scope").and_then(Json::as_str);
+                    let scope = scope.and_then(|scope| ScopeRef::new(scope).ok());
+                    let kind = match step.get("withHeld").and_then(Json::as_bool) {
+                        Some(true) => Some(ViewKind::Drawn),
+                        Some(false) => Some(ViewKind::Stored),
+                        None => None,
+                    };
+                    let (Some(scope), Some(kind)) = (scope, kind) else {
+                        let neither = "a view names no scope, or not whether the held are drawn";
+                        return Err(file.malformed(vector, neither));
+                    };
+                    let view = parsed(host.query(&StepCall::view(&scope, kind)).map_err(failed)?)?;
+                    let records = view.get("records").and_then(Json::as_array).unwrap_or_default();
+
+                    // The corpus's view holds beside its records the count under each cap of the scope's kind, whichever view was asked: a capped type's room, which a query of its own answers.
+                    let registry = load_probe_registry()?;
+                    let scope_kind = registry.scope_kind(&scope);
+                    let mut counts = ObjectBuilder::new();
+                    for capped in registry.types() {
+                        if capped.cap().is_none() || Some(capped.scope()) != scope_kind {
+                            continue;
+                        }
+
+                        let room = StepCall::room(&scope, capped.name());
+                        let room = parsed(host.query(&room).map_err(failed)?)?;
+                        let used = room.get("used").cloned().unwrap_or(Json::Null);
+                        counts = counts.json(capped.name(), used);
+                    }
+
+                    ObjectBuilder::new()
+                        .json("records", Json::Array(records.into()))
+                        .json("capCount", counts.object())
+                        .object()
                 }
                 Some(_) | None => {
                     return Err(file.malformed(vector, "holds a step the runner does not run yet"));

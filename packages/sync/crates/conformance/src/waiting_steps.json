@@ -11,6 +11,14 @@
     "a command with deltas is one intent",
     "a board death pulled from the product scope makes its tree and overlay known gone: commits refuse scope-dead and write nothing"
   ],
+  "commit/retire.json": [
+    "a whole put after a held delete of its fact, without a retire, out-stamps it: the fact is drawn alive, and both are sent",
+    "a held gesture carrying a command is not retired: the put makes the record anew"
+  ],
+  "commit/supersede.json": [
+    "a retire beside a supersede folds once, as a replacement: a later guard on the record the retired delete's dependent command predicted goes too, and the retired gesture ends by retire",
+    "a supersede of a death folds silently, as a replacement, the command that inherits its life and the lap its own entry writes about the run it predicts"
+  ],
   "commit/throws.json": [
     "a predicted delete with a unknown serial field throws before any write or push",
     "a predicted delete with a zero serial throws before any write or push",

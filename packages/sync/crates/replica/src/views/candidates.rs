@@ -9,6 +9,7 @@ use crate::model::confirmed_row::ConfirmedRow;
 use crate::model::cursor_rec::CursorRec;
 use crate::model::outbox_entry::OutboxEntry;
 use crate::model::references::RecordName;
+use crate::queue::ending::Ending;
 use crate::queue::value::Queue;
 use crate::store::entity::Entity;
 use crate::store::key::{Handle, RowSet, SearchKey, Table};
@@ -64,7 +65,12 @@ impl Candidates {
         let cursor = reader.find(&CursorRec::key(handle, scope));
         let touching = Selection::new(KeySet::touching_type(handle, type_name));
         let met_at = reader.met_at(&touching);
-        let queue = Queue::read(reader, registry, slice::from_ref(touching.key_set()))?;
+        let queue = Queue::read(
+            reader,
+            registry,
+            slice::from_ref(touching.key_set()),
+            &Ending::none(),
+        )?;
 
         // A scope without a cursor was never pulled: it holds no confirmed row, and its records are what is queued for it alone.
         let row_set = match cursor {
