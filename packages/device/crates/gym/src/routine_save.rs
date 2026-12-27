@@ -68,6 +68,10 @@ impl HeldRoutines {
             stored: Routines::read(store, ViewKind::Stored)?,
         })
     }
+
+    pub fn drawn(&self) -> &Routines {
+        &self.drawn
+    }
 }
 
 // What a person changes of a routine, in the order a refusal names them.

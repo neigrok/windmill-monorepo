@@ -1,20 +1,23 @@
 use device_kit::acts::Undrafted;
 use device_kit::draft::Draft;
-use product_gym::ids::RoutineId;
+use product_gym::ids::{RoutineId, WorkoutId};
 use product_gym::movement::Seeds;
+use product_gym::values::RestSeconds;
 use sync_core::id::RecordId;
 use sync_replica::queries::arguments::ScopeType;
 use sync_replica::views::view::ViewKind;
 use sync_replica_sqlite::errors::TurnError;
-use sync_replica_sqlite::function::{Drafted, LentStore, WritingDesk, WritingFunction};
+use sync_replica_sqlite::function::{Drafted, WritingDesk, WritingFunction};
 
 use crate::errors::{DraftError, ReadError, Refused, Unreadable};
 use crate::movement_edit::{HeldMovements, MovementEdit, NewMovement};
 use crate::records::GymScope;
+use crate::rest::RestPreference;
 use crate::routine_save::{HeldRoutines, RoutineSave};
 use crate::routines::Routines;
+use crate::workout::acts::WorkoutAct;
 
-// What a person did to their routines and movements.
+// What a person did in their gym.
 #[derive(Clone, Debug, PartialEq)]
 pub enum GymAct {
     AddMovement(NewMovement),
@@ -23,33 +26,44 @@ pub enum GymAct {
     // Every routine that is shown, in the order they now stand.
     ReorderRoutines(Vec<RoutineId>),
     DeleteRoutine(RoutineId),
+    // After a routine, or with nothing planned. One workout is open at a time.
+    StartWorkout(Option<RoutineId>),
+    InWorkout(WorkoutId, WorkoutAct),
+    // How long to rest where a movement has no rest of its own, none for not at all.
+    SetRest(Option<RestSeconds>),
 }
 
 impl GymAct {
     // What the act writes over what the store holds of it, none where it changes nothing.
     fn draft(
         &self,
-        store: &mut LentStore<'_, '_>,
+        desk: &mut WritingDesk<'_, '_>,
         seeds: &Seeds,
     ) -> Result<Option<Draft>, DraftError> {
         match self {
             GymAct::AddMovement(movement) => Ok(Some(movement.drafted(Draft::new()))),
             GymAct::EditMovement(edit) => {
-                let movements = HeldMovements::read(store, seeds)?;
+                let movements = HeldMovements::read(desk.store(), seeds)?;
                 Ok(movements.draft(edit)?)
             }
             GymAct::SaveRoutine(save) => {
-                let routines = HeldRoutines::read(store)?;
-                let movements = HeldMovements::read(store, seeds)?;
+                let routines = HeldRoutines::read(desk.store())?;
+                let movements = HeldMovements::read(desk.store(), seeds)?;
                 Ok(save.draft(&routines, &movements)?)
             }
             GymAct::ReorderRoutines(order) => {
-                let routines = Routines::read(store, ViewKind::Drawn)?;
+                let routines = Routines::read(desk.store(), ViewKind::Drawn)?;
                 Ok(routines.reorder(order)?)
             }
             GymAct::DeleteRoutine(id) => {
-                let routines = Routines::read(store, ViewKind::Drawn)?;
+                let routines = Routines::read(desk.store(), ViewKind::Drawn)?;
                 Ok(routines.deletion(id))
+            }
+            GymAct::StartWorkout(routine) => Ok(Some(WorkoutAct::start(routine.as_ref(), desk)?)),
+            GymAct::InWorkout(workout, act) => act.draft(workout, desk, seeds),
+            GymAct::SetRest(rest) => {
+                let held = RestPreference::read(desk.store())?;
+                Ok(RestPreference::new(*rest, held.has_sound()).draft(&held))
             }
         }
     }
@@ -71,7 +85,7 @@ impl WritingFunction for RunAct<'_> {
     type Answer = Result<(), Undrafted<Refused, Unreadable>>;
 
     fn run(self, desk: &mut WritingDesk<'_, '_>) -> Result<Drafted<Self::Answer>, TurnError> {
-        let draft = match self.act.draft(desk.store(), self.seeds) {
+        let draft = match self.act.draft(desk, self.seeds) {
             Ok(Some(draft)) => draft,
             Ok(None) => return Ok(Drafted::new(Ok(()), None)),
             Err(DraftError::Refused(refused)) => {
