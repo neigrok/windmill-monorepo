@@ -955,7 +955,8 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
   - `asked`: `AskedRequest` and `AskedQuery`, the requests and the queries a product makes, without the instance,
     which is the engine's to give.
   - `entropy`: `Entropy`, where the random bytes of its ids come from, and `SystemEntropy`, the system's.
-  - `port` (its own): `StorePort`, the store port over a transaction. A body stands in `body` under the bytes of its
+  - `port` (its own): `StorePort`, the store port over a transaction. A whole load reads a record its walks meet once,
+    and every meeting shares its body. A body stands in `body` under the bytes of its
     key and a number, and `search` holds each of its search keys beside that number, so a key's index and a search
     key's entry hold no body. A range of search keys is walked by search key and then by key, over the keys alone,
     and each body the walk stops at is read after it: a photo that is not asked for is not read, not even to be

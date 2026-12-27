@@ -1,4 +1,5 @@
-use std::collections::BTreeSet;
+use std::collections::btree_map::Entry;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rusqlite::{OptionalExtension, Transaction, params};
 use sync_replica::store::batch::StoreWrite;
@@ -21,13 +22,18 @@ impl<'t> StorePort<'t> {
         Self { transaction }
     }
 
-    // Every selection one evaluation lacked, each with what it finds.
+    // Every selection one evaluation lacked, each with what it finds. A record that walks over search keys meet more than once is read once for all of them, and every meeting shares its body: a gesture that creates a thousand steps is met at each, by one range of their type or by a range for each name.
     pub fn load_all(&self, selections: &[Selection]) -> Result<Vec<Answered>, FileFault> {
-        selections.iter().map(|selection| self.load(selection)).collect()
+        let mut met_bodies = BTreeMap::new();
+        selections.iter().map(|selection| self.load(selection, &mut met_bodies)).collect()
     }
 
-    // What a selection finds: a range in its walk's order and no further than its limit, and keys named whole.
-    pub fn load(&self, selection: &Selection) -> Result<Answered, FileFault> {
+    // What a selection finds: a range in its walk's order and no further than its limit, and keys named whole. The bodies walks met before stand by their numbers in the file.
+    fn load(
+        &self,
+        selection: &Selection,
+        met_bodies: &mut BTreeMap<i64, Body>,
+    ) -> Result<Answered, FileFault> {
         let way = match selection.direction() {
             Direction::Ascending => "ASC",
             Direction::Descending => "DESC",
@@ -87,11 +93,18 @@ impl<'t> StorePort<'t> {
                 let mut found = self.transaction.prepare_cached(found).map_err(FileFault::new)?;
                 let mut met = Vec::new();
                 for (met_at, place, id) in entries {
-                    let value: Vec<u8> =
-                        found.query_row([id], |row| row.get(0)).map_err(FileFault::new)?;
+                    let body = match met_bodies.entry(id) {
+                        Entry::Occupied(read) => read.get().clone(),
+                        Entry::Vacant(unread) => {
+                            let value: Vec<u8> =
+                                found.query_row([id], |row| row.get(0)).map_err(FileFault::new)?;
+                            let key = Key::read(&place).map_err(FileFault::Key)?;
+                            unread.insert(Body::stored(key, &value)).clone()
+                        }
+                    };
+
                     let search_key = SearchKey::read(*table, &met_at).map_err(FileFault::Key)?;
-                    let key = Key::read(&place).map_err(FileFault::Key)?;
-                    met.push(Met::new(search_key, Body::stored(key, &value)));
+                    met.push(Met::new(search_key, body));
                 }
 
                 Answered::met(selection.clone(), met).map_err(FileFault::Answer)
@@ -184,7 +197,9 @@ impl<'t> StorePort<'t> {
 mod tests {
     use std::collections::BTreeMap;
     use std::fs;
+    use std::iter;
     use std::path::PathBuf;
+    use std::slice;
 
     use rusqlite::Connection;
     use sync_conformance::corpus::{Corpus, GOLDEN_CORPUS};
@@ -198,6 +213,7 @@ mod tests {
     use sync_replica::model::confirmed_row::ConfirmedRow;
     use sync_replica::model::device::Device;
     use sync_replica::model::device_row::DeviceRow;
+    use sync_replica::model::outbox_entry::OutboxEntry;
     use sync_replica::model::reversible_act::ReversibleAct;
     use sync_replica::replica::Replica;
     use sync_replica::store::entity::Stored;
@@ -333,7 +349,7 @@ mod tests {
 
                 let port = StorePort::new(writer.transaction().unwrap());
                 for selection in selections {
-                    let answered = port.load(&selection).unwrap();
+                    let answered = port.load_all(slice::from_ref(&selection)).unwrap().remove(0);
                     assert_eq!(
                         answered,
                         in_memory.load(&selection).unwrap(),
@@ -386,7 +402,8 @@ mod tests {
         ))])
         .unwrap();
 
-        let left = port.load(&Selection::new(KeySet::table(Table::ConfirmedRow))).unwrap();
+        let left =
+            port.load_all(&[Selection::new(KeySet::table(Table::ConfirmedRow))]).unwrap().remove(0);
         let left: Vec<&Key> = left.bodies().iter().map(Body::key).collect();
         let StoreWrite::Put(kept) = card(&kept, 0) else {
             unreachable!("a card is put");
@@ -424,7 +441,7 @@ mod tests {
             let found = (0..1000).filter(|number| {
                 let card = RecordId::named(&format!("card{number:04}"));
                 let preimages = KeySet::preimages(&handle, &scope, "card", &card);
-                !port.load(&Selection::new(preimages)).unwrap().bodies().is_empty()
+                !port.load_all(&[Selection::new(preimages)]).unwrap()[0].bodies().is_empty()
             });
             found.collect::<Vec<i32>>()
         };
@@ -434,6 +451,48 @@ mod tests {
 
         port.apply(&[act(2)]).unwrap();
         assert_eq!(cards_it_is_found_by(), [0, 1]);
+    }
+
+    // One gesture creates a thousand cards, so the index meets its entry at each: a copy for each would be a thousand times what the store holds.
+    #[test]
+    fn a_record_a_walk_meets_at_many_search_keys_is_one_body_in_its_answer() {
+        let folder = ScratchFolder::new("met_often").unwrap();
+        let registry = load_probe_registry().unwrap();
+        let handle = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());
+        let cards: Vec<String> = (0..1000)
+            .map(|number| {
+                format!(
+                    r#"{{"t":"card","id":"card{number:04}","born":"5000:0:r_aaaaaaaaaaaa","life":["alive","5000:0:r_aaaaaaaaaaaa"]}}"#
+                )
+            })
+            .collect();
+        let entry = format!(
+            r#"{{"localId":"g_big_task/0","gestureId":"g_big_task","lineage":"John Doe","scope":"self/probe","state":"ready",
+                "commitOrder":1,"releaseAt":0,"stamp":"5000:0:r_aaaaaaaaaaaa",
+                "intent":{{"scope":"self/probe","gestureId":"g_big_task","d":[{}]}}}}"#,
+            cards.join(",")
+        );
+        let entry = Json::parse(entry.as_bytes()).unwrap();
+        let entry = OutboxEntry::new(handle.clone(), &registry, &entry).unwrap();
+
+        let mut writer = StoreFile::new(&folder.new_store()).open_writer().unwrap();
+        let port = StorePort::new(writer.transaction().unwrap());
+        let writes: Vec<StoreWrite> = entry.stored().into_iter().map(StoreWrite::Put).collect();
+        port.apply(&writes).unwrap();
+
+        // By one range of their type, and by a range for each of them by its name.
+        let scope = ScopeRef::new("self/probe").unwrap();
+        let by_name = (0..1000).map(|number| {
+            let card = RecordId::named(&format!("card{number:04}"));
+            KeySet::touching_in(&handle, "card", &card, &scope)
+        });
+        let ranges = iter::once(KeySet::touching_type(&handle, "card")).chain(by_name);
+        let touching: Vec<Selection> = ranges.map(Selection::new).collect();
+        let answered = port.load_all(&touching).unwrap();
+
+        let met: Vec<&Body> = answered.iter().flat_map(Answered::bodies).collect();
+        let held: BTreeSet<*const u8> = met.iter().map(|body| body.bytes().as_ptr()).collect();
+        assert_eq!((met.len(), held.len()), (2000, 1));
     }
 
     // The proof that a body is not read is one that cannot be: each page a photo spills into points past the file's end.
@@ -482,9 +541,9 @@ mod tests {
         let mut writer = StoreFile::new(&path).open_writer().unwrap();
         let port = StorePort::new(writer.transaction().unwrap());
         let found = |key_set: KeySet, limit: usize, direction: Direction| {
-            let answered = port.load(&Selection::first(key_set, limit, direction));
+            let answered = port.load_all(&[Selection::first(key_set, limit, direction)]);
             let titles = answered.map(|answered| {
-                let titles = answered.bodies().iter().map(|body| {
+                let titles = answered[0].bodies().iter().map(|body| {
                     let row = body.json().unwrap();
                     let title = row.get("f").and_then(|fields| fields.get("title")).unwrap();
                     title.as_array().unwrap()[0].as_str().unwrap().to_string()
