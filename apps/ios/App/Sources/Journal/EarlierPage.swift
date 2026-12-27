@@ -65,7 +65,8 @@ struct PageViews: View {
   let echoFocus: AccessibilityFocusState<String?>.Binding
 
   var body: some View {
-    let pages = model.earlierPages.map { (page: $0, isDrawn: near.days.contains($0.day) || $0.day.text == destination?.day || $0.day.text == selection.heldDay) }
+    let drawn = near.days.union([destination.flatMap { LocalDay($0.day) }, selection.heldDay].compactMap { $0 })
+    let pages = model.earlierPages.map { (page: $0, isDrawn: drawn.contains($0.day)) }
     ForEach(readAloud && !YearProbe.wrong.contains("wrong=aloud") ? pages : pages.filter(\.isDrawn), id: \.page.day) { page, isDrawn in
       Group {
         if isDrawn {

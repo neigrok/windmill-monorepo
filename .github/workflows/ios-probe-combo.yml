@@ -181,6 +181,7 @@ jobs:
           red rolls "anEchoFarAwayStopsWhatStillRolls()" rolls
           red clock "theClockDuringAnEchosWayIsNotUndone()" again
           red last "theLastStepOfAWayGoesOnToWhereTheWayEndsNow()" last goes
+          red along "aGlideDuringWhichAPageGoesEndsAtItsPlace()" along last
           red hosted-end "heightsThatComeInLeaveTheReaderInPlace(_:)" end
           red hosted-stays "aReaderWhoComesToTheEndAsThePagesChangeStaysAtIt()" left
           red stays "aReaderWhoComesToTheEndAsThePagesChangeStaysThere()" left

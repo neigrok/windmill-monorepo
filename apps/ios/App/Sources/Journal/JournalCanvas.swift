@@ -322,7 +322,7 @@ nonisolated final class PageHeights: Sendable {
     return true
   }
 
-  private var isOnItsWay: Bool {
+  var isOnItsWay: Bool {
     guard let scroll = ground?.scroll else { return YearProbe.wrong.contains("wrong=gone") && way != nil }
     return way != nil || !isHeld && (scroll.isDecelerating || scroll.isScrollAnimating)
   }
@@ -367,7 +367,8 @@ nonisolated final class PageHeights: Sendable {
   // As its pages change the canvas goes with the page being read, in the same frame. SwiftUI may have taken it to its end by now, as one
   // that has grown too short for where it stood, or as one moved just before its pages changed (iOS 27.0), so it goes from where it
   // stood. A canvas at rest at its end stays there: of two changes in a turn SwiftUI follows the first alone (iOS 18.6). One that a finger
-  // or a way takes from its end goes with today's page.
+  // or a way takes from its end goes with today's page. By as much as the canvas moves under a glide, SwiftUI's takes its end along (iOS
+  // 27.0), so the end just noted is had there too.
   private func hold(_ pages: [PagePlace], in scroll: UIScrollView) {
     guard let stoodOver, pages != stoodOver else { return }
 
@@ -375,6 +376,7 @@ nonisolated final class PageHeights: Sendable {
       if !YearProbe.wrong.contains("wrong=follows"), !isAtEnd(scroll) { scroll.contentOffset.y = end(of: scroll) }
     } else if let stood = top(of: read, in: stoodOver), let stands = top(of: read, in: pages), stands != stood || !YearProbe.wrong.contains("wrong=end") {
       let stays = (isAtEnd(scroll) ? stoodAt : scroll.contentOffset.y) + stands - stood
+      if let end = way?.ends.last, !YearProbe.wrong.contains("wrong=along") { way?.ends.append(end + stays - scroll.contentOffset.y) }
       if stays != scroll.contentOffset.y { scroll.contentOffset.y = stays }
     }
   }

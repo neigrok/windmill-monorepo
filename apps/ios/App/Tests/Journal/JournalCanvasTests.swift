@@ -545,6 +545,36 @@ import WindmillPlatform
     #expect(scroll.contentOffset.y == 19_328)
   }
 
+  // Another device's page goes during a glide to an earlier page. The canvas goes along with the page being read, and SwiftUI's glide takes
+  // its end along by as much (iOS 27.0), so it ends short of the place, and the canvas goes on there.
+  @Test func aGlideDuringWhichAPageGoesEndsAtItsPlace() throws {
+    let (canvas, ground, scroll, days) = try stand(over: 100)
+    let pages = canvas.places.last
+    scroll.contentOffset.y = 19_000
+    canvas.scrolled(to: scroll.bounds)
+    ground.layoutIfNeeded()
+
+    canvas.places.tell(pages, mark: .init(place: .page(days[80]), top: pages[80].top, bottom: pages[80].bottom))
+    canvas.setOut(for: .page(days[80]), to: .top, glides: true)
+    canvas.phase = .animating
+    scroll.contentOffset.y = 18_900
+    canvas.scrolled(to: scroll.bounds)
+    ground.layoutIfNeeded()
+
+    let left = pages.prefix(4) + pages.dropFirst(5).map { PagePlace(day: $0.day, top: $0.top - 200, bottom: $0.bottom - 200) }
+    canvas.places.tell(Array(left), mark: .init(place: .page(days[80]), top: left[79].top, bottom: left[79].bottom))
+    scroll.contentSize.height -= 200
+    ground.setNeedsLayout()
+    ground.layoutIfNeeded()
+    #expect(scroll.contentOffset.y == 18_700, "It goes with the page being read")
+
+    canvas.phase = .idle
+    scroll.contentOffset.y = 15_650
+    canvas.scrolled(to: scroll.bounds)
+    ground.layoutIfNeeded()
+    #expect(scroll.contentOffset.y == JournalScreen.canvasTop + 15_800)
+  }
+
   // SwiftUI loses a glide asked for in the turn in which the pages change (iOS 27.0). The canvas waits for it as long as it may still set
   // out, and then goes to the place itself. The page that has come in has carried the canvas along, which is no setting out. A glide that
   // has moved the canvas and ends elsewhere was taken there, and the canvas stays.
@@ -1082,26 +1112,35 @@ import WindmillPlatform
     #expect(abs(line.midY - middle) < line.height, "The passage stands at \(line.midY), the middle of the screen at \(middle)")
   }
 
-  // Another device's page comes in, or one goes, in the very turn in which an echo leads somewhere. SwiftUI may lose the way then (iOS
-  // 27.0), and the sheet would name a day the canvas doesn't stand on.
+  // Another device's page comes in, or one goes, as an echo leads somewhere: in the turn in which it is opened, and in the one after the
+  // canvas has set out. SwiftUI may lose the way then (iOS 27.0), and the sheet would name a day the canvas doesn't stand on.
   @Test(arguments: ["an older page comes in", "a page far above goes", "the page above today's grows"], ["far away", "nearby"])
   func anEchoEndsAtItsPassageAsThePagesChange(_ change: String, _ place: String) async throws {
     let (canvas, matches) = try await echoes(over: Array(repeating: 10, count: 90), of: place == "nearby" ? 87 : 40, then: 10)
     let journal = canvas.app.journal, days = journal.earlierPages.map(\.day), stand = try #require(canvas.ground?.canvas)
     defer { canvas.close(); journal.echoes.suspend() }
 
-    journal.echoes.walk(from: journal.editorDay.text, to: matches[0])
-    switch change {
-    case "an older page comes in": try journal.runner.write(body: String(repeating: "An older page. ", count: 90), on: days[0].adding(days: -1))
-    case "a page far above goes": #expect(try journal.runner.run(DeletePage(day: days[5])).refusal == nil)
-    default: try journal.runner.write(body: String(repeating: "A longer page. ", count: 90), on: days[89])
-    }
-    journal.refresh()
-    await stand.endsItsWay()
-    try await canvas.rest()
+    for (turn, moment) in ["as it is opened", "as the canvas sets out"].enumerated() {
+      journal.echoes.walk(from: journal.editorDay.text, to: matches[0])
+      if turn == 1 {
+        for _ in 0..<1_000 where !stand.isOnItsWay { await withCheckedContinuation { next in DispatchQueue.main.async { next.resume() } } }
+        try #require(stand.isOnItsWay, "The canvas has set out")
+      }
+      switch change {
+      case "an older page comes in": try journal.runner.write(body: String(repeating: "An older page. ", count: 90), on: days[0].adding(days: -1 - turn))
+      case "a page far above goes": #expect(try journal.runner.run(DeletePage(day: days[5 + turn])).refusal == nil)
+      default: try journal.runner.write(body: String(repeating: "A longer page. ", count: 90 - 60 * turn), on: days[89])
+      }
+      journal.refresh()
+      await stand.endsItsWay()
+      try await canvas.rest()
 
-    let line = try canvas.place(of: matches[0].text), middle = try canvas.middle()
-    #expect(abs(line.midY - middle) < line.height, "The passage stands at \(line.midY), the middle of the screen at \(middle)")
+      let line = try canvas.place(of: matches[0].text), middle = try canvas.middle()
+      #expect(abs(line.midY - middle) < line.height, "Changed \(moment), the passage stands at \(line.midY), the middle of the screen at \(middle)")
+      journal.echoes.stand(on: journal.editorDay.text)
+      await stand.endsItsWay()
+      try await canvas.rest()
+    }
   }
 
   @Test(arguments: ["the same turn", "a turn before", "a turn after the tap", "a turn after the asking"], ["nearby", "far away"])
@@ -1121,15 +1160,15 @@ import WindmillPlatform
           journal.refresh()
         }
         if !stand.near.days.contains(try #require(LocalDay(matches[0].day))) { cuts += 1 }
-        let frames = DrawnFrames()
-        defer { frames.stop() }
         if moment == "a turn before" { try changes(); await turn() }
         let from = scroll.contentSize.height - scroll.contentOffset.y
         journal.echoes.walk(from: journal.editorDay.text, to: matches[0])
         switch moment {
         case "the same turn": try changes()
         case "a turn after the tap": await turn(); try changes()
-        case "a turn after the asking": await frames.next(); try changes()
+        case "a turn after the asking":
+          for _ in 0..<1_000 where !stand.isOnItsWay { await turn() }
+          try #require(stand.isOnItsWay); try changes()
         default: break
         }
         await stand.endsItsWay()
