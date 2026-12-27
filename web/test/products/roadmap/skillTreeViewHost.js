@@ -704,3 +704,27 @@ export async function chooseInHead(page, name, input = 'click') {
   await headMore(page)[input]();
   await page.getByRole('menu').getByRole('menuitem', { name, exact: true })[input]();
 }
+
+// Where a step stands on the canvas once the Graph would pick it there, and the middle of a link, or null where another lies over it.
+export async function nodePosition(page, id) {
+  await page.waitForFunction((id) => {
+    const scene = window.scene;
+    const node = scene?.nodesById.get(id);
+    if (!node) return false;
+    const point = scene.projectToScreen(node.x, node.y);
+    return scene.pick(point.x, point.y, 'mouse') === id;
+  }, id);
+  return page.evaluate((id) => {
+    const node = window.scene.nodesById.get(id);
+    return window.scene.projectToScreen(node.x, node.y);
+  }, id);
+}
+
+export const linkPosition = (page, from, to) => page.evaluate(([from, to]) => {
+  const scene = window.scene;
+  const start = scene.nodesById.get(from);
+  const end = scene.nodesById.get(to);
+  const point = scene.projectToScreen((start.x + end.x) / 2, (start.y + end.y) / 2);
+  const link = scene.pickEdge(point.x, point.y);
+  return link?.from === from && link?.to === to ? point : null;
+}, [from, to]);
