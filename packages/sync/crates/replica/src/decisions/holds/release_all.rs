@@ -5,6 +5,7 @@ use crate::errors::{FrameFault, Stopped};
 use crate::model::outbox_entry::EntryState;
 use crate::model::replica_meta::{ReplicaMeta, Replicas};
 use crate::outcome::{Decided, StoreChange};
+use crate::queue::ending::Ending;
 use crate::queue::value::Queue;
 use crate::store::batch::Batch;
 use crate::store::selection::KeySet;
@@ -36,7 +37,7 @@ impl ReleaseAll {
         let handles = replicas.metas().iter().map(ReplicaMeta::handle);
         let held: Vec<KeySet> =
             handles.map(|handle| KeySet::standing(handle, EntryState::Held.name())).collect();
-        let Some(held) = Queue::read(reader, registry, &held)? else {
+        let Some(held) = Queue::read(reader, registry, &held, &Ending::none())? else {
             return Err(Stopped::Lacking);
         };
 

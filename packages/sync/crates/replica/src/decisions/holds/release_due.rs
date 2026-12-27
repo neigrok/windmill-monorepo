@@ -6,6 +6,7 @@ use crate::errors::{FrameFault, Stopped};
 use crate::given::Given;
 use crate::model::replica_meta::{ReplicaMeta, Replicas};
 use crate::outcome::{Decided, StoreChange};
+use crate::queue::ending::Ending;
 use crate::queue::value::Queue;
 use crate::store::batch::Batch;
 use crate::store::selection::KeySet;
@@ -44,7 +45,7 @@ impl ReleaseDue {
         let now = self.moment.wall();
         let handles = replicas.metas().iter().map(ReplicaMeta::handle);
         let due: Vec<KeySet> = handles.map(|handle| KeySet::due(handle, now)).collect();
-        let Some(due) = Queue::read(reader, registry, &due)? else {
+        let Some(due) = Queue::read(reader, registry, &due, &Ending::none())? else {
             return Err(Stopped::Lacking);
         };
 

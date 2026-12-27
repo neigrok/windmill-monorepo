@@ -82,7 +82,7 @@ fn every_claimed_vector_is_run_by_each_kind_of_host() {
     let through_the_door = LEDGER.step(&corpus, &door).unwrap();
 
     let vectors: usize = claimed.values().map(BTreeSet::len).sum();
-    assert_eq!((claimed.len(), vectors), (10, 113));
+    assert_eq!((claimed.len(), vectors), (12, 135));
     assert_eq!(by_calls.answered(), claimed);
     assert_eq!(through_the_door.answered(), claimed);
 }
@@ -165,6 +165,10 @@ fn each_throw_of_a_claimed_vector_is_the_fault_its_vector_names() {
 
     // A throw is one of two things: a gesture the replica refuses as malformed, with the change it stands at, or arguments its reader cannot read, at their place.
     let named = [
+        "supersede a gesture from another scope throws atomically · malformed, supersede-gesture",
+        "supersede fails before a malformed replacement can remove source · unreadable frame 0, shape at args.changes.f",
+        "bound-ready supersede is refused as a programming error · malformed, supersede-bound",
+        "unknown anonymous supersede gesture throws atomically · malformed, supersede-gesture",
         "an update of a record absent from drawn throws · malformed, absent at change 0",
         "a delete of a record absent from drawn throws · malformed, absent at change 0",
         "a client change to a server-written field throws · unreadable frame 0, shape at args.changes.f",

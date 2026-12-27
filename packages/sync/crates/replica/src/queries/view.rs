@@ -6,6 +6,7 @@ use crate::errors::{FrameFault, Stopped};
 use crate::model::replica_meta::Replicas;
 use crate::queries::arguments::{ScopeNames, ScopePart, ScopeType};
 use crate::queries::typed_query::TypedQuery;
+use crate::queue::ending::Ending;
 use crate::queue::value::Queue;
 use crate::store::slice::SliceReader;
 use crate::views::view::{View, ViewKind, ViewSource};
@@ -84,7 +85,7 @@ impl TypedQuery for ViewQuery {
         // The scope's rows and what is queued for them are asked together, so one load brings both.
         let source = ViewSource::read(reader, registry, handle, scope, &part)?;
         let writings = part.writings(handle, scope);
-        let queue = Queue::read(reader, registry, &writings)?;
+        let queue = Queue::read(reader, registry, &writings, &Ending::none())?;
         let (Some(source), Some(queue)) = (source, queue) else {
             return Err(Stopped::Lacking);
         };

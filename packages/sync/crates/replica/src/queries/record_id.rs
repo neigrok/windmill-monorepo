@@ -12,6 +12,7 @@ use crate::model::replica_meta::Replicas;
 use crate::model::scope_records::SpentId;
 use crate::queries::arguments::ScopeType;
 use crate::queries::typed_query::TypedQuery;
+use crate::queue::ending::Ending;
 use crate::queue::value::Queue;
 use crate::store::slice::{Found, SliceReader};
 use crate::views::view::{View, ViewKind, ViewPart, ViewSource};
@@ -120,7 +121,7 @@ impl TypedQuery for RecordIdQuery {
             let named = ViewPart::Named(BTreeSet::from([RecordName::new(type_name, id.clone())]));
             let source = ViewSource::read(reader, registry, handle, scope, &named)?;
             let writings = named.writings(handle, scope);
-            let queue = Queue::read(reader, registry, &writings)?;
+            let queue = Queue::read(reader, registry, &writings, &Ending::none())?;
             let (Some(source), Some(queue), false) = (source, queue, spent == Found::Lacking)
             else {
                 return Err(Stopped::Lacking);

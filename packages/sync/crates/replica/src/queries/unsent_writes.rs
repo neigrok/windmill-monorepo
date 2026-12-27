@@ -9,6 +9,7 @@ use crate::errors::{FrameFault, Stopped};
 use crate::model::replica_meta::Replicas;
 use crate::queries::arguments::ScopeNames;
 use crate::queries::typed_query::TypedQuery;
+use crate::queue::ending::Ending;
 use crate::queue::value::Queue;
 use crate::store::selection::KeySet;
 use crate::store::slice::SliceReader;
@@ -67,7 +68,7 @@ impl TypedQuery for UnsentWritesQuery {
         let touching: Vec<KeySet> = names
             .map(|name| KeySet::touching_in(handle, name.type_name(), name.id(), scope))
             .collect();
-        let Some(queue) = Queue::read(reader, registry, &touching)? else {
+        let Some(queue) = Queue::read(reader, registry, &touching, &Ending::none())? else {
             return Err(Stopped::Lacking);
         };
 
