@@ -12,6 +12,7 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
 | `device_kit` | what every product stands on: its store on this phone, and a person's local days, by the phone's own zone tables |
 | `device_graph` | the Graph's geometry: where every step sits, the framing and the captions, bit for bit the web's |
 | `device_journal` | the journal's room as a phone draws it: tonight's page, the earlier ones, the first open |
+| `device_gym` | the gym's routines and movements as a phone keeps them; the workout, the log and Coach are not here yet |
 | `device_android` | the binding: typed values and calls that only delegate, out of which UniFFI makes the Kotlin |
 
 ## `device_app`
@@ -79,6 +80,29 @@ of those it is given. No screen reads them yet.
   phone: until it is, nothing is said of a first time.
 - **EarlierPages** (`earlier.rs`): the written pages before that day, oldest first, frozen and read in windows (D-8).
 
+## `device_gym`
+
+What a routine and a movement are is `product_gym`'s, and so is the way an account's words lie over a seed. No screen
+reads this crate yet.
+
+- **Gym** (`gym.rs`): the gym's store, with the movements every account has (`seeds.rs`), which are built into the library
+  from the contract's list. It answers the program and the catalogue, takes the acts, and mints the ids an editor needs
+  before it saves.
+- **Program** (`routines.rs`): the routines in their order, beside the catalogue of the same moment. An order is held to the
+  routines that are **shown**, so one whose deletion can still be undone keeps nobody from moving the rest.
+- **Catalogue** (`catalogue.rs`): every movement by its name, and the search. `FormerNames` is the phone's own row of the
+  names movements went by, so an old name finds its movement before the account has answered the rename.
+- **MovementEdit** (`movement_edit.rs`): a movement beside the one its form was opened over. `HeldMovements` is what the
+  store holds of them in the write's own turn, and answers what is left to write.
+- **RoutineSave** (`routine_save.rs`): a routine beside the one its editor was opened over, with the movements that wait for
+  it: all of it is written at once. What the editor left alone is not judged again.
+- **GymAct** (`acts.rs`): one of the five acts, and its `GymOutcome`.
+- **StoredRecord** (`records.rs`): a stored record read into the gym's values, and a routine's lines written back.
+
+An edit is guarded by the fields it changes. Loads mean what they say only while a movement is loaded as the form showed, so
+an edit that sets them is guarded by the loading as well. The acts answer the contract's `routines-actions.json` and
+`catalogue-actions.json`; the tests name what they leave out of each, and why.
+
 ## `device_graph`
 
 No call reaches it yet: it joins the app with the Graph's screen. A roadmap goes in and its seats come out, and with an
@@ -120,6 +144,7 @@ build and its page, `drive/probe.mjs`, and the lines of the checks that name it.
 | `device_app` | `device_journal`, `device_kit`, `sync_replica` |
 | `device_graph` | nothing |
 | `device_kit` | `sync_replica_sqlite`, `sync_replica`, `sync_core`; `jiff`, without the zones it can bundle |
+| `device_gym` | `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_gym` |
 | `device_journal` | `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_journal` |
 | `device_android` | `device_app`, `device_kit`, `sync_replica`; `uniffi`, pinned to one version; and by the feature `probe` alone `product_vectors`, `device_journal`, `product_journal` and `sync_core` |
 

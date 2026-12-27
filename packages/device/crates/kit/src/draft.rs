@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use sync_core::declarations::registry::Registry;
 use sync_core::id::{GestureId, RecordId, ScopeRef};
 use sync_core::json::{Json, ObjectBuilder};
@@ -148,7 +150,8 @@ impl RecordWrite {
 #[derive(Debug, Default)]
 pub struct Draft {
     changes: Vec<Json>,
-    guards: Vec<Json>,
+    // Each once and in order, by its record's type, its id and its field.
+    guards: BTreeSet<(Box<str>, RecordId, Box<str>)>,
     retired: Vec<Json>,
     device_rows: ObjectBuilder,
     superseded: Vec<GestureId>,
@@ -169,10 +172,7 @@ impl Draft {
 
     // The act fails where one of these fields has moved by the time the account takes it.
     pub fn guarding(mut self, type_name: &str, id: &RecordId, fields: &[&str]) -> Draft {
-        let guards = fields.iter().map(|field| {
-            let guard = ObjectBuilder::new().str("t", type_name).json("id", id.to_json());
-            guard.str("field", field).object()
-        });
+        let guards = fields.iter().map(|field| (type_name.into(), id.clone(), Box::from(*field)));
         self.guards.extend(guards);
         self
     }
@@ -211,12 +211,16 @@ impl Draft {
         registry: &Registry,
         scope: &ScopeRef,
     ) -> Result<Gesture<SaidChange>, FrameFault> {
+        let guards = self.guards.iter().map(|(type_name, id, field)| {
+            let guard = ObjectBuilder::new().str("t", type_name).json("id", id.to_json());
+            guard.str("field", field).object()
+        });
         let superseded = self.superseded.iter();
         let superseded = superseded.map(|gesture| Json::String(gesture.as_str().into())).collect();
         let opts = ObjectBuilder::new()
             .bool("atomic", self.changes.len() > 1)
             .bool("hold", self.is_held)
-            .json("guard", Json::Array(self.guards.into()))
+            .json("guard", Json::Array(guards.collect()))
             .json("retire", Json::Array(self.retired.into()))
             .json("local", self.device_rows.object())
             .json("supersede", Json::Array(superseded));
@@ -265,7 +269,8 @@ mod tests {
             ))
             .with(RecordWrite::revive("node", RecordId::named("old-task")))
             .with(RecordWrite::put("edge", edge.clone(), true))
-            .guarding("node", &small, &["label", "ord"])
+            .guarding("node", &small, &["ord", "label"])
+            .guarding("node", &small, &["ord"])
             .superseding(&[GestureId::new("g1")]);
         let expected = gesture(
             r#"[{"op":"create","t":"node","id":"big-task","f":{"label":"Big task"}},

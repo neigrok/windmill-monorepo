@@ -20,6 +20,11 @@ device_kit -> jiff
 device_kit -> sync_core
 device_kit -> sync_replica
 device_kit -> sync_replica_sqlite
+device_gym -> device_kit
+device_gym -> product_gym
+device_gym -> sync_core
+device_gym -> sync_replica
+device_gym -> sync_replica_sqlite
 device_journal -> device_kit
 device_journal -> product_journal
 device_journal -> sync_core

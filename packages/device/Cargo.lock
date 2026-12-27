@@ -270,6 +270,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "device_gym"
+version = "0.0.0"
+dependencies = [
+ "device_kit",
+ "product_gym",
+ "sync_core",
+ "sync_replica",
+ "sync_replica_sqlite",
+]
+
+[[package]]
 name = "device_journal"
 version = "0.0.0"
 dependencies = [

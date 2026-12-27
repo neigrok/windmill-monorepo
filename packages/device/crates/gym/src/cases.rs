@@ -1,0 +1,310 @@
+use product_gym::errors::{RecordRef, ValueError};
+use product_gym::ids::{MovementId, RoutineId};
+use product_gym::movement::{
+    Aliases, Equipment, LoadCount, Loading, Movement, MovementOverride, OwnMovement, Pattern,
+    Seeds, Step,
+};
+use product_gym::routine::Routine;
+use product_gym::values::Name;
+use sync_core::declarations::registry::Registry;
+use sync_core::json::{Json, ObjectBuilder};
+use sync_core::record::Record;
+use sync_replica::gestures::gesture::{Gesture, SaidChange};
+
+use device_kit::draft::Draft;
+
+use crate::catalogue::{Catalogue, FormerNames};
+use crate::errors::{Refused, TargetPlace, Unreadable};
+use crate::movement_edit::HeldMovements;
+use crate::records::{GymScope, PlanLines, StoredRecord};
+use crate::routine_save::HeldRoutines;
+use crate::routines::Routines;
+use crate::seeds::SeedList;
+
+// The cases of one file of the contract, and what they are answered over.
+pub struct CaseFile {
+    registry: Registry,
+    seeds: Seeds,
+    cases: Json,
+}
+
+impl CaseFile {
+    pub fn new(cases: &str) -> CaseFile {
+        let registry = include_str!("../../../../api-contract/gym/sync/gym.registry.json");
+        let registry = Json::parse(registry.as_bytes()).unwrap();
+
+        CaseFile {
+            registry: Registry::load(&registry).unwrap(),
+            seeds: SeedList::seeds(),
+            cases: Json::parse(cases.as_bytes()).unwrap(),
+        }
+    }
+
+    pub fn cases(&self) -> Vec<Case<'_>> {
+        let cases = self.cases.as_array().unwrap().iter();
+        cases
+            .map(|case| Case {
+                file: self,
+                case,
+                unsaid_row: None,
+            })
+            .collect()
+    }
+}
+
+pub struct Case<'f> {
+    file: &'f CaseFile,
+    case: &'f Json,
+    // A row of the phone's that the contract leaves out of the case.
+    unsaid_row: Option<&'static str>,
+}
+
+impl<'f> Case<'f> {
+    pub fn name(&self) -> &'f str {
+        Case::text(self.case, "name").unwrap()
+    }
+
+    pub fn with_unsaid_row(self, key: &'static str) -> Case<'f> {
+        Case {
+            unsaid_row: Some(key),
+            ..self
+        }
+    }
+
+    // The act or the read it is about.
+    pub fn verb(&self) -> &'f str {
+        let input = self.case.get("input").unwrap();
+        Case::text(input, "action").or(Case::text(input, "read")).unwrap()
+    }
+
+    pub fn asked(&self) -> &'f Json {
+        self.case.get("input").unwrap().get("input").unwrap()
+    }
+
+    pub fn result(&self) -> Option<&'f Json> {
+        self.case.get("expect").unwrap().get("result")
+    }
+
+    // The record and the field that nobody can read.
+    pub fn unreadable(&self) -> Option<(&'f str, &'f str)> {
+        let error = self.case.get("expect").unwrap().get("decodeError")?;
+        let field = Case::text(error, "field").unwrap();
+        Some((
+            Case::text(error, "type").unwrap(),
+            field.split('.').next().unwrap(),
+        ))
+    }
+
+    // The value that breaks a rule of its own.
+    pub fn invalid_path(&self) -> Option<&'f str> {
+        let decision = self.case.get("expect").unwrap().get("decision").unwrap();
+        let invalid = decision.get("refuse")?.get("invalid")?;
+        Case::text(invalid, "path")
+    }
+
+    pub fn text<'j>(json: &'j Json, name: &str) -> Option<&'j str> {
+        json.get(name).and_then(Json::as_str)
+    }
+
+    pub fn load_count(json: &Json) -> i64 {
+        json.get("loadCount").map_or(2, |count| {
+            count.as_number().unwrap().safe_integer().unwrap()
+        })
+    }
+
+    pub fn equipment(json: &Json) -> Option<Equipment> {
+        let named = Case::text(json, "equipment").unwrap();
+        Equipment::all().into_iter().find(|equipment| equipment.name() == named)
+    }
+
+    pub fn pattern(json: &Json) -> Option<Pattern> {
+        let named = Case::text(json, "pattern").unwrap();
+        Pattern::all().into_iter().find(|pattern| pattern.name() == named)
+    }
+
+    // A movement as a form shows it.
+    pub fn movement(form: &Json) -> Movement {
+        let id = MovementId::new(Case::text(form, "id").unwrap()).unwrap();
+        let fields = form.get("fields").unwrap();
+        let own = OwnMovement::new(
+            id.clone(),
+            Name::new(Case::text(fields, "name").unwrap()),
+            Case::pattern(fields).unwrap(),
+            Case::equipment(fields).unwrap(),
+            Step::new(fields.get("stepKg").unwrap().as_number().unwrap().get()).unwrap(),
+            Aliases::default(),
+        );
+        let count = LoadCount::new(Case::load_count(form)).unwrap();
+        let said = MovementOverride::new(id, None, None, Some(count), Aliases::default());
+
+        Movement::own(&own, Some(&said))
+    }
+
+    pub fn routine(form: &Json) -> Routine {
+        let id = RoutineId::new(Case::text(form, "id").unwrap()).unwrap();
+        let fields = form.get("fields").unwrap();
+        let lines = PlanLines::read(fields.get("entries").unwrap()).unwrap();
+        let position = fields.get("position").unwrap().as_number().unwrap().safe_count().unwrap();
+
+        Routine::new(id, Name::new(Case::text(fields, "name").unwrap()), lines)
+            .with_position(position as u32)
+    }
+
+    // What the account holds of one type. A case that names nothing stored stores what it draws.
+    fn records<T>(
+        &self,
+        view: &str,
+        type_name: &'static str,
+        read: fn(&str, &StoredRecord<'_>) -> Result<T, Unreadable>,
+    ) -> Result<Vec<T>, Unreadable> {
+        let records = self.case.get("input").unwrap().get("records").unwrap();
+        let rows = records.get(view).or(records.get("drawn")).unwrap().as_array().unwrap();
+        let rows = rows.iter().filter(|row| Case::text(row, "t") == Some(type_name));
+
+        rows.map(|row| {
+            let parts = ["f", "x", "life", "born"].into_iter();
+            let parts = parts.filter_map(|part| Some((part, row.get(part)?)));
+            let record = parts.fold(ObjectBuilder::new(), |record, (part, value)| {
+                record.json(part, value.clone())
+            });
+
+            let declared = self.file.registry.type_decl(type_name).unwrap();
+            let record = Record::decode(declared, &record.object()).unwrap();
+            read(
+                Case::text(row, "id").unwrap(),
+                &StoredRecord::new(type_name, &record),
+            )
+        })
+        .collect()
+    }
+
+    pub fn catalogue(&self, view: &str) -> Result<Catalogue, Unreadable> {
+        let own = self.records(view, GymScope::OWN_MOVEMENT, StoredRecord::own_movement)?;
+        let overrides = self.records(
+            view,
+            GymScope::MOVEMENT_OVERRIDE,
+            StoredRecord::movement_override,
+        )?;
+
+        let former_names = FormerNames::new(None);
+        Ok(Catalogue::new(
+            &self.file.seeds,
+            own,
+            overrides,
+            &former_names,
+        ))
+    }
+
+    pub fn routines(&self, view: &str) -> Routines {
+        let routines = self.records(view, GymScope::ROUTINE, StoredRecord::routine);
+        Routines::new(routines.unwrap())
+    }
+
+    pub fn held_movements(&self) -> HeldMovements {
+        let drawn = self.catalogue("drawn").unwrap();
+        let stored = self.catalogue("stored").unwrap();
+        HeldMovements::new(drawn, stored, FormerNames::new(None))
+    }
+
+    pub fn held_routines(&self) -> HeldRoutines {
+        HeldRoutines::new(self.routines("drawn"), self.routines("stored"))
+    }
+
+    // Holds what an act came to against what the case expects of it: the refusal in the contract's form, or the gesture.
+    pub fn assert_decided(&self, decided: Result<Option<Draft>, Json>) {
+        let decision = self.case.get("expect").unwrap().get("decision").unwrap();
+        let refusal = decision.get("refuse").cloned();
+        assert_eq!(decided.as_ref().err(), refusal.as_ref(), "{}", self.name());
+
+        let Ok(draft) = decided else {
+            return;
+        };
+        let gym = GymScope::new().unwrap();
+        let registry = &self.file.registry;
+        let draft = draft.map(|draft| match self.unsaid_row {
+            Some(key) => draft.with_device_row(key, None),
+            None => draft,
+        });
+        let gesture = draft.map(|draft| draft.gesture(registry, gym.scope()).unwrap());
+        let expected = decision.get("write").and_then(|write| write.get("gesture"));
+        let expected = expected.map(|gesture| self.gesture(gesture));
+        assert_eq!(gesture, expected, "{}", self.name());
+    }
+
+    fn gesture(&self, written: &Json) -> Gesture<SaidChange> {
+        let rows = written.get("local").unwrap().as_array().unwrap().iter();
+        let rows = rows.fold(ObjectBuilder::new(), |rows, row| {
+            rows.json(
+                Case::text(row, "key").unwrap(),
+                row.get("value").unwrap().clone(),
+            )
+        });
+        let rows = match self.unsaid_row {
+            Some(key) => rows.json(key, Json::Null),
+            None => rows,
+        };
+        let opts = ObjectBuilder::new()
+            .json("atomic", written.get("atomic").unwrap().clone())
+            .json("hold", written.get("hold").unwrap().clone())
+            .json("guard", written.get("guards").unwrap().clone())
+            .json("retire", written.get("retire").unwrap().clone())
+            .json("local", rows.object());
+
+        let scope = Json::String("self/gym".into());
+        let changes = written.get("changes");
+        Gesture::decode(
+            &self.file.registry,
+            Some(&scope),
+            changes,
+            Some(&opts.object()),
+        )
+        .unwrap()
+    }
+
+    // A refusal as the contract writes it, of an act over one type of record.
+    pub fn refusal(type_name: &str, refused: &Refused) -> Json {
+        let load = |rule: &str, place: &TargetPlace, bound: &str| {
+            let TargetPlace { line, set } = place;
+            format!(
+                r#"{{"invalid":{{"rule":"routine.{rule}","path":"entries.{line}.sets.{set}.weightKg",{bound}}}}}"#
+            )
+        };
+        let subject = |kind: &str, record: &RecordRef| {
+            let (type_name, id) = match record {
+                RecordRef::Routine(id) => ("routine", id.as_str()),
+                RecordRef::Movement(id) => ("exercise", id.as_str()),
+                RecordRef::Note(_)
+                | RecordRef::Workout(_)
+                | RecordRef::RoutineProposal(_)
+                | RecordRef::WorkoutProposal(_)
+                | RecordRef::Set(_)
+                | RecordRef::LogShare(_) => panic!("no act here is over {record}"),
+            };
+            format!(
+                r#"{{"{kind}":{{"subject":{{"t":"{type_name}","id":"{id}"}},"path":"predicted"}}}}"#
+            )
+        };
+
+        let form = match refused {
+            Refused::Name(ValueError::TextLength { length: 0, .. }) => format!(
+                r#"{{"invalid":{{"rule":"{type_name}.name","path":"name","reason":"blank"}}}}"#
+            ),
+            Refused::LoadBound(place) => {
+                load("loadBound", place, r#""reason":"above","max":2000"#)
+            }
+            Refused::LoadFloor(place) => load("loadFloor", place, r#""reason":"below","min":0"#),
+            Refused::OtherRoutines => r#"{"invalid":{"rule":"routine.order","path":"order","reason":"custom","custom":"notPermutation"}}"#.to_owned(),
+            Refused::Gone(of) => subject("gone", of),
+            Refused::Taken(of) => subject("taken", of),
+            Refused::Stale(of) => subject("stale", of),
+            Refused::Name(_) | Refused::LineCount | Refused::SetCount { .. } => {
+                panic!("no case refuses {refused:?}")
+            }
+        };
+        Json::parse(form.as_bytes()).unwrap()
+    }
+
+    pub fn loading(json: &Json) -> Result<Loading, ValueError> {
+        Loading::new(Case::equipment(json).unwrap(), Case::load_count(json))
+    }
+}
