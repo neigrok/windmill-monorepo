@@ -81,7 +81,10 @@ class Writing(tonight: Tonight, private val pages: Pages, private val scope: Cor
         if (next.isNotBlank()) offersHint = false
         this.composing = composing
 
-        if (!unsaved) stopWaitingToSave()
+        if (!unsaved) {
+            stopWaitingToSave()
+            trouble = null
+        }
         if (unsaved && changed) {
             pause?.cancel()
             pause = saveAfter(PAUSE)
@@ -121,8 +124,8 @@ class Writing(tonight: Tonight, private val pages: Pages, private val scope: Cor
                 // Whatever waited for this day was read before the save, and lacks it.
                 if (waiting == null || waiting?.day == sent.day) waiting = DayPage(sent.day, saved.words)
             }
-            Saved.Full -> trouble = Trouble.PageFull
-            Saved.NotWritten -> trouble = Trouble.NotWritten
+            Saved.Full -> trouble = Trouble.PageFull.takeIf { unsaved }
+            Saved.NotWritten -> trouble = Trouble.NotWritten.takeIf { unsaved }
         }
 
         val due = dueAfterSaving

@@ -16,8 +16,11 @@ device_android -> sync_core
 device_android -> sync_replica
 device_app -> device_journal
 device_app -> device_kit
+device_app -> product_journal
 device_app -> sync_replica
+device_app -> sync_replica_sqlite
 device_kit -> jiff
+device_kit -> rustix
 device_kit -> sync_core
 device_kit -> sync_replica
 device_kit -> sync_replica_sqlite

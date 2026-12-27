@@ -7,6 +7,8 @@ publish.workspace = true
 [dependencies]
 # The zone tables are the phone's own, so none are bundled, and the host names the zone and where its tables lie.
 jiff = { version = "1.1.1", default-features = false, features = ["std", "tz-fat", "tzdb-concatenated", "tzdb-zoneinfo"] }
+# The clock that counts sleep, which the standard library does not give.
+rustix = { version = "1.1.7", default-features = false, features = ["std", "time"] }
 sync_core = { path = "../../../sync/crates/core" }
 sync_replica = { path = "../../../sync/crates/replica" }
 sync_replica_sqlite = { path = "../../../sync/crates/replica_sqlite" }

@@ -1,9 +1,9 @@
+use device_kit::watch::{Watch, Written};
 use product_journal::day::Day;
 use product_journal::errors::Violation;
 use sync_replica::outcome::{CommitAnswer, DecidedAnswer, LocalRefusal};
 use sync_replica_sqlite::errors::TurnError;
-use sync_replica_sqlite::function::{Drafted, WritingDesk, WritingFunction, Written};
-use sync_replica_sqlite::watch::Settled;
+use sync_replica_sqlite::function::{Drafted, WritingDesk, WritingFunction};
 
 use crate::drawn::JournalScope;
 use crate::edit::PageEdit;
@@ -44,7 +44,7 @@ impl Acted {
             Ok(()) => {}
         }
 
-        let answer = self.0.settled().and_then(|settled| settled.decided().answer());
+        let answer = self.0.decided().and_then(|decided| decided.answer());
         if let Some(DecidedAnswer::Commit(CommitAnswer::Refused(refusal))) = answer {
             return JournalOutcome::NotTaken(refusal.clone());
         }
@@ -52,9 +52,12 @@ impl Acted {
         JournalOutcome::Done
     }
 
-    // The turn it was committed in, none where it wrote nothing.
-    pub fn settled(&self) -> Option<&Settled> {
-        self.0.settled()
+    pub fn has_written(&self) -> bool {
+        self.0.decided().is_some()
+    }
+
+    pub fn outdates(&self, watch: &Watch) -> bool {
+        self.0.outdates(watch)
     }
 }
 

@@ -264,6 +264,7 @@ version = "0.0.0"
 dependencies = [
  "device_journal",
  "device_kit",
+ "product_journal",
  "sync_replica",
  "sync_replica_sqlite",
 ]
@@ -303,6 +304,7 @@ name = "device_kit"
 version = "0.0.0"
 dependencies = [
  "jiff",
+ "rustix",
  "serde",
  "serde_json",
  "sync_core",

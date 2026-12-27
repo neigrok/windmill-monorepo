@@ -41,7 +41,7 @@ else stand in `gradle/libs.versions.toml`, and Gradle's own in the wrapper.
 | `node words.mjs` | writes the seven languages beside English; with `--check` it says where they are not the iPhone's |
 | `./gradlew :app:assembleRelease` | the app that ships, unsigned |
 | `./gradlew :app:assembleProbe` | the same with the probe in it, signed with a key of this machine's |
-| `node drive/journal.mjs` | the journal's page opened for the first time, written on, read back and rid of a page at a phone on the cable, over a journal held in memory |
+| `node drive/journal.mjs` | the journal's page opened for the first time, written on, read back and rid of a page at a phone on the cable, over a store of its own |
 | `./check-app.sh release` | the built app's processors, size, pages, symbols, permissions and languages, that all its traffic is encrypted, and that neither the probe nor the gallery is in it |
 | `node drive/app.mjs` | builds the probe, waits for a phone on the cable, and goes through the app on it as a person does |
 | `node drive/probe.mjs` | the same with the probe's own page, and says what the library does and costs on that phone |

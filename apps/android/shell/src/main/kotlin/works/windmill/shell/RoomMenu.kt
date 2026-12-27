@@ -5,10 +5,6 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -28,21 +24,20 @@ enum class Room(@StringRes val title: Int, @DrawableRes val symbol: Int, val pal
 }
 
 // The symbol of the room a person is in, at the head of its bar. It opens the way to the others and to You, in a menu
-// that is as wide from every room.
+// that is as wide from every room. Whether it is open is kept by who shows the room, for the bar it stands in may be
+// changed for another while it is.
 @Composable
-fun RoomMenu(room: Room, onRoom: (Room) -> Unit, onYou: () -> Unit) {
-    var open by rememberSaveable { mutableStateOf(false) }
-
+fun RoomMenu(room: Room, open: Boolean, onOpen: (Boolean) -> Unit, onRoom: (Room) -> Unit, onYou: () -> Unit) {
     Box {
-        IconButton(room.symbol, stringResource(room.title), { open = true })
+        IconButton(room.symbol, stringResource(room.title), { onOpen(true) })
 
-        Menu(open, onDismiss = { open = false }, Modifier.widthIn(min = 208.dp)) {
+        Menu(open, onDismiss = { onOpen(false) }, Modifier.widthIn(min = 208.dp)) {
             for (choice in Room.entries) {
                 MenuChoice(
                     stringResource(choice.title),
                     chosen = choice == room,
                     onClick = {
-                        open = false
+                        onOpen(false)
                         onRoom(choice)
                     },
                     symbol = choice.symbol,
@@ -54,7 +49,7 @@ fun RoomMenu(room: Room, onRoom: (Room) -> Unit, onYou: () -> Unit) {
             MenuItem(
                 stringResource(R.string.you),
                 onClick = {
-                    open = false
+                    onOpen(false)
                     onYou()
                 },
                 symbol = Design.drawable.account_circle,

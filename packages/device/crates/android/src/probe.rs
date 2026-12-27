@@ -48,7 +48,7 @@ impl Probe {
         let answered: Result<Turn, Report> = self.0.run(CallName::new("probe.fail"), || {
             panic!("a page of John Doe's journal")
         });
-        TurnOut::from(Turn::from(answered))
+        TurnOut::from(&Turn::from(answered))
     }
 
     // Ends the process from below, as a mistake in native code would.
