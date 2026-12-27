@@ -27,8 +27,8 @@ shape and distance. Both read one roadmap and one model.
   **Up next** (no prerequisites counts); every other step is **Locked**. Completion wins.
 - Nothing is dragged. No assignees, deadlines or new status field.
 - **Steps left.** A Locked step's distance is the count of unfinished steps in its transitive
-  prerequisite closure. The card says *Needs Read the wind · 1 to go*; with several missing direct
-  prerequisites, *Needs Sail a triangle +1 · 4 to go*. The step page's meta line uses the same number.
+  prerequisite closure. Its row says *1 to go*, and a screen reader hears *Needs Read the wind · 1 to go*, or with
+  several missing direct prerequisites *Needs Sail a triangle +1 · 4 to go*. The step page's meta line uses the same number.
   No other count of the same distance appears.
 - **Unlocks.** An Up next card names the step that completing it moves to Up next:
   *Unlocks Leave the dock*. A card that would move nothing has no reason line.
@@ -61,8 +61,8 @@ Owners land on Board, visitors on Graph.
 **Tablet.** Locked and Up next take the columns; Done folds into a rail of stacked cards with
 *Show*. Showing a rail swaps which column folds (05.02, 05.03).
 
-**Desktop.** Columns run in flow order, **Locked · Up next · Done**, with no frame and no fill (the owner, 2026-12-02;
-Instrument I.01 draws a hairline frame). Up next is marked by its accent dot and its count alone. Each heading carries its count. The room row
+**Desktop.** Columns run in flow order, **Locked · Up next · Done**, with no frame and no fill (the owner, 2026-12-02).
+Up next is the wider one, about 1.6 times each side column, and is marked by its accent dot and its count. Each heading carries its count. The room row
 holds the title ⌄, the progress, Board | Graph and *Find a step* (`/` in its tooltip); the verbs live in the shell head:
 Share, ✦ (Coach, ⌘K), **New step** and ⋯ (Activity, Export, Roadmap settings, Keyboard shortcuts). **Display ⌄**
 beside *Find a step* holds Sort and Filter by kind; each kind filtered shows as one removable chip between them while the
@@ -75,15 +75,23 @@ switched-to state.
 
 ## Cards
 
-- A kind dot before the title, the title, the reason line, and a two-line excerpt of the authored
-  description on every card at every size, at radius/surface 4px inside its column (🧩 Instrument · Step
-  card). Done cards have no reason line.
-- Up next and Done cards are filled surfaces; Locked cards are outlines that hold 3:1 on the canvas. Only
-  Up next titles take the primary ink. No trailing glyph; every card opens its step.
+Drawn in [Up next carries the Board](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=2266-40371) (B.1–B.8, approved 2026-12-27).
+
+- **Up next has the cards:** the ring, the title, the reason line and a two-line excerpt of the authored description, at
+  radius/surface 4px inside its column.
+- **The ring** is 18px in its kind's ring colour, at 3:1 or more in every kind, day and night. Pressing it completes the step
+  without opening it. Under the pointer or focus it shows its check and the tooltip *Complete* with C; pressed, it fills
+  while the card leaves. It is a button beside the card's own. A reader's card, and one that opens a tree, have
+  the kind's dot in its place.
+- **Locked and Done are rows** with no frame, fill or description: a lock, the name and *2 to go*; a check and the name.
+  They are 36px tall, 44 on the phone, and a long name takes two lines. A row opens its step as a card does.
+- **Lit.** The step a pointer or the keyboard stands on lights its unfinished prerequisites (*Needed first*) and the
+  steps right after it (*Comes after*) in 150ms, and nothing moves. A touch lights nothing.
 - Card states are drawn on the state sheets, light and dark (353:5571, 353:5686), with the 320px
-  truncation specimen (353:5801). Focus is a 2px `:focus-visible` ring with 2px offset in the brand colour.
+  truncation specimen (353:5801). Focus is a 2px `:focus-visible` ring in the brand colour, inside the step's edge.
 - Accessible names: the view switch is a radiogroup named *View* with `aria-checked` on the view
-  shown; *3 / 8* reads *3 of 8 steps done*; a heading reads *Up next, 2 steps*.
+  shown; *3 / 8* reads *3 of 8 steps done*; a heading reads *Up next, 2 steps*; a row reads its name, its state and what
+  it needs; a ring reads *Complete Read the wind*.
 - The view glyphs are one pair on every band: lucide kanban for Board, the branching tree for Graph (I.01).
 
 ## Step page
@@ -102,15 +110,15 @@ switched-to state.
 
 ## Acting from the Board
 
-Toasts come only from actions taken on the Board itself: swipe, keyboard **C**, bulk, create and
+Toasts come only from actions taken on the Board itself: the ring, swipe, keyboard **C**, bulk, create and
 delete. The toast text is tappable and reveals the card. A step that arrives in Up next wakes once
 (*Arrived*: fade, scale 1→1.02→1, a settling ring) and carries no persistent badge.
 
 **Swipe to complete (phone, Up next cards only).** The card sets `touch-action: pan-y`. A leading
 swipe claims the drag after 10px within 30° of horizontal, tracks 1:1 to 96px, then resists at
 0.35×. Released past 96px it settles open; short of it, closed. A full swipe never commits: only a
-tap on Complete does. One light haptic tick at 96px where the browser supports it. The action is a
-real button after the card link in DOM order; Tab focus reveals it. Reduced motion keeps direct
+tap on Complete does. One light haptic tick at 96px where the browser supports it. The ring, a 44px target here, is the
+same act for a tap, a keyboard and a screen reader, so the closed swipe is neither heard nor tabbed to. Reduced motion keeps direct
 tracking and turns removal and entrance into 150ms cross-fades. Spec: 379:17279.
 
 **Select several (phone).** Long-press a card or choose Select in the step menu to enter selection. The bottom bar carries the shipped
@@ -118,8 +126,8 @@ tablet panel's bulk verbs: the count with Done beside it, then **Recolor** and *
 at equal width, so the destructive action is never the widest target. Recolor reveals the kind
 swatches.
 
-**Keyboard (desktop).** The Board is one tab stop with roving focus; first focus lands on the first
-Up next card. ↑ ↓ move within a column; ← → move to the neighbouring column at the nearest height,
+**Keyboard (desktop).** Tab enters the Board on one step with roving focus, then goes to its ring and out; first focus lands
+on the first Up next card. ↑ ↓ move within a column; ← → move to the neighbouring column at the nearest height,
 skipping an empty one. ⏎ opens the step; esc closes it and returns focus to its card. **C**
 completes the focused Up next card: the card lands in Done, focus stays in Up next on the card that takes its
 place, and the Board does not move. C does nothing on Locked or Done. Focus that moves without the person
