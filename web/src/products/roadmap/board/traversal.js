@@ -9,6 +9,8 @@ export const RAIL = Symbol('rail Show');
 
 const COLUMN_STEPS = { ArrowLeft: -1, ArrowRight: 1 };
 const COLUMN_ORDER = ['upNext', 'locked', 'done'];
+// A step's own button and the ring beside it, which share its stop: Tab goes from one to the other, and every key acts alike.
+const STEP_CONTROLS = '.st-board-card, .st-board-ring';
 
 // An element focus can land on: enabled, shown, uncovered and not on its way out.
 function standing(element, excludeId = null) {
@@ -154,7 +156,7 @@ function stopOfElement(element) {
   if (!column) return null;
   if (element.matches('.st-board-show-all')) return { column, id: SHOW_ALL };
   if (element.matches('.st-board-columns-show')) return { column, id: RAIL };
-  if (element.matches('.st-board-card')) return { column, id: element.dataset.stepId };
+  if (element.matches(STEP_CONTROLS)) return { column, id: element.closest('[data-step-id]').dataset.stepId };
   return null;
 }
 
@@ -233,13 +235,13 @@ export function useRovingFocus(layout, { onComplete, onDelete, existingIds, reco
       covered: Boolean(event.target.closest('[inert]') || document.querySelector('[aria-modal="true"]')),
     });
     if (action === 'delete') {
-      if (!onDelete || !event.target.matches('.st-board-card')) return;
+      if (!onDelete || !event.target.matches(STEP_CONTROLS)) return;
       event.preventDefault();
       onDelete([from.id], 'key');
       return;
     }
     if (action === 'complete') {
-      if (from.column !== 'upNext' || !onComplete || !event.target.matches('.st-board-card')) return;
+      if (from.column !== 'upNext' || !onComplete || !event.target.matches(STEP_CONTROLS)) return;
       event.preventDefault();
       onComplete(from.id, 'key');
       return;

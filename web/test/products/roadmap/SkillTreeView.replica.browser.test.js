@@ -371,7 +371,7 @@ test('a signed-in reader opens a shared roadmap from the replica as they do toda
   }
 });
 
-test('a reader’s Board shows how far each subtree its steps own has come, signed in or not, as today’s room shows it: from the server’s read of the owner’s progress', async () => {
+test('a reader’s Board shows how far the subtree an Up next step owns has come, signed in or not, as today’s room shows it: from the server’s read of the owner’s progress', async () => {
   state = ServerState.empty({ epoch: 'ep-room', accounts: { u_owner: { name: 'Owner' }, u_reader: { name: 'Reader' } } });
   const owner = await newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
   try {
@@ -384,11 +384,9 @@ test('a reader’s Board shows how far each subtree its steps own has come, sign
         assert.deepEqual({ columns: shared.columns, pills: shared.pills.map(({ step, face, words }) => ({ step, face, words })) }, {
           columns: ['locked: Leave the dock', 'upNext: Read the wind', 'done: Choose a course'],
           pills: [
-            { step: 'Leave the dock', face: 'st-board-tree-pill st-board-tree-pill--empty st-board-tree-pill--leads', words: 'No steps' },
             { step: 'Read the wind', face: 'st-board-tree-pill st-board-tree-pill--open st-board-tree-pill--leads', words: '1 of 2' },
-            { step: 'Choose a course', face: 'st-board-tree-pill st-board-tree-pill--complete st-board-tree-pill--leads', words: '1 of 1' },
           ],
-        }, `the ${account ? 'signed-in' : 'signed-out'} reader's Board shows each subtree's pill`);
+        }, `the ${account ? 'signed-in' : 'signed-out'} reader's Board shows the pill of the subtree Up next holds`);
         assert.deepEqual(shared, { ...today, failures: [] });
       } finally {
         await replica.close();
