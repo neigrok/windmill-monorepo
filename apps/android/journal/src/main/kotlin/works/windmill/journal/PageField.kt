@@ -36,8 +36,12 @@ import kotlin.math.roundToInt
 
 // Where tonight is written: Android's own field, which lays out only the paragraph that a letter changes. The words are
 // Writing's, and the field keeps no more than where a person was in them.
-class PageField(private var kept: Int? = null, private var goesOn: Boolean = false) {
+class PageField(private var kept: Int? = null, goesOn: Boolean = false) {
     private var view: PageView? = null
+
+    // Written on when the screen was last left, and not yet again.
+    var goesOn = goesOn
+        private set
 
     var isWritten by mutableStateOf(false)
         private set

@@ -7,9 +7,13 @@ import android.view.ViewGroup
 import android.view.inputmethod.BaseInputConnection
 import android.widget.EditText
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.StateRestorationTester
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.longClick
@@ -18,6 +22,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
+import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -135,6 +140,31 @@ class JournalPageTest {
             onNodeWithContentDescription("Write").performClick()
             waitForIdle()
             assertTrue(field.isFocused)
+        }
+    }
+
+    @Test
+    fun `writing goes on after the phone is turned, on a screen too low for the place the list kept`() {
+        val earlier = (1L..40L).map { DayPage(yesterday.minusDays(41 - it), "Small task $it") }
+        var height = 839.dp
+
+        runAndroidComposeUiTest<ComponentActivity> {
+            val screen = StateRestorationTester(this)
+            screen.setContent {
+                WindmillTheme(Palette.Journal) {
+                    Box(Modifier.height(height)) { JournalPage(writing, Given(earlier), activity!!.window) {} }
+                }
+            }
+            onNodeWithContentDescription("Write").performClick()
+            waitForIdle()
+            runOnUiThread { field.setSelection(3) }
+
+            height = 300.dp
+            screen.emulateSaveAndRestore()
+            waitForIdle()
+
+            assertTrue(field.isFocused)
+            assertEquals(3, field.selectionEnd)
         }
     }
 

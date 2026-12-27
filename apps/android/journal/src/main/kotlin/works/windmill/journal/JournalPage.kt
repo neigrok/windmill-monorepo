@@ -84,6 +84,10 @@ fun JournalPage(writing: Writing, earlier: EarlierPages, window: Window, menu: @
     val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val tooLong = stringResource(R.string.too_long_for_a_page)
 
+    // The place that the list kept is of another height, and tonight may lie below it.
+    LaunchedEffect(field, list) {
+        if (field.goesOn) list.scrollToItem(earlier.count, TO_THE_FOOT)
+    }
     WritingEnds(writing, field)
 
     Scaffold(
