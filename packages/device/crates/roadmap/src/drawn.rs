@@ -1,9 +1,10 @@
 use product_roadmap::ids::{FracKey, KindId, StepId, TreeId};
 use product_roadmap::records::{
-    Branch, Edge, Hue, Kind, Link, Mark, MarkStatus, Meta, Parent, Pointer, Step, Tree, Visibility,
+    Branch, Edge, EdgeKey, Hue, Kind, Link, Mark, MarkStatus, Meta, Parent, Pointer, Step, Tree,
+    Visibility,
 };
 use product_roadmap::time::{EpochMillis, RecordStamp, Stamp};
-use sync_core::id::ScopeRef;
+use sync_core::id::{RecordId, ScopeRef};
 use sync_core::json::Json;
 use sync_core::record::{Record, Register};
 use sync_core::stamp;
@@ -74,6 +75,17 @@ impl<'r> DrawnRecord<'r> {
             receipt: None,
             is_queued: false,
         }
+    }
+
+    pub fn step_id(step: &StepId) -> RecordId {
+        RecordId::named(step.as_str())
+    }
+
+    pub fn edge_id(edge: &EdgeKey) -> Result<RecordId, FrameFault> {
+        let ends = [edge.from(), edge.to()].map(|end| Json::String(end.as_str().into()));
+        let id = RecordId::new(&Json::Array(ends.into()));
+
+        id.map_err(|_| FrameFault::shape("id", "the two steps a link joins"))
     }
 
     pub fn with_receipt(self, receipt: Option<Receipt>) -> DrawnRecord<'r> {

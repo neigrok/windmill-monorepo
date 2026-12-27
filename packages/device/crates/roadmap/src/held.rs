@@ -105,45 +105,9 @@ mod tests {
     use product_roadmap::records::{Life, Parent};
     use product_roadmap::time::RecordStamp;
     use serde_json::{Value, json};
-    use sync_core::declarations::registry::Registry;
-    use sync_core::id::RecordId;
-    use sync_core::json::Json;
-    use sync_core::record::Record;
-    use sync_replica::model::references::RecordName;
 
     use super::*;
-
-    // A record of a case, before it is drawn: its name, itself, and whether a write that waits changes it.
-    struct CaseRecord {
-        name: RecordName,
-        record: Record,
-        receipt: Option<Receipt>,
-        is_queued: bool,
-    }
-
-    impl CaseRecord {
-        fn new(registry: &Registry, row: &Value, queued: &[Value]) -> CaseRecord {
-            let type_name = row["t"].as_str().unwrap();
-            let id = Json::parse(row["id"].to_string().as_bytes()).unwrap();
-            let json = Json::parse(row.to_string().as_bytes()).unwrap();
-            let time = |member: &str| row[member].as_u64().map(EpochMillis::new);
-
-            CaseRecord {
-                name: RecordName::new(type_name, RecordId::new(&id).unwrap()),
-                record: Record::decode(registry.type_decl(type_name).unwrap(), &json).unwrap(),
-                receipt: time("rc").zip(time("ru")).map(|(rc, ru)| Receipt::new(rc, ru)),
-                is_queued: queued
-                    .iter()
-                    .any(|name| name["t"] == row["t"] && name["id"] == row["id"]),
-            }
-        }
-
-        fn drawn(&self) -> DrawnRecord<'_> {
-            DrawnRecord::new(&self.name, &self.record)
-                .with_receipt(self.receipt)
-                .with_queued(self.is_queued)
-        }
-    }
+    use crate::cases::CaseRecord;
 
     fn stamp(stamp: &RecordStamp) -> Option<String> {
         stamp.minted().map(|_| stamp.text())
@@ -249,8 +213,7 @@ mod tests {
 
     #[test]
     fn a_roadmap_is_read_from_its_records_as_the_shared_cases_say() {
-        let registry = include_str!("../../../../api-contract/roadmap/sync/roadmap.registry.json");
-        let registry = Registry::load(&Json::parse(registry.as_bytes()).unwrap()).unwrap();
+        let registry = CaseRecord::registry();
         let cases = include_str!("../../../../api-contract/roadmap/domain/replica.json");
         let cases: Vec<Value> = serde_json::from_str(cases).unwrap();
 

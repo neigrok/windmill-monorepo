@@ -1,7 +1,8 @@
 use std::error::Error;
 use std::fmt;
 
-use product_roadmap::errors::{AccountError, RoadmapError};
+use product_roadmap::errors::{AccountError, LinksError, RoadmapError, TextError};
+use product_roadmap::ids::StepId;
 use sync_replica::errors::FrameFault;
 use sync_replica_sqlite::errors::TurnError;
 
@@ -95,5 +96,77 @@ impl From<FrameFault> for ReadingError {
 impl From<Unreadable> for ReadingError {
     fn from(unreadable: Unreadable) -> ReadingError {
         ReadingError::Unreadable(unreadable)
+    }
+}
+
+// The part of what a person said of a step that breaks a bound of its own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WordsError {
+    Label(TextError),
+    Icon(TextError),
+    Description(TextError),
+    Links(LinksError),
+}
+
+impl fmt::Display for WordsError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            WordsError::Label(error) => write!(formatter, "the step's label {error}"),
+            WordsError::Icon(error) => write!(formatter, "the step's icon {error}"),
+            WordsError::Description(error) => write!(formatter, "the step's description {error}"),
+            WordsError::Links(error) => error.fmt(formatter),
+        }
+    }
+}
+
+impl Error for WordsError {}
+
+// Why an act is not done, told before anything is written.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    // The roadmap never held the step, or does not draw it where the act needs it.
+    Gone(StepId),
+    Taken(StepId),
+    OpensRoadmap(StepId),
+}
+
+// Why an act came to no decision.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ActError {
+    Turn(TurnError),
+    Unreadable(Unreadable),
+    Refused(Refusal),
+}
+
+impl From<ReadingError> for ActError {
+    fn from(error: ReadingError) -> ActError {
+        match error {
+            ReadingError::Turn(error) => ActError::Turn(error),
+            ReadingError::Unreadable(unreadable) => ActError::Unreadable(unreadable),
+        }
+    }
+}
+
+impl From<TurnError> for ActError {
+    fn from(error: TurnError) -> ActError {
+        ActError::Turn(error)
+    }
+}
+
+impl From<FrameFault> for ActError {
+    fn from(fault: FrameFault) -> ActError {
+        ActError::Turn(TurnError::from(fault))
+    }
+}
+
+impl From<Unreadable> for ActError {
+    fn from(unreadable: Unreadable) -> ActError {
+        ActError::Unreadable(unreadable)
+    }
+}
+
+impl From<Refusal> for ActError {
+    fn from(refusal: Refusal) -> ActError {
+        ActError::Refused(refusal)
     }
 }

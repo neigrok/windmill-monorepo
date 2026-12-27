@@ -100,9 +100,10 @@ of those it is given.
 ## `device_roadmap`
 
 What a roadmap is, what stands, what a step follows and what is owed are `product_roadmap`'s; here is where a phone keeps
-its roadmaps and what the Board shows of one. No screen reads it yet, and nothing is written yet.
+its roadmaps, what the Board shows of one, and what a person does to its steps. No screen reads it yet.
 
-- **Roadmaps** (`roadmaps.rs`): roadmap's store, by the registry the contract keeps. It answers the list and one roadmap.
+- **Roadmaps** (`roadmaps.rs`): roadmap's store, by the registry the contract keeps. It answers the list and one roadmap,
+  and runs an act.
 - **RoadmapReading** (`reading.rs`): the questions of one turn. One roadmap is read with those its steps open and those it
   stands under, by the server's own `Neighbourhood`. Signed in, a second question asks what the server received of each
   record, since a view keeps no receipt.
@@ -113,6 +114,12 @@ its roadmaps and what the Board shows of one. No screen reads it yet, and nothin
 - **OpenRoadmap** (`open.rs`): one roadmap at one moment, with a `BoardRow` for each step. **Board** (`board.rs`): what a
   `BoardQuery` keeps of it, in three columns that are frozen and read in windows (D-8), by `board.json`. A query asks
   nothing of the store, so the words being typed cost a fraction of a millisecond.
+- **RoadmapAct** (`acts/act.rs`): what a person does, one file for each: `MarkStep`, `CreateStep`, `ChangeStep`, `MoveStep`
+  and `DeleteStep`, by `progress-actions.json` and `steps-actions.json`. An act reads what it needs and decides in one
+  turn; its `decision` is of values alone, which is what the cases ask. Only making a step reads the whole roadmap.
+- **HeldStep** (`held_step.rs`): a step as an act finds it, drawn, deleted elsewhere or never known. **StepWords**
+  (`words.rs`): what is said of a step, held to its bounds before the store is asked. **LandingNote** (`landing.rs`): the
+  phone's own row of what it made and brought back in a roadmap. It lets go of nothing until something pulls.
 
 **The Board of 5,000 steps** takes some 190 ms to read on an M-series Mac, in a release build, and nine tenths of it is
 the library's view of the roadmap's 10,000 records. A mark reads them all again. Android.md §11.5 asks 300 ms and 50 ms

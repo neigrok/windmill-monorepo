@@ -1,9 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::slice;
 
 use product_roadmap::account::Account;
-use product_roadmap::ids::{AccountId, TreeId};
+use product_roadmap::ids::{AccountId, StepId, TreeId};
 use product_roadmap::reads::neighbourhood::{Neighbourhood, Reach, Records, Wave};
-use product_roadmap::records::{Life, Tree};
+use product_roadmap::records::{Life, Mark, Pointer, Step, Tree};
 use product_roadmap::roadmap::Roadmap;
 use product_roadmap::time::EpochMillis;
 use sync_core::id::RecordId;
@@ -13,6 +14,7 @@ use sync_replica::queries::arguments::{ScopeNames, ScopePart, ScopeType};
 use sync_replica::queries::binding::BindingQuery;
 use sync_replica::queries::device_rows::{DeviceRowsPart, DeviceRowsQuery};
 use sync_replica::queries::records::RecordsQuery;
+use sync_replica::queries::spent::SpentQuery;
 use sync_replica::queries::view::ViewQuery;
 use sync_replica::views::named_records::NamedRecords;
 use sync_replica::views::view::{View, ViewKind};
@@ -22,6 +24,8 @@ use sync_replica_sqlite::function::{LentStore, ReadingFunction};
 use crate::drawn::{DrawnRecord, Receipt, RoadmapScope};
 use crate::errors::{ReadingError, Unreadable};
 use crate::held::{Arrival, HeldRecords, RoadmapDates};
+use crate::held_step::HeldStep;
+use crate::landing::LandingNote;
 use crate::list::RoadmapList;
 use crate::open::Asked;
 
@@ -114,6 +118,99 @@ impl<'s, 'l, 't> RoadmapReading<'s, 'l, 't> {
                 Wave::Done => return Ok(around.into_account().map_err(Unreadable::from)?),
             };
         }
+    }
+
+    // One step as an act finds it, which asks for nothing else of its roadmap.
+    pub fn step(&mut self, tree: TreeId, step: &StepId) -> Result<HeldStep, ReadingError> {
+        let asked = slice::from_ref(step);
+        let drawn = self.named_steps(tree, asked)?.pop();
+        let is_spent = drawn.is_none() && !self.spent(tree, asked)?.is_empty();
+        let note = self.note(tree)?;
+
+        Ok(HeldStep::new(tree, step.clone(), drawn, is_spent, note))
+    }
+
+    // Those of the steps named that the phone holds, deleted ones too.
+    pub fn named_steps(
+        &mut self,
+        tree: TreeId,
+        steps: &[StepId],
+    ) -> Result<Vec<Step>, ReadingError> {
+        let named = ScopePart::Named(RoadmapReading::step_names(tree, steps)?);
+        let view = self.store.read(&ViewQuery::new(named, ViewKind::Drawn))?;
+
+        let drawn = RoadmapReading::drawn(&view, None);
+        let steps: Result<Vec<Step>, Unreadable> = drawn.iter().map(DrawnRecord::step).collect();
+        Ok(steps?)
+    }
+
+    // Those of the steps named that somebody else deleted, of which the phone keeps only that they were.
+    pub fn spent(
+        &mut self,
+        tree: TreeId,
+        steps: &[StepId],
+    ) -> Result<BTreeSet<StepId>, ReadingError> {
+        let names = RoadmapReading::step_names(tree, steps)?;
+        let spent = self.store.read(&SpentQuery::new(names))?;
+
+        let is_spent = |step: &&StepId| {
+            let id = DrawnRecord::step_id(step);
+            spent.iter().any(|spent| *spent.id() == id)
+        };
+        Ok(steps.iter().filter(is_spent).cloned().collect())
+    }
+
+    // The steps of a roadmap and the links between them, without what its owner set over them.
+    pub fn steps(&mut self, tree: TreeId) -> Result<Roadmap, ReadingError> {
+        let steps = ScopePart::Whole(RoadmapScope::Tree(tree).reference()?);
+        let (steps, received) = self.scope(steps)?;
+        let held = HeldRecords {
+            listed: None,
+            steps: RoadmapReading::drawn(&steps, received.as_ref()),
+            overlay: Vec::new(),
+            arrival: Arrival::Whole,
+        };
+
+        Ok(held.roadmap(tree)?)
+    }
+
+    // What the person set over one step: its mark, and the roadmap it opens.
+    pub fn overlay(
+        &mut self,
+        tree: TreeId,
+        step: &StepId,
+    ) -> Result<(Option<Mark>, Option<Pointer>), ReadingError> {
+        let name = |type_name| RecordName::new(type_name, DrawnRecord::step_id(step));
+        let mark = name(DrawnRecord::MARK);
+        let pointer = name(DrawnRecord::POINTER);
+        let names = BTreeSet::from([mark.clone(), pointer.clone()]);
+        let names = ScopeNames::new(RoadmapScope::Overlay(tree).reference()?, names);
+        let view = self.store.read(&ViewQuery::new(ScopePart::Named(names), ViewKind::Drawn))?;
+
+        let mark = view.record(&mark).map(|record| DrawnRecord::new(&mark, record).mark());
+        let pointer = view.record(&pointer).map(|held| DrawnRecord::new(&pointer, held).pointer());
+        Ok((mark.transpose()?, pointer.transpose()?.flatten()))
+    }
+
+    pub fn note(&mut self, tree: TreeId) -> Result<LandingNote, ReadingError> {
+        let key = DeviceRowsPart::Keys(BTreeSet::from([LandingNote::key(tree).into()]));
+        let scope = RoadmapScope::Tree(tree).reference()?;
+        let row = DeviceRowsQuery::new(self.store.registry(), &scope, key)?;
+
+        let rows = self.store.read(&row)?;
+        let note = rows.first().map(|row| LandingNote::new(row.value()));
+        Ok(note.unwrap_or_default())
+    }
+
+    fn step_names(tree: TreeId, steps: &[StepId]) -> Result<ScopeNames, ReadingError> {
+        let names = steps.iter();
+        let names =
+            names.map(|step| RecordName::new(DrawnRecord::STEP, DrawnRecord::step_id(step)));
+
+        Ok(ScopeNames::new(
+            RoadmapScope::Tree(tree).reference()?,
+            names.collect(),
+        ))
     }
 
     // The person whose phone this is. A roadmap here is asked nothing by its owner's name.
