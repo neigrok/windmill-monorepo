@@ -46,11 +46,19 @@ impl Registry {
         Some(kind)
     }
 
-    // The product a scope is one of: its own, and of a tree or its overlay the one whose record governs it.
+    // The product a scope the registry holds is one of: its own, and of a tree or its overlay the one whose record governs it.
     pub fn scope_product(&self, scope: &ScopeRef) -> Option<&ProductDecl> {
-        let product = match self.scope_kind(scope)? {
-            ScopeKind::Product(product) => product,
-            ScopeKind::Tree | ScopeKind::Overlay => {
+        self.scope_kind(scope)?;
+        self.owning_product(scope)
+    }
+
+    // The product a scope belongs to, whether or not the registry holds the scope itself: a product's own scope and its device scope are that product's, and a tree or its overlay is the product's whose type governs trees, whatever tree it names. What outlives its scope is read by it: a stored notice.
+    pub fn owning_product(&self, scope: &ScopeRef) -> Option<&ProductDecl> {
+        let product = match scope {
+            ScopeRef::Product(product) | ScopeRef::Device(product) => {
+                self.product_id(product.as_str())?
+            }
+            ScopeRef::Tree(_) | ScopeRef::Overlay(_) => {
                 self.type_decl_by_id(self.governor()?).scope().product()?
             }
         };

@@ -1430,7 +1430,7 @@ mod tests {
             r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"args.scope"}"#
         );
         assert_eq!(
-            asked(r#"{"args":{},"query":"notices","slice":[]}"#),
+            asked(r#"{"args":{},"query":"commit","slice":[]}"#),
             r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"query"}"#
         );
         assert_eq!(

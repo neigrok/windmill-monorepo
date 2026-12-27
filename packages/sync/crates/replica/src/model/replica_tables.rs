@@ -335,7 +335,7 @@ impl ReplicaTables {
                     Table::DeviceMeta => Err(KeyError::new(table, 0, "a replica's handle").into()),
                 };
 
-            // A key its table does not write, or one that names another record than its body, is no store of this build; a body its type does not read is kept as stored.
+            // A key its table does not write, or one that names another record than its body, is no store of this build; a body its type does not read is kept as stored, a notice whatever its bytes are.
             let Err(error) = read else {
                 continue;
             };
@@ -407,7 +407,7 @@ impl ReplicaTables {
         // One table's records in the order of their keys, which is the corpus's: each in the law's form, or as stored where unread.
         let by_key = |table: Table, read: Vec<(Key, Canonical)>| -> BTreeMap<Key, Canonical> {
             let unread = self.unread.iter().filter(|kept| kept.table() == table);
-            let unread = unread.map(|kept| (kept.key().clone(), kept.text().clone()));
+            let unread = unread.filter_map(|kept| Some((kept.key().clone(), kept.text()?)));
             read.into_iter().chain(unread).collect()
         };
         // A table kept by scope names each scope after the replica's handle.
@@ -514,7 +514,7 @@ impl ReplicaTables {
         let meta = by_key(Table::ReplicaMeta, meta.collect());
         meta.values().for_each(|meta| replica.canonical("meta", meta));
 
-        // A notice keeps its position, and an entry its commit order; a body that reads as neither has none, and stands last.
+        // A notice keeps its position, and an entry its commit order; a body that reads as neither has none, and stands last. A notice whose bytes are no canonical text has no form here, and is left out.
         let mut notices: Vec<&Notice> = self.notices.iter().collect();
         notices.sort_by_key(|notice| notice.position());
         let notices = notices.iter().map(|notice| notice.canonical());

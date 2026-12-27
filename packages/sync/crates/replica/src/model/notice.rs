@@ -1,7 +1,7 @@
 use std::iter;
 
 use sync_core::declarations::registry::Registry;
-use sync_core::id::ScopeRef;
+use sync_core::id::{ProductName, ScopeRef};
 use sync_core::jcs::{Canonical, ObjectWriter};
 use sync_core::json::{Json, ObjectBuilder};
 use sync_core::number::Number;
@@ -146,7 +146,7 @@ impl Told {
         "dismissed",
     ];
 
-    // What the law's form of a notice tells under its id; a form its type does not read is hidden, and kept byte for byte.
+    // What the law's form of a notice tells under its id; a form its type does not read is hidden, and kept byte for byte. So is one whose scope belongs to no product the registry declares: no product reads it.
     fn new(registry: &Registry, id: &str, notice: &Json) -> Self {
         let read = || {
             let members = Members::new(Table::Notice, "notice", notice, &Self::LAW)?;
@@ -155,6 +155,9 @@ impl Told {
             }
 
             let scope = members.scope("scope")?;
+            if registry.owning_product(&scope).is_none() {
+                return Err(members.not_a("scope", "a scope of a product its registry declares"));
+            }
             let content = NoticeContent::decode(registry, &scope, members.required("content")?)?;
 
             Ok::<Self, BodyError>(Self::Read {
@@ -240,6 +243,16 @@ impl Notice {
         }
     }
 
+    // The notice a read or a dismissal meets under a key: none where it does not decode, bytes that do not parse among them. Such a notice hides itself alone, so it is passed over and ends nothing, and nothing rewrites it. A key its table does not write, or one that names another notice than its body, is no notice to pass over.
+    pub fn decoded(body: &Body, registry: &Registry) -> Result<Option<Self>, BodyError> {
+        match Self::read(body, &[], registry) {
+            Ok(notice) if notice.is_hidden() => Ok(None),
+            Ok(notice) => Ok(Some(notice)),
+            Err(error) if error.key_fault().is_some() => Err(error),
+            Err(_) => Ok(None),
+        }
+    }
+
     pub fn handle(&self) -> &Handle {
         &self.handle
     }
@@ -254,6 +267,29 @@ impl Notice {
             Told::Read { .. } => false,
             Told::Hidden(_) => true,
         }
+    }
+
+    // Whether a product's read shows the notice: its type reads it, it tells of a refusal in one of the product's scopes, and the product has not dismissed it.
+    pub fn is_shown_to(&self, registry: &Registry, product: &ProductName) -> bool {
+        match &self.told {
+            Told::Read {
+                scope, dismissed, ..
+            } => {
+                let owning = registry.owning_product(scope);
+                !dismissed && owning.is_some_and(|owning| owning.name() == product)
+            }
+            Told::Hidden(_) => false,
+        }
+    }
+
+    // The notice as its product dismissed it: no read shows it until content folds into it again. One dismissed already is the same notice.
+    pub fn dismissed(mut self) -> Self {
+        match &mut self.told {
+            Told::Read { dismissed, .. } => *dismissed = true,
+            Told::Hidden(_) => {}
+        }
+
+        self
     }
 
     // The law's form: what the notice tells, or what a hidden one holds as it came.
