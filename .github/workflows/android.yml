@@ -180,4 +180,7 @@ jobs:
         if: failure()
         run: |
           tail -50 emulator.log
-          timeout 30 "$ANDROID_HOME/platform-tools/adb" logcat -d | tail -500
+          timeout 30 "$ANDROID_HOME/platform-tools/adb" logcat -d > said.log
+          echo "Who raised and lowered the keyboard, and what hung:"
+          grep -E 'ImeTracker|InsetsController|InputMethodManager|ANR in' said.log | cut -c1-240 | tail -300
+          tail -500 said.log
