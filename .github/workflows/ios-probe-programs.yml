@@ -1,12 +1,12 @@
-name: iOS probe, ways to the middle and the foot of the screen
+name: iOS probe, the draft's own canvas in the small program
 
 # THROWAWAY, on a branch that is never merged: the canvas's small programs, one after another on one machine with both older systems.
-# Ways that end in the middle of the screen and at its foot before the measured heights are in, the pages around the target measured as the
-# way sets out (MOUNT=yes) or only as the canvas arrives (no).
+# `draft` is the very file that would go into the app, `draftold` the same with the canvas left alone where the page being read has not
+# moved, `fewer` its forerunner, kept for the older rule of three looks.
 
 on:
   push:
-    branches: [ios-probe-edges]
+    branches: [ios-probe-draft]
 
 permissions:
   contents: read
@@ -19,13 +19,13 @@ jobs:
   programs:
     name: ${{ matrix.name }}
     runs-on: macos-26
-    timeout-minutes: 50
+    timeout-minutes: 170
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: "Programs on 18.6", system: iOS-18-6 iPhone-16-Pro, fetch: yes }
-          - { name: "Programs on 26.5", system: iOS-26-5 iPhone-17-Pro }
+          - { name: "Programs on 18.6", system: iOS-18-6 iPhone-16-Pro, fetch: yes, looks: no }
+          - { name: "Programs on 26.5", system: iOS-26-5 iPhone-17-Pro, looks: yes }
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
@@ -43,7 +43,8 @@ jobs:
             xcrun swiftc -O -swift-version 6 -parse-as-library -default-isolation MainActor -target arm64-apple-ios18.0-simulator -sdk "$S" "$@" -o $app/$name > build.txt 2>&1 || { echo "$name doesn't build"; grep error: build.txt; return 0; }
             codesign -s - --force $app; echo "$name built"
           }
-          for version in today fewer; do program jumps$version places/jumps-$version.swift places/registrar.swift places/stubs.swift places/canvas-$version.swift; done
+          program speak places/speak.swift
+          for version in draft draftold fewer; do program jumps$version places/jumps-$version.swift places/registrar.swift places/stubs.swift places/canvas-$version.swift; done
       - name: Fetch 18.6
         if: matrix.fetch
         run: |
@@ -62,10 +63,14 @@ jobs:
             set -- $system
             phone=$(xcrun simctl create "Programs" "com.apple.CoreSimulator.SimDeviceType.$2" "com.apple.CoreSimulator.SimRuntime.$1") || continue
             xcrun simctl bootstatus "$phone" -b > /dev/null; sleep 90
-            export SIMCTL_CHILD_LIMIT=1000 SIMCTL_CHILD_REPS=1
-            for edge in 0.5 1; do for mount in no yes; do
-              echo "== EDGE $edge, MOUNT $mount"; export SIMCTL_CHILD_EDGE=$edge SIMCTL_CHILD_MOUNT=$mount; run $1 jumpsfewer 500 WAYS
-            done; done
-            export SIMCTL_CHILD_EDGE=0.5 SIMCTL_CHILD_REPS=3; run $1 jumpsfewer 700 HELD
+            export SIMCTL_CHILD_REPS=6 SIMCTL_CHILD_LIMIT=1000 SIMCTL_CHILD_MOUNT=no
+            run $1 speak 70; run $1 jumpsdraft 200 TOLD; run $1 jumpsdraft 100 SAYS
+            run $1 jumpsdraft 900 HELD; run $1 jumpsdraft 800 LOST
+            export SIMCTL_CHILD_REPS=3; run $1 jumpsdraft 700 WAYS; run $1 jumpsdraft 100 LEAVES
+            echo "== the way asked for in the turn that sets the mark"; export SIMCTL_CHILD_LEAD=same; run $1 jumpsdraft 700 WAYS; unset SIMCTL_CHILD_LEAD
+            echo "== to the middle of the screen"; export SIMCTL_CHILD_EDGE=0.5; run $1 jumpsdraft 700 WAYS; unset SIMCTL_CHILD_EDGE
+            run $1 jumpsdraft 400 ROWS; run $1 jumpsdraft 400 OLDER700
+            run $1 jumpsdraft 500; run $1 jumpsdraftold 500
+            if [ "${{ matrix.looks }}" = yes ]; then echo "== RULE looks"; export SIMCTL_CHILD_RULE=looks SIMCTL_CHILD_REPS=6; run $1 jumpsfewer 800 HELD; run $1 jumpsfewer 700 LOST; unset SIMCTL_CHILD_RULE; fi
             xcrun simctl shutdown "$phone"
           done
