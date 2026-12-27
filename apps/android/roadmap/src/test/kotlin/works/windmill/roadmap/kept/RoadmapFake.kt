@@ -56,6 +56,7 @@ class RoadmapFake(roadmaps: List<FakeRoadmap>, setAside: Int = 0) : RoadmapStore
     var held: CompletableDeferred<Unit>? = null
 
     val remembered = mutableListOf<String>()
+    var refreshes = 0
     val plans = mutableMapOf<String, FakePlan>()
     val deletions = mutableMapOf<String, Deletion>()
 
@@ -73,7 +74,9 @@ class RoadmapFake(roadmaps: List<FakeRoadmap>, setAside: Int = 0) : RoadmapStore
     }
 
     // Its list is never behind.
-    override suspend fun refreshList() = Unit
+    override suspend fun refreshList() {
+        refreshes++
+    }
 
     // What another device has done, which a sync brings.
     fun change(roadmap: String, change: (List<FakeStep>) -> List<FakeStep>) {

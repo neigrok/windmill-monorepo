@@ -488,6 +488,9 @@ mod tests {
 
         // The marks are the second part of what it writes.
         let after = phone.open(tree);
+        let since: Vec<StepId> =
+            after.shown().steps_since(open.shown()).into_iter().cloned().collect();
+        assert_eq!(*added.end(), End::Done(since));
         assert_eq!(labels(after.shown(), StepState::Complete), ["Big task"]);
         assert_eq!(labels(after.shown(), StepState::Locked), ["Small task"]);
     }

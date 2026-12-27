@@ -59,15 +59,20 @@ class RoadmapKeeperTest {
         var writes = true
         var isKnown = true
         var lists = 0
+        var reads = 0
 
         override suspend fun list(): ListMoment? {
             lists++
             return if (opens) shelf.list()?.let(::List) else null
         }
 
-        override suspend fun open(roadmap: String): Asked = when (val asked = if (opens) shelf.open(roadmap) else Asked.Unread) {
-            is Asked.Read -> Asked.Read(Moment(asked.moment))
-            Asked.Unread, Asked.Gone -> asked
+        override suspend fun open(roadmap: String): Asked {
+            reads++
+
+            return when (val asked = if (opens) shelf.open(roadmap) else Asked.Unread) {
+                is Asked.Read -> Asked.Read(Moment(asked.moment))
+                Asked.Unread, Asked.Gone -> asked
+            }
         }
 
         private inner class List(private val list: ListMoment) : ListMoment by list {
@@ -147,7 +152,6 @@ class RoadmapKeeperTest {
         val first = keeper.plant("Original roadmap", "")
         val second = keeper.plant("Second roadmap", "")
         assertEquals(second, keeper.roadmaps.first)
-        keeper.remember(first)
 
         val start = keeper.idOf(first, "Original roadmap")
         val step = checkNotNull(keeper.newStepId(first))
@@ -159,9 +163,10 @@ class RoadmapKeeperTest {
         assertEquals(listOf(1, false), opened.locked.window(0, 1).single().run { listOf(toGo, !canBeDeleted) })
         assertFalse(opened.upNext.window(0, 1).single().canBeDeleted)
         assertEquals(Ended.Made(setOf(step)), keeper.mark(first, start, isDone = true))
+        keeper.remember(second)
 
         val again = keeper(shelf(backedUp, leftOut))
-        assertEquals(first, again.roadmaps.first)
+        assertEquals(second, again.roadmaps.first)
         val listed = setOf(Listing(first, "Original roadmap", Counts(1, 2)), Listing(second, "Second roadmap", Counts(0, 1)))
         assertEquals(listed, again.roadmaps.listed.toSet())
         assertEquals(listOf(second), again.roadmaps.find("SECOND").map { it.id })
@@ -332,20 +337,25 @@ class RoadmapKeeperTest {
     }
 
     @Test
-    fun `a change to a roadmap's steps reads no list until one is looked at`() = runBlocking {
+    fun `a change to a roadmap's steps reads that roadmap once, and the list as it is looked at`() = runBlocking {
         val shelf = shelf()
         val keeper = keeper(shelf)
         val id = keeper.plant("Original roadmap", "")
         val start = keeper.idOf(id, "Original roadmap")
         val lists = shelf.lists
+        val reads = shelf.reads
 
         keeper.mark(id, start, isDone = true)
         look(keeper)
         assertEquals(Counts(1, 1), keeper.open(id).counts)
+        assertEquals(1, keeper.board(id).done.count)
+        assertEquals(reads + 1, shelf.reads)
         assertEquals(listOf(lists, Counts(0, 1)), listOf(shelf.lists, keeper.roadmaps.listed.single().counts))
 
         keeper.refreshList()
         keeper.refreshList()
+        assertEquals(1, keeper.board(id).done.count)
+        assertEquals(reads + 1, shelf.reads)
         assertEquals(listOf(lists + 1, Counts(1, 1)), listOf(shelf.lists, keeper.roadmaps.listed.single().counts))
     }
 
