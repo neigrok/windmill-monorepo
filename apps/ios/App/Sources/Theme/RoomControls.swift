@@ -65,7 +65,8 @@ struct RoomGlass<Surface: Shape>: ViewModifier {
       content.glassEffect(fill.map { glass.tint($0) } ?? glass, in: shape)
     }
     else if let fill { content.background(fill, in: shape) }
-    else if floating { content.background(.regularMaterial, in: shape).shadow(radius: 8, y: 2) }
+    // The surface alone casts the shadow, or the words' own shows through the material.
+    else if floating { content.background { shape.fill(.regularMaterial).shadow(radius: 8, y: 2) } }
     else { content.background(.regularMaterial, in: shape) }
   }
 }
