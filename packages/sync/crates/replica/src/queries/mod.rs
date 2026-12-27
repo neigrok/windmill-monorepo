@@ -1,5 +1,13 @@
+pub mod arguments;
 pub mod binding;
 pub mod device;
+pub mod device_rows;
 pub mod head;
+pub mod last_place;
+pub mod record_id;
+pub mod records;
+pub mod referring;
+pub mod room;
+pub mod spent;
 pub mod subscriptions;
 pub mod view;

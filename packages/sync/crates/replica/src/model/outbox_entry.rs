@@ -303,6 +303,28 @@ impl OutboxEntry {
     // What the law's form repeats of the entry's key and intent.
     const REPEATED: [&str; 3] = ["localId", "gestureId", "scope"];
 
+    // The record an entry touches, with the scope that record lives in, by the search key a walk of the queue's index met the entry at. No body is read for it, so the records the queue touches are named before any entry is whole.
+    pub fn met_touching(met_at: &SearchKey) -> Result<(RecordName, ScopeRef), BodyError> {
+        let names = "a record's type, its id and the scope it lives in, which the search key of a record an entry touches ends with";
+        let [
+            _,
+            _,
+            KeyPart::Text(type_name),
+            KeyPart::Text(id),
+            KeyPart::Text(scope),
+        ] = met_at.parts()
+        else {
+            return Err(KeyError::new(Self::TABLE, 2, names).into());
+        };
+
+        let id = Json::parse(id.as_bytes()).ok().and_then(|id| RecordId::new(&id).ok());
+        let (Some(id), Ok(scope)) = (id, ScopeRef::new(scope)) else {
+            return Err(KeyError::new(Self::TABLE, 3, names).into());
+        };
+
+        Ok((RecordName::new(type_name, id), scope))
+    }
+
     // What the keys of an entry's two bodies begin with, and no other key does.
     pub fn key(handle: &Handle, local_id: &LocalId) -> Vec<KeyPart> {
         vec![

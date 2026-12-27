@@ -230,7 +230,7 @@ impl Door {
         let name = directory.get("query").and_then(Json::as_str);
         let name = name.ok_or(shape("query", "a query by its name"))?;
         let (args, given) = frames.arguments(args)?;
-        let asked = Query::decode(name, &args, given);
+        let asked = Query::decode(self.replica.registry(), name, &args, given);
         let asked = asked.map_err(|fault| FrameError::new(0, fault))?;
 
         let loaded = frames.slice(directory.get("slice"))?;

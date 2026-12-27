@@ -706,6 +706,27 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     type, its arguments' reader and its answer over a `SliceReader`: `device` (`DeviceQuery`, every table asked at
     once), `view` (`ViewQuery`, a scope and drawn or stored) and `subscriptions` (`SubscriptionsQuery`, the
     instance). `Replica::read` names each and says in one place what an evaluation that lacked anything answers.
+    Step 5's readers are what a product's function reads through (sync-client.md §3.6), and none takes an act yet:
+    `records` (`RecordsQuery`, a scope and names: each named record the scope draws, in its three forms),
+    `spent` (`SpentQuery`, the spent ids among names), `deviceRows` (`DeviceRowsQuery`, a product's rows by
+    their keys or by one kind, `DeviceRowsPart`) and `recordId` (`RecordIdQuery`, the first id a type's recipe
+    mints of the host's draws that its function was not given, its scope did not spend and under which it
+    draws no record, a dead one included; it asks for more bytes as a commit does), `referring` (`ReferringQuery`, the
+    records of a type a view shows that name a record in a field: a parent's children by the key of their
+    parent, the holders of another reference from the type's rows), `room` (`RoomQuery`, a capped type's count
+    in what is stored beside its cap, answered as a `Room`, which stands in the query's file with its
+    canonical form, as each answer that is a value of its own does) and `lastPlace` (`LastPlaceQuery`, the last member of a list in what is
+    stored). `view` takes one `type` in place of names. `arguments` holds what several queries are asked of,
+    each read once for all of them: `ScopeType`, a type with the scope a call names it in, `ScopeNames`, a
+    scope with the names of records there, which `records` and `spent` take, and `ScopePart`, what a view is
+    asked of: a scope whole, a `ScopeType` or a `ScopeNames`. A reader is held to the registry where it is
+    made, once: its constructor takes the names and answers the `FrameFault` that says which argument it was,
+    and its `decode` reads the JSON and calls it. So a host in Rust that makes a query and a call that names
+    one are told alike of a type its scope does not hold, a kind or a key its product does not declare, a type
+    whose ids are not minted, a type the registry does not cap and a field that names no record or orders no
+    list. A fault both a decoder and a constructor answer is one constant of its query. `Query::decode` takes
+    the registry for it, as `Request::decode` does. Every reader asks all it can name in one round, so it lacks in a view's
+    three rounds at most, and names by the thousand are one selection of keys.
   - `views`: what `read` answers of a scope (engine.md §7.6). `view` holds `View`, `ViewRecord`, `ViewKind`,
     drawn or stored, and what a scope's views are folded from, `ViewSource`: the scope's confirmed rows and every
     entry of the queue that writes in it, of every type or of one (`ViewTypes`). `View::new` is the law's fold of
@@ -720,7 +741,23 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     for the scope; the rows of the cursor's row set and each writing's standing. For one type the rows are one
     range of keys, `KeySet::typed_rows`, which ends with the type's name whole. A store of no active replica
     views nothing. `canonical` is the corpus's form: every record, each text plain and nothing of its place, and
-    the name of each one the view shows.
+    the name of each one the view shows. `named_records` holds `NamedRecords`, what the `records` query answers
+    and a host in Rust reads by its type: the two views of the names asked, folded from one source, with each
+    record's confirmed row (`row`, with the server's order and times of it and each text's rev) and whether an
+    entry of the queue still draws it in the scope (`is_pending`): one that only guards it or refers to it
+    leaves it not pending. It keeps the rows by the name of their record,
+    since no view keeps a row's place, and `Records`, which a gesture is diffed against, keeps none. Its
+    `canonical` is the door's form and the proof's.
+    `candidates` holds `Candidates`, the records of one type a reader folds without the type's other rows: the
+    confirmed rows a key of the reader's met (`ConfirmedBy`: none, a parent's children, the last places of a
+    list), with the records of the type the queue touches in the scope. A view holds a record otherwise than its
+    row confirmed it only where an entry draws it, and the queue's index touches every record an entry draws,
+    so these are all the reader's answer can hold. The queue is
+    asked by one range of its index, `KeySet::touching_type`, and the records are read off the search keys the
+    walk met (`OutboxEntry::met_touching`), each with the scope it lives in: their rows are asked in the same
+    round as each entry's other half, so a reader over candidates keeps a view's three rounds.
+    `StoredCount::new` is the count a cap is held against as a value of what was read, which a commit reads its
+    way and `room` over candidates.
     `subscription_set` holds `SubscriptionSet`, the scopes a replica is subscribed to (engine.md §7.9), each once,
     in the order the reference builds them. `SubscriptionSet::new` is the law's set and reads no store: the
     replica's meta, the two views of the product scope its governing type lives in, what it knows of scopes, its
@@ -824,7 +861,9 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     scope owns; `RecordName` stands here too), `notice` (the law's form beside the position its store keeps for it; a
     form its type does not read hides only itself, engine.md §7.6, so it is a notice still, kept as it came; its
     id is its form's, which its key is held to) and
-    `device_row`. An entry's local id is its intent's gesture id and an index (engine.md §2.5): one that names
+    `device_row` (a product's row under its key, with its kind: the name the registry declares its key's pattern
+    under, which its search key is made of, `SearchKey::kind`, so the rows of one kind are one range,
+    `KeySet::device_rows`; a row under a key no pattern takes carries none). An entry's local id is its intent's gesture id and an index (engine.md §2.5): one that names
     another gesture is an entry its type does not read in the law's form, and a key that does not name its body's
     record in a store.
     The Undo tables are `reversible_act` (an act, its source entries and their preimages, written values and
@@ -994,7 +1033,14 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
   `view/drawn.json` and `view/stored.json` through the calls, each vector's replica seeded as the one replica of
   a device, and counts a cap from the records the stored view shows; `views` then holds the door to the calls
   over every scope a device of the corpora names, drawn and stored, a store that does not decode included, and a
-  view to its three rounds.
+  view to its three rounds. `readers` holds step 5's readers to what the corpora's devices hold, through the calls
+  and through the door, since no vector asks one: the records named and those of a type to the scope's whole
+  views and the raw device's rows, the spent ids and the device rows, by key and by kind, to the active
+  replica's own; and by hand each reader's rounds with what each loads, 5,000 names in the same three rounds, an
+  id that is taken by each of the things that take one, and the arguments each refuses; and the records that
+  name one, a type's room and a list's last member to what the whole views show, with the rounds of each, a
+  parent's other children and a list's beginning left unloaded, and a list's end that the queue moved, deleted
+  or took whole.
   Where the corpora are thin a case stands by itself: every pulled scope staged whole, for the counts a staging set
   keeps; every table walked to each limit from both ends, where a stored key the walk did not reach is not loaded
   and never absent; an entry that wrote two cards of one list, met at both places, where a limit of two is that

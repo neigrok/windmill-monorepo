@@ -115,10 +115,11 @@ mod tests {
     use sync_replica::model::device::Device;
     use sync_replica::model::replica_meta::Binding;
     use sync_replica::outcome::DecidedAnswer;
+    use sync_replica::queries::arguments::ScopePart;
     use sync_replica::queries::device::DeviceQuery;
     use sync_replica::queries::view::ViewQuery;
     use sync_replica::store::key::Handle;
-    use sync_replica::views::view::{ViewKind, ViewPart};
+    use sync_replica::views::view::ViewKind;
 
     use super::*;
     use crate::entropy::SystemEntropy;
@@ -485,7 +486,7 @@ mod tests {
         let after = stored(&path);
 
         let scope = ScopeRef::new("self/probe").unwrap();
-        let view = ViewQuery::new(scope, ViewKind::Drawn, ViewPart::Whole);
+        let view = ViewQuery::new(ScopePart::Whole(scope), ViewKind::Drawn);
         let drawn = engine.read(AskedQuery::View(view)).unwrap().canonical();
         assert_eq!(
             drawn.as_str(),
@@ -520,7 +521,7 @@ mod tests {
         engine.decide(commit(two_boards, "{}")).unwrap();
 
         let scope = ScopeRef::new("self/probe").unwrap();
-        let view = ViewQuery::new(scope, ViewKind::Drawn, ViewPart::Whole);
+        let view = ViewQuery::new(ScopePart::Whole(scope), ViewKind::Drawn);
         let view = engine.read(AskedQuery::View(view)).unwrap().canonical();
         let view = Json::parse(view.as_str().as_bytes()).unwrap();
         assert_eq!(
@@ -609,7 +610,7 @@ mod tests {
         let engine = engine(seeded_store(&path), Box::new(SystemEntropy));
         let drawn = || {
             let scope = ScopeRef::new("self/probe").unwrap();
-            let view = ViewQuery::new(scope, ViewKind::Drawn, ViewPart::Whole);
+            let view = ViewQuery::new(ScopePart::Whole(scope), ViewKind::Drawn);
             let Answer::View(view) = engine.read(AskedQuery::View(view)).unwrap() else {
                 panic!("a view is answered a view");
             };

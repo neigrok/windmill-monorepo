@@ -280,6 +280,7 @@ mod tests {
     // What a person wrote, and a photo among it, is searched for in the bytes of the store's file and of its log.
     #[test]
     fn what_a_turn_removed_is_in_neither_file_once_the_log_is_emptied() {
+        let registry = load_probe_registry().unwrap();
         let folder = ScratchFolder::new("removed_words").unwrap();
         let path = folder.new_store();
         let mut writer = StoreFile::new(&path).open_writer().unwrap();
@@ -292,7 +293,8 @@ mod tests {
         let ours = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());
         let others = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000002").unwrap());
         let row = |handle: &Handle, key: &str, value: String| {
-            let row = DeviceRow::new(handle.clone(), "probe", key, Json::String(value.into()));
+            let value = Json::String(value.into());
+            let row = DeviceRow::new(handle.clone(), &registry, "probe", key, value);
             StoreWrite::Put(row.stored().remove(0))
         };
         let found = |words: &str| {
@@ -327,13 +329,14 @@ mod tests {
 
     #[test]
     fn the_log_a_large_body_swelled_is_cut_back_once_later_turns_begin_it_again() {
+        let registry = load_probe_registry().unwrap();
         let folder = ScratchFolder::new("log_size").unwrap();
         let path = folder.new_store();
         let mut writer = StoreFile::new(&path).open_writer().unwrap();
         let handle = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());
         let mut put = |value: String| {
             let value = Json::String(value.into());
-            let row = DeviceRow::new(handle.clone(), "probe", "draft", value);
+            let row = DeviceRow::new(handle.clone(), &registry, "probe", "draft", value);
             let port = StorePort::new(writer.transaction().unwrap());
             port.apply(&[StoreWrite::Put(row.stored().remove(0))]).unwrap();
             port.commit().unwrap();
