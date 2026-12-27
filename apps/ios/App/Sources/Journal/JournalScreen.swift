@@ -240,7 +240,10 @@ struct JournalScreen: View {
     let isNear = place.earlierDay.map(canvas.near.days.contains) ?? true || YearProbe.wrong.contains("wrong=glides"), glides = isNear && !reduceMotion && !YearProbe.still && (!canvas.isHeld || YearProbe.wrong.contains("wrong=refused"))
     canvas.setOut(for: place, to: edge, glides: glides)
     led = place
-    guard glides else { Task { await canvas.endsItsWay(); arrived() }; return }
+    guard glides else {
+      if YearProbe.wrong.contains("wrong=cut") { scroll.scrollTo(place == .today ? Self.today : EarlierPages.mark, anchor: edge) }
+      Task { await canvas.endsItsWay(); arrived() }; return
+    }
     withAnimation(motion) { scroll.scrollTo(place == .today ? Self.today : EarlierPages.mark, anchor: edge) } completion: {
       // As it was: the last step again in the completion, which SwiftUI tells at once.
       if YearProbe.wrong.contains("wrong=second") { scroll.scrollTo(place == .today ? Self.today : EarlierPages.mark, anchor: edge) }
