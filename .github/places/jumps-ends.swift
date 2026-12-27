@@ -193,7 +193,7 @@ struct Canvas: View {
   }
   func leads(to page: Int, line: CGFloat? = nil, glides: Bool) {
     (journal.led, journal.line) = (page, line)
-    canvas?.setOut(for: Self.place(page, line)!, to: UnitPoint(x: 0.5, y: Self.edge))
+    canvas?.setOut(for: Self.place(page, line)!, to: UnitPoint(x: 0.5, y: Self.edge), glides: glides)
     // In the app the sheet's way is asked for in the turn that sets the mark.
     guard ProcessInfo.processInfo.environment["LEAD"] != "same" else { return goes(to: page, glides: glides) }
     Task { try? await Task.sleep(for: .milliseconds(20)); goes(to: page, glides: glides) }
@@ -329,7 +329,7 @@ struct Shot { let pages: [Int: CGFloat]; let offset: CGFloat; let bare: Bool; le
         func left() -> CGFloat { name == "HOME" ? scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height - scroll.contentOffset.y : scroll.contentOffset.y + scroll.adjustedContentInset.top }
         var was = stands(), against: [Int] = [], frame = 0, came = -1, arrived = -1
         switch name {
-        case "HOME": stage.canvas?.setOut(for: .today, to: .bottom); withAnimation(.easeInOut(duration: 0.35)) { stage.proxy?.scrollTo("today", anchor: .bottom) }
+        case "HOME": stage.canvas?.setOut(for: .today, to: .bottom, glides: true); withAnimation(.easeInOut(duration: 0.35)) { stage.proxy?.scrollTo("today", anchor: .bottom) }
         case "CLOCK": beginning(stage)
         default: scroll.setContentOffset(CGPoint(x: 0, y: -scroll.adjustedContentInset.top), animated: true)
         }
@@ -501,9 +501,9 @@ struct Shot { let pages: [Int: CGFloat]; let offset: CGFloat; let bare: Bool; le
           if way.hasPrefix("its own") {
             scroll.contentOffset.y = end(); change(stage.journal)
           } else if way.hasPrefix("Write") {
-            stage.canvas?.setOut(for: .today, to: .bottom); stage.proxy?.scrollTo("today", anchor: .bottom); change(stage.journal)
+            stage.canvas?.setOut(for: .today, to: .bottom, glides: false); stage.proxy?.scrollTo("today", anchor: .bottom); change(stage.journal)
           } else {
-            stage.canvas?.setOut(for: .page(LocalDay(n: 1_500)), to: UnitPoint(x: 0.5, y: Stage.edge)); stage.arrive(1_500); change(stage.journal)
+            stage.canvas?.setOut(for: .page(LocalDay(n: 1_500)), to: UnitPoint(x: 0.5, y: Stage.edge), glides: false); stage.arrive(1_500); change(stage.journal)
           }
           await stage.settle(500); Said.on = false
           told.formUnion(Said.lines)
@@ -528,7 +528,7 @@ struct Shot { let pages: [Int: CGFloat]; let offset: CGFloat; let bare: Bool; le
         func turn() async { await withCheckedContinuation { left in DispatchQueue.main.async { left.resume() } } }
         if order == "the change first" { change?(stage.journal) }
         if order == "the change a turn before" { change?(stage.journal); await turn() }
-        (stage.journal.led, stage.journal.line) = (1_500, nil); stage.canvas?.setOut(for: .page(LocalDay(n: 1_500)), to: .top)
+        (stage.journal.led, stage.journal.line) = (1_500, nil); stage.canvas?.setOut(for: .page(LocalDay(n: 1_500)), to: .top, glides: false)
         let heal = ProcessInfo.processInfo.environment["HEAL"] ?? "none"
         func isThere() -> Bool { abs(stage.fromLedAtTheTop ?? .infinity) < 1 }
         withAnimation(nil) { stage.proxy?.scrollTo("led", anchor: .top) } completion: { if heal == "completion", !isThere() { stage.proxy?.scrollTo("led", anchor: .top) } }
@@ -562,7 +562,7 @@ struct Shot { let pages: [Int: CGFloat]; let offset: CGFloat; let bare: Bool; le
         let stage = Stage(scene, 600); await stage.settle(700)
         let scroll = stage.scroll
         scroll.contentOffset.y = (scroll.contentSize.height * from).rounded() - (from == 0 ? scroll.adjustedContentInset.top : 0); await stage.settle(400)
-        stage.canvas?.setOut(for: .today, to: .bottom); withAnimation(.easeOut(duration: 0.48)) { stage.proxy?.scrollTo("today", anchor: .bottom) }
+        stage.canvas?.setOut(for: .today, to: .bottom, glides: true); withAnimation(.easeOut(duration: 0.48)) { stage.proxy?.scrollTo("today", anchor: .bottom) }
         var frame = 0, last = -1
         await Ticks.run {
           if frame == lands { Gate.isOpen.withLock { $0 = true } }
@@ -576,6 +576,36 @@ struct Shot { let pages: [Int: CGFloat]; let offset: CGFloat; let bare: Bool; le
     }
     exit(0)
   }
+  // A finger takes the canvas from its end, or rests there, in the turn in which the journal's pages change: what it holds stays under it.
+  if CommandLine.arguments.contains("FINGER") {
+    print("PULLS \(ProcessInfo.processInfo.environment["PULLS"] ?? "no")")
+    let changes: [(String, (Journal) -> Void)] = [
+      ("an older page comes in", { $0.pages.insert(Page(id: 1, height: 1_700), at: 0) }), ("a page far above goes", { $0.pages.remove(at: 104) }),
+      ("the page above today's grows", { $0.pages[599].height += 30 }), ("every page grows", { for index in $0.pages.indices { $0.pages[index].height += 7 } })]
+    for by in [CGFloat(6), 40, 0] { for order in ["the move first", "the change first", "the change a turn before", "the change a turn after"] { for (name, change) in changes {
+      var off: [String] = []
+      for _ in 1...3 {
+        Gate.isOpen.withLock { $0 = true }
+        let stage = Stage(scene, 600); await stage.settle(700)
+        let scroll = stage.scroll
+        func turn() async { await withCheckedContinuation { left in DispatchQueue.main.async { left.resume() } } }
+        scroll.delegate?.scrollViewWillBeginDragging?(scroll); await stage.settle(100)
+        let stood = stage.top(9_999)
+        if order.hasPrefix("the change first") { change(stage.journal) }
+        if order == "the change a turn before" { change(stage.journal); await turn() }
+        if by != 0 { scroll.contentOffset.y -= by }
+        if order == "the change a turn after" { await turn(); change(stage.journal) }
+        if order == "the move first" { change(stage.journal) }
+        await stage.settle(250); let held = stage.top(9_999)
+        scroll.delegate?.scrollViewDidEndDragging?(scroll, willDecelerate: false); await stage.settle(250)
+        func gone(_ now: CGFloat?) -> String { number(now.flatMap { now in stood.map { now - $0 - by } }) }
+        off.append("\(gone(held))/\(gone(stage.top(9_999)))\(stage.canvas?.isHeld == false ? "" : " still held")")
+        stage.window.isHidden = true; stage.window.rootViewController = nil
+      }
+      print("FINGER by \(Int(by)), \(order), \(name): today's page off while held / once let go " + off.joined(separator: " "))
+    } } }
+    exit(0)
+  }
   if CommandLine.arguments.contains("TALL") {
     for (page, line, what) in [(5_990, CGFloat(200), "a line near the top of the page above today's"), (5_990, CGFloat(9_000), "a line in its middle")] { for glides in [true, false] { for lands in [0, 8, 200, -1] {
       var off: [String] = []
@@ -583,7 +613,7 @@ struct Shot { let pages: [Int: CGFloat]; let offset: CGFloat; let bare: Bool; le
         Gate.isOpen.withLock { $0 = lands < 0 }
         let stage = Stage(scene, 600); stage.journal.pages[598].height = 20_000; await stage.settle(900)
         let scroll = stage.scroll, near = stage.canvas?.near.days.contains(LocalDay(n: page)) == true
-        (stage.journal.led, stage.journal.line) = (page, line); stage.canvas?.setOut(for: Stage.place(page, line)!, to: UnitPoint(x: 0.5, y: 0.5))
+        (stage.journal.led, stage.journal.line) = (page, line); stage.canvas?.setOut(for: Stage.place(page, line)!, to: UnitPoint(x: 0.5, y: 0.5), glides: glides)
         let from = scroll.contentOffset.y
         withAnimation(glides ? .easeInOut(duration: 0.35) : nil) { stage.proxy?.scrollTo("led", anchor: .center) }
         var frame = 0

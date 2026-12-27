@@ -244,8 +244,8 @@ nonisolated final class PageHeights: Sendable {
 @MainActor final class CanvasStand {
   // What the reader has before them: the end of the canvas, or a page, today's under all the others included.
   private enum Read { case end, today, earlier(LocalDay) }
-  // A way the canvas was sent on, and every offset it has ended at so far: pages measured on the way move its place.
-  private struct Way { let place: CanvasPlace; let edge: UnitPoint; var ends: [CGFloat] = [] }
+  // A way the canvas was sent on, by a glide or a cut, and every offset it has ended at so far: pages measured on the way move its place.
+  private struct Way { let place: CanvasPlace; let edge: UnitPoint; let glides: Bool; var ends: [CGFloat] = [] }
 
   // The pages within a screen of what shows and the next one on either side, so whoever reads on from page to page always comes to one
   // that is mounted.
@@ -265,10 +265,11 @@ nonisolated final class PageHeights: Sendable {
 
   var isHeld: Bool { phase == .tracking || phase == .interacting }
 
-  func setOut(for place: CanvasPlace, to edge: UnitPoint) {
+  // The way is seen to its end whether or not somebody waits for it.
+  func setOut(for place: CanvasPlace, to edge: UnitPoint, glides: Bool) {
     ways += 1
-    way = Way(place: place, edge: edge)
-    arrive()
+    way = Way(place: place, edge: edge, glides: glides)
+    Task { await endsItsWay() }
   }
 
   // Returns once the canvas is on no way: neither on one it was sent on, nor on one of the system's own, let go of by a finger or taken
@@ -292,18 +293,17 @@ nonisolated final class PageHeights: Sendable {
     if let scroll = ground?.scroll { _ = arrives(in: scroll) }
   }
 
-  // A way is over once the canvas stands where it ends. SwiftUI takes the last step to where that was a frame before, and the pages
-  // measured since have moved it on: a canvas at rest at an end the way has had goes on to the one it has now.
+  // Whether the way has brought the canvas where it leads, and with that the way is over. SwiftUI takes the last step of a glide to where
+  // the way ended a frame before, and the pages measured since have moved that on: a canvas at rest at an end the way has had goes on to
+  // the one it has now. A cut asked for as the journal's pages change is lost (iOS 27.0), so a canvas that is not there yet goes there.
   private func arrives(in scroll: UIScrollView) -> Bool {
     guard let way, let end = end(of: way, in: scroll) else { return false }
-    let stands = scroll.contentOffset.y, isThere = abs(end - stands) < 1
-    guard isThere || phase == .idle && way.ends.contains(where: { abs($0 - stands) < 1 }) else {
-      if way.ends.last != end { self.way?.ends.append(end) }
-      return false
-    }
+    let stands = scroll.contentOffset.y
+    guard abs(end - stands) >= 1 else { self.way = nil; return true }
 
-    if !isThere { scroll.contentOffset.y = end }
-    self.way = nil
+    if way.ends.last != end { self.way?.ends.append(end) }
+    guard !way.glides || phase == .idle && way.ends.contains(where: { abs($0 - stands) < 1 }) else { return false }
+    scroll.contentOffset.y = end
     return true
   }
 
@@ -349,13 +349,13 @@ nonisolated final class PageHeights: Sendable {
 
   // As its pages change the canvas goes with the page being read, in the same frame. SwiftUI may have taken it to its end by now, as one
   // that has grown too short for where it stood, or as one moved just before its pages changed (iOS 27.0), so it goes from where it
-  // stood. A canvas at its end stays there, unless a way of ours takes it away: of two changes in a turn SwiftUI follows the first
-  // alone (iOS 18.6).
+  // stood. A canvas at rest at its end stays there: of two changes in a turn SwiftUI follows the first alone (iOS 18.6). One that a finger
+  // or a way takes from its end goes with today's page.
   private func hold(_ pages: [PagePlace], in scroll: UIScrollView) {
     guard let stoodOver, pages != stoodOver else { return }
 
-    if case .end = read {
-      if way == nil, !isAtEnd(scroll) { scroll.contentOffset.y = end(of: scroll) }
+    if case .end = read, !isHeld, !isOnItsWay {
+      if !isAtEnd(scroll) { scroll.contentOffset.y = end(of: scroll) }
     } else if let stood = top(of: read, in: stoodOver), let stands = top(of: read, in: pages), stands != stood {
       let stays = (isAtEnd(scroll) ? stoodAt : scroll.contentOffset.y) + stands - stood
       if stays != scroll.contentOffset.y { scroll.contentOffset.y = stays }
@@ -393,8 +393,7 @@ nonisolated final class PageHeights: Sendable {
 
   private func top(of page: Read, in pages: [PagePlace]) -> CGFloat? {
     switch page {
-    case .end: nil
-    case .today: pages.last.map { $0.bottom + JournalScreen.pageSpacing } ?? 0
+    case .end, .today: pages.last.map { $0.bottom + JournalScreen.pageSpacing } ?? 0
     case .earlier(let day): pages.first { $0.day == day }?.top
     }
   }

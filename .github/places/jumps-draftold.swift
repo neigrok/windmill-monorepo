@@ -189,7 +189,7 @@ struct Canvas: View {
   }
   func leads(to page: Int, line: CGFloat? = nil, glides: Bool) {
     (journal.led, journal.line) = (page, line)
-    canvas?.setOut(for: Self.place(page, line)!, to: UnitPoint(x: 0.5, y: Self.edge))
+    canvas?.setOut(for: Self.place(page, line)!, to: UnitPoint(x: 0.5, y: Self.edge), glides: glides)
     // In the app the sheet's way is asked for in the turn that sets the mark.
     guard ProcessInfo.processInfo.environment["LEAD"] != "same" else { return goes(to: page, glides: glides) }
     Task { try? await Task.sleep(for: .milliseconds(20)); goes(to: page, glides: glides) }
@@ -323,7 +323,7 @@ struct Shot { let pages: [Int: CGFloat]; let offset: CGFloat; let bare: Bool; le
         func left() -> CGFloat { name == "HOME" ? scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height - scroll.contentOffset.y : scroll.contentOffset.y + scroll.adjustedContentInset.top }
         var was = stands(), against: [Int] = [], frame = 0, came = -1, arrived = -1
         switch name {
-        case "HOME": stage.canvas?.setOut(for: .today, to: .bottom); withAnimation(.easeInOut(duration: 0.35)) { stage.proxy?.scrollTo("today", anchor: .bottom) }
+        case "HOME": stage.canvas?.setOut(for: .today, to: .bottom, glides: true); withAnimation(.easeInOut(duration: 0.35)) { stage.proxy?.scrollTo("today", anchor: .bottom) }
         case "CLOCK": beginning(stage)
         default: scroll.setContentOffset(CGPoint(x: 0, y: -scroll.adjustedContentInset.top), animated: true)
         }
