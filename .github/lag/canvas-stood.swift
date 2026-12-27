@@ -149,6 +149,7 @@ nonisolated final class PageHeights: Sendable {
 
   func scrolled(to shown: CGRect) {
     self.shown = shown
+    mount(stoodOver)
     ground?.setNeedsLayout()
   }
 
@@ -218,11 +219,7 @@ struct CanvasGround: UIViewRepresentable {
 
     override func layoutSubviews() {
       super.layoutSubviews(); Trace.say("ground")
-      let near = canvas.near
       canvas.stands(in: scroll)
-      guard near != canvas.near else { return }
-      var above = superview
-      while let view = above { view.setNeedsLayout(); above = view.superview }
     }
   }
 

@@ -35,7 +35,7 @@ struct Mark: UIViewRepresentable {
   func makeUIView(context: Context) -> Words {
     Self.made += 1; Trace.say("made")
     let view = Words(); view.isScrollEnabled = false; view.isEditable = false; view.tag = id
-    view.text = "Page \(id). " + String(repeating: "Then it rained for an hour. ", count: id % 12); view.backgroundColor = .clear
+    view.text = "Page \(id). " + String(repeating: "Then it rained for an hour. ", count: abs(id) % 12); view.backgroundColor = .clear
     return view
   }
   func updateUIView(_ view: Words, context: Context) {}
@@ -122,12 +122,18 @@ struct Canvas: View {
   var moves: NSKeyValueObservation?
   var carries = false
   var sent: [Bool] = []
+  // The topmost page on the screen in each of them, where it stood, and how far the canvas was rolled by then.
+  var stands: [(id: Int, y: CGFloat, rolled: CGFloat)] = []
+  var rolled: CGFloat = 0
   func follow() {
     moves = scroll.observe(\.contentOffset) { scroll, _ in
       MainActor.assumeIsolated {
         Trace.say("moved")
         guard !self.carries else { return }
-        self.carries = afterThisCommit { self.carries = false; self.sent.append(self.bare > 0); Trace.say(self.bare > 0 ? "SENT bare" : "sent") }
+        self.carries = afterThisCommit { self.carries = false; self.sent.append(self.bare > 0)
+          let words = self.all(self.host.view).compactMap { $0 as? Words }.map { ($0.tag, $0.convert($0.bounds, to: self.window)) }.filter { $0.1.maxY > 100 && $0.1.minY < 784 }
+          if let top = words.min(by: { $0.1.minY < $1.1.minY }) { self.stands.append((top.0, top.1.minY, self.rolled)) }
+          Trace.say(self.bare > 0 ? "SENT bare" : "sent") }
       }
     }
   }
@@ -214,6 +220,7 @@ struct Canvas: View {
   let stage = Stage(scene, 600)
   await stage.settle(600)
   let scroll = stage.scroll
+  print("OPENED: the loop slept \(stage.film.count) times, bare after \(stage.film.filter { $0.bare > 0 }.count) of them")
   print("system \(UIDevice.current.systemVersion), \(Int(scroll.contentSize.height)) points of canvas")
   let end = scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height
   stage.follow()
@@ -224,6 +231,23 @@ struct Canvas: View {
     await Ticks.run { scroll.contentOffset.y -= roll; frames += 1; return frames < 14 }
     await stage.settle()
     print("ROLL \(Int(roll)) a frame: \(stage.sent.count) commits carried the canvas, \(stage.sent.filter { $0 }.count) of them bare; the loop slept \(stage.film.count) times, bare after \(stage.film.filter { $0.bare > 0 }.count)")
+  }
+  // The canvas rolls up from its middle, and an older page comes in above it at every tenth frame: whether the page being read keeps to
+  // the roll, and how many pages are made for it.
+  for roll in [40.0, 400, 1_500] {
+    for arrives in [false, true] {
+      scroll.contentOffset.y = (scroll.contentSize.height * 0.6).rounded(); await stage.settle(400)
+      (stage.stands, stage.sent, stage.rolled) = ([], [], 0)
+      let made = Mark.made; var frames = 0
+      await Ticks.run {
+        if arrives && frames % 10 == 5 { let first = stage.journal.pages[0]; stage.journal.pages.insert(Page(id: first.id - 1, height: 1_700), at: 0) }
+        stage.rolled += roll; scroll.contentOffset.y -= roll; frames += 1
+        return frames < 40
+      }
+      await stage.settle()
+      let jumps = zip(stage.stands, stage.stands.dropFirst()).filter { $0.id == $1.id && abs($1.y - $0.y - ($1.rolled - $0.rolled)) > 1 }.map { "\(Int($1.y - $0.y - ($1.rolled - $0.rolled)))" }
+      print("ARRIVALS \(arrives ? 4 : 0) at \(Int(roll)) a frame: \(stage.sent.count) commits, \(stage.sent.filter { $0 }.count) of them bare, \(jumps.count) jumps \(jumps.prefix(6)), \(Mark.made - made) pages made")
+    }
   }
   // One roll by itself, step by step.
   scroll.contentOffset.y = end; await stage.settle(); Trace.steps = []
