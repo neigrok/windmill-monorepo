@@ -5,6 +5,7 @@ use sync_core::id::ScopeRef;
 use sync_core::json::Json;
 
 use crate::errors::{FrameFault, Stopped};
+use crate::given::Given;
 use crate::instance::open::OpenScope;
 use crate::instance::value::Instance;
 use crate::model::replica_meta::{ReplicaState, Replicas};
@@ -31,7 +32,8 @@ impl Subscribe {
     }
 
     // The arguments of the corpus's step: the scope, a tree or an overlay. A product's scope and a device's are no scope anybody opens, and no act of a person names one here, so it is a fault of the call's shape and no refusal.
-    pub fn decode(args: &Json, instance: Instance) -> Result<Self, FrameFault> {
+    pub fn decode(args: &Json, given: &mut Given) -> Result<Self, FrameFault> {
+        let instance = given.take_instance()?;
         let members = args.as_object().filter(|members| members.holds_only(&["scope"]));
         let members = members.ok_or(FrameFault::shape("args", "a scope and nothing else"))?;
 
@@ -66,11 +68,15 @@ impl Subscribe {
 
         // A bound replica that opens a tree opens its own overlay of it too. Both are asked after before either is read, so one load brings them.
         let scope = self.scope.scope();
-        let overlay = match &self.scope {
-            OpenScope::Tree(tree) if active.state() == ReplicaState::Bound => {
+        let overlay = match (&self.scope, active.state()) {
+            (OpenScope::Tree(tree), ReplicaState::Bound(_)) => {
                 Some(ScopeRef::Overlay(tree.clone()))
             }
-            OpenScope::Tree(_) | OpenScope::Overlay(_) => None,
+            (OpenScope::Tree(_), ReplicaState::Anon | ReplicaState::Dormant(_)) => None,
+            (
+                OpenScope::Overlay(_),
+                ReplicaState::Anon | ReplicaState::Bound(_) | ReplicaState::Dormant(_),
+            ) => None,
         };
         let asked = [Some(scope.clone()), overlay].into_iter().flatten();
         let keys: Vec<Key> = asked.map(|asked| KnownScope::key(handle, &asked)).collect();

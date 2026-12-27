@@ -65,6 +65,17 @@ impl Table {
         Self::CancellationReceipt,
     ];
 
+    // The tables whose records carry a gesture id, of any replica: an entry, a notice, a journaled act, a request and a cancellation.
+    pub fn gesture_holders() -> [Self; 5] {
+        [
+            Self::OutboxEntry,
+            Self::Notice,
+            Self::ReversibleAct,
+            Self::InverseRequest,
+            Self::CancellationReceipt,
+        ]
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Self::DeviceMeta => "DeviceMeta",
@@ -473,6 +484,23 @@ impl SearchKey {
         Self::holds(handle).then(KeyPart::Number(release_at))
     }
 
+    // What the positions of a replica's notices begin with, which then order as the notices were written.
+    pub fn positions(handle: &Handle) -> Self {
+        Self(vec![
+            KeyPart::text("position"),
+            KeyPart::text(handle.as_str()),
+        ])
+    }
+
+    pub fn position(handle: &Handle, position: u64) -> Self {
+        Self::positions(handle).then(KeyPart::Number(position))
+    }
+
+    // The device rows of one kind, which is the name their product declares them under: a pattern of keys is no range of them.
+    pub fn kind(handle: &Handle, product: &str, kind: &str) -> Self {
+        Self(["kind", handle.as_str(), product, kind].map(KeyPart::text).to_vec())
+    }
+
     // A gesture id a body holds, without the handle: an id is taken on the device, whichever replica holds it.
     pub fn gesture(gesture: &GestureId) -> Self {
         Self(vec![
@@ -541,6 +569,19 @@ impl Range {
     pub fn with_through(self, through: Vec<KeyPart>) -> Self {
         Self {
             through: Some(through),
+            ..self
+        }
+    }
+
+    // The run narrowed to the keys whose next part is the id of a string that begins with a text: past the opening of that id's canonical form, and through the same with the greatest character behind it. It leaves out an id that goes on with that character, which no id of letters, digits and hyphens does.
+    pub fn with_id_beginning(self, beginning: &str) -> Self {
+        let whole = RecordId::named(beginning);
+        let canonical = whole.canonical().as_str();
+        let opening = canonical.strip_suffix('"').unwrap_or(canonical);
+
+        Self {
+            after: Some(vec![KeyPart::text(opening)]),
+            through: Some(vec![KeyPart::text(&format!("{opening}\u{10FFFF}"))]),
             ..self
         }
     }

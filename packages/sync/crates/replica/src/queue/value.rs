@@ -5,6 +5,7 @@ use sync_core::declarations::registry::Registry;
 
 use crate::errors::BodyError;
 use crate::model::outbox_entry::OutboxEntry;
+use crate::queue::ending::Ending;
 use crate::store::entity::Entity;
 use crate::store::key::Key;
 use crate::store::selection::{KeySet, Selection};
@@ -26,11 +27,12 @@ impl Queue {
         &self.entries
     }
 
-    // The entries that key sets of the queue's table name, each whole and once; none where the slice lacks a body. Two levels: the bodies the key sets meet, then the other half of each entry met by one of its two.
+    // The entries that key sets of the queue's table name, each whole and once, as an ending leaves them: without those it ends, and each it folds as the fold left it. None where the slice lacks a body. Two levels: the bodies the key sets meet, then the other half of each entry met by one of its two.
     pub(crate) fn read(
         reader: &mut SliceReader<'_>,
         registry: &Registry,
         named: &[KeySet],
+        ending: &Ending,
     ) -> Result<Option<Self>, BodyError> {
         let named: Vec<Selection> = named.iter().cloned().map(Selection::new).collect();
         let Some(met) = reader.select_all(&named) else {
@@ -62,7 +64,7 @@ impl Queue {
                     unreachable!("a body the slice met stands under its own key")
                 }
             };
-            entries.push(entry);
+            entries.extend(ending.left(entry));
         }
 
         Ok(Some(Self::new(entries)))
@@ -141,14 +143,20 @@ mod tests {
 
         let nothing_loaded = Slice::default();
         let mut reader = SliceReader::new(&nothing_loaded);
-        assert_eq!(Queue::read(&mut reader, &registry, &named), Ok(None));
+        assert_eq!(
+            Queue::read(&mut reader, &registry, &named, &Ending::none()),
+            Ok(None)
+        );
         let ranges = reader.into_lacks();
         assert_eq!(ranges, named.clone().map(Selection::new));
 
         // The ranges meet the writings alone, the first entry's twice: the other half of each is asked by its key, both in one selection.
         let writings = Slice::new(ranges.iter().map(load).collect());
         let mut reader = SliceReader::new(&writings);
-        assert_eq!(Queue::read(&mut reader, &registry, &named), Ok(None));
+        assert_eq!(
+            Queue::read(&mut reader, &registry, &named, &Ending::none()),
+            Ok(None)
+        );
         let other_halves = reader.into_lacks();
         let standings = [&committed_second, &committed_first].map(|entry| {
             let [standing, _] = OutboxEntry::keys(entry.handle(), entry.local_id());
@@ -161,7 +169,7 @@ mod tests {
 
         let both_halves = writings.with(other_halves.iter().map(load).collect());
         let mut reader = SliceReader::new(&both_halves);
-        let queue = Queue::read(&mut reader, &registry, &named).unwrap().unwrap();
+        let queue = Queue::read(&mut reader, &registry, &named, &Ending::none()).unwrap().unwrap();
 
         assert_eq!(queue.entries(), [committed_first, committed_second]);
         assert_eq!(reader.into_lacks(), []);
@@ -200,7 +208,12 @@ mod tests {
 
             let answered = Answered::new(Selection::new(whole_queue[0].clone()), bodies).unwrap();
             let loaded = Slice::new(vec![answered]);
-            Queue::read(&mut SliceReader::new(&loaded), &registry, &whole_queue)
+            Queue::read(
+                &mut SliceReader::new(&loaded),
+                &registry,
+                &whole_queue,
+                &Ending::none(),
+            )
         };
         let no_half = KeyError::new(
             Table::OutboxEntry,

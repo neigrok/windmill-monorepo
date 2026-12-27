@@ -17,7 +17,7 @@ const fixture = `
   import { usePages } from '/src/products/journal/usePages.js';
   import { localDay } from '/src/products/journal/localDay.js';
   import { heldReplicas } from '/test/platform/sync/face.js';
-  import { browserTime, openCopy, pulled } from '/test/platform/sync/page.js';
+  import { browserTime, connect, openCopy, pulled } from '/test/platform/sync/page.js';
   import { signIn } from '/test/platform/sync/signIn.js';
   let root, replicas;
   // The page's rooms, under the replicas, the journal's alone, the open store is held by.
@@ -25,10 +25,11 @@ const fixture = `
     root.render(React.createElement(SyncReplicasContext.Provider, { value: replicas }, element));
   }
   // The journal over the browser's copy \`name\`, off line: signed out, or signed in as A, whose page of today the first page of that
-  // copy takes from the service. The engine keeps the browser's time where a test holds the page's. A test reaches the copy by \`window.copy\` and its engine by \`window.engine\`.
+  // copy takes from the service. The engine keeps the browser's time where a test holds the page's. A test reaches the copy by \`window.copy\`, its engine
+  // by \`window.engine\` and the browser's connection by \`window.connect\`.
   export async function open(name, { signedOut = false } = {}) {
-    window.copy = await openCopy({ product: 'journal', storeName: new StoreName(name), ...browserTime });
-    window.engine = copy.engine;
+    const copy = await openCopy({ product: 'journal', storeName: new StoreName(name), ...browserTime });
+    Object.assign(window, { copy, engine: copy.engine, connect });
     if (signedOut || engine.getSnapshot().state === 'bound') await engine.start();
     else await seat('A');
 
@@ -42,7 +43,7 @@ const fixture = `
       await engine.beginSignOut();
       await engine.finishSignOut({ choice: 'keep' });
     }
-    copy.connect(true);
+    connect(true);
     await signIn(engine, account);
     await pulled(copy, 'self/journal');
   }
@@ -93,7 +94,7 @@ async function journalBrowser({ day = new Date().toISOString().slice(0, 10), ...
   const context = await browser.newContext({ timezoneId: 'UTC', ...options });
   const backend = journalServer();
   backend.takes('A', 'journal', [accountPage(day, 1, 'account text')]);
-  await context.exposeFunction('serve', (endpoint, request) => backend.serve(endpoint, request));
+  await context.exposeFunction('serve', (endpoint, request) => backend.request(endpoint, request));
   return { context, backend };
 }
 
@@ -115,19 +116,23 @@ async function body(page, expected) {
   await page.waitForFunction((expected) => document.querySelector('textarea').value === expected, expected);
 }
 
-// `account`, whose page of today is `text`, signs in to this browser from `page`.
+// Every tab of the browser has heard that it is off line.
+const offLine = (context) => Promise.all(context.pages().map((page) => page.waitForFunction(() => !engine.online)));
+
+// `account`, whose page of today is `text`, signs in to this browser from `page`. The browser is off line again once that page came.
 async function seat(page, backend, { account, text }) {
   backend.account = account;
   backend.takes(account, 'journal', [accountPage(await today(page), 1, text)]);
   await page.evaluate(async (account) => { await (await import('/journal-hook-fixture.js')).seat(account); }, account);
+  await offLine(page.context());
 }
 
 // Another device's `row` reaches the account, and this browser hears of it.
 async function land(page, backend, row) {
   backend.takes('A', 'journal', [row]);
-  await page.evaluate(() => copy.connect(true));
+  await page.evaluate(() => connect(true));
   await page.waitForFunction((seq) => engine.observe('self/journal').getSnapshot().stored.some((page) => page.seq === seq), row.seq);
-  await page.evaluate(() => copy.connect(false));
+  await page.evaluate(() => connect(false));
 }
 
 // The store refuses each write of the page's as `name`, or with none keeps them again.
@@ -238,12 +243,12 @@ test('Chromium: a refused save\'s words stand in the editor, and the next save c
     await page.getByRole('button', { name: 'Mood', exact: true }).click();
     await saves(page, 1);
     backend.product.check = () => { throw new Refusal('too-large'); };
-    await page.evaluate(() => copy.connect(true));
+    await page.evaluate(() => connect(true));
     await body(page, 'account text\n\nrefused words');
     await state(page, 'refused');
     assert.equal(await page.getByRole('status', { name: 'Scores' }).textContent(), '[4,null]');
 
-    await page.evaluate(() => copy.connect(false));
+    await page.evaluate(() => connect(false));
     await page.getByRole('textbox', { name: 'Body' }).fill('account text\n\nfewer words');
     await saves(page, 2);
     await state(page, 'offline');
@@ -329,6 +334,8 @@ test('Chromium: words typed under an account go to no other until the next key, 
     await other.evaluate(async () => { const { counted } = await engine.beginSignOut(); await engine.finishSignOut({ choice: 'keep', counted }); });
     await page.waitForFunction(() => engine.getSnapshot().state === 'anon');
     await textbox.fill('Early words');
+    // The service answers no push from here on, so what the page saves stays queued, saved before C's page came or after it.
+    backend.on('push', () => new Promise(() => {}));
     backend.state.accounts.C = { name: 'C' };
     await seat(other, backend, { account: 'C', text: 'account C text' });
     await saves(page, 2);
@@ -444,7 +451,7 @@ test('Chromium: the line beside the day says why words are not saved, also as th
     // The service refuses what was saved here, and the page is loaded again.
     backend.product.check = () => { throw new Refusal('too-large'); };
     await page.clock.resume();
-    await page.evaluate(() => copy.connect(true));
+    await page.evaluate(() => connect(true));
     await page.waitForFunction(() => engine.observe('self/journal').getSnapshot().notices.length > 0);
     await reopen(page, 'journal-line');
     await page.evaluate(async () => { await (await import('/journal-hook-fixture.js')).showEchoCanvas(); });

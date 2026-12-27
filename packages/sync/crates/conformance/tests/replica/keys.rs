@@ -5,7 +5,6 @@ use std::path::Path;
 use sync_conformance::probe::{CONTRACT, load_probe_registry};
 use sync_conformance::replica::memory_host::MemoryHost;
 use sync_conformance::replica::memory_store::MemoryStore;
-use sync_core::declarations::domain::Shape;
 use sync_core::digest::Digest;
 use sync_core::id::{GestureId, RecordId, ReplicaId, ScopeRef};
 use sync_core::jcs::Canonical;
@@ -34,9 +33,7 @@ fn a_list_and_the_member_next_above_an_anchor_are_found_by_their_places() {
     for corpus in &corpora {
         let registry = corpus.registry();
         let order_fields = registry.types().iter().flat_map(|type_decl| {
-            let ordered = type_decl.fields().iter().filter(|field| {
-                field.domain().is_some_and(|domain| matches!(domain.shape(), Shape::FracKey))
-            });
+            let ordered = type_decl.fields().iter().filter(|field| field.orders_records());
             ordered.map(move |field| (type_decl.name(), field.name()))
         });
         let order_fields: Vec<(&str, &str)> = order_fields.collect();
@@ -451,9 +448,9 @@ fn a_place_an_entry_writes_or_predicts_is_found_in_the_queue_of_its_list() {
                             for (field, register) in
                                 written.map(Object::members).unwrap_or_default()
                             {
-                                let domain = declared.field(field).and_then(|field| field.domain());
-                                let ordered = domain
-                                    .is_some_and(|domain| matches!(domain.shape(), Shape::FracKey));
+                                let declared_field = declared.field(field);
+                                let ordered =
+                                    declared_field.is_some_and(|field| field.orders_records());
                                 let place = register
                                     .as_array()
                                     .and_then(<[Json]>::first)

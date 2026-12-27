@@ -22,8 +22,7 @@ impl OrderKey {
 
     // The place a value of an order field takes in its list: none of another field, or of a value that is no key.
     pub fn placed(field: &FieldDecl, value: &Json) -> Option<Self> {
-        let ordered = field.domain().is_some_and(|domain| matches!(domain.shape(), Shape::FracKey));
-        let key = value.as_str().filter(|_| ordered)?;
+        let key = value.as_str().filter(|_| field.orders_records())?;
 
         Self::new(key).ok()
     }
@@ -126,6 +125,26 @@ impl OrderKey {
         Ok(Self::joined(&[integer, &above]))
     }
 
+    // The key a drop is anchored at: its anchor's as drawn, or else as stored, where the member placed is no member of the stored list.
+    pub fn anchored(
+        stored: &StoredList,
+        drawn: &DrawnList,
+        placed: &RecordId,
+        anchor: &RecordId,
+    ) -> Result<Self, OrderKeyError> {
+        let others = stored.members().iter().filter(|member| member.id() != placed);
+
+        let drawn_anchor = drawn.members().iter().find(|member| member.id() == anchor);
+        let stored_anchor = others.clone().find(|member| member.id() == anchor);
+        let Some(anchor_key) = drawn_anchor.or(stored_anchor).map(ListMember::key) else {
+            return Err(OrderKeyError::AnchorAbsent {
+                anchor: anchor.clone(),
+            });
+        };
+
+        Ok(anchor_key.clone())
+    }
+
     // The key of a member dropped into a list: after its anchor, as drawn or else as stored; with no anchor, first.
     pub fn dropped(
         stored: &StoredList,
@@ -139,17 +158,10 @@ impl OrderKey {
             let first = others.map(ListMember::key).min();
             return Ok(Self::before(first));
         };
+        let anchor_key = Self::anchored(stored, drawn, placed, anchor)?;
 
-        let drawn_anchor = drawn.members().iter().find(|member| member.id() == anchor);
-        let stored_anchor = others.clone().find(|member| member.id() == anchor);
-        let Some(anchor_key) = drawn_anchor.or(stored_anchor).map(ListMember::key) else {
-            return Err(OrderKeyError::AnchorAbsent {
-                anchor: anchor.clone(),
-            });
-        };
-
-        let next = others.map(ListMember::key).filter(|key| *key > anchor_key).min();
-        Self::between(Some(anchor_key), next)
+        let next = others.map(ListMember::key).filter(|key| **key > anchor_key).min();
+        Self::between(Some(&anchor_key), next)
     }
 
     pub fn as_str(&self) -> &str {

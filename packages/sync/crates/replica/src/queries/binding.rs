@@ -2,8 +2,9 @@ use sync_core::declarations::registry::Registry;
 use sync_core::json::Json;
 
 use crate::errors::{FrameFault, Stopped};
-use crate::model::replica_meta::{ReplicaMeta, Replicas};
-use crate::outcome::Answer;
+use crate::model::replica_meta::{Binding, ReplicaMeta, Replicas};
+use crate::queries::basis::{Basis, BasisPart};
+use crate::queries::typed_query::TypedQuery;
 use crate::store::slice::SliceReader;
 
 // The law's active binding, read from the store: what a host publishes, and what a write is planned under.
@@ -21,18 +22,30 @@ impl BindingQuery {
 
         Ok(Self)
     }
+}
+
+impl TypedQuery for BindingQuery {
+    type Answer = Option<Binding>;
+
+    fn name(&self) -> &'static str {
+        Self::NAME
+    }
+
+    fn basis(&self) -> Basis {
+        Basis::default().with(BasisPart::Store)
+    }
 
     // The active replica's binding; none in a store of no active replica, under which no write is planned.
-    pub(crate) fn answer(
+    fn answer(
         &self,
         registry: &Registry,
         reader: &mut SliceReader<'_>,
-    ) -> Result<Answer, Stopped> {
+    ) -> Result<Self::Answer, Stopped> {
         let Some(replicas) = Replicas::read(reader, registry)? else {
             return Err(Stopped::Lacking);
         };
 
         let binding = replicas.active().map(ReplicaMeta::binding);
-        Ok(Answer::Binding(binding))
+        Ok(binding)
     }
 }

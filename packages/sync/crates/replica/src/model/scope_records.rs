@@ -68,6 +68,11 @@ impl SpentId {
         &self.id
     }
 
+    // The birth the record of that id had, which a revive of it takes.
+    pub fn born(&self) -> Stamp {
+        self.born
+    }
+
     pub fn canonical(&self) -> Canonical {
         let spent = ObjectBuilder::new()
             .str("t", &self.type_name)

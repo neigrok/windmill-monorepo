@@ -71,11 +71,11 @@ async function crashRenderer(page) {
   await crash;
 }
 
-// Opens a page on the store `name`, with an engine in it as the app holds one. The page moves it by its ports: `connect` takes
-// the tab off line and back, `account` is whom the browser's cookie names, which `serve` answers as, `muted` keeps what the
-// tab tells the others, `storage` holds or refuses its IndexedDB, and `ahead` moves its wall clock. `newer` opens the
-// store, which this version made, one IndexedDB version up, as a build of the next store version does; `seeded` is what the
-// store's one replica says of itself before any engine opens it.
+// Opens a page on the store `name`, with an engine in it as the app holds one, and the browser on line. The page moves it by its
+// ports: `connect` takes the browser off line and back, `account` is whom the browser's cookie names, which `serve` answers as,
+// `muted` keeps what the tab tells the others, `storage` holds or refuses its IndexedDB, and `ahead` moves its wall clock.
+// `newer` opens the store, which this version made, one IndexedDB version up, as a build of the next store version does;
+// `seeded` is what the store's one replica says of itself before any engine opens it.
 async function open(context, name, { newer = false, seeded, account = null } = {}) {
   await serving();
   const page = await context.newPage();
@@ -86,6 +86,7 @@ async function open(context, name, { newer = false, seeded, account = null } = {
     const { Device, Replica } = await import(`/@fs${referencePath}client/replica.js`);
     const { readDevice, seedDevice } = await import('/test/platform/sync/device.js');
     const { openEngine } = await import('/test/platform/sync/face.js');
+    const { connect } = await import('/test/platform/sync/page.js');
     const { signIn } = await import('/test/platform/sync/signIn.js');
     const { FakeStorage } = await import('/test/platform/sync/storage.js');
     const registry = new Registry(await (await fetch(`/@fs${registryPath}`)).json());
@@ -108,12 +109,9 @@ async function open(context, name, { newer = false, seeded, account = null } = {
       opened.postMessage = (message) => { if (!window.muted) post(message); };
       return opened;
     };
-    const connect = (onLine) => {
-      window.connected = onLine;
-      window.dispatchEvent(new Event(onLine ? 'online' : 'offline'));
-    };
-    Object.assign(window, { requests: [], failures: [], events: [], steps: [], account, muted: false, connected: true, ahead: 0, storage: new FakeStorage(indexedDB),
+    Object.assign(window, { requests: [], failures: [], events: [], steps: [], account, muted: false, ahead: 0, storage: new FakeStorage(indexedDB),
       serve, answer, connect, openEngine, signIn, device: () => readDevice(stored) });
+    connect(true);
 
     if (seeded) {
       const replica = Replica.fresh({ replica: 'rp_00000000000000000000000000000001' });
@@ -127,7 +125,6 @@ async function open(context, name, { newer = false, seeded, account = null } = {
     });
     window.options = { storeName, registry, indexedDB: storage, leadership: { channel }, now,
       store: newer ? await IndexedDBStore.open({ name: storeName, version: storeVersion, newReplicaId: () => 'rp_00000000000000000000000000000001' }) : undefined,
-      navigator: { get onLine() { return window.connected && navigator.onLine; }, locks: navigator.locks, storage: navigator.storage },
       transport: {
         async request(endpoint, request) {
           requests.push({ endpoint, at: now(), intents: request?.intents });
@@ -151,6 +148,12 @@ async function leader(pages) {
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
   assert.fail('exactly one leader was not elected');
+}
+
+// The browser goes off line, and each of `pages`, its tabs, has heard it.
+async function disconnect(pages) {
+  await pages[0].evaluate(() => connect(false));
+  await Promise.all(pages.map((page) => page.waitForFunction(() => !engine.online)));
 }
 
 // How many pushes the page's tab has sent.
@@ -182,10 +185,10 @@ test('Chromium: a page older than the store fails to open as store-version, sayi
   } finally { await context.close(); }
 });
 
-// Two tabs of a browser signed in to A, both off line.
+// Two tabs of a browser signed in to A and off line.
 async function signedTabs(context, name) {
   const pages = await Promise.all([open(context, name, { account: 'A' }), open(context, name, { account: 'A' })]);
-  await Promise.all(pages.map((page) => page.evaluate(() => connect(false))));
+  await disconnect(pages);
   assert.equal((await pages[0].evaluate(() => signIn(engine, 'A'))).complete, true);
   await pages[1].waitForFunction(() => engine.getSnapshot().state === 'bound');
   await leader(pages);
@@ -447,7 +450,7 @@ test('Chromium: a delayed hello cannot reverse another tab\'s Cancel of the sign
   const context = await freshContext();
   try {
     const [delayed, owner] = await Promise.all([open(context, 'peer-cancel', { account: 'A' }), open(context, 'peer-cancel', { account: 'A' })]);
-    await Promise.all([delayed, owner].map((page) => page.evaluate(() => connect(false))));
+    await disconnect([delayed, owner]);
     await gesture(delayed, 'card0001');
     await delayed.evaluate(() => {
       const answers = serve;
@@ -473,13 +476,12 @@ test('Chromium: a follower sign-out pauses numbering across leader handoff, Canc
     await pages[owner].evaluate(() => engine.beginSignOut());
     await pages[first].waitForFunction(() => engine.signingOut);
     await pages[owner].evaluate(() => engine.commit('self/probe', [{ op: 'create', t: 'card', id: 'card0001', f: { title: 'private' } }]));
-    // The leader back on line says its hello, and sends nothing after it.
+    // Back on line, whoever leads says its hello, and sends nothing after it.
     await pages[first].evaluate(() => connect(true));
     await pages[first].waitForFunction(() => requests.some(({ endpoint }) => endpoint === 'hello'));
     assert.equal(await pushes(pages[first]), 0);
     await pages[first].close();
     await pages[owner].waitForFunction(() => engine.leader);
-    await pages[owner].evaluate(() => connect(true));
     await pages[owner].waitForFunction(() => requests.some(({ endpoint }) => endpoint === 'hello'));
     assert.equal(await pushes(pages[owner]), 0);
     assert.equal(await pages[owner].evaluate(async () => (await device()).activeReplica.outbox[0].n), undefined);
@@ -487,11 +489,12 @@ test('Chromium: a follower sign-out pauses numbering across leader handoff, Canc
     await pages[owner].waitForFunction(() => requests.some(({ endpoint }) => endpoint === 'push'));
 
     const follower = await open(context, 'shared-signout', { account: 'A' });
-    await follower.evaluate(() => connect(false));
+    await disconnect([follower, pages[owner]]);
     await follower.waitForFunction(() => !engine.leader && engine.getSnapshot().state === 'bound');
     await follower.evaluate(() => engine.beginSignOut());
     await pages[owner].waitForFunction(() => engine.signingOut);
     await follower.evaluate(() => engine.commit('self/probe', [{ op: 'create', t: 'card', id: 'card0002', f: { title: 'private' } }]));
+    await pages[owner].evaluate(() => connect(true));
     const before = await pushes(pages[owner]);
     await crashRenderer(follower);
     await pages[owner].waitForFunction((before) => !engine.signingOut && requests.filter(({ endpoint }) => endpoint === 'push').length > before, before);
@@ -615,7 +618,7 @@ test('Chromium: a persisted 426 blocks hello after a missed broadcast and reload
   try {
     const [source, peer] = await Promise.all([open(context, 'persisted-upgrade', { account: 'A' }), open(context, 'persisted-upgrade', { account: 'A' })]);
     await gesture(source, 'card0001');
-    await Promise.all([source, peer].map((page) => page.evaluate(() => connect(false))));
+    await disconnect([source, peer]);
     await source.evaluate(() => {
       window.muted = true;
       serve = () => answer(426);

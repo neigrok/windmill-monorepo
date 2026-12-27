@@ -1,9 +1,12 @@
+use std::iter;
+
 use sync_core::declarations::registry::Registry;
-use sync_core::id::ScopeRef;
+use sync_core::id::{ProductName, ScopeRef};
 use sync_core::jcs::{Canonical, ObjectWriter};
 use sync_core::json::{Json, ObjectBuilder};
+use sync_core::number::Number;
 
-use crate::errors::BodyError;
+use crate::errors::{BodyError, KeyError};
 use crate::model::intent::{Cmd, Intent, RecordDelta, ScopedPrediction};
 use crate::model::outbox_entry::LocalId;
 use crate::store::body::{Body, Members};
@@ -21,6 +24,20 @@ pub struct NoticeContent {
 }
 
 impl NoticeContent {
+    // The containers a written delta lies under in the deepest form the law keeps one in, a notice's where the delta is a dependent's: the notice, its content, the dependents, the dependent's content and its deltas. An entry holds its deltas under fewer, so a written delta that fits here fits wherever it comes to lie. A prediction's delta lies deeper in the same form, and gets a number of its own with the commands. The number is the law's form's, so that every client takes or refuses one gesture alike: this store keeps that form one container down, beside its position, in a body its own parser reads.
+    pub const CONTAINERS_OVER_A_DELTA: usize = 5;
+
+    // What a commit refused before it enqueued it: the deltas of the gesture, in the notice's own scope.
+    pub fn new(deltas: Vec<RecordDelta>) -> Self {
+        Self {
+            scope: None,
+            deltas: Some(deltas).filter(|deltas| !deltas.is_empty()),
+            cmd: None,
+            predictions: None,
+            dependents: None,
+        }
+    }
+
     // What was refused in `scope`, the notice's own or the content's above, unless this content names its own: a dependent's is its entry's.
     pub fn decode(
         registry: &Registry,
@@ -115,7 +132,7 @@ enum Told {
         at: u64,
         dismissed: bool,
     },
-    Hidden(Canonical),
+    Hidden(Json),
 }
 
 impl Told {
@@ -129,7 +146,7 @@ impl Told {
         "dismissed",
     ];
 
-    // What the law's form of a notice tells under its id; a form its type does not read is hidden, and kept byte for byte.
+    // What the law's form of a notice tells under its id; a form its type does not read is hidden, and kept byte for byte. So is one whose scope belongs to no product the registry declares: no product reads it.
     fn new(registry: &Registry, id: &str, notice: &Json) -> Self {
         let read = || {
             let members = Members::new(Table::Notice, "notice", notice, &Self::LAW)?;
@@ -138,6 +155,9 @@ impl Told {
             }
 
             let scope = members.scope("scope")?;
+            if registry.owning_product(&scope).is_none() {
+                return Err(members.not_a("scope", "a scope of a product its registry declares"));
+            }
             let content = NoticeContent::decode(registry, &scope, members.required("content")?)?;
 
             Ok::<Self, BodyError>(Self::Read {
@@ -150,7 +170,7 @@ impl Told {
             })
         };
 
-        read().unwrap_or_else(|_| Self::Hidden(Canonical::new(notice)))
+        read().unwrap_or_else(|_| Self::Hidden(notice.clone()))
     }
 }
 
@@ -185,6 +205,54 @@ impl Notice {
         })
     }
 
+    // The notice a commit writes of a gesture it refused, under the gesture's first local id, after the replica's last.
+    pub fn refused(
+        handle: Handle,
+        position: u64,
+        local_id: &LocalId,
+        scope: ScopeRef,
+        code: &str,
+        content: NoticeContent,
+        at: u64,
+    ) -> Self {
+        Self {
+            handle,
+            position,
+            id: format!("notice:{}", local_id.text()).into(),
+            told: Told::Read {
+                scope,
+                code: code.into(),
+                detail: None,
+                content: Box::new(content),
+                at,
+                dismissed: false,
+            },
+        }
+    }
+
+    // The position a notice holds among its replica's, by the search key a walk of those positions met it at: the next one's follows the last. No body is read for it, so a notice that does not decode hides itself and nothing after it. A position is one whose next is a safe count still: no build writes a notice past that, which none could read back, so a number past it is no position, as a search key that ends with no number has none.
+    pub fn met_position(met_at: &SearchKey) -> Result<u64, BodyError> {
+        match met_at.parts() {
+            [_, _, KeyPart::Number(position)] if *position < Number::MAX_SAFE_COUNT => {
+                Ok(*position)
+            }
+            [..] => {
+                let names = "a position another notice can follow, which the search key of a replica's notices ends with";
+                Err(KeyError::new(Self::TABLE, 2, names).into())
+            }
+        }
+    }
+
+    // The notice a read or a dismissal meets under a key: none where it does not decode, bytes that do not parse among them. Such a notice hides itself alone, so it is passed over and ends nothing, and nothing rewrites it. A key its table does not write, or one that names another notice than its body, is no notice to pass over.
+    pub fn decoded(body: &Body, registry: &Registry) -> Result<Option<Self>, BodyError> {
+        match Self::read(body, &[], registry) {
+            Ok(notice) if notice.is_hidden() => Ok(None),
+            Ok(notice) => Ok(Some(notice)),
+            Err(error) if error.key_fault().is_some() => Err(error),
+            Err(_) => Ok(None),
+        }
+    }
+
     pub fn handle(&self) -> &Handle {
         &self.handle
     }
@@ -201,8 +269,39 @@ impl Notice {
         }
     }
 
+    // The scope whose product's reads show the notice; none where no read does, since its type does not read it or its product dismissed it.
+    pub fn shown_in(&self) -> Option<&ScopeRef> {
+        match &self.told {
+            Told::Read {
+                scope,
+                dismissed: false,
+                ..
+            } => Some(scope),
+            Told::Read {
+                dismissed: true, ..
+            }
+            | Told::Hidden(_) => None,
+        }
+    }
+
+    // Whether a product's read shows the notice: its type reads it, it tells of a refusal in one of the product's scopes, and the product has not dismissed it.
+    pub fn is_shown_to(&self, registry: &Registry, product: &ProductName) -> bool {
+        let owning = self.shown_in().and_then(|scope| registry.owning_product(scope));
+        owning.is_some_and(|owning| owning.name() == product)
+    }
+
+    // The notice as its product dismissed it: no read shows it until content folds into it again. One dismissed already is the same notice.
+    pub fn dismissed(mut self) -> Self {
+        match &mut self.told {
+            Told::Read { dismissed, .. } => *dismissed = true,
+            Told::Hidden(_) => {}
+        }
+
+        self
+    }
+
     // The law's form: what the notice tells, or what a hidden one holds as it came.
-    pub fn canonical(&self) -> Canonical {
+    pub fn to_json(&self) -> Json {
         match &self.told {
             Told::Hidden(kept) => kept.clone(),
             Told::Read {
@@ -226,9 +325,13 @@ impl Notice {
                     notice = notice.bool("dismissed", true);
                 }
 
-                Canonical::new(&notice.object())
+                notice.object()
             }
         }
+    }
+
+    pub fn canonical(&self) -> Canonical {
+        Canonical::new(&self.to_json())
     }
 }
 
@@ -251,7 +354,7 @@ impl Entity for Notice {
 }
 
 impl Stored for Notice {
-    // A notice carries the gesture id its own id holds: `notice:<local id>`. The law's form stands whole beside its position.
+    // A notice carries its position among its replica's, and the gesture id its own id holds: `notice:<local id>`. The law's form stands whole beside its position.
     fn stored(&self) -> Vec<StoredRecord> {
         let mut body = ObjectWriter::new();
         body.canonical("notice", &self.canonical());
@@ -260,7 +363,77 @@ impl Stored for Notice {
 
         let local_id = self.id.strip_prefix("notice:").and_then(LocalId::parse);
         let gesture = local_id.map(|local_id| SearchKey::gesture(local_id.gesture()));
+        let position = SearchKey::position(&self.handle, self.position);
 
-        vec![StoredRecord::new(body, gesture.into_iter().collect())]
+        vec![StoredRecord::new(
+            body,
+            iter::once(position).chain(gesture).collect(),
+        )]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sync_core::id::ReplicaId;
+
+    use super::*;
+
+    // A walk of a replica's positions meets a notice at the search key its position ends. One that ends with none is no notice's, and says so: the next notice is given no place after it. Nor is it after the last safe count, where the next would be a number no build reads back, or after any number past that.
+    #[test]
+    fn a_notices_position_is_the_one_the_search_key_it_was_met_at_ends_with() {
+        let handle = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());
+        let at_a_text = SearchKey::positions(&handle).then(KeyPart::text("last"));
+
+        let seventh = Notice::met_position(&SearchKey::position(&handle, 7));
+        let of_no_position = Notice::met_position(&SearchKey::positions(&handle));
+        let of_a_text = Notice::met_position(&at_a_text);
+
+        let last_followed = SearchKey::position(&handle, 9_007_199_254_740_990);
+        let last_followed = Notice::met_position(&last_followed);
+        let last_safe_count = SearchKey::position(&handle, 9_007_199_254_740_991);
+        let last_safe_count = Notice::met_position(&last_safe_count);
+        let last_number = Notice::met_position(&SearchKey::position(&handle, u64::MAX));
+
+        let names = "a position another notice can follow, which the search key of a replica's notices ends with";
+        let no_position = BodyError::from(KeyError::new(Table::Notice, 2, names));
+        assert_eq!([seventh, last_followed], [Ok(7), Ok(9_007_199_254_740_990)]);
+        assert_eq!(
+            [of_no_position, of_a_text, last_safe_count, last_number],
+            [
+                Err(no_position.clone()),
+                Err(no_position.clone()),
+                Err(no_position.clone()),
+                Err(no_position)
+            ]
+        );
+    }
+
+    // The number a commit bounds a delta by is held to the form it counts: the law's form of a notice one of whose dependents holds the delta, which the store's body keeps one container down.
+    #[test]
+    fn a_dependents_delta_lies_as_many_containers_down_in_a_notice_as_a_commit_counts() {
+        let document = include_bytes!("../../../../../api-contract/sync/probe.registry.json");
+        let registry = Registry::load(&Json::parse(document).unwrap()).unwrap();
+        let handle = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());
+
+        let delta = r#"{"t":"card","id":"cardAAAA0001","born":"5000:0:r_aaaaaaaaaaaa",
+                        "f":{"title":["Big task","5000:0:r_aaaaaaaaaaaa"]}}"#;
+        let law = format!(
+            r#"{{"id":"notice:g1/0","scope":"self/probe","code":"invalid","at":1000,
+                 "content":{{"dependents":[{{"d":[{delta}]}}]}}}}"#
+        );
+        let law = Json::parse(law.as_bytes()).unwrap();
+        let notice = Notice::new(handle, 0, &registry, &law).unwrap();
+
+        let form = Json::parse(notice.canonical().as_str().as_bytes()).unwrap();
+        let stored = notice.stored();
+        let body = stored[0].body().json().unwrap();
+        let delta = Json::parse(delta.as_bytes()).unwrap();
+
+        assert!(!notice.is_hidden());
+        assert_eq!(
+            form.depth(),
+            delta.depth() + NoticeContent::CONTAINERS_OVER_A_DELTA
+        );
+        assert_eq!(body.depth(), form.depth() + 1);
     }
 }

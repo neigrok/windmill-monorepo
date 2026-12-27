@@ -1,22 +1,53 @@
 use sync_core::declarations::registry::Registry;
 use sync_core::json::Json;
 
+use crate::decisions::commit::Commit;
+use crate::decisions::dismiss::Dismiss;
+use crate::decisions::holds::release::Release;
+use crate::decisions::holds::release_all::ReleaseAll;
+use crate::decisions::holds::release_due::ReleaseDue;
+use crate::decisions::holds::undo::Undo;
+use crate::decisions::lifecycle::engine_start::EngineStart;
 use crate::decisions::seed_device::SeedDevice;
 use crate::decisions::subscribe::Subscribe;
 use crate::errors::FrameFault;
+use crate::errors::Stopped;
+use crate::given::Given;
 use crate::heard::peer::PeerPost;
-use crate::instance::value::Instance;
+use crate::identity::Minted;
+use crate::outcome::Answer;
+use crate::queries::basis::Basis;
 use crate::queries::binding::BindingQuery;
 use crate::queries::device::DeviceQuery;
+use crate::queries::device_rows::DeviceRowsQuery;
 use crate::queries::head::HeadQuery;
+use crate::queries::last_place::LastPlaceQuery;
+use crate::queries::notices::NoticesQuery;
+use crate::queries::queued_commands::QueuedCommandsQuery;
+use crate::queries::record_id::RecordIdQuery;
+use crate::queries::records::RecordsQuery;
+use crate::queries::referring::ReferringQuery;
+use crate::queries::room::RoomQuery;
+use crate::queries::spent::SpentQuery;
 use crate::queries::subscriptions::SubscriptionsQuery;
+use crate::queries::typed_query::TypedQuery;
+use crate::queries::undo_offers::UndoOffersQuery;
+use crate::queries::unsent_writes::UnsentWritesQuery;
 use crate::queries::view::ViewQuery;
+use crate::store::slice::SliceReader;
 
-// What `decide` is asked for, of a closed list. A request that is one client step of the corpus has that step's name, and holds the instance where its decision takes one.
+// What `decide` is asked for, of a closed list. A request that is one client step of the corpus has that step's name, and holds what it took of what its host gave.
 #[derive(Debug)]
 pub enum Request {
     SeedDevice(SeedDevice),
     Subscribe(Subscribe),
+    Commit(Box<Commit>),
+    EngineStart(EngineStart),
+    Dismiss(Dismiss),
+    Release(Release),
+    ReleaseAll(ReleaseAll),
+    ReleaseDue(ReleaseDue),
+    Undo(Undo),
 }
 
 impl Request {
@@ -24,37 +55,41 @@ impl Request {
         match self {
             Self::SeedDevice(_) => SeedDevice::NAME,
             Self::Subscribe(_) => Subscribe::NAME,
+            Self::Commit(_) => Commit::NAME,
+            Self::EngineStart(_) => EngineStart::NAME,
+            Self::Dismiss(_) => Dismiss::NAME,
+            Self::Release(_) => Release::NAME,
+            Self::ReleaseAll(_) => ReleaseAll::NAME,
+            Self::ReleaseDue(_) => ReleaseDue::NAME,
+            Self::Undo(_) => Undo::NAME,
         }
     }
 
-    // A request by its name, from the arguments of the corpus's step of that name and the instance its host holds for it. One that reads the instance is handed it and no other is, and what it cannot read is a fault of the call's shape, at its place.
+    // A request by its name, from the arguments of the corpus's step of that name and what its host gave beside them. The request takes what it reads of that, and what it cannot read is a fault of the call's shape, at its place.
     pub fn decode(
         registry: &Registry,
         name: &str,
         args: &Json,
-        instance: Option<Instance>,
+        mut given: Given,
     ) -> Result<Self, FrameFault> {
-        match (name, instance) {
-            (SeedDevice::NAME, None) => {
-                let seed_device = SeedDevice::decode(registry, args)?;
-                Ok(Self::SeedDevice(seed_device))
+        let request = match name {
+            SeedDevice::NAME => Self::SeedDevice(SeedDevice::decode(registry, args)?),
+            Subscribe::NAME => Self::Subscribe(Subscribe::decode(args, &mut given)?),
+            Commit::NAME => {
+                let commit = Commit::decode(registry, args, &mut given)?;
+                Self::Commit(Box::new(commit))
             }
-            (Subscribe::NAME, Some(instance)) => {
-                let subscribe = Subscribe::decode(args, instance)?;
-                Ok(Self::Subscribe(subscribe))
-            }
-            (SeedDevice::NAME, Some(_)) => Err(FrameFault::shape(
-                "args",
-                "the arguments of a request that reads no instance",
-            )),
-            (Subscribe::NAME, None) => Err(FrameFault::shape(
-                "args.instance",
-                "the instance its host holds",
-            )),
-            (_, Some(_) | None) => {
-                Err(FrameFault::shape("request", "a request of the closed list"))
-            }
-        }
+            EngineStart::NAME => Self::EngineStart(EngineStart::decode(args, &mut given)?),
+            Dismiss::NAME => Self::Dismiss(Dismiss::decode(args)?),
+            Release::NAME => Self::Release(Release::decode(args)?),
+            ReleaseAll::NAME => Self::ReleaseAll(ReleaseAll::decode(args)?),
+            ReleaseDue::NAME => Self::ReleaseDue(ReleaseDue::decode(args, &mut given)?),
+            Undo::NAME => Self::Undo(Undo::decode(args)?),
+            _ => return Err(FrameFault::shape("request", "a request of the closed list")),
+        };
+        given.finish()?;
+
+        Ok(request)
     }
 }
 
@@ -72,9 +107,41 @@ impl Call {
     pub fn request(&self) -> &Request {
         &self.request
     }
+
+    // The same call with an id its host minted for it since, which its `Lacks` named. One its request takes none of is spent, and the next evaluation lacks it as the last did.
+    pub fn with_minted(self, minted: Minted) -> Self {
+        let request = match self.request {
+            Request::Commit(commit) => Request::Commit(Box::new(commit.with_minted(minted))),
+            Request::EngineStart(start) => Request::EngineStart(start.with_minted(minted)),
+            request @ (Request::SeedDevice(_)
+            | Request::Subscribe(_)
+            | Request::Dismiss(_)
+            | Request::Release(_)
+            | Request::ReleaseAll(_)
+            | Request::ReleaseDue(_)
+            | Request::Undo(_)) => request,
+        };
+        Self::new(request)
+    }
+
+    // The same call with random bytes its host drew for it since, beside those it had. A request that reads none leaves them.
+    pub fn with_draws(self, drawn: &[u8]) -> Self {
+        let request = match self.request {
+            Request::Commit(commit) => Request::Commit(Box::new(commit.with_draws(drawn))),
+            request @ (Request::SeedDevice(_)
+            | Request::Subscribe(_)
+            | Request::EngineStart(_)
+            | Request::Dismiss(_)
+            | Request::Release(_)
+            | Request::ReleaseAll(_)
+            | Request::ReleaseDue(_)
+            | Request::Undo(_)) => request,
+        };
+        Self::new(request)
+    }
 }
 
-// What `read` is asked for, of a closed list. A query that is one client step of the corpus has that step's name, and holds the instance where its answer takes one.
+// What `read` is asked for, of a closed list. A query that is one client step of the corpus has that step's name, and holds what it took of what its host gave. The rest are what a product's function reads through: the records it names, the spent ids among them, an id for a record it creates, its product's device rows, the records that name one, a capped type's room, a list's last member, the unsent gestures that write a record and a scope's queued commands. A product's notices are a step of the corpus.
 #[derive(Debug)]
 pub enum Query {
     Device(DeviceQuery),
@@ -82,50 +149,127 @@ pub enum Query {
     Subscriptions(SubscriptionsQuery),
     Binding(BindingQuery),
     Head(HeadQuery),
+    Records(RecordsQuery),
+    Spent(SpentQuery),
+    RecordId(RecordIdQuery),
+    DeviceRows(DeviceRowsQuery),
+    Referring(ReferringQuery),
+    Room(RoomQuery),
+    LastPlace(LastPlaceQuery),
+    Notices(NoticesQuery),
+    UnsentWrites(UnsentWritesQuery),
+    QueuedCommands(QueuedCommandsQuery),
+    UndoOffers(UndoOffersQuery),
 }
 
 impl Query {
-    pub fn name(&self) -> &'static str {
+    // A query by its name, from its arguments and what its host gave beside them, as a request is. A type or a kind of device row it names is held to the registry here, so one the registry does not declare is a fault of the call at its place.
+    pub fn decode(
+        registry: &Registry,
+        name: &str,
+        args: &Json,
+        mut given: Given,
+    ) -> Result<Self, FrameFault> {
+        let query = match name {
+            DeviceQuery::NAME => Self::Device(DeviceQuery::decode(args)?),
+            ViewQuery::NAME => Self::View(ViewQuery::decode(registry, args)?),
+            SubscriptionsQuery::NAME => {
+                Self::Subscriptions(SubscriptionsQuery::decode(args, &mut given)?)
+            }
+            BindingQuery::NAME => Self::Binding(BindingQuery::decode(args)?),
+            HeadQuery::NAME => Self::Head(HeadQuery::decode(args, &mut given)?),
+            RecordsQuery::NAME => Self::Records(RecordsQuery::decode(args)?),
+            SpentQuery::NAME => Self::Spent(SpentQuery::decode(args)?),
+            RecordIdQuery::NAME => {
+                Self::RecordId(RecordIdQuery::decode(registry, args, &mut given)?)
+            }
+            DeviceRowsQuery::NAME => Self::DeviceRows(DeviceRowsQuery::decode(registry, args)?),
+            ReferringQuery::NAME => Self::Referring(ReferringQuery::decode(registry, args)?),
+            RoomQuery::NAME => Self::Room(RoomQuery::decode(registry, args)?),
+            LastPlaceQuery::NAME => Self::LastPlace(LastPlaceQuery::decode(registry, args)?),
+            NoticesQuery::NAME => Self::Notices(NoticesQuery::decode(registry, args)?),
+            UnsentWritesQuery::NAME => Self::UnsentWrites(UnsentWritesQuery::decode(args)?),
+            QueuedCommandsQuery::NAME => Self::QueuedCommands(QueuedCommandsQuery::decode(args)?),
+            UndoOffersQuery::NAME => Self::UndoOffers(UndoOffersQuery::decode(args)?),
+            _ => return Err(FrameFault::shape("query", "a query of the closed list")),
+        };
+        given.finish()?;
+
+        Ok(query)
+    }
+}
+
+impl TypedQuery for Query {
+    type Answer = Answer;
+
+    fn name(&self) -> &'static str {
         match self {
             Self::Device(_) => DeviceQuery::NAME,
             Self::View(_) => ViewQuery::NAME,
             Self::Subscriptions(_) => SubscriptionsQuery::NAME,
             Self::Binding(_) => BindingQuery::NAME,
             Self::Head(_) => HeadQuery::NAME,
+            Self::Records(_) => RecordsQuery::NAME,
+            Self::Spent(_) => SpentQuery::NAME,
+            Self::RecordId(_) => RecordIdQuery::NAME,
+            Self::DeviceRows(_) => DeviceRowsQuery::NAME,
+            Self::Referring(_) => ReferringQuery::NAME,
+            Self::Room(_) => RoomQuery::NAME,
+            Self::LastPlace(_) => LastPlaceQuery::NAME,
+            Self::Notices(_) => NoticesQuery::NAME,
+            Self::UnsentWrites(_) => UnsentWritesQuery::NAME,
+            Self::QueuedCommands(_) => QueuedCommandsQuery::NAME,
+            Self::UndoOffers(_) => UndoOffersQuery::NAME,
         }
     }
 
-    // A query by its name, from its arguments and the instance its host holds for it, as a request is.
-    pub fn decode(name: &str, args: &Json, instance: Option<Instance>) -> Result<Self, FrameFault> {
-        match (name, instance) {
-            (DeviceQuery::NAME, None) => {
-                let device = DeviceQuery::decode(args)?;
-                Ok(Self::Device(device))
+    fn basis(&self) -> Basis {
+        match self {
+            Self::Device(query) => query.basis(),
+            Self::View(query) => query.basis(),
+            Self::Subscriptions(query) => query.basis(),
+            Self::Binding(query) => query.basis(),
+            Self::Head(query) => query.basis(),
+            Self::Records(query) => query.basis(),
+            Self::Spent(query) => query.basis(),
+            Self::RecordId(query) => query.basis(),
+            Self::DeviceRows(query) => query.basis(),
+            Self::Referring(query) => query.basis(),
+            Self::Room(query) => query.basis(),
+            Self::LastPlace(query) => query.basis(),
+            Self::Notices(query) => query.basis(),
+            Self::UnsentWrites(query) => query.basis(),
+            Self::QueuedCommands(query) => query.basis(),
+            Self::UndoOffers(query) => query.basis(),
+        }
+    }
+
+    fn answer(&self, registry: &Registry, reader: &mut SliceReader<'_>) -> Result<Answer, Stopped> {
+        match self {
+            Self::Device(query) => {
+                query.answer(registry, reader).map(|answer| Answer::Device(Box::new(answer)))
             }
-            (ViewQuery::NAME, None) => {
-                let view = ViewQuery::decode(args)?;
-                Ok(Self::View(view))
+            Self::View(query) => query.answer(registry, reader).map(Answer::View),
+            Self::Subscriptions(query) => query.answer(registry, reader).map(Answer::Subscriptions),
+            Self::Binding(query) => query.answer(registry, reader).map(Answer::Binding),
+            Self::Head(query) => {
+                query.answer(registry, reader).map(|answer| Answer::Head(Box::new(answer)))
             }
-            (SubscriptionsQuery::NAME, Some(instance)) => {
-                let subscriptions = SubscriptionsQuery::decode(args, instance)?;
-                Ok(Self::Subscriptions(subscriptions))
+            Self::Records(query) => {
+                query.answer(registry, reader).map(|answer| Answer::Records(Box::new(answer)))
             }
-            (BindingQuery::NAME, None) => {
-                let binding = BindingQuery::decode(args)?;
-                Ok(Self::Binding(binding))
+            Self::Spent(query) => query.answer(registry, reader).map(Answer::Spent),
+            Self::RecordId(query) => query.answer(registry, reader).map(Answer::RecordId),
+            Self::DeviceRows(query) => query.answer(registry, reader).map(Answer::DeviceRows),
+            Self::Referring(query) => query.answer(registry, reader).map(Answer::View),
+            Self::Room(query) => query.answer(registry, reader).map(Answer::Room),
+            Self::LastPlace(query) => query.answer(registry, reader).map(Answer::LastPlace),
+            Self::Notices(query) => query.answer(registry, reader).map(Answer::Notices),
+            Self::UnsentWrites(query) => query.answer(registry, reader).map(Answer::UnsentWrites),
+            Self::QueuedCommands(query) => {
+                query.answer(registry, reader).map(Answer::QueuedCommands)
             }
-            (HeadQuery::NAME, Some(instance)) => {
-                let head = HeadQuery::decode(args, instance)?;
-                Ok(Self::Head(head))
-            }
-            (DeviceQuery::NAME | ViewQuery::NAME | BindingQuery::NAME, Some(_)) => Err(
-                FrameFault::shape("args", "the arguments of a query that reads no instance"),
-            ),
-            (SubscriptionsQuery::NAME | HeadQuery::NAME, None) => Err(FrameFault::shape(
-                "args.instance",
-                "the instance its host holds",
-            )),
-            (_, Some(_) | None) => Err(FrameFault::shape("query", "a query of the closed list")),
+            Self::UndoOffers(query) => query.answer(registry, reader).map(Answer::UndoOffers),
         }
     }
 }

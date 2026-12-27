@@ -2,14 +2,14 @@ use sync_conformance::errors::HostError;
 use sync_conformance::probe::load_probe_registry;
 use sync_conformance::replica::memory_host::MemoryHost;
 use sync_conformance::replica::memory_store::MemoryStore;
-use sync_conformance::replica::rounds::Rounds;
 use sync_core::json::Json;
 use sync_replica::call::{Call, Request};
 use sync_replica::decisions::seed_device::SeedDevice;
-use sync_replica::errors::Refusal;
+use sync_replica::errors::{NothingNew, Refusal};
 use sync_replica::model::device::Device;
 use sync_replica::outcome::Decision;
 use sync_replica::replica::Replica;
+use sync_replica::rounds::Rounds;
 use sync_replica::store::batch::StoreWrite;
 use sync_replica::store::key::Table;
 use sync_replica::store::selection::{KeySet, Selection};
@@ -110,11 +110,5 @@ fn a_round_that_loaded_nothing_is_asked_the_same_again_and_ends_its_transaction(
 
     assert_eq!(opened, Ok(()));
     assert_eq!(again, first);
-    assert_eq!(
-        nothing_new,
-        Err(HostError::NothingNew {
-            call: "seedDevice",
-            round: 2
-        })
-    );
+    assert_eq!(nothing_new, Err(NothingNew::new("seedDevice", 2)));
 }

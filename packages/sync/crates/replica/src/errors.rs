@@ -262,6 +262,8 @@ pub enum Refusal {
     NotWritable,
     // A write lands under the binding it was planned under, and the active replica's is another now.
     ReplicaChanged,
+    // A gesture that cannot be written as it was said, which a person's act can lead to: a second tap, a screen the store has moved under.
+    Malformed(Malformed),
 }
 
 impl Refusal {
@@ -271,6 +273,7 @@ impl Refusal {
             Self::StoreNotEmpty { .. } => "store-not-empty",
             Self::NotWritable => "not-writable",
             Self::ReplicaChanged => "replica-changed",
+            Self::Malformed(_) => "malformed",
         }
     }
 }
@@ -289,23 +292,137 @@ impl fmt::Display for Refusal {
             Self::ReplicaChanged => formatter.write_str(
                 "a write lands under the binding it was planned under, and the active replica's is another now",
             ),
+            Self::Malformed(malformed) => match malformed.change {
+                Some(change) => write!(
+                    formatter,
+                    "the gesture is malformed at its change {change}: {}",
+                    malformed.reason.name()
+                ),
+                None => write!(
+                    formatter,
+                    "the gesture is malformed: {}",
+                    malformed.reason.name()
+                ),
+            },
         }
     }
 }
 
 impl Error for Refusal {}
 
-// Why an evaluation ended before it decided: its level asked for what the slice lacks, its request is turned away, or a body it read does not decode.
+// Why a gesture cannot be written, of a closed list, and the place among its changes of the one it stands at, where it stands at one. It holds nothing of what was typed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Malformed {
+    reason: MalformedReason,
+    change: Option<usize>,
+}
+
+impl Malformed {
+    pub fn new(reason: MalformedReason) -> Self {
+        Self {
+            reason,
+            change: None,
+        }
+    }
+
+    pub fn at(reason: MalformedReason, change: usize) -> Self {
+        Self {
+            reason,
+            change: Some(change),
+        }
+    }
+
+    pub fn reason(&self) -> MalformedReason {
+        self.reason
+    }
+
+    pub fn change(&self) -> Option<usize> {
+        self.change
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MalformedReason {
+    // An update or a delete of a record that is not drawn.
+    Absent,
+    // A revive of an id that is not drawn and whose birth no spent id remembers.
+    NoBorn,
+    // A second change that writes a record an earlier change of the gesture wrote, other than a move and an update, which are one.
+    Twice,
+    // The record a create or a move is dropped below is in the list neither as it is drawn nor as it is stored.
+    Anchor,
+    // No id its label derives fits the domain of its type's ids.
+    Id,
+    // The gesture id its product gave is carried on the device already.
+    GestureTaken,
+    // A supersede in a replica that is not anonymous: what it holds may have been sent.
+    SupersedeBound,
+    // A superseded gesture that the replica does not hold whole in the gesture's scope and unsent.
+    SupersedeGesture,
+    // A string of its intents holds U+0000.
+    Nul,
+    // A written delta nests deeper than the deepest form that can come to hold it may, which is a notice's.
+    TooDeep,
+    // The replica's clock has no stamp left at the commit's moment.
+    Clock,
+}
+
+impl MalformedReason {
+    // The word a host logs it by.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Absent => "absent",
+            Self::NoBorn => "no-born",
+            Self::Twice => "twice",
+            Self::Anchor => "anchor",
+            Self::Id => "id",
+            Self::GestureTaken => "gesture-taken",
+            Self::SupersedeBound => "supersede-bound",
+            Self::SupersedeGesture => "supersede-gesture",
+            Self::Nul => "nul",
+            Self::TooDeep => "too-deep",
+            Self::Clock => "clock",
+        }
+    }
+}
+
+// Why an evaluation ended before it decided: its level asked for what the slice lacks, it needs an id its host did not mint for it or more random bytes than its host gave, its request is turned away, or a body it read does not decode.
 #[derive(Debug)]
-pub(crate) enum Stopped {
+pub enum Stopped {
     Lacking,
+    // The ids the call is to come again with beside those it was given, one for each kind named.
+    LackingIds(Vec<IdKind>),
+    // How many random bytes the call is to come again with, those it was given among them.
+    LackingDraws(usize),
     Refused(Refusal),
     Corrupt(BodyError),
+}
+
+impl From<Malformed> for Stopped {
+    fn from(malformed: Malformed) -> Self {
+        Self::Refused(Refusal::Malformed(malformed))
+    }
 }
 
 impl From<BodyError> for Stopped {
     fn from(error: BodyError) -> Self {
         Self::Corrupt(error)
+    }
+}
+
+// Why the creates of a gesture did not all come by an id: a label derives none that fits its type's ids, or the random bytes ran out before the last was minted, with how many the call is to come again with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unidentified {
+    Malformed(Malformed),
+    ShortOfDraws(usize),
+}
+
+impl From<Unidentified> for Stopped {
+    fn from(unidentified: Unidentified) -> Self {
+        match unidentified {
+            Unidentified::Malformed(malformed) => malformed.into(),
+            Unidentified::ShortOfDraws(draws) => Self::LackingDraws(draws),
+        }
     }
 }
 
@@ -336,6 +453,31 @@ impl fmt::Display for AnswerError {
 }
 
 impl Error for AnswerError {}
+
+// A `Lacks` that names nothing its transaction was not asked for before, by the call's name and the round: this library's bug or its host's own, and never a wait.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NothingNew {
+    call: &'static str,
+    round: usize,
+}
+
+impl NothingNew {
+    pub fn new(call: &'static str, round: usize) -> Self {
+        Self { call, round }
+    }
+}
+
+impl fmt::Display for NothingNew {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self { call, round } = self;
+        write!(
+            formatter,
+            "round {round} of `{call}` lacks nothing that its transaction was not asked for before"
+        )
+    }
+}
+
+impl Error for NothingNew {}
 
 // Random bytes that ran out before an id was whole: how many of its symbols they gave. 64 bytes cover any id, so a host that gave fewer has a bug.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -417,7 +559,8 @@ pub enum FrameFault {
 }
 
 impl FrameFault {
-    pub fn shape(place: &'static str, expected: &'static str) -> Self {
+    // A fault of shape in so many words. A reader that answers one of an argument both where a call is decoded and where the reader is made names it once.
+    pub const fn shape(place: &'static str, expected: &'static str) -> Self {
         Self::Shape { place, expected }
     }
 
@@ -454,6 +597,27 @@ impl FrameFault {
     }
 }
 
+impl fmt::Display for FrameFault {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Cut => formatter.write_str("the bytes end inside it"),
+            Self::Missing => formatter.write_str("it is named and is not there"),
+            Self::NamedTwice => formatter.write_str("it is named twice"),
+            Self::Unnamed => formatter.write_str("it is named by nothing"),
+            Self::NotJson(error) => write!(formatter, "it is not JSON at byte {}", error.at()),
+            Self::Shape { place, expected } => write!(formatter, "`{place}` is not {expected}"),
+            Self::Key(error) => write!(formatter, "it is no key: {error}"),
+            Self::Stray => formatter.write_str(
+                "it is the key a record was met at, and its selection could not have met it there",
+            ),
+            Self::Device(error) => {
+                write!(formatter, "its device is not one a store holds: {error}")
+            }
+            Self::Entropy(error) => write!(formatter, "it mints no id: {error}"),
+        }
+    }
+}
+
 // Frames that are no call: the frame at fault, by its index, and why. A host's fault or another build's, and never a product's.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FrameError {
@@ -477,37 +641,7 @@ impl FrameError {
 
 impl fmt::Display for FrameError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let frame = self.frame;
-        match &self.fault {
-            FrameFault::Cut => write!(formatter, "the bytes end inside frame {frame}"),
-            FrameFault::Missing => write!(formatter, "frame {frame} is named and is not there"),
-            FrameFault::NamedTwice => write!(formatter, "frame {frame} is named twice"),
-            FrameFault::Unnamed => write!(formatter, "frame {frame} is named by nothing"),
-            FrameFault::NotJson(error) => {
-                write!(
-                    formatter,
-                    "frame {frame} is not JSON at byte {}",
-                    error.at()
-                )
-            }
-            FrameFault::Shape { place, expected } => {
-                write!(formatter, "`{place}` of frame {frame} is not {expected}")
-            }
-            FrameFault::Key(error) => write!(formatter, "frame {frame} is no key: {error}"),
-            FrameFault::Stray => write!(
-                formatter,
-                "frame {frame} is the key a record was met at, and its selection could not have met it there"
-            ),
-            FrameFault::Device(error) => {
-                write!(
-                    formatter,
-                    "the device of frame {frame} is not one a store holds: {error}"
-                )
-            }
-            FrameFault::Entropy(error) => {
-                write!(formatter, "frame {frame} mints no id: {error}")
-            }
-        }
+        write!(formatter, "frame {}: {}", self.frame, self.fault)
     }
 }
 

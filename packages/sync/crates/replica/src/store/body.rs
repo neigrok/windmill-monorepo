@@ -1,4 +1,5 @@
 use std::fmt;
+use std::sync::Arc;
 
 use sync_core::id::{RecordId, ScopeRef};
 use sync_core::jcs::Canonical;
@@ -8,11 +9,11 @@ use sync_core::receipt::EffectReceipt;
 use crate::errors::{BodyError, BodyFault};
 use crate::store::key::{Key, Table};
 
-// A stored body under its key, as a store hands it over and takes it back: bytes, the canonical JSON of its entity where one wrote them.
+// A stored body under its key, as a store hands it over and takes it back: bytes, the canonical JSON of its entity where one wrote them. A copy shares the bytes, so a record that a walk met at many search keys is held once.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Body {
     key: Key,
-    bytes: Box<[u8]>,
+    bytes: Arc<[u8]>,
 }
 
 // A body may hold a person's words: printed, it says its key and how many bytes it is. So does everything that holds bodies: a slice, an answer, a write.

@@ -10,33 +10,37 @@ use crate::store::key::{Key, SearchKey, Table};
 // A body its type does not read, as stored: never guessed at, repaired or deleted alone. Its table's holder says what follows.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Unread {
-    key: Key,
-    // The canonical text an entity of another build wrote: bytes that are not one are no body to keep.
-    text: Canonical,
+    // The canonical text an entity of another build wrote, or of a notice whatever bytes its key holds.
+    body: Body,
     error: BodyError,
 }
 
 impl Unread {
     pub fn new(key: Key, text: Canonical, error: BodyError) -> Self {
-        Self { key, text, error }
+        let body = Body::new(key, text);
+        Self { body, error }
     }
 
-    // What a body its type did not read is kept as: the bytes as stored, where they are canonical text. A fault of its key is no body of this build to keep.
+    // What a body its type did not read is kept as: the bytes as stored. A fault of its key is no body of this build to keep, and neither are bytes that are not canonical text, which no entity wrote. A notice is kept whatever its bytes are: one that does not decode hides itself alone, so no reading of its store ends at it.
     pub fn kept(body: &Body, error: BodyError) -> Result<Self, BodyError> {
         if error.key_fault().is_some() {
             return Err(error);
         }
+        if body.key().table() != Table::Notice {
+            body.canonical()?;
+        }
 
-        let text = body.canonical()?;
-        Ok(Self::new(body.key().clone(), text, error))
+        let body = body.clone();
+        Ok(Self { body, error })
     }
 
     pub fn key(&self) -> &Key {
-        &self.key
+        self.body.key()
     }
 
-    pub fn text(&self) -> &Canonical {
-        &self.text
+    // The canonical text it was stored as. A notice whose bytes are no such text has none: the canonical device has no form for it.
+    pub fn text(&self) -> Option<Canonical> {
+        self.body.canonical().ok()
     }
 
     pub fn error(&self) -> &BodyError {
@@ -44,14 +48,14 @@ impl Unread {
     }
 
     pub fn table(&self) -> Table {
-        self.key.table()
+        self.body.key().table()
     }
 }
 
 impl Stored for Unread {
     // The same bytes, found by the one thing a key tells by itself: the gesture id its entry, notice or Undo record is named by.
     fn stored(&self) -> Vec<StoredRecord> {
-        let key = &self.key;
+        let key = self.body.key();
         let named = key.text(1, "what its replica names the record by").ok();
         let of_local_id =
             |text: &str| LocalId::parse(text).map(|local_id| local_id.gesture().clone());
@@ -72,7 +76,6 @@ impl Stored for Unread {
         };
         let search_keys = gesture.iter().map(SearchKey::gesture).collect();
 
-        let body = Body::new(self.key.clone(), self.text.clone());
-        vec![StoredRecord::new(body, search_keys)]
+        vec![StoredRecord::new(self.body.clone(), search_keys)]
     }
 }

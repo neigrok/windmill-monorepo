@@ -3,7 +3,8 @@ use sync_core::json::Json;
 
 use crate::errors::{FrameFault, Stopped};
 use crate::model::device::Device;
-use crate::outcome::Answer;
+use crate::queries::basis::{Basis, BasisPart};
+use crate::queries::typed_query::TypedQuery;
 use crate::store::key::Table;
 use crate::store::selection::{KeySet, Selection};
 use crate::store::slice::SliceReader;
@@ -23,19 +24,31 @@ impl DeviceQuery {
 
         Ok(Self)
     }
+}
+
+impl TypedQuery for DeviceQuery {
+    type Answer = Device;
+
+    fn name(&self) -> &'static str {
+        Self::NAME
+    }
+
+    fn basis(&self) -> Basis {
+        Basis::default().with(BasisPart::Store)
+    }
 
     // Every table is asked at once, so one load brings the store.
-    pub(crate) fn answer(
+    fn answer(
         &self,
         registry: &Registry,
         reader: &mut SliceReader<'_>,
-    ) -> Result<Answer, Stopped> {
+    ) -> Result<Self::Answer, Stopped> {
         let tables = Table::ALL.map(|table| Selection::new(KeySet::table(table)));
         let Some(tables) = reader.select_all(&tables) else {
             return Err(Stopped::Lacking);
         };
 
         let device = Device::read(&tables.concat(), registry)?;
-        Ok(Answer::Device(Box::new(device)))
+        Ok(device)
     }
 }

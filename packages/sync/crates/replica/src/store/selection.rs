@@ -64,6 +64,26 @@ impl KeySet {
         Self::key_range(Table::ConfirmedRow, Range::new(within))
     }
 
+    // The rows of one type in a row set whose ids begin with a text: ids of one type stand together in a row's key, so they are one range of keys.
+    pub fn rows_beginning(row_set: &RowSet, type_name: &str, beginning: &str) -> Self {
+        let within = [row_set.parts(), vec![KeyPart::text(type_name)]].concat();
+        let range = Range::new(within).with_id_beginning(beginning);
+        Self::key_range(Table::ConfirmedRow, range)
+    }
+
+    // The spent ids of one type in a scope that begin with a text.
+    pub fn spent_beginning(
+        handle: &Handle,
+        scope: &ScopeRef,
+        type_name: &str,
+        beginning: &str,
+    ) -> Self {
+        let scope = scope.to_string();
+        let within = [handle.as_str(), &scope, type_name].map(KeyPart::text).to_vec();
+        let range = Range::new(within).with_id_beginning(beginning);
+        Self::key_range(Table::SpentId, range)
+    }
+
     // Every body a replica keeps in one table: what a discard deletes without reading.
     pub fn replica(table: Table, handle: &Handle) -> Self {
         Self::key_range(table, Range::new(vec![KeyPart::text(handle.as_str())]))
@@ -99,6 +119,25 @@ impl KeySet {
         Self::search_range(Table::OutboxEntry, touched)
     }
 
+    // The entries whose writing names or refers to a record of one type, whichever scope each lives in: the queue's keys name a record's scope after its type and its id, so the walk says of each record it meets which scope that one is in.
+    pub fn touching_type(handle: &Handle, type_name: &str) -> Self {
+        let within = ["touched", handle.as_str(), type_name].map(KeyPart::text).to_vec();
+        Self::SearchRange {
+            table: Table::OutboxEntry,
+            range: Range::new(within),
+        }
+    }
+
+    // The entries whose writing names or refers to a record of one type whose id begins with a text, whichever scope each lives in: the queue's keys name a record's scope after its id.
+    pub fn touching_beginning(handle: &Handle, type_name: &str, beginning: &str) -> Self {
+        let within = ["touched", handle.as_str(), type_name].map(KeyPart::text).to_vec();
+        let range = Range::new(within).with_id_beginning(beginning);
+        Self::SearchRange {
+            table: Table::OutboxEntry,
+            range,
+        }
+    }
+
     // The entries that write a scope: by their intent, or by a prediction of their command.
     pub fn touching_scope(handle: &Handle, scope: &ScopeRef) -> Self {
         Self::search_range(Table::OutboxEntry, SearchKey::written(handle, scope))
@@ -117,6 +156,16 @@ impl KeySet {
             table: Table::OutboxEntry,
             range,
         }
+    }
+
+    // A replica's notices, as they were written.
+    pub fn notices(handle: &Handle) -> Self {
+        Self::search_range(Table::Notice, SearchKey::positions(handle))
+    }
+
+    // A product's device rows of one kind.
+    pub fn device_rows(handle: &Handle, product: &str, kind: &str) -> Self {
+        Self::search_range(Table::DeviceRow, SearchKey::kind(handle, product, kind))
     }
 
     // The bodies of one table that hold a gesture id, in any replica.

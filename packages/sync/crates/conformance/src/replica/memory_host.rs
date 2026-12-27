@@ -1,29 +1,42 @@
 use std::collections::BTreeMap;
 
+use sync_core::id::{GestureId, ReplicaId};
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_replica::call::{Call, Query, Request};
+use sync_replica::decisions::commit::CommitLimits;
 use sync_replica::decisions::seed_device::SeedDevice;
 use sync_replica::errors::AnswerError;
+use sync_replica::given::Given;
+use sync_replica::instance::actor::EngineActor;
 use sync_replica::instance::value::Instance;
 use sync_replica::model::device::Device;
-use sync_replica::outcome::{Answer, Decided, DecidedAnswer, Decision, Reading};
+use sync_replica::model::device_meta::ForkGuard;
+use sync_replica::outcome::{
+    Answer, Decided, DecidedAnswer, Decision, Event, Reading, StoreChange,
+};
 use sync_replica::queries::device::DeviceQuery;
+use sync_replica::queries::typed_query::TypedQuery;
 use sync_replica::replica::Replica;
+use sync_replica::rounds::Rounds;
 use sync_replica::store::slice::{Answered, Slice};
 
 use crate::errors::HostError;
 use crate::replica::client_steps::{StepCall, StepHost, StepHosts, starting_actor};
 use crate::replica::memory_store::MemoryStore;
-use crate::replica::rounds::Rounds;
 
-// A host in memory that makes the replica's calls themselves, as a phone's does: one store, the instance it holds between two calls, and the loop every host runs for a call.
+// A host in memory that makes the replica's calls themselves, as a phone's does: one store, the instance each of its tabs holds between two calls, and the loop every host runs for a call.
 pub struct MemoryHost<'r> {
     replica: &'r Replica,
     store: MemoryStore,
-    instance: Instance,
+    // Each tab's instance by the actor its engine started with. A tab that never asked has one that only started.
+    tabs: BTreeMap<EngineActor, Instance>,
+    // What its decisions told whoever observes the engine, in order.
+    events: Vec<Canonical>,
     // The most rounds a decision of each kind of request took.
     most_rounds: BTreeMap<&'static str, usize>,
+    // What its decisions moved in what the active replica's views show, in order: one for each that moved anything.
+    changes: Vec<Canonical>,
 }
 
 impl<'r> MemoryHost<'r> {
@@ -31,8 +44,18 @@ impl<'r> MemoryHost<'r> {
         Self {
             replica,
             store: MemoryStore::new(),
-            instance: Instance::new(starting_actor()),
+            tabs: BTreeMap::new(),
+            events: Vec::new(),
             most_rounds: BTreeMap::new(),
+            changes: Vec::new(),
+        }
+    }
+
+    // A host over a store as another left it: what a process finds that opens a store again, with no instance of the one before.
+    pub fn reopened(replica: &'r Replica, store: MemoryStore) -> Self {
+        Self {
+            store,
+            ..Self::new(replica)
         }
     }
 
@@ -40,15 +63,22 @@ impl<'r> MemoryHost<'r> {
         &self.store
     }
 
-    pub fn instance(&self) -> &Instance {
-        &self.instance
+    // The instance of the host's first tab.
+    pub fn instance(&self) -> Instance {
+        self.tab(starting_actor())
+    }
+
+    // The instance a tab holds: what its last decision answered, and before any the one its engine started with.
+    pub fn tab(&self, actor: EngineActor) -> Instance {
+        let held = self.tabs.get(&actor).cloned();
+        held.unwrap_or_else(|| Instance::new(actor))
     }
 
     pub fn most_rounds(&self) -> &BTreeMap<&'static str, usize> {
         &self.most_rounds
     }
 
-    // One decision inside one transaction: evaluated again over what each `Lacks` names, then applied whole or not at all. The instance it answers is adopted once its writes are in.
+    // One decision inside one transaction: evaluated again over what each `Lacks` names, then applied whole or not at all. The instance it answers is adopted by its tab once its writes are in.
     pub fn decide(&mut self, call: &Call) -> Result<Decided, HostError> {
         let kind = call.request().name();
         let mut rounds = Rounds::new(kind);
@@ -56,8 +86,20 @@ impl<'r> MemoryHost<'r> {
 
         let decided = loop {
             match self.replica.decide(call, loaded) {
-                Decision::Decided(decided) => break decided,
+                Decision::Decided(decided) => break *decided,
                 Decision::Lacks(lacks, read) => {
+                    // This host mints no id and draws no byte: whoever made the call makes it again with what it lacks.
+                    if !lacks.ids().is_empty() {
+                        let kinds = lacks.ids().iter().map(|kind| kind.name().into()).collect();
+                        return Err(HostError::LacksIds { call: kind, kinds });
+                    }
+                    if lacks.draws() > 0 {
+                        return Err(HostError::LacksDraws {
+                            call: kind,
+                            draws: lacks.draws(),
+                        });
+                    }
+
                     rounds.open(lacks.rows())?;
                     let answered = lacks.rows().iter().map(|selection| self.store.load(selection));
                     let answered: Result<Vec<Answered>, AnswerError> = answered.collect();
@@ -70,8 +112,10 @@ impl<'r> MemoryHost<'r> {
 
         self.store.apply(decided.writes());
         if let Some(instance) = decided.instance() {
-            self.instance = instance.clone();
+            self.tabs.insert(*instance.actor(), instance.clone());
         }
+        self.events.extend(decided.events().iter().map(Event::canonical));
+        self.changes.extend(decided.change().map(StoreChange::canonical));
         let most = self.most_rounds.entry(kind).or_default();
         *most = rounds.count().max(*most);
         Ok(decided)
@@ -86,6 +130,14 @@ impl<'r> MemoryHost<'r> {
             match self.replica.read(query, &loaded) {
                 Reading::Answered(answer) => return Ok(answer),
                 Reading::Lacks(lacks) => {
+                    // This host draws no byte: whoever made the call makes it again with what it lacks.
+                    if lacks.draws() > 0 {
+                        return Err(HostError::LacksDraws {
+                            call: query.name(),
+                            draws: lacks.draws(),
+                        });
+                    }
+
                     rounds.open(lacks.rows())?;
                     let answered = lacks.rows().iter().map(|selection| self.store.load(selection));
                     let answered: Result<Vec<Answered>, AnswerError> = answered.collect();
@@ -104,37 +156,83 @@ impl<'r> MemoryHost<'r> {
         Ok(())
     }
 
+    // A call of the table, with what was decided of it.
+    pub fn decide_step(&mut self, call: &StepCall) -> Result<Decided, HostError> {
+        let given = Given::new(
+            call.tab().map(|tab| self.tab(tab)),
+            call.moment().cloned(),
+            call.gesture_ids().map(<[GestureId]>::to_vec),
+            call.draws().map(<[u8]>::to_vec),
+        );
+        let given = given.with_minted(
+            call.replica_ids().map(<[ReplicaId]>::to_vec),
+            call.actors().map(<[EngineActor]>::to_vec),
+            call.fork_guards().map(<[ForkGuard]>::to_vec),
+        );
+        let request = Request::decode(self.replica.registry(), call.name(), call.args(), given);
+        let request = request.map_err(HostError::Arguments)?;
+
+        self.decide(&Call::new(request))
+    }
+
     // The device the store holds, read through `read` from its bodies and from nothing else.
     pub fn device(&self) -> Result<Device, HostError> {
         match self.read(&Query::Device(DeviceQuery))? {
             Answer::Device(device) => Ok(*device),
-            Answer::View(_) | Answer::Subscriptions(_) | Answer::Binding(_) | Answer::Head(_) => {
+            Answer::View(_)
+            | Answer::Subscriptions(_)
+            | Answer::Binding(_)
+            | Answer::Head(_)
+            | Answer::Records(_)
+            | Answer::Spent(_)
+            | Answer::RecordId(_)
+            | Answer::DeviceRows(_)
+            | Answer::Room(_)
+            | Answer::LastPlace(_)
+            | Answer::Notices(_)
+            | Answer::UnsentWrites(_)
+            | Answer::QueuedCommands(_)
+            | Answer::UndoOffers(_) => {
                 unreachable!("a query for the device is answered the device")
             }
         }
     }
 }
 
-// A call of the table is read by the request or the query it names, as the door reads it, and handed the instance as the value this host holds.
+// A call of the table is read by the request or the query it names, as the door reads it, and handed what the table names: the instance as the value its tab holds, the clocks' reading, the gesture ids, the random bytes, and the replica ids, actors and fork guards minted for it.
 impl StepHost for MemoryHost<'_> {
     fn request(&mut self, call: &StepCall) -> Result<Canonical, HostError> {
-        let instance = call.takes_instance().then(|| self.instance.clone());
-        let request = Request::decode(self.replica.registry(), call.name(), call.args(), instance);
-        let request = request.map_err(HostError::Arguments)?;
-
-        let decided = self.decide(&Call::new(request))?;
+        let decided = self.decide_step(call)?;
 
         let answer = decided.answer().map(DecidedAnswer::canonical);
         Ok(answer.unwrap_or_else(|| Canonical::new(&Json::Null)))
     }
 
     fn query(&self, call: &StepCall) -> Result<Canonical, HostError> {
-        let instance = call.takes_instance().then(|| self.instance.clone());
-        let query = Query::decode(call.name(), call.args(), instance);
+        let given = Given::new(
+            call.tab().map(|tab| self.tab(tab)),
+            call.moment().cloned(),
+            call.gesture_ids().map(<[GestureId]>::to_vec),
+            call.draws().map(<[u8]>::to_vec),
+        );
+        let given = given.with_minted(
+            call.replica_ids().map(<[ReplicaId]>::to_vec),
+            call.actors().map(<[EngineActor]>::to_vec),
+            call.fork_guards().map(<[ForkGuard]>::to_vec),
+        );
+        let query = Query::decode(self.replica.registry(), call.name(), call.args(), given);
         let query = query.map_err(HostError::Arguments)?;
 
         let answer = self.read(&query)?;
         Ok(answer.canonical())
+    }
+
+    fn events(&self) -> &[Canonical] {
+        &self.events
+    }
+
+    fn changes(&self) -> &[Canonical] {
+        &self.changes
     }
 }
 
@@ -142,5 +240,9 @@ impl StepHost for MemoryHost<'_> {
 impl StepHosts for Replica {
     fn open(&self) -> Box<dyn StepHost + '_> {
         Box::new(MemoryHost::new(self))
+    }
+
+    fn shrunk(&self, limits: CommitLimits) -> Box<dyn StepHosts> {
+        Box::new(self.with_limits(limits))
     }
 }

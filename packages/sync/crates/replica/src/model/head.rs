@@ -1,18 +1,23 @@
+use sync_core::errors::StampError;
 use sync_core::id::ReplicaId;
 use sync_core::jcs::Canonical;
-use sync_core::json::ObjectBuilder;
+use sync_core::json::{Json, ObjectBuilder};
+use sync_core::limits::{ACCOUNT_ID_BYTES, ByteCount};
 use sync_core::number::Number;
-use sync_core::stamp::Actor;
+use sync_core::stamp::{Actor, Stamp};
 
 use crate::clock::ClockReading;
 use crate::errors::Refusal;
-use crate::model::replica_meta::{Binding, Replicas};
+use crate::model::intent::Intent;
+use crate::model::outbox_entry::Lineage;
+use crate::model::replica_meta::Binding;
+use crate::model::replica_meta::{ReplicaMeta, ReplicaState, Replicas};
+use crate::store::key::Handle;
 
-// The head of a write: the active replica that writes, under the binding the write was planned under, with the actor that stamps it and its one moment. It is made here and nowhere else, so a product's function and the commit that follows it pass the same gate.
-#[derive(Clone, Debug, PartialEq, Eq)]
+// The head of a write: the active replica that writes, as its record stood at the gate, under the binding the write was planned under, with the actor that stamps it and its one moment. It is made here and nowhere else, so a product's function and the commit that follows it pass the same gate.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Head {
-    replica: ReplicaId,
-    binding: Binding,
+    active: ReplicaMeta,
     actor: Actor,
     now: u64,
 }
@@ -28,18 +33,16 @@ impl Head {
         let Some(active) = replicas.active() else {
             return Err(Refusal::NotWritable);
         };
-        let binding = active.binding();
-        if planned != Some(&binding) {
+        if planned != Some(&active.binding()) {
             return Err(Refusal::ReplicaChanged);
         }
 
-        // The law's physical now: the device's wall clock moved by what the replica knows of the server's. It is held to the times the wire carries: no earlier than zero, and no later than the last safe count. The moment's other two clocks tell a jump of the wall clock, which is the stamp's to read and not the gate's.
+        // The law's physical now: the device's wall clock moved by what the replica knows of the server's. It is held to the times the wire carries: no earlier than zero, and no later than the last safe count. The moment's other two clocks tell a jump of the wall clock, which is the sender's to read and not the gate's.
         let offset = active.server_offset().server_offset_ms();
         let now = moment.wall().saturating_add_signed(offset).min(Number::MAX_SAFE_COUNT);
 
         Ok(Self {
-            replica: *active.replica(),
-            binding,
+            active: active.clone(),
             actor,
             now,
         })
@@ -47,7 +50,12 @@ impl Head {
 
     // The id of the replica the write goes to.
     pub fn replica(&self) -> &ReplicaId {
-        &self.replica
+        self.active.replica()
+    }
+
+    // The handle every key of that replica stands under.
+    pub fn handle(&self) -> &Handle {
+        self.active.handle()
     }
 
     pub fn actor(&self) -> &Actor {
@@ -58,13 +66,53 @@ impl Head {
         self.now
     }
 
+    // Whose work a write under it is: the account's the replica is bound to, and nobody's yet in a replica nobody is signed in to.
+    pub fn lineage(&self) -> Lineage {
+        match self.active.state() {
+            ReplicaState::Bound(account) | ReplicaState::Dormant(account) => {
+                Lineage::Account(account.clone())
+            }
+            ReplicaState::Anon => Lineage::Anon,
+        }
+    }
+
+    // The bytes of the push of its replica that carries an intent alone, at its widest: the intent's number and the acknowledgement beside it at the last safe count, under the replica's account, and under the longest an account may be where nobody is signed in, who may sign in before it is pushed.
+    pub fn widest_alone(&self, intent: &Intent) -> ByteCount {
+        let longest_account = "a".repeat(ACCOUNT_ID_BYTES.get());
+        let account = match self.active.state() {
+            ReplicaState::Bound(account) | ReplicaState::Dormant(account) => account.as_str(),
+            ReplicaState::Anon => longest_account.as_str(),
+        };
+        let widest = Number::MAX_SAFE_COUNT;
+
+        let intents = [intent.to_json(Some(widest))];
+        let push = ObjectBuilder::new()
+            .str("replica", self.active.replica().as_str())
+            .str("account", account)
+            .count("ackThrough", widest)
+            .json("intents", Json::Array(Box::new(intents)));
+
+        ByteCount::new(Canonical::new(&push.object()).as_str().len())
+    }
+
+    // The stamp of a write under it: the replica's clock, moved past the highest stamp it has seen, ticked at the write's one moment. It moves nothing: the clock is written back by what accepts the write.
+    pub fn stamp(&self) -> Result<Stamp, StampError> {
+        let mut clock = self.active.clock(self.actor)?;
+        clock.tick(self.now)
+    }
+
+    // The replica's record once a write under the stamp is accepted, for the batch that accepts it. The head stays what the gate answered.
+    pub fn accepted(&self, stamp: &Stamp) -> ReplicaMeta {
+        self.active.clone().with_clock_at(stamp)
+    }
+
     // The form a host reads it in, to hand a product's function what the law lends it.
     pub fn canonical(&self) -> Canonical {
         let head = ObjectBuilder::new()
             .str("actor", self.actor.as_str())
-            .json("binding", self.binding.to_json())
+            .json("binding", self.active.binding().to_json())
             .count("now", self.now)
-            .str("replica", self.replica.as_str());
+            .str("replica", self.active.replica().as_str());
         Canonical::new(&head.object())
     }
 }
