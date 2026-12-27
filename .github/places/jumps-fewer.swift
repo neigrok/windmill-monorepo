@@ -186,7 +186,8 @@ struct Canvas: View {
   }
   func leads(to page: Int, line: CGFloat? = nil, glides: Bool) {
     (journal.led, journal.line) = (page, line)
-    canvas?.setOut(on: .init(day: LocalDay(n: page), line: line, edge: 0))
+    way = .init(day: LocalDay(n: page), line: line, edge: Self.edge)
+    canvas?.setOut(on: way!)
     // In the app the sheet's way is asked for in the turn that sets the mark.
     guard ProcessInfo.processInfo.environment["LEAD"] != "same" else { return goes(to: page, glides: glides) }
     Task { try? await Task.sleep(for: .milliseconds(20)); goes(to: page, glides: glides) }
@@ -199,7 +200,7 @@ struct Canvas: View {
     }
     // The last step once more when the way has ended beside its place.
     guard ProcessInfo.processInfo.environment["AGAIN"] == "yes", let canvas else { return }
-    let taken = canvas.taken, way = CanvasStand.Way(day: LocalDay(n: page), line: journal.line, edge: 0)
+    let taken = canvas.taken, way = CanvasStand.Way(day: LocalDay(n: page), line: journal.line, edge: Self.edge)
     Task {
       await canvas.endsItsWay()
       if canvas.taken == taken, !canvas.stands(at: way) { arrive(page); again += 1 }
@@ -213,9 +214,12 @@ struct Canvas: View {
     return (page.day.n, max(0, at - page.top))
   }
   var said: [(String, Double)] = []
-  func arrive(_ page: Int) { proxy?.scrollTo("led", anchor: .top) }
+  var way: CanvasStand.Way?
+  // Where on the screen the ways end: at its top, in its middle, at its foot.
+  static let edge = CGFloat(Double(ProcessInfo.processInfo.environment["EDGE"] ?? "") ?? 0)
+  func arrive(_ page: Int) { proxy?.scrollTo("led", anchor: UnitPoint(x: 0.5, y: Self.edge)) }
   // How far the canvas stands from the place it is led to.
-  var fromLed: CGFloat? { guard let led = journal.led, let place = canvas?.places.last.first(where: { $0.day.n == led }) else { return nil }; return scroll.contentOffset.y - (place.top + (journal.line ?? 0) + 50 - scroll.adjustedContentInset.top) }
+  var fromLed: CGFloat? { way.flatMap { way in canvas?.end(of: way, in: scroll) }.map { scroll.contentOffset.y - $0 } }
   func settle(_ ms: Int = 250) async { try? await Task.sleep(for: .milliseconds(ms)) }
   func change(_ name: String, _ what: () -> Void) async {
     film = [(watched.flatMap(top), bare, CACurrentMediaTime())]; let made = Mark.made

@@ -174,7 +174,7 @@ nonisolated final class PageHeights: Sendable {
   }
 
   // Where the canvas stands at the end of the way, over the pages as they are placed now. A place beyond the canvas's end is its end.
-  private func end(of way: Way, in scroll: UIScrollView) -> CGFloat? {
+  func end(of way: Way, in scroll: UIScrollView) -> CGFloat? {
     let first = -scroll.adjustedContentInset.top, last = max(first, scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height)
     guard let day = way.day else { return last }
     guard let page = places.last.first(where: { $0.day == day }) else { return nil }

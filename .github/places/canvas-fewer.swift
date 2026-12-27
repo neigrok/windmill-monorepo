@@ -180,10 +180,11 @@ nonisolated final class PageHeights: Sendable {
   func setOut(on way: Way) {
     take()
     self.way = way
+    if Self.mounts { mount(stoodOver) }
   }
 
   // Where the canvas stands at the end of the way, over the pages as they are placed now. A place beyond the canvas's end is its end.
-  private func end(of way: Way, in scroll: UIScrollView) -> CGFloat? {
+  func end(of way: Way, in scroll: UIScrollView) -> CGFloat? {
     let first = -scroll.adjustedContentInset.top, last = max(first, scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height)
     guard let day = way.day else { return last }
     guard let page = places.last.first(where: { $0.day == day }) else { return nil }
@@ -192,6 +193,7 @@ nonisolated final class PageHeights: Sendable {
     return min(max(JournalScreen.canvasTop + page.top + (way.line ?? 0) + first + way.edge * (height - shows), first), last)
   }
 
+  static let mounts = ProcessInfo.processInfo.environment["MOUNT"] != "no"
   func stands(at way: Way) -> Bool { ground?.scroll.flatMap { scroll in end(of: way, in: scroll).map { abs(scroll.contentOffset.y - $0) < 1 } } == true }
 
   private func arrive() {
@@ -257,6 +259,7 @@ nonisolated final class PageHeights: Sendable {
     let pages = places.last
     if let scroll { hold(pages, in: scroll) }
     stoodOver = pages
+    if Self.mounts { arrive() }
     mount(pages)
   }
 
@@ -290,10 +293,13 @@ nonisolated final class PageHeights: Sendable {
     let showing = Set(pages.filter { $0.bottom > shown.minY && $0.top < shown.maxY }.map(\.day))
     if !self.near.days.isEmpty, !showing.isEmpty, self.near.days.isDisjoint(with: showing) { ground?.layOutWithTheNextFrame() }
 
-    let first = pages.firstIndex { $0.bottom > shown.minY - shown.height } ?? pages.count
-    let last = pages.lastIndex { $0.top < shown.maxY + shown.height } ?? -1
-    let around = Set(pages[max(0, first - 1)..<min(pages.count, last + 2)].map(\.day))
-    let near = ground?.waitsForTheNextFrame == true ? showing : around
+    func around(_ top: CGFloat, _ bottom: CGFloat) -> Set<LocalDay> {
+      let first = pages.firstIndex { $0.bottom > top - shown.height } ?? pages.count
+      let last = pages.lastIndex { $0.top < bottom + shown.height } ?? -1
+      return Set(pages[max(0, first - 1)..<min(pages.count, last + 2)].map(\.day))
+    }
+    var near = ground?.waitsForTheNextFrame == true ? showing : around(shown.minY, shown.maxY)
+    if Self.mounts, let way, let page = pages.first(where: { $0.day == way.day }) { near.formUnion(around(page.top, page.bottom)) }
     guard near != self.near.days else { return }
     withTransaction(\.disablesAnimations, true) { self.near.days = near }
   }

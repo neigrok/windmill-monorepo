@@ -1,12 +1,12 @@
-name: iOS probe, an older page in a short glide
+name: iOS probe, ways to the middle and the foot of the screen
 
 # THROWAWAY, on a branch that is never merged: the canvas's small programs, one after another on one machine with both older systems.
-# An older page that comes in during a short glide: 1.0's stack with 1.0's way (today) beside the near pages alone (fewer), whose way
-# takes no second step, then takes one once it has ended.
+# Ways that end in the middle of the screen and at its foot before the measured heights are in, the pages around the target measured as the
+# way sets out (MOUNT=yes) or only as the canvas arrives (no).
 
 on:
   push:
-    branches: [ios-probe-older]
+    branches: [ios-probe-edges]
 
 permissions:
   contents: read
@@ -62,9 +62,10 @@ jobs:
             set -- $system
             phone=$(xcrun simctl create "Programs" "com.apple.CoreSimulator.SimDeviceType.$2" "com.apple.CoreSimulator.SimRuntime.$1") || continue
             xcrun simctl bootstatus "$phone" -b > /dev/null; sleep 90
-            export SIMCTL_CHILD_LIMIT=1000
-            run $1 jumpstoday 400 OLDER700; run $1 jumpsfewer 400 OLDER700
-            echo "== a second step once the way has ended"; SIMCTL_CHILD_AGAIN=yes run $1 jumpsfewer 400 OLDER700
-            run $1 jumpstoday 200 TOLD
+            export SIMCTL_CHILD_LIMIT=1000 SIMCTL_CHILD_REPS=1
+            for edge in 0.5 1; do for mount in no yes; do
+              echo "== EDGE $edge, MOUNT $mount"; export SIMCTL_CHILD_EDGE=$edge SIMCTL_CHILD_MOUNT=$mount; run $1 jumpsfewer 500 WAYS
+            done; done
+            export SIMCTL_CHILD_EDGE=0.5 SIMCTL_CHILD_REPS=3; run $1 jumpsfewer 700 HELD
             xcrun simctl shutdown "$phone"
           done
