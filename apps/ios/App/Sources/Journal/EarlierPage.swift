@@ -23,7 +23,7 @@ struct EarlierPages: View {
   var body: some View {
     if !model.earlierPages.isEmpty {
       if YearProbe.value("before") == nil {
-        PageStack(rooms: model.earlierPages.map(room), places: canvas.places) { pages }
+        PageStack(rooms: model.earlierPages.map(room), heights: model.pageHeights, places: canvas.places) { pages }.onDisappear { canvas.places.tell([]) }
       } else if #available(iOS 27, *) {
         LazyVStack(alignment: .leading, spacing: JournalScreen.pageSpacing) { pages }.scrollTargetLayout()
       } else {
@@ -41,8 +41,9 @@ struct EarlierPages: View {
   }
 
   func room(of page: JournalRoom.Day) -> PageRoom {
-    PageRoom(day: page.day, words: page.document.body, echoes: echoesVisible ? model.echoes.pages[page.day.text]?.matches.count : nil,
-             bodySize: bodySize, echoCapsule: echoCapsule, typeSize: typeSize)
+    PageRoom(row: PageRoom.DateRow(day: page.day, echoes: echoesVisible ? model.echoes.pages[page.day.text]?.matches.count : nil,
+                                   echoCapsule: echoCapsule, typeSize: typeSize),
+             words: PageRoom.Words(text: page.document.body, size: bodySize))
   }
 }
 
@@ -68,23 +69,12 @@ struct EarlierPage: View {
   static let passagePlace = "journal-echo-passage"
 
   var body: some View {
-    if YearProbe.value("bare") != nil { rowAlone } else if YearProbe.value("before") != nil || nearness.isNear || destination != nil || selection.heldDay == page.day.text { mounted } else { place }
+    if YearProbe.value("before") != nil || nearness.isNear || destination != nil || selection.heldDay == page.day.text { mounted } else { place }
   }
 
   var place: some View {
     Color.clear.accessibilityElement().accessibilityAddTraits(.isStaticText).accessibilityIdentifier("journal-body-\(page.day.text)")
       .accessibilityLabel(JournalBodyText.spokenName(day: page.day.text)).accessibilityValue(page.document.body)
-  }
-
-  // The date's row with all it holds, and no words: what the rows cost by themselves.
-  var rowAlone: some View {
-      JournalDateRow(model: model, day: page.day, echoesVisible: echoesVisible, echoDetent: $echoDetent) {
-        JournalDateStamp(day: page.day).frame(maxWidth: .infinity, minHeight: RoomSpace.minimumTarget, alignment: .leading)
-          .contentShape(Rectangle())
-          .modifier(JournalPageMenu(model: model, page: page, today: today, still: still))
-          .accessibilityIdentifier("journal-date-\(page.day.text)")
-          .padding(.vertical, -11)
-      }.padding(.horizontal, 24).frame(maxHeight: .infinity, alignment: .top)
   }
 
   var mounted: some View {
@@ -144,38 +134,45 @@ nonisolated struct PageRoom: Equatable, Sendable {
   // How much of a finger's touch area lies outside the row, above it and as much under it.
   static let overlap: CGFloat = 11
 
-  let day: LocalDay
-  let words: String
-  let echoes: Int?
-  let bodySize: CGFloat
-  let echoCapsule: CGFloat
-  let typeSize: DynamicTypeSize
-
-  func height(in width: CGFloat) -> CGFloat {
-    let width = width - 2 * Self.margin
-    return dateRow(in: width) + Self.rowSpacing + JournalBodyText.height(for: words, width: width, fontSize: bodySize)
-  }
+  let row: DateRow
+  let words: Words
+  var day: LocalDay { row.day }
 
   // `JournalDateRow` as it lays itself out: the count takes what its figures need, the date wraps in what is left, and each is as tall
   // as a finger needs, of which the row gives a part away to the space around it.
-  func dateRow(in width: CGFloat) -> CGFloat {
-    // The height test's red: one figure of the count's wrong, its width or its height.
-    let wrong = ProcessInfo.processInfo.environment["WM_PROBE"] ?? ""
-    let count = echoes.map { drawn(JournalEchoTab.text($0), in: .greatestFiniteMagnitude) }
-    let countWidth = count.map { max(RoomSpace.minimumTarget, echoCapsule, $0.width + 2 * Self.echoSide) + Self.echoSpacing - (wrong.contains("wrong=width") ? 40 : 0) } ?? 0
-    let date = drawn(JournalDateStamp.text(day), in: width - countWidth, tracking: JournalType.dateTracking)
-    return max(RoomSpace.minimumTarget, date.height, count.map { max(wrong.contains("wrong=height") ? 0 : echoCapsule, $0.height) } ?? 0) - 2 * Self.overlap
+  struct DateRow: Equatable, Sendable {
+    let day: LocalDay
+    let echoes: Int?
+    let echoCapsule: CGFloat
+    let typeSize: DynamicTypeSize
+
+    func height(in width: CGFloat) -> CGFloat {
+      let count = echoes.map { drawn(JournalEchoTab.text($0), in: .greatestFiniteMagnitude) }
+      // The height test's red: one figure of the count's wrong, its width or its height.
+      let wrong = ProcessInfo.processInfo.environment["WM_PROBE"] ?? ""
+      let countWidth = count.map { max(RoomSpace.minimumTarget, echoCapsule, $0.width + 2 * PageRoom.echoSide) + PageRoom.echoSpacing - (wrong.contains("wrong=width") ? 40 : 0) } ?? 0
+      let date = drawn(JournalDateStamp.text(day), in: width - countWidth, tracking: JournalType.dateTracking)
+      return max(RoomSpace.minimumTarget, date.height, count.map { max(echoCapsule, $0.height) + (wrong.contains("wrong=height") ? 20 : 0) } ?? 0) - 2 * PageRoom.overlap
+    }
+
+    private func drawn(_ line: String, in width: CGFloat, tracking: CGFloat = 0) -> CGSize {
+      let size = (line as NSString).boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading],
+                                                 attributes: [.font: JournalType.dateFont(at: typeSize), .tracking: tracking], context: nil).size
+      return CGSize(width: size.width.rounded(.up), height: size.height.rounded(.up))
+    }
   }
 
-  private func drawn(_ line: String, in width: CGFloat, tracking: CGFloat = 0) -> CGSize {
-    let size = (line as NSString).boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading],
-                                               attributes: [.font: JournalType.dateFont(at: typeSize), .tracking: tracking], context: nil).size
-    return CGSize(width: size.width.rounded(.up), height: size.height.rounded(.up))
+  struct Words: Equatable, Sendable {
+    let text: String
+    let size: CGFloat
+
+    func height(in width: CGFloat) -> CGFloat { JournalBodyText.height(for: text, width: width, fontSize: size) }
   }
 }
 
 // A day's date with its echo count trailing, while echoes stand and the day is not being written. The count opens the day's
-// sheet at its passages, straight at every one of them at accessibility sizes, and ends the writing.
+// sheet at its passages, straight at every one of them at accessibility sizes, and ends the writing. `PageRoom.DateRow` reckons its
+// height for the canvas, so whoever changes one changes the other.
 struct JournalDateRow<Stamp: View>: View {
   let model: JournalModel
   let day: LocalDay

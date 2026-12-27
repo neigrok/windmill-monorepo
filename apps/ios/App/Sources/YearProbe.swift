@@ -126,7 +126,7 @@ import UIKit
 
   static func quiet(_ phase: Int) {
     say("QUIET \(phase == 1 ? "opening" : "tap") last hold ended \(Int(last)) longest \(Int(longest)) held \(Int(held)) now \(Int(now())), \(memory())")
-    if phase == 1 { say("BUSY \(Int(busy)) by now"); switches() }
+    if phase == 1 { say("BUSY \(Int(busy)) by now"); say("ASKED at the opening: \(Asked.take())"); switches() }
     guard phase == 1, let window else { return }
     let drawn = layers(in: window.layer).filter { $0.contents != nil }, scale = window.screen.scale
     let pixels = drawn.reduce(0.0) { $0 + $1.bounds.width * $1.bounds.height * $1.contentsScale * $1.contentsScale }
@@ -148,6 +148,7 @@ import UIKit
         (shown, busy, most, woke) = (0, 0, 0, from)
         model.switchRoom(.journal)
         try? await Task.sleep(for: .milliseconds(1_500))
+        say("ASKED at switch \(number): \(Asked.take())")
         say(String(format: "SWITCH %d shown after %.1f busy %.1f most %.1f", number, shown - from, busy, most))
       }
       say("SWITCHES END")
@@ -164,7 +165,7 @@ import UIKit
 // screen that stands without words. As `-year-film` asks, an older page comes in while a finger holds the canvas or it glides.
 @MainActor final class CanvasFilm: NSObject {
   // Set where an older page comes in by itself, for the next frame to tell.
-  var came = false, stood = 0.0
+  var came = false, stood = 0.0, checked = 0.0
   struct Frame { var at = 0.0, offset = 0.0, page = "", y = 0.0, gap = 0.0, held = false, glides = false, came = false }
 
   var model: AppModel?, frames: [Frame] = [], still = 0, walk = 0, since = 0.0, due: [Double] = []
@@ -175,6 +176,15 @@ import UIKit
   func begin(_ model: AppModel) {
     self.model = model
     link.add(to: .main, forMode: .common)
+    // A frame that looks bare before its commit is looked at again after it: only that was on the screen.
+    let after = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, .max) { [weak self] _, _ in
+      MainActor.assumeIsolated {
+        guard let self, let bare = self.frames.last, bare.gap > 90, bare.at != self.checked, let scroll = self.scroll, let window = YearProbe.window else { return }
+        self.checked = bare.at
+        YearProbe.say("HOLE of \(Int(bare.gap)) at \(Int(bare.at)): after the commit \(Int(self.gap(in: scroll, window)))")
+      }
+    }
+    CFRunLoopAddObserver(CFRunLoopGetMain(), after, .commonModes)
     // An older page comes in the very moment the keyboard starts to, and again as it goes.
     for moment in [UIResponder.keyboardWillShowNotification, UIResponder.keyboardWillHideNotification] where asked == "keyboard" {
       NotificationCenter.default.addObserver(forName: moment, object: nil, queue: nil) { _ in
@@ -205,6 +215,14 @@ import UIKit
       window.traitOverrides.preferredContentSizeCategory = .large
       try? await Task.sleep(for: .seconds(2)); stands("SIZE as it was")
     }
+  }
+
+  func gap(in scroll: UIScrollView, _ window: UIWindow) -> CGFloat {
+    let words = YearProbe.all(in: scroll) { $0 is UITextView && ($0.accessibilityIdentifier ?? "").hasPrefix("journal-") }.map { $0.convert($0.bounds, to: window) }
+      .filter { $0.intersects(window.bounds) }.sorted { $0.minY < $1.minY }
+    var gap = max(0, (words.first?.minY ?? window.bounds.height) - scroll.adjustedContentInset.top), end = words.first?.maxY ?? 0
+    for place in words.dropFirst() { gap = max(gap, place.minY - end); end = place.maxY }
+    return gap
   }
 
   @objc func take() {

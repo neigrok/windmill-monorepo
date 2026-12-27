@@ -426,7 +426,7 @@ final class JournalLayoutTextView: JournalTextView {
     set { super.accessibilityValue = newValue }
   }
 
-  // Off the screen in the lazy stack a page's line has no place, only an infinite rectangle, which JSON cannot hold.
+  // Off the screen a page's line may have no place, only an infinite rectangle, which JSON cannot hold.
   func measured(_ rect: CGRect, in window: UIWindow) -> [CGFloat]? {
     let placed = convert(rect, to: window)
     let measures = [placed.minX, placed.minY, placed.width, placed.height]

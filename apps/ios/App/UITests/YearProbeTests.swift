@@ -38,13 +38,14 @@ import XCTest
     let asked = Dictionary(uniqueKeysWithValues: (ProcessInfo.processInfo.environment["WM_PROBE"] ?? "").split(separator: " ")
       .map { $0.split(separator: "=").map(String.init) }.filter { $0.count == 2 }.map { ($0[0], $0[1]) })
     let days = asked["days"] ?? "90", rounds = Int(asked["rounds"] ?? "") ?? 8
-    launch(days, "3", restores: false)
+    let parts = asked["parts"] ?? "3"
+    launch(days, parts, restores: false)
     XCTAssertTrue(waits(400) { self.said("QUIET opening") }); app.terminate()
     for round in 1...rounds {
       for before in round.isMultiple(of: 2) ? [false, true] : [true, false] {
-        launch(days, "3", restores: true, more: ["-year-switches", "6"] + (before ? ["-year-before", "yes"] : []))
+        launch(days, parts, restores: true, more: ["-year-switches", "6"] + (before ? ["-year-before", "yes"] : []))
         XCTAssertTrue(waits(120) { self.said("SWITCHES END") })
-        for line in text().split(separator: "\n") where ["OPENED", "BUSY", "SWITCH ", "QUIET"].contains(where: line.hasPrefix) { print("COUNT \(days) \(before ? "before" : "new") \(round) \(line)") }
+        for line in text().split(separator: "\n") where ["OPENED", "BUSY", "ASKED", "SWITCH ", "QUIET"].contains(where: line.hasPrefix) { print("COUNT \(days) \(before ? "before" : "new") \(round) \(line)") }
         app.terminate()
       }
     }

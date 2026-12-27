@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import Testing
+import Synchronization
 import DomainKit
 import DomainKitTesting
 import JournalDomain
@@ -38,17 +39,46 @@ import WindmillPlatform
     @objc func take() { pictures.append(look()) }
   }
 
+  // The earlier pages of the canvas by themselves, with the echo counts that the whole room shows only while its server answers.
+  struct EchoedPages: View {
+    let journal: JournalModel
+    @State private var canvas = CanvasStand()
+    @AccessibilityFocusState private var echoFocus: String?
+
+    var body: some View {
+      ScrollView {
+        EarlierPages(model: journal, canvas: canvas, echoesVisible: true, destination: nil, still: true, selection: PageSelection(),
+                     laidOut: .constant(nil), echoDetent: .constant(.medium), echoFocus: $echoFocus)
+          .padding(.top, JournalScreen.canvasTop).background { CanvasGround(canvas: canvas) }
+      }.onScrollGeometryChange(for: CGRect.self) { $0.visibleRect } action: { canvas.scrolled(to: $1) }
+        .defaultScrollAnchor(.bottom)
+    }
+  }
+
+  // Whose words the canvas has measured since it was last asked.
+  final class WordsMeasured: Sendable {
+    private let held = Mutex<[String]>([])
+
+    nonisolated func height(of words: PageRoom.Words, in width: CGFloat) -> CGFloat {
+      held.withLock { $0.append(words.text) }
+      return words.height(in: width)
+    }
+
+    func take() -> [String] { held.withLock { held in defer { held = [] }; return held } }
+  }
+
   @MainActor final class Canvas {
     let app: AppModel
     let window: UIWindow
     let host: UIViewController
 
-    init(_ app: AppModel, still: Bool = false, of size: CGSize = CGSize(width: 390, height: 844), at typeSize: DynamicTypeSize = .large) throws {
+    init(_ app: AppModel, still: Bool = false, of size: CGSize = CGSize(width: 390, height: 844), at typeSize: DynamicTypeSize = .large, echoed: Bool = false) throws {
       self.app = app
+      let room = echoed ? AnyView(EchoedPages(journal: app.journal)) : AnyView(JournalScreen(model: app.journal, app: app))
       let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
       window = UIWindow(windowScene: scene)
       window.frame = CGRect(origin: .zero, size: size)
-      host = UIHostingController(rootView: JournalScreen(model: app.journal, app: app)
+      host = UIHostingController(rootView: room
         .environment(\.dynamicTypeSize, typeSize).environment(\.scenePhase, .active).environment(\._accessibilityReduceMotion, still))
       window.rootViewController = host
       window.makeKeyAndVisible()
@@ -242,36 +272,67 @@ import WindmillPlatform
   // A page is as tall on the screen as it was away from it: its words end where its room does. At the largest text a date wraps, and an
   // echo count is taller than a line.
   @Test(arguments: [DynamicTypeSize.large, .xxxLarge, .accessibility5]) func everyPageFillsItsRoom(_ typeSize: DynamicTypeSize) async throws {
-    let (app, _) = try journal((1...365).map { "Earlier page \($0)." })
-    app.account = "account-a"
-    let canvas = try Canvas(app, of: CGSize(width: 375, height: 667), at: typeSize)
+    let (app, _) = try journal((1...40).map { "Earlier page \($0)." })
+    let canvas = try Canvas(app, of: CGSize(width: 375, height: 667), at: typeSize, echoed: true)
     for _ in 0..<4 { try await canvas.settle() }
-
-    let days = app.journal.earlierPages.map(\.day.text), service = JournalEchoServiceFake()
-    service.response = JournalEchoResponse(pages: days.enumerated().filter { $0.offset % 3 > 0 }.map { number, day in
-      JournalEchoPage(day: day, matches: (0..<(number % 3 == 1 ? 1 : 12)).map { JournalEchoMatch(day: days[$0], text: "Earlier page \($0 + 1).") })
-    })
-    let echoes = JournalEchoes(service: service, preferences: app.preferences)
-    app.journal.echoes = echoes
+    let echoes = await echoCounts(in: app), days = app.journal.earlierPages.map(\.day.text)
     defer { canvas.close(); echoes.suspend() }
-    echoes.activate(JournalEchoAccess(account: app.account, today: app.journal.editorDay.text, available: true))
-    await echoes.reload()
     try await canvas.settle()
 
     let scroll = try canvas.scroll(), top = -scroll.adjustedContentInset.top, stand = try #require(canvas.ground?.canvas)
     var off: [String: CGFloat] = [:]
     try await canvas.drag {
-      let rooms = stand.places.last.withLock { $0 }
+      let rooms = stand.places.last
       for page in canvas.earlier {
         guard let room = rooms.first(where: { page.accessibilityIdentifier == "journal-body-\($0.day.text)" }) else { continue }
         off[room.day.text] = page.convert(page.bounds, to: scroll).maxY - JournalScreen.canvasTop - room.bottom
       }
       return max(top - scroll.contentOffset.y, -600)
     }
-    #expect(echoes.pages.count == 243 && Set(off.keys) == Set(days), "\(echoes.pages.count) pages have echoes, \(off.count) of 40 were met")
+    #expect(echoes.pages.count == 26 && Set(off.keys) == Set(days), "\(echoes.pages.count) pages have echoes, \(off.count) of 40 were met")
     #expect(off.filter { abs($0.value) >= 1 } == [:], "These pages end off their rooms")
-    let rooms = Dictionary(grouping: stand.places.last.withLock { $0 }) { Int(($0.bottom - $0.top).rounded()) }.mapValues(\.count)
-    print("ROOMS \(Locale.app.identifier) \(typeSize) \(off.count) pages, off by \(off.values.min() ?? 0) to \(off.values.max() ?? 0), heights \(rooms.sorted { $0.key < $1.key }.map { "\($0.key)x\($0.value)" }), \(JournalDateStamp.text(app.journal.earlierPages[0].day))")
+    let rooms = Dictionary(grouping: stand.places.last) { Int(($0.bottom - $0.top).rounded()) }.mapValues(\.count)
+    print("ROOMS \(Locale.app.identifier) \(typeSize) \(echoes.pages.count) counts, off by \(off.values.min() ?? 0) to \(off.values.max() ?? 0), heights \(rooms.sorted { $0.key < $1.key }.map { "\($0.key)x\($0.value)" }), \(JournalDateStamp.text(app.journal.earlierPages[0].day))")
+  }
+
+  // An opening costs what its pages' words cost to measure, so each page's are measured once: not again for the echo counts that come,
+  // which change its date row alone, nor for the room opened again.
+  @Test func eachPagesWordsAreMeasuredOnce() async throws {
+    let bodies = (1...40).map { "Earlier page \($0)." }
+    let (app, _) = try journal(bodies), measured = WordsMeasured()
+    app.journal.pageHeights = PageHeights { measured.height(of: $0, in: $1) }
+
+    let first = try Canvas(app)
+    for _ in 0..<4 { try await first.settle() }
+    first.close()
+    #expect(measured.take().sorted() == bodies.sorted(), "The room opens")
+
+    if (ProcessInfo.processInfo.environment["WM_PROBE"] ?? "").contains("wrong=room") { app.journal.pageHeights = PageHeights { measured.height(of: $0, in: $1) } }
+    let again = try Canvas(app)
+    for _ in 0..<4 { try await again.settle() }
+    again.close()
+    #expect(measured.take() == [], "The room opens again")
+
+    let canvas = try Canvas(app, echoed: true)
+    for _ in 0..<4 { try await canvas.settle() }
+    let echoes = await echoCounts(in: app)
+    defer { canvas.close(); echoes.suspend() }
+    try await canvas.settle()
+    #expect(echoes.pages.count == 26 && measured.take() == [], "\(echoes.pages.count) echo counts come")
+  }
+
+  // An echo count of 1 or 12 on two earlier pages of every three.
+  func echoCounts(in app: AppModel) async -> JournalEchoes {
+    app.account = "account-a"
+    let days = app.journal.earlierPages.map(\.day.text), service = JournalEchoServiceFake()
+    service.response = JournalEchoResponse(pages: days.enumerated().filter { $0.offset % 3 > 0 }.map { number, day in
+      JournalEchoPage(day: day, matches: (0..<(number % 3 == 1 ? 1 : 12)).map { JournalEchoMatch(day: days[$0], text: "Earlier page \($0 + 1).") })
+    })
+    let echoes = JournalEchoes(service: service, preferences: app.preferences)
+    app.journal.echoes = echoes
+    echoes.activate(JournalEchoAccess(account: app.account, today: app.journal.editorDay.text, available: true))
+    await echoes.reload()
+    return echoes
   }
 
   // Tonight's echo of `passage`, which one of the journal's earlier pages holds, as the room's own model would have it.
@@ -445,6 +506,27 @@ import WindmillPlatform
     #expect(try app.journal.runner.run(DeletePage(day: first)).refusal == nil); app.journal.refresh()
     try await canvas.rest()
     #expect(app.journal.earlierPages.count == 61 && abs(canvas.top(of: read) - stood) < 1, "The page being read stands at \(canvas.top(of: read)), not at \(stood)")
+  }
+
+  // The only earlier page goes and comes back over somebody who reads the middle of a long page of today's, which stays.
+  @Test func theOnlyEarlierPageGoesAndLeavesTheReaderInPlace() async throws {
+    let (app, _) = try journal([String(repeating: "The day before. ", count: 60)])
+    app.journal.type(String(repeating: "Today it rained for an hour. ", count: 300))
+    let canvas = try Canvas(app)
+    defer { canvas.close() }
+    for _ in 0..<4 { try await canvas.settle() }
+    let day = try #require(app.journal.earlierPages.first?.day), today = try #require(canvas.pages.last)
+    let scroll = try canvas.scroll(), place = scroll.contentOffset.y - 1_200
+    try await canvas.drag { max(place - scroll.contentOffset.y, -300) }
+    let stood = canvas.top(of: today)
+
+    #expect(try app.journal.runner.run(DeletePage(day: day)).refusal == nil); app.journal.refresh()
+    try await canvas.rest()
+    #expect(app.journal.earlierPages.isEmpty && abs(canvas.top(of: today) - stood) < 1, "Today's page moved from \(stood) to \(canvas.top(of: today)) as the page went")
+
+    try app.journal.runner.write(body: "Written on another phone.", on: day.adding(days: -1)); app.journal.refresh()
+    try await canvas.rest()
+    #expect(app.journal.earlierPages.count == 1 && abs(canvas.top(of: today) - stood) < 1, "Today's page moved from \(stood) to \(canvas.top(of: today)) as a page came")
   }
 
   // A fade beside the keyboard as it comes can stop the app for good, so the room's menu, the first run's note, the drawn caret

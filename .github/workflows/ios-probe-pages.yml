@@ -70,11 +70,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "27, the losing board", runner: xcode-27, xcode: "27.3", system: iOS-27-2, phone: iPhone-SE-3rd-generation, part: board, artifact: board-27 }
-          - { name: "27, fingers", runner: xcode-27, xcode: "27.3", system: iOS-27-2, phone: iPhone-17-Pro, part: fingers, artifact: fingers-27 }
-          - { name: "26.5, fingers", runner: macos-26, xcode: "26.6", system: iOS-26-5, phone: iPhone-17-Pro, part: fingers, artifact: fingers-26 }
+          - { name: "27, hosted", runner: xcode-27, xcode: "27.3", system: iOS-27-2, phone: iPhone-17-Pro, part: hosted, artifact: hosted-27 }
+          - { name: "18.6, openings", runner: macos-15, xcode: "26.3", system: iOS-18-6, phone: iPhone-16-Pro, part: openings, artifact: openings-18 }
+          - { name: "27, openings", runner: xcode-27, xcode: "27.3", system: iOS-27-2, phone: iPhone-17-Pro, part: openings, artifact: openings-27 }
+          - { name: "18.6, hosted", runner: macos-15, xcode: "26.3", system: iOS-18-6, phone: iPhone-16-Pro, part: hosted, artifact: hosted-18 }
           - { name: "18.6, fingers", runner: macos-15, xcode: "26.3", system: iOS-18-6, phone: iPhone-16-Pro, part: fingers, artifact: fingers-18 }
-          - { name: "18.6, a year", runner: macos-15, xcode: "26.3", system: iOS-18-6, phone: iPhone-16-Pro, part: year, artifact: year-18 }
+          - { name: "26.5, hosted", runner: macos-26, xcode: "26.6", system: iOS-26-5, phone: iPhone-17-Pro, part: hosted, artifact: hosted-26 }
     env:
       DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
     steps:
@@ -121,46 +122,58 @@ jobs:
           }
           EOF
 
-      - name: The losing board, eight launches of today's stack and eight of the new one
-        if: matrix.part == 'board'
+      - name: The canvas's hosted tests, its rooms in every language, and the reds
+        if: matrix.part == 'hosted'
         run: |
           source "$RUNNER_TEMP/walk.sh"
-          walk losing-board 3000 "days=3" WindmillUITests/PagesProbeTests/testLosingBoard
+          # The language, the region and what is wrong, written into the test file: a hosted test gets none of them from the command line.
+          told() { python3 - "$RUNNER_TEMP/hosted/Build/Products" "$1" "$2" "$3" <<'P'
+          import plistlib, sys
+          from pathlib import Path
+          for path in Path(sys.argv[1]).glob("*.xctestrun"):
+              runs = plistlib.loads(path.read_bytes())
+              def tell(target):
+                  if target.get("BlueprintName") != "WindmillTests": return
+                  target["CommandLineArguments"] = ["-AppleLanguages", f"({sys.argv[2]})", "-AppleLocale", sys.argv[2].replace("-", "_") + ("" if "-" in sys.argv[2] else "_" + sys.argv[3])]
+                  target["EnvironmentVariables"]["WM_PROBE"] = sys.argv[4]
+              for key, value in runs.items():
+                  if key == "TestConfigurations": [tell(target) for each in value for target in each["TestTargets"]]
+                  elif isinstance(value, dict): tell(value)
+              path.write_bytes(plistlib.dumps(runs))
+          P
+          }
+          rooms="WindmillTests/JournalCanvasTests/everyPageFillsItsRoom(_:)"; once="WindmillTests/JournalCanvasTests/eachPagesWordsAreMeasuredOnce()"
+          told en US "days=3"
+          walk once 600 "days=3" "$once"
+          walk rooms-en 600 "days=3" "$rooms"
+          walk canvas-tests 1500 "days=3" "WindmillTests/JournalCanvasTests"
+          for wrong in width height; do told en US "wrong=$wrong"; walk rooms-red-$wrong 600 "wrong=$wrong" "$rooms"; done
+          for wrong in zero together room; do told en US "wrong=$wrong"; walk once-red-$wrong 600 "wrong=$wrong" "$once"; done
+          for spoken in de:DE es:ES fr:FR pt-BR:BR ru:RU bn:BD id:ID; do
+            told ${spoken%:*} ${spoken#*:} "days=3"
+            walk rooms-${spoken%:*} 600 "days=3" "$rooms"
+          done
 
-      - name: Fingers on the canvas
+      - name: Openings and switches, today's stack and the new one by turns
+        if: matrix.part == 'openings'
+        run: |
+          source "$RUNNER_TEMP/walk.sh"
+          turns=WindmillUITests/YearProbeTests/testOpeningsAndSwitches
+          walk openings-365 2400 "days=365 rounds=5" $turns
+          walk openings-long 2400 "days=150 parts=24 rounds=3" $turns
+          walk openings-90 1800 "days=90 rounds=5" $turns
+
+      - name: Fingers on the canvas, an arrival by turns
         if: matrix.part == 'fingers'
         run: |
           source "$RUNNER_TEMP/walk.sh"
-          walk canvas-tests 1500 "days=3" "WindmillTests/JournalCanvasTests WindmillTests/JournalScreenTests"
-          walk flows 1500 "days=3" "WindmillUITests/JournalEchoFlowTests WindmillUITests/JournalFlowTests"
-          for spoken in de:DE es:ES fr:FR pt-BR:BR ru:RU bn:BD id:ID; do
-            LANGUAGE=${spoken%:*} REGION=${spoken#*:} walk rooms-${spoken%:*} 600 "days=3" "WindmillTests/JournalCanvasTests/everyPageFillsItsRoom(_:)"
-          done
-          walk rooms-red-width 600 "wrong=width" "WindmillTests/JournalCanvasTests/everyPageFillsItsRoom(_:)"
-          walk rooms-red-height 600 "wrong=height" "WindmillTests/JournalCanvasTests/everyPageFillsItsRoom(_:)"
-          walk held 1500 "days=365" WindmillUITests/PagesProbeTests/testAnOlderPageUnderAFinger
-          walk held-before 1500 "days=365 before=yes" WindmillUITests/PagesProbeTests/testAnOlderPageUnderAFinger
-          walk speaks 900 "days=3" WindmillUITests/PagesProbeTests/testPlacesSpeak
-          walk glide 1500 "days=365" WindmillUITests/PagesProbeTests/testAnOlderPageInAGlide
-          walk keyboard 1500 "days=365" WindmillUITests/PagesProbeTests/testTheKeyboardAndTheTextSize
           walk flights 1800 "days=365" WindmillUITests/PagesProbeTests/testFlights
-          walk glide-before 1500 "days=365 before=yes" WindmillUITests/PagesProbeTests/testAnOlderPageInAGlide
-          walk keyboard-before 1500 "days=365 before=yes" WindmillUITests/PagesProbeTests/testTheKeyboardAndTheTextSize
-          walk flights-before 1800 "days=365 before=yes" WindmillUITests/PagesProbeTests/testFlights
-
-      - name: A year, half a year of long pages, a thousand days, and the date rows alone
-        if: matrix.part == 'year'
-        run: |
-          source "$RUNNER_TEMP/walk.sh"
-          year=WindmillUITests/YearProbeTests/testAYearOpens
-          walk year-365 1500 "days=365 parts=3 openings=3" $year
-          walk year-365-before 1500 "days=365 parts=3 openings=3 before=yes" $year
-          walk year-150-long 1500 "days=150 parts=24 openings=3" $year
-          walk year-150-long-before 1500 "days=150 parts=24 openings=3 before=yes" $year
-          walk rows-365 1500 "days=365 parts=3 openings=3 bare=yes" $year
-          walk year-1000 1500 "days=1000 parts=3 openings=3" $year
-          walk rows-1000 1500 "days=1000 parts=3 openings=3 bare=yes" $year
-          walk year-3 900 "days=3 parts=3 openings=3" $year
+          walk flights-again 1800 "days=365" WindmillUITests/PagesProbeTests/testFlights
+          walk arrivals 2400 "days=365 rounds=3" WindmillUITests/PagesProbeTests/testArrivalsByTurns
+          for time in 1 2 3; do
+            walk keyboard-$time 1500 "days=365" WindmillUITests/PagesProbeTests/testTheKeyboardAndTheTextSize
+            walk keyboard-before-$time 1500 "days=365 before=yes" WindmillUITests/PagesProbeTests/testTheKeyboardAndTheTextSize
+          done
 
       - name: Take the crash reports along
         if: ${{ !cancelled() }}

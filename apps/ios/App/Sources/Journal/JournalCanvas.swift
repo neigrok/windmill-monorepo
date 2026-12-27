@@ -15,39 +15,80 @@ nonisolated struct PagePlace: Equatable, Sendable {
 // and none is asked for its size. It leaves word of where it has put them.
 nonisolated struct PageStack: Layout {
   final class Places: Sendable {
-    let last = Mutex<[PagePlace]>([])
+    private let held = Mutex<[PagePlace]>([])
+    var last: [PagePlace] { held.withLock { $0 } }
+
+    func tell(_ pages: [PagePlace]) { held.withLock { $0 = pages } }
   }
-  // The room each page was last measured at.
-  typealias Measured = [LocalDay: (room: PageRoom, width: CGFloat, height: CGFloat)]
 
   let rooms: [PageRoom]
+  let heights: PageHeights
   let places: Places
 
-  func makeCache(subviews: Subviews) -> Measured { [:] }
-  func updateCache(_ measured: inout Measured, subviews: Subviews) {}
-
-  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Measured) -> CGSize {
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
     let width = proposal.replacingUnspecifiedDimensions().width
-    return CGSize(width: width, height: placed(in: width, &cache).last?.bottom ?? 0)
+    return CGSize(width: width, height: placed(in: width).last?.bottom ?? 0)
   }
 
-  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Measured) {
-    let pages = placed(in: bounds.width, &cache)
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    let pages = placed(in: bounds.width)
     for (page, subview) in zip(pages, subviews) {
       subview.place(at: CGPoint(x: bounds.minX, y: bounds.minY + page.top), proposal: ProposedViewSize(width: bounds.width, height: page.bottom - page.top))
     }
-    places.last.withLock { $0 = pages }
+    places.tell(pages)
   }
 
-  private func placed(in width: CGFloat, _ measured: inout Measured) -> [PagePlace] {
+  // The navigation stack tries its room at no width before it has one: no page stands there, and none is measured for it.
+  private func placed(in width: CGFloat) -> [PagePlace] {
+    let wrong = ProcessInfo.processInfo.environment["WM_PROBE"] ?? ""
+    guard width > 2 * PageRoom.margin || wrong.contains("wrong=zero") else { Asked.tell("refused", width, rooms.count, 0); return [] }
+
     var top: CGFloat = 0
-    return rooms.map { room in
-      if measured[room.day].map({ $0.width != width || $0.room != room }) ?? true { measured[room.day] = (room, width, room.height(in: width)) }
-      let page = PagePlace(day: room.day, top: top, bottom: top + measured[room.day]!.height)
+    return zip(rooms, heights.measured(rooms, in: width)).map { room, height in
+      let page = PagePlace(day: room.day, top: top, bottom: top + height)
       top = page.bottom + JournalScreen.pageSpacing
       return page
     }
   }
+}
+
+// How tall the pages of the canvas are. The journal holds them, not the canvas, so the room opened again measures nothing. A page's
+// date row and its words are measured apart, each again only when it is another or stands in another width: an echo count that comes
+// measures a row, and no words.
+nonisolated final class PageHeights: Sendable {
+  private struct Measured {
+    let room: PageRoom
+    let width: CGFloat
+    let row: CGFloat
+    let words: CGFloat
+  }
+
+  private let held = Mutex<[LocalDay: Measured]>([:])
+  private let wordsHeight: @Sendable (PageRoom.Words, CGFloat) -> CGFloat
+
+  init(wordsHeight: @escaping @Sendable (PageRoom.Words, CGFloat) -> CGFloat = { $0.height(in: $1) }) { self.wordsHeight = wordsHeight }
+
+  func measured(_ rooms: [PageRoom], in width: CGFloat) -> [CGFloat] {
+    let inside = width - 2 * PageRoom.margin
+    return held.withLock { held in
+      rooms.map { room in
+        let known = held[room.day].flatMap { $0.width == width ? $0 : nil }
+        if let known, known.room == room { return known.row + PageRoom.rowSpacing + known.words }
+
+        let at = CACurrentMediaTime(), together = (ProcessInfo.processInfo.environment["WM_PROBE"] ?? "").contains("wrong=together")
+        let row = known.flatMap { $0.room.row == room.row ? $0.row : nil } ?? room.row.height(in: inside)
+        if known?.room.row != room.row { Asked.tell("rows", width, 1, (CACurrentMediaTime() - at) * 1000) }
+        let from = CACurrentMediaTime()
+        let words = known.flatMap { $0.room.words == room.words && !together ? $0.words : nil } ?? wordsHeight(room.words, inside)
+        if known?.room.words != room.words { Asked.tell("words", width, 1, (CACurrentMediaTime() - from) * 1000) }
+        held[room.day] = Measured(room: room, width: width, row: row, words: words)
+        return row + PageRoom.rowSpacing + words
+      }
+    }
+  }
+
+  // The pages that left the journal take their words with them.
+  func keep(_ days: Set<LocalDay>) { held.withLock { held in held = held.filter { days.contains($0.key) } } }
 }
 
 // Whether one page is near the screen. Each page watches its own, so a page that comes near draws no other again.
@@ -101,7 +142,7 @@ nonisolated struct PageStack: Layout {
   // The canvas has scrolled, or its pages have come to other places. The page being read is held first, so the pages near the screen
   // are those around the reader, not those an older page would have pushed there.
   fileprivate func stands(in scroll: UIScrollView?) {
-    let pages = places.last.withLock { $0 }
+    let pages = places.last
     if let scroll { hold(pages, in: scroll) }
     mount(pages)
   }
@@ -171,4 +212,21 @@ struct CanvasGround: UIViewRepresentable {
 
   func makeUIView(context: Context) -> Ground { Ground(canvas) }
   func updateUIView(_ ground: Ground, context: Context) {}
+}
+
+// THROWAWAY: what the canvas asked for since the probe last said it.
+nonisolated enum Asked {
+  static let held = Mutex<[(what: String, width: Int, count: Int, ms: Double)]>([])
+  static func tell(_ what: String, _ width: CGFloat, _ count: Int, _ ms: Double) {
+    held.withLock { held in
+      if let at = held.firstIndex(where: { $0.what == what && $0.width == Int(width) }) { held[at].count += count; held[at].ms += ms }
+      else { held.append((what, Int(width), count, ms)) }
+    }
+  }
+  static func take() -> String {
+    held.withLock { held in
+      defer { held = [] }
+      return held.isEmpty ? "nothing" : held.map { "\($0.count) \($0.what) at \($0.width) in \(Int($0.ms.rounded())) ms" }.joined(separator: ", ")
+    }
+  }
 }

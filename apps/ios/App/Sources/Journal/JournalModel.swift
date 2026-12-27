@@ -34,7 +34,14 @@ final class JournalModel {
   var room: JournalRoom? { didSet { takeEarlierPages() } }
   // The written pages of the days before the one being written, oldest first, as the canvas lists them. What is written on that
   // day, typed or saved, leaves them as they are.
-  private(set) var earlierPages: [JournalRoom.Day] = [] { didSet { echoes.updateBodies(echoBodies) } }
+  private(set) var earlierPages: [JournalRoom.Day] = [] {
+    didSet {
+      echoes.updateBodies(echoBodies)
+      pageHeights.keep(Set(earlierPages.map(\.day)))
+    }
+  }
+  // How tall the canvas has found those pages, which outlives the room's screen.
+  @ObservationIgnored var pageHeights = PageHeights()
   // An echo stands on a page that holds writing, so the echoes follow only whether this one does.
   var document = PageDocument() { didSet { if document.isWritten != oldValue.isWritten { echoes.updateBodies(echoBodies) } } }
   var editing = false {
