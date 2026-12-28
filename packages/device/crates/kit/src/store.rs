@@ -46,8 +46,49 @@ impl DataPlace {
         }
     }
 
+    // Each store lies in a folder of its own, with all that SQLite keeps beside it, so one rename takes it away whole.
+    fn folder(&self, product: &str) -> PathBuf {
+        self.backed_up.join("stores").join(product)
+    }
+
     pub fn store(&self, product: &str) -> PathBuf {
-        self.backed_up.join(format!("{product}.db"))
+        self.folder(product).join(format!("{product}.db"))
+    }
+
+    // The same path, once its folder is there.
+    pub fn made_store(&self, product: &str) -> Result<PathBuf, StoreError> {
+        let made = fs::create_dir_all(self.folder(product));
+        made.map_err(|error| StoreError::Folder(error.kind()))?;
+
+        Ok(self.store(product))
+    }
+
+    // Takes a store that nothing holds open to where no backup copies it and no build looks for it, and the next opening makes another in its place. The guard goes first: beside a new store it would pass that one for a restored one, and an old store that lacks it is only named anew. A process that dies on the way leaves the old store whole or none.
+    pub fn set_aside(&self, product: &str) -> Result<(), StoreError> {
+        let aside = self.left_out.join("set_aside");
+        let moved = || -> io::Result<()> {
+            fs::create_dir_all(&aside)?;
+            match fs::remove_file(self.guard(product)) {
+                Ok(()) => {}
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error),
+            }
+            File::open(&self.left_out)?.sync_all()?;
+
+            let mut count = 1;
+            while aside.join(format!("{product}-{count}")).exists() {
+                count += 1;
+            }
+            fs::rename(
+                self.folder(product),
+                aside.join(format!("{product}-{count}")),
+            )?;
+
+            File::open(&aside)?.sync_all()?;
+            File::open(self.backed_up.join("stores"))?.sync_all()
+        };
+
+        moved().map_err(|error| StoreError::Folder(error.kind()))
     }
 
     // A store that was restored finds no copy of its guard here, or another's, and so knows itself for a copy.
@@ -174,7 +215,7 @@ impl ProductStore {
         let registry = Json::parse(registry.as_bytes()).map_err(StoreError::RegistryText)?;
         let registry = Registry::load(&registry).map_err(StoreError::Registry)?;
         let opening = Opening {
-            store: place.store(product.as_str()),
+            store: place.made_store(product.as_str())?,
             guard: GuardFile::new(place.guard(product.as_str())),
             registry,
             product,

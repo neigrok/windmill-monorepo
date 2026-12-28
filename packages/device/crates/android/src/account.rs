@@ -15,6 +15,7 @@ use sync_replica::decisions::lifecycle::sign_in::SignInChoice;
 use sync_replica::sender::server_answer::ServerAnswer;
 
 use crate::device::Device;
+use crate::store_on_phone::StoreOnPhoneIo;
 use crate::sync::{LaneIo, MomentIo, RequestOut};
 use crate::turn::TurnOut;
 
@@ -219,9 +220,9 @@ pub enum ProgressOut {
     Taken {
         account: String,
     },
-    // These stores do not open, so what they hold is not known, and nothing was changed in any.
+    // These do not open, so what they hold is not known, and nothing was changed in any.
     Shut {
-        lanes: Vec<LaneIo>,
+        stores: Vec<StoreOnPhoneIo>,
     },
     // It is taken up again from where it stands.
     Failed,
@@ -231,9 +232,9 @@ impl From<Progress> for ProgressOut {
     fn from(progress: Progress) -> Self {
         let standstill = match progress {
             Progress::Stands(standstill) => standstill,
-            Progress::Shut(lanes) => {
-                let lanes = lanes.into_iter().map(LaneIo::from).collect();
-                return ProgressOut::Shut { lanes };
+            Progress::Shut(stores) => {
+                let stores = stores.into_iter().map(StoreOnPhoneIo::from).collect();
+                return ProgressOut::Shut { stores };
             }
             Progress::Failed => return ProgressOut::Failed,
         };

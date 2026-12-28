@@ -17,6 +17,8 @@ use crate::turn::{Answer, Lane, Turn};
 
 impl Opened for Journal {
     const OPENING: CallName = CallName::new("journal.open");
+    const SETTING_ASIDE: CallName = CallName::new("journal.set_aside");
+    const FILES: &'static str = "journal";
 
     fn open(place: &DataPlace, presence: Presence) -> Result<Journal, StoreError> {
         Journal::new(place, presence)

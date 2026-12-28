@@ -8,6 +8,12 @@
     <string name="add_work">Ajouter</string>
     <string name="address_unfinished">L’adresse a l’air incomplète. Vérifie la fin.</string>
     <string name="appearance">Apparence</string>
+    <string name="broken_pages">Impossible d’ouvrir les pages de ton journal</string>
+    <string name="broken_roadmaps">Impossible d’ouvrir tes parcours</string>
+    <string name="broken_settings">Impossible d’ouvrir les réglages de l’app</string>
+    <string name="broken_settings_words">Le fichier est abîmé. Tu peux le mettre de côté et repartir avec de nouveaux réglages. Ton travail n’est pas dedans.</string>
+    <string name="broken_store_words">Le fichier est abîmé. Tu peux le mettre de côté et repartir avec un fichier vide. Ce qui est dans ton compte revient dès que tu es connecté. Rien n’est supprimé, mais ce qui n’a jamais été envoyé reste dans l’ancien fichier, et cette app ne peut pas l’afficher pour le moment.</string>
+    <string name="broken_training">Impossible d’ouvrir tes données d’entraînement</string>
     <string name="cancel_discarding">Annuler</string>
     <string name="cancel_sign_in">Annuler la connexion</string>
     <string name="change_address">Modifier</string>
@@ -95,6 +101,7 @@
     <string name="known_pages">des pages de journal</string>
     <string name="known_roadmaps">des parcours</string>
     <string name="known_training">des données d’entraînement</string>
+    <string name="leave_broken">Pas maintenant</string>
     <string name="light">Clair</string>
     <string name="list_of_last">%1$s et %2$s</string>
     <string name="list_so_far">%1$s, %2$s</string>
@@ -113,6 +120,7 @@
     <string name="resend_code_in">Renvoyer le code dans %1$s</string>
     <string name="roadmap">Parcours</string>
     <string name="send_code">Envoyer le code</string>
+    <string name="set_broken_aside">Mettre de côté</string>
     <string name="sign_in">Se connecter</string>
     <string name="sign_in_again">Se reconnecter</string>
     <string name="sign_in_needs_connection">La connexion au compte nécessite Internet.</string>
