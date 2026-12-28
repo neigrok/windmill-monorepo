@@ -21,6 +21,7 @@ import works.windmill.design.R as Design
 import works.windmill.design.acts.Button
 import works.windmill.design.acts.ButtonSize
 import works.windmill.design.acts.ButtonStyle
+import works.windmill.design.bars.fade
 import works.windmill.design.theme.Space
 import works.windmill.gym.R
 
@@ -36,11 +37,13 @@ private enum class Ability(@param:StringRes val term: Int, @param:StringRes val 
 internal fun Greeting() {
     val ink = MaterialTheme.colorScheme.onSurface
     val style = MaterialTheme.typography.bodyLarge
+    val scroll = rememberScrollState()
 
     Column(
         Modifier
             .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
+            .fade(scroll)
+            .verticalScroll(scroll)
             .padding(horizontal = Space.side, vertical = Space.close),
         Arrangement.spacedBy(Space.line),
     ) {

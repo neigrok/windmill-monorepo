@@ -26,10 +26,14 @@ class CoachWork(private val store: TalkStore, private val scope: CoroutineScope)
     // The oldest answer that no screen has taken yet.
     val answer: Answer? get() = answers.firstOrNull()
 
-    // The one of a conversation, or of the next that begins, the same for as long as the app lives. It is never begun by a
-    // drawing, which may be thrown away and the question with it.
-    fun question(conversation: String?): TypedQuestion =
+    // The one of a conversation, or of the next that begins, the same for as long as the app lives. It suspends so that no
+    // drawing can begin one: what a drawing makes may be thrown away with it, and this stays.
+    suspend fun question(conversation: String?): TypedQuestion =
         questions.getOrPut(conversation) { TypedQuestion(scope) { store.question(conversation) } }
+
+    fun toQuestion(conversation: String?, act: TypedQuestion.() -> Unit) {
+        scope.launch { question(conversation).act() }
+    }
 
     // For a drawing: none until somebody has begun it.
     fun begunQuestion(conversation: String?): TypedQuestion? = questions[conversation]

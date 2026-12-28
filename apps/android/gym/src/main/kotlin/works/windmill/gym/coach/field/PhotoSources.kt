@@ -32,23 +32,23 @@ internal class PhotoSources(val all: List<PhotoSource>, val open: (PhotoSource, 
 // The phone's own picker, camera and files, none of which needs a right. It stands with the room and not with the field:
 // Android may end the app under one of them, and what comes back then still goes to the conversation that asked for it.
 @Composable
-internal fun rememberPhotoSources(question: (conversation: String?) -> TypedQuestion): PhotoSources {
+internal fun rememberPhotoSources(toQuestion: (conversation: String?, act: TypedQuestion.() -> Unit) -> Unit): PhotoSources {
     val context = LocalContext.current
     val photos = remember(context) { TakenPhotos(context) }
     var conversation by rememberSaveable { mutableStateOf<String?>(null) }
     var taken by rememberSaveable { mutableStateOf<String?>(null) }
 
     val library = rememberLauncherForActivityResult(PickVisualMedia()) { chosen ->
-        chosen?.let { question(conversation).choose { preparedPhoto(ImageDecoder.createSource(context.contentResolver, it)) } }
+        chosen?.let { toQuestion(conversation) { choose { preparedPhoto(ImageDecoder.createSource(context.contentResolver, it)) } } }
     }
     val files = rememberLauncherForActivityResult(OpenDocument()) { chosen ->
-        chosen?.let { question(conversation).choose { preparedPhoto(ImageDecoder.createSource(context.contentResolver, it)) } }
+        chosen?.let { toQuestion(conversation) { choose { preparedPhoto(ImageDecoder.createSource(context.contentResolver, it)) } } }
     }
     val camera = rememberLauncherForActivityResult(TakeOnePhoto()) { isTaken ->
         val photo = taken?.let(photos::file)
         taken = null
 
-        if (isTaken && photo != null) question(conversation).choose { preparedPhoto(photo) } else photo?.delete()
+        if (isTaken && photo != null) toQuestion(conversation) { choose { preparedPhoto(photo) } } else photo?.delete()
     }
 
     return PhotoSources(PhotoSource.entries.filter { it != PhotoSource.Camera || context.hasCamera }) { source, asking ->
@@ -65,7 +65,7 @@ internal fun rememberPhotoSources(question: (conversation: String?) -> TypedQues
             }
         } catch (_: ActivityNotFoundException) {
             taken = null
-            question(asking).noAppFor()
+            toQuestion(asking) { noAppFor() }
         }
     }
 }

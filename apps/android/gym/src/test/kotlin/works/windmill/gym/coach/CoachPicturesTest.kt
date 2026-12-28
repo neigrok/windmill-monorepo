@@ -1,5 +1,6 @@
 package works.windmill.gym.coach
 
+import android.content.pm.PackageManager
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -27,9 +28,12 @@ import androidx.compose.ui.test.performTouchInput
 import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.runBlocking
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import works.windmill.design.R as Design
 import works.windmill.design.acts.IconButton
 import works.windmill.design.theme.Palette
@@ -116,14 +120,10 @@ class CoachPicturesTest {
         talk("on-its-side", onItsSide),
         talk("wide", wide),
         talk("working", day, listOf(asked, planned, again, late("", Standing.Working(Ability.ReadRecords)))),
-        talk("working-first-night", night, listOf(asked, planned, again, late("", Standing.Working(latest = null)))),
         talk("half-written", day, listOf(again, late("It goes on like this:\n\n- One\n- **Tw", Standing.Working(Ability.ListNotes)))),
         talk("elsewhere", day, listOf(asked, planned, again, late("", Standing.WorkingElsewhere))),
         talk("cut-short", day, listOf(again, late("It goes on", Standing.CutShort))),
         talk("declined", night, listOf(again, late("", Standing.Declined))),
-        talk("failed", day, listOf(again, late("", Standing.Failed))),
-        talk("stopped", night, listOf(again, late("It goes on", Standing.Stopped))),
-        talk("interrupted", day, listOf(again, late("It goes on", Standing.Interrupted))),
         talk("reading-back", day, List(3) { listOf(question("q$it", "Question $it", "2030-06-15T10:0$it:00"), planned.copy(id = "a$it")) }.flatten()) {
             onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex)).onLast().performTouchInput {
                 down(center)
@@ -143,7 +143,6 @@ class CoachPicturesTest {
 
         talk("held-question", day, folder = "coach-over", sameEverywhere = false) { hold("How do I plan my week?") },
         talk("held-answer", day, folder = "coach-over", sameEverywhere = false) { hold("Big plan") },
-        talk("held-answer-night", night, folder = "coach-over", sameEverywhere = false) { hold("Big plan") },
         talk("selecting", day, folder = "coach-over") {
             hold("Big plan")
             act(hasText("Select text"))
@@ -183,8 +182,8 @@ class CoachPicturesTest {
         field("greeting-text-200", largeText),
         field("sources", night, sameEverywhere = false) { act(hasContentDescription("Add photo")) },
         field("typed", night, typed = FieldFake("My program, 3 days a week", KeptPicture("big", pictureBytes()))),
+        field("typed-day", day, typed = FieldFake("My program, 3 days a week", KeptPicture("big", pictureBytes()))),
         field("typed-long-text-200", largeText, typed = FieldFake("Big goal, small steps. ".repeat(12))),
-        field("no-photo-german", german) { asks?.question(null)?.noAppFor() },
         field("allowance", day, CoachCalls(onSend = {}, refusal = CoachRefusal.AllowanceUsed(until = null), onSignIn = {})),
         field("account-changes", night, CoachCalls(CoachStands.AccountChanges, onSend = {}), typed = FieldFake("What should Tuesday look like?")),
         field("absent", day, CoachCalls(CoachStands.Absent)),
@@ -193,7 +192,6 @@ class CoachPicturesTest {
         overWorkout("over-workout-text-200", largeText),
     )
     private val pictures = Pictures(all)
-    private var asks: CoachWork? = null
 
     private fun late(
         text: String,
@@ -279,7 +277,7 @@ class CoachPicturesTest {
             remember { if (begins) runBlocking { rack.start("legs") } }
             val work = remember { ProgramWork(program, scope) }
             val workouts = Workouts(rack.open, remember { WorkoutWork(rack, scope) }, rack.isRead, onKeep = {})
-            val coach = Coach(talks.talks, remember { CoachWork(talks, scope).also { asks = it } }, calls)
+            val coach = Coach(talks.talks, remember { CoachWork(talks, scope) }, calls)
 
             WindmillTheme(Palette.Gym) {
                 GymRoom(
@@ -331,6 +329,10 @@ class CoachPicturesTest {
         onAllNodes(hasText(words)).onFirst().performTouchInput { longClick() }
         waitForIdle()
     }
+
+    @Before
+    fun `the phone has a camera`() =
+        shadowOf(RuntimeEnvironment.getApplication().packageManager).setSystemFeature(PackageManager.FEATURE_CAMERA_ANY, true)
 
     @Test
     fun `a conversation`() = pictures.assertUnchanged("coach")

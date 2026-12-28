@@ -232,7 +232,7 @@ fun GymRoom(
             ProposalReader(gym.program, numbers(gym.work.store.limits), logDates(it.talks.today)),
             isWorkoutOpen = workouts?.open != null,
             numbers(gym.work.store.limits),
-            rememberPhotoSources(it.work::question),
+            rememberPhotoSources(it.work::toQuestion),
             isNew = !it.calls.isSignedIn || gym.program.routines.isEmpty(),
             onBuildOwn = {
                 it.work.keepSetupAnswered()
