@@ -27,6 +27,7 @@ use crate::model::outbox_entry::{EndedEntry, LocalId};
 use crate::model::references::RecordName;
 use crate::model::replica_meta::Binding;
 use crate::model::scope_records::SpentId;
+use crate::queries::due::Due;
 use crate::queries::notices::Notices;
 use crate::queries::queued_commands::QueuedCommands;
 use crate::queries::room::Room;
@@ -1127,6 +1128,7 @@ pub enum Answer {
     AnonCount(RecordCount),
     CleanupOwed(Option<CleanupOwed>),
     Standing(Box<StoreStanding>),
+    Due(Due),
 }
 
 impl Answer {
@@ -1178,6 +1180,7 @@ impl Answer {
             Self::CleanupOwed(Some(owed)) => Canonical::new(&owed.to_json()),
             Self::CleanupOwed(None) => Canonical::new(&Json::Null),
             Self::Standing(standing) => Canonical::new(&standing.to_json()),
+            Self::Due(due) => Canonical::new(&due.to_json()),
         }
     }
 }

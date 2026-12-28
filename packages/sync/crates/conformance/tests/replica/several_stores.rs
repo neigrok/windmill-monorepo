@@ -1,7 +1,7 @@
 use sync_conformance::probe::load_probe_registry;
 use sync_conformance::replica::client_steps::{StepCall, StepHost, StepHosts};
 use sync_conformance::replica::several_stores::{
-    Arrival, Person, Played, SeveralStores, SignInDecision,
+    Arrival, Person, Played, SeveralStores, SignInDecision, SignOutNote,
 };
 use sync_core::id::AccountId;
 use sync_core::json::Json;
@@ -80,6 +80,14 @@ fn late_task() -> Json {
     )
 }
 
+// Android notes what a person answered as they sign out. The browser and the iPhone do not.
+fn no_note((remembered_by, names): (RememberedBy, [&str; 3])) -> SignOutNote {
+    match (remembered_by, names[1]) {
+        (RememberedBy::TheSeat, "journal") => SignOutNote::InMemory(None),
+        (RememberedBy::TheSeat | RememberedBy::EveryStore, _) => SignOutNote::NotKept,
+    }
+}
+
 // The stores of a host whose process starts over these devices.
 fn opened<'h>(
     replica: &'h Replica,
@@ -99,6 +107,7 @@ fn opened<'h>(
         credentials.to_vec(),
         person,
     )
+    .noting_in(no_note((remembered_by, names)))
 }
 
 fn signing_in(remembered_by: RememberedBy) -> SignInAs {
@@ -156,9 +165,14 @@ fn a_change_cut_short_after_any_turn_of_any_store_ends_as_a_whole_one_does() {
                     assert_eq!(cut.play(change.clone()).unwrap(), Played::Cut);
 
                     let left = cut.devices().unwrap();
-                    let mut next = opened(&registry, host, &left, cut.credentials(), person);
+                    let is_noted = cut.note().read().unwrap().is_some();
+                    let mut next = opened(&registry, host, &left, cut.credentials(), person)
+                        .noting_in(cut.note().clone());
                     next.play(AccountChange::Resume).unwrap();
                     let resumed = next.shown().unwrap();
+                    if is_noted {
+                        assert_eq!(resumed, whole_shown, "cut at {cut_at}");
+                    }
                     let ended = next.play(change.clone()).unwrap();
                     let shown = next.shown().unwrap();
 
@@ -172,7 +186,7 @@ fn a_change_cut_short_after_any_turn_of_any_store_ends_as_a_whole_one_does() {
                     }
                     assert_eq!(ended, Played::Ended(AccountStep::Done));
 
-                    // A sign-out taken up again asks nobody and keeps, so of what a Discard named a store may hold more, set aside.
+                    // A sign-out nobody noted keeps as it is taken up again, so of what a Discard named a store may hold more, set aside.
                     for (store, whole) in shown.iter().zip(&whole_shown) {
                         assert_eq!(store.account(), whole.account(), "cut at {cut_at}");
                         assert_eq!(store.drawn(), whole.drawn(), "cut at {cut_at}");
@@ -181,7 +195,7 @@ fn a_change_cut_short_after_any_turn_of_any_store_ends_as_a_whole_one_does() {
                         assert_eq!(lost.count(), 0, "cut at {cut_at}: {store:?}");
                     }
                     let is_sign_out = matches!(change, AccountChange::SignOut { .. });
-                    if !is_sign_out {
+                    if !is_sign_out || *cut.note() != SignOutNote::NotKept {
                         assert_eq!(shown, whole_shown, "cut at {cut_at}");
                     }
                 }
@@ -190,8 +204,10 @@ fn a_change_cut_short_after_any_turn_of_any_store_ends_as_a_whole_one_does() {
     }
 
     let browser = [9, 18, 9, 9, 18, 9];
-    let phone = [10, 15, 6, 10, 15, 6];
-    assert_eq!(turns, [browser, phone, phone].concat());
+    // Android writes its note and takes it away.
+    let iphone = [10, 15, 6, 10, 15, 6];
+    let android = [10, 17, 6, 10, 17, 6];
+    assert_eq!(turns, [browser, iphone, android].concat());
 }
 
 // John turns away from a sign-in that was cut short before any turn of any store. On a phone everything it bound is let go of, and what he had made is set aside for him. A browser whose first store is bound is signed in, and the Cancel comes too late.
@@ -286,4 +302,49 @@ fn work_that_comes_while_an_account_changes_is_discarded_only_once_a_question_co
             }
         }
     }
+}
+
+// John discards his work and his process dies once the seat has left. What it noted cannot be read by the next one, which says so and asks nobody: what the other stores hold is kept, set aside. Nor is work discarded that a note does not count.
+#[test]
+fn a_note_that_cannot_be_read_and_work_it_does_not_count_are_kept() {
+    let registry = Replica::new(load_probe_registry().unwrap());
+    let android = (RememberedBy::TheSeat, ["roadmap", "journal", "gym"]);
+    let devices = devices(android.0, android.1, "bound");
+    let person = Person::new([SignInDecision::Add; 2], [SignOutAnswer::Discard; 2]);
+    let leaves = AccountChange::SignOut {
+        account: account("John Doe"),
+        answered: None,
+    };
+
+    // The holds of three stores end, the three are counted twice, the answer is noted and the seat leaves.
+    let johns = [account("John Doe")];
+    let mut cut = opened(&registry, android, &devices, &johns, person).dying_after(11);
+    assert_eq!(cut.play(leaves).unwrap(), Played::Cut);
+    let left = cut.devices().unwrap();
+    let noted = cut.note().read().unwrap().unwrap();
+
+    let without_the_gym = noted.replace(
+        r#"{"store":"gym","work":["ga1/0"]}"#,
+        r#"{"store":"gym","work":[]}"#,
+    );
+    let notes = ["", "{", r#"{"account":"John Doe"}"#, &without_the_gym];
+    let after = notes.map(|note| {
+        let noted = SignOutNote::InMemory(Some(note.into()));
+        let mut next = opened(&registry, android, &left, &[], person).noting_in(noted);
+        let ended = next.play(AccountChange::Resume).unwrap();
+        assert_eq!(ended, Played::Ended(AccountStep::Done));
+        assert_eq!(*next.note(), SignOutNote::InMemory(None));
+
+        let kept = next.shown().unwrap();
+        let kept = kept.iter().map(|store| (store.account().is_some(), store.held().len()));
+        (next.unread_notes(), kept.collect::<Vec<(bool, usize)>>())
+    });
+
+    assert_eq!(
+        &*noted,
+        r#"{"account":"John Doe","answer":"discard","counted":[{"store":"roadmap","work":["ga1/0"]},{"store":"journal","work":["ga1/0"]},{"store":"gym","work":["ga1/0"]}]}"#
+    );
+    let kept = (1, vec![(false, 1), (false, 2), (false, 2)]);
+    let gym_kept = (0, vec![(false, 1), (false, 1), (false, 2)]);
+    assert_eq!(after, [kept.clone(), kept.clone(), kept, gym_kept]);
 }

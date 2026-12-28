@@ -9,7 +9,7 @@ use crate::instance::sender::{PushOut, ServerAsk};
 use crate::instance::value::Instance;
 use crate::limits::Limits;
 use crate::model::device_meta::DeviceMeta;
-use crate::model::replica_meta::{ReplicaMeta, ReplicaState, Replicas};
+use crate::model::replica_meta::{ReplicaMeta, Replicas};
 use crate::outcome::{Decided, DecidedAnswer, Next, PushRequest};
 use crate::sender::numbering::{Numbered, Sendable};
 use crate::sender::work::Work;
@@ -81,7 +81,7 @@ impl Push {
             let decided = Decided::new().with_answer(DecidedAnswer::Push(None));
             decided.with_instance(self.instance.clone())
         };
-        let Some(meta) = replicas.active().filter(|meta| Self::may_send(meta)) else {
+        let Some(meta) = replicas.active().filter(|meta| meta.may_send()) else {
             return Ok(nothing());
         };
         if self.instance.sender().holds_requests()
@@ -111,13 +111,6 @@ impl Push {
         let decided = decided.with_telemetry(work.telemetry().to_vec());
         let decided = decided.with_answer(DecidedAnswer::Push(request));
         Ok(decided.with_instance(self.instance.clone().with_sender(sender)))
-    }
-
-    fn may_send(meta: &ReplicaMeta) -> bool {
-        match meta.state() {
-            ReplicaState::Bound(_) => !meta.is_paused(),
-            ReplicaState::Anon | ReplicaState::Dormant(_) => false,
-        }
     }
 
     // The queue numbered from as few of its entries as fill a push, each reading longer than the one before until they do.

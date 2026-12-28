@@ -762,11 +762,14 @@ person, or nobody yet. The shell reads its own note of a closure beside it (§11
 account of the session the browser still holds. Whether the tab a sign-out's row names still lives stays the
 host's question, which it asks of Web Locks.
 
-**What a store owes.** `due` also answers two things for a host that must know them without the writer: whether
-anything stands held, ready, or sent without an answer in the replica that may send now, by three limited ranges
-over the standing keys (§6.1); and whether the engine is at rest, which is nothing in flight and no timer armed
-but the sender's. For the second it takes the instance, as `status` does. A `next` carries no such flag: it says
-what to do now, and what is owed is a fact of the store.
+**What a store waits for and owes** (as built, with android.md's step 18). `due` answers three things for a host
+that no decision told them: when the first hold ends, of whichever replica (`firstHold`, by the wall clock); for
+which replica and account this version of the app asks its server (`asksFor`), which is none while nobody is signed
+in, while the credential fails, and once the server refused the build; and whether that replica holds anything
+held, ready, or sent without an answer (`owes`). It takes one entry of each range of the standing keys (§6.1), so
+it costs the same over any queue. At `firstHold` its host asks `releaseDue`. The sender's next ask and
+`pushRetryAt` are in the `next` a kick answers, and whether the engine is at rest is that `next` too: nothing out
+and nothing to ask. A `next` carries no `owes`: it says what to do now, and what is owed is a fact of the store.
 
 **Where there is one instance.** A phone has no tabs, so its host says two of the page's words and no others.
 *Behind* is `leaving`, said at the process's stop, which engine.md §7.3 names as leaving for a phone; `hidden` and
@@ -777,7 +780,7 @@ subscribed scope, the socket opens and every timer is named anew (engine.md §7.
 **Nobody present.** A process the system starts with no person before it, a job that sends what is left or a
 set logged from a notification, says so to `engineStart`, as an argument (§5.4). What such a start does is
 engine.md §7.5's: it says hello, sends what it owes, pulls once and opens no socket. The host ends the process
-when `due` says the engine is at rest, and asks the system for another start if the store still owes.
+when nothing is out and `next` names nothing to ask, and asks the system for another start if the store still owes.
 
 **The start** (as built, step 5's S). `engineStart` is the engine's first call in a process. It takes whether
 anybody is present and the host's copy of the fork guard, which is absent where the host keeps none, as a
@@ -948,8 +951,25 @@ before any other change. One lane of the host does all of it, so no two changes 
    takes the note away. A process that finds the note asks with `Close` and not `Resume`. `SignOut` discards all in each
    store, and `DiscardUnsent` what the account left there before.
 
-A process that dies in a sign-out after the seat has left keeps what the other stores hold, dormant, whatever was
-answered: nobody is there to be asked. It dies before, and the account is signed in as it was.
+**A sign-out goes on as it was answered.** A person who chose Discard, perhaps before the phone goes to somebody else,
+does not find the work kept because the process died. So the answer outlives it:
+
+- **The note.** Once `CheckSignOut` counted the same again the host writes `AnsweredSignOut` to `phone.db`, before it
+  asks for the next step, which is the seat's `SignOut`. It holds the account, the answer, and for each store asked the names
+  its work was counted by: an entry's local id, a notice's id, and of a device row the product, the key and a hash of
+  its value. Nothing a person wrote is in it.
+- **A process that finds it** asks with its `change()` where it would ask with `Resume`, before any service is asked and
+  before any other change, until `Done`. Each `SignOut` hands back what the note counted for that store. So a sign-out that
+  died before the seat left ends as answered too. Work the note does not count is asked about again at the seat, where the
+  account is still signed in, and kept in a store after it.
+- **What ends it.** `Done`, and nothing else: the host takes the note away then, in a write of its own, and only after that
+  lets anybody sign in. A sign-in beside it could be signed out by an answer given before it. A deletion is noted in the
+  same place, so one change is noted at a time.
+- **A note that cannot be read** counts nothing, so nothing is discarded by it. The host reports it by a code of its own,
+  takes it away and asks with `Resume`: an account still signed in stays so, and what the seat had left behind goes with
+  Keep.
+
+A process that dies before the note is written leaves the account signed in as it was, and the person is asked again.
 
 **A new id and a new epoch** (as built, step 5's X). `reidentify` gives the active replica an id its host mints, numbers
 from one again and makes ready what was sent; the instance goes on under a new actor. `epochChange` takes the epoch the
@@ -2628,7 +2648,10 @@ that brings its vectors. L-9 to L-11 are owed: engine.md does not say them yet, 
   `packages/api-contract/sync/account-changes`, since the web's and the iPhone's runners claim every file of the
   corpus and keep an order as code of their own. One case is written down and left: after a browser's Cancel a store
   bound to the account before the sign-in stays bound and paused, as the law says, and the next page's `Resume`, by the
-  law's other rule, takes a store out that the seat's account does not cover.
+  law's other rule, takes a store out that the seat's account does not cover. And one is decided apart from the
+  law on Android: §7.10 says that a sign-out is not durable, that a death before the finish leaves the account signed in,
+  and that a store left bound behind the seat goes with Keep. An answer noted on the device (§3.7) finishes both as it was
+  given. The law says so of no host yet, and the browser and the iPhone do as it says.
 - **L-8 A rank that a registry does not declare,** in a queued delta, is kept and not drawn, like a field it
   does not declare (§7.6). Its vector comes with L-9's change, beside `view/declared`: a vector in `view/` binds
   every client that runs the corpus. Until then the replica's own test holds it (§6.2).

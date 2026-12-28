@@ -4,8 +4,8 @@ use sync_core::declarations::registry::Registry;
 use sync_core::id::ProductName;
 use sync_core::json::{Json, ObjectBuilder};
 
-use crate::lineage::counted::Counted;
 use crate::lineage::pending_work::PendingWork;
+use crate::model::counted::Counted;
 use crate::model::outbox_entry::OutboxEntry;
 use crate::model::references::RecordName;
 
