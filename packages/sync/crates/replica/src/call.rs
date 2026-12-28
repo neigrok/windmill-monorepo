@@ -43,6 +43,7 @@ use crate::queries::binding::BindingQuery;
 use crate::queries::cleanup_owed::CleanupOwedQuery;
 use crate::queries::device::DeviceQuery;
 use crate::queries::device_rows::DeviceRowsQuery;
+use crate::queries::due::DueQuery;
 use crate::queries::head::HeadQuery;
 use crate::queries::last_place::LastPlaceQuery;
 use crate::queries::notices::NoticesQuery;
@@ -331,6 +332,7 @@ pub enum Query {
     AnonCount(AnonCountQuery),
     CleanupOwed(CleanupOwedQuery),
     Standing(StandingQuery),
+    Due(DueQuery),
 }
 
 impl Query {
@@ -367,6 +369,7 @@ impl Query {
             AnonCountQuery::NAME => Self::AnonCount(AnonCountQuery::decode(args)?),
             CleanupOwedQuery::NAME => Self::CleanupOwed(CleanupOwedQuery::decode(args)?),
             StandingQuery::NAME => Self::Standing(StandingQuery::decode(args)?),
+            DueQuery::NAME => Self::Due(DueQuery::decode(args)?),
             _ => return Err(FrameFault::shape("query", "a query of the closed list")),
         };
         given.finish()?;
@@ -401,6 +404,7 @@ impl TypedQuery for Query {
             Self::AnonCount(_) => AnonCountQuery::NAME,
             Self::CleanupOwed(_) => CleanupOwedQuery::NAME,
             Self::Standing(_) => StandingQuery::NAME,
+            Self::Due(_) => DueQuery::NAME,
         }
     }
 
@@ -427,6 +431,7 @@ impl TypedQuery for Query {
             Self::AnonCount(query) => query.basis(),
             Self::CleanupOwed(query) => query.basis(),
             Self::Standing(query) => query.basis(),
+            Self::Due(query) => query.basis(),
         }
     }
 
@@ -460,6 +465,7 @@ impl TypedQuery for Query {
             Self::UndoOffers(query) => query.answer(registry, reader).map(Answer::UndoOffers),
             Self::AnonCount(query) => query.answer(registry, reader).map(Answer::AnonCount),
             Self::CleanupOwed(query) => query.answer(registry, reader).map(Answer::CleanupOwed),
+            Self::Due(query) => query.answer(registry, reader).map(Answer::Due),
             Self::Standing(query) => {
                 query.answer(registry, reader).map(|standing| Answer::Standing(Box::new(standing)))
             }

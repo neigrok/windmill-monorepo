@@ -762,11 +762,14 @@ person, or nobody yet. The shell reads its own note of a closure beside it (§11
 account of the session the browser still holds. Whether the tab a sign-out's row names still lives stays the
 host's question, which it asks of Web Locks.
 
-**What a store owes.** `due` also answers two things for a host that must know them without the writer: whether
-anything stands held, ready, or sent without an answer in the replica that may send now, by three limited ranges
-over the standing keys (§6.1); and whether the engine is at rest, which is nothing in flight and no timer armed
-but the sender's. For the second it takes the instance, as `status` does. A `next` carries no such flag: it says
-what to do now, and what is owed is a fact of the store.
+**What a store waits for and owes** (as built, with android.md's step 18). `due` answers three things for a host
+that no decision told them: when the first hold ends, of whichever replica (`firstHold`, by the wall clock); for
+which replica and account this version of the app asks its server (`asksFor`), which is none while nobody is signed
+in, while the credential fails, and once the server refused the build; and whether that replica holds anything
+held, ready, or sent without an answer (`owes`). It takes one entry of each range of the standing keys (§6.1), so
+it costs the same over any queue. At `firstHold` its host asks `releaseDue`. The sender's next ask and
+`pushRetryAt` are in the `next` a kick answers, and whether the engine is at rest is that `next` too: nothing out
+and nothing to ask. A `next` carries no `owes`: it says what to do now, and what is owed is a fact of the store.
 
 **Where there is one instance.** A phone has no tabs, so its host says two of the page's words and no others.
 *Behind* is `leaving`, said at the process's stop, which engine.md §7.3 names as leaving for a phone; `hidden` and
@@ -777,7 +780,7 @@ subscribed scope, the socket opens and every timer is named anew (engine.md §7.
 **Nobody present.** A process the system starts with no person before it, a job that sends what is left or a
 set logged from a notification, says so to `engineStart`, as an argument (§5.4). What such a start does is
 engine.md §7.5's: it says hello, sends what it owes, pulls once and opens no socket. The host ends the process
-when `due` says the engine is at rest, and asks the system for another start if the store still owes.
+when nothing is out and `next` names nothing to ask, and asks the system for another start if the store still owes.
 
 **The start** (as built, step 5's S). `engineStart` is the engine's first call in a process. It takes whether
 anybody is present and the host's copy of the fork guard, which is absent where the host keeps none, as a

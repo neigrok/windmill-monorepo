@@ -251,7 +251,8 @@ impl<'r> MemoryHost<'r> {
             | Answer::UndoOffers(_)
             | Answer::AnonCount(_)
             | Answer::CleanupOwed(_)
-            | Answer::Standing(_) => {
+            | Answer::Standing(_)
+            | Answer::Due(_) => {
                 unreachable!("a query for the device is answered the device")
             }
         }
