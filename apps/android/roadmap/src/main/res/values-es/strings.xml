@@ -320,4 +320,73 @@
     <string name="up_next">Disponible</string>
     <string name="yesterday">Ayer</string>
     <string name="your_first_step">Tu primer paso</string>
+    <string name="added">Añadido</string>
+    <string name="changed_to_elsewhere">Ahora pone “%1$s”. Guarda otra vez para usar tu texto.</string>
+    <plurals name="come_after_this">
+        <item quantity="one">%1$s va después de este</item>
+        <item quantity="many">%1$s van después de este</item>
+        <item quantity="other">%1$s van después de este</item>
+    </plurals>
+    <plurals name="come_before_this">
+        <item quantity="one">%1$s va antes de este</item>
+        <item quantity="many">%1$s van antes de este</item>
+        <item quantity="other">%1$s van antes de este</item>
+    </plurals>
+    <string name="completed">Completado</string>
+    <string name="delete_note">Eliminar nota</string>
+    <string name="delete_note_question">¿Eliminar esta nota?</string>
+    <string name="details">Detalles</string>
+    <string name="let_changes_go">Descartar cambios</string>
+    <string name="let_changes_go_question">¿Descartar los cambios?</string>
+    <string name="edit_details">Editar detalles</string>
+    <string name="fold_steps">Mostrar menos</string>
+    <string name="history">Historial</string>
+    <string name="kind">Tipo</string>
+    <string name="link_address">URL</string>
+    <string name="link_title">Título</string>
+    <string name="links">Enlaces</string>
+    <string name="make_a_link">Convertir en enlace</string>
+    <string name="make_a_note">Convertir en nota</string>
+    <string name="more">Más</string>
+    <plurals name="more_steps">
+        <item quantity="one">%1$s más</item>
+        <item quantity="many">%1$s más</item>
+        <item quantity="other">%1$s más</item>
+    </plurals>
+    <string name="name">Nombre</string>
+    <string name="needs">Requiere %1$s</string>
+    <plurals name="needs_steps">
+        <item quantity="one">Requiere %1$s paso</item>
+        <item quantity="many">Requiere %1$s de pasos</item>
+        <item quantity="other">Requiere %1$s pasos</item>
+    </plurals>
+    <string name="new_link">Enlace nuevo</string>
+    <string name="new_subtask">Subtarea nueva</string>
+    <string name="no_address">Esto no es una dirección web.</string>
+    <string name="none">Ninguno</string>
+    <string name="step_note">Nota</string>
+    <string name="nothing_opens_link">Ninguna app de aquí abre este enlace.</string>
+    <string name="only_you">Solo tú</string>
+    <string name="opened">Desbloqueó %1$s</string>
+    <plurals name="opened_steps">
+        <item quantity="one">Desbloqueó %1$s paso</item>
+        <item quantity="many">Desbloqueó %1$s de pasos</item>
+        <item quantity="other">Desbloqueó %1$s pasos</item>
+    </plurals>
+    <string name="opens">Desbloquea</string>
+    <string name="rename">Cambiar nombre</string>
+    <string name="requires">Requiere</string>
+    <plurals name="returns_to_locked">
+        <item quantity="one">Devuelve %1$s paso a Bloqueado</item>
+        <item quantity="many">Devuelve %1$s de pasos a Bloqueado</item>
+        <item quantity="other">Devuelve %1$s pasos a Bloqueado</item>
+    </plurals>
+    <string name="save_words">Guardar</string>
+    <string name="step_deleted_elsewhere">El paso se eliminó en otro lugar.</string>
+    <plurals name="unlocks_steps">
+        <item quantity="one">Desbloquea %1$s paso</item>
+        <item quantity="many">Desbloquea %1$s de pasos</item>
+        <item quantity="other">Desbloquea %1$s pasos</item>
+    </plurals>
+    <string name="words_not_saved">No se pudo guardar. Lo que escribiste sigue aquí.</string>
 </resources>

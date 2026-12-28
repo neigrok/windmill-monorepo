@@ -3,7 +3,6 @@ package works.windmill.roadmap
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
-import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,15 +25,12 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
-import java.util.concurrent.TimeUnit.SECONDS
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -94,36 +90,6 @@ class RoadmapRoomTest {
             waitForIdle()
             steps(restoration)
         }
-
-    private fun AndroidComposeUiTest<ComponentActivity>.tap(words: String) {
-        onNode(hasText(words) and hasClickAction()).performClick()
-        waitForIdle()
-    }
-
-    private fun AndroidComposeUiTest<ComponentActivity>.tapSymbol(says: String) {
-        onNodeWithContentDescription(says).performClick()
-        waitForIdle()
-    }
-
-    private fun AndroidComposeUiTest<ComponentActivity>.does(act: String, step: String) {
-        onNode(hasText(step) and hasClickAction()).performCustomAccessibilityActionWithLabel(act)
-        waitForIdle()
-    }
-
-    private fun AndroidComposeUiTest<ComponentActivity>.type(words: String, field: String) {
-        onNode(hasSetTextAction() and (hasContentDescription(field) or hasText(field))).performTextReplacement(words)
-        waitForIdle()
-    }
-
-    private fun AndroidComposeUiTest<ComponentActivity>.goBack() {
-        runOnUiThread { activity!!.onBackPressedDispatcher.onBackPressed() }
-        waitForIdle()
-    }
-
-    private fun AndroidComposeUiTest<ComponentActivity>.wait(seconds: Long) {
-        shadowOf(Looper.getMainLooper()).idleFor(seconds, SECONDS)
-        waitForIdle()
-    }
 
     // The names of the rows, and the heads between them, from the top down.
     private fun AndroidComposeUiTest<ComponentActivity>.list(): List<String> {

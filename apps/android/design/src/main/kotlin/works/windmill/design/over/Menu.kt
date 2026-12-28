@@ -149,6 +149,7 @@ fun MenuChoice(
     onClick: () -> Unit,
     @DrawableRes symbol: Int? = null,
     line: String? = null,
+    tint: Color = Color.Unspecified,
 ) {
     val ink = MaterialTheme.colorScheme.onSurface
     val shape = MaterialTheme.shapes.small
@@ -167,10 +168,10 @@ fun MenuChoice(
         supportingText = line?.let { { Line(it) } },
         colors = MenuDefaults.selectableItemColors(
             textColor = ink,
-            leadingIconColor = ink,
+            leadingIconColor = tint.takeOrElse { ink },
             containerColor = Color.Transparent,
             selectedTextColor = ink,
-            selectedLeadingIconColor = ink,
+            selectedLeadingIconColor = tint.takeOrElse { ink },
             selectedTrailingContentColor = ink,
             selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
         ),

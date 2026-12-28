@@ -279,4 +279,66 @@
     <string name="up_next">পরবর্তী</string>
     <string name="yesterday">গতকাল</string>
     <string name="your_first_step">আপনার প্রথম ধাপ</string>
+    <string name="added">যোগ হয়েছে</string>
+    <string name="changed_to_elsewhere">এখন এটা “%1$s”। আপনার লেখাটা রাখতে আবার সেভ করুন।</string>
+    <plurals name="come_after_this">
+        <item quantity="one">%1$sটি এর পরে আসে</item>
+        <item quantity="other">%1$sটি এর পরে আসে</item>
+    </plurals>
+    <plurals name="come_before_this">
+        <item quantity="one">%1$sটি এর আগে আসে</item>
+        <item quantity="other">%1$sটি এর আগে আসে</item>
+    </plurals>
+    <string name="completed">সম্পন্ন হয়েছে</string>
+    <string name="delete_note">নোট মুছুন</string>
+    <string name="delete_note_question">এই নোটটি মুছবেন?</string>
+    <string name="details">বিবরণ</string>
+    <string name="let_changes_go">পরিবর্তন বাদ দিন</string>
+    <string name="let_changes_go_question">পরিবর্তন বাদ দেবেন?</string>
+    <string name="edit_details">বিবরণ এডিট করুন</string>
+    <string name="fold_steps">কম দেখান</string>
+    <string name="history">ইতিহাস</string>
+    <string name="kind">ধরন</string>
+    <string name="link_address">URL</string>
+    <string name="link_title">শিরোনাম</string>
+    <string name="links">লিংক</string>
+    <string name="make_a_link">এটিকে লিংক করুন</string>
+    <string name="make_a_note">এটিকে নোট করুন</string>
+    <string name="more">আরও</string>
+    <plurals name="more_steps">
+        <item quantity="one">আরও %1$sটি</item>
+        <item quantity="other">আরও %1$sটি</item>
+    </plurals>
+    <string name="name">নাম</string>
+    <string name="needs">%1$s লাগবে</string>
+    <plurals name="needs_steps">
+        <item quantity="one">%1$sটি ধাপ লাগবে</item>
+        <item quantity="other">%1$sটি ধাপ লাগবে</item>
+    </plurals>
+    <string name="new_link">নতুন লিংক</string>
+    <string name="new_subtask">নতুন সাবটাস্ক</string>
+    <string name="no_address">এটা কোনো ওয়েব ঠিকানা নয়।</string>
+    <string name="none">কোনোটি নয়</string>
+    <string name="step_note">নোট</string>
+    <string name="nothing_opens_link">এখানে কোনো অ্যাপ এই লিংক খোলে না।</string>
+    <string name="only_you">শুধু আপনি</string>
+    <string name="opened">আনলক করেছে: %1$s</string>
+    <plurals name="opened_steps">
+        <item quantity="one">আনলক করেছে: %1$sটি ধাপ</item>
+        <item quantity="other">আনলক করেছে: %1$sটি ধাপ</item>
+    </plurals>
+    <string name="opens">খোলে</string>
+    <string name="rename">নাম বদলান</string>
+    <string name="requires">পূর্বশর্ত</string>
+    <plurals name="returns_to_locked">
+        <item quantity="one">%1$sটি ধাপ আবার ‘লক করা’-তে ফিরে যাবে</item>
+        <item quantity="other">%1$sটি ধাপ আবার ‘লক করা’-তে ফিরে যাবে</item>
+    </plurals>
+    <string name="save_words">সেভ করুন</string>
+    <string name="step_deleted_elsewhere">ধাপটি অন্য কোথাও মুছে ফেলা হয়েছে।</string>
+    <plurals name="unlocks_steps">
+        <item quantity="one">আনলক করে: %1$sটি ধাপ</item>
+        <item quantity="other">আনলক করে: %1$sটি ধাপ</item>
+    </plurals>
+    <string name="words_not_saved">সেভ করা যায়নি। আপনার লেখা এখানেই আছে।</string>
 </resources>

@@ -123,7 +123,7 @@ internal fun BoardRow(row: StepRow, state: StepState, place: RowPlace, acts: Ste
                 },
                 place = place,
                 acts = RowActs(
-                    onTap = { if (acts.doors.onStep != null) acts.open(row.id) else isMenuOpen = all.isNotEmpty() },
+                    onTap = { acts.open(row.id) },
                     holdSays = stringResource(R.string.open_menu),
                     onHold = { isMenuOpen = all.isNotEmpty() },
                 ),
@@ -180,7 +180,7 @@ private fun otherActs(row: StepRow, acts: StepActs): List<RowAct> {
     return listOfNotNull(
         RowAct(stringResource(R.string.add_next_step), Design.drawable.add) { acts.begin(after = row.id) },
         RowAct(stringResource(R.string.ask_coach), Design.drawable.forum) { acts.askCoach(row.id) }.takeIf { doors.onCoach != null },
-        RowAct(stringResource(R.string.edit_step), Design.drawable.edit) { acts.edit(row.id) }.takeIf { doors.onEdit != null },
+        RowAct(stringResource(R.string.edit_step), Design.drawable.edit) { acts.edit(row.id) },
         RowAct(stringResource(R.string.open_in_graph), Design.drawable.graph_3) { acts.openInGraph(row.id) }
             .takeIf { doors.onGraph != null },
         RowAct(stringResource(R.string.select), Design.drawable.check_circle) { acts.choose(row.id) },
@@ -280,7 +280,7 @@ private fun secondLine(row: StepRow, state: StepState): String? {
 }
 
 @Composable
-private fun openedLine(opened: OpenedRoadmap): String = when (opened.state) {
+internal fun openedLine(opened: OpenedRoadmap): String = when (opened.state) {
     OpenedState.Readable -> {
         val counts = opened.counts
         when {

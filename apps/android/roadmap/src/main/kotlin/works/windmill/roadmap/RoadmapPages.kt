@@ -28,6 +28,12 @@ data class Finding(val words: String = "", val kind: Hue? = null) {
     val looksForNothing get() = words.isBlank() && kind == null
 }
 
+// A step's Details, and the list of its that stands over them.
+@Serializable
+data class OpenDetails(val step: String, val list: StepList? = null)
+
+enum class StepList { Requires, Opens, Links }
+
 // What a person has open in the room, and all that was typed there. Android keeps it for an app it has ended, by these
 // names. The last of `roadmaps` is seen, and each of the others holds the step that the next was gone into by.
 @Serializable
@@ -38,6 +44,10 @@ data class OpenPages(
     val finding: Finding? = null,
     val choice: Choice? = null,
     val revealed: String? = null,
+    // The pages of steps over the last roadmap, each opened from the one before it.
+    val trail: List<String> = emptyList(),
+    val isHistoryOpen: Boolean = false,
+    val details: OpenDetails? = null,
     val step: StepDraft? = null,
     val pasted: PastedText? = null,
     val isListOpen: Boolean = false,
@@ -118,6 +128,48 @@ class RoadmapPages(kept: OpenPages = OpenPages()) {
 
     fun closeChoice() {
         open = open.copy(choice = null)
+    }
+
+    // One that lies beneath already is gone back to.
+    fun visit(step: String) {
+        open = open.copy(trail = open.trail.takeWhile { it != step } + step, isHistoryOpen = false, details = null)
+    }
+
+    fun leaveStep() {
+        open = open.copy(trail = open.trail.dropLast(1), isHistoryOpen = false, details = null)
+    }
+
+    // One that is not there any more has no page.
+    fun forgetStep(step: String) {
+        open = open.copy(
+            trail = open.trail - step,
+            isHistoryOpen = open.isHistoryOpen && open.trail.lastOrNull() != step,
+            details = open.details?.takeIf { it.step != step },
+        )
+    }
+
+    fun openHistory() {
+        open = open.copy(isHistoryOpen = true)
+    }
+
+    fun closeHistory() {
+        open = open.copy(isHistoryOpen = false)
+    }
+
+    fun openDetails(step: String) {
+        open = open.copy(details = OpenDetails(step))
+    }
+
+    fun openList(list: StepList) {
+        open = open.copy(details = open.details?.copy(list = list))
+    }
+
+    fun closeStepList() {
+        open = open.copy(details = open.details?.copy(list = null))
+    }
+
+    fun closeDetails() {
+        open = open.copy(details = null)
     }
 
     fun startStep(draft: StepDraft) {

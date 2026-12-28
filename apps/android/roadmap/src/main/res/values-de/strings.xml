@@ -279,4 +279,66 @@
     <string name="up_next">Als Nächstes</string>
     <string name="yesterday">Gestern</string>
     <string name="your_first_step">Dein erster Schritt</string>
+    <string name="added">Hinzugefügt</string>
+    <string name="changed_to_elsewhere">Hier steht jetzt „%1$s“. Sichere noch mal, um deinen Text zu nehmen.</string>
+    <plurals name="come_after_this">
+        <item quantity="one">%1$s kommt danach</item>
+        <item quantity="other">%1$s kommen danach</item>
+    </plurals>
+    <plurals name="come_before_this">
+        <item quantity="one">%1$s kommt davor</item>
+        <item quantity="other">%1$s kommen davor</item>
+    </plurals>
+    <string name="completed">Abgeschlossen</string>
+    <string name="delete_note">Notiz löschen</string>
+    <string name="delete_note_question">Diese Notiz löschen?</string>
+    <string name="details">Details</string>
+    <string name="let_changes_go">Änderungen verwerfen</string>
+    <string name="let_changes_go_question">Änderungen verwerfen?</string>
+    <string name="edit_details">Details bearbeiten</string>
+    <string name="fold_steps">Weniger anzeigen</string>
+    <string name="history">Verlauf</string>
+    <string name="kind">Kategorie</string>
+    <string name="link_address">URL</string>
+    <string name="link_title">Titel</string>
+    <string name="links">Links</string>
+    <string name="make_a_link">In Link umwandeln</string>
+    <string name="make_a_note">In Notiz umwandeln</string>
+    <string name="more">Mehr</string>
+    <plurals name="more_steps">
+        <item quantity="one">%1$s weiterer</item>
+        <item quantity="other">%1$s weitere</item>
+    </plurals>
+    <string name="name">Name</string>
+    <string name="needs">Braucht %1$s</string>
+    <plurals name="needs_steps">
+        <item quantity="one">Braucht %1$s Schritt</item>
+        <item quantity="other">Braucht %1$s Schritte</item>
+    </plurals>
+    <string name="new_link">Neuer Link</string>
+    <string name="new_subtask">Neue Teilaufgabe</string>
+    <string name="no_address">Das ist keine Webadresse.</string>
+    <string name="none">Keine</string>
+    <string name="step_note">Notiz</string>
+    <string name="nothing_opens_link">Hier öffnet keine App diesen Link.</string>
+    <string name="only_you">Nur du</string>
+    <string name="opened">Hat %1$s freigeschaltet</string>
+    <plurals name="opened_steps">
+        <item quantity="one">Hat %1$s Schritt freigeschaltet</item>
+        <item quantity="other">Hat %1$s Schritte freigeschaltet</item>
+    </plurals>
+    <string name="opens">Schaltet frei</string>
+    <string name="rename">Umbenennen</string>
+    <string name="requires">Braucht</string>
+    <plurals name="returns_to_locked">
+        <item quantity="one">Bringt %1$s Schritt zurück nach „Gesperrt“</item>
+        <item quantity="other">Bringt %1$s Schritte zurück nach „Gesperrt“</item>
+    </plurals>
+    <string name="save_words">Speichern</string>
+    <string name="step_deleted_elsewhere">Der Schritt wurde anderswo gelöscht.</string>
+    <plurals name="unlocks_steps">
+        <item quantity="one">Schaltet %1$s Schritt frei</item>
+        <item quantity="other">Schaltet %1$s Schritte frei</item>
+    </plurals>
+    <string name="words_not_saved">Speichern hat nicht geklappt. Dein Text ist noch da.</string>
 </resources>

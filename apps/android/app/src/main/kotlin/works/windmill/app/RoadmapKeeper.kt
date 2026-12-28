@@ -25,6 +25,10 @@ import works.windmill.roadmap.kept.Plan
 import works.windmill.roadmap.kept.Refusal
 import works.windmill.roadmap.kept.RoadmapStore
 import works.windmill.roadmap.kept.RoadmapWork
+import works.windmill.roadmap.kept.StepChange
+import works.windmill.roadmap.kept.StepPage
+import works.windmill.roadmap.kept.StepWords
+import works.windmill.roadmap.kept.TypedAddress
 import works.windmill.roadmap.kept.Roadmaps
 
 // Where the roadmaps are kept.
@@ -37,6 +41,8 @@ interface RoadmapShelf {
     suspend fun open(roadmap: String): Asked
 
     suspend fun keepLast(roadmap: String)
+
+    suspend fun address(typed: String): TypedAddress?
 
     // None where the text holds nothing.
     suspend fun readPlan(text: String): Plan?
@@ -88,6 +94,12 @@ interface RoadmapMoment {
     suspend fun create(step: NewStep): RoadmapEnd<Unit>
 
     suspend fun recolour(steps: Set<String>, hue: Hue): RoadmapEnd<Unit>
+
+    suspend fun keep(step: String, words: StepWords): RoadmapEnd<Unit>
+
+    suspend fun save(step: String, saved: StepWords, left: StepWords): RoadmapEnd<Unit>
+
+    suspend fun change(step: String, change: StepChange): RoadmapEnd<Unit>
 
     suspend fun deletionOfStep(step: String): Ended<Deletion>
 
@@ -179,6 +191,45 @@ class RoadmapKeeper(private val shelf: RoadmapShelf, private val scope: Coroutin
             found.count == 0 || found.kind?.hue == hue
         }
     }
+
+    // Nothing that is shown changes with it, so nothing is read anew.
+    override suspend fun keep(roadmap: String, step: String, words: StepWords): Ended<Unit> = writing.withLock {
+        asked(roadmap) { now ->
+            when (val end = now.keep(step, words)) {
+                is RoadmapEnd.Done -> Ended.Made(Unit)
+                is RoadmapEnd.Refused -> Ended.Refused(end.why)
+                RoadmapEnd.NotWritten, RoadmapEnd.NotKnown -> Ended.NotWritten
+            }
+        }
+    }
+
+    // The words are kept first: what is not kept any more afterwards has been saved, where no answer says so. Some of a save
+    // may be written and some not, so it is read anew however it ends.
+    override suspend fun save(roadmap: String, step: String, saved: StepWords, left: StepWords): Ended<StepPage?> {
+        val ended = change(
+            roadmap,
+            { now ->
+                when (val kept = now.keep(step, saved.with(left))) {
+                    is RoadmapEnd.Done -> now.save(step, saved, left)
+                    is RoadmapEnd.Refused, RoadmapEnd.NotWritten -> kept
+                    // Without them there is nothing to tell by.
+                    RoadmapEnd.NotKnown -> RoadmapEnd.NotWritten
+                }
+            },
+            stands = { now -> now.roadmap.page(step)?.unsaved == left },
+        )
+
+        return when (ended) {
+            is Ended.Made -> Ended.Made(opened(roadmap)?.roadmap?.page(step))
+            is Ended.Refused -> ended.also { moveOn() }
+            Ended.NotWritten -> Ended.NotWritten.also { moveOn() }
+        }
+    }
+
+    override suspend fun change(roadmap: String, step: String, change: StepChange) =
+        change(roadmap, { it.change(step, change) }) { now -> now.roadmap.page(step)?.shows(change) == true }
+
+    override suspend fun address(typed: String) = shelf.address(typed)
 
     override suspend fun deletionOfStep(roadmap: String, step: String) = asked(roadmap) { it.deletionOfStep(step) }
 

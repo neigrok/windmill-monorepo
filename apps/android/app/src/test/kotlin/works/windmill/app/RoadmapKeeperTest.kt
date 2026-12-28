@@ -1,10 +1,7 @@
 package works.windmill.app
 
-import java.io.File
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -14,16 +11,15 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import works.windmill.core.AskedRoadmap
-import works.windmill.core.DeviceStart
 import works.windmill.core.OpenedRoadmap as StoredOpening
 import works.windmill.core.OpenedRoadmapState
 import works.windmill.core.RoadmapCounts
 import works.windmill.core.RoadmapHue
 import works.windmill.core.RoadmapPart
 import works.windmill.core.RoadmapRefusal
+import works.windmill.core.StepPagePart
 import works.windmill.core.TextFault
 import works.windmill.core.TypedStep
-import works.windmill.roadmap.kept.Board
 import works.windmill.roadmap.kept.BoardQuery
 import works.windmill.roadmap.kept.Choice
 import works.windmill.roadmap.kept.Counts
@@ -36,111 +32,18 @@ import works.windmill.roadmap.kept.Limits
 import works.windmill.roadmap.kept.Listing
 import works.windmill.roadmap.kept.NewRoadmap
 import works.windmill.roadmap.kept.NewStep
-import works.windmill.roadmap.kept.OpenRoadmap
 import works.windmill.roadmap.kept.OpenedRoadmap
 import works.windmill.roadmap.kept.OpenedState
 import works.windmill.roadmap.kept.Opening
-import works.windmill.roadmap.kept.Plan
 import works.windmill.roadmap.kept.PlannedStep
 import works.windmill.roadmap.kept.Refusal
-import works.windmill.roadmap.kept.Roadmaps
 import works.windmill.roadmap.kept.StepState
-import works.windmill.roadmap.kept.Steps
 import works.windmill.roadmap.kept.Unlocks
 
 // Over the library and a store of its own, as in the app.
 class RoadmapKeeperTest {
     @get:Rule
     val phone = TemporaryFolder()
-
-    // A store that opens or not, and ends a write as it is told, whether it wrote or not.
-    private class Unsteady(private val shelf: RoadmapShelf) : RoadmapShelf by shelf {
-        var opens = true
-        var writes = true
-        var isKnown = true
-        var lists = 0
-        var reads = 0
-
-        override suspend fun list(): ListMoment? {
-            lists++
-            return if (opens) shelf.list()?.let(::List) else null
-        }
-
-        override suspend fun open(roadmap: String): Asked {
-            reads++
-
-            return when (val asked = if (opens) shelf.open(roadmap) else Asked.Unread) {
-                is Asked.Read -> Asked.Read(Moment(asked.moment))
-                Asked.Unread, Asked.Gone -> asked
-            }
-        }
-
-        private inner class List(private val list: ListMoment) : ListMoment by list {
-            override suspend fun create(roadmap: NewRoadmap) = ended { list.create(roadmap) }
-
-            override suspend fun delete(roadmap: String) = ended { list.delete(roadmap) }
-        }
-
-        private inner class Moment(private val moment: RoadmapMoment) : RoadmapMoment by moment {
-            override suspend fun stepsSince(earlier: RoadmapMoment) = moment.stepsSince((earlier as Moment).moment)
-
-            override suspend fun mark(step: String, isDone: Boolean) = ended { moment.mark(step, isDone) }
-
-            override suspend fun create(step: NewStep) = ended { moment.create(step) }
-
-            override suspend fun recolour(steps: Set<String>, hue: Hue) = ended { moment.recolour(steps, hue) }
-
-            override suspend fun delete(steps: Set<String>) = ended { moment.delete(steps) }
-
-            override suspend fun rename(title: String) = ended { moment.rename(title) }
-
-            override suspend fun add(plan: Plan) = ended { moment.add(plan) }
-        }
-
-        private suspend fun <T> ended(write: suspend () -> RoadmapEnd<T>): RoadmapEnd<T> {
-            val actual = if (writes) write() else RoadmapEnd.NotWritten
-            return if (isKnown) actual else RoadmapEnd.NotKnown
-        }
-    }
-
-    private fun device(backedUp: File, leftOut: File) =
-        PhoneDevice({ DeviceStart(backedUp.path, leftOut.path, isPresent = true, boot = "1", "/usr/share/zoneinfo") }) {
-            throw AssertionError("${it.call} failed")
-        }
-
-    private fun shelf(backedUp: File, leftOut: File) = Unsteady(StoredRoadmap(device(backedUp, leftOut)))
-
-    private fun shelf() = shelf(phone.newFolder("backed_up"), phone.newFolder("left_out"))
-
-    private suspend fun CoroutineScope.look(keeper: RoadmapKeeper) {
-        keeper.look()
-        coroutineContext.job.children.forEach { it.join() }
-    }
-
-    private suspend fun CoroutineScope.keeper(shelf: RoadmapShelf) = RoadmapKeeper(shelf, this).also { look(it) }
-
-    private val RoadmapKeeper.roadmaps: Roadmaps get() = checkNotNull(roadmap).roadmaps
-
-    private suspend fun RoadmapKeeper.open(id: String): OpenRoadmap = (roadmaps.open(id) as Opening.Read).roadmap
-
-    private suspend fun RoadmapKeeper.board(id: String): Board = open(id).board(BoardQuery())
-
-    private suspend fun RoadmapKeeper.plant(title: String, text: String): String {
-        val id = checkNotNull(newRoadmapId())
-        assertEquals(done, create(NewRoadmap(id, title, readPlan(text, into = null))))
-        return id
-    }
-
-    private suspend fun RoadmapKeeper.idOf(roadmap: String, title: String): String {
-        val board = board(roadmap)
-        return listOf(board.upNext, board.locked, board.done).flatMap { it.window(0, 50) }.single { it.title == title }.id
-    }
-
-    private val Steps.titles get() = window(0, 50).map { it.title }
-
-    private val done = Ended.Made(Unit)
-
-    private fun refused(why: Refusal) = Ended.Refused(why)
 
     @Test
     fun `a roadmap that was made and worked on is there when the app is opened again`() = runBlocking {
@@ -188,7 +91,7 @@ class RoadmapKeeperTest {
 
     @Test
     fun `several steps are recoloured and deleted as they were chosen on the board`() = runBlocking {
-        val keeper = keeper(shelf())
+        val keeper = keeper(phone.shelf())
         val id = keeper.plant("", "# Original roadmap\n\n- Big task\n- Small task\n- Last task\n")
         val last = keeper.idOf(id, "Last task")
 
@@ -223,7 +126,7 @@ class RoadmapKeeperTest {
 
     @Test
     fun `what is made twice under one id is made once and answered alike`() = runBlocking {
-        val keeper = keeper(shelf())
+        val keeper = keeper(phone.shelf())
         val roadmap = NewRoadmap(checkNotNull(keeper.newRoadmapId()), "Original roadmap", plan = null)
         val answers = listOf(keeper.create(roadmap), keeper.create(roadmap))
         assertEquals(listOf(done, done), answers)
@@ -259,7 +162,7 @@ class RoadmapKeeperTest {
 
     @Test
     fun `a plan is read back under the name typed, and copied steps are added in their order`() = runBlocking {
-        val keeper = keeper(shelf())
+        val keeper = keeper(phone.shelf())
         assertNull(keeper.readPlan(" \n", into = null))
         val plan = checkNotNull(keeper.readPlan("# Original roadmap\n\n- [x] Big task\n- Small task\n", into = null))
         assertEquals(listOf("Original roadmap", 0, 1, 0, 3), plan.run { listOf(title, branches, done, notes, steps.count) })
@@ -278,7 +181,7 @@ class RoadmapKeeperTest {
 
     @Test
     fun `a write whose end is not known is told by what stands afterwards`() = runBlocking {
-        val shelf = shelf()
+        val shelf = phone.shelf()
         val keeper = keeper(shelf)
         val id = keeper.plant("Original roadmap", "")
         val start = keeper.idOf(id, "Original roadmap")
@@ -317,7 +220,7 @@ class RoadmapKeeperTest {
 
     @Test
     fun `roadmaps that could not be read are opened when a person asks again`() = runBlocking {
-        val shelf = shelf()
+        val shelf = phone.shelf()
         shelf.opens = false
         val keeper = keeper(shelf)
         assertTrue(keeper.isShut)
@@ -338,7 +241,7 @@ class RoadmapKeeperTest {
 
     @Test
     fun `a change to a roadmap's steps reads that roadmap once, and the list as it is looked at`() = runBlocking {
-        val shelf = shelf()
+        val shelf = phone.shelf()
         val keeper = keeper(shelf)
         val id = keeper.plant("Original roadmap", "")
         val start = keeper.idOf(id, "Original roadmap")
@@ -361,9 +264,9 @@ class RoadmapKeeperTest {
 
     @Test
     fun `what the library refuses is said as what is wrong with it`() = runBlocking {
-        val shelf = shelf()
+        val shelf = phone.shelf()
         val keeper = keeper(shelf)
-        assertEquals(Limits(stepTitle = 200, description = 16000, roadmapTitle = 200), shelf.limits)
+        assertEquals(Limits(stepTitle = 200, description = 16000, roadmapTitle = 200, note = 16000, subtask = 200, linkTitle = 200), shelf.limits)
         val id = keeper.plant("Original roadmap", "")
 
         val unfit = NewStep(checkNotNull(keeper.newStepId(id)), id, "a".repeat(201), "", after = null)
@@ -394,6 +297,11 @@ class RoadmapKeeperTest {
             RoadmapRefusal.StepDescription(0u, blank) to Refusal.Unfit,
             RoadmapRefusal.StepIcon(0u, blank) to Refusal.Unfit,
             RoadmapRefusal.StepLinks(0u) to Refusal.Unfit,
+            RoadmapRefusal.PageText(StepPagePart.NOTE, blank) to Refusal.Unfit,
+            RoadmapRefusal.NoAddress to Refusal.Unfit,
+            RoadmapRefusal.LinksFull to Refusal.ChangedElsewhere,
+            RoadmapRefusal.ClosesLoop("big") to Refusal.ChangedElsewhere,
+            RoadmapRefusal.Overtaken("Big task") to Refusal.Overtaken,
             RoadmapRefusal.StepTaken("big") to Refusal.Other,
             RoadmapRefusal.RoadmapTaken("big") to Refusal.Other,
         )
