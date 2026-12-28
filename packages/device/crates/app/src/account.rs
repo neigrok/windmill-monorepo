@@ -7,7 +7,7 @@ use sync_replica::decisions::lifecycle::sign_in::SignInChoice;
 use sync_replica::sender::server_answer::ServerAnswer;
 
 use crate::device::Device;
-use crate::door::{Synced, Unanswered};
+use crate::door::Unanswered;
 use crate::report::CallName;
 use crate::turn::{Lane, Turn};
 
