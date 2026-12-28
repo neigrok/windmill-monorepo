@@ -917,7 +917,7 @@ fn a_tree_only_a_command_wrote_into_is_pulled_until_its_rows_are_in() {
     let mut host = MemoryHost::new(&probe);
     let command = r#"{"localId":"g1/0","gestureId":"g1","lineage":"John Doe","scope":"self/probe","state":"acked","resultEpoch":"ep-1","resultSeq":1,
         "commitOrder":1,"releaseAt":0,"stamp":"1000:0:r_aaaaaaaaaaaa",
-        "intent":{"scope":"self/probe","gestureId":"g1","cmd":{"name":"probe.branch","args":{"parent":"b_00000001","child":"b_00000002","title":"Branch"}}},
+        "intent":{"scope":"self/probe","gestureId":"g1","cmd":{"name":"probe.capture","args":{}}},
         "predictions":[{"scope":"tree/b_00000001","resultSeq":2,"d":[]}]}"#;
     host.request(&StepCall::seed_device(&johns(&format!(
         r#","outbox":[{command}]"#
@@ -1047,7 +1047,10 @@ fn what_was_taken_for_a_tree_goes_as_its_board_arrives_deleted() {
         entry(1, "tree/b_00000001", label, Some(3))
     );
     host.request(&StepCall::seed_device(&five_cards(&outbox))).unwrap();
-    let deleted = r#"{"t":"board","id":"b_00000001","born":"900:0:r_cccccccccccc","life":["dead","1000:0:r_cccccccccccc"],"f":{},"rc":900,"ru":1000,"seq":6}"#;
+    let tree = OpenScope::new(&ScopeRef::new("tree/b_00000001").unwrap()).unwrap();
+    host.request(&StepCall::subscribe(&tree)).unwrap();
+
+    let deleted = r#"{"t":"board","id":"b_00000001","born":"900:0:r_cccccccccccc","life":["dead","1000:0:r_cccccccccccc"],"rc":900,"ru":1000,"seq":6}"#;
     let deleted = [deleted.to_string()];
     let body = answer(
         "ep-1",
@@ -1055,8 +1058,10 @@ fn what_was_taken_for_a_tree_goes_as_its_board_arrives_deleted() {
     );
 
     pull(&mut host, 1);
-    hear(&mut host, 200, &body, 2);
+    assert_eq!(queue(&host), ["g1 acked"]);
+    let taken = hear(&mut host, 200, &body, 2).pop().unwrap();
 
+    assert_eq!(outcomes(&taken), "self/probe applied");
     assert_eq!(queue(&host), [""; 0]);
 }
 
@@ -1185,6 +1190,7 @@ fn a_scope_whose_pulls_keep_failing_is_asked_for_alone_and_holds_what_waits_for_
     start(&mut host, true);
     hello(&mut host, 0);
 
+    let other = OpenScope::new(&ScopeRef::new("tree/b_00000003").unwrap()).unwrap();
     let mut mono = host.instance().pull_due().unwrap();
     let mut told = Vec::new();
     while queue(&host) == ["g1 acked", "g2 acked"] && mono < 1_000_000 {
@@ -1195,6 +1201,10 @@ fn a_scope_whose_pulls_keep_failing_is_asked_for_alone_and_holds_what_waits_for_
                 hear(&mut host, 503, "{}", mono).pop().unwrap()
             }
             false => {
+                // He opens another tree while the failing one is the next to be asked for.
+                if told.is_empty() {
+                    host.request(&StepCall::subscribe(&other)).unwrap();
+                }
                 let pages: Vec<String> =
                     scopes.iter().map(|scope| page(scope, &[], 1, &[])).collect();
                 hear(&mut host, 200, &answer("ep-1", &pages), mono).pop().unwrap()

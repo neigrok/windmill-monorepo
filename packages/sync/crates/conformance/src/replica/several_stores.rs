@@ -1,13 +1,17 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
+use std::{fs, io};
 
 use sync_core::id::{AccountId, ReplicaId, ScopeRef};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, ObjectBuilder};
+use sync_replica::account_change::answered_sign_out::AnsweredSignOut;
 use sync_replica::account_change::change::{AccountChange, Question, SignOutAnswer};
 use sync_replica::account_change::standing::StoreStanding;
 use sync_replica::account_change::step::{AccountStep, Leaving, Otherwise};
 use sync_replica::account_change::stores::{AccountStores, RememberedBy, StandingStore, StoreName};
 use sync_replica::clock::ClockReading;
+use sync_replica::model::counted::Counted;
 use sync_replica::model::session::SignInAs;
 use sync_replica::views::view::ViewKind;
 
@@ -84,11 +88,62 @@ pub enum Played {
     Cut,
 }
 
-// A host of several stores that changes its account by the steps the library names, each store behind a host of its own. It keeps what a real one keeps: the credentials, and while its process lives how far the question has come. It may be stopped before any turn, as a process that dies there stops.
+// Where a host notes what a person answered as they sign out, beside its stores and outside them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SignOutNote {
+    // The browser and the iPhone keep none: what a process that died left goes with Keep.
+    NotKept,
+    InMemory(Option<Box<str>>),
+    InFile(PathBuf),
+}
+
+impl SignOutNote {
+    // What it says, as it was written; none where nothing is noted.
+    pub fn read(&self) -> Result<Option<Box<str>>, HostError> {
+        match self {
+            Self::NotKept => Ok(None),
+            Self::InMemory(noted) => Ok(noted.clone()),
+            Self::InFile(path) => match fs::read_to_string(path) {
+                Ok(noted) => Ok(Some(noted.into())),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+                Err(_) => Err(Self::UNREAD),
+            },
+        }
+    }
+
+    fn write(&mut self, said: &str) -> Result<(), HostError> {
+        match self {
+            Self::NotKept => Ok(()),
+            Self::InMemory(noted) => {
+                *noted = Some(said.into());
+                Ok(())
+            }
+            Self::InFile(path) => fs::write(path, said).map_err(|_| Self::UNREAD),
+        }
+    }
+
+    fn take_away(&mut self) -> Result<(), HostError> {
+        match self {
+            Self::NotKept => Ok(()),
+            Self::InMemory(noted) => {
+                *noted = None;
+                Ok(())
+            }
+            Self::InFile(path) => fs::remove_file(path).map_err(|_| Self::UNREAD),
+        }
+    }
+
+    const UNREAD: HostError = HostError::OutcomeUnread { place: "note" };
+}
+
+// A host of several stores that changes its account by the steps the library names, each store behind a host of its own. It keeps what a real one keeps: the credentials, what a person answered as they sign out where it notes that, and while its process lives how far the question has come. It may be stopped before any turn, as a process that dies there stops.
 pub struct SeveralStores<'h> {
     remembered_by: RememberedBy,
     stores: Vec<(StoreName, Box<dyn StepHost + 'h>)>,
     credentials: Vec<AccountId>,
+    note: SignOutNote,
+    // The notes it found and could not read, each reported by its code.
+    unread_notes: usize,
     person: Person,
     arrival: Option<Arrival>,
     // The turns it takes before it dies; none where it lives.
@@ -107,11 +162,17 @@ impl<'h> SeveralStores<'h> {
             remembered_by,
             stores,
             credentials,
+            note: SignOutNote::NotKept,
+            unread_notes: 0,
             person,
             arrival: None,
             lives: None,
             turns: 0,
         }
+    }
+
+    pub fn noting_in(self, note: SignOutNote) -> Self {
+        Self { note, ..self }
     }
 
     pub fn dying_after(self, turns: usize) -> Self {
@@ -141,6 +202,14 @@ impl<'h> SeveralStores<'h> {
 
     pub fn credentials(&self) -> &[AccountId] {
         &self.credentials
+    }
+
+    pub fn note(&self) -> &SignOutNote {
+        &self.note
+    }
+
+    pub fn unread_notes(&self) -> usize {
+        self.unread_notes
     }
 
     // What a person finds in each store, in the host's order.
@@ -194,6 +263,23 @@ impl<'h> SeveralStores<'h> {
             counted: BTreeMap::new(),
             times: 0,
         };
+        // A process that starts goes on with the sign-out it finds noted, as it was answered. A note that cannot be read is reported and taken away, and what it left behind goes with Keep.
+        if asking.change == AccountChange::Resume
+            && let Some(noted) = self.note.read()?
+        {
+            let noted = Json::parse(noted.as_bytes()).ok();
+            match noted.as_ref().and_then(AnsweredSignOut::decode) {
+                Some(answered) => asking.goes_on(&answered),
+                None => {
+                    self.unread_notes += 1;
+                    if self.dies()? {
+                        return Ok(Played::Cut);
+                    }
+                    self.note.take_away()?;
+                }
+            }
+        }
+
         loop {
             let mut standing = self
                 .standings()?
@@ -217,6 +303,12 @@ impl<'h> SeveralStores<'h> {
                     | AccountStep::Overtaken
                     | AccountStep::Done
             ) {
+                if self.note.read()?.is_some() {
+                    if self.dies()? {
+                        return Ok(Played::Cut);
+                    }
+                    self.note.take_away()?;
+                }
                 return Ok(Played::Ended(step));
             }
             if self.take(&step, &mut asking)?.is_none() {
@@ -237,11 +329,12 @@ impl<'h> SeveralStores<'h> {
         standings.collect()
     }
 
-    // One request of one store, with the replica ids it asks for; none where the process died before it.
-    fn turn(&mut self, store: &StoreName, call: &StepCall) -> Result<Option<Json>, HostError> {
+    // A turn of a store or of the note begins, after the gesture that was to come before it. Whether the process died there instead.
+    fn dies(&mut self) -> Result<bool, HostError> {
         if self.lives == Some(self.turns) {
-            return Ok(None);
+            return Ok(true);
         }
+
         let due = self.arrival.take_if(|arrival| arrival.after_turns <= self.turns);
         if let Some(arrival) = due {
             let moment = ClockReading::new(5000, 1000, "first boot");
@@ -253,6 +346,14 @@ impl<'h> SeveralStores<'h> {
         }
 
         self.turns += 1;
+        Ok(false)
+    }
+
+    // One request of one store, with the replica ids it asks for; none where the process died before it.
+    fn turn(&mut self, store: &StoreName, call: &StepCall) -> Result<Option<Json>, HostError> {
+        if self.dies()? {
+            return Ok(None);
+        }
         Ok(Some(parsed(&self.host(store)?.request(call)?)?))
     }
 
@@ -394,12 +495,27 @@ impl<'h> SeveralStores<'h> {
                 let counted = self.count(stores, asking)?;
                 Ok(counted.map(|_| asking.answered(&self.person, stores)))
             }
-            AccountStep::CheckSignIn { stores, .. } | AccountStep::CheckSignOut(stores) => Ok(self
-                .count(stores, asking)?
-                .map(|is_the_same| match is_the_same {
-                    true => asking.stands(),
-                    false => asking.answered(&self.person, stores),
-                })),
+            AccountStep::CheckSignIn { stores, .. } | AccountStep::CheckSignOut(stores) => {
+                let Some(is_the_same) = self.count(stores, asking)? else {
+                    return Ok(None);
+                };
+                if !is_the_same {
+                    asking.answered(&self.person, stores);
+                    return Ok(Some(()));
+                }
+                asking.stands();
+
+                // The answer is noted before the first store leaves by it.
+                let answered = asking.answered_sign_out();
+                let Some(answered) = answered.filter(|_| self.note != SignOutNote::NotKept) else {
+                    return Ok(Some(()));
+                };
+                if self.dies()? {
+                    return Ok(None);
+                }
+                self.note.write(Canonical::new(&answered.to_json()).as_str())?;
+                Ok(Some(()))
+            }
             AccountStep::SignIn {
                 store,
                 account,
@@ -497,6 +613,31 @@ impl Asking {
             | AccountChange::CancelSignIn { .. }
             | AccountChange::Close(_) => {}
         }
+    }
+
+    // The sign-out as a person answered it and a process before this one noted it.
+    fn goes_on(&mut self, noted: &AnsweredSignOut) {
+        self.change = noted.change();
+        let counted = noted.counted().iter();
+        self.counted =
+            counted.map(|(store, work)| (store.as_str().into(), work.to_json())).collect();
+    }
+
+    // What a host notes of a sign-out whose question stands; none of any other change.
+    fn answered_sign_out(&self) -> Option<AnsweredSignOut> {
+        let AccountChange::SignOut {
+            account,
+            answered: Some((question, answer)),
+        } = &self.change
+        else {
+            return None;
+        };
+
+        let counted = question.asked().iter();
+        let counted =
+            counted.map(|store| Some((store.clone(), Counted::decode(&self.counted(store))?)));
+        let counted = counted.collect::<Option<Vec<(StoreName, Counted)>>>()?;
+        Some(AnsweredSignOut::new(account.clone(), *answer, counted))
     }
 
     // Every store was read again and holds what the question counted.

@@ -27,6 +27,10 @@ impl ClockReading {
         self.mono
     }
 
+    pub fn boot(&self) -> &str {
+        &self.boot
+    }
+
     // When a hold that begins at this reading ends, by the wall clock, which its timer reads.
     pub fn hold_ends(&self) -> u64 {
         let hold = u64::try_from(HOLD.as_millis()).unwrap_or(u64::MAX);

@@ -5,7 +5,9 @@ use std::{env, fs};
 
 use sync_conformance::probe::load_probe_registry;
 use sync_conformance::replica::client_steps::{StepCall, StepHost};
-use sync_conformance::replica::several_stores::{Person, Played, SeveralStores, SignInDecision};
+use sync_conformance::replica::several_stores::{
+    Person, Played, SeveralStores, SignInDecision, SignOutNote,
+};
 use sync_conformance::scratch_folder::ScratchFolder;
 use sync_core::id::AccountId;
 use sync_core::json::Json;
@@ -21,11 +23,12 @@ fn john() -> AccountId {
     AccountId::new("John Doe").unwrap()
 }
 
-// Android's stores, each in its file: a person's process opens them in this order.
+// Android's stores, each in its file, and the note of a sign-out in another: a person's process opens them in this order.
 fn opened<'r>(
     replica: &'r Replica,
     folder: &Path,
     credentials: Vec<AccountId>,
+    answer: SignOutAnswer,
 ) -> SeveralStores<'r> {
     let stores = ["roadmap", "journal", "gym"].map(|name| {
         let host = SqliteHost::new(replica, &folder.join(name).with_extension("db"));
@@ -34,22 +37,30 @@ fn opened<'r>(
             Box::new(host) as Box<dyn StepHost + 'r>,
         )
     });
-    let person = Person::new([SignInDecision::Add; 2], [SignOutAnswer::Discard; 2]);
-    SeveralStores::new(RememberedBy::TheSeat, stores.into(), credentials, person)
+    let person = Person::new([SignInDecision::Add; 2], [answer; 2]);
+    let note = SignOutNote::InFile(folder.join("note"));
+    SeveralStores::new(RememberedBy::TheSeat, stores.into(), credentials, person).noting_in(note)
 }
 
-// John signs in with a task in every store, and then leaves and discards it, or deletes his account.
+fn answer(leaving: &str) -> SignOutAnswer {
+    match leaving {
+        "keeps" => SignOutAnswer::Keep,
+        _ => SignOutAnswer::Discard,
+    }
+}
+
+// John signs in with a task in every store, and then signs out and keeps it or discards it, or deletes his account.
 fn changes(leaving: &str) -> [AccountChange; 2] {
     let signs_in = AccountChange::SignIn {
         signing_in: SignInAs::Account(john()),
         question: None,
     };
     let leaves = match leaving {
-        "signs out" => AccountChange::SignOut {
+        "deletes" => AccountChange::Close(john()),
+        _ => AccountChange::SignOut {
             account: john(),
             answered: None,
         },
-        _ => AccountChange::Close(john()),
     };
     [signs_in, leaves]
 }
@@ -62,7 +73,8 @@ fn changes_that_wait_to_be_killed() {
     let killed_after: usize = env::var("SYNC_KILLED_AFTER").unwrap().parse().unwrap();
     let leaving = env::var("SYNC_KILLED_LEAVING").unwrap();
 
-    let mut stores = opened(&replica, &folder, Vec::new()).dying_after(killed_after);
+    let mut stores =
+        opened(&replica, &folder, Vec::new(), answer(&leaving)).dying_after(killed_after);
     for change in changes(&leaving) {
         if stores.play(change).unwrap() == Played::Cut {
             break;
@@ -103,8 +115,13 @@ fn a_change_of_account_over_three_files_killed_between_any_two_turns_goes_on_fro
         seeded
     };
 
-    for leaving in ["signs out", "deletes"] {
-        let mut whole = opened(&replica, &seeded(&format!("{leaving} whole")), Vec::new());
+    for leaving in ["discards", "keeps", "deletes"] {
+        let mut whole = opened(
+            &replica,
+            &seeded(&format!("{leaving} whole")),
+            Vec::new(),
+            answer(leaving),
+        );
         let [signs_in, leaves] = changes(leaving);
         whole.play(signs_in.clone()).unwrap();
         let signed_in = whole.shown().unwrap();
@@ -116,6 +133,12 @@ fn a_change_of_account_over_three_files_killed_between_any_two_turns_goes_on_fro
             assert_eq!(store.drawn(), [format!("Task in {name}")]);
         }
 
+        // A Discard leaves nothing of his work in any file, and a Keep all of it.
+        let held = left.iter().map(|store| store.held().len());
+        let holds = usize::from(leaving == "keeps");
+        assert_eq!(held.collect::<Vec<usize>>(), [holds; 3]);
+
+        let mut noted = 0;
         for killed_after in 0..=whole.turns() {
             let stores = seeded(&format!("{leaving} {killed_after}"));
             let waiting = "several_stores::changes_that_wait_to_be_killed";
@@ -135,9 +158,22 @@ fn a_change_of_account_over_three_files_killed_between_any_two_turns_goes_on_fro
             process.kill().unwrap();
             process.wait().unwrap();
 
-            // Cut in the sign-in, a start asks about what is left and binds it. Cut in the leaving, it finishes that and asks nobody.
-            let mut next = opened(&replica, &stores, vec![john()]);
+            // Cut in the sign-in, a start asks about what is left and binds it. Cut in the leaving once the answer was noted, it finishes that and asks nobody: a person who would now say the opposite is not heard.
+            let is_noted = stores.join("note").exists();
+            let answer = match (is_noted, answer(leaving)) {
+                (true, SignOutAnswer::Keep) | (false, SignOutAnswer::Discard) => {
+                    SignOutAnswer::Discard
+                }
+                (true, SignOutAnswer::Discard) | (false, SignOutAnswer::Keep) => {
+                    SignOutAnswer::Keep
+                }
+            };
+            let mut next = opened(&replica, &stores, vec![john()], answer);
             next.play(AccountChange::Resume).unwrap();
+            noted += usize::from(is_noted);
+            if is_noted {
+                assert_eq!(next.shown().unwrap(), left, "{leaving}: {killed_after}");
+            }
             if killed_after < turns_signing_in {
                 next.play(signs_in.clone()).unwrap();
                 assert_eq!(
@@ -150,13 +186,15 @@ fn a_change_of_account_over_three_files_killed_between_any_two_turns_goes_on_fro
 
             assert_eq!(ended, Played::Ended(AccountStep::Done));
             assert_eq!(next.credentials(), []);
-            for (store, whole) in next.shown().unwrap().iter().zip(&left) {
-                assert_eq!(store.account(), None, "{leaving}: {killed_after}");
-                assert_eq!(store.drawn(), whole.drawn(), "{leaving}: {killed_after}");
-                if leaving == "deletes" {
-                    assert_eq!(store, whole, "{leaving}: {killed_after}");
-                }
-            }
+            assert!(!stores.join("note").exists());
+            assert_eq!(next.shown().unwrap(), left, "{leaving}: {killed_after}");
         }
+
+        // The note stands before three stores leave, before what each of them has to clear, and before it goes itself.
+        let expected = match leaving {
+            "deletes" => 0,
+            _ => 7,
+        };
+        assert_eq!(noted, expected, "{leaving}");
     }
 }

@@ -390,6 +390,14 @@ impl ReplicaMeta {
         self.auth_paused
     }
 
+    // Whether its entries go to a server now: an account's is signed in, and its credential serves.
+    pub fn may_send(&self) -> bool {
+        match self.state {
+            ReplicaState::Bound(_) => !self.auth_paused,
+            ReplicaState::Anon | ReplicaState::Dormant(_) => false,
+        }
+    }
+
     // The number its next entry is sent under.
     pub fn next_n(&self) -> u64 {
         self.next_n

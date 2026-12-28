@@ -51,6 +51,11 @@ fn asked(host: &dyn StepHost, step: &str, now: u64) -> StepCall {
     StepCall::commit(&step, &binding, starting_actor(), moment, &minted, &[])
 }
 
+// What the store waits for and owes as its first tab asks: the first hold's end, of whichever replica, and whether the replica that may send holds anything unanswered.
+fn due(host: &dyn StepHost, app_version: &str) -> String {
+    host.query(&StepCall::due(app_version)).unwrap().into_string()
+}
+
 // A hold's deadline does not wait for its replica to be the active one: the timer and the leaving of the app end holds in every replica of the store. A release by an entry's id and an Undo are acts of whoever uses the app, in the replica that is drawn, and find nothing in another. What moves in another replica is in no change.
 #[test]
 fn a_hold_ends_by_the_clock_or_on_leaving_in_every_replica_and_by_hand_in_the_active_one() {
@@ -102,17 +107,20 @@ fn a_hold_ends_by_the_clock_or_on_leaving_in_every_replica_and_by_hand_in_the_ac
         let released_by_id = host.request(&StepCall::release("hers/0")).unwrap();
         let undone = host.request(&StepCall::undo("hers")).unwrap();
         let after_the_hand = entry_states(host);
+        let due_after_the_hand = due(host, "1.0.0");
         let told_by_the_hand = host.changes().len();
 
         // The timer fires at the first deadline of the other replica, by the device's clock and before the active one's: that hold ends, and nothing is told.
-        let due = ClockReading::new(9000, 500, "first boot");
-        host.request(&StepCall::release_due(due)).unwrap();
+        let first_deadline = ClockReading::new(9000, 500, "first boot");
+        host.request(&StepCall::release_due(first_deadline)).unwrap();
         let after_the_timer = entry_states(host);
+        let due_after_the_timer = due(host, "1.0.0");
         let told_by_the_timer = host.changes().len();
 
         // The app is left, and every hold that still stands ends, the other replica's too: the change names the active replica's entry alone.
         host.request(&StepCall::release_all()).unwrap();
         let after_leaving = entry_states(host);
+        let due_after_leaving = due(host, "1.0.0");
         let told: Vec<String> =
             host.changes().iter().map(|change| change.as_str().to_string()).collect();
 
@@ -134,12 +142,89 @@ fn a_hold_ends_by_the_clock_or_on_leaving_in_every_replica_and_by_hand_in_the_ac
             after_leaving,
             [ready("mine/0"), ready("hers/0"), ready("later/0")]
         );
+        assert_eq!(
+            [due_after_the_hand, due_after_the_timer, due_after_leaving],
+            [
+                r#"{"asksFor":{"account":"John Doe","handle":"rp_00000000000000000000000000000001"},"firstHold":9000,"owes":true}"#,
+                r#"{"asksFor":{"account":"John Doe","handle":"rp_00000000000000000000000000000001"},"firstHold":14000,"owes":true}"#,
+                r#"{"asksFor":{"account":"John Doe","handle":"rp_00000000000000000000000000000001"},"owes":true}"#,
+            ]
+        );
         assert_eq!((told_by_the_hand, told_by_the_timer), (0, 0));
         assert_eq!(
             told,
             [r#"{"ended":[],"entries":["mine/0"],"notices":[],"rows":[],"scopes":[]}"#]
         );
     }
+}
+
+// Held, ready and sent work is owed by the replica that sends and by no other: an accepted entry waits for a pull, and what a person made signed out, left dormant or cannot send as anybody waits for a sign-in.
+#[test]
+fn a_store_owes_its_server_what_the_replica_that_may_send_has_no_answer_for() {
+    let replica = Replica::new(load_probe_registry().unwrap());
+    let entry = |state: &str, sent: &str| {
+        let entry = held_create(
+            "mine",
+            "John Doe",
+            "card0001",
+            "3000:0:r_aaaaaaaaaaaa",
+            9000,
+            1,
+        );
+        let state = format!(r#""state":"{state}"{sent}"#);
+        entry.replace(r#""state":"held""#, &state)
+    };
+    let owes = |state: &str, paused: bool, refused: &str, entry: &str| {
+        let device = format!(
+            r#"{{"meta":{{{refused}}},"active":"rp_00000000000000000000000000000001","replicas":[
+                {{"meta":{{"replica":"rp_00000000000000000000000000000001",{state},"nextN":2,
+                        "hlc":{{"ms":3000,"counter":0}},"hlcHigh":"3000:0:r_aaaaaaaaaaaa","admittedHigh":"0:0:","serverOffsetMs":0,
+                        "offsetSamples":[],"serverEpoch":"ep-1","ackThrough":0,"authPaused":{paused}}},"outbox":[{entry}]}}]}}"#
+        );
+        let mut host = MemoryHost::new(&replica);
+        let device = Json::parse(device.as_bytes()).unwrap();
+        host.request(&StepCall::seed_device(&device)).unwrap();
+        let due = Json::parse(due(&host, "2.0.0").as_bytes()).unwrap();
+        (
+            due.get("asksFor").is_some(),
+            *due.get("owes").unwrap() == Json::Bool(true),
+        )
+    };
+    let bound = r#""state":"bound","account":"John Doe""#;
+
+    let ready = entry("ready", "");
+    let sent = entry("sent", r#","n":1"#);
+    let acked = entry("acked", r#","n":1,"resultSeq":4,"resultEpoch":"ep-1""#);
+    let nobodys = ready.replace(r#""lineage":"John Doe""#, r#""lineage":"anon""#);
+
+    let schema = replica.registry().version();
+    let refused =
+        |version: &str| format!(r#""upgradeStop":{{"appVersion":"{version}","schema":{schema}}}"#);
+
+    assert_eq!(
+        [
+            owes(bound, false, "", &ready),
+            owes(bound, false, "", &sent),
+            owes(bound, false, "", &acked),
+            owes(bound, false, "", ""),
+            owes(bound, false, &refused("1.0.0"), &ready),
+        ],
+        [
+            (true, true),
+            (true, true),
+            (true, false),
+            (true, false),
+            (true, true)
+        ]
+    );
+    assert_eq!(
+        [
+            owes(bound, true, "", &ready),
+            owes(bound, false, &refused("2.0.0"), &ready),
+            owes(r#""state":"anon""#, false, "", &nobodys),
+        ],
+        [(false, false); 3]
+    );
 }
 
 // An Undo is offered of a gesture while every entry of it is held, in each scope an entry of it draws in, with the records it drew there and the deadline of its first entry. A gesture one entry of which was released is offered nowhere.

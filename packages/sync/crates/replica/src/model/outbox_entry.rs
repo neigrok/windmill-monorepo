@@ -382,6 +382,17 @@ impl OutboxEntry {
     // What the law's form repeats of the entry's key and intent.
     const REPEATED: [&str; 3] = ["localId", "gestureId", "scope"];
 
+    // When a held entry's hold ends, by the search key a walk of the holds met it at: no body is read for it.
+    pub fn met_release_at(met_at: &SearchKey) -> Result<u64, BodyError> {
+        match met_at.parts() {
+            [_, _, KeyPart::Number(release_at)] => Ok(*release_at),
+            [..] => {
+                let names = "a deadline, which the search key of a held entry ends with";
+                Err(KeyError::new(Self::TABLE, 2, names).into())
+            }
+        }
+    }
+
     // The record an entry touches, with the scope that record lives in, by the search key a walk of the queue's index met the entry at. No body is read for it, so the records the queue touches are named before any entry is whole.
     pub fn met_touching(met_at: &SearchKey) -> Result<(RecordName, ScopeRef), BodyError> {
         let names = "a record's type, its id and the scope it lives in, which the search key of a record an entry touches ends with";
