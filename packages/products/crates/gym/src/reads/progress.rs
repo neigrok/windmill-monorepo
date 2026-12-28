@@ -143,6 +143,15 @@ impl MovementFact {
         self.best_estimated.as_ref()
     }
 
+    // Whether its best estimate beats the other's as it is worked out, which the log may state alike.
+    pub fn ranks_above(&self, other: &MovementFact) -> bool {
+        let score = |fact: &MovementFact| {
+            fact.best_estimated().map_or(EstimateScore::NONE, PerformedSet::score)
+        };
+
+        score(self).compare(&score(other)).is_gt()
+    }
+
     // The highest number among its estimates. Two sets can rank the same where one's number is a hair higher.
     pub fn top_estimate_kg(&self) -> Option<f64> {
         self.top_estimate_kg.map(Kg::get)
@@ -239,10 +248,7 @@ impl Progress {
             .0
             .iter()
             .flat_map(|workout| {
-                workout
-                    .movements()
-                    .iter()
-                    .map(|fact| MovementPoint::new(workout.started_at(), fact))
+                workout.movements().iter().map(|fact| MovementPoint::new(workout, fact))
             })
             .filter(|point| point.fact().movement() == movement)
             .collect();
@@ -306,21 +312,34 @@ impl Mark {
 // What one workout says of the movement, dated by its start.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MovementPoint<'a> {
-    at: EpochMillis,
+    workout: &'a WorkoutProgress,
     fact: &'a MovementFact,
 }
 
 impl<'a> MovementPoint<'a> {
-    pub fn new(at: EpochMillis, fact: &'a MovementFact) -> MovementPoint<'a> {
-        MovementPoint { at, fact }
+    pub fn new(workout: &'a WorkoutProgress, fact: &'a MovementFact) -> MovementPoint<'a> {
+        MovementPoint { workout, fact }
+    }
+
+    pub fn workout(&self) -> &'a WorkoutId {
+        self.workout.workout()
     }
 
     pub fn at(&self) -> EpochMillis {
-        self.at
+        self.workout.started_at()
     }
 
     pub fn fact(&self) -> &'a MovementFact {
         self.fact
+    }
+
+    pub fn heaviest(&self) -> Mark {
+        Mark::new(self.at(), self.fact.heaviest())
+    }
+
+    // The set its estimate rests on.
+    pub fn estimated(&self) -> Option<Mark> {
+        self.fact.best_estimated().map(|set| Mark::new(self.at(), set))
     }
 }
 
@@ -335,6 +354,10 @@ impl<'a> MovementSeries<'a> {
         MovementSeries { points }
     }
 
+    pub fn points(&self) -> &[MovementPoint<'a>] {
+        &self.points
+    }
+
     pub fn workout_count(&self) -> usize {
         self.points.len()
     }
@@ -345,19 +368,21 @@ impl<'a> MovementSeries<'a> {
 
     // The heaviest set of each workout.
     pub fn tops(&self) -> Vec<Mark> {
-        self.points.iter().map(|point| Mark::new(point.at(), point.fact().heaviest())).collect()
+        self.points.iter().map(MovementPoint::heaviest).collect()
     }
 
-    // The set each workout's estimate rests on. None, where any estimate is not a number: the rest would mislead.
-    pub fn estimated(&self) -> Vec<Mark> {
+    // The workouts that have an estimate. None, where any estimate is not a number: the rest would mislead.
+    pub fn estimated_points(&self) -> Vec<MovementPoint<'a>> {
         if !self.points.iter().all(|point| point.fact().is_every_estimate_known()) {
             return vec![];
         }
 
-        self.points
-            .iter()
-            .filter_map(|point| point.fact().best_estimated().map(|set| Mark::new(point.at(), set)))
-            .collect()
+        self.points.iter().filter(|point| point.estimated().is_some()).copied().collect()
+    }
+
+    // The set each of their estimates rests on.
+    pub fn estimated(&self) -> Vec<Mark> {
+        self.estimated_points().iter().filter_map(MovementPoint::estimated).collect()
     }
 
     // Absent where no workout holds the movement.
@@ -371,15 +396,42 @@ impl<'a> MovementSeries<'a> {
         }))
     }
 
-    // The baseline, then each estimate that beat every one before it as the log states them.
-    pub fn ladder(&self) -> Vec<Mark> {
-        let mut steps: Vec<Mark> = Vec::new();
-        for mark in self.estimated() {
-            if mark.stated_kg() > steps.last().and_then(Mark::stated_kg) {
-                steps.push(mark);
+    // The workout whose estimate ranks first, the earliest of equal ones.
+    pub fn best_point(&self) -> Option<MovementPoint<'a>> {
+        self.estimated_points().into_iter().reduce(|best, point| {
+            match point.fact().ranks_above(best.fact()) {
+                true => point,
+                false => best,
+            }
+        })
+    }
+
+    // The workout of the heaviest set, the earliest of equal ones.
+    pub fn heaviest_point(&self) -> Option<MovementPoint<'a>> {
+        self.points.iter().copied().reduce(|top, point| {
+            match point.heaviest().is_heavier_than(&top.heaviest()) {
+                true => point,
+                false => top,
+            }
+        })
+    }
+
+    // The baseline, then each workout whose estimate beat every one before it as the log states them.
+    pub fn ladder_points(&self) -> Vec<MovementPoint<'a>> {
+        let stated =
+            |point: &MovementPoint<'a>| point.estimated().and_then(|mark| mark.stated_kg());
+
+        let mut steps: Vec<MovementPoint<'a>> = Vec::new();
+        for point in self.estimated_points() {
+            if stated(&point) > steps.last().and_then(stated) {
+                steps.push(point);
             }
         }
         steps
+    }
+
+    pub fn ladder(&self) -> Vec<Mark> {
+        self.ladder_points().iter().filter_map(MovementPoint::estimated).collect()
     }
 }
 

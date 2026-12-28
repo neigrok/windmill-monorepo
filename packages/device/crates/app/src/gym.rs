@@ -170,13 +170,12 @@ impl TypedRoutine {
 
 // Each act is done on the gym it was asked from, and goes to nobody else's.
 impl Device {
-    // The gym as it stands, or none where it could not be read. Where the workout alone could not be, that is told beside the rest.
+    // The gym as it stands, or none where it could not be read. Where the workout or the log alone could not be, that is told beside the rest.
     pub fn gym_picture(&self) -> (Option<Held<GymPicture>>, Turn) {
         let call = CallName::new("gym.picture");
         let (gym, turn) = self.gym.read(call, &self.clock.now());
 
-        let is_whole = gym.as_ref().is_none_or(|gym| gym.shown().workout().is_ok());
-        match is_whole {
+        match gym.as_ref().is_none_or(|gym| gym.shown().is_whole()) {
             true => (gym, turn),
             false => (gym, turn.with_report(Door::<Gym>::unreadable(call))),
         }

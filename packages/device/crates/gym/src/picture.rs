@@ -1,25 +1,31 @@
+use std::sync::Arc;
+
 use device_kit::acts::Held;
 use product_gym::movement::Seeds;
 use product_gym::time::EpochMillis;
+use product_gym::workout::NotedWorkout;
 use sync_replica::queries::binding::BindingQuery;
 use sync_replica_sqlite::errors::TurnError;
 use sync_replica_sqlite::function::{LentStore, ReadingFunction};
 
 use crate::catalogue::{Catalogue, FormerNames};
 use crate::errors::{ReadError, Unreadable};
+use crate::history::logbook::Logbook;
 use crate::records::HeldGym;
 use crate::routines::Program;
+use crate::workout::log::HeldLog;
 use crate::workout::open::OpenWorkout;
 
-// The gym at one moment: the routines, the movements, and the workout a person is in. All of it is one reading, so no screen shows a workout beside a routine of another moment.
+// The gym at one moment: the routines, the movements, the workout a person is in and what the log is told by. All of it is one reading, so no screen shows a workout beside a routine of another moment.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GymPicture {
     program: Program,
     workout: Result<Option<OpenWorkout>, Unreadable>,
+    logbook: Result<Logbook, Unreadable>,
 }
 
 impl GymPicture {
-    // A workout or a set that nobody can read shuts no routine.
+    // A workout or a set that nobody can read shuts no routine, and a weigh-in like that shuts no workout.
     fn read(
         store: &mut LentStore<'_, '_>,
         seeds: &Seeds,
@@ -28,12 +34,26 @@ impl GymPicture {
         let gym = HeldGym::read(store)?;
         let former_names = FormerNames::read(store)?;
         let catalogue = Catalogue::shown(gym.drawn(), seeds, &former_names)?;
-        let workout = OpenWorkout::read(store, &gym, &catalogue, now);
+        let (workout, logbook) = match HeldLog::shown(&gym, now) {
+            Ok(log) => {
+                let workouts: Arc<[NotedWorkout]> = log.workouts().into();
+                let open = OpenWorkout::read(store, &gym, &log, &workouts, &catalogue);
+                let logbook = Logbook::shown(gym.drawn(), workouts, now);
+                (ReadError::answered(open)?, logbook)
+            }
+            Err(unreadable) => (Err(unreadable), Err(unreadable)),
+        };
 
         Ok(GymPicture {
             program: Program::shown(gym.drawn(), catalogue)?,
-            workout: ReadError::answered(workout)?,
+            workout,
+            logbook,
         })
+    }
+
+    // Whether nothing of it is missing for a record that nobody can read.
+    pub fn is_whole(&self) -> bool {
+        self.workout.is_ok() && self.logbook.is_ok()
     }
 
     pub fn program(&self) -> &Program {
@@ -46,6 +66,11 @@ impl GymPicture {
             Ok(open) => Ok(open.as_ref()),
             Err(unreadable) => Err(*unreadable),
         }
+    }
+
+    // An error where a workout, a set or a weigh-in cannot be read, for a log that is short says something untrue.
+    pub fn logbook(&self) -> Result<&Logbook, Unreadable> {
+        self.logbook.as_ref().map_err(|unreadable| *unreadable)
     }
 }
 

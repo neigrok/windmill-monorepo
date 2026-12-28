@@ -4,6 +4,7 @@ mod cases;
 pub mod catalogue;
 pub mod errors;
 pub mod gym;
+pub mod history;
 pub mod movement_edit;
 pub mod picture;
 pub mod records;

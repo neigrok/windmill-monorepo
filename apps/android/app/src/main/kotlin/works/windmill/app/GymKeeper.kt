@@ -7,6 +7,9 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import works.windmill.gym.Gym
+import works.windmill.gym.log.LogWork
+import works.windmill.gym.log.Logs
+import works.windmill.gym.log.WeightLimits
 import works.windmill.gym.routines.Kept
 import works.windmill.gym.routines.MovementChange
 import works.windmill.gym.routines.Program
@@ -25,15 +28,20 @@ class GymKeeper(
     store: GymStore,
     rules: ProgramRules,
     workoutRules: WorkoutRules,
+    weightLimits: () -> WeightLimits,
     private val scope: CoroutineScope,
 ) : ProgramStore, ProgramRules by rules {
     private val newest = NewestGym(store)
     private val work = ProgramWork(this, scope)
     private val workoutWork = WorkoutWork(WorkoutKeeper(newest, workoutRules), scope)
+    private val logWork = LogWork(LogKeeper(newest, weightLimits), scope)
 
     // None until the gym is read for the first time. Nobody can sign in yet, so nothing leads to an account.
     val gym: Gym? by derivedStateOf {
-        newest.moment?.let { Gym(it.program, work, Workouts(newest.workout, workoutWork, newest.isWorkoutRead, onKeep = null)) }
+        newest.moment?.let { now ->
+            val workouts = Workouts(newest.workout, workoutWork, newest.isWorkoutRead, onKeep = null)
+            Gym(now.program, work, workouts, Logs(newest.log, logWork))
+        }
     }
 
     // It could not be read, and nothing of it is there to show.

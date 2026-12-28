@@ -37,7 +37,7 @@ class GymKeeperTest {
     }
 
     private suspend fun CoroutineScope.keeper(store: GymStore) = 
-        GymKeeper(store, LibraryRules, NoWorkoutRules, this).also { look(it) }
+        GymKeeper(store, LibraryRules, NoWorkoutRules, ::libraryWeights, this).also { look(it) }
 
     // No test here asks one.
     private object NoWorkoutRules : WorkoutRules {
