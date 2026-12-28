@@ -140,7 +140,7 @@ class CoachTest {
 
     private fun SemanticsNodeInteraction.act(words: String) {
         val acts = fetchSemanticsNode().config[SemanticsActions.CustomActions]
-        acts.single { it.label == words }.action()
+        assertEquals(true, acts.single { it.label == words }.action())
     }
 
     private fun AndroidComposeUiTest<ComponentActivity>.transcript() =
