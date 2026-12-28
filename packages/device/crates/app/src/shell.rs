@@ -63,7 +63,7 @@ mod tests {
 
         fn start(&self) -> Device {
             let tables = Path::new("/usr/share/zoneinfo");
-            let start = DeviceStart::new(Presence::new(true), "first boot", tables);
+            let start = DeviceStart::new(Presence::new(true), "first boot", "1.0.0", tables);
             Device::new(&DataPlace::new(&self.0, &self.0), &start)
         }
     }

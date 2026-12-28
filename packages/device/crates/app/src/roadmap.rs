@@ -2,7 +2,7 @@ use device_account::phone_file::PhoneFile;
 use device_graph::layout::engine::LayoutName;
 use device_kit::acts::{Acted, Held};
 use device_kit::errors::StoreError;
-use device_kit::store::DataPlace;
+use device_kit::store::{DataPlace, ProductStore};
 use device_roadmap::acts::act::RoadmapAct;
 use device_roadmap::acts::create_roadmap::CreateRoadmap;
 use device_roadmap::acts::create_step::CreateStep;
@@ -32,9 +32,9 @@ use sync_replica::instance::presence::Presence;
 use sync_replica_sqlite::function::WritePlan;
 
 use crate::device::Device;
-use crate::door::{Opened, Performs, Product};
+use crate::door::{Opened, Performs, Product, Synced};
 use crate::report::{CallName, Cause, Report};
-use crate::turn::{Answer, Changed, Turn};
+use crate::turn::{Answer, Lane, Turn};
 
 impl Opened for Roadmaps {
     const OPENING: CallName = CallName::new("roadmap.open");
@@ -49,13 +49,21 @@ impl Product for Roadmaps {
     type Refused = Refusal;
     type Unreadable = Unreadable;
 
-    const CHANGED: Changed = Changed::Roadmap;
+    const LANE: Lane = Lane::Roadmap;
     const UNREADABLE: &'static str = "roadmap.unreadable";
 
     fn read(&self, _: &ClockReading) -> Result<Option<Held<RoadmapList>>, StoreError> {
         let observed = self.list()?;
 
         Ok(observed.into_parts().0.ok())
+    }
+}
+
+impl Synced for Roadmaps {
+    const SYNCING: CallName = CallName::new("roadmap.sync");
+
+    fn store(&self) -> &ProductStore {
+        self.store()
     }
 }
 
@@ -335,9 +343,11 @@ impl Device {
     }
 
     fn finish_roadmaps(&self) -> Turn {
-        self.roadmap.finish(CallName::new("roadmap.finish"), |roadmaps| {
+        let finished = self.roadmap.finish(CallName::new("roadmap.finish"), |roadmaps| {
             roadmaps.finish(&self.clock.now())
-        })
+        });
+
+        finished.followed_by(self.roadmap.follow_up())
     }
 
     pub(crate) fn roadmap_plan<T>(&self, held: &Held<T>) -> WritePlan {
@@ -369,20 +379,20 @@ mod tests {
             fs::create_dir_all(&root).unwrap();
 
             let tables = Path::new("/usr/share/zoneinfo");
-            let start = DeviceStart::new(Presence::new(true), "first boot", tables);
+            let start = DeviceStart::new(Presence::new(true), "first boot", "1.0.0", tables);
             let device = Device::new(&DataPlace::new(&root, &root), &start);
             Phone { root, device }
         }
 
         fn list(&self) -> Held<RoadmapList> {
             let (list, turn) = self.device.roadmaps();
-            assert_eq!(turn, Turn::default());
+            assert_eq!(turn.reports(), []);
             list.unwrap()
         }
 
         fn open(&self, tree: TreeId) -> Box<Held<OpenRoadmap>> {
             let (asked, turn) = self.device.open_roadmap(tree);
-            assert_eq!(turn, Turn::default());
+            assert_eq!(turn.reports(), []);
             match asked.unwrap() {
                 Asked::Open(open) => open,
                 Asked::Missing | Asked::Unread => panic!("{} is not open", tree.text()),
@@ -417,7 +427,7 @@ mod tests {
     }
 
     fn written() -> Answer<Refusal> {
-        Answer::new(End::Done(()), Turn::default().with_change(Changed::Roadmap))
+        Answer::new(End::Done(()), Turn::written(Lane::Roadmap))
     }
 
     fn refused<M>(refusal: Refusal) -> Answer<Refusal, M> {
@@ -489,7 +499,7 @@ mod tests {
         );
 
         let (losses, turn) = phone.device.step_losses(&open, vec![first]);
-        assert_eq!(turn, Turn::default());
+        assert_eq!(turn.reports(), []);
         assert!(losses.unwrap().keeps_start());
 
         let after = phone.open(tree);
@@ -533,7 +543,7 @@ mod tests {
             first.clone(),
             Saving::new(draft, StepDraft::default()),
         );
-        let turn = Turn::default().with_change(Changed::Roadmap);
+        let turn = Turn::written(Lane::Roadmap);
         assert_eq!(saved, Answer::new(End::Refused(refusal), turn));
         let page = phone.open(tree).shown().page(&first).unwrap();
         assert_eq!(page.row().label(), "Renamed task");

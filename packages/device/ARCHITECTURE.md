@@ -17,6 +17,7 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
 | `device_journal` | the journal's room as a phone draws it: tonight's page, the earlier ones, the first open |
 | `device_gym` | the gym's routines, movements, the workout under way, the log and the weigh-ins as a phone keeps them; Coach is not here yet |
 | `device_roadmap` | the roadmaps as a phone draws them: the person's list, one roadmap's Board, and what is done to them there |
+| `device_testing` | for tests alone: the three services in memory, by their own rules, and a phone whose clock, network and death a test decides |
 | `device_android` | the binding: typed values and calls that only delegate, out of which UniFFI makes the Kotlin |
 
 ## `device_app`
@@ -28,16 +29,21 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
 - **Report** (`report.rs`): the call's name and its `Cause`, and nothing else: a panic's place, or a failure's word, which
   we wrote, with SQLite's own code where it gave one.
 - **Turn** (`turn.rs`): what came of a call. It holds what changed, for whoever shows it to read it again, and the reports
-  of what failed; the orders and the lanes with more to do join it with the steps that make them.
+  of what failed; the orders, each with the `Lane` it is for; and the lanes that have more to do, which whoever made the
+  call steps once each. An act that wrote says so by both, and so does a reading before which something was finished.
 - **Device** (`device.rs`): a door for each product, with the phone's clocks and its zone tables. Making it opens no store
   and cannot fail. Zone tables that do not open keep nobody from their stores: `today` then answers none, and the report.
-  No step of a store is built yet, so `step` finds nothing to do: that is the call whose cost is measured.
+  `hear` takes what came from outside to one lane, `step` does what a lane has to do next, and `moment` reads the two clocks
+  for whoever sends a request.
 - **Door** (`door.rs`): the way to one product. Its store is opened by the first call that needs it, and where it does not
   open that call answers the report, under the name `journal.open`, `gym.open` or `roadmap.open`, and the next one tries again. **So a
   store that is shut shuts no other**, and nothing is done to its file. Whatever a product shows and whatever is done to it
   passes here, so what a person and we are told of an act that ended one way or another stands once.
 - **Product** (`door.rs`): what a product has to be for that: how it opens, what it shows and its own words for a report.
   `Performs` is one act of it and what that act makes, so roadmap's many acts and the gym's one enum pass the same door.
+- **Synced** (`door.rs`): a product whose store asks its service by itself. A step of it that fails, or panics, orders to be
+  woken after the longest wait between two tries, so no lane ever stops for good. An answer nobody can read is reported by
+  nobody: a hotel's sign-in page is one.
 - **The journal's calls** (`journal.rs`): the room, a page saved, a page deleted.
 - **The gym's calls** (`gym.rs`): the picture of the gym at one moment, a routine saved, put in order or deleted, a movement saved by itself, and the
   ids an editor needs. A `TypedRoutine` says whether it is new, so an editor left open over a routine that is gone since
@@ -78,6 +84,28 @@ again.
 
 Of a `StoreError`, `told` is the word a report names it by, `write_end` is whether the write is not there or not known, and
 `is_reported` is whether we hear of it: not of a full disk, nor of a call that a stopped store refused.
+
+**What a store asks of its service** is in `syncing/`. The replica decides what is asked and when; `StoreSync`
+(`store_sync.rs`) turns that into the few `Order`s (`orders.rs`) a host carries out without deciding anything: send this
+request, give that one up, wake me after so long, rest. It holds what no disk keeps: the one request that is out, by its
+number, and the moment nobody waits for it any more.
+
+- A step does one turn of the engine that writes at most, and says whether another is to follow. So a person's act waits
+  for one turn and never for a whole answer.
+- **An answer to a request that is not out is let go of.** One that is out is given up once its time is over, once its
+  store was opened again, and with every change of its account, also where the same person signs in again. That is this
+  host's duty: the replica cannot tell an old credential from a new one. So what every answer is held to is one thing,
+  the number of the request that is out: an answer to somebody who left writes nothing, a late *unauthenticated* does
+  not end the session that came after it, and the end of a request that was given up is not the end of the next. An
+  answer that is in and not taken yet goes with its account likewise. Of a push the replica checks besides that it went
+  for the replica that is active.
+- Every deadline is compared, at each step, with the clock that counts sleep: a timer that never fired while the process
+  was frozen loses nothing.
+- Behind, what is held is released and sent once, and no timer runs for a request that is still to be made. In front, a
+  service that is down is asked again after waits that grow to five minutes, drawn at random below that: some 580 times in
+  a day, and never while the app is behind.
+- Of a process that dies nothing here is missed. What was sent and not answered is on the disk under its numbers, and
+  goes again as it was.
 
 A `Draft` (`draft.rs`) is what one act writes, all of it or nothing: the `RecordWrite`s it makes and the gestures of
 earlier acts it takes the place of, with the fields it is guarded by, what it ends of the queue, its rows on the phone
@@ -367,6 +395,17 @@ under it, says so as an `Addition`, and room is kept for both. A `Place` is only
 from by `with_done`, so a mark seats nothing anew. A new name or another kind does, since a seat is chosen by both. On a
 Mac 5,000 steps are seated in some 70 ms, and after a mark the next picture is there in 4.
 
+## `device_testing`
+
+The three services as a phone meets them (`service.rs`): each product's own rules on `sync_server`, over `sync_memory`.
+`Line` (`line.rs`) is the way to one of them, on which a request is lost, or its answer, or comes late, or is answered by
+something else than the service. `Phone` (`phone.rs`) is one store with a host that decides nothing, on a clock the test
+moves, and its process may be killed between any two things it does. The tests are here too: `tests/syncing`.
+`examples/services_on_loopback.rs` puts the three behind a port of this machine for the driver's tests in Kotlin, and
+signs their stores in first, which the app cannot do yet.
+
+It is the one crate here that names a service or `sync_server`, and nothing the app is built from names it.
+
 ## `device_android`
 
 It holds no decision: each call here is one call of `device_app`, and each value has a `From`. A type whose Rust name
@@ -408,7 +447,7 @@ the load changes (`load_steps`).
 
 | Crate | May depend on |
 |---|---|
-| `device_app` | `device_account`, `device_graph`, `device_gym`, `device_journal`, `device_kit`, `device_roadmap`, `sync_replica`, `sync_replica_sqlite`, `product_gym`, `product_journal`, `product_roadmap` |
+| `device_app` | `device_account`, `device_graph`, `device_gym`, `device_journal`, `device_kit`, `device_roadmap`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_gym`, `product_journal`, `product_roadmap` |
 | `device_account` | `device_kit`, `sync_replica_sqlite` |
 | `device_ai` | `sync_core` |
 | `device_coach` | `device_ai`, `sync_core`; its tests, `device_kit`, `sync_replica`, `sync_replica_sqlite` |
@@ -419,7 +458,9 @@ the load changes (`load_steps`).
 | `device_roadmap` | `device_graph`, `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_roadmap`; its tests, `product_vectors` |
 | `device_android` | `device_account`, `device_app`, `device_graph`, `device_gym`, `device_journal`, `device_kit`, `device_roadmap`, `product_gym`, `product_journal`, `product_roadmap`, `sync_replica`; `uniffi`, pinned to one version; and by the feature `probe` alone `product_vectors` and `sync_core` |
 
-`check-dependencies.sh` enforces the table over every feature, and that no other feature turns the probe on. It also
+| `device_testing` | anything here but `device_android`, and the services with what they stand on; no crate but its own tests may name it |
+
+`check-dependencies.sh` enforces the table over every feature, that no other crate names a server's, its tests included, and that no other feature turns the probe on. It also
 refuses a crate not named `device_` and a comment that breaks the library's one-line rule.
 
 The lints are those of the other workspaces, and `panic!` and unchecked indexing are refused as well (D-13): the one

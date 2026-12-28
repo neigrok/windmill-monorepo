@@ -171,7 +171,7 @@ mod tests {
 
     use super::*;
     use crate::device::DeviceStart;
-    use crate::turn::Changed;
+    use crate::turn::Lane;
 
     struct Phone {
         root: PathBuf,
@@ -184,7 +184,7 @@ mod tests {
             fs::create_dir_all(&root).unwrap();
 
             let tables = Path::new("/usr/share/zoneinfo");
-            let start = DeviceStart::new(Presence::new(true), "first boot", tables);
+            let start = DeviceStart::new(Presence::new(true), "first boot", "1.0.0", tables);
             let device = Device::new(&DataPlace::new(&root, &root), &start);
             Phone { root, device }
         }
@@ -209,7 +209,7 @@ mod tests {
     }
 
     fn written() -> Answer<Refused> {
-        Answer::new(End::Done(()), Turn::default().with_change(Changed::Gym))
+        Answer::new(End::Done(()), Turn::written(Lane::Gym))
     }
 
     fn refused(refused: Refused) -> Answer<Refused> {

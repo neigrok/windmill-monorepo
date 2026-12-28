@@ -1,0 +1,200 @@
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::{env, fs, process};
+
+use device_kit::store::{DataPlace, ProductStore};
+use device_testing::line::Line;
+use device_testing::phone::Phone;
+use device_testing::service::Service;
+use sync_core::id::{AccountId, ScopeRef};
+use sync_core::json::Json;
+use sync_replica::gestures::gesture::Gesture;
+use sync_replica::instance::presence::Presence;
+use sync_replica::model::replica_meta::Binding;
+use sync_replica::queries::arguments::{ScopePart, ScopeType};
+use sync_replica::queries::binding::BindingQuery;
+use sync_replica::queries::device::DeviceQuery;
+use sync_replica::queries::view::ViewQuery;
+use sync_replica::views::view::ViewKind;
+use sync_replica_sqlite::asked::AskedRequest;
+use sync_replica_sqlite::errors::TurnError;
+use sync_replica_sqlite::function::{
+    Drafted, LentStore, ReadingFunction, WritePlan, WritingDesk, WritingFunction,
+};
+
+// The folder of one phone's journal, which goes with the test.
+pub struct Folder(PathBuf);
+
+impl Folder {
+    pub fn path(&self) -> &Path {
+        &self.0
+    }
+
+    pub fn new(test: &str) -> Folder {
+        let folder = env::temp_dir().join(format!("syncing_{test}_{}", process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        Folder(folder)
+    }
+
+    pub fn open(&self) -> ProductStore {
+        Folder::open_at(&self.0)
+    }
+
+    pub fn open_at(folder: &Path) -> ProductStore {
+        let place = DataPlace::new(folder, folder);
+        let registry =
+            include_str!("../../../../../api-contract/journal/sync/journal.registry.json");
+        ProductStore::new(&place, "journal", registry, Presence::new(true)).unwrap()
+    }
+
+    pub fn phone(&self, service: &Rc<dyn Service>) -> Phone {
+        Phone::new(self.open(), Line::new(service.clone()))
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+struct WritePage {
+    day: &'static str,
+    is_held: bool,
+}
+
+impl WritingFunction for WritePage {
+    type Answer = ();
+
+    fn run(self, desk: &mut WritingDesk<'_, '_>) -> Result<Drafted<()>, TurnError> {
+        let day = self.day;
+        let page =
+            format!(r#"[{{"op":"write","t":"page","id":"{day}","x":{{"body":"Big task"}}}}]"#);
+        let page = Json::parse(page.as_bytes()).unwrap();
+        let scope = Json::String("self/journal".into());
+        let held = Json::parse(br#"{"hold":true}"#).unwrap();
+
+        let registry = desk.store().registry();
+        let opts = self.is_held.then_some(&held);
+        let gesture = Gesture::decode(registry, Some(&scope), Some(&page), opts)?;
+        Ok(Drafted::new((), Some(gesture)))
+    }
+}
+
+struct Days;
+
+impl ReadingFunction for Days {
+    type Answer = Vec<String>;
+
+    fn run(self, store: &mut LentStore<'_, '_>) -> Result<Vec<String>, TurnError> {
+        let scope = ScopeRef::new("self/journal").unwrap();
+        let pages = ScopeType::new(store.registry(), scope, "page")?;
+        let view = store.read(&ViewQuery::new(ScopePart::OneType(pages), ViewKind::Drawn))?;
+
+        let days = view.records().iter().filter_map(|page| page.name().id().text());
+        Ok(days.map(String::from).collect())
+    }
+}
+
+struct Whole;
+
+impl ReadingFunction for Whole {
+    type Answer = String;
+
+    fn run(self, store: &mut LentStore<'_, '_>) -> Result<String, TurnError> {
+        Ok(store.read(&DeviceQuery)?.canonical().into_string())
+    }
+}
+
+struct WhoseItIs;
+
+impl ReadingFunction for WhoseItIs {
+    type Answer = Option<Binding>;
+
+    fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
+        store.read(&BindingQuery)
+    }
+}
+
+// What a person does with a journal, and what a test reads of it.
+pub trait Person {
+    fn signs_in(&mut self, account: &str);
+
+    fn writes_page(&mut self, day: &'static str);
+
+    // A page that waits a few seconds before it goes, as an act that offers an Undo does.
+    fn writes_held_page(&mut self, day: &'static str);
+
+    fn is_signed_in(&self) -> bool;
+
+    fn days(&self) -> Vec<String>;
+
+    // All that the store holds.
+    fn whole(&self) -> String;
+
+    // The requests that were made, by their doors and accounts, a push with the numbers of its entries.
+    fn requests(&mut self) -> Vec<String>;
+}
+
+impl Person for Phone {
+    fn signs_in(&mut self, account: &str) {
+        let account = AccountId::new(account).unwrap();
+        let sign_in = || AskedRequest::SignIn {
+            account: account.clone(),
+            holds_records: Default::default(),
+            answers: Default::default(),
+            asks: false,
+        };
+
+        self.store().change_account(sign_in).unwrap();
+        self.step();
+    }
+
+    fn writes_page(&mut self, day: &'static str) {
+        let (whose, _) = self.store().read(WhoseItIs).unwrap().into_parts();
+        let plan = WritePlan::new(whose, self.moment());
+        let is_held = false;
+        self.store().write(plan, WritePage { day, is_held }).unwrap();
+        self.step();
+    }
+
+    fn writes_held_page(&mut self, day: &'static str) {
+        let (whose, _) = self.store().read(WhoseItIs).unwrap().into_parts();
+        let plan = WritePlan::new(whose, self.moment());
+        let is_held = true;
+        self.store().write(plan, WritePage { day, is_held }).unwrap();
+        self.step();
+    }
+
+    fn is_signed_in(&self) -> bool {
+        let (whose, _) = self.store().read(WhoseItIs).unwrap().into_parts();
+        whose.is_some_and(|binding| binding.account().is_some())
+    }
+
+    fn days(&self) -> Vec<String> {
+        self.store().read(Days).unwrap().into_parts().0
+    }
+
+    fn whole(&self) -> String {
+        self.store().read(Whole).unwrap().into_parts().0
+    }
+
+    fn requests(&mut self) -> Vec<String> {
+        let requests = self.line().sent().iter().map(|request| {
+            let account = request.account().as_str();
+            let Some(body) = request.body() else {
+                return format!("{} {account}", request.path());
+            };
+
+            let body = Json::parse(body.as_bytes()).unwrap();
+            let entries = body.get("intents").and_then(Json::as_array).unwrap();
+            let numbers = entries.iter().map(|entry| {
+                let n = entry.get("n").and_then(Json::as_number).unwrap();
+                n.safe_count().unwrap().to_string()
+            });
+            let numbers = numbers.collect::<Vec<String>>().join(",");
+            format!("{} {account} {numbers}", request.path())
+        });
+        requests.collect()
+    }
+}

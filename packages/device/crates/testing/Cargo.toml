@@ -1,0 +1,37 @@
+[package]
+name = "device_testing"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# Each service calls the crate of its rules `binding`, and three stand here together, each under its service's name.
+[dependencies]
+device_kit = { path = "../kit" }
+gym_service = { package = "gym_binding", path = "../../../../services/gym/crates/binding" }
+journal_service = { package = "journal_binding", path = "../../../../services/journal/crates/binding" }
+product_gym = { path = "../../../products/crates/gym" }
+roadmap_service = { package = "roadmap_binding", path = "../../../../services/roadmap/crates/binding" }
+sync_core = { path = "../../../sync/crates/core" }
+sync_memory = { path = "../../../sync/crates/memory" }
+sync_replica = { path = "../../../sync/crates/replica" }
+sync_server = { path = "../../../sync/crates/server" }
+
+[dev-dependencies]
+device_app = { path = "../app" }
+device_gym = { path = "../gym" }
+device_journal = { path = "../journal" }
+device_roadmap = { path = "../roadmap" }
+product_journal = { path = "../../../products/crates/journal" }
+sync_replica_sqlite = { path = "../../../sync/crates/replica_sqlite" }
+
+# It is built for tests alone, where a mistake of the test may stop it.
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+wildcard_enum_match_arm = "warn"
+match_wildcard_for_single_variants = "warn"
+self_named_module_files = "warn"
+redundant_else = "warn"
+manual_let_else = "warn"
+redundant_test_prefix = "warn"

@@ -1567,6 +1567,7 @@ mod tests {
             left_out: folder,
             is_present: true,
             boot: "first boot".to_owned(),
+            app_version: "1.0.0".to_owned(),
             zone_tables: "/usr/share/zoneinfo".to_owned(),
         });
         let list = || device.roadmaps().roadmaps.unwrap();

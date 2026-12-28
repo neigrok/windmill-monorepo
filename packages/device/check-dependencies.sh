@@ -31,6 +31,7 @@ device_app -> device_roadmap
 device_app -> product_gym
 device_app -> product_journal
 device_app -> product_roadmap
+device_app -> sync_core
 device_app -> sync_replica
 device_app -> sync_replica_sqlite
 device_coach -> device_ai
@@ -63,6 +64,10 @@ device_roadmap -> sync_replica_sqlite'
 # The crate that alone names the binding's library and the products' shared cases.
 BINDING='device_android'
 
+# The crate for tests alone. No edge of the app may name it, and no crate beside it may name what a server is made of.
+TESTING='device_testing'
+SERVERS='["gym_binding", "journal_binding", "roadmap_binding", "sync_server", "sync_memory"]'
+
 # The feature that alone brings the products' shared cases, and the crate it brings.
 PROBE='probe'
 VECTORS='product_vectors'
@@ -88,8 +93,8 @@ if [[ -n "$foreign_crates" ]]; then
 fi
 
 # dev-dependencies build tests only, never the app, so this rule does not count them.
-edges="$(jq -r '
-  [.packages[] | .name as $crate
+edges="$(jq -r --arg testing "$TESTING" '
+  [.packages[] | .name as $crate | select($crate != $testing)
    | .dependencies[] | select(.kind != "dev")
    | "\($crate) -> \(.name)"]
   | unique[]' <<<"$metadata")"
@@ -101,6 +106,15 @@ while IFS= read -r edge; do
     broken=1
   fi
 done <<<"$edges"
+
+server_edges="$(jq -r --arg testing "$TESTING" --argjson servers "$SERVERS" '
+  .packages[] | .name as $crate | select($crate != $testing)
+  | .dependencies[] | select(.name as $name | $servers | index($name))
+  | "\($crate) -> \(.name)"' <<<"$metadata")"
+if [[ -n "$server_edges" ]]; then
+  echo "check-dependencies.sh: ${server_edges//$'\n'/, } brings a server here, and only $TESTING may, tests included" >&2
+  broken=1
+fi
 
 # The shared cases are data the app never ships, so nothing may build them in but the probe, which nothing turns on. A
 # crate's own tests may read them.

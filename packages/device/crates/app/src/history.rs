@@ -62,7 +62,7 @@ mod tests {
 
     use super::*;
     use crate::device::DeviceStart;
-    use crate::turn::Changed;
+    use crate::turn::Lane;
 
     struct Phone {
         root: PathBuf,
@@ -75,7 +75,7 @@ mod tests {
             fs::create_dir_all(&root).unwrap();
 
             let tables = Path::new("/usr/share/zoneinfo");
-            let start = DeviceStart::new(Presence::new(true), "first boot", tables);
+            let start = DeviceStart::new(Presence::new(true), "first boot", "1.0.0", tables);
             let device = Device::new(&DataPlace::new(&root, &root), &start);
             Phone { root, device }
         }
@@ -115,7 +115,7 @@ mod tests {
     #[test]
     fn a_day_holds_one_weigh_in_until_it_is_deleted_and_none_that_has_not_come() {
         let phone = Phone::new("weighed");
-        let written = Answer::new(End::Done(()), Turn::default().with_change(Changed::Gym));
+        let written = Answer::new(End::Done(()), Turn::written(Lane::Gym));
         let refused = |refused: Refused| Answer::new(End::Refused(refused), Turn::default());
         let today = phone.device.today("Europe/Berlin").0.unwrap();
         let yesterday = today.plus_days(-1).unwrap();

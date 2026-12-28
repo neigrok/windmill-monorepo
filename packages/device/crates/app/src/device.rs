@@ -7,14 +7,16 @@ use device_kit::clock::PhoneClock;
 use device_kit::day::{EpochMillis, LocalDay};
 use device_kit::errors::DayError;
 use device_kit::store::DataPlace;
+use device_kit::syncing::orders::Heard;
 use device_kit::zone::{Zone, ZoneTables};
 use device_roadmap::roadmaps::Roadmaps;
+use sync_replica::clock::ClockReading;
 use sync_replica::instance::presence::Presence;
 
 use crate::door::Door;
 use crate::entry::Entry;
 use crate::report::{CallName, Cause, Report};
-use crate::turn::Turn;
+use crate::turn::{Lane, Turn};
 
 // What only the phone knows as its app starts.
 #[derive(Clone, Debug)]
@@ -23,20 +25,28 @@ pub struct DeviceStart {
     presence: Presence,
     // The phone's count of its own starts, which its clock that counts sleep begins anew with.
     boot: String,
+    // The version of the app: a service that refuses one is asked again by the next.
+    app_version: String,
     zone_tables: PathBuf,
 }
 
 impl DeviceStart {
-    pub fn new(presence: Presence, boot: &str, zone_tables: &Path) -> DeviceStart {
+    pub fn new(
+        presence: Presence,
+        boot: &str,
+        app_version: &str,
+        zone_tables: &Path,
+    ) -> DeviceStart {
         DeviceStart {
             presence,
             boot: boot.to_owned(),
+            app_version: app_version.to_owned(),
             zone_tables: zone_tables.to_owned(),
         }
     }
 }
 
-// A phone's app below its screens. Each product stands behind a door of its own, and so does what belongs to the phone, so one that is shut shuts no other. No step of their stores is built yet, so none stands undone.
+// A phone's app below its screens. Each product stands behind a door of its own, and so does what belongs to the phone, so one that is shut shuts no other.
 pub struct Device {
     pub(crate) journal: Door<Journal>,
     pub(crate) gym: Door<Gym>,
@@ -44,6 +54,7 @@ pub struct Device {
     pub(crate) phone: Door<PhoneFile>,
     pub(crate) clock: PhoneClock,
     pub(crate) entry: Entry,
+    app_version: String,
     // Or why there are none, which `today` tells each time it is asked.
     zone_tables: Result<ZoneTables, Cause>,
 }
@@ -67,6 +78,7 @@ impl Device {
             phone: Door::new(place, start.presence),
             clock: PhoneClock::new(&start.boot),
             entry,
+            app_version: start.app_version.clone(),
             zone_tables,
         }
     }
@@ -102,8 +114,28 @@ impl Device {
         }
     }
 
-    pub fn step(&self) -> Turn {
-        Turn::from(self.entry.run(CallName::new("device.step"), Turn::default))
+    // The phone's two clocks, which are read just before a request is sent and as its answer is in.
+    pub fn moment(&self) -> ClockReading {
+        self.clock.now()
+    }
+
+    // What came from outside to the store of a lane, and the step it makes of it. It is read inside the call, since an answer may be anything.
+    pub fn hear(&self, lane: Lane, heard: impl FnOnce() -> Heard) -> Turn {
+        self.sync(lane, || Some(heard()))
+    }
+
+    // The next step of a lane that has more to do.
+    pub fn step(&self, lane: Lane) -> Turn {
+        self.sync(lane, || None)
+    }
+
+    fn sync(&self, lane: Lane, heard: impl FnOnce() -> Option<Heard>) -> Turn {
+        let now = self.clock.now();
+        match lane {
+            Lane::Journal => self.journal.step(heard, &self.app_version, &now),
+            Lane::Gym => self.gym.step(heard, &self.app_version, &now),
+            Lane::Roadmap => self.roadmap.step(heard, &self.app_version, &now),
+        }
     }
 }
 
@@ -144,7 +176,7 @@ mod tests {
             let zone_tables = Path::new("/usr/share/zoneinfo");
             Device::new(
                 &self.place,
-                &DeviceStart::new(Presence::new(true), "first boot", zone_tables),
+                &DeviceStart::new(Presence::new(true), "first boot", "1.0.0", zone_tables),
             )
         }
 
@@ -235,7 +267,7 @@ mod tests {
     fn a_phone_whose_zone_tables_cannot_be_read_still_opens_its_journal() {
         let phone = Phone::new("no_tables");
         let missing = phone.root.join("missing");
-        let start = DeviceStart::new(Presence::new(true), "first boot", &missing);
+        let start = DeviceStart::new(Presence::new(true), "first boot", "1.0.0", &missing);
 
         let device = Device::new(&phone.place, &start);
 
