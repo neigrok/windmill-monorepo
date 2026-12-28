@@ -18,6 +18,7 @@ use device_roadmap::coach::records::record_refusal::RecordRefusal;
 use device_roadmap::words::StepWords;
 use product_roadmap::coach::ProposalState;
 use product_roadmap::ids::{ProposalId, StepId};
+use product_roadmap::roadmap::Roadmap;
 use product_roadmap::values::{StepNoteText, SubtaskLabel};
 
 use crate::phone::{Asked, Folder, Phone, call, call_id, parsed, words};
@@ -278,6 +279,35 @@ fn an_apply_that_cannot_be_finished_says_so_and_the_next_one_waits_for_it() {
     let mut next = Asked::later(phone);
     let answer = next.run("propose_roadmap_change", rename());
     assert_eq!(answer, "refused: roadmap-not-ready");
+}
+
+#[test]
+fn an_apply_over_a_full_roadmap_whose_new_step_waits_for_a_held_place_is_refused() {
+    let folder = Folder::new("full");
+    let phone = Phone::new(folder.path());
+    phone.make();
+    let steps: Vec<String> = (2..Roadmap::MAX_STEPS)
+        .map(|step| {
+            format!(
+                r#"{{"op":"create","t":"node","id":"step{step}","f":{{"label":"Task {step}"}}}}"#
+            )
+        })
+        .collect();
+    for chunk in steps.chunks(500) {
+        let chunk = format!("[{}]", chunk.join(","));
+        phone.write(1000, &format!("tree/{}", Phone::TREE), &chunk);
+    }
+
+    let changes = r#"{"treeId":"TREE","changes":[
+        {"op":"remove_step","nodeId":"next"},{"op":"add_step","ref":"new:small","label":"Small task"}]}"#;
+    let mut asked = Asked::later(phone.clone());
+    asked.run("propose_roadmap_change", changes);
+    let id = phone.pending().unwrap();
+
+    let refused = Err(RecordRefusal::FullRoadmap(Phone::tree()));
+    assert_eq!(applied(&phone, 20_000, &id), refused);
+    assert_eq!(phone.held().labelled("Next task"), 1);
+    assert_eq!(phone.pending(), Some(id));
 }
 
 #[test]

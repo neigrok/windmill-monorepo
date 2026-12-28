@@ -251,6 +251,7 @@ fn a_write_to_a_roadmap_the_conversation_is_not_about_is_out_of_scope() {
     };
 
     assert_eq!(check("set_progress", other), Some("out-of-scope"));
+    assert_eq!(check("propose_roadmap_change", other), Some("out-of-scope"));
     assert_eq!(check("set_progress", Phone::TREE), None);
     assert_eq!(check("set_progress", "t_000000000000000c"), None);
     assert_eq!(check("get_progress", other), None);
