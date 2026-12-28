@@ -4,6 +4,7 @@ use device_roadmap::acts::change_links::{ChangeLinks, LinkChange};
 use device_roadmap::acts::change_step::ChangeStep;
 use device_roadmap::acts::keep_draft::KeepDraft;
 use device_roadmap::acts::link_steps::LinkSteps;
+use device_roadmap::acts::point_step::PointStep;
 use device_roadmap::acts::save_beside::SaveBeside;
 use device_roadmap::acts::save_step::SaveStep;
 use device_roadmap::errors::{Refusal, WordsError};
@@ -11,7 +12,7 @@ use device_roadmap::open::OpenRoadmap;
 use device_roadmap::step::draft::{Saving, StepDraft};
 use device_roadmap::words::StepWords;
 use product_roadmap::errors::TextError;
-use product_roadmap::ids::StepId;
+use product_roadmap::ids::{StepId, TreeId};
 use product_roadmap::records::EdgeKey;
 
 use crate::device::Device;
@@ -116,6 +117,20 @@ impl Device {
             CallName::new("roadmap.link_steps"),
             self.roadmap_plan(open),
             || Ok(LinkSteps::new(open.shown().tree(), link, is_linked)),
+        )
+    }
+
+    // Lets the step open another roadmap, by which it is done from then on, or none and be an ordinary step again.
+    pub fn point_step(
+        &self,
+        open: &Held<OpenRoadmap>,
+        step: StepId,
+        opens: Option<TreeId>,
+    ) -> Answer<Refusal> {
+        self.roadmap.act(
+            CallName::new("roadmap.point_step"),
+            self.roadmap_plan(open),
+            || Ok(PointStep::new(open.shown().tree(), step, opens)),
         )
     }
 }

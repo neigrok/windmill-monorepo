@@ -14,6 +14,7 @@ pub struct StepPage {
     requires: Vec<Arc<BoardRow>>,
     opens: Vec<Arc<BoardRow>>,
     relocks: usize,
+    set_aside: Option<usize>,
     workspace: Workspace,
     draft: StepDraft,
 }
@@ -26,6 +27,7 @@ impl StepPage {
             requires: Vec::new(),
             opens: Vec::new(),
             relocks: 0,
+            set_aside: None,
             workspace: Workspace::default(),
             draft: StepDraft::default(),
         }
@@ -52,6 +54,10 @@ impl StepPage {
 
     pub fn with_relocks(self, relocks: usize) -> StepPage {
         StepPage { relocks, ..self }
+    }
+
+    pub fn with_set_aside(self, set_aside: Option<usize>) -> StepPage {
+        StepPage { set_aside, ..self }
     }
 
     pub fn with_workspace(self, workspace: Workspace) -> StepPage {
@@ -82,6 +88,11 @@ impl StepPage {
     // How many steps its Reset locks again.
     pub fn relocks(&self) -> usize {
         self.relocks
+    }
+
+    // How many steps wait though a person marked this one done, as the roadmap it opens is not. None where no mark is set aside.
+    pub fn set_aside(&self) -> Option<usize> {
+        self.set_aside
     }
 
     pub fn workspace(&self) -> &Workspace {

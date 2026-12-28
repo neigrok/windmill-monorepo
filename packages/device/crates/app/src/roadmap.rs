@@ -19,6 +19,7 @@ use device_roadmap::graph::{RoadmapGraph, Unseated};
 use device_roadmap::list::RoadmapList;
 use device_roadmap::losses::{RoadmapLosses, StepLosses};
 use device_roadmap::open::{Asked, OpenRoadmap};
+use device_roadmap::openable::OpenableRoadmaps;
 use device_roadmap::read_plan::{PastedSteps, ReadPlan};
 use device_roadmap::roadmaps::Roadmaps;
 use device_roadmap::words::StepWords;
@@ -181,6 +182,15 @@ impl Device {
 
         self.roadmap.look(CallName::new("roadmap.step_losses"), |roadmaps| {
             Ok(roadmaps.step_losses(tree, steps)?.into_parts().0.ok())
+        })
+    }
+
+    // The roadmaps that a step of this one may open, and why it may not open the others.
+    pub fn openable_roadmaps(&self, open: &Held<OpenRoadmap>) -> (Option<OpenableRoadmaps>, Turn) {
+        let tree = open.shown().tree();
+
+        self.roadmap.look(CallName::new("roadmap.openable"), |roadmaps| {
+            Ok(roadmaps.openable(tree)?.into_parts().0.ok())
         })
     }
 

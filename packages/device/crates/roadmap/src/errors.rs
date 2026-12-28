@@ -3,6 +3,7 @@ use std::fmt;
 
 use product_roadmap::errors::{AccountError, Capacity, LinksError, RoadmapError, TextError};
 use product_roadmap::ids::{KindId, StepId, TreeId};
+use product_roadmap::reads::leads_back::LeadsBack;
 use product_roadmap::records::Hue;
 use sync_replica::errors::FrameFault;
 use sync_replica_sqlite::errors::TurnError;
@@ -141,6 +142,10 @@ pub enum Refusal {
     Taken(StepId),
     TakenRoadmap(TreeId),
     OpensRoadmap(StepId),
+    // The roadmap a step was to open is there no more.
+    GoneRoadmap(TreeId),
+    // It would lead back to the roadmap the step stands in.
+    LeadsBack { tree: TreeId, reason: LeadsBack },
     // The steps chosen are all that a roadmap starts with, and it keeps one.
     KeepsStart,
     // It goes with the step that owns it, and never by itself.

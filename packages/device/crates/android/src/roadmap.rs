@@ -7,7 +7,7 @@ use device_app::turn::{Answer, End, Turn};
 use device_kit::acts::Held;
 use device_roadmap::acts::mark_step::StepMark;
 use device_roadmap::board::{
-    Board, BoardColumn, BoardOrder, BoardQuery, BoardRow, OpenedRoadmap, QueryPart, Unlocks,
+    Board, BoardColumn, BoardOrder, BoardQuery, BoardRow, QueryPart, Unlocks,
 };
 use device_roadmap::chosen_steps::ChosenSteps;
 use device_roadmap::errors::{Refusal, WordsError};
@@ -15,6 +15,7 @@ use device_roadmap::found_line::FoundLine;
 use device_roadmap::list::{Listing, RoadmapList};
 use device_roadmap::losses::{Openers, OwnedRoadmap, StepLosses};
 use device_roadmap::open::{Asked, LegendRow, NewStepLanding, OpenRoadmap};
+use device_roadmap::opened_roadmap::OpenedRoadmap;
 use device_roadmap::read_plan::{LandingStep, PastedSteps, PlanCounts, ReadPlan};
 use product_roadmap::account::{Counts, OpeningStatus};
 use product_roadmap::errors::{Capacity, LinksError, TextError};
@@ -28,6 +29,7 @@ use product_roadmap::values::{
 };
 
 use crate::device::Device;
+use crate::roadmap_openable::LeadsBackOut;
 use crate::turn::{FailureOut, TurnOut};
 
 // What a roadmap may hold, for a form to say before it is handed back. Texts are counted in code points.
@@ -649,6 +651,12 @@ pub struct OpenedRoadmapOut {
     pub id: String,
     // None of one that the step owns, which is named as the step is, and of one the phone has not read.
     pub title: Option<String>,
+    // It was made under the step, stands in its roadmap and goes with it.
+    pub is_owned: bool,
+    // The title of the roadmap it stands in, where it belongs to a step elsewhere.
+    pub home: Option<String>,
+    // Another of the person's roadmaps goes by the same title.
+    pub has_namesake: bool,
     pub state: OpenedRoadmapState,
     pub counts: Option<RoadmapCountsOut>,
 }
@@ -666,6 +674,9 @@ impl From<&OpenedRoadmap> for OpenedRoadmapOut {
         OpenedRoadmapOut {
             id: opened.tree().text(),
             title: opened.title().map(str::to_owned),
+            is_owned: opened.is_owned(),
+            home: opened.home().map(str::to_owned),
+            has_namesake: opened.has_namesake(),
             state,
             counts: opened.counts().map(RoadmapCountsOut::from),
         }
@@ -1300,6 +1311,15 @@ pub enum RoadmapRefusalOut {
     ClosesLoop {
         step: String,
     },
+    // The roadmap that a step was to open was deleted, or never was.
+    RoadmapGone {
+        id: String,
+    },
+    // It leads back to the roadmap the step stands in.
+    LeadsBack {
+        id: String,
+        reason: LeadsBackOut,
+    },
 }
 
 #[derive(Debug, PartialEq, uniffi::Enum)]
@@ -1381,6 +1401,11 @@ impl From<&Refusal> for RoadmapRefusalOut {
             Refusal::Overtaken { now } => RoadmapRefusalOut::Overtaken { now: now.clone() },
             Refusal::ClosesLoop(step) => RoadmapRefusalOut::ClosesLoop {
                 step: step.as_str().to_owned(),
+            },
+            Refusal::GoneRoadmap(tree) => RoadmapRefusalOut::RoadmapGone { id: tree.text() },
+            Refusal::LeadsBack { tree, reason } => RoadmapRefusalOut::LeadsBack {
+                id: tree.text(),
+                reason: LeadsBackOut::from(*reason),
             },
             Refusal::Step { place, error } => {
                 let place = *place as u32;
@@ -1643,6 +1668,9 @@ mod tests {
             println!("the list again in {:?}", started.elapsed());
             let roadmap = open();
             let started = Instant::now();
+            device.openable_roadmaps(roadmap.clone()).roadmaps.unwrap();
+            println!("what a step may open in {:?}", started.elapsed());
+            let started = Instant::now();
             device.step_losses(roadmap, vec![rows[0].id.clone()]);
             println!("what goes with a step in {:?}", started.elapsed());
 
@@ -1666,6 +1694,7 @@ mod tests {
                 description: typed("Its words", &page.description),
                 note: typed("A note", &page.note),
                 line: None,
+                waiting: Vec::new(),
             };
             let started = Instant::now();
             device.keep_step_draft(roadmap.clone(), page.step.id.clone(), draft.clone());

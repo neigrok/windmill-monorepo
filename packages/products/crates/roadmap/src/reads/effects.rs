@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::errors::RoadmapError;
 use crate::ids::StepId;
 use crate::reads::graph::{FollowGraph, StepState};
-use crate::records::{EdgeKey, Step};
+use crate::records::{EdgeKey, Mark, Step};
 use crate::roadmap::Roadmap;
 use crate::time::RecordStamp;
 use crate::written_plan::imported::Graft;
@@ -74,6 +74,20 @@ impl<'g, 'a> Effects<'g, 'a> {
         let mut relocked = self.followers();
         relocked.retain(|step| self.graph.state(step) == Some(StepState::Available));
         relocked
+    }
+
+    // The steps that wait for the one chosen alone, though a person marked it done: the roadmap it opens is not, and sets the mark aside. None where no mark is set aside.
+    pub fn set_aside(&self) -> Option<Vec<&'a StepId>> {
+        let mut chosen = self.chosen.iter();
+        let (Some(only), None) = (chosen.next(), chosen.next()) else {
+            return None;
+        };
+        let is_marked = self.graph.roadmap().mark(only).is_some_and(Mark::is_complete);
+        if !is_marked || matches!(self.graph.state(only), None | Some(StepState::Complete)) {
+            return None;
+        }
+
+        Some(self.graph.unlocks(only).into_iter().map(Step::id).collect())
     }
 
     // Of the steps a new one would follow, those it would wait for. One that is not there holds nothing up.

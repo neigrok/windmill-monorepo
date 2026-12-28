@@ -4,7 +4,7 @@ use std::path::Path;
 use product_roadmap::ids::StepId;
 use product_roadmap::reads::effects::Effects;
 use product_roadmap::reads::graph::{FollowGraph, StepState};
-use product_roadmap::records::{EdgeKey, Hue};
+use product_roadmap::records::{EdgeKey, Hue, Mark};
 use product_roadmap::written_plan::imported::Graft;
 use product_roadmap::written_plan::plan::PlanStep;
 use product_vectors::roadmap::records::{Names, RoadmapRecord};
@@ -45,7 +45,52 @@ fn state(state: StepState) -> &'static str {
     }
 }
 
-// What an act costs is answered as far as the Board asks it. A roadmap attached is a step's own page's, as is the draft of a step that is there or that opens a roadmap.
+// The same roadmaps once a step of one of them opens another one, or none.
+fn pointed(trees: &[Value], tree: &str, step: &Value, opens: Option<&str>) -> Vec<Value> {
+    let mut trees = trees.to_vec();
+    let held = trees.iter_mut().find(|held| held["id"] == tree).unwrap();
+
+    let mut pointers = held["pointers"].as_array().cloned().unwrap_or_default();
+    pointers.retain(|pointer| pointer["node"] != *step);
+    pointers.extend(opens.map(|opens| json!({ "node": step, "opens": opens })));
+    held["pointers"] = json!(pointers);
+    trees
+}
+
+// The same roadmaps once a step stands in one of them with just the links of its draft.
+fn linked(trees: &[Value], tree: &str, step: &Value, links: &Value) -> Vec<Value> {
+    let mut trees = trees.to_vec();
+    let held = trees.iter_mut().find(|held| held["id"] == tree).unwrap();
+
+    let steps = held["nodes"].as_array_mut().unwrap();
+    match steps.iter_mut().find(|held| held["id"] == *step) {
+        Some(drafted) => drafted["present"] = json!(true),
+        None => steps.push(json!({ "id": step, "ord": "z0" })),
+    }
+
+    let mut edges = held["edges"].as_array().cloned().unwrap_or_default();
+    edges.retain(|edge| edge["from"] != *step && edge["to"] != *step);
+    let requires = links["requires"].as_array().unwrap().iter();
+    edges.extend(requires.map(|from| json!({ "from": from, "to": step, "present": true })));
+    let opens = links["opens"].as_array().unwrap().iter();
+    edges.extend(opens.map(|to| json!({ "from": step, "to": to, "present": true })));
+    held["edges"] = json!(edges);
+    trees
+}
+
+// The state of every step of one of the roadmaps, in authored order.
+fn states(trees: Vec<Value>, tree: &str) -> Vec<(StepId, StepState)> {
+    let records: Vec<RoadmapRecord> = serde_json::from_value(json!(trees)).unwrap();
+    let names = Names::new(&records, None).unwrap();
+    let account = RoadmapRecord::account(&records, &names).unwrap();
+    let tree = names.id(tree).unwrap();
+    let completed = account.completed_steps(tree);
+    let graph = FollowGraph::new(account.roadmap(tree).unwrap(), &completed);
+
+    let steps = graph.steps().iter();
+    steps.map(|step| (step.id().clone(), graph.state(step.id()).unwrap())).collect()
+}
+
 #[test]
 fn what_an_act_does_to_the_other_steps_is_told_as_the_shared_cases_say() {
     let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../api-contract");
@@ -53,6 +98,8 @@ fn what_an_act_does_to_the_other_steps_is_told_as_the_shared_cases_say() {
     let cases: Vec<Value> = serde_json::from_str(&text).unwrap();
 
     let mut new_steps = 0;
+    let mut drafts = 0;
+    let mut attached = 0;
     for case in &cases {
         let input = &case["input"];
         let expected = &case["expect"];
@@ -86,6 +133,9 @@ fn what_an_act_does_to_the_other_steps_is_told_as_the_shared_cases_say() {
             "deletable": effects.is_deletable(),
             "follow": effects.followers().into_iter().map(StepId::as_str).collect::<Vec<&str>>(),
             "marks": only.map(|only| roadmap.takes_mark(only)),
+            "setAside": effects.set_aside().map(|steps| {
+                steps.into_iter().map(StepId::as_str).collect::<Vec<&str>>()
+            }),
             "relocks": effects.relocks().into_iter().map(StepId::as_str).collect::<Vec<&str>>(),
             "pasted": input.get("graft").map(|said| {
                 let graft = graft(said);
@@ -109,7 +159,62 @@ fn what_an_act_does_to_the_other_steps_is_told_as_the_shared_cases_say() {
             assert_eq!(loops, expected["loops"], "{}", case["name"]);
         }
 
+        if let Some(attach) = input.get("attach") {
+            attached += 1;
+            let step = &input["ids"][0];
+            let mark = json!({ "node": "one", "status": "complete" });
+            let marks = if attach["complete"] == true {
+                json!([mark])
+            } else {
+                json!([])
+            };
+            let other = json!({ "id": "Attached", "nodes": [{ "id": "one" }], "marks": marks });
+            let mut after = pointed(&trees, &named, step, Some("Attached"));
+            after.push(other);
+
+            let before = states(trees.clone(), &named);
+            let relocked =
+                before.iter().zip(states(after, &named)).filter(|((_, was), (_, is))| {
+                    (*was, *is) == (StepState::Available, StepState::Locked)
+                });
+            let relocked: Vec<&str> = relocked.map(|((step, _), _)| step.as_str()).collect();
+            // Of a step without a mark there is nothing to be set aside.
+            let is_marked = roadmap.mark(&chosen[0]).is_some_and(Mark::is_complete);
+            let relocked = is_marked.then_some(relocked);
+            assert_eq!(
+                json!(relocked),
+                expected["attachRelocks"],
+                "{}",
+                case["name"]
+            );
+        }
+
         let links = &input["links"];
+        if links.is_object() {
+            drafts += 1;
+            let step = &input["ids"][0];
+            let linked = linked(&trees, &named, step, links);
+            let drafted = match links.get("roadmap") {
+                Some(opens) => pointed(&linked, &named, step, opens.as_str()),
+                None => linked,
+            };
+
+            let states = states(drafted, &named);
+            let column = states.iter().find(|(held, _)| step == held.as_str()).unwrap().1;
+            let column = match column {
+                StepState::Complete => "done",
+                StepState::Available => "upNext",
+                StepState::Locked => "locked",
+            };
+            let requires = ids(&links["requires"]);
+            let unmet = states
+                .iter()
+                .filter(|(held, state)| requires.contains(held) && *state != StepState::Complete);
+            let unmet: Vec<&str> = unmet.map(|(held, _)| held.as_str()).collect();
+            let lands = json!({ "column": column, "unmet": unmet });
+            assert_eq!(lands, expected["lands"], "{}", case["name"]);
+        }
+
         let is_new = !chosen.iter().any(|step| roadmap.step(step).is_some());
         if links.is_object() && is_new && links.get("roadmap").is_none() {
             new_steps += 1;
@@ -121,5 +226,5 @@ fn what_an_act_does_to_the_other_steps_is_told_as_the_shared_cases_say() {
             assert_eq!(lands, expected["lands"], "{}", case["name"]);
         }
     }
-    assert_eq!((cases.len(), new_steps), (46, 3));
+    assert_eq!((cases.len(), new_steps, drafts, attached), (46, 3, 13, 5));
 }
