@@ -29,10 +29,15 @@ class JournalKeeperTest {
         var opens = true
         var writes = true
         var end = WriteEnd.Written
+        var reads = 0
+            private set
 
         override suspend fun today() = today
 
-        override suspend fun read() = if (opens) Moment(pages.toSortedMap()) else null
+        override suspend fun read(): JournalMoment? {
+            reads++
+            return if (opens) Moment(pages.toSortedMap()) else null
+        }
 
         inner class Moment(private val held: Map<LocalDate, String>) : JournalMoment {
             override fun tonight(today: LocalDate) = Tonight(DayPage(today, words(today)), offersHint = false, isFirstOpen = false)
@@ -106,6 +111,7 @@ class JournalKeeperTest {
         keeper.readAgain()
 
         assertNull(keeper.open)
+        assertEquals(0, store.reads)
     }
 
     @Test
