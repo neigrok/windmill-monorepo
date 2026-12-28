@@ -217,6 +217,26 @@ fn an_answer_that_comes_after_the_count_changes_nothing_and_brings_nothing_back(
     }
 }
 
+// Its Undo ends with the question, so the delete goes out before the person is asked.
+#[test]
+fn a_delete_that_an_undo_still_held_is_sent_before_whoever_leaves_is_asked() {
+    let services = Services::new();
+    let folder = Folder::new("held_as_one_leaves");
+    let mut phone = WholePhone::new(&folder, &services);
+    phone.signs_in("John Doe");
+    phone.makes_routine("Big day");
+
+    let gym = phone.device.gym_picture().0.unwrap();
+    let routine = gym.shown().program().routines().all()[0].id().clone();
+    let deleted = phone.device.delete_routine(&gym, routine);
+    phone.follow(deleted.turn().clone());
+    assert_eq!(services.counts(Lane::Gym), ["routine 1"]);
+
+    let nothing = ["roadmap", "journal", "gym"].map(|product| counted(product, 0, 0));
+    assert_eq!(asked(phone.leaves("John Doe")), nothing);
+    assert_eq!(services.counts(Lane::Gym), [""; 0]);
+}
+
 // What was made since is due at once, and a store that set its timer by it would wake over and over.
 #[test]
 fn a_store_sleeps_for_as_long_as_the_question_stands() {
