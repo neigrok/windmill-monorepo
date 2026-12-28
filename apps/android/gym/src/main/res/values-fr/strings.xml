@@ -300,6 +300,7 @@
     <string name="planned_as">Prévu %1$s</string>
     <string name="proposal">Proposition</string>
     <string name="proposal_applied">Appliquée</string>
+    <string name="proposal_gone">Cette proposition n’existe plus</string>
     <string name="proposal_is_gone">Cette proposition n’existe plus.</string>
     <string name="proposal_rejected">Refusée</string>
     <string name="proposal_was_replaced">Une suggestion plus récente a remplacé celle-ci. Rien n’a été appliqué.</string>

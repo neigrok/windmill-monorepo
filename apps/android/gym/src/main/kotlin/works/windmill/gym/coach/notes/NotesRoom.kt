@@ -43,7 +43,7 @@ internal fun CoachNotePage(place: CoachPlace) {
         draft,
         onChange = pages::write,
         work.length(draft.text),
-        isSaving = (work.underWay as? CoachWork.Act.KeepNote)?.id == draft.id,
+        isSaving = work.isKeeping(draft.id),
         NoteEditorActs(
             onSave = { work.keep(draft) },
             onDelete = { pages.askDeleteNote(draft.id) },

@@ -73,7 +73,7 @@ internal fun ProposalPage(id: ProposalId, read: Read<Proposals>, reader: Proposa
                 proposal != null -> WholeProposal(proposal, reader, Modifier.align(Alignment.TopStart))
                 read == Read.Waiting -> LoadingPage()
                 proposals == null -> NotRead(acts.onReadAgain)
-                proposals.isWhole -> StatePage(StateSymbol.Gone, stringResource(R.string.proposal_is_gone))
+                proposals.isWhole -> StatePage(StateSymbol.Gone, stringResource(R.string.proposal_gone))
                 else -> QuietLine(stringResource(R.string.history_needs_a_connection), Modifier.padding(Space.side))
             }
         }

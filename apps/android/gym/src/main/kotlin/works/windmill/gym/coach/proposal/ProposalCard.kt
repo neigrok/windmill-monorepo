@@ -73,7 +73,7 @@ internal fun ProposalCard(proposal: Proposal, reader: ProposalReader, isWorkoutO
                 Head(Subject.Applied, proposal.applied(), proposal.countOfChanges?.let { counted(R.plurals.count_of_changes, it) })
                 ShortChanges(proposal, reader, isDimmed = false)
             }
-            Verdict.Dismiss -> QuietProposalLine(stringResource(R.string.rejected_what, proposal.inSentence()))
+            Verdict.Dismiss -> QuietProposalLine(proposal.rejected())
         }
     }
 }

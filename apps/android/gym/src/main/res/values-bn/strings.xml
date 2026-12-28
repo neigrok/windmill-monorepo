@@ -284,6 +284,7 @@
     <string name="planned_as">পরিকল্পনা %1$s</string>
     <string name="proposal">প্রস্তাব</string>
     <string name="proposal_applied">প্রয়োগ হয়েছে</string>
+    <string name="proposal_gone">প্রস্তাবটি আর নেই</string>
     <string name="proposal_is_gone">প্রস্তাবটি আর নেই।</string>
     <string name="proposal_rejected">নাকচ হয়েছে</string>
     <string name="proposal_was_replaced">নতুন একটি প্রস্তাব এটির জায়গা নিয়েছে। কিছুই প্রয়োগ হয়নি।</string>

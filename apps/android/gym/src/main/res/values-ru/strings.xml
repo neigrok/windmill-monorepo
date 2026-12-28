@@ -316,6 +316,7 @@
     <string name="planned_as">По плану %1$s</string>
     <string name="proposal">Предложение</string>
     <string name="proposal_applied">Применено</string>
+    <string name="proposal_gone">Этого предложения больше нет</string>
     <string name="proposal_is_gone">Этого предложения больше нет.</string>
     <string name="proposal_rejected">Отклонено</string>
     <string name="proposal_was_replaced">Это предложение заменено более новым. Ничего не применено.</string>

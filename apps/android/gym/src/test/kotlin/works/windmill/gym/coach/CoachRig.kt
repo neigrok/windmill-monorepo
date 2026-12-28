@@ -32,13 +32,17 @@ class CoachRig(proposals: List<Proposal>, tools: List<Proposal> = emptyList(), p
 
     val talks = TalksFake(listOf(row), mapOf("big" to talk)).also { it.propose(tools + proposals) }
 
+    // What the room asks with, once it is drawn.
+    lateinit var asks: CoachWork
+        private set
+
     @Composable
     fun Room() {
         val scope = rememberCoroutineScope()
         remember { if (isTraining) runBlocking { rack.start("legs") } }
         val work = remember { ProgramWork(program, scope) }
         val workouts = Workouts(rack.open, remember { WorkoutWork(rack, scope) }, rack.isRead, onKeep = {})
-        val coach = Coach(talks.talks, remember { CoachWork(talks, scope) })
+        val coach = Coach(talks.talks, remember { CoachWork(talks, scope).also { asks = it } })
 
         WindmillTheme(Palette.Gym) {
             GymRoom(

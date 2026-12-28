@@ -145,7 +145,7 @@ private fun Talk(conversation: Conversation, place: CoachPlace) {
                     place.reader,
                     place.isWorkoutOpen,
                     ProposalActs(
-                        isBusy = place.coach.work.underWay != null,
+                        isBusy = place.coach.work.decision != null,
                         onReview = { pages.openReview(it.id) },
                         onReject = { place.coach.work.decide(it, Verdict.Dismiss) },
                     ),
@@ -260,17 +260,13 @@ internal fun CoachReviewPage(place: CoachPlace) {
     val pages = place.pages
     val work = place.coach.work
     val read = read(place.talks, id, place.open.review != null) { proposals() }
-    val decided = when (val act = work.underWay) {
-        is CoachWork.Act.Decide -> act.verdict
-        is CoachWork.Act.Delete, is CoachWork.Act.OfNote, null -> null
-    }
 
     ProposalPage(
         id,
         read,
         place.reader,
         ReviewActs(
-            underWay = decided,
+            underWay = work.decision?.verdict,
             onApply = { if (it.isRemoval) pages.askRemoval(true) else work.decide(it, Verdict.Apply) },
             onReject = { work.decide(it, Verdict.Dismiss) },
             onReadAgain = work::readAgain,

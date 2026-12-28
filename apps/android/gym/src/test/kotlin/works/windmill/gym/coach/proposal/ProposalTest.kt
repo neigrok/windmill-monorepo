@@ -8,14 +8,17 @@ import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
@@ -132,6 +135,22 @@ class ProposalTest {
     }
 
     @Test
+    fun `a decision under way is not taken twice, nor against itself`() {
+        val rig = CoachRig(listOf(heavy))
+        inTalk(rig) {
+            runBlocking { rig.talks.slowly.lock() }
+            tap("Reject")
+            onNodeWithText("Reject").assertIsNotEnabled()
+            onNodeWithText("Review").assertIsNotEnabled()
+
+            rig.asks.decide(heavy, Verdict.Dismiss)
+            rig.talks.slowly.unlock()
+            waitForIdle()
+            assertEquals(listOf(heavyId to Verdict.Dismiss), rig.talks.decisions)
+        }
+    }
+
+    @Test
     fun `a routine goes only after a question, which one can say no to`() {
         val rig = CoachRig(emptyList(), tools = listOf(proposal("gone", "Arms", isRemoval = true, author = Author.Agent("Claude"))))
         inRoom(rig) {
@@ -209,7 +228,7 @@ class ProposalTest {
             tap("Review")
             rig.talks.propose(emptyList())
             waitForIdle()
-            assertShows("That proposal is gone.")
+            assertShows("That proposal is gone")
         }
     }
 

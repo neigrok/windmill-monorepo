@@ -284,6 +284,7 @@
     <string name="planned_as">Planned %1$s</string>
     <string name="proposal">Proposal</string>
     <string name="proposal_applied">Applied</string>
+    <string name="proposal_gone">That proposal is gone</string>
     <string name="proposal_is_gone">That proposal is gone.</string>
     <string name="proposal_rejected">Rejected</string>
     <string name="proposal_was_replaced">A newer suggestion replaced this one. Nothing was applied.</string>

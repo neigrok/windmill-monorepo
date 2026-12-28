@@ -268,6 +268,7 @@
     <string name="planned_as">Rencana %1$s</string>
     <string name="proposal">Usulan</string>
     <string name="proposal_applied">Diterapkan</string>
+    <string name="proposal_gone">Usulan itu sudah tidak ada</string>
     <string name="proposal_is_gone">Usulan itu sudah tidak ada.</string>
     <string name="proposal_rejected">Ditolak</string>
     <string name="proposal_was_replaced">Saran yang lebih baru menggantikan saran ini. Tidak ada yang diterapkan.</string>

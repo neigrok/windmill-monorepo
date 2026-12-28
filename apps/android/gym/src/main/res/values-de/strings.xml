@@ -284,6 +284,7 @@
     <string name="planned_as">Geplant %1$s</string>
     <string name="proposal">Vorschlag</string>
     <string name="proposal_applied">Übernommen</string>
+    <string name="proposal_gone">Dieser Vorschlag ist nicht mehr da</string>
     <string name="proposal_is_gone">Dieser Vorschlag ist nicht mehr da.</string>
     <string name="proposal_rejected">Abgelehnt</string>
     <string name="proposal_was_replaced">Ein neuerer Vorschlag hat diesen ersetzt. Nichts wurde übernommen.</string>

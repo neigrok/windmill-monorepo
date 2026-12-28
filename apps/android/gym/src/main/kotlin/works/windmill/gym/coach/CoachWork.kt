@@ -16,7 +16,10 @@ class CoachWork(private val store: TalkStore, private val scope: CoroutineScope)
     private var answers by mutableStateOf(emptyList<Answer>())
     private val turns = Mutex()
 
-    val underWay: Act? get() = asked.firstOrNull()
+    // The first decision that has no answer yet.
+    val decision: Act.Decide? get() = asked.firstNotNullOfOrNull { it as? Act.Decide }
+
+    fun isKeeping(note: String): Boolean = asked.any { it is Act.KeepNote && it.id == note }
 
     // The oldest answer that no screen has taken yet.
     val answer: Answer? get() = answers.firstOrNull()

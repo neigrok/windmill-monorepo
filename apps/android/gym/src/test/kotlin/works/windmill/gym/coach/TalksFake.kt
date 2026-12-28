@@ -53,7 +53,7 @@ class TalksFake(rows: List<ConversationRow> = emptyList(), talks: Map<String, Ta
 
     var deletes = true
 
-    // A deletion waits here for as long as it is held.
+    // A deletion and a decision wait here for as long as it is held.
     val slowly = Mutex()
     var reads = true
         set(value) {
@@ -104,6 +104,7 @@ class TalksFake(rows: List<ConversationRow> = emptyList(), talks: Map<String, Ta
     }
 
     override suspend fun decide(proposal: ProposalId, verdict: Verdict): Ended<DecisionRefusal> {
+        slowly.withLock {}
         decisions += proposal to verdict
         refuses?.let { return Ended.Refused(it) }
         if (!writes) return Ended.NotWritten
