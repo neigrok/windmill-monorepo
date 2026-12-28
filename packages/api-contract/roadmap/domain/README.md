@@ -5,10 +5,10 @@ corpus (`web/test/products/roadmap/domain/corpus.test.js`) claims every file by 
 complete outputs. The roadmap service's domain (`services/roadmap/crates/domain`) claims the reads the table marks as the
 server's, comparing each whole result, in its `tests/vectors/`, which fails on a file it neither claims nor names as a
 device's. Swift's domain (`apps/ios/Domain/Sources/RoadmapDomain/`)
-claims, by JCS, in `apps/ios/Domain/Tests/RoadmapDomainTests/`, the reads' files (`account`, `activity`, `board`, `diagnostics`, `effects`, `graph`,
+claims, by JCS, in `apps/ios/Domain/Tests/RoadmapDomainTests/`, the reads' files (`account`, `activity`, `board`, `diagnostics`, `effects`, `folders`, `graph`,
 `guides`, `landing`, `legend`, `pointers`, `progress`, `replica` and `search`), `rules.json`, `values.json`, and every
-`*-actions.json` (`roadmaps`, `steps`, `kinds`, `progress`, `workspace`, `landing`, `conversation`, `turn-records` and `apply`), each action case with its records
-reversed too, and the scenes of `undo.json` (`UndoTests.swift`). Its `CorpusTests.swift` fails on a file it does not claim.
+`*-actions.json` (`roadmaps`, `folders`, `steps`, `kinds`, `progress`, `workspace`, `landing`, `conversation`, `turn-records` and `apply`), each action case with its records
+reversed too, and the scenes of `undo.json` and `folders-undo.json` (`UndoTests.swift`). Its `CorpusTests.swift` fails on a file it does not claim.
 A folder's rules (roadmap-service.md §5.5) are in `folders.json`, `folders-actions.json` and `folders-undo.json`.
 The pure reads below take normalized domain records; the actions, `values.json`
 and `rules.json` follow [the domain kit](../../../../docs/foundation/domain-kit.md) §15.3 over engine

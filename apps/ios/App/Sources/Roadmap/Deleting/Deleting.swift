@@ -42,8 +42,10 @@ extension RoadmapModel {
     case steps([Row])
     // A kind's, on its row in Kinds: the kind no step wears, and the sheet that asked.
     case kind(RoadmapLegend.Entry, in: KindsSheet)
-    // A roadmap's, in Roadmap Details or on its row in All Roadmaps.
+    // A roadmap's, in Roadmap Details, on its row in All Roadmaps or on its folder's page.
     case roadmap(ListedRoadmap, from: Place)
+    // A folder's, on its row in All Roadmaps or on its own page.
+    case folder(Folder, from: Place)
   }
 
   // A row asked about as it stands now, since the roadmap may change under its question.
@@ -59,12 +61,15 @@ extension RoadmapModel {
                       words: shown.map { keepsWords(of: row.id, in: $0.id.description) } ?? false)
   }
 
+  // Whether the phone has read every roadmap of the person's, standing or hidden.
+  var readsEveryRoadmap: Bool { account.trees.allSatisfy { !$0.own || !$0.present || $0.read == .loaded } }
+
   // The steps elsewhere that open the roadmap `roadmap` or one under it. None until the phone has read every roadmap of the
   // person's, standing or hidden: a step that opens it may stand in any of them, and a count from fewer says less than
   // goes.
   func openers(of roadmap: String) -> Openers? {
+    guard readsEveryRoadmap else { return nil }
     let account = self.account
-    guard account.trees.allSatisfy({ !$0.own || !$0.present || $0.read == .loaded }) else { return nil }
     let order = account.openable(from: roadmap).map(\.id)
     let place = { (tree: String) in order.firstIndex { $0.utf8.elementsEqual(tree.utf8) } ?? order.count }
     let holders = account.openers(of: roadmap).enumerated().sorted { a, b in
@@ -92,8 +97,8 @@ extension RoadmapModel {
     question = .roadmap(roadmap, from: place)
   }
 
-  // The question's answer: Delete Step, Delete N Steps, Delete Kind or Delete Roadmap deletes what was asked of; closed any
-  // other way, nothing is written.
+  // The question's answer: Delete Step, Delete N Steps, Delete Kind, Delete Roadmap or Delete N Roadmaps Too deletes what was
+  // asked of; closed any other way, nothing is written.
   func answer(delete confirmed: Bool) {
     guard let asked = question else { return }
     question = nil
@@ -110,7 +115,17 @@ extension RoadmapModel {
     case .roadmap(let roadmap, let place):
       telemetry.event("roadmap_deletion", properties: ["step": confirmed ? "confirm" : "cancel"])
       if confirmed { delete(roadmap, from: place) }
+    case .folder(let folder, let place):
+      if confirmed { folders.delete(folder, from: place) }
+      else { telemetry.event("roadmap_folder", properties: ["step": "cancel", "door": place.rawValue]) }
     }
+  }
+
+  // A folder's other answer, Delete Folder Only: its roadmaps stay.
+  func answerUngroup() {
+    guard case .folder(let folder, let place) = question else { return }
+    question = nil
+    folders.ungroup(folder, from: place)
   }
 
   // Delete Step: the step alone goes, with what was being written of it, and the room stands on the Board. A step that came to be

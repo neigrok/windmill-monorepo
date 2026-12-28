@@ -53,7 +53,7 @@ nonisolated enum TelemetryPrivacy {
     "gym_moment_opened", "gym_hidden_workout", "client_update_required", "appearance_chosen",
     "gym_intent_opened", "quick_action", "app_url_refused", "sign_in_restore", "account_delete", "roadmap_room_opened",
     "roadmap_board_complete", "roadmap_board_delete", "roadmap_write_refused",
-    "roadmap_board_step_open", "roadmap_board_step_action", "roadmap_sheet", "birth", "roadmap_board_create", "roadmap_deletion",
+    "roadmap_board_step_open", "roadmap_board_step_action", "roadmap_sheet", "birth", "roadmap_board_create", "roadmap_deletion", "roadmap_folder",
     "roadmap_step_edit", "roadmap_board_edit", "roadmap_view_switch", "roadmap_graph_select", "roadmap_whats_next", "roadmap_graph_fit",
     "roadmap_board_workspace", "roadmap_board_group", "roadmap_board_sort", "roadmap_board_search", "roadmap_board_select",
     "roadmap_board_bulk", "roadmap_kinds", "roadmap_activity",
@@ -127,7 +127,7 @@ nonisolated enum TelemetryPrivacy {
     // for Coach came from.
     "decision": ["applied", "rejected", "stale", "replaced"],
     "source": ["library", "camera", "file"],
-    "target": ["workout", "routine", "none", "roadmap", "step", "root", "subtree"],
+    "target": ["workout", "routine", "none", "roadmap", "step", "root", "subtree", "folder"],
     "name": ["list_routines", "list_exercises", "list_sessions", "get_session", "get_sessions", "last_time", "get_last_times", "get_stats", "get_record", "list_notes", "list_bodyweight", "get_preferences", "create_routine", "create_exercise", "save_note", "share_session", "share_log", "propose_routine_change", "propose_routine_removal", "propose_workout_change", "revoke_share", "true", "false", "get_tree", "get_nodes", "find_nodes", "get_progress", "get_diagnostics", "list_trees", "set_progress", "update_node", "create_node", "connect", "propose_roadmap_change", "unoffered"],
     "code": Set(["already-decided", "gone", "debt_outstanding", "coach-turn-volume", "transport", "decode", "storage", "refusal", "other", "invalid_network", "roadmap-unavailable", "unknown-roadmap", "roadmap-not-ready", "not-owner", "out-of-scope", "over-limit", "unknown-step", "closes-cycle", "takes-every-start", "unknown-kind", "address-not-allowed", "opens-roadmap", "step-locked", "hue-taken", "roadmap-changed", "no-change", "not-read", "no-draft", "product-refused", "one-proposal", "one-note", "unknown", "not-offered", "invalid-input", "seat-required", "not-writable", "bound_to_another_account", "invalid_transaction", "subscriptions_unavailable", "unauthorized", "timeout", "tls"])
       // The codes the Coach engine ends a turn with.
@@ -147,31 +147,32 @@ nonisolated enum TelemetryPrivacy {
     "item": ["write", "start", "open_workout", "weigh_in", "bodyweight", "date", "movement", "targets", "routine"],
     "stage": ["started", "room_opened", "complete"],
     "trigger": ["sync", "sign_in"],
-    "door": ["accessory", "row", "tab", "history", "handoff", "new_chat", "workout", "swipe", "menu", "page", "card", "step", "list", "empty", "blank", "foot", "form", "room", "graph", "find", "bulk", "activity", "link", "import", "file", "paste", "band", "review", "ring", "title", "details"],
+    "door": ["accessory", "row", "tab", "history", "handoff", "new_chat", "workout", "swipe", "menu", "page", "card", "step", "list", "empty", "blank", "foot", "form", "room", "graph", "find", "bulk", "activity", "link", "import", "file", "paste", "band", "review", "ring", "title", "details", "folder", "move"],
     // The Roadmap room, in the web's vocabulary: the act a Board event tells of, the step of a delete, of the roadmaps'
-    // switcher, of a new roadmap or of a step being written, the view a step's delete was made on, the group a step stands in
-    // when its page opens or New Step makes it, whether a step of another roadmap opens the one deleted, the write a
-    // refusal or a failure names, and the refusal's kind. A step's page is the web's document, and its acts are the three
-    // actions above. A saved edit says of each part of the step whether it changed: `name` above, and the five below.
-    // Of the Graph: the view the bar's button chose or a roadmap opened on, with the roadmap's size as a bucket where the
-    // Graph comes up, *Next*'s menu opened and a step picked from it with the steps Up next as a bucket, Fit, and under a
-    // missed budget which one and the roadmap's size as a bucket.
-    // Of a step's workspace: the act, among the actions above in the web's words.
-    // Of the Board's query, its selection and Kinds: the order chosen, whether Find looked for words or a kind, the way a
-    // selection ended, and the edit a kind's change made.
-    // Of Activity and a step's History: what their read came to as they opened, rows or none, and a fold opened; of the
-    // room's first read, its spinner shown and how its wait ended. Of the Guide: whether guides from above apply as it
-    // opens, how a draft began, a saved guide's length as a bucket, a draft gone past its limit, a save that wrote over a
-    // guide written elsewhere, and why a save was not written: refused by the domain, or failed on the device.
-    // Of a plan: New Roadmap's door, a copied plan or a file, as it was read back, cleared or could not be read, and the
-    // roadmap made with its steps as a bucket under `count`; Paste Steps read back, added with its steps as a bucket,
-    // refused with the domain's refusal, cancelled, or reading nothing for an empty clipboard or a paste not
-    // allowed, and Settings opened from that band. Of a step that opens a roadmap: attached, changed or detached, whether
-    // the roadmap attached is a top-level one or a subtree under `target`, and the attach list opened, a link pasted into it
-    // and a roadmap forked first. Of Journal Talk: a press let go while its check ran.
+    // switcher, of a new roadmap or of a step being written, the view a step's delete was made on, the group a step
+    // stands in when its page opens or New Step makes it, whether a step of another roadmap opens the one deleted, the
+    // write a refusal or a failure names, and the refusal's kind. A step's page is the web's document, and its acts are
+    // the three actions above. A saved edit says of each part of the step whether it changed: `name` above, and the five
+    // below. Of the Graph: the view the bar's button chose or a roadmap opened on, with the roadmap's size as a bucket
+    // where the Graph comes up, *Next*'s menu opened and a step picked from it with the steps Up next as a bucket, Fit,
+    // and under a missed budget which one and the roadmap's size as a bucket. Of a step's workspace: the act, among the
+    // actions above in the web's words. Of the Board's query, its selection and Kinds: the order chosen, whether Find
+    // looked for words or a kind, the way a selection ended, and the edit a kind's change made. Of Activity and a step's
+    // History: what their read came to as they opened, rows or none, and a fold opened; of the room's first read, its
+    // spinner shown and how its wait ended. Of the Guide: whether guides from above apply as it opens, how a draft began,
+    // a saved guide's length as a bucket, a draft gone past its limit, a save that wrote over a guide written elsewhere,
+    // and why a save was not written: refused by the domain, or failed on the device. Of a plan: New Roadmap's door, a
+    // copied plan or a file, as it was read back, cleared or could not be read, and the roadmap made with its steps as a
+    // bucket under `count`; Paste Steps read back, added with its steps as a bucket, refused with the domain's refusal,
+    // cancelled, or reading nothing for an empty clipboard or a paste not allowed, and Settings opened from that band. Of
+    // a step that opens a roadmap: attached, changed or detached, whether the roadmap attached is a top-level one or a
+    // subtree under `target`, and the attach list opened, a link pasted into it and a roadmap forked first. Of folders:
+    // one named, its name taken by another, made and renamed, a roadmap moved to a folder or to none under `place`, and a
+    // folder ungrouped, its roadmaps staying. Of Journal Talk: a press let go while its check ran.
     "step": ["confirm", "cancel", "ask", "details", "open", "switch", "search", "new", "rename", "saved", "discard", "pick", "close",
              "start", "end", "recolor", "delete", "delete_refused", "kind", "unfold", "shown", "ended", "edit", "save", "tooLong", "conflict",
              "read", "clear", "unread", "settings", "refused", "paste", "fork", "attach", "change", "detach", "copy", "discardAll",
+             "taken", "create", "move", "ungroup",
              "publish", "private", "link", "sign_in", "update", "resume",
              "checking"],
     "sort": ["roadmap", "newest", "oldest"],
@@ -214,11 +215,11 @@ nonisolated enum TelemetryPrivacy {
     // set aside could not land is under `reason` above, a Copy that reached the pasteboard under `outcome`, and the code
     // of a notice no rule lists under `code`.
     "rule": ["follows", "cameBack"],
-    "place": ["band", "step"],
+    "place": ["band", "step", "folder", "none"],
     "steps": ["1-100", "101-1000", "1001-5000", "5001-10000"],
     "write": ["mark", "DeleteNode", "release", "createRoadmap", "title", "deleteRoadmap", "CreateNode", "EditNode", "workspace", "note",
               "BulkRecolor", "BulkDelete", "AddKind", "RenameKind", "DescribeKind", "RecolorKind", "RemoveKind", "guide", "ImportSubgraph", "pointer", "clearLanding", "dismissNotice", "draft",
-              "visibility", "coachWrite", "coachDelete", "coachDraft"],
+              "visibility", "createFolder", "changeFolder", "fileRoadmap", "deleteFolder", "ungroupFolder", "settleFolders", "coachWrite", "coachDelete", "coachDraft"],
     "refusal": ["invalid", "gone", "taken", "tooLarge", "full", "roadmapGone", "unreachable", "notARoot", "stepOpensARoadmap", "depthLimit", "other", "startingStep"],
     "appearance": ["light", "dark", "system"],
     "method": ["GET", "POST", "PUT", "DELETE", "email", "apple"],

@@ -389,7 +389,7 @@ struct WhatCoachRead: View {
     var seen = Set<String>()
     return calls.filter { $0.outcome == "ok" }.flatMap { call -> [(title: String, detail: String)] in
       let treeId = call.treeId ?? ""
-      let roadmaps = (String(localized: "Your roadmaps"), String(localized: "\(call.steps ?? 0) roadmaps", locale: .app, comment: "What Coach Read: how many roadmaps"))
+      let roadmaps = (String(localized: "Your roadmaps"), String(localized: "\(call.steps ?? 0) roadmaps", locale: .app, comment: "How many roadmaps: what Coach read, or what a folder holds"))
       let whole = { (roadmap.title(of: treeId), Self.steps(call.steps ?? 0, done: call.done)) }
 
       // What a turn from before Coach read for itself was told.
