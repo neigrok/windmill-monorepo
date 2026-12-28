@@ -33,19 +33,20 @@ import works.windmill.design.theme.Space
 import works.windmill.gym.R
 
 // Every routine there is. A tap opens one, a finger held on it opens its menu, and a swipe to the left asks whether to
-// delete it. Without `onStart` there is no workout to start.
+// delete it. Without `onStart` there is no workout to start. Where none has come yet, nothing is said.
 @Composable
 fun RoutineList(
-    routines: List<Routine>,
+    program: Program,
     onOpen: (Routine) -> Unit,
     onDelete: (Routine) -> Unit,
     modifier: Modifier = Modifier,
     onStart: ((Routine) -> Unit)? = null,
 ) {
+    val routines = program.routines
     val scroll = rememberLazyListState()
     var held by rememberSaveable { mutableStateOf<String?>(null) }
 
-    if (routines.isEmpty()) {
+    if (routines.isEmpty() && program.isWhole) {
         Box(modifier.fillMaxSize(), Alignment.Center) {
             StatePage(Design.drawable.list_alt, stringResource(R.string.no_routines_yet))
         }

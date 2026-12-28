@@ -311,6 +311,10 @@ CREATE INDEX search_by_body ON search (body);
 - **What is shown is read again after a store's own step** as after a person's write, by whoever keeps that room, and a
   room nobody has come to yet is not read. During a long first reading that is twice a second at most, and the last
   change is always shown.
+- **What is not all here is told from what is empty, gone or unreadable** in the domain, from what the replica has
+  pulled, and never by a screen. Each such read says why the rest is not here: it is asked for, there is no network,
+  the person is not signed in any more, or the service has no more answers for this version of the app. When the reason
+  changes, what is shown is read again, though no record has changed.
 - The receiver, the tile and the job run in the app's own process, so there is one instance of the engine and nothing
   to lead.
 - Reads run beside the writer on the read connections, off the main thread.
@@ -360,7 +364,7 @@ What Android does, and what the design makes of it:
   would carry a credential to where nobody sent it; nothing is logged and nothing kept, neither a cookie nor an answer.
   It sets no time for an answer: the store that asked says when nobody waits any more, by the clock that counts sleep.
 - **The app is in front** from its first activity on the screen until its last is left. The driver says so to every
-  store, which opens all three; while it is in front it also says when a network is there again.
+  store, which opens all three; while it is in front it also says when a network is there again, and when there is none.
 - **The live connection** is one socket for each product, open only while the app is in front, carried by OkHttp like
   every other request. When it opens, closes and is tried again is decided in `sync_replica_sqlite`, since
   sync-client.md leaves that to the host and the driver decides nothing.

@@ -59,7 +59,7 @@ impl Device {
     // One conversation, in which nothing is said where it is gone. None where it could not be read.
     pub fn gym_conversation(&self, thread: ThreadId) -> (Option<Held<RoomConversation>>, Turn) {
         let now = self.now();
-        let (conversation, turn) = self.gym.look(CallName::new("gym.conversation"), |gym| {
+        let (conversation, turn) = self.gym.read(CallName::new("gym.conversation"), |gym| {
             Ok(gym.conversation(&thread, now)?.into_parts().0.ok())
         });
 
@@ -69,7 +69,7 @@ impl Device {
     // Every conversation, the last one spoken in first.
     pub fn gym_conversations(&self) -> (Option<Held<ConversationList>>, Turn) {
         let now = self.now();
-        let (list, turn) = self.gym.look(CallName::new("gym.conversations"), |gym| {
+        let (list, turn) = self.gym.read(CallName::new("gym.conversations"), |gym| {
             Ok(gym.conversations(now)?.into_parts().0.ok())
         });
 
@@ -91,7 +91,7 @@ impl Device {
 
     // What stands in the field of a chat.
     pub fn gym_question(&self, chat: Chat) -> (Option<Held<ChatField>>, Turn) {
-        let (field, turn) = self.gym.look(CallName::new("gym.question"), |gym| {
+        let (field, turn) = self.gym.read(CallName::new("gym.question"), |gym| {
             Ok(gym.typed(chat)?.into_parts().0.ok())
         });
 
@@ -129,14 +129,14 @@ impl Device {
 
     // A picture of a message, as the person chose it. None within on every phone but the one that sent it.
     pub fn gym_sent_picture(&self, picture: &str) -> (Option<Option<PictureBytes>>, Turn) {
-        self.gym.look(CallName::new("gym.sent_picture"), |gym| {
+        self.gym.read(CallName::new("gym.sent_picture"), |gym| {
             Ok(gym.sent_picture(picture)?.into_parts().0.ok())
         })
     }
 
     // Whether Coach speaks first, in a gym that nobody has used yet. Where the phone cannot say that it was answered before, it does not.
     pub fn gym_setup(&self) -> (Option<Held<bool>>, Turn) {
-        let (setup, turn) = self.gym.look(CallName::new("gym.setup"), |gym| {
+        let (setup, turn) = self.gym.read(CallName::new("gym.setup"), |gym| {
             Ok(gym.setup()?.into_parts().0.ok())
         });
         let Some(setup) = setup else {
@@ -178,7 +178,7 @@ impl Device {
     pub fn gym_proposals(&self) -> (Option<Held<ProposalBoard>>, Turn) {
         let now = self.now();
 
-        self.gym.look(CallName::new("gym.proposals"), |gym| {
+        self.gym.read(CallName::new("gym.proposals"), |gym| {
             Ok(gym.proposals(now)?.into_parts().0.ok())
         })
     }

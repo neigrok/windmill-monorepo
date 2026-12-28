@@ -367,7 +367,7 @@ impl<'f> Case<'f> {
     // The log as its screens read it at a moment. Every case with one is at UTC.
     pub fn history(&self, now: EpochMillis) -> History {
         let workouts = self.held_log().workouts();
-        let logbook = Logbook::new(workouts.into(), self.weigh_ins(), now);
+        let logbook = Logbook::new(workouts.into(), self.weigh_ins(), now, true);
 
         let tables = ZoneTables::open(Path::new("/usr/share/zoneinfo")).unwrap();
         let zone = tables.zone("Etc/UTC").unwrap();

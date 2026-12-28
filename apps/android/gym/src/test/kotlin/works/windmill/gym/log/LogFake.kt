@@ -17,7 +17,7 @@ import works.windmill.gym.workout.LoggedSet
 import works.windmill.gym.workout.WorkoutRefusal
 
 // A log in memory, whose last day is a Friday. The library works its records out, and here a test says what they are.
-class LogFake(private val program: ProgramFake, isEmpty: Boolean = false) : LogStore {
+class LogFake(private val program: ProgramFake, isEmpty: Boolean = false, private var isWhole: Boolean = true) : LogStore {
     val today: LocalDate = LocalDate.of(2026, 10, 23)
 
     // What the next acts are answered with, where that is not what they ask for.
@@ -45,6 +45,12 @@ class LogFake(private val program: ProgramFake, isEmpty: Boolean = false) : LogS
     // Three moments of the log: none that can be read, one that a reader waits for, and what stands.
     fun lose() {
         log = Held(null)
+    }
+
+    // The rest of it has come.
+    fun complete() {
+        isWhole = true
+        show()
     }
 
     fun show() {
@@ -124,6 +130,7 @@ class LogFake(private val program: ProgramFake, isEmpty: Boolean = false) : LogS
 
     private inner class Moment(private val workouts: List<FinishedWorkout>, private val weighed: List<DayWeight>) : History {
         override val today = this@LogFake.today
+        override val isWhole = this@LogFake.isWhole
 
         override fun page(count: Int): LogPage {
             val shown = workouts.take(30 * count)
@@ -139,7 +146,7 @@ class LogFake(private val program: ProgramFake, isEmpty: Boolean = false) : LogS
             val month = LogDay(LocalDate.of(2026, 10, 1), listOf(LogRow.FullMonth(LocalDate.of(2026, 9, 1))))
             val all = if (shown.size > 3) days + month else days
 
-            return LogPage(all.sortedByDescending { it.day }, hasOlder, workouts.size.takeIf { !hasOlder && it > 0 })
+            return LogPage(all.sortedByDescending { it.day }, hasOlder, workouts.size.takeIf { isWhole && !hasOlder && it > 0 })
         }
 
         override fun workout(id: String) = workouts.find { it.workout.id == id }

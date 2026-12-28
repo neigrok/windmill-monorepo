@@ -13,6 +13,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import works.windmill.core.Awaits as StoredAwaits
 import works.windmill.core.AskedRoadmap
 import works.windmill.core.LeadsBack
 import works.windmill.core.OpenedRoadmap as StoredOpening
@@ -24,6 +25,7 @@ import works.windmill.core.RoadmapRefusal
 import works.windmill.core.StepPagePart
 import works.windmill.core.TextFault
 import works.windmill.core.TypedStep
+import works.windmill.roadmap.kept.Awaits
 import works.windmill.roadmap.kept.BoardQuery
 import works.windmill.roadmap.kept.Choice
 import works.windmill.roadmap.kept.Counts
@@ -404,10 +406,32 @@ class RoadmapKeeperTest {
         val states = mapOf(
             OpenedRoadmapState.HERE to expected(OpenedState.Readable, Counts(1, 2)),
             OpenedRoadmapState.LOOPS_BACK to expected(OpenedState.LoopsBack),
-            OpenedRoadmapState.ON_ITS_WAY to expected(OpenedState.Unread),
+            OpenedRoadmapState.ON_ITS_WAY to expected(OpenedState.OnItsWay),
             OpenedRoadmapState.NOT_KNOWN to expected(OpenedState.Missing),
             OpenedRoadmapState.GONE to expected(OpenedState.Missing),
         )
         assertEquals(states, OpenedRoadmapState.entries.associateWith(::shown))
+    }
+
+    @Test
+    fun `what a roadmap waits for is shown as the store says it`() {
+        val said = mapOf(
+            StoredAwaits.ANSWERS to Awaits.Answers,
+            StoredAwaits.NETWORK to Awaits.Network,
+            StoredAwaits.SIGN_IN to Awaits.SignIn,
+            StoredAwaits.UPDATE to Awaits.Update,
+        )
+        assertEquals(said, StoredAwaits.entries.associateWith(::shownAwaits))
+    }
+
+    @Test
+    fun `whoever is not signed in waits for nothing, and a room with nothing in it is empty`() = runBlocking {
+        val keeper = keeper(phone.shelf())
+        assertEquals(emptyList<Listing>() to null, keeper.roadmaps.listed to keeper.roadmaps.awaits)
+        assertEquals(Opening.Gone, keeper.roadmaps.open("t_0000000000000001"))
+
+        val id = keeper.plant("Original roadmap", "")
+        assertEquals(listOf(id to false), keeper.roadmaps.listed.map { it.id to it.isOnItsWay })
+        assertNull(keeper.roadmaps.awaits)
     }
 }

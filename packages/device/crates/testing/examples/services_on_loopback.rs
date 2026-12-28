@@ -1,4 +1,4 @@
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -13,6 +13,14 @@ use device_testing::service::{self, Service};
 use sync_core::id::AccountId;
 use sync_replica::instance::presence::Presence;
 use sync_replica_sqlite::asked::AskedRequest;
+
+// What a connection says once the phone at its other end is gone, whether it was asking or being answered.
+const PHONE_LEFT: [ErrorKind; 4] = [
+    ErrorKind::UnexpectedEof,
+    ErrorKind::ConnectionReset,
+    ErrorKind::ConnectionAborted,
+    ErrorKind::BrokenPipe,
+];
 
 // The three services by their own rules, on a port of this machine, for the app's tests in Kotlin: services_on_loopback <folder> … Each folder is a phone's, and its stores are signed in as John Doe first, which the app itself cannot do yet. It says its port and serves until its input ends.
 fn main() {
@@ -42,7 +50,11 @@ fn main() {
         ("roadmap", service::roadmap()),
     ];
     for stream in listener.incoming() {
-        serve(&services, stream.unwrap()).unwrap();
+        match stream.and_then(|stream| serve(&services, stream)) {
+            // A phone that broke off ends its own connection. Whatever else goes wrong ends them all.
+            Err(error) if PHONE_LEFT.contains(&error.kind()) => {}
+            served => served.unwrap(),
+        }
     }
 }
 
@@ -56,7 +68,7 @@ fn sign_in(store: &ProductStore) {
     store.change_account(sign_in).unwrap();
 }
 
-// One request of a connection, which ends with its answer. A phone that gave up in between is no fault here.
+// One request of a connection, which ends with its answer.
 fn serve(services: &[(&str, Box<dyn Service>)], stream: TcpStream) -> io::Result<()> {
     let mut reader = BufReader::new(&stream);
     let mut lines = vec![];
@@ -103,6 +115,6 @@ fn serve(services: &[(&str, Box<dyn Service>)], stream: TcpStream) -> io::Result
         "HTTP/1.1 {status} Answered\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n"
     );
     let mut stream = &stream;
-    let sent = stream.write_all(head.as_bytes()).and_then(|()| stream.write_all(&answer));
-    sent.or(Ok(()))
+    stream.write_all(head.as_bytes())?;
+    stream.write_all(&answer)
 }

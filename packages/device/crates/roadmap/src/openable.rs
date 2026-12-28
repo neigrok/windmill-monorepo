@@ -16,6 +16,7 @@ pub struct OpenableRoadmap {
     counts: Option<Counts>,
     above: Vec<TreeId>,
     leads_back: Option<LeadsBack>,
+    is_on_its_way: bool,
 }
 
 impl OpenableRoadmap {
@@ -31,7 +32,13 @@ impl OpenableRoadmap {
             counts: account.counts(tree),
             above,
             leads_back,
+            is_on_its_way: account.roadmap(tree).is_none(),
         }
+    }
+
+    // What is in it is not here yet.
+    pub fn is_on_its_way(&self) -> bool {
+        self.is_on_its_way
     }
 
     pub fn tree(&self) -> TreeId {
@@ -183,6 +190,13 @@ mod tests {
                 "{}",
                 case["name"]
             );
+
+            let coming = openable.rows().iter().filter(|row| row.is_on_its_way());
+            let coming: Vec<&str> = coming.map(|row| names.name(row.tree())).collect();
+            let trees = input["trees"].as_array().unwrap().iter();
+            let unread = trees.filter(|tree| tree["read"] == "unread");
+            let unread: Vec<&str> = unread.map(|tree| tree["id"].as_str().unwrap()).collect();
+            assert_eq!(coming, unread, "{}", case["name"]);
         }
         assert_eq!(answered, 2);
     }

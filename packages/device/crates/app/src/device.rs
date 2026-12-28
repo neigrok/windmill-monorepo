@@ -57,7 +57,7 @@ pub struct Device {
     pub(crate) entry: Entry,
     // Whether Coach's room in the gym was read in this process.
     pub(crate) has_gym_coach_begun: AtomicBool,
-    app_version: String,
+    pub(crate) app_version: String,
     // Or why there are none, which `today` tells each time it is asked.
     zone_tables: Result<ZoneTables, Cause>,
 }

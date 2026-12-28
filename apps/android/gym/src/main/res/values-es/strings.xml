@@ -305,4 +305,7 @@
     <string name="workout_time">Tiempo de entrenamiento</string>
     <string name="workout_unavailable">Entrenamiento no disponible</string>
     <string name="yesterday_in_a_row">ayer</string>
+    <string name="history_needs_a_connection">Tu historial de entrenamiento completo necesita conexión para terminar de sincronizarse.</string>
+    <string name="record_needs_a_connection">Tu registro de entrenamiento completo necesita conexión para terminar de sincronizarse.</string>
+    <string name="record_still_syncing">Aún sincronizando</string>
 </resources>

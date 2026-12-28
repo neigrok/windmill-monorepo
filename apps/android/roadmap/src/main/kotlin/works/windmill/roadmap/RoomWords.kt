@@ -39,7 +39,8 @@ internal fun counted(@PluralsRes sentence: Int, count: Int): String = pluralStri
 internal fun stepTitle(title: String?): String = title ?: stringResource(R.string.untitled_step)
 
 @Composable
-internal fun roadmapTitle(title: String?): String = title ?: stringResource(R.string.untitled_roadmap)
+internal fun roadmapTitle(title: String?, isOnItsWay: Boolean = false): String =
+    title ?: stringResource(if (isOnItsWay) R.string.still_syncing else R.string.untitled_roadmap)
 
 @Composable
 internal fun progress(counts: Counts): String {

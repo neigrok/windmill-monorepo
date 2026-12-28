@@ -15,19 +15,40 @@ interface Roadmaps {
     // How many changes wait for the person since a sync could not place them.
     val setAside: Int
 
+    // What the rest of them waits for. None where all are listed, so that only then a list with nothing in it is empty.
+    val awaits: Awaits?
+
     // Those that go by these words, in the same order.
     fun find(words: String): List<Listing>
 
     suspend fun open(roadmap: String): Opening
 }
 
-// Without a title it is yet to be named, and without counts its steps have not been read.
-data class Listing(val id: String, val title: String?, val counts: Counts?)
+// Whether a roadmap or its name may still come, so that nobody can say that none goes by some words.
+internal val Roadmaps.areComing get() = awaits != null || listed.any(Listing::isOnItsWay)
+
+// Without a title it is yet to be named, unless it is still on its way here.
+data class Listing(val id: String, val title: String?, val counts: Counts?, val isOnItsWay: Boolean = false)
+
+// What a roadmap waits for that is not all here.
+enum class Awaits {
+    // It comes by itself.
+    Answers,
+    Network,
+
+    // The person is not signed in any more.
+    SignIn,
+
+    // The service has no more answers for this version of the app.
+    Update,
+}
 
 data class Counts(val done: Int, val total: Int)
 
 sealed interface Opening {
     data class Read(val roadmap: OpenRoadmap) : Opening
+
+    data class OnItsWay(val awaits: Awaits) : Opening
 
     // What this device holds of it cannot be read.
     data object Unread : Opening
@@ -159,7 +180,7 @@ data class OpenedRoadmap(
     val leads get() = state != OpenedState.Missing
 }
 
-enum class OpenedState { Readable, LoopsBack, Missing, Unread }
+enum class OpenedState { Readable, LoopsBack, Missing, OnItsWay }
 
 // The steps a person has ticked, or all that the Board shows but for these.
 @Serializable

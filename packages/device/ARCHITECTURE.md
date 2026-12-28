@@ -109,6 +109,10 @@ request at a time: what is sent, a hello or a push, and what is pulled. Neither 
 - **When to pull is the replica's**, as `next.pull` says after each turn. Woken, by an app that comes to the front, a
   network that is back or an account that changed, it pulls at once; in front with nothing to call it, every five
   minutes until the live connection stands; behind, never.
+- **What is not here says why** (`Awaits`, `awaits.rs`): a pull may still bring it, there is no network, the person is not
+  signed in any more, or the service has no more answers for this version of the app. The network is the host's word
+  (`NetworkGone`, `NetworkBack`); the rest is the replica's. A step tells of a change when the reason changes, so a room
+  that shows it is read again. Known: with a network and a service that does not answer, it is still *may come*.
 - No screen says that it opens a roadmap (`Subscribe`): the replica follows every roadmap of the person's own by itself,
   and no other can be opened here yet. The door for a roadmap somebody shares has to say it.
 - **An answer to a request that is not out is let go of.** One that is out is given up once its time is over, once its
@@ -516,6 +520,10 @@ neither may hold anything that can fail: a conversion of ours for an argument, a
 `FailedCall` is that failure, with the same `Report` a turn holds: a picture's parts throw it, which `FailureOut::or_read`
 hands over. Two kinds of call go round the entry: `max_page_bytes` and `max_question_bytes`, which are
 constants, and the probe's that only hand values over.
+
+**Whoever holds an object in Kotlin lets go of it last.** The generated Kotlin does not guard one that was let go of:
+handing it over after its `destroy()` is a crash of the process and no exception, so `destroy()` stands in a `finally`
+behind the last call that takes it.
 
 A picture is an object that never changes: `HeldJournal` is the journal as it stood at one moment, and `HeldPages` its
 earlier pages, read in windows. `HeldGym` is the gym's routines and movements and the workout under way; a receipt is a value,

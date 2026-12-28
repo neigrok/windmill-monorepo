@@ -861,7 +861,9 @@ host's question, which it asks of Web Locks.
 that no decision told them: when the first hold ends, of whichever replica (`firstHold`, by the wall clock); for
 which replica and account this version of the app asks its server (`asksFor`), which is none while nobody is signed
 in, while the credential fails, and once the server refused the build; and whether that replica holds anything
-held, ready, or sent without an answer (`owes`). It takes one entry of each range of the standing keys (§6.1), so
+held, ready, or sent without an answer (`owes`). Where somebody is signed in and it asks for nothing, a host in Rust
+also reads why (`silence`): the build is refused, or the credential fails. The refused build is said first, since
+signing in again would not help it. It takes one entry of each range of the standing keys (§6.1), so
 it costs the same over any queue. At `firstHold` its host asks `releaseDue`. The sender's next ask and
 `pushRetryAt` are in the `next` a kick answers, and whether the engine is at rest is that `next` too: nothing out
 and nothing to ask. A `next` carries no `owes`: it says what to do now, and what is owed is a fact of the store.
@@ -1334,6 +1336,10 @@ above the products, and is not this document's.
   Each query says its own `Basis`, by what it asks alone, and `TypedQuery` requires it, so a new one cannot forget to;
   a function's is that of its questions together. A basis may name more than its answer took and never less, so the
   worst it costs is one reading that finds nothing new. A new active replica outdates every answer.
+- **Whether all of a scope is here is asked, and never read off its rows.** `LentStore::is_whole` is true once the
+  scope's first pull ended, where the replica does not follow the scope, and with nobody signed in;
+  `has_caught_up` is false besides while a write of the server's is known to be missing. Which scopes are followed
+  depends on what the engine holds open, so both are answered with its instance.
 - **What a screen draws is kept, and what moved is read.** `LentStore::drawn` answers what a `ViewQuery` of what is
   drawn would, and the engine keeps the last four such views. A decision's change names every record that may be drawn
   otherwise after it (§3.4, `scopes`), which the proof holds each step of the corpus to, and a record is drawn from its own row

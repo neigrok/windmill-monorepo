@@ -81,6 +81,32 @@ fn an_answer_to_a_credential_that_was_replaced_does_not_stop_the_new_one() {
     );
 }
 
+// The same said of a pull, which stops the store as well.
+#[test]
+fn an_answer_to_a_pull_with_a_credential_that_was_replaced_does_not_stop_the_new_one() {
+    let folder = Folder::new("credential_of_a_pull_replaced");
+    let service: Rc<dyn Service> = Rc::from(service::journal());
+    let mut phone = folder.phone(&service);
+
+    let ended = Fate::RefusedLate(ErrorCode::Unauthenticated, 5_000);
+    phone.line().lay_down_for_pulls(&[ended, Fate::Answered]);
+    phone.signs_in("John Doe");
+    phone.run(1_000);
+    assert_eq!(phone.pulls().len(), 1);
+
+    let again = || AskedRequest::BeginSignIn(AccountId::new("John Doe").unwrap());
+    phone.store().change_account(again).unwrap();
+    phone.step();
+    phone.run(10_000);
+    phone.writes_page("2026-01-01");
+    phone.run(1_000);
+
+    assert_eq!(
+        service.records(),
+        [r#"acct:John Doe/journal page "2026-01-01""#]
+    );
+}
+
 // The answer is in and no step has taken it as John signs in again.
 #[test]
 fn an_answer_that_was_not_taken_yet_goes_with_the_credential_it_was_given_to() {

@@ -5,6 +5,9 @@ import kotlinx.serialization.Serializable
 // What a person trains: their routines, and every movement they can put into one. It never changes, so a list that reads
 // it shows one moment.
 interface Program {
+    // Whether all of it is here. Until then nobody can say that there is no routine, or no movement by some name.
+    val isWhole: Boolean
+
     // In the order a list shows them.
     val routines: List<Routine>
 

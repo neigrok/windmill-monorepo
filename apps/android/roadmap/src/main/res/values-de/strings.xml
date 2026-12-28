@@ -216,6 +216,7 @@
     <string name="open_menu">Menü öffnen</string>
     <string name="name_this_step">Benenne diesen Schritt</string>
     <string name="name_your_roadmap">Benenne deine Roadmap</string>
+    <string name="needs_a_connection">Braucht eine Verbindung</string>
     <string name="new_roadmap">Neue Roadmap</string>
     <string name="new_step">Neuer Schritt</string>
     <string name="new_step_named">Neuer Schritt „%1$s“</string>
@@ -226,7 +227,6 @@
     <string name="no_steps_yet">Noch keine Schritte</string>
     <string name="no_text_to_paste">Kein Text zum Einfügen</string>
     <string name="not_found">Nicht gefunden</string>
-    <string name="not_loaded">Nicht geladen</string>
     <string name="not_saved">Das ließ sich nicht speichern. Versuch es noch einmal.</string>
     <string name="its_note">Notiz</string>
     <string name="of_total">%1$s von %2$s</string>
@@ -244,6 +244,8 @@
     <string name="roadmap_details">Roadmap-Details</string>
     <string name="roadmap_goes_with_them">Die Roadmap %1$s wird mitgelöscht.</string>
     <string name="roadmap_not_loaded">Diese Roadmap ließ sich nicht laden</string>
+    <string name="roadmap_not_on_device">Diese Roadmap ist nicht auf diesem Gerät.</string>
+    <string name="roadmap_not_on_phone">Diese Roadmap ist nicht auf diesem Smartphone.</string>
     <plurals name="roadmaps_go_with_them">
         <item quantity="one">%1$s Roadmap wird mitgelöscht.</item>
         <item quantity="other">%1$s Roadmaps werden mitgelöscht.</item>
@@ -265,6 +267,7 @@
     <string name="start_from">Beginnen mit</string>
     <string name="steps">Schritte</string>
     <string name="steps_cannot_be_added">Diese Schritte lassen sich nicht hinzufügen.</string>
+    <string name="still_syncing">Synchronisiert noch</string>
     <string name="subtree">Unterbaum</string>
     <string name="terracotta">Terrakotta</string>
     <string name="board_lists_every_step">Das Board listet jeden Schritt auf.</string>

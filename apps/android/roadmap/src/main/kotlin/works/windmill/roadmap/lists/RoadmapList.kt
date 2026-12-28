@@ -60,6 +60,7 @@ import works.windmill.roadmap.R
 import works.windmill.roadmap.RoomPage
 import works.windmill.roadmap.kept.Listing
 import works.windmill.roadmap.kept.Roadmaps
+import works.windmill.roadmap.kept.areComing
 import works.windmill.roadmap.progress
 import works.windmill.roadmap.roadmapTitle
 
@@ -74,6 +75,13 @@ class ListActs(
     val onFind: (String) -> Unit,
     val onBack: () -> Unit,
 )
+
+// Nothing that is here goes by the words, which is no answer while others `areComing`.
+@Composable
+internal fun NoneFound(words: String, areComing: Boolean) {
+    val says = if (areComing) stringResource(R.string.still_syncing) else stringResource(R.string.no_roadmaps_match, words)
+    StatePage(Design.drawable.search, says)
+}
 
 // Every roadmap, the last changed first, with the one that is open ticked.
 @Composable
@@ -97,9 +105,7 @@ fun RoadmapListPage(roadmaps: Roadmaps, open: String?, words: String, acts: List
         snackbar = snackbar,
     ) { inside ->
         if (found.isEmpty() && looksFor.isNotEmpty()) {
-            Box(Modifier.fillMaxSize().padding(inside), Alignment.Center) {
-                StatePage(Design.drawable.search, stringResource(R.string.no_roadmaps_match, looksFor))
-            }
+            Box(Modifier.fillMaxSize().padding(inside), Alignment.Center) { NoneFound(looksFor, roadmaps.areComing) }
             return@RoomPage
         }
 
@@ -159,7 +165,7 @@ private fun RoadmapRow(listing: Listing, place: RowPlace, isOpen: Boolean, acts:
             fromEnd = Swipe(stringResource(R.string.delete), Design.drawable.delete, destroys = true, act = askToDelete),
         ) {
             ListRow(
-                RowWords(roadmapTitle(listing.title), second = listing.counts?.let { progress(it) }, shortened = true),
+                RowWords(roadmapTitle(listing.title, listing.isOnItsWay), second = listing.counts?.let { progress(it) }, shortened = true),
                 Modifier.heightIn(min = 72.dp).semantics {
                     selected = isOpen
                     customActions = listOf(CustomAccessibilityAction(delete) { askToDelete(); true })
