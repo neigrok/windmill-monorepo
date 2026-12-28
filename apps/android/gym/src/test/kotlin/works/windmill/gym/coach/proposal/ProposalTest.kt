@@ -27,16 +27,23 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import works.windmill.gym.coach.Author
+import works.windmill.gym.coach.Change
+import works.windmill.gym.coach.ChangeKind
+import works.windmill.gym.coach.ChangedValue
 import works.windmill.gym.coach.CoachRig
 import works.windmill.gym.coach.DecisionRefusal
+import works.windmill.gym.coach.Note
+import works.windmill.gym.coach.NoteDraft
 import works.windmill.gym.coach.OutdatedBy
 import works.windmill.gym.coach.Proposal
 import works.windmill.gym.coach.ProposalId
 import works.windmill.gym.coach.ProposalStanding
+import works.windmill.gym.coach.Sides
 import works.windmill.gym.coach.Verdict
 import works.windmill.gym.coach.heavier
 import works.windmill.gym.coach.moment
 import works.windmill.gym.coach.proposal
+import works.windmill.gym.routines.SetTarget
 
 @RunWith(RobolectricTestRunner::class)
 @OptIn(ExperimentalTestApi::class)
@@ -109,6 +116,30 @@ class ProposalTest {
     }
 
     @Test
+    fun `a card tells a rest in its shorter words and sets that differ one by one, and during a workout that it is for the next`() {
+        val even = List(2) { SetTarget(5, 100.0) }
+        val uneven = listOf(SetTarget(5, 100.0), SetTarget(5, 110.0))
+        val values = listOf(ChangedValue.Target(Sides.Changed(even, uneven)), ChangedValue.Rest(Sides.Changed(120, 150)))
+        val changed = proposal("changed", changes = listOf(Change(ChangeKind.Retargeted, "back-squat", values)))
+        val rig = CoachRig(listOf(changed), isTraining = true)
+
+        inRoom(rig) {
+            onAllNodesWithContentDescription("Coach").onLast().performClick()
+            waitForIdle()
+            onAllNodesWithContentDescription("History").onLast().performClick()
+            waitForIdle()
+            tap("Big talk")
+
+            val expected = listOf(
+                "Legs 1 suggested change · next time",
+                "Changed, Back Squat", "Target, 2 × 5 at 100 kg to 5 × 100 kg, 5 × 110 kg", "Rest, 2 min to 150 s",
+                "Reject", "Review",
+            )
+            assertEquals(expected, spokenCard())
+        }
+    }
+
+    @Test
     fun `a proposal is applied from its review alone, and its card says so`() {
         val rig = CoachRig(listOf(heavy))
         inTalk(rig) {
@@ -144,9 +175,14 @@ class ProposalTest {
             onNodeWithText("Review").assertIsNotEnabled()
 
             rig.asks.decide(heavy, Verdict.Dismiss)
+            rig.asks.keep(NoteDraft.new("big", hint = null).copy(text = "Big goal"))
+            waitForIdle()
+            assertEquals(emptyList<Note>(), rig.talks.notes)
+
             rig.talks.slowly.unlock()
             waitForIdle()
             assertEquals(listOf(heavyId to Verdict.Dismiss), rig.talks.decisions)
+            assertEquals(listOf("Big goal"), rig.talks.notes.map { it.text })
         }
     }
 
@@ -170,11 +206,11 @@ class ProposalTest {
 
     @Test
     fun `a removal says when its routine was last done, where that is known`() {
-        val removal = proposal("gone", "Arms", isRemoval = true, author = Author.Agent("Claude"))
+        val removal = proposal("gone", "Arms", isRemoval = true, author = Author.Agent("Claude\n Code"))
         val rig = CoachRig(emptyList(), tools = listOf(removal.copy(lastDoneAt = moment("2030-06-03T18:00:00"))))
         inRoom(rig) {
             tap("Arms · a removal")
-            assertShows("From Claude")
+            assertShows("From Claude Code")
             onNodeWithContentDescription("Last done, Jun 3").assertIsDisplayed()
 
             rig.talks.change(removal)
@@ -201,6 +237,10 @@ class ProposalTest {
             late.talks.refuses = DecisionRefusal.Outdated(OutdatedBy.RoutineChanged)
             tap("Apply")
             assertShows("Legs changed after this suggestion. Not applied.")
+
+            late.talks.refuses = DecisionRefusal.Outdated(OutdatedBy.Replaced)
+            tap("Apply")
+            assertShows("A newer suggestion replaced this one. Not applied.")
         }
     }
 
