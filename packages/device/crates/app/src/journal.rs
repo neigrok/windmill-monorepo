@@ -4,7 +4,7 @@ use device_journal::journal::Journal;
 use device_journal::room::Room;
 use device_kit::acts::{Acted, Held};
 use device_kit::errors::StoreError;
-use device_kit::store::DataPlace;
+use device_kit::store::{DataPlace, ProductStore};
 use product_journal::day::Day;
 use product_journal::errors::Violation;
 use sync_replica::clock::ClockReading;
@@ -12,9 +12,9 @@ use sync_replica::instance::presence::Presence;
 use sync_replica_sqlite::function::WritePlan;
 
 use crate::device::Device;
-use crate::door::{Opened, Performs, Product};
+use crate::door::{Opened, Performs, Product, Synced};
 use crate::report::CallName;
-use crate::turn::{Answer, Changed, Turn};
+use crate::turn::{Answer, Lane, Turn};
 
 impl Opened for Journal {
     const OPENING: CallName = CallName::new("journal.open");
@@ -29,13 +29,21 @@ impl Product for Journal {
     type Refused = Violation;
     type Unreadable = Violation;
 
-    const CHANGED: Changed = Changed::Journal;
+    const LANE: Lane = Lane::Journal;
     const UNREADABLE: &'static str = "journal.unreadable";
 
     fn read(&self, _: &ClockReading) -> Result<Option<Held<Room>>, StoreError> {
         let observed = self.room()?;
 
         Ok(observed.into_parts().0.ok())
+    }
+}
+
+impl Synced for Journal {
+    const SYNCING: CallName = CallName::new("journal.sync");
+
+    fn store(&self) -> &ProductStore {
+        self.store()
     }
 }
 
@@ -126,7 +134,7 @@ mod tests {
             fs::create_dir_all(&root).unwrap();
 
             let tables = Path::new("/usr/share/zoneinfo");
-            let start = DeviceStart::new(Presence::new(true), "first boot", tables);
+            let start = DeviceStart::new(Presence::new(true), "first boot", "1.0.0", tables);
             let device = Device::new(&DataPlace::new(&root, &root), &start);
             Phone { root, device }
         }
@@ -149,7 +157,7 @@ mod tests {
         let phone = Phone::new("changed");
         let day = Day::new("2026-10-04").unwrap();
         let typed = TypedPage::new(day, "Big task", "");
-        let changed = Turn::default().with_change(Changed::Journal);
+        let changed = Turn::written(Lane::Journal);
 
         let saved = phone.device.save_page(&phone.room(), typed);
         assert_eq!(saved, Answer::new(End::Done(()), changed.clone()));

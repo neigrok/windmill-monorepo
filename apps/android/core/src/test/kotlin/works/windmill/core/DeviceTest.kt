@@ -11,10 +11,15 @@ class DeviceTest {
     val phone = TemporaryFolder()
 
     @Test
-    fun `a device over new stores finds nothing to do`() {
-        val turn = device(phone.newFolder("backed_up"), phone.newFolder("left_out")).use(Device::step)
+    fun `a device over new stores has nothing to send and waits for nothing`() {
+        val turns = device(phone.newFolder("backed_up"), phone.newFolder("left_out")).use { device ->
+            LaneName.entries.map(device::step)
+        }
 
-        assertEquals(Turn(changed = emptyList(), reports = emptyList()), turn)
+        val resting = LaneName.entries.map { lane ->
+            Turn(changed = emptyList(), more = emptyList(), orders = listOf(Order.Rest(lane)), reports = emptyList())
+        }
+        assertEquals(resting, turns)
     }
 
     @Test
@@ -24,14 +29,14 @@ class DeviceTest {
         val shut = device(folder, folder).use(Device::journal)
 
         val report = Report("journal.open", Cause.Failure("store.failed", CANNOT_OPEN))
-        assertEquals(JournalRead(room = null, Turn(changed = emptyList(), reports = listOf(report))), shut)
+        assertEquals(JournalRead(room = null, Turn(changed = emptyList(), more = emptyList(), orders = emptyList(), reports = listOf(report))), shut)
     }
 
     @Test
     fun `a page that was saved is there for the next device over the same stores`() {
         val backedUp = phone.newFolder("backed_up")
         val leftOut = phone.newFolder("left_out")
-        val written = Turn(changed = listOf(Changed.JOURNAL), reports = emptyList())
+        val written = written(LaneName.JOURNAL)
 
         device(backedUp, leftOut).use { device ->
             val saved = device.savePage(device.room(), "2026-10-04", "Big task \uD83D\uDE00", typedOver = "")
@@ -52,7 +57,7 @@ class DeviceTest {
             val long = "a".repeat(maxPageBytes().toInt() + 1)
             val refused = device.savePage(device.room(), "2026-10-04", long, typedOver = "")
 
-            val nothing = Turn(changed = emptyList(), reports = emptyList())
+            val nothing = Turn(changed = emptyList(), more = emptyList(), orders = emptyList(), reports = emptyList())
             assertEquals(JournalAnswer(JournalEnd.TOO_LONG, nothing), refused)
             assertEquals("", device.room().page("2026-10-04")?.words)
         }
@@ -62,7 +67,7 @@ class DeviceTest {
     fun `a routine that was saved is there for the next device over the same stores`() {
         val backedUp = phone.newFolder("backed_up")
         val leftOut = phone.newFolder("left_out")
-        val written = Turn(changed = listOf(Changed.GYM), reports = emptyList())
+        val written = written(LaneName.GYM)
 
         val (press, routine) = device(backedUp, leftOut).use { device ->
             val program = device.program()
@@ -76,7 +81,7 @@ class DeviceTest {
             assertEquals(GymAnswer(GymEnd.Done, written), device.saveRoutine(program, typed))
 
             val taken = GymRefusal.Taken(GymRecord.Routine(id))
-            val nothing = Turn(changed = emptyList(), reports = emptyList())
+            val nothing = Turn(changed = emptyList(), more = emptyList(), orders = emptyList(), reports = emptyList())
             assertEquals(GymAnswer(GymEnd.Refused(taken), nothing), device.saveRoutine(program, typed))
             press to HeldRoutine(id, "Big day", lines)
         }
@@ -97,7 +102,7 @@ class DeviceTest {
     fun `a workout goes on with the next device over the same stores until it is finished`() {
         val backedUp = phone.newFolder("backed_up")
         val leftOut = phone.newFolder("left_out")
-        val written = GymAnswer(GymEnd.Done, Turn(changed = listOf(Changed.GYM), reports = emptyList()))
+        val written = GymAnswer(GymEnd.Done, written(LaneName.GYM))
 
         val (started, routine) = device(backedUp, leftOut).use { device ->
             val id = checkNotNull(device.mintRoutineId(device.program()).id)
@@ -173,7 +178,7 @@ class DeviceTest {
     fun `a roadmap whose step was done is there for the next device over the same stores`() {
         val backedUp = phone.newFolder("backed_up")
         val leftOut = phone.newFolder("left_out")
-        val written = Turn(changed = listOf(Changed.ROADMAP), reports = emptyList())
+        val written = written(LaneName.ROADMAP)
         val nothing = RoadmapMade.Nothing
 
         val (id, small) = device(backedUp, leftOut).use { device ->
@@ -226,6 +231,10 @@ class DeviceTest {
         return windows.takeWhile { it.isNotEmpty() }.flatten().toList()
     }
 
+    // A store that was written is read again, and has something to send.
+    private fun written(lane: LaneName) =
+        Turn(changed = listOf(lane), more = listOf(lane), orders = emptyList(), reports = emptyList())
+
     private fun Device.board(id: String): HeldRoadmap = (openRoadmap(id).roadmap as AskedRoadmap.Open).roadmap
 
     private fun RoadmapsRead.list(): HeldRoadmaps = checkNotNull(roadmaps)
@@ -237,7 +246,7 @@ class DeviceTest {
     private fun Device.room(): HeldJournal = checkNotNull(journal().room)
 
     private fun device(backedUp: File, leftOut: File): Device {
-        return Device(DeviceStart(backedUp.path, leftOut.path, isPresent = true, boot = "1", "/usr/share/zoneinfo"))
+        return Device(DeviceStart(backedUp.path, leftOut.path, isPresent = true, boot = "1", appVersion = "1.0.0", "/usr/share/zoneinfo"))
     }
 
     private companion object {

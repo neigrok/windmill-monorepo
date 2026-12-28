@@ -12,7 +12,7 @@ use crate::store::selection::KeySet;
 use crate::store::slice::SliceReader;
 
 // The hold of one entry of the active replica ends before its deadline: the entry is ready to be sent, and its gesture is offered no Undo.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Release {
     local_id: LocalId,
 }

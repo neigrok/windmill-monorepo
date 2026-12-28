@@ -89,6 +89,41 @@ impl KeySet {
         Self::key_range(table, Range::new(vec![KeyPart::text(handle.as_str())]))
     }
 
+    // All a replica keeps in every table, its own record too: what deletes it whole. No record of the device's own is in it.
+    pub fn whole_replica(handle: &Handle) -> [Self; 11] {
+        [
+            Table::ReplicaMeta,
+            Table::ConfirmedRow,
+            Table::SpentId,
+            Table::CursorRec,
+            Table::KnownScope,
+            Table::OutboxEntry,
+            Table::Notice,
+            Table::DeviceRow,
+            Table::ReversibleAct,
+            Table::InverseRequest,
+            Table::CancellationReceipt,
+        ]
+        .map(|table| Self::replica(table, handle))
+    }
+
+    // What a replica followed of the server, of every tree and of every overlay of one: each table's keys name the scope after the handle, and no other scope's name begins so.
+    pub fn followed_trees(handle: &Handle) -> Vec<Self> {
+        let followed = |beginning: &str| {
+            let within = Range::new(vec![KeyPart::text(handle.as_str())]);
+            let trees = within.with_text_beginning(beginning);
+            Table::followed().map(|table| Self::key_range(table, trees.clone()))
+        };
+
+        ["tree/", "self/overlay/"].into_iter().flat_map(followed).collect()
+    }
+
+    // The device rows of one product, whatever kind each is of.
+    pub fn product_rows(handle: &Handle, product: &str) -> Self {
+        let within = [handle.as_str(), product].map(KeyPart::text);
+        Self::key_range(Table::DeviceRow, Range::new(within.to_vec()))
+    }
+
     // The members of a list, confirmed or queued, whose keys are greater than an anchor's, or all of them from the top.
     pub fn list(table: Table, list: SearchKey, above: Option<&OrderKey>) -> Self {
         let range = Range::new(list.parts().to_vec());
@@ -146,6 +181,11 @@ impl KeySet {
     // The entries of one state, as they were committed.
     pub fn standing(handle: &Handle, state: &str) -> Self {
         Self::search_range(Table::OutboxEntry, SearchKey::state(handle, state))
+    }
+
+    // The held entries, as their deadlines come.
+    pub fn deadlines(handle: &Handle) -> Self {
+        Self::search_range(Table::OutboxEntry, SearchKey::holds(handle))
     }
 
     // The held entries whose deadline has come.

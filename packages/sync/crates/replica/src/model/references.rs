@@ -7,7 +7,7 @@ use sync_core::declarations::leaves::{Found, Leaf, LeafBase, LeafScope, Role};
 use sync_core::declarations::registry::Registry;
 use sync_core::declarations::types::{ScopeKind, TypeDecl};
 use sync_core::id::{RecordId, ScopeRef, TreeId};
-use sync_core::json::{Json, Object};
+use sync_core::json::{Json, Object, ObjectBuilder};
 
 // A record as bodies and keys name it: by its type's name and its id.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -109,11 +109,30 @@ impl Mapping {
     pub fn new(from: RecordName, id: RecordId, scope: ScopeRef) -> Self {
         Self { from, id, scope }
     }
+
+    pub fn from(&self) -> &RecordName {
+        &self.from
+    }
+
+    pub fn id(&self) -> &RecordId {
+        &self.id
+    }
+
+    // The record under the id it takes.
+    pub fn name(&self) -> RecordName {
+        RecordName::new(self.from.type_name(), self.id.clone())
+    }
+
+    pub fn scope(&self) -> &ScopeRef {
+        &self.scope
+    }
 }
 
 // The logical id map a command's write map makes: an id of a global type is renamed in every scope, and an id a scope owns in that scope alone, so a record's name leads to each scope that renames it.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct RecordMap {
+    // The ids a command called again names in place of the ones it was first called with, a creation's too.
+    recalled: BTreeMap<RecordName, RecordId>,
     global: BTreeMap<RecordName, RecordId>,
     scoped: BTreeMap<RecordName, Vec<(ScopeRef, RecordId)>>,
     governors: BTreeMap<TreeId, TreeId>,
@@ -147,6 +166,7 @@ impl RecordMap {
 
         // A scope's own mapping is kept under its scope as the governor mappings leave it, whichever of the two names it came by.
         let mut map = Self {
+            recalled: BTreeMap::new(),
             global,
             scoped: BTreeMap::new(),
             governors,
@@ -158,6 +178,41 @@ impl RecordMap {
         }
 
         map
+    }
+
+    // The map for the arguments of one command, which name some records by ids of their own.
+    pub fn with_recalled(self, recalled: BTreeMap<RecordName, RecordId>) -> Self {
+        Self { recalled, ..self }
+    }
+
+    // Whether it moves a governing record, and with it the scopes that record governs.
+    pub fn moves_scopes(&self) -> bool {
+        !self.governors.is_empty()
+    }
+
+    // The id a record of any type takes that a holder in `scope` names there.
+    pub fn renamed_id(&self, scope: &ScopeRef, name: &RecordName) -> Option<&RecordId> {
+        self.global_id(name).or_else(|| self.scoped_id(&self.scope(scope), name))
+    }
+
+    // A record a holder in `scope` is, or guards, as the map renames it: its own id, and the ids of the records a composed one is of.
+    pub fn renamed_name(
+        &self,
+        registry: &Registry,
+        scope: &ScopeRef,
+        name: &RecordName,
+    ) -> RecordName {
+        let Some(declared) = registry.type_decl(name.type_name()) else {
+            return name.clone();
+        };
+
+        let record =
+            ObjectBuilder::new().str("t", name.type_name()).json("id", name.id().to_json());
+        let renamed = Traversal::new(registry, declared).renamed(scope, &record.object(), self);
+        match renamed.get("id").and_then(|id| RecordId::new(id).ok()) {
+            Some(id) => RecordName::new(name.type_name(), id),
+            None => name.clone(),
+        }
     }
 
     // A tree's or an overlay's scope after the governor mappings; any other scope as it is.
@@ -360,14 +415,15 @@ impl<'r> Traversal<'r> {
         self.located(scope, holder).into_iter().map(|(_, reference)| reference).collect()
     }
 
-    // The holder as a map renames it: the ids of global types first, then the ids one scope owns, read again from what the first pass wrote, so that a treeFrom scope follows its renamed tree. A pass reads every leaf before it writes one, so no mapping feeds another; a place two leaves share is written once; no map renames a creation.
+    // The holder as a map renames it: the ids of global types first, then the ids one scope owns, read again from what the first pass wrote, so that a treeFrom scope follows its renamed tree. A pass reads every leaf before it writes one, so no mapping feeds another; a place two leaves share is written once; no mapping renames a creation, but a command called again names the records it made.
     pub fn renamed(&self, scope: &ScopeRef, holder: &Json, map: &RecordMap) -> Json {
         let mut global = BTreeMap::new();
         for (place, reference) in self.located(scope, holder) {
-            if reference.role() == Role::Creation {
-                continue;
-            }
-            if let Some(id) = map.global_id(reference.name()) {
+            let renamed = match reference.role() {
+                Role::Creation => None,
+                Role::Identity | Role::Ordinary => map.global_id(reference.name()),
+            };
+            if let Some(id) = map.recalled.get(reference.name()).or(renamed) {
                 global.entry(place).or_insert(id.to_json());
             }
         }

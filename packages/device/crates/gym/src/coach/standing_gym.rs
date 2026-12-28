@@ -9,7 +9,7 @@ use product_gym::proposal::RoutineProposal;
 use product_gym::routine::Routine;
 use product_gym::time::EpochMillis;
 use product_gym::workout::LoggedWorkout;
-use sync_replica::queries::arguments::ScopeNames;
+use sync_replica::queries::arguments::{ScopeNames, ScopePart};
 use sync_replica::queries::records::RecordsQuery;
 use sync_replica_sqlite::function::LentStore;
 
@@ -51,7 +51,7 @@ impl<'s> StandingGym<'s> {
 
         let names = gym.drawn().names(GymScope::ROUTINE_PROPOSAL);
         let named = ScopeNames::new(GymScope::new()?.scope().clone(), names.clone());
-        let records = store.read(&RecordsQuery::new(named))?;
+        let records = store.read(&RecordsQuery::new(ScopePart::Named(named)))?;
         let received = names.iter().filter_map(|name| {
             let id = RoutineProposalId::new(&name.id().text()?).ok()?;
             Some((id, EpochMillis::new(records.row(name)?.rc().get())))

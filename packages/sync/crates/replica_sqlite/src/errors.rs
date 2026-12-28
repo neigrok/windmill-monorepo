@@ -6,6 +6,7 @@ use sync_replica::errors::{
     AnswerError, BodyError, FrameFault, KeyBytesError, NothingNew, Refusal,
 };
 use sync_replica::identity::IdKind;
+use sync_replica::outcome::ActRefusal;
 
 // How a call may end without an answer, and what then stops every call after it.
 pub(crate) trait Ending {
@@ -188,6 +189,8 @@ impl Ending for OpenError {
 pub enum TurnError {
     File(FileFault),
     Refused(Refusal),
+    // A segment of the act so far is refused by a rule of the device, and nothing is read through it.
+    ActRefused(ActRefusal),
     Corrupt(BodyError),
     NothingNew(NothingNew),
     // Every row is in, the call lacks ids, and the random source it was handed gave none to mint them from.
@@ -216,6 +219,13 @@ impl fmt::Display for TurnError {
         match self {
             Self::File(fault) => write!(formatter, "{fault}"),
             Self::Refused(refusal) => write!(formatter, "the replica refused: {refusal}"),
+            Self::ActRefused(refusal) => {
+                write!(
+                    formatter,
+                    "segment {} of the act is refused",
+                    refusal.segment()
+                )
+            }
             Self::Corrupt(error) => write!(formatter, "the store is corrupt: {error}"),
             Self::NothingNew(error) => write!(formatter, "{error}"),
             Self::LacksIds { call, kinds } => {
@@ -250,6 +260,7 @@ impl Ending for TurnError {
             Self::File(fault) => fault.stop(),
             Self::Corrupt(error) => Some(Stop::Corrupt(error.clone())),
             Self::Refused(_)
+            | Self::ActRefused(_)
             | Self::NothingNew(_)
             | Self::LacksIds { .. }
             | Self::LacksDraws { .. }

@@ -1,27 +1,35 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use sync_replica::call::{Call, Request};
+use sync_replica::call::{Call, Heard, Request};
+use sync_replica::decisions::commit_act::CommitAct;
 use sync_replica::decisions::lifecycle::engine_start::EngineStart;
+use sync_replica::errors::FrameFault;
+use sync_replica::gestures::act::Act;
+use sync_replica::heard::sender::SenderWord;
+use sync_replica::hooks::questions::{NoHooks, ProductHooks};
+use sync_replica::identity::{IdKind, Minted};
 use sync_replica::instance::presence::Presence;
+use sync_replica::instance::sender::{SenderWait, ServerAsk};
 use sync_replica::instance::value::Instance;
 use sync_replica::model::device_meta::{BackupCopy, ForkGuard};
-use sync_replica::outcome::{Answer, Decided};
+use sync_replica::outcome::{ActAnswer, Answer, Decided, DecidedAnswer};
 use sync_replica::queries::head::HeadQuery;
 use sync_replica::queries::typed_query::TypedQuery;
 use sync_replica::replica::Replica;
 use sync_replica::rounds::Rounds;
 
-use crate::asked::{AskedQuery, AskedRequest};
+use crate::asked::{AskedQuery, AskedRequest, SaidWord};
 use crate::entropy::Entropy;
 use crate::errors::{CallError, FileFault, TurnError};
 use crate::file::StoreFile;
 use crate::function::{
-    LentStore, ReadingFunction, WritePlan, WritingDesk, WritingFunction, Written,
+    Acted, ActingDesk, ActingFunction, LentStore, ReadingFunction, WritePlan, WritingDesk,
+    WritingFunction, Written,
 };
 use crate::kept_views::KeptViews;
 use crate::lane::Lane;
-use crate::turn::Turn;
+use crate::turn::{ActSoFar, Turn};
 use crate::watch::{Observed, Revision, Settled, Watch};
 
 // The engine of one product's store on a phone, the only one that runs over its file, called from any thread.
@@ -29,6 +37,7 @@ pub struct Engine {
     replica: Replica,
     lane: Lane,
     entropy: Box<dyn Entropy>,
+    products: Box<dyn ProductHooks>,
     // Locked for a moment and never through a call. Only a turn changes it, and the lane lets one run at a time.
     instance: Mutex<Instance>,
     // The turns that ended with their writes in, counted once they are.
@@ -37,7 +46,7 @@ pub struct Engine {
 }
 
 impl Engine {
-    // Opens the store, or makes it where its file holds nothing, and starts over it in its first turn. Only the caller knows whether a person is there or the system woke the process alone, and what stands in the copy of the fork guard it keeps outside every backup: none where the copy is missing. It is handed what the start decided, and keeps a copy of the guard that names, if any.
+    // Opens the store, or makes it where its file holds nothing, and starts over it in its first turns. Only the caller knows whether a person is there or the system woke the process alone, and what stands in the copy of the fork guard it keeps outside every backup: none where the copy is missing. It is handed what the start decided, and keeps a copy of the guard that names, if any.
     pub fn new(
         file: StoreFile,
         replica: Replica,
@@ -48,13 +57,23 @@ impl Engine {
         let lane = Lane::new(file.into_database()).map_err(CallError::Open)?;
 
         let backup = guard_copy.map_or(BackupCopy::Missing, BackupCopy::Held);
-        let start = EngineStart::new(presence, backup, None, Vec::new(), None);
-        let call = Call::new(Request::EngineStart(start));
-        let started = lane.write(|writer| {
-            let mut rounds = Rounds::new(call.request().name());
-            let turn = writer.turn(&replica).map_err(TurnError::File)?;
-            turn.decide(call, &*entropy, &mut rounds)
-        })?;
+        let mut start = EngineStart::new(presence, backup, None, Vec::new(), None);
+        // A store another registry keyed is keyed again a turn at a time, and starts in the last of them.
+        let started = loop {
+            let call = Call::new(Request::EngineStart(start.clone()));
+            let started = lane.write(|writer| {
+                let mut rounds = Rounds::new(call.request().name());
+                let turn = writer.turn(&replica).map_err(TurnError::File)?;
+                turn.decide(call, &*entropy, &mut rounds)
+            })?;
+
+            match started.next().keyed_through() {
+                Some(keyed_through) => {
+                    start = start.with_keyed_through(Some(keyed_through.clone()));
+                }
+                None => break started,
+            }
+        };
         let Some(instance) = started.instance().cloned() else {
             unreachable!("an engine start answers the first instance");
         };
@@ -63,6 +82,7 @@ impl Engine {
             replica,
             lane,
             entropy,
+            products: Box::new(NoHooks),
             instance: Mutex::new(instance),
             turns: AtomicU64::new(0),
             kept_views: KeptViews::default(),
@@ -70,11 +90,47 @@ impl Engine {
         Ok((engine, started))
     }
 
+    // The same engine for products that have hooks, which each turn that asks them calls inside its transaction. No start asks any.
+    pub fn with_products(self, products: Box<dyn ProductHooks>) -> Result<Self, FrameFault> {
+        Ok(Self {
+            replica: self.replica.with_hooks(products.hooks())?,
+            products,
+            ..self
+        })
+    }
+
     // One request, decided and written in one turn. The instance it answers is adopted once its writes are in.
     pub fn decide(&self, asked: AskedRequest) -> Result<Settled, CallError<TurnError>> {
         self.lane.write(|writer| {
             let turn = writer.turn(&self.replica).map_err(TurnError::File)?;
             self.settle(turn, asked)
+        })
+    }
+
+    // What wakes the sender or lets it sleep, heard between two turns, and what its caller asks the server next. It reads and writes no store.
+    pub fn hear(&self, said: SaidWord) -> Result<Option<ServerAsk>, CallError<TurnError>> {
+        self.lane.write(|_| {
+            let word = match said {
+                SaidWord::Kick(moment) => SenderWord::Kick { moment },
+                SaidWord::Unanswered { moment, live } => {
+                    let drawn = self.entropy.draw(SenderWait::DRAWS);
+                    let drawn = drawn.and_then(|drawn| drawn.try_into().ok());
+                    let drawn = drawn.ok_or(TurnError::LacksDraws {
+                        call: "prepare",
+                        draws: SenderWait::DRAWS,
+                    })?;
+                    SenderWord::Unanswered {
+                        moment,
+                        live,
+                        drawn,
+                    }
+                }
+            };
+
+            let instance = self.instance().clone();
+            let prepared = self.replica.prepare(&Heard::Sender(word), instance);
+            *self.instance() = prepared.instance().clone();
+            Ok(prepared.next().ask())
         })
     }
 
@@ -135,6 +191,65 @@ impl Engine {
         })
     }
 
+    // A product's function that writes in several gestures, in one turn: the gate, the function over the store as its act so far would leave it, and the commit of the act. Where it staged none, or a step before the commit failed, the store is left as it was.
+    pub fn act_through<F: ActingFunction>(
+        &self,
+        plan: WritePlan,
+        hold: bool,
+        function: F,
+    ) -> Result<Acted<F::Answer>, CallError<TurnError>> {
+        self.lane.write(|writer| {
+            let turn = writer.turn(&self.replica).map_err(TurnError::File)?;
+
+            let instance = self.instance().clone();
+            let gate = HeadQuery::new(
+                plan.planned().cloned(),
+                plan.moment().clone(),
+                instance.clone(),
+            );
+            let head = turn.read(&gate)?;
+
+            // The act has its id from the start: what the function reads of its own gestures is what the commit writes.
+            let Some(Minted::Gesture(gesture_id)) = self.entropy.mint(IdKind::Gesture) else {
+                return Err(TurnError::LacksIds {
+                    call: CommitAct::NAME,
+                    kinds: vec![IdKind::Gesture],
+                });
+            };
+            let planned = plan.planned().cloned();
+            let act = Act::new(hold, Some(gesture_id));
+            let moment = plan.moment().clone();
+            let so_far = CommitAct::new(planned, act, instance, moment, None, Vec::new());
+
+            let desk = WritingDesk::new(&turn, &self.kept_views, head, &*self.entropy);
+            let mut desk = ActingDesk::new(desk, ActSoFar::new(so_far, &*self.entropy));
+            let answered = function.run(&mut desk);
+            let (answer, commit_act) = match desk.settle(answered) {
+                Ok(made) => made,
+                Err(TurnError::ActRefused(refusal)) => return Ok(Acted::Refused(refusal)),
+                Err(error) => return Err(error),
+            };
+            if commit_act.act().gestures().is_empty() {
+                return Ok(Acted::Written(Written::new(answer, None)));
+            }
+
+            // With the bytes it was read through by, so its labels make the ids the function saw.
+            let asked = AskedRequest::CommitAct {
+                planned: plan.planned().cloned(),
+                act: Box::new(commit_act.act().clone()),
+                moment: plan.moment().clone(),
+                draws: commit_act.draws().to_vec(),
+            };
+            let settled = self.settle(turn, asked)?;
+            match settled.decided().answer() {
+                Some(DecidedAnswer::Act(ActAnswer::Refused(refusal))) => {
+                    Ok(Acted::Refused(refusal.clone()))
+                }
+                Some(_) | None => Ok(Acted::Written(Written::new(answer, Some(settled)))),
+            }
+        })
+    }
+
     // Leaves nothing in the store's log of what the turns before removed, which whoever removed what must not stay on the phone asks for.
     pub fn empty_log(&self) -> Result<(), CallError<FileFault>> {
         self.lane.empty_log()
@@ -146,6 +261,7 @@ impl Engine {
         let call = Call::new(asked.request(instance));
         let mut rounds = Rounds::new(call.request().name());
         let began_at = turn.begins_at()?;
+        let turn = turn.with_products(&*self.products);
         let decided = turn.decide(call, &*self.entropy, &mut rounds)?;
 
         // Nothing else writes the file while a turn runs, so one that wrote is the next by the file's count.
@@ -173,6 +289,7 @@ impl Engine {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::{BTreeMap, BTreeSet};
     use std::panic::{self, AssertUnwindSafe};
     use std::path::Path;
     use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
@@ -181,19 +298,23 @@ mod tests {
     use std::{env, fs, thread};
 
     use rusqlite::Connection;
-    use sync_conformance::probe::load_probe_registry;
+    use sync_conformance::probe::{PROBE_REGISTRY, load_probe_registry};
     use sync_conformance::scratch_folder::ScratchFolder;
-    use sync_core::id::{AccountId, RecordId, ReplicaId, ScopeRef, TreeId};
+    use sync_core::declarations::registry::Registry;
+    use sync_core::id::{AccountId, ProductName, RecordId, ReplicaId, ScopeRef, TreeId};
     use sync_core::jcs::Canonical;
     use sync_core::json::Json;
     use sync_replica::call::{Query, Request};
     use sync_replica::clock::ClockReading;
+    use sync_replica::decisions::lifecycle::sign_in::{SignInAnswer, SignInChoice};
+    use sync_replica::decisions::lifecycle::sign_out::SignOutChoice;
     use sync_replica::decisions::seed_device::SeedDevice;
     use sync_replica::errors::{Malformed, MalformedReason, Refusal};
     use sync_replica::gestures::gesture::{Gesture, SaidChange};
     use sync_replica::identity::IdKind;
     use sync_replica::instance::open::OpenScope;
     use sync_replica::model::device::Device;
+    use sync_replica::model::device_meta::CleanupToken;
     use sync_replica::model::replica_meta::Binding;
     use sync_replica::outcome::{CommitAnswer, DecidedAnswer};
     use sync_replica::queries::arguments::{ScopePart, ScopeType};
@@ -332,7 +453,7 @@ mod tests {
             launched,
             [
                 r#"{"actor":"r_0123456789ab","reidentified":false}"#,
-                r#"{"actor":"r_0123456789ab","open":{"held":[],"peers":[]},"presence":{"present":true}}"#,
+                r#"{"actor":"r_0123456789ab","open":{"held":[],"peers":[]},"presence":{"present":true},"sender":{"awaitsHello":true,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#,
                 "",
             ]
         );
@@ -353,7 +474,7 @@ mod tests {
             woken,
             [
                 r#"{"actor":"r_3456789abcde","reidentified":false}"#,
-                r#"{"actor":"r_3456789abcde","open":{"held":[],"peers":[]},"presence":{"present":false}}"#,
+                r#"{"actor":"r_3456789abcde","open":{"held":[],"peers":[]},"presence":{"present":false},"sender":{"awaitsHello":true,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#,
                 "",
             ]
         );
@@ -364,7 +485,7 @@ mod tests {
             restored,
             [
                 r#"{"actor":"r_456789abcdef","reidentified":true}"#,
-                r#"{"actor":"r_456789abcdef","open":{"held":[],"peers":[]},"presence":{"present":true}}"#,
+                r#"{"actor":"r_456789abcdef","open":{"held":[],"peers":[]},"presence":{"present":true},"sender":{"awaitsHello":true,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#,
                 concat!(
                     r#"{"event":"activeReplicaChanged","previous":"rp_123456789abcdef0123456789abcdef0","#,
                     r#""replica":"rp_56789abcdef0123456789abcdef01234"}"#
@@ -445,12 +566,12 @@ mod tests {
         assert_eq!(later, CallError::Stopped(Stop::Unsettled(fault)));
         assert_eq!(
             held_after,
-            r#"{"actor":"r_0123456789ab","open":{"held":[],"peers":[]},"presence":{"present":true}}"#
+            r#"{"actor":"r_0123456789ab","open":{"held":[],"peers":[]},"presence":{"present":true},"sender":{"awaitsHello":true,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#
         );
         assert_eq!(stored_after, before);
         assert_eq!(
             engine.instance().canonical().as_str(),
-            r#"{"actor":"r_0123456789ab","open":{"held":[{"holders":2,"scope":"tree/b_00000001"}],"peers":[]},"presence":{"present":true}}"#
+            r#"{"actor":"r_0123456789ab","open":{"held":[{"holders":2,"scope":"tree/b_00000001"}],"peers":[]},"presence":{"present":true},"sender":{"awaitsHello":true,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#
         );
         assert_eq!(
             subscriptions.as_str(),
@@ -508,7 +629,7 @@ mod tests {
         assert!(turn_runs);
         assert_eq!(
             engine.instance().canonical().as_str(),
-            r#"{"actor":"r_0123456789ab","open":{"held":[{"holders":3,"scope":"tree/b_00000001"}],"peers":[]},"presence":{"present":true}}"#
+            r#"{"actor":"r_0123456789ab","open":{"held":[{"holders":3,"scope":"tree/b_00000001"}],"peers":[]},"presence":{"present":true},"sender":{"awaitsHello":true,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#
         );
     }
 
@@ -641,7 +762,7 @@ mod tests {
         assert_eq!(after, before);
         assert_eq!(
             engine.instance().canonical().as_str(),
-            r#"{"actor":"r_0123456789ab","open":{"held":[{"holders":2,"scope":"tree/b_00000001"}],"peers":[]},"presence":{"present":true}}"#
+            r#"{"actor":"r_0123456789ab","open":{"held":[{"holders":2,"scope":"tree/b_00000001"}],"peers":[]},"presence":{"present":true},"sender":{"awaitsHello":true,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#
         );
 
         // A turn has ended since, so this one is the first again. A reading between two does not part them, and hears of the second.
@@ -740,7 +861,7 @@ mod tests {
         assert_eq!(
             instance.canonical().as_str(),
             format!(
-                r#"{{"actor":"{}","open":{open},"presence":{{"present":true}}}}"#,
+                r#"{{"actor":"{}","open":{open},"presence":{{"present":true}},"sender":{{"awaitsHello":true,"wait":{{"afterSkew":false,"failures":0,"floor":0,"until":0}}}}}}"#,
                 instance.actor().as_str()
             )
         );
@@ -750,6 +871,148 @@ mod tests {
             fs::metadata(path.with_extension("db-wal")).unwrap().len(),
             0
         );
+    }
+
+    // Its store holds one more device row than one turn keys, so the start takes two, and nobody is handed an engine before the last.
+    #[test]
+    fn an_engine_starts_over_the_store_of_an_older_build_once_it_is_keyed_whole() {
+        let folder = ScratchFolder::new("keyed_again").unwrap();
+        let path = folder.new_store();
+        let older = fs::read_to_string(PROBE_REGISTRY).unwrap();
+        let older = older.replace(r#""version": 6"#, r#""version": 5"#);
+        let older = Registry::load(&Json::parse(older.as_bytes()).unwrap()).unwrap();
+        let marks = || {
+            let store = Connection::open(&path).unwrap();
+            let marks = "SELECT CAST(value AS TEXT) FROM body WHERE value LIKE '%keyedFor%'";
+            let mark: String = store.query_row(marks, [], |row| row.get(0)).unwrap();
+            mark
+        };
+
+        let pictures: Vec<String> = (1..=17)
+            .map(|place| format!(r#""picture:card{place:04}":"Picture {place}""#))
+            .collect();
+        let device = format!(
+            r#"{{"active":"rp_00000000000000000000000000000001",
+                "meta":{{"forkGuard":"fg_00000000000000000000000000000001"}},"replicas":[{{
+                "meta":{{"replica":"rp_00000000000000000000000000000001","state":"anon","nextN":1,
+                         "hlc":{{"ms":0,"counter":0}},"hlcHigh":"0:0:","admittedHigh":"0:0:","serverOffsetMs":0,
+                         "offsetSamples":[],"serverEpoch":null,"ackThrough":0,"authPaused":false}},
+                "device":{{"probe":{{{}}}}}}}]}}"#,
+            pictures.join(",")
+        );
+        let device = Json::parse(device.as_bytes()).unwrap();
+        let device = Device::decode(&device, &older).unwrap();
+        let mut writer = StoreFile::new(&path).open_writer().unwrap();
+        let older = Replica::new(older);
+        let turn = writer.turn(&older).unwrap();
+        let seed = Call::new(Request::SeedDevice(SeedDevice::new(device)));
+        turn.decide(seed, &SystemEntropy, &mut Rounds::new("seedDevice")).unwrap();
+        drop(writer);
+        let before = (marks(), stored(&path));
+
+        engine(StoreFile::new(&path), Box::new(SystemEntropy));
+
+        let guard = r#""forkGuard":"fg_00000000000000000000000000000001""#;
+        assert_eq!(before.0, format!(r#"{{{guard},"keyedFor":5}}"#));
+        assert_eq!(marks(), format!(r#"{{{guard},"keyedFor":6}}"#));
+        assert_eq!(stored(&path), before.1);
+    }
+
+    // An account leaves, another takes the work made while nobody was signed in, once the person said so, and what the first left is given up. Each screen draws from the replica that is the active one.
+    #[test]
+    fn an_account_leaves_and_another_takes_what_was_made_signed_out_by_a_persons_word() {
+        let folder = ScratchFolder::new("accounts").unwrap();
+        let path = folder.new_store();
+        let engine = engine(
+            seeded_store(&path),
+            Box::new(Arc::new(KnownBytes::default())),
+        );
+        let binding =
+            || engine.read(AskedQuery::Binding).unwrap().answer().canonical().into_string();
+        let drawn = || {
+            let whole = ScopePart::Whole(ScopeRef::new("self/probe").unwrap());
+            let view = AskedQuery::View(ViewQuery::new(whole, ViewKind::Drawn));
+            let view = engine.read(view).unwrap().answer().canonical().into_string();
+            ["card0001", "card0002"].map(|card| view.contains(card))
+        };
+        let john_leaves = |choice: Option<SignOutChoice>| {
+            let cleanup = Some(CleanupToken::new("cleanup-1"));
+            let settled = engine.decide(AskedRequest::SignOut { choice, cleanup }).unwrap();
+            settled.decided().answer().unwrap().canonical().into_string()
+        };
+        let owed =
+            || engine.read(AskedQuery::CleanupOwed).unwrap().answer().canonical().into_string();
+        let jane_comes = |answers: BTreeMap<ProductName, SignInAnswer>| {
+            let settled = engine.decide(AskedRequest::SignIn {
+                account: AccountId::new("Jane Roe").unwrap(),
+                holds_records: BTreeSet::from([ProductName::new("probe").unwrap()]),
+                answers,
+                asks: true,
+            });
+            settled.unwrap().decided().answer().unwrap().canonical().into_string()
+        };
+
+        engine.decide(create("card0001")).unwrap();
+        engine.decide(AskedRequest::ReleaseAll).unwrap();
+        let entry = r#""counted":["g_123456789abcdefghijklmno/0"]"#;
+        assert_eq!(drawn(), [true, false]);
+        assert_eq!(
+            john_leaves(None),
+            format!(r#"{{"complete":false,{entry},"ready":1,"sent":0,"unsent":1}}"#)
+        );
+        assert_eq!(owed(), "null");
+        assert_eq!(
+            john_leaves(Some(SignOutChoice::Keep)),
+            format!(r#"{{"complete":true,{entry},"ready":1,"sent":0,"unsent":1}}"#)
+        );
+        assert_eq!(drawn(), [false, false]);
+
+        let cleared = AskedRequest::ClearCleanup(CleanupToken::new("cleanup-1"));
+        assert_eq!(owed(), r#"{"account":"John Doe","token":"cleanup-1"}"#);
+        engine.decide(cleared).unwrap();
+        assert_eq!(owed(), "null");
+
+        let nobodys = binding();
+        assert_eq!(
+            nobodys,
+            r#"{"handle":"rp_23456789abcdef0123456789abcdef01"}"#
+        );
+
+        let nobodys = Binding::decode(&Json::parse(nobodys.as_bytes()).unwrap()).unwrap();
+        engine
+            .decide(AskedRequest::Commit {
+                planned: Some(nobodys),
+                gesture: Box::new(gesture(
+                    r#"[{"op":"create","t":"card","id":"card0002","f":{"title":"Small task"}}]"#,
+                    "{}",
+                )),
+                moment: ClockReading::new(6000, 2000, "first boot"),
+            })
+            .unwrap();
+        let due = r#""due":[{"count":{"card":1},"counted":["g_3456789abcdefghijklmnopq/0"],"kind":"signed-out","product":"probe"}]"#;
+        assert_eq!(
+            jane_comes(BTreeMap::new()),
+            format!(r#"{{"complete":false,{due}}}"#)
+        );
+        assert_eq!(drawn(), [false, true]);
+
+        let probe = ProductName::new("probe").unwrap();
+        let add = SignInAnswer::new(SignInChoice::Add, None);
+        assert_eq!(
+            jane_comes(BTreeMap::from([(probe, add)])),
+            format!(r#"{{"complete":true,{due}}}"#)
+        );
+        assert_eq!(
+            binding(),
+            r#"{"account":"Jane Roe","handle":"rp_23456789abcdef0123456789abcdef01"}"#
+        );
+        assert_eq!(drawn(), [false, true]);
+
+        let johns = ReplicaId::new("rp_00000000000000000000000000000001").unwrap();
+        assert!(stored(&path).contains("card0001"));
+        engine.decide(AskedRequest::DiscardUnsent(johns)).unwrap();
+        assert!(!stored(&path).contains("card0001"));
+        assert_eq!(drawn(), [false, true]);
     }
 
     #[test]

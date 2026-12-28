@@ -1,18 +1,18 @@
 package works.windmill.app
 
 import java.time.LocalDate
-import works.windmill.core.Changed
 import works.windmill.core.HeldJournal
 import works.windmill.core.HeldPages
 import works.windmill.core.JournalAnswer
 import works.windmill.core.JournalEnd
+import works.windmill.core.LaneName
 import works.windmill.journal.DayPage
 import works.windmill.journal.EarlierPages
 import works.windmill.journal.Tonight
 
 // The journal in the phone's store.
 class StoredJournal(private val phone: PhoneDevice) : JournalStore {
-    private val lane = phone.Lane()
+    private val lane = phone.lane(LaneName.JOURNAL)
 
     override suspend fun today(): LocalDate = phone.today()?.let(LocalDate::parse) ?: LocalDate.now()
 
@@ -46,7 +46,7 @@ class StoredJournal(private val phone: PhoneDevice) : JournalStore {
             phone.tell(answer.turn)
 
             return when (answer.end) {
-                JournalEnd.DONE -> if (Changed.JOURNAL in answer.turn.changed) WriteEnd.Written else WriteEnd.StoodAlready
+                JournalEnd.DONE -> if (LaneName.JOURNAL in answer.turn.changed) WriteEnd.Written else WriteEnd.StoodAlready
                 JournalEnd.TOO_LONG -> WriteEnd.TooLong
                 JournalEnd.NOT_WRITTEN -> WriteEnd.NotWritten
                 JournalEnd.NOT_KNOWN -> WriteEnd.NotKnown

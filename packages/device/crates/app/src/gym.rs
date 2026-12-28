@@ -8,7 +8,7 @@ use device_gym::routine_save::{RoutineSave, StagedMovement};
 use device_gym::routines::Program;
 use device_kit::acts::{Acted, Held};
 use device_kit::errors::StoreError;
-use device_kit::store::DataPlace;
+use device_kit::store::{DataPlace, ProductStore};
 use product_gym::errors::RecordRef;
 use product_gym::ids::{MovementId, RoutineId};
 use product_gym::movement::{Loading, Pattern};
@@ -21,9 +21,9 @@ use sync_replica::instance::presence::Presence;
 use sync_replica_sqlite::function::WritePlan;
 
 use crate::device::Device;
-use crate::door::{Door, Opened, Performs, Product};
+use crate::door::{Door, Opened, Performs, Product, Synced};
 use crate::report::CallName;
-use crate::turn::{Answer, Changed, Turn};
+use crate::turn::{Answer, Lane, Turn};
 
 impl Opened for Gym {
     const OPENING: CallName = CallName::new("gym.open");
@@ -38,13 +38,21 @@ impl Product for Gym {
     type Refused = Refused;
     type Unreadable = Unreadable;
 
-    const CHANGED: Changed = Changed::Gym;
+    const LANE: Lane = Lane::Gym;
     const UNREADABLE: &'static str = "gym.unreadable";
 
     fn read(&self, moment: &ClockReading) -> Result<Option<Held<GymPicture>>, StoreError> {
         let observed = self.picture(EpochMillis::new(moment.wall()))?;
 
         Ok(observed.into_parts().0.ok())
+    }
+}
+
+impl Synced for Gym {
+    const SYNCING: CallName = CallName::new("gym.sync");
+
+    fn store(&self) -> &ProductStore {
+        self.store()
     }
 }
 
@@ -269,7 +277,7 @@ mod tests {
             fs::create_dir_all(&root).unwrap();
 
             let tables = Path::new("/usr/share/zoneinfo");
-            let start = DeviceStart::new(Presence::new(true), "first boot", tables);
+            let start = DeviceStart::new(Presence::new(true), "first boot", "1.0.0", tables);
             let device = Device::new(&DataPlace::new(&root, &root), &start);
             Phone { root, device }
         }
@@ -305,7 +313,7 @@ mod tests {
     }
 
     fn written() -> Answer<Refused> {
-        Answer::new(End::Done(()), Turn::default().with_change(Changed::Gym))
+        Answer::new(End::Done(()), Turn::written(Lane::Gym))
     }
 
     fn refused(refused: Refused) -> Answer<Refused> {

@@ -7,7 +7,13 @@ import kotlinx.coroutines.launch
 import works.windmill.app.outside.NoticeKeeper
 import works.windmill.app.outside.Outside
 import works.windmill.app.outside.OutsideActs
+import works.windmill.app.syncing.Driver
+import works.windmill.app.syncing.FrontWatch
+import works.windmill.app.syncing.Sessions
+import works.windmill.core.Heard
 import works.windmill.core.maxPageBytes
+import works.windmill.system.NetworkWatch
+import works.windmill.system.OkHttpNetwork
 
 class WindmillApplication : Application() {
     val failures = FailureReports()
@@ -23,10 +29,28 @@ class WindmillApplication : Application() {
     val outsideActs = OutsideActs(gym, outside, notice)
     val roadmap = RoadmapKeeper(StoredRoadmap(phone), scope)
 
+    // Nobody can sign in yet, so there is no session and no store asks for one.
+    private val driver = Driver(phone, OkHttpNetwork(BuildConfig.SERVICES), Sessions { null }, scope)
+
     override fun onCreate() {
         super.onCreate()
         failures.start(this, BuildConfig.SENTRY_DSN)
         remembered.read()
+        driver.start()
+
+        val network = NetworkWatch(this) { driver.hear(Heard.NetworkBack) }
+        registerActivityLifecycleCallbacks(
+            FrontWatch(
+                onFront = {
+                    driver.hear(Heard.InFront)
+                    network.start()
+                },
+                onBehind = {
+                    network.stop()
+                    driver.hear(Heard.Behind)
+                },
+            ),
+        )
     }
 
     // Its words and its colours are the phone's, which may change while a workout is under way.

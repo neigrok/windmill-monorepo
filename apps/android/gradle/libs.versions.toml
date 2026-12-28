@@ -13,6 +13,8 @@ navigation = "1.2.2"
 serialization = "1.13.0"
 # Through which the library's generated Kotlin calls it.
 jna = "5.19.1"
+# Carries every request to our services. Only `system` names it.
+okhttp = "5.5.1"
 sentry = "8.69.1"
 junit = "4.13.2"
 # Compose drawn on a JVM: Android itself, whose number goes with its library's, and the pictures taken of it and compared.
@@ -35,6 +37,7 @@ junit = { module = "junit:junit", version.ref = "junit" }
 kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
 kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
 kotlinx-serialization = { module = "org.jetbrains.kotlinx:kotlinx-serialization-core", version.ref = "serialization" }
+okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 robolectric-android = { module = "org.robolectric:android-all-instrumented", version.ref = "robolectric-android" }
 roborazzi = { module = "io.github.takahirom.roborazzi:roborazzi", version.ref = "roborazzi" }

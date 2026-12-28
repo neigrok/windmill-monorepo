@@ -17,7 +17,7 @@ fun phoneDevice(folder: File): PhoneDevice {
     val backedUp = File(folder, "backed_up").apply { mkdirs() }
     val leftOut = File(folder, "left_out").apply { mkdirs() }
 
-    return PhoneDevice({ DeviceStart(backedUp.path, leftOut.path, isPresent = true, boot = "1", "/usr/share/zoneinfo") }) {
+    return PhoneDevice({ DeviceStart(backedUp.path, leftOut.path, isPresent = true, boot = "1", appVersion = "1.0.0", "/usr/share/zoneinfo") }) {
         throw AssertionError("${it.call} failed")
     }
 }

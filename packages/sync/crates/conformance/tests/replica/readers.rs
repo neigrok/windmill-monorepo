@@ -8,21 +8,25 @@ use sync_conformance::probe::{PROBE_REGISTRY, load_probe_registry, load_registry
 use sync_conformance::replica::client_steps::{StepCall, StepHost};
 use sync_conformance::replica::door_host::DoorHost;
 use sync_conformance::replica::memory_host::MemoryHost;
+use sync_core::cursor::{Cursor, CursorMode};
 use sync_core::declarations::identity::Identity;
 use sync_core::declarations::registry::Registry;
 use sync_core::id::{RecordId, ReplicaId, ScopeRef};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object, ObjectBuilder};
-use sync_core::order_key::OrderKey;
+use sync_core::order_key::{DrawnList, ListMember, OrderKey, StoredList};
+use sync_core::stamp::Actor;
 use sync_replica::call::Query;
 use sync_replica::door::Door;
 use sync_replica::errors::FrameFault;
 use sync_replica::given::Given;
+use sync_replica::instance::actor::EngineActor;
 use sync_replica::model::confirmed_row::ConfirmedRow;
 use sync_replica::model::cursor_rec::Tally;
 use sync_replica::model::references::RecordName;
 use sync_replica::outcome::Reading;
-use sync_replica::queries::arguments::{ScopeNames, ScopeType};
+use sync_replica::queries::anchor_place::AnchorPlaceQuery;
+use sync_replica::queries::arguments::{ScopeNames, ScopePart, ScopeType};
 use sync_replica::queries::device_rows::{DeviceRowsPart, DeviceRowsQuery};
 use sync_replica::queries::last_place::LastPlaceQuery;
 use sync_replica::queries::record_id::RecordIdQuery;
@@ -30,7 +34,7 @@ use sync_replica::queries::records::RecordsQuery;
 use sync_replica::queries::referring::ReferringQuery;
 use sync_replica::queries::room::RoomQuery;
 use sync_replica::replica::Replica;
-use sync_replica::store::key::{Handle, RowSet};
+use sync_replica::store::key::{Handle, RowSet, Table};
 use sync_replica::store::selection::KeySet;
 use sync_replica::store::slice::Slice;
 use sync_replica::views::view::ViewKind;
@@ -132,6 +136,7 @@ fn rounds(
                 loaded = loaded.with(answered.collect::<Result<_, _>>().unwrap());
             }
             Reading::Refused(refusal) => panic!("{refusal}"),
+            Reading::ActRefused(refusal) => panic!("{refusal:?}"),
             Reading::Corrupt(error) => panic!("{error}"),
         }
     }
@@ -271,7 +276,28 @@ fn over_every_corpus_device_the_records_named_and_those_of_a_type_are_what_its_w
                 let answered = by_calls.query(&asked).unwrap();
                 assert_eq!(through_the_door.query(&asked).unwrap(), answered, "{place}");
 
+                // The same reading of the whole scope, and of each type it holds.
+                let asked = StepCall::records_of(&scope, None);
+                assert_eq!(by_calls.query(&asked).unwrap(), answered, "{place}");
+                assert_eq!(through_the_door.query(&asked).unwrap(), answered, "{place}");
                 let answered = Json::parse(answered.as_str().as_bytes()).unwrap();
+                for type_decl in registry.types() {
+                    if Some(type_decl.scope()) != registry.scope_kind(&scope) {
+                        continue;
+                    }
+                    let entries = answered.get("records").and_then(Json::as_array).unwrap().iter();
+                    let of_type = entries.filter(|entry| {
+                        let drawn = entry.get("drawn").unwrap();
+                        drawn.get("t").and_then(Json::as_str) == Some(type_decl.name())
+                    });
+                    let of_type = Json::Array(of_type.cloned().collect());
+                    let of_type = ObjectBuilder::new().json("records", of_type).object();
+
+                    let asked = StepCall::records_of(&scope, Some(type_decl.name()));
+                    let read = by_calls.query(&asked).unwrap();
+                    assert_eq!(read, Canonical::new(&of_type), "{place}");
+                }
+
                 let answered = answered.get("records").and_then(Json::as_array).unwrap();
                 assert_eq!(answered.len(), expected.len(), "{place}");
                 for (entry, mut expected) in answered.iter().zip(expected) {
@@ -572,7 +598,9 @@ fn a_reader_lacks_in_a_views_three_rounds_at_most_and_loads_what_it_was_asked_an
     let many: BTreeSet<RecordName> = (0..5000)
         .map(|n| RecordName::new("card", RecordId::named(&format!("card{n:04}"))))
         .collect();
-    let many = Query::Records(RecordsQuery::new(ScopeNames::new(scope, many)));
+    let many = Query::Records(RecordsQuery::new(ScopePart::Named(ScopeNames::new(
+        scope, many,
+    ))));
     let (lacked, records) = rounds(&replica, &host, &many);
     let asked: Vec<usize> = lacked.iter().map(Vec::len).collect();
     assert_eq!(asked, [1, 5001, 2]);
@@ -603,7 +631,10 @@ fn a_reading_of_5000_names_is_measured_beside_one_of_500_and_one_of_50000() {
         let names: BTreeSet<RecordName> = (0..asked)
             .map(|n| RecordName::new("card", RecordId::named(&format!("card{n:04}"))))
             .collect();
-        let query = Query::Records(RecordsQuery::new(ScopeNames::new(scope.clone(), names)));
+        let query = Query::Records(RecordsQuery::new(ScopePart::Named(ScopeNames::new(
+            scope.clone(),
+            names,
+        ))));
 
         let mut loaded = Slice::default();
         let mut evaluating = Duration::ZERO;
@@ -620,6 +651,7 @@ fn a_reading_of_5000_names_is_measured_beside_one_of_500_and_one_of_50000() {
                     loaded = loaded.with(answered.collect::<Result<_, _>>().unwrap());
                 }
                 Reading::Refused(refusal) => panic!("{refusal}"),
+                Reading::ActRefused(refusal) => panic!("{refusal:?}"),
                 Reading::Corrupt(error) => panic!("{error}"),
             }
         };
@@ -783,6 +815,12 @@ fn a_reader_refuses_a_type_a_kind_or_a_key_its_registry_does_not_declare_at_the_
         "args.field",
         "a field its type's records are in the order of",
     );
+    let first_card = RecordId::new(&Json::String("card0001".into())).unwrap();
+    refused(
+        StepCall::anchor_place(&own, "card", "title", &first_card, None),
+        "args.field",
+        "a field its type's records are in the order of",
+    );
 
     let twice = Json::parse(br#"[["card","card0001"],["card","card0001"]]"#).unwrap();
     let twice = twice.as_array().unwrap();
@@ -805,6 +843,7 @@ fn a_reader_made_by_its_constructor_is_refused_as_the_call_that_names_the_same_i
 
     // A day is keyed and a run has no cap. A card's title names no record and orders no list.
     let first_run = RecordId::new(&Json::String("run00001".into())).unwrap();
+    let first_card = RecordId::new(&Json::String("card0001".into())).unwrap();
     let day = of_type(&own, "day").unwrap();
     let run = of_type(&own, "run").unwrap();
     let card = || of_type(&own, "card").unwrap();
@@ -813,6 +852,7 @@ fn a_reader_made_by_its_constructor_is_refused_as_the_call_that_names_the_same_i
         RoomQuery::new(run).err(),
         ReferringQuery::new(card(), "title", first_run, ViewKind::Drawn).err(),
         LastPlaceQuery::new(card(), "title").err(),
+        AnchorPlaceQuery::new(card(), "title", first_card, None).err(),
     ];
 
     // No product is named `other`. The probe declares no kind `draft`, and no row of it takes that key.
@@ -844,6 +884,10 @@ fn a_reader_made_by_its_constructor_is_refused_as_the_call_that_names_the_same_i
                 "args.field",
                 "a field its type's records are in the order of"
             ),
+            fault(
+                "args.field",
+                "a field its type's records are in the order of"
+            ),
         ]
     );
     assert_eq!(
@@ -860,11 +904,12 @@ fn a_reader_made_by_its_constructor_is_refused_as_the_call_that_names_the_same_i
 }
 
 #[test]
-fn over_every_corpus_device_the_records_that_name_one_a_types_room_and_a_lists_last_member_are_what_its_whole_views_hold()
+fn over_every_corpus_device_the_records_that_name_one_a_types_room_and_a_lists_places_are_what_its_whole_views_hold()
  {
     let mut referring = 0;
     let mut rooms = 0;
     let mut lists = 0;
+    let mut places = 0;
 
     let corpora = CorpusDevices::all();
     for corpus in &corpora {
@@ -998,13 +1043,51 @@ fn over_every_corpus_device_the_records_that_name_one_a_types_room_and_a_lists_l
                             "{place}"
                         );
                         lists += 1;
+
+                        // Where a drop into that list puts a record: a new one at the top and below each member that is drawn or stored, and the first member below each other.
+                        let members = |shown: &[Json]| -> Vec<ListMember> {
+                            let members = shown.iter().filter_map(|record| {
+                                let key = OrderKey::new(value(record, field.name())?.as_str()?);
+                                let id = RecordId::new(record.get("id")?).ok()?;
+                                Some(ListMember::new(id, key.ok()?))
+                            });
+                            members.collect()
+                        };
+                        let stored_list = StoredList::new(members(&stored_shown));
+                        let drawn_list = DrawnList::new(members(&shown(&drawn, type_name)));
+                        let new = RecordId::named("no such record");
+                        let listed = stored_list.members().iter().chain(drawn_list.members());
+                        let anchors: BTreeSet<RecordId> =
+                            listed.map(|member| member.id().clone()).collect();
+                        let dropped = [Some(&new), anchors.first()].into_iter().flatten();
+                        for dropped in dropped {
+                            let below = anchors.iter().filter(|anchor| *anchor != dropped);
+                            for below in [None, Some(&new)].into_iter().chain(below.map(Some)) {
+                                let key =
+                                    OrderKey::dropped(&stored_list, &drawn_list, dropped, below);
+                                let expected = match key {
+                                    Ok(key) => format!(r#""{}""#, key.as_str()),
+                                    Err(_) => "null".to_string(),
+                                };
+
+                                let field = field.name();
+                                let asked = StepCall::anchor_place(
+                                    &scope, type_name, field, dropped, below,
+                                );
+                                let read = by_calls.query(&asked).unwrap();
+                                assert_eq!(read.as_str(), expected, "{place} · {below:?}");
+                                let read = through_the_door.query(&asked).unwrap();
+                                assert_eq!(read.as_str(), expected, "{place} · {below:?}");
+                                places += 1;
+                            }
+                        }
                     }
                 }
             }
         }
     }
 
-    assert_eq!((referring, rooms, lists), (3464, 1370, 1271));
+    assert_eq!((referring, rooms, lists, places), (3464, 1370, 1271, 3640));
 }
 
 // A run of the probe as a row confirms it, and a lap of a run.
@@ -1352,4 +1435,119 @@ fn a_text_that_declares_a_ref_is_no_field_to_find_records_by() {
     let by_memo = ReferringQuery::new(notes, "memo", RecordId::named("k1"), ViewKind::Drawn);
     let names_no_record = FrameFault::shape("args.via", "a field of its type that names a record");
     assert_eq!(by_memo.err(), Some(names_no_record));
+}
+
+// A scope's own record in the raw device tells its checkpoint, and with what the replica follows whether its first pull is complete.
+#[test]
+fn over_every_corpus_device_what_a_scope_received_is_what_its_cursor_and_the_scopes_followed_say() {
+    let mut told: BTreeMap<(bool, bool), usize> = BTreeMap::new();
+    let mut undecoded = 0;
+    let tab = EngineActor::new(Actor::new("r_aaaaaaaaaaaa").unwrap()).unwrap();
+
+    let corpora = CorpusDevices::all();
+    for corpus in &corpora {
+        for device in corpus.devices() {
+            let by_calls = device.seeded(corpus.replica());
+            let mut through_the_door = DoorHost::new(corpus.door());
+            through_the_door.request(&StepCall::seed_device(device.device())).unwrap();
+            let active = active_replica(device.device());
+            let Ok(followed) = by_calls.query(&StepCall::subscriptions().with_tab(tab)) else {
+                continue;
+            };
+            let followed = Json::parse(followed.as_str().as_bytes()).unwrap();
+            let followed = followed.as_array().unwrap();
+
+            for scope in device.named_scopes() {
+                let scope_text = scope.to_string();
+                let of_scope = |part: &str| active?.get(part)?.get(&scope_text);
+                let epoch = active.and_then(|replica| replica.get("meta")?.get("serverEpoch"));
+                let epoch = epoch.cloned().unwrap_or(Json::Null);
+
+                let record = of_scope("cursors");
+                let said = |member: &str| record.and_then(|record| record.get(member)).cloned();
+                let cursor =
+                    said("cursor").and_then(|cursor| Cursor::decode(cursor.as_str()?).ok());
+                let clean = cursor.filter(|cursor| {
+                    cursor.mode() == CursorMode::Live
+                        && cursor.key().is_none()
+                        && epoch.as_str() == Some(cursor.epoch())
+                        && ["behind", "digestStop", "mismatchReset"].map(said) == [None, None, None]
+                        && of_scope("staging").is_none()
+                });
+                let clean_seq =
+                    clean.map_or("null".to_string(), |cursor| cursor.seq().get().to_string());
+
+                let is_followed = followed.contains(&Json::String(scope_text.as_str().into()));
+                let is_complete = !is_followed || said("booted") == Some(Json::Bool(true));
+                let expected = format!(
+                    r#"{{"checkpoint":{{"cleanSeq":{clean_seq},"epoch":{}}},"firstPullComplete":{is_complete}}}"#,
+                    Canonical::new(&epoch).as_str()
+                );
+
+                let asked = StepCall::pulled(&scope, tab);
+                let place = format!("{} · {scope}", device.place());
+                let read = by_calls.query(&asked);
+                // A cursor's record that does not decode is told, and no scope is passed for one never pulled.
+                if let Err(HostError::Corrupt(error)) = &read {
+                    assert_eq!(error.table(), Table::CursorRec, "{place}");
+                    undecoded += 1;
+                    continue;
+                }
+                assert_eq!(read.unwrap().as_str(), expected, "{place}");
+                let read = through_the_door.query(&asked).unwrap();
+                assert_eq!(read.as_str(), expected, "{place}");
+                *told.entry((is_complete, clean_seq != "null")).or_default() += 1;
+            }
+        }
+    }
+
+    // No device of the corpora is whole through a seq before its first pull ended.
+    let expected = [
+        ((false, false), 153),
+        ((true, false), 171),
+        ((true, true), 1406),
+    ];
+    assert_eq!((told, undecoded), (BTreeMap::from(expected), 1));
+}
+
+// What no device of the corpora holds: a boot's cursor with nothing staged, a page cut in the midst of a seq and a cursor of the epoch before, none of which is whole through its seq, beside one that is. And a store of no replica, which follows nothing.
+#[test]
+fn a_scope_has_a_checkpoint_only_at_the_end_of_a_live_seq_of_the_servers_epoch() {
+    let tab = EngineActor::new(Actor::new("r_aaaaaaaaaaaa").unwrap()).unwrap();
+    let replica = Replica::new(load_probe_registry().unwrap());
+    let pulled = |host: &MemoryHost<'_>, scope: &str| {
+        let scope = ScopeRef::new(scope).unwrap();
+        host.query(&StepCall::pulled(&scope, tab)).unwrap().into_string()
+    };
+
+    let mut host = MemoryHost::new(&replica);
+    let cursors = device(
+        r#","cursors":{
+            "self/probe":{"cursor":"eyJhIjoyLCJlIjoiZXAtMSIsIm0iOiJib290IiwicyI6Mn0","digest":"617418f16c3b7b1c1b9c75a077405160ba5cc6945c7c780cbd6fd81b6bb0f1d8","booted":true},
+            "tree/b_00000001":{"cursor":"eyJlIjoiZXAtMSIsImsiOlsidGFnIiwib2FrIl0sIm0iOiJsaXZlIiwicyI6Mn0","digest":"617418f16c3b7b1c1b9c75a077405160ba5cc6945c7c780cbd6fd81b6bb0f1d8","booted":true},
+            "tree/b_00000002":{"cursor":"eyJlIjoiZXAtMCIsIm0iOiJsaXZlIiwicyI6Mn0","digest":"617418f16c3b7b1c1b9c75a077405160ba5cc6945c7c780cbd6fd81b6bb0f1d8","booted":true},
+            "tree/b_00000003":{"cursor":"eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0","digest":"617418f16c3b7b1c1b9c75a077405160ba5cc6945c7c780cbd6fd81b6bb0f1d8","booted":true}}"#,
+    );
+    host.request(&StepCall::seed_device(&cursors)).unwrap();
+    let scopes = [
+        "self/probe",
+        "tree/b_00000001",
+        "tree/b_00000002",
+        "tree/b_00000003",
+    ];
+    let received = scopes.map(|scope| pulled(&host, scope));
+    let of_no_replica = pulled(&MemoryHost::new(&replica), "self/probe");
+
+    let clean_through = |seq: &str| {
+        format!(r#"{{"checkpoint":{{"cleanSeq":{seq},"epoch":"ep-1"}},"firstPullComplete":true}}"#)
+    };
+    let [behind, clean] = ["null", "2"].map(clean_through);
+    assert_eq!(
+        received,
+        [&behind, &behind, &behind, &clean].map(String::clone)
+    );
+    assert_eq!(
+        of_no_replica,
+        r#"{"checkpoint":{"cleanSeq":null,"epoch":null},"firstPullComplete":true}"#
+    );
 }

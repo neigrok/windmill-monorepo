@@ -10,6 +10,7 @@ pub mod roadmap_details;
 mod roadmap_openable;
 mod roadmap_step;
 pub mod shell;
+pub mod sync;
 pub mod turn;
 pub mod workout;
 

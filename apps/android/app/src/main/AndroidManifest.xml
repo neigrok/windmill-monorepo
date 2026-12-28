@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Says when there is a network again, so that what waits is sent then and not at the end of its wait. The system grants it without a question. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Lets a workout under way be a Live Update from Android 16 on. The system grants it without a question. -->
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />

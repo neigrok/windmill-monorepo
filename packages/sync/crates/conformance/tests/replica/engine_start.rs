@@ -212,7 +212,8 @@ fn a_store_that_differs_from_its_hosts_copy_changes_in_its_guard_its_ids_its_num
                 "upgradeStop":{"appVersion":"1.0","schema":6},
                 "cleanupOwed":{"account":"Jane Roe","token":"first sweep"},
                 "session":{"id":"first session","account":"John Doe","pushedReplica":"rp_000000000000000000000000000000b2","state":"held"},
-                "formerReplicas":["rp_000000000000000000000000000000e1"],
+                "formerReplicas":["rp_000000000000000000000000000000e1","rp_000000000000000000000000000000a1",
+                                  "rp_000000000000000000000000000000b2"],
                 "storeCleared":{"account":"Jane Roe"}},
         "replicas":[{
         "meta":{"replica":"rp_000000000000000000000000000000c1","state":"dormant","account":"Jane Roe","nextN":1,
@@ -443,7 +444,7 @@ fn a_start_makes_an_instance_that_says_who_is_present_and_names_the_guard_to_kee
 
     assert_eq!(
         launched.instance().unwrap().canonical().as_str(),
-        r#"{"actor":"r_cccccccccccc","open":{"held":[],"peers":[]},"presence":{"present":false}}"#
+        r#"{"actor":"r_cccccccccccc","open":{"held":[],"peers":[]},"presence":{"present":false},"sender":{"awaitsHello":true,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#
     );
     assert_eq!(
         launched.next().keep_guard(),
@@ -462,7 +463,7 @@ fn a_start_makes_an_instance_that_says_who_is_present_and_names_the_guard_to_kee
 
     assert_eq!(
         reopened.instance().unwrap().canonical().as_str(),
-        r#"{"actor":"r_dddddddddddd","open":{"held":[],"peers":[]},"presence":{"present":true}}"#
+        r#"{"actor":"r_dddddddddddd","open":{"held":[],"peers":[]},"presence":{"present":true},"sender":{"awaitsHello":true,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#
     );
     assert_eq!(reopened.next().keep_guard(), None);
     assert_eq!(device, launched_device);
@@ -488,9 +489,9 @@ fn a_start_makes_an_instance_that_says_who_is_present_and_names_the_guard_to_kee
     assert_eq!(records, [r#"{"keyedFor":6}"#]);
 }
 
-// A store's mark says which registry its keys were made for, so it stands as it stood until they are made anew, whoever starts over the store. No canonical device names it, and a seed marks a store for the registry it is seeded under: a store of another holds its records as a test puts them there.
+// A start keys what another registry keyed, so it leaves the store its own registry's mark, beside the guard its host knows it by, and on a store that was restored too. No canonical device names the mark, and a seed marks a store for the registry it is seeded under: a store of another holds its records as a test puts them there.
 #[test]
-fn a_start_leaves_a_store_the_mark_of_the_registry_its_keys_were_made_for() {
+fn a_start_leaves_a_store_the_mark_of_its_own_registry_whichever_keyed_it_before() {
     let replica = Replica::new(load_probe_registry().unwrap());
     let guarded = Json::parse(br#"{"forkGuard":"fg_000000000000000000000000000000f1"}"#).unwrap();
     let older = DeviceMeta::new(&guarded).unwrap().with_keyed_for(5);
@@ -505,7 +506,7 @@ fn a_start_leaves_a_store_the_mark_of_the_registry_its_keys_were_made_for() {
     };
 
     // The next process finds the store's guard in its copy, and a restore does not.
-    let mut host = MemoryHost::reopened(&replica, MemoryStore::holding(records));
+    let mut host = MemoryHost::reopened(&replica, MemoryStore::holding(records.clone()));
     let next_launch =
         br#"{"op":"engineStart","backupGuard":"fg_000000000000000000000000000000f1"}"#;
     let next_launch = Json::parse(next_launch).unwrap();
@@ -513,6 +514,7 @@ fn a_start_leaves_a_store_the_mark_of_the_registry_its_keys_were_made_for() {
     host.request(&StepCall::engine_start(&next_launch, &[], &[actor], &[])).unwrap();
     let kept = marks(&host);
 
+    let mut host = MemoryHost::reopened(&replica, MemoryStore::holding(records));
     let restored = Json::parse(br#"{"op":"engineStart","backupGuard":null}"#).unwrap();
     let new_id = ReplicaId::new("rp_000000000000000000000000000000c1").unwrap();
     let new_guard = ForkGuard::new("fg_000000000000000000000000000000f2");
@@ -527,11 +529,11 @@ fn a_start_leaves_a_store_the_mark_of_the_registry_its_keys_were_made_for() {
 
     assert_eq!(
         kept,
-        [r#"{"forkGuard":"fg_000000000000000000000000000000f1","keyedFor":5}"#]
+        [r#"{"forkGuard":"fg_000000000000000000000000000000f1","keyedFor":6}"#]
     );
     assert_eq!(
         reidentified,
-        [r#"{"forkGuard":"fg_000000000000000000000000000000f2","keyedFor":5}"#]
+        [r#"{"forkGuard":"fg_000000000000000000000000000000f2","keyedFor":6}"#]
     );
 }
 
@@ -564,7 +566,11 @@ fn a_start_cut_after_any_of_its_writes_ends_in_the_device_two_whole_starts_leave
     );
 
     // A store that holds nothing, a restored store of two replicas, and the same two replicas in a store that holds no guard yet.
-    let restored = two_replicas();
+
+    // The device keeps no session here, so the store writes down no id it lets go: a cut transaction would leave that list short.
+    let session = r#""session":{"account":"John Doe","id":"first session","pushedReplica":"rp_000000000000000000000000000000b2","state":"held"},"#;
+    let restored = Canonical::new(&two_replicas()).as_str().replace(session, "");
+    let restored = Json::parse(restored.as_bytes()).unwrap();
     let unguarded = ObjectBuilder::new()
         .json("active", restored.get("active").unwrap().clone())
         .json("replicas", restored.get("replicas").unwrap().clone())
@@ -654,7 +660,10 @@ fn a_start_cut_after_any_of_its_writes_ends_in_the_device_two_whole_starts_leave
         )
     };
 
-    let restored = two_replicas();
+    // The device keeps no session here, so the store writes down no id it lets go: a cut transaction would leave that list short.
+    let session = r#""session":{"account":"John Doe","id":"first session","pushedReplica":"rp_000000000000000000000000000000b2","state":"held"},"#;
+    let restored = Canonical::new(&two_replicas()).as_str().replace(session, "");
+    let restored = Json::parse(restored.as_bytes()).unwrap();
     let unguarded = ObjectBuilder::new()
         .json("active", restored.get("active").unwrap().clone())
         .json("replicas", restored.get("replicas").unwrap().clone())

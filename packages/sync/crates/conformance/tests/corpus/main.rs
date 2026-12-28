@@ -1,5 +1,6 @@
 #![cfg(test)]
 
+mod account_changes;
 mod budgets;
 mod damaged_rows;
 #[path = "../support/database.rs"]

@@ -2,15 +2,17 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use device_kit::acts::{Acted, Held, Outcome, Unwritten};
 use device_kit::errors::{StoreError, WriteEnd};
-use device_kit::store::DataPlace;
+use device_kit::store::{DataPlace, ProductStore};
+use device_kit::syncing::orders::{Heard, Order, Stepped};
+use sync_core::limits::BACKOFF_CEILING;
 use sync_replica::clock::ClockReading;
 use sync_replica::instance::presence::Presence;
-use sync_replica::outcome::LocalRefusal;
+use sync_replica::outcome::{LocalRefusal, Telemetry};
 use sync_replica_sqlite::function::WritePlan;
 
 use crate::entry::Entry;
 use crate::report::{CallName, Cause, Report};
-use crate::turn::{Answer, Changed, End, Turn};
+use crate::turn::{Answer, End, Lane, LaneOrder, Turn};
 
 // What stands behind a door: a file of its own on this phone.
 pub(crate) trait Opened: Sized {
@@ -25,12 +27,20 @@ pub(crate) trait Product: Opened {
     type Refused: Clone;
     type Unreadable: Clone;
 
-    const CHANGED: Changed;
+    const LANE: Lane;
     // Which record is not readable, or why, would say something of it: that one is not is all that is told.
     const UNREADABLE: &'static str;
 
     // What it shows at a moment, or none where a stored record is nothing this build knows.
     fn read(&self, moment: &ClockReading) -> Result<Option<Held<Self::Shown>>, StoreError>;
+}
+
+// A product whose store asks its service by itself, a step at a time.
+pub(crate) trait Synced: Product {
+    // The name those steps go by in a report.
+    const SYNCING: CallName;
+
+    fn store(&self) -> &ProductStore;
 }
 
 // An act that a product takes, which names what it makes: whoever asked for it is answered with that.
@@ -175,7 +185,9 @@ impl<P: Product> Door<P> {
             Ok(Err(refused)) => Answer::new(End::Refused(refused), Turn::default()),
             Err(Unanswered { end, turn }) => match end {
                 WriteEnd::NotWritten => Answer::new(End::NotWritten, turn),
-                WriteEnd::NotKnown => Answer::new(End::NotKnown, turn.with_change(P::CHANGED)),
+                WriteEnd::NotKnown => {
+                    Answer::new(End::NotKnown, turn.followed_by(Turn::written(P::LANE)))
+                }
             },
         }
     }
@@ -186,7 +198,7 @@ impl<P: Product> Door<P> {
     ) -> Answer<P::Refused, M> {
         match acted.outcome() {
             Outcome::Done(made) if acted.has_written() => {
-                Answer::new(End::Done(made), Turn::default().with_change(P::CHANGED))
+                Answer::new(End::Done(made), Turn::written(P::LANE))
             }
             Outcome::Done(made) => Answer::new(End::Done(made), Turn::default()),
             Outcome::Refused(refused) => Answer::new(End::Refused(refused), Turn::default()),
@@ -239,6 +251,65 @@ impl<P: Product> Door<P> {
     }
 }
 
+impl<P: Synced> Door<P> {
+    // One step the store takes by itself, after what it is told where anything is. One that did not answer is asked again after the longest wait between two tries, and before that by whatever is heard of or written next.
+    pub fn step(
+        &self,
+        heard: impl FnOnce() -> Option<Heard>,
+        app_version: &str,
+        moment: &ClockReading,
+    ) -> Turn {
+        let stepped = self.call(P::SYNCING, |product| {
+            if let Some(heard) = heard() {
+                product.store().hear(heard);
+            }
+            product.store().step(app_version, moment)
+        });
+
+        match stepped {
+            Ok(stepped) => Door::<P>::stepped(&stepped),
+            Err(unanswered) => {
+                let order = LaneOrder::new(P::LANE, Order::WakeAfter(BACKOFF_CEILING));
+                unanswered.turn.with_order(order)
+            }
+        }
+    }
+
+    // A step to follow, where something that nobody asked for wrote the store.
+    pub fn follow_up(&self) -> Turn {
+        match self.ask(P::SYNCING, |product| Ok(product.store().is_kicked())) {
+            (Some(true), turn) => turn.with_more(P::LANE),
+            (Some(false) | None, turn) => turn,
+        }
+    }
+
+    fn stepped(stepped: &Stepped) -> Turn {
+        let mut turn = Turn::default();
+        if stepped.has_changed() {
+            turn = turn.with_change(P::LANE);
+        }
+        if stepped.has_more() {
+            turn = turn.with_more(P::LANE);
+        }
+        for order in stepped.orders() {
+            turn = turn.with_order(LaneOrder::new(P::LANE, order.clone()));
+        }
+
+        let words = stepped.told().iter().filter_map(|told| match told {
+            Telemetry::PushMalformed => Some("sync.push_malformed"),
+            Telemetry::OrphanOriginGone => Some("sync.orphan_origin_gone"),
+            Telemetry::InverseSettled { .. } | Telemetry::StoreCleared => None,
+        });
+        let told = words.map(|word| {
+            let report = Report::new(P::SYNCING, Cause::word(word));
+            Turn::default().with_report(report)
+        });
+        let failed = stepped.failures().iter();
+        let failed = failed.map(|error| Unanswered::failed(P::SYNCING, error).turn);
+        told.chain(failed).fold(turn, Turn::followed_by)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::Path;
@@ -263,7 +334,7 @@ mod tests {
         type Refused = ();
         type Unreadable = ();
 
-        const CHANGED: Changed = Changed::Gym;
+        const LANE: Lane = Lane::Gym;
         const UNREADABLE: &'static str = "gym.unreadable";
 
         fn read(&self, _: &ClockReading) -> Result<Option<Held<()>>, StoreError> {
@@ -280,6 +351,14 @@ mod tests {
         }
     }
 
+    impl Synced for FailingDisk {
+        const SYNCING: CallName = CallName::new("gym.sync");
+
+        fn store(&self) -> &ProductStore {
+            panic!("its disk fails");
+        }
+    }
+
     fn told(call: CallName, word: &'static str, code: Option<i32>) -> Turn {
         Turn::default().with_report(Report::new(call, Cause::Failure { word, code }))
     }
@@ -292,7 +371,7 @@ mod tests {
         let plan = WritePlan::new(None, moment.clone());
 
         let call = CallName::new("gym.save_routine");
-        let turn = told(call, "store.failed", Some(10)).with_change(Changed::Gym);
+        let turn = told(call, "store.failed", Some(10)).followed_by(Turn::written(Lane::Gym));
         assert_eq!(
             door.act(call, plan, || Ok(())),
             Answer::new(End::NotKnown, turn)
@@ -316,5 +395,44 @@ mod tests {
         let call = CallName::new("gym.picture");
         let unread = (None, told(call, "gym.unreadable", None));
         assert_eq!(door.read(call, &moment), unread);
+    }
+    #[test]
+    fn what_came_of_a_step_is_told_whole_and_in_words_that_say_nothing_of_a_person() {
+        let fault = FileFault::Failed { code: 10 };
+        let settled = Telemetry::InverseSettled {
+            applied: 1,
+            skipped: 0,
+        };
+        let stepped = Stepped::default()
+            .with_change()
+            .with_more()
+            .with_order(Order::Rest)
+            .with_told(&[
+                Telemetry::PushMalformed,
+                settled,
+                Telemetry::OrphanOriginGone,
+            ])
+            .with_failure(StoreError::Call(CallError::Unsettled(fault)));
+
+        let call = CallName::new("gym.sync");
+        let word = |word| Turn::default().with_report(Report::new(call, Cause::word(word)));
+        let turn = Turn::written(Lane::Gym)
+            .followed_by(Turn::default().with_order(LaneOrder::new(Lane::Gym, Order::Rest)))
+            .followed_by(word("sync.push_malformed"))
+            .followed_by(word("sync.orphan_origin_gone"))
+            .followed_by(told(call, "store.failed", Some(10)));
+        assert_eq!(Door::<FailingDisk>::stepped(&stepped), turn);
+    }
+
+    #[test]
+    fn a_store_whose_step_fails_is_asked_again_after_the_longest_wait() {
+        let nowhere = Path::new("/nowhere");
+        let door = Door::<FailingDisk>::new(&DataPlace::new(nowhere, nowhere), Presence::new(true));
+        let moment = ClockReading::new(5000, 1000, "first boot");
+
+        let turn = door.step(|| None, "1.0.0", &moment);
+        let waits = LaneOrder::new(Lane::Gym, Order::WakeAfter(BACKOFF_CEILING));
+        assert_eq!(turn.orders(), [waits]);
+        assert_eq!(turn.reports().len(), 1);
     }
 }

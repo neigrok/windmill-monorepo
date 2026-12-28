@@ -40,7 +40,7 @@ class RoadmapGraphTest {
 
     private suspend fun CoroutineScope.keeper(): RoadmapKeeper {
         val (backedUp, leftOut) = listOf<File>(phone.newFolder("backed_up"), phone.newFolder("left_out"))
-        val start = DeviceStart(backedUp.path, leftOut.path, isPresent = true, boot = "1", "/usr/share/zoneinfo")
+        val start = DeviceStart(backedUp.path, leftOut.path, isPresent = true, boot = "1", appVersion = "1.0.0", "/usr/share/zoneinfo")
         val device = PhoneDevice({ start }) { throw AssertionError("${it.call} failed") }
 
         return RoadmapKeeper(StoredRoadmap(device), this).also { keeper ->

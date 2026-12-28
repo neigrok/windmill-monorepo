@@ -98,7 +98,7 @@ fn a_tree_not_found_is_asked_for_again_with_its_overlay_and_one_known_gone_stays
         by_calls.instance().canonical().as_str(),
         concat!(
             r#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[{"holders":2,"scope":"tree/b_00000001"},{"holders":1,"scope":"tree/b_00000002"},"#,
-            r#"{"holders":1,"scope":"tree/b_00000003"}],"peers":[]},"presence":{"present":true}}"#
+            r#"{"holders":1,"scope":"tree/b_00000003"}],"peers":[]},"presence":{"present":true},"sender":{"awaitsHello":false,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#
         )
     );
     assert_eq!(by_calls.most_rounds().get("subscribe"), Some(&2));
@@ -161,11 +161,11 @@ fn a_decision_answers_the_instance_its_call_carried_so_a_post_prepared_between_i
 
     assert_eq!(
         prepared_meanwhile.instance().canonical().as_str(),
-        r#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[],"peers":[{"scopes":["tree/b_00000002"],"tab":"first tab"}]},"presence":{"present":true}}"#
+        r#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[],"peers":[{"scopes":["tree/b_00000002"],"tab":"first tab"}]},"presence":{"present":true},"sender":{"awaitsHello":false,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#
     );
     assert_eq!(
         decided.instance().unwrap().canonical().as_str(),
-        r#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[{"holders":1,"scope":"tree/b_00000001"}],"peers":[]},"presence":{"present":true}}"#
+        r#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[{"holders":1,"scope":"tree/b_00000001"}],"peers":[]},"presence":{"present":true},"sender":{"awaitsHello":false,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#
     );
 
     // The queue's order, one turn after the other, keeps both.
@@ -174,7 +174,7 @@ fn a_decision_answers_the_instance_its_call_carried_so_a_post_prepared_between_i
         in_turn.instance().canonical().as_str(),
         concat!(
             r#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[{"holders":1,"scope":"tree/b_00000001"}],"#,
-            r#""peers":[{"scopes":["tree/b_00000002"],"tab":"first tab"}]},"presence":{"present":true}}"#
+            r#""peers":[{"scopes":["tree/b_00000002"],"tab":"first tab"}]},"presence":{"present":true},"sender":{"awaitsHello":false,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#
         )
     );
 }

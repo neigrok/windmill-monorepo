@@ -3,37 +3,26 @@ use std::fmt;
 
 use device_app::entry::Entry;
 use device_app::report::{CallName, Cause, Report};
-use device_app::turn::{Changed, Turn};
+use device_app::turn::Turn;
 
-#[derive(uniffi::Enum)]
-#[uniffi(name = "Changed")]
-pub enum ChangedOut {
-    Journal,
-    Gym,
-    Roadmap,
-}
+use crate::sync::{LaneIo, OrderOut};
 
-impl From<&Changed> for ChangedOut {
-    fn from(changed: &Changed) -> Self {
-        match changed {
-            Changed::Journal => ChangedOut::Journal,
-            Changed::Gym => ChangedOut::Gym,
-            Changed::Roadmap => ChangedOut::Roadmap,
-        }
-    }
-}
-
+// What came of a call. Whoever made it carries out the orders, steps each lane that has more, and reads again what is shown of each that changed.
 #[derive(uniffi::Record)]
 #[uniffi(name = "Turn")]
 pub struct TurnOut {
-    pub changed: Vec<ChangedOut>,
+    pub changed: Vec<LaneIo>,
+    pub more: Vec<LaneIo>,
+    pub orders: Vec<OrderOut>,
     pub reports: Vec<ReportOut>,
 }
 
 impl From<&Turn> for TurnOut {
     fn from(turn: &Turn) -> Self {
         TurnOut {
-            changed: turn.changed().iter().map(ChangedOut::from).collect(),
+            changed: turn.changed().iter().copied().map(LaneIo::from).collect(),
+            more: turn.more().iter().copied().map(LaneIo::from).collect(),
+            orders: turn.orders().iter().map(OrderOut::from).collect(),
             reports: turn.reports().iter().map(ReportOut::from).collect(),
         }
     }

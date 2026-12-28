@@ -5,9 +5,11 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use sync_core::declarations::registry::Registry;
 use sync_core::json::Json;
+use sync_replica::clock::ClockReading;
 use sync_replica::instance::presence::Presence;
 use sync_replica::model::device_meta::ForkGuard;
 use sync_replica::replica::Replica;
+use sync_replica_sqlite::asked::AskedRequest;
 use sync_replica_sqlite::engine::Engine;
 use sync_replica_sqlite::entropy::SystemEntropy;
 use sync_replica_sqlite::errors::{CallError, Stop, TurnError};
@@ -15,8 +17,11 @@ use sync_replica_sqlite::file::StoreFile;
 use sync_replica_sqlite::function::{
     Drafted, LentStore, ReadingFunction, WritePlan, WritingDesk, WritingFunction,
 };
+use sync_replica_sqlite::watch::Settled;
 
 use crate::errors::StoreError;
+use crate::syncing::orders::{Heard, Stepped};
+use crate::syncing::store_sync::{Now, StoreSync};
 use crate::watch::{Observed, Written};
 
 // The two folders of the app a phone gives it: the one its backup copies, and the one no backup holds.
@@ -140,6 +145,8 @@ pub struct ProductStore {
     opening: Opening,
     // Locked for a moment, or while the store is opened again, and never through a call.
     engine: Mutex<Arc<Engine>>,
+    // Locked through each step and each change of account, so none falls between what a step reads and what it does.
+    syncing: Mutex<StoreSync>,
 }
 
 impl ProductStore {
@@ -160,7 +167,12 @@ impl ProductStore {
         };
 
         let engine = Mutex::new(Arc::new(opening.open()?));
-        Ok(ProductStore { opening, engine })
+        let syncing = Mutex::new(StoreSync::new(opening.registry.version()));
+        Ok(ProductStore {
+            opening,
+            engine,
+            syncing,
+        })
     }
 
     pub fn read<F: ReadingFunction>(&self, function: F) -> Result<Observed<F::Answer>, StoreError> {
@@ -180,10 +192,40 @@ impl ProductStore {
     ) -> Result<Written<F::Answer>, StoreError> {
         let mut unbegun = Some(function);
 
-        self.call(|engine| {
+        let written = self.call(|engine| {
             let written = engine.write_through(plan.clone(), Unbegun(&mut unbegun))?;
             Ok(Written::new(engine, written))
-        })
+        })?;
+        if written.decided().is_some() {
+            self.syncing().kick();
+        }
+        Ok(written)
+    }
+
+    // One change of whose the store is, or a word on that. The request is asked for anew where the store had to be opened again first.
+    pub fn change_account(&self, asked: impl Fn() -> AskedRequest) -> Result<Settled, StoreError> {
+        let mut syncing = self.syncing();
+
+        let settled = self.call(|engine| engine.decide(asked()))?;
+        syncing.change_account();
+        Ok(settled)
+    }
+
+    // Whether it was written, or told of something, since the last step looked at what there is to send.
+    pub fn is_kicked(&self) -> bool {
+        self.syncing().is_kicked()
+    }
+
+    // What came from outside is kept for the next step, which acts on it.
+    pub fn hear(&self, heard: Heard) {
+        self.syncing().hear(heard);
+    }
+
+    // The next thing the store does by itself. After one that says there is more another follows at once, and after any other what its orders say is waited for.
+    pub fn step(&self, app_version: &str, moment: &ClockReading) -> Result<Stepped, StoreError> {
+        let mut syncing = self.syncing();
+
+        self.call(|engine| syncing.step(&Now::new(engine, app_version, moment)))
     }
 
     // A commit whose end is not known stops its engine, and only the file, opened again, tells what stands. The call that made it is told so, and the first call after it opens the file: an engine that has stopped begins no call, so none is made twice.
@@ -211,6 +253,11 @@ impl ProductStore {
         Ok(())
     }
 
+    // A lock left by a step that panicked holds what stood as it began the turn that did.
+    fn syncing(&self) -> MutexGuard<'_, StoreSync> {
+        self.syncing.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     // A lock left by an opening that panicked holds the engine that was there before it.
     fn engine(&self) -> MutexGuard<'_, Arc<Engine>> {
         self.engine.lock().unwrap_or_else(PoisonError::into_inner)
@@ -223,7 +270,6 @@ mod tests {
     use std::{env, process};
 
     use sync_core::id::ScopeRef;
-    use sync_replica::clock::ClockReading;
     use sync_replica::gestures::gesture::Gesture;
     use sync_replica::model::replica_meta::Binding;
     use sync_replica::queries::arguments::{ScopePart, ScopeType};

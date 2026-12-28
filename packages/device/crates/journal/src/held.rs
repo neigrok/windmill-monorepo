@@ -8,7 +8,7 @@ use product_journal::page::Page;
 use sync_core::id::GestureId;
 use sync_core::json::Json;
 use sync_replica::model::replica_meta::Binding;
-use sync_replica::queries::arguments::ScopeNames;
+use sync_replica::queries::arguments::{ScopeNames, ScopePart};
 use sync_replica::queries::binding::BindingQuery;
 use sync_replica::queries::records::RecordsQuery;
 use sync_replica::queries::unsent_writes::UnsentWritesQuery;
@@ -56,10 +56,10 @@ impl HeldDay {
         let page_name = journal.page(day);
         let first_run_name = journal.first_run();
         let named = BTreeSet::from([page_name.clone(), first_run_name.clone()]);
-        let records = store.read(&RecordsQuery::new(ScopeNames::new(
+        let records = store.read(&RecordsQuery::new(ScopePart::Named(ScopeNames::new(
             journal.scope().clone(),
             named,
-        )))?;
+        ))))?;
 
         let binding = store.read(&BindingQuery)?;
         let written = ScopeNames::new(journal.scope().clone(), BTreeSet::from([page_name.clone()]));

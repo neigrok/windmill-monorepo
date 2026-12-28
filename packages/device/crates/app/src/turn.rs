@@ -1,31 +1,92 @@
+use device_kit::syncing::orders::Order;
+
 use crate::report::Report;
 
-// A store that a call wrote, or may have written: whatever is shown of it is to be read again.
+// A product's store by the one line its calls come in. Of two lanes neither waits for the other.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Changed {
+pub enum Lane {
     Journal,
     Gym,
     Roadmap,
 }
 
+impl Lane {
+    // The name of its product, which its file and its service go by.
+    pub fn product(self) -> &'static str {
+        match self {
+            Lane::Journal => "journal",
+            Lane::Gym => "gym",
+            Lane::Roadmap => "roadmap",
+        }
+    }
+}
+
+// What the store of a lane orders.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LaneOrder {
+    lane: Lane,
+    order: Order,
+}
+
+impl LaneOrder {
+    pub fn new(lane: Lane, order: Order) -> LaneOrder {
+        LaneOrder { lane, order }
+    }
+
+    pub fn lane(&self) -> Lane {
+        self.lane
+    }
+
+    pub fn order(&self) -> &Order {
+        &self.order
+    }
+}
+
 // What came of a call, and what whoever made it does next.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Turn {
-    changed: Vec<Changed>,
+    // The stores that were written, or may have been: whatever is shown of one is to be read again.
+    changed: Vec<Lane>,
+    // The lanes whose store has something to do by itself, which a step of each does.
+    more: Vec<Lane>,
+    orders: Vec<LaneOrder>,
     reports: Vec<Report>,
 }
 
 impl Turn {
+    // A call that wrote a store, or may have, whose next step sends it.
+    pub fn written(lane: Lane) -> Turn {
+        Turn::default().with_change(lane).with_more(lane)
+    }
+
+    pub fn changed(&self) -> &[Lane] {
+        &self.changed
+    }
+
+    pub fn more(&self) -> &[Lane] {
+        &self.more
+    }
+
+    pub fn orders(&self) -> &[LaneOrder] {
+        &self.orders
+    }
+
     pub fn reports(&self) -> &[Report] {
         &self.reports
     }
 
-    pub fn changed(&self) -> &[Changed] {
-        &self.changed
+    pub fn with_change(mut self, changed: Lane) -> Turn {
+        self.changed.push(changed);
+        self
     }
 
-    pub fn with_change(mut self, changed: Changed) -> Turn {
-        self.changed.push(changed);
+    pub fn with_more(mut self, more: Lane) -> Turn {
+        self.more.push(more);
+        self
+    }
+
+    pub fn with_order(mut self, order: LaneOrder) -> Turn {
+        self.orders.push(order);
         self
     }
 
@@ -34,15 +95,21 @@ impl Turn {
         self
     }
 
-    // The turn of a call that was two: what both of them met is told once.
+    // The turn of a call that was two: what both of them met is told once, and every order is carried out.
     pub fn followed_by(mut self, next: Turn) -> Turn {
         let changed = next.changed.into_iter().filter(|next| !self.changed.contains(next));
-        let changed: Vec<Changed> = changed.collect();
+        let changed: Vec<Lane> = changed.collect();
         self.changed.extend(changed);
+
+        let more = next.more.into_iter().filter(|next| !self.more.contains(next));
+        let more: Vec<Lane> = more.collect();
+        self.more.extend(more);
 
         let reports = next.reports.into_iter().filter(|next| !self.reports.contains(next));
         let reports: Vec<Report> = reports.collect();
         self.reports.extend(reports);
+
+        self.orders.extend(next.orders);
         self
     }
 }

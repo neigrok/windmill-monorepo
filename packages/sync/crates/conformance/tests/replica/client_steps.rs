@@ -82,7 +82,7 @@ fn every_claimed_vector_is_run_by_each_kind_of_host() {
     let through_the_door = LEDGER.step(&corpus, &door).unwrap();
 
     let vectors: usize = claimed.values().map(BTreeSet::len).sum();
-    assert_eq!((claimed.len(), vectors), (12, 155));
+    assert_eq!((claimed.len(), vectors), (28, 412));
     assert_eq!(by_calls.answered(), claimed);
     assert_eq!(through_the_door.answered(), claimed);
 }
@@ -96,10 +96,15 @@ fn each_throw_of_a_claimed_vector_is_the_fault_its_vector_names() {
     let waiting = LEDGER.waiting().unwrap();
 
     // A host of the calls holds the library's own errors and a host of the door what frame 0 said. Both are told in the same words here.
-    let refused = |code: &str, reason: Option<&str>, change: Option<usize>| {
-        let change = change.map_or(String::new(), |change| format!(" at change {change}"));
-        format!("{code}, {}{change}", reason.unwrap_or("with no reason"))
-    };
+    let refused =
+        |code: &str, reason: Option<&str>, change: Option<usize>, segment: Option<usize>| {
+            let change = change.map_or(String::new(), |change| format!(" at change {change}"));
+            let segment = segment.map_or(String::new(), |segment| format!(" of segment {segment}"));
+            format!(
+                "{code}, {}{change}{segment}",
+                reason.unwrap_or("with no reason")
+            )
+        };
     let unreadable = |frame: usize, fault: &str, place: Option<&str>| {
         format!(
             "unreadable frame {frame}, {fault} at {}",
@@ -110,22 +115,32 @@ fn each_throw_of_a_claimed_vector_is_the_fault_its_vector_names() {
         HostError::Refused(refusal) => {
             let malformed = match refusal {
                 Refusal::Malformed(malformed) => Some(malformed),
-                Refusal::StoreNotEmpty { .. } | Refusal::NotWritable | Refusal::ReplicaChanged => {
-                    None
-                }
+                Refusal::StoreNotEmpty { .. }
+                | Refusal::NotWritable
+                | Refusal::ReplicaChanged
+                | Refusal::SignedIn
+                | Refusal::SignedOut
+                | Refusal::SignOutOpen
+                | Refusal::SignOutEnded
+                | Refusal::NotDormant
+                | Refusal::DeviceRowsDiffer
+                | Refusal::Misanswered(_)
+                | Refusal::UnreadAnswer => None,
             };
             let reason = malformed.map(|malformed| malformed.reason().name());
             refused(
                 refusal.code(),
                 reason,
                 malformed.and_then(|malformed| malformed.change()),
+                malformed.and_then(|malformed| malformed.segment()),
             )
         }
         HostError::DoorRefused {
             code,
             reason,
             change,
-        } => refused(code, reason.as_deref(), *change),
+            segment,
+        } => refused(code, reason.as_deref(), *change, *segment),
         HostError::Arguments(fault) => unreadable(0, fault.code(), fault.place()),
         HostError::DoorUnreadable {
             frame,
@@ -133,6 +148,7 @@ fn each_throw_of_a_claimed_vector_is_the_fault_its_vector_names() {
             place,
         } => unreadable(*frame, fault, place.as_deref()),
         HostError::Corrupt(_)
+        | HostError::ActRefused(_)
         | HostError::NothingNew(_)
         | HostError::LacksIds { .. }
         | HostError::LacksDraws { .. }
@@ -163,12 +179,15 @@ fn each_throw_of_a_claimed_vector_is_the_fault_its_vector_names() {
         thrown
     });
 
-    // A throw is one of two things: a gesture the replica refuses as malformed, with the change it stands at, or arguments its reader cannot read, at their place.
+    // A throw is one of three things: a gesture the replica refuses as malformed, with the change it stands at, arguments its reader cannot read, at their place, or an account change the store's state refuses.
     let named = [
+        "a later malformed segment rolls back earlier entries and local rows · unreadable frame 0, shape at args.changes.t",
         "supersede a gesture from another scope throws atomically · malformed, supersede-gesture",
         "supersede fails before a malformed replacement can remove source · unreadable frame 0, shape at args.changes.f",
         "bound-ready supersede is refused as a programming error · malformed, supersede-bound",
         "unknown anonymous supersede gesture throws atomically · malformed, supersede-gesture",
+        "a predicted delete with a unknown serial field throws before any write or push · unreadable frame 0, shape at args.opts.predict.v",
+        "a predicted delete with a zero serial throws before any write or push · unreadable frame 0, shape at args.opts.predict.v",
         "a prediction with a unknown serial field throws without writing its gesture or clock · unreadable frame 0, shape at args.opts.predict.v",
         "a prediction with a nonserial field throws without writing its gesture or clock · unreadable frame 0, shape at args.opts.predict.v",
         "a prediction with a zero serial throws without writing its gesture or clock · unreadable frame 0, shape at args.opts.predict.v",
@@ -197,6 +216,7 @@ fn each_throw_of_a_claimed_vector_is_the_fault_its_vector_names() {
         "an update writing the field a move of the same record places throws · unreadable frame 0, shape at args.changes.f",
         "a gestureId an outbox entry already carries throws · malformed, gesture-taken",
         "a gestureId a notice already carries throws: a too-large gesture's id is not reused · malformed, gesture-taken",
+        "a gestureId a dormant replica's outbox entry carries throws: gesture ids are unique on the device · malformed, gesture-taken",
         "a change holding U+0000 throws, as the server would refuse it · malformed, nul at change 0",
         "a command argument holding U+0000 throws · malformed, nul",
         "an opts.gestureId holding U+0000 throws · malformed, nul",
@@ -207,6 +227,27 @@ fn each_throw_of_a_claimed_vector_is_the_fault_its_vector_names() {
         "a whole put carrying a text edit throws: a wholePut type has no text field · unreadable frame 0, shape at args.changes.x",
         "a device row whose key matches none of its product's rows throws · unreadable frame 0, shape at args.opts.local",
         "a throwing change leaves the gesture's earlier changes and the clock unwritten · malformed, absent at change 1",
+        "a store bound to another account does not bind for the session: its sign-out comes first · signed-in, with no reason",
+        "a cancel after the sign-in completed refuses and changes nothing · signed-in, with no reason",
+        "no second sign-out opens over the first · sign-out-open, with no reason",
+        "no sign-out opens on a replica that is not bound · signed-out, with no reason",
+        "the finish of a sign-out a Cancel ended throws and changes nothing · sign-out-ended, with no reason",
+        "no sign-in passes an open sign-out · sign-out-open, with no reason",
+        "a sign-out step that names no holder does not finish the one another began · sign-out-open, with no reason",
+        "a gap with missing epoch cannot reset the epoch or lose an acknowledged create and its pending delete · unread-answer, with no reason",
+        "a gap with empty epoch cannot reset the epoch or lose an acknowledged create and its pending delete · unread-answer, with no reason",
+        "a gap with non-string epoch cannot reset the epoch or lose an acknowledged create and its pending delete · unread-answer, with no reason",
+        "a gap with negative time cannot reset the epoch or lose an acknowledged create and its pending delete · unread-answer, with no reason",
+        "a gap with missing time cannot reset the epoch or lose an acknowledged create and its pending delete · unread-answer, with no reason",
+        "a gap with unknown conflict cannot reset the epoch or lose an acknowledged create and its pending delete · unread-answer, with no reason",
+        "a sprout whose step is not a string throws before any change · unreadable frame 0, shape at args.opts.cmd",
+        "a predicted parent without its tree throws before any change · unreadable frame 0, shape at args.opts.predict.f",
+        "a predicted parent naming no board id throws before any change · unreadable frame 0, shape at args.opts.predict.f",
+        "invalid scoped prediction shape 0 leaves no partial entry · unreadable frame 0, shape at args.opts.scopedPredict",
+        "invalid scoped prediction shape 1 leaves no partial entry · malformed, nul",
+        "invalid continuation 0 changes neither offset nor ACK state · unread-answer, with no reason",
+        "invalid continuation 5 changes neither offset nor ACK state · unread-answer, with no reason",
+        "invalid continuation 2 changes neither offset nor ACK state · unread-answer, with no reason",
     ];
     let named: Vec<String> = named.iter().map(|named| named.to_string()).collect();
     assert_eq!(thrown, [named.clone(), named]);

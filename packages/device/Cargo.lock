@@ -285,6 +285,7 @@ dependencies = [
  "product_gym",
  "product_journal",
  "product_roadmap",
+ "sync_core",
  "sync_replica",
  "sync_replica_sqlite",
 ]
@@ -362,6 +363,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "device_testing"
+version = "0.0.0"
+dependencies = [
+ "device_app",
+ "device_gym",
+ "device_journal",
+ "device_kit",
+ "device_roadmap",
+ "gym_binding",
+ "journal_binding",
+ "product_gym",
+ "product_journal",
+ "roadmap_binding",
+ "sync_core",
+ "sync_memory",
+ "sync_replica",
+ "sync_replica_sqlite",
+ "sync_server",
+]
+
+[[package]]
 name = "digest"
 version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -369,6 +391,14 @@ checksum = "f1dd6dbb5841937940781866fa1281a1ff7bd3bf827091440879f9994983d5c2"
 dependencies = [
  "block-buffer",
  "crypto-common",
+]
+
+[[package]]
+name = "echoes"
+version = "0.0.0"
+dependencies = [
+ "product_journal",
+ "sha2",
 ]
 
 [[package]]
@@ -452,6 +482,15 @@ dependencies = [
  "log",
  "plain",
  "scroll",
+]
+
+[[package]]
+name = "gym_binding"
+version = "0.0.0"
+dependencies = [
+ "product_gym",
+ "sync_core",
+ "sync_server",
 ]
 
 [[package]]
@@ -541,6 +580,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "journal_binding"
+version = "0.0.0"
+dependencies = [
+ "echoes",
+ "product_journal",
+ "sync_core",
+ "sync_server",
+]
+
+[[package]]
 name = "libc"
 version = "0.2.192"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -602,6 +651,12 @@ name = "percent-encoding"
 version = "2.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
+
+[[package]]
+name = "pin-project-lite"
+version = "0.2.19"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "pkg-config"
@@ -682,6 +737,15 @@ name = "r-efi"
 version = "7.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
+
+[[package]]
+name = "roadmap_binding"
+version = "0.0.0"
+dependencies = [
+ "product_roadmap",
+ "sync_core",
+ "sync_server",
+]
 
 [[package]]
 name = "rusqlite"
@@ -883,6 +947,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "sync_memory"
+version = "0.0.0"
+dependencies = [
+ "sync_core",
+ "sync_server",
+]
+
+[[package]]
 name = "sync_replica"
 version = "0.0.0"
 dependencies = [
@@ -897,6 +969,15 @@ dependencies = [
  "rusqlite",
  "sync_core",
  "sync_replica",
+]
+
+[[package]]
+name = "sync_server"
+version = "0.0.0"
+dependencies = [
+ "sync_core",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -964,6 +1045,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
 
 [[package]]
+name = "tokio"
+version = "1.55.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a24fcb985fb3225094813ef0a31bf46ac93c9cae3c875f0930cf111b55c347ec"
+dependencies = [
+ "pin-project-lite",
+]
+
+[[package]]
 name = "toml"
 version = "1.2.3+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1001,6 +1091,22 @@ name = "toml_writer"
 version = "1.2.0+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
+
+[[package]]
+name = "tracing"
+version = "0.1.45"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9261c4c33832b1ab2d4467efefbcb48b616461db0bc85dbbb398ef8058d71e77"
+dependencies = [
+ "pin-project-lite",
+ "tracing-core",
+]
+
+[[package]]
+name = "tracing-core"
+version = "0.1.37"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "35ce68ad442924d0ecb5b35745e9f6c4acff2825ebb76cfccafacef9eed5315f"
 
 [[package]]
 name = "typenum"

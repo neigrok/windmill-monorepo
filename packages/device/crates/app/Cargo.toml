@@ -14,6 +14,7 @@ device_roadmap = { path = "../roadmap" }
 product_gym = { path = "../../../products/crates/gym" }
 product_journal = { path = "../../../products/crates/journal" }
 product_roadmap = { path = "../../../products/crates/roadmap" }
+sync_core = { path = "../../../sync/crates/core" }
 sync_replica = { path = "../../../sync/crates/replica" }
 sync_replica_sqlite = { path = "../../../sync/crates/replica_sqlite" }
 

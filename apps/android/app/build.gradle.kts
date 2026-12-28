@@ -17,6 +17,7 @@ android {
         versionName = "0.1.0"
 
         buildConfigField("String", "SENTRY_DSN", "\"${providers.gradleProperty("windmill.sentryDsn").get()}\"")
+        buildConfigField("String", "SERVICES", "\"https://windmill.works\"")
 
         ndk {
             abiFilters += providers.gradleProperty("windmill.abis").get().split(',')
@@ -67,6 +68,7 @@ dependencies {
     implementation(project(":journal"))
     implementation(project(":roadmap"))
     implementation(project(":shell"))
+    implementation(project(":system"))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.splashscreen)
     implementation(libs.kotlinx.coroutines.android)
@@ -82,6 +84,17 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
 }
 
+// The products' services by their own rules, which the driver's test speaks with on a port of this machine.
+val cargoTarget = providers.environmentVariable("CARGO_TARGET_DIR")
+    .orElse(rootProject.file("../../packages/device/target").path)
+val buildServices = tasks.register<Exec>("buildServicesOnLoopback") {
+    workingDir = rootProject.file("../../packages/device")
+    commandLine(
+        "cargo", "build", "--locked", "--package", "device_testing", "--example", "services_on_loopback",
+        "--target-dir", cargoTarget.get(),
+    )
+}
+
 abstract class HostLibrary : CommandLineArgumentProvider {
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.RELATIVE)
@@ -94,6 +107,8 @@ tasks.withType<Test>().configureEach {
     val library = objects.newInstance<HostLibrary>()
     library.folder.from(hostLibraryFolder)
     jvmArgumentProviders.add(library)
+    dependsOn(buildServices)
+    systemProperty("windmill.services", "${cargoTarget.get()}/debug/examples/services_on_loopback")
     inputs.dir(rootProject.file("../../packages/api-contract/roadmap/layout")).withPathSensitivity(PathSensitivity.RELATIVE)
     // Android's cleaner, which frees what the library handed out, stands on one of Java's own that is closed to others.
     jvmArgs("--add-exports=java.base/jdk.internal.ref=ALL-UNNAMED")

@@ -12,7 +12,12 @@ export function keepServerWait(replica, ctx, response) {
   const { status, body } = response;
   if (status === 200 && replica.isUnauthenticated(response)) return;
   const asked = status === 503 ? body?.retryAfterMs : status === 200 ? body?.retry?.retryAfterMs : undefined;
-  if (!Number.isSafeInteger(asked) || asked <= 0) return;
+  if (Number.isSafeInteger(asked)) keepWait(replica, ctx, asked);
+}
+
+// §7.4 The wait after a lone refusal is kept as one the server asked for.
+export function keepWait(replica, ctx, asked) {
+  if (asked <= 0) return;
   replica.meta.pushRetryAt = Math.max(replica.meta.pushRetryAt ?? 0, ctx.deviceNow + asked);
 }
 

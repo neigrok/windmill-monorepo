@@ -8,7 +8,7 @@ use sync_core::number::Number;
 
 use crate::errors::{BodyError, KeyError};
 use crate::model::intent::{Cmd, Intent, RecordDelta, ScopedPrediction};
-use crate::model::outbox_entry::LocalId;
+use crate::model::outbox_entry::{EntryPart, LocalId, OutboxEntry};
 use crate::store::body::{Body, Members};
 use crate::store::entity::{Bodies, Entity, Stored, StoredRecord};
 use crate::store::key::{Handle, Key, KeyPart, SearchKey, Table};
@@ -24,7 +24,7 @@ pub struct NoticeContent {
 }
 
 impl NoticeContent {
-    // The containers a written delta lies under in the deepest form the law keeps one in, a notice's where the delta is a dependent's: the notice, its content, the dependents, the dependent's content and its deltas. An entry holds its deltas under fewer, so a written delta that fits here fits wherever it comes to lie. A prediction's delta lies deeper in the same form, and gets a number of its own with the commands. The number is the law's form's, so that every client takes or refuses one gesture alike: this store keeps that form one container down, beside its position, in a body its own parser reads.
+    // The containers a written delta lies under in the deepest form the law keeps one in, a notice's where the delta is a dependent's: the notice, its content, the dependents, the dependent's content and its deltas. An entry holds its deltas under fewer, so a written delta that fits here fits wherever it comes to lie. What a command predicts in a scope of its own lies there whole, its scope around its deltas. The number is the law's form's, so that every client takes or refuses one gesture alike: this store keeps that form one container down, beside its position, in a body its own parser reads.
     pub const CONTAINERS_OVER_A_DELTA: usize = 5;
 
     // What a commit refused before it enqueued it: the deltas of the gesture and the command it called, in the notice's own scope.
@@ -35,6 +35,50 @@ impl NoticeContent {
             cmd,
             predictions: None,
             dependents: None,
+        }
+    }
+
+    // What an entry the server refused holds: everything it wrote, its command and what that predicted in scopes of their own.
+    pub fn refused(entry: &OutboxEntry) -> Self {
+        Self {
+            predictions: entry.is_scoped().then(|| entry.predictions().to_vec()),
+            ..Self::new(
+                entry.intent().written().to_vec(),
+                entry.intent().cmd().cloned(),
+            )
+        }
+    }
+
+    // What of a later entry goes with a refused one, under the scope that entry was committed in: the part that depends on it.
+    pub fn folded(entry: &OutboxEntry, part: &EntryPart) -> Self {
+        let written = entry.intent().written().iter().enumerate();
+        let deltas = written.filter(|(place, _)| part.deltas().contains(place));
+        let deltas = deltas.map(|(_, delta)| delta.clone()).collect();
+        let cmd = entry.intent().cmd().filter(|_| part.cmd()).cloned();
+        let predictions = part.cmd() && entry.is_scoped();
+
+        Self {
+            scope: Some(entry.intent().scope().clone()),
+            predictions: predictions.then(|| entry.predictions().to_vec()),
+            ..Self::new(deltas, cmd)
+        }
+    }
+
+    // The whole of a later entry that was sent already, which the notice holds until its own result comes.
+    pub fn orphaned(entry: &OutboxEntry) -> Self {
+        Self {
+            scope: Some(entry.intent().scope().clone()),
+            ..Self::refused(entry)
+        }
+    }
+
+    // The content with what folds into it, after what folded before.
+    pub fn with_dependents(self, folded: Vec<NoticeContent>) -> Self {
+        let dependents = self.dependents.unwrap_or_default().into_iter().chain(folded);
+        let dependents: Vec<NoticeContent> = dependents.collect();
+        Self {
+            dependents: Some(dependents).filter(|dependents| !dependents.is_empty()),
+            ..self
         }
     }
 
@@ -230,6 +274,31 @@ impl Notice {
         }
     }
 
+    // The notice with what the server said beside its code.
+    pub fn with_detail(mut self, said: Option<Json>) -> Self {
+        match &mut self.told {
+            Told::Read { detail, .. } => *detail = said,
+            Told::Hidden(_) => {}
+        }
+
+        self
+    }
+
+    // The notice once more content folds into it, which shows it again where its product had dismissed it: it tells something new.
+    pub fn with_folded(mut self, folded: Vec<NoticeContent>) -> Self {
+        match &mut self.told {
+            Told::Read {
+                content, dismissed, ..
+            } => {
+                **content = (**content).clone().with_dependents(folded);
+                *dismissed = false;
+            }
+            Told::Hidden(_) => {}
+        }
+
+        self
+    }
+
     // The position a notice holds among its replica's, by the search key a walk of those positions met it at: the next one's follows the last. No body is read for it, so a notice that does not decode hides itself and nothing after it. A position is one whose next is a safe count still: no build writes a notice past that, which none could read back, so a number past it is no position, as a search key that ends with no number has none.
     pub fn met_position(met_at: &SearchKey) -> Result<u64, BodyError> {
         match met_at.parts() {
@@ -261,11 +330,41 @@ impl Notice {
         self.position
     }
 
+    // The id its key names it by, whether or not its type reads the rest.
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    // Whether the person has had enough of it. One its type does not read says so in the form it came in.
+    pub fn is_dismissed(&self) -> bool {
+        match &self.told {
+            Told::Read { dismissed, .. } => *dismissed,
+            Told::Hidden(kept) => kept.get("dismissed") == Some(&Json::Bool(true)),
+        }
+    }
+
+    // The notice among another replica's, at a place of its own there, telling what it told.
+    pub fn moved_to(self, handle: Handle, position: u64) -> Self {
+        Self {
+            handle,
+            position,
+            ..self
+        }
+    }
+
     // Whether no read shows the notice: its type does not read what it holds.
     pub fn is_hidden(&self) -> bool {
         match &self.told {
             Told::Read { .. } => false,
             Told::Hidden(_) => true,
+        }
+    }
+
+    // What the notice tells of; none where its type does not read it.
+    pub fn content(&self) -> Option<&NoticeContent> {
+        match &self.told {
+            Told::Read { content, .. } => Some(content),
+            Told::Hidden(_) => None,
         }
     }
 

@@ -193,6 +193,7 @@ fn a_second_seed_through_the_door_is_refused_by_its_code_and_leaves_the_store_as
             code: "store-not-empty".into(),
             reason: None,
             change: None,
+            segment: None,
         })
     );
     assert_eq!(left, seeded);
@@ -228,7 +229,7 @@ fn a_binding_is_answered_and_a_head_under_it_and_under_another_the_write_is_refu
         let args = format!(
             r#"{{"binding":{planned},"moment":{{"boot":"first boot","mono":1000,"wall":5000}}}}"#
         );
-        let another_tab = br#"{"actor":"r_bbbbbbbbbbbb","open":{"held":[],"peers":[]},"presence":{"present":true}}"#;
+        let another_tab = br#"{"actor":"r_bbbbbbbbbbbb","open":{"held":[],"peers":[]},"presence":{"present":true},"sender":{"awaitsHello":false,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#;
         let another_actor = EngineActor::new(Actor::new("r_bbbbbbbbbbbb").unwrap()).unwrap();
         let head = DoorCall::query("head", Json::parse(args.as_bytes()).unwrap());
         answered(head.with_instance(another_actor, another_tab))
@@ -680,4 +681,89 @@ fn a_call_cut_anywhere_or_with_a_bit_flipped_is_answered_and_bytes_that_were_nev
     assert_eq!(said_of_thrice_flipped, the_doors_words);
     assert_eq!(flipped_calls.values().sum::<usize>(), 9754 * 8);
     assert_eq!(thrice_flipped.values().sum::<usize>(), 6000);
+}
+
+// What a host reads of the sender's calls: a push is a frame it posts as it is, the answer's body a frame it hands back unread, and `next` says when it asks again.
+#[test]
+fn a_push_is_a_frame_to_post_and_its_answers_body_a_frame_handed_back_each_held_to_the_byte() {
+    let door = probe_door();
+    let mut host = DoorHost::new(&door);
+    host.request(&StepCall::seed_device(&probe_device())).unwrap();
+    let tab = EngineActor::new(Actor::new("r_aaaaaaaaaaaa").unwrap()).unwrap();
+    let last = |call: DoorCall| {
+        let decided = crossed(&door, Through::Decide, host.store(), call);
+        let (_, answered) = decided.last().unwrap();
+        let frames = answered.frames().unwrap();
+        let frames = frames.iter().map(|frame| String::from_utf8_lossy(frame).into_owned());
+        frames.collect::<Vec<String>>()
+    };
+    let args = |text: &str| Json::parse(text.as_bytes()).unwrap();
+
+    let idle = r#""open":{"held":[],"peers":[]},"presence":{"present":true},"sender":{"awaitsHello":false,"#;
+    let rested = r#""wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#;
+    let started = format!(r#"{{"actor":"r_aaaaaaaaaaaa",{idle}{rested}"#);
+    let moment = r#""moment":{"boot":"first boot","mono":1000,"wall":5000}"#;
+    let push = DoorCall::request("push", args(&format!(r#"{{"appVersion":"1.0",{moment}}}"#)));
+    let pushed = last(push.with_instance(tab, started.as_bytes()));
+
+    let answer = Json::parse(pushed[0].as_bytes()).unwrap();
+    let frame = |member: &str| {
+        let index = answer.get(member).unwrap().as_number().unwrap().safe_count().unwrap();
+        pushed[usize::try_from(index).unwrap()].clone()
+    };
+    let out = r#""out":{"acked":[],"count":1,"firstN":1,"replica":"rp_00000000000000000000000000000001"},"#;
+    assert_eq!(
+        [frame("answer"), frame("instance")],
+        [
+            concat!(
+                r#"{"account":"John Doe","ackThrough":0,"intents":[{"cmd":{"args":{},"name":"probe.capture"},"#,
+                r#""gestureId":"g1","n":1,"scope":"self/probe"}],"replica":"rp_00000000000000000000000000000001"}"#
+            )
+            .to_string(),
+            format!(r#"{{"actor":"r_aaaaaaaaaaaa",{idle}{out}{rested}"#),
+        ]
+    );
+    assert_eq!(answer.get("next"), Some(&args(r#"{"send":[]}"#)));
+
+    // The server is busy for two seconds.
+    let reading = |mono: u64| {
+        format!(
+            r#"{{"boot":"first boot","mono":{mono},"wall":{}}}"#,
+            4000 + mono
+        )
+    };
+    let answered = |status: &str, live: &str| {
+        let said = format!(
+            r#"{{"appVersion":"1.0","live":{live},"recv":{},"send":{},"status":{status},{moment}}}"#,
+            reading(1000),
+            reading(900)
+        );
+        DoorCall::request("pushResponse", args(&said))
+            .with_instance(tab, frame("instance").as_bytes())
+    };
+    let busy = br#"{"error":"busy","retryAfterMs":2000,"serverTime":5000}"#;
+    let taken = last(answered("503", "true").with_body(busy).with_draws(&[0; 8]));
+    let next = Json::parse(taken[0].as_bytes()).unwrap();
+    assert_eq!(
+        next.get("next"),
+        Some(&args(r#"{"pushAt":3000,"send":[]}"#))
+    );
+
+    // A call that leaves out what an answer is read by is no call, and a body that is no answer refuses it by its code.
+    let drawn = || answered("200", "true").with_draws(&[0; 8]);
+    let refused = [
+        last(drawn()),
+        last(answered("\"200\"", "true").with_body(busy).with_draws(&[0; 8])),
+        last(answered("200", "null").with_body(busy).with_draws(&[0; 8])),
+        last(drawn().with_body(b"<html>")),
+    ];
+    assert_eq!(
+        refused.map(|frames| frames[0].clone()),
+        [
+            r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"args.body"}"#,
+            r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"args.status"}"#,
+            r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"args.live"}"#,
+            r#"{"code":"unread-answer","outcome":"refused"}"#,
+        ]
+    );
 }

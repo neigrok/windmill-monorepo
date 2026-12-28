@@ -79,7 +79,7 @@ internal class Unsteady(private val shelf: RoadmapShelf) : RoadmapShelf by shelf
 }
 
 internal fun device(backedUp: File, leftOut: File) =
-    PhoneDevice({ DeviceStart(backedUp.path, leftOut.path, isPresent = true, boot = "1", "/usr/share/zoneinfo") }) {
+    PhoneDevice({ DeviceStart(backedUp.path, leftOut.path, isPresent = true, boot = "1", appVersion = "1.0.0", "/usr/share/zoneinfo") }) {
         throw AssertionError("${it.call} failed")
     }
 
