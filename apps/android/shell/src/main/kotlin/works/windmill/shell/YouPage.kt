@@ -1,6 +1,7 @@
 package works.windmill.shell
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -32,6 +34,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -71,8 +74,18 @@ enum class Appearance(@StringRes internal val words: Int) {
 sealed interface Owner {
     class Phone(val kept: String? = null, val onEmail: (() -> Unit)? = null) : Owner
 
-    class Person(val name: String, val email: String) : Owner
+    // `isBackedUp` is none until that is known.
+    class Person(
+        val name: String,
+        val email: String,
+        val isBackedUp: Boolean?,
+        val onAccount: () -> Unit,
+        val paused: Paused? = null,
+    ) : Owner
 }
+
+// Nothing of the person's is sent or taken until they sign in again.
+class Paused(val onSignInAgain: () -> Unit)
 
 // Why a sign-in stands before its end. The server did not answer, serves a newer app alone, or does not know the person
 // any more, or the phone could not read its own files.
@@ -164,8 +177,8 @@ private fun FinishSigningIn(unfinished: UnfinishedSignIn) {
 }
 
 @Composable
-private fun ActRow(@StringRes words: Int, ink: Color, place: RowPlace, onTap: () -> Unit) {
-    ListRow(place, acts = RowActs(onTap)) {
+internal fun ActRow(@StringRes words: Int, ink: Color, place: RowPlace, onTap: () -> Unit, trail: (@Composable () -> Unit)? = null) {
+    ListRow(place, acts = RowActs(onTap), trail = trail) {
         Text(stringResource(words), color = ink, style = MaterialTheme.typography.bodyLarge)
     }
 }
@@ -173,9 +186,38 @@ private fun ActRow(@StringRes words: Int, ink: Color, place: RowPlace, onTap: ()
 // Some have no name at the server, and are known by their address alone.
 @Composable
 private fun Person(person: Owner.Person) {
-    val words = if (person.name.isBlank()) RowWords(person.email) else RowWords(person.name, second = person.email)
+    val name = person.name.ifBlank { person.email }
+    val standing = when {
+        person.paused != null -> R.string.syncing_paused
+        person.isBackedUp == null -> null
+        person.isBackedUp -> R.string.backed_up
+        else -> R.string.not_backed_up_yet
+    }
 
-    ListRow(words)
+    Column(verticalArrangement = Arrangement.spacedBy(RowGap)) {
+        ListRow(
+            RowWords(name, second = standing?.let { stringResource(it) }),
+            place = if (person.paused == null) RowPlace.Alone else RowPlace.Top,
+            acts = RowActs(person.onAccount),
+            lead = { Portrait(name) },
+        )
+        person.paused?.let { ActRow(R.string.sign_in_again, MaterialTheme.colorScheme.primary, RowPlace.Bottom, it.onSignInAgain) }
+    }
+}
+
+// Nobody's picture is kept, so their first letter stands for it.
+@Composable
+private fun Portrait(name: String) {
+    Box(
+        Modifier
+            .padding(end = Space.line)
+            .size(48.dp)
+            .background(MaterialTheme.colorScheme.primary, CircleShape)
+            .clearAndSetSemantics { },
+        Alignment.Center,
+    ) {
+        Text(name.take(1).uppercase(), color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.titleLargeEmphasized)
+    }
 }
 
 // The rooms are the phone's as long as nobody has signed in. In large text its picture goes, and the words have the

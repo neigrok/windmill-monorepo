@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import works.windmill.core.AccountProgress
 import works.windmill.core.AppEvent
 import works.windmill.shell.SignInOffer
 import works.windmill.shell.SignInRefusal
@@ -92,7 +93,15 @@ class SignInKeeper(
 
     fun check(address: String, code: String) = begin {
         when (val answer = doors.verifyCode(address, code)) {
-            is CodeAnswer.SignedIn -> if (account.signIn(answer.session)) reached = Reached.End else refusal = SignInRefusal.NotKept
+            is CodeAnswer.SignedIn -> when {
+                !account.signIn(answer.session) -> refusal = SignInRefusal.NotKept
+                // Whoever is paused holds the phone's work, so another account ends here again.
+                account.lastRest is AccountProgress.Taken -> {
+                    account.turnAway()
+                    refusal = SignInRefusal.AnotherAccount
+                }
+                else -> reached = Reached.End
+            }
             is CodeAnswer.Refused -> refusal = answer.why.told
         }
     }

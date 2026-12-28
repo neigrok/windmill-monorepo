@@ -50,7 +50,7 @@ fun interface OutsideApp {
 }
 
 // Who is signed in, as the screens name them. One who is paused signs in again before anything of theirs goes on.
-data class Person(val name: String, val email: String, val isPaused: Boolean)
+data class Person(val account: String, val name: String, val email: String, val isPaused: Boolean)
 
 // Whose the rooms are.
 sealed interface Whose {
@@ -91,6 +91,18 @@ class AccountKeeper(
 
     // Somebody began to sign in, and no store has taken them in yet. Where the stores do not say, it stands as it was.
     var isJoining by mutableStateOf(false)
+        private set
+
+    // Whether the account has all that was made on this phone, and none until the stores have said so.
+    var isBackedUp by mutableStateOf<Boolean?>(null)
+        private set
+
+    // The last sign-out came to nothing, and its person is still signed in.
+    var couldNotLeave by mutableStateOf(false)
+        private set
+
+    // Somebody was signed in, and nobody is now. It stands until the pages have followed.
+    var hasLeft by mutableStateOf(false)
         private set
 
     // What a process before this one left undone. It returns once the stores know whether they may ask anything, and the rest goes on beside the app.
@@ -141,6 +153,7 @@ class AccountKeeper(
     suspend fun askToLeave(account: String) {
         val asked = Leaving()
         leaving = asked
+        couldNotLeave = false
         carry { device, kept -> device.beginSignOut(account, kept) }
 
         try {
@@ -166,6 +179,16 @@ class AccountKeeper(
         }
     }
 
+    fun followLeaving() {
+        hasLeft = false
+    }
+
+    suspend fun lookAtBackup() {
+        val looked = lane.ask { it.isBackedUp() }
+        phone.tell(looked.turn)
+        isBackedUp = looked.isBackedUp
+    }
+
     // Whatever waits is tried again.
     fun goOnAsBefore() {
         carry { device, kept -> device.resumeAccount(kept) }
@@ -185,18 +208,20 @@ class AccountKeeper(
 
     // What a person says last takes the place of whatever was still under way: the library reads anew where that stands.
     private fun carry(isKnown: CompletableDeferred<Unit>? = null, said: (Device, List<String>) -> AccountTurn): Job {
-        val before = carrying
+        val carried = carrying
         progress = null
 
         return scope.launch {
-            before?.cancelAndJoin()
+            carried?.cancelAndJoin()
 
             try {
                 var reached = say(said)
                 isKnown?.complete(Unit)
                 val waiting = Patience()
                 while (true) reached = onward(reached, waiting) ?: break
+                val before = whose
                 whose = whose()
+                if (before is Whose.Persons && whose == Whose.Phones) hasLeft = true
                 if (whose != null) isJoining = whose == Whose.Phones && vault.sessions().orEmpty().isNotEmpty()
                 progress = reached
                 lastRest = reached
@@ -221,7 +246,7 @@ class AccountKeeper(
         }
         val session = vault.sessions()?.find { it.account == account }
 
-        return Whose.Persons(Person(session?.name.orEmpty(), session?.email.orEmpty(), isPaused))
+        return Whose.Persons(Person(account, session?.name.orEmpty(), session?.email.orEmpty(), isPaused))
     }
 
     private suspend fun signedIn(): SignedIn? {
@@ -238,17 +263,19 @@ class AccountKeeper(
             isSigningIn = false
         }
         is AccountProgress.Shut, is AccountProgress.Failed -> {
-            if (leaving != null) tell(AppEvent.AuthSignOutRefused)
+            if (leaving != null) {
+                couldNotLeave = true
+                tell(AppEvent.AuthSignOutRefused)
+            }
             if (isSigningIn) tell(AppEvent.ClientError(ClientOperation.SIGN_IN))
             isSigningIn = false
         }
-        is AccountProgress.Waits -> {
+        is AccountProgress.Waits, is AccountProgress.Taken -> {
             if (isSigningIn) tell(AppEvent.AuthSignedIn(SignInOutcome.FAILED))
             isSigningIn = false
         }
         is AccountProgress.Asks,
         is AccountProgress.AsksToLeave,
-        is AccountProgress.Taken,
         is AccountProgress.Greets,
         is AccountProgress.Forgets,
         is AccountProgress.Sends,

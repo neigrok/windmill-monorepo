@@ -3,11 +3,14 @@
     <string name="a_page_a_night">По странице каждый вечер.</string>
     <string name="a_page_a_night_words">Заверши день строчкой или страницей — своими словами.</string>
     <string name="about_windmill">О Windmill</string>
+    <string name="account">Аккаунт</string>
     <string name="account_unread">Не удалось загрузить аккаунт. Твои данные остаются на этом телефоне. Попробуй ещё раз.</string>
     <string name="add_to_your_account">Добавить в аккаунт?</string>
     <string name="add_work">Добавить</string>
     <string name="address_unfinished">Похоже, адрес не дописан. Проверь, как он заканчивается.</string>
+    <string name="all_stays_in_account">Страницы и журнал остаются в твоём аккаунте и удаляются с этого телефона.</string>
     <string name="appearance">Оформление</string>
+    <string name="backed_up">В резервной копии</string>
     <string name="broken_pages">Не удалось открыть страницы твоего дневника</string>
     <string name="broken_roadmaps">Не удалось открыть твои карты</string>
     <string name="broken_settings">Не удалось открыть настройки приложения</string>
@@ -16,6 +19,7 @@
     <string name="broken_training">Не удалось открыть твои тренировки</string>
     <string name="cancel_discarding">Отмена</string>
     <string name="cancel_sign_in">Отменить вход</string>
+    <string name="cancel_signing_out">Отмена</string>
     <string name="change_address">Изменить</string>
     <string name="check_your_email">Проверь почту</string>
     <string name="code_lasts">Срабатывает один раз и действует 15 минут.</string>
@@ -23,6 +27,7 @@
     <string name="code_sent_to">Отправлено на %1$s</string>
     <string name="codes_in_a_row">Уже несколько кодов подряд. Сначала загляни в спам или попробуй снова через 10 минут.</string>
     <string name="continue_with_email">Продолжить с почтой</string>
+    <string name="could_not_sign_out">Не удалось выйти. Попробуй ещё раз.</string>
     <string name="dark">Тёмное</string>
     <string name="dawn">Атлет поднимает штангу с пола на рассвете.</string>
     <string name="deep_night">Человек пишет за столом при свече под луной.</string>
@@ -35,6 +40,7 @@
     <string name="done">Готово</string>
     <string name="dusk">Женщина тянется к спелым плодам на дереве в сумерках.</string>
     <string name="either_way_joins">В аккаунт в любом случае перейдёт: %1$s.</string>
+    <string name="email">Эл. почта</string>
     <string name="email_address">Адрес эл. почты</string>
     <string name="finish_signing_in">Завершить вход</string>
     <string name="get_started">Начать</string>
@@ -100,9 +106,11 @@
         <item quantity="many">%1$s тренировок</item>
         <item quantity="other">%1$s тренировки</item>
     </plurals>
+    <string name="how_you_sign_in">Способ входа</string>
     <string name="join_it_question">На этом телефоне есть данные, сохранённые до входа: %1$s. В твоём аккаунте уже есть %2$s. Добавь это в аккаунт или удали с этого телефона.</string>
     <string name="join_them_question">На этом телефоне есть данные, сохранённые до входа: %1$s. В твоём аккаунте уже есть %2$s. Добавь их в аккаунт или удали с этого телефона.</string>
     <string name="journal">Дневник</string>
+    <string name="keep_unsent">Оставить</string>
     <string name="keep_your_log">Сохрани журнал</string>
     <string name="keep_your_log_words">Это хранится только на этом телефоне. Войди, чтобы сохранить копию и открывать её в браузере.</string>
     <string name="keep_your_pages">Сохрани страницы</string>
@@ -121,6 +129,7 @@
     <string name="map_what_you_learn_words">Посади цель как дерево шагов. Каждый завершённый шаг открывает следующий, и ты видишь, как оно растёт.</string>
     <string name="new_here">Впервые здесь? Это заодно создаст аккаунт.</string>
     <string name="next">Далее</string>
+    <string name="not_backed_up_yet">Ещё не в резервной копии</string>
     <string name="not_signed_in">Вход не выполнен</string>
     <string name="only_on_this_phone">Только на этом телефоне</string>
     <string name="page_of_four">Страница %1$s из 4</string>
@@ -129,6 +138,7 @@
     <string name="resend_code">Отправить код снова</string>
     <string name="resend_code_in">Отправить снова через %1$s</string>
     <string name="roadmap">Карта</string>
+    <string name="same_account_required">Войди в тот же аккаунт, чтобы возобновить резервное копирование. Твои страницы остаются в этом аккаунте.</string>
     <string name="send_code">Отправить код</string>
     <string name="set_broken_aside">Отложить</string>
     <string name="sign_in">Войти</string>
@@ -138,13 +148,22 @@
     <string name="sign_in_needs_connection_work">Для входа нужна связь. Твои данные остаются на этом телефоне.</string>
     <string name="sign_in_not_now">Сейчас не удаётся завершить вход. Твои записи всё ещё на этом телефоне.</string>
     <string name="sign_in_with_email">Войти по почте</string>
+    <string name="sign_out">Выйти</string>
+    <string name="sign_out_question">Выйти?</string>
     <string name="signing_in">Входим…</string>
     <string name="six_digit_code">Код из 6 цифр</string>
     <string name="skip">Пропустить</string>
     <string name="store_shut">Не удалось открыть твои данные</string>
+    <string name="syncing_paused">Синхронизация на паузе</string>
     <string name="system">Системное</string>
     <string name="three_ways">Три способа расти.</string>
     <string name="three_ways_words">Дерево навыков, дневник и журнал тренировок под одной крышей. Начать можно и без аккаунта.</string>
+    <plurals name="unsent_at_sign_out">
+        <item quantity="one">%1$s изменение ещё не подтверждено аккаунтом. Оставь его на этом телефоне до следующего входа или удали с этого телефона.</item>
+        <item quantity="few">%1$s изменения ещё не подтверждены аккаунтом. Оставь их на этом телефоне до следующего входа или удали с этого телефона.</item>
+        <item quantity="many">%1$s изменений ещё не подтверждены аккаунтом. Оставь их на этом телефоне до следующего входа или удали с этого телефона.</item>
+        <item quantity="other">%1$s изменения ещё не подтверждены аккаунтом. Оставь их на этом телефоне до следующего входа или удали с этого телефона.</item>
+    </plurals>
     <string name="update_finishes_sign_in">Вход завершится после обновления Windmill.</string>
     <string name="update_to_sign_in">Обнови Windmill, чтобы войти. Твои данные сохранены на этом телефоне.</string>
     <string name="we_send_a_code">Мы отправим код из шести цифр.</string>

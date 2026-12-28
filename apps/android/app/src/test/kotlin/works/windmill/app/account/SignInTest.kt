@@ -6,9 +6,11 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
@@ -39,12 +41,14 @@ import works.windmill.app.phoneDevice
 import works.windmill.app.remembersNothing
 import works.windmill.core.AccountAction
 import works.windmill.core.AccountScreen
+import works.windmill.core.AccountProgress
 import works.windmill.core.AppEvent
 import works.windmill.gym.GymRoom
 import works.windmill.journal.JournalRoom
 import works.windmill.roadmap.RoadmapRoom
 import works.windmill.shell.Room
 import works.windmill.shell.SignInOffer
+import works.windmill.shell.SignInRefusal
 import works.windmill.system.Network
 import works.windmill.system.Seal
 import works.windmill.system.ServiceAnswer
@@ -70,6 +74,7 @@ class SignInTest {
                 request.path == "/v1/auth/magic-link" -> ServiceAnswer(200, ByteArray(0))
                 request.path == "/v1/auth/logout" -> ServiceAnswer(204, ByteArray(0))
                 request.path != "/v1/auth/verify-code" -> null
+                "\"code\":\"222222\"" in body -> ServiceAnswer(200, OPENED.replace("John Doe", "Jane Doe").toByteArray())
                 "\"code\":\"123456\"" in body -> ServiceAnswer(200, OPENED.toByteArray())
                 else -> ServiceAnswer(410, ByteArray(0))
             }
@@ -139,7 +144,7 @@ class SignInTest {
 
             onNode(hasSetTextAction()).performTextReplacement("123456")
             waitUntil(timeoutMillis = 30_000) { pages.all.toList() == listOf<Page>(Page.WhereToStart) }
-            assertEquals(Whose.Persons(Person("John", "john@example.com", isPaused = false)), app.account.whose)
+            assertEquals(Whose.Persons(Person("John Doe", "John", "john@example.com", isPaused = false)), app.account.whose)
             assertEquals(0, onAllNodes(hasText("Sign in")).fetchSemanticsNodes().size)
 
             val screens = app.told.filterIsInstance<AppEvent.FirstRunScreenViewed>().map { it.screen }
@@ -194,6 +199,71 @@ class SignInTest {
             waitUntil(timeoutMillis = 30_000) { !app.journal.offersKeep }
             assertEquals(false, app.signIn.isOffering)
         }
+
+    private fun ComposeUiTest.signIn(app: App) {
+        app.signIn.check("john@example.com", "123456")
+        waitUntil(timeoutMillis = 30_000) { app.account.whose is Whose.Persons && app.account.progress == AccountProgress.Rests }
+        waitForIdle()
+    }
+
+    @Test
+    fun `whoever stays at the question is signed in as before, and whoever leaves finds the way in`() =
+        played(Page.InRoom(Room.Journal)) { app, pages ->
+            signIn(app)
+            runOnIdle { pages.open(Page.You) }
+            tap("John")
+            assertEquals(Page.Account, pages.all.last())
+
+            tap("Sign out")
+            tap("Cancel")
+            waitUntil(timeoutMillis = 30_000) { app.account.progress == AccountProgress.Rests }
+            assertEquals(listOf(Page.InRoom(Room.Journal), Page.You, Page.Account), pages.all.toList())
+            assertEquals(true, app.account.whose is Whose.Persons)
+
+            tap("Sign out")
+            val confirmed = hasText("Sign out") and hasClickAction() and hasAnyAncestor(isDialog())
+            waitUntil(timeoutMillis = 30_000) { onAllNodes(confirmed).fetchSemanticsNodes().isNotEmpty() }
+            onNode(confirmed).performClick()
+            waitUntil(timeoutMillis = 30_000) { pages.all.toList() == listOf<Page>(Page.WhereToStart) }
+            assertEquals(Whose.Phones, app.account.whose)
+
+            val choices = app.told.filterIsInstance<AppEvent.FirstRunChoice>().map { it.action }
+            val expected = listOf(AccountAction.SIGN_OUT, AccountAction.CANCEL, AccountAction.SIGN_OUT, AccountAction.KEEP)
+            assertEquals(expected, choices)
+        }
+
+    @Test
+    fun `what the account has not confirmed is counted, and is there again after it was kept`() =
+        played(Page.InRoom(Room.Journal)) { app, pages ->
+            signIn(app)
+            app.writes("Big task")
+            runOnIdle { pages.open(Page.You) }
+            waitUntil(timeoutMillis = 30_000) { onAllNodes(hasText("Not backed up yet")).fetchSemanticsNodes().isNotEmpty() }
+
+            tap("John")
+            tap("Sign out")
+            val asked = hasText("1 change hasn’t been confirmed", substring = true)
+            waitUntil(timeoutMillis = 30_000) { onAllNodes(asked).fetchSemanticsNodes().isNotEmpty() }
+            tap("Keep")
+            waitUntil(timeoutMillis = 30_000) { pages.all.toList() == listOf<Page>(Page.WhereToStart) }
+            assertEquals("", app.words())
+
+            signIn(app)
+            assertEquals("Big task", app.words())
+        }
+
+    @Test
+    fun `another account does not come in beside the one that is here`() = played(Page.You) { app, _ ->
+        signIn(app)
+
+        app.signIn.check("jane@example.com", "222222")
+        waitUntil(timeoutMillis = 30_000) { app.signIn.refusal != null }
+        waitUntil(timeoutMillis = 30_000) { app.account.progress == AccountProgress.Rests }
+
+        assertEquals(SignInRefusal.AnotherAccount, app.signIn.refusal)
+        assertEquals(Whose.Persons(Person("John Doe", "John", "john@example.com", isPaused = false)), app.account.whose)
+        waitUntil(timeoutMillis = 30_000) { "/v1/auth/logout" in app.server.asked }
+    }
 
     @Test
     fun `without a connection the offer rests, and says why`() = played(Page.InRoom(Room.Gym)) { app, _ ->

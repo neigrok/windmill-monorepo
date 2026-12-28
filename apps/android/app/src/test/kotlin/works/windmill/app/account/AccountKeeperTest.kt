@@ -143,6 +143,28 @@ class AccountKeeperTest {
         }
 
     @Test
+    fun `an account is backed up once its services have all that was made`() = played { services, server ->
+        val app = App(server, this)
+        app.starts()
+        app.signsIn("John Doe")
+        app.account.lookAtBackup()
+        assertEquals(true, app.account.isBackedUp)
+
+        server.isThere = false
+        app.writes("Big task")
+        app.account.lookAtBackup()
+        assertEquals(false, app.account.isBackedUp)
+
+        server.isThere = true
+        app.driver.hear(Heard.NetworkBack)
+        until { services.pages() == 1 }
+        until {
+            app.account.lookAtBackup()
+            app.account.isBackedUp == true
+        }
+    }
+
+    @Test
     fun `work beside an account that holds some is asked about, and a discard leaves the account's alone`() =
         played { services, server ->
             val app = App(server, this)
@@ -303,7 +325,7 @@ class AccountKeeperTest {
         app.account.stores.setAside()
         until { app.account.progress == AccountProgress.Rests }
         assertEquals(AccountProgress.Rests, app.rests())
-        assertEquals(Whose.Persons(Person("John", "john@example.com", isPaused = false)), app.account.whose)
+        assertEquals(Whose.Persons(Person("John Doe", "John", "john@example.com", isPaused = false)), app.account.whose)
     }
 
     @Test

@@ -2,6 +2,7 @@ use std::sync::PoisonError;
 
 use device_account::account_desk::{AccountDesk, Standstill};
 use device_account::phone_stores::{PhoneStores, SignedIn};
+use device_kit::errors::StoreError;
 use sync_core::id::{AccountId, ProductName};
 use sync_replica::account_change::change::SignOutAnswer;
 use sync_replica::decisions::lifecycle::sign_in::SignInChoice;
@@ -111,7 +112,22 @@ impl Device {
 
     // Who is signed in, or none where a store does not say.
     pub fn signed_in(&self) -> (Option<SignedIn>, Turn) {
-        let call = CallName::new("account.signed_in");
+        self.read_stores(CallName::new("account.signed_in"), PhoneStores::signed_in)
+    }
+
+    // Whether the account has all that was made on this phone, or none where a store does not say.
+    pub fn is_backed_up(&self) -> (Option<bool>, Turn) {
+        self.read_stores(
+            CallName::new("account.is_backed_up"),
+            PhoneStores::is_backed_up,
+        )
+    }
+
+    fn read_stores<T>(
+        &self,
+        call: CallName,
+        read: fn(&PhoneStores<'_>) -> Result<T, StoreError>,
+    ) -> (Option<T>, Turn) {
         let opened = || {
             Ok((
                 self.roadmap.held_open()?,
@@ -125,12 +141,17 @@ impl Device {
             Err(told) => return (None, told),
         };
 
-        let read = self.entry.run(call, || {
+        let answered = self.entry.run(call, || {
             let beside = vec![journal.store(), gym.store()];
-            PhoneStores::new(&self.app_version, &phone, roadmap.store(), beside).signed_in()
+            read(&PhoneStores::new(
+                &self.app_version,
+                &phone,
+                roadmap.store(),
+                beside,
+            ))
         });
-        match read {
-            Ok(Ok(signed_in)) => (Some(signed_in), Turn::default()),
+        match answered {
+            Ok(Ok(answer)) => (Some(answer), Turn::default()),
             Ok(Err(error)) => (None, Unanswered::failed(call, &error).turn()),
             Err(report) => (None, Turn::default().with_report(report)),
         }

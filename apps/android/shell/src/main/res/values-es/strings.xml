@@ -3,11 +3,14 @@
     <string name="a_page_a_night">Una página cada noche.</string>
     <string name="a_page_a_night_words">Termina el día con una línea o una página, con tus propias palabras.</string>
     <string name="about_windmill">Acerca de Windmill</string>
+    <string name="account">Cuenta</string>
     <string name="account_unread">No se pudo leer la cuenta. Tu trabajo se queda en este teléfono. Vuelve a intentarlo.</string>
     <string name="add_to_your_account">¿Añadir a tu cuenta?</string>
     <string name="add_work">Añadir</string>
     <string name="address_unfinished">Parece que la dirección está incompleta. Revisa el final.</string>
+    <string name="all_stays_in_account">Tus páginas y tu registro se quedan en tu cuenta y salen de este teléfono.</string>
     <string name="appearance">Apariencia</string>
+    <string name="backed_up">Con copia de seguridad</string>
     <string name="broken_pages">No se pudieron abrir las páginas de tu diario</string>
     <string name="broken_roadmaps">No se pudieron abrir tus hojas de ruta</string>
     <string name="broken_settings">No se pudieron abrir los ajustes de la app</string>
@@ -16,6 +19,7 @@
     <string name="broken_training">No se pudieron abrir tus entrenamientos</string>
     <string name="cancel_discarding">Cancelar</string>
     <string name="cancel_sign_in">Cancelar inicio de sesión</string>
+    <string name="cancel_signing_out">Cancelar</string>
     <string name="change_address">Cambiar</string>
     <string name="check_your_email">Revisa tu correo</string>
     <string name="code_lasts">Funciona una vez y dura 15 minutos.</string>
@@ -23,6 +27,7 @@
     <string name="code_sent_to">Enviado a %1$s</string>
     <string name="codes_in_a_row">Ya van varios códigos seguidos. Mira primero en la carpeta de spam o inténtalo de nuevo en 10 minutos.</string>
     <string name="continue_with_email">Continuar con correo</string>
+    <string name="could_not_sign_out">No se pudo cerrar sesión. Vuelve a intentarlo.</string>
     <string name="dark">Oscuro</string>
     <string name="dawn">Un atleta levanta una barra del suelo al amanecer.</string>
     <string name="deep_night">Alguien escribe en una mesa a la luz de una vela, bajo la luna.</string>
@@ -35,6 +40,7 @@
     <string name="done">Listo</string>
     <string name="dusk">Una recolectora alcanza la fruta madura de un árbol al anochecer.</string>
     <string name="either_way_joins">En cualquier caso, esto pasa a tu cuenta: %1$s.</string>
+    <string name="email">Correo</string>
     <string name="email_address">Dirección de correo</string>
     <string name="finish_signing_in">Terminar de iniciar sesión</string>
     <string name="get_started">Empezar</string>
@@ -90,9 +96,11 @@
         <item quantity="many">%1$s de entrenamientos</item>
         <item quantity="other">%1$s entrenamientos</item>
     </plurals>
+    <string name="how_you_sign_in">Cómo inicias sesión</string>
     <string name="join_it_question">Este teléfono tiene %1$s de antes de que iniciaras sesión. Tu cuenta ya tiene %2$s. Puedes añadirlo o descartarlo de este teléfono.</string>
     <string name="join_them_question">Este teléfono tiene %1$s de antes de que iniciaras sesión. Tu cuenta ya tiene %2$s. Puedes añadirlo todo o descartarlo de este teléfono.</string>
     <string name="journal">Diario</string>
+    <string name="keep_unsent">Conservar</string>
     <string name="keep_your_log">Conserva tu registro</string>
     <string name="keep_your_log_words">Solo existe en este teléfono. Inicia sesión para hacer una copia de seguridad y abrirla en la web.</string>
     <string name="keep_your_pages">Conserva tus páginas</string>
@@ -111,6 +119,7 @@
     <string name="map_what_you_learn_words">Planta un objetivo como un árbol de pasos. Cada paso que terminas abre el siguiente, y ves crecer tu árbol.</string>
     <string name="new_here">¿Primera vez aquí? Esto también crea tu cuenta.</string>
     <string name="next">Siguiente</string>
+    <string name="not_backed_up_yet">Aún sin copia de seguridad</string>
     <string name="not_signed_in">Sin sesión iniciada</string>
     <string name="only_on_this_phone">Solo en este teléfono</string>
     <string name="page_of_four">Página %1$s de 4</string>
@@ -119,6 +128,7 @@
     <string name="resend_code">Reenviar código</string>
     <string name="resend_code_in">Reenviar código en %1$s</string>
     <string name="roadmap">Hoja de ruta</string>
+    <string name="same_account_required">Inicia sesión en la misma cuenta para reanudar la copia de seguridad. Tus páginas se quedan con esta cuenta.</string>
     <string name="send_code">Enviar código</string>
     <string name="set_broken_aside">Apartarlo</string>
     <string name="sign_in">Iniciar sesión</string>
@@ -128,13 +138,21 @@
     <string name="sign_in_needs_connection_work">Para iniciar sesión hace falta conexión. Tu trabajo se queda en este teléfono.</string>
     <string name="sign_in_not_now">No se puede completar el inicio de sesión ahora. Lo que escribiste sigue en este teléfono.</string>
     <string name="sign_in_with_email">Iniciar sesión con correo</string>
+    <string name="sign_out">Cerrar sesión</string>
+    <string name="sign_out_question">¿Cerrar sesión?</string>
     <string name="signing_in">Iniciando sesión…</string>
     <string name="six_digit_code">Código de 6 dígitos</string>
     <string name="skip">Omitir</string>
     <string name="store_shut">No se pudo abrir tu trabajo</string>
+    <string name="syncing_paused">Sincronización en pausa</string>
     <string name="system">Sistema</string>
     <string name="three_ways">Tres formas de crecer.</string>
     <string name="three_ways_words">Un árbol de habilidades, un diario y un registro de entrenamiento bajo un mismo techo. Puedes empezar sin cuenta.</string>
+    <plurals name="unsent_at_sign_out">
+        <item quantity="one">Tu cuenta aún no ha confirmado %1$s cambio. Consérvalo en este teléfono hasta que vuelvas a iniciar sesión, o descártalo de este teléfono.</item>
+        <item quantity="many">Tu cuenta aún no ha confirmado %1$s de cambios. Consérvalos en este teléfono hasta que vuelvas a iniciar sesión, o descártalos de este teléfono.</item>
+        <item quantity="other">Tu cuenta aún no ha confirmado %1$s cambios. Consérvalos en este teléfono hasta que vuelvas a iniciar sesión, o descártalos de este teléfono.</item>
+    </plurals>
     <string name="update_finishes_sign_in">Tu inicio de sesión termina cuando Windmill se actualice.</string>
     <string name="update_to_sign_in">Actualiza Windmill para iniciar sesión. Tu trabajo está guardado en este teléfono.</string>
     <string name="we_send_a_code">Te enviaremos un código de seis dígitos.</string>

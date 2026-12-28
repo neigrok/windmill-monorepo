@@ -209,9 +209,10 @@ impl PhoneFile {
         EventQueue::new(&self.table)
     }
 
-    // What names a person's own things goes as they leave, and the events of theirs that were not sent. How the phone looks stays, and so does what was answered under a seat's handle, which is there again when they return.
+    // What names a person's own things goes as they leave, the room they were in, and the events of theirs that were not sent. How the phone looks stays, and so does what was answered under a seat's handle, which is there again when they return.
     pub fn forget_person(&self) -> Result<(), StoreError> {
         let theirs = [
+            PhoneFile::LAST_ROOM,
             PhoneFile::LAST_ROADMAP,
             PhoneFile::NOTICE_ASKED_IN,
             PhoneFile::NOTICE_OFF_IN,

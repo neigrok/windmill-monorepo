@@ -1,6 +1,7 @@
 use std::fs;
 
 use device_account::account_desk::Standstill;
+use device_account::shell::{Opening, Room};
 use device_app::account::Progress;
 use device_app::report::Cause;
 use device_app::store_on_phone::{StoreOnPhone, Tried};
@@ -55,6 +56,9 @@ fn whoever_leaves_with_all_sent_leaves_nothing_the_next_person_sees_and_finds_it
     let list = phone.device.roadmaps().0.unwrap();
     let tree = list.shown().listings()[0].tree();
     phone.device.keep_last_roadmap(tree);
+    phone.device.keep_introduction_seen();
+    phone.device.keep_last_room(Room::Journal);
+    assert_eq!(phone.device.is_backed_up().0, Some(true));
 
     let nothing_waits = ["roadmap", "journal", "gym"].map(|product| counted(product, 0, 0));
     assert_eq!(asked(phone.leaves("John Doe")), nothing_waits);
@@ -69,6 +73,7 @@ fn whoever_leaves_with_all_sent_leaves_nothing_the_next_person_sees_and_finds_it
     assert_eq!(list.shown().listings().len(), 0);
     let table = KeyedTable::new(&folder.path().join("stores/phone/phone.db")).unwrap();
     assert_eq!(table.value(b"roadmap/last_open"), Ok(None));
+    assert_eq!(phone.device.shell().0.opening(), Opening::WhereToStart);
 
     assert_eq!(phone.signs_in("Jane Doe"), rests);
     phone.comes_to_the_front();
@@ -84,6 +89,7 @@ fn what_a_keep_leaves_is_seen_and_sent_by_nobody_until_its_person_returns() {
     phone.down = Some(Lane::Gym);
     phone.makes_routine("Big day");
     phone.types_question("Big task?");
+    assert_eq!(phone.device.is_backed_up().0, Some(false));
 
     let waiting = [
         counted("roadmap", 0, 0),

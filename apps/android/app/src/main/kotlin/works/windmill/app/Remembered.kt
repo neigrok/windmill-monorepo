@@ -49,6 +49,11 @@ class Remembered(private val memory: Memory, private val scope: CoroutineScope) 
         scope.launch { memory.keepIntroductionSeen() }
     }
 
+    // The library has forgotten the room of whoever signed out.
+    fun left() {
+        firstPage = Page.WhereToStart
+    }
+
     fun entered(room: Room) {
         firstPage = Page.InRoom(room)
         scope.launch { memory.keepLastRoom(room) }

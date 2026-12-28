@@ -60,7 +60,10 @@ class PicturesTest {
                 you("on-a-narrow-phone", Phone(320, 640)),
                 you("on-a-tablet", wide),
                 you("text-200", Phone(412, 839, textScale = 2f)),
-                signedIn("signed-in", Phone(412, 839)),
+                signedIn("signed-in", Phone(412, 839), isBackedUp = true),
+                signedIn("signed-in-night", Phone(412, 839, night = true), isBackedUp = false),
+                signedIn("signed-in-paused", Phone(412, 839), isPaused = true),
+                signedIn("signed-in-paused-text-200", Phone(320, 640, language = "de", textScale = 2f), isPaused = true),
                 unfinished("sign-in-waits", Phone(412, 839), SignInStand.NoAnswer),
                 unfinished("sign-in-waits-for-the-update", Phone(412, 839, night = true), SignInStand.NewerAppAlone),
                 unfinished("sign-in-waits-text-200", Phone(360, 724, language = "de", textScale = 2f), SignInStand.NoConnection),
@@ -79,7 +82,10 @@ class PicturesTest {
             emailWayIn("night", Phone(412, 839, night = true)) +
             emailWayIn("bn", Phone(360, 724, language = "bn")) +
             emailWayIn("text-200", Phone(360, 724, language = "de", textScale = 2f)) +
-            emailWayIn("on-its-side", Phone(712, 320)),
+            emailWayIn("on-its-side", Phone(712, 320)) +
+            signingOut("day", Phone(412, 839)) +
+            signingOut("night", Phone(412, 839, night = true)) +
+            signingOut("text-200", Phone(360, 724, language = "de", textScale = 2f)),
     )
 
     // The second page of the introduction has the most to say, and the first one Windmill's name.
@@ -118,8 +124,25 @@ class PicturesTest {
         Shell { YouPage(Appearance.System, onAppearance = {}, onAbout = {}, onBack = {}, owner = Owner.Phone("35 workouts")) }
     }
 
-    private fun signedIn(name: String, phone: Phone) = Picture("you", name, phone) {
-        Shell { YouPage(Appearance.System, {}, {}, {}, Owner.Person("John", "john@example.com")) }
+    private fun signedIn(name: String, phone: Phone, isBackedUp: Boolean? = null, isPaused: Boolean = false) =
+        Picture("you", name, phone) {
+            val paused = if (isPaused) Paused(onSignInAgain = {}) else null
+            Shell { YouPage(Appearance.System, {}, {}, {}, Owner.Person("John", "john@example.com", isBackedUp, {}, paused)) }
+        }
+
+    // The account's page as it rests, counts and was refused, and both halves of its question.
+    private fun signingOut(folder: String, phone: Phone): List<Picture> {
+        fun shown(name: String, content: @Composable () -> Unit) =
+            Picture("sign-out-$folder", name, phone) { Shell(content) }
+        fun account(name: String, email: String?, leaving: Leaving) = shown(name) { AccountPage(email, leaving, {}, {}) }
+
+        return listOf(
+            account("account", "john@example.com", Leaving.Not),
+            account("account-refused", "john@example.com", Leaving.Refused),
+            account("account-paused", email = null, Leaving.Not),
+            shown("question") { SignOutQuestion(unsent = 0, {}, {}, {}) },
+            shown("question-unsent") { SignOutQuestion(unsent = 3, {}, {}, {}) },
+        )
     }
 
     private fun unfinished(name: String, phone: Phone, stand: SignInStand) = Picture("you", name, phone) {
@@ -142,7 +165,7 @@ class PicturesTest {
         }
 
         return SignInOffer.entries.map { offer ->
-            shown("offer-${offer.name.lowercase()}") { Surface { Offer(offer, isOffline = offer == SignInOffer.PickUp, onEmail = {}) } }
+            shown("offer-${offer.name.lowercase()}") { Surface { Offer(offer, isOffline = offer == SignInOffer.PickUp, onEmail = {}, address) } }
         } + listOf(
             shown("address") { AddressPage(isSending = false, refusal = null, {}, {}) },
             shown("address-too-many-codes") { AddressPage(isSending = false, SignInRefusal.TooManyCodes, {}, {}) },
@@ -246,6 +269,15 @@ class PicturesTest {
 
     @Test
     fun `signing in looks as in its pictures on a phone's side`() = pictures.assertUnchanged("sign-in-on-its-side")
+
+    @Test
+    fun `signing out looks as in its pictures by day`() = pictures.assertUnchanged("sign-out-day")
+
+    @Test
+    fun `signing out looks as in its pictures by night`() = pictures.assertUnchanged("sign-out-night")
+
+    @Test
+    fun `signing out looks as in its pictures in German at the largest text`() = pictures.assertUnchanged("sign-out-text-200")
 
     @Test
     fun `there is a picture of each and of nothing else, and together they weigh less than 2400 KB`() =

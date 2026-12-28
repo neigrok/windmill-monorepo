@@ -3,11 +3,14 @@
     <string name="a_page_a_night">Eine Seite pro Abend.</string>
     <string name="a_page_a_night_words">Beende den Tag mit einer Zeile oder einer Seite, in deinen eigenen Worten.</string>
     <string name="about_windmill">Über Windmill</string>
+    <string name="account">Konto</string>
     <string name="account_unread">Das Konto ließ sich nicht lesen. Deine Arbeit bleibt auf diesem Smartphone. Versuch es noch einmal.</string>
     <string name="add_to_your_account">Zu deinem Konto hinzufügen?</string>
     <string name="add_work">Hinzufügen</string>
     <string name="address_unfinished">Die Adresse sieht unvollständig aus. Schau dir das Ende noch mal an.</string>
+    <string name="all_stays_in_account">Deine Seiten und dein Protokoll bleiben in deinem Konto und verlassen dieses Smartphone.</string>
     <string name="appearance">Darstellung</string>
+    <string name="backed_up">Gesichert</string>
     <string name="broken_pages">Deine Tagebuchseiten lassen sich nicht öffnen</string>
     <string name="broken_roadmaps">Deine Roadmaps lassen sich nicht öffnen</string>
     <string name="broken_settings">Die Einstellungen der App lassen sich nicht öffnen</string>
@@ -16,6 +19,7 @@
     <string name="broken_training">Deine Trainingsdaten lassen sich nicht öffnen</string>
     <string name="cancel_discarding">Abbrechen</string>
     <string name="cancel_sign_in">Anmeldung abbrechen</string>
+    <string name="cancel_signing_out">Abbrechen</string>
     <string name="change_address">Ändern</string>
     <string name="check_your_email">Sieh in deine E-Mails</string>
     <string name="code_lasts">Er funktioniert einmal und gilt 15 Minuten.</string>
@@ -23,6 +27,7 @@
     <string name="code_sent_to">Gesendet an %1$s</string>
     <string name="codes_in_a_row">Das waren schon ein paar Codes hintereinander. Schau zuerst in deinen Spam-Ordner oder versuch es in 10 Minuten noch mal.</string>
     <string name="continue_with_email">Weiter mit E-Mail</string>
+    <string name="could_not_sign_out">Abmelden hat nicht geklappt. Versuch es noch einmal.</string>
     <string name="dark">Dunkel</string>
     <string name="dawn">Ein Athlet hebt im Morgengrauen eine Langhantel vom Boden.</string>
     <string name="deep_night">Jemand sitzt am Tisch und schreibt bei Kerzenlicht unter dem Mond.</string>
@@ -35,6 +40,7 @@
     <string name="done">Fertig</string>
     <string name="dusk">Eine Pflückerin greift in der Abenddämmerung nach reifen Früchten an einem Baum.</string>
     <string name="either_way_joins">So oder so kommt in dein Konto: %1$s.</string>
+    <string name="email">E-Mail</string>
     <string name="email_address">E-Mail-Adresse</string>
     <string name="finish_signing_in">Anmeldung abschließen</string>
     <string name="get_started">Los geht’s</string>
@@ -80,9 +86,11 @@
         <item quantity="one">%1$s Training</item>
         <item quantity="other">%1$s Trainings</item>
     </plurals>
+    <string name="how_you_sign_in">Wie du dich anmeldest</string>
     <string name="join_it_question">Auf diesem Smartphone gibt es %1$s aus der Zeit vor deiner Anmeldung. Dein Konto hat bereits %2$s. Du kannst das hinzufügen oder von diesem Smartphone verwerfen.</string>
     <string name="join_them_question">Auf diesem Smartphone gibt es %1$s aus der Zeit vor deiner Anmeldung. Dein Konto hat bereits %2$s. Füge sie hinzu oder verwirf sie von diesem Smartphone.</string>
     <string name="journal">Tagebuch</string>
+    <string name="keep_unsent">Behalten</string>
     <string name="keep_your_log">Dein Protokoll behalten</string>
     <string name="keep_your_log_words">Es liegt nur auf diesem Smartphone. Melde dich an, um es zu sichern und im Web zu öffnen.</string>
     <string name="keep_your_pages">Deine Seiten behalten</string>
@@ -101,6 +109,7 @@
     <string name="map_what_you_learn_words">Pflanz ein Ziel als Baum aus Schritten. Jeder erledigte Schritt öffnet den nächsten, und du siehst deinen Baum wachsen.</string>
     <string name="new_here">Neu hier? Damit wird auch dein Konto erstellt.</string>
     <string name="next">Weiter</string>
+    <string name="not_backed_up_yet">Noch nicht gesichert</string>
     <string name="not_signed_in">Nicht angemeldet</string>
     <string name="only_on_this_phone">Nur auf diesem Smartphone</string>
     <string name="page_of_four">Seite %1$s von 4</string>
@@ -109,6 +118,7 @@
     <string name="resend_code">Code erneut senden</string>
     <string name="resend_code_in">Code erneut senden in %1$s</string>
     <string name="roadmap">Roadmap</string>
+    <string name="same_account_required">Melde dich beim selben Konto an, um die Sicherung fortzusetzen. Deine Seiten bleiben bei diesem Konto.</string>
     <string name="send_code">Code senden</string>
     <string name="set_broken_aside">Beiseitelegen</string>
     <string name="sign_in">Anmelden</string>
@@ -118,13 +128,20 @@
     <string name="sign_in_needs_connection_work">Zur Anmeldung braucht es eine Verbindung. Deine Arbeit bleibt auf diesem Smartphone.</string>
     <string name="sign_in_not_now">Die Anmeldung lässt sich gerade nicht abschließen. Dein Text ist noch auf diesem Smartphone.</string>
     <string name="sign_in_with_email">Mit E-Mail anmelden</string>
+    <string name="sign_out">Abmelden</string>
+    <string name="sign_out_question">Abmelden?</string>
     <string name="signing_in">Wird angemeldet…</string>
     <string name="six_digit_code">6-stelliger Code</string>
     <string name="skip">Überspringen</string>
     <string name="store_shut">Deine Arbeit ließ sich nicht öffnen</string>
+    <string name="syncing_paused">Synchronisierung pausiert</string>
     <string name="system">System</string>
     <string name="three_ways">Drei Wege zu wachsen.</string>
     <string name="three_ways_words">Ein Skilltree, ein Tagebuch und ein Trainingsprotokoll unter einem Dach. Du kannst auch ohne Konto starten.</string>
+    <plurals name="unsent_at_sign_out">
+        <item quantity="one">%1$s Änderung wurde von deinem Konto noch nicht bestätigt. Behalte sie auf diesem Smartphone, bis du dich wieder anmeldest, oder verwirf sie von diesem Smartphone.</item>
+        <item quantity="other">%1$s Änderungen wurden von deinem Konto noch nicht bestätigt. Behalte sie auf diesem Smartphone, bis du dich wieder anmeldest, oder verwirf sie von diesem Smartphone.</item>
+    </plurals>
     <string name="update_finishes_sign_in">Deine Anmeldung wird abgeschlossen, sobald Windmill aktualisiert ist.</string>
     <string name="update_to_sign_in">Aktualisiere Windmill, um dich anzumelden. Deine Arbeit ist auf diesem Smartphone gespeichert.</string>
     <string name="we_send_a_code">Wir senden dir einen sechsstelligen Code.</string>
