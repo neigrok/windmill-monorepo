@@ -1,6 +1,7 @@
 package works.windmill.app.syncing
 
 import java.time.LocalDate
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -15,6 +16,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.junit.rules.Timeout
 import works.windmill.app.PhoneDevice
 import works.windmill.app.StoredJournal
 import works.windmill.app.WriteEnd
@@ -31,6 +33,9 @@ import works.windmill.system.Network
 class DriverTest {
     @get:Rule
     val folder = TemporaryFolder()
+
+    @get:Rule
+    val limit: Timeout = Timeout.builder().withTimeout(2, TimeUnit.MINUTES).withLookingForStuckThread(true).build()
 
     @Test
     fun `two phones send what was written, and what broke off on the way goes again`() = driven {
