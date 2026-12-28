@@ -89,7 +89,7 @@ fn what_is_read_through_an_act_by_the_door_is_what_its_commit_leaves() {
     assert_eq!(read, expected);
 }
 
-// A board given its id and the gestures in its tree, in either order; one closed again before its tree is written; and a tree whose board is already there. An id given in a tree awaits its board, and nothing is asked of a tree that no id was given in.
+// A board given its id and the gestures in its tree, in either order; one closed again before its tree is written; a tree whose board is already there; and one whose board was closed before the act, which is refused as a commit there is. An id given in a tree awaits its board, and nothing is asked of a tree that no id was given in.
 #[test]
 fn a_tree_an_id_was_given_in_is_written_only_once_its_board_stands() {
     let replica = Replica::new(load_probe_registry().unwrap());
@@ -130,6 +130,10 @@ fn a_tree_an_id_was_given_in_is_written_only_once_its_board_stands() {
         committed.push(host.request(&act).unwrap().into_string());
         let act = asked(host, "g_last", &tag("b_00000003"), &given("b_00000001"));
         committed.push(host.request(&act).unwrap().into_string());
+        let opened_and_closed = format!("{open},{close}").replace("b_00000002", "b_00000004");
+        host.request(&asked(host, "g_closed", &opened_and_closed, "")).unwrap();
+        let act = asked(host, "g_late", &tag("b_00000004"), &given("b_00000004"));
+        committed.push(host.request(&act).unwrap().into_string());
     }
 
     let segments = [0, 0, 2];
@@ -157,15 +161,18 @@ fn a_tree_an_id_was_given_in_is_written_only_once_its_board_stands() {
         r#"{"gestureId":"g_last","releaseAt":null,"retired":[],"segments":["#,
         r#"{"ids":["oak"],"localIds":["g_last/0"],"scope":"tree/b_00000003","stamp":"5100:3:r_aaaaaaaaaaaa"}],"superseded":[]}"#
     );
+    let in_closed_tree = r#"{"refused":"scope-dead","segment":0}"#;
     assert_eq!(
         committed,
         [
             in_open_tree,
             in_new_tree,
             in_unasked_tree,
+            in_closed_tree,
             in_open_tree,
             in_new_tree,
-            in_unasked_tree
+            in_unasked_tree,
+            in_closed_tree,
         ]
     );
 }
