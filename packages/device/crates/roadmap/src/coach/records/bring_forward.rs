@@ -9,6 +9,7 @@ use crate::errors::ActError;
 use crate::reading::RoadmapReading;
 
 // A chat's field is opened with nothing in it: what waits for it comes to stand there.
+#[derive(Clone)]
 pub struct BringForward {
     chat: Chat,
 }

@@ -6,6 +6,7 @@ use device_gym::coach::records::chat::Chat;
 use device_gym::coach::records::keep_chat_draft::KeepChatDraft;
 use device_gym::own_rows::GymRows;
 use device_kit::own_rows::OwnRows;
+use device_kit::picture_row::PictureFiles;
 use sync_core::id::{AccountId, RecordId};
 use sync_replica::decisions::lifecycle::sign_out::SignOutChoice;
 use sync_replica::hooks::answered_push::{KeptRow, RenamedRecord};
@@ -56,9 +57,9 @@ fn a_question_typed_signed_out_waits_behind_the_one_the_account_left_each_with_i
         None
     );
     assert_eq!(phone.held().pictures, [""; 0]);
-    let picture = r#"{"mediaType":"image/png","original":"iVBORw0KGgo=","model":"/9j/4AAQ"}"#;
+    let picture = PictureFiles::new("image/png", vec![1, 2, 3], vec![4, 5, 6]);
     let typed = ChatDraft::new("Small task?".to_owned(), Some("small-picture".to_owned()));
-    let keep = KeepChatDraft::new(Chat::New, typed, Some(parsed(picture)));
+    let keep = KeepChatDraft::new(Chat::New, typed, Some(picture));
     phone.act(3000, keep);
 
     sign_in(&phone, "John Doe");
@@ -91,12 +92,12 @@ fn a_question_typed_signed_out_waits_behind_the_one_the_account_left_each_with_i
 fn a_third_draft_loses_none_of_three_and_what_waits_behind_an_emptied_field_is_still_unsent_work() {
     let folder = Folder::new("three_seats");
     let phone = Phone::new(folder.path());
-    let bytes = r#"{"mediaType":"image/png","original":"iVBORw0KGgo=","model":"/9j/4AAQ"}"#;
+    let files = PictureFiles::new("image/png", vec![1, 2, 3], vec![4, 5, 6]);
     let type_new = |at: u64, text: &str, picture: &str| {
         let typed = ChatDraft::new(text.to_owned(), Some(picture.to_owned()));
         phone.act(
             at,
-            KeepChatDraft::new(Chat::New, typed, Some(parsed(bytes))),
+            KeepChatDraft::new(Chat::New, typed, Some(files.clone())),
         );
     };
     let empty_the_field = |at: u64| {
