@@ -6,10 +6,14 @@ import java.io.File
 import java.time.Instant
 import java.util.TimeZone
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.withContext
 import works.windmill.core.Device
 import works.windmill.core.DeviceStart
+import works.windmill.core.LaneName
 import works.windmill.core.Library
+import works.windmill.core.Moment
 import works.windmill.core.Report
 import works.windmill.core.Turn
 
@@ -21,12 +25,23 @@ class PhoneDevice(start: () -> DeviceStart, private val tell: (Report) -> Unit) 
         Device(start())
     }
 
+    private val stores = LaneName.entries.associateWith { Lane() }
+    private val untaken = Channel<Turn>(Channel.UNLIMITED)
+
+    // What is left to do of each call, in the order the calls were told, for the one that carries it out.
+    val turns: ReceiveChannel<Turn> = untaken
+
     // One for each store: its calls run one at a time, in the order they were asked for, and wait for no other store's.
     inner class Lane {
         private val dispatcher = Dispatchers.IO.limitedParallelism(1)
 
         suspend fun <Answer> ask(call: (Device) -> Answer): Answer = withContext(dispatcher) { call(device) }
     }
+
+    fun lane(name: LaneName): Lane = stores.getValue(name)
+
+    // Both clocks, to say when a request was sent and when its answer came.
+    fun moment(): Moment = device.moment()
 
     // The time of the library's own clock. It asks no store, so it may be called anywhere.
     fun now(): Instant = Instant.ofEpochMilli(device.nowMs())
@@ -39,7 +54,11 @@ class PhoneDevice(start: () -> DeviceStart, private val tell: (Report) -> Unit) 
         return today.day
     }
 
-    fun tell(turn: Turn) = turn.reports.forEach(tell)
+    fun tell(turn: Turn) {
+        turn.reports.forEach(tell)
+
+        if (turn.orders.isNotEmpty() || turn.more.isNotEmpty()) untaken.trySend(turn)
+    }
 
     companion object {
         // The part of Android that is updated on its own, and not the copy in the system's folder.
@@ -50,6 +69,7 @@ class PhoneDevice(start: () -> DeviceStart, private val tell: (Report) -> Unit) 
             leftOut = leftOut.path,
             isPresent = true,
             boot = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0).toString(),
+            appVersion = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty(),
             zoneTables = ZONE_TABLES,
         )
     }

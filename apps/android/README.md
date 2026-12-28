@@ -38,7 +38,8 @@ else stand in `gradle/libs.versions.toml`, and Gradle's own in the wrapper.
 | `./gradlew :journal:testDebugUnitTest` | the journal's page against its pictures, where a tap writes, when what is typed is saved, and how a page is deleted |
 | `./gradlew :roadmap:testDebugUnitTest` | the Board and a step's page against their pictures, how steps are ticked off, found, chosen, made and deleted, what is typed on a page and kept, how a roadmap is named, guided, ordered and exported and its kinds changed, how a step opens another roadmap and Back leads out of it, and how much of 5,000 steps is read; the Graph, its gestures and what TalkBack finds on it |
 | `./gradlew :shell:testDebugUnitTest` | the way in against its pictures, and how large its own may be |
-| `./gradlew :app:testProbeUnitTest` | the app's own tests on the Mac: Back, the pages after Android has ended the app, the frame against its pictures, and what a report of a failure holds |
+| `./gradlew :system:testDebugUnitTest` | what a request to a service of ours says, over a socket of this machine: whose it is, what counts as an answer, that no redirect is followed and that nothing leaves without TLS |
+| `./gradlew :app:testProbeUnitTest` | the app's own tests on the Mac: Back, the pages after Android has ended the app, the frame against its pictures, what a report of a failure holds, and two phones that send what was written to the services' own rules, which Cargo builds and the test runs on a port of this machine |
 | `node words.mjs` | writes the seven languages beside English; with `--check` it says where they are not the iPhone's |
 | `./gradlew :app:assembleRelease` | the app that ships, unsigned |
 | `./gradlew :app:assembleProbe` | the same with the probe in it, signed with a key of this machine's |

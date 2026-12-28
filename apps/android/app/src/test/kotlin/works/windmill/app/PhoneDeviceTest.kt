@@ -19,7 +19,7 @@ class PhoneDeviceTest {
     @Test
     fun `a store's calls keep their order, and wait for no other store's`() = runBlocking {
         val place = folder.root.path
-        val phone = PhoneDevice({ DeviceStart(place, place, isPresent = true, boot = "1", "/usr/share/zoneinfo") }) {}
+        val phone = PhoneDevice({ DeviceStart(place, place, isPresent = true, boot = "1", appVersion = "1.0.0", "/usr/share/zoneinfo") }) {}
         val journal = phone.Lane()
         val gym = phone.Lane()
         val done = mutableListOf<String>()

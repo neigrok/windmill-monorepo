@@ -8,6 +8,7 @@ import works.windmill.core.GymRefusal
 import works.windmill.core.HeldGym
 import works.windmill.core.HeldMovement
 import works.windmill.core.HeldRoutine
+import works.windmill.core.LaneName
 import works.windmill.core.Library
 import works.windmill.core.MadeMovement
 import works.windmill.core.MintedId
@@ -35,7 +36,7 @@ import works.windmill.gym.routines.SetTarget
 
 // The gym in the phone's store.
 class StoredGym(private val phone: PhoneDevice) : GymStore {
-    private val lane = phone.Lane()
+    private val lane = phone.lane(LaneName.GYM)
     private val writes = GymWrites(phone, lane)
 
     override suspend fun read(): GymMoment? {

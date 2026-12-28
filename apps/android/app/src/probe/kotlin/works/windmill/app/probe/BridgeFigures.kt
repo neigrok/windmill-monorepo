@@ -30,7 +30,7 @@ data class BridgeFigures(
                     libraryBytes = libraryBytes(context.applicationInfo),
                     loading = loading,
                     firstAnswer = firstAnswer.milliseconds,
-                    emptyCall = CallCost.measure { device.step() },
+                    emptyCall = CallCost.measure { device.nowMs() },
                 )
             }
         }

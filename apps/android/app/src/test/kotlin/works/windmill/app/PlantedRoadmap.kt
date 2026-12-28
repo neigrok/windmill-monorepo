@@ -30,7 +30,7 @@ class PlantedStep(val title: String, val after: String?, val hue: Hue, val isDon
 fun plantedRoadmap(title: String, steps: List<PlantedStep>): Roadmap = runBlocking {
     val folder = Files.createTempDirectory("planted").toFile()
     val (backedUp, leftOut) = listOf("backed_up", "left_out").map { File(folder, it).apply { mkdir() } }
-    val start = DeviceStart(backedUp.path, leftOut.path, isPresent = true, boot = "1", "/usr/share/zoneinfo")
+    val start = DeviceStart(backedUp.path, leftOut.path, isPresent = true, boot = "1", appVersion = "1.0.0", "/usr/share/zoneinfo")
     val device = PhoneDevice({ start }) { throw AssertionError("${it.call} failed") }
 
     val keeper = RoadmapKeeper(StoredRoadmap(device), this)

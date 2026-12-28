@@ -18,6 +18,7 @@ import works.windmill.core.HeldRoadmap
 import works.windmill.core.HeldRoadmaps
 import works.windmill.core.KindWearers
 import works.windmill.core.LandingStep
+import works.windmill.core.LaneName
 import works.windmill.core.LeadsBack
 import works.windmill.core.LinkChange
 import works.windmill.core.LinkedSide as StoredSide
@@ -88,7 +89,7 @@ import works.windmill.roadmap.kept.Unlocks
 
 // The roadmaps in the phone's store.
 class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
-    private val lane = phone.Lane()
+    private val lane = phone.lane(LaneName.ROADMAP)
 
     // A map is laid out, and its names placed as it moves, while the other lane writes.
     private val mapLane = phone.Lane()

@@ -142,7 +142,7 @@ Rust    android -> app -> account, roadmap, gym, journal
         account, roadmap, gym, journal -> kit -> sync_replica_sqlite -> sync_replica -> sync_core
         roadmap, gym, journal -> their own crate of packages/products
 Kotlin  app -> every other module; only its probe -> gallery
-        roadmap, gym -> coach      shell, coach, roadmap, gym, journal -> design, core      system -> core
+        roadmap, gym -> coach      shell, coach, roadmap, gym, journal -> design, core      system -> nothing
         gallery -> design          the tests of a module that draws -> pictures
 ```
 
@@ -304,10 +304,10 @@ CREATE INDEX search_by_body ON search (body);
 
 - **D-11 One call is one transaction, and the main thread never waits for one.**
 - Each store has one writer connection behind a lock, which is what makes the loop right whatever Kotlin does. In
-  Kotlin each store has one *lane*, a dispatcher that runs one call at a time. It takes what the system said first,
-  then what a person did, in order, then the store's own steps (a page's chunks, a batch of answers), as
-  sync-client.md §4 asks of a host's queue. `Turn.more` names the lane that has a step to run, and the driver calls
-  `step` once for each, so a tap waits for one step and never for a pull.
+  Kotlin each store has one *lane*, a dispatcher that runs one call at a time, first come, first served.
+  `Turn.more` names the lane that has a step to run, and the driver puts one `step` at the end of that lane for each:
+  a step does one turn of the engine that writes at most, so a tap waits for the one before it and never for a pull,
+  which is what sync-client.md §4 asks of a host's queue.
 - The receiver, the tile and the job run in the app's own process, so there is one instance of the engine and nothing
   to lead.
 - Reads run beside the writer on the read connections, off the main thread.
@@ -352,6 +352,12 @@ What Android does, and what the design makes of it:
 | The process is killed, at any instant | Whatever a call had answered is on the disk; whatever it had not is not. | The next start runs the engine's start (§5.2), which releases what was held, in every replica of the store, and takes a fresh actor. Requests in flight are lost and sent again under the same ids. A Coach turn or a take of Talk is found again by its mark (coach-engine.md D-6, journal-talk.md §5.6). |
 | The app comes back after hours | Timers did not run while it was frozen. | Every timer is compared again with the clock that counts sleep (RC-6), the live connection opens anew, and what changed elsewhere is pulled. |
 
+- **OkHttp stays inside `system`.** The driver speaks to `Network`, an interface of ours, and gives it the path, the
+  headers, the credential and how long an answer may be. TLS alone is spoken; a redirect is not followed, since it
+  would carry a credential to where nobody sent it; nothing is logged and nothing kept, neither a cookie nor an answer.
+  It sets no time for an answer: the store that asked says when nobody waits any more, by the clock that counts sleep.
+- **The app is in front** from its first activity on the screen until its last is left. The driver says so to every
+  store, which opens all three; while it is in front it also says when a network is there again.
 - **The live connection** is one socket for each product, open only while the app is in front, carried by OkHttp like
   every other request. When it opens, closes and is tried again is decided in `sync_replica_sqlite`, since
   sync-client.md leaves that to the host and the driver decides nothing.
@@ -707,8 +713,9 @@ its name and its certificates, which stay.
 ### §11.2 What is checked of every bundle
 
 Its size against the budget; that it holds nothing of the probe, neither its page nor its calls nor a byte of the shared
-cases; 16 KB alignment; the list of permissions, exactly (network, notifications and their promoted form, microphone,
-billing, and what WorkManager adds); no cleartext traffic; all eight languages; symbols kept; and that the library
+cases; 16 KB alignment; the list of permissions, exactly (the network; its state, by which the driver
+hears that there is one again and sends at once what waited; notifications and their promoted form; microphone;
+billing); no cleartext traffic; all eight languages; symbols kept; and that the library
 names no folder of the machine that built it. What the app cannot hold yet is checked from the step of §12 that brings
 it, whose row says so.
 
@@ -764,7 +771,7 @@ of §11.3, on the release build.
 
 | What | Aim | First measured |
 |---|---|---|
-| The library for one processor, stripped, in the release | 7 MB; passing it stops the work for a look. 4.0 MB for a phone at step 10, 3.0 MB before the gym | step 3 |
+| The library for one processor, stripped, in the release | 7.4 MB; passing it stops the work for a look. 4.0 MB for a phone at step 10, 3.0 MB before the gym | step 3 |
 | A call that does nothing, there and back | 20 µs | step 3 |
 | From a tap on the icon to the last room drawn | 1 s | step 9 |
 | From *Log set* to the set on the screen | 100 ms for nineteen in twenty | step 11 |
@@ -778,6 +785,16 @@ The library is built small, and what a person waits for over 5,000 steps is buil
 has to confirm two figures of that build first: the Board after a mark, and the Graph as it is first seated. Where the
 library passes its budget again, the sorts are the first place to look: some 0.8 MB, one copy for each type that is
 sorted or collected into an ordered map.
+
+The budget was 7 MB until step 18, whose driver brings the whole of the sync client into the app:
+
+| The library with the driver, for one processor, stripped | Raw | gzip |
+|---|---|---|
+| All of it built fast, as before | 7.99 MB | 4.06 MB |
+| Built small but for the four above | 6.96 MB | 3.57 MB |
+| The same with pulling, the live connection and forgetting, *estimated* from what they add to the web's module | 7.3 MB | 3.7 MB |
+
+So 7.4 MB leaves step 18 a tenth of a megabyte beyond the estimate and no more.
 
 ## §12 The build order
 
