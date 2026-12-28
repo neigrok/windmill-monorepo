@@ -27,7 +27,7 @@ class PlainNetwork(private val origin: String, private var lostAnswers: Int) : N
 
     override suspend fun open(path: String, credential: Credential): ServiceSocket? = withContext(Dispatchers.IO) {
         val opened = answered(ServiceRequest(path, emptyMap(), credential, body = null, longestAnswer = 0))
-        if (opened.status == 200) AskedSocket(path.substringBefore("?") + "/" + opened.body.decodeToString(), credential) else null
+        if (opened?.status == 200) AskedSocket(path.substringBefore("?") + "/" + opened.body.decodeToString(), credential) else null
     }
 
     // The services here speak no WebSocket, so what one has to say is asked for again and again.
@@ -54,15 +54,12 @@ class PlainNetwork(private val origin: String, private var lostAnswers: Int) : N
             asked("hang_up", body = null)
         }
 
-        // None once the services are gone.
-        private fun asked(act: String, body: String?): ServiceAnswer? = try {
+        private fun asked(act: String, body: String?) =
             answered(ServiceRequest("$path/$act", emptyMap(), credential, body, longestAnswer = 0))
-        } catch (_: IOException) {
-            null
-        }
     }
 
-    private fun answered(request: ServiceRequest): ServiceAnswer {
+    // None where the services are not reached, as on the app's own network: a test ends them while its phones still ask.
+    private fun answered(request: ServiceRequest): ServiceAnswer? = try {
         val connection = URI(origin + request.path).toURL().openConnection() as HttpURLConnection
         request.headers.forEach(connection::setRequestProperty)
         connection.setRequestProperty("Authorization", "Bearer ${request.credential.token}")
@@ -74,7 +71,9 @@ class PlainNetwork(private val origin: String, private var lostAnswers: Int) : N
         }
 
         val body = if (connection.responseCode < 400) connection.inputStream else connection.errorStream
-        return ServiceAnswer(connection.responseCode, body.readBytes())
+        ServiceAnswer(connection.responseCode, body.readBytes())
+    } catch (_: IOException) {
+        null
     }
 }
 
