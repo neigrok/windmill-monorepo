@@ -5,6 +5,8 @@ import works.windmill.core.BoardStep
 import works.windmill.core.DraftLine
 import works.windmill.core.Emphasis as StoredEmphasis
 import works.windmill.core.HeldChoices
+import works.windmill.core.HeldOpenable
+import works.windmill.core.LeadsBack as StoredLeadsBack
 import works.windmill.core.LineTarget as StoredTarget
 import works.windmill.core.NoteBlock as StoredBlock
 import works.windmill.core.NoteRun as StoredRun
@@ -18,9 +20,12 @@ import works.windmill.roadmap.kept.ChoiceStep
 import works.windmill.roadmap.kept.Emphasis
 import works.windmill.roadmap.kept.Hue
 import works.windmill.roadmap.kept.Kind
+import works.windmill.roadmap.kept.LeadsBack
 import works.windmill.roadmap.kept.LineTarget
 import works.windmill.roadmap.kept.NoteBlock
 import works.windmill.roadmap.kept.NoteRun
+import works.windmill.roadmap.kept.Openable
+import works.windmill.roadmap.kept.OpenableRow
 import works.windmill.roadmap.kept.OwnLink
 import works.windmill.roadmap.kept.PlacedStep
 import works.windmill.roadmap.kept.Rows
@@ -42,6 +47,7 @@ internal fun shownPage(held: StoredPage, kinds: Map<Hue, Kind>) = StepPage(
     requires = held.requires.map { placed(it, kinds) },
     opens = held.opens.map { placed(it, kinds) },
     relocks = held.relocks.toInt(),
+    setAside = held.setAside?.toInt(),
     beside = Beside(
         note = held.note,
         noteBlocks = held.noteBlocks.map(::shownBlock),
@@ -70,6 +76,24 @@ internal class StoredChoices(private val held: HeldChoices, private val kinds: M
     }
 }
 
+// A person's roadmaps, of which one step may open one.
+internal class StoredOpenable(private val held: HeldOpenable, private val lane: PhoneDevice.Lane) : Openable {
+    override suspend fun rows(words: String, unfolded: Set<String>) = lane.ask {
+        held.rows(wellFormed(words), unfolded.toList()).map { row ->
+            val counts = row.counts?.let(::shownCounts)
+            OpenableRow(row.id, row.title?.ifBlank { null }, counts, row.depth.toInt(), row.holdsOthers, row.leadsBack?.let(::shownLeadsBack))
+        }
+    }
+
+    override suspend fun above(roadmap: String) = lane.ask { held.above(roadmap) }
+}
+
+private fun shownLeadsBack(held: StoredLeadsBack): LeadsBack = when (held) {
+    StoredLeadsBack.THIS -> LeadsBack.This
+    StoredLeadsBack.HOLDS -> LeadsBack.Holds
+    StoredLeadsBack.OPENS -> LeadsBack.Opens
+}
+
 private fun placed(held: BoardStep, kinds: Map<Hue, Kind>) = PlacedStep(shownRow(held, kinds), shownState(held.column))
 
 private fun shownLink(held: StoredLink) = StepLink(held.url, held.title, held.host, held.opens)
@@ -86,25 +110,27 @@ private fun shownRun(held: StoredRun): NoteRun {
     return NoteRun(held.text, emphasis, held.opens)
 }
 
-private fun shownWords(held: StepPageDraft): StepWords {
-    val typed = { words: TypedWords -> Typed(words.text, words.over) }
+private fun shownWords(held: StepPageDraft) = StepWords(
+    held.name?.let(::shownTyped),
+    held.description?.let(::shownTyped),
+    held.note?.let(::shownTyped),
+    held.line?.let(::shownLine),
+    held.waiting.map(::shownLine),
+)
 
-    return StepWords(
-        held.name?.let(typed),
-        held.description?.let(typed),
-        held.note?.let(typed),
-        held.line?.let { TypedLine(shownTarget(it.target), typed(it.words)) },
-    )
-}
+private fun shownLine(held: DraftLine) = TypedLine(shownTarget(held.target), shownTyped(held.words))
 
-internal fun storedWords(words: StepWords): StepPageDraft {
-    return StepPageDraft(
-        words.name?.let(::storedTyped),
-        words.description?.let(::storedTyped),
-        words.note?.let(::storedTyped),
-        words.line?.let { DraftLine(storedTarget(it.target), storedTyped(it.words)) },
-    )
-}
+private fun shownTyped(held: TypedWords) = Typed(held.text, held.over)
+
+internal fun storedWords(words: StepWords) = StepPageDraft(
+    words.name?.let(::storedTyped),
+    words.description?.let(::storedTyped),
+    words.note?.let(::storedTyped),
+    words.line?.let(::storedLine),
+    words.waiting.map(::storedLine),
+)
+
+private fun storedLine(line: TypedLine) = DraftLine(storedTarget(line.target), storedTyped(line.words))
 
 internal fun storedTyped(typed: Typed) = TypedWords(wellFormed(typed.text), wellFormed(typed.over))
 

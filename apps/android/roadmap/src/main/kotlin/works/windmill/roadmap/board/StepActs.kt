@@ -13,7 +13,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import works.windmill.roadmap.RoadmapDoors
 import works.windmill.roadmap.RoadmapPages
+import works.windmill.roadmap.StepList
 import works.windmill.roadmap.kept.OpenRoadmap
+import works.windmill.roadmap.kept.OpenedRoadmap
 import works.windmill.roadmap.kept.Refusal
 import works.windmill.roadmap.kept.RoadmapWork
 import works.windmill.roadmap.kept.STANDS
@@ -22,7 +24,7 @@ import works.windmill.roadmap.steps.StepDraft
 
 // All that a person can do to the steps of the open roadmap, whether by a ring, a swipe, a menu or TalkBack.
 class StepActs(
-    private val roadmap: OpenRoadmap,
+    val roadmap: OpenRoadmap,
     private val pages: RoadmapPages,
     val work: RoadmapWork,
     val doors: RoadmapDoors,
@@ -56,8 +58,7 @@ class StepActs(
         work.reset(roadmap.id, step)
     }
 
-    // A roadmap that is open under this one already is not gone into again.
-    fun canGoInto(opened: String) = opened !in pages.open.roadmaps
+    fun leadsInto(opened: OpenedRoadmap) = opened.leads && opened.id != roadmap.id && !pages.open.leadsHere(opened.id)
 
     fun goInto(opened: String) {
         work.settle()
@@ -75,6 +76,8 @@ class StepActs(
             pages.startStep(StepDraft(id, roadmap.id, after, title))
         }
     }
+
+    fun chooseRoadmap(step: String) = pages.openListAlone(step, StepList.Roadmap)
 
     fun askCoach(step: String?) {
         doors.onCoach?.invoke(roadmap.id, step)

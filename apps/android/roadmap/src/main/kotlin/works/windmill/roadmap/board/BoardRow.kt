@@ -1,5 +1,6 @@
 package works.windmill.roadmap.board
 
+import androidx.annotation.StringRes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.snap
@@ -103,7 +104,7 @@ internal fun BoardRow(row: StepRow, state: StepState, place: RowPlace, acts: Ste
         SwipedRow(
             place,
             fromStart = main?.takeIf { ticked == null }?.let {
-                val word = if (state == StepState.UpNext && row.opens != null) stringResource(R.string.open) else it.words
+                val word = if (row.opens != null) stringResource(R.string.open) else it.words
                 Swipe(word, it.symbol, act = it.act)
             },
             fromEnd = menu.deletion?.let { Swipe(stringResource(R.string.delete), it.symbol, destroys = true, act = it.act) },
@@ -177,10 +178,9 @@ private fun mainAct(row: StepRow, state: StepState, ticked: Boolean?, acts: Step
 
     if (ticked != null) return RowAct(reset, Design.drawable.replay) { acts.takeBack(row.id) }
     if (opened != null) {
-        val leads = opened.state == OpenedState.Readable && state != StepState.Done && acts.canGoInto(opened.id)
-        if (!leads) return null
+        if (!acts.leadsInto(opened)) return null
 
-        return RowAct(stringResource(R.string.open_roadmap), Design.drawable.stacks) { acts.goInto(opened.id) }
+        return RowAct(stringResource(openWords(opened)), Design.drawable.stacks) { acts.goInto(opened.id) }
     }
 
     return when (state) {
@@ -189,6 +189,9 @@ private fun mainAct(row: StepRow, state: StepState, ticked: Boolean?, acts: Step
         StepState.Done -> RowAct(reset, Design.drawable.replay) { acts.reset(row.id) }
     }
 }
+
+@StringRes
+internal fun openWords(opened: OpenedRoadmap) = if (opened.isOwned) R.string.open_subtree else R.string.open_roadmap
 
 @Composable
 private fun otherActs(row: StepRow, acts: StepActs): List<RowAct> {
@@ -304,6 +307,8 @@ internal fun openedLine(opened: OpenedRoadmap): String = when (opened.state) {
             counts == null -> opened.title.orEmpty()
             opened.title == null -> progress(counts)
             counts.total == 0 -> stringResource(R.string.title_and_no_steps, opened.title)
+            opened.hasNamesake && opened.home != null ->
+                stringResource(R.string.home_title_and_counts, opened.home, opened.title, number(counts.done), number(counts.total))
             else -> stringResource(R.string.title_and_counts, opened.title, number(counts.done), number(counts.total))
         }
     }

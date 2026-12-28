@@ -1,0 +1,215 @@
+package works.windmill.roadmap.steps
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.launch
+import works.windmill.design.R as Design
+import works.windmill.design.acts.IconButton
+import works.windmill.design.acts.SearchField
+import works.windmill.design.bars.BackButton
+import works.windmill.design.bars.Foot
+import works.windmill.design.bars.TopBar
+import works.windmill.design.bars.fade
+import works.windmill.design.rows.ListRow
+import works.windmill.design.rows.RowActs
+import works.windmill.design.rows.RowPlace
+import works.windmill.design.rows.RowVoice
+import works.windmill.design.rows.RowWords
+import works.windmill.design.state.StatePage
+import works.windmill.design.theme.Space
+import works.windmill.roadmap.R
+import works.windmill.roadmap.RoomPage
+import works.windmill.roadmap.board.Middle
+import works.windmill.roadmap.kept.LeadsBack
+import works.windmill.roadmap.kept.OpenRoadmap
+import works.windmill.roadmap.kept.Openable
+import works.windmill.roadmap.kept.OpenableRow
+import works.windmill.roadmap.kept.OpenedRoadmap
+import works.windmill.roadmap.kept.OpenedState
+import works.windmill.roadmap.kept.Refusal
+import works.windmill.roadmap.kept.RoadmapWork
+import works.windmill.roadmap.kept.StepChange
+import works.windmill.roadmap.progress
+import works.windmill.roadmap.refusalWords
+import works.windmill.roadmap.roadmapTitle
+
+// Deeper ones stand no further in, or a narrow screen has no room for their names.
+private const val DEEPEST_INDENT = 4
+
+// What there is to choose from at one moment, and the roadmap that the step opens.
+private class Offered(val roadmaps: Openable, val current: OpenedRoadmap?)
+
+// The person's roadmaps, for this step to open one of them or none again. A tap chooses at once and goes back. Those that
+// lead back here say how, and cannot be chosen.
+@Composable
+fun AttachRoadmap(step: String, roadmap: OpenRoadmap, work: RoadmapWork, onBack: () -> Unit, snackbar: @Composable () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val scroll = rememberLazyListState()
+    val typed = rememberTextFieldState()
+    val words = typed.text.toString().trim()
+
+    // None until the list was opened once. It begins with the way to the one that is open in sight.
+    var unfolded by rememberSaveable { mutableStateOf<List<String>?>(null) }
+    var offered by remember { mutableStateOf<Offered?>(null) }
+    var rows by remember { mutableStateOf<List<OpenableRow>?>(null) }
+    var refusal by remember { mutableStateOf<Refusal?>(null) }
+    var isChoosing by remember { mutableStateOf(false) }
+
+    LaunchedEffect(roadmap) {
+        val page = roadmap.page(step) ?: return@LaunchedEffect onBack()
+        val roadmaps = roadmap.openable()
+        if (roadmaps == null) {
+            refusal = Refusal.Other
+            return@LaunchedEffect
+        }
+
+        val current = page.step.row.opens
+        unfolded = unfolded ?: current?.let { roadmaps.above(it.id) }.orEmpty()
+        offered = Offered(roadmaps, current)
+    }
+    LaunchedEffect(offered, words, unfolded) {
+        rows = offered?.roadmaps?.rows(words, unfolded.orEmpty().toSet())
+    }
+
+    val choose = { chosen: String? ->
+        when {
+            chosen == offered?.current?.id -> onBack()
+            !isChoosing -> {
+                isChoosing = true
+                scope.launch {
+                    refusal = work.changed(roadmap.id, step, StepChange.OpenRoadmap(chosen))
+                    isChoosing = false
+                    if (refusal == null) onBack()
+                }
+            }
+        }
+    }
+
+    RoomPage(
+        bar = { TopBar(stringResource(R.string.opened_roadmap), lead = { BackButton(onBack) }) },
+        foot = { Foot { SearchField(typed, stringResource(R.string.find_a_roadmap)) } },
+        snackbar = snackbar,
+    ) { inside ->
+        val shown = rows
+        val current = offered?.current
+        if (shown != null && shown.isEmpty() && words.isNotEmpty()) {
+            Middle(inside) { StatePage(Design.drawable.search, stringResource(R.string.no_roadmaps_match, words)) }
+            return@RoomPage
+        }
+
+        LazyColumn(
+            Modifier.fillMaxSize().padding(inside).fade(scroll),
+            scroll,
+            contentPadding = PaddingValues(start = Space.side, end = Space.side, bottom = Space.side),
+        ) {
+            refusal?.let { why ->
+                item("refusal") { RefusalLine(attachRefusal(why), Modifier.padding(horizontal = Space.side)) }
+            }
+            if (shown == null) return@LazyColumn
+
+            if (current != null && words.isEmpty()) item("none") { NoneRow(current, onTap = { choose(null) }) }
+            items(shown, key = { it.id }) { row ->
+                RoadmapChoiceRow(
+                    row,
+                    isChosen = row.id == current?.id,
+                    isUnfolded = words.isNotEmpty() || row.id in unfolded.orEmpty(),
+                    onFold = { unfolded = unfolded.orEmpty().run { if (row.id in this) this - row.id else this + row.id } }
+                        .takeIf { row.holdsOthers && words.isEmpty() },
+                    onTap = { choose(row.id) },
+                    Modifier.animateItem(),
+                )
+            }
+            if (words.isEmpty() && shown.all { it.leadsBack == LeadsBack.This }) {
+                item("no others") { QuietLine(stringResource(R.string.no_other_roadmaps)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun attachRefusal(why: Refusal) = if (why == Refusal.Other) stringResource(R.string.choice_not_saved) else refusalWords(why)
+
+// A tap needs no question, since what is let go of stays where it is.
+@Composable
+private fun NoneRow(current: OpenedRoadmap, onTap: () -> Unit) {
+    val stays = if (current.state == OpenedState.Missing) null else stringResource(R.string.stays_and_is_ordinary, roadmapTitle(current.title))
+
+    ListRow(
+        RowWords(stringResource(R.string.none), second = stays),
+        Modifier.semantics { role = Role.RadioButton },
+        voice = RowVoice.Body,
+        place = RowPlace.Bare,
+        acts = RowActs(onTap),
+    )
+}
+
+@Composable
+private fun RoadmapChoiceRow(
+    row: OpenableRow,
+    isChosen: Boolean,
+    isUnfolded: Boolean,
+    onFold: (() -> Unit)?,
+    onTap: () -> Unit,
+    modifier: Modifier,
+) {
+    val turn by animateFloatAsState(if (isUnfolded) 180f else 0f, label = "the fold's arrow")
+    val leadsBack = row.leadsBack?.let { leadsBackWords(it) }
+    val fold: (@Composable () -> Unit)? = onFold?.let {
+        {
+            val says = stringResource(if (isUnfolded) R.string.fold_steps else R.string.show_all)
+            IconButton(Design.drawable.keyboard_arrow_down, says, it, Modifier.rotate(turn))
+        }
+    }
+
+    ListRow(
+        RowWords(roadmapTitle(row.title), second = leadsBack ?: row.counts?.let { progress(it) }),
+        modifier.padding(start = Space.side * row.depth.coerceAtMost(DEEPEST_INDENT)).semantics {
+            role = Role.RadioButton
+            selected = isChosen
+        },
+        voice = if (leadsBack == null) RowVoice.Body else RowVoice.Quiet,
+        place = RowPlace.Bare,
+        acts = RowActs(onTap).takeIf { leadsBack == null },
+        trail = if (!isChosen && fold == null) null else ({
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (isChosen) {
+                    Icon(painterResource(Design.drawable.check), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                }
+                fold?.invoke()
+            }
+        }),
+    )
+}
+
+@Composable
+private fun leadsBackWords(leadsBack: LeadsBack): String = when (leadsBack) {
+    LeadsBack.This -> stringResource(R.string.is_this_roadmap)
+    LeadsBack.Holds -> stringResource(R.string.holds_this_roadmap)
+    LeadsBack.Opens -> stringResource(R.string.opens_this_roadmap)
+}

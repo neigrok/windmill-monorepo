@@ -1,7 +1,8 @@
 // Grows a roadmap on a phone as a person does, in the app itself, and says where it stands otherwise than it should: a
 // room that nobody has used yet leads to a first roadmap; a step is added to it and looked at on the Graph, which opens its
-// page; a note is written there, which the end of the app does not take, and is saved; the step is ticked off; and after
-// another end of the app the roadmap opens again with all of it.
+// page; a note is written there, which the end of the app does not take, and is saved; the step is ticked off; after
+// another end of the app the roadmap opens again with all of it; and a step of a second roadmap opens it, and Back leads out
+// again after Android has ended the app inside.
 //
 //   node drive/roadmap.mjs [--abi arm64-v8a] [--built]
 //
@@ -17,6 +18,8 @@ import { allHolds, APP, installProbe, open, OPTIONS, phone, picture, say as tell
 const ROADMAP = 'Big plan';
 const STEP = 'Small task';
 const NOTE = 'Ask the neighbor';
+const OUTER = 'Whole house';
+const OPENER = 'All of it';
 
 const { values: asked } = parseArgs({ options: OPTIONS });
 const pictures = join(import.meta.dirname, '../build/drive');
@@ -157,6 +160,57 @@ async function openAgain() {
   await keepPicture('done');
 }
 
+// The roadmap that is opened knows nothing of it. The step that opens it is done once it is, and says how far it has come.
+async function goInside() {
+  console.log('\nA roadmap inside another');
+  phone('input keyevent BACK');
+  await holds('1 of 2 done');
+  // Its first step has the roadmap's name, and stands under the title.
+  const title = screen().filter((part) => part.said === ROADMAP).sort((one, other) => one.y - other.y)[0];
+  phone(`input tap ${title.x} ${title.y}`);
+  await tap('All roadmaps…');
+  await tap('New roadmap');
+  await shows('Name your roadmap');
+  await name(OUTER);
+  await tap('Create');
+  await holds('0 of 1 done');
+  await tap('New step');
+  await shows('Name this step');
+  await name(OPENER);
+  await tap('Create');
+  await holds('0 of 2 done');
+
+  await tap(OPENER);
+  await tap('Open the menu');
+  await tap('Edit details');
+  await tap('Roadmap');
+  await say((await shows(OUTER)) && (await shows('This roadmap')), 'the roadmaps that a step may open are listed, and its own says why it is not one');
+  await keepPicture('attach');
+  await tap(ROADMAP);
+  await shows('Details');
+  phone('input keyevent BACK');
+  await say((await shows('Open roadmap')) && (await shows('1 of 2 done')), 'the step says how far the roadmap has come that it opens');
+  await keepPicture('opens-a-roadmap');
+
+  await tap('Open roadmap');
+  await say((await shows(ROADMAP)) && (await shows('Graph')), 'and leads into it');
+  await keepPicture('inside');
+
+  phone('input keyevent HOME');
+  const ended = await within(20_000, () => {
+    phone(`am kill ${APP}`);
+    return !phone(`pidof ${APP} || true`);
+  });
+  await openApp();
+  await say(ended !== null && (await shows(ROADMAP)) && (await shows('Graph')), 'where the app stands again after Android has ended it');
+
+  phone('input keyevent BACK');
+  await say((await shows('Open roadmap')) && (await shows(OPENER)), 'Back leads to the page of the step');
+  phone('input keyevent BACK');
+  await say((await shows(OUTER)) && (await shows('Graph')), 'and then to the roadmap it stands in');
+  await keepPicture('outside-again');
+}
+
 mkdirSync(pictures, { recursive: true });
 installProbe(asked);
 phone(`pm clear ${APP}`);
@@ -169,6 +223,7 @@ try {
   await writeNote();
   await completeStep();
   await openAgain();
+  await goInside();
 } catch (error) {
   await keepPicture('where-it-ended');
   await say(false, error.message);
