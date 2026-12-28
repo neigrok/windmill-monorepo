@@ -66,7 +66,6 @@ class BackTest {
             Shell.string.about_windmill,
             Gym.string.routines,
             Gym.string.the_log,
-            Gym.string.coach,
         ).map(::words)
 
         return rooms.filter { exists(hasContentDescription(it)) } +
@@ -237,7 +236,7 @@ class BackTest {
         assertEquals(listOf("A page a night."), shown())
 
         enter(Shell.string.gym)
-        tap(Gym.string.coach)
+        tap(Gym.string.the_log)
         openMenu(Shell.string.gym)
         tap(Shell.string.you)
 
@@ -245,7 +244,7 @@ class BackTest {
         assertEquals(listOf("You"), shown())
 
         pressBack()
-        assertEquals(listOf("Gym", "Coach"), shown())
+        assertEquals(listOf("Gym", "The log"), shown())
         assertFalse(menuStandsOpen())
     }
 

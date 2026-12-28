@@ -1,0 +1,239 @@
+package works.windmill.gym.coach
+
+import android.content.ClipData
+import android.os.Build
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.stringResource
+import kotlinx.coroutines.launch
+import works.windmill.design.R as Design
+import works.windmill.design.acts.IconButton
+import works.windmill.design.bars.BackButton
+import works.windmill.design.bars.TopBar
+import works.windmill.design.over.Answer
+import works.windmill.design.over.Dialog
+import works.windmill.design.state.LoadingPage
+import works.windmill.design.theme.Space
+import works.windmill.gym.R
+import works.windmill.gym.log.LogDates
+import works.windmill.gym.log.logDates
+import works.windmill.gym.routines.Numbers
+import works.windmill.gym.routines.PageColumn
+import works.windmill.gym.routines.QuietLine
+import works.windmill.gym.routines.clock
+import works.windmill.gym.whileOpen
+import works.windmill.gym.workout.NotRead
+import works.windmill.gym.workout.Workout
+import works.windmill.gym.workout.WorkoutRules
+import works.windmill.gym.workout.rememberNow
+import works.windmill.gym.workout.secondsBetween
+import works.windmill.gym.workout.words
+
+// Everything that Coach's pages share, from the room's side.
+internal class CoachPlace(
+    val coach: Coach,
+    val pages: CoachPages,
+    val snacks: SnackbarHostState,
+    val snackbar: @Composable () -> Unit,
+
+    // None while a page is open that a routine cannot lie over.
+    val onRoutine: ((String) -> Unit)?,
+) {
+    val open = pages.open
+    val talks = coach.talks
+}
+
+private val CoachPlace.dates: LogDates
+    @Composable get() = logDates(talks.today)
+
+@Composable
+internal fun RowScope.CoachBarActs(place: CoachPlace) {
+    IconButton(Design.drawable.history, stringResource(R.string.conversation_history), place.pages::openHistory)
+}
+
+// The conversation in sight. One that has not begun has nothing to show yet.
+@Composable
+internal fun CoachTab(place: CoachPlace, isInSight: Boolean) {
+    val id = place.open.conversation ?: return
+    val read = read(place.talks, id, isInSight) { conversation(id) }
+
+    // Deleted here or on another phone, or sent by an earlier version.
+    val isGone = read.told?.let { it.isWhole && it.title == null } == true
+    LaunchedEffect(isGone) { if (isGone) place.pages.openConversation(null) }
+
+    when (read) {
+        Read.Waiting -> LoadingPage()
+        Read.Unread -> NotReadHere(place.coach.work::readAgain)
+        is Read.Told -> key(id) { Talk(read.value, place) }
+    }
+}
+
+@Composable
+private fun NotReadHere(onReadAgain: () -> Unit) = Box(Modifier.fillMaxSize(), Alignment.Center) { NotRead(onReadAgain) }
+
+@Composable
+private fun Talk(conversation: Conversation, place: CoachPlace) {
+    val open = place.open
+    val pages = place.pages
+    val transcript = remember { Transcript() }
+    val scroll = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+    val copy = rememberCopy(place.snacks)
+    val openLink = rememberOpenLink(place.snacks)
+
+    val items = remember(conversation, open.messages, open.selecting) {
+        transcript.items(conversation, open.messages, open.selecting, canSignIn = false)
+    }
+
+    when {
+        items == null -> NotReadHere(place.coach.work::readAgain)
+        items.isEmpty() -> if (!conversation.isWhole) QuietLine(stringResource(R.string.history_needs_a_connection), Modifier.padding(Space.side))
+        else -> TranscriptList(
+            conversation,
+            items,
+            open.selecting,
+            place.talks,
+            place.dates,
+            scroll,
+            // Whoever answers a sign-in or a report comes with the account.
+            TranscriptActs(
+                onOlder = { if (open.messages < conversation.count) pages.showOlder() },
+                onLink = openLink,
+                onCopy = copy,
+                onSelect = pages::select,
+                onSteps = pages::openSteps,
+                onPhoto = pages::openPhoto,
+                onRoutine = place.onRoutine,
+            ),
+        )
+    }
+
+    val answer = whileOpen(open.steps) ?: return
+    val steps = read(place.talks, answer, open.steps != null) { conversation.steps(answer) }
+    WhatCoachRead(open.steps != null, steps, place.dates, place.coach.work::readAgain, pages::closeSteps)
+}
+
+// Android says that something is copied by itself, from its version 13 on.
+@Composable
+private fun rememberCopy(snacks: SnackbarHostState): (String) -> Unit {
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    val copied = stringResource(R.string.copied)
+
+    return remember(clipboard, snacks, copied) {
+        { words ->
+            scope.launch {
+                clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("", words)))
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) snacks.showSnackbar(copied)
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberOpenLink(snacks: SnackbarHostState): (String) -> Unit {
+    val browser = LocalUriHandler.current
+    val scope = rememberCoroutineScope()
+    val noneOpensIt = stringResource(R.string.no_app_opens_link)
+
+    return remember(browser, snacks, noneOpensIt) {
+        { address ->
+            try {
+                browser.openUri(address)
+            } catch (_: IllegalArgumentException) {
+                scope.launch { snacks.showSnackbar(noneOpensIt) }
+            }
+        }
+    }
+}
+
+// Coach over the workout: a page without tabs, whose bar says which set waits and how long the rest has been.
+@Composable
+internal fun CoachOverWorkout(place: CoachPlace, workout: Workout?, movement: String?, rules: WorkoutRules, numbers: Numbers, isInSight: Boolean) {
+    PageColumn(
+        bar = {
+            val current = workout?.movement(movement)
+            val set = current?.let { "${stringResource(R.string.set_number, "${it.current.number}")} · ${it.offer.words(numbers)}" }
+            val now by rememberNow(rules, workout?.lastSetAt ?: workout?.startedAt ?: rules.now())
+            val rest = workout?.lastSetAt?.let { clock(secondsBetween(it, now)) }
+            val target = current?.restSeconds?.let { " / ${clock(it)}" }
+
+            TopBar(
+                set ?: workout?.routine ?: stringResource(R.string.workout),
+                line = rest?.let { it + target.orEmpty() },
+                lead = { BackButton(place.pages::goBack) },
+            ) { CoachBarActs(place) }
+        },
+        snackbar = place.snackbar,
+    ) { inside -> Box(Modifier.padding(inside)) { CoachTab(place, isInSight) } }
+}
+
+@Composable
+internal fun CoachHistoryPage(place: CoachPlace) {
+    val pages = place.pages
+    val read = read(place.talks, "history", place.open.isHistory) { conversations() }
+
+    HistoryPage(
+        read,
+        place.talks,
+        place.dates,
+        HistoryActs(
+            onOpen = pages::openConversation,
+            onNew = { pages.openConversation(null) },
+            onDelete = pages::ask,
+            onReadAgain = place.coach.work::readAgain,
+            onBack = pages::goBack,
+        ),
+        place.snackbar,
+    )
+}
+
+@Composable
+internal fun CoachPhotoPage(place: CoachPlace) {
+    whileOpen(place.open.photo)?.let { PhotoPage(it, place.talks, place.pages::goBack) }
+}
+
+// The question before a conversation is deleted, and what one must know of it afterwards.
+@Composable
+internal fun OverCoach(place: CoachPlace) {
+    val pages = place.pages
+    val work = place.coach.work
+    val notDeleted = stringResource(R.string.conversation_not_deleted)
+
+    place.open.deleting?.let { conversation ->
+        Dialog(
+            stringResource(R.string.delete_conversation_question),
+            yes = Answer(stringResource(R.string.delete_conversation), destroys = true) {
+                pages.ask(null)
+                work.delete(conversation)
+            },
+            onNo = { pages.ask(null) },
+            text = stringResource(R.string.cannot_undo_this),
+            no = stringResource(R.string.cancel_deletion),
+        )
+    }
+
+    val answer = work.answer
+    LaunchedEffect(answer) {
+        if (answer == null) return@LaunchedEffect
+
+        if (!answer.isGone) place.snacks.showSnackbar(notDeleted, duration = SnackbarDuration.Long)
+        work.take(answer)
+    }
+}

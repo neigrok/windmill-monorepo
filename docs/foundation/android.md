@@ -895,6 +895,16 @@ until a store holds a replica every gesture is answered `not-writable`.
 - **Two strings a second pair of hands can take at any time:** the Graph (16), and the server's halves (Google's doors
   of 19b, Apple's of 19c, the restore key's of 21, the adapter and the claim of 32).
 
+### Step 27: its screens
+
+They come in three pull requests: a conversation read, with its photos, what it rests on and History; the proposals and
+the notes; and the field, with its photo and the first chat. They stand in `gym/coach`, and Coach's words are read into
+blocks in `gym/coach/answer`, by the app's own reader of Markdown, which the iPhone's cases hold.
+
+**Nothing in the app leads to them until step 25.** One value in `GymRoom.kt`, `COACH_IS_OPEN`, is off, and with it Coach's
+tab, its button on the rack and its pages are absent. Whoever turns it gives the screens the acts they have as values
+already: to send, to stop, to sign in and to report. One that is none has no button.
+
 ### Step 27: what its screens still need from Rust
 
 The part of step 27 below the screens stands in `device_gym` (`packages/device/ARCHITECTURE.md`): the abilities, the turn

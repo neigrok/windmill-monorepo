@@ -22,6 +22,7 @@ import org.robolectric.Shadows.shadowOf
 import works.windmill.app.GymKeeper
 import works.windmill.app.LibraryRules
 import works.windmill.app.LibraryWorkoutRules
+import works.windmill.app.StoredCoach
 import works.windmill.app.StoredGym
 import works.windmill.app.UnsteadyGym
 import works.windmill.app.libraryWeights
@@ -61,7 +62,7 @@ class OutsideTest {
         private val rules = object : WorkoutRules by LibraryWorkoutRules(device) {
             override fun now(): Instant = device.now().plus(later)
         }
-        val gym = GymKeeper(store, LibraryRules, rules, ::libraryWeights, outside, scope)
+        val gym = GymKeeper(store, StoredCoach(device), LibraryRules, rules, ::libraryWeights, outside, scope)
         val acts = OutsideActs(gym, outside, notice)
 
         val work: WorkoutStore get() = checkNotNull(gym.gym?.workouts).work.store
