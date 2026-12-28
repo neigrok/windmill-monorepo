@@ -35,6 +35,14 @@ impl OwnRows for RoadmapRows {
         }
     }
 
+    fn drafts(&self, row_key: &str, row: &Json) -> usize {
+        if RoadmapRows::is_of(StepDrafts::KIND, row_key) {
+            return StepDrafts::new(row).texts();
+        }
+
+        ChatDrafts::new(row).texts()
+    }
+
     fn met(&self, row_key: &str, stood: &Json, came: &Json) -> Json {
         let met = if RoadmapRows::is_of(StepDrafts::KIND, row_key) {
             StepDrafts::new(stood).joined(StepDrafts::new(came)).row()

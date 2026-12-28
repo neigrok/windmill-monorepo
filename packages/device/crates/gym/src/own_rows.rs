@@ -21,6 +21,10 @@ impl OwnRows for GymRows {
         }
     }
 
+    fn drafts(&self, _row_key: &str, row: &Json) -> usize {
+        ChatRow::from_row(row).drafts().count()
+    }
+
     fn met(&self, _row_key: &str, stood: &Json, came: &Json) -> Json {
         let met = ChatRow::from_row(stood).joined(ChatRow::from_row(came));
 

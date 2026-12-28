@@ -4,5 +4,8 @@ mod kills;
 mod pages;
 mod pushing;
 mod reopened;
+mod signing_in;
+mod signing_in_kills;
 mod three_products;
 mod waiting;
+mod whole_phone;

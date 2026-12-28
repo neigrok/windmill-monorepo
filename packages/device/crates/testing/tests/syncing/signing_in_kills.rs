@@ -1,0 +1,282 @@
+use device_account::account_desk::{AccountDesk, Standstill};
+use device_account::phone_stores::PhoneStores;
+use device_app::turn::Lane;
+use device_gym::gym::Gym;
+use device_journal::journal::Journal;
+use device_kit::store::DataPlace;
+use device_roadmap::roadmaps::Roadmaps;
+use sync_core::id::AccountId;
+use sync_replica::clock::ClockReading;
+use sync_replica::decisions::lifecycle::sign_in::SignInChoice;
+use sync_replica::instance::presence::Presence;
+use sync_replica::sender::server_answer::ServerAnswer;
+use sync_replica_sqlite::function::WritePlan;
+
+use crate::pages::{Folder, WhoseItIs, WritePage};
+use crate::whole_phone::{Services, WholePhone};
+
+// How a process ended, and what it met before.
+struct Ended {
+    is_at_rest: bool,
+    has_asked: bool,
+    // How many pages the last question counted.
+    asked_pages: Option<u64>,
+    steps: usize,
+}
+
+// One process of a phone, which signs John in and answers what is asked. It ends at rest, or after so many steps: whatever it held in its mind is gone then, and what its stores hold stays.
+struct Process {
+    choice: SignInChoice,
+    begins: bool,
+    cancels: bool,
+    steps: usize,
+    // After so many steps the person writes one more page.
+    writes_after: Option<usize>,
+}
+
+impl Process {
+    fn run(&self, folder: &Folder, services: &Services) -> Ended {
+        let place = DataPlace::new(folder.path(), folder.path());
+        let presence = Presence::new(true);
+        let roadmap = Roadmaps::new(&place, presence).unwrap();
+        let journal = Journal::new(&place, presence).unwrap();
+        let gym = Gym::new(&place, presence).unwrap();
+        let stores = PhoneStores::new(roadmap.store(), vec![journal.store(), gym.store()]);
+
+        let account = AccountId::new("John Doe").unwrap();
+        let mut credentials = vec![account.clone()];
+        let mut desk = AccountDesk::new();
+        match (self.begins, self.cancels) {
+            (true, _) => desk.begin(account.clone()),
+            (false, true) => desk.cancel(account.clone()),
+            (false, false) => desk.resume(),
+        }
+
+        let mut ended = Ended {
+            is_at_rest: false,
+            has_asked: false,
+            asked_pages: None,
+            steps: 0,
+        };
+        for step in 0..self.steps {
+            if self.writes_after == Some(step) {
+                let whose = journal.store().read(WhoseItIs).unwrap().into_parts().0;
+                let moment = ClockReading::new(1_800_000_000_000, 0, "first boot");
+                let page = WritePage {
+                    day: "2026-01-03",
+                    is_held: false,
+                };
+                journal.store().write(WritePlan::new(whose, moment), page).unwrap();
+            }
+
+            ended.steps += 1;
+            match desk.step(&stores, &credentials).unwrap() {
+                None => {}
+                Some(Standstill::Greets(hellos)) => {
+                    let answers = hellos.iter().map(|hello| {
+                        let lanes = [Lane::Journal, Lane::Gym, Lane::Roadmap];
+                        let product = hello.product().as_str();
+                        let lane = lanes.into_iter().find(|lane| lane.product() == product);
+                        let moment = ClockReading::new(1_800_000_000_000, 0, "first boot");
+                        let service = services.behind(lane.unwrap());
+                        let (status, body) = service.answer(hello.request(), moment.wall());
+                        let answer = ServerAnswer::new(status, &body, moment.clone(), moment);
+                        (hello.product().clone(), Some(answer))
+                    });
+                    let answers: Vec<_> = answers.collect();
+                    desk.welcomed(&stores, &account, &answers);
+                }
+                Some(Standstill::Asks(question)) => {
+                    let mut asked = question.asked().iter();
+                    let journal = asked.find(|work| work.product().as_str() == "journal");
+                    let pages = journal.and_then(|work| work.records().get("page"));
+                    ended.asked_pages = pages.copied();
+                    ended.has_asked = true;
+                    desk.chosen(self.choice);
+                }
+                Some(Standstill::Forgets(account)) => credentials.retain(|kept| *kept != account),
+                Some(Standstill::Rests) => {
+                    ended.is_at_rest = true;
+                    return ended;
+                }
+                Some(other @ (Standstill::Waits(_) | Standstill::Taken(_))) => {
+                    panic!("nothing stands in the way: {other:?}")
+                }
+            }
+        }
+        ended
+    }
+}
+
+// A journal and a gym with work on this phone, and an account whose own services know a page and a routine already.
+fn phone_with_work(folder: &Folder, services: &Services, test: &str) {
+    let other_folder = Folder::new(&format!("{test}_other"));
+    let mut other = WholePhone::new(&other_folder, services);
+    other.signs_in("John Doe");
+    other.writes_page("2026-01-01");
+    other.makes_routine("Big day");
+
+    let mut phone = WholePhone::new(folder, services);
+    phone.writes_page("2026-01-02");
+    phone.makes_routine("Small day");
+}
+
+fn page_and_routine_counts(services: &Services) -> [bool; 2] {
+    [
+        services.counts(Lane::Journal).contains(&"page 2".to_owned()),
+        services.counts(Lane::Gym) == ["routine 2"],
+    ]
+}
+
+fn sends_all(folder: &Folder, services: &Services) {
+    WholePhone::new(folder, services).comes_to_the_front();
+}
+
+#[test]
+fn a_sign_in_that_dies_after_any_step_goes_on_and_loses_nothing_that_is_added() {
+    let mut deaths = 0;
+
+    loop {
+        let test = format!("added_{deaths}");
+        let folder = Folder::new(&test);
+        let services = Services::new();
+        phone_with_work(&folder, &services, &test);
+        let process = |begins: bool, steps: usize| Process {
+            choice: SignInChoice::Add,
+            begins,
+            cancels: false,
+            steps,
+            writes_after: None,
+        };
+
+        let first = process(true, deaths).run(&folder, &services);
+        // One that died before the seat remembered the sign-in left none to go on with.
+        let begins = deaths == 0;
+        assert!(
+            process(begins, 100).run(&folder, &services).is_at_rest,
+            "after {deaths} steps"
+        );
+        sends_all(&folder, &services);
+
+        assert_eq!(
+            page_and_routine_counts(&services),
+            [true, true],
+            "after {deaths} steps"
+        );
+        if first.is_at_rest {
+            break;
+        }
+        deaths += 1;
+    }
+    assert!(deaths > 6, "it died after {deaths} steps alone");
+}
+
+// The answer is given to the process that asked. The one after it asks again of every store that is not joined yet, and nothing there goes by the old answer.
+#[test]
+fn a_discard_is_not_carried_into_the_next_process() {
+    let mut deaths = 1;
+    let mut asked_again = 0;
+
+    loop {
+        let test = format!("discarded_{deaths}");
+        let folder = Folder::new(&test);
+        let services = Services::new();
+        phone_with_work(&folder, &services, &test);
+        let process = |choice: SignInChoice, begins: bool, steps: usize| Process {
+            choice,
+            begins,
+            cancels: false,
+            steps,
+            writes_after: None,
+        };
+
+        let first = process(SignInChoice::Discard, true, deaths).run(&folder, &services);
+        let second = process(SignInChoice::Add, false, 100).run(&folder, &services);
+        sends_all(&folder, &services);
+        assert!(second.is_at_rest, "after {deaths} steps");
+
+        let [has_page, has_routine] = page_and_routine_counts(&services);
+        assert_eq!(second.has_asked, has_routine, "after {deaths} steps");
+        assert!(has_routine || !has_page, "after {deaths} steps");
+        if first.is_at_rest {
+            assert!(!second.has_asked);
+            break;
+        }
+        asked_again += usize::from(first.has_asked && second.has_asked);
+        deaths += 1;
+    }
+    assert!(asked_again > 1, "{asked_again}");
+}
+
+// What a run cut short had bound is the account's: it stays under its name, and comes back with it.
+#[test]
+fn a_sign_in_that_dies_after_any_step_can_be_turned_away_and_begun_anew() {
+    let mut deaths = 1;
+
+    loop {
+        let test = format!("cancelled_{deaths}");
+        let folder = Folder::new(&test);
+        let services = Services::new();
+        phone_with_work(&folder, &services, &test);
+        let process = |begins: bool, cancels: bool, steps: usize| Process {
+            choice: SignInChoice::Add,
+            begins,
+            cancels,
+            steps,
+            writes_after: None,
+        };
+
+        let first = process(true, false, deaths).run(&folder, &services);
+        assert!(process(false, true, 100).run(&folder, &services).is_at_rest);
+        let sent = page_and_routine_counts(&services);
+        assert!(process(true, false, 100).run(&folder, &services).is_at_rest);
+        sends_all(&folder, &services);
+
+        assert_eq!(sent, [false, false], "after {deaths} steps");
+        assert_eq!(
+            page_and_routine_counts(&services),
+            [true, true],
+            "after {deaths} steps"
+        );
+        if first.is_at_rest {
+            break;
+        }
+        deaths += 1;
+    }
+}
+
+// A page may be written while the question stands, and in the moment between the answer and the binding.
+#[test]
+fn a_discard_takes_a_page_only_where_the_question_counted_it() {
+    let mut writes_after = 0;
+
+    loop {
+        let test = format!("written_{writes_after}");
+        let folder = Folder::new(&test);
+        let services = Services::new();
+        phone_with_work(&folder, &services, &test);
+
+        let discards = Process {
+            choice: SignInChoice::Discard,
+            begins: true,
+            cancels: false,
+            steps: 100,
+            writes_after: Some(writes_after),
+        };
+        let ended = discards.run(&folder, &services);
+        assert!(ended.is_at_rest);
+        if ended.steps <= writes_after {
+            break;
+        }
+        sends_all(&folder, &services);
+
+        let [has_landed, _] = page_and_routine_counts(&services);
+        assert_eq!(
+            has_landed,
+            ended.asked_pages != Some(2),
+            "after {writes_after} steps"
+        );
+        writes_after += 1;
+    }
+    assert!(writes_after > 6, "{writes_after}");
+}

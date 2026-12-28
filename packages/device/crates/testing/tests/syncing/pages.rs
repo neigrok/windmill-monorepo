@@ -67,9 +67,9 @@ impl Drop for Folder {
     }
 }
 
-struct WritePage {
-    day: &'static str,
-    is_held: bool,
+pub struct WritePage {
+    pub day: &'static str,
+    pub is_held: bool,
 }
 
 impl WritingFunction for WritePage {
@@ -115,7 +115,7 @@ impl ReadingFunction for Whole {
     }
 }
 
-struct WhoseItIs;
+pub struct WhoseItIs;
 
 impl ReadingFunction for WhoseItIs {
     type Answer = Option<Binding>;

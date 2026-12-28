@@ -13,6 +13,9 @@ pub trait OwnRows: Send + Sync {
     // The kinds of row a hook is about, none where it is about none. Every row of a kind that is pending counts as work.
     fn kinds(&self, hook: Hook) -> &'static [&'static str];
 
+    // How many texts stand in a row of a kind that is pending, each of which a person typed by itself: what a question says would be lost.
+    fn drafts(&self, row_key: &str, row: &Json) -> usize;
+
     // What two rows under one key become. The first is the one that stood there, and no word of either is lost.
     fn met(&self, row_key: &str, stood: &Json, came: &Json) -> Json;
 
@@ -26,6 +29,10 @@ pub struct NoOwnRows;
 impl OwnRows for NoOwnRows {
     fn kinds(&self, _hook: Hook) -> &'static [&'static str] {
         &[]
+    }
+
+    fn drafts(&self, _row_key: &str, _row: &Json) -> usize {
+        unreachable!("no kind is named, so no row is asked about")
     }
 
     fn met(&self, _row_key: &str, _stood: &Json, _came: &Json) -> Json {

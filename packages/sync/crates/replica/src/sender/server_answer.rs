@@ -1,7 +1,7 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use sync_core::declarations::registry::Registry;
-use sync_core::id::{AccountId, RecordId};
+use sync_core::id::{AccountId, ProductName, RecordId};
 use sync_core::json::{Json, Object};
 use sync_core::number::Number;
 use sync_core::stamp::Stamp;
@@ -141,6 +141,18 @@ impl ServerAnswer {
     pub fn outgrows(&self, registry: &Registry) -> bool {
         let min_schema = self.count("minSchema").filter(|_| self.status == 200);
         min_schema.is_some_and(|min_schema| min_schema > registry.version())
+    }
+
+    // The products in which the account that asked holds records, as a hello says them; none where it says nothing of that.
+    pub fn holds_records(&self) -> Option<BTreeSet<ProductName>> {
+        let products = self.body.get("holdsRecords").filter(|_| self.status == 200)?;
+
+        let holds = products.as_object()?.members().iter().map(|(product, holds)| {
+            let product = ProductName::new(product).ok()?;
+            Some((product, holds.as_bool()?))
+        });
+        let holds = holds.collect::<Option<BTreeMap<ProductName, bool>>>()?;
+        Some(holds.into_iter().filter(|(_, holds)| *holds).map(|(product, _)| product).collect())
     }
 
     // How long the server asked for no push, where it did: of a push it could not take now, or of the rest of one.

@@ -63,6 +63,11 @@ impl ChatDrafts {
         chats.flat_map(|chat| chat.pictures().map(str::to_owned).collect::<Vec<_>>()).collect()
     }
 
+    // How many there are, those that wait among them.
+    pub fn texts(&self) -> usize {
+        self.rows.iter().map(|row| ChatRow::from_row(row).drafts().count()).sum()
+    }
+
     // With this in the field of its chat, or with nothing there.
     pub fn with_draft(self, step: Option<&StepId>, draft: Option<&ChatDraft>) -> ChatDrafts {
         let chat = self.chat(step).with_typed(draft);

@@ -168,6 +168,14 @@ impl StepDraft {
         *self == StepDraft::default()
     }
 
+    // How many texts are unsaved on the page, those that wait among them.
+    pub fn texts(&self) -> usize {
+        let fields = [&self.name, &self.description, &self.note];
+        let fields = fields.into_iter().flatten().count();
+
+        fields + self.line.iter().count() + self.waiting.len()
+    }
+
     // With what was typed on the same page on the phone's other seat. Where words stand here already the others wait as lines of their own, for the page to bring back one by one.
     pub fn joined(self, came: StepDraft) -> StepDraft {
         let mut waiting = self.waiting;
@@ -318,6 +326,10 @@ impl StepDrafts {
             self.0.insert(step, draft);
         }
         self
+    }
+
+    pub fn texts(&self) -> usize {
+        self.0.values().map(StepDraft::texts).sum()
     }
 
     // With the drafts that came to this row, each beside that of its own step.

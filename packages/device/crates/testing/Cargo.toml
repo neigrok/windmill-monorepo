@@ -17,6 +17,7 @@ sync_replica = { path = "../../../sync/crates/replica" }
 sync_server = { path = "../../../sync/crates/server" }
 
 [dev-dependencies]
+device_account = { path = "../account" }
 device_app = { path = "../app" }
 device_gym = { path = "../gym" }
 device_journal = { path = "../journal" }

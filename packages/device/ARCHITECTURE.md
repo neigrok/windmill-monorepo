@@ -158,6 +158,19 @@ turn of Coach's asks anew at each of its writes, and a test winds.
   empty gym, or sent them away.
 - **ShutDoor** (`shut_door.rs`): that signed-out AI was answered `anonymous_ai_unavailable`, by the day of UTC and the
   build it was answered to. While both are the same nobody asks again (D-21).
+- **AccountDesk** (`account_desk.rs`) is where the phone's one change of account at a time is made. The order of it over
+  three stores is the replica's (`account_change`): the desk reads where each store stands, takes the next step, and reads
+  again. So a process that died after any step goes on by the same steps, and the desk keeps nothing on the disk. What no
+  store can give it stands still for (`Standstill`): the services' first hellos, a credential to delete, the person's word.
+  - Whoever comes back to a sign-in that was cut short is asked again. An answer lives as long as the process it was given
+    in, and holds for the work that was counted when it was given: anything since is asked about with the rest.
+  - A service that does not answer holds up a sign-in only where its store holds work, for that work may stand beside
+    records the phone does not know of.
+- **PhoneStores** (`phone_stores.rs`): the three stores by the names of their products, the seat first, and what the desk
+  asks of one. All three open before anything is changed; the app names the one that does not.
+- **JoinQuestion** (`join_question.rs`): the one question of a sign-in, with what it is asked of and what joins either way.
+  It counts records by type and typed texts one by one, each text that waits among them, by `ProductStore::drafts`.
+- **Welcome** (`welcome.rs`): what one service's hello says of an account that is not signed in here yet.
 
 ## `device_ai`
 

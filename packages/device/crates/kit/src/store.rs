@@ -4,12 +4,14 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use sync_core::declarations::registry::Registry;
-use sync_core::id::ProductName;
+use sync_core::id::{ProductName, ScopeRef};
 use sync_core::json::Json;
 use sync_replica::clock::ClockReading;
 use sync_replica::errors::FrameFault;
+use sync_replica::hooks::questions::Hook;
 use sync_replica::instance::presence::Presence;
 use sync_replica::model::device_meta::ForkGuard;
+use sync_replica::queries::device_rows::{DeviceRowsPart, DeviceRowsQuery};
 use sync_replica::replica::Replica;
 use sync_replica_sqlite::asked::AskedRequest;
 use sync_replica_sqlite::engine::Engine;
@@ -120,6 +122,30 @@ impl Opening {
     }
 }
 
+// How many texts were typed on this phone and are in no record yet.
+struct CountDrafts {
+    product: ProductName,
+    rows: Arc<dyn OwnRows>,
+}
+
+impl ReadingFunction for CountDrafts {
+    type Answer = usize;
+
+    fn run(self, store: &mut LentStore<'_, '_>) -> Result<usize, TurnError> {
+        let scope = ScopeRef::new(&format!("self/{}", self.product.as_str()));
+        let scope = scope.map_err(|_| FrameFault::shape("scope", "the product's own"))?;
+
+        let mut drafts = 0;
+        for kind in self.rows.kinds(Hook::PendingRows) {
+            let part = DeviceRowsPart::Kind((*kind).into());
+            let rows = store.read(&DeviceRowsQuery::new(store.registry(), &scope, part)?)?;
+            let texts = rows.iter().map(|row| self.rows.drafts(row.row_key(), row.value()));
+            drafts += texts.sum::<usize>();
+        }
+        Ok(drafts)
+    }
+}
+
 // A function that is still its caller's until it runs, so a call that was never begun can be made again.
 struct Unbegun<'f, F>(&'f mut Option<F>);
 
@@ -188,6 +214,24 @@ impl ProductStore {
             engine,
             syncing,
         })
+    }
+
+    pub fn product(&self) -> &ProductName {
+        &self.opening.product
+    }
+
+    pub fn registry(&self) -> &Registry {
+        &self.opening.registry
+    }
+
+    // How many texts a person typed that no record holds yet. A question that may cost them names this many, whichever way the account goes.
+    pub fn drafts(&self) -> Result<usize, StoreError> {
+        let count = CountDrafts {
+            product: self.opening.product.clone(),
+            rows: self.opening.rows.clone(),
+        };
+
+        Ok(self.read(count)?.into_parts().0)
     }
 
     pub fn read<F: ReadingFunction>(&self, function: F) -> Result<Observed<F::Answer>, StoreError> {
@@ -284,7 +328,6 @@ mod tests {
     use std::process::Command;
     use std::{env, process};
 
-    use sync_core::id::ScopeRef;
     use sync_replica::gestures::gesture::Gesture;
     use sync_replica::model::replica_meta::Binding;
     use sync_replica::queries::arguments::{ScopePart, ScopeType};
