@@ -3,7 +3,7 @@ use std::slice;
 
 use device_ai::ids::CallId;
 use device_ai::words::Words;
-use device_coach::asked::{ChatDraft, SentPicture};
+use device_coach::asked::{ChatDraft, ChatRow, SentPicture};
 use product_gym::addresses::AppOrigin;
 use product_gym::coach::{HeldAnswer, MessageState, WeekInstant};
 use product_gym::ids::{MessageId, ThreadId};
@@ -258,7 +258,12 @@ impl Case<'_> {
         let is_drawn = self.has_thread(&thread);
 
         let deletion = DeleteConversation::new(thread);
-        let decision = deletion.decision(is_drawn, &self.messages(), &self.mark(), None);
+        let decision = deletion.decision(
+            is_drawn,
+            &self.messages(),
+            &self.mark(),
+            &ChatRow::default(),
+        );
         self.assert_decided(Ok(Some(decision.into_parts().1)));
     }
 
