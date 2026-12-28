@@ -905,6 +905,9 @@ blocks in `gym/coach/answer`, by the app's own reader of Markdown, which the iPh
 tab, its button on the rack and its pages are absent. Whoever turns it gives the screens the acts they have as values
 already: to send, to stop, to sign in and to report. One that is none has no button.
 
+**Apply stands in one place.** A card offers Review and Reject, also where the boards draw Apply on it (GY-72, GY-85), and the
+review has Apply under all the changes. A removal is asked about there too.
+
 ### Step 27: what its screens still need from Rust
 
 The part of step 27 below the screens stands in `device_gym` (`packages/device/ARCHITECTURE.md`): the abilities, the turn
@@ -919,7 +922,7 @@ and its records, the proposals and the notes. Its calls stand in `device_app` an
 | GY-03, GY-70, GY-71, GY-75, a conversation | `Gym::conversation` (`RoomConversation`): the messages in order and in windows, each answer with its `AnswerStanding`, what its calls made that still stands, its line, and whether a call needs an account | Nothing. The step's name is a code that Kotlin words |
 | GY-05, GY-06, routines saved | `RoomAnswer::made`; `GymAct::StartWorkout` | Nothing. GY-04 is not built (its row says why) |
 | GY-07, GY-08, GY-76, GY-78, refused or used up | `EndCode` and `Access` of `device_coach`; `CallRefusal` of `device_ai`; a refused question is back in its field (`WithdrawTurn`) | The last refusal as a typed value for the notice, with the time it ends. All but the drawing waits for steps 19a and 25 |
-| GY-09, GY-22, GY-72 to GY-74, proposals | `Gym::proposals` (`ProposalBoard`, `ProposalCard`, `ChangeBlock`, `ProposalStanding`), `waiting_on` for a routine's row, `GymAct::DecideProposal` | With an account: a decision that waits for its answer, one that no connection holds up, and one the account refused, with why. It comes with the test the row of step 27 owes |
+| GY-09, GY-22, GY-72 to GY-74, proposals | `Gym::proposals` (`ProposalBoard`, `ProposalCard`, `ChangeBlock`, `ProposalStanding`), `waiting_on` for a routine's row, `GymAct::DecideProposal` | With an account: a decision that waits for its answer, one that no connection holds up, and one the account refused, with why. It comes with the test the row of step 27 owes. Nor does a proposal say when it was made, which the boards show beside its author, nor when a routine that it removes was last done |
 | GY-05, a movement made (board 2510:82039) | `Made::OfMovement` with its name, its equipment and whether it is one of a pair | The step of its load. A movement on the phone holds none, so the card leaves out the board's third line |
 | GY-38, Coach over the workout | The turn tells the model which workout is open; `StandingWorkoutProposal` | Nothing of its own: the same reads |
 | GY-69, a new chat | `Chat::New`, `Chat::In`, `Gym::typed` | Nothing |
