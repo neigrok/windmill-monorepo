@@ -277,6 +277,13 @@ class StoredCoachTest {
     }
 
     @Test
+    fun `a decision reaches the library as the person said it`() {
+        val said = listOf(Verdict.Apply, Verdict.Dismiss)
+
+        assertEquals(listOf(GymVerdict.APPLY, GymVerdict.DISMISS), said.map(::storedVerdict))
+    }
+
+    @Test
     fun `a decision that comes too late says what stands instead`() {
         assertEquals(DecisionRefusal.Settled(Verdict.Apply), decisionRefusal(GymRefusal.ProposalSettled(GymVerdict.APPLY)))
         val outdated = decisionRefusal(GymRefusal.ProposalOutdated(GymOutdatedBy.WORKOUT_MOVED))
