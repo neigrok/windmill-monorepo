@@ -74,6 +74,16 @@ impl Open {
         self
     }
 
+    // One holder of a scope less in this tab. A scope nobody holds any more is closed.
+    pub(crate) fn without_holder(mut self, scope: &OpenScope) -> Self {
+        if let Some((_, holders)) = self.held.iter_mut().find(|(held, _)| held == scope) {
+            *holders -= 1;
+        }
+        self.held.retain(|(_, holders)| *holders > 0);
+
+        self
+    }
+
     // What another tab said it holds, in place of all it said before.
     pub(crate) fn with_peer(mut self, tab: &TabId, scopes: &[OpenScope]) -> Self {
         match self.peers.iter_mut().find(|(heard, _)| heard == tab) {

@@ -93,7 +93,6 @@ fn a_phone_that_was_frozen_with_a_push_out_sends_it_again_as_it_wakes() {
             "/v1/sync/push John Doe 1",
         ]
     );
-    assert_eq!(phone.waits(), None);
 }
 
 // Nobody is asked again for an account whose session ended, however often there is something to send, until its person signs in again.

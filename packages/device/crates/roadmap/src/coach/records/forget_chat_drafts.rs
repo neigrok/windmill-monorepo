@@ -49,7 +49,7 @@ impl RoadmapAct for ForgetChatDrafts {
         let mut reading = RoadmapReading::new(desk.store())?;
         let mut reading = CoachReading::new(&mut reading);
         let drafts = reading.every_draft()?;
-        if drafts.is_empty() || !reading.has_caught_up() {
+        if drafts.is_empty() || !reading.has_caught_up()? {
             return Ok(Decision::new((), None));
         }
 

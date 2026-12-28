@@ -30,7 +30,7 @@ fn an_answer_to_an_account_that_left_writes_nothing_and_is_not_waited_for() {
     phone.signs_in("Jane Doe");
     phone.writes_page("2026-01-02");
     phone.run(1_000);
-    assert_eq!(phone.given_up(), [AskId::new(2)]);
+    assert_eq!(phone.given_up(), [AskId::new(3)]);
 
     let before = phone.whole();
     phone.run(10_000);
@@ -94,7 +94,7 @@ fn an_answer_that_was_not_taken_yet_goes_with_the_credential_it_was_given_to() {
     phone.writes_page("2026-01-01");
     let body = br#"{"error":"unauthenticated"}"#;
     let answer = ServerAnswer::new(401, body, phone.moment(), phone.moment());
-    let ask = AskId::new(2);
+    let ask = AskId::new(3);
     phone.store().hear(Heard::Answered { ask, answer });
     let again = || AskedRequest::BeginSignIn(AccountId::new("John Doe").unwrap());
     phone.store().change_account(again).unwrap();
@@ -118,6 +118,7 @@ fn the_end_of_a_request_that_was_given_up_is_not_taken_for_the_end_of_the_next()
         phone.run(1_000);
 
         phone.line().lay_down(&[fate, Fate::Late(10_000), Fate::Answered]);
+        phone.line().lay_down_for_pulls(&[Fate::Silent]);
         phone.writes_page("2026-01-01");
         let sign_out = || AskedRequest::SignOut {
             choice: Some(SignOutChoice::Keep),
@@ -141,4 +142,25 @@ fn the_end_of_a_request_that_was_given_up_is_not_taken_for_the_end_of_the_next()
             "{fate:?}"
         );
     }
+}
+
+// Its pulls had failed for an hour, and the next one was minutes away.
+#[test]
+fn whoever_signs_in_again_is_read_for_at_once_whatever_the_store_had_to_wait_for() {
+    let folder = Folder::new("read_at_once");
+    let service: Rc<dyn Service> = Rc::from(service::journal());
+    let mut phone = folder.phone(&service);
+    phone.line().lay_down_for_pulls(&[Fate::BadGateway]);
+    phone.signs_in("John Doe");
+    phone.run(3_600_000);
+    while phone.waits().unwrap() < 10_000 {
+        phone.run(10_000);
+    }
+
+    let asked = phone.pulls().len();
+    let again = || AskedRequest::BeginSignIn(AccountId::new("John Doe").unwrap());
+    phone.store().change_account(again).unwrap();
+    phone.step();
+
+    assert_eq!(phone.pulls().len(), asked + 1);
 }

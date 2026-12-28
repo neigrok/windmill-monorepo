@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::{env, fs};
 
 use device_kit::store::DataPlace;
-use device_kit::syncing::orders::{AskId, Heard};
+use device_kit::syncing::orders::{AskId, Heard, Question};
 use device_testing::line::Fate;
 use device_testing::service::{self, Service};
 
@@ -53,6 +53,20 @@ fn a_phone_whose_disk_fails_while_a_request_is_out() {
     phone.writes_page("2026-01-03");
     phone.run(1_000);
     assert_eq!(phone.waits(), None);
+
+    // In front it pulls again, and the disk fails once more while that is out.
+    phone.line().lay_down_for_pulls(&[Fate::Silent]);
+    phone.hear(Heard::InFront);
+    phone.run(1_000);
+    let sent = phone.line().sent().iter();
+    let mut pulls = sent.filter(|request| matches!(request.question(), Question::Pull(_)));
+    let pull = pulls.next_back().unwrap().ask();
+    phone.writes_held_page("2026-01-04");
+    fail_next_sync(&folder);
+    phone.hear(Heard::Behind);
+    assert_eq!(phone.take_failures().len(), 1);
+    phone.hear(Heard::Woke);
+    assert!(phone.given_up().contains(&pull));
 }
 
 #[test]

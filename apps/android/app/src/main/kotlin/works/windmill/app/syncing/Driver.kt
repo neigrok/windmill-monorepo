@@ -1,10 +1,14 @@
 package works.windmill.app.syncing
 
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import works.windmill.app.PhoneDevice
+import works.windmill.core.Device
 import works.windmill.core.Heard
 import works.windmill.core.LaneName
 import works.windmill.core.Order
@@ -19,23 +23,32 @@ fun interface Sessions {
     suspend fun credential(account: String): Credential?
 }
 
+// What the screens show of each store.
+fun interface Shown {
+    // The store has changed by itself, and what is shown of it is read again.
+    suspend fun readAgain(lane: LaneName)
+}
+
 // Carries out what the stores order, each beside the others, and decides nothing. Its scope runs on one thread.
 class Driver(
     private val phone: PhoneDevice,
     private val network: Network,
     private val sessions: Sessions,
+    private val shown: Shown,
     private val scope: CoroutineScope,
 ) {
-    // A request that is out, by the number its store gave it.
-    private class Sending(val ask: ULong, val job: Job)
-
-    private val sending = mutableMapOf<LaneName, Sending>()
+    // The requests that are out, each by the number its store gave it: a store may have two at once.
+    private val sending = LaneName.entries.associateWith { mutableMapOf<ULong, Job>() }
     private val timers = mutableMapOf<LaneName, Job>()
+
+    // Of the changes that come while one is read only the last matters.
+    private val changes = LaneName.entries.associateWith { Channel<Unit>(Channel.CONFLATED) }
 
     fun start() {
         scope.launch {
             for (turn in phone.turns) follow(turn)
         }
+        changes.forEach { (lane, changes) -> scope.launch { readAgain(lane, changes) } }
     }
 
     // What concerns every store is said to each.
@@ -44,23 +57,47 @@ class Driver(
     private fun follow(turn: Turn) {
         for (order in turn.orders) {
             when (order) {
-                is Order.Send -> sending[order.lane] = Sending(order.request.ask, scope.launch { send(order.lane, order.request) })
-                is Order.GiveUp -> sending[order.lane]?.takeIf { it.ask == order.ask }?.job?.cancel()
+                is Order.Send -> sending.getValue(order.lane)[order.request.ask] = scope.launch { send(order.lane, order.request) }
+                is Order.GiveUp -> sending.getValue(order.lane).remove(order.ask)?.cancel()
                 is Order.WakeAfter -> timers.put(order.lane, scope.launch { wake(order.lane, order.millis) })?.cancel()
                 is Order.Rest -> timers.remove(order.lane)?.cancel()
             }
         }
 
         // A step waits for the calls that were asked for before it.
-        for (lane in turn.more) scope.launch { phone.lane(lane).ask { phone.tell(it.step(lane)) } }
+        for (lane in turn.more) scope.launch { tell(lane) { it.step(lane) } }
     }
 
-    // Told within the lane, so that no order passes one that was given later.
-    private suspend fun say(lane: LaneName, heard: Heard) = phone.lane(lane).ask { phone.tell(it.hear(lane, heard)) }
+    // Told within the lane, so that no order passes one that was given later. A store that changed by itself is read again
+    // for whoever shows it, as whoever writes does after a write.
+    private suspend fun tell(lane: LaneName, call: (Device) -> Turn) {
+        val turn = phone.lane(lane).ask { device -> call(device).also(phone::tell) }
 
-    private suspend fun send(lane: LaneName, request: SyncRequest) = say(lane, answer(request) ?: Heard.NoAnswer(request.ask))
+        if (lane in turn.changed) changes.getValue(lane).trySend(Unit)
+    }
 
-    private suspend fun answer(request: SyncRequest): Heard.Answered? {
+    private suspend fun say(lane: LaneName, heard: Heard) = tell(lane) { it.hear(lane, heard) }
+
+    // The first change is shown at once. A long first reading changes the store with every step, and is shown as it grows.
+    private suspend fun readAgain(lane: LaneName, changes: ReceiveChannel<Unit>) {
+        for (change in changes) {
+            shown.readAgain(lane)
+            delay(BETWEEN_READINGS)
+        }
+    }
+
+    private suspend fun send(lane: LaneName, request: SyncRequest) {
+        val heard = answer(lane, request) ?: Heard.NoAnswer(request.ask)
+        sending.getValue(lane).remove(request.ask)
+
+        try {
+            say(lane, heard)
+        } finally {
+            heard.destroy()
+        }
+    }
+
+    private suspend fun answer(lane: LaneName, request: SyncRequest): Heard.Received? {
         val credential = sessions.credential(request.account) ?: return null
         val addressed = ServiceRequest(
             request.path,
@@ -72,12 +109,16 @@ class Driver(
 
         val sentAt = phone.moment()
         val answer = network.send(addressed) ?: return null
-        return Heard.Answered(request.ask, answer.status.toUShort(), answer.body, sentAt = sentAt, cameAt = phone.moment())
+        return Heard.Received(phone.receive(lane, request.ask, answer.status.toUShort(), answer.body, sentAt, phone.moment()))
     }
 
     // The store compares the clock itself, so a timer that slept with the phone does no harm.
     private suspend fun wake(lane: LaneName, millis: ULong) {
         delay(millis.toLong())
         scope.launch { say(lane, Heard.Woke) }
+    }
+
+    private companion object {
+        val BETWEEN_READINGS = 500.milliseconds
     }
 }

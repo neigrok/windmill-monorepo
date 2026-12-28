@@ -95,11 +95,22 @@ Of a `StoreError`, `told` is the word a report names it by, `write_end` is wheth
 
 **What a store asks of its service** is in `syncing/`. The replica decides what is asked and when; `StoreSync`
 (`store_sync.rs`) turns that into the few `Order`s (`orders.rs`) a host carries out without deciding anything: send this
-request, give that one up, wake me after so long, rest. It holds what no disk keeps: the one request that is out, by its
-number, and the moment nobody waits for it any more.
+request, give that one up, wake me after so long, rest. It holds what no disk keeps: the requests that are out, by their
+numbers, and the moments nobody waits for them any more. There are two ways, each an `Exchange` (`exchange.rs`) with one
+request at a time: what is sent, a hello or a push, and what is pulled. Neither waits for the other.
 
 - A step does one turn of the engine that writes at most, and says whether another is to follow. So a person's act waits
   for one turn and never for a whole answer.
+- **An answer to a pull is taken in a few rows a turn,** each turn a transaction that is told of, so the room fills as
+  it comes and a kill between two loses nothing: what is in stays, and the next pull asks from there. What is to be sent
+  goes before the next of those turns.
+- An answer is read outside every step (`ProductStore::receive`), since one to a pull may be megabytes long. A host reads
+  it beside the store's lane, and then says to the lane what it read.
+- **When to pull is the replica's**, as `next.pull` says after each turn. Woken, by an app that comes to the front, a
+  network that is back or an account that changed, it pulls at once; in front with nothing to call it, every five
+  minutes until the live connection stands; behind, never.
+- No screen says that it opens a roadmap (`Subscribe`): the replica follows every roadmap of the person's own by itself,
+  and no other can be opened here yet. The door for a roadmap somebody shares has to say it.
 - **An answer to a request that is not out is let go of.** One that is out is given up once its time is over, once its
   store was opened again, and with every change of its account, also where the same person signs in again. That is this
   host's duty: the replica cannot tell an old credential from a new one. So what every answer is held to is one thing,
@@ -111,7 +122,7 @@ number, and the moment nobody waits for it any more.
   was frozen loses nothing.
 - Behind, what is held is released and sent once, and no timer runs for a request that is still to be made. In front, a
   service that is down is asked again after waits that grow to five minutes, drawn at random below that: some 580 times in
-  a day, and never while the app is behind.
+  a day for what is sent and as many for what is pulled, and never while the app is behind.
 - Of a process that dies nothing here is missed. What was sent and not answered is on the disk under its numbers, and
   goes again as it was.
 

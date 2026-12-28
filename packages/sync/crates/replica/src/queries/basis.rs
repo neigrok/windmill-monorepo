@@ -52,9 +52,15 @@ impl Basis {
             let records = change.records().iter().find(|(moved, _)| moved == scope);
             records.map(|(_, records)| records)
         };
+        let replaced = |scope: &ScopeRef| change.scopes().contains(scope);
 
         self.parts.iter().any(|part| match part {
             BasisPart::Store => true,
+            BasisPart::Scope(scope) | BasisPart::Type(scope, _) | BasisPart::Records(scope, _)
+                if replaced(scope) =>
+            {
+                true
+            }
             BasisPart::Scope(scope) => moved(scope).is_some(),
             BasisPart::Type(scope, type_name) => moved(scope)
                 .is_some_and(|records| records.iter().any(|name| name.type_name() == &**type_name)),

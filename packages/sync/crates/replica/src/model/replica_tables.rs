@@ -440,10 +440,12 @@ impl ReplicaTables {
         staging.sort_by(|(a, ..), (b, ..)| a.cmp(b));
         let is_staged = |key: &Key| staging.iter().any(|(_, set, _)| key.parts().starts_with(set));
 
+        // What is still to be deleted of a set no view reads is no part of the device.
         let rows = self.confirmed.iter().map(|row| {
             let key = ConfirmedRow::key(row.row_set(), row.type_name(), row.id());
             (key, row.canonical())
         });
+        let rows = rows.filter(|(key, _)| !self.cursors.iter().any(|cursor| cursor.leaves(key)));
         let rows = by_key(Table::ConfirmedRow, rows.collect());
         let (staged, confirmed): (BTreeMap<Key, Canonical>, BTreeMap<Key, Canonical>) =
             rows.into_iter().partition(|(key, _)| is_staged(key));
