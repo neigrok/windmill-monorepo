@@ -7,6 +7,7 @@ use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_core::stamp::Actor;
 use sync_replica::instance::actor::EngineActor;
+use sync_replica::instance::value::Instance;
 use sync_replica::replica::Replica;
 
 // A replica that takes a new id, because another device has the old one or because the server was restored. The queue and the journal these expect were read off the reference.
@@ -114,7 +115,8 @@ fn a_replica_whose_id_is_another_devices_too_sends_again_what_it_had_sent() {
 
     let (replica, actor) = minted();
     let first_tab = starting_actor();
-    host.request(&StepCall::reidentify(first_tab, &[replica], &[actor])).unwrap();
+    let reidentify = StepCall::reidentify(first_tab, &[replica], &[actor]);
+    let decided = host.decide_step(&reidentify, None).unwrap();
 
     let sent = entry(
         2,
@@ -135,7 +137,7 @@ fn a_replica_whose_id_is_another_devices_too_sends_again_what_it_had_sent() {
         changes(&host),
         [r#"{"ended":[],"entries":["g2/0"],"notices":[],"rows":[],"scopes":[]}"#]
     );
-    assert_eq!(host.tab(actor).actor(), &actor);
+    assert_eq!(decided.instance().map(Instance::actor), Some(&actor));
 }
 
 // What an epoch answered is no proof in the next: the write it took is sent again, an act whose entry is gone can no longer be taken back, and each scope is read from its start over the rows a screen goes on showing.
@@ -148,13 +150,8 @@ fn a_server_that_was_restored_is_sent_again_every_write_no_answer_of_its_epoch_c
     let (replica, actor) = minted();
     let restored = json(r#"{"op":"epochChange","epoch":"ep-2"}"#);
     let first_tab = starting_actor();
-    host.request(&StepCall::epoch_change(
-        &restored,
-        first_tab,
-        &[replica],
-        &[actor],
-    ))
-    .unwrap();
+    let epoch_change = StepCall::epoch_change(&restored, first_tab, &[replica], &[actor]);
+    let decided = host.decide_step(&epoch_change, None).unwrap();
 
     let parts = format!(
         r#"{},"outbox":[{},{},{},{}],"journal":[{},{}]"#,
@@ -177,5 +174,75 @@ fn a_server_that_was_restored_is_sent_again_every_write_no_answer_of_its_epoch_c
             r#""scopes":[{"records":[{"id":"card0001","t":"card"}],"scope":"self/probe"}]}"#
         )]
     );
-    assert_eq!(host.tab(actor).actor(), &actor);
+    assert_eq!(decided.instance().map(Instance::actor), Some(&actor));
+}
+
+// An answer of the new epoch stands. What was read before the replica held any epoch is of the one it held, wherever the journal keeps a version; and what an entry draws in another scope is drawn again, though a cursor had covered it.
+#[test]
+fn an_answer_of_the_new_epoch_stands_and_a_version_of_no_epoch_is_of_the_one_before() {
+    let probe = Replica::new(load_probe_registry().unwrap());
+    let digest = r#""digest":"5204c96c125d25bc0ddeddcfae82f5c55bb4fa72bf7622f552748d12027c4a3f""#;
+    let answered =
+        |n: u64, epoch: &str| format!(r#","n":{n},{digest},"resultSeq":3,"resultEpoch":"{epoch}""#);
+    let drawn = |covered: &str| {
+        format!(
+            r#","predictions":[{{"scope":"self/probe","d":[{{"t":"card","id":"card0003","f":{{"title":["Drawn task","2000:0:r_aaaaaaaaaaaa"]}}}}]{covered}}}]"#
+        )
+    };
+    let title = |card: &str| {
+        format!(
+            r#"{{"scope":"self/probe","t":"card","id":"{card}","slot":{{"kind":"field","name":"title"}}}}"#
+        )
+    };
+    let journal = |epoch: &str| {
+        let version = format!(
+            r#"{{"kind":"accepted","epoch":{epoch},"version":{{"kind":"stamp","stamp":"1000:0:r_aaaaaaaaaaaa"}}}}"#
+        );
+        format!(
+            r#""inverses":[{{"version":1,"requestId":"r1","sourceActId":"g1","inverseActId":"g9","state":"waiting","requestedAt":2000,
+                 "localChanged":true,"slots":[{{"localId":"g9/0","commitOrder":9,"originScope":"self/probe","state":"waiting",
+                 "recipe":{{"kind":"restore","command":"probe.restore",
+                           "operations":[{{"kind":"field","target":{},"before":"Old title","reference":{version}}}]}}}}]}}],
+               "cancellations":[{{"version":1,"inverseActId":"g8","cancelledActId":"g7","sourceEntries":[{{"localId":"g7/0","originScope":"self/probe"}}],
+                 "units":[{{"kind":"field","ownerLocalId":"g7/0","target":{},"redoValue":"New title",
+                           "restored":{version},"restoredValue":"Old title"}}]}}]"#,
+            title("card0001"),
+            title("card0004")
+        )
+    };
+
+    let taken = answered(1, "ep-1") + &drawn(r#","resultSeq":3,"covered":true"#);
+    let taken_since = entry(2, "acked", r#""n":2,"#, &answered(2, "ep-2"));
+    let parts = format!(
+        r#""outbox":[{},{taken_since}],{}"#,
+        entry(1, "acked", r#""n":1,"#, &taken),
+        journal("null")
+    );
+    let mut host = MemoryHost::new(&probe);
+    host.request(&StepCall::seed_device(&json(&device(
+        "b1", "ep-1", 3, 2, &parts,
+    ))))
+    .unwrap();
+
+    let (replica, actor) = minted();
+    let restored = json(r#"{"op":"epochChange","epoch":"ep-2"}"#);
+    let first_tab = starting_actor();
+    host.request(&StepCall::epoch_change(
+        &restored,
+        first_tab,
+        &[replica],
+        &[actor],
+    ))
+    .unwrap();
+
+    let again = drawn("") + r#","writeTargets":[]"#;
+    let parts = format!(
+        r#""outbox":[{},{taken_since}],{}"#,
+        entry(1, "ready", "", &again),
+        journal(r#""ep-1""#)
+    );
+    assert_eq!(
+        json(host.query(&StepCall::device()).unwrap().as_str()),
+        json(&device("b2", "ep-2", 1, 0, &parts))
+    );
 }

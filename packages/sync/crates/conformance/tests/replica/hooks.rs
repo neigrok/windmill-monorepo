@@ -8,6 +8,7 @@ use sync_conformance::replica::door_host::{DoorCall, DoorHost, DoorOutcome};
 use sync_conformance::replica::memory_host::MemoryHost;
 use sync_conformance::replica::memory_store::MemoryStore;
 use sync_conformance::replica::probe_hooks::ProbeHooks;
+use sync_core::declarations::registry::Registry;
 use sync_core::digest::RowHash;
 use sync_core::id::{ProductName, ReplicaId};
 use sync_core::jcs::Canonical;
@@ -67,13 +68,13 @@ fn pin(row_key: &str, value: &str) -> String {
     )
 }
 
-// A call evaluated by hand to its first question or its end, with these answers given beforehand.
+// A call evaluated by hand to its first question, or to its end without one, with these answers given beforehand.
 fn asked(
     replica: &Replica,
     store: &MemoryStore,
     call: &Call,
     answers: &[HookAnswer],
-) -> Result<Question, Refusal> {
+) -> Result<Option<Question>, Refusal> {
     let mut call = call.clone();
     for answer in answers {
         call = call.with_hook_answer(answer.clone());
@@ -84,14 +85,14 @@ fn asked(
         match replica.decide(&call, loaded) {
             Decision::Lacks(lacks, read) => {
                 if let Some(question) = lacks.question() {
-                    return Ok(question.clone());
+                    return Ok(Some(question.clone()));
                 }
                 let answered = lacks.rows().iter();
                 let answered = answered.map(|selection| store.load(selection).unwrap());
                 loaded = read.with(answered.collect());
             }
             Decision::Refused(refusal) => return Err(refusal),
-            Decision::Decided(_) => panic!("the call decided without a question"),
+            Decision::Decided(_) => return Ok(None),
             Decision::Corrupt(error) => panic!("{error}"),
         }
     }
@@ -177,6 +178,61 @@ fn work_in_a_device_row_alone_is_added_to_the_account_and_counted_as_it_leaves()
         )
     );
     assert_eq!(device_rows(&host), [Some(rows.to_string())]);
+}
+
+// Rows that no product calls work are nobody's reason to hand a replica over: the account gets one of its own, and they stay behind.
+#[test]
+fn device_rows_that_hold_no_work_stay_with_nobody() {
+    let hooked = hooked();
+    let rows = r#"{"probe":{"picture:card0001":"First photo","rack":{"plates":20}}}"#;
+    let nobodys = replica("a1", "anon", None, &format!(r#","device":{rows}"#));
+    let mut host = seeded(&hooked, "a1", &[nobodys]);
+
+    let sign_in = json(r#"{"op":"signIn","account":"Jane Roe","holdsRecords":{"probe":true}}"#);
+    let minted = [ReplicaId::new("rp_000000000000000000000000000000c1").unwrap()];
+    let sign_in = host.request(&StepCall::sign_in(&sign_in, &minted)).unwrap();
+
+    assert_eq!(sign_in.as_str(), r#"{"complete":true,"due":[]}"#);
+    assert_eq!(device_rows(&host), [Some(rows.to_string()), None]);
+}
+
+// What is discarded meets nothing: the account's own rack stands as it was, though the other product's work joins the replica it is in.
+#[test]
+fn a_discarded_products_rows_are_not_merged_into_the_accounts() {
+    let probe = fs::read_to_string(PROBE_REGISTRY).unwrap();
+    let diary = r#""products": {"diary": {"surfaces": ["web"], "device": {"draft": {"keyPattern": "^draft$", "value": {"type": "json"}}}},"#;
+    let both = Registry::load(&json(&probe.replace(r#""products": {"#, diary))).unwrap();
+    let hooks = ProbeHooks.hooks().with_hook(
+        Hook::PendingRows,
+        ProductName::new("diary").unwrap(),
+        &["draft"],
+    );
+    let both = Replica::new(both).with_hooks(hooks).unwrap();
+    let nobodys = replica(
+        "a1",
+        "anon",
+        None,
+        r#","device":{"diary":{"draft":{"work":true}},"probe":{"rack":{"bars":1,"work":true}}}"#,
+    );
+    let janes = replica(
+        "c1",
+        "dormant",
+        Some("Jane Roe"),
+        r#","device":{"probe":{"rack":{"plates":100}}}"#,
+    );
+    let mut host = seeded(&both, "a1", &[nobodys, janes]);
+
+    let sign_in = json(
+        r#"{"op":"signIn","account":"Jane Roe","holdsRecords":{"probe":true},"decisions":{"probe":"discard"}}"#,
+    );
+    host.request(&StepCall::sign_in(&sign_in, &[])).unwrap();
+
+    assert_eq!(
+        device_rows(&host),
+        [Some(
+            r#"{"diary":{"draft":{"work":true}},"probe":{"rack":{"plates":100}}}"#.to_string()
+        )]
+    );
 }
 
 // The racks are the product's to merge, whole on both sides. Of a kind no hook merges the account's row stands, and a row the account does not have joins it.
@@ -265,7 +321,7 @@ fn a_keep_drops_the_rows_that_end_with_the_account_and_keeps_the_others() {
     );
 }
 
-// A picture may be large and is asked about by no hook that does not name it.
+// A picture may be large and is asked about by no hook that does not name it. A discard leaves no row, so nobody is asked which end.
 #[test]
 fn a_question_carries_the_rows_of_the_kinds_its_hook_names_and_no_other() {
     let probe = ProductName::new("probe").unwrap();
@@ -296,19 +352,23 @@ fn a_question_carries_the_rows_of_the_kinds_its_hook_names_and_no_other() {
     let pending = asked(&replica_of_racks, host.store(), &sign_out, &[]);
     let none_pending =
         HookAnswer::PendingRows(BTreeMap::from([(probe.clone(), BTreeSet::default())]));
-    let ending = asked(&replica_of_racks, host.store(), &sign_out, &[none_pending]);
+    let none_pending = [none_pending];
+    let ending = asked(&replica_of_racks, host.store(), &sign_out, &none_pending);
+    let discard = request(&replica_of_racks, "signOut", r#"{"choice":"discard"}"#);
+    let discarded = asked(&replica_of_racks, host.store(), &discard, &none_pending);
 
     assert_eq!(
-        [pending, ending],
+        [pending, ending, discarded],
         [
-            Ok(Question::PendingRows(rows(
+            Ok(Some(Question::PendingRows(rows(
                 "rack",
                 json(r#"{"plates":20}"#)
-            ))),
-            Ok(Question::EndingRows(rows(
+            )))),
+            Ok(Some(Question::EndingRows(rows(
                 "picture:card0001",
                 json(r#""First photo""#)
-            ))),
+            )))),
+            Ok(None),
         ]
     );
 }
@@ -344,7 +404,8 @@ fn an_answer_that_names_what_it_was_not_asked_of_ends_the_change() {
         HookAnswer::AdoptedRows(BTreeMap::from([(product.clone(), rows)]))
     };
     let refused = |answers: &[HookAnswer]| {
-        asked(&hooked, host.store(), &sign_in, answers).map(|question| question.hook())
+        asked(&hooked, host.store(), &sign_in, answers)
+            .map(|question| question.map(|question| question.hook()))
     };
 
     let of_pending = Err(Refusal::Misanswered(Hook::PendingRows));
@@ -355,6 +416,10 @@ fn an_answer_that_names_what_it_was_not_asked_of_ends_the_change() {
             refused(&[pending(&diary, "rack")]),
             refused(&[pending(&probe, "picture:card0001")]),
             refused(&[pending(&probe, "rack")]),
+            refused(&[
+                pending(&probe, "rack"),
+                HookAnswer::AdoptedRows(BTreeMap::new()),
+            ]),
             refused(&[pending(&probe, "rack"), adopted(&diary, "rack")]),
             refused(&[pending(&probe, "rack"), adopted(&probe, "picture:card0001")]),
         ],
@@ -362,7 +427,8 @@ fn an_answer_that_names_what_it_was_not_asked_of_ends_the_change() {
             of_pending.clone(),
             of_pending.clone(),
             of_pending,
-            Ok(Hook::AdoptedRows),
+            Ok(Some(Hook::AdoptedRows)),
+            of_adopted.clone(),
             of_adopted.clone(),
             of_adopted,
         ]
@@ -418,7 +484,7 @@ fn a_row_its_product_merged_into_another_is_gone() {
         r#"{"account":"Jane Roe","holdsRecords":{}}"#,
     );
     let pending = asked(&replica_of_one, host.store(), &sign_in, &[]).unwrap();
-    let pending = pending.answered_by(&OneRack);
+    let pending = pending.unwrap().answered_by(&OneRack);
     let met = asked(
         &replica_of_one,
         host.store(),
@@ -426,7 +492,8 @@ fn a_row_its_product_merged_into_another_is_gone() {
         slice::from_ref(&pending),
     )
     .unwrap();
-    let answered = sign_in.with_hook_answer(pending).with_hook_answer(met.answered_by(&OneRack));
+    let answered =
+        sign_in.with_hook_answer(pending).with_hook_answer(met.unwrap().answered_by(&OneRack));
     let mut merging = MemoryHost::reopened(&replica_of_one, host.store().clone());
     merging.decide(&answered).unwrap();
 

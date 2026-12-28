@@ -64,6 +64,13 @@ fn restore(id: &str, order: u64, lineage: &str, cards: &[&str]) -> String {
 
 fn act(id: &str, cards: &[&str]) -> String {
     let targets = list(cards, |card| format!(r#"{{"target":{}}}"#, title(card)));
+    let recipe =
+        format!(r#"{{"kind":"fields","restoreCommand":"probe.restore","targets":[{targets}]}}"#);
+    let recipes = if cards.is_empty() {
+        String::new()
+    } else {
+        recipe
+    };
     let preimages = list(cards, |card| {
         format!(
             r#"{{"target":{},"value":"Old title","rowSeq":null,"epoch":null}}"#,
@@ -75,7 +82,7 @@ fn act(id: &str, cards: &[&str]) -> String {
     });
     format!(
         r#"{{"version":1,"actId":"{id}","retained":true,"sourceEntries":[{{"localId":"{id}/0","originScope":"self/probe",
-             "recipes":[{{"kind":"fields","restoreCommand":"probe.restore","targets":[{targets}]}}],
+             "recipes":[{recipes}],
              "preimages":[{preimages}],"written":[{written}],"attempts":[]}}]}}"#
     )
 }
@@ -124,10 +131,11 @@ fn an_act_that_joins_the_account_gives_up_what_the_account_wrote_before_it() {
         "anon",
         None,
         &format!(
-            r#""outbox":[{},{}],"journal":[{}],"inverses":[{}]"#,
+            r#""outbox":[{},{}],"journal":[{},{}],"inverses":[{}]"#,
             entry("g1", 1, "anon", &cards),
             restore("g2", 2, "anon", &cards),
             act("g1", &cards),
+            act("g5", &["card0001"]),
             request(&cards, "")
         ),
     );
@@ -153,10 +161,11 @@ fn an_act_that_joins_the_account_gives_up_what_the_account_wrote_before_it() {
         "bound",
         Some("Jane Roe"),
         &format!(
-            r#""outbox":[{janes_entry},{},{}],"journal":[{},{janes_act}],"inverses":[{}]"#,
+            r#""outbox":[{janes_entry},{},{}],"journal":[{},{janes_act},{}],"inverses":[{}]"#,
             entry("g1", 2, "Jane Roe", &cards),
             restore("g2", 3, "Jane Roe", &["card0003"]),
             act("g1", &["card0003"]),
+            act("g5", &[]),
             request(
                 &["card0003"],
                 r#","skipped":[{"code":"history-changed"},{"code":"history-changed"}]"#
@@ -168,16 +177,21 @@ fn an_act_that_joins_the_account_gives_up_what_the_account_wrote_before_it() {
     assert_eq!(after, json(&joined));
 }
 
-// A Discard takes what the discarded product could still put back, for a title kept to undo with is a title kept; the other product's stays, in nobody's replica bound as it stands.
-#[test]
-fn a_discard_leaves_nothing_of_its_product_in_the_journal_and_all_of_the_others() {
+// The probe beside a second product, the diary, with one type and one kind of device row of its own.
+fn two_products() -> Replica {
     let probe = fs::read_to_string(PROBE_REGISTRY).unwrap();
-    let diary = r#""products": {"diary": {"surfaces": ["web"]},"#;
+    let diary = r#""products": {"diary": {"surfaces": ["web"], "device": {"draft": {"keyPattern": "^draft$", "value": {"type": "json"}}}},"#;
     let page = r#""types": [{"type": "page", "scope": "product:diary", "identity": "keyed", "idPattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
                    "life": true, "deadRows": "spent", "origins": ["replica", "server"],
                    "fields": {"line": {"kind": "lww", "writer": "client", "domain": {"type": "string"}, "unit": "chars", "max": 40}}},"#;
     let both = probe.replace(r#""products": {"#, diary).replace(r#""types": ["#, page);
-    let both = Replica::new(Registry::load(&json(&both)).unwrap());
+    Replica::new(Registry::load(&json(&both)).unwrap())
+}
+
+// A Discard takes what the discarded product could still put back, for a title kept to undo with is a title kept; the other product's stays, in nobody's replica bound as it stands.
+#[test]
+fn a_discard_leaves_nothing_of_its_product_in_the_journal_and_all_of_the_others() {
+    let both = two_products();
 
     let page_entry = |lineage: &str| {
         format!(
@@ -218,6 +232,138 @@ fn a_discard_leaves_nothing_of_its_product_in_the_journal_and_all_of_the_others(
         &format!(
             r#""outbox":[{}],"journal":[{page_act}]"#,
             page_entry("Jane Roe")
+        ),
+    );
+    let bound =
+        format!(r#"{{"active":"rp_000000000000000000000000000000a1","replicas":[{bound}]}}"#);
+    assert_eq!(after, json(&bound));
+}
+
+// An act and its cancellation may be of two products, and each loses the discarded one's part alone. A request that waited on it settles, which lets go of the act it was for; and one that says a cancellation was undone goes with the cancellation.
+#[test]
+fn a_record_of_two_products_loses_the_part_of_the_one_discarded() {
+    let source = |id: &str, product: &str| {
+        format!(
+            r#"{{"localId":"{id}/0","originScope":"self/{product}","recipes":[],"preimages":[],"written":[],"attempts":[]}}"#
+        )
+    };
+    let act = |id: &str, retained: bool, rest: &str| {
+        format!(r#"{{"version":1,"actId":"{id}","retained":{retained},"sourceEntries":[{rest}}}"#)
+    };
+    let unit = |id: &str, scope: &str, record: &str, field: &str| {
+        format!(
+            r#"{{"kind":"field","ownerLocalId":"{id}/0",
+                 "target":{{"scope":"{scope}",{record},"slot":{{"kind":"field","name":"{field}"}}}},"redoValue":"New","restoredValue":"Old",
+                 "restored":{{"kind":"accepted","epoch":"ep-1","version":{{"kind":"stamp","stamp":"1000:0:r_aaaaaaaaaaaa"}}}}}}"#
+        )
+    };
+    let cancellation = |id: &str, sources: &str, units: &str, local: &str| {
+        format!(
+            r#"{{"version":1,"inverseActId":"{id}","cancelledActId":"g1","sourceEntries":[{sources}],"units":[{units}]{local}}}"#
+        )
+    };
+    let undone = |id: &str, cancellation: &str| {
+        format!(
+            r#"{{"version":1,"requestId":"{id}","sourceActId":"g1","inverseActId":"{cancellation}","state":"settled","requestedAt":2000,
+                 "slots":[],"result":{{"kind":"cancelled","requestId":"{id}","inverseActId":"{cancellation}","changed":true}}}}"#
+        )
+    };
+    let shared_request = |state: &str, slot: &str| {
+        format!(
+            r#"{{"version":1,"requestId":"r1","sourceActId":"g3","inverseActId":"g4","requestedAt":2000,"localChanged":true,"state":{state},
+                 "slots":[{{"localId":"g4/0","commitOrder":1,"originScope":"self/probe",{slot}}},
+                          {{"localId":"g5/0","commitOrder":1,"originScope":"self/diary","state":"settled",
+                            "recipe":{{"kind":"withdrawn","command":"probe.restore"}},"outcomes":[{{"index":0,"s":"applied"}}]}}]}}"#
+        )
+    };
+    let entry = |id: &str, order: u64, product: &str, lineage: &str, delta: &str| {
+        format!(
+            r#"{{"localId":"{id}/0","gestureId":"{id}","scope":"self/{product}","state":"ready","commitOrder":{order},"lineage":"{lineage}",
+                 "releaseAt":0,"stamp":"2000:0:r_aaaaaaaaaaaa",
+                 "intent":{{"scope":"self/{product}","gestureId":"{id}","d":[{delta}]}}}}"#
+        )
+    };
+
+    let draft = r#"{"product":"diary","key":"draft","before":null,"written":1}"#;
+    let rack = r#"{"product":"probe","key":"rack","before":null,"written":1}"#;
+    let on_probe = r#"{"localId":"g1/0","originScope":"self/probe"}"#;
+    let on_diary = r#"{"localId":"g2/0","originScope":"self/diary"}"#;
+    let title_unit = unit("g1", "self/probe", r#""t":"card","id":"card0001""#, "title");
+    let line_unit = unit(
+        "g2",
+        "self/diary",
+        r#""t":"page","id":"2025-01-31""#,
+        "line",
+    );
+    let page =
+        r#"{"t":"page","id":"2025-01-31","f":{"line":["Dear diary","2000:0:r_aaaaaaaaaaaa"]}}"#;
+    let card = r#"{"t":"card","id":"card0001","f":{"title":["Big task","2000:0:r_aaaaaaaaaaaa"]}}"#;
+
+    let waiting_slot = format!(
+        r#""state":"waiting","recipe":{{"kind":"restore","command":"probe.restore",
+           "operations":[{{"kind":"field","target":{},"before":"Old title"}}]}}"#,
+        title("card0001")
+    );
+    let nobodys = replica(
+        "a1",
+        "anon",
+        None,
+        &format!(
+            r#""outbox":[{},{}],"journal":[{},{}],"inverses":[{},{},{}],"cancellations":[{},{}]"#,
+            entry("g4", 1, "probe", "anon", card),
+            entry("g6", 2, "diary", "anon", page),
+            act(
+                "g1",
+                true,
+                &format!(
+                    r#"{},{}],"local":[{draft},{rack}]"#,
+                    source("g1", "probe"),
+                    source("g2", "diary")
+                )
+            ),
+            act("g3", false, &format!("{}]", source("g3", "diary"))),
+            shared_request(r#""waiting""#, &waiting_slot),
+            undone("r2", "g7"),
+            undone("r3", "g8"),
+            cancellation(
+                "g7",
+                &format!("{on_probe},{on_diary}"),
+                &format!("{title_unit},{line_unit}"),
+                &format!(r#","local":[{draft},{rack}]"#)
+            ),
+            cancellation("g8", on_probe, &title_unit, ""),
+        ),
+    );
+
+    let after = device_after(
+        &two_products(),
+        &format!(r#"{{"active":"rp_000000000000000000000000000000a1","replicas":[{nobodys}]}}"#),
+        r#"{"op":"signIn","account":"Jane Roe","holdsRecords":{"diary":true,"probe":true},
+            "decisions":{"diary":"add","probe":"discard"}}"#,
+    );
+
+    let settled = r#""settled","result":{"kind":"settled","requestId":"r1","inverseActId":"g4","changed":false,"appliedCount":1,"skippedCount":1}"#;
+    let settled_slot = r#""state":"settled","recipe":{"kind":"withdrawn","command":"probe.restore"},"outcomes":[{"index":0,"s":"skipped","code":"discarded"}]"#;
+    let bound = replica(
+        "a1",
+        "bound",
+        Some("Jane Roe"),
+        &format!(
+            r#""outbox":[{}],"journal":[{}],"inverses":[{},{}],"cancellations":[{}]"#,
+            entry("g6", 2, "diary", "Jane Roe", page),
+            act(
+                "g1",
+                true,
+                &format!(r#"{}],"local":[{draft}]"#, source("g2", "diary"))
+            ),
+            shared_request(settled, settled_slot),
+            undone("r2", "g7"),
+            cancellation(
+                "g7",
+                on_diary,
+                &line_unit,
+                &format!(r#","local":[{draft}]"#)
+            ),
         ),
     );
     let bound =
