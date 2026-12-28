@@ -246,27 +246,47 @@ import UIKit
   static weak var app: AppModel?
 
   static func layers(in layer: CALayer) -> [CALayer] { [layer] + (layer.sublayers ?? []).flatMap(layers) }
-  static func follows() {
-    Task {
-      var page: UIView?, scroll: UIScrollView?, held: CGFloat?, lifted: CGFloat?, liftedAt = 0.0, last: CGFloat = 0
-      let from = now()
-      await Ticks.run {
-        if scroll == nil, let window, let found = all(in: window, { $0.accessibilityIdentifier == "journal-editor" }).first {
-          var above = found.superview
-          while above != nil, !(above is UIScrollView) { above = above?.superview }
-          (page, scroll) = (found, above as? UIScrollView)
+  // A thread of its own asks the main thread ten times a second. Once that hasn't answered for a second it leaves the app's process id
+  // for the walk's script, which samples the process, and tells how long the main thread stood still.
+  nonisolated static func watches() {
+    Thread.detachNewThread {
+      while true {
+        let asked = now(), answered = DispatchSemaphore(value: 0)
+        DispatchQueue.main.async { answered.signal() }
+        if answered.wait(timeout: .now() + 1) == .timedOut {
+          try? String(getpid()).write(toFile: "/tmp/windmill-stalls", atomically: true, encoding: .utf8)
+          answered.wait()
+          say("STALLED \(Int(now() - asked)) ms from \(Int(asked - tappedAt.value))")
         }
-        guard let page, let scroll else { return now() - from < 7_000 }
-        last = page.convert(page.bounds, to: nil).minY
-        if scroll.isTracking { held = last } else if held != nil, lifted == nil { (lifted, liftedAt) = (last, now() - from); lift = Array(lift.suffix(4)) + ["LIFTED"] }
+        Thread.sleep(forTimeInterval: 0.1)
+      }
+    }
+  }
+  nonisolated final class TappedAt: @unchecked Sendable { var value = 0.0 }
+  nonisolated static let tappedAt = TappedAt()
+  static func follows() {
+    tappedAt.value = now()
+    if value("stalls") != nil { watches() }
+    Task {
+      guard let window, let scroll = all(in: window, { $0 is UIScrollView && !($0 is UITextView) }).compactMap({ $0 as? UIScrollView }).max(by: { $0.contentSize.height < $1.contentSize.height }) else { return say("WRITE stood no canvas") }
+      var page: UIView?, tracked = false, held = CGFloat(-1), lifted: CGFloat?, liftedAt = 0.0, last = CGFloat(-1), frame = 0, longest = (ms: 0.0, at: 0.0)
+      let from = tappedAt.value
+      var before = now()
+      await Ticks.run {
+        let at = now()
+        if at - before > longest.ms { longest = (at - before, before - from) }
+        (before, frame) = (at, frame + 1)
+        if page?.window == nil, frame % 10 == 1 { page = all(in: window, { $0.accessibilityIdentifier == "journal-editor" }).first }
+        last = page?.window == nil ? -1 : page!.convert(page!.bounds, to: nil).minY
+        if scroll.isTracking { (tracked, held) = (true, last) } else if tracked, lifted == nil { (lifted, liftedAt) = (last, at - from); lift = Array(lift.suffix(4)) + ["LIFTED"] }
         if !lift.contains("LIFTED") || lift.count < 60 {
-          lift.append("\(Int(now() - from)):\(Int(scroll.contentOffset.y))" + how(scroll))
+          lift.append("\(Int(at - from)):\(Int(scroll.contentOffset.y))" + how(scroll))
           if !lift.contains("LIFTED") { lift = Array(lift.suffix(12)) }
         }
-        return now() - from < min(20_000, max(7_000, liftedAt + 4_000)) || scroll.isTracking && now() - from < 20_000
+        return at - from < min(20_000, max(7_000, liftedAt + 4_000)) || scroll.isTracking && at - from < 20_000
       }
-      say("LIFT " + lift.joined(separator: " "))
-      say("WRITE stood \(held.map { Int($0) } ?? -1) \(lifted.map { Int($0) } ?? -1) \(Int(last)) lifted after \(Int(liftedAt))")
+      say("LIFT longest gap \(Int(longest.ms)) ms at \(Int(longest.at)), at last \(Int(scroll.contentOffset.y)) of \(Int(scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)): " + lift.joined(separator: " "))
+      say("WRITE stood \(Int(held)) \(lifted.map { Int($0) } ?? -1) \(Int(last)) lifted after \(Int(liftedAt))")
     }
   }
   static var fingers = (false, false, false)

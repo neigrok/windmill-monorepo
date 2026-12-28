@@ -71,9 +71,9 @@ jobs:
       max-parallel: 4
       matrix:
         include:
-          - { name: "18.6, lift", runner: macos-26, xcode: "26.6", system: iOS-18-6, fetch: "18.6", phone: iPhone-16-Pro, part: lift, limit: 110, artifact: combo-lift-18 }
-          - { name: "26.5, lift", runner: macos-26, xcode: "26.6", system: iOS-26-5, phone: iPhone-17-Pro, part: lift, limit: 110, artifact: combo-lift-26 }
-          - { name: "27, lift", runner: xcode-27, xcode: "27.3", system: iOS-27-2, phone: iPhone-17-Pro, part: lift, limit: 110, artifact: combo-lift-27 }
+          - { name: "18.6, lift", runner: macos-26, xcode: "26.6", system: iOS-18-6, fetch: "18.6", phone: iPhone-16-Pro, part: lift, limit: 130, artifact: combo-lift-18 }
+          - { name: "26.5, lift", runner: macos-26, xcode: "26.6", system: iOS-26-5, phone: iPhone-17-Pro, part: lift, limit: 130, artifact: combo-lift-26 }
+          - { name: "27, lift", runner: xcode-27, xcode: "27.3", system: iOS-27-2, phone: iPhone-17-Pro, part: lift, limit: 130, artifact: combo-lift-27 }
     env:
       DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
     steps:
@@ -152,19 +152,34 @@ jobs:
       - name: Write under a finger, ours as it is and by two more words of the scroll view, by turns
         run: |
           source "$RUNNER_TEMP/walk.sh"
-          walk lift 4800 "rounds=2 sides=waits,state,pan fingers=throws,lies,throws,moved,throws,indicator,throws" WindmillUITests/PagesProbeTests/testWriteUnderAFingerByTurns
-          grep -a "COUNT LIFT" "$OUT/lift.log" | cut -c1-1500
+          # The app leaves its process id once its main thread hasn't answered for a second: what it does then, for two seconds.
+          samples() {
+            n=0
+            while :; do
+              if [ -s /tmp/windmill-stalls ]; then
+                app=$(cat /tmp/windmill-stalls); rm -f /tmp/windmill-stalls; n=$((n + 1))
+                echo "$(date +%T) stall $n of process $app" >> "$OUT/stalls.txt"
+                [ "$n" -gt 40 ] || sample "$app" 2 1 -mayDie -file "$OUT/stall-$n.sample" > /dev/null 2>&1 || true
+              fi
+              sleep 0.05
+            done
+          }
+          rm -f /tmp/windmill-stalls; samples & sampler=$!
+          walk lift 5400 "rounds=2 stalls=yes sides=1.0,waits,state,pan fingers=throws,lies,throws,moved,throws,indicator,throws" WindmillUITests/PagesProbeTests/testWriteUnderAFingerByTurns
+          kill $sampler || true
+          cat "$OUT/stalls.txt" 2>/dev/null || echo "no stall"
+          grep -a "COUNT LIFT\|COUNT STALLED" "$OUT/lift.log" | cut -c1-1500
 
       - name: Every plain round is green, and none was cut off
         if: ${{ !cancelled() }}
         run: if [ -s "$RUNNER_TEMP/cut-off" ]; then cat "$RUNNER_TEMP/cut-off"; exit 1; fi
 
       - name: Take the crash reports along
-        if: ${{ !cancelled() }}
+        if: ${{ always() }}
         run: |
           mkdir -p "$OUT/crashes"; cp ~/Library/Logs/DiagnosticReports/Windmill* "$OUT/crashes/" 2>/dev/null || true; ls "$OUT/crashes"; ls -la "$OUT"
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
+        if: ${{ always() }}
         with:
           name: ${{ matrix.artifact }}
           path: |

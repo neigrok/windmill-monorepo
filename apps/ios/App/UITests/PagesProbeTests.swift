@@ -21,6 +21,7 @@ import XCTest
     if let switches = asked["switches"] { app.launchArguments += ["-year-switches", switches] }
     if let rolls = asked["rolls"] { app.launchArguments += ["-year-rolls", rolls] }
     if asked["motion"] != "off" { app.launchArguments += ["-year-moves", "yes"] }
+    if asked["stalls"] != nil { app.launchArguments += ["-year-stalls", "yes"] }
     if asked["still"] != nil { app.launchArguments += ["-year-still", "yes"] }
     if asked["who"] != nil { app.launchArguments += ["-year-who", "yes"] }
     if asked["pool"] != nil { app.launchEnvironment["LIBDISPATCH_COOPERATIVE_POOL_STRICT"] = "1" }
@@ -214,10 +215,13 @@ import XCTest
   func testWriteUnderAFingerByTurns() {
     let rounds = Int(asked["rounds"] ?? "") ?? 5, days = asked["days"] ?? "90", kinds = (asked["fingers"] ?? "lies,moved,throws").split(separator: ",").map(String.init)
     let sides = [("1.0", nil), ("refuses", "wrong=refused wrong=phase"), ("refuses, tracking", "wrong=refused"), ("waits", nil), ("state", "cure=state"), ("pan", "cure=pan")].filter { asked["sides"]?.contains($0.0) != false } as [(String, String?)]
-    var filled = false, inSight: [String: Int] = [:]
+    var filled = false, inSight: [String: Int] = [:], times: [String: Int] = [:]
     for round in 0..<rounds {
-      for kind in kinds {
-        for (number, side) in (sides[(round % sides.count)...] + sides[..<(round % sides.count)]).enumerated() {
+      for (turn, kind) in kinds.enumerated() {
+        let first = (round * kinds.count + turn) % sides.count
+        for (number, side) in (sides[first...] + sides[..<first]).enumerated() {
+          if asked["stalls"] != nil, side.0 == "1.0", kind != "throws" || round > 0 { continue }
+          times["\(kind), \(side.0)", default: 0] += 1
           faults = side.1
           opened(days, film: "none", restores: filled, before: side.0 == "1.0")
           filled = true
@@ -242,12 +246,12 @@ import XCTest
           let top = keyboard.exists ? keyboard.frame.minY : -1, line = places.count == 4 ? CGFloat(places[2]) : -9_999, seen = line > 40 && line + 40 < (top > 0 ? top : app.frame.maxY)
           if seen { inSight["\(kind), \(side.0)", default: 0] += 1 }
           print("COUNT write \(round + 1).\(number + 1) \(kind), \(side.0): today's page before the lift \(places.first ?? -9_999), at it \(places.dropFirst().first ?? -9_999), at last \(places.dropFirst(2).first ?? -9_999), keyboard from \(top) of \(app.frame.maxY), \(said ? seen ? "in sight" : "NOT in sight" : "nothing said"), lifted after \(places.last ?? -1)")
-          for line in text().split(separator: "\n") where line.hasPrefix("LIFT") { print("COUNT \(line)") }
+          for line in text().split(separator: "\n") where line.hasPrefix("LIFT") || line.hasPrefix("STALLED") { print("COUNT \(line)") }
           app.terminate()
         }
       }
     }
-    for kind in Set(kinds).sorted() { for side in sides { print("COUNT write, in sight: \(kind), \(side.0) \(inSight["\(kind), \(side.0)"] ?? 0) of \(rounds * kinds.filter { $0 == kind }.count)") } }
+    for kind in Set(kinds).sorted() { for side in sides { print("COUNT write, in sight: \(kind), \(side.0) \(inSight["\(kind), \(side.0)"] ?? 0) of \(times["\(kind), \(side.0)"] ?? 0)") } }
   }
 
   // Home by Write from two screens up, and from the beginning.
