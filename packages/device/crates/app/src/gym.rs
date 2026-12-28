@@ -16,7 +16,6 @@ use product_gym::plan::PlanEntry;
 use product_gym::routine::Routine;
 use product_gym::time::EpochMillis;
 use product_gym::values::Name;
-use sync_replica::clock::ClockReading;
 use sync_replica::instance::presence::Presence;
 use sync_replica_sqlite::function::WritePlan;
 
@@ -34,16 +33,13 @@ impl Opened for Gym {
 }
 
 impl Product for Gym {
-    type Shown = GymPicture;
     type Unreadable = Unreadable;
 
     const LANE: Lane = Lane::Gym;
     const UNREADABLE: &'static str = "gym.unreadable";
 
-    fn read(&self, moment: &ClockReading) -> Result<Option<Held<GymPicture>>, StoreError> {
-        let observed = self.picture(EpochMillis::new(moment.wall()))?;
-
-        Ok(observed.into_parts().0.ok())
+    fn has_forgotten(&self) -> bool {
+        self.store().has_forgotten()
     }
 }
 
@@ -181,9 +177,10 @@ impl Device {
     // The gym as it stands, or none where it could not be read. Where the workout or the log alone could not be, that is told beside the rest.
     pub fn gym_picture(&self) -> (Option<Held<GymPicture>>, Turn) {
         let call = CallName::new("gym.picture");
-        let (gym, turn) = self.gym.read(call, &self.clock.now());
+        let now = EpochMillis::new(self.clock.now().wall());
+        let (gym, turn) = self.gym.read(call, |gym| Ok(gym.picture(now)?.into_parts().0.ok()));
 
-        match gym.as_ref().is_none_or(|gym| gym.shown().is_whole()) {
+        match gym.as_ref().is_none_or(|gym| gym.shown().is_readable()) {
             true => (gym, turn),
             false => (gym, turn.with_report(Door::<Gym>::unreadable(call))),
         }

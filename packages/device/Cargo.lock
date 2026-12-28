@@ -372,7 +372,9 @@ name = "device_testing"
 version = "0.0.0"
 dependencies = [
  "device_account",
+ "device_ai",
  "device_app",
+ "device_coach",
  "device_gym",
  "device_journal",
  "device_kit",
@@ -382,6 +384,7 @@ dependencies = [
  "product_gym",
  "product_journal",
  "roadmap_binding",
+ "rusqlite",
  "sync_core",
  "sync_memory",
  "sync_replica",

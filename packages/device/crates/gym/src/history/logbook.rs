@@ -20,6 +20,8 @@ pub struct Logbook {
     workouts: Arc<[NotedWorkout]>,
     weigh_ins: Vec<WeighIn>,
     now: EpochMillis,
+    // Whether the phone holds all that was ever logged.
+    is_whole: bool,
 }
 
 impl Logbook {
@@ -35,11 +37,17 @@ impl Logbook {
         "chin-up",
     ];
 
-    pub fn new(workouts: Arc<[NotedWorkout]>, weigh_ins: WeighIns, now: EpochMillis) -> Logbook {
+    pub fn new(
+        workouts: Arc<[NotedWorkout]>,
+        weigh_ins: WeighIns,
+        now: EpochMillis,
+        is_whole: bool,
+    ) -> Logbook {
         Logbook {
             workouts,
             weigh_ins: weigh_ins.into_all(),
             now,
+            is_whole,
         }
     }
 
@@ -47,8 +55,14 @@ impl Logbook {
         view: &GymView,
         workouts: Arc<[NotedWorkout]>,
         now: EpochMillis,
+        is_whole: bool,
     ) -> Result<Logbook, Unreadable> {
-        Ok(Logbook::new(workouts, WeighIns::shown(view)?, now))
+        Ok(Logbook::new(
+            workouts,
+            WeighIns::shown(view)?,
+            now,
+            is_whole,
+        ))
     }
 
     // The one a person is in among them.
@@ -63,6 +77,10 @@ impl Logbook {
     // The moment it was read at.
     pub fn now(&self) -> EpochMillis {
         self.now
+    }
+
+    pub fn is_whole(&self) -> bool {
+        self.is_whole
     }
 
     // The routine a person trained last, of those they still have.

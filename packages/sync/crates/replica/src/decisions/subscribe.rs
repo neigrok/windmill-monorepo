@@ -55,7 +55,8 @@ impl Subscribe {
         let open = self.instance.open().clone().with_holder(&self.scope);
         let told = Outbound::Scopes(open.held());
         let instance = self.instance.clone().with_open(open);
-        let decided = Decided::new().with_instance(instance).with_next(Next::new().with_send(told));
+        let decided =
+            Decided::new().with_instance(instance.clone()).with_next(Next::new().with_send(told));
 
         let Some(replicas) = Replicas::read(reader, registry)? else {
             return Err(Stopped::Lacking);
@@ -78,7 +79,7 @@ impl Subscribe {
                 ReplicaState::Anon | ReplicaState::Bound(_) | ReplicaState::Dormant(_),
             ) => None,
         };
-        let asked = [Some(scope.clone()), overlay].into_iter().flatten();
+        let asked = [Some(scope.clone()), overlay.clone()].into_iter().flatten();
         let keys: Vec<Key> = asked.map(|asked| KnownScope::key(handle, &asked)).collect();
         let found: Vec<Found<'_>> = keys.iter().map(|key| reader.find(key)).collect();
 
@@ -103,6 +104,16 @@ impl Subscribe {
             batch.delete(KeySet::keys(forgotten));
         }
 
-        Ok(decided)
+        let followed = match (&self.scope, active.state()) {
+            (OpenScope::Overlay(_), ReplicaState::Anon) => None,
+            (OpenScope::Tree(_) | OpenScope::Overlay(_), _) => Some(scope),
+        };
+        let gone = |scope: &ScopeRef| {
+            known.iter().any(|known| known.scope() == scope && known.kind() == KnownKind::Gone)
+        };
+        let overlay = overlay.filter(|overlay| !gone(overlay));
+        let followed: Vec<ScopeRef> = followed.into_iter().chain(overlay).collect();
+        let puller = instance.puller().clone().subscribed(&followed);
+        Ok(decided.with_instance(instance.with_puller(puller)))
     }
 }

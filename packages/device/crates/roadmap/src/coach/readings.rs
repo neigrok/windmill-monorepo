@@ -32,6 +32,7 @@ impl AnsweredRead {
 }
 
 // One read of Coach's, answered in the one turn of the store that reads what it needs.
+#[derive(Clone)]
 pub struct AnswerRead {
     ability: ReadAbility,
     input: Json,
@@ -71,6 +72,7 @@ impl ReadingFunction for AnswerRead {
 }
 
 // Whether a roadmap is on the person's own list.
+#[derive(Clone)]
 pub struct ReadListed {
     tree: TreeId,
 }
@@ -108,6 +110,7 @@ impl TurnRecord {
     }
 }
 
+#[derive(Clone)]
 pub struct ReadTurn {
     message: MessageId,
 }

@@ -3,22 +3,20 @@ use std::collections::{BTreeMap, BTreeSet};
 use sync_core::declarations::registry::Registry;
 use sync_core::errors::StampError;
 use sync_core::id::{ReplicaId, ScopeRef};
-use sync_core::record::Register;
 use sync_core::stamp::{Actor, Stamp};
 use sync_core::versions::Slot;
 
-use crate::errors::{BodyError, Malformed, MalformedReason, Stopped};
+use crate::errors::{Malformed, MalformedReason, Stopped};
+use crate::followed::covering::Covering;
+use crate::followed::scopes::Followed;
 use crate::hooks::answered_push::HeardResult;
 use crate::hooks::questions::AskedHooks;
 use crate::journal::value::Journal;
-use crate::model::confirmed_row::ConfirmedRow;
-use crate::model::cursor_rec::CursorRec;
 use crate::model::intent::{Cmd, RecordDelta, ScopedPrediction};
 use crate::model::notice::{Notice, NoticeContent};
 use crate::model::outbox_entry::{DeltaPlace, EntryState, IntentEvent, OutboxEntry};
 use crate::model::references::{Mapping, RecordName};
 use crate::model::replica_meta::ReplicaMeta;
-use crate::model::scope_records::{KnownKind, KnownScope, SpentId};
 use crate::outcome::{StoreChange, Telemetry};
 use crate::queue::ending::Ending;
 use crate::queue::outbox::{Followers, Outbox};
@@ -30,12 +28,11 @@ use crate::sender::receipt::{ScopedReceipt, UnreadReceipt};
 use crate::sender::server_answer::{Accepted, PushResult, Refused};
 use crate::sender::write_map::WriteMap;
 use crate::store::batch::Batch;
-use crate::store::entity::Entity;
 use crate::store::key::{Handle, Table};
 use crate::store::selection::{Direction, KeySet, Selection};
 use crate::store::slice::{Found, SliceReader};
 
-// What one decision of the sender does to the active replica: its record, its queue and its notices as the steps so far leave them, and the cursors and the journal a changed epoch rewinds. Each step reads what it needs beyond that from the slice, and a step that lacks it ends the evaluation, which begins again over more. Nothing is written until the last step is through.
+// What one decision over an answer of the server does to the active replica: its record, its queue and its notices as the steps so far leave them, what it holds of the server, and the journal a changed epoch rewinds. Each step reads what it needs beyond that from the slice, and a step that lacks it ends the evaluation, which begins again over more. Nothing is written until the last step is through.
 #[derive(Debug)]
 pub struct Work<'r> {
     registry: &'r Registry,
@@ -49,7 +46,7 @@ pub struct Work<'r> {
     dismissed_in: BTreeSet<ScopeRef>,
     // The rows of its products, where any of them is asked about an answer.
     products: Option<ProductRows<'r>>,
-    rewound: Vec<CursorRec>,
+    followed: Followed<'r>,
     journal: Option<Journal>,
     telemetry: Vec<Telemetry>,
     // Whoever stamps a write again, and the device's time.
@@ -68,13 +65,13 @@ impl<'r> Work<'r> {
         Self {
             registry,
             handle: meta.handle().clone(),
+            followed: Followed::new(registry, meta.handle().clone()),
             meta,
             outbox: Outbox::new(queue),
             notices: BTreeMap::new(),
             next_position: None,
             dismissed_in: BTreeSet::new(),
             products: None,
-            rewound: Vec::new(),
             journal: None,
             telemetry: Vec::new(),
             actor,
@@ -109,6 +106,30 @@ impl<'r> Work<'r> {
 
     pub fn outbox_mut(&mut self) -> &mut Outbox {
         &mut self.outbox
+    }
+
+    // What the device holds of the server, which a pull moves and an answer to a push only reads.
+    pub fn followed(&self) -> &Followed<'r> {
+        &self.followed
+    }
+
+    pub fn followed_mut(&mut self) -> &mut Followed<'r> {
+        &mut self.followed
+    }
+
+    // The queue held against what the device has read of the server.
+    pub fn covering(&mut self) -> Covering<'_, 'r> {
+        let epoch = self.meta.server_epoch();
+        Covering::new(self.registry, epoch, &mut self.outbox, &mut self.followed)
+    }
+
+    // The server holds a scope no more, by its own word or by its governing record's death: what waited for it ends. The journal drops here what it holds of the scope, by `JournalWork::without_scope` of step 4's J.
+    pub fn end_scope(
+        &mut self,
+        reader: &mut SliceReader<'_>,
+        scope: &ScopeRef,
+    ) -> Result<(), Stopped> {
+        self.covering().end_scope(reader, scope)
     }
 
     pub fn telemetry(&self) -> &[Telemetry] {
@@ -250,159 +271,8 @@ impl<'r> Work<'r> {
             [entry.intent().scope()].into_iter().chain(predicted)
         });
         let scopes = scopes.cloned().collect();
-        self.settle_if_covered(reader, order)?;
+        self.covering().settle_if_covered(reader, order)?;
         Ok(scopes)
-    }
-
-    // An acked entry leaves the queue at once where the cursor of its scope, or of each scope its command predicted in, already covers what the server answered of it. A scope known gone has nothing to come.
-    fn settle_if_covered(
-        &mut self,
-        reader: &mut SliceReader<'_>,
-        order: u64,
-    ) -> Result<(), Stopped> {
-        let Some(entry) = self.outbox.entry(order).cloned() else {
-            return Ok(());
-        };
-        if entry.result_epoch() != self.meta.server_epoch() {
-            return Ok(());
-        }
-
-        if !entry.is_scoped() {
-            let cursor = self.find_cursor(reader, entry.intent().scope())?;
-            let clean_seq = cursor.as_ref().and_then(CursorRec::clean_seq);
-            let covered =
-                entry.result_seq().zip(clean_seq).is_some_and(|(seq, clean)| seq <= clean);
-            if covered {
-                self.outbox.end(order, IntentEvent::Resolve);
-            }
-            return Ok(());
-        }
-
-        let births = entry.joined_births(self.registry);
-        let mut predictions = Vec::new();
-        for prediction in entry.predictions() {
-            let scope = prediction.scope();
-            let known = match reader.find(&KnownScope::key(&self.handle, scope)) {
-                Found::Body(known) => Some(KnownScope::read(known, &[], self.registry)?.kind()),
-                Found::Absent => None,
-                Found::Lacking => return Err(Stopped::Lacking),
-            };
-            let cursor = self.find_cursor(reader, scope)?;
-            let clean_seq = cursor.as_ref().and_then(CursorRec::clean_seq);
-            let answered = prediction.result_seq().zip(clean_seq);
-            let received = answered.is_some_and(|(seq, clean)| seq <= clean);
-            if known != Some(KnownKind::Gone) && !received {
-                predictions.push(prediction.clone());
-                continue;
-            }
-
-            if known != Some(KnownKind::Gone) && !prediction.covered() {
-                for (held_in, name, born) in &births {
-                    if let (true, Some(cursor)) = (held_in == scope, &cursor) {
-                        self.rebase_joined(reader, &entry, cursor, name, *born)?;
-                    }
-                }
-            }
-            predictions.push(prediction.clone().answered(None));
-        }
-
-        let settled = predictions.iter().all(ScopedPrediction::covered);
-        self.outbox.put(entry.with_predictions(predictions));
-        if settled {
-            self.outbox.end(order, IntentEvent::Resolve);
-        }
-        Ok(())
-    }
-
-    fn find_cursor(
-        &self,
-        reader: &mut SliceReader<'_>,
-        scope: &ScopeRef,
-    ) -> Result<Option<CursorRec>, Stopped> {
-        match reader.find(&CursorRec::key(&self.handle, scope)) {
-            Found::Body(cursor) => Ok(Some(CursorRec::read(cursor, &[], self.registry)?)),
-            Found::Absent => Ok(None),
-            Found::Lacking => Err(Stopped::Lacking),
-        }
-    }
-
-    // A command predicted a record in a scope its answer joined to another's, and the scope's rows are in: what later queued entries carry of the birth it guessed takes the record's own, of its row or of its spent id. With neither the first of them makes the record, with what was predicted of it beneath its own values, and the others carry the birth it gives.
-    fn rebase_joined(
-        &mut self,
-        reader: &mut SliceReader<'_>,
-        command: &OutboxEntry,
-        cursor: &CursorRec,
-        name: &RecordName,
-        guessed: Stamp,
-    ) -> Result<(), Stopped> {
-        let scope = cursor.scope();
-        let row = ConfirmedRow::key(&cursor.row_set(), name.type_name(), name.id());
-        let row = match reader.find(&row) {
-            Found::Body(row) => Some(ConfirmedRow::read(row, &[], self.registry)?),
-            Found::Absent => None,
-            Found::Lacking => return Err(Stopped::Lacking),
-        };
-        let spent = SpentId::key(&self.handle, scope, name.type_name(), name.id());
-        let spent = match reader.find(&spent) {
-            Found::Body(spent) => Some(SpentId::read(spent, &[], self.registry)?.born()),
-            Found::Absent => None,
-            Found::Lacking => return Err(Stopped::Lacking),
-        };
-        let row_born = row.as_ref().and_then(ConfirmedRow::row);
-        let row_born = row_born.and_then(|row| row.record().lattices().born());
-        let mut born = row_born.map(|born| born.stamp()).or(spent);
-
-        let touching = KeySet::touching_in(&self.handle, name.type_name(), name.id(), scope);
-        self.join(reader, &[touching].into())?;
-        let predicted = command.predicted().into_iter();
-        let mut predicted =
-            predicted.filter(|(held, delta)| *held == scope && delta.name() == name);
-        let registers = predicted.next().map(|(_, delta)| delta.registers()).unwrap_or_default();
-
-        for queued in self.outbox.places(&[EntryState::Held, EntryState::Ready]) {
-            let Some(entry) = self.outbox.entry(queued) else {
-                continue;
-            };
-            if queued < command.commit_order() {
-                continue;
-            }
-
-            let stamp = entry.stamp();
-            let effects = entry.placed_effects().into_iter();
-            let carrying = effects.filter(|(_, held, delta)| {
-                *held == scope
-                    && delta.name() == name
-                    && [Slot::Born, Slot::Life]
-                        .iter()
-                        .any(|slot| delta.stamp(slot) == Some(guessed))
-            });
-            let carrying: Vec<(DeltaPlace, RecordDelta)> =
-                carrying.map(|(place, _, delta)| (place, delta.clone())).collect();
-
-            for (place, delta) in carrying {
-                let rebased = match born {
-                    Some(born) => {
-                        let slots = [Slot::Born, Slot::Life];
-                        let slots = slots.iter().filter(|slot| delta.stamp(slot) == Some(guessed));
-                        slots.fold(delta.clone(), |delta, slot| delta.restamped(slot, born))
-                    }
-                    None => {
-                        born = Some(stamp);
-                        let beneath = registers.iter().map(|(field, register)| {
-                            (
-                                field.clone(),
-                                Register::new(register.value().clone(), stamp),
-                            )
-                        });
-                        let beneath: Vec<(Box<str>, Register)> = beneath.collect();
-                        delta.with_registers_beneath(&beneath).born_at(stamp)
-                    }
-                };
-                self.outbox.put_delta(queued, place, rebased);
-            }
-        }
-
-        Ok(())
     }
 
     // The server refused a sent entry. What a client can mend by itself goes again at its place in the queue: a clock that ran ahead, a text based on a revision the server lost, a number out of turn. Anything else ends the entry, and a notice tells the person what of theirs was not taken. An orphan is refused into its origin's notice whatever the code.
@@ -719,15 +589,12 @@ impl<'r> Work<'r> {
     ) -> Result<(), Stopped> {
         let whole = [KeySet::replica(Table::OutboxEntry, &self.handle)];
         let queue = Queue::read(reader, self.registry, &whole, &Ending::none())?;
-        let cursors = Selection::new(KeySet::replica(Table::CursorRec, &self.handle));
-        let cursors = reader.select(&cursors);
+        self.followed.rewind(reader)?;
         let journal = Journal::read(reader, self.registry, &self.handle)?;
-        let (Some(queue), Some(cursors), Some(journal)) = (queue, cursors, journal) else {
+        let (Some(queue), Some(journal)) = (queue, journal) else {
             return Err(Stopped::Lacking);
         };
         self.outbox.join(&queue);
-        let cursors = cursors.iter().map(|cursor| CursorRec::read(cursor, &[], self.registry));
-        self.rewound = cursors.collect::<Result<Vec<CursorRec>, BodyError>>()?;
 
         // An answer of another epoch is no answer: what its entry wrote is drawn again, where a cursor covered it.
         for order in self.outbox.places(&[EntryState::Acked]) {
@@ -759,6 +626,7 @@ impl<'r> Work<'r> {
             change = change.with_notice(scope);
         }
 
+        let change = self.followed.change(change);
         match &self.products {
             Some(products) => products.change(change),
             None => change,
@@ -775,13 +643,7 @@ impl<'r> Work<'r> {
             products.offload(batch);
         }
 
-        // Every scope is read from its start again, over the rows it holds, and what a boot had staged goes.
-        for cursor in &self.rewound {
-            if let Some(staging) = cursor.staging_set() {
-                batch.delete(KeySet::row_set(&staging));
-            }
-            batch.put(&cursor.clone().rewound());
-        }
+        self.followed.offload(batch);
         if let Some(journal) = &self.journal {
             journal.offload(batch);
         }

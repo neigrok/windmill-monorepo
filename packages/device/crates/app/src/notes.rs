@@ -50,7 +50,7 @@ impl TypedNote {
 impl Device {
     // In the order they weigh with Coach, or none where they could not be read.
     pub fn notes(&self) -> (Option<Held<Notes>>, Turn) {
-        self.gym.look(CallName::new("gym.notes"), |gym| {
+        self.gym.read(CallName::new("gym.notes"), |gym| {
             Ok(gym.notes()?.into_parts().0.ok())
         })
     }

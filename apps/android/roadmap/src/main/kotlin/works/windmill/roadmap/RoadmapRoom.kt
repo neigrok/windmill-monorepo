@@ -1,8 +1,5 @@
 package works.windmill.roadmap
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
@@ -15,7 +12,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboard
@@ -34,11 +30,14 @@ import works.windmill.roadmap.board.BoardPage
 import works.windmill.roadmap.board.BoardReading
 import works.windmill.roadmap.board.Following
 import works.windmill.roadmap.board.GroupPage
+import works.windmill.roadmap.board.Middle
+import works.windmill.roadmap.board.OnItsWay
 import works.windmill.roadmap.deleting.DeletionQuestion
 import works.windmill.roadmap.details.GuidePage
 import works.windmill.roadmap.details.KindPage
 import works.windmill.roadmap.details.KindsPage
 import works.windmill.roadmap.details.RoadmapDetails
+import works.windmill.roadmap.kept.Awaits
 import works.windmill.roadmap.kept.Deletion
 import works.windmill.roadmap.kept.LinkedSide
 import works.windmill.roadmap.kept.Listing
@@ -48,6 +47,7 @@ import works.windmill.roadmap.kept.RoadmapAbout
 import works.windmill.roadmap.kept.Plan
 import works.windmill.roadmap.kept.RoadmapStore
 import works.windmill.roadmap.kept.RoadmapWork
+import works.windmill.roadmap.kept.areComing
 import works.windmill.roadmap.lists.ListActs
 import works.windmill.roadmap.lists.NewRoadmapPage
 import works.windmill.roadmap.lists.RoadmapDraft
@@ -183,7 +183,7 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
         },
     ) { place ->
         when (place) {
-            RoomPlace.NoRoadmap -> NoRoadmap(menu, onNew = nameRoadmap, snackbar)
+            RoomPlace.NoRoadmap -> NoRoadmap(menu, roadmap.roadmaps.awaits, onNew = nameRoadmap, snackbar)
 
             is RoomPlace.Board -> {
                 val reading = remember { readings.getOrPut(place.roadmap, ::BoardReading) }
@@ -204,7 +204,8 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
                     StepList.Requires -> LinkedSteps(place.step, LinkedSide.Requires, opened, work, pages::closeStepList, snackbar)
                     StepList.Opens -> LinkedSteps(place.step, LinkedSide.Opens, opened, work, pages::closeStepList, snackbar)
                     StepList.Links -> StepLinks(place.step, opened, work, pages::closeStepList, snackbar)
-                    StepList.Roadmap -> AttachRoadmap(place.step, opened, work, pages::closeStepList, snackbar)
+                    StepList.Roadmap ->
+                        AttachRoadmap(place.step, opened, roadmap.roadmaps.areComing, work, pages::closeStepList, snackbar)
                 }
             }
 
@@ -379,10 +380,16 @@ private fun AnswersOf(work: RoadmapWork, pages: RoadmapPages, tell: (String) -> 
     }
 }
 
+// There is none only once all of them would be listed.
 @Composable
-private fun NoRoadmap(menu: @Composable () -> Unit, onNew: () -> Unit, snackbar: @Composable () -> Unit) {
+private fun NoRoadmap(menu: @Composable () -> Unit, awaits: Awaits?, onNew: () -> Unit, snackbar: @Composable () -> Unit) {
     RoomPage(bar = { TopBar(lead = menu) }, snackbar = snackbar) { inside ->
-        Box(Modifier.fillMaxSize().padding(inside), Alignment.Center) {
+        Middle(inside) {
+            if (awaits != null) {
+                OnItsWay(awaits, isOneRoadmap = false)
+                return@Middle
+            }
+
             StatePage(
                 Design.drawable.map,
                 stringResource(R.string.no_roadmaps_yet),

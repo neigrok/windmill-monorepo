@@ -32,6 +32,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
+import works.windmill.roadmap.kept.Awaits
 import works.windmill.roadmap.kept.Counts
 import works.windmill.roadmap.kept.FakeRoadmap
 import works.windmill.roadmap.kept.FakeStep
@@ -196,6 +197,23 @@ class RoadmapsInsideTest {
             assertNull(opened("one"))
             closeSheet()
             onNodeWithText("Complete").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun `a person is told that they have no other roadmaps only once all of them are here`() {
+        store = RoadmapFake(listOf(big), awaits = Awaits.Answers)
+        inRoom {
+            tap("First task")
+            tapSymbol("Open the menu")
+            tap("Edit details")
+            tap("Roadmap")
+            onNodeWithText("This roadmap").assertIsDisplayed()
+            onNodeWithText("You have no other roadmaps yet.").assertDoesNotExist()
+
+            store.wait(null)
+            waitForIdle()
+            onNodeWithText("You have no other roadmaps yet.").assertIsDisplayed()
         }
     }
 

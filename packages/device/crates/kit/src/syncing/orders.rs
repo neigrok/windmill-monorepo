@@ -4,6 +4,7 @@ use sync_core::id::AccountId;
 use sync_core::jcs::Canonical;
 use sync_core::limits::{ByteCount, HELLO_RESPONSE_MAX_BYTES, SCOPED_RESPONSE_MAX_BYTES};
 use sync_replica::outcome::{Decided, Telemetry};
+use sync_replica::puller::pull_answer::PullAnswer;
 use sync_replica::sender::server_answer::ServerAnswer;
 
 use crate::errors::StoreError;
@@ -27,6 +28,7 @@ impl AskId {
 pub enum Question {
     Hello,
     Push(Canonical),
+    Pull(Canonical),
 }
 
 // One request, whole but for the credential, which goes by the name of the account it is made as.
@@ -52,6 +54,10 @@ impl Request {
         self.ask
     }
 
+    pub fn question(&self) -> &Question {
+        &self.question
+    }
+
     pub fn account(&self) -> &AccountId {
         &self.account
     }
@@ -66,6 +72,7 @@ impl Request {
         match &self.question {
             Question::Hello => "/v1/sync/hello",
             Question::Push(_) => "/v1/sync/push",
+            Question::Pull(_) => "/v1/sync/pull",
         }
     }
 
@@ -73,7 +80,7 @@ impl Request {
     pub fn body(&self) -> Option<&str> {
         match &self.question {
             Question::Hello => None,
-            Question::Push(body) => Some(body.as_str()),
+            Question::Push(body) | Question::Pull(body) => Some(body.as_str()),
         }
     }
 
@@ -81,7 +88,7 @@ impl Request {
     pub fn longest_answer(&self) -> ByteCount {
         match &self.question {
             Question::Hello => HELLO_RESPONSE_MAX_BYTES,
-            Question::Push(_) => SCOPED_RESPONSE_MAX_BYTES,
+            Question::Push(_) | Question::Pull(_) => SCOPED_RESPONSE_MAX_BYTES,
         }
     }
 }
@@ -97,9 +104,11 @@ pub enum Order {
 }
 
 // What came to a store from outside.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub enum Heard {
+    // To a hello or to a push.
     Answered { ask: AskId, answer: ServerAnswer },
+    Pulled { ask: AskId, answer: PullAnswer },
     NoAnswer(AskId),
     // The timer that was ordered fired.
     Woke,
@@ -108,6 +117,8 @@ pub enum Heard {
     // The app left the front.
     Behind,
     NetworkBack,
+    // The phone has no network any more.
+    NetworkGone,
 }
 
 // What came of one step of a store.
@@ -171,6 +182,19 @@ impl Stepped {
     pub fn with_told(mut self, told: &[Telemetry]) -> Stepped {
         self.told.extend_from_slice(told);
         self
+    }
+
+    // What the two of them have to say, as one.
+    pub fn followed_by(mut self, next: Stepped) -> Stepped {
+        self.orders.extend(next.orders);
+        self.told.extend(next.told);
+        self.failures.extend(next.failures);
+
+        Stepped {
+            has_more: self.has_more || next.has_more,
+            has_changed: self.has_changed || next.has_changed,
+            ..self
+        }
     }
 
     pub(crate) fn with_turn(self, decided: &Decided) -> Stepped {

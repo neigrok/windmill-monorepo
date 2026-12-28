@@ -253,6 +253,7 @@
     <string name="open_menu">Abrir el menú</string>
     <string name="name_this_step">Ponle nombre a este paso</string>
     <string name="name_your_roadmap">Ponle nombre a tu hoja de ruta</string>
+    <string name="needs_a_connection">Necesita conexión</string>
     <string name="new_roadmap">Nueva hoja de ruta</string>
     <string name="new_step">Paso nuevo</string>
     <string name="new_step_named">Paso nuevo “%1$s”</string>
@@ -263,7 +264,6 @@
     <string name="no_steps_yet">Aún no hay pasos</string>
     <string name="no_text_to_paste">No hay texto para pegar</string>
     <string name="not_found">No encontrado</string>
-    <string name="not_loaded">No se pudo cargar</string>
     <string name="not_saved">No se pudo guardar. Vuelve a intentarlo.</string>
     <string name="its_note">nota</string>
     <string name="of_total">%1$s de %2$s</string>
@@ -281,6 +281,8 @@
     <string name="roadmap_details">Detalles de la hoja de ruta</string>
     <string name="roadmap_goes_with_them">La hoja de ruta %1$s también se elimina.</string>
     <string name="roadmap_not_loaded">No se pudo cargar esta hoja de ruta</string>
+    <string name="roadmap_not_on_device">Esta hoja de ruta no está en este dispositivo.</string>
+    <string name="roadmap_not_on_phone">Esta hoja de ruta no está en este teléfono.</string>
     <plurals name="roadmaps_go_with_them">
         <item quantity="one">También se elimina %1$s hoja de ruta.</item>
         <item quantity="many">También se eliminan %1$s de hojas de ruta.</item>
@@ -305,6 +307,7 @@
     <string name="start_from">Empezar desde</string>
     <string name="steps">Pasos</string>
     <string name="steps_cannot_be_added">Estos pasos no se pueden añadir.</string>
+    <string name="still_syncing">Aún sincronizando</string>
     <string name="subtree">subárbol</string>
     <string name="terracotta">Terracota</string>
     <string name="board_lists_every_step">El Tablero muestra todos los pasos.</string>

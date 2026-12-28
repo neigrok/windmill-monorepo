@@ -10,7 +10,7 @@ use device_kit::clock::PhoneClock;
 use device_kit::day::{EpochMillis, LocalDay};
 use device_kit::errors::DayError;
 use device_kit::store::DataPlace;
-use device_kit::syncing::orders::Heard;
+use device_kit::syncing::orders::{AskId, Heard};
 use device_kit::zone::{Zone, ZoneTables};
 use device_roadmap::roadmaps::Roadmaps;
 use sync_replica::clock::ClockReading;
@@ -61,7 +61,7 @@ pub struct Device {
     pub(crate) entry: Entry,
     // Whether Coach's room in the gym was read in this process.
     pub(crate) has_gym_coach_begun: AtomicBool,
-    app_version: String,
+    pub(crate) app_version: String,
     // Or why there are none, which `today` tells each time it is asked.
     zone_tables: Result<ZoneTables, Cause>,
 }
@@ -128,17 +128,34 @@ impl Device {
         self.clock.now()
     }
 
-    // What came from outside to the store of a lane, and the step it makes of it. It is read inside the call, since an answer may be anything.
-    pub fn hear(&self, lane: Lane, heard: impl FnOnce() -> Heard) -> Turn {
-        self.sync(lane, || Some(heard()))
+    // Reads an answer that came for a lane, which is then said to it. It takes no turn of the lane's, so a long one holds up nobody there.
+    pub fn receive(
+        &self,
+        lane: Lane,
+        ask: AskId,
+        status: u16,
+        body: Vec<u8>,
+        sent_at: ClockReading,
+        came_at: ClockReading,
+    ) -> (Heard, Turn) {
+        match lane {
+            Lane::Journal => self.journal.receive(ask, status, body, sent_at, came_at),
+            Lane::Gym => self.gym.receive(ask, status, body, sent_at, came_at),
+            Lane::Roadmap => self.roadmap.receive(ask, status, body, sent_at, came_at),
+        }
+    }
+
+    // What came from outside to the store of a lane, and the step it makes of it.
+    pub fn hear(&self, lane: Lane, heard: Heard) -> Turn {
+        self.sync(lane, Some(heard))
     }
 
     // The next step of a lane that has more to do.
     pub fn step(&self, lane: Lane) -> Turn {
-        self.sync(lane, || None)
+        self.sync(lane, None)
     }
 
-    fn sync(&self, lane: Lane, heard: impl FnOnce() -> Option<Heard>) -> Turn {
+    fn sync(&self, lane: Lane, heard: Option<Heard>) -> Turn {
         let now = self.clock.now();
         match lane {
             Lane::Journal => self.journal.step(heard, &self.app_version, &now),
@@ -200,6 +217,7 @@ mod tests {
         }
     }
 
+    #[derive(Clone)]
     struct WhoseItIs;
 
     impl ReadingFunction for WhoseItIs {
@@ -210,6 +228,7 @@ mod tests {
         }
     }
 
+    #[derive(Clone)]
     enum Act {
         Panics,
         WritesNothing,

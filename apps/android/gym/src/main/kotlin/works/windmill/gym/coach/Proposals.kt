@@ -6,6 +6,9 @@ import works.windmill.gym.routines.SetTarget
 // What Coach and the person's agents asked to change, as it stood when it was read, the newest first. A window of it comes
 // from memory.
 interface Proposals {
+    // Whether every proposal is here. Until it is, nobody can say that there is none, or that one is gone.
+    val isWhole: Boolean
+
     val count: Int
 
     // Fewer than `size` where they end.

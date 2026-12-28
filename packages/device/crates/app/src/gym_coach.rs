@@ -60,7 +60,7 @@ impl Device {
     // One conversation, in which nothing is said where it is gone. None where it could not be read.
     pub fn gym_conversation(&self, thread: ThreadId) -> (Option<Held<RoomConversation>>, Turn) {
         let now = self.now();
-        let (conversation, turn) = self.gym.look(CallName::new("gym.conversation"), |gym| {
+        let (conversation, turn) = self.gym.read(CallName::new("gym.conversation"), |gym| {
             Ok(gym.conversation(&thread, now)?.into_parts().0.ok())
         });
 
@@ -70,7 +70,7 @@ impl Device {
     // Every conversation, the last one spoken in first.
     pub fn gym_conversations(&self) -> (Option<Held<ConversationList>>, Turn) {
         let now = self.now();
-        let (list, turn) = self.gym.look(CallName::new("gym.conversations"), |gym| {
+        let (list, turn) = self.gym.read(CallName::new("gym.conversations"), |gym| {
             Ok(gym.conversations(now)?.into_parts().0.ok())
         });
 
@@ -93,7 +93,7 @@ impl Device {
     // What stands in the field of a chat, as it is opened. What waits for a field that is free comes to stand there first, and where that cannot be written it waits for the next opening.
     pub fn gym_question(&self, chat: Chat) -> (Option<Held<ChatField>>, Turn) {
         let read = || {
-            self.gym.look(CallName::new("gym.question"), |gym| {
+            self.gym.read(CallName::new("gym.question"), |gym| {
                 Ok(gym.typed(chat.clone())?.into_parts().0.ok())
             })
         };
@@ -125,10 +125,10 @@ impl Device {
             CallName::new("gym.keep_question"),
             self.gym_plan(field),
             || {
-                let (picture, row) = match picture {
+                let (picture, files) = match picture {
                     Some(TypedPicture::Kept(id)) => (Some(id), None),
                     Some(TypedPicture::Chosen(chosen)) => {
-                        (Some(chosen.id().to_owned()), Some(chosen.into_row()))
+                        (Some(chosen.id().to_owned()), Some(chosen.into_files()))
                     }
                     None => (None, None),
                 };
@@ -137,7 +137,7 @@ impl Device {
                 Ok(OnRecords(KeepChatDraft::new(
                     field.shown().chat().clone(),
                     draft,
-                    row,
+                    files,
                 )))
             },
         )
@@ -145,14 +145,14 @@ impl Device {
 
     // A picture of a message, as the person chose it. None within on every phone but the one that sent it.
     pub fn gym_sent_picture(&self, picture: &str) -> (Option<Option<PictureBytes>>, Turn) {
-        self.gym.look(CallName::new("gym.sent_picture"), |gym| {
+        self.gym.read(CallName::new("gym.sent_picture"), |gym| {
             Ok(gym.sent_picture(picture)?.into_parts().0.ok())
         })
     }
 
     // Whether Coach speaks first, in a gym that nobody has used yet. Where the phone cannot say that it was answered before, it does not.
     pub fn gym_setup(&self) -> (Option<Held<bool>>, Turn) {
-        let (setup, turn) = self.gym.look(CallName::new("gym.setup"), |gym| {
+        let (setup, turn) = self.gym.read(CallName::new("gym.setup"), |gym| {
             Ok(gym.setup()?.into_parts().0.ok())
         });
         let Some(setup) = setup else {
@@ -194,7 +194,7 @@ impl Device {
     pub fn gym_proposals(&self) -> (Option<Held<ProposalBoard>>, Turn) {
         let now = self.now();
 
-        self.gym.look(CallName::new("gym.proposals"), |gym| {
+        self.gym.read(CallName::new("gym.proposals"), |gym| {
             Ok(gym.proposals(now)?.into_parts().0.ok())
         })
     }
@@ -331,6 +331,7 @@ mod tests {
     }
 
     // What nothing here writes yet: a turn's records, and the rows a turn leaves.
+    #[derive(Clone)]
     struct Planted(Draft);
 
     impl CoachAct for Planted {
@@ -374,7 +375,7 @@ mod tests {
         let field = read(phone.device.gym_question(Chat::New));
         assert_eq!(typed(&field), None);
 
-        let chosen = ChosenPicture::new(id, "image/png", &[1, 2, 3], &[4, 5]).unwrap();
+        let chosen = ChosenPicture::new(id, "image/png", vec![1, 2, 3], vec![4, 5]).unwrap();
         let picture = Some(TypedPicture::Chosen(chosen));
         let kept = phone.device.keep_gym_question(&field, "Big".to_owned(), picture);
         assert_eq!(kept, written());
@@ -427,7 +428,7 @@ mod tests {
     #[test]
     fn a_picture_that_could_not_be_sent_is_none() {
         let is_one = |id: &str, media_type: &str, original: &[u8], model: &[u8]| {
-            ChosenPicture::new(id, media_type, original, model).is_some()
+            ChosenPicture::new(id, media_type, original.to_vec(), model.to_vec()).is_some()
         };
         let id = "picture-of-the-big-task";
 

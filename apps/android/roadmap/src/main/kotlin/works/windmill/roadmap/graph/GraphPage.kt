@@ -264,7 +264,7 @@ private fun openedWords(opened: OpenedRoadmap): String = when (opened.state) {
     OpenedState.Readable -> opened.counts?.let { stringResource(R.string.of_total, number(it.done), number(it.total)) }.orEmpty()
     OpenedState.LoopsBack -> stringResource(R.string.loops_back)
     OpenedState.Missing -> stringResource(R.string.not_found)
-    OpenedState.Unread -> stringResource(R.string.not_loaded)
+    OpenedState.OnItsWay -> ""
 }
 
 @Composable

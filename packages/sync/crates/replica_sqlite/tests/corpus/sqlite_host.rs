@@ -90,7 +90,7 @@ impl<'r> SqliteHost<'r> {
         let mut kept: Vec<KeptView> =
             kept.filter_map(|kept| kept.after(registry, decided)).collect();
 
-        let Ok(device) = reader.read(self.replica, &DeviceQuery) else {
+        let Ok(device) = reader.read(self.replica, &DeviceQuery::Stored) else {
             return;
         };
         let device = Json::parse(device.canonical().as_str().as_bytes()).unwrap();
@@ -140,6 +140,7 @@ impl<'r> SqliteHost<'r> {
             TurnError::File(fault) => panic!("the store did not answer: {fault}"),
             TurnError::Refused(refusal) => HostError::Refused(refusal),
             TurnError::ActRefused(refusal) => HostError::ActRefused(refusal.canonical()),
+            TurnError::Forgets(unread) => HostError::Forgets(unread.canonical()),
             TurnError::Corrupt(error) => HostError::Corrupt(error),
             TurnError::NothingNew(error) => HostError::NothingNew(error),
             TurnError::LacksIds { call, kinds } => HostError::LacksIds {
@@ -156,8 +157,9 @@ impl StepHost for SqliteHost<'_> {
     fn request(&mut self, call: &StepCall) -> Result<Canonical, HostError> {
         let mut keyed_through = None;
         let mut turns = 0;
+        let mut call = call.clone();
         let decided = loop {
-            let given = self.given(call).with_keyed_through(keyed_through);
+            let given = self.given(&call).with_keyed_through(keyed_through);
             let given = given.with_body(call.body().map(<[u8]>::to_vec));
             let request = Request::decode(self.replica.registry(), call.name(), call.args(), given);
             let request = Call::new(request.map_err(HostError::Arguments)?);
@@ -182,6 +184,9 @@ impl StepHost for SqliteHost<'_> {
             let again = decided.next().again() && call.goes_on_after(turns);
             if keyed_through.is_none() && !again {
                 break decided;
+            }
+            if again {
+                call = call.next_turn();
             }
         };
 

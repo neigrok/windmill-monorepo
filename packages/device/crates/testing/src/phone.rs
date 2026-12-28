@@ -5,7 +5,7 @@ use device_kit::store::ProductStore;
 use device_kit::syncing::orders::{AskId, Heard, Order};
 use sync_core::limits::BACKOFF_CEILING;
 use sync_replica::clock::ClockReading;
-use sync_replica::sender::server_answer::ServerAnswer;
+use sync_replica::outcome::Telemetry;
 
 use crate::line::{Line, Reply};
 
@@ -29,6 +29,7 @@ pub struct Phone {
     coming: Vec<Coming>,
     given_up: Vec<AskId>,
     failures: Vec<StoreError>,
+    told: Vec<Telemetry>,
     // How many steps it took since time last went by.
     steps_at_once: usize,
     // How many more of the instants a process may be killed at it lives through; none where nobody kills it.
@@ -38,7 +39,7 @@ pub struct Phone {
 impl Phone {
     // More steps than this in one instant is a store that never comes to rest.
     const STEPS_AT_ONCE: usize = 1_000;
-    // And more requests than this is one that asks without a rest: a day without a service takes some 600.
+    // And more requests than this is one that asks without a rest: a day without a service takes some 1,200.
     const REQUESTS: usize = 2_000;
     // The wall clock as the test begins. The clock that counts sleep begins at none.
     const BEGINS_AT: u64 = 1_800_000_000_000;
@@ -54,6 +55,7 @@ impl Phone {
             coming: vec![],
             given_up: vec![],
             failures: vec![],
+            told: vec![],
             steps_at_once: 0,
             lives: None,
         }
@@ -112,6 +114,11 @@ impl Phone {
         &self.given_up
     }
 
+    // What its replica said of itself, for us to hear of.
+    pub fn told(&self) -> &[Telemetry] {
+        &self.told
+    }
+
     pub fn take_failures(&mut self) -> Vec<StoreError> {
         mem::take(&mut self.failures)
     }
@@ -147,6 +154,7 @@ impl Phone {
         };
         self.live_on();
         self.failures.extend_from_slice(stepped.failures());
+        self.told.extend_from_slice(stepped.told());
         self.changes += usize::from(stepped.has_changed());
         for order in stepped.orders() {
             self.carry_out(order);
@@ -227,19 +235,30 @@ impl Phone {
         self.go_on(ends_at.saturating_sub(self.now));
     }
 
+    // Waits for the next answer, and says it to the store, which takes no step yet.
+    pub fn receive_next(&mut self) {
+        let coming = self.coming.iter().enumerate().min_by_key(|(_, coming)| coming.at);
+        let (place, at) = coming.map(|(place, coming)| (place, coming.at)).unwrap();
+        self.go_on(at.saturating_sub(self.now));
+
+        let coming = self.coming.remove(place);
+        let heard = self.read(coming);
+        self.store.hear(heard);
+    }
+
     fn arrive(&mut self, coming: Coming) {
-        let heard = match coming.answer {
+        let heard = self.read(coming);
+        self.hear(heard);
+    }
+
+    fn read(&self, coming: Coming) -> Heard {
+        match coming.answer {
             Some((status, body)) => {
                 let sent_at = Phone::reading(coming.sent_at);
-                let answer = ServerAnswer::new(status, &body, sent_at, self.moment());
-                Heard::Answered {
-                    ask: coming.ask,
-                    answer,
-                }
+                self.store.receive(coming.ask, status, body, sent_at, self.moment())
             }
             None => Heard::NoAnswer(coming.ask),
-        };
-        self.hear(heard);
+        }
     }
 
     fn reading(now: u64) -> ClockReading {

@@ -7,13 +7,13 @@ use sync_core::json::Json;
 
 use crate::errors::{BodyError, DeviceError};
 use crate::model::device_meta::DeviceMeta;
-use crate::model::replica_meta::ReplicaMeta;
+use crate::model::replica_meta::{ReplicaMeta, ReplicaStateName};
 use crate::model::replica_tables::ReplicaTables;
 use crate::model::unread::Unread;
 use crate::store::batch::Batch;
 use crate::store::body::Body;
 use crate::store::entity::{Entity, Stored};
-use crate::store::key::{Handle, Table};
+use crate::store::key::{Handle, Holder, Table};
 
 // A whole local database in the corpus's canonical form, which the proof seeds a store from and reads one back into.
 #[derive(Clone, Debug)]
@@ -135,6 +135,17 @@ impl Device {
         own.chain(of_replicas).collect()
     }
 
+    // Why a body the device holds does not decode, of those that hide more than themselves: one nothing else holds before one the server gives again.
+    pub fn first_unread(&self) -> Option<&BodyError> {
+        let of_replicas = self.replicas.iter().flat_map(ReplicaTables::unread);
+        let errors: Vec<&BodyError> =
+            self.unread.iter().chain(of_replicas).map(Unread::error).collect();
+
+        let held_by =
+            |holder: Holder| errors.iter().copied().find(|error| error.table().holder() == holder);
+        held_by(Holder::Nothing).or_else(|| held_by(Holder::Server))
+    }
+
     // All the device holds, each as what stores it and in the order a seed puts it; a body its type does not read, as it came. A device is held to its keys and seeded by this one list, so no record is put that was not held.
     fn entities(&self) -> Vec<&dyn Stored> {
         let meta = self.meta.iter().map(|meta| meta as &dyn Stored);
@@ -151,8 +162,14 @@ impl Device {
     // The corpus's form: the bodies without search keys and tallies, each entry's halves joined, absent parts left out.
     pub fn canonical(&self) -> Canonical {
         let mut device = ObjectWriter::new();
-        if let Some(active) = self.active() {
-            device.str("active", active.as_str());
+        // Named beside the metas, so one its type does not read counts here by what it says of itself.
+        let named = |state: ReplicaStateName| {
+            self.replicas.iter().find_map(|replica| replica.named_in(state))
+        };
+        if let Some(active) =
+            named(ReplicaStateName::Bound).or_else(|| named(ReplicaStateName::Anon))
+        {
+            device.str("active", &active);
         }
 
         match (&self.meta, self.unread.first().and_then(Unread::text)) {

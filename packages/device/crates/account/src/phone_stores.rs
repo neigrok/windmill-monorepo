@@ -14,6 +14,7 @@ use sync_replica_sqlite::asked::AskedRequest;
 use sync_replica_sqlite::errors::TurnError;
 use sync_replica_sqlite::function::{LentStore, ReadingFunction};
 
+#[derive(Clone)]
 struct ReadStanding;
 
 impl ReadingFunction for ReadStanding {

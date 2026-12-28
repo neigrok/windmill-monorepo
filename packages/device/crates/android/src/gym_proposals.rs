@@ -55,6 +55,11 @@ pub struct HeldGymProposals(Held<ProposalBoard>);
 
 #[uniffi::export]
 impl HeldGymProposals {
+    // Whether every proposal is here. Until it is, nobody can say that there is none, or that one is gone.
+    pub fn is_whole(&self) -> Result<bool, FailureOut> {
+        FailureOut::or_read("gym.proposals_are_whole", || self.0.shown().is_whole())
+    }
+
     pub fn count(&self) -> Result<u32, FailureOut> {
         FailureOut::or_read("gym.proposal_count", || self.0.shown().all().len() as u32)
     }

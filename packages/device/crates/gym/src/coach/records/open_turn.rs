@@ -76,6 +76,7 @@ impl OpenedRecords {
 }
 
 // Asks what stands in a chat's draft, which goes as the question is written. A turn the phone still marks is over with it, for one runs at a time.
+#[derive(Clone)]
 pub struct OpenTurn {
     chat: Chat,
 }
@@ -134,6 +135,10 @@ impl CoachAct for OpenTurn {
         let now = EpochMillis::new(desk.head().now());
 
         let mut reading = CoachReading::new(desk.store())?;
+        if !reading.is_whole()? {
+            return Ok(Decision::unchanged(Err(RecordRefusal::LogArriving)));
+        }
+
         let messages = match self.chat.thread() {
             Some(thread) if reading.thread(thread)?.is_none() => {
                 let refusal = RecordRefusal::GoneThread(thread.clone());

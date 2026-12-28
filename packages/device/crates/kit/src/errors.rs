@@ -157,6 +157,7 @@ impl StoreError {
                 )
                 | TurnError::File(_)
                 | TurnError::Corrupt(_)
+                | TurnError::Forgets(_)
                 | TurnError::NothingNew(_)
                 | TurnError::LacksIds { .. }
                 | TurnError::LacksDraws { .. } => false,
@@ -191,6 +192,7 @@ impl StoreError {
                     TurnError::Refused(_)
                     | TurnError::ActRefused(_)
                     | TurnError::Corrupt(_)
+                    | TurnError::Forgets(_)
                     | TurnError::NothingNew(_)
                     | TurnError::LacksIds { .. }
                     | TurnError::LacksDraws { .. }
@@ -250,6 +252,7 @@ impl StoreError {
             TurnError::File(fault) => StoreError::told_of_file(fault),
             TurnError::Refused(_) | TurnError::ActRefused(_) => ("store.refused", None),
             TurnError::Corrupt(_) => ("store.corrupt", None),
+            TurnError::Forgets(_) => ("store.undecodable", None),
             TurnError::NothingNew(_) => ("store.nothing_new", None),
             TurnError::LacksIds { .. } | TurnError::LacksDraws { .. } => ("store.no_random", None),
             TurnError::Question(_) => ("store.question", None),

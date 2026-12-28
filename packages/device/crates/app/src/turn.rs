@@ -151,4 +151,11 @@ impl<R, M> Answer<R, M> {
     pub fn turn(&self) -> &Turn {
         &self.turn
     }
+
+    pub fn followed_by(self, next: Turn) -> Answer<R, M> {
+        Answer {
+            turn: self.turn.followed_by(next),
+            ..self
+        }
+    }
 }

@@ -9,7 +9,7 @@ use device_kit::own_rows::OwnRows;
 use sync_core::id::{AccountId, RecordId};
 use sync_replica::decisions::lifecycle::sign_out::SignOutChoice;
 use sync_replica::hooks::answered_push::{KeptRow, RenamedRecord};
-use sync_replica::hooks::questions::RowValues;
+use sync_replica::hooks::questions::{Hook, RowValues};
 use sync_replica::model::references::RecordName;
 use sync_replica::outcome::DecidedAnswer;
 use sync_replica_sqlite::asked::AskedRequest;
@@ -161,6 +161,7 @@ fn the_way_through_a_workout_follows_it_to_the_name_the_service_has_for_it() {
     let walk = parsed(r#"{"order":["back-squat"]}"#);
     let becomes = |row_key: &str| GymRows.renamed(&joined, row_key, &walk);
 
+    assert_eq!(GymRows.kinds(Hook::RenamedRows), ["rack"]);
     let kept = |row_key: &str| KeptRow::new(Some(row_key), walk.clone());
     assert_eq!(becomes("rack:workout-one"), kept("rack:workout-two"));
     assert_eq!(becomes("rack:workout-six"), kept("rack:workout-six"));

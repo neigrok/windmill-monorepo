@@ -34,7 +34,7 @@ use sync_replica::queries::records::RecordsQuery;
 use sync_replica::queries::referring::ReferringQuery;
 use sync_replica::queries::room::RoomQuery;
 use sync_replica::replica::Replica;
-use sync_replica::store::key::{Handle, RowSet, Table};
+use sync_replica::store::key::{Handle, RowSet};
 use sync_replica::store::selection::KeySet;
 use sync_replica::store::slice::Slice;
 use sync_replica::views::view::ViewKind;
@@ -137,6 +137,7 @@ fn rounds(
             }
             Reading::Refused(refusal) => panic!("{refusal}"),
             Reading::ActRefused(refusal) => panic!("{refusal:?}"),
+            Reading::Forgets(unread) => panic!("{}", unread.canonical().as_str()),
             Reading::Corrupt(error) => panic!("{error}"),
         }
     }
@@ -403,9 +404,12 @@ fn over_every_corpus_device_the_spent_ids_and_the_device_rows_asked_for_are_thos
                         assert_eq!(through_the_door, expected, "{place}");
                         spent_ids += held;
                     }
-                    // A spent id that does not decode ends the reading that meets it, through the door as through the calls.
-                    (Err(HostError::Corrupt(error)), Err(HostError::DoorCorrupt { table })) => {
-                        assert_eq!(table, error.table().name(), "{place}");
+                    // A spent id that does not decode has its scope forgotten first, through the door as through the calls.
+                    (
+                        Err(HostError::Forgets(unread)),
+                        Err(HostError::Forgets(through_the_door)),
+                    ) => {
+                        assert_eq!(through_the_door, unread, "{place}");
                         undecoded += 1;
                     }
                     (by_calls, through_the_door) => {
@@ -652,6 +656,7 @@ fn a_reading_of_5000_names_is_measured_beside_one_of_500_and_one_of_50000() {
                 }
                 Reading::Refused(refusal) => panic!("{refusal}"),
                 Reading::ActRefused(refusal) => panic!("{refusal:?}"),
+                Reading::Forgets(unread) => panic!("{}", unread.canonical().as_str()),
                 Reading::Corrupt(error) => panic!("{error}"),
             }
         };
@@ -1480,7 +1485,7 @@ fn over_every_corpus_device_what_a_scope_received_is_what_its_cursor_and_the_sco
                 let is_followed = followed.contains(&Json::String(scope_text.as_str().into()));
                 let is_complete = !is_followed || said("booted") == Some(Json::Bool(true));
                 let expected = format!(
-                    r#"{{"checkpoint":{{"cleanSeq":{clean_seq},"epoch":{}}},"firstPullComplete":{is_complete}}}"#,
+                    r#"{{"checkpoint":{{"cleanSeq":{clean_seq},"epoch":{}}},"firstPullComplete":{is_complete},"pulledSinceStart":false}}"#,
                     Canonical::new(&epoch).as_str()
                 );
 
@@ -1488,8 +1493,11 @@ fn over_every_corpus_device_what_a_scope_received_is_what_its_cursor_and_the_sco
                 let place = format!("{} · {scope}", device.place());
                 let read = by_calls.query(&asked);
                 // A cursor's record that does not decode is told, and no scope is passed for one never pulled.
-                if let Err(HostError::Corrupt(error)) = &read {
-                    assert_eq!(error.table(), Table::CursorRec, "{place}");
+                if let Err(HostError::Forgets(unread)) = &read {
+                    assert!(
+                        unread.as_str().ends_with(r#""tables":["CursorRec"]}"#),
+                        "{place}"
+                    );
                     undecoded += 1;
                     continue;
                 }
@@ -1505,7 +1513,7 @@ fn over_every_corpus_device_what_a_scope_received_is_what_its_cursor_and_the_sco
     let expected = [
         ((false, false), 153),
         ((true, false), 171),
-        ((true, true), 1406),
+        ((true, true), 1410),
     ];
     assert_eq!((told, undecoded), (BTreeMap::from(expected), 1));
 }
@@ -1539,7 +1547,9 @@ fn a_scope_has_a_checkpoint_only_at_the_end_of_a_live_seq_of_the_servers_epoch()
     let of_no_replica = pulled(&MemoryHost::new(&replica), "self/probe");
 
     let clean_through = |seq: &str| {
-        format!(r#"{{"checkpoint":{{"cleanSeq":{seq},"epoch":"ep-1"}},"firstPullComplete":true}}"#)
+        format!(
+            r#"{{"checkpoint":{{"cleanSeq":{seq},"epoch":"ep-1"}},"firstPullComplete":true,"pulledSinceStart":false}}"#
+        )
     };
     let [behind, clean] = ["null", "2"].map(clean_through);
     assert_eq!(
@@ -1548,6 +1558,6 @@ fn a_scope_has_a_checkpoint_only_at_the_end_of_a_live_seq_of_the_servers_epoch()
     );
     assert_eq!(
         of_no_replica,
-        r#"{"checkpoint":{"cleanSeq":null,"epoch":null},"firstPullComplete":true}"#
+        r#"{"checkpoint":{"cleanSeq":null,"epoch":null},"firstPullComplete":true,"pulledSinceStart":false}"#
     );
 }

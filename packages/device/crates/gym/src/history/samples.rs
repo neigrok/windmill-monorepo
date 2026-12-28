@@ -18,6 +18,7 @@ use crate::seeds::SeedList;
 pub struct SampleLog {
     workouts: Vec<NotedWorkout>,
     weigh_ins: Vec<WeighIn>,
+    is_whole: bool,
 }
 
 impl SampleLog {
@@ -25,6 +26,7 @@ impl SampleLog {
         SampleLog {
             workouts: Vec::new(),
             weigh_ins: Vec::new(),
+            is_whole: true,
         }
     }
 
@@ -100,9 +102,22 @@ impl SampleLog {
         self
     }
 
+    // As a phone holds it while the rest is still to come.
+    pub fn cut_short(self) -> SampleLog {
+        SampleLog {
+            is_whole: false,
+            ..self
+        }
+    }
+
     pub fn logbook(&self, now: &str) -> Logbook {
         let weigh_ins = WeighIns::new(self.weigh_ins.clone());
-        Logbook::new(self.workouts.clone().into(), weigh_ins, SampleLog::at(now))
+        Logbook::new(
+            self.workouts.clone().into(),
+            weigh_ins,
+            SampleLog::at(now),
+            self.is_whole,
+        )
     }
 
     pub fn zone() -> Zone {

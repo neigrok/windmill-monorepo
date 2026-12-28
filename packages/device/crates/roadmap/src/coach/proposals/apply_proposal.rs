@@ -20,6 +20,7 @@ use crate::made_note::MadeNote;
 use crate::reading::RoadmapReading;
 
 // The person applies a proposal. Nobody else does: this is no act that a turn of Coach's can run. The first part of it says that it is applied, holds the words it takes the place of, and notes the parts that are left.
+#[derive(Clone)]
 pub struct ApplyProposal {
     proposal: ProposalId,
 }

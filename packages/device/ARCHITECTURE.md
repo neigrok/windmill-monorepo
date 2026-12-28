@@ -82,9 +82,18 @@ holds, where the copy of the store's guard lies. So a restored store finds no co
 the server. A guard's copy that cannot be read is a failure and not a missing one, and one that is no text is another's.
 
 A commit that fails may leave its write in the file, and then its engine takes no more calls. The call answers that this is
-not known, and **the first call after it opens the file again and shows what stands**. No call is made twice: one that finds
-its engine stopped was never begun. An opening that fails leaves the next call to try again. A second panic in a row and a
+not known, and **the first call after it opens the file again and shows what stands**. No write is made twice: a call
+that finds its engine stopped was never begun. An opening that fails leaves the next call to try again. A second panic in a row and a
 file that is damaged stay stopped until the process ends.
+
+**A torn body the service gives again costs nobody anything.** A call that meets one is answered `Forgets` and has written
+nothing. `ProductStore::call`, which every reading, every write, every change of account and every step goes through, has
+its scope let go of in a turn of its own and makes the call again. A scope is let go of once a call: one that is torn all
+the same, or a disk that does not take the turn, fails the call, and a person hears that nothing was saved. A function a
+product hands to its store is `Clone` for this, and one that carries a chosen picture shares its bytes (`PictureFiles`).
+What was forgotten waits in `StoreSync` for the next step, which tells it: whoever shows the store reads it again, one
+report names the table and nothing else, and the scope is pulled anew. What a person made and has not sent stays. A call
+of theirs that forgot has a step follow it (`Product::has_forgotten`).
 
 Each engine counts its turns from none, so a `Watch` (`watch.rs`) names the engine its count is of, and a write by another
 outdates it whatever the counts say. No turn tells of a write whose end is not known: after one, everything shown is asked
@@ -100,11 +109,26 @@ one key become, and where a row goes once the service has another name for its r
 
 **What a store asks of its service** is in `syncing/`. The replica decides what is asked and when; `StoreSync`
 (`store_sync.rs`) turns that into the few `Order`s (`orders.rs`) a host carries out without deciding anything: send this
-request, give that one up, wake me after so long, rest. It holds what no disk keeps: the one request that is out, by its
-number, and the moment nobody waits for it any more.
+request, give that one up, wake me after so long, rest. It holds what no disk keeps: the requests that are out, by their
+numbers, and the moments nobody waits for them any more. There are two ways, each an `Exchange` (`exchange.rs`) with one
+request at a time: what is sent, a hello or a push, and what is pulled. Neither waits for the other.
 
 - A step does one turn of the engine that writes at most, and says whether another is to follow. So a person's act waits
   for one turn and never for a whole answer.
+- **An answer to a pull is taken in a few rows a turn,** each turn a transaction that is told of, so the room fills as
+  it comes and a kill between two loses nothing: what is in stays, and the next pull asks from there. What is to be sent
+  goes before the next of those turns.
+- An answer is read outside every step (`ProductStore::receive`), since one to a pull may be megabytes long. A host reads
+  it beside the store's lane, and then says to the lane what it read.
+- **When to pull is the replica's**, as `next.pull` says after each turn. Woken, by an app that comes to the front, a
+  network that is back or an account that changed, it pulls at once; in front with nothing to call it, every five
+  minutes until the live connection stands; behind, never.
+- **What is not here says why** (`Awaits`, `awaits.rs`): a pull may still bring it, there is no network, the person is not
+  signed in any more, or the service has no more answers for this version of the app. The network is the host's word
+  (`NetworkGone`, `NetworkBack`); the rest is the replica's. A step tells of a change when the reason changes, so a room
+  that shows it is read again. Known: with a network and a service that does not answer, it is still *may come*.
+- No screen says that it opens a roadmap (`Subscribe`): the replica follows every roadmap of the person's own by itself,
+  and no other can be opened here yet. The door for a roadmap somebody shares has to say it.
 - **An answer to a request that is not out is let go of.** One that is out is given up once its time is over, once its
   store was opened again, and with every change of its account, also where the same person signs in again. That is this
   host's duty: the replica cannot tell an old credential from a new one. So what every answer is held to is one thing,
@@ -116,7 +140,7 @@ number, and the moment nobody waits for it any more.
   was frozen loses nothing.
 - Behind, what is held is released and sent once, and no timer runs for a request that is still to be made. In front, a
   service that is down is asked again after waits that grow to five minutes, drawn at random below that: some 580 times in
-  a day, and never while the app is behind.
+  a day for what is sent and as many for what is pulled, and never while the app is behind.
 - Of a process that dies nothing here is missed. What was sent and not answered is on the disk under its numbers, and
   goes again as it was.
 
@@ -359,6 +383,12 @@ What the model may read and write of the gym, and the turn that keeps it.
   (`turn_store.rs`) holds each write to the person whose turn it is, and keeps what went wrong as a `TurnFault`, which holds no
   word of theirs or of the model's. A write whose end is not known is asked again only where the act finds its own work. It runs
   a `CoachAct` alone, and to apply a proposal is none: that is the person's.
+- **A question waits for the whole log.** Until the first pull of the gym has ended, `OpenTurn` refuses with `log-arriving`:
+  nothing is written or sent, the question stays in its field, and the turn ends unrecorded with that code. No call asks
+  again: the store never lets go of a log that came whole while a turn runs. A pull that begins anew is staged beside it, and
+  a sign-in or a restored service, after which the phone's replica is another, ends the turn. Roadmap's Coach asks the store
+  the same (`LentStore::is_whole`), but as a call reads: a roadmap comes in a scope of its own, so a question about one that
+  is here need not wait for the others.
 
 - **The room's reads** (`room/`): each is one reading of the store, a pure function over plain values, and answers codes that
   a screen words. `RoomRecords` is the gym beside a conversation, in which what a call read or made is looked up as it stands
@@ -370,6 +400,8 @@ What the model may read and write of the gym, and the turn that keeps it.
   `SetupPicture` tells a gym nobody has
   used; that the person answered Coach's first words there is a row of `PhoneFile`. A turn that an earlier process left still
   bears the phone's mark: the readings pass over what it left, and `device_app` runs `RecoverTurn` with the first of them.
+  A conversation, the list of them, the proposals and the notes each say whether all is here (`is_whole`); until it is, no
+  screen may say that there is none or that one is gone. The setup waits for more, that no later write is known to be missing.
 
 On an M-series Mac in a release build, with 200 conversations of 2,390 messages, one of 400 messages is read in some 47 ms
 the first time and 1.3 ms after a write, the list in 0.9 ms, and a window of twenty in 0.6 ms at most. No phone was measured.
@@ -518,6 +550,10 @@ neither may hold anything that can fail: a conversion of ours for an argument, a
 `FailedCall` is that failure, with the same `Report` a turn holds: a picture's parts throw it, which `FailureOut::or_read`
 hands over. Two kinds of call go round the entry: `max_page_bytes` and `max_question_bytes`, which are
 constants, and the probe's that only hand values over.
+
+**Whoever holds an object in Kotlin lets go of it last.** The generated Kotlin does not guard one that was let go of:
+handing it over after its `destroy()` is a crash of the process and no exception, so `destroy()` stands in a `finally`
+behind the last call that takes it.
 
 A picture is an object that never changes: `HeldJournal` is the journal as it stood at one moment, and `HeldPages` its
 earlier pages, read in windows. `HeldGym` is the gym's routines and movements and the workout under way; a receipt is a value,

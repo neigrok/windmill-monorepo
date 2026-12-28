@@ -16,6 +16,8 @@ itself; the manifest forbids it.
 |---|---|---|
 | Kotlin, uncaught | as the app dies | the exception's own |
 | A call into the Rust library that panicked | at once, from the call's answer (D-13); the app goes on | `RustPanic`: the call, and in it the file and line |
+| A call into the Rust library that failed | at once, from the call's answer | a word of ours, as `store.damaged`, with SQLite's code where it gave one |
+| A torn body in a store, which the service gives again | with the store's next step, once for each table; nobody lost anything | `sync.undecodable.` and the table: `confirmed_row`, `staging`, `spent_id`, `cursor_rec` or `known_scope` |
 | A panic outside those calls, as in a constructor | as any exception of Kotlin | `InternalException`, UniFFI's, without the panic's words |
 | The library, by a signal | at the next start | the signal's, as `SIGABRT` |
 | A freeze that Android ended | at the next start, from Android's own record | Sentry's |
