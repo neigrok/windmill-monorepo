@@ -45,6 +45,8 @@ pub(crate) struct StoreSync {
     is_behind: bool,
     // The app was left, and the holds still stand.
     is_leaving: bool,
+    // An account is leaving, and nothing is asked for it any more.
+    is_silent: bool,
     // There may be something to send, or the service may be there again.
     is_kicked: bool,
     // Anything may have changed at the service since it was last asked.
@@ -55,8 +57,8 @@ pub(crate) struct StoreSync {
     awaits: Awaits,
     // What came between two steps or of one that failed, and the next one tells.
     owed: Stepped,
-    // The credential was replaced, or let go, since what is out was sent with it.
-    is_account_changed: bool,
+    // Nobody waits for what is out any more: its credential was replaced or let go, or its account is leaving.
+    is_given_up: bool,
     next: Option<ServerAsk>,
     // When the next pull is due, by the clock that counts sleep.
     pulls_at: Option<u64>,
@@ -72,12 +74,13 @@ impl StoreSync {
             last_ask: 0,
             is_behind: false,
             is_leaving: false,
+            is_silent: false,
             is_kicked: true,
             is_woken: false,
             has_network: true,
             awaits: Awaits::Answers,
             owed: Stepped::default(),
-            is_account_changed: false,
+            is_given_up: false,
             next: None,
             pulls_at: None,
             sending: Exchange::Idle,
@@ -91,7 +94,18 @@ impl StoreSync {
 
     // Whoever signs in again may be the same, and the replica cannot tell the old credential from the new one: only this can.
     pub fn change_account(&mut self) {
-        self.is_account_changed = true;
+        self.is_given_up = true;
+        self.wake();
+    }
+
+    // Whether the service may be asked. What is out is given up where it may not, and what was put off is asked as soon as it may be again.
+    pub fn let_ask(&mut self, may_ask: bool) {
+        if self.is_silent != may_ask {
+            return;
+        }
+
+        self.is_silent = !may_ask;
+        self.is_given_up |= self.is_silent;
         self.wake();
     }
 
@@ -205,7 +219,8 @@ impl StoreSync {
             self.pulls_at = next.pull();
         }
 
-        let speaks_as = due.asks_for().and_then(|binding| Some((binding, binding.account()?)));
+        let asks_for = due.asks_for().filter(|_| !self.is_silent);
+        let speaks_as = asks_for.and_then(|binding| Some((binding, binding.account()?)));
         if let (Exchange::Idle, Some((binding, account))) = (&self.sending, speaks_as) {
             match self.next {
                 Some(ServerAsk::Hello { at }) if at <= now.moment.mono() => {
@@ -246,6 +261,7 @@ impl StoreSync {
             engine: Arc::downgrade(engine),
             last_ask: self.last_ask,
             is_behind: self.is_behind,
+            is_silent: self.is_silent,
             has_network: self.has_network,
             awaits: self.awaits,
             owed,
@@ -253,9 +269,9 @@ impl StoreSync {
         };
     }
 
-    // A request ends when its time is up, and when its account or its credential was replaced: an answer to an account that left is let go of, and the one that came is asked for at once.
+    // A request ends when its time is up, and when its account is leaving or its credential was replaced: an answer to an account that left is let go of, and the one that came is asked for at once.
     fn outlived(&mut self, moment: &ClockReading) -> [Option<Order>; 2] {
-        if mem::take(&mut self.is_account_changed) {
+        if mem::take(&mut self.is_given_up) {
             return [self.sending.give_up(), self.pulling.give_up()];
         }
 
@@ -423,7 +439,7 @@ impl StoreSync {
         }
     }
 
-    // The first of what is waited for: the end of a request's time, the next one, and the end of a hold. Behind, no timer runs for a request that is still to be made: the app makes it as it comes back.
+    // The first of what is waited for: the end of a request's time, the next one, and the end of a hold. Behind, or while an account leaves, no timer runs for a request that is still to be made: the app makes it as it comes back, or once somebody may be asked for again.
     fn wait(&self, due: &Due, moment: &ClockReading) -> Order {
         let sends_at = match (&self.sending, self.next) {
             (Exchange::Idle, Some(ServerAsk::Hello { at } | ServerAsk::Push { at }))
@@ -439,7 +455,7 @@ impl StoreSync {
                 _,
             ) => None,
         };
-        let asks_at = due.asks_for().and_then(|_| {
+        let asks_at = due.asks_for().filter(|_| !self.is_silent).and_then(|_| {
             let asks_at = sends_at.into_iter().chain(self.pull_waited_for());
             asks_at.min()
         });

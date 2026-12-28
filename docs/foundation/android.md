@@ -252,10 +252,11 @@ readers, and says what changed.
 
 ### §5.1 The store
 
-- **D-10 One SQLite file for each product**, `roadmap.db`, `journal.db` and `gym.db`, as engine.md §2.4 has one
-  registry and one store for each. A fourth, `phone.db`, holds what belongs to the phone and to no product: whether
-  the introduction was seen, the appearance, the last room, the signed-out answers about AI, events not yet sent, a
-  purchase not yet handed over. It is a plain keyed table that `sync_replica_sqlite` opens and `account` owns.
+- **D-10 One SQLite file for each product**, `roadmap.db`, `journal.db` and `gym.db`, as engine.md §2.4 has one registry
+  and one store for each. A fourth, `phone.db`, holds what belongs to the phone and to no product: whether the
+  introduction was seen, the appearance, the last room, the signed-out answers about AI, a sign-out that was answered
+  and has not ended, events not yet sent, a purchase not yet handed over. It is a plain keyed table that
+  `sync_replica_sqlite` opens and `account` owns.
 - **The library brings its own SQLite** (`rusqlite` with SQLite compiled in). The system's differs from one Android to
   the next, 3.28 to 3.50 across the versions this app runs on [S4], and one of ours is the same in a test on the Mac.
   Its flags stand once, in `sqlite.toml` beside the crate, which the cargo configuration of `packages/sync` and of
@@ -588,7 +589,9 @@ starts no second deletion.
     first question, has a default limit of 10,000 requests a day, and its memory of a device across a reinstall is a
     beta [S18]. It is not used. It is added at one door, where an installation is issued, if the ceiling for
     signed-out people is ever reached by installations that ask nothing else.
-  - Nothing goes to a model before the person has turned that feature on (SH-53 to SH-59).
+  - Nothing goes to a model before the person has turned that feature on (SH-53 to SH-59). Where no answer can be read,
+    since none was given, or the file it is kept in was lost or does not open, the feature is off, and the person is
+    asked before the first word is sent.
   - **A door that is shut is not knocked at all day.** A signed-out phone that is answered `503
     anonymous_ai_unavailable`, where an installation is issued or a pass is signed, keeps the day of UTC and the
     build of the app in `phone.db`. While both are the same it asks neither door and gives that refusal itself, so the
@@ -867,7 +870,7 @@ until a store holds a replica every gesture is answered `not-writable`.
 
 | # | Step | What it proves | Needs | Boards |
 |---|---|---|---|---|
-| 25 | **The AI service from this phone.** The ask, AI services, the installation, the pass, one call. | The wire's fixtures; no word leaves before *Turn on*. | 19a | SH-53 to SH-59 |
+| 25 | **The AI service from this phone.** The ask, AI services, the installation, the pass, one call. | The wire's fixtures; no word leaves before *Turn on*, nor once the file with the answer is lost or does not open. | 19a | SH-53 to SH-59 |
 | 26 | **A Coach turn**, for no product. A door that answered `503 anonymous_ai_unavailable` is asked again on the next UTC day or by the next version of the app, and not before (D-21): the note is this step's, and step 25 asks it. | Every turn story: the gate, a lost connection, a refused pass, a kill in each round. | 3 to begin, 8 to end | — |
 | 27 | **Coach in Gym**, with its setup, notes, photos, proposals and the report of an answer. A call whose input holds U+0000, in a key or a value, is recorded without its input, since the commit refuses that character (engine.md §7.1). A withdrawn question goes back to the chat's draft in the withdrawal's own commit (coach-engine.md §5): the `localOnly` device row `chatDrafts` of gym's registry (engine.md A.2), which moves no version of it. Until step 25 Coach is not offered `share_session` and `revoke_share`, since only the account makes and ends a link; that step adds the two. The import of a setup's drafts is not built: only the iPhone's kept answers call it, and in the service Coach makes a routine by `create_routine`, so the 23 cases of `ImportCoachRoutineBatch` in `coach-onboarding-actions.json` are of a retired route. Owed as soon as `rust-client` is joined: the signed-in side of the proposals over a synced store, by a test of that name: an Apply the account refuses leaves the routine as the account has it, and the card says why. What its screens still need from Rust is listed by board below the tables. | Gym's ability vectors; an answer that arrives without moving what is read. | 13, 25, 26 | GY-01 to GY-08, GY-22, GY-38, GY-69 to GY-81, GY-83, GY-89 |
 | 28 | **Coach in Roadmap**, with its review. A kind that an applied proposal recolours is written by plain writes behind one seam, which moves to `roadmap.recolourKind` once `rust-client` is joined into `android-app`. As on the iPhone, there is no Undo of what Coach wrote; what was undone on the web reads *Undone*. | Roadmap's ability vectors; a proposal applied, undone by a newer one, too old. | 17, 25, 26 | RM-019, RM-092 to RM-110, RM-114 |

@@ -102,6 +102,11 @@ again.
 Of a `StoreError`, `told` is the word a report names it by, `write_end` is whether the write is not there or not known, and
 `is_reported` is whether we hear of it: not of a full disk, nor of a call that a stopped store refused.
 
+**What a phone keeps beside its queue** goes with a person too: a question that is typed and not sent, words on a page that
+nobody saved. `OwnRows` (`own_rows.rs`) is what a product says of such rows, and `StoreHooks` asks it as the engine does,
+inside the turn that changes whose the store is: which kinds count as work, which end with a sign-out, what two rows under
+one key become, and where a row goes once the service has another name for its record. Two texts are never made one.
+
 **What a store asks of its service** is in `syncing/`. The replica decides what is asked and when; `StoreSync`
 (`store_sync.rs`) turns that into the few `Order`s (`orders.rs`) a host carries out without deciding anything: send this
 request, give that one up, wake me after so long, rest. It holds what no disk keeps: the requests that are out, by their
@@ -177,6 +182,35 @@ turn of Coach's asks anew at each of its writes, and a test winds.
   empty gym, or sent them away.
 - **ShutDoor** (`shut_door.rs`): that signed-out AI was answered `anonymous_ai_unavailable`, by the day of UTC and the
   build it was answered to. While both are the same nobody asks again (D-21).
+- **AccountDesk** (`account_desk.rs`) is where the phone's one change of account at a time is made. The order of it over
+  three stores is the replica's (`account_change`): the desk reads where each store stands, takes the next step, and reads
+  again. So a process that died after any step goes on by the same steps, and the desk keeps nothing on the disk. What no
+  store can give it stands still for (`Standstill`): the services' first hellos, a credential to delete, the person's word.
+  - Whoever comes back to a sign-in that was cut short is asked again. An answer lives as long as the process it was given
+    in, and holds for the work that was counted when it was given: anything since is asked about with the rest.
+  - A service that does not answer holds up a sign-in only where its store holds work, for that work may stand beside
+    records the phone does not know of.
+  - A sign-out first ends every hold and lets the services take what they still may, for `SIGNOUT_FLUSH` at most, which the
+    phone times. Then it asks one question, also where nothing would be lost. An account whose credential fails leaves the
+    same way, and is told what waits.
+  - The answer to it is kept in `phone.db` before the first store leaves (sync-client.md §3.7), and from then on goes
+    before anything else that is asked of the desk, in this process or the next. It is of the work that was counted. While
+    the seat still holds the account, every store is looked at again before a Discard, and work that came since is asked
+    about; once the seat has left, it stays under the account's name.
+  - **Nothing is asked of a service** from the count on until the sign-out is done or the person stays, and as little while a
+    refused sign-in is undone: nothing is sent, and nothing pulled. What is out is given up before the count, and an answer that still comes changes nothing. The
+    service may have taken it all the same: a Discard is of what this phone holds, and no sentence may say more. The desk
+    decides before every step whether the services may be asked. Whoever stays has all three stores go on by themselves.
+  - A store that was left owes a clean-up. The phone takes down what it shows of that product outside the app, says so, and
+    only then is the store's log emptied and the debt struck off. So a process that dies between them does it again.
+- **PhoneStores** (`phone_stores.rs`): the three stores by the names of their products, the seat first, and what the desk
+  asks of one. All three open before anything is changed; the app names the one that does not.
+- **SigningOut** (`signing_out.rs`): a sign-out until its answer is kept: what was counted in each store, and whether that
+  is still all there is.
+- **JoinQuestion** and **SignOutQuestion** (`questions.rs`): the one question of a sign-in, with what it is asked of and what
+  joins either way, and that of a sign-out. The first counts records by type, the second changes that wait and changes that
+  were refused. Both count typed texts one by one, each text that waits among them, by `ProductStore::drafts`.
+- **Welcome** (`welcome.rs`): what one service's hello says of an account that is not signed in here yet.
 
 ## `device_ai`
 
@@ -376,7 +410,10 @@ What the model may read and write of the gym, and the turn that keeps it.
   a screen words. `RoomRecords` is the gym beside a conversation, in which what a call read or made is looked up as it stands
   now. `RoomConversation` is one conversation in windows: an `AnswerStanding` for each answer, what it made that is still
   there, and by `AnswerReading` its line and its steps. `ConversationList` is all of them, the last one spoken in first, each
-  with what it `ComesTo`. `ChatField` is a chat's field and the `TypedQuestion` in it, with its picture. `SetupPicture` tells a gym nobody has
+  with what it `ComesTo`. `ChatField` is a chat's field and the `TypedQuestion` in it, with its picture. A `ChatRow`
+  (`device_coach`) holds what stands in the field and, behind it, what was typed on the phone's other seat. That comes into
+  the field as it is opened free (`BringForward`), and never into an open one, where the next letter would take its place.
+  `SetupPicture` tells a gym nobody has
   used; that the person answered Coach's first words there is a row of `PhoneFile`. A turn that an earlier process left still
   bears the phone's mark: the readings pass over what it left, and `device_app` runs `RecoverTurn` with the first of them.
   A conversation, the list of them, the proposals and the notes each say whether all is here (`is_whole`); until it is, no

@@ -1,4 +1,4 @@
-use device_coach::asked::ChatDraft;
+use device_coach::asked::ChatRow;
 use device_kit::draft::{Draft, RecordWrite};
 use device_kit::picture_row::PictureRow;
 use product_gym::ids::ThreadId;
@@ -30,7 +30,7 @@ impl DeleteConversation {
         is_drawn: bool,
         messages: &[CoachMessage],
         mark: &TurnMark,
-        typed: Option<&ChatDraft>,
+        typed: &ChatRow,
     ) -> Decision<()> {
         if !is_drawn {
             return Decision::unchanged(());
@@ -50,17 +50,16 @@ impl DeleteConversation {
             messages.iter().flat_map(CoachMessage::picture_rows).fold(draft, |draft, picture| {
                 draft.with_device_row(&picture, None)
             });
-        let Some(typed) = typed else {
+        if typed.is_empty() {
             return Decision::new((), draft);
-        };
+        }
 
         let chat = Chat::In(self.thread.clone());
         let draft = draft.with_device_row(&chat.row_key(), None);
-        let picture = typed.picture().map(PictureRow::key);
-        Decision::new(
-            (),
-            picture.iter().fold(draft, |draft, picture| draft.with_device_row(picture, None)),
-        )
+        let draft = typed.pictures().fold(draft, |draft, picture| {
+            draft.with_device_row(&PictureRow::key(picture), None)
+        });
+        Decision::new((), draft)
     }
 }
 
@@ -72,9 +71,9 @@ impl CoachAct for DeleteConversation {
         let is_drawn = reading.thread(&self.thread)?.is_some();
         let messages = reading.messages(&self.thread, ViewKind::Stored)?;
         let mark = reading.mark()?;
-        let typed = reading.draft(&Chat::In(self.thread.clone()))?;
+        let typed = reading.chat_row(&Chat::In(self.thread.clone()))?;
 
-        Ok(self.decision(is_drawn, &messages, &mark, typed.as_ref()))
+        Ok(self.decision(is_drawn, &messages, &mark, &typed))
     }
 }
 
@@ -86,7 +85,7 @@ mod tests {
     fn a_conversation_that_is_gone_is_not_deleted_again() {
         let deletion = DeleteConversation::new(ThreadId::new("thread00000001").unwrap());
 
-        let again = deletion.decision(false, &[], &TurnMark::new(None, None), None);
+        let again = deletion.decision(false, &[], &TurnMark::new(None, None), &ChatRow::default());
 
         assert!(again.into_parts().1.is_empty());
     }

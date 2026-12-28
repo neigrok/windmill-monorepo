@@ -5,6 +5,7 @@ use device_account::phone_file::PhoneFile;
 use device_coach::asked::ChatDraft;
 use device_gym::acts::GymAct;
 use device_gym::coach::records::act::CoachAct;
+use device_gym::coach::records::bring_forward::BringForward;
 use device_gym::coach::records::chat::Chat;
 use device_gym::coach::records::delete_conversation::DeleteConversation;
 use device_gym::coach::records::keep_chat_draft::KeepChatDraft;
@@ -89,13 +90,28 @@ impl Device {
         )
     }
 
-    // What stands in the field of a chat.
+    // What stands in the field of a chat, as it is opened. What waits for a field that is free comes to stand there first, and where that cannot be written it waits for the next opening.
     pub fn gym_question(&self, chat: Chat) -> (Option<Held<ChatField>>, Turn) {
-        let (field, turn) = self.gym.read(CallName::new("gym.question"), |gym| {
-            Ok(gym.typed(chat)?.into_parts().0.ok())
-        });
+        let read = || {
+            self.gym.read(CallName::new("gym.question"), |gym| {
+                Ok(gym.typed(chat.clone())?.into_parts().0.ok())
+            })
+        };
+        let (field, turn) = read();
+        let (field, turn) = self.with_coach_begun(field, turn);
+        let Some(free) = field.as_ref().filter(|field| field.shown().is_due()) else {
+            return (field, turn);
+        };
 
-        self.with_coach_begun(field, turn)
+        let brought = self.gym.act(
+            CallName::new("gym.bring_forward"),
+            self.gym_plan(free),
+            || Ok(OnRecords(BringForward::new(chat.clone()))),
+        );
+        let (field, reread) = read();
+        let reports = brought.turn().reports().iter().chain(reread.reports()).cloned();
+        let turn = reports.fold(turn, Turn::with_report);
+        (field, turn)
     }
 
     // What is typed and chosen by now, until it is sent. It goes to the person whose field it was opened as, and to nobody else.
@@ -384,6 +400,29 @@ mod tests {
         assert_eq!(emptied, written());
         assert_eq!(typed(&read(phone.device.gym_question(Chat::New))), None);
         assert!(read(phone.device.gym_sent_picture(id)).is_none());
+    }
+
+    #[test]
+    fn what_waits_for_a_field_stands_in_it_the_next_time_it_is_opened_free() {
+        let phone = Phone::new("waiting");
+        let row = br#"{"text":"Big task?","waiting":[{"text":"Small task?"}]}"#;
+        let row = Some(Json::parse(row).unwrap());
+        phone.act(Planted(Draft::new().with_device_row("chatDrafts:new", row)));
+
+        let words = |field: &Held<ChatField>| typed(field).map(|(text, _, _)| text);
+        let field = read(phone.device.gym_question(Chat::New));
+        assert_eq!(words(&field).as_deref(), Some("Big task?"));
+
+        let keep = |text: &str| phone.device.keep_gym_question(&field, text.to_owned(), None);
+        assert_eq!(keep(""), written());
+        assert_eq!(keep("Next task?"), written());
+        assert_eq!(keep(""), written());
+        let list = read(phone.device.gym_conversations());
+        assert_eq!(list.shown().unsent().unwrap().text(), "Small task?");
+
+        let field = read(phone.device.gym_question(Chat::New));
+        assert_eq!(words(&field).as_deref(), Some("Small task?"));
+        assert!(!field.shown().is_due());
     }
 
     #[test]

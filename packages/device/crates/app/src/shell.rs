@@ -90,7 +90,7 @@ mod tests {
     }
 
     #[test]
-    fn a_damaged_phone_file_is_told_and_the_app_begins_as_on_a_new_phone() {
+    fn a_damaged_phone_file_is_told_and_the_app_begins_as_on_a_new_phone_with_every_room_open() {
         let phone = Phone::new("damaged");
         fs::write(phone.0.join("phone.db"), "Original entity ".repeat(100)).unwrap();
         let device = phone.start();
@@ -102,5 +102,8 @@ mod tests {
         let told = Turn::default().with_report(Report::new(PhoneFile::OPENING, cause));
         assert_eq!(device.shell(), (Shell::default(), told));
         assert!(device.journal_room().0.is_some());
+        assert!(device.gym_picture().0.is_some());
+        let list = device.roadmaps().0.unwrap();
+        assert_eq!(device.first_roadmap(&list).0, None);
     }
 }

@@ -58,13 +58,13 @@ pub(crate) trait Performs<A>: Product {
 }
 
 // Why a call has no answer, and where what it wrote stands.
-struct Unanswered {
+pub(crate) struct Unanswered {
     end: WriteEnd,
     turn: Turn,
 }
 
 impl Unanswered {
-    fn failed(call: CallName, error: &StoreError) -> Unanswered {
+    pub fn failed(call: CallName, error: &StoreError) -> Unanswered {
         let end = error.write_end();
         if !error.is_reported() {
             return Unanswered {
@@ -78,6 +78,10 @@ impl Unanswered {
             end,
             turn: Turn::default().with_report(report),
         }
+    }
+
+    pub fn turn(self) -> Turn {
+        self.turn
     }
 
     fn panicked(report: Report) -> Unanswered {
@@ -117,6 +121,15 @@ impl<P: Opened> Door<P> {
             Ok(answer) => (Some(answer), Turn::default()),
             Err(unanswered) => (None, unanswered.turn),
         }
+    }
+
+    // What stands behind it, for a call that takes several doors, or what is told where it does not open.
+    pub fn held_open(&self) -> Result<Arc<P>, Turn> {
+        let opened = self.entry.run(P::OPENING, || self.opened()).map_err(Unanswered::panicked);
+        let opened = opened
+            .and_then(|opened| opened.map_err(|error| Unanswered::failed(P::OPENING, &error)));
+
+        opened.map_err(|unanswered| unanswered.turn)
     }
 
     fn call<A>(

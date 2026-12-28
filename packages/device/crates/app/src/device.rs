@@ -1,6 +1,8 @@
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 
+use device_account::account_desk::AccountDesk;
 use device_account::phone_file::PhoneFile;
 use device_gym::gym::Gym;
 use device_journal::journal::Journal;
@@ -53,6 +55,8 @@ pub struct Device {
     pub(crate) gym: Door<Gym>,
     pub(crate) roadmap: Door<Roadmaps>,
     pub(crate) phone: Door<PhoneFile>,
+    // Locked through each change of account, so no two of them run at once.
+    pub(crate) account: Mutex<AccountDesk>,
     pub(crate) clock: PhoneClock,
     pub(crate) entry: Entry,
     // Whether Coach's room in the gym was read in this process.
@@ -79,6 +83,7 @@ impl Device {
             gym: Door::new(place, start.presence),
             roadmap: Door::new(place, start.presence),
             phone: Door::new(place, start.presence),
+            account: Mutex::new(AccountDesk::new()),
             clock: PhoneClock::new(&start.boot),
             entry,
             has_gym_coach_begun: AtomicBool::new(false),

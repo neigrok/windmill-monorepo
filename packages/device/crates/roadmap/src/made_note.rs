@@ -71,6 +71,31 @@ impl MadeNote {
         self
     }
 
+    // With what another note of the same roadmap has left to write.
+    pub fn joined(mut self, came: MadeNote) -> MadeNote {
+        self.is_made_here |= came.is_made_here;
+        self.left.extend(came.left);
+        self
+    }
+
+    // What is left to write goes to a roadmap that was made elsewhere.
+    pub fn moved_to(self, tree: TreeId) -> MadeNote {
+        let left = self.left.into_iter().map(|(scope, draft)| {
+            let scope = match scope {
+                RoadmapScope::Account => RoadmapScope::Account,
+                RoadmapScope::Tree(_) => RoadmapScope::Tree(tree),
+                RoadmapScope::Overlay(_) => RoadmapScope::Overlay(tree),
+            };
+            (scope, draft)
+        });
+
+        MadeNote {
+            tree,
+            is_made_here: false,
+            left: left.collect(),
+        }
+    }
+
     pub fn tree(&self) -> TreeId {
         self.tree
     }
