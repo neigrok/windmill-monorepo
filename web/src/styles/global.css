@@ -170,6 +170,37 @@ a:hover {
   gap: 10px;
   white-space: nowrap;
 }
+/* A row's words where a quiet line stands under them or a check after them, and a page's row that leads back to the list. */
+.wm-menu-words {
+  flex: 1;
+  min-width: 0;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 20px;
+}
+.wm-menu-detail {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  line-height: 16px;
+}
+.wm-menu-item:has(.wm-menu-words) {
+  padding-block: 6px;
+}
+.wm-menu-item > .wm-menu-check {
+  color: var(--color-brand);
+}
+.wm-menu-item.is-back {
+  font-weight: 600;
+}
+.wm-menu-list:has(> .is-back) {
+  max-height: min(480px, calc(100dvh - 80px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
 /* The hairline above a row that starts a group, and the key that reaches a row from the keyboard, at its end. */
 .wm-menu-separator {
   display: block;

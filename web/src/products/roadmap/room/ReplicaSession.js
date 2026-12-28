@@ -20,10 +20,11 @@ import { BoundaryFailure, reportRoadmapFailure } from '../reportFailure.js';
 import { ChangeKind, CreateKind, DeleteKind, RecolourKind } from '../domain/kinds.js';
 import { ClearPointer, Complete, Reset, SetPointer } from '../domain/progress.js';
 import { RoadmapChecks, RoadmapRefusals, RoadmapScopes } from '../domain/roadmapRules.js';
-import { DeleteRoadmap, SetVisibility, WriteRoadmap } from '../domain/roadmaps.js';
-import { HeldDeletion } from '../identity/HeldDeletion.js';
+import { DeleteRoadmap, Folder, SetVisibility, WriteRoadmap } from '../domain/roadmaps.js';
+import { HeldDeletion } from '../identity/heldActs.js';
 import { ChangePrerequisites, ChangeStep, CreateStep, DeleteStep, ImportSteps, MoveStep, RoadmapStep } from '../domain/steps.js';
 import { AddStepLink, AddSubtask, ChangeSubtask, DeleteStepLink, DeleteSubtask, StepNote, StepNoteValue, Subtask } from '../domain/workspace.js';
+import { ReplicaFolders } from './ReplicaFolders.js';
 
 // An Undo or a Redo of a gesture that wrote nothing, or whose Undo had nothing to take back.
 const NOTHING_TO_TAKE_BACK = Object.freeze({ kind: 'unavailable' });
@@ -50,9 +51,10 @@ function inverseOutcome(result, settles) {
 }
 
 // What the room says of a write the domain refused where it was made, in the words it says them today: a roadmap at its
-// cap and a link that would close a loop. Any other refusal says nothing, as a write that found nothing to change.
+// cap and a link that would close a loop. Any other refusal says nothing, as a write that found nothing to change; a
+// folder's is its surface's to say.
 function limitWords(refusal) {
-  if (refusal.kind === 'full') return REFUSED_CAPACITY.title;
+  if (refusal.kind === 'full' && refusal.type !== Folder.type) return REFUSED_CAPACITY.title;
   if (refusal.kind === 'invalid' && refusal.violation.rule === RoadmapChecks.cycle) return t('roadmap.connect.loop');
   return null;
 }
@@ -102,25 +104,27 @@ export class ReplicaSession {
     // The last picture of the roadmap the room was shown (`treeData`).
     this.shown = null;
     this.workspace = new ReplicaWorkspace(this);
+    this.folders = new ReplicaFolders(this);
   }
 
   // Runs one write's acts as one composed act and answers the act it wrote (null where it wrote nothing), its receipt,
-  // each part's result, and whether it was taken. A refusal of any part writes nothing and is said, in the words the
-  // room says it today; a failure is reported under the write's name, the one report it gets.
+  // each part's result, whether it was taken, and the domain's refusal where it was refused. A refusal of any part writes
+  // nothing and is said, in the words the room says it today; a failure is reported under the write's name, the one
+  // report it gets.
   async write(acts, what) {
     let outcome;
     try {
       outcome = await this.runner.runComposed(acts);
     } catch (error) {
       this.report('roadmap-replica-write', error, { write: what });
-      return { act: null, receipt: null, results: [], complete: false };
+      return { act: null, receipt: null, results: [], complete: false, refusal: null };
     }
     if (outcome.kind === 'refused') {
       this.refused(outcome.refusal, what);
-      return { act: null, receipt: null, results: [], complete: false };
+      return { act: null, receipt: null, results: [], complete: false, refusal: outcome.refusal };
     }
     const receipt = outcome.kind === 'committed' ? outcome.receipt : null;
-    return { act: receipt?.gestureId ?? null, receipt, results: outcome.results, complete: true };
+    return { act: receipt?.gestureId ?? null, receipt, results: outcome.results, complete: true, refusal: null };
   }
 
   // An act's decision over what the replica holds now, before anything is written (plan time), as the kit's runner
@@ -301,15 +305,19 @@ export class ReplicaSession {
   async deleteRoadmap(id) {
     const { receipt, complete } = await this.write([new DeleteRoadmap(id)], 'deleteRoadmap');
     if (!complete) throw new BoundaryFailure('The roadmap was not deleted');
-    return receipt ? new HeldDeletion({ treeId: id, actId: receipt.gestureId, releaseAt: receipt.releaseAt }) : null;
+    return receipt ? new HeldDeletion({ treeId: id, actId: receipt.gestureId }) : null;
   }
 
   // Answers whether the deletion was taken back: only while every entry of it is still held.
-  async undeleteRoadmap(deletion) {
+  undeleteRoadmap(deletion) {
+    return this.cancelHeld(deletion.actId, 'undeleteRoadmap');
+  }
+
+  async cancelHeld(act, what) {
     try {
-      return await this.runner.cancelHeld(deletion.actId);
+      return await this.runner.cancelHeld(act);
     } catch (error) {
-      this.report('roadmap-replica-write', error, { write: 'undeleteRoadmap' });
+      this.report('roadmap-replica-write', error, { write: what });
       return false;
     }
   }

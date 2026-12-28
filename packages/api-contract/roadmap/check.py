@@ -23,8 +23,8 @@ QUANTIFIER = re.compile(r'(?<!\\)\{(\d+)(,(\d*))?\}')
 QUANTIFIER_RANGE = 64
 REF = re.compile(r'^new:[a-z0-9][a-z0-9-]{0,31}$')
 CURSOR = re.compile(r'^(0|[1-9][0-9]{0,8})\.[1-9][0-9]{0,8}\.[0-9a-f]{16}$')
-# The fields a later part of a paged object carries beside what names it, a step's or a row's `id` or a guide's `treeId`
-# (§5.2).
+# The fields a later part of a paged object carries beside what names it, a step's or a row's `id` or a guide's `treeId` or
+# `folderId` (§5.2).
 LONG = {'description', 'links', 'prerequisites', 'subtasks', 'text', 'frontier'}
 # The counts of a roadmap's steps, or of one kind's: how many, and how many stand in each state (§5.1).
 COUNTS = ['total', 'done', 'available', 'locked', 'unknown']
@@ -34,6 +34,7 @@ WEB_SPECS = re.compile(r'export const RoadmapSpecs = Object\.freeze\(\{(.*?)\n\}
 WEB_SPEC = re.compile(r"(\w+):\s*(chars|new CountSpec)\(\s*'([^']*)',\s*(?:(\d+)|\{([^}]*)\})")
 # A normalized tree as the domain's pure reads take it, every field spelled (abilities/README.md).
 TREE = {'id', 'present', 'read', 'own', 'updatedAt', 'parent', 'meta', 'nodes', 'edges', 'kinds', 'marks', 'pointers'}
+FOLDER = {'id', 'present', 'born', 'name', 'guide'}
 NODE = ({'id', 'present', 'born', 'rc', 'ru', 'label', 'icon', 'color', 'ord', 'status', 'description', 'links', 'branch'}, {'branchStamp'})
 EDGE = ({'from', 'to', 'present'}, set())
 KIND = ({'id', 'present', 'born', 'hue', 'label', 'description', 'ord'}, set())
@@ -216,7 +217,7 @@ def check_page(page, where):
         if type(part) is not int or type(parts) is not int or not 1 <= part <= parts or parts < 2: refuse(where, 'a part that is not `part` n of `parts` N, N at least 2')
         if index != 0: refuse(where, 'an object in parts that does not start its page')
         if part < parts and (len(objects) != 1 or 'nextCursor' not in page): refuse(where, 'a part before the last that does not take its page alone')
-        extra = sorted(set(item) - {'id', 'treeId', 'part', 'parts'} - LONG)
+        extra = sorted(set(item) - {'id', 'treeId', 'folderId', 'part', 'parts'} - LONG)
         if part > 1 and extra: refuse(where, f'a later part that carries `{extra[0]}`')
 
 # Whether a part's piece of a text or a list can be that part of the whole: its start, its end, or a run within it.
@@ -449,22 +450,22 @@ class Contract:
         tree = next((tree for tree in case['given']['trees'] if tree['id'] == case['call']['input'].get('treeId')), None)
         if tree is None: return
         nodes = {node['id']: node for node in tree['nodes']}
-        guides = sum(1 for each in case['given']['trees'] if each['meta'] and each['meta']['guide'])
+        guides = sum(1 for each in case['given']['trees'] if each['meta'] and each['meta']['guide']) + sum(1 for each in case['given'].get('folders', []) if each['guide'])
         sequence = {'get_tree': 1 + guides + sum(node['present'] for node in tree['nodes']), 'get_nodes': len(case['call']['input'].get('nodeIds', [])), 'find_nodes': sum(node['present'] for node in tree['nodes'])}.get(ability['name'])
         if sequence is not None and 'nextCursor' in expect['result'] and int(expect['result']['nextCursor'].split('.')[0]) >= sequence: refuse(where, f'a `nextCursor` past the {sequence} objects of the read\'s sequence')
         for item in expect['result'].get('steps', []):
             if item['id'] not in nodes or not nodes[item['id']]['present']: refuse(where, f'a step `{item["id"]}` the roadmap does not hold')
             check_projection(item, nodes[item['id']], checklist_of(case['given'], tree['id'], item['id']), where)
-        if ability['name'] == 'get_tree': self.check_opening(expect['result'], tree, case['call']['input'], where)
+        if ability['name'] == 'get_tree': self.check_opening(expect['result'], tree, case['given'].get('folders', []), case['call']['input'], where)
         if ability['name'] == 'find_nodes': check_found(expect['result'], tree, case['call']['input'], where)
         if ability['name'] == 'get_progress': self.check_completions(expect['result']['completed'], where)
 
     # What opens get_tree's answer (§5.1): on the first page the roadmap's header, its steps counted by state and again for
     # each kind it shows; then its guides; and a page that goes on past a step is never the first, since a roadmap that does
     # not fit one page gives its header and guides alone there.
-    def check_opening(self, page, tree, input, where):
+    def check_opening(self, page, tree, folders, input, where):
         if ('tree' in page) != ('cursor' not in input): refuse(where, 'a header on a page other than the first, or none on it')
-        self.check_guides(page['guides'], tree, 'nextCursor' not in page and 'cursor' not in input, where)
+        self.check_guides(page['guides'], tree, folders, 'nextCursor' not in page and 'cursor' not in input, where)
         if 'tree' not in page: return
         if page['steps'] and 'nextCursor' in page: refuse(where, 'a first page that holds some of the roadmap\'s steps, where it holds them all or none')
         header, present = page['tree'], [node for node in tree['nodes'] if node['present']]
@@ -480,8 +481,19 @@ class Contract:
 
     # The guides Coach reads, as the server's get_tree gives them: each `{treeId, title, text, yours}`; on a roadmap the
     # person owns, at most eight, farthest first, so its own last where it has one; on one they only read, its own alone. A
-    # page that goes on, or that a cursor names, may hold only some of them.
-    def check_guides(self, guides, tree, whole, where):
+    # page that goes on, or that a cursor names, may hold only some of them. Before the eight stands the guide of the folder
+    # the roadmap is in, `{folderId, title, text, yours}`, which only its owner has.
+    def check_guides(self, guides, tree, folders, whole, where):
+        given = {folder['id']: folder for folder in folders if folder['present'] and folder['guide']}
+        for guide in guides[1:]:
+            if 'folderId' in guide: refuse(where, 'a folder\'s guide that does not stand first')
+        for guide in guides[:1]:
+            if 'folderId' not in guide: continue
+            folder = given.get(guide['folderId'])
+            if folder is None or not tree['own']: refuse(where, f'the guide of `{guide["folderId"]}`, no folder of the person\'s that the roadmap can be in')
+            if 'part' not in guide and guide != {'folderId': folder['id'], 'title': folder['name'], 'text': folder['guide'], 'yours': True}: refuse(where, f'a guide of `{folder["id"]}` that is not its words')
+            if 'part' in guide and not within(guide['text'], folder['guide'], guide['part'], guide['parts']): refuse(where, f'a guide of `{folder["id"]}` that is not its words')
+            guides = guides[1:]
         if len(guides) > 8: refuse(where, 'more than eight guides')
         for guide in guides:
             if 'part' in guide: continue
@@ -500,7 +512,7 @@ class Contract:
 
     def check_given(self, case, where):
         drafts = self.ability(case['call']['name'])['agent'] == 'drafts' if isinstance(case.get('call'), dict) and case['call'].get('name') in [ability['name'] for ability in self.catalog['abilities']] else False
-        members(case['given'], {'trees', 'draft'} if drafts else {'trees'}, f'{where} · given', {'held', 'ids', 'subtasks', 'stamps', 'seen', 'words', 'proposed'})
+        members(case['given'], {'trees', 'draft'} if drafts else {'trees'}, f'{where} · given', {'held', 'folders', 'ids', 'subtasks', 'stamps', 'seen', 'words', 'proposed'})
         if drafts and case['given']['draft'] is not None: self.check_draft_shape(case['given']['draft'], f'{where} · given.draft')
         proposed = case['given'].get('proposed', [])
         if not isinstance(proposed, list) or not all(isinstance(tree, str) for tree in proposed): refuse(where, '`proposed` that is not a list of roadmaps')
@@ -513,8 +525,11 @@ class Contract:
                     refuse(where, f'{key} of `{record["t"]}` `{record["id"]}` that are not stamps')
         trees = case['given']['trees']
         if not isinstance(trees, list): refuse(where, '`trees` that are not a list')
+        folders = case['given'].get('folders', [])
+        for folder in folders: members(folder, FOLDER, f'{where} · a given folder')
         for tree in trees:
-            members(tree, TREE, f'{where} · a given tree')
+            members(tree, TREE, f'{where} · a given tree', {'folder'})
+            if tree.get('folder') is not None and tree['folder'] not in [folder['id'] for folder in folders]: refuse(where, f'`{tree["id"]}` in `{tree["folder"]}`, a folder the case does not give')
             for key, (required, optional) in [('nodes', NODE), ('edges', EDGE), ('kinds', KIND), ('marks', MARK), ('pointers', POINTER)]:
                 for item in tree[key]: members(item, required, f'{where} · {tree["id"]}.{key}', optional)
         self.check_words(case['given'].get('words', []), trees, f'{where} · words')

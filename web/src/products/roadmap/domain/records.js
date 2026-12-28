@@ -3,7 +3,7 @@ import { Id, compareText } from '../../../platform/domain-kit/entities.js';
 import { dropKey, isOrderKey } from '../../../../../packages/api-contract/sync/reference/core/fracindex.js';
 import { jcs } from '../../../../../packages/api-contract/sync/reference/core/jcs.js';
 import { Stamp } from '../../../../../packages/api-contract/sync/reference/core/stamp.js';
-import { HUES, RoadmapScopes } from './roadmapRules.js';
+import { HUES, RoadmapScopes, folderNameKey } from './roadmapRules.js';
 
 /** @typedef {{id:string, present?:boolean, born?:string|null, rc?:number|null, ru?:number|null, label?:string, icon?:string, color?:string, ord?:string, status?:string, description?:string, links?:{url:string,label:string}[], branch?:string|null, branchStamp?:string|null}} StepInput */
 /** @typedef {{id:string, present?:boolean, born?:string|null, hue:string, label?:string, description?:string, ord?:string}} KindInput */
@@ -12,7 +12,8 @@ import { HUES, RoadmapScopes } from './roadmapRules.js';
 /** @typedef {{node:string,present:boolean,opens:string,setAt?:string|null}} Pointer */
 /** @typedef {{tree:string,step:string}} Parent */
 /** @typedef {{title:string,guide:string,guideInherited:boolean,root:string,depth:number,visibility:string,reach:string,forkedFrom:string|null}} Metadata */
-/** @typedef {{id:string,present?:boolean,read?:'loaded'|'unread',own?:boolean,updatedAt?:number|null,stampedAt?:number|null,parent?:Parent|null,meta?:Partial<Metadata>|null,nodes?:StepInput[],edges?:Edge[],kinds?:KindInput[],marks?:MarkInput[],pointers?:Pointer[]}} TreeInput */
+/** @typedef {{id:string,present?:boolean,read?:'loaded'|'unread',own?:boolean,folder?:string|null,updatedAt?:number|null,stampedAt?:number|null,parent?:Parent|null,meta?:Partial<Metadata>|null,nodes?:StepInput[],edges?:Edge[],kinds?:KindInput[],marks?:MarkInput[],pointers?:Pointer[]}} TreeInput */
+/** @typedef {{id:string,present?:boolean,born?:string|null,name?:string,guide?:string}} FolderInput */
 
 export class Step {
   /** @param {StepInput} input */
@@ -132,7 +133,8 @@ export class TreeIndex {
   }
 }
 
-// A roadmap's normalized records. `own` says it is in the person's own list; `updatedAt` is when the server last received
+// A roadmap's normalized records. `own` says it is in the person's own list; `folder` is the folder its
+// record is filed in, null for none, which the account reads for a root alone; `updatedAt` is when the server last received
 // any record of it, null where it has received none; `stampedAt` is the time of the newest engine stamp the device holds of
 // it, null where it holds none; `meta` is null while its tree scope holds no meta, and its `forkedFrom` names the roadmap a
 // fork was copied from, null for one that is no fork.
@@ -143,6 +145,7 @@ export class RoadmapTree {
     this.present = input.present ?? true;
     this.read = input.read ?? 'loaded';
     this.own = input.own ?? false;
+    this.folder = input.folder ?? null;
     this.updatedAt = input.updatedAt ?? null;
     this.stampedAt = input.stampedAt ?? null;
     this.parent = input.parent ? { ...input.parent } : null;
@@ -176,11 +179,12 @@ export class RoadmapTree {
     return hueOf(present.reduce((first, step) => (compareText(step.id, first.id) < 0 ? step : first)));
   }
 
-  // The tree as the plain data it is constructed from, every field spelled.
+  // The tree as the plain data it is constructed from, every field spelled, and its folder where it is filed in one.
   /** @returns {TreeInput & {meta: Metadata|null}} */
   get json() {
     return {
-      id: this.id, present: this.present, read: /** @type {'loaded'|'unread'} */ (this.read), own: this.own, updatedAt: this.updatedAt,
+      id: this.id, present: this.present, read: /** @type {'loaded'|'unread'} */ (this.read), own: this.own,
+      ...(this.folder === null ? {} : { folder: this.folder }), updatedAt: this.updatedAt,
       stampedAt: this.stampedAt,
       parent: this.parent && { ...this.parent }, meta: this.meta && { ...this.meta },
       nodes: this.nodes.map((step) => ({ ...step, links: step.links.map((link) => ({ ...link })) })),
@@ -189,6 +193,74 @@ export class RoadmapTree {
       marks: [...this.marks.values()].map((mark) => ({ ...mark })),
       pointers: [...this.pointers.values()].map((pointer) => ({ ...pointer })),
     };
+  }
+}
+
+// A folder of the person's roadmaps, normalized: `present` while its record is alive, `born` its engine stamp, unset where
+// nothing says.
+export class RoadmapFolder {
+  /** @param {FolderInput} input */
+  constructor({ id, present = true, born = null, name = '', guide = '' }) {
+    this.id = id;
+    this.present = present;
+    this.born = born ?? Stamp.UNSET;
+    this.name = name;
+    this.guide = guide;
+    Object.freeze(this);
+  }
+}
+
+// The person's folders as they are read (roadmap-service.md §5.5): the present ones, a deleted folder being none. Folders
+// whose names collide (`folderNameKey`) are twins, made on two devices before either saw the other's, and read as one: the
+// one born first, then by id, under its own name and guide.
+export class Folders {
+  /** @param {FolderInput[]} folders */
+  constructor(folders = []) {
+    if (new Set(folders.map((folder) => folder.id)).size !== folders.length) throw new TypeError('Duplicate normalized folder identity');
+    const present = folders.map((folder) => new RoadmapFolder(folder)).filter((folder) => folder.present)
+      .sort((a, b) => Stamp.compare(a.born, b.born) || compareText(a.id, b.id));
+    // Each name's folders, the eldest first, then its younger twins in the order they were born.
+    /** @type {Map<string, RoadmapFolder[]>} */
+    this.byName = new Map();
+    for (const folder of present) {
+      const key = folderNameKey(folder.name);
+      this.byName.set(key, [...this.byName.get(key) ?? [], folder]);
+    }
+    this.groupOf = new Map([...this.byName.values()].flatMap((group) => group.map((folder) => /** @type {const} */ ([folder.id, group]))));
+    Object.freeze(this);
+  }
+
+  // The folders read as one with `id`, the eldest first; none where it is deleted or not held.
+  /** @param {string | null} id @returns {readonly RoadmapFolder[]} */
+  group(id) { return this.groupOf.get(id ?? '') ?? []; }
+
+  // The folder `id` is read as, null where it is deleted, not held, or names none.
+  /** @param {string | null} id */
+  readAs(id) { return this.group(id)[0] ?? null; }
+
+  // The folder that holds a name, null where it is free.
+  /** @param {string} name */
+  named(name) { return this.byName.get(folderNameKey(name))?.[0] ?? null; }
+
+  // The other folder that holds a name, for the folder `own`, whose name it may be already, or a twin's, or for a new one
+  // (null); null where the name is free to it.
+  /** @param {string} name @param {string | null} own */
+  takenBy(name, own) {
+    const holder = this.named(name);
+    return holder === this.readAs(own) ? null : holder;
+  }
+
+  // The folders as the person's list shows them, by name in byte order, then id.
+  listed() {
+    return [...this.byName.values()].flatMap(([eldest]) => eldest ?? []).sort((a, b) => compareText(a.name, b.name) || compareText(a.id, b.id));
+  }
+
+  // Each listed folder that has twins, with the younger ones in the order they were born.
+  twins() {
+    return this.listed().flatMap((folder) => {
+      const [, ...younger] = this.group(folder.id);
+      return younger.length === 0 ? [] : [{ folder: folder.id, twins: younger.map((twin) => twin.id) }];
+    });
   }
 }
 

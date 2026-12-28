@@ -11,8 +11,8 @@ const NONE_ABOVE = Object.freeze([]);
 // guide set elsewhere earns. Null where no guide shows: the shared reader's route and the demo, and a reader's tree
 // without one. `opened` is null while the guide rests on the tree, else { writing: null | { offset }, keyboard }: a note
 // opened to read, or to write from that offset, and whether a key opened it. `entry` holds the guide's control on the
-// tree, which the note opens from and hands focus back to. `above` holds the guides of the holder's trees above this
-// one, farthest first, each { treeId, title, text }: empty where there are none and for anyone but `holder`, who holds
+// tree, which the note opens from and hands focus back to. `above` holds the guide of the tree's folder, { folder, title,
+// text }, then those of the holder's trees above this one, farthest first, each { treeId, title, text }: empty where there are none and for anyone but `holder`, who holds
 // the room as its owner. They come with the roadmap from the device's copy (`held`, in the shape the guides' read answers,
 // null until the roadmap is read).
 export function useRoomGuide({ treeId, tree, who, holder, deviceLine, sessionRef, held = null }) {

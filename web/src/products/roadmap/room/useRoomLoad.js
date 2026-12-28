@@ -39,6 +39,7 @@ export function useRoomLoad({ treeId, accountId, demo, shared, breakpoint, place
   const [treePlace, setTreePlace] = useState(null); // where the tree sits among the trees as its reading says; null where it says nothing
   const [syncSession, setSyncSession] = useState(null);
   const [guides, setGuides] = useState(null); // the guides above the tree as the replica holds them; null until read
+  const [filed, setFiled] = useState(null); // the person's folders and the one the tree is in; null until read, and for a reader
   const accountAtLoad = useRef(null);
   const plantNoteRef = useRef(null); // null until read; survives StrictMode’s double effect
   const readingRef = useRef(null);
@@ -60,6 +61,7 @@ export function useRoomLoad({ treeId, accountId, demo, shared, breakpoint, place
     setTreeMine(false);
     setTreePlace(null);
     setGuides(null);
+    setFiled(null);
     framing.firstFrameRef.current = null;
     if (plantNoteRef.current === null) plantNoteRef.current = takePlantNote();
     const reading = new ReplicaReading({ treeId, demo, room, say: showToast, session: roadmap, toldRef: loadToldRef, reported });
@@ -154,6 +156,7 @@ export function useRoomLoad({ treeId, accountId, demo, shared, breakpoint, place
       setTreeMine(seed.mine ?? false);
       setTreePlace(sits);
       setGuides(read.guides ?? null);
+      setFiled(read.filed ?? null);
       workspace.adoptWorkspaces(read.workspace ?? {});
       legend.hydrateLegend(seed.id, nextTree.nodes, seed.kinds ?? null);
       workspace.pushArcs();
@@ -174,6 +177,7 @@ export function useRoomLoad({ treeId, accountId, demo, shared, breakpoint, place
           workspace.pushArcs();
         },
         onGuides: setGuides,
+        onFiled: (next) => setFiled((held) => (JSON.stringify(held) === JSON.stringify(next) ? held : next)),
         onLanding: (lines) => latest.current.onLanding(lines),
         onActivity: activity.addServerActivity,
       });
@@ -241,12 +245,13 @@ export function useRoomLoad({ treeId, accountId, demo, shared, breakpoint, place
     return true;
   }, []);
 
-  // The open room's switcher's list, the account's roadmaps as the replica keeps them; and the person's roadmaps as the
-  // recovery switcher reads its list and the tree picker the roadmaps a step may open: not authoritative before the
-  // device's copy opens, when it cannot say which are theirs, the copy's failure already told. An address of one of them
-  // is read there, and any other from the copy too, by a reading of its own that subscribes the roadmap while it reads it,
-  // as a reader's room does: one reading an address at a time, whose answer every read of that address asks while it is
-  // out shares. What the death of a roadmap takes from the others is read there too, null before the copy opens.
+  // The account's roadmaps as the replica keeps them, each saying the folder it is in, for the open room's switcher and for
+  // Coach (`listTrees`); and the person's roadmaps as the recovery switcher reads its list and
+  // the tree picker the roadmaps a step may open: not authoritative before the device's copy opens, when it cannot say
+  // which are theirs, the copy's failure already told. An address of one of them is read there, and any other from the
+  // copy too, by a reading of its own that subscribes the roadmap while it reads it, as a reader's room does: one
+  // reading an address at a time, whose answer every read of that address asks while it is out shares. What the death
+  // of a roadmap takes from the others is read there too, null before the copy opens.
   const listTrees = useCallback(async () => readingRef.current?.list() ?? [], []);
   const card = useCallback((id) => readingRef.current?.card(id) ?? null, []);
   const heldTrees = useMemo(() => {
@@ -272,7 +277,7 @@ export function useRoomLoad({ treeId, accountId, demo, shared, breakpoint, place
   }, [roadmap]);
 
   return {
-    loading, loadError, reloadKey, syncSession, treeVisibility, setTreeVisibility, treeMine, treePlace, takeForkNote, guides,
+    loading, loadError, reloadKey, syncSession, treeVisibility, setTreeVisibility, treeMine, treePlace, takeForkNote, guides, filed,
     listTrees, card, heldTrees,
     retryLoad: useCallback(() => setReloadKey((key) => key + 1), []),
   };

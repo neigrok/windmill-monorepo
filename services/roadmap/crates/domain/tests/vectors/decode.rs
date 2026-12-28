@@ -1,7 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use domain::account::Account;
-use domain::ids::{AccountId, FracKey, KindId, StepId, TreeId};
+use domain::folders::{Folder, FolderName, Folders};
+use domain::ids::{AccountId, FolderId, FracKey, KindId, StepId, TreeId};
+use domain::reads::summaries::TreeDates;
 use domain::records::{
     Branch, Edge, Hue, Kind, Mark, MarkStatus, Meta, Parent, Pointer, Step, Tree, Visibility,
 };
@@ -66,14 +68,44 @@ pub fn account(input: &Value, names: &Names) -> Account {
             Parent::new(tree, step_id(&parent["step"]))
         });
         let present = record["present"].as_bool().unwrap_or(true);
-        trees.push(Tree::new(id, parent).with_present(present));
+        let folder = record["folder"].as_str().map(|folder| FolderId::new(folder).unwrap());
+        trees.push(Tree::new(id, parent).with_present(present).with_folder(folder));
 
         if record["read"].as_str().unwrap_or("loaded") == "loaded" {
             roadmaps.push(roadmap(record, names));
         }
     }
 
-    Account::new(AccountId::new("John Doe"), trees, roadmaps).unwrap()
+    let folders = input["folders"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|record| {
+            let id = FolderId::new(record["id"].as_str().unwrap()).unwrap();
+            let name = FolderName::new(record["name"].as_str().unwrap_or(""));
+            Folder::new(id, stamp(&record["born"]), name)
+                .with_present(record["present"].as_bool().unwrap_or(true))
+                .with_guide(record["guide"].as_str().unwrap_or("").to_owned())
+        })
+        .collect();
+
+    Account::new(AccountId::new("John Doe"), trees, roadmaps)
+        .unwrap()
+        .with_folders(Folders::new(folders).unwrap())
+}
+
+// When each tree was last written, by which the list orders the trees; a tree the case gives no time stands last.
+pub fn dates(input: &Value, names: &Names) -> BTreeMap<TreeId, TreeDates> {
+    input["trees"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|record| {
+            let updated_at = EpochMillis::new(record["updatedAt"].as_u64().unwrap_or(0));
+            let tree = names.id(record["id"].as_str().unwrap_or(""));
+            (tree, TreeDates::new(updated_at, updated_at))
+        })
+        .collect()
 }
 
 pub fn roadmap(record: &Value, names: &Names) -> Roadmap {

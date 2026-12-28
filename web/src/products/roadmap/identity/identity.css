@@ -621,25 +621,69 @@
 .st-recovery-public { display: inline-flex; justify-content: center; align-items: center; width: 16px; height: 16px; flex: none; color: var(--text-secondary); }
 .st-recovery-row:hover, .st-recovery-action:hover { background: var(--surface-hover); }
 
-/* The person's roadmaps (flow 51): one row each, a held deletion's Undo at the foot. */
+/* The person's roadmaps (flow 51): one row each, in their folders (folders/folders.css), a held deletion's Undo at the
+   foot. The row leads into its roadmap wherever it is pressed but on its Move to folder. */
 .st-roadmaps {
   position: relative;
+  display: flex;
+  flex-direction: column;
   min-height: 100%;
   box-sizing: border-box;
-  padding: var(--space-24) var(--space-6);
   background: var(--surface-canvas);
   color: var(--text-primary);
 }
 .st-roadmaps-page {
-  max-width: 840px;
+  flex: 1;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: calc(840px + 2 * var(--space-6));
   margin: 0 auto;
+  padding: var(--space-24) var(--space-6);
+}
+/* The page scrolls in the Shell, whose room a fixed element would scroll away with, so its foot sticks: a toast stands on
+   it, and on a phone New folder in the thumb's reach. */
+.st-roadmaps-foot {
+  position: sticky;
+  z-index: 5;
+  bottom: 0;
+  pointer-events: none;
+}
+.st-roadmaps-foot > * {
+  pointer-events: auto;
+}
+.st-roadmaps-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-bottom: var(--space-10);
 }
 .st-roadmaps-title {
-  margin: 0 0 var(--space-10);
+  margin: 0;
   font-family: var(--font-text);
   font-weight: var(--font-weight-bold);
   font-size: 32px;
   line-height: 40px;
+}
+.st-roadmaps-new {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 14px 0 12px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-pill);
+  background: var(--surface-card);
+  color: var(--text-primary);
+  font: 500 14px/20px var(--font-text);
+  cursor: pointer;
+}
+.st-roadmaps-new:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+.st-roadmaps-new svg {
+  color: var(--text-secondary);
 }
 .st-roadmaps-list {
   display: flex;
@@ -650,16 +694,16 @@
   list-style: none;
 }
 .st-roadmaps-row {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: var(--space-4);
+  gap: var(--space-3);
   padding: var(--space-6);
   border-radius: var(--radius-frame);
   background: var(--surface-card);
   color: var(--text-primary);
-  text-decoration: none;
 }
-.st-roadmaps-row:focus-visible {
+.st-roadmaps-row:has(.st-roadmaps-row-title:focus-visible) {
   outline: 2px solid var(--color-brand);
   outline-offset: 2px;
 }
@@ -667,35 +711,64 @@
   flex: 1;
   min-width: 0;
   overflow: hidden;
+  outline: none;
   text-overflow: ellipsis;
   white-space: nowrap;
+  color: inherit;
+  text-decoration: none;
   font-family: var(--font-text);
   font-weight: var(--font-weight-bold);
   font-size: var(--text-2xl);
   line-height: var(--leading-2xl);
 }
+.st-roadmaps-row-title:hover {
+  color: inherit;
+}
+.st-roadmaps-row-title::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
 .st-roadmaps-row-open {
   flex: none;
   color: var(--text-secondary);
 }
-.st-roadmaps .st-board-toast {
-  position: fixed;
+@media (hover: hover) {
+  .st-roadmaps-new:hover {
+    background: var(--surface-hover);
+  }
 }
 /* Your roadmaps is a page of its own, outside the room: it follows the window. */
 @media (max-width: 743px) {
-  .st-roadmaps {
+  .st-roadmaps-page {
     padding-top: 28px;
+    padding-bottom: var(--space-6);
+  }
+  .st-roadmaps-head {
+    margin-bottom: 76px;
   }
   .st-roadmaps-title {
-    margin-bottom: 76px;
     font-size: 28px;
     line-height: 36px;
   }
   .st-roadmaps-row-open {
     display: none;
   }
-  .st-roadmaps .st-board-toast {
-    bottom: var(--space-8);
+  .st-roadmaps-foot {
+    display: flex;
+    justify-content: flex-end;
+    min-height: 80px;
+    box-sizing: border-box;
+    padding: 18px var(--space-4) calc(18px + env(safe-area-inset-bottom, 0px));
+  }
+  .st-roadmaps-new {
+    min-height: 44px;
+    padding: 0 18px 0 16px;
+    box-shadow: var(--shadow-sm);
+  }
+  .st-roadmaps-foot > .st-board-toast {
+    bottom: 100%;
     width: calc(100% - var(--space-8));
   }
 }

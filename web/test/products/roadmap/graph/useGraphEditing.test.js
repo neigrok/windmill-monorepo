@@ -38,7 +38,7 @@ async function room(t) {
     session: { getSnapshot: () => snapshot, subscribe: () => () => {} },
     repository: { loadProgress: async () => assert.fail('an owner reads their own marks'), loadActivity: async () => [] } });
   assert.notEqual(await reading.read({ signal: new AbortController().signal }), null);
-  reading.follow({ onTree: (data) => { projectionRef.current = data; }, onProgress() {}, onWorkspace() {}, onGuides() {}, onLanding() {}, onActivity() {} });
+  reading.follow({ onTree: (data) => { projectionRef.current = data; }, onProgress() {}, onWorkspace() {}, onGuides() {}, onFiled() {}, onLanding() {}, onActivity() {} });
   t.after(() => reading.close());
   const session = sessionRef.current;
   projectionRef.current = session.treeData();

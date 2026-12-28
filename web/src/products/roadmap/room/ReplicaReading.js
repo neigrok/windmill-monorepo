@@ -12,7 +12,7 @@ import { ActionRunner, EngineReplica } from '../../../platform/domain-kit/runner
 import { track as beacon } from '../../../telemetry/beacon.js';
 import { stagedMarks } from '../demo/demoStage.js';
 import { ClearLanding, landingOf } from '../domain/landing.js';
-import { Roadmap, RoadmapMeta } from '../domain/roadmaps.js';
+import { Folder, Roadmap, RoadmapMeta } from '../domain/roadmaps.js';
 import { RoadmapScopes } from '../domain/roadmapRules.js';
 import { HttpTreeRepository } from '../persistence/HttpTreeRepository.js';
 import { reportRoadmapFailure } from '../reportFailure.js';
@@ -140,7 +140,7 @@ export class ReplicaReading {
     this.opened = roadmap;
     this.served = roadmap.served;
     this.openWrites(this.owns(roadmap));
-    if (this.owns(roadmap)) return opened({ seed: roadmap.seed, overlay: roadmap.marks, workspace: roadmap.workspace, guides: roadmap.guides });
+    if (this.owns(roadmap)) return opened({ seed: roadmap.seed, overlay: roadmap.marks, workspace: roadmap.workspace, guides: roadmap.guides, filed: roadmap.filed });
     const { subtrees, ...overlay } = await this.ownerMarks(roadmap.seed);
     this.subtrees = subtrees;
     return opened({ seed: roadmap.seedOf(this.treeId, subtrees), overlay: this.demo ? stagedMarks() : overlay, workspace: null, guides: roadmap.guides });
@@ -204,7 +204,7 @@ export class ReplicaReading {
   // Each change the replica draws after the room opened, handed on in the room's shapes; what the device tells of the
   // person's own changes as it opens and after each change; the server's tail of the roadmap's activity once it answers,
   // where the server held the roadmap as the room opened.
-  follow({ onTree, onProgress, onWorkspace, onGuides, onLanding, onActivity }) {
+  follow({ onTree, onProgress, onWorkspace, onGuides, onFiled, onLanding, onActivity }) {
     if (this.ready && this.room) this.room.sessionRef.current = this.writes;
     let shown = this.opened;
     let own = this.ready;
@@ -222,6 +222,7 @@ export class ReplicaReading {
         onLanding(this.landing());
       }
       onGuides(roadmap.guides);
+      if (own) onFiled(roadmap.filed);
     });
     if (this.served) this.repository.loadActivity({ limit: 200, signal: this.stopped.signal })
       .then((events) => { if (!this.closed && events.length) onActivity(events); });
@@ -278,8 +279,10 @@ export class ReplicaReading {
   // roadmaps, `#/app`, Home's row; a reading of no roadmap): once the device can say what each is, as
   // `readEveryRoadmap` waits, and again after each change, the account's or, signed out, the browser's own, with the write
   // door open. Where the copy does not stand within the bound the list is unread (`onUnread`, with why, as `UNSHOWN` names
-  // it), and the reading lists it once the copy stands, however late; a copy that could not open leaves it unread.
-  async followRoadmaps({ signal, onList, onUnread }) {
+  // it), and the reading lists it once the copy stands, however late; a copy that could not open leaves it unread. As it
+  // lists them it settles the folders two devices made under one name, silently (`ReplicaFolders.settleTwins`).
+  // `onOffers` hears that the acts still offered an Undo may have changed, from the moment the copy stands.
+  async followRoadmaps({ signal, onList, onUnread, onOffers = () => {} }) {
     const first = await standingEngine(this.session, signal, this.timers);
     if (signal.aborted || this.closed) return;
     if (!first.engine) onUnread(first.unshown);
@@ -288,32 +291,61 @@ export class ReplicaReading {
     this.engine = engine;
     this.unwatch = engine.observeEngine(this.changed);
     this.openWrites(false);
+    this.listeners.add(onOffers);
+    onOffers();
     await this.whenRead(signal, (roadmaps) => roadmaps.everyRoadmapRead);
     if (signal.aborted || this.closed) return;
-    this.listeners.add(() => onList(this.list()));
-    onList(this.list());
+    const show = () => {
+      this.writes.folders.settleTwins();
+      onList(this.list());
+    };
+    this.listeners.add(show);
+    show();
   }
 
   // The account's roadmaps as the switcher lists them, where the replica keeps them; null before the engine stands, when
   // the device cannot say which roadmaps are the person's.
   list() {
-    if (!this.engine) return null;
-    return this.roadmap().list(this.engine.getSnapshot().state === 'bound' ? 'account' : 'device');
+    return this.engine ? this.roadmap().list(this.place) : null;
   }
+
+  // The same roadmaps in their folders, and those in none (`ReplicaRoadmap.groupedList`); null as `list` is.
+  groupedList() {
+    return this.engine ? this.roadmap().groupedList(this.place) : null;
+  }
+
+  // Where the replica's roadmaps live: the account it is bound to, or this device.
+  get place() { return this.engine.getSnapshot().state === 'bound' ? 'account' : 'device'; }
 
   // The one thing to do next on the person's roadmaps, as Home's row says it; unread before the engine stands, as the list is.
   nextUp() {
     return this.engine ? this.roadmap().nextUp() : { kind: 'unread' };
   }
 
-  // The person's roadmaps a step of `from` may open, as the tree picker lists them, and what the death of the roadmap `id`
+  // The person's roadmaps a step of `from` may open, as the tree picker lists them, and what the death of roadmaps
   // takes from their others, as a delete's question counts it; null before the engine stands, as the list is.
   openable(from) {
     return this.engine ? this.roadmap().openable(from) : null;
   }
 
-  openersOf(id) {
-    return this.engine ? this.roadmap().openersOf(id) : null;
+  openersOf(...ids) {
+    return this.engine ? this.roadmap().openersOf(...ids) : null;
+  }
+
+  // How many roadmaps stand under one of the person's, at any depth, as a folder's delete counts them.
+  subtreesUnder(id) { return this.engine ? this.roadmap().subtreesUnder(id) : 0; }
+
+  // The other folder of the person's that holds a name, for the folder `own` or for a new one (null), as the domain compares
+  // names (`Folders.takenBy`): `{ id, name }`, null where the name is free to it.
+  folderHolding(name, own) {
+    const folder = this.engine ? this.roadmap().account.folders.takenBy(name, own) : null;
+    return folder && { id: folder.id, name: folder.name };
+  }
+
+  // The ids of the acts on the person's list the engine still holds, so an Undo takes each back; null before the engine
+  // stands.
+  undoOffers() {
+    return this.engine ? new Set(this.observe(RoadmapScopes.account).undoOffers.map(({ id }) => id)) : null;
   }
 
   // An address of one of the person's roadmaps, a root or a subtree, as the tree picker reads one and a way back names it:
@@ -395,13 +427,14 @@ export class ReplicaReading {
   roadmap() {
     const list = this.observe(RoadmapScopes.account);
     const listed = new Map(list.drawn.filter((record) => record.t === Roadmap.type).map((record) => [String(record.id), record]));
+    const folders = list.drawn.filter((record) => record.t === Folder.type);
     const ids = this.treeId === null || listed.has(this.treeId) ? [...listed.keys()] : [...new Set([...this.lineage(), ...listed.keys()])];
     const rows = this.engine.readDeviceRows('roadmap');
     const held = ids.map((id) => this.holding(id, listed.get(id) ?? null, Object.hasOwn(rows, RoadmapScopes.made(id))));
     const listRead = list.firstPullComplete && list.loaded;
-    if (this.last && this.last.listRead === listRead && this.last.held.length === held.length
-      && this.last.held.every((roadmap, index) => roadmap === held[index])) return this.last.roadmap;
-    this.last = { listRead, held, roadmap: new ReplicaRoadmap(this.engine.registry, this.treeId, held, { listRead }) };
+    const same = (before, now) => before.length === now.length && before.every((item, index) => item === now[index]);
+    if (this.last && this.last.listRead === listRead && same(this.last.held, held) && same(this.last.folders, folders)) return this.last.roadmap;
+    this.last = { listRead, held, folders, roadmap: new ReplicaRoadmap(this.engine.registry, this.treeId, held, { listRead, folders }) };
     return this.last.roadmap;
   }
 

@@ -1,7 +1,7 @@
 // @ts-check
 import { compareText } from '../../../platform/domain-kit/entities.js';
 import { Stamp } from '../../../../../packages/api-contract/sync/reference/core/stamp.js';
-import { RoadmapTree } from './records.js';
+import { Folders, RoadmapTree } from './records.js';
 import { components, FollowGraph } from './graph.js';
 import { BoardRead } from './reads.js';
 
@@ -10,6 +10,8 @@ import { BoardRead } from './reads.js';
 /** @typedef {{stamp:string,at:number|null}} LatestMark */
 /** @typedef {{node:string,kind:'subtree'|'pointer',tree:string,status:'loaded'|'unread'|'unknown'|'dangling'}} Opening */
 /** @typedef {{tree:string,done:number,total:number}} Told */
+/** @typedef {{tree:string,title:string,text:string,own:boolean}} TreeGuide */
+/** @typedef {{folder:string,title:string,text:string,own:true}} FolderGuide */
 /** @typedef {{kind:'none'}|{kind:'unread'}|{kind:'step',tree:string,title:string,step:{id:string,label:string},counts:{done:number,total:number}}|{kind:'complete'|'stepless',tree:string,title:string,counts:{done:number,total:number}}} NextUp */
 
 // What stands complete in one roadmap whose openings are known: a present step that opens or owns a roadmap, where its
@@ -27,11 +29,13 @@ export function completedOf(tree, openingOf) {
 
 export class RoadmapAccount {
   // `told` is what a read elsewhere says roadmaps have come to, as a reader's progress answer names its subtrees: one the
-  // device holds no read copy of counts as it is told, and completes once it has steps and every one is done.
-  /** @param {RoadmapTree[]} trees @param {{told?: Told[]}} [elsewhere] */
-  constructor(trees, { told = [] } = {}) {
+  // device holds no read copy of counts as it is told, and completes once it has steps and every one is done. `folders` are
+  // the person's folders, theirs alone: a roadmap someone else owns is in none of them.
+  /** @param {RoadmapTree[]} trees @param {{told?: Told[], folders?: Folders}} [elsewhere] */
+  constructor(trees, { told = [], folders = new Folders() } = {}) {
     this.trees = new Map([...trees].sort((a, b) => compareText(a.id, b.id)).map((tree) => [tree.id, tree]));
     if (this.trees.size !== trees.length) throw new TypeError('Duplicate normalized tree identity');
+    this.folders = folders;
     /** @type {Map<string,Location>} */
     this.locations = new Map();
     for (const id of this.trees.keys()) this.locate(id);
@@ -196,7 +200,7 @@ export class RoadmapAccount {
       const nodes = held.nodesById.has(step) ? json.nodes ?? [] : [...json.nodes ?? [], { id: step }];
       return new RoadmapTree({ ...json, nodes, pointers: [...json.pointers ?? [], { node: step, present: true, opens: target }] });
     });
-    return new RoadmapAccount(trees, { told: [...this.told].map(([id, { done, total }]) => ({ tree: id, done, total })) });
+    return new RoadmapAccount(trees, { told: [...this.told].map(([id, { done, total }]) => ({ tree: id, done, total })), folders: this.folders });
   }
 
   /** @param {string} id */
@@ -248,7 +252,9 @@ export class RoadmapAccount {
     return ways;
   }
 
-  /** @param {string} id */
+  // The guides above a roadmap that stands and its own: the nearest eight roadmaps' that are not empty, farthest first;
+  // before them, outside the eight, the guide of the folder it is in, where that is not empty.
+  /** @param {string} id @returns {(FolderGuide | TreeGuide)[]} */
   guides(id) {
     if (this.locations.get(id)?.standing !== 'standing') return [];
     const candidates = [...this.waysBack(id)].flatMap(([treeId, way]) => {
@@ -257,8 +263,30 @@ export class RoadmapAccount {
       return [{ tree: treeId, title: this.locations.get(treeId)?.title ?? '', text: tree.meta.guide, own: !tree.meta.guideInherited, distance: way.distance }];
     });
     candidates.sort((a, b) => a.distance - b.distance || compareText(a.tree, b.tree));
-    return candidates.slice(0, 8).sort((a, b) => b.distance - a.distance || compareText(a.tree, b.tree))
+    const roadmaps = candidates.slice(0, 8).sort((a, b) => b.distance - a.distance || compareText(a.tree, b.tree))
       .map(({ distance, ...guide }) => guide);
+    const folder = this.folderOf(id);
+    if (folder === null || folder.guide === '') return roadmaps;
+    return [{ folder: folder.id, title: folder.name, text: folder.guide, own: true }, ...roadmaps];
+  }
+
+  // The folder a roadmap that stands is in, as folders are read: its root's, null for none. A subtree is where its root is,
+  // so the folder its own record names is never read.
+  /** @param {string} id */
+  folderOf(id) {
+    const root = this.locate(id).place?.root;
+    return root === undefined ? null : this.folders.readAs(this.trees.get(root)?.folder ?? null);
+  }
+
+  // The person's folders as their list shows them, each with the roadmaps of `list` in it, in that order.
+  filedList() {
+    /** @type {Map<string | null, string[]>} */
+    const filed = new Map();
+    for (const { id } of this.list()) {
+      const folder = this.folderOf(id)?.id ?? null;
+      filed.set(folder, [...filed.get(folder) ?? [], id]);
+    }
+    return this.folders.listed().map(({ id, name, guide }) => ({ id, name, guide, roadmaps: filed.get(id) ?? [] }));
   }
 
   // What each step of one tree opens comes to, read without reading every tree: whether that tree is complete, how far
@@ -339,12 +367,12 @@ export class RoadmapAccount {
     return rows;
   }
 
-  // What goes with the roadmap `id` when it dies: for it and every roadmap under it, the present steps of the person's
-  // other alive roadmaps outside that branch, standing or hidden, whose pointer opens one of them, roadmaps in id byte
-  // order, steps in authored order. A step that owns a subtree is none of them: its pointer is not read.
-  /** @param {string} id */
-  openersOf(id) {
-    const branch = new Set([id]);
+  // What goes with roadmaps that die together, one alone or a folder's: for them and every roadmap under them, the present
+  // steps of the person's other alive roadmaps outside those branches, standing or hidden, whose pointer opens one of them,
+  // roadmaps in id byte order, steps in authored order. A step that owns a subtree is none of them: its pointer is not read.
+  /** @param {string[]} ids */
+  openersOf(...ids) {
+    const branch = new Set(ids);
     for (const holder of branch) {
       for (const tree of this.trees.values()) if (tree.present && tree.parent?.tree === holder) branch.add(tree.id);
     }

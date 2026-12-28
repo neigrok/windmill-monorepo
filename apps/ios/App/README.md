@@ -388,12 +388,12 @@ pushed inside the sheet, *Guide* (*Guides* while guides from above apply, its sp
 listed, *Paste Steps*, which opens its sheet once this one is down, *Export*, and *Delete Roadmap*, which asks on its row,
 naming the steps of other roadmaps that open this one. A roadmap gone into has no name and no delete there.
 
-`Roadmaps/RoadmapsList.swift` is All Roadmaps, pushed on the stack: every roadmap in the domain's order, the open one
-checked. That order is by when a server last received each, or, for a roadmap no server has received, by the newest
+`Roadmaps/RoadmapsList.swift` is All Roadmaps, pushed on the stack: the person's folders by name, then the roadmaps in none
+in the domain's order, the open one checked; with no folder it is every roadmap. That order is by when a server last received each, or, for a roadmap no server has received, by the newest
 stamp the phone holds of it, the most recent first, so on a phone never signed in the roadmap made last comes first. A row
-opens its roadmap on its Board and slides left for *Delete*, which asks on the row, never
-commits by a full swipe, and leaves the list on screen; past eight roadmaps the bar's drawer finds them
-by name; and + names a new one. All Roadmaps lists the person's own roadmaps and nothing more: the iPhone carries no
+opens its roadmap on its Board and slides left for *Move* and *Delete*, which asks on the row, never
+commits by a full swipe, and leaves the list on screen; past eight roadmaps in all the bar's drawer finds them
+by name through every folder (`RoadmapListing`); and + makes a roadmap or a folder. All Roadmaps lists the person's own roadmaps and nothing more: the iPhone carries no
 public gallery ([Roadmap on iOS](../../../docs/foundation/roadmap-ios.md) R-16). `Roadmaps/NewRoadmap.swift` is the
 sheet All Roadmaps and *No roadmaps yet* open, over its draft (`Roadmaps/NewRoadmapDraft.swift`): a
 name, held to the length the domain takes, *Cancel* and *Create*, and *Start from* (01.6) with *A Copied Plan*, the
@@ -412,6 +412,21 @@ starting step and opens it. A simulator launch that names `-roadmap-file` hands 
 cannot be read, in place of the system's importer (`RoadmapFixture.chosenFile()`, which the app hands the room's model as
 `handedFile`). All of it works on the phone's copy,
 signed in or out.
+
+`Folders/` is the person's folders (Roadmap · iOS FI.1 to FI.11). `Folders/RoomFolders.swift` is their model, which the
+root's room keeps: the alert that names one, the Move sheet, a folder's guide, and each act, written through the room's door.
+A name another folder holds brings the alert back with the words typed and why, and two folders that two devices made under
+one name settle into the elder, silently, once the phone has read the whole list. `Folders/FolderPage.swift` is a folder's
+page, pushed as `Visit.folder`, with the row that opens it, its menu and the alert; + there makes a roadmap in the folder.
+`Folders/MoveRoadmap.swift` is the sheet a row's *Move* raises, where *New Folder…* makes a folder with the roadmap in it.
+*Delete Folder* asks once (`DeleteFolderQuestion`): *Delete Folder Only* leaves its roadmaps in none, and the other answer
+takes the ones the question counted, a roadmap that arrived since staying in none; one with no roadmap and no guide goes at
+once. What the room holds of a folder, its page, the name typed, its guide's words, New Roadmap and the question, goes on
+with the elder where another device merged the two (`RoomFolders.follow()`). Where the folder is gone the rename ends and
+the band says why, and a guide holding words says it in its footer with *Copy* in *Save*'s place. A room with folders and no
+roadmap keeps *All Roadmaps* under *New Roadmap*. A folder's guide is the roadmap's guide page in a sheet of its own,
+and stands first among the guides from above in each roadmap of the folder. Roadmap Details files a top-level roadmap from
+its *Folder* row, which shows once the person has a folder.
 
 `Board/RoadmapBoard.swift` is the Board's list (F.1): Up next whole on one card; Locked's five nearest with *Show All*,
 and after them a step just made that is none of the five; and Done as one line that opens its list, or its rows once every
@@ -773,7 +788,7 @@ no Save: Name, *What belongs here?*, and *Color*, the six hues as an inline pick
 whose it is. While the entry a name or a colour moved it to is still to be read, the page draws the entry it read last
 (`LastRead`, as a step's page does while it leaves), so its form and the keyboard stay.
 
-`Guide/` is a roadmap's guide (boards 08.1 to 08.5), a page of Roadmap Details. `Guide/GuideSheet.swift` is the page's
+`Guide/` is a roadmap's guide (boards 08.1 to 08.5), a page of Roadmap Details, and a folder's, in a sheet. `Guide/GuideSheet.swift` is the page's
 model, which stands while the page does: the open roadmap's guide as the phone's copy holds it, and the
 guides of the roadmaps above it, which the domain's `RoadmapAccount.guides(_:)` reads with it, at most eight, and the
 open roadmap holds nearest first and equals in id byte order (`OpenRoadmap.guidesAbove`, by each guide's `distance`),
@@ -814,7 +829,12 @@ roadmap, beside the account `roadmap-fixture@example.com`, which holds *Learn to
 *Learn to sail* after the server stops answering, its last five steps completed on the phone, so the account has not
 confirmed them; `-board roadmap-many` is a phone never signed in that holds the nine roadmaps All Roadmaps draws,
 *Learn to sail* the one last open, listed in the order of their ids: no server has received them, and the board's clock
-stands still, so the newest stamp the phone holds of each is of one millisecond; `-board
+stands still, so the newest stamp the phone holds of each is of one millisecond; `-board roadmap-folders` is such a phone
+with the folders *Windmill*, which has a guide, and *Health* over *Learn to sail* and *Learn Spanish*, and `-board
+roadmap-folders-many` the same with a ninth roadmap, so All Roadmaps finds; `-board roadmap-folders-gone` is the first of
+these whose *Windmill* is ungrouped, as another device would, a second after its guide or its name is written or its delete
+is asked, and `-board
+roadmap-folders-alone` holds two folders and no roadmap; `-board
 roadmap-handbook` is a phone never signed in that holds *Coastal navigation handbook*, the 5,000 steps, links and colours
 of the layout's shared fixture, read from the repository the build was made in and planted through the domain, so its
 steps' ids are the phone's, with the first 120 of the fixture's 1,800 done steps marked, since signed out each mark's
@@ -1857,7 +1877,7 @@ and Daylight. `DesignCapture.swift` holds the shared base: launch, capture, the 
 the opt-in skip. XCTest skips every capture unless the test runner sees `WM_DESIGN_CAPTURE=1`; Xcode forwards
 `TEST_RUNNER_`-prefixed variables to the runner without the prefix. Each area keeps its captures in its own file and
 class, a subclass of `DesignCapture`: `ShellCaptures`, `JournalCaptures`, `JournalTalkCaptures`, `ChromeCaptures`, `CoachCaptures`,
-`NotesCaptures`, `RoutinesCaptures`, `WorkoutCaptures`, `LogCaptures`, `RecoveryCaptures`, `RoadmapCaptures`, `RoadmapStepCaptures`, `RoadmapNestedCaptures`,
+`NotesCaptures`, `RoutinesCaptures`, `WorkoutCaptures`, `LogCaptures`, `RecoveryCaptures`, `RoadmapCaptures`, `RoadmapStepCaptures`, `RoadmapNestedCaptures`, `RoadmapFolderCaptures`,
 `RoadmapSharingCaptures`, `RoadmapCoachCaptures` and `AiConsentCaptures`. CI's UI lanes leave
 the suite out and check that its guard remains.
 

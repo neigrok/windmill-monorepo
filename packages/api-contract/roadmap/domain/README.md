@@ -5,10 +5,11 @@ corpus (`web/test/products/roadmap/domain/corpus.test.js`) claims every file by 
 complete outputs. The roadmap service's domain (`services/roadmap/crates/domain`) claims the reads the table marks as the
 server's, comparing each whole result, in its `tests/vectors/`, which fails on a file it neither claims nor names as a
 device's. Swift's domain (`apps/ios/Domain/Sources/RoadmapDomain/`)
-claims, by JCS, in `apps/ios/Domain/Tests/RoadmapDomainTests/`, the reads' files (`account`, `activity`, `board`, `diagnostics`, `effects`, `graph`,
+claims, by JCS, in `apps/ios/Domain/Tests/RoadmapDomainTests/`, the reads' files (`account`, `activity`, `board`, `diagnostics`, `effects`, `folders`, `graph`,
 `guides`, `landing`, `legend`, `pointers`, `progress`, `replica` and `search`), `rules.json`, `values.json`, and every
-`*-actions.json` (`roadmaps`, `steps`, `kinds`, `progress`, `workspace`, `landing`, `conversation`, `turn-records` and `apply`), each action case with its records
-reversed too, and the scenes of `undo.json` (`UndoTests.swift`). Its `CorpusTests.swift` fails on a file it does not claim.
+`*-actions.json` (`roadmaps`, `folders`, `steps`, `kinds`, `progress`, `workspace`, `landing`, `conversation`, `turn-records` and `apply`), each action case with its records
+reversed too, and the scenes of `undo.json` and `folders-undo.json` (`UndoTests.swift`). Its `CorpusTests.swift` fails on a file it does not claim.
+A folder's rules (roadmap-service.md §5.5) are in `folders.json`, `folders-actions.json` and `folders-undo.json`.
 The pure reads below take normalized domain records; the actions, `values.json`
 and `rules.json` follow [the domain kit](../../../../docs/foundation/domain-kit.md) §15.3 over engine
 rows and `../sync/roadmap.registry.json` (see [Actions](#actions)). No operation reads storage,
@@ -17,7 +18,8 @@ time, randomness or localization.
 ## Pure reads
 
 `RoadmapTree` constructs the supplied normalized tree, nodes and kinds. Trees retain `present`,
-`read`, `own` (the tree is in the person's own list), `updatedAt` (when the server last received any
+`read`, `own` (the tree is in the person's own list), `folder` (the folder its record is filed in, null for none, read for a root
+alone), `updatedAt` (when the server last received any
 record of it, or null), `stampedAt` (the time of the newest engine stamp the device holds of it, or null),
 immutable `parent`, metadata (`meta: null` where its tree scope holds no meta), every node record including absent ones, every edge's presence, marks and pointers. D-3: a root stands
 once its tree scope holds its meta; a loaded root without it (a creation or a fork under way) is hidden,
@@ -36,7 +38,10 @@ ID byte order.
 | `graph` | Present IDs and states in authored order; requested subjects with followed prerequisites, unmet IDs, owed IDs/count and completion-unlocks | yes |
 | `account` | Trees by ID with standing, place/path/title, counts, completion and openings; pointer-loop components | yes |
 | `progress` | Effective completed IDs and dates under openings, null for an unread/hidden tree | yes |
-| `guides` | Nearest eight nonempty guides including own, displayed farthest first, ID byte ties | yes |
+| `guides` | Nearest eight nonempty guides including own, displayed farthest first, ID byte ties; before them, outside the eight, the guide of the folder the roadmap is in, where it is not empty (`{folder, title, text, own: true}`, `title` its name) | yes |
+| `folders` (`folders.json`) | The person's folders as their list shows them, by `name` in byte order, then ID: `{id, name, guide, roadmaps}`, `roadmaps` the roots of `list` in that folder, in its order. Present folders whose names are one once trimmed as JavaScript trims and ASCII case-folded are twins, read as the one born first (`born`, then ID) under its own name and guide | yes |
+| `folderOf` (`folders.json`) | The folder a roadmap that stands is in, null for none: its root's, a subtree's own `folder` never read, as the eldest of its twins; a root filed in a deleted folder or one the account does not hold is in none | yes |
+| `twins` (`folders.json`) | Each listed folder that has twins, in the order `folders` lists them: `{folder, twins}`, `twins` the younger ones in the order they were born | yes |
 | `legend` | Authored kind IDs, hue owners and collisions, and the legend shown, which a paste reads over: each hue's owner in the kinds' order, then each hue a present step wears that no kind claims, in the palette's order, with a null id, each with the present steps that wear it (`steps`); the six hues a step may wear, the named kinds of the legend shown in its order, then each hue none of them has, in the palette's order, with a null id (`choices`); the hue a kind added takes, the first of the palette no entry has, null once all six are had (`free`); the entries present steps wear, none where they wear fewer than two hues (`filters`); and the present kinds whose hue no present step wears, which may be removed, in the kinds' order (`removable`) | yes |
 | `search` | MCP node IDs, with independent kind/color filters and relevance order | yes |
 | `board` | Overall progress, query facts, three columns, folding and structured card reasons; and, for the step a query reveals, each part of it that alone hides the step, as it reads cleared (`revealing`: `{kinds?: [], search?: "", branch?: null}`, null where it reveals none or the step is not present) | no |
@@ -58,8 +63,8 @@ ID byte order.
 its meta with the server's `parent`, `depth`, `reach`, `guideInherited` and `forkedFrom` (the roadmap a fork was copied from, null for
 one that is no fork), null where the scope holds none; its kinds; and, from its owner's
 overlay, the marks and pointers (a roadmap someone else owns takes no overlay). Its record in the person's
-list, where there is one, makes it `own`, says whether it is present and where it sits; without one the meta
-says where. A roadmap is read once the device holds the server's whole copy of it (`read`: the first pull of every
+list, where there is one, makes it `own`, says whether it is present, where it sits and the folder it is filed in;
+without one the meta says where, and it is filed in none. A roadmap is read once the device holds the server's whole copy of it (`read`: the first pull of every
 scope it is read through has ended), or where it holds records of its tree scope and the device made it: it holds the
 `made:<T>` row (`made`), or the server has sent none of the records, nor of its overlay (none carries an `ru`). A
 roadmap the device made so reads as read while its scopes boot, in whatever order; of any other, a pull under way leaves
@@ -146,6 +151,9 @@ Run from `web`: `node --test test/products/roadmap/domain/corpus.test.js`.
 
 The harness inputs are `{operation, tree, subjects}` for `graph`, `{operation, trees}` for `account` and `list`,
 `{operation, trees, tree: id}` for `guides`, `progress`, `pointers`, `openings`, `listing`, `openable` and `openers`,
+`{operation, trees, folders}` for `folders` and `twins` and `{operation, trees, folders, tree: id}` for `folderOf` and
+`guides`, with the person's folders each `{id, present, born?, name, guide}`, `present` false for a deleted one and `born`
+the record's stamp, unset where absent,
 `{operation, trees, tree: id, step?}` for `activity`,
 `{operation, id, listed, tree, overlay: {drawn, queued} | null, read}` for `roadmap`, its records engine view records and
 `queued` the overlay's records (`{t, id}`) a queued entry still changes, `{operation, tree, query}` for `board` and
@@ -157,7 +165,8 @@ The harness inputs are `{operation, tree, subjects}` for `graph`, `{operation, t
 it never narrows states. `query` is Board's `{sort,kinds,search,branch,doneExpanded,reveal}` or MCP's `{query,color,kind}`.
 Optional query fields have the defaults in `reads.js`.
 
-The read modules are `records.js` (normalized values, authored ordering, the device's landing note, and each
+The read modules are `records.js` (normalized values, authored ordering, the person's folders as they are read (`Folders`),
+the device's landing note, and each
 tree's `TreeIndex`: its raw adjacency by slot and its own marks, derived once per tree), `graph.js` (iterative
 strongly connected components and compact prerequisite/debt closure over a tree's index), `account.js`
 (standing, least-fixed-point completion, effective dates, guides, one tree's openings, the person's list, what a step may be
@@ -181,7 +190,7 @@ legacy Board's `SkillTree` does. Other size timings are reported, not assigned n
 ## Actions
 
 Every gesture of the spec's §5 is an act on the kit (§9.5) in `web/src/products/roadmap/domain/`:
-`roadmaps.js` (`tree`, `meta`), `steps.js` (`node`, `edge`, and the import), `kinds.js`, `progress.js`
+`roadmaps.js` (`tree`, `folder`, `meta`), `folders.js` (what a person does with folders), `steps.js` (`node`, `edge`, and the import), `kinds.js`, `progress.js`
 (`progress`, `pointer`), `workspace.js` (`subtask`, `stepLink`, `stepNote`), `landing.js` (§6) and
 `conversation.js` (Roadmap Coach's `coachThread`, `coachMessage`, `coachProposal` and `coachWriteFate`, roadmap-coach.md §9),
 `turnRecords.js` (what a turn writes and reads of them beyond its opening, end and failure: a round, its text, its mark read back
@@ -194,7 +203,8 @@ the registry its caller composes). Files:
 |---|---|
 | `rules.json` | Entity facts and the rule book, compared by `RuleBookParity` |
 | `values.json` | Every LOCAL spec, and each writable entity's check order |
-| `roadmaps-actions.json` | Create a roadmap (genesis kinds or a legend of its own, first steps, chunks), delete a root held, title and guide, a root's visibility, a subtree made with no connection |
+| `folders-actions.json` | Create a folder, with a root filed in it in the same write or none; rename it and change its guide; a name another folder holds; the cap; file a root in a folder or take it out; delete a folder held with its twins and the roots the person was asked about, whatever moved in or out since; ungroup it, held; settle twins |
+| `roadmaps-actions.json` | Create a roadmap (genesis kinds or a legend of its own, first steps, chunks, born in a folder), delete a root held, title and guide, a root's visibility, a subtree made with no connection |
 | `steps-actions.json` | Create a step with its links, change and reorder with the step's life, delete held, prerequisites added and retired through absent steps, loops, import in chunks |
 | `kinds-actions.json` | Create, change, reorder, delete; a worn hue; the cap; `roadmap.recolourKind` and its predictions |
 | `progress-actions.json` | Complete and Reset; a step that opens or owns a roadmap takes no mark; pointers |
@@ -205,6 +215,7 @@ the registry its caller composes). Files:
 | `apply-actions.json` | A proposal the person decides: Apply as one act and the stale, replaced and settled states around it, its row settled, Reject, the mark of an Undo that took something back, and the review opening, which marks out of date a proposal whose changes no longer fold |
 | `proposal-review.json` | A proposal's record reviewed over the copy as it stands (`{given, treeId, changes}`, the roadmaps given as an ability's case gives them): the union of the roadmap before and after with each step's and link's mark, the kinds changed, one row for each step or kind the changes touch with each removal's cost, and the counts after; or the refusal of the first change that no longer folds; `recorded`, the rows read from the record and what the copy holds of the roadmap, whole or not, without folding, which name what the changes name and state no cost, as a card reads an applied proposal or one about a roadmap still arriving; and `deleted`, the steps the changes name that the copy holds a record of but no longer shows (board 11.11c), none of a roadmap the copy cannot open. The web runs it in `corpus.test.js`, Swift in `ProposalReviewTests.swift` |
 | `undo.json` | Each gesture's Undo and Redo on the kit's harness over the reference server with roadmap's binding (K-3) |
+| `folders-undo.json` | A folder's delete and its ungroup, each cancelled by an Undo in its hold and standing once the hold ends, and the Undo of a folder made with a roadmap in it; scenes as `undo.json`'s |
 
 **Scenes.** An action case is, as the kit's act form reads it (`ProductCorpus.act`), `{action, input, scopes: {<scope>: {drawn, stored?, confirmed?, spent?}}, device?, ids?,
 firstPullComplete?, anonymous?, checkpoint?, now, offsetSeconds}`: `firstPullComplete` (true by default) says every scope's
@@ -232,11 +243,17 @@ Before the tree scope's first pull completes nothing has landed.
 
 | Action | Input | Result |
 |---|---|---|
-| `CreateRoadmap` | `{title, steps?: {steps: [{key, label, icon?, color?, description?, links?}], links: [[fromKey, toKey]]}, kinds?: [{hue, label?, description?}]}` | `{tree, steps: {key: id}}`; the `tree` record, then its tree scope: the title, the genesis kinds at `a0`–`a2` or the legend `kinds` under minted ids at `a0`, `a1`, … in its order (a kind refused as one made is, or wearing a hue a kind before it wears, at `kinds.<n>`), and the steps, chunked; the device row `made:<tree>` in `self/roadmap` |
+| `CreateRoadmap` | `{title, steps?: {steps: [{key, label, icon?, color?, description?, links?}], links: [[fromKey, toKey]]}, kinds?: [{hue, label?, description?}], folder?}` | `{tree, steps: {key: id}}`; the `tree` record, naming `folder` where one is given (one the device does not draw is `gone`) and no field where none is, then its tree scope: the title, the genesis kinds at `a0`–`a2` or the legend `kinds` under minted ids at `a0`, `a1`, … in its order (a kind refused as one made is, or wearing a hue a kind before it wears, at `kinds.<n>`), and the steps, chunked; the device row `made:<tree>` in `self/roadmap` |
 | `DeleteRoadmap` | `{tree}` | `null`; held; with the root's record, each `coachThread` and each `coachProposal` the device draws about the root or a subtree under it, in id order, conversations first (their messages and write fates are the server's consequence, engine A.1; a Coach record the device cannot decode, or one that names no roadmap, is left out and stops nothing), and the device's rows of the root and of every subtree under it (`landing:<T>`, then `made:<T>`, tree by tree) and the `picture:<id>` rows of the pictures those conversations' messages kept on the device removed in the same segment, unheld; a subtree's record refuses `notARoot` |
 | `SetVisibility` | `{tree, visibility}` | `null`; a write of the root's `meta.visibility` under `roadmap.captureTree`, predicting the root's `reach` and the `reach` of every standing subtree of its branch (`scopedPredict`); the visibility the root holds writes nothing; a subtree refuses `notARoot` |
 | `CreateSubtree` | `{tree, step}` | `{subtree}`; `roadmap.createSubtree` in `self/roadmap`, predicting the subtree's record, its `meta` (`root`, `parent`, `depth`, `reach`) and genesis kinds, and the step's `branch`, with the device row `made:<subtree>`; a step the device knows as deleted (dead in `drawn`, or a spent id) is revived in a segment before it and noted; a step that owns a subtree answers it unchanged; a pointer refuses `stepOpensARoadmap`, a depth past eight `depthLimit` |
 | `WriteRoadmap` | `{tree, title?, guide?}` | `null`; the changed fields of `meta` |
+| `CreateFolder` | `{name, guide?, roadmap?}` | `{folder, was}`; a `folder` under a minted id, its name without the white space around it (a blank one refused `invalid`) and its guide, `""` where none is given; where `roadmap` names a root, its `tree.folder` in the same write, `was` the folder it was in as `FileRoadmap` answers it, null for none and where no root is named; a roadmap the device does not draw is `gone`, a subtree refuses `notARoot`; a name another folder the device draws holds, compared trimmed and ASCII case-folded, refuses `invalid` (`folder.name.taken`, `custom` `taken`), a deleted folder's name not; a 201st folder is `full` |
+| `ChangeFolder` | `{folder, name?, guide?}` | `null`; the changed fields, the folder and its twins changed as the one folder they read as: a name on each of them where it differs, the eldest first, and a guide on the eldest alone, whichever of them `folder` names; a folder the device does not draw is `gone`; a name another folder holds, the twins left out, refuses `folder.name.taken` as `CreateFolder`'s, while the folder's own name in other capitals or spacing is written |
+| `FileRoadmap` | `{roadmap, folder}` | the folder the root was in as the account reads it, the eldest where it names a twin, null for none, its deleted or unknown folder included; a write of the root's `tree.folder`, `null` taking it out of its folder; the folder it is in writes nothing; a subtree refuses `notARoot`; a roadmap or a folder the device does not draw, deleted or never known, is `gone`, while a folder deleted elsewhere that the device still draws takes the root, which then reads as in none |
+| `DeleteFolder` | `{folder, roadmaps}`, `roadmaps` the roots the person was asked about | `null`; held; the folder's record and its twins', in ID order, and, for each root of `roadmaps` still filed in one of them, in ID order, what `DeleteRoadmap` writes for that root, in one hold: its record, the conversations and proposals about it and every subtree under it, its device rows and the photos those conversations kept. A root in the folder that `roadmaps` leaves out stays, and reads as in no folder once the folder is gone; so an empty `roadmaps` deletes no roadmap. A root of `roadmaps` that has moved out stays where it is and the rest go, where MCP's `update_folders` refuses the call. A folder the device does not draw is `unchanged` |
+| `UngroupFolder` | `{folder}` | `null`; held; the deaths of the folder and its twins, in ID order, and nothing else: its roots stay, naming a folder that is gone. A folder the device does not draw is `unchanged` |
+| `SettleFolderTwins` | `{}` | `null`; two segments of `self/roadmap`: the first, where there is anything to file or carry, each root (in ID order) filed in a younger twin filed into the eldest, then the eldest's `guide` where it is empty and a younger twin's is not, the first-born such; the second, held, each younger twin's death. No twins is `unchanged` |
 | `CreateStep` | `{tree, step: {label, icon?, color?, description?, links?}, prerequisites, id?}` | the step's id: `id` where its surface minted one to show the step before its write lands, else minted here; the step after the steps its first prerequisite leads to (or after the first steps), one link from each prerequisite, a prerequisite deleted elsewhere included, and the landing note with the name of each prerequisite the device holds; an `id` the roadmap holds, a deleted step's included, refuses `taken`; a prerequisite the device never knew is `gone` |
 | `ChangeStep` | `{tree, step, changes}` | `null`; a `revive` naming the changed fields; a step the device knows as deleted is noted `revived`, and one it knows only by its spent id is revived with every field the change names, its other fields the server's |
 | `MoveStep` | `{tree, step, below, siblings}` | `null`; `siblings` are the trunk parent's steps the layout names; the key between `below` and the next sibling, as a `revive`; a drop where the roadmap already draws the step, by `(ord, born, id)`, writes nothing, and so for `MoveKind` |
@@ -306,6 +323,12 @@ value equivalent to unset; `createdRecord`; or a product `command` with its evid
 | Create a step, a link, a kind; an import's steps and links | `createdRecord` of each, deleted again while its own writes are all that changed it, and of an import's marks `roadmap.restoreOverlay` of each `mark`, unset `{status: none, outOfOrder: false}`; one act, so one Undo takes every chunk and every mark | revives the step, link or kind |
 | Delete a step or a kind; remove a link | the life (`roadmap.restoreTree`); a step's delete is held, and an Undo in its hold cancels it in place. A kind's Undo makes the kind again, so its plan names the check a kind made passes (`undoCheckedBy`): while another present kind wears its hue the Undo is refused before anything is written, `unavailable` (`refused`), and so is the Undo of its Redo | deletes it again |
 | A roadmap's title, guide or visibility | the field (`meta`, unset `""` and `private`); the server writes the branch's reach back | writes the change back |
+| Create a folder | `createdRecord` (`roadmap.restore`), deleted again while its own writes are all that changed it; a root filed in it by the same write then reads in none | none: the type is terminal, so the Redo of a creation brings nothing back |
+| Rename a folder, change its guide | each field written, on each record it was written on (`roadmap.restore`; a guide's unset `""`, a name none, as every create writes it) | writes the change back |
+| File a root in a folder | none: the `tree` record governs its roadmap, so no restore reaches it. `FileRoadmap` and `CreateFolder` answer the folder the root was in, and filing it back there is the Undo | — |
+| Delete a folder | none after its hold; `cancelHeld` in the hold, which brings back the roots and the Coach conversations and proposals it took | — |
+| Ungroup a folder | none after its hold; `cancelHeld` in the hold | — |
+| Settle twins | none: it opts into no Undo, though its deaths hold the act nine seconds | — |
 | Recolour a kind | the kind's `hue` and the `color` of each step that wore it; a revival before the command, its life; of a kind known only by its spent id, its life alone. Of a present kind, the Undo writes its earlier hue back, checked as a kind changed is: refused while another present kind wears that hue | writes them back |
 | Complete, Reset | `roadmap.restoreOverlay` of the `mark`, unset `{status: none, outOfOrder: false}` | writes the mark back |
 | Set or clear a pointer | `opens` and the life, or `createdRecord` of a pointer the overlay never held | writes it back |
@@ -318,7 +341,7 @@ value equivalent to unset; `createdRecord`; or a product `command` with its evid
 | The landing note | none: device rows are the device's | — |
 | Apply a proposal | each segment's: a recolour's as a kind's recolour, the act checked once, refused only while a kind outside it wears a hue a kind of it is given back; a new kind, step or link `createdRecord`, but a step the act makes and removes none; a changed kind or step its fields; a link made alive again or removed its life; a removed step its life; a mark `roadmap.restoreOverlay` of it. An Apply that removes a step is held, and an Undo in its hold cancels it in place | none: an undone proposal is not offered again |
 
-**Scenes** (`undo.json`). `{steps}` → `{outcomes}`, run on the kit's harness over the reference server with roadmap's
+**Scenes** (`undo.json`, `folders-undo.json`). `{steps}` → `{outcomes}`, run on the kit's harness over the reference server with roadmap's
 binding, and in Swift over the model server with `RoadmapServerRules`; a scene with `signedOut: true` plays on phones that
 are signed out, whose replica sends nothing. A step is `{run: <action>, input, as?, on?}`, `{save: "StepNote", input: {tree, step, text}, as?}`, `{sync: true}`, `{advance: ms}`, `{undo | redo | read | cancelHeld:
 <role>}` (`subtree: true` gives a Redo the product's slots; an Undo or a Redo takes the Undo handle of its role's receipt, or of the
@@ -330,7 +353,7 @@ of its role's `ApplyProposal`, then `ProposalUndone` with what it came to. An
 input names a role's result as `$role` or `$role.path`. Outcomes are a run's kind, a proposal minted's, a save's result kind, the `InverseResult` without its ids, an undone proposal's
 `{inverse, outcome}`, the Undo's result without its ids and `ProposalUndone`'s answer,
 `{cancelHeld}`, `{made}`, the roadmaps whose `made:<T>` row the phone holds, sorted, an inspection's visible records, and `{conversation}`: null where the read `conversation` draws none, else
-`{messages, fates}`, how many of each it reads. In what a scene reads back, a minted id (`t_` and sixteen hex
+`{messages, fates}`, how many of each it reads. In what a scene reads back, a minted id (`t_` or `f_` and sixteen hex
 digits, or sixteen of `0-9a-z`) is named by the first role whose result holds it, `$role` or `$role.path`, and one no role
 holds is `<new>`; every other string stands as it is. A product inverse (`undoCreateRoadmap`, `undoCreateSubtree`, `redoCreateSubtree`) draws nothing until the server
 answers, so with no connection such an Undo waits and the roadmap or subtree stays drawn. Every restore draws at once:
