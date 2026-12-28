@@ -861,7 +861,9 @@ host's question, which it asks of Web Locks.
 that no decision told them: when the first hold ends, of whichever replica (`firstHold`, by the wall clock); for
 which replica and account this version of the app asks its server (`asksFor`), which is none while nobody is signed
 in, while the credential fails, and once the server refused the build; and whether that replica holds anything
-held, ready, or sent without an answer (`owes`). It takes one entry of each range of the standing keys (§6.1), so
+held, ready, or sent without an answer (`owes`). Where somebody is signed in and it asks for nothing, a host in Rust
+also reads why (`silence`): the build is refused, or the credential fails. The refused build is said first, since
+signing in again would not help it. It takes one entry of each range of the standing keys (§6.1), so
 it costs the same over any queue. At `firstHold` its host asks `releaseDue`. The sender's next ask and
 `pushRetryAt` are in the `next` a kick answers, and whether the engine is at rest is that `next` too: nothing out
 and nothing to ask. A `next` carries no `owes`: it says what to do now, and what is owed is a fact of the store.
