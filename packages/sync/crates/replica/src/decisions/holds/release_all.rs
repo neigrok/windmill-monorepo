@@ -12,7 +12,7 @@ use crate::store::selection::KeySet;
 use crate::store::slice::SliceReader;
 
 // Whoever uses the app leaves it: every hold ends at once, in every replica of the store, so that nothing waits on a timer no process keeps.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct ReleaseAll;
 
 impl ReleaseAll {

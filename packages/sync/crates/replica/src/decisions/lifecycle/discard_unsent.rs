@@ -14,7 +14,7 @@ use crate::store::selection::KeySet;
 use crate::store::slice::SliceReader;
 
 // A person gives up what an account that signed out left here: its replica goes whole, with the work nobody sent.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct DiscardUnsent {
     replica: ReplicaId,
 }

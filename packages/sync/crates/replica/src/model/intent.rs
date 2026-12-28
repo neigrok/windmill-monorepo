@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use sync_core::declarations::registry::Registry;
@@ -132,6 +132,56 @@ impl RecordDelta {
             written: written.object(),
             ..self
         }
+    }
+
+    // The delta with these slots of it alone beside its born, or with every value it holds and these.
+    pub fn only(
+        &self,
+        registry: &Registry,
+        scope: &ScopeRef,
+        slots: &[&Slot],
+        every_value: bool,
+    ) -> Self {
+        let named = |part: Part, name: &str| {
+            slots.iter().any(|slot| match slot {
+                Slot::Field(field) => part == Part::Registers && **field == *name,
+                Slot::Text(field) => part == Part::Texts && **field == *name,
+                Slot::Born | Slot::Life => false,
+            })
+        };
+
+        let mut written = ObjectBuilder::new()
+            .str("t", self.name.type_name())
+            .json("id", self.name.id().to_json());
+        if let Some(born) = self.written.get("born") {
+            written = written.json("born", born.clone());
+        }
+        if let Some(life) = self.written.get("life").filter(|_| slots.contains(&&Slot::Life)) {
+            written = written.json("life", life.clone());
+        }
+        for part in [Part::Registers, Part::Texts] {
+            let members = self.written.get(part.name()).and_then(Json::as_object);
+            let members = members.map(Object::members).unwrap_or_default().iter();
+            let kept = members.filter(|(name, _)| every_value || named(part, name));
+            let kept: BTreeMap<Box<str>, Json> = kept.cloned().collect();
+            if !kept.is_empty() {
+                written = written.json(part.name(), Json::Object(Object::new(kept)));
+            }
+        }
+
+        let written = written.object();
+        let registers = written.get(Part::Registers.name()).and_then(Json::as_object);
+        let registers = registers.map(Object::members).unwrap_or_default().iter();
+        let registers: Vec<(&str, Register)> = registers
+            .filter_map(|(field, register)| Some((&**field, Register::decode(register).ok()?)))
+            .collect();
+        Self::as_written(
+            registry,
+            scope,
+            self.name.clone(),
+            &registers,
+            written.clone(),
+        )
     }
 
     // A delta from its form and the registers that form holds, as both its ways in make it: what it touches, and the place each order field it writes takes in its list.
@@ -593,6 +643,19 @@ impl ScopedPrediction {
 
     pub fn deltas(&self) -> &[RecordDelta] {
         &self.deltas
+    }
+
+    pub fn with_deltas(self, deltas: Vec<RecordDelta>) -> Self {
+        Self { deltas, ..self }
+    }
+
+    // The prediction once its answer is lost: no cursor covers it, and it is drawn again.
+    pub fn unanswered(self) -> Self {
+        Self {
+            result_seq: None,
+            covered: false,
+            ..self
+        }
     }
 
     // Whether a cursor of its scope covers its answer, from when on the scope's confirmed rows say what it predicted.

@@ -1,10 +1,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use sync_core::declarations::registry::Registry;
-use sync_core::id::{ProductName, ScopeRef};
+use sync_core::id::ProductName;
 use sync_core::json::{Json, ObjectBuilder};
 
 use crate::lineage::counted::Counted;
+use crate::lineage::pending_work::PendingWork;
 use crate::model::outbox_entry::OutboxEntry;
 use crate::model::references::RecordName;
 
@@ -33,26 +34,27 @@ impl RecordCount {
     }
 }
 
-// What a sign-in asks of one product: the work made in it while nobody was signed in, which is added to the account or discarded whole.
+// What a sign-in asks of one product: the work made in it while nobody was signed in, in its entries and in its device rows, which is added to the account or discarded whole.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SignedOutWork {
     product: ProductName,
     count: RecordCount,
+    pending: u64,
     counted: Counted,
 }
 
 impl SignedOutWork {
-    // The work a queue holds of a product, in the order it was committed; none where it holds none.
+    // The work a queue holds of a product, in the order it was committed, and then what its device rows hold; none where neither holds any.
     pub fn new(
         registry: &Registry,
         product: &ProductName,
         entries: &[OutboxEntry],
+        pending: &PendingWork,
     ) -> Option<Self> {
-        let entries: Vec<&OutboxEntry> = entries
-            .iter()
-            .filter(|entry| Self::is_of(registry, entry.intent().scope(), product))
-            .collect();
-        if entries.is_empty() {
+        let entries: Vec<&OutboxEntry> =
+            entries.iter().filter(|entry| registry.owns(product, entry.intent().scope())).collect();
+        let pending = pending.pins(product);
+        if entries.is_empty() && pending.is_empty() {
             return None;
         }
 
@@ -60,13 +62,9 @@ impl SignedOutWork {
         Some(Self {
             product: product.clone(),
             count: RecordCount::new(&entries),
-            counted: Counted::new(counted.collect()),
+            pending: pending.len() as u64,
+            counted: Counted::new(counted.chain(pending).collect()),
         })
-    }
-
-    // Whether what was written in a scope is a product's work: its own scope's, or a tree's of the type it governs trees by. An entry is one product's whole, wherever else a command of it wrote.
-    pub fn is_of(registry: &Registry, scope: &ScopeRef, product: &ProductName) -> bool {
-        registry.owning_product(scope).is_some_and(|owning| owning.name() == product)
     }
 
     pub fn product(&self) -> &ProductName {
@@ -79,11 +77,14 @@ impl SignedOutWork {
 
     // The corpus's form of a decision due.
     pub fn to_json(&self) -> Json {
-        ObjectBuilder::new()
+        let due = ObjectBuilder::new()
             .str("kind", "signed-out")
             .str("product", self.product.as_str())
             .json("count", self.count.to_json())
-            .json("counted", self.counted.to_json())
-            .object()
+            .json("counted", self.counted.to_json());
+        match self.pending {
+            0 => due.object(),
+            pending => due.count("pending", pending).object(),
+        }
     }
 }

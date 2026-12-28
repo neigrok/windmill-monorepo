@@ -209,6 +209,15 @@ impl CursorRec {
         ))
     }
 
+    // The record once its server is in another epoch, which knows none of its places: the scope is read anew from its start, and what a boot had staged is of the epoch before.
+    pub fn rewound(self) -> Self {
+        Self {
+            cursor: None,
+            staging: None,
+            ..self
+        }
+    }
+
     // The record with none of its rows counted yet, and once one more is, in the tally of the row set the row is of; a row of neither set leaves it as it was.
     pub fn uncounted(self) -> Self {
         Self {

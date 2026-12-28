@@ -1,13 +1,14 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::iter;
 
-use sync_core::id::{GestureId, ReplicaId};
+use sync_core::id::{GestureId, ProductName, ReplicaId};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object, ObjectBuilder};
 use sync_core::number::Number;
 use sync_replica::clock::ClockReading;
 use sync_replica::decisions::commit::CommitLimits;
 use sync_replica::door::{Door, Frames};
+use sync_replica::hooks::questions::{Hook, HookAnswer, MetRows, Question, RowValues};
 use sync_replica::instance::actor::EngineActor;
 use sync_replica::instance::value::Instance;
 use sync_replica::model::device_meta::ForkGuard;
@@ -19,6 +20,7 @@ use crate::replica::byte_store::{
     ByteMet, ByteRecord, ByteSelection, ByteSet, ByteStore, ByteWrite,
 };
 use crate::replica::client_steps::{StepCall, StepHost, StepHosts};
+use crate::replica::probe_hooks::ProbeHooks;
 
 // One call as a host of the door holds it through a transaction: what it asks, and the slice its rounds loaded, each part a frame.
 #[derive(Clone)]
@@ -30,6 +32,8 @@ pub struct DoorCall {
     named: Vec<Vec<u8>>,
     // The tab that adopts the instance its decision answers: the one whose instance it carries, or the one it starts.
     tab: Option<EngineActor>,
+    // Where its products' answers stand among its frames, once a question was answered.
+    hook_answers: Option<usize>,
 }
 
 impl DoorCall {
@@ -49,6 +53,7 @@ impl DoorCall {
             slice: Vec::new(),
             named: Vec::new(),
             tab: None,
+            hook_answers: None,
         }
     }
 
@@ -78,9 +83,9 @@ impl DoorCall {
         self.given("ids", Json::Array(minted.collect()))
     }
 
-    // The actors the host minted for the call, among its arguments. A call that carries no instance starts one, which the door answers as a frame its host cannot read: the tab that adopts it is the one of the first actor given.
+    // The actors the host minted for the call, among its arguments. The instance the door answers such a call is a frame its host cannot read, and bears the actor given: that one's tab adopts it, whichever tab asked.
     pub fn with_actors(mut self, minted: &[EngineActor]) -> Self {
-        self.tab = self.tab.or(minted.first().copied());
+        self.tab = minted.first().copied().or(self.tab);
         let minted = minted.iter().map(|actor| Json::String(actor.as_str().into()));
         self.given("actors", Json::Array(minted.collect()))
     }
@@ -105,6 +110,26 @@ impl DoorCall {
         let index = Json::Number(Number::count(self.named.len() as u64));
 
         self.given("keyedThrough", index)
+    }
+
+    // What the products answered so far: a frame of the call, by the hook and the product, named among its arguments in place of the one before.
+    pub fn with_hook_answers(mut self, answers: &BTreeMap<Hook, Json>) -> Self {
+        let answers = answers.iter().map(|(hook, told)| (hook.name().into(), told.clone()));
+        let answers = Canonical::new(&Json::Object(Object::new(answers.collect())));
+        let answers = answers.into_string().into_bytes();
+
+        match self.hook_answers {
+            Some(named) => {
+                self.named[named] = answers;
+                self
+            }
+            None => {
+                self.named.push(answers);
+                self.hook_answers = Some(self.named.len() - 1);
+                let index = Json::Number(Number::count(self.named.len() as u64));
+                self.given("hookAnswers", index)
+            }
+        }
     }
 
     // One more member among the arguments, which the host gives beside what the call says.
@@ -177,6 +202,44 @@ impl DoorOutcome {
         };
         let keyed_through = self.frame("next.keyedThrough", Some(keyed_through))?;
         Ok(Some(keyed_through.to_vec()))
+    }
+
+    // The question a `Lacks` asks its products; none where it asks none.
+    pub fn question(&self) -> Result<Option<Question>, HostError> {
+        let unread = HostError::OutcomeUnread { place: "question" };
+        let Some(question) = self.members.get("question") else {
+            return Ok(None);
+        };
+        let hook = question.get("hook").and_then(Json::as_str);
+        let hook = Hook::ALL.into_iter().find(|known| hook == Some(known.name()));
+        let asked = Json::parse(self.frame("question.asked", question.get("asked"))?);
+        let (Some(hook), Ok(asked)) = (hook, asked) else {
+            return Err(unread);
+        };
+
+        let products = asked.as_object().map(Object::members).unwrap_or_default().iter();
+        let products = products
+            .map(|(product, asked)| Some((ProductName::new(product).ok()?, asked)))
+            .collect::<Option<BTreeMap<ProductName, &Json>>>()
+            .ok_or(unread.clone())?;
+        let rows = |products: BTreeMap<ProductName, &Json>| {
+            let rows = products.into_iter();
+            rows.map(|(product, rows)| Some((product, RowValues::decode(rows)?)))
+                .collect::<Option<BTreeMap<ProductName, RowValues>>>()
+        };
+        let question = match hook {
+            Hook::PendingRows => rows(products).map(Question::PendingRows),
+            Hook::EndingRows => rows(products).map(Question::EndingRows),
+            Hook::AdoptedRows => {
+                let met = products.into_iter().map(|(product, met)| {
+                    let incoming = met.get("incoming").and_then(RowValues::decode)?;
+                    let kept = met.get("kept").and_then(RowValues::decode)?;
+                    Some((product, MetRows::new(incoming, kept)))
+                });
+                met.collect::<Option<BTreeMap<ProductName, MetRows>>>().map(Question::AdoptedRows)
+            }
+        };
+        question.map(Some).ok_or(unread)
     }
 
     pub fn text(&self, member: &'static str) -> Result<&str, HostError> {
@@ -363,6 +426,7 @@ impl<'d> DoorHost<'d> {
     pub fn decide(&mut self, mut call: DoorCall) -> Result<DoorOutcome, HostError> {
         let request = call.name;
         let mut rounds = Rounds::new(request);
+        let mut answers: BTreeMap<Hook, Json> = BTreeMap::new();
 
         let decided = loop {
             let outcome = DoorOutcome::new(&self.door.decide(&call.frames()))?;
@@ -387,6 +451,31 @@ impl<'d> DoorHost<'d> {
                             call: request,
                             draws,
                         });
+                    }
+
+                    if let Some(question) = outcome.question()? {
+                        rounds.ask(question.hook())?;
+
+                        let named = |named: BTreeMap<ProductName, BTreeSet<Box<str>>>| {
+                            let named = named.into_iter().map(|(product, row_keys)| {
+                                let row_keys = row_keys.into_iter().map(Json::String);
+                                (product.as_str().into(), Json::Array(row_keys.collect()))
+                            });
+                            Json::Object(Object::new(named.collect()))
+                        };
+                        let answer = match question.answered_by(&ProbeHooks) {
+                            HookAnswer::PendingRows(pending) => named(pending),
+                            HookAnswer::EndingRows(ending) => named(ending),
+                            HookAnswer::AdoptedRows(adopted) => {
+                                let adopted = adopted.into_iter().map(|(product, rows)| {
+                                    (product.as_str().into(), rows.to_json())
+                                });
+                                Json::Object(Object::new(adopted.collect()))
+                            }
+                        };
+                        answers.insert(question.hook(), answer);
+                        call = call.with_hook_answers(&answers);
+                        continue;
                     }
 
                     let rows = outcome.rows()?;

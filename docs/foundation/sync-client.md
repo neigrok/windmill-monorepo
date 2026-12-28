@@ -236,8 +236,8 @@ pub struct Next {
   mends it.
 
 **What stands of it** (step 4's first piece and its holds, and step 5's S). `Decided` holds `writes`, `change`,
-`answer`, `instance`, `events` and `next`, `Next` holds `send` and `keep_guard`, and `Lacks` holds `rows`, `ids`
-and `draws`. `change` stands since step 4's holds. `events` has its one event since S, whose start is the first
+`answer`, `instance`, `events` and `next`, `Next` holds `send` and `keep_guard`, and `Lacks` holds `rows`, `ids`,
+`draws` and, since step 5's Q, the one `question` a decision asks at a time. `change` stands since step 4's holds. `events` has its one event since S, whose start is the first
 decision to emit one; a sign-in and a sign-out that make another replica the active one emit it too. `telemetry` comes with step 5's E, and `run` and `wake` with the sender and the puller. A
 request that answers nothing has no `answer`. One that took no instance answers none, and one that only read the
 instance it took, as a `commit` does, answers none either, so a host adopts an instance only from a decision it
@@ -435,6 +435,28 @@ device row it reads, which are the device rows its registry declares (engine.md 
 those and no others. A reader asks for one kind too. A row is found by its kind through a search key (§6.1),
 since a `keyPattern` is no range of keys. No decision but a photo's own loads such a body, and a sign-in or a
 sign-out that counts pending work (engine.md §7.10).
+
+**The three of an account change stand** (step 5's Q). They are `pendingRows`, `adoptedRows` and `endingRows`, each
+asked once in a transaction and of every product that registered it at once, so an account change takes three rounds
+for them at most.
+
+- **`Hooks`** says, for each hook, which products have it and the kinds of device row it reads. `Replica::with_hooks`
+  and the door's hold it to the registry: a kind its product does not declare is a fault of the open. A product that
+  registers no hook is asked nothing.
+- **A question** is a value, `Question`, in `Lacks` beside the rows it waited for. Its answer, `HookAnswer`, rides in
+  the call from then on, and the decision is evaluated again over the slice it had. An answer names every product it
+  was asked of, and rows it was asked about, or for `adoptedRows` rows of the kinds the hook reads. One that does not
+  ends the change (`misanswered`), with nothing written.
+- **`pendingRows`** answers the keys of the rows that hold work. Each is counted beside the entries and pinned by its
+  key and the hash of its value (engine.md §7.10), so an answer covers a draft as it was when it was counted.
+- **`adoptedRows`** answers the rows as they stand once two replicas' meet, whole: a row it leaves out is gone. Rows
+  of a kind it does not read keep the older rule, that the account's stands under a key both hold, except over
+  pending work: where that differs the sign-in ends (`device-rows-differ`) and both stay where they were. That is
+  stricter than the reference for a kind a product merges and does not name, since its hook sees every row.
+- **`endingRows`** answers the keys a `keep` drops.
+- **Through the door** a `Lacks` names the hook and the frame its rows are in, and the call's `hookAnswers` names the
+  frame of its answers. `Turn::with_products` and `Engine::with_products` call a phone's products themselves
+  (`ProductHooks`).
 
 **A host written in Rust asks itself.** Its product's hooks are its own functions: between two evaluations it
 calls them in the same transaction, and they read through `read` (§5.4). The question and its answer are the
@@ -681,17 +703,32 @@ store remembers whose it is (`pendingSignIn`), and nothing else changes. Then on
   again keeps no cursor and no confirmed row of before: it follows every scope anew. The law keeps the rows; no
   view reads one without its cursor.
 - **`signOut`** counts what the server may not hold, the entries it did not accept and the refused saves nobody
-  dismissed, one whose bytes do not decode among them. Without a choice it answers the count. A `keep` leaves
-  that work, the notices, the device rows and the journal under the account's name in a dormant replica and
+  dismissed, one whose bytes do not decode among them, and the device rows its products say hold work. Without a choice it answers the count. A `keep` leaves
+  that work, the notices, the device rows but those that end, and the journal under the account's name in a dormant replica and
   deletes the rest; a `discard` deletes the replica. Nobody's replica is the active one after either.
 - **`discardUnsent`** deletes a dormant replica. One that is gone already is no fault, and one that is not
   dormant is refused (`not-dormant`).
 - **What is refused.** A sign-in while an account is signed in (`signed-in`): the law has that account sign out
   first, where the reference would bind a second replica. Either while a sign-out is open (`sign-out-open`), and
   a sign-out of nobody (`signed-out`).
+- **The journal at a sign-in** (step 5's I2). A Discard takes the product's part of every record in it, settles the
+  slots of the requests whose entries ended, and drops what the journal then keeps no longer. An act that joins the
+  account's own replica gives up each field of a record that replica wrote before it, in an entry or by a receipt: it
+  never read those writes, and an Undo would put its own older value over them. A request that waits counts each such
+  field skipped (`history-changed`) and its entry draws what is left.
+- **`cancelSignIn`** (step 5's I2) takes the account and ends its wait. Another account's stands. It is refused once
+  the sign-in is complete (`signed-in`). `anonCount` answers how many records a replica's queue creates or changes in a
+  product, by type; of a replica the store does not hold it answers none, where the reference throws.
 - Clearing `cleanupOwed` and `storeCleared` at these comes with step 5's O2 and E, and so does the holder of an
-  open sign-out. A Discard leaves the journal's records of the product until step 5's I2, and until its Q no product
-  is asked about a device row: where the account holds one under the same key, the account's stands.
+  open sign-out.
+
+**A new id and a new epoch** (as built, step 5's X). `reidentify` gives the active replica an id its host mints, numbers
+from one again and makes ready what was sent; the instance goes on under a new actor. `epochChange` takes the epoch the
+server is in and does that too, after what the restore costs: every entry whose answer is of another epoch is ready
+again, each cursor goes back to its start over the rows it holds, a boot's staging goes, and the journal forgets what
+another epoch proved. An act whose entry is gone and whose proof was of another epoch can no longer be taken back
+(`unavailable`). The change names each record such an entry draws again, for a cursor may have covered it. Both are
+requests a host makes: the hello and the pull that find them out come with steps 6 and 7.
 
 **Six the browser's engine made alone.** engine.md §2.5 names each with its stored form and the corpus
 runs each: the law's own pull request, first in the build order (L-5). An account's closure is the shell's (§4).
@@ -1753,6 +1790,11 @@ engine.md §11.2's properties that are a client's, and the boundary's own:
 - two accounts and nobody take turns at one store, and what each made stands after every turn where its person
   left it, and nowhere once they gave it up. Over a file, with the process killed at each statement of each turn:
   the store stands between two turns, and the turns left end in the store the whole run leaves;
+  Among the turns are a new id, a new epoch and a sign-in that is cancelled and made again, and the probe's hooks
+  answer in each;
+- what a product answers of its device rows holds: work in a row is counted, pinned as it stood and never lost under
+  a key both sides hold; a question carries no row of a kind its hook did not name; and an answer of what was not
+  asked writes nothing;
 - a product's function run again is given the same ids, and its act decides the same writes.
 
 ### §9.4 The JS reference as the oracle
@@ -1924,7 +1966,7 @@ and it is a projection until step 9 of §12 builds the module.
 
 | What | Today's JS engine | The trial | Budget for the replica | Gate |
 |---|---|---|---|---|
-| Compressed size (brotli 11), stripped | 65.7 KB for the whole engine bundle | 117.7 KB for the core as the module ships it, and 2.6 KB of glue | **400 KB**. 391.3 KB measured with step 5's sign-in, sign-out and keying, before its questions; 540 to 570 KB projected for the whole (below). | The built module's size, in CI. Passing 400 KB stops the work for the owner's decision (Q-1). |
+| Compressed size (brotli 11), stripped | 65.7 KB for the whole engine bundle | 117.7 KB for the core as the module ships it, and 2.6 KB of glue | **400 KB**. 424.5 KB measured with step 5's I1 to X, which is past it; 540 to 570 KB projected for the whole (below). | The built module's size, in CI. Passing 400 KB stops the work for the owner's decision (Q-1). |
 | Raw size | 236 KB minified | 332 KB | Within the offline shell's precache budget, of which it will take about a quarter | `offlineShell.js`'s own check. |
 | Load: fetch from cache, compile, start, read the registries, first call | 4.3–5.1 ms to import the bundle; 5.7–5.9 ms at 4× CPU throttle | 5.0–7.7 ms; 16.3–17.5 ms at 4× | **40 ms at 4×**, and never before first paint: the module is fetched beside the store's opening | The Chromium script of Appendix T, in CI, on the built module. |
 | A gesture in the largest scope, from the call to `oncomplete`: a create among 10,000 nodes and 10,766 edges | 29 ms for the reference's commit alone, in memory; 124 ms at 4×; 60 ms in WebKit | 0.5 ms for six keys read and one written durably; 2.8 ms at 4× | **8 ms** median and **30 ms at 4×**; until the swap, never more than the JS engine's in the same run | A browser script on the built module with the product's own function, in Chromium and WebKit, in CI. |
@@ -1958,8 +2000,10 @@ and it is a projection until step 9 of §12 builds the module.
   half, what a commit retires and supersedes, brought it to 358.9 KB: 6.2 KB. Judging a cap by the queue's index, and
   keys that are copied by sharing, brought it to 362.4 KB: 3.5 KB. The view a phone keeps is not in it. Step 5's I1, O1 and K, a sign-in, a
   sign-out and the keying of a store again, brought it to 391.3 KB. Built in the same sitting, the module before
-  them is 367.0 KB, so they cost 24.3 KB for some 1,460 lines outside tests: 17 KB for each 1,000. That leaves
-  8.7 KB of the budget.
+  them is 367.0 KB, so they cost 24.3 KB for some 1,460 lines outside tests: 17 KB for each 1,000. Step 5's Q, I2
+  and X, the questions, the journal at a sign-in, the new id and the new epoch, brought it to 424.5 KB: 33.2 KB for
+  some 2,000 lines, 17 KB for each 1,000, spread over them with no one part that stands out. **That is 24.5 KB past the budget**, with steps 6
+  and 7 unwritten.
 - **The projection.** By the plan about 14,700 lines are still to write, 6,700 of step 4 and 8,000 of steps 5
   to 7b. At the replica's rate so far the whole module is about 540 KB, and at the rate of step 4's three
   pieces about 570: past the budget at either. One small piece is thin ground for a rate: the second stood at
@@ -2128,9 +2172,9 @@ step 4 has pieces of the same letters.
 | I1 | Sign-in: what is due, pins, Add and Discard, the bind, the join, lineage, `pendingSignIn`, the anon replica emptied. **Stands.** | `lineage/signin` 13, `lineage/start` 1, `lineage/binding` 1. |
 | O1 | Sign-out in one step, and `discardUnsent`. **Stands.** | `lineage/signout` 12, `lineage/binding` 2, `commit/throws` 1. 185 of the 663 are claimed with it. |
 | K | A store keyed for another registry: the start compares the mark and puts again (§6.1). **Stands.** | None: properties of its own. |
-| Q | The three questions of a sign-in and a sign-out (§3.6), which read the device rows of a kind by the search key the readers brought. Gym's sign-in asks first: the workout a person began signed out is a device row its hook adopts, and on the web gym is the one product that answers these today. | None: the reference's runner registers no hook, so it is held against the reference with the probe's hooks registered. |
-| I2 | Cancelling a sign-in, `anonCount`, the journal at a sign-in. | `lineage/signin` 4, `undo/journal` 5, `undo/restore` 1. |
-| X | `reidentify` and `epochChange` as requests. | `lineage/binding` 1, `write/references` 1, `write/scoped-predictions` 1. |
+| Q | The three questions of a sign-in and a sign-out (§3.6), which read the device rows of a kind by the search key the readers brought. Gym's sign-in asks first: the workout a person began signed out is a device row its hook adopts, and on the web gym is the one product that answers these today. **Stands.** | None: the reference's runner registers no hook, so it is held against the reference with the probe's hooks registered. |
+| I2 | Cancelling a sign-in, `anonCount`, the journal at a sign-in. **Stands.** | `lineage/signin` 4. The five of `undo/journal` and the one of `undo/restore` that end in a sign-in begin with `commitAct` or `requestInverse`, so step 4's J claims them; until then the journal here is held against the reference (§9.3). |
+| X | `reidentify` and `epochChange` as requests. **Stands.** | `lineage/binding` 1, `write/references` 1, `write/scoped-predictions` 1, and three more of `write/references`, whose commits throw. 195 of the 663 are claimed with it. |
 | O2 | A sign-out's phases: the begin, the flush, the cancel, the holder, the cleanup. | `lineage/signout-session`, 12 of its 18: six wait for step 6. |
 | E | The session: heard, ended, a sign-in and a cancel by it, `formerReplicas`, `storeCleared`; `telemetry` (§3.4), and with it `sync-inverse`, the word of an inverse request that an `undo` of step 4's holds settled, which emits nothing until then: it is telemetry and no event. | `lineage/session` 22. |
 

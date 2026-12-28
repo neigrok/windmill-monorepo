@@ -1,6 +1,7 @@
 use sync_core::declarations::registry::Registry;
 use sync_core::id::RecordId;
 use sync_replica::call::Call;
+use sync_replica::hooks::questions::{NoHooks, ProductHooks};
 use sync_replica::outcome::{Decided, Decision, Reading};
 use sync_replica::queries::record_id::RecordIdQuery;
 use sync_replica::queries::typed_query::TypedQuery;
@@ -16,12 +17,22 @@ use crate::port::{FileTurn, StorePort};
 // One transaction of a store and the replica that is asked inside it. A turn that ends without its commit, dropped by an error or by a panic, leaves the store as it found it.
 pub struct Turn<'t> {
     replica: &'t Replica,
+    products: &'t dyn ProductHooks,
     port: StorePort<'t>,
 }
 
 impl<'t> Turn<'t> {
     pub(crate) fn new(replica: &'t Replica, port: StorePort<'t>) -> Self {
-        Self { replica, port }
+        Self {
+            replica,
+            products: &NoHooks,
+            port,
+        }
+    }
+
+    // The same turn for products that have hooks, which its decision calls inside it.
+    pub fn with_products(self, products: &'t dyn ProductHooks) -> Self {
+        Self { products, ..self }
     }
 
     // One query over the store as the turn found it: evaluated again over what each `Lacks` names.
@@ -88,7 +99,7 @@ impl<'t> Turn<'t> {
         }
     }
 
-    // The one decision of the turn, which ends it: evaluated again over what each `Lacks` names, with the ids and the random bytes it asks for, then written whole. It is answered once its writes are in, and its host adopts the instance it holds only then. The rounds are the host's, so it can tell of a call that took too many however it ended.
+    // The one decision of the turn, which ends it: evaluated again over what each `Lacks` names, with the ids and the random bytes it asks for and what its products answer, then written whole. It is answered once its writes are in, and its host adopts the instance it holds only then. The rounds are the host's, so it can tell of a call that took too many however it ended.
     pub fn decide(
         self,
         mut call: Call,
@@ -114,6 +125,13 @@ impl<'t> Turn<'t> {
                     });
                 };
                 call = call.with_draws(&drawn);
+                loaded = read;
+                continue;
+            }
+
+            if let Some(question) = lacks.question() {
+                rounds.ask(question.hook()).map_err(TurnError::NothingNew)?;
+                call = call.with_hook_answer(question.answered_by(self.products));
                 loaded = read;
                 continue;
             }

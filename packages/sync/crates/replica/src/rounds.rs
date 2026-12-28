@@ -1,11 +1,13 @@
 use crate::errors::NothingNew;
+use crate::hooks::questions::Hook;
 
-// The rounds of one transaction, which its host counts: every selection it was asked for, in that host's form, whether it minted and how many bytes it drew, so that a round which asks for nothing new ends it.
+// The rounds of one transaction, which its host counts: every selection it was asked for, in that host's form, whether it minted, how many bytes it drew and which hooks it called, so that a round which asks for nothing new ends it.
 pub struct Rounds<S> {
     call: &'static str,
     asked: Vec<S>,
     minted: bool,
     drawn: usize,
+    hooks: Vec<Hook>,
     count: usize,
 }
 
@@ -16,6 +18,7 @@ impl<S: Clone + PartialEq> Rounds<S> {
             asked: Vec::new(),
             minted: false,
             drawn: 0,
+            hooks: Vec::new(),
             count: 0,
         }
     }
@@ -59,6 +62,18 @@ impl<S: Clone + PartialEq> Rounds<S> {
         Ok(more)
     }
 
+    // The round of a `Lacks` that asks a product's hook. A decision asks each once, with all it asks of it, so one that asks a hook again was answered and did not take it.
+    pub fn ask(&mut self, hook: Hook) -> Result<(), NothingNew> {
+        self.count += 1;
+
+        if self.hooks.contains(&hook) {
+            return Err(NothingNew::new(self.call, self.count));
+        }
+
+        self.hooks.push(hook);
+        Ok(())
+    }
+
     pub fn count(&self) -> usize {
         self.count
     }
@@ -83,6 +98,12 @@ mod tests {
         assert_eq!(rounds.draw(40), Ok(40));
         assert_eq!(rounds.draw(65), Ok(25));
         assert_eq!(rounds.draw(65), Err(NothingNew::new("commit", 10)));
-        assert_eq!(rounds.count(), 10);
+        assert_eq!(rounds.ask(Hook::PendingRows), Ok(()));
+        assert_eq!(rounds.ask(Hook::EndingRows), Ok(()));
+        assert_eq!(
+            rounds.ask(Hook::PendingRows),
+            Err(NothingNew::new("commit", 13))
+        );
+        assert_eq!(rounds.count(), 13);
     }
 }

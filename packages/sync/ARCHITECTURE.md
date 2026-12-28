@@ -653,10 +653,10 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
   door that carries all but `prepare` as bytes. It depends on `sync_core` alone.
   - Its folders stand in one direction, which `check-dependencies.sh` holds (`REPLICA_MODULE_EDGES`): `store`, and
     over it `model`, what is at rest; `instance`, which names nothing of the crate but may name `model`, and never a
-    store; `queue` and `journal`, each a value read from what is at rest; `lineage`, over the journal, what an
-    account change asks and moves; `views`, over those and the queue;
+    store; `queue` and `journal`, each a value read from what is at rest; `hooks`, what a product is asked of its
+    device rows; `lineage`, over the journal and the hooks, what an account change asks and moves; `views`, over those and the queue;
     `gestures`, over the views; `heard`, over `instance`; `decisions`, over all of them, and `queries`, over all
-    but `heard`, `gestures`, `lineage` and `journal`. `heard`, `decisions` and `queries` answer in `outcome`'s types. So what an instance holds is never read from a store, and no record knows of an
+    but `heard`, `gestures`, `hooks` and `journal`. `heard`, `decisions` and `queries` answer in `outcome`'s types. So what an instance holds is never read from a store, and no record knows of an
     instance.
   - `replica` holds `Replica`, one product's registry and nothing that changes while its store is open, with the
     calls as methods over the library's own types. `decide` takes a `Call` and the slice loaded for it, by value:
@@ -674,7 +674,7 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     shape at its place (`args`, `args.scope`, `request`). The door and a host that hands over no frames read
     through these two, so a call's arguments are read in one place. `outcome` holds what it is answered:
     `Decision` (`Decided`, `Lacks` with the slice it read, `Refused`, or `Corrupt` with the `BodyError` of a store
-    no decision goes on past), `Lacks`, every selection of the level an evaluation reached, `Reading` (an `Answer`,
+    no decision goes on past), `Lacks`, every selection of the level an evaluation reached or the one `Question` it asks a product, `Reading` (an `Answer`,
     a `Lacks`, or the same `BodyError`), and `Prepared`. A `Decided` holds its writes, what its request answers
     whoever asked (`DecidedAnswer`, a closed list of its own), the instance to adopt where the request took one
     or, as a start, made the first, the `events` it emitted, of the closed list `Event`, whose one member is
@@ -741,9 +741,12 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     account's own replica, nobody's or a new one, with what was added under the account's lineage. `sign_out` holds
     `SignOut` and its choice, which leaves a dormant replica or none, and `discard_unsent` the giving up of a dormant
     one. `lineage` holds the values they are made of: `SignedOutWork`, what a sign-in asks of one product;
-    `UnsentWork`, what a sign-out asks; `Counted`, the names a question counts and an answer pins; `KeptNotices`,
-    every notice of a replica, those that do not decode with them; and `Adoption`, what an account's replica takes
-    of nobody's beside its entries.
+    `UnsentWork`, what a sign-out asks; `PendingWork`, the device rows a product says hold work, by the hash of each;
+    `Counted`, the names a question counts and an answer pins; `KeptNotices`, every notice of a replica, those that do
+    not decode with them; and `Adoption`, what an account's replica takes of nobody's `AddedWork`, its entries with it.
+    `cancel_sign_in` ends the wait of an account's sign-in. `reidentify` gives the active replica a new id and sends
+    again what it had sent, and `epoch_change` does so for a server that was restored, with every entry no answer of
+    its epoch covers, every cursor at its start and the journal without what another epoch proved.
     `dismiss` holds `Dismiss`, the ids of notices, each once: it reads the replicas' metas and then every notice it
     names by its key, puts each one the active replica holds as dismissed, one dismissed already and one that
     does not decode not at all, and answers for each whether the replica holds it (engine.md D-17). It reads no
@@ -858,10 +861,15 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     take. `command` holds `Command`, what a gesture asks the server to run, with each `Prediction` the device draws until
     it is answered. `diff` holds `Diff`, what the gesture writes at its stamp: one delta for each record, the guards, the
     text each edit was edited from, the growth of each capped type, and the law's grouping into intents.
+  - `hooks`: `questions` holds what a decision asks a product of its device rows (sync-client.md §3.6): `Hook`, a
+    closed list; `Hooks`, which products registered each and the kinds of row it reads, held by the `Replica`;
+    `Question` and `HookAnswer`, by product; `HookAnswers`, those a call carries so far; and `AskedHooks`, through which
+    a decision takes an answer or stops to ask. `ProductHooks` is the trait of a host written in Rust. A decision never
+    calls a product.
   - `journal`: `value` holds `Journal`, a replica's Undo records as one decision loaded them whole, the acts, the
     inverse requests and the cancellations, and what of them it keeps no longer once a request settled. It is
-    what a product's stack still holds, so it is small, and it is read by a decision that settles a request and
-    by no other. `ended_slots` holds `EndedSlots`, the slots of inverse requests that entries a decision ended
+    what a product's stack still holds, so it is small, and it is read by a decision that settles a request, one
+    that moves or discards a replica's work, and one that enters another epoch, and by no other. `ended_slots` holds `EndedSlots`, the slots of inverse requests that entries a decision ended
     were: each settles with its outcome, a request whose last slot settled closes, and only then is the journal
     read whole and what it keeps no longer deleted. An `undo` and a commit that ends entries write the same.
   - `identity` holds the ids a host has minted for it, a closed list in `IdKind`: a replica id, an actor, a fork
@@ -1120,6 +1128,8 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
   whose `load` gives each `ByteMet`, a record with the bytes of the search key it was met at under a range of
   those. `door_host` holds the host of the door, as the web's will be: `DoorCall` packs a call and each round's
   answers, `DoorOutcome` reads frame 0 and nothing else, and `DoorHost` runs the same loop over a `ByteStore`.
+  `probe_hooks` holds `ProbeHooks`, the probe's answers to a decision's questions, with which each host of the proof
+  answers where its replica registered them.
   `client_steps` holds the frame of the client-step runner. `StepCall` is its table: one call by the name the
   replica knows it by, with the arguments of the corpus's step of that name and whether its host hands it the
   instance, written once for every host. Its port `StepHost` is two transports and knows no call by its name:

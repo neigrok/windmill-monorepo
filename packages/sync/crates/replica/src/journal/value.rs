@@ -1,13 +1,15 @@
 use std::collections::BTreeSet;
 
 use sync_core::declarations::registry::Registry;
-use sync_core::id::GestureId;
+use sync_core::id::{GestureId, ProductName};
 
 use crate::errors::BodyError;
 use crate::model::cancellation_receipt::{CancellationReceipt, RedoUnit};
-use crate::model::inverse_request::InverseRequest;
-use crate::model::outbox_entry::LocalId;
+use crate::model::inverse_request::{InverseRequest, RestoreOperation};
+use crate::model::outbox_entry::{EntryOutcome, LocalId, OutboxEntry};
+use crate::model::references::RecordName;
 use crate::model::reversible_act::ReversibleAct;
+use crate::model::undo::WrittenRecords;
 use crate::store::batch::Batch;
 use crate::store::entity::Entity;
 use crate::store::key::{Handle, Key, Table};
@@ -62,6 +64,128 @@ impl Journal {
         let requests = self.requests.into_iter().map(|request| request.moved_to(handle.clone()));
         let cancellations = self.cancellations.into_iter();
         let cancellations = cancellations.map(|receipt| receipt.moved_to(handle.clone()));
+
+        Self {
+            acts: acts.collect(),
+            requests: requests.collect(),
+            cancellations: cancellations.collect(),
+        }
+    }
+
+    // The keys of all it holds.
+    pub fn keys(&self) -> BTreeSet<Key> {
+        let acts = self.acts.iter().flat_map(Entity::keys);
+        let requests = self.requests.iter().flat_map(Entity::keys);
+        let cancellations = self.cancellations.iter().flat_map(Entity::keys);
+        acts.chain(requests).chain(cancellations).collect()
+    }
+
+    // The journal once a product's work is discarded, whose entries ended with it: no value of the product's is left in it, and no record that held nothing else. A request it shared with another product stays, its slots there settled.
+    pub fn without_product(
+        self,
+        registry: &Registry,
+        product: &ProductName,
+        ended: &[&LocalId],
+    ) -> Self {
+        // A request that settles by it lets go of what only that request kept.
+        let acts = self.acts.into_iter().filter_map(|act| act.without_product(registry, product));
+        let waiting = self.requests.iter().filter(|request| !request.is_settled()).count();
+        let requests = self.requests.into_iter();
+        let requests =
+            requests.map(|request| request.with_ended(ended, EntryOutcome::Discarded.name()));
+        let settled = Self {
+            acts: acts.collect(),
+            requests: requests.collect(),
+            cancellations: self.cancellations,
+        };
+        let still_waiting = settled.requests.iter().filter(|request| !request.is_settled());
+        let settled = match still_waiting.count() < waiting {
+            true => settled.without_collected(),
+            false => settled,
+        };
+
+        // A request without a slot redoes a cancellation, and goes with it.
+        let undone = |cancellations: &[CancellationReceipt]| -> BTreeSet<GestureId> {
+            cancellations.iter().map(|receipt| receipt.inverse_act_id().clone()).collect()
+        };
+        let stood = undone(&settled.cancellations);
+        let cancellations = settled.cancellations.into_iter();
+        let cancellations: Vec<CancellationReceipt> = cancellations
+            .filter_map(|receipt| receipt.without_product(registry, product))
+            .collect();
+        let left = undone(&cancellations);
+
+        let mut requests = settled.requests;
+        requests.retain(|request| match request.has_slots() {
+            true => !request.is_whole_of(registry, product),
+            false => {
+                let redone = request.inverse_act_id();
+                left.contains(redone) || !stood.contains(redone)
+            }
+        });
+
+        Self {
+            acts: settled.acts,
+            requests,
+            cancellations,
+        }
+    }
+
+    // The journal without what it keeps no longer.
+    fn without_collected(mut self) -> Self {
+        let collected = self.collected();
+        self.acts.retain(|act| act.keys().iter().all(|key| !collected.contains(key)));
+        self.cancellations
+            .retain(|receipt| receipt.keys().iter().all(|key| !collected.contains(key)));
+        self
+    }
+
+    // The records the server accepted writes of, as its acts' receipts say, beside those already known.
+    pub fn accepted_records(&self, written: WrittenRecords) -> WrittenRecords {
+        let sources = self.acts.iter().flat_map(|act| act.sources());
+        let effects = sources.flat_map(|source| source.accepted_effects());
+        let rows = effects.flat_map(|effect| effect.rows().iter().map(move |row| (effect, row)));
+
+        rows.fold(written, |written, (effect, row)| {
+            let name = RecordName::new(row.type_name(), row.id().clone());
+            written.with_record(effect.scope(), name)
+        })
+    }
+
+    // The journal as it joins a replica that wrote these records before it: its acts never read those writes, so nothing they planned to put back there stands. A request that waits counts it skipped.
+    pub fn giving_up(self, written: &WrittenRecords) -> Self {
+        let acts = self.acts.into_iter().map(|act| act.giving_up(written));
+        let requests = self.requests.into_iter().map(|request| request.giving_up(written));
+
+        Self {
+            acts: acts.collect(),
+            requests: requests.collect(),
+            cancellations: self.cancellations,
+        }
+    }
+
+    // An entry as it joins that replica with the journal: one whose slot gives something up draws what is left of its restore.
+    pub fn joining(
+        &self,
+        registry: &Registry,
+        written: &WrittenRecords,
+        entry: OutboxEntry,
+    ) -> OutboxEntry {
+        let mut requests = self.requests.iter();
+        let kept = requests.find_map(|request| request.projection(entry.local_id(), written));
+        match kept {
+            Some(kept) => RestoreOperation::projected(registry, &kept, entry),
+            None => entry,
+        }
+    }
+
+    // The journal once its replica's server is another one's restored state, by its epoch: what was read before the replica held any epoch belongs to the one it held, and what the server answered under another proves nothing.
+    pub fn in_epoch(self, held: Option<&str>, epoch: &str, queued: &BTreeSet<String>) -> Self {
+        let acts = self.acts.into_iter();
+        let acts = acts.map(|act| act.bound_to(held).in_epoch(epoch, queued));
+        let requests = self.requests.into_iter().map(|request| request.bound_to(held));
+        let cancellations = self.cancellations.into_iter();
+        let cancellations = cancellations.map(|cancellation| cancellation.bound_to(held));
 
         Self {
             acts: acts.collect(),

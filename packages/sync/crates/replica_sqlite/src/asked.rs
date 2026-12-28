@@ -4,7 +4,10 @@ use sync_core::id::{AccountId, ProductName, ReplicaId};
 use sync_replica::call::{Query, Request};
 use sync_replica::clock::ClockReading;
 use sync_replica::decisions::commit::Commit;
+use sync_replica::decisions::lifecycle::cancel_sign_in::CancelSignIn;
 use sync_replica::decisions::lifecycle::discard_unsent::DiscardUnsent;
+use sync_replica::decisions::lifecycle::epoch_change::EpochChange;
+use sync_replica::decisions::lifecycle::reidentify::Reidentify;
 use sync_replica::decisions::lifecycle::sign_in::{SignIn, SignInAnswer};
 use sync_replica::decisions::lifecycle::sign_out::{SignOut, SignOutChoice};
 use sync_replica::decisions::subscribe::Subscribe;
@@ -12,6 +15,7 @@ use sync_replica::gestures::gesture::{Gesture, SaidChange};
 use sync_replica::instance::open::OpenScope;
 use sync_replica::instance::value::Instance;
 use sync_replica::model::replica_meta::Binding;
+use sync_replica::queries::anon_count::AnonCountQuery;
 use sync_replica::queries::binding::BindingQuery;
 use sync_replica::queries::head::HeadQuery;
 use sync_replica::queries::subscriptions::SubscriptionsQuery;
@@ -34,10 +38,16 @@ pub enum AskedRequest {
         holds_records: BTreeSet<ProductName>,
         answers: BTreeMap<ProductName, SignInAnswer>,
     },
+    // The person turns away from a sign-in that waits as an account, whose credential the caller then deletes.
+    CancelSignIn(AccountId),
     // The account signed in leaves, once what could be sent was: with what the person chose of the rest, or without a choice to be told what the rest is.
     SignOut(Option<SignOutChoice>),
     // A person gives up what an account that signed out left here.
     DiscardUnsent(ReplicaId),
+    // The server says the replica's id is another device's too.
+    Reidentify,
+    // The server says it is in another epoch, by name: it was restored.
+    EpochChange(Box<str>),
 }
 
 impl AskedRequest {
@@ -58,6 +68,14 @@ impl AskedRequest {
                 answers,
             } => Request::SignIn(SignIn::new(account, holds_records, answers, None)),
             Self::SignOut(choice) => Request::SignOut(SignOut::new(choice, None)),
+            Self::CancelSignIn(account) => Request::CancelSignIn(CancelSignIn::new(account)),
+            Self::Reidentify => {
+                Request::Reidentify(Box::new(Reidentify::new(instance, None, None)))
+            }
+            Self::EpochChange(epoch) => {
+                let change = EpochChange::new(&epoch, instance, None, None);
+                Request::EpochChange(Box::new(change))
+            }
             Self::DiscardUnsent(replica) => Request::DiscardUnsent(DiscardUnsent::new(replica)),
         }
     }
@@ -69,6 +87,8 @@ pub enum AskedQuery {
     View(ViewQuery),
     // The scopes the active replica is subscribed to, with those the engine holds open.
     Subscriptions,
+    // How many records the work of a replica creates or changes in a product.
+    AnonCount(AnonCountQuery),
     // What a write is planned under.
     Binding,
     // The gate of a write planned under a binding.
@@ -83,6 +103,7 @@ impl AskedQuery {
         match self {
             Self::View(view) => Query::View(view),
             Self::Subscriptions => Query::Subscriptions(SubscriptionsQuery::new(instance)),
+            Self::AnonCount(count) => Query::AnonCount(count),
             Self::Binding => Query::Binding(BindingQuery),
             Self::Head { planned, moment } => {
                 Query::Head(HeadQuery::new(planned, moment, instance))

@@ -13,8 +13,11 @@ use sync_replica::decisions::holds::release::Release;
 use sync_replica::decisions::holds::release_all::ReleaseAll;
 use sync_replica::decisions::holds::release_due::ReleaseDue;
 use sync_replica::decisions::holds::undo::Undo;
+use sync_replica::decisions::lifecycle::cancel_sign_in::CancelSignIn;
 use sync_replica::decisions::lifecycle::discard_unsent::DiscardUnsent;
 use sync_replica::decisions::lifecycle::engine_start::EngineStart;
+use sync_replica::decisions::lifecycle::epoch_change::EpochChange;
+use sync_replica::decisions::lifecycle::reidentify::Reidentify;
 use sync_replica::decisions::lifecycle::sign_in::SignIn;
 use sync_replica::decisions::lifecycle::sign_out::SignOut;
 use sync_replica::decisions::seed_device::SeedDevice;
@@ -23,6 +26,7 @@ use sync_replica::identity::IdKind;
 use sync_replica::instance::actor::EngineActor;
 use sync_replica::instance::open::OpenScope;
 use sync_replica::model::device_meta::ForkGuard;
+use sync_replica::queries::anon_count::AnonCountQuery;
 use sync_replica::queries::binding::BindingQuery;
 use sync_replica::queries::device::DeviceQuery;
 use sync_replica::queries::device_rows::DeviceRowsQuery;
@@ -355,6 +359,39 @@ impl StepCall {
     // The corpus's `discardUnsent` step: what an account that signed out left is given up, by its replica's id.
     pub fn discard_unsent(step: &Json) -> Self {
         Self::new(DiscardUnsent::NAME, Self::said(step))
+    }
+
+    // The corpus's `cancelSignIn` step: the sign-in that waits as an account is turned away from.
+    pub fn cancel_sign_in(step: &Json) -> Self {
+        Self::new(CancelSignIn::NAME, Self::said(step))
+    }
+
+    // The corpus's `reidentify` step, asked by a tab, with the replica id and the actor minted for it so far.
+    pub fn reidentify(tab: EngineActor, replica_ids: &[ReplicaId], actors: &[EngineActor]) -> Self {
+        Self {
+            replica_ids: Some(replica_ids.to_vec()),
+            actors: Some(actors.to_vec()),
+            ..Self::new(Reidentify::NAME, ObjectBuilder::new().object()).with_tab(tab)
+        }
+    }
+
+    // The corpus's `epochChange` step, as a re-identify's is made.
+    pub fn epoch_change(
+        step: &Json,
+        tab: EngineActor,
+        replica_ids: &[ReplicaId],
+        actors: &[EngineActor],
+    ) -> Self {
+        Self {
+            replica_ids: Some(replica_ids.to_vec()),
+            actors: Some(actors.to_vec()),
+            ..Self::new(EpochChange::NAME, Self::said(step)).with_tab(tab)
+        }
+    }
+
+    // The corpus's `anonCount` step: how many records a replica's queue creates or changes in a product.
+    pub fn anon_count(step: &Json) -> Self {
+        Self::new(AnonCountQuery::NAME, Self::said(step))
     }
 
     // The query for the gestures a scope of the active replica can still take back. No step of the corpus asks it: it is what an Undo banner reads.
@@ -896,30 +933,52 @@ impl<'h> StepRunner<'h> {
                     let binding = ObjectBuilder::new().json("handle", handle);
                     binding.json("account", account).object()
                 }
-                Some(op @ ("signIn" | "signOut" | "discardUnsent")) => {
+                Some("anonCount") => {
+                    parsed(host.query(&StepCall::anon_count(step)).map_err(failed)?)?
+                }
+                Some(
+                    op @ ("signIn" | "signOut" | "cancelSignIn" | "discardUnsent" | "reidentify"
+                    | "epochChange"),
+                ) => {
                     let mut given_ids: Vec<ReplicaId> = Vec::new();
+                    let mut given_actors: Vec<EngineActor> = Vec::new();
                     let ended = loop {
                         let ended = host.request(&match op {
                             "signIn" => StepCall::sign_in(step, &given_ids),
                             "signOut" => StepCall::sign_out(step, &given_ids),
+                            "cancelSignIn" => StepCall::cancel_sign_in(step),
+                            "reidentify" => StepCall::reidentify(tab, &given_ids, &given_actors),
+                            "epochChange" => {
+                                StepCall::epoch_change(step, tab, &given_ids, &given_actors)
+                            }
                             _ => StepCall::discard_unsent(step),
                         });
 
-                        // The replica it makes takes the vector's next id, asked for once all its rows are in, and the same call comes again.
-                        let lacked = matches!(
-                            &ended,
-                            Err(HostError::LacksIds { kinds, .. }) if *kinds == [IdKind::Replica.name()]
-                        );
-                        if !lacked {
+                        // The replica it makes or names anew takes the vector's next id, and the instance its next actor, asked for once all its rows are in, and the same call comes again.
+                        let Err(HostError::LacksIds { kinds, .. }) = &ended else {
                             break ended;
-                        }
-                        let Some(replica) = replica_ids.pop_front() else {
-                            let too_few = "gives an account change fewer ids than it takes";
-                            return Err(file.malformed(vector, too_few));
                         };
-                        given_ids.push(replica);
+                        for kind in kinds {
+                            let handed = match IdKind::named(kind) {
+                                Some(IdKind::Replica) => {
+                                    replica_ids.pop_front().map(|id| given_ids.push(id))
+                                }
+                                Some(IdKind::Actor) => {
+                                    actors.pop_front().map(|actor| given_actors.push(actor))
+                                }
+                                Some(IdKind::ForkGuard | IdKind::Gesture) | None => None,
+                            };
+                            if handed.is_none() {
+                                let too_few = "gives an account change fewer ids than it takes";
+                                return Err(file.malformed(vector, too_few));
+                            }
+                        }
                     };
 
+                    // The tab whose actor is another from here on is the host's first.
+                    if let [renewed] = given_actors.as_slice() {
+                        first_tab = *renewed;
+                    }
                     match ended {
                         Ok(answer) => parsed(answer)?,
                         // A throw of the corpus is an account change the store's state refuses.

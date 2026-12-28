@@ -1,5 +1,5 @@
 use sync_core::declarations::registry::Registry;
-use sync_core::id::{GestureId, ScopeRef};
+use sync_core::id::{GestureId, ProductName, ScopeRef};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, ObjectBuilder};
 
@@ -80,6 +80,45 @@ impl RedoUnit {
         match self {
             Self::Field { restored, .. } => restored.pending(),
             Self::CreatedRecord { .. } => None,
+        }
+    }
+
+    // The entry the cancellation took out whose change it is.
+    pub fn owner(&self) -> &LocalId {
+        match self {
+            Self::Field { owner_local_id, .. } | Self::CreatedRecord { owner_local_id, .. } => {
+                owner_local_id
+            }
+        }
+    }
+
+    // One taken before its replica held an epoch belongs to the epoch the replica then took.
+    pub fn bound_to(self, held: Option<&str>) -> Self {
+        match self {
+            Self::Field {
+                owner_local_id,
+                target,
+                redo_value,
+                restored,
+                restored_value,
+            } => Self::Field {
+                owner_local_id,
+                target,
+                redo_value,
+                restored: restored.bound_to(held),
+                restored_value,
+            },
+            Self::CreatedRecord {
+                owner_local_id,
+                record,
+                redo_values,
+                restored,
+            } => Self::CreatedRecord {
+                owner_local_id,
+                record,
+                redo_values,
+                restored: restored.bound_to(held),
+            },
         }
     }
 
@@ -215,6 +254,33 @@ impl CancellationReceipt {
 
     pub fn units(&self) -> &[RedoUnit] {
         &self.units
+    }
+
+    // The receipt without what it took out of a product, once that product's work is discarded; none where no entry of it is left.
+    pub fn without_product(self, registry: &Registry, product: &ProductName) -> Option<Self> {
+        let mut entries = self.entries;
+        entries.retain(|entry| !registry.owns(product, &entry.origin_scope));
+        if entries.is_empty() {
+            return None;
+        }
+
+        let mut units = self.units;
+        units.retain(|unit| entries.iter().any(|entry| entry.local_id == *unit.owner()));
+        let local = self.local.map(|rows| JournaledRow::without_product(rows, product));
+        Some(Self {
+            entries,
+            units,
+            local,
+            ..self
+        })
+    }
+
+    pub fn bound_to(self, held: Option<&str>) -> Self {
+        let units = self.units.into_iter().map(|unit| unit.bound_to(held));
+        Self {
+            units: units.collect(),
+            ..self
+        }
     }
 
     pub fn canonical(&self) -> Canonical {

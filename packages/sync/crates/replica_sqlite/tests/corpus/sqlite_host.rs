@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use sync_conformance::errors::HostError;
 use sync_conformance::replica::client_steps::{StepCall, StepHost, StepHosts};
+use sync_conformance::replica::probe_hooks::ProbeHooks;
 use sync_conformance::replica::shown::Shown;
 use sync_conformance::scratch_folder::ScratchFolder;
 use sync_core::id::{GestureId, ReplicaId};
@@ -147,7 +148,7 @@ impl StepHost for SqliteHost<'_> {
             let request = Request::decode(self.replica.registry(), call.name(), call.args(), given);
             let request = Call::new(request.map_err(HostError::Arguments)?);
 
-            let turn = self.writer.turn(self.replica).unwrap();
+            let turn = self.writer.turn(self.replica).unwrap().with_products(&ProbeHooks);
             let mut rounds = Rounds::new(call.name());
             let decided = turn.decide(request, &NoBytes, &mut rounds).map_err(Self::told)?;
             keyed_through = decided.next().keyed_through().cloned();

@@ -7,11 +7,12 @@ use sync_core::order_key::ListMember;
 use sync_core::stamp::Stamp;
 
 use crate::errors::{BodyError, Refusal};
+use crate::hooks::questions::Question;
 use crate::identity::IdKind;
 use crate::instance::actor::EngineActor;
 use crate::instance::open::OpenScope;
 use crate::instance::value::Instance;
-use crate::lineage::signed_out_work::SignedOutWork;
+use crate::lineage::signed_out_work::{RecordCount, SignedOutWork};
 use crate::lineage::unsent_work::UnsentWork;
 use crate::model::device::Device;
 use crate::model::device_meta::ForkGuard;
@@ -296,6 +297,8 @@ pub enum DecidedAnswer {
     Started(EngineStarted),
     SignedIn(SignedIn),
     SignedOut(SignedOut),
+    // The account whose sign-in was turned away from, whose credential its host deletes.
+    SignInCancelled(AccountId),
     // Whether the active replica holds each notice a dismissal named, in the order it named them: one it holds is left dismissed, and one it does not hold or does not decode is left alone, which is no failure.
     Dismissed(Vec<bool>),
     // Whether a release found its entry held, and whether an undo found every entry of its gesture held: what was asked was done, or nothing was.
@@ -310,6 +313,10 @@ impl DecidedAnswer {
             Self::Started(started) => started.canonical(),
             Self::SignedIn(signed_in) => signed_in.canonical(),
             Self::SignedOut(signed_out) => signed_out.canonical(),
+            Self::SignInCancelled(account) => {
+                let cancelled = ObjectBuilder::new().str("credential", account.as_str());
+                Canonical::new(&cancelled.object())
+            }
             // What the corpus's step answers of its one notice, for each.
             Self::Dismissed(held) => {
                 let held = held.iter().map(|held| Json::Bool(*held));
@@ -613,10 +620,11 @@ impl Prepared {
     }
 }
 
-// What an evaluation could not go on without: every selection of the level it reached, so that one load brings them all, or what only its host makes, an id or random bytes, asked for once every row is in.
+// What an evaluation could not go on without: every selection of the level it reached, so that one load brings them all, or, asked for once every row is in, what only its host makes, an id or random bytes, and what only a product answers.
 #[derive(Debug, PartialEq)]
 pub struct Lacks {
     rows: Vec<Selection>,
+    question: Option<Question>,
     ids: Vec<IdKind>,
     draws: usize,
 }
@@ -625,8 +633,16 @@ impl Lacks {
     pub(crate) fn new(rows: Vec<Selection>) -> Self {
         Self {
             rows,
+            question: None,
             ids: Vec::new(),
             draws: 0,
+        }
+    }
+
+    pub(crate) fn with_question(self, question: Question) -> Self {
+        Self {
+            question: Some(question),
+            ..self
         }
     }
 
@@ -640,6 +656,11 @@ impl Lacks {
 
     pub fn rows(&self) -> &[Selection] {
         &self.rows
+    }
+
+    // The question its host puts to the products it is of, and hands the same call again with their answer.
+    pub fn question(&self) -> Option<&Question> {
+        self.question.as_ref()
     }
 
     // The ids its host mints and hands the same call again with, beside those it gave: one for each kind named, a kind as often as the call lacks an id of it.
@@ -688,6 +709,7 @@ pub enum Answer {
     UnsentWrites(UnsentWrites),
     QueuedCommands(QueuedCommands),
     UndoOffers(UndoOffers),
+    AnonCount(RecordCount),
 }
 
 impl Answer {
@@ -731,6 +753,7 @@ impl Answer {
             Self::UnsentWrites(writes) => writes.canonical(),
             Self::QueuedCommands(commands) => commands.canonical(),
             Self::UndoOffers(offers) => offers.canonical(),
+            Self::AnonCount(count) => Canonical::new(&count.to_json()),
         }
     }
 }
