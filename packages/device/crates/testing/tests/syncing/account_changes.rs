@@ -143,3 +143,24 @@ fn the_end_of_a_request_that_was_given_up_is_not_taken_for_the_end_of_the_next()
         );
     }
 }
+
+// Its pulls had failed for an hour, and the next one was minutes away.
+#[test]
+fn whoever_signs_in_again_is_read_for_at_once_whatever_the_store_had_to_wait_for() {
+    let folder = Folder::new("read_at_once");
+    let service: Rc<dyn Service> = Rc::from(service::journal());
+    let mut phone = folder.phone(&service);
+    phone.line().lay_down_for_pulls(&[Fate::BadGateway]);
+    phone.signs_in("John Doe");
+    phone.run(3_600_000);
+    while phone.waits().unwrap() < 10_000 {
+        phone.run(10_000);
+    }
+
+    let asked = phone.pulls().len();
+    let again = || AskedRequest::BeginSignIn(AccountId::new("John Doe").unwrap());
+    phone.store().change_account(again).unwrap();
+    phone.step();
+
+    assert_eq!(phone.pulls().len(), asked + 1);
+}

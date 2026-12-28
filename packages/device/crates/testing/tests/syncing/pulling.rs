@@ -281,3 +281,53 @@ fn a_service_that_was_restored_is_read_anew_with_nothing_waiting_to_be_sent() {
         [r#"acct:John Doe/journal page "2026-01-02""#]
     );
 }
+
+// What a screen read is of the replica before, and an act on it would be refused as another person's.
+#[test]
+fn a_replica_that_was_replaced_is_told_of_where_no_page_changed() {
+    let folder = Folder::new("replaced");
+    let service: Rc<dyn Service> = Rc::from(service::journal());
+    let mut phone = folder.phone(&service);
+    phone.signs_in("John Doe");
+    phone.run(1_000);
+    phone.run(300_000);
+    let before = phone.changes();
+
+    let restored: Rc<dyn Service> = Rc::from(service::journal_in("ep-2"));
+    phone.line().reach(&restored);
+    phone.run(300_000);
+
+    assert_eq!(phone.changes(), before + 1);
+}
+
+// An answer is read beside the store's own steps, so John may leave between the two. The rows in it are his, and Jane's pull is out as it is said to the store.
+#[test]
+fn an_answer_that_was_read_before_its_account_left_is_not_taken_for_the_next_ones() {
+    let folder = Folder::new("read_before");
+    let service: Rc<dyn Service> = Rc::from(service::journal());
+    written_elsewhere(&service);
+    let mut phone = folder.phone(&service);
+    phone.line().lay_down_for_pulls(&[Fate::Silent]);
+    phone.signs_in("John Doe");
+    phone.run(1_000);
+
+    let pull = phone.line().sent().last().unwrap().clone();
+    let sent_at = phone.moment();
+    let (status, body) = service.answer(&pull, sent_at.wall());
+    let heard = phone.store().receive(pull.ask(), status, body, sent_at, phone.moment());
+    let sign_out = || AskedRequest::SignOut {
+        choice: Some(SignOutChoice::Keep),
+        cleanup: None,
+    };
+    phone.store().change_account(sign_out).unwrap();
+    phone.signs_in("Jane Doe");
+    phone.run(1_000);
+    phone.hear(heard);
+
+    assert_eq!(
+        phone.pulls(),
+        ["John Doe self/journal", "Jane Doe self/journal"]
+    );
+    assert_eq!(phone.days(), [""; 0]);
+    assert!(!phone.whole().contains("2025-"));
+}

@@ -356,7 +356,7 @@ class RoadmapKeeper(private val shelf: RoadmapShelf, private val scope: Coroutin
         override val listed get() = list.listed
         override val first get() = list.first
 
-        // Only a sync sets anything aside, and nothing is synced yet.
+        // Only a sync sets anything aside, and the page that shows it is still to be built.
         override val setAside = 0
 
         override fun find(words: String) = list.find(words)

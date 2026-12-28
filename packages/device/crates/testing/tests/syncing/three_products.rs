@@ -11,6 +11,8 @@ use device_gym::gym::Gym;
 use device_journal::journal::Journal;
 use device_kit::store::{DataPlace, ProductStore};
 use device_kit::syncing::orders::{Heard, Order, Request};
+use device_roadmap::acts::mark_step::StepMark;
+use device_roadmap::open::Asked;
 use device_roadmap::read_plan::ReadPlan;
 use device_roadmap::roadmaps::Roadmaps;
 use device_testing::service::{self, Service};
@@ -67,6 +69,8 @@ struct WholePhone<'s> {
     down: Option<Lane>,
     // The lanes that wait for less than the look around, so for another try.
     waiting: Vec<Lane>,
+    // What a person saw of the roadmaps and of tonight's page as the stores took their steps, each picture once.
+    seen: Vec<String>,
 }
 
 impl<'s> WholePhone<'s> {
@@ -84,6 +88,7 @@ impl<'s> WholePhone<'s> {
             services,
             down: None,
             waiting: vec![],
+            seen: vec![],
         }
     }
 
@@ -126,6 +131,7 @@ impl<'s> WholePhone<'s> {
             }
             for lane in turn.more() {
                 turns.push_back(self.device.step(*lane));
+                turns.push_back(self.look());
             }
         }
     }
@@ -142,6 +148,27 @@ impl<'s> WholePhone<'s> {
             self.device.receive(lane, request.ask(), status, body, sent_at, came_at);
         assert_eq!(turn, Turn::default());
         self.device.hear(lane, heard)
+    }
+
+    fn look(&mut self) -> Turn {
+        let (roadmaps, turn) = self.device.roadmaps();
+        let roadmaps = roadmaps.unwrap();
+        let listings = roadmaps.shown().listings().iter();
+        let listed: Vec<String> = listings
+            .map(|listed| match listed.counts() {
+                Some(counts) => format!("{} of {} done", counts.done(), counts.total()),
+                None => String::from("on its way"),
+            })
+            .collect();
+
+        let journal = self.device.journal_room().0.unwrap();
+        let tonight = journal.shown().tonight(Day::new("2026-02-01").unwrap());
+        let first_open = format!("first open {}", tonight.is_first_open());
+        let seen = listed.into_iter().chain([first_open]).collect::<Vec<_>>().join(", ");
+        if self.seen.last() != Some(&seen) {
+            self.seen.push(seen);
+        }
+        turn
     }
 
     // What a person sees in each of the three rooms.
@@ -197,6 +224,20 @@ impl<'s> WholePhone<'s> {
         let read = self.device.roadmaps().1;
         self.follow(read);
     }
+
+    fn marks_the_first_step(&mut self) {
+        let tree = self.device.roadmaps().0.unwrap().shown().listings()[0].tree();
+        let Some(Asked::Open(open)) = self.device.open_roadmap(tree).0 else {
+            panic!("the roadmap is not read");
+        };
+        let row = open.shown().rows().iter().find(|row| row.takes_mark()).unwrap();
+        let complete = StepMark::Complete {
+            out_of_order: false,
+        };
+        let answer = self.device.mark_step(&open, row.step().clone(), complete);
+        assert!(matches!(answer.end(), End::Done(_)));
+        self.follow(answer.turn().clone());
+    }
 }
 
 #[test]
@@ -240,4 +281,31 @@ fn two_phones_send_all_three_products_and_a_service_that_is_down_holds_up_no_oth
     ];
     assert_eq!(first.shown(), made);
     assert_eq!(second.shown(), made);
+}
+
+// A roadmap of many steps comes in many turns, and shows no count until its steps and its marks are both here. Until the journal was read whole, a page may still be on its way.
+#[test]
+fn a_room_that_is_still_filling_says_so_and_shows_no_count_of_half_a_roadmap() {
+    let services = Services::new();
+    let first_folder = Folder::new("counts_first");
+    let second_folder = Folder::new("counts_second");
+    let mut first = WholePhone::new(&first_folder, &services);
+    first.comes_to_the_front();
+    let steps: Vec<String> = (1..=100).map(|step| format!("- Small task {step}")).collect();
+    first.plants_roadmap(&format!("# Big roadmap\n\n{}\n", steps.join("\n")));
+    first.marks_the_first_step();
+    assert_eq!(first.seen.last().unwrap(), "1 of 101 done, first open true");
+
+    let mut second = WholePhone::new(&second_folder, &services);
+    second.comes_to_the_front();
+
+    assert_eq!(
+        second.seen,
+        [
+            "first open false",
+            "first open true",
+            "on its way, first open true",
+            "1 of 101 done, first open true",
+        ]
+    );
 }

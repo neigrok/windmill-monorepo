@@ -53,6 +53,18 @@ fn a_phone_whose_disk_fails_while_a_request_is_out() {
     phone.writes_page("2026-01-03");
     phone.run(1_000);
     assert_eq!(phone.waits(), None);
+
+    // In front it pulls again, and the disk fails once more while that is out.
+    phone.line().lay_down_for_pulls(&[Fate::Silent]);
+    phone.hear(Heard::InFront);
+    phone.run(1_000);
+    let pull = phone.line().sent().last().unwrap().ask();
+    phone.writes_held_page("2026-01-04");
+    fail_next_sync(&folder);
+    phone.hear(Heard::Behind);
+    assert_eq!(phone.take_failures().len(), 1);
+    phone.hear(Heard::Woke);
+    assert_eq!(phone.given_up().last(), Some(&pull));
 }
 
 #[test]
