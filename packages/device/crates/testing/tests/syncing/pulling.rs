@@ -300,7 +300,7 @@ fn a_replica_that_was_replaced_is_told_of_where_no_page_changed() {
     assert_eq!(phone.changes(), before + 1);
 }
 
-// An answer is read beside the store's own steps, so John may leave between the two. The rows in it are his, and Jane's pull is out as it is said to the store.
+// An answer is read beside the store's own steps, so John may leave between the two. The rows in it are his, and Jane's pull is out as it is said to the store. An answer to him would also end her session, and her page would not go.
 #[test]
 fn an_answer_that_was_read_before_its_account_left_is_not_taken_for_the_next_ones() {
     let folder = Folder::new("read_before");
@@ -330,4 +330,11 @@ fn an_answer_that_was_read_before_its_account_left_is_not_taken_for_the_next_one
     );
     assert_eq!(phone.days(), [""; 0]);
     assert!(!phone.whole().contains("2025-"));
+
+    phone.writes_page("2026-01-01");
+    phone.run(1_000);
+    assert_eq!(
+        service.records()[0],
+        r#"acct:Jane Doe/journal page "2026-01-01""#
+    );
 }
