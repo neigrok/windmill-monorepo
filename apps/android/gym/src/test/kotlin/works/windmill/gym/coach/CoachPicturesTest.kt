@@ -149,7 +149,7 @@ class CoachPicturesTest {
             act(hasText("Select text"))
         },
         talk("read", day, folder = "coach-over", sameEverywhere = false) { act(hasText("Read 12 workouts · 4 weeks")) },
-        talk("read-german", german, folder = "coach-over", sameEverywhere = false) { act(hasText("12 Workouts", substring = true)) },
+        talk("read-german", german, folder = "coach-over", sameEverywhere = false) { act(hasText("12 Trainings", substring = true)) },
         talk("read-text-200", largeText, folder = "coach-over", sameEverywhere = false) { act(hasText("Read 12 workouts · 4 weeks")) },
         talk("photo", night, folder = "coach-over") { act(hasContentDescription("Photo")) },
         alone("report", day) {
@@ -168,9 +168,9 @@ class CoachPicturesTest {
         history("bengali", bengali),
         history("text-200", largeText),
         history("wide", wide),
-        history("held", day, sameEverywhere = false) { hold("Is a deload due?") },
+        history("held", day, sameEverywhere = false) { act(hasText("Is a deload due?"), SemanticsActions.OnLongClick) },
         history("question", day, sameEverywhere = false) {
-            hold("Is a deload due?")
+            act(hasText("Is a deload due?"), SemanticsActions.OnLongClick)
             act(hasText("Delete conversation"))
         },
         history("none", day, TalksFake()),
