@@ -362,9 +362,11 @@ class RoadmapRoomTest {
         }
     }
 
-    // What the page says, beside its bar, and whether it turns.
+    // What the page says, beside its bar, and whether it turns, once a ring that comes late has come.
     private fun AndroidComposeUiTest<ComponentActivity>.told(): Pair<List<String>, Boolean> {
-        wait(seconds = 1)
+        waitForIdle()
+        mainClock.advanceTimeBy(1_000)
+        waitForIdle()
         val words = listOf("Needs a connection", "This roadmap isn’t on this phone.", "Couldn’t load this roadmap", "No roadmaps yet")
         val turns = onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)).fetchSemanticsNodes().isNotEmpty()
 
