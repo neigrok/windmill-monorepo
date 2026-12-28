@@ -51,6 +51,10 @@ interface OpenRoadmap {
 
     suspend fun board(query: BoardQuery): Board
 
+    // Its steps as a map, which takes the seats of an earlier one of this roadmap where they still hold. None where no layout
+    // can seat them.
+    suspend fun graph(earlier: Graph?): Graph?
+
     // Where a new step would stand, made after this one or on its own.
     suspend fun landing(after: String?): Landing
 }

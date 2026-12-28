@@ -113,6 +113,7 @@
     <string name="find_a_roadmap">Cari roadmap</string>
     <string name="find_a_step">Cari langkah</string>
     <string name="first_steps">Langkah pertama</string>
+    <string name="fit">Paskan</string>
     <string name="gold">Emas</string>
     <string name="graph">Grafik</string>
     <string name="it_goes">Ikut terhapus: %1$s.</string>
@@ -181,6 +182,7 @@
     <string name="new_roadmap">Roadmap baru</string>
     <string name="new_step">Langkah baru</string>
     <string name="new_step_named">Langkah baru “%1$s”</string>
+    <string name="next_steps">Berikutnya</string>
     <string name="no_roadmaps_match">Tidak ada roadmap yang cocok dengan “%1$s”</string>
     <string name="no_roadmaps_yet">Belum ada roadmap</string>
     <string name="no_steps_match">Tidak ada yang cocok dengan “%1$s”</string>
@@ -190,6 +192,7 @@
     <string name="not_loaded">Tidak bisa dimuat</string>
     <string name="not_saved">Tidak bisa disimpan. Coba lagi.</string>
     <string name="its_note">catatan</string>
+    <string name="of_total">%1$s dari %2$s</string>
     <string name="olive">Zaitun</string>
     <string name="open">Bebas</string>
     <string name="open_in_graph">Buka di Grafik</string>
@@ -217,12 +220,14 @@
         <item quantity="other">%1$s Disisihkan</item>
     </plurals>
     <string name="show_all">Tampilkan semua</string>
+    <string name="show_board">Tampilkan papan</string>
     <string name="sky">Langit</string>
     <string name="start_from">Mulai dari</string>
     <string name="steps">Langkah</string>
     <string name="steps_cannot_be_added">Langkah-langkah ini tidak bisa ditambahkan.</string>
     <string name="subtree">sub-pohon</string>
     <string name="terracotta">Terakota</string>
+    <string name="board_lists_every_step">Papan mencantumkan setiap langkah.</string>
     <string name="they_go">Ikut terhapus: %1$s.</string>
     <string name="title_and_counts">%1$s · %2$s dari %3$s</string>
     <string name="title_and_no_steps">%1$s · Tanpa langkah</string>
@@ -236,6 +241,9 @@
     <string name="untitled_roadmap">Roadmap tanpa judul</string>
     <string name="untitled_step">Langkah tanpa judul</string>
     <string name="up_next">Berikutnya</string>
+    <plurals name="count_up_next">
+        <item quantity="other">%1$s berikutnya</item>
+    </plurals>
     <string name="yesterday">Kemarin</string>
     <string name="your_first_step">Langkah pertamamu</string>
 </resources>

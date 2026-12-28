@@ -52,6 +52,12 @@ pub enum Cause {
     },
 }
 
+impl Cause {
+    pub const fn word(word: &'static str) -> Cause {
+        Cause::Failure { word, code: None }
+    }
+}
+
 impl From<&StoreError> for Cause {
     fn from(error: &StoreError) -> Self {
         let (word, code) = error.told();

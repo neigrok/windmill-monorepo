@@ -2,6 +2,7 @@ package works.windmill.app
 
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -25,6 +26,7 @@ import works.windmill.shell.R as Shell
 import works.windmill.gym.GymRoom
 import works.windmill.journal.JournalRoom
 import works.windmill.roadmap.RoadmapRoom
+import works.windmill.roadmap.kept.Hue
 import works.windmill.shell.Room
 
 // The frame around the rooms. What stands in a room has its pictures in the room's own module.
@@ -53,8 +55,38 @@ class PicturesTest {
                 "you",
                 Phone(360, 320, language = "ru", textScale = 2f),
                 lead = { putThreeButtonsAtTheFoot() },
-            ) { You() },
+            ) { You() } +
+            graph("day", Phone(412, 915)) +
+            graph("text-200", Phone(412, 915, textScale = 2f)),
     )
+
+    // The one page of a room that is drawn by the library's own numbers.
+    private fun graph(name: String, phone: Phone) = Picture(
+        "graph",
+        name,
+        phone,
+        lead = { press(hasContentDescription("Graph")) },
+    ) {
+        val sail = remember {
+            plantedRoadmap(
+                "Learn to sail",
+                listOf(
+                    PlantedStep("Choose a sailing course", after = null, Hue.Terracotta, isDone = true),
+                    PlantedStep("Name the boat parts", "Choose a sailing course", Hue.Sky, isDone = true),
+                    PlantedStep("Rig the boat", "Name the boat parts", Hue.Terracotta, isDone = true),
+                    PlantedStep("Read the wind before you leave the dock", "Rig the boat", Hue.Sky),
+                    PlantedStep("Sail a triangle", "Read the wind before you leave the dock", Hue.Olive),
+                    PlantedStep("Sail solo", "Sail a triangle", Hue.Gold),
+                    PlantedStep("Dock under sail", "Read the wind before you leave the dock", Hue.Olive),
+                    PlantedStep("Tie a bowline", "Name the boat parts", Hue.Olive),
+                    PlantedStep("Fit a life jacket", "Choose a sailing course", Hue.Brick),
+                    PlantedStep("Swim fifty metres in clothes", "Fit a life jacket", Hue.Plum),
+                    PlantedStep("Learn who gives way", "Choose a sailing course", Hue.Sky),
+                ),
+            )
+        }
+        Windmill(Pages(Page.InRoom(Room.Roadmap)), remembersNothing(), journal = { }, gym = { }, roadmap = { RoadmapRoom(it, sail) })
+    }
 
     private fun frame(folder: String, phone: Phone): List<Picture> {
         val menus = Room.entries.map { room ->
@@ -122,6 +154,9 @@ class PicturesTest {
     fun `what scrolls under a phone's three buttons shows there a little`() = pictures.assertUnchanged("three-buttons")
 
     @Test
-    fun `there is a picture of each and of nothing else, and together they weigh less than 460 KB`() =
-        pictures.assertComplete(heaviest = 460_000)
+    fun `the Graph is drawn from the library's own seats and names`() = pictures.assertUnchanged("graph")
+
+    @Test
+    fun `there is a picture of each and of nothing else, and together they weigh less than 560 KB`() =
+        pictures.assertComplete(heaviest = 560_000)
 }

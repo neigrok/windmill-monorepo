@@ -42,7 +42,7 @@ pub struct Device {
     pub(crate) roadmap: Door<Roadmaps>,
     pub(crate) phone: Door<PhoneFile>,
     pub(crate) clock: PhoneClock,
-    entry: Entry,
+    pub(crate) entry: Entry,
     // Or why there are none, which `today` tells each time it is asked.
     zone_tables: Result<ZoneTables, Cause>,
 }

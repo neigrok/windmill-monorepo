@@ -157,6 +157,7 @@
     <string name="find_a_roadmap">Buscar una hoja de ruta</string>
     <string name="find_a_step">Buscar un paso</string>
     <string name="first_steps">Primeros pasos</string>
+    <string name="fit">Ajustar</string>
     <string name="gold">Dorado</string>
     <string name="graph">Mapa</string>
     <string name="it_goes">También se elimina: %1$s.</string>
@@ -255,6 +256,7 @@
     <string name="new_roadmap">Nueva hoja de ruta</string>
     <string name="new_step">Paso nuevo</string>
     <string name="new_step_named">Paso nuevo “%1$s”</string>
+    <string name="next_steps">Siguiente</string>
     <string name="no_roadmaps_match">Ninguna hoja de ruta coincide con “%1$s”</string>
     <string name="no_roadmaps_yet">Aún no hay hojas de ruta</string>
     <string name="no_steps_match">Ningún paso coincide con “%1$s”</string>
@@ -264,6 +266,7 @@
     <string name="not_loaded">No se pudo cargar</string>
     <string name="not_saved">No se pudo guardar. Vuelve a intentarlo.</string>
     <string name="its_note">nota</string>
+    <string name="of_total">%1$s de %2$s</string>
     <string name="olive">Oliva</string>
     <string name="open">Libre</string>
     <string name="open_in_graph">Abrir en Mapa</string>
@@ -297,12 +300,14 @@
         <item quantity="other">%1$s apartados</item>
     </plurals>
     <string name="show_all">Mostrar todos</string>
+    <string name="show_board">Mostrar tablero</string>
     <string name="sky">Cielo</string>
     <string name="start_from">Empezar desde</string>
     <string name="steps">Pasos</string>
     <string name="steps_cannot_be_added">Estos pasos no se pueden añadir.</string>
     <string name="subtree">subárbol</string>
     <string name="terracotta">Terracota</string>
+    <string name="board_lists_every_step">El Tablero muestra todos los pasos.</string>
     <string name="they_go">También se eliminan: %1$s.</string>
     <string name="title_and_counts">%1$s · %2$s de %3$s</string>
     <string name="title_and_no_steps">%1$s · Sin pasos</string>
@@ -318,6 +323,11 @@
     <string name="untitled_roadmap">Hoja de ruta sin título</string>
     <string name="untitled_step">Paso sin título</string>
     <string name="up_next">Disponible</string>
+    <plurals name="count_up_next">
+        <item quantity="one">%1$s disponible</item>
+        <item quantity="many">%1$s disponibles</item>
+        <item quantity="other">%1$s disponibles</item>
+    </plurals>
     <string name="yesterday">Ayer</string>
     <string name="your_first_step">Tu primer paso</string>
 </resources>

@@ -135,6 +135,7 @@
     <string name="find_a_roadmap">Roadmap finden</string>
     <string name="find_a_step">Schritt finden</string>
     <string name="first_steps">Erste Schritte</string>
+    <string name="fit">Einpassen</string>
     <string name="gold">Gold</string>
     <string name="graph">Graph</string>
     <string name="it_goes">%1$s wird mitgelöscht.</string>
@@ -218,6 +219,7 @@
     <string name="new_roadmap">Neue Roadmap</string>
     <string name="new_step">Neuer Schritt</string>
     <string name="new_step_named">Neuer Schritt „%1$s“</string>
+    <string name="next_steps">Als Nächstes</string>
     <string name="no_roadmaps_match">Keine Roadmaps passen zu „%1$s“</string>
     <string name="no_roadmaps_yet">Noch keine Roadmaps</string>
     <string name="no_steps_match">Keine Schritte passen zu „%1$s“</string>
@@ -227,6 +229,7 @@
     <string name="not_loaded">Nicht geladen</string>
     <string name="not_saved">Das ließ sich nicht speichern. Versuch es noch einmal.</string>
     <string name="its_note">Notiz</string>
+    <string name="of_total">%1$s von %2$s</string>
     <string name="olive">Oliv</string>
     <string name="open">Offen</string>
     <string name="open_in_graph">Im Graph öffnen</string>
@@ -257,12 +260,14 @@
         <item quantity="other">%1$s zurückgestellt</item>
     </plurals>
     <string name="show_all">Alle anzeigen</string>
+    <string name="show_board">Board anzeigen</string>
     <string name="sky">Himmel</string>
     <string name="start_from">Beginnen mit</string>
     <string name="steps">Schritte</string>
     <string name="steps_cannot_be_added">Diese Schritte lassen sich nicht hinzufügen.</string>
     <string name="subtree">Unterbaum</string>
     <string name="terracotta">Terrakotta</string>
+    <string name="board_lists_every_step">Das Board listet jeden Schritt auf.</string>
     <string name="they_go">%1$s werden mitgelöscht.</string>
     <string name="title_and_counts">%1$s · %2$s von %3$s</string>
     <string name="title_and_no_steps">%1$s · Keine Schritte</string>
@@ -277,6 +282,10 @@
     <string name="untitled_roadmap">Unbenannte Roadmap</string>
     <string name="untitled_step">Schritt ohne Titel</string>
     <string name="up_next">Als Nächstes</string>
+    <plurals name="count_up_next">
+        <item quantity="one">%1$s als Nächstes</item>
+        <item quantity="other">%1$s als Nächstes</item>
+    </plurals>
     <string name="yesterday">Gestern</string>
     <string name="your_first_step">Dein erster Schritt</string>
 </resources>

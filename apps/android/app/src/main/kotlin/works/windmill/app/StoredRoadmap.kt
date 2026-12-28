@@ -43,6 +43,7 @@ import works.windmill.roadmap.kept.Counts
 import works.windmill.roadmap.kept.Deletion
 import works.windmill.roadmap.kept.Ended
 import works.windmill.roadmap.kept.Excerpt
+import works.windmill.roadmap.kept.Graph
 import works.windmill.roadmap.kept.Hue
 import works.windmill.roadmap.kept.Kind
 import works.windmill.roadmap.kept.Landing
@@ -67,6 +68,9 @@ import works.windmill.roadmap.kept.Unlocks
 // The roadmaps in the phone's store.
 class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
     private val lane = phone.Lane()
+
+    // A map is laid out, and its names placed as it moves, while the other lane writes.
+    private val mapLane = phone.Lane()
 
     override val limits by lazy {
         val limits = roadmapLimits()
@@ -263,6 +267,17 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
 
         override suspend fun board(query: BoardQuery) = lane.ask { StoredBoard(held.board(storedQuery(query)), kindByHue) }
 
+        override suspend fun graph(earlier: Graph?): Graph? {
+            val last = earlier as StoredGraph?
+            val (graph, turn) = mapLane.ask { device ->
+                val read = device.roadmapGraph(held, last?.held)
+                read.graph?.let { StoredGraph(it, kindByHue, mapLane, last) } to read.turn
+            }
+            phone.tell(turn)
+
+            return graph
+        }
+
         override suspend fun landing(after: String?): Landing {
             val landing = lane.ask { held.landing(listOfNotNull(after)) }
             return Landing(shownState(landing.column), shownHue(landing.hue), landing.waits.size, landing.waits.singleOrNull()?.ifBlank { null })
@@ -357,7 +372,7 @@ private fun shownCounts(held: RoadmapCounts) = Counts(held.done.toInt(), held.to
 
 private fun shownKind(held: StepKind) = Kind(shownHue(held.hue), held.name.ifBlank { null })
 
-private fun shownRow(held: BoardStep, kinds: Map<Hue, Kind>) = StepRow(
+internal fun shownRow(held: BoardStep, kinds: Map<Hue, Kind>) = StepRow(
     held.id,
     held.name.ifBlank { null },
     kinds.getValue(shownHue(held.hue)),
@@ -401,7 +416,7 @@ private fun shownState(column: BoardColumnName): StepState = when (column) {
     BoardColumnName.DONE -> StepState.Done
 }
 
-private fun shownHue(hue: RoadmapHue): Hue = when (hue) {
+internal fun shownHue(hue: RoadmapHue): Hue = when (hue) {
     RoadmapHue.TERRACOTTA -> Hue.Terracotta
     RoadmapHue.OLIVE -> Hue.Olive
     RoadmapHue.GOLD -> Hue.Gold
