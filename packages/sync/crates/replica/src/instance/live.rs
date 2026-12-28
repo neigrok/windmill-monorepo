@@ -62,6 +62,16 @@ impl Live {
         }
     }
 
+    // Whether the server tells the replica of a binding of a scope.
+    pub fn tells_of(&self, scope: &ScopeRef, binding: &Binding) -> bool {
+        match self {
+            Self::Open(following) => {
+                following.binding == *binding && following.scopes.contains(scope)
+            }
+            Self::Closed => false,
+        }
+    }
+
     pub fn is_outlived(&self) -> bool {
         match self {
             Self::Open(following) => following.outlived,

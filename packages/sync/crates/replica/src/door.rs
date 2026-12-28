@@ -22,6 +22,7 @@ use crate::instance::sender::ServerAsk;
 use crate::instance::value::Instance;
 use crate::limits::Limits;
 use crate::model::device_meta::ForkGuard;
+use crate::model::unread_scopes::UnreadScopes;
 use crate::outcome::{Decision, Lacks, Next, Reading};
 use crate::replica::Replica;
 use crate::store::batch::StoreWrite;
@@ -240,6 +241,7 @@ impl Door {
             // The slice a `Lacks` gives back is dropped: its host keeps the frames it was read from.
             Decision::Lacks(lacks, _) => outcome.lacks(&lacks),
             Decision::Refused(refusal) => OutcomeFrames::refused(&refusal),
+            Decision::Forgets(unread) => outcome.forgets(&unread),
             Decision::Corrupt(error) => {
                 ObjectBuilder::new().str("outcome", "corrupt").str("table", error.table().name())
             }
@@ -306,6 +308,7 @@ impl Door {
                 let refused = outcome.canonical(refusal.canonical());
                 ObjectBuilder::new().str("outcome", "actRefused").json("answer", refused)
             }
+            Reading::Forgets(unread) => outcome.forgets(&unread),
             Reading::Corrupt(error) => {
                 ObjectBuilder::new().str("outcome", "corrupt").str("table", error.table().name())
             }
@@ -853,6 +856,12 @@ impl OutcomeFrames {
         }
 
         members
+    }
+
+    // The outcome of a call that met a scope no reading reads: the arguments of the request that forgets it, which its host hands back as they are.
+    fn forgets(&mut self, unread: &UnreadScopes) -> ObjectBuilder {
+        let args = self.canonical(unread.canonical());
+        ObjectBuilder::new().str("outcome", "forgets").json("args", args)
     }
 
     // The outcome of a refusal: its code, and of a malformed gesture why, by a word of a closed list, and the change it stands at where it stands at one. Nothing of what was typed.

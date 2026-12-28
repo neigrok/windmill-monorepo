@@ -118,6 +118,9 @@ pub enum DigestCheck {
 }
 
 impl CursorRec {
+    // The law's name for the rows a boot has staged, which a store keeps among the confirmed ones.
+    pub const STAGING: &'static str = "Staging";
+
     const TABLE: Table = Table::CursorRec;
     const LAW: [&str; 6] = [
         "cursor",
@@ -450,7 +453,7 @@ impl CursorRec {
         let staged =
             self.staging_set().is_some_and(|staging| row.parts().starts_with(&staging.parts()));
         if staged {
-            return "Staging";
+            return Self::STAGING;
         }
 
         Table::ConfirmedRow.name()

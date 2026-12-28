@@ -27,7 +27,6 @@ fn each_step_vectors_device_is_seeded_and_read_back_by_a_host_of_the_calls_and_b
     let given: BTreeMap<&str, &CorpusDevice> = given.collect();
 
     let mut seeded = Vec::new();
-    let mut named_active_by_no_state = Vec::new();
     for hosts in [&replica as &dyn StepHosts, &door] {
         let runner = StepRunner::new(hosts);
 
@@ -49,25 +48,14 @@ fn each_step_vectors_device_is_seeded_and_read_back_by_a_host_of_the_calls_and_b
                 let place = format!("sync/{} · {} · input", path.as_str(), vector.as_str());
                 let device = given[place.as_str()];
                 vectors += 1;
-                if read_back == device.canonical() {
-                    continue;
-                }
-
-                // A meta its type does not read gives no state to name an active replica by, so the device reads back naming none.
-                assert_eq!(read_back, device.naming_none(), "{place}");
-                named_active_by_no_state.push(place);
+                assert_eq!(read_back, device.canonical(), "{place}");
             }
         }
 
         seeded.push((step_files, vectors));
     }
 
-    let a_meta_that_does_not_decode = "sync/refusal/undecodable.json · a replica's meta that does not decode stops the engine too · input";
     assert_eq!(seeded, [(31, 663), (31, 663)]);
-    assert_eq!(
-        named_active_by_no_state,
-        [a_meta_that_does_not_decode, a_meta_that_does_not_decode]
-    );
 }
 
 // A claim changes the figures here in the same change. Each kind of host runs what is claimed, and one that passed a vector over would fall behind the others unseen.
@@ -82,7 +70,7 @@ fn every_claimed_vector_is_run_by_each_kind_of_host() {
     let through_the_door = LEDGER.step(&corpus, &door).unwrap();
 
     let vectors: usize = claimed.values().map(BTreeSet::len).sum();
-    assert_eq!((claimed.len(), vectors), (28, 528));
+    assert_eq!((claimed.len(), vectors), (29, 537));
     assert_eq!(by_calls.answered(), claimed);
     assert_eq!(through_the_door.answered(), claimed);
 }
@@ -147,7 +135,8 @@ fn each_throw_of_a_claimed_vector_is_the_fault_its_vector_names() {
             fault,
             place,
         } => unreadable(*frame, fault, place.as_deref()),
-        HostError::Corrupt(_)
+        HostError::Forgets(_)
+        | HostError::Corrupt(_)
         | HostError::ActRefused(_)
         | HostError::NothingNew(_)
         | HostError::LacksIds { .. }

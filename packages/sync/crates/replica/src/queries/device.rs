@@ -10,19 +10,26 @@ use crate::store::selection::{KeySet, Selection};
 use crate::store::slice::SliceReader;
 
 // The whole store as the corpus's canonical device: the proof's way to what a store holds.
-#[derive(Debug)]
-pub struct DeviceQuery;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeviceQuery {
+    // A body its type does not read is answered as it is stored.
+    Stored,
+    // The reading ends at such a body, as an engine that loads its whole store meets each: a notice and a device row hide themselves alone.
+    Decoded,
+}
 
 impl DeviceQuery {
     pub const NAME: &'static str = "device";
 
-    // It takes no argument.
     pub fn decode(args: &Json) -> Result<Self, FrameFault> {
-        if !args.as_object().is_some_and(|members| members.holds_only(&[])) {
-            return Err(FrameFault::shape("args", "an object of no member"));
-        }
+        let members = args.as_object().filter(|members| members.holds_only(&["decoded"]));
+        let members = members.ok_or(FrameFault::shape("args", "decoded or nothing"))?;
 
-        Ok(Self)
+        match members.get("decoded") {
+            None => Ok(Self::Stored),
+            Some(Json::Bool(true)) => Ok(Self::Decoded),
+            Some(_) => Err(FrameFault::shape("args.decoded", "true")),
+        }
     }
 }
 
@@ -49,6 +56,9 @@ impl TypedQuery for DeviceQuery {
         };
 
         let device = Device::read(&tables.concat(), registry)?;
-        Ok(device)
+        match (self, device.first_unread()) {
+            (Self::Decoded, Some(error)) => Err(error.clone().into()),
+            (Self::Decoded, None) | (Self::Stored, _) => Ok(device),
+        }
     }
 }
