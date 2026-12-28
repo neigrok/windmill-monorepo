@@ -28,9 +28,6 @@ interface GymStore {
     // None where it could not be read.
     suspend fun read(): GymMoment?
 
-    // Not beside a write, which reads what it has left itself.
-    suspend fun readAgain() = writing.withLock { read() }
-
     suspend fun receipt(workout: String): AskedReceipt
 }
 

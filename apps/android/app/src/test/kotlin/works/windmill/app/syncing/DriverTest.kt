@@ -1,6 +1,7 @@
 package works.windmill.app.syncing
 
 import java.time.LocalDate
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelChildren
@@ -67,6 +68,43 @@ class DriverTest {
             }
             val journal = checkNotNull(StoredJournal(second).read())
             assertEquals("Big task", journal.words(LocalDate.parse("2026-01-01")))
+        }
+    }
+
+    @Test
+    fun `what comes while the room is being read is shown by one more reading`() = driven {
+        val folders = listOf(folder.newFolder("first"), folder.newFolder("second"))
+        ServicesOnLoopback(folders).use { services ->
+            val first = phoneDevice(folders[0])
+            writes("2026-01-01", first, PlainNetwork(services.origin, lostAnswers = 0))
+            val journal = checkNotNull(StoredJournal(first).read())
+            val days = List(200) { LocalDate.parse("2026-01-02").plusDays(it.toLong()) }
+            for (day in days) assertEquals(WriteEnd.Written, journal.save(day, "Small task", over = ""))
+            withTimeout(30_000) {
+                while (withContext(Dispatchers.IO) { services.records("journal") }.count { " page " in it } != 201) delay(100)
+            }
+
+            val second = phoneDevice(folders[1])
+            val held = CompletableDeferred<Unit>()
+            var readings = 0
+            val shown = Shown { lane ->
+                if (lane == LaneName.JOURNAL) {
+                    readings += 1
+                    held.await()
+                }
+            }
+            val driver = Driver(second, PlainNetwork(services.origin, lostAnswers = 0), everybody, shown, this)
+            driver.start()
+            driver.hear(Heard.InFront)
+
+            withTimeout(30_000) {
+                while (checkNotNull(StoredJournal(second).read()).words(days.last()) != "Small task") delay(100)
+            }
+            delay(200)
+            assertEquals(1, readings)
+            held.complete(Unit)
+            delay(1_500)
+            assertEquals(2, readings)
         }
     }
 

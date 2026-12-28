@@ -73,7 +73,8 @@ impl Device {
         came_at: MomentIo,
     ) -> ReceivedOut {
         let ask = AskId::new(ask);
-        let (sent_at, came_at) = (sent_at.into(), came_at.into());
+        let sent_at = sent_at.into();
+        let came_at = came_at.into();
         let (heard, turn) = self.0.receive(lane.into(), ask, status, body, sent_at, came_at);
 
         ReceivedOut {
