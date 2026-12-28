@@ -167,6 +167,51 @@ class WritingTest {
     }
 
     @Test
+    fun `a field whose page is as it was in the store is left alone`() = runTest {
+        val writing = writing("Big task")
+        val put = mutableListOf<String>()
+        val field = object : Writing.Field {
+            override fun put(words: String) {
+                put.add(words)
+            }
+        }
+        writing.shownIn(field)
+
+        writing.readAgain { "Big task" }
+        assertEquals(emptyList<String>(), put)
+
+        writing.readAgain { "Small task" }
+        assertEquals(listOf("Small task"), put)
+    }
+
+    @Test
+    fun `the next day waits for the words being written, however often the store changes meanwhile`() = runTest {
+        val writing = writing()
+        writing.typed("Big task", composing = false)
+        writing.arrived(DayPage(tomorrow, ""))
+        writing.readAgain { day -> if (day == tomorrow) "Small task" else "" }
+        assertEquals("Big task", writing.words)
+
+        writing.save()
+        runCurrent()
+        answer(Saved.Made("Big task"))
+        assertEquals(listOf("4:  -> Big task"), pages.texts)
+        assertEquals(DayPage(tomorrow, "Small task"), writing.given)
+    }
+
+    @Test
+    fun `a change from outside that was taken back before the field could take it is not shown`() = runTest {
+        val writing = writing("Big task")
+        writing.typed("Big task and mine", composing = false)
+        writing.readAgain { "Small task" }
+        writing.readAgain { "Big task" }
+
+        writing.typed("Big task", composing = false)
+        assertEquals("Big task", writing.words)
+        assertEquals(DayPage(tonight, "Big task"), writing.given)
+    }
+
+    @Test
     fun `the field has a page from outside before the next letter can be typed`() = runTest {
         val writing = writing("Big")
         val put = mutableListOf<String>()

@@ -31,10 +31,6 @@ codegen-units = 1
 debug = "line-tables-only"
 opt-level = "s"
 
-# As it always was: it was never measured small.
-[profile.release.package.libsqlite3-sys]
-opt-level = 3
-
 # The Board as it is asked for again: 1.12, and 1.22 where this too is small.
 [profile.release.package.device_roadmap]
 opt-level = 3

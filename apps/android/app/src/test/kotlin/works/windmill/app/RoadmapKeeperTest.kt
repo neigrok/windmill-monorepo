@@ -1,8 +1,11 @@
 package works.windmill.app
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -106,6 +109,56 @@ class RoadmapKeeperTest {
 
         assertEquals(setOf("Original roadmap", "Second roadmap"), keeper.roadmaps.listed.map { it.title }.toSet())
         assertEquals(setOf("Original roadmap", "Big task"), keeper.board(first).upNext.titles.toSet())
+    }
+
+    @Test
+    fun `a list that was read before a roadmap was made is not shown after it`() = runBlocking {
+        val shelf = phone.shelf()
+        val isRead = CompletableDeferred<Unit>()
+        val goesOn = CompletableDeferred<Unit>()
+        var waits = false
+        val slow = object : RoadmapShelf by shelf {
+            override suspend fun list(): ListMoment? {
+                val isSlow = waits
+                waits = false
+                val list = shelf.list()
+                if (isSlow) {
+                    isRead.complete(Unit)
+                    goesOn.await()
+                }
+                return list
+            }
+        }
+        val keeper = keeper(slow)
+
+        waits = true
+        val again = launch { keeper.readAgain() }
+        isRead.await()
+        val planted = async { keeper.plant("Original roadmap", "") }
+        // One that does not wait for the reading has ended by then.
+        withTimeoutOrNull(1_000) { planted.join() }
+        goesOn.complete(Unit)
+
+        planted.await()
+        again.join()
+        assertEquals(listOf("Original roadmap"), keeper.roadmaps.listed.map { it.title })
+    }
+
+    @Test
+    fun `a Board is read anew though the list could not be`() = runBlocking {
+        val shelf = phone.shelf()
+        val keeper = keeper(shelf)
+        val roadmap = keeper.plant("Original roadmap", "")
+        assertEquals(listOf("Original roadmap"), keeper.board(roadmap).upNext.titles)
+
+        val elsewhere = keeper(shelf)
+        val step = checkNotNull(elsewhere.newStepId(roadmap))
+        assertEquals(done, elsewhere.create(NewStep(step, roadmap, "Big task", "", after = null)))
+        shelf.opens = false
+        keeper.readAgain()
+        shelf.opens = true
+
+        assertEquals(setOf("Original roadmap", "Big task"), keeper.board(roadmap).upNext.titles.toSet())
     }
 
     @Test
