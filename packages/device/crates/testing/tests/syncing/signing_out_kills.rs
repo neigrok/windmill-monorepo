@@ -280,6 +280,7 @@ fn a_discard_takes_no_page_that_its_question_did_not_count() {
     assert!(writes_after > 6, "{writes_after}");
 }
 
+#[derive(Clone)]
 struct ReadDue;
 
 impl ReadingFunction for ReadDue {
