@@ -4,6 +4,7 @@ use device_kit::errors::StoreError;
 use sync_replica_sqlite::keyed_table::{Entry, EntryWrite, KeyedTable};
 
 use crate::shell::{Appearance, Room, Shell};
+use crate::shut_door::ShutDoor;
 use crate::workout_notice::{NoticeQuestion, WorkoutNotice};
 
 // What belongs to the phone and to no product, in a file of its own beside the stores.
@@ -23,6 +24,8 @@ impl PhoneFile {
     const NOTICE_ASKED_IN: &'static [u8] = b"workout/notice_asked_in";
     const NOTICE_ANSWERED: &'static [u8] = b"workout/notice_answered";
     const NOTICE_OFF_IN: &'static [u8] = b"workout/notice_off_in";
+
+    const SHUT_DOOR: &'static [u8] = b"ai/shut_door";
 
     const SEEN: &'static [u8] = b"seen";
 
@@ -119,6 +122,19 @@ impl PhoneFile {
             kept(PhoneFile::NOTICE_OFF_IN, notice.off_in().map(str::as_bytes)),
         ])?)
     }
+
+    // The last answer that signed-out AI is switched off. One that cannot be read is none, so the door is asked.
+    pub fn shut_door(&self) -> Result<Option<ShutDoor>, StoreError> {
+        let kept = self.table.value(PhoneFile::SHUT_DOOR)?;
+
+        Ok(kept.and_then(|text| ShutDoor::parse(&String::from_utf8(text).ok()?)))
+    }
+
+    pub fn keep_shut_door(&self, door: ShutDoor) -> Result<(), StoreError> {
+        let shut = Entry::new(PhoneFile::SHUT_DOOR, door.text().as_bytes());
+
+        Ok(self.table.write(&[EntryWrite::Put(shut)])?)
+    }
 }
 
 #[cfg(test)]
@@ -126,6 +142,7 @@ mod tests {
     use std::path::PathBuf;
     use std::{env, fs, process};
 
+    use device_kit::day::EpochMillis;
     use sync_replica_sqlite::errors::{FileFault, OpenError};
 
     use super::*;
@@ -226,6 +243,26 @@ mod tests {
         assert_eq!(table.value(b"shell/appearance"), Ok(Some(b"dark".to_vec())));
         assert_eq!(table.value(b"shell/last_room"), Ok(Some(vec![0xff])));
         assert_eq!(table.value(b"shell/corner"), Ok(Some(b"left".to_vec())));
+    }
+
+    #[test]
+    fn a_shut_door_outlives_the_process_and_only_the_last_answer_stands() {
+        let folder = Folder::new("shut");
+        let door = || PhoneFile::new(&folder.file()).unwrap().shut_door();
+        assert_eq!(door(), Ok(None));
+
+        for answered_at in [0, 86_400_000] {
+            let shut = ShutDoor::new(EpochMillis::new(answered_at), 7);
+            PhoneFile::new(&folder.file()).unwrap().keep_shut_door(shut).unwrap();
+            assert_eq!(door(), Ok(Some(shut)));
+        }
+
+        let table = KeyedTable::new(&folder.file()).unwrap();
+        for unread in ["", "1", "1/", "/7", "1/7/7", "tomorrow/7"] {
+            let written = Entry::new(b"ai/shut_door", unread.as_bytes());
+            table.write(&[EntryWrite::Put(written)]).unwrap();
+            assert_eq!(door(), Ok(None), "{unread}");
+        }
     }
 
     #[test]
