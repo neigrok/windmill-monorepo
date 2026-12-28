@@ -804,7 +804,7 @@ every sender from the decision on.
   it did. What was released stays released. A page that finds a holder gone says so with its name.
 - **`clearCleanup`** ends what is owed under its own token and answers whether it did, so a sweep that ends late
   clears no later one's.
-- **`OpenSignOut::holds_sender`** says at an instant whether the sender may number and send. It is a value for step
+- **`OpenSignOut::holds_sender`** says whether, at an instant, the sender must rest. It is a value for step
   6, which reads it; a `flush` past its deadline holds as a `decision` does.
 
 **The session** (as built, step 5's E) is a browser's: the engine never sees its cookie, so the store remembers whose
@@ -816,8 +816,9 @@ it is by its id, and whether its end is owed to the server.
   names no session of its account.
 - **`signIn`** and **`cancelSignIn`** take a `session` in place of an `account`; a call that says both, or
   neither, is a fault of its arguments. A session the store does not hold any longer answers `{"complete": false,
-  "superseded": true}`. One whose account is signed in already is complete. With `asks` false the work of a
-  person who is not asked stays with nobody. No `pendingSignIn` is written: the session is what a start finds. A
+  "superseded": true}`. One whose account is signed in already is complete. With `asks` false nothing is
+  asked again: where an answer no longer covers the work, all of it joins the account, what was answered Discard with
+  it, so nothing is lost. No `pendingSignIn` is written: the session is what a start finds. A
   cancel by it owes its end, and answers whether it did.
 - **A finish of a sign-out owes the session its end** (`owed`), and `endSession` says it was given (`ended`). With
   `knownSession` a sign-out whose store knows another session, or none, answers `{"complete": false}` and changes
@@ -840,7 +841,7 @@ process that dies before the finish leaves the account signed in, which is what 
 
 It leaves out `beginSignOut`, `flushSignOut`, `cancelSignOut` and the holder's name: to cancel is to send again, and
 no page can find another dead. It leaves out the session with `formerReplicas` and `storeCleared`: it holds its
-credential itself and deletes it at a start that finds no account bound (engine.md §7.10). A host that calls none of
+credential itself and deletes it at a start that finds no account bound and no sign-in pending (engine.md §7.10). A host that calls none of
 these writes none of their members. While a phone's sign-out is open in memory its host lets no sign-in through,
 which the row would have refused.
 
