@@ -51,11 +51,8 @@ impl<'l> WorkoutEnding<'l> {
         let predicted = RecordWrite::update(GymScope::WORKOUT, self.record())
             .with_value("finishedAt", Instant::written(finish.at()))
             .with_value("closedBy", closed_by);
-        Ok(Some(Draft::new().calling(
-            "gym.finish",
-            args.object(),
-            predicted,
-        )))
+        let draft = Draft::new().calling("gym.finish", args.object()).predicting(predicted);
+        Ok(Some(draft))
     }
 
     // One that someone may still be logging into is finished first, and one that is not drawn is discarded already.

@@ -24,10 +24,7 @@ impl ProposalDocument {
             .str("routineId", proposed.routine().as_str())
             .str("intent", proposed.intent().name());
 
-        let counted = routine.and_then(|routine| {
-            let numbered = routine.clone().with_revision(Revision::FIRST);
-            proposed.base(&numbered).map(|base| base.change_count())
-        });
+        let counted = routine.map(|routine| proposed.change_count_over(routine));
         match proposal.change_count().or(counted) {
             Some(count) => told.count("changeCount", u64::from(count)),
             None => told,
