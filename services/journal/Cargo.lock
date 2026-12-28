@@ -7,8 +7,8 @@ name = "actions"
 version = "0.0.0"
 dependencies = [
  "axum",
- "binding",
  "echoes",
+ "journal_binding",
  "models",
  "product_journal",
  "serde_json",
@@ -183,16 +183,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
-name = "binding"
-version = "0.0.0"
-dependencies = [
- "echoes",
- "product_journal",
- "sync_core",
- "sync_server",
-]
-
-[[package]]
 name = "bitflags"
 version = "2.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -297,8 +287,8 @@ checksum = "0c9ea0ac24bc397ab3c98583a3c9ba74fa56b09a4449bbe172b9b1ddb016027a"
 name = "copy"
 version = "0.0.0"
 dependencies = [
- "binding",
  "echoes",
+ "journal_binding",
  "product_journal",
  "sqlx",
  "storage",
@@ -1041,6 +1031,16 @@ checksum = "a1cd2b3c7d559deea925c21c9ec750b70fccb124d77d9d66bdaad54796a61be2"
 dependencies = [
  "getrandom 0.4.4",
  "libc",
+]
+
+[[package]]
+name = "journal_binding"
+version = "0.0.0"
+dependencies = [
+ "echoes",
+ "product_journal",
+ "sync_core",
+ "sync_server",
 ]
 
 [[package]]
@@ -2028,9 +2028,9 @@ version = "0.0.0"
 dependencies = [
  "actions",
  "axum",
- "binding",
  "echoes",
  "futures-util",
+ "journal_binding",
  "models",
  "product_journal",
  "reqwest",
@@ -2314,8 +2314,8 @@ checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 name = "storage"
 version = "0.0.0"
 dependencies = [
- "binding",
  "echoes",
+ "journal_binding",
  "product_journal",
  "sqlx",
  "sync_conformance",

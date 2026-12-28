@@ -21,15 +21,15 @@ sync_conformance'
 
 # Every edge allowed between the governed crates, normal and build dependencies alike: the crate table
 # of roadmap-service.md. Crates still to come are named, so each later landing only adds its crate.
-ALLOWED_EDGES='binding -> product_roadmap
-binding -> sync_core
-binding -> sync_server
+ALLOWED_EDGES='roadmap_binding -> product_roadmap
+roadmap_binding -> sync_core
+roadmap_binding -> sync_server
 storage -> product_roadmap
-storage -> binding
+storage -> roadmap_binding
 storage -> sync_server
 storage -> sync_postgres
 actions -> product_roadmap
-actions -> binding
+actions -> roadmap_binding
 actions -> sync_core
 actions -> sync_server
 mcp -> product_roadmap
@@ -37,7 +37,7 @@ mcp -> actions
 mcp -> service_mcp
 rest -> product_roadmap
 server -> product_roadmap
-server -> binding
+server -> roadmap_binding
 server -> storage
 server -> actions
 server -> mcp
@@ -49,7 +49,7 @@ server -> sync_server
 server -> sync_postgres
 server -> sync_http
 copy -> product_roadmap
-copy -> binding
+copy -> roadmap_binding
 copy -> storage
 copy -> sync_core
 copy -> sync_server
@@ -69,8 +69,8 @@ COMMENT_RULES='../../packages/sync/check-comments.awk'
 cd "$(dirname "${BASH_SOURCE[0]}")"
 metadata="$(cargo metadata --format-version 1 --no-deps)"
 
-if ! jq -e 'any(.packages[]; .name == "binding")' <<<"$metadata" >/dev/null; then
-  echo "check-dependencies.sh: the workspace has no crate named binding, so the rule checks nothing" >&2
+if ! jq -e 'any(.packages[]; .name == "roadmap_binding")' <<<"$metadata" >/dev/null; then
+  echo "check-dependencies.sh: the workspace has no crate named roadmap_binding, so the rule checks nothing" >&2
   exit 1
 fi
 

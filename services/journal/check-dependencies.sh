@@ -22,23 +22,23 @@ sync_conformance'
 # Every edge allowed between the governed crates, normal and build dependencies alike: the crate table
 # of journal-service.md. Crates still to come are named, so each later landing only adds its crate.
 ALLOWED_EDGES='echoes -> product_journal
-binding -> product_journal
-binding -> echoes
-binding -> sync_core
-binding -> sync_server
+journal_binding -> product_journal
+journal_binding -> echoes
+journal_binding -> sync_core
+journal_binding -> sync_server
 storage -> product_journal
 storage -> echoes
-storage -> binding
+storage -> journal_binding
 storage -> sync_server
 storage -> sync_postgres
 models -> echoes
 actions -> product_journal
 actions -> echoes
-actions -> binding
+actions -> journal_binding
 actions -> sync_server
 server -> product_journal
 server -> echoes
-server -> binding
+server -> journal_binding
 server -> storage
 server -> models
 server -> actions
@@ -50,7 +50,7 @@ server -> sync_postgres
 server -> sync_http
 copy -> product_journal
 copy -> echoes
-copy -> binding
+copy -> journal_binding
 copy -> storage
 copy -> sync_core
 copy -> sync_server

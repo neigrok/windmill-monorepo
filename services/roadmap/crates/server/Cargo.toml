@@ -15,7 +15,7 @@ path = "../../tests/api/main.rs"
 
 [dependencies]
 actions = { path = "../actions" }
-binding = { path = "../binding" }
+binding = { package = "roadmap_binding", path = "../binding" }
 mcp = { path = "../mcp" }
 product_roadmap = { path = "../../../../packages/products/crates/roadmap" }
 rest = { path = "../rest" }

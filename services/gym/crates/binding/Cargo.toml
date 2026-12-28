@@ -1,8 +1,12 @@
 [package]
-name = "binding"
+name = "gym_binding"
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
+
+# One workspace holds the three products' bindings, so the packages' names differ and the sources' word for it does not.
+[lib]
+name = "binding"
 
 [dependencies]
 product_gym = { path = "../../../../packages/products/crates/gym" }
