@@ -71,6 +71,8 @@ struct WholePhone<'s> {
     waiting: Vec<Lane>,
     // What a person saw of the roadmaps and of tonight's page as the stores took their steps, each picture once.
     seen: Vec<String>,
+    // A look may write, and its turn is followed like any other: only a test about what is seen asks for it.
+    is_watched: bool,
 }
 
 impl<'s> WholePhone<'s> {
@@ -89,6 +91,14 @@ impl<'s> WholePhone<'s> {
             down: None,
             waiting: vec![],
             seen: vec![],
+            is_watched: false,
+        }
+    }
+
+    fn watched(self) -> WholePhone<'s> {
+        WholePhone {
+            is_watched: true,
+            ..self
         }
     }
 
@@ -131,7 +141,9 @@ impl<'s> WholePhone<'s> {
             }
             for lane in turn.more() {
                 turns.push_back(self.device.step(*lane));
-                turns.push_back(self.look());
+                if self.is_watched {
+                    turns.push_back(self.look());
+                }
             }
         }
     }
@@ -289,14 +301,14 @@ fn a_room_that_is_still_filling_says_so_and_shows_no_count_of_half_a_roadmap() {
     let services = Services::new();
     let first_folder = Folder::new("counts_first");
     let second_folder = Folder::new("counts_second");
-    let mut first = WholePhone::new(&first_folder, &services);
+    let mut first = WholePhone::new(&first_folder, &services).watched();
     first.comes_to_the_front();
     let steps: Vec<String> = (1..=100).map(|step| format!("- Small task {step}")).collect();
     first.plants_roadmap(&format!("# Big roadmap\n\n{}\n", steps.join("\n")));
     first.marks_the_first_step();
     assert_eq!(first.seen.last().unwrap(), "1 of 101 done, first open true");
 
-    let mut second = WholePhone::new(&second_folder, &services);
+    let mut second = WholePhone::new(&second_folder, &services).watched();
     second.comes_to_the_front();
 
     assert_eq!(
