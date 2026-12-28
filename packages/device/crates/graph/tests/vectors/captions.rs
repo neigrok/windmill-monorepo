@@ -1,6 +1,6 @@
 use device_graph::captions::caption::{Anchor, Caption, CaptionRecords, Rank};
 use device_graph::captions::placer::{CaptionPlacer, Moment};
-use device_graph::captions::wrapping::{CaptionTexts, Wrapping};
+use device_graph::captions::wrapping::{CaptionSize, CaptionTexts, Wrapping};
 use device_graph::roadmap::Roadmap;
 use device_graph::steps::StepId;
 
@@ -44,7 +44,7 @@ fn every_pass_leaves_the_captions_the_web_leaves() {
 
 // The host's part: it measures each text it is asked for, and here every code point is 6.65 px wide.
 fn wrapped_by_the_fixtures_ruler(roadmap: &Roadmap) -> CaptionTexts {
-    let mut wrapping = CaptionTexts::empty().wrap(roadmap);
+    let mut wrapping = CaptionTexts::empty(CaptionSize::USUAL).wrap(roadmap);
     for _ in 0..300 {
         let lacks = match wrapping {
             Wrapping::Wrapped(texts) => return texts,

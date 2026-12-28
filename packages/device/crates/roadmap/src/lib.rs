@@ -6,6 +6,7 @@ pub mod chosen_steps;
 pub mod drawn;
 pub mod errors;
 pub mod found_line;
+pub mod graph;
 pub mod held;
 pub mod held_step;
 pub mod landing;

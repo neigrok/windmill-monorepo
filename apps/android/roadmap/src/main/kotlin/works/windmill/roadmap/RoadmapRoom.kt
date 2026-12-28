@@ -225,7 +225,7 @@ private fun readings(stack: List<String>, roadmap: Roadmap, pages: RoadmapPages)
             val reading = readings.getOrPut(id, ::BoardReading)
             val query = if (id == stack.last()) pages.query else BoardQuery(pages.open.order)
 
-            reading.Following(roadmap.roadmaps, id, query)
+            reading.Following(roadmap.roadmaps, id, query, pages.open.isGraph)
             LaunchedEffect(reading.opening) { if (reading.opening == Opening.Gone) pages.forget(id) }
         }
     }

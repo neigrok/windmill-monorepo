@@ -18,6 +18,9 @@ data class FakeStep(
     val addedAt: Instant? = null,
     val links: List<StepLink> = emptyList(),
     val beside: Beside = Beside(),
+    // Where it stands on the Graph, across and down, and where its name does.
+    val seat: Pair<Float, Float>? = null,
+    val nameAt: NameSide = NameSide.Below,
 )
 
 data class FakeRoadmap(val id: String, val title: String?, val steps: List<FakeStep>, val isRead: Boolean = true)
@@ -358,6 +361,23 @@ class RoadmapFake(roadmaps: List<FakeRoadmap>, setAside: Int = 0) : RoadmapStore
 
         private fun reached(step: String, next: (String) -> Collection<String>): Set<String> =
             next(step).flatMap { reached(it, next) + it }.toSet()
+
+        // A step stands under those it waits for, beside the others that do.
+        override suspend fun graph(earlier: Graph?): Graph {
+            val rows = roadmap.steps.map { row(it, words = "") }
+            val states = roadmap.steps.map { step ->
+                when {
+                    step.doneAt != null -> StepState.Done
+                    toGo.getValue(step.id) > 0 -> StepState.Locked
+                    else -> StepState.UpNext
+                }
+            }
+            val last = earlier as FakeGraph?
+            val shape = roadmap.steps.map { it.id to it.after }
+            val sides = roadmap.steps.map { it.nameAt }
+
+            return FakeGraph(shape, rows, states, sides, if (last?.shape == shape) last.seats else fakeSeats(roadmap.steps))
+        }
 
         override suspend fun landing(after: String?): Landing {
             val step = after?.let(byId::get) ?: return Landing(StepState.UpNext, Hue.Terracotta)

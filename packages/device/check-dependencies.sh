@@ -11,6 +11,7 @@ device_android -> device_account
 device_android -> device_app
 device_android -> uniffi
 device_android -> product_vectors
+device_android -> device_graph
 device_android -> device_gym
 device_android -> device_journal
 device_android -> device_kit
@@ -21,6 +22,7 @@ device_android -> product_roadmap
 device_android -> sync_core
 device_android -> sync_replica
 device_app -> device_account
+device_app -> device_graph
 device_app -> device_gym
 device_app -> device_journal
 device_app -> device_kit
@@ -45,6 +47,7 @@ device_journal -> product_journal
 device_journal -> sync_core
 device_journal -> sync_replica
 device_journal -> sync_replica_sqlite
+device_roadmap -> device_graph
 device_roadmap -> device_kit
 device_roadmap -> product_roadmap
 device_roadmap -> sync_core

@@ -76,24 +76,27 @@ import works.windmill.roadmap.progress
 import works.windmill.roadmap.stepTitle
 
 private const val LIGHT_FADES = 1_200
-private val MenuWidth = 224.dp
+internal val MenuWidth = 224.dp
 
 // An act on a step, which its menu shows, TalkBack offers on the row, and a swipe does where it is the main one.
-private class RowAct(val words: String, val symbol: Int, val destroys: Boolean = false, val act: () -> Unit)
+internal class RowAct(val words: String, val symbol: Int, val destroys: Boolean = false, val act: () -> Unit)
+
+// All that can be done to a step as it stands, from the main act down to the one that destroys.
+internal class RowMenu(val main: RowAct?, others: List<RowAct>, val deletion: RowAct?) {
+    val all = listOfNotNull(main) + others + listOfNotNull(deletion)
+}
 
 // A step on the Board, or on the page of its group. A tap opens it, its ring ticks it off, a swipe to the right does the good
 // deed, one to the left asks to delete it, and a held finger opens the menu of them all.
 @Composable
 internal fun BoardRow(row: StepRow, state: StepState, place: RowPlace, acts: StepActs, clock: Clock, modifier: Modifier = Modifier) {
     val ticked = acts.work.mark(row.id)
-    val main = mainAct(row, state, ticked, acts)
-    val others = if (state == StepState.Done || ticked != null) emptyList() else otherActs(row, acts)
-    val deletion = RowAct(stringResource(R.string.delete_step), Design.drawable.delete, destroys = true) { acts.askToDelete(row.id) }
-        .takeIf { row.canBeDeleted && state != StepState.Done && ticked == null }
+    val menu = rowMenu(row, state, ticked, acts)
+    val main = menu.main
+    val all = menu.all
 
     var isMenuOpen by rememberSaveable { mutableStateOf(false) }
     var pressed by remember { mutableStateOf<IntOffset?>(null) }
-    val all = listOfNotNull(main) + others + listOfNotNull(deletion)
     val done = stringResource(R.string.steps_done)
 
     Box(modifier.notingPress { pressed = it }) {
@@ -103,7 +106,7 @@ internal fun BoardRow(row: StepRow, state: StepState, place: RowPlace, acts: Ste
                 val word = if (state == StepState.UpNext && row.opens != null) stringResource(R.string.open) else it.words
                 Swipe(word, it.symbol, act = it.act)
             },
-            fromEnd = deletion?.let { Swipe(stringResource(R.string.delete), it.symbol, destroys = true, act = it.act) },
+            fromEnd = menu.deletion?.let { Swipe(stringResource(R.string.delete), it.symbol, destroys = true, act = it.act) },
         ) {
             ListRow(
                 RowWords(
@@ -135,21 +138,35 @@ internal fun BoardRow(row: StepRow, state: StepState, place: RowPlace, acts: Ste
         val press = pressed
         Box(if (press == null) Modifier.align(Alignment.BottomEnd) else Modifier.offset { press }) {
             Menu(isMenuOpen, onDismiss = { isMenuOpen = false }, Modifier.widthIn(min = MenuWidth), atEnd = press == null) {
-                for (act in all) {
-                    if (act.destroys && all.size > 1) MenuDivider()
-                    MenuItem(
-                        act.words,
-                        onClick = {
-                            isMenuOpen = false
-                            act.act()
-                        },
-                        symbol = act.symbol,
-                        destroys = act.destroys,
-                    )
-                }
+                RowMenuItems(menu, onPicked = { isMenuOpen = false })
             }
         }
     }
+}
+
+@Composable
+internal fun RowMenuItems(menu: RowMenu, onPicked: () -> Unit) {
+    for (act in menu.all) {
+        if (act.destroys && menu.all.size > 1) MenuDivider()
+        MenuItem(
+            act.words,
+            onClick = {
+                onPicked()
+                act.act()
+            },
+            symbol = act.symbol,
+            destroys = act.destroys,
+        )
+    }
+}
+
+@Composable
+internal fun rowMenu(row: StepRow, state: StepState, ticked: Boolean?, acts: StepActs): RowMenu {
+    val main = mainAct(row, state, ticked, acts)
+    if (state == StepState.Done || ticked != null) return RowMenu(main, others = emptyList(), deletion = null)
+
+    val deletion = RowAct(stringResource(R.string.delete_step), Design.drawable.delete, destroys = true) { acts.askToDelete(row.id) }
+    return RowMenu(main, otherActs(row, acts), deletion.takeIf { row.canBeDeleted })
 }
 
 // What the ring does, and the swipe to the right.
@@ -182,7 +199,7 @@ private fun otherActs(row: StepRow, acts: StepActs): List<RowAct> {
         RowAct(stringResource(R.string.ask_coach), Design.drawable.forum) { acts.askCoach(row.id) }.takeIf { doors.onCoach != null },
         RowAct(stringResource(R.string.edit_step), Design.drawable.edit) { acts.edit(row.id) },
         RowAct(stringResource(R.string.open_in_graph), Design.drawable.graph_3) { acts.openInGraph(row.id) }
-            .takeIf { doors.onGraph != null },
+            .takeIf { acts.leadsToGraph },
         RowAct(stringResource(R.string.select), Design.drawable.check_circle) { acts.choose(row.id) },
     )
 }

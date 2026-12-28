@@ -84,8 +84,15 @@ class StepActs(
         pages.openDetails(step)
     }
 
-    fun openInGraph(step: String?) {
-        doors.onGraph?.invoke(roadmap.id, step)
+    // On the Graph itself there is nothing to lead to.
+    val leadsToGraph get() = !pages.open.isGraph
+
+    fun openInGraph(step: String) = pages.showGraph(step)
+
+    // The Board has nothing to stand still for that was ticked off elsewhere.
+    fun showBoard() {
+        work.settle()
+        pages.showBoard()
     }
 
     fun choose(step: String) {

@@ -4,7 +4,7 @@ use crate::arithmetic::max;
 use crate::captions::wrapping::CaptionText;
 use crate::geometry::{Circle, Point, Rect};
 use crate::steps::{Place, StepId};
-use crate::theme::{BODY_WU, CAPTION_GAP_PX, MIN_BODY_PX};
+use crate::theme::{BODY_WU, CAPTION_GAP_PX, CAPTION_PAD_PX, MIN_BODY_PX};
 
 // The px a body is drawn in from which the available steps are named beside the landmarks, and then every step.
 const FRONTIER_BODY_PX: f64 = 12.0;
@@ -87,6 +87,34 @@ impl Anchor {
     }
 }
 
+// What a caption holds beside its name: room before the first line, and a line of its own size under the last.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Addition {
+    before_px: f64,
+    under_width: f64,
+    under_height: f64,
+}
+
+impl Addition {
+    pub fn new(before_px: f64, under_width: f64, under_height: f64) -> Addition {
+        Addition {
+            before_px,
+            under_width,
+            under_height,
+        }
+    }
+
+    // How wide and how high the caption is with its padding.
+    pub(super) fn around(&self, text: &CaptionText) -> (f64, f64) {
+        let width = max(text.width() + self.before_px, self.under_width);
+
+        (
+            width + CAPTION_PAD_PX * 2.0,
+            text.height() + self.under_height,
+        )
+    }
+}
+
 // A name placed on the canvas, in px. One that is not shown yet holds its place and is not drawn.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Caption<'a> {
@@ -104,16 +132,18 @@ impl<'a> Caption<'a> {
         step: Place,
         text: &'a CaptionText,
         record: &Record,
-        bounds: &Rect,
-        width: f64,
+        corner: Point,
+        size: (f64, f64),
     ) -> Caption<'a> {
+        let (width, height) = size;
+
         Caption {
             step,
             text,
             anchor: record.anchor,
-            corner: Point::new(bounds.left(), bounds.top()),
+            corner,
             width,
-            height: text.height(),
+            height,
             shown: record.on_screen(),
         }
     }

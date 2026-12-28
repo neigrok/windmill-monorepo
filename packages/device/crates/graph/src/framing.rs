@@ -7,6 +7,8 @@ use crate::theme::NODE_SIZE;
 // The lowest zoom is this share of the one that fits the whole roadmap: a pinch can back off, never lose it.
 const FLOOR_BELOW_FIT: f64 = 0.5;
 const FIT_PADDING: f64 = 0.9;
+// A pinch goes in until a step is this many times the size it reads well at.
+const CEILING_OVER_WORKING: f64 = 2.5;
 
 // The air a focused step's family keeps inside the frame.
 const FAMILY_PAD: f64 = NODE_SIZE * 2.0;
@@ -145,6 +147,14 @@ impl Canvas {
     // The lowest zoom a hand can reach.
     pub fn floor(&self, picture: &Picture) -> f64 {
         self.fitting_zoom(picture) * FLOOR_BELOW_FIT
+    }
+
+    pub fn working_zoom(&self) -> f64 {
+        self.working_zoom
+    }
+
+    pub fn ceiling(&self) -> f64 {
+        self.working_zoom * CEILING_OVER_WORKING
     }
 
     // The camera that lands on a step, or on its whole family where the canvas holds it.

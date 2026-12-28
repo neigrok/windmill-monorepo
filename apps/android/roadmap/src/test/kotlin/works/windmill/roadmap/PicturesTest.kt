@@ -12,6 +12,8 @@ import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
@@ -23,9 +25,15 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pinch
+import androidx.compose.ui.unit.dp
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -46,6 +54,7 @@ import works.windmill.roadmap.kept.FakePlan
 import works.windmill.roadmap.kept.FakeRoadmap
 import works.windmill.roadmap.kept.FakeStep
 import works.windmill.roadmap.kept.Hue
+import works.windmill.roadmap.kept.NameSide
 import works.windmill.roadmap.kept.NoteBlock
 import works.windmill.roadmap.kept.NoteRun
 import works.windmill.roadmap.kept.OpenedRoadmap
@@ -111,8 +120,41 @@ class PicturesTest {
 
     private val garden = FakeRoadmap("garden", "Plan the garden", List(12) { FakeStep("bed $it", "Bed $it") })
     private val spanish = FakeRoadmap("spanish", "Speak Spanish with my neighbours in the summer", listOf(FakeStep("a"), FakeStep("b")))
+
+    // The steps of the shared layout's `learn-to-sail.json` where that seats them, and one that opens a roadmap.
+    private val sail = FakeRoadmap(
+        "sail",
+        "Learn to sail",
+        listOf(
+            FakeStep("choose", "Choose a sailing course", doneAt = Instant.EPOCH, seat = 0f to 0f, nameAt = NameSide.Below),
+            step("parts", "Name the boat parts", Hue.Sky, 140.8f to 22.3f, NameSide.Above, "choose").copy(doneAt = Instant.EPOCH),
+            step("rig", "Rig the boat", Hue.Terracotta, 189.3f to -57.3f, NameSide.Left, "parts").copy(doneAt = Instant.EPOCH),
+            step("read", "Read the wind", Hue.Sky, 251.5f to 57.4f, NameSide.Below, "parts"),
+            step("tie", "Tie a bowline", Hue.Olive, 147.7f to 104.3f, NameSide.Left, "parts"),
+            step("leave", "Leave the dock", Hue.Terracotta, 237.8f to -136.9f, NameSide.Left, "rig", "read"),
+            step("tri", "Sail a triangle", Hue.Olive, 286.4f to -216.5f, NameSide.Left, "leave"),
+            step("solo", "Sail solo", Hue.Gold, 154.5f to 186.3f, NameSide.Right, "tri", "tie"),
+            step("week", "Plan a week at sea", Hue.Plum, 60f to 230f, NameSide.Below, "tie")
+                .copy(opens = OpenedRoadmap("week", counts = Counts(3, 8))),
+        ),
+    )
+
+    // Five thousand steps as a sunflower has its seeds.
+    private val field = FakeRoadmap("field", "Five thousand steps", List(5_000) { at ->
+        val turn = at * PI * (3 - sqrt(5.0))
+        val far = 26 * sqrt(at.toDouble())
+        FakeStep(
+            "$at",
+            "Step $at",
+            hue = Hue.entries[at % 6],
+            after = if (at == 0) emptySet() else setOf("${(at - 1) / 3}"),
+            doneAt = Instant.EPOCH.takeIf { at < 1_500 },
+            seat = (far * cos(turn)).toFloat() to (far * sin(turn)).toFloat(),
+        )
+    })
     private val unnamed = FakeRoadmap("unnamed", null, emptyList())
     private val roadmaps = listOf(house, garden, spanish, unnamed)
+    private val onSail = listOf(sail)
 
     private val allDone = house.copy(steps = house.steps.take(4))
     private val large = FakeRoadmap("large", "Five thousand steps", List(5_000) { at ->
@@ -188,6 +230,25 @@ class PicturesTest {
             picture("board", "done-night", night) { openDone() } +
             picture("board", "done-text-200", largeText) { openDone() } +
 
+            everywhere("graph", onSail) { openGraph() } +
+            picture("graph", "bengali", bengali, onSail) { openGraph() } +
+            picture("graph", "wide", wide, onSail) { openGraph() } +
+            picture("graph", "five-thousand", day, listOf(field)) { openGraph() } +
+            picture("graph", "selected", day, onSail) { openGraph(); select("Read the wind") } +
+            picture("graph", "selected-night", night, onSail) { openGraph(); select("Sail solo") } +
+            picture("graph", "selected-german", german, onSail) { openGraph(); select("Plan a week at sea") } +
+            picture("graph", "selected-text-200", largeText, onSail) { openGraph(); select("Plan a week at sea") } +
+            picture("graph", "selected-wide", wide, onSail) { openGraph(); select("Choose a sailing course") } +
+            picture("graph", "pinched-in", day, onSail) { openGraph(); pinchIn() } +
+            picture("graph", "pinched-in-night", night, onSail) { openGraph(); pinchIn() } +
+            picture("graph", "next-away", day, onSail) { openGraph(); goAway() } +
+            overlaid("graph", "next-menu", day, onSail) { openGraph(); goAway(); act(hasContentDescription("Next"), SemanticsActions.OnLongClick) } +
+            overlaid("graph", "step-menu", day, onSail) {
+                openGraph()
+                select("Read the wind")
+                act(hasContentDescription("Read the wind, ", substring = true), SemanticsActions.OnLongClick)
+            } +
+
             overlaid("menu", "step", day) { hold(permit) } +
             overlaid("menu", "step-night", night) { hold(permit) } +
             overlaid("menu", "step-german", german) { hold(permit) } +
@@ -222,7 +283,7 @@ class PicturesTest {
             picture("new-roadmap", "plan-night", night, emptyList()) { newRoadmap(); paste() } +
             picture("new-roadmap", "plan-german", german, emptyList()) { newRoadmap(); paste() } +
             picture("new-roadmap", "plan-text-200", largeText, emptyList()) { newRoadmap(); paste() } +
-            picture("new-roadmap", "nothing-to-paste", day, emptyList()) { newRoadmap(); paste("") } +
+            picture("new-roadmap", "nothing-to-paste", day, emptyList()) { newRoadmap(); pasteNothing() } +
 
             overlaidEverywhere("new-step") { nameStep() } +
             overlaid("new-step", "empty", day) { tapSymbol("New step") } +
@@ -264,6 +325,9 @@ class PicturesTest {
             overlaid("deletion", "steps", day) { choose(); tap("Delete 2 steps") } +
             overlaid("deletion", "roadmap", night) { openList(); hold(garden.title); tap("Delete roadmap") },
     )
+
+    private fun step(id: String, title: String, hue: Hue, seat: Pair<Float, Float>, nameAt: NameSide, vararg after: String) =
+        FakeStep(id, title, hue = hue, after = after.toSet(), seat = seat, nameAt = nameAt)
 
     // What the picture that is being taken shows.
     private lateinit var store: RoadmapFake
@@ -362,6 +426,34 @@ class PicturesTest {
         tap("Done")
     }
 
+    private val map = hasContentDescription("Graph, ", substring = true)
+
+    private fun ComposeUiTest.openGraph() =
+        act(hasContentDescription("Graph") or hasContentDescription("গ্রাফ"), SemanticsActions.OnClick)
+
+    // As TalkBack does, which finds every step in its place over the map.
+    private fun ComposeUiTest.select(step: String) =
+        act(hasContentDescription("$step, ", substring = true) and hasAnyAncestor(map), SemanticsActions.OnClick)
+
+    private fun ComposeUiTest.deselect() {
+        onNode(map).performTouchInput { click(Offset(24.dp.toPx(), centerY)) }
+        waitForIdle()
+    }
+
+    private fun ComposeUiTest.pinchIn() {
+        onNode(map).performTouchInput {
+            pinch(center - Offset(40f, 0f), center - Offset(120f, 0f), center + Offset(40f, 0f), center + Offset(120f, 0f))
+        }
+        waitForIdle()
+    }
+
+    // As far in as the map goes, where a step that can be done is out of sight.
+    private fun ComposeUiTest.goAway() {
+        repeat(3) { pinchIn() }
+        select("Sail a triangle")
+        deselect()
+    }
+
     private fun ComposeUiTest.openList() {
         act(hasText(house.title.orEmpty()) or hasText("Roadmap 0"), SemanticsActions.OnClick)
         tap("All roadmaps…")
@@ -374,15 +466,29 @@ class PicturesTest {
         clipboard.setPrimaryClip(ClipData.newPlainText(null, words))
     }
 
-    private fun ComposeUiTest.paste(words: String = copied) {
-        copy(words)
+    private fun ComposeUiTest.paste() {
+        copy(copied)
         tap("A copied plan")
+        waitFor("Lesson 1")
+    }
+
+    private fun ComposeUiTest.pasteNothing() {
+        copy("")
+        tap("A copied plan")
+        waitFor("No text to paste")
     }
 
     private fun ComposeUiTest.pasteSteps() {
         copy(copied)
         holdPlus()
         tap("Paste steps")
+        waitFor("Lesson 1")
+    }
+
+    // What was copied is read off the main thread, which nothing else waits for.
+    private fun ComposeUiTest.waitFor(words: String) {
+        waitUntil(timeoutMillis = 10_000) { onAllNodes(hasText(words, substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        waitForIdle()
     }
 
     private fun ComposeUiTest.nameStep() {
@@ -460,7 +566,6 @@ class PicturesTest {
 
     // As the room will be once every page has come.
     private val everyDoor = RoadmapDoors(
-        onGraph = { _, _ -> },
         onCoach = { _, _ -> },
         onDetails = { },
         onSetAside = { },
@@ -468,6 +573,9 @@ class PicturesTest {
 
     @Test
     fun `the Board`() = pictures.assertUnchanged("board")
+
+    @Test
+    fun `the Graph`() = pictures.assertUnchanged("graph")
 
     @Test
     fun `the menus`() = pictures.assertUnchanged("menu")
@@ -500,5 +608,5 @@ class PicturesTest {
     fun `the questions before a deletion`() = pictures.assertUnchanged("deletion")
 
     @Test
-    fun `every picture is taken and none is left over`() = pictures.assertComplete(heaviest = 4_400_000)
+    fun `every picture is taken and none is left over`() = pictures.assertComplete(heaviest = 5_000_000)
 }

@@ -11,6 +11,7 @@ import androidx.savedstate.serialization.encodeToSavedState
 import kotlinx.serialization.Serializable
 import works.windmill.roadmap.kept.BoardOrder
 import works.windmill.roadmap.kept.BoardQuery
+import works.windmill.roadmap.kept.Camera
 import works.windmill.roadmap.kept.Choice
 import works.windmill.roadmap.kept.HELD_BY_WORK
 import works.windmill.roadmap.kept.Hue
@@ -41,6 +42,12 @@ data class OpenPages(
     val roadmaps: List<String> = emptyList(),
     val group: BoardGroup? = null,
     val order: BoardOrder = BoardOrder.Nearest,
+    val isGraph: Boolean = false,
+    // Where each Graph was left, by its roadmap. One that was left whole is not here.
+    val cameras: Map<String, Camera> = emptyMap(),
+    // The step that is selected on the Graph, and one that is still to be brought into its middle.
+    val selected: String? = null,
+    val sought: String? = null,
     val finding: Finding? = null,
     val choice: Choice? = null,
     val revealed: String? = null,
@@ -54,6 +61,9 @@ data class OpenPages(
     val listWords: String = "",
     val roadmap: RoadmapDraft? = null,
 ) {
+    // Other roadmaps, looked at in the same way. That lasts as long as the visit.
+    fun visiting(roadmaps: List<String>) = OpenPages(roadmaps, order = order, isGraph = isGraph, cameras = cameras)
+
     // Android ends an app that asks it to keep too much. A long text stays with the work alone, which outlives a turn.
     fun withoutLongTexts() = copy(
         pasted = pasted?.run { if (text.length > LONGEST_KEPT) copy(text = HELD_BY_WORK) else this },
@@ -75,9 +85,9 @@ class RoadmapPages(kept: OpenPages = OpenPages()) {
             revealed = open.revealed,
         )
 
-    // Another roadmap in the place of what was open. The order of the steps lasts as long as the visit.
+    // Another roadmap in the place of what was open.
     fun show(roadmap: String) {
-        open = OpenPages(listOf(roadmap), order = open.order)
+        open = open.visiting(listOf(roadmap))
     }
 
     // Holds on to the roadmap that is shown without having been chosen, so that no other takes its place meanwhile.
@@ -86,11 +96,11 @@ class RoadmapPages(kept: OpenPages = OpenPages()) {
     }
 
     fun goInto(roadmap: String) {
-        open = OpenPages(open.roadmaps + roadmap, order = open.order)
+        open = open.visiting(open.roadmaps + roadmap)
     }
 
     fun goOut() {
-        open = OpenPages(open.roadmaps.dropLast(1), order = open.order)
+        open = open.visiting(open.roadmaps.dropLast(1))
     }
 
     // One that is not there any more is not gone back to either.
@@ -98,7 +108,38 @@ class RoadmapPages(kept: OpenPages = OpenPages()) {
         if (roadmap !in open.roadmaps) return
 
         val left = open.roadmaps.takeWhile { it != roadmap }
-        open = OpenPages(left, order = open.order, isListOpen = open.isListOpen, listWords = open.listWords, roadmap = open.roadmap)
+        open = open.visiting(left).copy(isListOpen = open.isListOpen, listWords = open.listWords, roadmap = open.roadmap)
+    }
+
+    // With a step it opens on that one, over whose page it may have been asked for.
+    fun showGraph(step: String? = null) {
+        open = open.copy(
+            isGraph = true,
+            group = null,
+            finding = null,
+            choice = null,
+            trail = emptyList(),
+            selected = step ?: open.selected,
+            sought = step,
+        )
+    }
+
+    fun showBoard() {
+        open = open.copy(isGraph = false, sought = null)
+    }
+
+    fun select(step: String?) {
+        open = open.copy(selected = step)
+    }
+
+    // The Graph has it in its middle.
+    fun found() {
+        open = open.copy(sought = null)
+    }
+
+    fun leaveAt(roadmap: String, camera: Camera?) {
+        val others = open.cameras - roadmap
+        open = open.copy(cameras = if (camera == null) others else others + (roadmap to camera))
     }
 
     fun openGroup(group: BoardGroup) {
@@ -109,8 +150,9 @@ class RoadmapPages(kept: OpenPages = OpenPages()) {
         open = open.copy(group = null)
     }
 
+    // The Board is where steps are looked for and chosen.
     fun find(finding: Finding) {
-        open = open.copy(finding = finding, group = null, choice = null)
+        open = open.copy(finding = finding, group = null, choice = null, isGraph = false)
     }
 
     fun closeFinding() {
@@ -119,7 +161,7 @@ class RoadmapPages(kept: OpenPages = OpenPages()) {
 
     // Beginning with a step that a finger was held on, or with none.
     fun choose(step: String? = null) {
-        open = open.copy(choice = Choice(setOfNotNull(step)), group = null)
+        open = open.copy(choice = Choice(setOfNotNull(step)), group = null, isGraph = false)
     }
 
     fun choose(choice: Choice) {
@@ -192,9 +234,10 @@ class RoadmapPages(kept: OpenPages = OpenPages()) {
         open = open.copy(pasted = null)
     }
 
-    // A step that has just been made is shown on the Board, wherever it was made from.
+    // A step that has just been made is shown on the Board or the Graph, wherever it was made from.
     fun reveal(step: String) {
         open = open.copy(revealed = step, group = null, step = null, pasted = null)
+        if (open.isGraph) open = open.copy(selected = step, sought = step)
     }
 
     fun openList() {
