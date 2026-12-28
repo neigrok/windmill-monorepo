@@ -8,7 +8,7 @@ bundle carries it under `gym/coach` (`apps/ios/App/project.yml`).
 | File | What it holds |
 |---|---|
 | `prompt.md` | The system prompt of a turn, byte for byte. It says what the model reads before what. |
-| `first-content.json` | The words of the turn's first content: `earlierConversation`, the line that marks the earlier conversation and the name each speaker goes by in it; `openWorkout`, the setting of a question asked during a workout, `{sessionId}` the workout's id; `pictureOnlyQuestion`, the question that stands for a picture sent with none; and `contextLeads`, which no app reads today: the sentence that led each read the first Android app sent as a turn opened, keyed by ability name. |
+| `first-content.json` | The words of the turn's first content: `earlierConversation`, the line that marks the earlier conversation and the name each speaker goes by in it; `openWorkout`, the setting of a question asked during a workout, `{sessionId}` the workout's id; and `pictureOnlyQuestion`, the question that stands for a picture sent with none. |
 | `refusals.json` | The sentence the model reads beside each refusal code of the gate. |
 
 ## How the first content is put together
