@@ -177,6 +177,74 @@ fn a_cleared_store_is_told_of_once_and_by_no_name_through_the_calls_and_the_door
     }
 }
 
+// What a store makes of each read, by what it knew: the session it holds, one whose end it owes and one that ended. A read says whether it was heard, and leaves the session the store knows, where that one is on its way out, and whether the active replica rests. One asked before the store knew the session it knows is overtaken where it names another, and any that names another is while an end is owed.
+#[test]
+fn a_read_of_the_account_is_heard_by_what_the_store_knew_and_by_whose_replica_it_is_bound_to() {
+    let registry = Replica::new(load_probe_registry().unwrap());
+    let resting = |replica: &str| replica.replace(r#""authPaused":false"#, r#""authPaused":true"#);
+    let nobodys = replica(1, "anon", None);
+    let nobodys_rests = resting(&nobodys);
+    let johns = resting(&replica(1, "bound", Some("John Doe")));
+    let read = |id: &str, account: &str| {
+        format!(r#"{{"id":"{id}","account":"{account}","pushedReplica":null}}"#)
+    };
+    let reads = [
+        "null".to_owned(),
+        read("first", "John Doe"),
+        read("next", "John Doe"),
+        read("next", "Jane Roe"),
+    ];
+
+    let heard = |replica: &str, known: &str, read: &str, since: &str| {
+        let device = format!(
+            r#"{{"active":"{}","meta":{{"session":{{"id":"first","account":"John Doe","pushedReplica":null,"state":"{known}"}}}},
+                "replicas":[{replica}]}}"#,
+            id(1).as_str()
+        );
+        let mut host = MemoryHost::new(&registry);
+        host.request(&StepCall::seed_device(&json(&device))).unwrap();
+
+        let step = format!(r#"{{"op":"hearSession","read":{read}{since}}}"#);
+        let heard = host.request(&StepCall::hear_session(&json(&step))).unwrap();
+
+        let after = json(host.query(&StepCall::device()).unwrap().as_str());
+        let session = after.get("meta").and_then(|meta| meta.get("session")).unwrap();
+        let [known, state] = ["id", "state"].map(|part| session.get(part).unwrap().as_str());
+        let rests = Canonical::new(&after).as_str().contains(r#""authPaused":true"#);
+        let rests = if rests { "rests" } else { "goes on" };
+        format!(
+            "{} {} {} {rests}",
+            heard.as_str(),
+            known.unwrap(),
+            state.unwrap()
+        )
+    };
+    let row = |replica: &str, known: &str, since: &str| {
+        let answers = reads.iter().map(|read| heard(replica, known, read, since));
+        answers.collect::<Vec<String>>().join(" | ")
+    };
+
+    let older = r#","since":"older""#;
+    assert_eq!(
+        [
+            row(&johns, "held", ""),
+            row(&johns, "owed", ""),
+            row(&johns, "ended", ""),
+            row(&johns, "held", older),
+            row(&nobodys_rests, "held", ""),
+            row(&nobodys, "held", ""),
+        ],
+        [
+            "true first held rests | true first held goes on | true next held goes on | true next held rests",
+            "false first owed rests | true first owed rests | false first owed rests | false first owed rests",
+            "true first ended rests | true first ended rests | true next held goes on | true next held rests",
+            "false first held rests | true first held goes on | false first held rests | false first held rests",
+            "true first held goes on | true first held rests | true next held rests | true next held rests",
+            "true first held goes on | true first held goes on | true next held goes on | true next held goes on",
+        ]
+    );
+}
+
 // Which of the two a sign-in is by decides what an unanswered one leaves behind, so a call says one and not both, and only a page's sign-in asks nothing more.
 #[test]
 fn a_sign_in_is_by_an_account_or_by_a_session_and_a_call_that_says_otherwise_is_not_read() {

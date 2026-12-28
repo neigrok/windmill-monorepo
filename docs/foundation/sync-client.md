@@ -236,19 +236,20 @@ pub struct Next {
   mends it.
 
 **What stands of it** (step 4's first piece and its holds, and step 5's S). `Decided` holds `writes`, `change`,
-`answer`, `instance`, `events` and `next`, `Next` holds `send` and `keep_guard`, and `Lacks` holds `rows`, `ids`,
-`draws` and, since step 5's Q, the one `question` a decision asks at a time. `change` stands since step 4's holds. `events` has its one event since S, whose start is the first
-decision to emit one; a sign-in and a sign-out that make another replica the active one emit it too. `telemetry` stands since step 5's E, and `run` and `wake` come with
-the sender and the puller. Its words are a closed list, `Telemetry`, each with bounded labels and counts and
-nothing else: `sync-inverse` (`outcome`: `settled`, `applied` and `skipped`), said once by the step that ended the
-last entry of an inverse request, and `sync-store-cleared`, which has no member at all. No word holds an id, an
-account, a scope or a text, and none can, since the list has no place for one. A host sends them once the
-transaction is in. A request that answers nothing has no `answer`. One that took no instance answers none, and one that only read the
-instance it took, as a `commit` does, answers none either, so a host adopts an instance only from a decision it
-handed one. The one exception is `engineStart`, which is handed none and answers the first (§4). A decision's
-answer is a closed list of its own, `subscribe`'s `gone`, what a `commit` answers, what a start answers and
-whether a release or an `undo` did what it was asked, apart from what a reading answers: a request returns a
-word about what it did, and a query the records themselves.
+`answer`, `instance`, `events` and `next`, `Next` holds `send` and `keep_guard`, and `Lacks` holds `rows`,
+`ids`, `draws` and, since step 5's Q, the one `question` a decision asks at a time. `change` stands since step
+4's holds. `events` has its one event since S, whose start is the first decision to emit one; a sign-in and a
+sign-out that make another replica the active one emit it too. `telemetry` stands since step 5's E, and `run`
+and `wake` come with the sender and the puller. Its words are a closed list, `Telemetry`, each with bounded
+labels and counts and nothing else: `sync-inverse` (`outcome`: `settled`, `applied` and `skipped`), said once by
+the step that ended the last entry of an inverse request, and `sync-store-cleared`, which has no member at all.
+No word holds an id, an account, a scope or a text, and none can, since the list has no place for one. A host
+sends them once the transaction is in. A request that answers nothing has no `answer`. One that took no instance
+answers none, and one that only read the instance it took, as a `commit` does, answers none either, so a host
+adopts an instance only from a decision it handed one. The one exception is `engineStart`, which is handed none
+and answers the first (§4). A decision's answer is a closed list of its own, `subscribe`'s `gone`, what a
+`commit` answers, what a start answers and whether a release or an `undo` did what it was asked, apart from what
+a reading answers: a request returns a word about what it did, and a query the records themselves.
 
 **The change** (as built, step 4's holds). Its form is canonical JSON of five lists, each in a fixed order and
 each empty where it names nothing:
@@ -2044,7 +2045,7 @@ and it is a projection until step 9 of §12 builds the module.
 
 | What | Today's JS engine | The trial | Budget for the replica | Gate |
 |---|---|---|---|---|
-| Compressed size (brotli 11), stripped | 65.7 KB for the whole engine bundle | 117.7 KB for the core as the module ships it, and 2.6 KB of glue | **400 KB**. SIZE KB measured with step 5 whole, which is past it; 540 to 570 KB projected for the whole (below). | The built module's size, in CI. The owner has the projection, and decides at step 9 with the built module's figure (Q-1). Nothing stops before it: the phone needs the library whatever the web's answer. |
+| Compressed size (brotli 11), stripped | 65.7 KB for the whole engine bundle | 117.7 KB for the core as the module ships it, and 2.6 KB of glue | **400 KB**. 432.4 KB measured with step 5 whole, which is past it; 540 to 570 KB projected for the whole (below). | The built module's size, in CI. The owner has the projection, and decides at step 9 with the built module's figure (Q-1). Nothing stops before it: the phone needs the library whatever the web's answer. |
 | Raw size | 236 KB minified | 332 KB | Within the offline shell's precache budget, of which it will take about a quarter | `offlineShell.js`'s own check. |
 | Load: fetch from cache, compile, start, read the registries, first call | 4.3–5.1 ms to import the bundle; 5.7–5.9 ms at 4× CPU throttle | 5.0–7.7 ms; 16.3–17.5 ms at 4× | **40 ms at 4×**, and never before first paint: the module is fetched beside the store's opening | The Chromium script of Appendix T, in CI, on the built module. |
 | A gesture in the largest scope, from the call to `oncomplete`: a create among 10,000 nodes and 10,766 edges | 29 ms for the reference's commit alone, in memory; 124 ms at 4×; 60 ms in WebKit | 0.5 ms for six keys read and one written durably; 2.8 ms at 4× | **8 ms** median and **30 ms at 4×**; until the swap, never more than the JS engine's in the same run | A browser script on the built module with the product's own function, in Chromium and WebKit, in CI. |
@@ -2081,8 +2082,8 @@ and it is a projection until step 9 of §12 builds the module.
   them is 367.0 KB, so they cost 24.3 KB for some 1,460 lines outside tests: 17 KB for each 1,000. Step 5's Q, I2
   and X, the questions, the journal at a sign-in, the new id and the new epoch, brought it to 424.5 KB: 33.2 KB for
   some 2,000 lines, 17 KB for each 1,000, spread over them with no one part that stands out. Its O2 and E, a sign-out's
-  phases, the session and telemetry, brought it to SIZE KB: SIZED KB. That is past the budget, with steps 6 and 7
-  unwritten.
+  phases, the session and telemetry, brought it to 432.4 KB: 7.9 KB for some
+  1,270 lines, 6 KB for each 1,000. That is past the budget, with steps 6 and 7 unwritten.
 - **The projection.** By the plan about 14,700 lines are still to write, 6,700 of step 4 and 8,000 of steps 5
   to 7b. At the replica's rate so far the whole module is about 540 KB, and at the rate of step 4's three
   pieces about 570: past the budget at either. One small piece is thin ground for a rate: the second stood at

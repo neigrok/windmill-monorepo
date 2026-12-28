@@ -17,15 +17,13 @@ fn json(text: &str) -> Json {
 
 // John Doe's replica beside nobody's, with one entry in a state, and what the store says of itself.
 fn johns_store<'r>(registry: &'r Replica, state: &str, meta: &str) -> MemoryHost<'r> {
-    let numbered = match state {
-        "sent" => {
-            r#""n":1,"digest":"f78f862c5df6ec76e9328e10234217637fb76293a1ad610b85bbbc69e30bdddf","#
-        }
-        _ => "",
-    };
-    let in_intent = match state {
-        "sent" => r#""n":1,"#,
-        _ => "",
+    let digest =
+        r#""n":1,"digest":"f78f862c5df6ec76e9328e10234217637fb76293a1ad610b85bbbc69e30bdddf","#;
+    let answered = r#""resultSeq":3,"resultEpoch":"ep-1","#;
+    let (numbered, in_intent) = match state {
+        "sent" => (digest.to_owned(), r#""n":1,"#),
+        "acked" => (format!("{digest}{answered}"), r#""n":1,"#),
+        _ => (String::new(), ""),
     };
     let johns = format!(
         r#"{{"meta":{{"replica":"rp_000000000000000000000000000000b1","state":"bound","account":"John Doe","nextN":2,
@@ -80,12 +78,11 @@ fn a_flush_waits_for_what_is_ready_or_sent_and_no_longer_than_its_deadline() {
 
     let waited = r#""flush" "decision" "decision""#;
     assert_eq!(["held", "ready", "sent"].map(phases), [waited; 3]);
+    assert_eq!(phases("acked"), r#""decision" "decision" "decision""#);
 
-    let nothing = || {
-        let mut host = johns_store(&registry, "ready", "");
-        asked(&mut host, &StepCall::flush_sign_out(at(5000)))
-    };
-    assert_eq!(nothing(), "null");
+    let mut none_open = johns_store(&registry, "ready", "");
+    let phase = asked(&mut none_open, &StepCall::flush_sign_out(at(5000)));
+    assert_eq!(phase, "null");
 }
 
 // Whoever finds the store later tells the holder's sign-out from another's by its name: one page ends that of a page that is gone, and the page that comes back finds its own ended and may begin again.

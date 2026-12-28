@@ -648,8 +648,8 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     the checks let through, a slice at a time, in the caller's transaction.
 - **`sync_replica`** is the client half ([sync-client.md](../../docs/foundation/sync-client.md)): what a device
   keeps (engine.md §2.5), the port it keeps it through, and so far four of the calls a host makes: `decide` with
-  seven requests (the proof's seed, `subscribe`, `commit`, and the four of a hold, `release`, `releaseAll`,
-  `releaseDue` and `undo`), `read` with six queries, `prepare` with what another tab posts, and `mint`, with the
+  the requests `Request` lists (the proof's seed, a gesture's, a hold's, a notice's and a replica's life), `read` with
+  the queries `Query` lists, `prepare` with what another tab posts, and `mint`, with the
   door that carries all but `prepare` as bytes. It depends on `sync_core` alone.
   - Its folders stand in one direction, which `check-dependencies.sh` holds (`REPLICA_MODULE_EDGES`): `store`, and
     over it `model`, what is at rest; `instance`, which names nothing of the crate but may name `model`, and never a
