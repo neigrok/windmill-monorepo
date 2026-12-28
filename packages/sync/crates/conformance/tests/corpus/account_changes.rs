@@ -16,7 +16,7 @@ fn a_change_over_several_stores_takes_the_step_the_reference_does_from_wherever_
     let run = Runner::AccountChange.run(&order).unwrap();
 
     assert_eq!(run.findings(&order).unwrap(), []);
-    assert_eq!(run.entries().len(), 537);
+    assert_eq!(run.entries().len(), 577);
     assert_eq!(
         vectors.files().unwrap(),
         ["order.json", "steps.json"].map(CorpusPath::new)

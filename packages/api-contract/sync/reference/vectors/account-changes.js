@@ -203,6 +203,11 @@ function changes(host) {
     ['a seat that never heard of a session, beside a bound store', on({ ...bound('A'), [stores[0]]: signedOut(stores[0]) }), { change: 'resume' }],
     ['a credential no store holds the account of', on(working('A'), ['B']), { change: 'resume' }],
     ['a deletion of another account than the one signed in', on(bound('B'), ['B']), { change: 'close', account: 'A' }],
+    ['a deletion of an account while the stores of another one follow their seat out', (() => {
+      const leaving = on(bound('B'), ['B']);
+      leaving.run(stores[0], { op: 'signOut', choice: 'keep' });
+      return leaving;
+    })(), { change: 'close', account: 'A' }],
     ['a deletion of an account while another one\'s sign-in is pending', (() => {
       const pending = on(working('B'), ['B']);
       if (!isBrowser) pending.run(stores[0], { op: 'beginSignIn', account: 'B' });
