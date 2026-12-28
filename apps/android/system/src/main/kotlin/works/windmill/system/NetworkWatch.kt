@@ -14,10 +14,11 @@ class NetworkWatch(context: Context, private val onBack: () -> Unit, private val
         override fun onLost(network: AndroidNetwork) = onGone()
     }
 
-    // The system tells at once of a network that is there, and nothing of one that is not.
+    // The system tells at once of a network that is there, and nothing of one that is not. That is asked first, so that a
+    // network which comes meanwhile is told of last.
     fun start() {
-        connectivity.registerDefaultNetworkCallback(callback)
         if (connectivity.activeNetwork == null) onGone()
+        connectivity.registerDefaultNetworkCallback(callback)
     }
 
     fun stop() = connectivity.unregisterNetworkCallback(callback)

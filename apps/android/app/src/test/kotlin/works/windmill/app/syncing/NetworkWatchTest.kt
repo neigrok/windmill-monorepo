@@ -17,8 +17,10 @@ class NetworkWatchTest {
         val phone = RuntimeEnvironment.getApplication()
         val connectivity = shadowOf(phone.getSystemService(ConnectivityManager::class.java))
         val others = connectivity.networkCallbacks.toSet()
+        // Whatever is said before the system is listened to cannot come after what it says.
+        fun listens() = (connectivity.networkCallbacks - others).isNotEmpty()
         val told = mutableListOf<String>()
-        val watch = NetworkWatch(phone, onBack = { told += "back" }, onGone = { told += "gone" })
+        val watch = NetworkWatch(phone, onBack = { told += "back" }, onGone = { told += if (listens()) "gone" else "gone at first" })
 
         connectivity.setDefaultNetworkActive(true)
         watch.start()
@@ -33,7 +35,7 @@ class NetworkWatchTest {
         watch.stop()
         connectivity.setDefaultNetworkActive(false)
         watch.start()
-        assertEquals(listOf("gone", "back", "gone"), told)
+        assertEquals(listOf("gone", "back", "gone at first"), told)
         watch.stop()
     }
 }
