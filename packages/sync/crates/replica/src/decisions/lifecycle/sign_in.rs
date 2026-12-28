@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use sync_core::declarations::products::ProductDecl;
 use sync_core::declarations::registry::Registry;
 use sync_core::id::{AccountId, ProductName, ReplicaId};
-use sync_core::json::{Json, Object};
+use sync_core::json::Json;
 use sync_core::stamp::Stamp;
 
 use crate::errors::{BodyError, FrameFault, Refusal, Stopped};
@@ -216,11 +216,9 @@ impl SignIn {
         let work: Vec<OutboxEntry> =
             queued.entries().iter().map(|entry| entry.clone().released()).collect();
 
-        // One question for each product the account holds records of and work was made in, each judged by its own answer.
-        let mut products: Vec<&ProductName> =
-            registry.products().iter().map(ProductDecl::name).collect();
-        products.sort_by(|a, b| Object::compare_keys(a.as_str(), b.as_str()));
-        let asked = products.into_iter().filter(|product| self.holds_records.contains(product));
+        // One question for each product the account holds records of and work was made in, in the order of their names, each judged by its own answer.
+        let products = registry.products().iter().map(ProductDecl::name);
+        let asked = products.filter(|product| self.holds_records.contains(product));
         let due: Vec<SignedOutWork> =
             asked.filter_map(|product| SignedOutWork::new(registry, product, &work)).collect();
         let answers: Vec<Option<&SignInAnswer>> = due
