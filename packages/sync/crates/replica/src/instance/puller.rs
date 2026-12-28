@@ -344,6 +344,8 @@ pub struct Puller {
     out: Option<PullOut>,
     wait: RequestWait,
     fallback: Option<u64>,
+    // The scopes a pull asked for since the engine started has brought to their head, for the binding they were reconciled under.
+    whole: BTreeSet<ScopeRef>,
     // Nothing may be pulled as the store stands, until something wakes the puller.
     asleep: bool,
     faults: PullFaults,
@@ -459,6 +461,7 @@ impl Puller {
         }
         self.wanted.retain(|scope| !scopes.contains(scope));
         self.awaiting.retain(|scope| !scopes.contains(scope));
+        self.whole.retain(|scope| !scopes.contains(scope));
         self
     }
 
@@ -531,6 +534,8 @@ impl Puller {
                 binding,
                 scopes: set.iter().cloned().collect(),
             }),
+            // What left the set is no longer kept as new.
+            whole: self.whole.into_iter().filter(|scope| set.contains(scope)).collect(),
             ..self
         }
     }
@@ -585,6 +590,23 @@ impl Puller {
         }
     }
 
+    // Pulls brought these to their head.
+    pub fn reached(mut self, scopes: &[ScopeRef]) -> Self {
+        self.whole.extend(scopes.iter().cloned());
+        self
+    }
+
+    // What was read of a scope is let go of, and it is pulled from its start.
+    pub fn emptied(mut self, scope: &ScopeRef, mono: u64) -> Self {
+        self.whole.remove(scope);
+        self.called(scope, mono)
+    }
+
+    // Whether a pull asked for since the engine started has brought a scope to its head, for the replica that is active.
+    pub fn is_whole(&self, scope: &ScopeRef, binding: &Binding) -> bool {
+        self.binding() == Some(binding) && self.whole.contains(scope)
+    }
+
     // Whether it is time to look again though nothing called for it.
     pub fn falls_back(&self, mono: u64) -> bool {
         !self.is_called() && self.fallback.is_some_and(|fallback| fallback <= mono)
@@ -614,6 +636,9 @@ impl Puller {
         if let Some(out) = &self.out {
             puller = puller.json("out", out.to_json());
         }
+        if !self.whole.is_empty() {
+            puller = puller.json("whole", named(self.whole.iter().collect()));
+        }
         puller.object()
     }
 
@@ -629,6 +654,7 @@ impl Puller {
             "reconciled",
             "wait",
             "wanted",
+            "whole",
         ];
         let members = puller.as_object().filter(|puller: &&Object| puller.holds_only(&known))?;
         let named = |scopes: &Json| {
@@ -646,6 +672,10 @@ impl Puller {
             Some(out) => Some(PullOut::decode(out)?),
             None => None,
         };
+        let whole = match members.get("whole") {
+            Some(whole) => named(whole)?.into_iter().collect(),
+            None => BTreeSet::new(),
+        };
 
         Some(Self {
             every: *members.get("every")? == Json::Bool(true),
@@ -659,6 +689,7 @@ impl Puller {
                 .get("fallback")
                 .and_then(Json::as_number)
                 .and_then(Number::safe_count),
+            whole,
             asleep: *members.get("asleep")? == Json::Bool(true),
             faults: PullFaults::decode(members.get("faults")?)?,
         })

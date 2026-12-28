@@ -2,8 +2,7 @@ use std::collections::BTreeSet;
 
 use device_coach::asked::ChatDraft;
 use device_kit::draft::Draft;
-use device_kit::picture_row::PictureRow;
-use sync_core::json::Json;
+use device_kit::picture_row::{PictureFiles, PictureRow};
 use sync_replica_sqlite::function::WritingDesk;
 
 use crate::coach::records::act::{CoachAct, Decision};
@@ -16,12 +15,12 @@ use crate::errors::ReadError;
 pub struct KeepChatDraft {
     chat: Chat,
     draft: ChatDraft,
-    // The picture beside the words, as its row is to keep it, where the phone has none of it yet.
-    picture: Option<Json>,
+    // The picture beside the words, where the phone has none of it yet.
+    picture: Option<PictureFiles>,
 }
 
 impl KeepChatDraft {
-    pub fn new(chat: Chat, draft: ChatDraft, picture: Option<Json>) -> KeepChatDraft {
+    pub fn new(chat: Chat, draft: ChatDraft, picture: Option<PictureFiles>) -> KeepChatDraft {
         KeepChatDraft {
             chat,
             draft,
@@ -38,7 +37,7 @@ impl KeepChatDraft {
     ) -> Decision<()> {
         let kept = (!is_gone && !self.draft.is_empty()).then_some(&self.draft);
         let picture = kept.and_then(ChatDraft::picture);
-        let brought = picture.map(PictureRow::key).zip(self.picture.clone());
+        let brought = picture.map(PictureRow::key).zip(self.picture.as_ref());
         if kept == was && brought.is_none() {
             return Decision::unchanged(());
         }
@@ -51,7 +50,7 @@ impl KeepChatDraft {
             None => draft,
         };
         let draft = match brought {
-            Some((key, row)) => draft.with_device_row(&key, Some(row)),
+            Some((key, files)) => draft.with_device_row(&key, Some(files.row())),
             None => draft,
         };
         Decision::new((), draft)
@@ -88,9 +87,10 @@ mod tests {
 
         let was = ChatDraft::new("Big task?".to_owned(), Some("old-picture".to_owned()));
         let now = ChatDraft::new("Big task?".to_owned(), Some("new-picture".to_owned()));
-        let row = Json::parse(br#"{"mediaType":"image/jpeg","original":"","model":""}"#).unwrap();
+        let files = PictureFiles::new("image/jpeg", vec![1, 2, 3], vec![4, 5]);
+        let row = files.row();
         let elsewhere = BTreeSet::from(["old-picture".to_owned()]);
-        let keep = KeepChatDraft::new(Chat::New, now.clone(), Some(row.clone()));
+        let keep = KeepChatDraft::new(Chat::New, now.clone(), Some(files.clone()));
         let kept = |is_gone: bool, named: &BTreeSet<String>| {
             written(keep.decision(Some(&was), is_gone, named).into_parts().1)
         };
@@ -113,7 +113,7 @@ mod tests {
         assert!(unchanged.into_parts().1.is_empty());
 
         // Its bytes may come after its name.
-        let brought = KeepChatDraft::new(Chat::New, was.clone(), Some(row.clone()));
+        let brought = KeepChatDraft::new(Chat::New, was.clone(), Some(files));
         let brought = brought.decision(Some(&was), false, &elsewhere).into_parts().1;
         let expected = Draft::new()
             .with_device_row("chatDrafts:new", Some(was.row()))

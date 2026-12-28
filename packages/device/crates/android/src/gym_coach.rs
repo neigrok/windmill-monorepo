@@ -631,7 +631,7 @@ impl QuestionPictureIn {
                 media_type,
                 original,
                 model,
-            } => TypedPicture::Chosen(ChosenPicture::new(&id, &media_type, &original, &model)?),
+            } => TypedPicture::Chosen(ChosenPicture::new(&id, &media_type, original, model)?),
         })
     }
 }

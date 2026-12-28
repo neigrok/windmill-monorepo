@@ -13,6 +13,7 @@ use crate::errors::ActError;
 use crate::reading::RoadmapReading;
 
 // Lets go of what was typed about a roadmap that another device deleted, once the person's whole list is here. About somebody else's it stays while a conversation about it does.
+#[derive(Clone)]
 pub struct ForgetChatDrafts;
 
 impl ForgetChatDrafts {

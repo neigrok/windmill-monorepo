@@ -40,6 +40,7 @@ impl SetupPicture {
     }
 }
 
+#[derive(Clone)]
 pub struct ReadSetup;
 
 impl ReadSetup {

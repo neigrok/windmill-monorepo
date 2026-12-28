@@ -15,6 +15,7 @@ use crate::held_step::HeldStep;
 use crate::reading::RoadmapReading;
 
 // Lets a step open another of the person's roadmaps, or none. Its mark stays beside it, and counts again once it opens none.
+#[derive(Clone)]
 pub struct PointStep {
     tree: TreeId,
     step: StepId,

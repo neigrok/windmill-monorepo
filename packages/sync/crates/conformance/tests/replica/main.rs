@@ -16,6 +16,7 @@ mod devices;
 mod door;
 mod downgrades;
 mod engine_start;
+mod forgotten_scopes;
 mod holds;
 mod hooks;
 mod journal_moves;

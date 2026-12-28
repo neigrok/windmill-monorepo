@@ -302,7 +302,7 @@ impl Stood {
 fn ended(store: &Path, server: &PretendServer) -> String {
     let replica = Replica::new(load_probe_registry().unwrap());
     let mut reader = StoreFile::new(store).open_reader().unwrap();
-    let device = reader.read(&replica, &Query::Device(DeviceQuery)).unwrap().canonical();
+    let device = reader.read(&replica, &Query::Device(DeviceQuery::Stored)).unwrap().canonical();
     let device = Json::parse(device.as_str().as_bytes()).unwrap();
     let johns = &device.get("replicas").unwrap().as_array().unwrap()[0];
 

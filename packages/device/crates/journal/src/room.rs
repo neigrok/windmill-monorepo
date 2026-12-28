@@ -70,6 +70,7 @@ impl Room {
 }
 
 // The room as the store holds it now, or the rule that a stored record breaks.
+#[derive(Clone)]
 pub struct ReadRoom;
 
 impl ReadingFunction for ReadRoom {

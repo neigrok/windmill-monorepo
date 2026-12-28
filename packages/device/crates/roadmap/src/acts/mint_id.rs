@@ -6,6 +6,7 @@ use crate::drawn::{DrawnRecord, RoadmapScope};
 use crate::errors::ActError;
 
 // An id for a roadmap that a person begins to make, so that made twice it is made once. Nothing is written yet.
+#[derive(Clone)]
 pub struct MintRoadmapId;
 
 impl RoadmapAct for MintRoadmapId {
@@ -20,6 +21,7 @@ impl RoadmapAct for MintRoadmapId {
 }
 
 // The same for a step of one roadmap.
+#[derive(Clone)]
 pub struct MintStepId {
     tree: TreeId,
 }

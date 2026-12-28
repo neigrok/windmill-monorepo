@@ -39,7 +39,7 @@ impl<M> Decision<M> {
 }
 
 // Something a person does to a roadmap: it reads what it needs of the store, and decides in the same turn.
-pub trait RoadmapAct {
+pub trait RoadmapAct: Clone {
     type Made;
 
     fn decide(self, desk: &mut WritingDesk<'_, '_>) -> Result<Decision<Self::Made>, ActError>;
@@ -73,6 +73,7 @@ impl IdMint {
 }
 
 // An act as the store runs it.
+#[derive(Clone)]
 pub struct Acting<A>(A);
 
 impl<A> Acting<A> {

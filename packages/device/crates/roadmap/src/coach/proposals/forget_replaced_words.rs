@@ -11,6 +11,7 @@ use crate::errors::ActError;
 use crate::reading::RoadmapReading;
 
 // Lets go of the words that an Apply took the place of once nothing shows its proposal any more: its conversation or its roadmap was deleted, here or on another device. Until all the person has is here, a proposal may only be on its way.
+#[derive(Clone)]
 pub struct ForgetReplacedWords;
 
 impl ForgetReplacedWords {

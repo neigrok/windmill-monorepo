@@ -5,6 +5,7 @@ use device_kit::store::ProductStore;
 use device_kit::syncing::orders::{AskId, Heard, Order};
 use sync_core::limits::BACKOFF_CEILING;
 use sync_replica::clock::ClockReading;
+use sync_replica::outcome::Telemetry;
 
 use crate::line::{Line, Reply};
 
@@ -28,6 +29,7 @@ pub struct Phone {
     coming: Vec<Coming>,
     given_up: Vec<AskId>,
     failures: Vec<StoreError>,
+    told: Vec<Telemetry>,
     // How many steps it took since time last went by.
     steps_at_once: usize,
     // How many more of the instants a process may be killed at it lives through; none where nobody kills it.
@@ -53,6 +55,7 @@ impl Phone {
             coming: vec![],
             given_up: vec![],
             failures: vec![],
+            told: vec![],
             steps_at_once: 0,
             lives: None,
         }
@@ -111,6 +114,11 @@ impl Phone {
         &self.given_up
     }
 
+    // What its replica said of itself, for us to hear of.
+    pub fn told(&self) -> &[Telemetry] {
+        &self.told
+    }
+
     pub fn take_failures(&mut self) -> Vec<StoreError> {
         mem::take(&mut self.failures)
     }
@@ -146,6 +154,7 @@ impl Phone {
         };
         self.live_on();
         self.failures.extend_from_slice(stepped.failures());
+        self.told.extend_from_slice(stepped.told());
         self.changes += usize::from(stepped.has_changed());
         for order in stepped.orders() {
             self.carry_out(order);

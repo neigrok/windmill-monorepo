@@ -196,6 +196,7 @@ impl ProposalBoard {
 }
 
 // The proposals as the phone holds them at a moment, with whose they are.
+#[derive(Clone)]
 pub struct ReadProposals<'s> {
     seeds: &'s Seeds,
     now: EpochMillis,

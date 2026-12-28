@@ -212,6 +212,7 @@ mod tests {
         }
     }
 
+    #[derive(Clone)]
     struct WhoseItIs;
 
     impl ReadingFunction for WhoseItIs {
@@ -222,6 +223,7 @@ mod tests {
         }
     }
 
+    #[derive(Clone)]
     enum Act {
         Panics,
         WritesNothing,

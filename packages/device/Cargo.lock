@@ -381,6 +381,7 @@ dependencies = [
  "product_gym",
  "product_journal",
  "roadmap_binding",
+ "rusqlite",
  "sync_core",
  "sync_memory",
  "sync_replica",

@@ -24,6 +24,7 @@ device_gym = { path = "../gym" }
 device_journal = { path = "../journal" }
 device_roadmap = { path = "../roadmap" }
 product_journal = { path = "../../../products/crates/journal" }
+rusqlite = { version = "0.44.0", default-features = false }
 sync_replica_sqlite = { path = "../../../sync/crates/replica_sqlite" }
 
 # It is built for tests alone, where a mistake of the test may stop it.

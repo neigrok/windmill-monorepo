@@ -11,6 +11,7 @@ use crate::errors::ActError;
 use crate::reading::RoadmapReading;
 
 // Lets go of the pictures nothing names any more, once all the person has is here: until then a message that names one may be on its way. It makes known which went.
+#[derive(Clone)]
 pub struct SweepPictures;
 
 impl SweepPictures {

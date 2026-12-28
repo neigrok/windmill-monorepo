@@ -15,6 +15,7 @@ use crate::errors::ActError;
 use crate::reading::RoadmapReading;
 
 // A conversation goes with what it proposed, and waits until its Undo is gone. Its messages follow it on the server, and what only this phone kept of it goes at once.
+#[derive(Clone)]
 pub struct DeleteConversation {
     thread: ThreadId,
 }

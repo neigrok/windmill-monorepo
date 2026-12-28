@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use sync_core::declarations::registry::Registry;
 use sync_core::id::{AccountId, GestureId, RecordId, ReplicaId, ScopeRef};
 use sync_core::jcs::{Canonical, ObjectWriter};
 use sync_core::json::{Json, ObjectBuilder};
@@ -29,7 +30,9 @@ use crate::model::outbox_entry::{EndedEntry, LocalId};
 use crate::model::references::RecordName;
 use crate::model::replica_meta::Binding;
 use crate::model::scope_records::SpentId;
+use crate::model::unread_scopes::UnreadScopes;
 use crate::queries::due::Due;
+use crate::queries::freshness::Freshness;
 use crate::queries::notices::Notices;
 use crate::queries::queued_commands::QueuedCommands;
 use crate::queries::room::Room;
@@ -47,11 +50,13 @@ use crate::views::view::View;
 // What one evaluation of a decision answers.
 #[derive(Debug, PartialEq)]
 pub enum Decision {
-    // Boxed: it is by far the largest of the four, and a decision is handed on by value.
+    // Boxed: it is by far the largest of the five, and a decision is handed on by value.
     Decided(Box<Decided>),
     // What the evaluation could not go on without, and the slice it read, which goes back with the answers added.
     Lacks(Lacks, Slice),
     Refused(Refusal),
+    // Scopes that hold a body no decision reads and the server gives again. Nothing is written: they are to be forgotten, in a turn of its own, and the same call comes again after it.
+    Forgets(UnreadScopes),
     // A stored body no decision goes on past: its table and why, and nothing of the body. Nothing is written.
     Corrupt(BodyError),
 }
@@ -205,6 +210,8 @@ pub enum Telemetry {
     OrphanOriginGone,
     // The rows of a scope are not the server's, by their digest: the kind of the scope, and where the two were held together.
     DigestMismatch { kind: &'static str, seq: u64 },
+    // A table held a body that does not decode, whose scope was forgotten.
+    Undecodable { table: &'static str },
 }
 
 impl Telemetry {
@@ -227,6 +234,9 @@ impl Telemetry {
                 .str("event", "sync-digest-mismatch")
                 .str("kind", kind)
                 .count("seq", *seq),
+            Self::Undecodable { table } => {
+                ObjectBuilder::new().str("event", "sync-undecodable").str("table", table)
+            }
             Self::OrphanOriginGone => ObjectBuilder::new().str("event", "sync-orphan-origin-gone"),
         };
         Canonical::new(&word.object())
@@ -1202,15 +1212,25 @@ pub enum Reading<A> {
     Refused(Refusal),
     // The act a reader reads through has a segment that a rule of the device turns away: there is nothing past it to read.
     ActRefused(ActRefusal),
+    // Scopes that hold a body no reading reads, which are to be forgotten as after a decision.
+    Forgets(UnreadScopes),
     // A stored body no reading goes on past: its table and why, and nothing of the body.
     Corrupt(BodyError),
 }
 
 impl<A> Reading<A> {
     // A reading ends as a decision does: nothing is answered, and nothing refused, over a body it did not load.
-    pub(crate) fn new(ended: Result<A, Stopped>, rows: Vec<Selection>) -> Self {
+    pub(crate) fn new(
+        ended: Result<A, Stopped>,
+        rows: Vec<Selection>,
+        registry: &Registry,
+        loaded: &Slice,
+    ) -> Self {
         match ended {
-            Err(Stopped::Corrupt(error)) => Self::Corrupt(error),
+            Err(Stopped::Corrupt(error)) => match UnreadScopes::behind(&error, registry, loaded) {
+                Some(unread) => Self::Forgets(unread),
+                None => Self::Corrupt(error),
+            },
             Ok(_)
             | Err(
                 Stopped::Refused(_)
@@ -1260,6 +1280,7 @@ pub enum Answer {
     CleanupOwed(Option<CleanupOwed>),
     Standing(Box<StoreStanding>),
     Due(Due),
+    Freshness(Freshness),
 }
 
 impl Answer {
@@ -1312,6 +1333,7 @@ impl Answer {
             Self::CleanupOwed(None) => Canonical::new(&Json::Null),
             Self::Standing(standing) => Canonical::new(&standing.to_json()),
             Self::Due(due) => Canonical::new(&due.to_json()),
+            Self::Freshness(freshness) => Canonical::new(&freshness.to_json()),
         }
     }
 }
