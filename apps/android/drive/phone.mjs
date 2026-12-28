@@ -40,8 +40,9 @@ const isInFront = (page) =>
 
 // Starts a page of the app and waits until it is in front. Android may still be ending the app that was there before a
 // clearing, and then takes the new one with it, or puts the old page back: so this one is started once more, and that is said.
+// Android never answers for a page it has taken away, so its answer is not waited for without an end.
 export async function open(page, extras = '') {
-  const start = () => phone(`am start -W -n ${page} ${extras}`);
+  const start = () => phone(`timeout 30 am start -W -n ${page} ${extras} || true`);
 
   start();
   if (await within(5_000, () => isInFront(page))) return;
@@ -51,13 +52,16 @@ export async function open(page, extras = '') {
   await within(5_000, () => isInFront(page));
 }
 
+// What Android said last where it did not write down the screen.
+let refusal = '';
+
 // What stands on the screen, as TalkBack would find it: its words, and where each is.
 export function screen() {
-  for (let tries = 0; tries < 5; tries += 1) {
+  for (const end = Date.now() + 60_000; Date.now() < end; ) {
     const parts = screenAtRest();
     if (parts !== null) return parts;
   }
-  throw new Error('the screen has not come to rest');
+  throw new Error(`the screen has not come to rest: ${refusal}`);
 }
 
 // The same by one look, or nothing where the screen moved for as long as Android waits.
@@ -66,8 +70,11 @@ export function screenAtRest() {
   const attribute = (node, name) => new RegExp(`${name}="([^"]*)"`).exec(node)[1];
 
   // While something on the screen still moves Android writes nothing, and what it wrote before is of another screen.
-  const written = phone(`rm -f ${file}; uiautomator dump ${file} >/dev/null 2>&1; cat ${file} 2>/dev/null || true`);
-  if (!written) return null;
+  const written = phone(`rm -f ${file}; uiautomator dump ${file} 2>&1; cat ${file} 2>/dev/null || true`);
+  if (!written.includes('<hierarchy')) {
+    refusal = written;
+    return null;
+  }
 
   return [...written.matchAll(/<node [^>]*>/g)].flatMap(([node]) => {
     const [left, top, right, bottom] = attribute(node, 'bounds').match(/\d+/g).map(Number);

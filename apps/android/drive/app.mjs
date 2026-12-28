@@ -85,7 +85,14 @@ async function openByIcon() {
     else swipe([0.5, 0.7], [0.5, 0.1]);
     await sleep(3_000);
   }
-  await tapOnceStill('Windmill');
+
+  // The list may raise its keyboard under the finger, soon after a start of the phone above all, and a letter is typed
+  // instead. The icon is still there then, so it is tapped again, and that is said.
+  for (let taps = 0; taps < 3; taps += 1) {
+    if (taps > 0) console.log('         the tap missed the icon, so it is tapped again');
+    await tapOnceStill('Windmill');
+    if (await within(10_000, inFront)) return;
+  }
 }
 
 let taken = 0;
