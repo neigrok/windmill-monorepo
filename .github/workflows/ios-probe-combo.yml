@@ -1,11 +1,11 @@
-name: iOS probe, only the near pages are views
+name: iOS probe, a finger's lift on the canvas
 
 # THROWAWAY, on a branch that is never merged: the journal's canvas with every page in its place and only the near ones views, beside 1.0's
 # own room (its stack, its ways, its text views), on iOS 27.2, 26.5 and 18.6. The app is built once, with the iOS 27 SDK.
 
 on:
   push:
-    branches: ['try/journal-canvas']
+    branches: ['try/journal-lift']
 
 permissions:
   contents: read
@@ -71,17 +71,9 @@ jobs:
       max-parallel: 4
       matrix:
         include:
-          - { name: "18.6, hosted", runner: macos-26, xcode: "26.6", system: iOS-18-6, fetch: "18.6", phone: iPhone-16-Pro, part: hosted, limit: 120, artifact: combo-hosted-18 }
-          - { name: "26.5, hosted", runner: macos-26, xcode: "26.6", system: iOS-26-5, phone: iPhone-17-Pro, part: hosted, limit: 120, artifact: combo-hosted-26 }
-          - { name: "27, hosted", runner: xcode-27, xcode: "27.3", system: iOS-27-2, phone: iPhone-17-Pro, part: hosted, limit: 120, artifact: combo-hosted-27 }
-          - { name: "18.6, finger", runner: macos-26, xcode: "26.6", system: iOS-18-6, fetch: "18.6", phone: iPhone-16-Pro, part: finger, limit: 70, artifact: combo-finger-18 }
-          - { name: "26.5, finger", runner: macos-26, xcode: "26.6", system: iOS-26-5, phone: iPhone-17-Pro, part: finger, limit: 70, artifact: combo-finger-26 }
-          - { name: "27, finger", runner: xcode-27, xcode: "27.3", system: iOS-27-2, phone: iPhone-17-Pro, part: finger, limit: 70, artifact: combo-finger-27 }
-          - { name: "18.6, small", runner: macos-26, xcode: "26.6", system: iOS-18-6, fetch: "18.6", phone: iPhone-SE-3rd-generation, part: small, limit: 110, artifact: combo-small-18 }
-          - { name: "18.6, ways", runner: macos-26, xcode: "26.6", system: iOS-18-6, fetch: "18.6", phone: iPhone-16-Pro, part: ways, limit: 120, artifact: combo-ways-18 }
-          - { name: "26.5, ways", runner: macos-26, xcode: "26.6", system: iOS-26-5, phone: iPhone-17-Pro, part: ways, limit: 120, artifact: combo-ways-26 }
-          - { name: "27, ways", runner: xcode-27, xcode: "27.3", system: iOS-27-2, phone: iPhone-17-Pro, part: ways, limit: 120, artifact: combo-ways-27 }
-          - { name: "27, small", runner: xcode-27, xcode: "27.3", system: iOS-27-2, phone: iPhone-SE-3rd-generation, part: small, limit: 60, artifact: combo-small-27 }
+          - { name: "18.6, lift", runner: macos-26, xcode: "26.6", system: iOS-18-6, fetch: "18.6", phone: iPhone-16-Pro, part: lift, limit: 110, artifact: combo-lift-18 }
+          - { name: "26.5, lift", runner: macos-26, xcode: "26.6", system: iOS-26-5, phone: iPhone-17-Pro, part: lift, limit: 110, artifact: combo-lift-26 }
+          - { name: "27, lift", runner: xcode-27, xcode: "27.3", system: iOS-27-2, phone: iPhone-17-Pro, part: lift, limit: 110, artifact: combo-lift-27 }
     env:
       DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
     steps:
@@ -157,109 +149,11 @@ jobs:
           }
           EOF
 
-      - name: The canvas's hosted tests, its rooms in every language, and the reds
-        if: matrix.part == 'hosted'
+      - name: Write under a finger, ours as it is and by two more words of the scroll view, by turns
         run: |
           source "$RUNNER_TEMP/walk.sh"
-          # The language, the region and what is wrong, written into the test file: a hosted test gets none of them from the command line.
-          told() { python3 - "$RUNNER_TEMP/hosted/Build/Products" "$1" "$2" "$3" <<'P'
-          import plistlib, sys
-          from pathlib import Path
-          for path in Path(sys.argv[1]).glob("*.xctestrun"):
-              runs = plistlib.loads(path.read_bytes())
-              def tell(target):
-                  if target.get("BlueprintName") != "WindmillTests": return
-                  target["CommandLineArguments"] = ["-AppleLanguages", f"({sys.argv[2]})", "-AppleLocale", sys.argv[2].replace("-", "_") + ("" if "-" in sys.argv[2] else "_" + sys.argv[3])]
-                  target["EnvironmentVariables"]["WM_PROBE"] = sys.argv[4]
-              for key, value in runs.items():
-                  if key == "TestConfigurations": [tell(target) for each in value for target in each["TestTargets"]]
-                  elif isinstance(value, dict): tell(value)
-              path.write_bytes(plistlib.dumps(runs))
-          P
-          }
-          tests=WindmillTests/JournalCanvasTests
-          told en US "days=3"
-          walk canvas-tests 1800 "days=3" "$tests WindmillTests/JournalScreenTests"
-          # red <name> <test> <what is wrong>...
-          # Only the reds that were not red on 27.0 before, and those of one system alone.
-          asked=" pages-change-lost clock-again hosted-end-end "; [ "${{ matrix.system }}" != iOS-18-6 ] || asked="$asked frame-late "
-          red() { name=$1; test=$2; shift 2; for wrong in "$@"; do case "$asked" in *" $name-$wrong "*) told en US "wrong=$wrong"; walk red-$name-$wrong 400 "wrong=$wrong" "$tests/$test" ;; esac; done; }
-          red once "eachPagesWordsAreMeasuredOnce()" room together zero
-          red in-place "heightsThatComeInLeaveTheReaderInPlace(_:)" elsewhere
-          red selected "selectedWordsKeepTheirPage()" unheld
-          red rest "theRestIsMeasuredAwayFromTheMainThreadAndComesInOnce()" every onmain twice
-          red late "heightsThatComeTooLateAreThrownAway()" stale nowait
-          red way "aWayEndsWhereItLeadsOrWhereItIsTaken()" arrives finger replaced limit anew gone
-          red widths "eachPageIsMeasuredOnceInAFont()" unrounded
-          red duo "aPhoneThatOpensAndClosesKeepsTheReadersPlace()" oneslot short
-          red smaller "smallerTextLeavesTheReaderInPlace()" taken
-          red short "aCanvasTooShortForTheReaderStandsAtItsEnd(_:)" beyond
-          red places "thePlacesAreThoseOfThePagesAsTheyAreNow()" oldrooms olddrawn oldlanded oldwidth
-          red words "noPageLeavesItsWordsInTheHeights()" days
-          red frame "pagesComeInTheFrameThatRollsToThem()" late
-          red outside "aGroundOutsideAnyScrollViewKeepsThePagesNear()" hole
-          red untold "aMoveNobodyToldOfMountsThePagesItComesTo()" untold
-          red tall "todaysPageTallerThanTheScreenIsNoPlaceFarAway()" tall
-          red far "aPlaceFarAwayMountsWhatShowsFirst()" far
-          red end "aCanvasTakenToItsEndComesBackToTheReader()" end
-          red at-end "aCanvasAtItsEndStaysThereAsItsPagesChange()" follows drags pulls unwatched
-          red lost-cut "aLostCutIsMadeByTheCanvasItself()" cut goes outside
-          red lost-glide "aGlideThatNeverSetsOutBecomesACut()" lost carried again
-          red held "aWayAskedForUnderAFingerComesOnceItIsLifted()" refused held phase first
-          red rolls "anEchoFarAwayStopsWhatStillRolls()" rolls
-          red clock "theClockDuringAnEchosWayIsNotUndone()" again
-          red last "theLastStepOfAWayGoesOnToWhereTheWayEndsNow()" last goes
-          red along "aGlideDuringWhichAPageGoesEndsAtItsPlace()" along last
-          red hosted-end "heightsThatComeInLeaveTheReaderInPlace(_:)" end
-          red hosted-stays "aReaderWhoComesToTheEndAsThePagesChangeStaysAtIt()" left
-          red hosted-held "anEchosWayWaitsForTheFingerOnTheCanvas()" refused held
-          red stays "aReaderWhoComesToTheEndAsThePagesChangeStaysThere()" left
-          red left "anOlderPageThatComesInAsTheCanvasLeavesItsEndLeavesTheReaderInPlace()" left
-          red glide "aWayNearbyIsAGlideAndOneFarAwayACut()" second glides
-          red pages-change "anEchoEndsAtItsPassageAsThePagesChange(_:_:)" cut lost
-          red passage "echoesArriveAmongUnevenPagesOnASlowPhone()" passage
-          red aloud "voiceOverGoesOnAndLeavesTheReaderInPlace()" remount
-          red rooms "everyPageFillsItsRoom(_:)" width height
-          for spoken in de:DE ru:RU bn:BD; do
-            told ${spoken%:*} ${spoken#*:} "days=3"
-            walk rooms-${spoken%:*} 600 "days=3" "$tests/everyPageFillsItsRoom(_:)"
-          done
-          # Whether SwiftUI loses an echo's way beside a change: SwiftUI alone, then the canvas as it is.
-          told en US "ways=twenty wrong=second wrong=cut wrong=lost"; walk loses-alone 1500 "ways=twenty wrong=second wrong=cut wrong=lost" "$tests/twentyEchoesAsThePagesChange(_:_:)"
-          told en US "ways=twenty"; walk loses 1500 "ways=twenty" "$tests/twentyEchoesAsThePagesChange(_:_:)"
-
-      - name: The ways, the scroll indicator, older pages above the reader, 1.0's room and the new one by turns
-        if: matrix.part == 'ways'
-        run: |
-          source "$RUNNER_TEMP/walk.sh"
-          tests=WindmillUITests/PagesProbeTests
-          walk short 1500 "days=90 rounds=1" $tests/testShortWays
-          for rolls in fling clock key held thrown; do walk rolls-$rolls 500 "days=365 rolls=$rolls" $tests/testACutOverWhatRolls; done
-          walk write 1500 "days=90 rounds=1" $tests/testWriteHome
-          walk echo 1500 "days=365" $tests/testEchoThereAndBack
-          walk echo-aloud 1500 "days=365 aloud=yes" $tests/testEchoThereAndBack
-          walk indicator 2400 "days=365 rounds=2" $tests/testIndicator
-          walk arrivals-365 3000 "days=365 rounds=2" $tests/testArrivalsByTurns
-          walk speaks 500 "days=40 aloud=yes" $tests/testPlacesSpeak
-          walk speaks-near 500 "days=40" $tests/testPlacesSpeak
-          walk flights 1800 "days=365" $tests/testFlights
-
-      - name: The keyboard, and larger text, on the smallest phone
-        if: matrix.part == 'small'
-        run: |
-          source "$RUNNER_TEMP/walk.sh"
-          # The opening of a year beside 1.0's, by turns: seconds and memory.
-          [ ${{ matrix.system }} != iOS-18-6 ] || walk openings-365 2400 "days=365 rounds=3" WindmillUITests/YearProbeTests/testOpeningsAndSwitches
-          walk end 3000 "end=yes" WindmillUITests/PagesProbeTests/testLosingBoard
-          walk small 900 "days=90" WindmillUITests/PagesProbeTests/testTheKeyboardAndTheTextSize
-
-      - name: Write under a finger, 1.0's room and the new one by turns
-        if: matrix.part == 'finger'
-        run: |
-          source "$RUNNER_TEMP/walk.sh"
-          tests=WindmillUITests/PagesProbeTests
-          walk write-turns 3600 "rounds=5 sides=1.0,waits" $tests/testWriteUnderAFingerByTurns
-          walk write-turns-still 1200 "rounds=5 sides=1.0,waits still=yes fingers=lies" $tests/testWriteUnderAFingerByTurns
+          walk lift 4800 "rounds=2 sides=waits,state,pan fingers=throws,lies,throws,moved,throws,indicator,throws" WindmillUITests/PagesProbeTests/testWriteUnderAFingerByTurns
+          grep -a "COUNT LIFT" "$OUT/lift.log" | cut -c1-1500
 
       - name: Every plain round is green, and none was cut off
         if: ${{ !cancelled() }}

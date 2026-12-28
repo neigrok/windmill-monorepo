@@ -315,7 +315,7 @@ nonisolated final class PageHeights: Sendable {
   private var stoodAt: CGFloat = 0
 
   // By the scroll view's word: SwiftUI's phase tells of no finger while the system scrolls under one, as for the keyboard (iOS 27.0).
-  var isHeld: Bool { YearProbe.wrong.contains("wrong=phase") ? phase == .tracking || phase == .interacting : ground?.scroll?.isTracking == true || YearProbe.wrong.contains("cure=pan") && [.began, .changed].contains(ground?.scroll?.panGestureRecognizer.state) }
+  var isHeld: Bool { YearProbe.wrong.contains("wrong=phase") ? phase == .tracking || phase == .interacting : ground?.scroll?.isTracking == true || YearProbe.wrong.contains("cure=state") && ground?.scroll?.isDragging == true && ground?.scroll?.isDecelerating == false || YearProbe.wrong.contains("cure=pan") && [.began, .changed].contains(ground?.scroll?.panGestureRecognizer.state) }
 
   // The way is seen to its end whether or not somebody waits for it. A canvas under a finger sets out on none: the last one asked for
   // waits until the finger is lifted.
@@ -326,6 +326,7 @@ nonisolated final class PageHeights: Sendable {
       let asked = ways, frames = DrawnFrames()
       Task {
         while isHeld { await frames.next() }
+        if let scroll = ground?.scroll { YearProbe.goes(scroll) }
         frames.stop()
         if ways == asked || YearProbe.wrong.contains("wrong=first") { setOut(for: place, to: edge, glides: glides) }
       }

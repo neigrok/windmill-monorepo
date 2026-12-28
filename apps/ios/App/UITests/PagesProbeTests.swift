@@ -213,7 +213,7 @@ import XCTest
   // and ours that lets the way wait. A finger that lies still, one that moved before it lay still, and one that throws as it lifts.
   func testWriteUnderAFingerByTurns() {
     let rounds = Int(asked["rounds"] ?? "") ?? 5, days = asked["days"] ?? "90", kinds = (asked["fingers"] ?? "lies,moved,throws").split(separator: ",").map(String.init)
-    let sides = [("1.0", nil), ("refuses", "wrong=refused wrong=phase"), ("refuses, tracking", "wrong=refused"), ("waits", nil), ("pan", "cure=pan")].filter { asked["sides"]?.contains($0.0) != false } as [(String, String?)]
+    let sides = [("1.0", nil), ("refuses", "wrong=refused wrong=phase"), ("refuses, tracking", "wrong=refused"), ("waits", nil), ("state", "cure=state"), ("pan", "cure=pan")].filter { asked["sides"]?.contains($0.0) != false } as [(String, String?)]
     var filled = false, inSight: [String: Int] = [:]
     for round in 0..<rounds {
       for kind in kinds {
@@ -228,9 +228,16 @@ import XCTest
           let at = CGPoint(x: write.frame.midX, y: write.frame.midY), from = CGPoint(x: 190, y: 180), lies = CGPoint(x: 190, y: 240)
           var way = kind == "moved" ? [(from, 0.0)] + steps(from: from, to: lies, at: 0, in: 0.3) : [(lies, 0.0)]
           while way.last!.1 < 2.95 { way.append((CGPoint(x: 190, y: 240 + (way.count % 2 == 0 ? 0.2 : 0)), way.last!.1 + 0.05)) }
+          var shows: [(CGPoint, Double)] = []
+          if kind == "indicator" {
+            guard let bar = text().split(separator: "\n").last(where: { $0.hasPrefix("INDICATOR") })?.split(separator: " ").compactMap({ Double($0) }), bar.count == 3 else { XCTFail("no indicator"); continue }
+            let end = CGPoint(x: bar[0], y: bar[1]), still = CGPoint(x: 190, y: 500), stops = CGPoint(x: bar[0], y: bar[1] - 60)
+            shows = [(still, 0.0)] + steps(from: still, to: CGPoint(x: 190, y: 470), at: 0, in: 0.25)
+            way = [(end, 0.5), (CGPoint(x: end.x, y: end.y - 0.5), 1.0)] + steps(from: end, to: stops, at: 1.0, in: 0.4) + [(stops, 2.95)]
+          }
           if kind == "throws" { way += steps(from: lies, to: CGPoint(x: 190, y: 540), at: way.last!.1, in: 0.08) }
-          fingers([way, [(at, 1.5), (at, 1.56)]])
-          let said = waits(20) { self.text().contains("WRITE stood") }
+          fingers((shows.isEmpty ? [] : [shows]) + [way, [(at, kind == "indicator" ? 2.0 : 1.5), (at, kind == "indicator" ? 2.06 : 1.56)]])
+          let said = waits(40) { self.text().contains("WRITE stood") }
           let places = text().split(separator: "\n").first { $0.hasPrefix("WRITE stood") }?.split(separator: " ").compactMap { Int($0) } ?? []
           let top = keyboard.exists ? keyboard.frame.minY : -1, line = places.count == 4 ? CGFloat(places[2]) : -9_999, seen = line > 40 && line + 40 < (top > 0 ? top : app.frame.maxY)
           if seen { inSight["\(kind), \(side.0)", default: 0] += 1 }
@@ -240,7 +247,7 @@ import XCTest
         }
       }
     }
-    for kind in kinds { for side in sides { print("COUNT write, in sight: \(kind), \(side.0) \(inSight["\(kind), \(side.0)"] ?? 0) of \(rounds)") } }
+    for kind in Set(kinds).sorted() { for side in sides { print("COUNT write, in sight: \(kind), \(side.0) \(inSight["\(kind), \(side.0)"] ?? 0) of \(rounds * kinds.filter { $0 == kind }.count)") } }
   }
 
   // Home by Write from two screens up, and from the beginning.

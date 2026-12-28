@@ -263,7 +263,7 @@ import UIKit
           lift.append("\(Int(now() - from)):\(Int(scroll.contentOffset.y))" + how(scroll))
           if !lift.contains("LIFTED") { lift = Array(lift.suffix(12)) }
         }
-        return now() - from < 7_000
+        return now() - from < min(20_000, max(7_000, liftedAt + 4_000)) || scroll.isTracking && now() - from < 20_000
       }
       say("LIFT " + lift.joined(separator: " "))
       say("WRITE stood \(held.map { Int($0) } ?? -1) \(lifted.map { Int($0) } ?? -1) \(Int(last)) lifted after \(Int(liftedAt))")
@@ -277,6 +277,7 @@ import UIKit
   }
   static var lift: [String] = []
   static func how(_ scroll: UIScrollView) -> String { (scroll.isTracking ? "T" : "") + (scroll.isDragging ? "D" : "") + (scroll.isDecelerating ? "R" : "") + "p" + String(scroll.panGestureRecognizer.state.rawValue) }
+  static func goes(_ scroll: UIScrollView) { lift.append("GOES" + how(scroll)) }
   static func cuts(_ scroll: UIScrollView, _ glides: Bool) { lift.append((glides ? "CUT-glide" : "CUT") + how(scroll)) }
   static func all(in view: UIView, _ met: (UIView) -> Bool) -> [UIView] { (met(view) ? [view] : []) + view.subviews.flatMap { all(in: $0, met) } }
   static var window: UIWindow? { UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first }
