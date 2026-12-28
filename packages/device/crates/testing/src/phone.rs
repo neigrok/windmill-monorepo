@@ -102,6 +102,11 @@ impl Phone {
         self.wakes_at.map(|at| at - self.now)
     }
 
+    // Whether an answer, or word that none comes, is on its way.
+    pub fn is_asking(&self) -> bool {
+        !self.coming.is_empty()
+    }
+
     // The requests its store told it to wait for no longer.
     pub fn given_up(&self) -> &[AskId] {
         &self.given_up
