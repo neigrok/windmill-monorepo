@@ -86,7 +86,7 @@ impl PushResponse {
 
     // The version of the app that asked, whether a live channel is open, and the answer: its status, its body in a frame, and the clocks as the request left and as the answer came.
     pub fn decode(args: &Json, given: &mut Given) -> Result<Self, FrameFault> {
-        let (app_version, answer, live) = ServerAnswer::decode(args, &given.take_body()?)?;
+        let (app_version, answer, live) = ServerAnswer::decode(args, &[], &given.take_body()?)?;
         let instance = given.take_instance()?;
         let moment = given.take_moment()?;
         let draws = given.take_draws()?;

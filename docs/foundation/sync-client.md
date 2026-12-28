@@ -667,8 +667,9 @@ an answer means, what is tried again and when.
 - **An answer nobody can read is refused** by the code `unread-answer`, and nothing is written: a body that is no
   JSON object under a status whose body decides (a network's sign-in page answers 200), an epoch or a result that
   lacks what the law gives it. Its host then says `unanswered`, as for a request that failed.
-- **`hello`** takes what `pushResponse` does but `moment`, and answers whether the store may go on: `null`, or why it
-  stopped. An engine that starts asks for one before anything else.
+- **`hello`** takes what `pushResponse` does but `moment`, with the binding it was asked under, and answers whether the
+  store may go on: `null`, or why it stopped. An engine that starts asks for one before anything else. Where a person
+  signed in since it was asked, what the server says of itself is taken, and that it knows nobody pauses nothing.
 - **What `prepare` hears of it** is `kick`, that there may be something to send or the server may be back, and
   `unanswered`, with `live` and 8 random bytes, that the request that was out has no answer. Both read no store.
 - **`next` names one thing to ask**, `helloAt` or `pushAt`, the instant of the monotonic clock from which on, and
@@ -701,7 +702,8 @@ an answer means, what is tried again and when.
 **What a host does to send, exactly.** It holds the network, one timer and one lane for each store, and no rule:
 
 1. After `engineStart` it says `kick`, and from then on obeys the last `next` that named something to ask: at that
-   instant, or at once where it has passed, it asks `hello` of the server or calls `push`.
+   instant, or at once where it has passed, it asks `hello` of the server or calls `push`. It reads `binding` before it
+   asks a `hello`, and hands it over with the answer: a person may sign in meanwhile.
 2. It posts a push's bytes as they are, one at a time, reads the clocks before and after, and calls `pushResponse` or
    `hello` with the status and the body whatever they are. It repeats `pushResponse` while `next.again`.
 3. A request that failed, that timed out, or whose answer was refused `unread-answer`, it gives up for good and says
@@ -716,7 +718,9 @@ an answer means, what is tried again and when.
 6. It forwards `telemetry`, shows notices as it shows any row that `change` names, and lets the credentials go or asks
    a person to sign in as its account state says. It never reads a code of an answer itself.
 7. It gives up what it was sending when the store's replica changes under it (`activeReplicaChanged`): an answer for
-   a replica that left changes nothing, and the next ask is in `next`.
+   a replica that left changes nothing, and the next ask is in `next`. It gives up as well every request that went with
+   a credential that was replaced since, by a new sign-in of the same account too, where the binding is the same: a late
+   401 for the old one would pause sync under the new, and the replica sees no credential to tell them by.
 
 **Holding a scope open** (as built, step 3c). `subscribe` takes a tree or an overlay. Its argument is a type that
 holds nothing else, `OpenScope`, made from a scope in one place, so no decision meets a product's scope or a

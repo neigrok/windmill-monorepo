@@ -10,15 +10,19 @@ use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_core::limits::PUSH_MAX_BYTES;
 use sync_core::stamp::Actor;
-use sync_replica::call::Heard;
+use sync_replica::call::{Call, Heard, Query, Request};
 use sync_replica::clock::ClockReading;
+use sync_replica::decisions::sender::hello::Hello;
 use sync_replica::door::Door;
 use sync_replica::errors::Refusal;
 use sync_replica::heard::sender::SenderWord;
 use sync_replica::instance::actor::EngineActor;
 use sync_replica::instance::sender::ServerAsk;
+use sync_replica::model::replica_meta::Binding;
 use sync_replica::outcome::Decided;
+use sync_replica::queries::binding::BindingQuery;
 use sync_replica::replica::Replica;
+use sync_replica::sender::server_answer::ServerAnswer;
 
 // What a host does with the sender beyond the corpus's steps: a queue longer than one push, an answer taken over several turns, and what is asked of the server next.
 
@@ -284,6 +288,45 @@ fn a_sender_asks_for_a_hello_first_and_then_for_a_push_no_earlier_than_its_serve
         Canonical::new(&Json::Null)
     );
     assert_eq!(decided.next().ask(), Some(ServerAsk::Push { at: 3100 }));
+}
+
+// A hello went out with nobody signed in, and John Doe signed in under the same replica before its answer came. What the server says of itself is taken, and that it knows nobody is no word of John's credential: his work goes, after a hello of his own where this one opened nothing.
+#[test]
+fn a_hello_asked_for_before_a_person_signed_in_does_not_sign_him_out() {
+    let probe = Replica::new(load_probe_registry().unwrap());
+    let mine = entry(1, "ready", "card0001", true).replace("John Doe", "anon");
+    let nobody = json(&format!(
+        r#"{{"active":"rp_000000000000000000000000000000a1","replicas":[{{
+             "meta":{{"replica":"rp_000000000000000000000000000000a1","state":"anon","nextN":1,
+                     "hlc":{{"ms":1000,"counter":0}},"hlcHigh":"1000:0:r_aaaaaaaaaaaa","admittedHigh":"0:0:","serverOffsetMs":0,
+                     "offsetSamples":[],"serverEpoch":"ep-1","ackThrough":0,"authPaused":false}},
+             "outbox":[{mine}]}}]}}"#
+    ));
+    let served = r#"{"as":null,"epoch":"ep-1","minSchema":1,"registry":"probe","schema":1,"serverTime":5000}"#;
+    let turned_away = r#"{"error":"unauthenticated"}"#;
+
+    let after = |status: u16, body: &str| {
+        let mut host = MemoryHost::new(&probe);
+        host.request(&StepCall::seed_device(&nobody)).unwrap();
+        let start = StepCall::engine_start(&json("{}"), &[], &[starting_actor()], &[]);
+        host.request(&start).unwrap();
+        let binding = host.read(&Query::Binding(BindingQuery)).unwrap();
+        let binding = Binding::decode(&json(binding.canonical().as_str())).unwrap();
+
+        let sign_in = json(r#"{"account":"John Doe","decisions":{"probe":"add"}}"#);
+        host.request(&StepCall::sign_in(&sign_in, &[])).unwrap();
+        let answer = ServerAnswer::new(status, body.as_bytes(), at(10), at(10));
+        let hello = Hello::new("1", answer, Some(binding), false, host.instance());
+        let call = Call::new(Request::Hello(Box::new(hello)));
+        let decided = host.decide(&call.with_draws(&[128, 0, 0, 0, 0, 0, 0, 0])).unwrap();
+        (decided.next().ask(), push(&mut host, 20).is_some())
+    };
+
+    assert_eq!(after(200, served), (Some(ServerAsk::Push { at: 10 }), true));
+    assert_eq!(
+        after(401, turned_away),
+        (Some(ServerAsk::Hello { at: 510 }), false)
+    );
 }
 
 // What a command does is known only once it is answered, so what John Doe made after it waits.
