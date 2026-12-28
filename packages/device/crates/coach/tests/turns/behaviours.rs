@@ -36,7 +36,7 @@ fn profile() -> Json {
             "limits": { "modelCalls": 2, "abilityCalls": 4, "writes": 4 },
             "firstContent": { "historyPrefix": "", "contextPrefix": "", "questionPrefix": "", "emptyQuestion": "Look." },
             "tools": [{ "name": "write", "description": "write", "input": {}, "countsAsWrite": true }],
-            "groups": [], "refusals": { "load-floor": "Too light." }
+            "groups": [{ "name": "write", "tools": ["write"], "maxSuccesses": 2, "code": "two-writes" }], "refusals": { "load-floor": "Too light." }
         }"#,
     )
 }
@@ -48,6 +48,8 @@ struct Desk {
     fails: Option<(&'static str, ProductFailure)>,
     panics: Option<&'static str>,
     runs_elsewhere: bool,
+    // The ability call that the product runs and refuses.
+    refuses: Option<&'static str>,
     pictures: Vec<Picture>,
     marked: Option<MarkedTurn>,
 }
@@ -112,6 +114,9 @@ impl Abilities for Desk {
 
     fn run(&mut self, call: &AbilityCall, asked_in: &CallId) -> Result<Ran, ProductFailure> {
         self.called("run", &format!("{} of {:.1}", call.id(), asked_in.as_str()))?;
+        if self.refuses == Some(call.id()) {
+            return Ok(Ran::Answered(AbilityResult::Refused("load-floor")));
+        }
         match self.runs_elsewhere {
             true => Ok(Ran::Elsewhere),
             false => Ok(Ran::Answered(AbilityResult::Done(words("made")))),
@@ -344,6 +349,15 @@ fn a_picture_leaves_only_if_coach_is_on_as_it_leaves() {
     assert_eq!(over, "withdrawn interrupted - '' to draft");
     assert_eq!(scene.desk.calls, ["open", "withdraw 'Big task?' 2"]);
 
+    let mut scene = Scene::new(desk());
+    scene.next();
+    assert_eq!(scene.answer(ServiceHeard::PassReady), "picture");
+    let expired = ServiceHeard::Refused(CallRefusal::PassExpired);
+    assert_eq!(scene.answer(expired), "new pass");
+    scene.phone.consent.turn_off();
+    let over = scene.answer(ServiceHeard::PassReady);
+    assert_eq!(over, "withdrawn interrupted - '' to draft");
+
     // The service let go of the pictures, and they would have to go again.
     let mut scene = Scene::new(desk());
     scene.next();
@@ -382,6 +396,22 @@ fn an_ability_that_runs_elsewhere_is_waited_for_and_answered_once() {
     assert_eq!(
         runs.collect::<Vec<_>>(),
         ["run first of A", "run second of A"]
+    );
+}
+
+#[test]
+fn a_write_that_the_product_refused_leaves_room_for_another() {
+    let mut scene = Scene::sent(Desk {
+        refuses: Some("first"),
+        ..Desk::default()
+    });
+    let asked = scene.calls_abilities(&["first", "second", "third", "fourth"]);
+    assert_eq!(asked, "pass");
+
+    let runs = scene.desk.calls.iter().filter(|call| call.starts_with("run"));
+    assert_eq!(
+        runs.collect::<Vec<_>>(),
+        ["run first of A", "run second of A", "run third of A"]
     );
 }
 
@@ -692,6 +722,6 @@ fn a_profile_that_could_not_run_is_told_by_its_first_wrong_member() {
         wrong(r#""system":["Be useful."]"#, r#""system":[1]"#),
         told("system")
     );
-    let stray = r#""groups":[{"tools":["read"],"maxSuccesses":1,"code":"one"}]"#;
-    assert_eq!(wrong(r#""groups":[]"#, stray), told("groups"));
+    let own = r#""tools":["write"]"#;
+    assert_eq!(wrong(own, r#""tools":["read"]"#), told("groups"));
 }
