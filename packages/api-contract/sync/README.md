@@ -71,7 +71,7 @@ single-threaded run can observe, nor the HTTP envelope:
 - the live socket's following and the puller's timers (§7.9); `Doubts` models only when a scope in
   doubt may be pulled again and subscribed, from the answers and socket events its caller reports;
 - the sender's sleeping (§7.4); `SenderWait` models only when it may push again, the 503 and `retry`
-  waits included;
+  waits and the one after a lone refusal included;
 - the store's writer and its latency intent (§2.5): a page's chunks and settling slices, and a push
   answer's result batches, run back to back, and a process death between two of them is a step's
   `dieAfter`;
