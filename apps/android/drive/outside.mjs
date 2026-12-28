@@ -21,7 +21,9 @@ const PIN = '1234';
 const WAIT = 20_000;
 
 const { values: asked } = parseArgs({ options: OPTIONS });
+installProbe(asked);
 const walk = new Walk('outside');
+const sdk = Number(phone('getprop ro.build.version.sdk'));
 const [width, height] = phone('wm size').match(/\d+x\d+/g).at(-1).split('x').map(Number);
 
 // What Android holds of our notification, or nothing. Another app's is told in the same list.
@@ -55,14 +57,20 @@ async function killProcess() {
   await walk.say(ended !== null, 'the process of the app is dead');
 }
 
-// Where the buttons of the card are in the open shade. They are looked for once and remembered, for a look takes long beside
-// the card's clock, and every card is as high.
-let buttons = null;
+// Where the buttons of the card are in the open shade. Beside the card's clock, which beats each second, Android hardly ever
+// reads the shade. So on GitHub's emulators, whose screen is 320 by 640, they are known from its pictures, by the version of
+// Android; elsewhere they are looked for until one look succeeds, and remembered, for every card is as high.
+const onEmulators = {
+  30: { log: { x: 43, y: 338 }, open: { x: 110, y: 338 } },
+  34: { log: { x: 90, y: 343 }, open: { x: 158, y: 343 } },
+  37: { log: { x: 94, y: 327 }, open: { x: 226, y: 327 } },
+};
+let buttons = (width === 320 && height === 640 && onEmulators[sdk]) || null;
 
 async function openCard() {
   await openShade();
-  for (let looks = 0; looks < 6 && buttons === null; looks += 1) {
-    const parts = screenAtRest({ isShadeHeld: true }) ?? [];
+  for (let looks = 0; looks < 12 && buttons === null; looks += 1) {
+    const parts = screenAtRest() ?? [];
     const at = (words) => parts.find(({ said }) => said === words);
     if (at('Log set') && at('Open')) buttons = { log: at('Log set'), open: at('Open') };
 
@@ -90,7 +98,7 @@ function toldTimes() {
   if (tapped && shown) console.log(`         from the tap to the new card: ${Math.round((at(shown) - at(tapped)) * 1000)} ms`);
 }
 
-async function firstStart(sdk) {
+async function firstStart() {
   console.log('\nThe first start');
   await walk.say(!screen().some(({ said }) => said.includes('send you notifications')), 'nobody is asked before a workout');
   await walk.tap(ROUTINE);
@@ -163,7 +171,7 @@ async function openFromTheCard() {
   await sleep(3_000);
 }
 
-async function swipeAway(sdk) {
+async function swipeAway() {
   console.log('\nSwiped away');
   if (sdk < 34) {
     console.log('         before Android 14 nobody can swipe away what goes on');
@@ -177,7 +185,7 @@ async function swipeAway(sdk) {
   await closeShade();
 }
 
-async function showAgain(sdk) {
+async function showAgain() {
   if (sdk < 34) return;
 
   console.log('\nShown again');
@@ -236,7 +244,7 @@ async function onLockedPhone() {
   await lock();
   await sleep(2_000);
   await walk.keepPicture('locked-hiding');
-  const said = screenAtRest({ isShadeHeld: true })?.map(({ said: words }) => words);
+  const said = screenAtRest()?.map(({ said: words }) => words);
   if (said) await walk.say(!said.some((words) => words.includes('kg ×') || words === 'Log set'), 'one that hides says nothing of a set');
   console.log(`         ${said ? `it says: ${said.join(' | ')}` : 'the clock kept it from being read, so its picture tells'}`);
 
@@ -284,19 +292,17 @@ async function end() {
   await walk.say((await within(WAIT, () => card() === null)) !== null, 'the notification goes with the workout');
 }
 
-installProbe(asked);
-const sdk = Number(phone('getprop ro.build.version.sdk'));
 phone(`pm clear ${APP}`);
 
 await walk.run(async () => {
   console.log('\nA routine');
   await walk.makeRoutine(ROUTINE);
-  await firstStart(sdk);
+  await firstStart();
   await logWithoutTheApp();
   await openFromTheCard();
-  await swipeAway(sdk);
+  await swipeAway();
   await shortcuts();
-  await showAgain(sdk);
+  await showAgain();
   await onLockedPhone();
   await end();
 });
