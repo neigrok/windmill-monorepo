@@ -266,11 +266,10 @@ public struct FileRoadmap: ActAction {
   }
 }
 
-// Deletes a folder with its twins, held nine seconds, and permanent once the hold ends. In the same hold go exactly the
-// roots the person's list shows in it, read with their tree scopes as the account reads them, in id order, each with what
-// `RoadmapRemoval` reads for it, as `DeleteRoadmap` deletes it. A root the list does not show there, one that does not
-// stand or one another device filed there that the device does not yet draw there, stays, and reads as in none once the
-// folder is gone.
+// Deletes a folder with its twins, held nine seconds, and permanent once the hold ends. In the same hold go the roots the
+// person was asked about, `roadmaps`, each still filed in one of those folders, in id order, with what `RoadmapRemoval`
+// reads for it, as `DeleteRoadmap` deletes it. One that has since moved out stays where it is, and one the person was not
+// asked about stays, and reads as in none once the folder is gone.
 public struct DeleteFolder: ActAction {
   public struct Loaded {
     let group: [RoadmapFolder]
@@ -278,31 +277,21 @@ public struct DeleteFolder: ActAction {
   }
 
   public let folder: ID<RoadmapFolder>
+  public let roadmaps: [ID<RoadmapEntry>]
 
-  public init(folder: ID<RoadmapFolder>) {
+  public init(folder: ID<RoadmapFolder>, roadmaps: [ID<RoadmapEntry>]) {
     self.folder = folder
+    self.roadmaps = roadmaps
   }
 
   public func load(_ read: ActReader) throws -> Loaded {
-    let (filed, listRead) = try read.inScope(RoadmapEntry.scope) { (account: Reader) throws -> ([(entry: Record, made: Bool)], Bool) in
-      let group = try account.group(folder, in: account.folders()).map(\.id)
-      let roadmaps = account.repository(RoadmapEntry.self)
-      let filed = try roadmaps.all(in: .drawn).filter { $0.parent == nil && $0.folder.map(group.contains) == true }
-      return (try filed.compactMap { root in try roadmaps.record(root.id, in: .drawn).map { ($0, try account.device(root.id.made) != nil) } },
-              try account.firstPullComplete())
-    }
-
-    let trees = try filed.map { (root: (entry: Record, made: Bool)) throws -> RoadmapTree in
-      let id = ID<RoadmapEntry>(root.entry.id)
-      let tree = try read.inScope(id.tree) { (scope: Reader) throws in (records: try scope.records(in: .drawn), read: try scope.firstPullComplete()) }
-      let overlay = try read.inScope(id.overlay) { (scope: Reader) throws in (records: try scope.records(in: .drawn), read: try scope.firstPullComplete()) }
-      return try RoadmapTree(id: id, listed: root.entry, tree: tree.records, overlay: overlay.records, read: listRead && tree.read && overlay.read,
-                             made: root.made)
-    }
-    let shown = RoadmapAccount(trees).list().map { ID<RoadmapEntry>(RecordID($0.id)) }.sorted()
-
-    return try read.inScope(RoadmapFolder.scope) { (account: Reader) throws -> Loaded in
-      Loaded(group: try account.group(folder, in: account.folders()), removal: try RoadmapRemoval(of: shown, in: account))
+    try read.inScope(RoadmapFolder.scope) { (account: Reader) throws -> Loaded in
+      let group = try account.group(folder, in: account.folders())
+      let filed = try account.repository(RoadmapEntry.self).all(in: .drawn).filter { roadmap in
+        roadmap.parent == nil && group.contains { $0.id == roadmap.folder }
+      }
+      let taken = filed.map(\.id).filter(roadmaps.contains).sorted()
+      return Loaded(group: group, removal: try RoadmapRemoval(of: taken, in: account))
     }
   }
 
