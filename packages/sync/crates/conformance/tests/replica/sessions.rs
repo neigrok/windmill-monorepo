@@ -157,6 +157,20 @@ fn a_cleared_store_is_told_of_once_and_by_no_name_through_the_calls_and_the_door
     let sign_in =
         r#"{"op":"signIn","session":"first session","holdsRecords":{"probe":true},"asks":false}"#;
 
+    // Jane's session in a store that is John's says nothing of his: what she pushed was never here.
+    let mut johns = store(&registry, true, &[replica(1, "bound", Some("John Doe"))]);
+    let janes = read.replace("John Doe", "Jane Roe");
+    johns.request(&StepCall::hear_session(&json(&janes))).unwrap();
+    assert_eq!(johns.telemetry(), []);
+
+    // And a host that signs in by an account holds its credential itself, so it judges no session.
+    let mut by_account = MemoryHost::new(&registry);
+    by_account.request(&StepCall::seed_device(&json(&device))).unwrap();
+    by_account.request(&StepCall::hear_session(&json(&read))).unwrap();
+    let signs_in = json(r#"{"op":"signIn","account":"John Doe","holdsRecords":{}}"#);
+    by_account.request(&StepCall::sign_in(&signs_in, &[])).unwrap();
+    assert_eq!(by_account.telemetry(), []);
+
     for hosts in [&registry as &dyn StepHosts, &door] {
         let mut host = hosts.open();
         host.request(&StepCall::seed_device(&json(&device))).unwrap();
@@ -241,6 +255,54 @@ fn a_read_of_the_account_is_heard_by_what_the_store_knew_and_by_whose_replica_it
             "false first held rests | true first held goes on | false first held rests | false first held rests",
             "true first held goes on | true first held rests | true next held rests | true next held rests",
             "true first held goes on | true first held goes on | true next held goes on | true next held goes on",
+        ]
+    );
+}
+
+// John leaves, and the server is owed the end of a session of his the browser holds: not of Jane's, and not of one that ended. The answer of an end is of the session it names, where the store owes it one, and frees nobody's replica of what a refusal paused in it.
+#[test]
+fn an_end_is_owed_of_the_leavers_session_alone_and_an_answer_ends_what_is_owed_by_its_name() {
+    let registry = Replica::new(load_probe_registry().unwrap());
+    let johns = replica(1, "bound", Some("John Doe"));
+    let resting = replica(1, "anon", None).replace(r#""authPaused":false"#, r#""authPaused":true"#);
+    let after = |replica: &str, account: &str, state: &str, step: &StepCall| {
+        let device = format!(
+            r#"{{"active":"{}","replicas":[{replica}],
+                "meta":{{"session":{{"id":"first","account":"{account}","pushedReplica":null,"state":"{state}"}}}}}}"#,
+            id(1).as_str()
+        );
+        let mut host = MemoryHost::new(&registry);
+        host.request(&StepCall::seed_device(&json(&device))).unwrap();
+        host.request(step).unwrap();
+
+        let after = json(host.query(&StepCall::device()).unwrap().as_str());
+        let session = after.get("meta").and_then(|meta| meta.get("session")).unwrap();
+        let state = session.get("state").and_then(Json::as_str).unwrap().to_owned();
+        let rests = Canonical::new(&after).as_str().contains(r#""authPaused":true"#);
+        (state, rests)
+    };
+
+    let leaves = StepCall::sign_out(&json(r#"{"op":"signOut","choice":"keep"}"#), &[id(3)]);
+    let left = [
+        ("John Doe", "held"),
+        ("John Doe", "ended"),
+        ("Jane Roe", "held"),
+    ]
+    .map(|(account, state)| after(&johns, account, state, &leaves).0);
+    assert_eq!(left, ["owed", "ended", "held"]);
+
+    let ends = |session: &str| {
+        let ends = format!(r#"{{"op":"endSession","session":"{session}"}}"#);
+        StepCall::end_session(&json(&ends))
+    };
+    let answered = [("owed", "first"), ("owed", "other"), ("held", "first")]
+        .map(|(state, session)| after(&resting, "John Doe", state, &ends(session)));
+    assert_eq!(
+        answered,
+        [
+            ("ended".into(), false),
+            ("owed".into(), false),
+            ("held".into(), false),
         ]
     );
 }

@@ -19,10 +19,17 @@ fn json(text: &str) -> Json {
     Json::parse(text.as_bytes()).unwrap()
 }
 
-// The probe as an older build declared it, whose cards had no cap, and as today's does.
+// The probe as an older build declared it and as today's does, with a diary beside it, whose device keeps one draft.
 fn door(version: u64) -> Door {
     let probe = fs::read_to_string(PROBE_REGISTRY).unwrap();
-    let declared = probe.replace(r#""version": 6"#, &format!(r#""version": {version}"#));
+    let diary = r#""products": {"diary": {"surfaces": ["web"], "device": {"draft": {"keyPattern": "^draft$", "value": {"type": "json"}}}},"#;
+    let page = r#""types": [{"type": "page", "scope": "product:diary", "identity": "keyed", "idPattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                   "life": true, "deadRows": "spent", "origins": ["replica", "server"],
+                   "fields": {"line": {"kind": "lww", "writer": "client", "domain": {"type": "string"}, "unit": "chars", "max": 40}}},"#;
+    let declared = probe
+        .replace(r#""version": 6"#, &format!(r#""version": {version}"#))
+        .replace(r#""products": {"#, diary)
+        .replace(r#""types": ["#, page);
     let door = Door::new(declared.as_bytes()).unwrap();
     let hooks = br#"{"pendingRows":{"probe":["rack","picture"]},"adoptedRows":{"probe":["rack"]},"endingRows":{"probe":["picture"]}}"#;
     door.with_hooks(hooks).unwrap()
@@ -223,8 +230,14 @@ fn a_torn_device_row_goes_with_a_discarded_product_and_no_undo_writes_over_it() 
     tear(&mut undone, Table::DeviceRow, &["picture:card0001"]);
     let undo = undone.request(&StepCall::undo("ga1")).unwrap();
 
+    // Beside the product that is discarded, a page of the diary joins the account.
+    let page = r#""outbox":[{"localId":"gd1/0","gestureId":"gd1","scope":"self/diary","state":"ready","commitOrder":2,
+        "lineage":"anon","releaseAt":0,"stamp":"1000:0:r_aaaaaaaaaaaa",
+        "intent":{"scope":"self/diary","gestureId":"gd1",
+                  "d":[{"t":"page","id":"2025-01-31","f":{"line":["Dear diary","1000:0:r_aaaaaaaaaaaa"]}}]}},"#;
+    let of_two_products = held.replace(r#""outbox":["#, page);
     let janes = replica("c1", "dormant", "Jane Roe", "");
-    let mut discarded = seeded(&door, "a1", &[held, janes]);
+    let mut discarded = seeded(&door, "a1", &[of_two_products, janes]);
     tear(&mut discarded, Table::DeviceRow, &["picture:card0001"]);
     let sign_in = json(
         r#"{"op":"signIn","account":"Jane Roe","holdsRecords":{"probe":true},"decisions":{"probe":"discard"}}"#,

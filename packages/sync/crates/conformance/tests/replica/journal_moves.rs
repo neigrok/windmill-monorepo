@@ -311,12 +311,19 @@ fn a_record_of_two_products_loses_the_part_of_the_one_discarded() {
            "operations":[{{"kind":"field","target":{},"before":"Old title"}}]}}"#,
         title("card0001")
     );
+    let settled = r#""settled","result":{"kind":"settled","requestId":"r1","inverseActId":"g4","changed":false,"appliedCount":1,"skippedCount":1}"#;
+    let settled_slot = r#""state":"settled","recipe":{"kind":"withdrawn","command":"probe.restore"},"outcomes":[{"index":0,"s":"skipped","code":"discarded"}]"#;
+    // One that settled before the sign-in was told of then, and is not told of again.
+    let settled_before = shared_request(settled, settled_slot);
+    let settled_before =
+        &settled_before.replace("r1", "r4").replace("g4", "g9").replace("g5", "g10");
+
     let nobodys = replica(
         "a1",
         "anon",
         None,
         &format!(
-            r#""outbox":[{},{}],"journal":[{},{}],"inverses":[{},{},{}],"cancellations":[{},{}]"#,
+            r#""outbox":[{},{}],"journal":[{},{}],"inverses":[{},{},{},{}],"cancellations":[{},{}]"#,
             entry("g4", 1, "probe", "anon", card),
             entry("g6", 2, "diary", "anon", page),
             act(
@@ -332,6 +339,7 @@ fn a_record_of_two_products_loses_the_part_of_the_one_discarded() {
             shared_request(r#""waiting""#, &waiting_slot),
             undone("r2", "g7"),
             undone("r3", "g8"),
+            settled_before,
             cancellation(
                 "g7",
                 &format!("{on_probe},{on_diary}"),
@@ -349,14 +357,12 @@ fn a_record_of_two_products_loses_the_part_of_the_one_discarded() {
             "decisions":{"diary":"add","probe":"discard"}}"#,
     );
 
-    let settled = r#""settled","result":{"kind":"settled","requestId":"r1","inverseActId":"g4","changed":false,"appliedCount":1,"skippedCount":1}"#;
-    let settled_slot = r#""state":"settled","recipe":{"kind":"withdrawn","command":"probe.restore"},"outcomes":[{"index":0,"s":"skipped","code":"discarded"}]"#;
     let bound = replica(
         "a1",
         "bound",
         Some("Jane Roe"),
         &format!(
-            r#""outbox":[{}],"journal":[{}],"inverses":[{},{}],"cancellations":[{}]"#,
+            r#""outbox":[{}],"journal":[{}],"inverses":[{},{},{}],"cancellations":[{}]"#,
             entry("g6", 2, "diary", "Jane Roe", page),
             act(
                 "g1",
@@ -365,6 +371,7 @@ fn a_record_of_two_products_loses_the_part_of_the_one_discarded() {
             ),
             shared_request(settled, settled_slot),
             undone("r2", "g7"),
+            settled_before,
             cancellation(
                 "g7",
                 on_diary,

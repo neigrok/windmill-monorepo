@@ -61,7 +61,7 @@ fn device_record(host: &MemoryHost<'_>) -> String {
     records.map(|body| String::from_utf8(body.bytes().to_vec()).unwrap()).collect()
 }
 
-// What was held is there to flush, an entry the server was sent is waited for, and one it took is not. The deadline ends the flush whatever is left.
+// What was held is there to flush, an entry the server was sent is waited for, and one it took is not. The deadline ends the flush whatever is left, and so does the question, or what it counts could be sent behind the person's back.
 #[test]
 fn a_flush_waits_for_what_is_ready_or_sent_and_no_longer_than_its_deadline() {
     let registry = Replica::new(load_probe_registry().unwrap());
@@ -79,6 +79,20 @@ fn a_flush_waits_for_what_is_ready_or_sent_and_no_longer_than_its_deadline() {
     let waited = r#""flush" "decision" "decision""#;
     assert_eq!(["held", "ready", "sent"].map(phases), [waited; 3]);
     assert_eq!(phases("acked"), r#""decision" "decision" "decision""#);
+
+    let mut asking = johns_store(&registry, "ready", "");
+    let begin = json(r#"{"op":"beginSignOut","holder":"first tab"}"#);
+    asked(&mut asking, &StepCall::begin_sign_out(&begin, at(1000)));
+    let question = json(r#"{"op":"signOut","holder":"first tab"}"#);
+    let counts = asked(&mut asking, &StepCall::sign_out(&question, &[]));
+    assert_eq!(
+        counts,
+        r#"{"complete":false,"counted":["g1/0"],"ready":1,"sent":0,"unsent":1}"#
+    );
+    assert_eq!(
+        device_record(&asking),
+        r#"{"keyedFor":6,"signOut":{"holder":"first tab","phase":"decision"}}"#
+    );
 
     let mut none_open = johns_store(&registry, "ready", "");
     let phase = asked(&mut none_open, &StepCall::flush_sign_out(at(5000)));
