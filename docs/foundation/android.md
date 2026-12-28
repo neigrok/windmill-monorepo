@@ -791,8 +791,10 @@ of §11.3, on the release build.
 The library is built small, and what a person waits for over 5,000 steps is built fast: `device_roadmap`,
 `product_roadmap` and `sync_core`, each named in `packages/device/Cargo.toml` with the figure it holds. The slow phone
 has to confirm two figures of that build first: the Board after a mark, and the Graph as it is first seated. Where the
-library passes its budget again, the sorts are the first place to look: some 0.7 MB, one copy for each type that is
-sorted or collected into an ordered map.
+library passes its budget again, there is a reserve, at a price: all of it at `z` but for those three, and SQLite and the
+Graph at `s`, takes 0.58 MB less and 18 to 31 % more of the processor's cycles on the Board, the Graph, a page typed and
+a year of the gym; a push and a pull were not measured. The sorts look larger than they are to be had: some 0.7 MB, but
+one copy for each of 121 types that is sorted or collected into an ordered map, and only 0.1 MB of it a second copy.
 
 SQLite was built fast until 2026-12-28, and never measured small. Small, it takes 0.41 MB less of the library, and a
 push, a pull of 20,000 rows and a year of the gym take 0.98 to 1.03 of the processor's cycles they took, and 1.05 at
