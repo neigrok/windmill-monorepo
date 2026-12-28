@@ -28,6 +28,7 @@ async function train() {
   await walk.tap(ROUTINE);
   await walk.tap('Start');
   await walk.say(await walk.shows('Set 1, current'), 'a workout starts from the routine, and its first set waits');
+  if (Number(phone('getprop ro.build.version.sdk')) >= 33) await walk.tap('Close');
   await walk.keepPicture('started');
 
   await logSet(1);

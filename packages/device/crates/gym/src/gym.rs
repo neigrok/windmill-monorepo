@@ -732,6 +732,12 @@ mod tests {
         );
         assert_eq!(phone.log_set(&id, "back-squat", 92.5), Outcome::Done(()));
         assert_eq!(next(&phone)[0], (2, 92.5, 5));
+        // Nor do the numbers dialled for the second set pass to the first.
+        assert_eq!(
+            phone.edit(&id, dial("back-squat", 2, 97.5)),
+            Outcome::Done(())
+        );
+        assert_eq!(next(&phone)[0], (2, 97.5, 3));
         let logged = phone.open_workout().unwrap().movements()[0].sets()[0].set().id().clone();
         let delete = WorkoutAct::DeleteSet(logged);
         assert_eq!(phone.in_workout(&id, delete), Outcome::Done(()));

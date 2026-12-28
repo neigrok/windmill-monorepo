@@ -125,7 +125,11 @@ class OutsideTest {
         Process(this).acts.log(card)
         assertEquals("Back Squat · Set 2 of 2\nRest target 1:30", shown?.get(1))
 
+        // What is logged already is not said to have failed.
         later = Duration.ofMinutes(1)
+        Process(this).acts.log(first)
+        assertEquals("80 kg × 5", shown?.first())
+
         Process(this).acts.log(card)
         assertEquals(listOf("40 kg × 8", "Bench Press · Set 1 of 1", both, "Big day"), shown)
 

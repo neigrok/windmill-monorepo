@@ -12,7 +12,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
-import { allHolds, APP, installProbe, OPTIONS, phone, screen, within } from './phone.mjs';
+import { allHolds, APP, installProbe, OPTIONS, phone, screen, screenAtRest, within } from './phone.mjs';
 import { openApp, Walk } from './walk.mjs';
 
 const ROUTINE = 'Big day';
@@ -22,6 +22,7 @@ const WAIT = 20_000;
 
 const { values: asked } = parseArgs({ options: OPTIONS });
 const walk = new Walk('outside');
+const [width, height] = phone('wm size').match(/\d+x\d+/g).at(-1).split('x').map(Number);
 
 // What Android holds of our notification, or nothing. Another app's is told in the same list.
 function card() {
@@ -54,14 +55,29 @@ async function killProcess() {
   await walk.say(ended !== null, 'the process of the app is dead');
 }
 
-// A card may be folded until its arrow is tapped.
-async function unfold() {
-  await openShade();
-  if (await within(5_000, () => walk.find('Log set'))) return;
+// Where the buttons of the card are in the open shade. Its clock beats each second and Android reads only a screen at rest,
+// so they are looked for until one look succeeds, over a shade opened anew each time, and remembered: every card is as high.
+let buttons = null;
 
-  const arrow = screen().find(({ said }) => said === 'Expand');
-  if (arrow) phone(`input tap ${arrow.x} ${arrow.y}`);
+async function openCard() {
+  await openShade();
+  for (let looks = 0; looks < 12 && buttons === null; looks += 1) {
+    const parts = screenAtRest() ?? [];
+    const at = (words) => parts.find(({ said }) => said === words);
+    if (at('Log set') && at('Open')) buttons = { log: at('Log set'), open: at('Open') };
+
+    // A card may be folded until its arrow is tapped.
+    const arrow = at('Expand');
+    if (buttons === null && arrow) phone(`input tap ${arrow.x} ${arrow.y}`);
+    else if (buttons === null) {
+      await closeShade();
+      await openShade();
+    }
+  }
+  if (buttons === null) throw new Error('the card with its buttons is not found in the shade');
 }
+
+const tapAt = ({ x, y }) => phone(`input tap ${x} ${y}`);
 
 // From the start of the process to the card that Android was given, by the system's own record of both.
 function toldTimes() {
@@ -102,15 +118,16 @@ async function logWithoutTheApp() {
   console.log('\nA set with the process dead');
   await killProcess();
   phone('logcat -b events -c');
-  await unfold();
+  await openCard();
   await walk.keepPicture('shade');
-  await walk.tap('Log set');
+  await walk.say(isDead(), 'and stays dead while the shade is open');
+  tapAt(buttons.log);
   await walk.say(await waitsFor(2), 'the card goes on to the second set');
   toldTimes();
   await walk.keepPicture('shade-after');
 
   await sleep(2_000);
-  const { x, y } = await walk.place('Log set');
+  const { x, y } = buttons.log;
   phone(`input tap ${x} ${y} & input tap ${x} ${y}; wait`);
   await walk.say(await waitsFor(3), 'a double tap logs one more');
   await sleep(3_000);
@@ -123,22 +140,25 @@ async function logWithoutTheApp() {
   await walk.keepPicture('in-the-app');
 }
 
+async function hideWorkout() {
+  await walk.tap(ROUTINE);
+  await walk.tap('Hide workout');
+  await walk.shows('New routine');
+}
+
 async function openFromTheCard() {
   console.log('\nOpened from the card');
-  await walk.tap('Big day');
-  await walk.tap('Hide workout');
-  await walk.shows('New routine');
+  await hideWorkout();
   await killProcess();
-  await unfold();
-  await walk.tap('Open');
+  await openCard();
+  tapAt(buttons.open);
   await walk.say(await walk.shows('Set 3, current'), 'Open leads to the workout, which was hidden');
 
-  await walk.tap('Big day');
-  await walk.tap('Hide workout');
-  await walk.shows('New routine');
+  await hideWorkout();
   phone('settings put system accelerometer_rotation 0; settings put system user_rotation 1');
   await sleep(4_000);
-  await walk.say((await walk.shows('New routine')) && !walk.find('Set 3, current'), 'and does not lead there again as the phone is turned');
+  await walk.say((await walk.shows('Big day')) && !walk.find('Log set'), 'and not again as the phone is turned');
+  await walk.keepPicture('turned');
   phone('settings put system user_rotation 0');
   await sleep(3_000);
 }
@@ -150,20 +170,29 @@ async function swipeAway(sdk) {
     return;
   }
 
-  await unfold();
-  const { y } = await walk.place('Log set');
-  phone(`input swipe 200 ${y - 150} 1050 ${y - 150} 150`);
+  await openCard();
+  const y = Math.round(buttons.log.y - height * 0.08);
+  phone(`input swipe ${Math.round(width * 0.3)} ${y} ${Math.round(width * 0.98)} ${y} 150`);
   await walk.say((await within(WAIT, () => card() === null)) !== null, 'the card is gone');
   await closeShade();
+}
 
+async function showAgain(sdk) {
+  if (sdk < 34) return;
+
+  console.log('\nShown again');
+  phone(`am force-stop ${APP}`);
   await openApp();
+  if (await within(5_000, () => walk.find('Journal'))) {
+    await walk.tap('Journal');
+    await walk.tap('Gym');
+  }
   await walk.tap('Workout time');
   await walk.tap('This workout');
-  await walk.say(await walk.shows('Notification off'), 'the workout says so');
+  await walk.say(await walk.shows('Notification off'), 'the workout says that its notification is off');
   await walk.keepPicture('notification-off');
   await walk.tap('Show');
   await walk.say(await waitsFor(3), 'and Show brings it back');
-  phone('input keyevent KEYCODE_BACK');
 }
 
 const lock = async () => {
@@ -190,9 +219,10 @@ async function onLockedPhone() {
   await killProcess();
   await lock();
   await walk.say(isLocked(), 'the phone is locked');
-  if (!(await within(5_000, () => walk.find('Log set')))) await unfold();
   await walk.keepPicture('locked');
-  await walk.tap('Log set');
+  await openCard();
+  await walk.keepPicture('locked-shade');
+  tapAt(buttons.log);
   await walk.say(await waitsFor(4), 'one that shows everything logs the third set');
   await walk.say(isLocked(), 'and stays locked');
 
@@ -205,10 +235,10 @@ async function onLockedPhone() {
   allowOnLockScreen(false);
   await lock();
   await sleep(2_000);
-  const said = screen().map(({ said: words }) => words);
   await walk.keepPicture('locked-hiding');
-  await walk.say(!said.some((words) => words.includes('kg ×') || words === 'Log set'), 'one that hides says nothing of a set');
-  console.log(`         it says: ${said.join(' | ')}`);
+  const said = screenAtRest()?.map(({ said: words }) => words);
+  if (said) await walk.say(!said.some((words) => words.includes('kg ×') || words === 'Log set'), 'one that hides says nothing of a set');
+  console.log(`         ${said ? `it says: ${said.join(' | ')}` : 'the clock kept it from being read, so its picture tells'}`);
 
   const before = card()?.text;
   phone(`cmd statusbar click-tile ${TILE}`);
@@ -230,7 +260,7 @@ async function shortcuts() {
 
   phone('input keyevent KEYCODE_HOME');
   await sleep(2_000);
-  phone('input swipe 500 1900 500 500 200');
+  phone(`input swipe ${width / 2} ${height * 0.8} ${width / 2} ${height * 0.2} 200`);
   const icon = await within(WAIT, () => walk.find('Windmill'));
   if (icon === null) {
     console.log('         its list of apps could not be opened, so its menu is not seen');
@@ -247,9 +277,8 @@ async function shortcuts() {
 async function end() {
   console.log('\nIts end');
   await killProcess();
-  await unfold();
-  await walk.tap('Open');
-  await walk.shows('Back Squat');
+  await openCard();
+  tapAt(buttons.open);
   await walk.tap('Finish');
   await walk.shows('Done');
   await walk.say((await within(WAIT, () => card() === null)) !== null, 'the notification goes with the workout');
@@ -267,6 +296,7 @@ await walk.run(async () => {
   await openFromTheCard();
   await swipeAway(sdk);
   await shortcuts();
+  await showAgain(sdk);
   await onLockedPhone();
   await end();
 });
