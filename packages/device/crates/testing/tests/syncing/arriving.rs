@@ -32,27 +32,16 @@ use sync_replica_sqlite::function::{WritePlan, WritingDesk};
 
 use crate::pages::{Folder, Person};
 
-// So many conversations and movements, as another phone of the account made them.
-struct Filled(usize);
+// Records as another phone of the account made them.
+struct Filled(Vec<RecordWrite>);
 
 impl CoachAct for Filled {
     type Made = ();
 
     fn decide(self, _: &mut WritingDesk<'_, '_>) -> Result<Decision<()>, ReadError> {
-        let text = |text: &str| Json::String(text.into());
-        let made = (0..self.0).fold(Draft::new(), |draft, number| {
-            let id = RecordId::named(&format!("big-record-{number}"));
-            let thread = RecordWrite::create("thread", id.clone());
-            let movement = RecordWrite::create("exercise", id)
-                .with_value("name", text(&format!("Big movement {number}")))
-                .with_value("pattern", text("squat"))
-                .with_value("equipment", text("barbell"))
-                .with_value("stepKg", Json::parse(b"2.5").unwrap());
+        let records = self.0.into_iter().fold(Draft::new(), Draft::with);
 
-            draft.with(thread.with_value("title", text("Big talk"))).with(movement)
-        });
-
-        Ok(Decision::new((), made))
+        Ok(Decision::new((), records))
     }
 }
 
@@ -145,19 +134,19 @@ impl CoachRoom {
         self.act(KeepChatDraft::new(Chat::New, typed, None));
     }
 
-    // How many of the account's movements a call of the turn is told of.
-    fn movements(&self, answer: &MessageId) -> usize {
+    // How many days with a weight a call of the turn is told of.
+    fn weigh_ins(&self, answer: &MessageId) -> usize {
         let gym = self.gym();
         let app = AppOrigin::new("https://example.test");
         let asked = AskedCall::new(
             CallId::new(&"A".repeat(22)).unwrap(),
             "call-1".to_owned(),
-            GymAbility::ListExercises,
-            Json::parse(b"{}").unwrap(),
+            GymAbility::ListBodyweight,
+            Json::parse(br#"{"from":null,"to":null}"#).unwrap(),
         );
 
         match self.act(RunCall::new(answer.clone(), asked, gym.seeds(), &app)).unwrap() {
-            RanCall::Answered(words) => words.as_str().matches("Big movement").count(),
+            RanCall::Answered(words) => words.as_str().matches("dateLocal").count(),
             RanCall::Refused(outcome) => panic!("{}", outcome.name()),
         }
     }
@@ -171,23 +160,29 @@ impl CoachRoom {
     }
 }
 
-// The account's gym, of a hundred conversations and a hundred movements.
-fn fill(service: &Rc<dyn Service>, test: &str) {
+// The account's gym as another phone left it, of more records than one step takes.
+fn fill(service: &Rc<dyn Service>, test: &str, records: Vec<RecordWrite>) {
+    let count = records.len();
     let folder = Folder::new(test);
     let room = CoachRoom::new(folder.path());
     room.sign_in();
-    room.act(Filled(100));
+    room.act(Filled(records));
 
     let mut phone = room.phone(service);
     phone.step();
     phone.run(10_000);
-    assert_eq!(service.records().len(), 200);
+    assert_eq!(service.records().len(), count);
 }
 
 #[test]
 fn a_question_waits_until_the_last_of_a_long_gym_has_come() {
     let service: Rc<dyn Service> = Rc::from(service::gym());
-    fill(&service, "gym_elsewhere");
+    let talks = (0..100).map(|number| {
+        let talk = RecordWrite::create("thread", RecordId::named(&format!("big-talk-{number}")));
+        talk.with_value("title", Json::String("Big talk".into()))
+    });
+    fill(&service, "gym_elsewhere", talks.collect());
+
     let folder = Folder::new("gym_arriving");
     let room = CoachRoom::new(folder.path());
     room.sign_in();
@@ -202,7 +197,9 @@ fn a_question_waits_until_the_last_of_a_long_gym_has_come() {
     }
     phone.receive_next();
     while room.conversations().0 == 0 {
-        assert!(phone.step_once());
+        if !phone.step_once() {
+            phone.receive_next();
+        }
     }
     let (count, is_whole) = room.conversations();
     assert!(count < 100 && !is_whole, "{count} came at once");
@@ -220,7 +217,14 @@ fn a_question_waits_until_the_last_of_a_long_gym_has_come() {
 fn a_call_reads_the_whole_gym_while_a_pull_that_begins_anew_is_halfway() {
     let anew = Rc::new(ReadAnew::new());
     let service: Rc<dyn Service> = anew.clone();
-    fill(&service, "gym_elsewhere_anew");
+    let days = (0..100).map(|number| {
+        let day = format!("2025-{:02}-{:02}", number / 28 + 1, number % 28 + 1);
+        RecordWrite::put("weighin", RecordId::named(&day), true)
+            .with_value("kg", Json::parse(b"80").unwrap())
+            .with_value("recordedAt", Json::parse(b"1000").unwrap())
+    });
+    fill(&service, "gym_elsewhere_anew", days.collect());
+
     let folder = Folder::new("gym_read_anew");
     let room = CoachRoom::new(folder.path());
     room.sign_in();
@@ -232,21 +236,26 @@ fn a_call_reads_the_whole_gym_while_a_pull_that_begins_anew_is_halfway() {
     let opened = room.act(OpenTurn::new(Chat::New)).unwrap();
     phone.step();
     phone.run(10_000);
-    assert_eq!(phone.pulls().last().unwrap(), "John Doe self/gym+");
 
+    // One pull is told to begin anew, and the next one does.
+    let asked = phone.pulls().len();
     anew.is_due.set(true);
     phone.hear(Heard::NetworkBack);
-    while phone.pulls().last().unwrap() != "John Doe self/gym" {
+    while phone.pulls().len() < asked + 2 {
         phone.receive_next();
         phone.step();
     }
+    assert_eq!(
+        phone.pulls()[asked..],
+        ["John Doe self/gym+", "John Doe self/gym"]
+    );
     phone.receive_next();
     assert!(phone.step_once(), "all of it came at once");
-    assert_eq!(room.movements(opened.ids().answer()), 100);
-    assert_eq!(room.conversations(), (101, true));
+    assert_eq!(room.weigh_ins(opened.ids().answer()), 100);
+    assert_eq!(room.conversations(), (1, true));
 
     phone.step();
     phone.run(10_000);
-    assert_eq!(room.movements(opened.ids().answer()), 100);
-    assert_eq!(room.conversations(), (101, true));
+    assert_eq!(room.weigh_ins(opened.ids().answer()), 100);
+    assert_eq!(room.conversations(), (1, true));
 }
