@@ -21,6 +21,8 @@ use product_gym::ids::MovementId;
 use product_gym::plan::{PlanEntry, Targets};
 use product_journal::day::Day;
 use sync_core::id::AccountId;
+use sync_core::jcs::Canonical;
+use sync_core::json::Json;
 use sync_replica::instance::presence::Presence;
 use sync_replica_sqlite::asked::AskedRequest;
 
@@ -59,6 +61,28 @@ impl Services {
             *counts.entry(type_name.to_owned()).or_default() += 1;
         }
         counts.iter().map(|(name, count)| format!("{name} {count}")).collect()
+    }
+}
+
+// The same service, whose answers to a pull have their pages the other way round: no phone may count on an order.
+struct TurnedRound(Rc<dyn Service>);
+
+impl Service for TurnedRound {
+    fn answer(&self, request: &Request, server_now: u64) -> (u16, Vec<u8>) {
+        let (status, body) = self.0.answer(request, server_now);
+        let answer = Json::parse(&body).unwrap();
+        let Some(pages) = answer.get("pages").and_then(Json::as_array) else {
+            return (status, body);
+        };
+
+        let turned = Json::Array(pages.iter().rev().cloned().collect());
+        let answer = answer.as_object().unwrap().with_member("pages", turned);
+        let body = Canonical::new(&Json::Object(answer)).into_string();
+        (status, body.into_bytes())
+    }
+
+    fn records(&self) -> Vec<String> {
+        self.0.records()
     }
 }
 
@@ -319,17 +343,31 @@ fn two_phones_send_all_three_products_and_a_service_that_is_down_holds_up_no_oth
 // A roadmap of many steps comes in many turns, and shows no count until its steps and its marks are both here. Until the journal was read whole, a page may still be on its way.
 #[test]
 fn a_room_that_is_still_filling_says_so_and_shows_no_count_of_half_a_roadmap() {
+    // The marks of a roadmap come before its steps, and then after them.
+    shows_no_half_count("counts", &Services::new());
+
     let services = Services::new();
-    let first_folder = Folder::new("counts_first");
-    let second_folder = Folder::new("counts_second");
-    let mut first = WholePhone::new(&first_folder, &services).watched();
+    let roadmap: Rc<dyn Service> = Rc::new(TurnedRound(services.roadmap.clone()));
+    shows_no_half_count(
+        "counts_turned",
+        &Services {
+            roadmap,
+            ..services
+        },
+    );
+}
+
+fn shows_no_half_count(name: &str, services: &Services) {
+    let first_folder = Folder::new(&format!("{name}_first"));
+    let second_folder = Folder::new(&format!("{name}_second"));
+    let mut first = WholePhone::new(&first_folder, services).watched();
     first.comes_to_the_front();
     let steps: Vec<String> = (1..=100).map(|step| format!("- Small task {step}")).collect();
     first.plants_roadmap(&format!("# Big roadmap\n\n{}\n", steps.join("\n")));
     first.marks_the_first_step();
     assert_eq!(first.seen.last().unwrap(), "1 of 101 done, first open true");
 
-    let mut second = WholePhone::new(&second_folder, &services).watched();
+    let mut second = WholePhone::new(&second_folder, services).watched();
     second.comes_to_the_front();
 
     assert_eq!(
