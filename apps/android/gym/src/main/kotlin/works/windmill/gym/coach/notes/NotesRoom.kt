@@ -60,7 +60,7 @@ internal fun DeleteNoteQuestion(place: CoachPlace) {
 
     Dialog(
         stringResource(R.string.delete_coach_note_question),
-        yes = Answer(stringResource(R.string.delete_note), destroys = true) {
+        yes = Answer(stringResource(R.string.delete_coach_note), destroys = true) {
             pages.askDeleteNote(null)
             place.coach.work.deleteNote(note)
         },

@@ -92,7 +92,7 @@ internal fun NoteEditor(
 
             if (!draft.isNew) {
                 ActRow(
-                    stringResource(R.string.delete_note),
+                    stringResource(R.string.delete_coach_note),
                     Design.drawable.delete,
                     RowPlace.Alone,
                     acts.onDelete,

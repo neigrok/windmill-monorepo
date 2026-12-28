@@ -175,7 +175,7 @@ private fun NoteRow(
     val spoken = listOfNotNull(
         onUp?.let { stringResource(R.string.move_up) to it },
         onDown?.let { stringResource(R.string.move_down) to it },
-        stringResource(R.string.delete_note) to onDelete,
+        stringResource(R.string.delete_coach_note) to onDelete,
     )
 
     SwipedRow(place, onAway = onDelete, comesBack = true) {
@@ -211,6 +211,6 @@ private fun NoteRow(
         MenuItem(stringResource(R.string.edit), closing(onOpen), Design.drawable.edit)
         onUp?.let { MenuItem(stringResource(R.string.move_up), closing(it), Design.drawable.arrow_upward) }
         onDown?.let { MenuItem(stringResource(R.string.move_down), closing(it), Design.drawable.arrow_downward) }
-        MenuItem(stringResource(R.string.delete_note), closing(onDelete), Design.drawable.delete, destroys = true)
+        MenuItem(stringResource(R.string.delete_coach_note), closing(onDelete), Design.drawable.delete, destroys = true)
     }
 }
