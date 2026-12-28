@@ -2630,7 +2630,8 @@ Each beside its cleaner alternative. All exist today; this design removes them.
 
 This design works around none of these. Each is a rule of engine.md with its corpus vectors, written by the
 first pull request of §12. L-6 to L-8 came after it: their sentences stand in engine.md, and each names the step
-that brings its vectors. L-9 to L-11 are owed: engine.md does not say them yet, and each names when it will.
+that brings its vectors. L-9 to L-11 are owed: engine.md does not say them yet, and each names when it will. L-12 is
+said and has no vector yet.
 
 - **L-1 The Rust client** has its place in engine.md §0 and §11: a host that runs the replica is a client
   through it.
@@ -2667,6 +2668,74 @@ that brings its vectors. L-9 to L-11 are owed: engine.md does not say them yet, 
   reference and the iPhone leave it in the store, and so does the replica, so that no device differs. That a
   start drops it with its act is owed after iPhone 1.0, with the reference, a vector and the iPhone in one
   change.
+- **L-12 An answer that lands after a sign-in.** engine.md §7.12 says that an answer to a pull or to a hello, asked under
+  another binding than the one that stands, pauses nothing. No vector lands an answer so. Two are owed after
+  iPhone 1.0, in one change with the step runners, for no runner can play them as they are:
+  - the reference's `steps.js` holds a pull to the replica object, which a sign-in in place keeps, and hands `onHello`
+    no binding. It has to keep the account beside the replica, and to let an answer to a hello go whose step names
+    another binding;
+  - the iPhone's `ClientSteps.swift` holds a pull to the replica's id alone, and its hello takes no binding. It has to
+    do the same two things;
+  - a Rust `hello` takes `binding` already, and its runner has to hand the step's over.
+
+  Until then `a_hello_asked_for_before_a_person_signed_in_does_not_sign_him_out` holds the hello in Rust, and the
+  puller brings a test of its own for the pull. Both vectors seed this device, nobody's, with a change that was not sent:
+
+  ```json
+  {"active":"rp_000000000000000000000000000000a0",
+  "replicas":[{"meta":{"replica":"rp_000000000000000000000000000000a0","state":"anon","nextN":1,"hlc":{"ms":3000,
+  "counter":0},"hlcHigh":"3000:0:r_aaaaaaaaaaaa","admittedHigh":"0:0:","serverOffsetMs":0,"offsetSamples":[],
+  "serverEpoch":null,"ackThrough":0,"authPaused":false},"outbox":[{"localId":"g1/0","gestureId":"g1",
+  "lineage":"anon","scope":"self/probe","state":"ready","commitOrder":1,"releaseAt":0,
+  "stamp":"3000:0:r_aaaaaaaaaaaa","intent":{"scope":"self/probe","d":[{"t":"card","id":"card0009",
+  "born":"3000:0:r_aaaaaaaaaaaa","life":["alive","3000:0:r_aaaaaaaaaaaa"],"f":{"title":["Offline",
+  "3000:0:r_aaaaaaaaaaaa"]}}],"gestureId":"g1"}}]}]}
+  ```
+
+  Both expect it bound to `A` in place and not paused, with nothing `ended`:
+
+  ```json
+  {"active":"rp_000000000000000000000000000000a0",
+  "replicas":[{"meta":{"replica":"rp_000000000000000000000000000000a0","state":"bound","nextN":1,"hlc":{"ms":3000,
+  "counter":0},"hlcHigh":"3000:0:r_aaaaaaaaaaaa","admittedHigh":"0:0:","serverOffsetMs":0,"offsetSamples":[],
+  "serverEpoch":null,"ackThrough":0,"authPaused":false,"account":"A"},"outbox":[{"localId":"g1/0",
+  "gestureId":"g1","lineage":"A","scope":"self/probe","state":"ready","commitOrder":1,"releaseAt":0,
+  "stamp":"3000:0:r_aaaaaaaaaaaa","intent":{"scope":"self/probe","d":[{"t":"card","id":"card0009",
+  "born":"3000:0:r_aaaaaaaaaaaa","life":["alive","3000:0:r_aaaaaaaaaaaa"],"f":{"title":["Offline",
+  "3000:0:r_aaaaaaaaaaaa"]}}],"gestureId":"g1"}}]}]}
+  ```
+
+  The first for `lineage/binding`, *an answer to a pull that was asked for before the person signed in is let go of, and its scopes are
+  asked for again*, with its steps and then what they return:
+
+  ```json
+  [{"op":"subscribe","scope":"tree/b_00000001"},{"op":"pull"},{"op":"signIn","account":"A",
+  "holdsRecords":{"probe":false},"deviceNow":6000},{"op":"pullResponse","deviceNow":6001,"response":{"status":200,
+  "body":{"as":null,"epoch":"ep-1","pages":[]}}},{"op":"pull"}]
+  ```
+
+  ```json
+  [null,{"scopes":[{"scope":"tree/b_00000001","cursor":null}]},{"complete":true,"due":[]},null,
+  {"scopes":[{"scope":"self/probe","cursor":null},{"scope":"tree/b_00000001","cursor":null},
+  {"scope":"self/overlay/b_00000001","cursor":null}]}]
+  ```
+
+  The second for `lineage/binding`, *a hello that was asked before the person signed in does not pause the replica bound since*, the same
+  way:
+
+  ```json
+  [{"op":"signIn","account":"A","holdsRecords":{"probe":false},"deviceNow":6000},{"op":"hello",
+  "binding":{"handle":"rp_000000000000000000000000000000a0","account":null},"deviceNow":6001,
+  "response":{"status":200,"body":{"as":null,"epoch":"ep-1","minSchema":1,"registry":"probe","schema":1}}}]
+  ```
+
+  ```json
+  [{"complete":true,"due":[]},null]
+  ```
+
+  A copy of the reference with those two changes in its runner gives both answers. Without them it pauses the
+  replica of `A` in both. The hello's answer names no `serverTime`, because the law lets an engine take what the
+  server says of itself or leave it.
 
 ### What only the owner can answer
 
