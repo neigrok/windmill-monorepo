@@ -213,7 +213,7 @@ import XCTest
   // and ours that lets the way wait. A finger that lies still, one that moved before it lay still, and one that throws as it lifts.
   func testWriteUnderAFingerByTurns() {
     let rounds = Int(asked["rounds"] ?? "") ?? 5, days = asked["days"] ?? "90", kinds = (asked["fingers"] ?? "lies,moved,throws").split(separator: ",").map(String.init)
-    let sides = [("1.0", nil), ("refuses", "wrong=refused wrong=phase"), ("refuses, tracking", "wrong=refused"), ("waits", nil)].filter { asked["sides"]?.contains($0.0) != false } as [(String, String?)]
+    let sides = [("1.0", nil), ("refuses", "wrong=refused wrong=phase"), ("refuses, tracking", "wrong=refused"), ("waits", nil), ("pan", "cure=pan")].filter { asked["sides"]?.contains($0.0) != false } as [(String, String?)]
     var filled = false, inSight: [String: Int] = [:]
     for round in 0..<rounds {
       for kind in kinds {
@@ -235,6 +235,7 @@ import XCTest
           let top = keyboard.exists ? keyboard.frame.minY : -1, line = places.count == 4 ? CGFloat(places[2]) : -9_999, seen = line > 40 && line + 40 < (top > 0 ? top : app.frame.maxY)
           if seen { inSight["\(kind), \(side.0)", default: 0] += 1 }
           print("COUNT write \(round + 1).\(number + 1) \(kind), \(side.0): today's page before the lift \(places.first ?? -9_999), at it \(places.dropFirst().first ?? -9_999), at last \(places.dropFirst(2).first ?? -9_999), keyboard from \(top) of \(app.frame.maxY), \(said ? seen ? "in sight" : "NOT in sight" : "nothing said"), lifted after \(places.last ?? -1)")
+          for line in text().split(separator: "\n") where line.hasPrefix("LIFT") { print("COUNT \(line)") }
           app.terminate()
         }
       }

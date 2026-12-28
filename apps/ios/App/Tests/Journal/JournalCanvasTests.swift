@@ -1125,6 +1125,8 @@ import WindmillPlatform
     let field = UITextField()
     canvas.window.addSubview(field)
     field.becomeFirstResponder()
+    let below = canvas.host.view.keyboardLayoutGuide, bar = below.layoutFrame.height
+    for _ in 0..<500 where below.layoutFrame.height <= bar { try await Task.sleep(for: .milliseconds(10)) }
     try await canvas.rest()
     field.removeFromSuperview()
     try await canvas.rest()
@@ -1245,19 +1247,22 @@ import WindmillPlatform
 
     for (turn, moment) in ["as it is opened", "as the canvas sets out"].enumerated() {
       let scroll = try canvas.scroll(), stood = scroll.contentOffset.y
-      func hasSetOut() -> Bool { stand.isOnItsWay || scroll.contentOffset.y != stood }
-      journal.echoes.walk(from: journal.editorDay.text, to: matches[0])
-      if turn == 1 {
+      // The canvas is asked to go there in the update after the echo is opened.
+      func setsOut() async throws {
+        func hasSetOut() -> Bool { stand.isOnItsWay || scroll.contentOffset.y != stood }
         let latest = ContinuousClock.now + .seconds(5)
         while !hasSetOut() && .now < latest { await withCheckedContinuation { next in DispatchQueue.main.async { next.resume() } } }
         try #require(hasSetOut(), "The canvas has set out")
       }
+      journal.echoes.walk(from: journal.editorDay.text, to: matches[0])
+      if turn == 1 { try await setsOut() }
       switch change {
       case "an older page comes in": try journal.runner.write(body: String(repeating: "An older page. ", count: 90), on: days[0].adding(days: -1 - turn))
       case "a page far above goes": #expect(try journal.runner.run(DeletePage(day: days[5 + turn])).refusal == nil)
       default: try journal.runner.write(body: String(repeating: "A longer page. ", count: 90 - 60 * turn), on: days[89])
       }
       journal.refresh()
+      try await setsOut()
       await stand.endsItsWay()
       try await canvas.rest()
 
@@ -1277,7 +1282,7 @@ import WindmillPlatform
     func turn() async { await withCheckedContinuation { left in DispatchQueue.main.async { left.resume() } } }
 
     for change in ["an older page comes in", "the page above today's grows"] {
-      var off: [Int] = [], cuts = 0, never = 0
+      var off: [Int] = [], cuts = 0, never = 0, unasked = 0
       for number in 0..<20 {
         func changes() throws {
           if change == "an older page comes in" { try journal.runner.write(body: String(repeating: "An older page. ", count: 90), on: days[0].adding(days: -1 - number)) } else {
@@ -1288,16 +1293,20 @@ import WindmillPlatform
         if !stand.near.days.contains(try #require(LocalDay(matches[0].day))) { cuts += 1 }
         if moment == "a turn before" { try changes(); await turn() }
         let from = scroll.contentSize.height - scroll.contentOffset.y
+        // The canvas is asked to go there in the update after the echo is opened, and a cut is over in that same update.
+        func asked() async {
+          let latest = ContinuousClock.now + .seconds(5)
+          while !stand.isOnItsWay && abs(scroll.contentSize.height - scroll.contentOffset.y - from) < 1 && .now < latest { await turn() }
+          if !(.now < latest) { unasked += 1 }
+        }
         journal.echoes.walk(from: journal.editorDay.text, to: matches[0])
         switch moment {
         case "the same turn": try changes()
         case "a turn after the tap": await turn(); try changes()
-        case "a turn after the asking":
-          let latest = ContinuousClock.now + .seconds(5)
-          while !stand.isOnItsWay && .now < latest { await turn() }
-          try #require(stand.isOnItsWay); try changes()
+        case "a turn after the asking": await asked(); try changes()
         default: break
         }
+        await asked()
         await stand.endsItsWay()
         try await canvas.rest()
         let middle = try canvas.middle(), line = try? canvas.place(of: matches[0].text)
@@ -1308,7 +1317,7 @@ import WindmillPlatform
         await stand.endsItsWay()
         try await canvas.rest()
       }
-      print("LINES loses \(place), \(change), \(moment): \(off.count) of 20 off, \(never) never left, \(cuts) were cuts \(off)")
+      print("LINES loses \(place), \(change), \(moment): \(off.count) of 20 off, \(never) never left, \(cuts) were cuts, \(unasked) not seen asked \(off)")
     }
   }
 

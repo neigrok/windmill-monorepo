@@ -258,9 +258,15 @@ import UIKit
         }
         guard let page, let scroll else { return now() - from < 7_000 }
         last = page.convert(page.bounds, to: nil).minY
-        if scroll.isTracking { held = last } else if held != nil, lifted == nil { (lifted, liftedAt) = (last, now() - from) }
+        if scroll.isTracking { held = last } else if held != nil, lifted == nil { (lifted, liftedAt) = (last, now() - from); lift = Array(lift.suffix(4)) + ["LIFTED"] }
+        if !lift.contains("LIFTED") || lift.count < 60 {
+          let pan = scroll.panGestureRecognizer
+          lift.append("\(Int(now() - from)):\(Int(scroll.contentOffset.y))\(scroll.isTracking ? "T" : "")\(scroll.isDragging ? "D" : "")\(scroll.isDecelerating ? "R" : "")p\(pan.state.rawValue)")
+          if !lift.contains("LIFTED") { lift = Array(lift.suffix(12)) }
+        }
         return now() - from < 7_000
       }
+      say("LIFT " + lift.joined(separator: " "))
       say("WRITE stood \(held.map { Int($0) } ?? -1) \(lifted.map { Int($0) } ?? -1) \(Int(last)) lifted after \(Int(liftedAt))")
     }
   }
@@ -270,6 +276,7 @@ import UIKit
     fingers = (tracks, drags, phase)
     say("FINGERS at \(Int(now())): the scroll view tracks \(tracks), drags \(drags), SwiftUI's phase \(phase)")
   }
+  static var lift: [String] = []
   static func all(in view: UIView, _ met: (UIView) -> Bool) -> [UIView] { (met(view) ? [view] : []) + view.subviews.flatMap { all(in: $0, met) } }
   static var window: UIWindow? { UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first }
 }

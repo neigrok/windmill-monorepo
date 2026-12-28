@@ -315,7 +315,7 @@ nonisolated final class PageHeights: Sendable {
   private var stoodAt: CGFloat = 0
 
   // By the scroll view's word: SwiftUI's phase tells of no finger while the system scrolls under one, as for the keyboard (iOS 27.0).
-  var isHeld: Bool { YearProbe.wrong.contains("wrong=phase") ? phase == .tracking || phase == .interacting : ground?.scroll?.isTracking == true }
+  var isHeld: Bool { YearProbe.wrong.contains("wrong=phase") ? phase == .tracking || phase == .interacting : ground?.scroll?.isTracking == true || YearProbe.wrong.contains("cure=pan") && [.began, .changed].contains(ground?.scroll?.panGestureRecognizer.state) }
 
   // The way is seen to its end whether or not somebody waits for it. A canvas under a finger sets out on none: the last one asked for
   // waits until the finger is lifted.
@@ -369,6 +369,7 @@ nonisolated final class PageHeights: Sendable {
 
     if way.ends.last != end { self.way?.ends.append(end) }
     guard !way.glides && !YearProbe.wrong.contains("wrong=cut") || !YearProbe.wrong.contains("wrong=last") && phase == .idle && way.ends.contains(where: { abs($0 - stands) < 1 }) else { return false }
+    YearProbe.lift.append("CUT\(way.glides ? "-glide" : "")\(scroll.isTracking ? "T" : "")\(scroll.isDragging ? "D" : "")\(scroll.isDecelerating ? "R" : "")p\(scroll.panGestureRecognizer.state.rawValue)")
     if YearProbe.wrong.contains("wrong=rolls") { scroll.contentOffset.y = end } else { scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: end), animated: false) }
     return true
   }
