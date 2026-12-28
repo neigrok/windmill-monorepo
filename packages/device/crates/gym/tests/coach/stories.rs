@@ -28,7 +28,7 @@ use sync_replica::model::replica_meta::Binding;
 use sync_replica::store::key::Handle;
 
 use crate::phone::{
-    Folder, HeldPhone, Phone, WoundClock, call, call_id, parsed, ports, read_by_model, told, words,
+    Folder, HeldPhone, Phone, WoundClock, call, call_id, ports, read_by_model, told, words,
 };
 
 // A phone whose question is asked, in the round of the call A.

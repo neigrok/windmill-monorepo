@@ -315,6 +315,7 @@ mod tests {
     }
 
     // What nothing here writes yet: a turn's records, and the rows a turn leaves.
+    #[derive(Clone)]
     struct Planted(Draft);
 
     impl CoachAct for Planted {
