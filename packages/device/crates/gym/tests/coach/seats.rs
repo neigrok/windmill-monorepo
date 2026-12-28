@@ -88,6 +88,58 @@ fn a_question_typed_signed_out_waits_behind_the_one_the_account_left_each_with_i
 }
 
 #[test]
+fn a_third_draft_loses_none_of_three_and_what_waits_behind_an_emptied_field_is_still_unsent_work() {
+    let folder = Folder::new("three_seats");
+    let phone = Phone::new(folder.path());
+    let bytes = r#"{"mediaType":"image/png","original":"iVBORw0KGgo=","model":"/9j/4AAQ"}"#;
+    let type_new = |at: u64, text: &str, picture: &str| {
+        let typed = ChatDraft::new(text.to_owned(), Some(picture.to_owned()));
+        phone.act(
+            at,
+            KeepChatDraft::new(Chat::New, typed, Some(parsed(bytes))),
+        );
+    };
+    let empty_the_field = |at: u64| {
+        let nothing = ChatDraft::new(String::new(), None);
+        phone.act(at, KeepChatDraft::new(Chat::New, nothing, None));
+    };
+    let pictures = || {
+        let mut pictures = phone.held().pictures;
+        pictures.sort();
+        pictures
+    };
+
+    sign_in(&phone, "John Doe");
+    type_new(2000, "Big task?", "big-picture");
+    assert_eq!(sign_out(&phone, Some(SignOutChoice::Keep)), (1, true));
+    type_new(3000, "Small task?", "small-picture");
+    sign_in(&phone, "John Doe");
+    assert_eq!(sign_out(&phone, Some(SignOutChoice::Keep)), (1, true));
+    type_new(4000, "Last task?", "last-picture");
+    sign_in(&phone, "John Doe");
+
+    let three = r#"{"picture":"big-picture","text":"Big task?","waiting":[{"picture":"small-picture","text":"Small task?"},{"picture":"last-picture","text":"Last task?"}]}"#;
+    assert_eq!(phone.row("chatDrafts:new").as_deref(), Some(three));
+    assert_eq!(pictures(), ["big-picture", "last-picture", "small-picture"]);
+
+    // Each comes once the one before it was emptied, and until it does a sign-out asks about it.
+    empty_the_field(5000);
+    assert_eq!(sign_out(&phone, None), (1, false));
+    phone.act(5000, BringForward::new(Chat::New));
+    assert_eq!(phone.held().draft.unwrap().text(), "Small task?");
+    assert_eq!(pictures(), ["last-picture", "small-picture"]);
+
+    empty_the_field(6000);
+    assert_eq!(sign_out(&phone, None), (1, false));
+    phone.act(6000, BringForward::new(Chat::New));
+    assert_eq!(phone.held().draft.unwrap().text(), "Last task?");
+    assert_eq!(pictures(), ["last-picture"]);
+
+    empty_the_field(7000);
+    assert_eq!(sign_out(&phone, None), (0, false));
+}
+
+#[test]
 fn an_account_that_discards_its_unsent_question_takes_the_picture_with_it() {
     let folder = Folder::new("discarded_seat");
     let phone = Phone::new(folder.path());
