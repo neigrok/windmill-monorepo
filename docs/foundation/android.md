@@ -908,6 +908,16 @@ already: to send, to stop, to sign in and to report. One that is none has no but
 **Apply stands in one place.** A card offers Review and Reject, also where the boards draw Apply on it (GY-72, GY-85), and the
 review has Apply under all the changes. A removal is asked about there too.
 
+**The field keeps each letter.** `TypedQuestion` holds what is typed and chosen in one conversation for as long as the
+app lives, and writes it down as it changes, so what was on its way as a screen closed still comes to its own
+conversation. What the network and an account give stands in `CoachCalls`, all of it none until step 25.
+
+**A photo leaves its file behind.** It is drawn anew, upright, in the two sizes of the iPhone, from the phone's own picker,
+camera or files, so neither the place it was taken at nor anything else its file said goes on. The camera writes to one
+address in one folder of the cache (`TakenPhotoProvider`), lent for that one photo and to write alone; the file goes once
+it is read, when the camera is left, and at the next start. The app does not declare `CAMERA`: once it did, Android would
+refuse the phone's camera to it until a person allowed that.
+
 ### Step 27: what its screens still need from Rust
 
 The part of step 27 below the screens stands in `device_gym` (`packages/device/ARCHITECTURE.md`): the abilities, the turn
@@ -917,7 +927,7 @@ and its records, the proposals and the notes. Its calls stand in `device_app` an
 | Boards | There | To build |
 |---|---|---|
 | GY-01, the greeting | `KeepChatDraft` for what is typed or chosen; `Chat::New` for a conversation not begun; `Gym::setup`, whose `offers_setup` is the iPhone's `CoachSetupEligibility`; `PhoneFile::{is_coach_setup_answered, keep_coach_setup_answered}`, one row of `phone.db` for each seat, by the handle of its replica | Nothing. The shell adds that nothing else is open |
-| GY-02, a photo | `KeepChatDraft` takes the picture as `ChosenPicture`, under an id of 22 to 64 letters that Kotlin makes (a random UUID), and lets go of the one it replaces; one picture a question; `Gym::typed` gives it back with its bytes, and `Gym::sent_picture` that of a message | Nothing in Rust. The picker, the two sizes and the id are Kotlin's |
+| GY-02, a photo | `KeepChatDraft` takes the picture as `ChosenPicture`, under an id of 22 to 64 letters that Kotlin makes (a random UUID), and lets go of the one it replaces; one picture a question; `Gym::typed` gives it back with its bytes, and `Gym::sent_picture` that of a message | Nothing. The ways to a photo, the two sizes and the id stand in `gym/coach/field` |
 | A question while the log is still arriving | `OpenTurn` refuses it with `log-arriving`, before anything is written or sent, and it stays in its field; `is_whole` of a conversation, of the list, of the proposals and of the notes, without which no screen says that there is none | The sentence, from the turn's end, with step 25 |
 | GY-03, GY-70, GY-71, GY-75, a conversation | `Gym::conversation` (`RoomConversation`): the messages in order and in windows, each answer with its `AnswerStanding`, what its calls made that still stands, its line, and whether a call needs an account | Nothing. The step's name is a code that Kotlin words |
 | GY-05, GY-06, routines saved | `RoomAnswer::made`; `GymAct::StartWorkout` | Nothing. GY-04 is not built (its row says why) |

@@ -178,10 +178,22 @@ class CoachPicturesTest {
         history("not-finished", night, TalksFake(rows.take(2), isWhole = false)),
         history("unread", day, TalksFake().also { it.reads = false }),
 
+        field("greeting-night", night),
+        field("greeting-german", german),
+        field("greeting-text-200", largeText),
+        field("sources", night, sameEverywhere = false) { act(hasContentDescription("Add photo")) },
+        field("typed", night, typed = FieldFake("My program, 3 days a week", KeptPicture("big", pictureBytes()))),
+        field("typed-long-text-200", largeText, typed = FieldFake("Big goal, small steps. ".repeat(12))),
+        field("no-photo-german", german) { asks?.question(null)?.noAppFor() },
+        field("allowance", day, CoachCalls(onSend = {}, refusal = CoachRefusal.AllowanceUsed(until = null), onSignIn = {})),
+        field("account-changes", night, CoachCalls(CoachStands.AccountChanges, onSend = {}), typed = FieldFake("What should Tuesday look like?")),
+        field("absent", day, CoachCalls(CoachStands.Absent)),
+
         overWorkout("over-workout", day),
         overWorkout("over-workout-text-200", largeText),
     )
     private val pictures = Pictures(all)
+    private var asks: CoachWork? = null
 
     private fun late(
         text: String,
@@ -229,6 +241,20 @@ class CoachPicturesTest {
             act(hasText("How do I plan my week?"))
         }
 
+    // Before anything is said.
+    private fun field(
+        name: String,
+        phone: Phone,
+        calls: CoachCalls = CoachCalls(onSend = {}),
+        typed: FieldFake = FieldFake(),
+        sameEverywhere: Boolean = true,
+        lead: ComposeUiTest.() -> Unit = {},
+    ) = room("coach-field", name, phone, TalksFake().also { it.typed[null] = typed }, sameEverywhere, calls = calls) {
+        act(hasText("Coach"))
+        lead()
+        waitForIdle()
+    }
+
     private fun ComposeUiTest.openHistory() {
         act(hasText("Coach"))
         act(hasContentDescription("History") or hasContentDescription("Verlauf") or hasContentDescription("ইতিহাস"))
@@ -241,6 +267,7 @@ class CoachPicturesTest {
         talks: TalksFake,
         sameEverywhere: Boolean = true,
         begins: Boolean = false,
+        calls: CoachCalls = CoachCalls(onSend = {}, onStop = {}, onKeepRoutines = {}),
         lead: ComposeUiTest.() -> Unit,
     ): Picture {
         val program = ProgramFake(listOf(legs, arms))
@@ -252,7 +279,7 @@ class CoachPicturesTest {
             remember { if (begins) runBlocking { rack.start("legs") } }
             val work = remember { ProgramWork(program, scope) }
             val workouts = Workouts(rack.open, remember { WorkoutWork(rack, scope) }, rack.isRead, onKeep = {})
-            val coach = Coach(talks.talks, remember { CoachWork(talks, scope) })
+            val coach = Coach(talks.talks, remember { CoachWork(talks, scope).also { asks = it } }, calls)
 
             WindmillTheme(Palette.Gym) {
                 GymRoom(
@@ -310,6 +337,9 @@ class CoachPicturesTest {
 
     @Test
     fun `what lies over a conversation`() = pictures.assertUnchanged("coach-over")
+
+    @Test
+    fun `the field, and what stands over it`() = pictures.assertUnchanged("coach-field")
 
     @Test
     fun `every conversation`() = pictures.assertUnchanged("coach-history")

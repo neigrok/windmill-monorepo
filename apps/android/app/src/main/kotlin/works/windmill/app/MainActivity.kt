@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import works.windmill.app.outside.Way
+import works.windmill.gym.coach.field.TakenPhotos
 
 // The one activity. Android may end it with the whole app, and gives its pages back when a person returns.
 class MainActivity : ComponentActivity() {
@@ -28,6 +29,8 @@ class MainActivity : ComponentActivity() {
         // The activity's own call of this name would lay a veil under the phone's three buttons, and set the clock anew
         // at every change of light.
         WindowCompat.enableEdgeToEdge(window)
+        // One that comes back may still be given the photo that it asked for.
+        if (savedInstanceState == null) TakenPhotos(this).clear()
 
         setContent {
             val firstPage = app.remembered.firstPage ?: return@setContent

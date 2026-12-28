@@ -150,9 +150,9 @@ private fun Head(receipt: Receipt, numbers: Numbers, onKeep: (() -> Unit)?) {
     }
 }
 
-// Where the first workout lies, and the way to an account that keeps it.
+// Where something lies that was made here, and the way to an account that keeps it.
 @Composable
-private fun KeepLine(onKeep: () -> Unit) {
+internal fun KeepLine(onKeep: () -> Unit) {
     val here = onlyHere
     val accent = SpanStyle(MaterialTheme.colorScheme.primary, fontWeight = MaterialTheme.typography.labelLarge.fontWeight)
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant

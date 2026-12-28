@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import works.windmill.gym.coach.AskedPicture
 import works.windmill.gym.coach.DecisionRefusal
 import works.windmill.gym.coach.Note
 import works.windmill.gym.coach.NoteDraft
@@ -16,6 +17,7 @@ import works.windmill.gym.coach.ProposalStanding
 import works.windmill.gym.coach.TalkStore
 import works.windmill.gym.coach.Talks
 import works.windmill.gym.coach.Verdict
+import works.windmill.gym.coach.field.QuestionField
 
 // What was said with Coach, beside the newest moment of the gym: whatever changes one is read again with it.
 class CoachKeeper(private val store: CoachStore, private val newest: NewestGym, private val now: () -> Instant) : TalkStore {
@@ -72,6 +74,34 @@ class CoachKeeper(private val store: CoachStore, private val newest: NewestGym, 
     }
 
     override fun length(note: String): NoteLength = store.length(note)
+
+    override suspend fun question(conversation: String?): QuestionField? = store.question(conversation)?.let { KeptQuestion(conversation, it) }
+
+    // Nothing else shows what is typed, so the gym is not read again at each letter.
+    private inner class KeptQuestion(private val conversation: String?, private val kept: QuestionMoment) : QuestionField {
+        override val text get() = kept.text
+        override val picture get() = kept.picture
+
+        override suspend fun keep(text: String, picture: AskedPicture?): Boolean = when (kept.keep(text, picture)) {
+            GymEnd.Done -> true
+            is GymEnd.Refused, GymEnd.NotWritten -> false
+            GymEnd.NotKnown -> isKept(text, picture)
+        }
+
+        private suspend fun isKept(text: String, picture: AskedPicture?): Boolean {
+            val now = store.question(conversation) ?: return false
+
+            return now.text == text && now.picture?.id == picture?.id
+        }
+    }
+
+    override val questionBytes: Int get() = store.questionBytes
+
+    override suspend fun offersSetup(): Boolean = store.setup()?.isOffered == true
+
+    override suspend fun keepSetupAnswered() {
+        store.setup()?.keepAnswered()
+    }
 
     private suspend fun note(id: String): Note? = store.notes()?.all?.find { it.id == id }
 

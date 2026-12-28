@@ -915,5 +915,90 @@
       "pt-BR": "De uma ferramenta conectada",
       "ru": "От подключённого инструмента"
     }
+  },
+  {
+    "android": "Photo library",
+    "iphone": "Photo Library",
+    "why": "The iPhone writes this one with capitals, as its system does."
+  },
+  {
+    "android": "Take photo",
+    "iphone": "Take Photo",
+    "why": "The iPhone writes this one with capitals, as its system does."
+  },
+  {
+    "android": "Choose file",
+    "iphone": "Choose File",
+    "why": "The iPhone writes this one with capitals, as its system does."
+  },
+  {
+    "android": "Your account is changing",
+    "iphone": "Your account is changing. Your question is kept here.",
+    "why": "The first half is the title of a page here.",
+    "words": {
+      "bn": "আপনার অ্যাকাউন্ট বদলাচ্ছে",
+      "de": "Dein Konto wird gerade geändert",
+      "es": "Tu cuenta está cambiando",
+      "fr": "Ton compte est en train de changer",
+      "id": "Akunmu sedang berubah",
+      "pt-BR": "Sua conta está mudando",
+      "ru": "Аккаунт меняется"
+    }
+  },
+  {
+    "android": "Your question is kept here.",
+    "iphone": "Your account is changing. Your question is kept here.",
+    "why": "The second half stands under the title of a page here.",
+    "words": {
+      "bn": "আপনার প্রশ্নটি এখানে রাখা আছে।",
+      "de": "Deine Frage bleibt hier gespeichert.",
+      "es": "Tu pregunta se guarda aquí.",
+      "fr": "Ta question est gardée ici.",
+      "id": "Pertanyaanmu disimpan di sini.",
+      "pt-BR": "Sua pergunta fica guardada aqui.",
+      "ru": "Твой вопрос сохранён здесь."
+    }
+  },
+  {
+    "android": "This Windmill does not have Coach",
+    "iphone": "This Windmill does not have Coach. You can still read your log.",
+    "why": "The first half is the title of a page here.",
+    "words": {
+      "bn": "এই Windmill-এ Coach নেই",
+      "de": "In dieser Windmill-Version gibt es Coach nicht",
+      "es": "Este Windmill no tiene Coach",
+      "fr": "Cette installation de Windmill n’a pas Coach",
+      "id": "Windmill ini tidak memiliki Coach",
+      "pt-BR": "Este Windmill não tem o Coach",
+      "ru": "В этом Windmill нет Coach"
+    }
+  },
+  {
+    "android": "You can still read your log.",
+    "iphone": "This Windmill does not have Coach. You can still read your log.",
+    "why": "The second half stands under the title of a page here.",
+    "words": {
+      "bn": "তবে আপনি আপনার লগ দেখতে পারবেন।",
+      "de": "Dein Protokoll kannst du weiterhin lesen.",
+      "es": "Puedes seguir leyendo tu registro.",
+      "fr": "Tu peux toujours lire ton carnet.",
+      "id": "Kamu tetap bisa membaca log kamu.",
+      "pt-BR": "Você ainda pode ver seu registro.",
+      "ru": "Свой журнал ты по-прежнему можешь читать."
+    }
+  },
+  {
+    "android": "There is no app for that here.",
+    "iphone": "Couldn’t open the file.",
+    "why": "A phone may have no camera or no app to choose a file with, which no iPhone lacks.",
+    "words": {
+      "bn": "এর জন্য এখানে কোনো অ্যাপ নেই।",
+      "de": "Dafür gibt es hier keine App.",
+      "es": "Aquí no hay ninguna app para eso.",
+      "fr": "Aucune app ici ne peut faire ça.",
+      "id": "Tidak ada aplikasi untuk itu di sini.",
+      "pt-BR": "Não há nenhum app para isso aqui.",
+      "ru": "Здесь нет приложения для этого."
+    }
   }
 ]

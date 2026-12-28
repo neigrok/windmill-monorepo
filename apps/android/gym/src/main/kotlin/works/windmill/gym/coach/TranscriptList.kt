@@ -85,6 +85,7 @@ internal class TranscriptActs(
     val onNote: ((Note) -> Unit)? = null,
     val onReport: ((Message.Answer) -> Unit)? = null,
     val onSignIn: (() -> Unit)? = null,
+    val onKeep: (() -> Unit)? = null,
 )
 
 // A conversation from its oldest part in sight to its newest. It opens at its end and stays there as an answer arrives,
@@ -114,6 +115,14 @@ internal fun TranscriptList(
     LaunchedEffect(scroll) {
         snapshotFlow { scroll.isScrollInProgress to scroll.leftToTheEnd }.collect { (moves, left) ->
             if (moves) isFollowing = with(density) { left <= (if (isFollowing) LeavesAt else ReturnsAt).toPx() }
+        }
+    }
+
+    // The keyboard and a growing field take their room from its end.
+    LaunchedEffect(scroll) {
+        snapshotFlow { scroll.layoutInfo.viewportSize.height }.collect {
+            val last = scroll.layoutInfo.totalItemsCount - 1
+            if (isFollowing && !scroll.isScrollInProgress && last >= 0) scroll.requestScrollToItem(last, TO_THE_END)
         }
     }
 
@@ -161,6 +170,7 @@ internal fun TranscriptList(
                     is TalkItem.Foot,
                     is TalkItem.NeedsAccount,
                     is TalkItem.Routines,
+                    is TalkItem.OnlyHere,
                     is TalkItem.SavedNote,
                     is TalkItem.MadeMovement,
                     is TalkItem.Proposed,

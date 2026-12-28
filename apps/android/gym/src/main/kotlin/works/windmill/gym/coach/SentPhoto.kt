@@ -58,7 +58,7 @@ private fun shown(id: String, talks: Talks, side: Int): Shown {
 }
 
 // No larger than it is drawn: its shorter side is `side` long at least, as far as it has that many.
-private suspend fun decoded(bytes: ByteArray, side: Int): ImageBitmap? = withContext(Dispatchers.Default) {
+internal suspend fun decoded(bytes: ByteArray, side: Int): ImageBitmap? = withContext(Dispatchers.Default) {
     try {
         val picture = ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
             decoder.setTargetSampleSize(maxOf(1, minOf(info.size.width, info.size.height) / side))
