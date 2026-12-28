@@ -803,7 +803,8 @@ copy). A folder has a name and a guide: New folder asks the name alone, a name a
 (`Folders.takenBy`), Rename stands in the head's place from 744px and in a sheet on a phone, and the guide is reached from the ⋯.
 Ungroup and Delete are held nine seconds by the domain, and their Undo outlives leaving the page and coming back within the
 hold; an empty folder goes with no question, and a full one's question names its roadmaps and the steps elsewhere that go
-with them. What stands open for a folder follows it (`useOpenedFolder`): to the folder a twin is read as; a guide whose
+with them. The question is one value (`FolderActs.question`), so its Delete takes the roadmaps it names and no other: one that
+another device moves in meanwhile stays, in no folder, and an empty folder takes none. What stands open for a folder follows it (`useOpenedFolder`): to the folder a twin is read as; a guide whose
 folder goes keeps its draft to copy; the question is asked again where the folder holds other roadmaps now, and closes where
 it is gone or empty. `AdaptiveDialog` draws the question and the name form, a dialog from 744px and a sheet on a phone, and
 owns their focus. `useLanding` brings what an act changed into view, marks it and rests the

@@ -72,7 +72,7 @@ function actOf(input) {
     case 'CreateFolder': return new CreateFolder(given.name, { guide: given.guide, roadmap: given.roadmap });
     case 'ChangeFolder': return new ChangeFolder(given.folder, Object.fromEntries(['name', 'guide'].filter((name) => name in given).map((name) => [name, given[name]])));
     case 'FileRoadmap': return new FileRoadmap(given.roadmap, given.folder);
-    case 'DeleteFolder': return new DeleteFolder(given.folder);
+    case 'DeleteFolder': return new DeleteFolder(given.folder, given.roadmaps);
     case 'UngroupFolder': return new UngroupFolder(given.folder);
     case 'SettleFolderTwins': return new SettleFolderTwins();
     case 'CreateStep': return new CreateStep(given.tree, given.step, given.prerequisites, given.id ?? null);

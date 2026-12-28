@@ -95,30 +95,29 @@ export class FolderActs {
     return this.#hold({ folder, act: 'ungroup' });
   }
 
-  // What deleting a folder takes, as its question says it: how many roadmaps stand under each of its own (`inside`, in
-  // their order), and the steps of the person's others that open any of them (`cost`, as `deleteCost` words it), of which
-  // `openers` says `none` or `some`, and `unknown` where the device has not read every roadmap that could hold one.
-  taking({ roadmaps }) {
+  // The question before a folder goes, one value for all it says and does: the `folder` with the roadmaps it names, which
+  // are the ones its Delete takes; how many roadmaps stand under each (`inside`, in their order); and the steps of the
+  // person's others that open any of them (`cost`, as `deleteCost` words it), of which `openers` says `none` or `some`, and
+  // `unknown` where the device has not read every roadmap that could hold one.
+  question(folder) {
     const reading = this.reading();
-    const ids = roadmaps.map((roadmap) => roadmap.id);
+    const ids = folder.roadmaps.map((roadmap) => roadmap.id);
     const opening = reading.openersOf(...ids);
     const cost = deleteCost(opening, { untitled: t('roadmap.common.untitled') });
-    return { inside: ids.map((id) => reading.subtreesUnder(id)), cost, openers: opening === null ? 'unknown' : cost ? 'some' : 'none' };
+    return { folder, inside: ids.map((id) => reading.subtreesUnder(id)), cost, openers: opening === null ? 'unknown' : cost ? 'some' : 'none' };
   }
 
-  // The question a folder's delete asks, told as it opens and as it is left.
-  asked(folder) {
-    const { openers } = this.taking(folder);
+  // The question told as it is asked and as it is left.
+  asked({ folder, openers }) {
     track('roadmap_folder', { step: 'delete_ask', roadmaps: countBucket(folder.roadmaps.length), openers, place: this.reading().place });
   }
 
-  kept(folder, openers) {
+  kept({ folder, openers }) {
     track('roadmap_folder', { step: 'keep', roadmaps: countBucket(folder.roadmaps.length), openers, place: this.reading().place });
   }
 
-  // The folder goes with the roadmaps in it, held with an Undo; `openers` is what its question said of the steps elsewhere
-  // that open them (`none`, `some`, `unknown`).
-  delete(folder, openers = 'none') {
+  // The folder goes with the roadmaps its question named, held with an Undo; an empty one goes unasked, and takes none.
+  delete({ folder, openers = 'none' }) {
     return this.#hold({ folder, act: 'delete', openers });
   }
 
@@ -135,7 +134,9 @@ export class FolderActs {
 
   async #hold({ folder: { id, name, roadmaps }, act, openers }) {
     const { place } = this.reading();
-    const written = await this.#written({ operation: act === 'delete' ? 'roadmap-folder-delete' : 'roadmap-folder-ungroup', write: (folders) => folders[act](id) });
+    const written = act === 'delete'
+      ? await this.#written({ operation: 'roadmap-folder-delete', write: (folders) => folders.delete(id, roadmaps.map((roadmap) => roadmap.id)) })
+      : await this.#written({ operation: 'roadmap-folder-ungroup', write: (folders) => folders.ungroup(id) });
     if (written === NOT_WRITTEN) return this.#refused(null);
     if (written === null) return false;
 

@@ -6,14 +6,13 @@
 import { ActDecision, ActPlan, ScopedPlan } from '../../../platform/domain-kit/acts.js';
 import { Id, compareText } from '../../../platform/domain-kit/entities.js';
 import { Plan, UndoRecipe } from '../../../platform/domain-kit/plans.js';
-import { Reader, Views } from '../../../platform/domain-kit/reading.js';
 import { Valid } from '../../../platform/domain-kit/validation.js';
 import { Path, Violation } from '../../../platform/domain-kit/values.js';
-import { RoadmapAccount } from './account.js';
 import { Restore, RoadmapChecks, RoadmapRefusals, RoadmapScopes, full, gone, notARoot, restoring, writeIn } from './roadmapRules.js';
-import { Folder, FolderValue, Roadmap, RoadmapRemoval, readFolders, readRoadmap } from './roadmaps.js';
+import { Folder, FolderValue, Roadmap, RoadmapRemoval, readFolders } from './roadmaps.js';
 
 /** @typedef {import('../../../platform/domain-kit/acts.js').ActReader} ActReader */
+/** @typedef {import('../../../platform/domain-kit/reading.js').Reader} Reader */
 /** @typedef {import('./records.js').Folders} Folders */
 
 // The folders the device draws, as they are read.
@@ -166,47 +165,31 @@ export class FileRoadmap {
 }
 
 // Deletes a folder with its twins, held nine seconds, an Undo in the hold cancelling it, and permanent once the hold ends.
-// In the same hold go exactly the roots the person's list shows in it, read with their tree scopes as the account reads
-// them, in id order, each with what `RoadmapRemoval` reads for it, as `DeleteRoadmap` deletes it. A root the list does not
-// show there, one that does not stand or one another device filed there that the device does not yet draw there, stays,
-// and reads as in none once the folder is gone.
+// In the same hold go the roots the person was asked about, `roadmaps`, each still filed in one of those folders, in id
+// order, with what `RoadmapRemoval` reads for it, as `DeleteRoadmap` deletes it. One that has since moved out stays where
+// it is, and one the person was not asked about stays and reads as in none once the folder is gone.
 export class DeleteFolder {
-  /** @param {string} folder */
-  constructor(folder) {
+  /**
+   * @param {string} folder
+   * @param {string[]} roadmaps
+   */
+  constructor(folder, roadmaps) {
     this.id = String(folder);
+    this.roadmaps = Object.freeze(roadmaps.map(String));
     this.refusals = RoadmapRefusals;
     Object.freeze(this);
   }
 
   /** @param {ActReader} read */
   load(read) {
-    const { folders, filed, listRead, made } = read.inScope(RoadmapScopes.account, (account) => {
-      const folders = drawnFolders(account);
-      const roadmaps = account.repository(Roadmap);
-      const group = folders.group(this.id).map((member) => member.id);
-      return {
-        folders,
-        filed: roadmaps.all('drawn').filter((roadmap) => roadmap.parent === null && roadmap.folder !== null && group.includes(roadmap.folder))
-          .map((roadmap) => /** @type {import('../../../platform/domain-kit/entities.js').ViewRecord} */ (roadmaps.record(roadmap.id.record, 'drawn'))),
-        listRead: account.firstPullComplete(),
-        made: new Set(Object.keys(account.devices('made:'))),
-      };
-    });
+    return read.inScope(RoadmapScopes.account, (account) => {
+      const group = drawnFolders(account).group(this.id).map((member) => member.id);
+      const filed = account.repository(Roadmap).all('drawn')
+        .filter((roadmap) => roadmap.parent === null && roadmap.folder !== null && group.includes(roadmap.folder));
+      const taken = filed.map((roadmap) => roadmap.id).filter((id) => this.roadmaps.includes(String(id.record)));
 
-    const trees = filed.map((listed) => {
-      const id = String(listed.id);
-      const [tree, overlay] = [RoadmapScopes.tree(id), RoadmapScopes.overlay(id)].map((scope) => read.inScope(scope, (held) => ({
-        read: held.firstPullComplete(),
-        reader: new Reader(Views.ofRecords(read.registry, { drawn: [...held.views.drawn.values()], stored: [...held.views.stored.values()] }), scope, read.moment),
-      })));
-      if (tree === undefined || overlay === undefined) throw new TypeError('a roadmap is read through its two scopes');
-      return readRoadmap(id, { listed, tree: tree.reader, overlay: overlay.reader, read: listRead && tree.read && overlay.read, made: made.has(RoadmapScopes.made(id)) });
+      return { group, removal: RoadmapRemoval.read(account, taken.sort(Id.compare)) };
     });
-    const shown = new RoadmapAccount(trees, { folders }).filedList().find((folder) => folder.id === folders.readAs(this.id)?.id)?.roadmaps ?? [];
-
-    return read.inScope(RoadmapScopes.account, (account) => ({
-      group: folders.group(this.id).map((member) => member.id), removal: RoadmapRemoval.read(account, shown.map((id) => new Id(id, Roadmap)).sort(Id.compare)),
-    }));
   }
 
   /** @param {ReturnType<DeleteFolder['load']>} loaded */

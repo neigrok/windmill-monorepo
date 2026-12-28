@@ -87,11 +87,11 @@ export function RoadmapFolders({ groups, acts, phone, landing, land, onNewFolder
     if (await acts.ungroup(folder)) land({ mark: 'flashed', roadmaps: folder.roadmaps.map(({ id }) => id), focus: [NEW_FOLDER] });
   };
 
-  const remove = async (folder, openers) => {
-    if (await acts.delete(folder, openers)) land({ focus: [NEW_FOLDER] });
+  const remove = async (question) => {
+    if (await acts.delete(question)) land({ focus: [NEW_FOLDER] });
   };
 
-  const ask = (folder) => (folder.roadmaps.length === 0 ? remove(folder) : asking.open(folder));
+  const ask = (folder) => (folder.roadmaps.length === 0 ? remove({ folder }) : asking.open(folder));
 
   const move = async (roadmap, to) => {
     if (await acts.move({ roadmap: roadmap.id, to, door: 'row' })) {
@@ -134,13 +134,13 @@ export function RoadmapFolders({ groups, acts, phone, landing, land, onNewFolder
       )}
       {asking.folder && !nothingToAsk && (
         <DeleteFolder folder={asking.folder} acts={acts} phone={phone}
-          onKeep={(openers) => {
-            acts.kept(asking.folder, openers);
+          onKeep={(question) => {
+            acts.kept(question);
             asking.open(null);
           }}
-          onDelete={(openers) => {
+          onDelete={(question) => {
             asking.open(null);
-            remove(asking.folder, openers);
+            remove(question);
           }} />
       )}
       {guiding.folder && (

@@ -32,11 +32,11 @@ export class ReplicaFolders {
     return this.#write(new FileRoadmap(roadmap, folder), 'fileRoadmap');
   }
 
-  // The folder deleted with the roadmaps the list shows in it, and the folder alone, its roadmaps staying in none. Each
-  // answers the held act, `{ folder, actId, releaseAt }`, null where the folder was gone already; where it was not written,
-  // throws what the session has already reported.
-  delete(folder) {
-    return this.#hold(new DeleteFolder(folder), folder, 'deleteFolder');
+  // The folder deleted with those of `roadmaps`, the ones the person was asked about, that are in it still; and the folder
+  // alone, its roadmaps staying in none. Each answers the held act, `{ folder, actId, releaseAt }`, null where the folder
+  // was gone already; where it was not written, throws what the session has already reported.
+  delete(folder, roadmaps) {
+    return this.#hold(new DeleteFolder(folder, roadmaps), folder, 'deleteFolder');
   }
 
   ungroup(folder) {

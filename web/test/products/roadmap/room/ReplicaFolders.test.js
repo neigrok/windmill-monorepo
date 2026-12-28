@@ -8,7 +8,7 @@ import { RoadmapProduct } from '../../../../../packages/api-contract/sync/refere
 import { Harness } from '../../../platform/domain-kit/harness.js';
 import { until } from '../../../platform/sync/fakes.js';
 import { roadmapRegistry } from '../domain/vectors.js';
-import { CreateFolder } from '../../../../src/products/roadmap/domain/folders.js';
+import { CreateFolder, FileRoadmap } from '../../../../src/products/roadmap/domain/folders.js';
 import { CreateRoadmap } from '../../../../src/products/roadmap/domain/roadmaps.js';
 import { RoadmapScopes } from '../../../../src/products/roadmap/domain/roadmapRules.js';
 import { ReplicaReading } from '../../../../src/products/roadmap/room/ReplicaReading.js';
@@ -81,7 +81,7 @@ test('a delete takes the folder and its roadmaps and an ungroup the folder alone
     const { result: { folder: sea } } = await folders.create({ name: 'Sea', roadmap: sail });
     await a.sync();
 
-    const deletion = await folders.delete(sea);
+    const deletion = await folders.delete(sea, [sail]);
     const deleted = { folder: deletion.folder, holds: deletion.releaseAt - a.world.now, drawn: drawn() };
     const restored = { answer: await folders.restore(deletion), drawn: drawn() };
     assert.deepEqual({ deleted, restored }, {
@@ -97,10 +97,46 @@ test('a delete takes the folder and its roadmaps and an ungroup the folder alone
 
     const { result: { folder: lake } } = await folders.create({ name: 'Lake' });
     a.failNextCommit();
-    await assert.rejects(folders.delete(lake), BoundaryFailure);
+    await assert.rejects(folders.delete(lake, []), BoundaryFailure);
     assert.deepEqual(told, { said: [], events: [], reports: [['roadmap-replica-write', { write: 'deleteFolder' }]] });
     reading.close();
   } finally {
+    a.close();
+  }
+});
+
+test('a roadmap another device moves in while the question stands is not deleted with the folder, and an Undo brings back exactly what went', async () => {
+  const { a, trees: [sail, row] } = await device(['Sail', 'Row']);
+  const b = await a.device();
+  try {
+    const { reading, folders, drawn } = await listing(a);
+    const { result: { folder: sea } } = await folders.create({ name: 'Sea', roadmap: sail });
+    await a.sync();
+    await b.sync();
+
+    const named = reading.groupedList().folders[0].roadmaps.map((roadmap) => roadmap.id);
+    committed(await b.runner.runAct(new FileRoadmap(row, sea)));
+    await b.sync();
+    await a.sync();
+    const arrived = drawn();
+    const deletion = await folders.delete(sea, named);
+    const deleted = drawn();
+    const restored = { answer: await folders.restore(deletion), drawn: drawn() };
+    assert.deepEqual({ arrived, deleted, restored }, {
+      arrived: { Sea: ['Row', 'Sail'], loose: [] },
+      deleted: { loose: ['Row'] },
+      restored: { answer: true, drawn: { Sea: ['Row', 'Sail'], loose: [] } },
+    });
+
+    await folders.delete(sea, named);
+    await a.advance(CONSTANTS.HOLD_MS);
+    await a.sync();
+    await b.sync();
+    const alive = b.engine.observe(RoadmapScopes.account).getSnapshot().stored.filter((record) => record.life[0] === 'alive');
+    assert.deepEqual({ drawn: drawn(), alive: alive.map((record) => record.id) }, { drawn: { loose: ['Row'] }, alive: [row] });
+    reading.close();
+  } finally {
+    b.close();
     a.close();
   }
 });
