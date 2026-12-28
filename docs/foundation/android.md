@@ -769,8 +769,15 @@ of §11.3, on the release build.
 | From a tap on the icon to the last room drawn | 1 s | step 9 |
 | From *Log set* to the set on the screen | 100 ms for nineteen in twenty | step 11 |
 | The Board of 5,000 steps: first drawn, and after a mark | 300 ms, 50 ms | step 14 |
+| The Graph of 5,000 steps: first seated, once each time it is opened | none yet; 73 ms on an M-series Mac, and 78 to 83 ms since the library is built small | step 20 |
 | Frames late while scrolling the Board, the log or an answer that arrives | 1 in 100 | steps 13, 14, 27 |
 | Memory after an hour of use | no growth between the second and the tenth pass through the rooms | step 20 |
+
+The library is built small, and what a person waits for over 5,000 steps is built fast: SQLite, `device_roadmap`,
+`product_roadmap` and `sync_core`, each named in `packages/device/Cargo.toml` with the figure it holds. The slow phone
+has to confirm two figures of that build first: the Board after a mark, and the Graph as it is first seated. Where the
+library passes its budget again, the sorts are the first place to look: some 0.8 MB, one copy for each type that is
+sorted or collected into an ordered map.
 
 ## §12 The build order
 
