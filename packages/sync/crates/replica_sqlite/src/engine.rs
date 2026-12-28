@@ -381,12 +381,18 @@ mod tests {
 
     // A store of John Doe's, whose replica knows of one tree that it was not found.
     fn seeded_store(path: &Path) -> StoreFile {
-        let device = r#"{"active":"rp_00000000000000000000000000000001",
-            "meta":{"forkGuard":"fg_00000000000000000000000000000001"},"replicas":[{
-            "meta":{"replica":"rp_00000000000000000000000000000001","state":"bound","account":"John Doe","nextN":1,
-                    "hlc":{"ms":0,"counter":0},"hlcHigh":"0:0:","admittedHigh":"0:0:","serverOffsetMs":0,
-                    "offsetSamples":[],"serverEpoch":"ep-1","ackThrough":0,"authPaused":false},
-            "known":{"tree/b_00000001":"not-found"}}]}"#;
+        store_of_john_does(path, r#""known":{"tree/b_00000001":"not-found"}"#)
+    }
+
+    // One whose replica holds what is given beside its meta.
+    fn store_of_john_does(path: &Path, held: &str) -> StoreFile {
+        let device = format!(
+            r#"{{"active":"rp_00000000000000000000000000000001",
+            "meta":{{"forkGuard":"fg_00000000000000000000000000000001"}},"replicas":[{{
+            "meta":{{"replica":"rp_00000000000000000000000000000001","state":"bound","account":"John Doe","nextN":1,
+                    "hlc":{{"ms":0,"counter":0}},"hlcHigh":"0:0:","admittedHigh":"0:0:","serverOffsetMs":0,
+                    "offsetSamples":[],"serverEpoch":"ep-1","ackThrough":0,"authPaused":false}},{held}}}]}}"#
+        );
         let replica = Replica::new(load_probe_registry().unwrap());
         let device = Json::parse(device.as_bytes()).unwrap();
         let device = Device::decode(&device, replica.registry()).unwrap();
@@ -551,6 +557,47 @@ mod tests {
         };
         assert_eq!(started.err(), Some(CallError::Failed(lacking)));
         assert_eq!(stored(&path), r#"{"replicas":[]}"#);
+    }
+
+    // What is still to come of a scope is told by its first pull and its checkpoint, and by what the engine holds open: a tree nobody opened is waited for by nobody. Signed out, nothing is to come.
+    #[test]
+    fn a_function_is_told_whether_all_of_a_scope_is_here_and_whether_it_caught_up() {
+        struct Received(&'static str);
+
+        impl ReadingFunction for Received {
+            type Answer = (bool, bool);
+
+            fn run(self, store: &mut LentStore<'_, '_>) -> Result<(bool, bool), TurnError> {
+                let scope = ScopeRef::new(self.0).unwrap();
+                Ok((store.is_whole(&scope)?, store.has_caught_up(&scope)?))
+            }
+        }
+
+        let folder = ScratchFolder::new("received").unwrap();
+        let started = |file: StoreFile| engine(file, Box::new(Arc::new(KnownBytes::default())));
+        let received =
+            |engine: &Engine, scope| *engine.read_through(Received(scope)).unwrap().answer();
+        let pulled = |cursor: &str| {
+            let cursors = format!(
+                r#""cursors":{{"self/probe":{{"cursor":"{cursor}","digest":"617418f16c3b7b1c1b9c75a077405160ba5cc6945c7c780cbd6fd81b6bb0f1d8","booted":true}}}}"#
+            );
+            started(store_of_john_does(&folder.new_store(), &cursors))
+        };
+
+        let signed_out = started(StoreFile::new(&folder.new_store()));
+        assert_eq!(received(&signed_out, "self/probe"), (true, true));
+
+        let not_pulled = started(seeded_store(&folder.new_store()));
+        assert_eq!(received(&not_pulled, "self/probe"), (false, false));
+        assert_eq!(received(&not_pulled, "tree/b_00000001"), (true, false));
+        not_pulled.decide(subscribe()).unwrap();
+        assert_eq!(received(&not_pulled, "tree/b_00000001"), (false, false));
+
+        // Pulled once, and behind since or not.
+        let is_behind = pulled("eyJhIjoyLCJlIjoiZXAtMSIsIm0iOiJib290IiwicyI6Mn0");
+        assert_eq!(received(&is_behind, "self/probe"), (true, false));
+        let is_through = pulled("eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0");
+        assert_eq!(received(&is_through, "self/probe"), (true, true));
     }
 
     #[test]
