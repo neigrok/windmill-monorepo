@@ -104,16 +104,13 @@ impl Replica {
             Request::Push(push) => {
                 push.decide(&self.registry, &self.limits, &mut reader, &mut batch)
             }
-            Request::PushResponse(response) => {
-                let results = self.limits.results_per_turn();
-                response.decide(
-                    &self.registry,
-                    &self.hooks,
-                    results,
-                    &mut reader,
-                    &mut batch,
-                )
-            }
+            Request::PushResponse(response) => response.decide(
+                &self.registry,
+                &self.hooks,
+                &self.limits,
+                &mut reader,
+                &mut batch,
+            ),
             Request::Hello(hello) => hello.decide(&self.registry, &mut reader, &mut batch),
         };
 

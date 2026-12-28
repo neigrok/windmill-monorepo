@@ -1,4 +1,6 @@
-use sync_core::limits::{ByteCount, EFFECT_MAX_BYTES, PUSH_MAX_BYTES, PUSH_MAX_INTENTS};
+use sync_core::limits::{
+    ByteCount, EFFECT_MAX_BYTES, PUSH_MAX_BYTES, PUSH_MAX_INTENTS, SCOPED_RESPONSE_MAX_BYTES,
+};
 
 // The bounds a replica writes and sends within, each its constant unless a corpus vector shrinks it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -6,6 +8,7 @@ pub struct Limits {
     push_max_bytes: ByteCount,
     push_max_intents: usize,
     effect_max_bytes: ByteCount,
+    scoped_response_max_bytes: ByteCount,
     results_per_turn: usize,
 }
 
@@ -18,6 +21,7 @@ impl Limits {
             push_max_bytes: PUSH_MAX_BYTES,
             push_max_intents: PUSH_MAX_INTENTS,
             effect_max_bytes: EFFECT_MAX_BYTES,
+            scoped_response_max_bytes: SCOPED_RESPONSE_MAX_BYTES,
             results_per_turn: Self::RESULTS,
         }
     }
@@ -43,6 +47,13 @@ impl Limits {
         }
     }
 
+    pub fn with_scoped_response_max_bytes(self, scoped_response_max_bytes: ByteCount) -> Self {
+        Self {
+            scoped_response_max_bytes,
+            ..self
+        }
+    }
+
     pub fn with_results_per_turn(self, results_per_turn: usize) -> Self {
         Self {
             results_per_turn,
@@ -62,6 +73,11 @@ impl Limits {
     // The most bytes a command may be expected to leave in all the scopes it names.
     pub fn effect_max_bytes(&self) -> ByteCount {
         self.effect_max_bytes
+    }
+
+    // The most bytes an answer to a push that calls a scoped command may be.
+    pub fn scoped_response_max_bytes(&self) -> ByteCount {
+        self.scoped_response_max_bytes
     }
 
     pub fn results_per_turn(&self) -> usize {

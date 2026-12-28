@@ -33,6 +33,8 @@ struct Tally {
     astray: Option<&'static str>,
     // A notice nobody was told of, dismissed with every result where the test sets one.
     unknown: Option<&'static str>,
+    // Every picture a rename moves comes under the key of the run the server knows, whichever run it was of.
+    gathers: bool,
     asked_at_once: Mutex<Vec<usize>>,
 }
 
@@ -97,6 +99,10 @@ impl ProductHooks for Tally {
     ) -> KeptRow {
         let from = renamed.from().id().text().unwrap();
         let to = renamed.to().id().text().unwrap();
+        if self.gathers {
+            return KeptRow::new(Some(&format!("picture:{to}")), value.clone());
+        }
+
         KeptRow::new(Some(&row_key.replace(&*from, &to)), value.clone())
     }
 
@@ -247,6 +253,79 @@ fn two_rows_a_rename_brings_under_one_key_become_what_their_product_makes_of_the
     assert_eq!(
         device_rows(&host),
         r#"{"probe":{"picture:run00001":["Old picture","New picture"],"picture:run00005":"Other picture","rack":{"taken":1}}}"#
+    );
+}
+
+// The process hears a card taken, one refused and the rest taken, in one turn. The product is asked anew after the refusal, over the tally it left before it, and of no more results than the turn still takes: what it said of others would be asked for again.
+#[test]
+fn a_product_asked_twice_in_a_turn_is_asked_over_its_own_rows_and_of_the_rest_of_the_turn_alone() {
+    let tally = Arc::new(Tally::default());
+    let probe = tallied(&tally);
+    let mut host = MemoryHost::new(&probe).with_products(tally.clone());
+    host.request(&StepCall::seed_device(&johns(&cards(1..=20), "{}"))).unwrap();
+    host.decide_step(&pushed(1), None).unwrap();
+
+    let mut results: Vec<String> = (1..=20).map(taken).collect();
+    results[1] = r#"{"n":2,"s":"refused","code":"invalid"}"#.to_string();
+    while host.decide_step(&answered(&results, 2), None).unwrap().next().again() {}
+
+    assert_eq!(device_rows(&host), r#"{"probe":{"rack":{"taken":19}}}"#);
+    let mut expected = vec![2; 2];
+    expected.extend([14; 14]);
+    expected.extend([4; 4]);
+    assert_eq!(*tally.asked_at_once.lock().unwrap(), expected);
+}
+
+// A product gathers all its pictures under the run the server knows. Those that move come there in the order of their old keys, after the one that stood there.
+#[test]
+fn rows_a_rename_moves_under_one_key_land_there_in_the_order_of_their_old_keys() {
+    let tally = Arc::new(Tally {
+        gathers: true,
+        ..Tally::default()
+    });
+    let probe = tallied(&tally);
+    let mut host = MemoryHost::new(&probe).with_products(tally);
+    let start = r#"{"localId":"g1/0","gestureId":"g1","scope":"self/probe","state":"ready","commitOrder":1,
+                    "lineage":"John Doe","releaseAt":0,"stamp":"1000:0:r_aaaaaaaaaaaa",
+                    "intent":{"scope":"self/probe","gestureId":"g1",
+                              "cmd":{"name":"probe.start","args":{"id":"run00009","startedAt":1000,"join":true}}}}"#;
+    let pictures = r#"{"picture:run00005":"First picture","picture:run00007":"Second picture","picture:run00009":"Third picture"}"#;
+    host.request(&StepCall::seed_device(&johns(start, pictures))).unwrap();
+    host.decide_step(&pushed(1), None).unwrap();
+
+    let joined = r#"{"n":1,"s":"ok","seq":2,"write":[{"t":"run","id":"run00001","from":"run00009","born":"1300:0:srv"}]}"#;
+    while host.decide_step(&answered(&[joined.to_string()], 2), None).unwrap().next().again() {}
+
+    assert_eq!(
+        device_rows(&host),
+        r#"{"probe":{"picture:run00001":[["First picture","Second picture"],"Third picture"],"rack":{"taken":1}}}"#
+    );
+}
+
+// The server resolves the run to one it had, and after a restore to another. The picture moved with it once, and moves again.
+#[test]
+fn a_row_follows_a_record_the_server_resolves_to_another_the_second_time() {
+    let tally = Arc::new(Tally::default());
+    let probe = tallied(&tally);
+    let mut host = MemoryHost::new(&probe).with_products(tally);
+    let start = r#"{"localId":"g1/0","gestureId":"g1","scope":"self/probe","state":"ready","commitOrder":1,
+                    "lineage":"John Doe","releaseAt":0,"stamp":"1000:0:r_aaaaaaaaaaaa",
+                    "writeTargets":[{"t":"run","from":"run00009","id":"run00001","born":"1300:0:srv"}],
+                    "intent":{"scope":"self/probe","gestureId":"g1",
+                              "cmd":{"name":"probe.start","args":{"id":"run00009","startedAt":1000,"join":true}}}}"#;
+    host.request(&StepCall::seed_device(&johns(
+        start,
+        r#"{"picture:run00001":"Old picture"}"#,
+    )))
+    .unwrap();
+    host.decide_step(&pushed(1), None).unwrap();
+
+    let other = r#"{"n":1,"s":"ok","seq":2,"write":[{"t":"run","id":"run00005","from":"run00009","born":"1400:0:srv"}]}"#;
+    while host.decide_step(&answered(&[other.to_string()], 2), None).unwrap().next().again() {}
+
+    assert_eq!(
+        device_rows(&host),
+        r#"{"probe":{"picture:run00005":"Old picture","rack":{"taken":1}}}"#
     );
 }
 

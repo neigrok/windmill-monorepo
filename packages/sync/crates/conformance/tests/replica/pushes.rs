@@ -488,6 +488,31 @@ fn a_server_that_takes_no_push_empties_a_queue_slowly_and_leaves_every_word_in_t
     );
 }
 
+// While the push of John Doe's first tab was out, his second tab heard that the replica's id is forked, and sent the card again under a new id and the same number. The answer to the first tab says nothing of that push.
+#[test]
+fn an_answer_to_a_push_of_an_id_the_store_no_longer_has_takes_nothing_of_the_id_it_has() {
+    let replica = Replica::new(load_probe_registry().unwrap());
+    let mut host = MemoryHost::new(&replica);
+    host.request(&StepCall::seed_device(&johns(&new_cards(1..=1)))).unwrap();
+    push(&mut host, 1).unwrap();
+
+    let second_tab = EngineActor::new(Actor::new("r_cccccccccccc").unwrap()).unwrap();
+    let minted = [ReplicaId::new("rp_000000000000000000000000000000b2").unwrap()];
+    let actors = [EngineActor::new(Actor::new("r_bbbbbbbbbbbb").unwrap()).unwrap()];
+    let forked = json(
+        r#"{"response":{"status":409,"body":{"as":"John Doe","epoch":"ep-1","error":"replica-forked","serverTime":5000}}}"#,
+    );
+    let forked = StepCall::push_response(&forked, second_tab, at(2), &minted, &actors, &[0; 8]);
+    host.decide_step(&forked, None).unwrap();
+    host.decide_step(&StepCall::push(&json("{}"), second_tab, at(3)), None).unwrap();
+    assert_eq!(queued(&host, "sent"), 1);
+
+    let answered = answer(&mut host, 200, &taken(1), 4).unwrap();
+    assert!(!answered.next().again());
+    assert_eq!(answered.next().ask(), Some(ServerAsk::Push { at: 0 }));
+    assert_eq!((queued(&host, "sent"), queued(&host, "acked")), (1, 0));
+}
+
 // Two cards of John Doe's are truly malformed, with good ones behind each. Each costs what is behind it one short wait: the push that is taken between them begins the count anew.
 #[test]
 fn an_entry_that_is_malformed_itself_costs_those_behind_it_one_short_wait() {
