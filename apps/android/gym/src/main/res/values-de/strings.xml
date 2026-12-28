@@ -144,6 +144,7 @@
     <string name="flip_the_sign">Vorzeichen umkehren</string>
     <string name="four_reps_short">vier zu wenig</string>
     <string name="free_workout">Freies Training</string>
+    <string name="from_a_connected_tool">Von einem verbundenen Tool</string>
     <string name="from_whom">Von %1$s</string>
     <string name="gym_not_read">Das Protokoll ließ sich von diesem Smartphone nicht lesen</string>
     <string name="gym_not_read_on_device">Das Protokoll ließ sich von diesem Gerät nicht lesen</string>
@@ -169,6 +170,7 @@
     <string name="kg_total">kg gesamt</string>
     <string name="kilograms">%1$s Kilogramm</string>
     <string name="last_ninety_days">90 Tage</string>
+    <string name="last_done">Zuletzt erledigt</string>
     <string name="last_time">Zuletzt</string>
     <string name="last_time_in_a_row">zuletzt</string>
     <string name="last_time_was">Letztes Mal %1$s</string>

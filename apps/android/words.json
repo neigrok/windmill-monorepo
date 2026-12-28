@@ -887,5 +887,19 @@
       "pt-BR": "Essa nota não está mais aqui.",
       "ru": "Этой заметки здесь больше нет."
     }
+  },
+  {
+    "android": "From a connected tool",
+    "iphone": "a connected tool",
+    "why": "The iPhone puts the name into its sentence, which bends it in German, French and Russian.",
+    "words": {
+      "bn": "একটি যুক্ত টুল থেকে",
+      "de": "Von einem verbundenen Tool",
+      "es": "De una herramienta conectada",
+      "fr": "D’un outil connecté",
+      "id": "Dari alat yang terhubung",
+      "pt-BR": "De uma ferramenta conectada",
+      "ru": "От подключённого инструмента"
+    }
   }
 ]

@@ -144,6 +144,7 @@
     <string name="flip_the_sign">চিহ্ন উল্টান</string>
     <string name="four_reps_short">চার রেপ কম</string>
     <string name="free_workout">রুটিন ছাড়া ওয়ার্কআউট</string>
+    <string name="from_a_connected_tool">একটি যুক্ত টুল থেকে</string>
     <string name="from_whom">%1$s থেকে</string>
     <string name="gym_not_read">এই ফোন থেকে জিম পড়া যায়নি</string>
     <string name="gym_not_read_on_device">এই ডিভাইস থেকে জিম পড়া যায়নি</string>
@@ -169,6 +170,7 @@
     <string name="kg_total">kg মোট</string>
     <string name="kilograms">%1$s কিলোগ্রাম</string>
     <string name="last_ninety_days">90 দিন</string>
+    <string name="last_done">শেষবার করা</string>
     <string name="last_time">গতবার</string>
     <string name="last_time_in_a_row">গতবার</string>
     <string name="last_time_was">গতবার %1$s</string>

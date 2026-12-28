@@ -166,6 +166,7 @@
     <string name="flip_the_sign">Сменить знак</string>
     <string name="four_reps_short">не хватило четырёх</string>
     <string name="free_workout">Свободная тренировка</string>
+    <string name="from_a_connected_tool">От подключённого инструмента</string>
     <string name="from_whom">От: %1$s</string>
     <string name="gym_not_read">Не удалось загрузить тренировки на этом телефоне</string>
     <string name="gym_not_read_on_device">Не удалось загрузить тренировки на этом устройстве</string>
@@ -191,6 +192,7 @@
     <string name="kg_total">кг всего</string>
     <string name="kilograms">%1$s кг</string>
     <string name="last_ninety_days">90 дней</string>
+    <string name="last_done">Последний раз</string>
     <string name="last_time">Прошлый</string>
     <string name="last_time_in_a_row">прошлый</string>
     <string name="last_time_was">Прошлый раз %1$s</string>

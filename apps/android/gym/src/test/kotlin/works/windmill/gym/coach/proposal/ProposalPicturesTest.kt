@@ -24,6 +24,7 @@ import works.windmill.gym.coach.ProposalTarget
 import works.windmill.gym.coach.Sides
 import works.windmill.gym.coach.Verdict
 import works.windmill.gym.coach.heavier
+import works.windmill.gym.coach.moment
 import works.windmill.gym.coach.proposal
 import works.windmill.gym.routines.SetTarget
 import works.windmill.pictures.Phone
@@ -52,7 +53,12 @@ class ProposalPicturesTest {
         "dumbbell-press",
         listOf(ChangedValue.CountOfSets(Sides.New(3)), ChangedValue.Reps(Sides.New(null)), ChangedValue.Load(Sides.New(16.0))),
     )
-    private val heavy = proposal("heavy", changes = listOf(moved, heavier("back-squat"), removed, added), unchanged = 1)
+    private val heavy = proposal(
+        "heavy",
+        changes = listOf(moved, heavier("back-squat"), removed, added),
+        unchanged = 1,
+        madeAt = moment("2030-06-15T18:42:00"),
+    )
 
     private val everyKind = proposal(
         "every",
@@ -90,7 +96,14 @@ class ProposalPicturesTest {
         changes = listOf(heavier("back-squat")),
         countOfChanges = 1,
     )
-    private val removal = proposal("removal", "Arms", isRemoval = true, author = Author.Agent("Claude"))
+    private val removal = proposal(
+        "removal",
+        "Arms",
+        isRemoval = true,
+        author = Author.Agent("Claude"),
+        madeAt = moment("2030-06-15T18:42:00"),
+        lastDoneAt = moment("2030-06-03T18:00:00"),
+    )
 
     internal val all = listOf(
         card("night", night),

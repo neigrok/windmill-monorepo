@@ -276,7 +276,8 @@ class CoachPicturesTest {
     private fun Alone(conversation: Conversation, canSignIn: Boolean, onSignIn: () -> Unit) {
         val items = remember { checkNotNull(Transcript().items(conversation, conversation.count, selecting = null, canSignIn)) }
         val limits = ProgramFake(emptyList()).limits
-        val reader = ProposalReader(ProgramFake(emptyList()).program, numbers(limits))
+        val dates = logDates(LocalDate.parse("2030-06-15"))
+        val reader = ProposalReader(ProgramFake(emptyList()).program, numbers(limits), dates)
         val proposals = ProposalPlace(reader, isWorkoutOpen = false, ProposalActs(isBusy = false, onReview = {}, onReject = {}))
         val acts = TranscriptActs({}, {}, {}, {}, {}, {}, proposals, onSignIn = onSignIn)
 
@@ -285,7 +286,7 @@ class CoachPicturesTest {
             items,
             selecting = null,
             TalksFake().talks,
-            logDates(LocalDate.parse("2030-06-15")),
+            dates,
             rememberLazyListState(),
             acts,
         )

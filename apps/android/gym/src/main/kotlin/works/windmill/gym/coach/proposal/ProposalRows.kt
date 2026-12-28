@@ -18,6 +18,7 @@ import works.windmill.gym.coach.ProposalStanding
 import works.windmill.gym.coach.ProposalTarget
 import works.windmill.gym.coach.Proposals
 import works.windmill.gym.coach.title
+import works.windmill.gym.log.LogDates
 import works.windmill.gym.routines.Program
 
 // The proposals that stand over the routines, the newest first: each that waits, and one of a connected tool that is out
@@ -44,14 +45,14 @@ private val Proposal.routine: String?
     }
 
 @Composable
-internal fun ProposalRow(proposal: Proposal, place: RowPlace, onOpen: () -> Unit) {
+internal fun ProposalRow(proposal: Proposal, dates: LogDates, place: RowPlace, onOpen: () -> Unit) {
     val isOutdated = proposal.standing is ProposalStanding.Outdated
     val symbol = when {
         isOutdated -> Design.drawable.history
         proposal.author == Author.Coach -> Design.drawable.forum
         else -> Design.drawable.link
     }
-    val line = if (isOutdated) stringResource(R.string.out_of_date) else stringResource(R.string.from_whom, proposal.author.words())
+    val line = if (isOutdated) stringResource(R.string.out_of_date) else proposal.origin(dates)
 
     ListRow(
         RowWords(proposal.title(), line),

@@ -59,7 +59,7 @@ internal fun ProposalPage(id: ProposalId, read: Read<Proposals>, reader: Proposa
         bar = {
             TopBar(
                 proposal?.target?.name() ?: stringResource(R.string.proposal),
-                line = proposal?.let { stringResource(R.string.from_whom, it.author.words()) },
+                line = proposal?.origin(reader.dates),
                 lead = { BackButton(acts.onBack) },
             )
         },

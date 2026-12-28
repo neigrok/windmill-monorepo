@@ -133,6 +133,7 @@
     <string name="flip_the_sign">Balik tanda</string>
     <string name="four_reps_short">kurang empat</string>
     <string name="free_workout">Latihan bebas</string>
+    <string name="from_a_connected_tool">Dari alat yang terhubung</string>
     <string name="from_whom">Dari %1$s</string>
     <string name="gym_not_read">Gym tidak bisa dibaca dari ponsel ini</string>
     <string name="gym_not_read_on_device">Gym tidak bisa dibaca dari perangkat ini</string>
@@ -158,6 +159,7 @@
     <string name="kg_total">kg total</string>
     <string name="kilograms">%1$s kilogram</string>
     <string name="last_ninety_days">90 hari</string>
+    <string name="last_done">Terakhir selesai</string>
     <string name="last_time">Terakhir</string>
     <string name="last_time_in_a_row">terakhir</string>
     <string name="last_time_was">Terakhir kali %1$s</string>

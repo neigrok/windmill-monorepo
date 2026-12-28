@@ -42,7 +42,11 @@ data class Proposal(
     val author: Author,
     // The conversation it was made in, none where that is gone.
     val conversation: String?,
+    // When the account took it, none until it has.
+    val madeAt: Instant?,
     val settledAt: Instant?,
+    // When the routine it removes was last done, none where nobody can say or it never was.
+    val lastDoneAt: Instant?,
     // None where it was decided before anybody counted them.
     val countOfChanges: Int?,
     val changes: List<Change>,

@@ -210,7 +210,7 @@ private class RowsFake(private val rows: List<ConversationRow>, override val isW
 }
 
 // By the clock on the wall, wherever this runs.
-private fun moment(at: String) = LocalDateTime.parse(at).atZone(ZoneId.systemDefault()).toInstant()
+fun moment(at: String) = LocalDateTime.parse(at).atZone(ZoneId.systemDefault()).toInstant()
 
 fun question(id: String, text: String, at: String, vararg pictures: String) =
     Message.Question(id, text, moment(at), pictures.toList())
@@ -233,6 +233,8 @@ fun proposal(
     author: Author = Author.Coach,
     isRemoval: Boolean = false,
     unchanged: Int = 0,
+    madeAt: Instant? = null,
+    lastDoneAt: Instant? = null,
 ) = Proposal(
     ProposalId.OfRoutine(id),
     ProposalTarget.OfRoutine(routine.lowercase(), routine, isRemoval),
@@ -241,7 +243,9 @@ fun proposal(
     summary = "",
     author,
     conversation = "big",
+    madeAt,
     settledAt = null,
+    lastDoneAt,
     countOfChanges = if (isRemoval) null else changes.size,
     changes,
     unchanged,

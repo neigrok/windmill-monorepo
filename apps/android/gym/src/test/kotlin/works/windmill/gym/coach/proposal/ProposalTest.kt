@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import org.junit.Assert.assertEquals
@@ -31,6 +32,7 @@ import works.windmill.gym.coach.ProposalId
 import works.windmill.gym.coach.ProposalStanding
 import works.windmill.gym.coach.Verdict
 import works.windmill.gym.coach.heavier
+import works.windmill.gym.coach.moment
 import works.windmill.gym.coach.proposal
 
 @RunWith(RobolectricTestRunner::class)
@@ -148,6 +150,22 @@ class ProposalTest {
     }
 
     @Test
+    fun `a removal says when its routine was last done, where that is known`() {
+        val removal = proposal("gone", "Arms", isRemoval = true, author = Author.Agent("Claude"))
+        val rig = CoachRig(emptyList(), tools = listOf(removal.copy(lastDoneAt = moment("2030-06-03T18:00:00"))))
+        inRoom(rig) {
+            tap("Arms · a removal")
+            assertShows("From Claude")
+            onNodeWithContentDescription("Last done, Jun 3").assertIsDisplayed()
+
+            rig.talks.change(removal)
+            waitForIdle()
+            onNodeWithContentDescription("Movements, 2").assertIsDisplayed()
+            onNodeWithContentDescription("Last done", substring = true).assertDoesNotExist()
+        }
+    }
+
+    @Test
     fun `what is not applied stays in review, with why`() {
         val rig = CoachRig(listOf(heavy))
         inTalk(rig) {
@@ -202,7 +220,8 @@ class ProposalTest {
         val rig = CoachRig(
             emptyList(),
             tools = listOf(
-                proposal("waits", author = tool),
+                proposal("waits", author = tool, madeAt = moment("2030-06-15T18:42:00")),
+                proposal("nameless", author = Author.Agent(" \n"), madeAt = moment("2030-06-12T18:42:00")),
                 proposal("older", author = tool, standing = outdated),
                 proposal("applied", standing = ProposalStanding.Decided(Verdict.Apply)),
                 proposal("late", "Arms", author = tool, standing = outdated),
@@ -217,7 +236,13 @@ class ProposalTest {
             }
 
             assertEquals(
-                listOf("Legs · 1 change From Claude", "Arms · 1 change Out of date", "Legs 2 movements", "Arms 2 movements"),
+                listOf(
+                    "Legs · 1 change From Claude · 6:42 PM",
+                    "Legs · 1 change From a connected tool · Jun 12",
+                    "Arms · 1 change Out of date",
+                    "Legs 2 movements",
+                    "Arms 2 movements",
+                ),
                 rows,
             )
         }

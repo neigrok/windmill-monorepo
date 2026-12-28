@@ -144,6 +144,7 @@
     <string name="flip_the_sign">Flip the sign</string>
     <string name="four_reps_short">four short</string>
     <string name="free_workout">Free workout</string>
+    <string name="from_a_connected_tool">From a connected tool</string>
     <string name="from_whom">From %1$s</string>
     <string name="gym_not_read">Gym could not be read from this phone</string>
     <string name="gym_not_read_on_device">Gym could not be read from this device</string>
@@ -169,6 +170,7 @@
     <string name="kg_total">kg total</string>
     <string name="kilograms">%1$s kilograms</string>
     <string name="last_ninety_days">90 days</string>
+    <string name="last_done">Last done</string>
     <string name="last_time">Last time</string>
     <string name="last_time_in_a_row">last</string>
     <string name="last_time_was">Last time %1$s</string>

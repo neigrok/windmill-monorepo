@@ -43,6 +43,12 @@ internal class LogDates(private val language: Locale, private val hasWholeDay: B
 
     fun time(at: Instant): String = at.atZone(zone).format(pattern(hour))
 
+    // Oct 23, where it is known by its instant alone.
+    fun day(at: Instant): String = short(at.atZone(zone).toLocalDate())
+
+    // 6:42 PM today, and Oct 23 before that.
+    fun moment(at: Instant): String = if (at.atZone(zone).toLocalDate() == today) time(at) else day(at)
+
     // Fri, Oct 23 · 8:45–9:41 PM. One that went past midnight keeps the day it began on.
     fun span(from: Instant, to: Instant): String {
         val start = from.atZone(zone)

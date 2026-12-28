@@ -155,6 +155,7 @@
     <string name="flip_the_sign">Cambiar el signo</string>
     <string name="four_reps_short">cuatro por debajo</string>
     <string name="free_workout">Entrenamiento libre</string>
+    <string name="from_a_connected_tool">De una herramienta conectada</string>
     <string name="from_whom">De %1$s</string>
     <string name="gym_not_read">No se pudo leer el Gimnasio desde este teléfono</string>
     <string name="gym_not_read_on_device">No se pudo leer el Gimnasio desde este dispositivo</string>
@@ -180,6 +181,7 @@
     <string name="kg_total">kg en total</string>
     <string name="kilograms">%1$s kilogramos</string>
     <string name="last_ninety_days">90 días</string>
+    <string name="last_done">Hecho por última vez</string>
     <string name="last_time">Anterior</string>
     <string name="last_time_in_a_row">anterior</string>
     <string name="last_time_was">La última vez %1$s</string>

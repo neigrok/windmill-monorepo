@@ -71,6 +71,7 @@ import works.windmill.gym.log.LogWorkoutPage
 import works.windmill.gym.log.Logs
 import works.windmill.gym.log.OverTheLog
 import works.windmill.gym.log.WeighInButton
+import works.windmill.gym.log.logDates
 import works.windmill.gym.log.readLog
 import works.windmill.gym.routines.DeletionQuestion
 import works.windmill.gym.routines.EditorActs
@@ -217,7 +218,7 @@ fun GymRoom(
             coachPages,
             snacks,
             snackbar,
-            ProposalReader(gym.program, numbers(gym.work.store.limits)),
+            ProposalReader(gym.program, numbers(gym.work.store.limits), logDates(it.talks.today)),
             isWorkoutOpen = workouts?.open != null,
             openMade.takeIf { open.draft == null },
         )

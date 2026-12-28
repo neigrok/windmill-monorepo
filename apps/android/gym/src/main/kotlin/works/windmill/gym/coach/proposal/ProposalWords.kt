@@ -18,6 +18,7 @@ import works.windmill.gym.coach.OutdatedBy
 import works.windmill.gym.coach.Proposal
 import works.windmill.gym.coach.ProposalTarget
 import works.windmill.gym.coach.Sides
+import works.windmill.gym.log.LogDates
 import works.windmill.gym.routines.Equipment
 import works.windmill.gym.routines.Movement
 import works.windmill.gym.routines.Numbers
@@ -31,7 +32,7 @@ private const val TIMES = " × "
 private const val LONG_REST = 120
 
 // What the words of a proposal are read from beside it.
-internal class ProposalReader(val program: Program, val numbers: Numbers)
+internal class ProposalReader(val program: Program, val numbers: Numbers, val dates: LogDates)
 
 // One line of a change: what it is about, and the words on its two sides.
 internal class ValueWords(val label: String, val sides: Sides<String>)
@@ -48,11 +49,26 @@ internal fun ProposalTarget.name(): String = when (this) {
     is ProposalTarget.OfWorkout -> stringResource(R.string.this_workout)
 }
 
+// The name a connected tool gave is somebody else's text: one line, and none where nothing can be read in it.
+private val Author.Agent.oneLine: String?
+    get() = name?.replace(Regex("\\s+"), " ")?.trim()?.ifEmpty { null }
+
 @Composable
 internal fun Author.words(): String = when (this) {
     Author.Coach -> stringResource(R.string.coach)
-    is Author.Agent -> name ?: stringResource(R.string.a_connected_tool)
+    is Author.Agent -> oneLine ?: stringResource(R.string.a_connected_tool)
 }
+
+@Composable
+private fun Author.from(): String = when (this) {
+    Author.Coach -> stringResource(R.string.from_whom, words())
+    is Author.Agent -> oneLine?.let { stringResource(R.string.from_whom, it) } ?: stringResource(R.string.from_a_connected_tool)
+}
+
+// Whose word it is, and since when, as far as the account has said it.
+@Composable
+internal fun Proposal.origin(dates: LogDates): String =
+    if (madeAt == null) author.from() else "${author.from()} · ${dates.moment(madeAt)}"
 
 @StringRes
 internal fun ChangeKind.words(): Int = when (this) {
