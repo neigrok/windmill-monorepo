@@ -213,4 +213,31 @@ mod tests {
             [StoreWrite::Delete(every_device_row)]
         );
     }
+
+    // Two gestures of an act that write one record: the store is told of it once, as the second left it. And what a gesture puts again is put, though the store holds that very body.
+    #[test]
+    fn a_batch_appended_to_another_writes_as_one_decision_of_both_would() {
+        let first_draft = draft("First draft");
+        let second_draft = draft("Second draft");
+
+        let mut changed_twice = Batch::new();
+        changed_twice.put(&first_draft);
+        let mut second_gesture = Batch::new();
+        second_gesture.put(&second_draft);
+        changed_twice.append(second_gesture);
+        let mut found_elsewhere = Batch::new();
+        let mut moving_gesture = Batch::new();
+        moving_gesture.put_again(&first_draft);
+        found_elsewhere.append(moving_gesture);
+
+        let put = |draft: &DeviceRow| [StoreWrite::Put(draft.stored().remove(0))];
+        assert_eq!(
+            changed_twice.into_writes(Slice::default()),
+            put(&second_draft)
+        );
+        assert_eq!(
+            found_elsewhere.into_writes(loaded(&first_draft)),
+            put(&first_draft)
+        );
+    }
 }

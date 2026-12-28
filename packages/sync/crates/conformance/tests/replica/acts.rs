@@ -177,6 +177,40 @@ fn a_tree_an_id_was_given_in_is_written_only_once_its_board_stands() {
     );
 }
 
+// A tree the device follows and one it has unsent work in, of neither of which it knows the board: another person's trees have none here. The device keeps something of each, so neither is yet to be born.
+#[test]
+fn a_tree_the_device_keeps_anything_of_is_written_though_its_board_is_unknown() {
+    let replica = Replica::new(load_probe_registry().unwrap());
+    let mut host = MemoryHost::new(&replica);
+    let followed = r#""cursors":{"tree/b_00000005":{"cursor":"eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0","digest":"617418f16c3b7b1c1b9c75a077405160ba5cc6945c7c780cbd6fd81b6bb0f1d8","booted":true}},"outbox":"#;
+    let device = Canonical::new(&device()).into_string().replace(r#""outbox":"#, followed);
+    let device = Json::parse(device.as_bytes()).unwrap();
+    host.request(&StepCall::seed_device(&device)).unwrap();
+
+    let tag = |tree: &str, id: &str| {
+        format!(
+            r#"{{"scope":"tree/{tree}","changes":[{{"op":"create","t":"tag","id":"{id}","f":{{"label":"Oak"}}}}]}}"#
+        )
+    };
+    let given = |tree: &str| format!(r#"{{"scope":"tree/{tree}","t":"tag","id":"oak"}}"#);
+    host.request(&asked(&host, "g_unsent", &tag("b_00000006", "elm"), "")).unwrap();
+
+    let answers = ["b_00000005", "b_00000006"].map(|tree| {
+        let act = asked(&host, tree, &tag(tree, "oak"), &given(tree));
+        host.request(&act).unwrap().into_string()
+    });
+
+    let written = |tree: &str, counter: u8| {
+        format!(
+            r#"{{"gestureId":"{tree}","releaseAt":null,"retired":[],"segments":[{{"ids":["oak"],"localIds":["{tree}/0"],"scope":"tree/{tree}","stamp":"5100:{counter}:r_aaaaaaaaaaaa"}}],"superseded":[]}}"#
+        )
+    };
+    assert_eq!(
+        answers,
+        [written("b_00000005", 1), written("b_00000006", 2)]
+    );
+}
+
 // A commit that is too large leaves a notice. The same gesture in an act leaves none, nor what the gesture before it wrote, and a question asked through the act says which gesture it was.
 #[test]
 fn an_act_that_a_rule_of_the_device_refuses_writes_nothing_and_no_notice() {

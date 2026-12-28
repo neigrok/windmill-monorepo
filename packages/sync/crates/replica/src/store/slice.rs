@@ -760,8 +760,15 @@ mod tests {
         let downwards = loaded(last_two.clone(), vec![elder.clone(), cherry.clone()]);
         let downwards = downwards.after(&[&put(&damson), &put(&apple)]);
         let mut reader = SliceReader::new(&downwards);
-        assert_eq!(reader.select(&last_two), Some(&[elder, damson][..]));
+        assert_eq!(reader.select(&last_two), Some(&[elder.clone(), damson][..]));
         assert_eq!(reader.find(banana.key()), Found::Lacking);
+
+        // One of the two gone, the walk holds the other alone: the row past its reach is not taken for the second.
+        let shortened = loaded(first_two.clone(), vec![apple.clone(), cherry.clone()]);
+        let shortened = shortened.after(&[&delete(&apple), &put(&elder)]);
+        let mut reader = SliceReader::new(&shortened);
+        assert_eq!(reader.select(&first_one), Some(&[cherry.clone()][..]));
+        assert_eq!(reader.select(&first_two), None);
 
         // A walk that lost what it had met asks further than it was asked before, and does not take the rest for missing.
         let emptied = loaded(first_two.clone(), vec![apple.clone(), cherry.clone()]);
