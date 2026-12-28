@@ -52,6 +52,10 @@ impl CoachAnswer {
         &self.read
     }
 
+    pub fn created(&self) -> Option<&Created> {
+        self.write.as_ref().map(CoachWrite::created)
+    }
+
     pub fn into_write(self) -> Option<CoachWrite> {
         self.write
     }

@@ -2,6 +2,7 @@ use std::error::Error;
 use std::fmt;
 
 use device_coach::profile::{Profile, ProfileFault};
+use device_coach::schema::InputSchema;
 use device_coach::told::SeatKind;
 use product_roadmap::coach::{CoachMessage, MessageRole};
 use product_roadmap::ids::TreeId;
@@ -13,7 +14,6 @@ use crate::coach::input::CallInput;
 use crate::coach::proposals::propose::ProposeRoadmapChange;
 use crate::coach::proposals::sent_change::SentChange;
 use crate::coach::refusal::CoachRefusal;
-use crate::coach::schema::InputSchema;
 
 // What a conversation lets Coach do: each roadmap the person has can be read, one of their own that it is about can be written to, and changes can be proposed to any of their own that it may reach.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -189,27 +189,16 @@ impl RoadmapCoach {
         Ok(Profile::new(&profile.object())?)
     }
 
-    // Whether an ability of the catalog takes this input.
-    pub fn takes(&self, ability: &str, input: &Json) -> bool {
-        let mut described = self.abilities.iter();
-
-        described
-            .find(|described| described.name == ability)
-            .is_some_and(|it| it.input.holds(input))
-    }
-
-    // Why it does not. Of a set of changes that is the first one not of the catalog's form.
+    // Why an ability of the catalog does not take this input. Of a set of changes that is the first one not of the catalog's form.
     pub fn refusal(&self, ability: &str, input: &Json) -> Option<CoachRefusal> {
-        if self.takes(ability, input) {
+        let mut described = self.abilities.iter();
+        let schema = described.find(|described| described.name == ability).map(|it| &it.input);
+        if schema.is_some_and(|schema| schema.holds(input)) {
             return None;
         }
 
         let refusal = CallInput::malformed();
-        let mut described = self.abilities.iter();
-        let at = described
-            .find(|described| described.name == ability)
-            .and_then(|it| it.input.misfit(input, "changes"));
-        let Some(at) = at else {
+        let Some(at) = schema.and_then(|schema| schema.misfit(input, "changes")) else {
             return Some(refusal);
         };
         let change = input.get("changes").and_then(Json::as_array).and_then(|all| all.get(at));

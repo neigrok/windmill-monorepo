@@ -1,10 +1,13 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use device_coach::asked::SentPicture;
 use product_gym::body::{BodyWeight, WeighIn};
-use product_gym::errors::IdError;
+use product_gym::coach::{Held, Message, MessageState, Role, Thread};
+use product_gym::errors::{IdError, ShapeError};
 use product_gym::ids::{
-    MovementId, NoteId, RoutineId, RoutineProposalId, SetId, ThreadId, WorkoutId, WorkoutProposalId,
+    MessageId, MovementId, NoteId, RoutineId, RoutineProposalId, SetId, ThreadId, WorkoutId,
+    WorkoutProposalId,
 };
 use product_gym::intent::Named;
 use product_gym::movement::{
@@ -32,6 +35,9 @@ use sync_replica::queries::view::ViewQuery;
 use sync_replica::views::view::{View, ViewKind};
 use sync_replica_sqlite::function::LentStore;
 
+use crate::coach::records::call_register::CallRegister;
+use crate::coach::records::coach_message::CoachMessage;
+use crate::coach::room::room_records::Said;
 use crate::errors::{ReadError, Unreadable};
 use crate::rest::RestPreference;
 use crate::workout::log::StoredWorkout;
@@ -48,6 +54,8 @@ impl GymScope {
     pub const WORKOUT: &'static str = "session";
     pub const SET: &'static str = "set";
     pub const NOTE: &'static str = "note";
+    pub const THREAD: &'static str = "thread";
+    pub const MESSAGE: &'static str = "message";
     pub const ROUTINE_PROPOSAL: &'static str = "proposal";
     pub const WORKOUT_PROPOSAL: &'static str = "workoutProposal";
     // What a routine was as Coach made it, under the routine's own id.
@@ -137,6 +145,12 @@ impl GymView {
         let names = names.filter(|name| name.type_name() == type_name);
 
         names.cloned().collect()
+    }
+
+    pub fn shows_any(&self, type_names: &[&str]) -> bool {
+        let mut shown = self.0.records().iter().filter(|shown| shown.is_visible());
+
+        shown.any(|shown| type_names.contains(&shown.name().type_name()))
     }
 
     // Those of one type, each read by its id.
@@ -388,6 +402,73 @@ impl<'r> StoredRecord<'r> {
             stored.required("sessionId", workout)?,
             stored.proposal(id, WorkoutProposalId::new)?,
         ))
+    }
+
+    pub fn thread(id: &str, stored: &StoredRecord<'_>) -> Result<Thread, Unreadable> {
+        let id = ThreadId::new(id).map_err(|_| stored.unreadable("id"))?;
+        let title = stored.word("title")?.unwrap_or_default().to_owned();
+
+        Ok(Thread::new(id, title))
+    }
+
+    // One whose calls or receipt nobody can read is shown all the same, and says so.
+    pub fn message(id: &str, stored: &StoredRecord<'_>) -> Result<CoachMessage, Unreadable> {
+        let thread = stored.word("threadId")?.and_then(|id| ThreadId::new(id).ok());
+        let role = stored.word("role")?;
+        let role = Role::all().into_iter().find(|known| Some(known.name()) == role);
+        let state = match stored.word("state")? {
+            Some(state) => {
+                let state = MessageState::all().into_iter().find(|known| known.name() == state);
+                stored.required("state", state)?
+            }
+            None => MessageState::Running,
+        };
+
+        let message = Message::new(
+            MessageId::new(id).map_err(|_| stored.unreadable("id"))?,
+            stored.required("threadId", thread)?,
+            stored.required("role", role)?,
+            stored.required("at", stored.instant("at")?)?,
+        )
+        .with_state(state)
+        .with_text(stored.word("text")?.unwrap_or_default().to_owned());
+        let message = match stored.word("replica")? {
+            Some(replica) => message.with_replica(replica.to_owned()),
+            None => message,
+        };
+        let message = match stored.value("calls") {
+            Some(calls) => message.with_calls(Held::new(
+                CallRegister::calls(calls).ok_or(StoredRecord::off_shape("calls")),
+            )),
+            None => message,
+        };
+        let message = match stored.value("receipt") {
+            Some(receipt) => message.with_receipt(Held::new(
+                CallRegister::receipt(receipt).ok_or(StoredRecord::off_shape("receipt")),
+            )),
+            None => message,
+        };
+
+        let is_truncated = stored.value("truncated").and_then(Json::as_bool).unwrap_or(false);
+        let pictures = stored.value("pictures").map(SentPicture::listed).unwrap_or_default();
+        Ok(CoachMessage::new(message, is_truncated, pictures))
+    }
+
+    // Where and when a message was said, for a list that reads no word of it.
+    pub fn said(id: &str, stored: &StoredRecord<'_>) -> Result<Said, Unreadable> {
+        let thread = stored.word("threadId")?.and_then(|id| ThreadId::new(id).ok());
+
+        Ok(Said::new(
+            MessageId::new(id).map_err(|_| stored.unreadable("id"))?,
+            stored.required("threadId", thread)?,
+            stored.required("at", stored.instant("at")?)?,
+        ))
+    }
+
+    fn off_shape(member: &str) -> ShapeError {
+        ShapeError::Member {
+            path: member.to_owned(),
+        }
     }
 
     // None until the account has written it. It is told again as it stands.

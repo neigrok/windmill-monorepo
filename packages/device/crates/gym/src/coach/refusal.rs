@@ -1,3 +1,4 @@
+use device_coach::call::AbilityRefusal;
 use product_gym::coach::CallOutcome;
 use product_gym::errors::Refusal;
 
@@ -32,6 +33,12 @@ impl CoachRefusal {
             CoachRefusal::Refused => CallOutcome::Refused,
             CoachRefusal::ResultTooLarge => CallOutcome::ResultTooLarge,
         }
+    }
+}
+
+impl From<CoachRefusal> for AbilityRefusal {
+    fn from(refusal: CoachRefusal) -> AbilityRefusal {
+        AbilityRefusal::new(refusal.outcome().name())
     }
 }
 

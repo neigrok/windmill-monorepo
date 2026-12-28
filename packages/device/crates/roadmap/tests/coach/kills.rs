@@ -12,10 +12,10 @@ use device_ai::words::{WordedJson, Words};
 use device_coach::end::TurnOver;
 use device_coach::told::SeatKind;
 use device_coach::turn::{Heard, Next, Turn};
+use device_kit::clock::Clock;
 use device_roadmap::coach::profile::CoachScope;
 use device_roadmap::coach::records::recover_turns::RecoverTurns;
 use device_roadmap::coach::roadmap_turn::{RoadmapTurn, TurnSubject};
-use device_roadmap::coach::turn_store::TurnClock;
 use product_roadmap::coach::CoachMessage;
 use sync_replica::clock::ClockReading;
 
@@ -59,7 +59,7 @@ impl Life {
 }
 
 // The clock is read before each write, so a life may end between two commits of one step of the turn.
-impl TurnClock for Life {
+impl Clock for Life {
     fn now(&self) -> ClockReading {
         self.passes("a write begins");
 

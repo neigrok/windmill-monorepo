@@ -25,7 +25,7 @@ source file. A path in the source column starts at `apps/ios/App/Sources/`.
 |---|---:|---:|---:|---:|---:|---:|
 | Shell | 57 | 32 | 3 | 2 | 3 | 97 |
 | Roadmap | 84 | 20 | 1 | 2 | 7 | 114 |
-| Gym | 57 | 23 | 4 | 2 | 3 | 89 |
+| Gym | 56 | 23 | 4 | 2 | 4 | 89 |
 | Journal | 25 | 6 | 2 | 2 | 2 | 37 |
 
 **What holds for every row**
@@ -433,8 +433,8 @@ to: the ring carries the meaning.
 | GY-01 | Coach's greeting: bring a program, a photo, or start plain | out and in | [01.1](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1173-3783), [Daylight](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1173-4925), [01.2](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1173-3860) | `Gym/Coach/CoachOnboarding.swift`, `CoachTab.swift` | **Same** |  |
 | GY-02 | Choosing a photo; the photo in the composer | both | [01.3](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1283-40423), [01.4](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1173-3934), [01.5](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1589-39166) | `Gym/Coach/CoachTab.swift`, `Coach/CoachPhoto` | **Android's way** | The system's photo picker, which needs no permission. |
 | GY-03 | Thinking; Coach asks a choice | both | [01.6](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1173-4264), [01.17](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1283-41514) | `Gym/Coach/CoachOnboarding.swift` | **Same** |  |
-| GY-04 | A draft to review: several routines, one routine | both | [01.7](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1173-4370), [01.14](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1217-26167) | `Gym/Coach/CoachOnboarding.swift` | **Same** |  |
-| GY-05 | Routines saved; drafts rejected; a draft kept on this phone | both | [01.8](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1173-4471), [01.15](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1217-26342), [01.18](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1283-41639) | `Gym/Coach/CoachOnboarding.swift` | **Same** |  |
+| GY-04 | A draft to review: several routines, one routine | both | [01.7](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1173-4370), [01.14](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1217-26167) | `Gym/Coach/CoachOnboarding.swift` | **Not at all** | The drafts of a setup come only from answers an iPhone kept of the route before the AI service. There Coach saves a routine at once, by `create_routine`, so there is no draft to review. |
+| GY-05 | Routines saved | both | [01.8](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1173-4471) | `Gym/Coach/CoachOnboarding.swift` | **Same** | Without drafts rejected or kept on the phone, for the reason in GY-04. |
 | GY-06 | A routine one tap from Start | both | [01.9](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1182-4650) | `Gym/Routines/RoutinesTab.swift` | **Same** |  |
 | GY-07 | The allowance used: signed out, signed in | both | [01.10](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1173-4600), [01.11](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1173-4678), [01.12](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1173-4754) | `Coach/CoachCap`, `Gym/Coach/CoachTab.swift` | **Same** | As RM-106. |
 | GY-08 | After signing in and adding the phone's work | in | [01.13](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1173-4833) | `Gym/Coach/CoachOnboarding.swift` | **Same** |  |

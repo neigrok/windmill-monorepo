@@ -3,6 +3,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rustix::time::{ClockId, clock_gettime};
 use sync_replica::clock::ClockReading;
 
+// When it is, for one who writes more than once and stamps each write as it is made.
+pub trait Clock: Send + Sync {
+    fn now(&self) -> ClockReading;
+}
+
 // The phone's two clocks: the one a person may set, and the one that goes on while the phone sleeps and begins anew with each of its starts.
 #[derive(Clone, Debug)]
 pub struct PhoneClock {
@@ -32,6 +37,12 @@ impl PhoneClock {
         let nanos = u64::try_from(since_boot.tv_nsec).unwrap_or_default();
 
         ClockReading::new(wall, seconds * 1000 + nanos / 1_000_000, &self.boot)
+    }
+}
+
+impl Clock for PhoneClock {
+    fn now(&self) -> ClockReading {
+        PhoneClock::now(self)
     }
 }
 

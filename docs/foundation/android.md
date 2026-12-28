@@ -861,7 +861,7 @@ until a store holds a replica every gesture is answered `not-writable`.
 |---|---|---|---|---|
 | 25 | **The AI service from this phone.** The ask, AI services, the installation, the pass, one call. | The wire's fixtures; no word leaves before *Turn on*. | 19a | SH-53 to SH-59 |
 | 26 | **A Coach turn**, for no product. A door that answered `503 anonymous_ai_unavailable` is asked again on the next UTC day or by the next version of the app, and not before (D-21): the note is this step's, and step 25 asks it. | Every turn story: the gate, a lost connection, a refused pass, a kill in each round. | 3 to begin, 8 to end | — |
-| 27 | **Coach in Gym**, with its setup, notes, photos, proposals and the report of an answer. A call whose input holds U+0000, in a key or a value, is recorded without its input, since the commit refuses that character (engine.md §7.1). A withdrawn question goes back to the chat's draft in the withdrawal's own commit (coach-engine.md §5): the `localOnly` device row `chatDrafts` of gym's registry (engine.md A.2), which moves no version of it. Until step 25 Coach is not offered `share_session` and `revoke_share`, since only the account makes and ends a link; that step adds the two. | Gym's ability vectors; an answer that arrives without moving what is read. | 13, 25, 26 | GY-01 to GY-08, GY-22, GY-38, GY-69 to GY-81, GY-83, GY-89 |
+| 27 | **Coach in Gym**, with its setup, notes, photos, proposals and the report of an answer. A call whose input holds U+0000, in a key or a value, is recorded without its input, since the commit refuses that character (engine.md §7.1). A withdrawn question goes back to the chat's draft in the withdrawal's own commit (coach-engine.md §5): the `localOnly` device row `chatDrafts` of gym's registry (engine.md A.2), which moves no version of it. Until step 25 Coach is not offered `share_session` and `revoke_share`, since only the account makes and ends a link; that step adds the two. The import of a setup's drafts is not built: only the iPhone's kept answers call it, and in the service Coach makes a routine by `create_routine`, so the 23 cases of `ImportCoachRoutineBatch` in `coach-onboarding-actions.json` are of a retired route. Owed as soon as `rust-client` is joined: the signed-in side of the proposals over a synced store, by a test of that name: an Apply the account refuses leaves the routine as the account has it, and the card says why. What its screens still need from Rust is listed by board below the tables. | Gym's ability vectors; an answer that arrives without moving what is read. | 13, 25, 26 | GY-01 to GY-08, GY-22, GY-38, GY-69 to GY-81, GY-83, GY-89 |
 | 28 | **Coach in Roadmap**, with its review. A kind that an applied proposal recolours is written by plain writes behind one seam, which moves to `roadmap.recolourKind` once `rust-client` is joined into `android-app`. As on the iPhone, there is no Undo of what Coach wrote; what was undone on the web reads *Undone*. | Roadmap's ability vectors; a proposal applied, undone by a newer one, too old. | 17, 25, 26 | RM-019, RM-092 to RM-110, RM-114 |
 | 29 | **Echoes.** | An echo opened on its day and back. | 9, 25 | JO-15 to JO-18 |
 | 30 | **Talk.** | Talk's stories; a take cut by a call, by leaving, by a dead connection. | 9, 25 | JO-20 to JO-34 |
@@ -886,6 +886,34 @@ until a store holds a replica every gesture is answered `not-writable`.
   (36), and a D-U-N-S number, if an organization is to sell (33). Each takes as long as others take.
 - **Two strings a second pair of hands can take at any time:** the Graph (16), and the server's halves (Google's doors
   of 19b, Apple's of 19c, the restore key's of 21, the adapter and the claim of 32).
+
+### Step 27: what its screens still need from Rust
+
+The part of step 27 below the screens stands in `device_gym` (`packages/device/ARCHITECTURE.md`): the abilities, the turn
+and its records, the proposals and the notes. None of it has a call in `device_app` or `device_android` yet, so every
+board needs that call beside what the table names. *There* is written and tested; *to build* is not.
+
+| Boards | There | To build |
+|---|---|---|
+| GY-01, the greeting | `KeepChatDraft` for what is typed or chosen; `Chat::New` for a conversation not begun; `Gym::setup`, whose `offers_setup` is the iPhone's `CoachSetupEligibility`; `PhoneFile::{is_coach_setup_answered, keep_coach_setup_answered}`, one row of `phone.db` for each seat, by the handle of its replica | Nothing. The shell adds that nothing else is open |
+| GY-02, a photo | `KeepChatDraft` takes the picture's row (`mediaType`, `original`, `model`) and lets go of the one it replaces; one picture a question; `Gym::typed` gives it back with its bytes, and `Gym::sent_picture` that of a message | Nothing. The picker and the two sizes are Kotlin's |
+| GY-03, GY-70, GY-71, GY-75, a conversation | `Gym::conversation` (`RoomConversation`): the messages in order and in windows, each answer with its `AnswerStanding`, what its calls made that still stands, its line, and whether a call needs an account | Nothing. The step's name is a code that Kotlin words |
+| GY-05, GY-06, routines saved | `RoomAnswer::made`; `GymAct::StartWorkout` | Nothing. GY-04 is not built (its row says why) |
+| GY-07, GY-08, GY-76, GY-78, refused or used up | `EndCode` and `Access` of `device_coach`; `CallRefusal` of `device_ai`; a refused question is back in its field (`WithdrawTurn`) | The last refusal as a typed value for the notice, with the time it ends. All but the drawing waits for steps 19a and 25 |
+| GY-09, GY-22, GY-72 to GY-74, proposals | `Gym::proposals` (`ProposalBoard`, `ProposalCard`, `ChangeBlock`, `ProposalStanding`), `waiting_on` for a routine's row, `GymAct::DecideProposal` | With an account: a decision that waits for its answer, one that no connection holds up, and one the account refused, with why. It comes with the test the row of step 27 owes |
+| GY-38, Coach over the workout | The turn tells the model which workout is open; `StandingWorkoutProposal` | Nothing of its own: the same reads |
+| GY-69, a new chat | `Chat::New`, `Chat::In`, `Gym::typed` | Nothing |
+| GY-77, ended early | `MessageState`, `RecoverTurn` for the turn a process left, `InterruptStaleTurn` for another device's | No act and no read: an answer that broke goes on from where it broke, which is `Turn`'s and step 25's client's. The room calls `RecoverTurn` once at each start, before a question is sent |
+| GY-79, history | `DeleteConversation`; `Gym::conversations` (`ConversationList`): the newest first, in windows, each with the time it was last asked and what it came to (`ComesTo`), and what is typed for one not begun | Nothing |
+| GY-80, what Coach read | `RoomConversation::steps`: for each call that ran its ability, and how many workouts over which weeks and days, or the names the records hold now | Nothing |
+| GY-81, copying | `Message::text` | Nothing |
+| GY-83, notes | `Gym::notes` (`Notes::has_room`), `Gym::mint_note_id`, `GymAct::{SaveNote, MoveNote, DeleteNote}`, with a delete taken back as every other; `NoteField::length` counts what is typed as a save will | Nothing |
+| GY-89, a report | The question and the answer, both in `CoachMessage` | The call to `POST /v1/feedback` with the larger bound of D-21, which the server lacks; step 19a brings the network |
+
+Who runs a turn is open too: `GymTurn` and `device_coach`'s `Turn` do no I/O and own no thread, so step 25's client drives
+them, and `device_app` keeps the one that runs. The room hears of each write as it does of any other. A person's stop, a
+change of seat and a lost connection go to `Turn` as they happen, whichever screen is open. `SweepPictures` is called at a
+quiet moment and lets go of the pictures nothing names. `share_session` and `revoke_share` come with step 25.
 
 ## §13 What can go wrong
 

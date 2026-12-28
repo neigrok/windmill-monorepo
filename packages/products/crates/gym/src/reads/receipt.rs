@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use crate::coach::Tally;
+use crate::coach::{CallRead, Tally, WeekInstant};
 use crate::ids::{SetId, WorkoutId};
 use crate::time::Week;
 use crate::workout::{LoggedSet, NotedSet, NotedWorkout, Workout};
@@ -61,6 +61,18 @@ impl ReadReceipt {
             self.workouts.len() as u32,
             self.weeks.len() as u32,
         )
+    }
+
+    // The rows themselves, as the call that read them keeps them.
+    pub fn served(&self) -> CallRead {
+        let weeks = self.weeks.iter();
+        let weeks = weeks.filter_map(|week| WeekInstant::new(week.start().millis()).ok());
+
+        CallRead::Served {
+            workouts: self.workouts.iter().cloned().collect(),
+            sets: self.sets.iter().cloned().collect(),
+            weeks: weeks.collect(),
+        }
     }
 }
 

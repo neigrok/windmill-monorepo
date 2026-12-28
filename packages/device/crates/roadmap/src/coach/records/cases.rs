@@ -1,6 +1,5 @@
-use std::collections::BTreeSet;
-
 use device_ai::ids::CallId;
+use device_coach::asked::{ChatDraft, SentPicture};
 use device_coach::product::RoundMark;
 use device_kit::draft::Draft;
 use device_kit::picture_row::PictureRow;
@@ -22,7 +21,7 @@ use crate::coach::proposals::held_proposal::{ApplyingRow, HeldProposal, HeldProp
 use crate::coach::proposals::minted_record::MintedRecord;
 use crate::coach::proposals::propose::MintedProposal;
 use crate::coach::proposals::replaced_words::ReplacedWords;
-use crate::coach::records::chat_drafts::{Chat, ChatDraft};
+use crate::coach::records::chat_drafts::Chat;
 use crate::coach::records::coach_record::CoachRecord;
 use crate::coach::records::conversation::Conversation;
 use crate::coach::records::delete_conversation::DeleteConversation;
@@ -33,7 +32,7 @@ use crate::coach::records::history::{History, HistoryRow};
 use crate::coach::records::interrupt_stale_turn::InterruptStaleTurn;
 use crate::coach::records::keep_round::KeepRound;
 use crate::coach::records::open_turn::{AskedQuestion, TurnIds};
-use crate::coach::records::picture::CoachPicture;
+use crate::coach::records::picture::MessagePictures;
 use crate::coach::records::record_refusal::RecordRefusal;
 use crate::coach::records::record_write_fate::RecordWriteFate;
 use crate::coach::records::recover_turns::{RecoverTurns, RecoveredTurn};
@@ -60,10 +59,10 @@ fn list(value: &Value) -> Option<Vec<Json>> {
     Some(value.as_array()?.iter().map(CaseRecord::parsed).collect())
 }
 
-fn pictures(value: &Value) -> Vec<CoachPicture> {
+fn pictures(value: &Value) -> Vec<SentPicture> {
     let pictures = value.as_array().into_iter().flatten().map(|picture| {
         let is_local_only = picture["localOnly"] == true;
-        CoachPicture::new(
+        SentPicture::new(
             text(&picture["id"]),
             text(&picture["mediaType"]),
             is_local_only,
@@ -358,7 +357,7 @@ fn acted(scene: &Scene, input: &Value) -> Option<Result<Came, RecordRefusal>> {
             let act = WithdrawTurn::new(ids.clone(), Chat::new(None, None), nothing);
 
             let withdrawn = scene.message(ids.person()).into_iter().collect::<Vec<_>>();
-            let gone = CoachPicture::kept_rows(&withdrawn);
+            let gone = MessagePictures::new(&withdrawn).kept_rows();
             Ok(Came {
                 written: Some((RoadmapScope::Account, act.removal(&from, None))),
                 result: gone.iter().map(|key| PictureRow::picture(key).unwrap()).collect(),
@@ -394,7 +393,8 @@ fn acted(scene: &Scene, input: &Value) -> Option<Result<Came, RecordRefusal>> {
         "SweepPictures" => {
             let kept = scene.rows(PictureRow::KIND).into_iter();
             let kept = kept.map(|key| PictureRow::picture(&key).unwrap().to_owned()).collect();
-            let named: BTreeSet<String> = CoachPicture::every_named(&scene.messages, &[]);
+            let messages: Vec<&CoachMessage> = scene.messages.iter().collect();
+            let named = MessagePictures::new(&messages).ids();
             let stands_clean = input["checkpoint"]["cleanSeq"].is_u64();
             let has_pulled = stands_clean && input["firstPullComplete"] != false;
             let has_caught_up = input["anonymous"] == true || has_pulled;

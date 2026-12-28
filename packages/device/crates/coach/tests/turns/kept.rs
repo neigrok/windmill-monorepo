@@ -4,7 +4,7 @@ use std::path::Path;
 
 use device_ai::ids::CallId;
 use device_ai::words::Words;
-use device_coach::call::{AbilityCall, AbilityResult};
+use device_coach::call::{AbilityCall, AbilityRefusal, AbilityResult};
 use device_coach::end::TurnEnd;
 use device_coach::product::{
     Abilities, DraftRow, MarkedTurn, OpenedTurn, ProductFailure, ProductRule, Question, Ran,
@@ -276,7 +276,7 @@ impl Abilities for KeptProduct<'_> {
         &mut self,
         _: ProductRule,
         _: &AbilityCall,
-    ) -> Result<Option<&'static str>, ProductFailure> {
+    ) -> Result<Option<AbilityRefusal>, ProductFailure> {
         Ok(None)
     }
 

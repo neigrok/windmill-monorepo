@@ -1,3 +1,5 @@
+use std::ops::RangeInclusive;
+
 use device_kit::acts::Held;
 use device_kit::draft::{Draft, RecordWrite};
 use product_gym::errors::RecordRef;
@@ -110,9 +112,34 @@ impl HeldNotes {
     }
 }
 
+// What is typed in a field beside what the field takes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TypedLength {
+    typed: usize,
+    bounds: RangeInclusive<usize>,
+}
+
+impl TypedLength {
+    pub fn new(typed: usize, bounds: RangeInclusive<usize>) -> TypedLength {
+        TypedLength { typed, bounds }
+    }
+
+    pub fn typed(&self) -> usize {
+        self.typed
+    }
+
+    pub fn most(&self) -> usize {
+        *self.bounds.end()
+    }
+
+    pub fn fits(&self) -> bool {
+        self.bounds.contains(&self.typed)
+    }
+}
+
 // What a person changes of a note, in the order a refusal names them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum NoteField {
+pub enum NoteField {
     Title,
     Body,
 }
@@ -120,6 +147,17 @@ enum NoteField {
 impl NoteField {
     fn all() -> [NoteField; 2] {
         [NoteField::Title, NoteField::Body]
+    }
+
+    // How long what is typed would be once it is kept, by the measure a save is held to.
+    pub fn length(self, typed: &str) -> TypedLength {
+        let entered = EnteredText::new(typed);
+        let entered = entered.as_str();
+
+        match self {
+            NoteField::Title => TypedLength::new(entered.chars().count(), Note::TITLE_CHARS),
+            NoteField::Body => TypedLength::new(entered.len(), Note::BODY_BYTES),
+        }
     }
 
     fn name(self) -> &'static str {
@@ -249,6 +287,23 @@ mod tests {
 
     use super::*;
     use crate::cases::{Case, CaseFile};
+
+    #[test]
+    fn a_form_counts_what_is_typed_as_a_save_will() {
+        let told = |field: NoteField, typed: &str| {
+            let length = field.length(typed);
+            assert_eq!(length.fits(), field.entered(typed).is_ok(), "{typed}");
+            (length.typed(), length.most(), length.fits())
+        };
+
+        assert_eq!(told(NoteField::Title, " cafe\u{301} \n"), (4, 60, true));
+        assert_eq!(told(NoteField::Title, "  "), (0, 60, false));
+        assert_eq!(told(NoteField::Title, &"é".repeat(61)), (61, 60, false));
+        assert_eq!(told(NoteField::Body, " cafe\u{301} \n"), (5, 500, true));
+        assert_eq!(told(NoteField::Body, ""), (0, 500, true));
+        assert_eq!(told(NoteField::Body, &"é".repeat(250)), (500, 500, true));
+        assert_eq!(told(NoteField::Body, &"é".repeat(251)), (502, 500, false));
+    }
 
     #[test]
     fn a_note_is_moved_as_the_shared_cases_say() {

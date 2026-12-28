@@ -12,7 +12,6 @@ pub mod reads;
 pub mod records;
 pub mod refusal;
 pub mod roadmap_turn;
-pub mod schema;
 pub mod sent_texts;
 pub mod setting;
 pub mod stamps;

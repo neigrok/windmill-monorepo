@@ -1,5 +1,7 @@
 use std::fmt;
 
+use device_coach::call::AbilityRefusal;
+
 use crate::errors::Refusal;
 
 // Why a call of Coach's is refused, by the codes its profile has a sentence for.
@@ -148,6 +150,21 @@ impl CoachRefusal {
 
     pub fn at(&self) -> Option<usize> {
         self.at
+    }
+}
+
+impl From<&CoachRefusal> for AbilityRefusal {
+    fn from(refusal: &CoachRefusal) -> AbilityRefusal {
+        let told = AbilityRefusal::new(refusal.code().name());
+        let told = match refusal.about() {
+            Some(about) => told.with_about(about),
+            None => told,
+        };
+
+        match refusal.at() {
+            Some(at) => told.with_place(at),
+            None => told,
+        }
     }
 }
 
