@@ -1036,6 +1036,36 @@ fn a_tree_closed_before_its_pull_went_out_is_not_asked_for() {
     assert_eq!(pull_wanted(&mut host, 3), [""; 0]);
 }
 
+// A tree was asked for before John made its board, and he deleted the board again before the answer came. The server found no tree because it heard of neither yet: its word is no word on the board, which an Undo of the delete brings back.
+#[test]
+fn a_tree_whose_board_is_still_to_be_sent_is_not_taken_for_missing() {
+    let probe = Replica::new(load_probe_registry().unwrap());
+    let mut host = MemoryHost::new(&probe);
+    host.request(&StepCall::seed_device(&five_cards(""))).unwrap();
+    let tree = OpenScope::new(&ScopeRef::new("tree/b_00000001").unwrap()).unwrap();
+    host.request(&StepCall::subscribe(&tree)).unwrap();
+    pull(&mut host, 1);
+
+    let changes = [
+        (
+            "g1",
+            r#"{"op":"create","t":"board","id":"b_00000001","f":{}}"#,
+        ),
+        ("g2", r#"{"op":"delete","t":"board","id":"b_00000001"}"#),
+    ];
+    for (gesture, change) in changes {
+        let commit = json(&format!(r#"{{"scope":"self/probe","changes":[{change}]}}"#));
+        let binding = json(host.query(&StepCall::binding()).unwrap().as_str());
+        let gesture = [GestureId::new(gesture)];
+        let commit = StepCall::commit(&commit, &binding, starting_actor(), at(2), &gesture, &[]);
+        host.request(&commit).unwrap();
+    }
+    let missing = r#"{"scope":"tree/b_00000001","kind":"not-found"}"#.to_string();
+    let taken = hear(&mut host, 200, &answer("ep-1", &[missing]), 3).pop().unwrap();
+
+    assert_eq!(outcomes(&taken), "tree/b_00000001 ignored");
+}
+
 // John's label for a tree was taken by the server, and the next pull says the tree's board was deleted. Its rows will not come, so the label waits for them no longer.
 #[test]
 fn what_was_taken_for_a_tree_goes_as_its_board_arrives_deleted() {
@@ -1222,11 +1252,10 @@ fn a_scope_whose_pulls_keep_failing_is_asked_for_alone_and_holds_what_waits_for_
     assert!((300_000..700_000).contains(&mono), "{mono}");
 }
 
-// The same tree, whose first page comes after four minutes of faults with more behind it, and whose pulls fail again from then on. The five minutes begin anew: what waits for its rows does not go while they are on their way.
+// The same tree, whose first page comes after four minutes of faults with more behind it, and whose pulls fail again from then on; or whose replica takes another id then. The five minutes begin anew: what waits for its rows does not go while they are on their way.
 #[test]
-fn a_page_of_a_scope_whose_pulls_failed_begins_its_five_minutes_anew() {
+fn the_five_minutes_of_a_failing_scope_begin_anew_with_a_page_of_it_and_with_another_id() {
     let probe = Replica::new(load_probe_registry().unwrap());
-    let mut host = MemoryHost::new(&probe);
     let command = r#"{"localId":"g1/0","gestureId":"g1","lineage":"John Doe","scope":"self/probe","state":"acked","resultEpoch":"ep-1","resultSeq":1,
         "commitOrder":1,"releaseAt":0,"stamp":"1000:0:r_aaaaaaaaaaaa",
         "intent":{"scope":"self/probe","gestureId":"g1","cmd":{"name":"probe.branch","args":{"parent":"b_00000001","child":"b_00000002","title":"Branch"}}},
@@ -1234,32 +1263,43 @@ fn a_page_of_a_scope_whose_pulls_failed_begins_its_five_minutes_anew() {
         "predictions":[{"scope":"tree/b_00000001","resultSeq":2,
                         "d":[{"t":"tag","id":"oak","born":"1000:0:r_aaaaaaaaaaaa","life":["alive","1000:0:r_aaaaaaaaaaaa"],"f":{"label":["Oak","1000:0:r_aaaaaaaaaaaa"]}}]}]}"#;
     let outbox = format!(r#","outbox":[{command}]"#);
-    host.request(&StepCall::seed_device(&johns(&outbox))).unwrap();
-    start(&mut host, true);
-    hello(&mut host, 0);
+    for renewed in [false, true] {
+        let mut host = MemoryHost::new(&probe);
+        host.request(&StepCall::seed_device(&johns(&outbox))).unwrap();
+        start(&mut host, true);
+        hello(&mut host, 0);
 
-    let mut mono = host.instance().pull_due().unwrap();
-    let mut came_at = None;
-    while queue(&host) == ["g1 acked"] && mono < 1_000_000 {
-        let scopes = pull_wanted(&mut host, mono);
-        let fails = scopes == ["tree/b_00000001"] && (mono < 240_000 || came_at.is_some());
-        let last = match fails {
-            true => hear(&mut host, 503, "{}", mono).pop().unwrap(),
-            false => {
-                let pages = scopes.iter().map(|scope| page(scope, &[], 1, &[]));
-                let mut pages: Vec<String> = pages.collect();
-                if scopes == ["tree/b_00000001"] {
-                    came_at = Some(mono);
-                    pages = vec![pages[0].replace(r#""more":false"#, r#""more":true"#)];
+        let mut mono = host.instance().pull_due().unwrap();
+        let mut anew_at = None;
+        while queue(&host) == ["g1 acked"] && mono < 1_000_000 {
+            let scopes = pull_wanted(&mut host, mono);
+            let fails = scopes == ["tree/b_00000001"] && (mono < 240_000 || anew_at.is_some());
+            let last = match fails {
+                true => hear(&mut host, 503, "{}", mono).pop().unwrap(),
+                false => {
+                    let pages = scopes.iter().map(|scope| page(scope, &[], 1, &[]));
+                    let mut pages: Vec<String> = pages.collect();
+                    if scopes == ["tree/b_00000001"] {
+                        anew_at = Some(mono);
+                        pages = vec![pages[0].replace(r#""more":false"#, r#""more":true"#)];
+                    }
+                    hear(&mut host, 200, &answer("ep-1", &pages), mono).pop().unwrap()
                 }
-                hear(&mut host, 200, &answer("ep-1", &pages), mono).pop().unwrap()
-            }
-        };
-        mono = last.next().pull().unwrap();
-    }
+            };
+            mono = last.next().pull().unwrap();
 
-    let waited = mono - came_at.unwrap();
-    assert!((300_000..700_000).contains(&waited), "{waited}");
+            if renewed && fails && anew_at.is_none() && mono >= 200_000 {
+                let ids = [ReplicaId::new("rp_000000000000000000000000000000c1").unwrap()];
+                let renewal = StepCall::reidentify(starting_actor(), &ids, &[starting_actor()]);
+                host.request(&renewal).unwrap();
+                anew_at = Some(mono);
+                mono = mono.max(host.instance().pull_due().unwrap());
+            }
+        }
+
+        let waited = mono - anew_at.unwrap();
+        assert!((300_000..700_000).contains(&waited), "{renewed} {waited}");
+    }
 }
 
 // A host asks when the puller says so: not before the hello, at once after it, again after a while where a person is there, and never of itself where none is, the credential is gone or the build is refused.

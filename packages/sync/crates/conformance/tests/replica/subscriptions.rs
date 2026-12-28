@@ -18,7 +18,7 @@ use sync_replica::instance::open::{OpenScope, TabId};
 use sync_replica::instance::value::Instance;
 use sync_replica::model::confirmed_row::ConfirmedRow;
 use sync_replica::model::cursor_rec::Tally;
-use sync_replica::outcome::Decision;
+use sync_replica::outcome::{Decision, Outbound};
 use sync_replica::replica::Replica;
 use sync_replica::store::key::{Handle, RowSet, Table};
 use sync_replica::store::slice::Slice;
@@ -135,6 +135,28 @@ fn a_replica_no_account_is_bound_to_opens_a_tree_alone_and_an_overlay_only_by_it
             r#"["tree/b_00000001"]"#
         );
     }
+}
+
+// A tab opens two trees and closes one. The others follow what it holds open, so they hear of the one that is left, or they would pull the closed one for it for as long as they live.
+#[test]
+fn the_other_tabs_hear_what_is_left_open_as_a_tree_is_closed() {
+    let probe = Replica::new(load_probe_registry().unwrap());
+    let mut host = MemoryHost::new(&probe);
+    host.request(&StepCall::seed_device(&device(
+        r#""state":"bound","account":"A""#,
+        "{}",
+    )))
+    .unwrap();
+    host.request(&StepCall::subscribe(&opened("tree/b_00000001"))).unwrap();
+    host.request(&StepCall::subscribe(&opened("tree/b_00000002"))).unwrap();
+
+    let close = StepCall::unsubscribe(&opened("tree/b_00000001"), starting_actor());
+    let closed = host.decide_step(&close, None).unwrap();
+
+    assert_eq!(
+        closed.next().send(),
+        [Outbound::Scopes(vec![opened("tree/b_00000002")])]
+    );
 }
 
 // The wrong host that still compiles: one that lets a preparation in between two rounds of a decision. Each evaluation answers the instance its call carried, so adopting the decision's drops what was prepared meanwhile.

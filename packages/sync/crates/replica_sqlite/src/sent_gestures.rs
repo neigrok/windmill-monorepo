@@ -96,9 +96,12 @@ fn carried(body: &Json) -> usize {
 
 fn hello(engine: &Engine, mono: u64) -> Option<ServerAsk> {
     let body = br#"{"as":"John Doe","epoch":"ep-1","minSchema":1,"registry":"probe","schema":1,"serverTime":5000}"#;
+    let replica = ReplicaId::new("rp_00000000000000000000000000000001").unwrap();
+    let account = AccountId::new("John Doe").unwrap();
     let greeted = AskedRequest::Greeted {
         app_version: "1.0".into(),
         answer: ServerAnswer::new(200, body, at(mono), at(mono)),
+        asked_under: Binding::new(Handle::new(&replica), Some(account)),
         live: false,
     };
     engine.decide(greeted).unwrap().decided().next().ask()

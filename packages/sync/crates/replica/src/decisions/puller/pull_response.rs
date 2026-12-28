@@ -83,7 +83,7 @@ impl PullResponse {
     // The arguments of an answer to a push, over the body of one to a pull.
     pub fn decode(registry: &Registry, args: &Json, given: &mut Given) -> Result<Self, FrameFault> {
         let body = given.take_body()?;
-        let (app_version, head, live) = ServerAnswer::decode(args, &[])?;
+        let (app_version, head, live) = ServerAnswer::decode(args, &[], &[])?;
         let send = head.send().clone();
         let recv = head.recv().clone();
         let answer = PullAnswer::new(registry, head.status(), body, send, recv);

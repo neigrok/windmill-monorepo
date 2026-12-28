@@ -321,6 +321,10 @@ fn a_write_asked_for_while_a_year_of_rows_comes_in_is_measured() {
             let greeted = AskedRequest::Greeted {
                 app_version: "1.0".into(),
                 answer: ServerAnswer::new(200, greeting, now(), now()),
+                asked_under: Binding::new(
+                    Handle::new(&ReplicaId::new("rp_000000000000000000000000000000b1").unwrap()),
+                    Some(AccountId::new("John Doe").unwrap()),
+                ),
                 live: false,
             };
             ask(&lane, greeted);
