@@ -516,6 +516,10 @@ impl From<&ConversationRow> for GymConversationRowOut {
 
 // What a conversation came to, by the first of these that holds.
 #[derive(Debug, PartialEq, uniffi::Enum)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "each is written over to Kotlin at once and never kept"
+)]
 pub enum GymComesTo {
     Answering,
     // Its last answer was cut off or failed.
