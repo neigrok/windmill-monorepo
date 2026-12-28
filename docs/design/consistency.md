@@ -403,9 +403,9 @@ and Android disagree.
   dark, ΔE2000 14.8 and 15.3 from clay. `gym/alarm` keeps `#A84E35`: no clay sits in the gym
   room. The other surfaces keep the earlier values:
   Android's onboarding draws the gym accent `#137A6C` (`OnboardingPager.kt`, through
-  `GymSkin.kt`), and the web's clay and roadmap `--color-brand` is `#BC6C42`
-  (`--accent-terracotta-500`). Figma Theme roles `ios/gym/accent`, `ios/gym/accent-soft`,
-  `ios/shell/brand` and `ios/shell/danger` use the iOS values.
+  `GymSkin.kt`), and the web's clay and roadmap `--color-brand` is `#9D5330`
+  (`--accent-terracotta-600`), with `--color-danger` at iOS's `#A62B2B` by day. Figma Theme
+  roles `ios/gym/accent`, `ios/gym/accent-soft`, `ios/shell/brand` and `ios/shell/danger` use the iOS values.
 - **9c · Sets have no type (build drift).** The owner removed set types from the product; canon and
   the Gym boards state none. The sync registry (v12) and the shared gym vectors carry no set kind:
   every logged set counts, and no surface carries one. Copy: every surface labels a workout's count

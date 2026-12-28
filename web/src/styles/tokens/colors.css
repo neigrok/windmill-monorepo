@@ -88,15 +88,16 @@
   --color-success-bg: var(--accent-olive-50);
   --color-warning: var(--accent-gold-500);
   --color-warning-bg: var(--accent-gold-50);
-  --color-danger: var(--accent-brick-500);
-  --color-danger-hover: var(--accent-brick-600);   /* 7.74:1 under --text-on-accent */
+  --color-danger: #A62B2B;            /* a redder brick than the 500, which stands too near the brand: 7.00:1 under --text-on-accent */
+  --color-danger-hover: #842020;      /* 9.51:1 under --text-on-accent */
   --color-danger-bg: var(--accent-brick-50);
   --color-info: var(--accent-sky-500);
   --color-info-bg: var(--accent-sky-50);
 
   /* ---- Brand primary (used for CTAs / focus rings) ---- */
-  --color-brand: var(--accent-terracotta-500);
-  --color-brand-hover: var(--accent-terracotta-600);
+  /* The 600 by day: white on it measures 5.65:1. The 500 stays the Terracotta kind's. */
+  --color-brand: var(--accent-terracotta-600);
+  --color-brand-hover: var(--accent-terracotta-700);
   --color-brand-active: var(--accent-terracotta-700);
   --color-brand-soft: var(--accent-terracotta-50);
 

@@ -109,7 +109,7 @@ test('Chromium: the danger Button changes its red under the pointer and keeps it
       'Gym light': await drawn('light', 'gym'),
       'Gym dark': await drawn('dark', 'gym'),
     }, {
-      light: { rest: 'rgb(168, 78, 53) 5.52', hovered: 'rgb(138, 58, 38) 7.74', pressed: 'rgb(138, 58, 38) 7.74' },
+      light: { rest: 'rgb(166, 43, 43) 7.00', hovered: 'rgb(132, 32, 32) 9.51', pressed: 'rgb(132, 32, 32) 9.51' },
       dark: { rest: 'rgb(191, 106, 80) 4.69', hovered: 'rgb(228, 182, 168) 10.05', pressed: 'rgb(228, 182, 168) 10.05' },
       'Gym light': { rest: 'rgb(168, 78, 53) 5.52', hovered: 'rgb(138, 58, 38) 7.74', pressed: 'rgb(138, 58, 38) 7.74' },
       'Gym dark': { rest: 'rgb(208, 130, 104) 6.15', hovered: 'rgb(228, 182, 168) 10.05', pressed: 'rgb(228, 182, 168) 10.05' },

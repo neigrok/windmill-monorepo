@@ -110,6 +110,8 @@
 [data-theme="light"][data-brand="gym"] .gym-skin:not([data-theme]) {
   --text-on-accent: var(--gym-on-accent);
   --color-danger: var(--alarm-ink);
+  /* The family's hover is a step of its own redder day danger; the room's alarm steps down its own ramp. */
+  --color-danger-hover: var(--accent-brick-600);
   --focus-ring: 0 0 0 4px rgba(19, 122, 108, 0.4);
   --field-focus-edge: var(--color-brand);
   --chip-selected-edge: var(--color-brand);

@@ -12,8 +12,8 @@ export class ArrivalChevron {
       'position:absolute', 'left:0', 'top:0', 'z-index:12',
       'display:flex', 'align-items:center', 'gap:5px',
       'padding:5px 10px', 'border-radius:var(--radius-pill)',
-      'border:1px solid rgba(240,180,41,0.55)',
-      'box-shadow:0 0 14px rgba(240,180,41,0.35)',
+      'border:1px solid var(--kind-gold)',
+      'box-shadow:0 0 14px var(--kind-gold-glow)',
       'font-size:11px', 'font-weight:600', 'line-height:1', 'white-space:nowrap',
       'cursor:pointer', 'user-select:none',
       'opacity:0', 'pointer-events:none',
@@ -22,7 +22,7 @@ export class ArrivalChevron {
     this.count = document.createElement('span');
     this.arrow = document.createElement('span');
     this.arrow.textContent = '➤';
-    this.arrow.style.cssText = 'display:inline-block;color:#F0B429;font-size:10px;will-change:transform';
+    this.arrow.style.cssText = 'display:inline-block;font-size:10px;will-change:transform';
     this.pill.append(this.count, this.arrow);
     this.setTheme(theme);
     this.pill.addEventListener('click', () => {
@@ -51,6 +51,7 @@ export class ArrivalChevron {
   setTheme(theme) {
     this.pill.style.background = theme.CHIP.bg;
     this.pill.style.color = theme.CHIP.ink;
+    this.arrow.style.color = theme.CHIP.arrow;
   }
 
   clear() {

@@ -233,7 +233,7 @@ a:hover {
   cursor: pointer;
 }
 .wm-select-open[aria-expanded='true'] {
-  border-color: var(--accent-terracotta-400);
+  border-color: var(--field-focus-edge);
   box-shadow: var(--focus-ring);
 }
 .wm-select-open:focus-visible {

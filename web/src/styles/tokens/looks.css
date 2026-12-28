@@ -10,7 +10,7 @@
    ============================================================ */
 [data-look="instrument"] {
   --look-ground: var(--neutral-50);
-  --look-panel: #FDFBF5;
+  --look-panel: var(--neutral-25);
   --look-ink-1: var(--neutral-900);
   --look-ink-2: #5C5246;
   --look-ink-3: #766C5E;
@@ -24,11 +24,11 @@
 }
 [data-look="instrument"][data-theme="dark"],
 [data-theme="dark"] [data-look="instrument"] {
-  --look-panel: #111112;
+  --look-panel: var(--neutral-0);
   --look-ink-2: var(--neutral-600);
-  --look-ink-3: #86847E;
-  --look-accent: var(--kind-terracotta);
-  --look-pill: var(--kind-terracotta);
+  --look-ink-3: #8B8984;
+  --look-accent: var(--accent-terracotta-400);
+  --look-pill: var(--accent-terracotta-400);
 }
 
 /* ============================================================

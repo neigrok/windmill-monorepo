@@ -37,10 +37,11 @@ the two compose). And its **ground**, per skin, to §4a.
 primary button indistinguishable from its success state. The brand comes from a non-semantic
 hue (terracotta, plum) or from one new hue authored to the recipe in §4.
 
-**One grandfathered exception, stated so nobody copies it:** white on `terracotta-500` measures
-**3.92:1**, under the gate below. It is the brand in use and it stays; a *new* hue must clear
-4.5 or darken its 500 until it does (plum measures 5.87, iris 6.29). Where brand text sits on a
-light surface, use the **600** step — that is what the 600 is for.
+**Terracotta's day brand is its 600** (`#9D5330`, white on it 5.65:1): white on `terracotta-500`
+measures **3.92:1**, under the gate below, so the 500 is the Terracotta kind and never a button. A
+*new* hue must clear 4.5 or darken its 500 until it does (plum measures 5.87, iris 6.29). By day
+`--color-danger` is a redder brick, `#A62B2B`, as on iOS: brick-500 stands ΔE2000 4.7 from the
+brand. Where brand text sits on a light surface, use the **600** step — that is what the 600 is for.
 
 **Never:** a vivid or "chemical" hue · a gradient as a background · a second brand hue in one
 product · re-hued semantics.
