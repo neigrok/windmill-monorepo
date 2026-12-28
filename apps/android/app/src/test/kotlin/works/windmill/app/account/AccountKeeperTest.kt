@@ -207,11 +207,14 @@ class AccountKeeperTest {
             app.rests()
             app.writes("Big task")
 
+            // Before it is counted again the service may take it, so there is none to.
+            server.isThere = false
             app.account.answer(LeaveAnswer.DISCARD)
             val asksAgain = app.rests() as AccountProgress.AsksToLeave
             assertEquals(listOf(0uL, 2uL, 0uL), asksAgain.unsent.map(UnsentCount::changes))
             assertTrue(sheet.isActive)
 
+            server.isThere = true
             sheet.cancel()
             until { services.pages() == 1 }
             assertEquals("Big task", app.words())

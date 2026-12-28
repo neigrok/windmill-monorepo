@@ -176,7 +176,9 @@ class AccountKeeper(
         val account = hellos.first().request.account
         val credential = when (val holding = vault.holding(account)) {
             is Holding.Kept -> holding.credential
-            Holding.Nothing, Holding.Unknown -> return AccountProgress.Failed
+            // It was refused and let go of, and a sign-in that no credential is left for ends there.
+            Holding.Nothing -> return say { device, kept -> device.cancelSignIn(account, kept) }
+            Holding.Unknown -> return AccountProgress.Failed
         }
 
         val answers = coroutineScope {
