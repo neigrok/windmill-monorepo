@@ -1,5 +1,6 @@
 pub mod cancellation_receipt;
 pub mod confirmed_row;
+pub mod counted;
 pub mod cursor_rec;
 pub mod device;
 pub mod device_meta;

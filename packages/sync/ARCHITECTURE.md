@@ -772,7 +772,8 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     one of them: it reads no store. `standing` holds `StoreStanding`, where one store stands, which the query of that
     name answers; `change` holds `AccountChange`, what a host asks of all its stores, with how far its `Question` has
     come; `step` holds `AccountStep`, what the host does next; and `stores` holds `AccountStores`, the host's order
-    (`RememberedBy`, the seat, those beside it) whose `next_step` is the whole of the function.
+    (`RememberedBy`, the seat, those beside it) whose `next_step` is the whole of the function. `answered_sign_out` holds
+    `AnsweredSignOut`, the answer to a sign-out as a host keeps it past its process, with the change to go on with.
   - `sender`: what the sender's decisions are made of (engine.md §7.4 to §7.6). `numbering` holds `Sendable`, the part of
     the queue a push is made of, read by its beginning, and `Numbered`, what goes, or who outgrew a push. `server_answer`
     holds `ServerAnswer`, a status, a body and its clock readings, with what each means: an epoch, results
@@ -1175,7 +1176,7 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
   answers where its replica registered them, and `tabled_hooks` holds `TabledHooks`, which answers a push as the
   tables of a vector say.
   `several_stores` holds `SeveralStores`, a host of several stores for the proof of an account change: it takes the steps
-  `AccountStores` names over a `StepHost` each, may die before any turn, and lets a gesture come between two. The vectors of
+  `AccountStores` names over a `StepHost` each, may die before any turn, keeps the note of a sign-out (`SignOutNote`) where its host does, and lets a gesture come between two. The vectors of
   `ACCOUNT_CHANGES`, beside the golden corpus, are the `account_change` family's and the client-step runner's.
   `client_steps` holds the frame of the client-step runner. `StepCall` is its table: one call by the name the
   replica knows it by, with the arguments of the corpus's step of that name and whether its host hands it the
