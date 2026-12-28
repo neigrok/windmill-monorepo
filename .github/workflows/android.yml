@@ -146,7 +146,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        android: ["android-37.2;google_apis_ps16k", "android-34;google_apis", "android-30;google_apis"]
+        android: ${{ fromJSON((github.event_name == 'schedule' || github.ref == 'refs/heads/android-app') && '["android-30;google_apis", "android-34;google_apis"]' || '["android-37.2;google_apis_ps16k"]') }}
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/android-tools
@@ -164,22 +164,21 @@ jobs:
         run: ./drive/start-emulator.sh 'system-images;${{ matrix.android }};x86_64' 180
 
       - name: Go through the app
-        if: false
         timeout-minutes: 10
         run: node drive/app.mjs --built --abi x86_64
 
       - name: Write on the journal's page
-        if: false
+        if: always()
         timeout-minutes: 10
         run: node drive/journal.mjs --built --abi x86_64
 
       - name: Grow a roadmap
-        if: false
+        if: always()
         timeout-minutes: 10
         run: node drive/roadmap.mjs --built --abi x86_64
 
       - name: Train a workout
-        if: false
+        if: always()
         timeout-minutes: 15
         run: node drive/workout.mjs --built --abi x86_64
 
@@ -197,7 +196,6 @@ jobs:
           if-no-files-found: ignore
 
       - name: Drive the probe
-        if: false
         timeout-minutes: 10
         run: node drive/probe.mjs --built --abi x86_64 --starts 5
 
