@@ -294,6 +294,17 @@ mod tests {
     }
 
     #[test]
+    fn a_turn_is_held_to_the_numbers_the_prompt_tells_the_model() {
+        let replies = RoadmapCoach::MODEL_CALLS;
+        let calls = RoadmapCoach::ABILITY_CALLS;
+
+        let told = format!(
+            "A question takes at most {replies} replies from you, each round of tool calls one of them, and {calls} tool calls."
+        );
+        assert!(RoadmapCoach::PROMPT.contains(&told));
+    }
+
+    #[test]
     fn every_code_a_call_is_refused_by_has_its_sentence() {
         let coach = RoadmapCoach::new().unwrap();
         let profile = coach.profile(SeatKind::Bound, CoachScope::EveryRoadmap).unwrap();

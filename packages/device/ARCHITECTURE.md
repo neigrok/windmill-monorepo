@@ -90,6 +90,9 @@ for every product: done, refused by a rule of the product's, not taken by the ph
 this build cannot read. Which rules those are, and what a record says, stay the product's. One that is done answers what
 it made, a new step's id, and most acts make nothing.
 
+A `PictureRow` (`picture_row.rs`) is the phone's row of a picture that goes with a question. It reads the bytes a model is
+sent strictly, and holds the kit's edge to `base64`. A row that does not decode is no picture.
+
 A `LocalDay` is a day of the calendar that every client keeps, years 1 to 9999, held to the kit's shared cases. A `Zone`
 says which one an instant falls on. **The host names the zone and the place of the zone tables; nothing is looked for.**
 `jiff`, which reads them, would by itself open the copy in Android's system folder and not the part that is updated on its
@@ -302,6 +305,10 @@ product's too (`written_plan`).
   `roadmaps-actions.json`. An act reads what it needs and decides in one turn; its `decision` is of values alone, which is
   what the cases ask. The tests name what they leave out of each file, and why. Several steps are recolored or deleted in
   one gesture, and a delete that would leave a roadmap without a first step is refused.
+  **Several records made in one gesture below the same one all get one place**, since the library reads each place from the
+  store and not from the gesture, and it refuses to drop one below another that the same gesture makes. Their order is then
+  left to their ids. An act that adds several gives each its own place after the last one's, as `AddedSubtasks`
+  (`acts/added_subtasks.rs`) does; `ChangeBeside` adds one at a time.
 - **MadeNote** (`made_note.rs`): the phone's own row of a roadmap it made, or has not finished writing. A transaction of the
   library takes one scope's gesture, and a new roadmap is three scopes' and pasted steps two's, in chunks of 500 records.
   So such an act writes its first part with a note of the rest, and `WriteLeft` writes the next part and shortens the note
@@ -319,13 +326,21 @@ product's too (`written_plan`).
   (`words.rs`): what is said of a step, held to its bounds before the store is asked. **LandingNote** (`landing.rs`): the
   phone's own row of what it made and brought back in a roadmap. It lets go of nothing until something pulls.
 
-**Coach** (`coach/`) is what the model may do and read here ([roadmap-coach.md](../../docs/foundation/roadmap-coach.md)).
+**Coach** (`coach/`) is what the model may do and read here, and what a turn keeps ([roadmap-coach.md](../../docs/foundation/roadmap-coach.md)).
 
 - **Abilities** (`ability.rs`, `reads/`, `writes/`): each a rule over `StandingRoadmaps`, which holds no store. A read answers
   a page. A write answers a `CoachWrite`, which only names the room's own act. `StandingReading` reads what one call needs:
   every roadmap for the list, and else one roadmap with what is around it.
+- **Records** (`records/`): an act a file, over `coach_reading.rs`. `RunningMark` is the phone's row of a turn, with the
+  writes that stand. `RunWrite` commits a write with that row, and `FinishWrite` adds the subtasks that a second scope takes.
+- **RoadmapTurn** (`roadmap_turn.rs`): both traits of `device_coach` over the phone's store, for one turn. **TurnStore**
+  (`turn_store.rs`) holds each write to the person whose turn it is, and keeps what went wrong as a `TurnFault`, which holds
+  no word of theirs or of the model's. A write whose end is not known is asked again only where the act finds its own work.
+  Neither names the acts that apply or reject a proposal, which are the person's.
 - **RoadmapCoach** (`profile.rs`): the prompt, the tools, the limits and the first content, read from the contract's files,
   which are built into the library.
+
+A read of Coach's takes some 10 ms of a roadmap of 5,000 steps, on an M-series Mac in a release build.
 
 **The Board of 5,000 steps** is read in some 10 ms after a mark, on an M-series Mac in a release build, and in some 130
 ms the first time; android.md §11.5 asks 50 ms and 300 ms of a slow phone. The library keeps the last four views it drew

@@ -190,3 +190,26 @@ impl TurnReads {
         self.seen.extend(answered.cloned());
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_description_is_read_once_each_part_of_it_is() {
+        let parsed = |line: &str| Json::parse(line.as_bytes()).unwrap();
+        let first = parsed(
+            r#"{"description":"Tie the ","links":[{"label":"","url":"https://a.example/"}],"part":1}"#,
+        );
+        let second = parsed(
+            r#"{"description":"bowline","links":[{"label":"","url":"https://b.example/"}],"part":2}"#,
+        );
+
+        let read = ReadWords::default().reading(&first).reading(&second);
+
+        let tree = TreeId::new("t_0000000000000001").unwrap();
+        let step = StepId::new("big-task").unwrap();
+        let whole = r#"{"description":"Tie the bowline","links":[{"label":"","url":"https://a.example/"},{"label":"","url":"https://b.example/"}],"step":"big-task","tree":"t_0000000000000001"}"#;
+        assert_eq!(read.json(tree, &step), parsed(whole));
+    }
+}

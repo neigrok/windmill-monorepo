@@ -393,3 +393,49 @@ impl<'a> StandingRoadmap<'a> {
         states
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use product_roadmap::account::Account;
+    use product_roadmap::ids::AccountId;
+    use product_roadmap::records::{Meta, Tree};
+    use product_roadmap::time::RecordStamp;
+
+    use super::*;
+    use crate::held::RoadmapDates;
+
+    #[test]
+    fn a_step_whose_delete_can_be_undone_keeps_its_room() {
+        let tree = TreeId::new("t_0000000000000001").unwrap();
+        let steps = (1..Roadmap::MAX_STEPS).map(|at| {
+            Step::new(
+                StepId::new(&format!("step-{at}")).unwrap(),
+                RecordStamp::Unstamped,
+            )
+        });
+        let roadmap = Roadmap::new(
+            tree,
+            Some(Meta::new("Original roadmap".to_owned())),
+            steps.collect(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+        );
+        let account = Account::new(
+            AccountId::new("John Doe"),
+            vec![Tree::new(tree, None)],
+            vec![roadmap.unwrap()],
+        );
+        let leaving = BTreeSet::from([StepId::new("deleted-task").unwrap()]);
+
+        let copy = RoadmapCopy::new(None, RoadmapDates::default());
+        let copies = BTreeMap::from([(tree, copy.clone().with_leaving(leaving))]);
+        let roadmaps = StandingRoadmaps::new(account.unwrap(), copies, true);
+        let roadmap = roadmaps.open("t_0000000000000001", None);
+
+        let roadmap = roadmap.unwrap();
+        assert!(!roadmap.is_full_for(0, 0, 0));
+        assert!(roadmap.is_full_for(1, 0, 0));
+    }
+}
