@@ -211,7 +211,10 @@ class ProposalTest {
         )
         inRoom(rig) {
             val list = onAllNodes(hasScrollToIndexAction()).onLast().fetchSemanticsNode().children
-            val rows = list.mapNotNull { row -> row.config.getOrNull(SemanticsProperties.Text)?.joinToString(" ") { it.text } }
+            val rows = list.mapNotNull { row ->
+                val nodes = generateSequence(listOf(row)) { level -> level.flatMap { it.children }.ifEmpty { null } }.flatten()
+                nodes.firstNotNullOfOrNull { node -> node.config.getOrNull(SemanticsProperties.Text)?.joinToString(" ") { it.text } }
+            }
 
             assertEquals(
                 listOf("Legs · 1 change From Claude", "Arms · 1 change Out of date", "Legs 2 movements", "Arms 2 movements"),

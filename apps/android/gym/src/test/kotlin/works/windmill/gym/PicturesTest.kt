@@ -221,8 +221,9 @@ class PicturesTest {
     fun `a movement's form`() = pictures.assertUnchanged("form")
 
     @Test
-    fun `every picture of the gym is taken and none is left over`() =
+    fun `every picture of the gym is taken and none is left over`() {
         val ofCoach = CoachPicturesTest().all + ProposalPicturesTest().all + NotesPicturesTest().all
 
         Pictures(all + WorkoutPicturesTest().all + LogPicturesTest().all + ofCoach).assertComplete(heaviest = 7_000_000)
+    }
 }

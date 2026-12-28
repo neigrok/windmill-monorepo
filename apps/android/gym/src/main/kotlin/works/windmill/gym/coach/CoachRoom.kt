@@ -242,7 +242,7 @@ internal fun proposalRows(place: CoachPlace, isInSight: Boolean): List<@Composab
     val read = read(place.talks, "proposals", isInSight) { proposals() }
     val waiting = remember(read, place.reader.program) { read.told?.overRoutines(place.reader.program).orEmpty() }
 
-    return waiting.mapIndexed { at, proposal ->
+    return waiting.mapIndexed<Proposal, @Composable () -> Unit> { at, proposal ->
         { ProposalRow(proposal, RowPlace.at(at, waiting.size)) { place.pages.openReview(proposal.id) } }
     }
 }
