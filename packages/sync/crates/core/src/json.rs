@@ -169,6 +169,18 @@ impl Object {
         self.0.get(found).map(|(_, value)| value)
     }
 
+    // The object with a member of that name: in place of the one it holds, or beside the others.
+    pub fn with_member(&self, name: &str, value: Json) -> Self {
+        let found = self.0.binary_search_by(|(probe, _)| Self::compare_keys(probe, name));
+        let mut members = self.0.to_vec();
+        match found {
+            Ok(place) => members[place].1 = value,
+            Err(place) => members.insert(place, (name.into(), value)),
+        }
+
+        Self(members.into_boxed_slice())
+    }
+
     // Whether it holds no member but these: what a strict reader asks before it reads one.
     pub fn holds_only(&self, names: &[&str]) -> bool {
         self.0.iter().all(|(name, _)| names.contains(&&**name))

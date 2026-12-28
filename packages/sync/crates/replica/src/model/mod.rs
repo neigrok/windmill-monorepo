@@ -18,3 +18,4 @@ pub mod scope_records;
 pub mod session;
 pub mod undo;
 pub mod unread;
+pub mod write_target;

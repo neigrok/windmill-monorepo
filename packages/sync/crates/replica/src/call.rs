@@ -23,11 +23,15 @@ use crate::decisions::lifecycle::reidentify::Reidentify;
 use crate::decisions::lifecycle::sign_in::SignIn;
 use crate::decisions::lifecycle::sign_out::SignOut;
 use crate::decisions::seed_device::SeedDevice;
+use crate::decisions::sender::hello::Hello;
+use crate::decisions::sender::push::Push;
+use crate::decisions::sender::push_response::PushResponse;
 use crate::decisions::subscribe::Subscribe;
 use crate::errors::FrameFault;
 use crate::errors::Stopped;
 use crate::given::Given;
 use crate::heard::peer::PeerPost;
+use crate::heard::sender::SenderWord;
 use crate::hooks::questions::HookAnswer;
 use crate::identity::Minted;
 use crate::outcome::Answer;
@@ -80,6 +84,9 @@ pub enum Request {
     DiscardUnsent(DiscardUnsent),
     Reidentify(Box<Reidentify>),
     EpochChange(Box<EpochChange>),
+    Push(Box<Push>),
+    PushResponse(Box<PushResponse>),
+    Hello(Box<Hello>),
 }
 
 impl Request {
@@ -108,6 +115,9 @@ impl Request {
             Self::DiscardUnsent(_) => DiscardUnsent::NAME,
             Self::Reidentify(_) => Reidentify::NAME,
             Self::EpochChange(_) => EpochChange::NAME,
+            Self::Push(_) => Push::NAME,
+            Self::PushResponse(_) => PushResponse::NAME,
+            Self::Hello(_) => Hello::NAME,
         }
     }
 
@@ -147,6 +157,11 @@ impl Request {
             EpochChange::NAME => {
                 Self::EpochChange(Box::new(EpochChange::decode(args, &mut given)?))
             }
+            Push::NAME => Self::Push(Box::new(Push::decode(args, &mut given)?)),
+            PushResponse::NAME => {
+                Self::PushResponse(Box::new(PushResponse::decode(args, &mut given)?))
+            }
+            Hello::NAME => Self::Hello(Box::new(Hello::decode(args, &mut given)?)),
             _ => return Err(FrameFault::shape("request", "a request of the closed list")),
         };
         given.finish()?;
@@ -183,6 +198,9 @@ impl Call {
             Request::EpochChange(change) => {
                 Request::EpochChange(Box::new(change.with_minted(minted)))
             }
+            Request::PushResponse(response) => {
+                Request::PushResponse(Box::new(response.with_minted(minted)))
+            }
             request @ (Request::SeedDevice(_)
             | Request::Subscribe(_)
             | Request::Dismiss(_)
@@ -199,7 +217,9 @@ impl Call {
             | Request::CancelSignIn(_)
             | Request::HearSession(_)
             | Request::EndSession(_)
-            | Request::DiscardUnsent(_)) => request,
+            | Request::DiscardUnsent(_)
+            | Request::Push(_)
+            | Request::Hello(_)) => request,
         };
         Self::new(request)
     }
@@ -229,7 +249,10 @@ impl Call {
             | Request::EndSession(_)
             | Request::DiscardUnsent(_)
             | Request::Reidentify(_)
-            | Request::EpochChange(_)) => request,
+            | Request::EpochChange(_)
+            | Request::Push(_)
+            | Request::PushResponse(_)
+            | Request::Hello(_)) => request,
         };
         Self::new(request)
     }
@@ -238,6 +261,10 @@ impl Call {
     pub fn with_draws(self, drawn: &[u8]) -> Self {
         let request = match self.request {
             Request::Commit(commit) => Request::Commit(Box::new(commit.with_draws(drawn))),
+            Request::PushResponse(response) => {
+                Request::PushResponse(Box::new(response.with_draws(drawn)))
+            }
+            Request::Hello(hello) => Request::Hello(Box::new(hello.with_draws(drawn))),
             request @ (Request::SeedDevice(_)
             | Request::Subscribe(_)
             | Request::EngineStart(_)
@@ -259,7 +286,8 @@ impl Call {
             | Request::EndSession(_)
             | Request::DiscardUnsent(_)
             | Request::Reidentify(_)
-            | Request::EpochChange(_)) => request,
+            | Request::EpochChange(_)
+            | Request::Push(_)) => request,
         };
         Self::new(request)
     }
@@ -415,8 +443,9 @@ impl TypedQuery for Query {
     }
 }
 
-// What `prepare` is told, of a closed list: so far what another tab of the store posted.
+// What `prepare` is told, of a closed list: so far what another tab of the store posted, and what wakes the sender or lets it sleep.
 #[derive(Debug)]
 pub enum Heard {
     Peer(PeerPost),
+    Sender(SenderWord),
 }

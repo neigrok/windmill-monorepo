@@ -24,6 +24,7 @@ mod keys;
 mod new_identities;
 mod notices;
 mod pending;
+mod pushes;
 mod queue_readers;
 mod readers;
 mod registries;

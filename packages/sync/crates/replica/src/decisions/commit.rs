@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use sync_core::declarations::registry::Registry;
 use sync_core::id::{GestureId, RecordId, ScopeRef};
 use sync_core::json::Json;
-use sync_core::limits::{ByteCount, HOLD, PUSH_MAX_BYTES, STORED_MAX_DEPTH};
+use sync_core::limits::{HOLD, STORED_MAX_DEPTH};
 use sync_core::number::Number;
 use sync_core::order_key::OrderKey;
 
@@ -16,6 +16,7 @@ use crate::given::Given;
 use crate::identity::{IdKind, Minted};
 use crate::instance::value::Instance;
 use crate::journal::ended_slots::EndedSlots;
+use crate::limits::Limits;
 use crate::model::device_row::DeviceRow;
 use crate::model::head::Head;
 use crate::model::notice::{Notice, NoticeContent};
@@ -37,35 +38,6 @@ use crate::store::slice::{Found, SliceReader};
 use crate::views::count::{CappedType, StoredCount};
 use crate::views::list::ListDrop;
 use crate::views::view::{Records, View, ViewKind, ViewPart, ViewSource};
-
-// The bounds a commit holds a gesture to, each its constant unless a corpus vector shrinks it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CommitLimits {
-    push_max_bytes: ByteCount,
-}
-
-impl CommitLimits {
-    pub fn new() -> Self {
-        Self {
-            push_max_bytes: PUSH_MAX_BYTES,
-        }
-    }
-
-    pub fn with_push_max_bytes(self, push_max_bytes: ByteCount) -> Self {
-        Self { push_max_bytes }
-    }
-
-    // The most bytes a push that carries one intent alone may be.
-    pub fn push_max_bytes(&self) -> ByteCount {
-        self.push_max_bytes
-    }
-}
-
-impl Default for CommitLimits {
-    fn default() -> Self {
-        Self::new()
-    }
-}
 
 // A product's gesture becomes entries of the queue: the changes of one scope, each under the id and at the place the gesture left to its scope, diffed against what is drawn once the held removals it retires and the gestures it supersedes are out of it, stamped once and enqueued in the replica's order, with the device rows of its product that it writes.
 #[derive(Clone, Debug)]
@@ -154,7 +126,7 @@ impl Commit {
     pub(crate) fn decide(
         &self,
         registry: &Registry,
-        limits: &CommitLimits,
+        limits: &Limits,
         reader: &mut SliceReader<'_>,
         batch: &mut Batch,
     ) -> Result<Decided, Stopped> {

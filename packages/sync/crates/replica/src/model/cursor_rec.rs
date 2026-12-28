@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use sync_core::cursor::Cursor;
+use sync_core::cursor::{Cursor, CursorMode};
 use sync_core::declarations::registry::Registry;
 use sync_core::digest::Digest;
 use sync_core::id::ScopeRef;
@@ -207,6 +207,18 @@ impl CursorRec {
             self.scope.clone(),
             staging.generation,
         ))
+    }
+
+    // The seq up to which its replica received the scope whole: its cursor's, one less while the cursor stands within that seq; none while a boot runs or before the first pull.
+    pub fn clean_seq(&self) -> Option<u64> {
+        let cursor = self.cursor.as_ref()?;
+        match cursor.mode() {
+            CursorMode::Live => {
+                let within = u64::from(cursor.key().is_some());
+                cursor.seq().get().checked_sub(within)
+            }
+            CursorMode::Boot { .. } => None,
+        }
     }
 
     // The record once its server is in another epoch, which knows none of its places: the scope is read anew from its start, and what a boot had staged is of the epoch before.

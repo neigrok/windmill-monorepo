@@ -50,6 +50,29 @@ impl EffectReceipt {
         &self.rows
     }
 
+    pub fn before_seq(&self) -> Option<Seq> {
+        self.before_seq
+    }
+
+    // The scope's seq once the admission was through; none where no scope stood and none was made.
+    pub fn seq(&self) -> Option<Seq> {
+        self.seq
+    }
+
+    // What the receipt says of a record; none where the admission left it alone.
+    pub fn row(&self, type_name: &str, id: &RecordId) -> Option<&RowReceipt> {
+        self.rows.iter().find(|row| *row.type_name == *type_name && row.id == *id)
+    }
+
+    // The receipt under the names its scope and its records go by once a command's answer renamed them.
+    pub fn renamed(self, scope: ScopeRef, rows: Vec<RowReceipt>) -> Self {
+        Self {
+            scope,
+            rows,
+            ..self
+        }
+    }
+
     pub fn to_json(&self) -> Json {
         let before_seq = self.before_seq.map_or(Json::Null, Seq::to_json);
         let seq = self.seq.map_or(Json::Null, Seq::to_json);
@@ -118,6 +141,18 @@ impl RowReceipt {
 
     pub fn slots(&self) -> &[SlotVersion] {
         &self.slots
+    }
+
+    pub fn before_row_seq(&self) -> Option<Seq> {
+        self.before_row_seq
+    }
+
+    pub fn row_seq(&self) -> Seq {
+        self.row_seq
+    }
+
+    pub fn with_id(self, id: RecordId) -> Self {
+        Self { id, ..self }
     }
 
     pub fn to_json(&self) -> Json {

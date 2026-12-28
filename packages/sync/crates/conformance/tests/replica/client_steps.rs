@@ -82,7 +82,7 @@ fn every_claimed_vector_is_run_by_each_kind_of_host() {
     let through_the_door = LEDGER.step(&corpus, &door).unwrap();
 
     let vectors: usize = claimed.values().map(BTreeSet::len).sum();
-    assert_eq!((claimed.len(), vectors), (19, 229));
+    assert_eq!((claimed.len(), vectors), (26, 373));
     assert_eq!(by_calls.answered(), claimed);
     assert_eq!(through_the_door.answered(), claimed);
 }
@@ -119,7 +119,8 @@ fn each_throw_of_a_claimed_vector_is_the_fault_its_vector_names() {
                 | Refusal::SignOutEnded
                 | Refusal::NotDormant
                 | Refusal::DeviceRowsDiffer
-                | Refusal::Misanswered(_) => None,
+                | Refusal::Misanswered(_)
+                | Refusal::UnreadAnswer => None,
             };
             let reason = malformed.map(|malformed| malformed.reason().name());
             refused(
@@ -176,6 +177,8 @@ fn each_throw_of_a_claimed_vector_is_the_fault_its_vector_names() {
         "supersede fails before a malformed replacement can remove source · unreadable frame 0, shape at args.changes.f",
         "bound-ready supersede is refused as a programming error · malformed, supersede-bound",
         "unknown anonymous supersede gesture throws atomically · malformed, supersede-gesture",
+        "a predicted delete with a unknown serial field throws before any write or push · unreadable frame 0, shape at args.opts.predict.v",
+        "a predicted delete with a zero serial throws before any write or push · unreadable frame 0, shape at args.opts.predict.v",
         "a prediction with a unknown serial field throws without writing its gesture or clock · unreadable frame 0, shape at args.opts.predict.v",
         "a prediction with a nonserial field throws without writing its gesture or clock · unreadable frame 0, shape at args.opts.predict.v",
         "a prediction with a zero serial throws without writing its gesture or clock · unreadable frame 0, shape at args.opts.predict.v",
@@ -222,9 +225,18 @@ fn each_throw_of_a_claimed_vector_is_the_fault_its_vector_names() {
         "the finish of a sign-out a Cancel ended throws and changes nothing · sign-out-ended, with no reason",
         "no sign-in passes an open sign-out · sign-out-open, with no reason",
         "a sign-out step that names no holder does not finish the one another began · sign-out-open, with no reason",
+        "a gap with missing epoch cannot reset the epoch or lose an acknowledged create and its pending delete · unread-answer, with no reason",
+        "a gap with empty epoch cannot reset the epoch or lose an acknowledged create and its pending delete · unread-answer, with no reason",
+        "a gap with non-string epoch cannot reset the epoch or lose an acknowledged create and its pending delete · unread-answer, with no reason",
+        "a gap with negative time cannot reset the epoch or lose an acknowledged create and its pending delete · unread-answer, with no reason",
+        "a gap with missing time cannot reset the epoch or lose an acknowledged create and its pending delete · unread-answer, with no reason",
+        "a gap with unknown conflict cannot reset the epoch or lose an acknowledged create and its pending delete · unread-answer, with no reason",
         "a sprout whose step is not a string throws before any change · unreadable frame 0, shape at args.opts.cmd",
         "a predicted parent without its tree throws before any change · unreadable frame 0, shape at args.opts.predict.f",
         "a predicted parent naming no board id throws before any change · unreadable frame 0, shape at args.opts.predict.f",
+        "invalid continuation 0 changes neither offset nor ACK state · unread-answer, with no reason",
+        "invalid continuation 5 changes neither offset nor ACK state · unread-answer, with no reason",
+        "invalid continuation 2 changes neither offset nor ACK state · unread-answer, with no reason",
     ];
     let named: Vec<String> = named.iter().map(|named| named.to_string()).collect();
     assert_eq!(thrown, [named.clone(), named]);

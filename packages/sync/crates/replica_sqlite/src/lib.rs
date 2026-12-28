@@ -15,6 +15,8 @@ pub mod keyed_table;
 mod killing;
 mod lane;
 mod port;
+#[cfg(test)]
+mod sent_gestures;
 pub mod turn;
 pub mod watch;
 

@@ -4,12 +4,12 @@ use sync_core::id::{GestureId, ReplicaId};
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_replica::call::{Call, Query, Request};
-use sync_replica::decisions::commit::CommitLimits;
 use sync_replica::decisions::seed_device::SeedDevice;
 use sync_replica::errors::AnswerError;
 use sync_replica::given::Given;
 use sync_replica::instance::actor::EngineActor;
 use sync_replica::instance::value::Instance;
+use sync_replica::limits::Limits;
 use sync_replica::model::device::Device;
 use sync_replica::model::device_meta::ForkGuard;
 use sync_replica::outcome::{
@@ -188,6 +188,7 @@ impl<'r> MemoryHost<'r> {
             call.fork_guards().map(<[ForkGuard]>::to_vec),
         );
         let given = given.with_keyed_through(keyed_through);
+        let given = given.with_body(call.body().map(<[u8]>::to_vec));
         let request = Request::decode(self.replica.registry(), call.name(), call.args(), given);
         let request = request.map_err(HostError::Arguments)?;
 
@@ -227,6 +228,13 @@ impl StepHost for MemoryHost<'_> {
         let mut decided = self.decide_step(call, None)?;
         while let Some(keyed_through) = decided.next().keyed_through().cloned() {
             decided = self.decide_step(call, Some(keyed_through))?;
+        }
+
+        // An answer of the server's may take more turns than one, each with the instance the one before answered.
+        let mut turns = 1;
+        while decided.next().again() && call.goes_on_after(turns) {
+            decided = self.decide_step(call, None)?;
+            turns += 1;
         }
 
         let answer = decided.answer().map(DecidedAnswer::canonical);
@@ -271,7 +279,7 @@ impl StepHosts for Replica {
         Box::new(MemoryHost::new(self))
     }
 
-    fn shrunk(&self, limits: CommitLimits) -> Box<dyn StepHosts> {
+    fn shrunk(&self, limits: Limits) -> Box<dyn StepHosts> {
         Box::new(self.with_limits(limits))
     }
 }

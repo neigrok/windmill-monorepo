@@ -23,6 +23,10 @@ impl ClockReading {
         self.wall
     }
 
+    pub fn mono(&self) -> u64 {
+        self.mono
+    }
+
     // A stored reading, a member it does not name ignored: an older build reads what a newer one wrote.
     pub fn parse(reading: &Json) -> Option<Self> {
         let wall = reading.get("wall")?.as_number()?.safe_count()?;

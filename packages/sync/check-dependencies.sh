@@ -91,6 +91,15 @@ hooks -> errors
 journal -> model
 journal -> store
 journal -> errors
+sender -> queue
+sender -> journal
+sender -> instance
+sender -> outcome
+sender -> model
+sender -> store
+sender -> clock
+sender -> limits
+sender -> errors
 lineage -> hooks
 lineage -> journal
 lineage -> model
@@ -102,6 +111,7 @@ views -> model
 views -> store
 views -> errors
 heard -> instance
+heard -> clock
 heard -> outcome
 gestures -> views
 gestures -> model
@@ -112,6 +122,8 @@ decisions -> gestures
 decisions -> queue
 decisions -> journal
 decisions -> lineage
+decisions -> sender
+decisions -> limits
 decisions -> clock
 decisions -> identity
 decisions -> instance
