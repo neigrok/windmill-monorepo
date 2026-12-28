@@ -16,11 +16,20 @@ import works.windmill.gym.outside.WorkoutTileFace
 // that hides sensitive content it names the routine alone, locked or not.
 class WorkoutTile : TileService() {
     private val app get() = application as WindmillApplication
+    private val asksForUnlocking get() = isLocked && app.outside.hidesSets
 
     override fun onTileAdded() = requestListeningState(this, ComponentName(this, WorkoutTile::class.java))
 
+    // Android lets go of a tile soon after it was drawn, and with it of what waits for the unlocking. So on a phone that has
+    // to be unlocked first the same face is not drawn twice: this is called ahead of each tap too.
     override fun onStartListening() {
-        app.scope.launch { face()?.let(::wear) }
+        val label = qsTile?.label?.toString()
+        val subtitle = qsTile?.subtitle?.toString()
+
+        app.scope.launch {
+            val face = face() ?: return@launch
+            if (!asksForUnlocking || !face.isWorn(label, subtitle)) wear(face)
+        }
     }
 
     override fun onClick() {
@@ -33,8 +42,8 @@ class WorkoutTile : TileService() {
             when (val act = face.act) {
                 is WorkoutTileFace.Act.LogSet -> when {
                     // It showed another set than the one that waits by now, and what was not seen is not logged.
-                    label != face.label || subtitle != face.subtitle -> wear(face)
-                    isLocked && app.outside.hidesSets -> unlockAndRun { log(act) }
+                    !face.isWorn(label, subtitle) -> wear(face)
+                    asksForUnlocking -> unlockAndRun { log(act) }
                     else -> log(act)
                 }
                 is WorkoutTileFace.Act.Open -> open(GymWay.OpenWorkout(act.workout))
@@ -55,6 +64,8 @@ class WorkoutTile : TileService() {
             app.outside.tileFace?.let(::wear)
         }
     }
+
+    private fun WorkoutTileFace.isWorn(label: String?, subtitle: String?) = this.label == label && this.subtitle == subtitle
 
     private fun wear(face: WorkoutTileFace) {
         val tile = qsTile ?: return
