@@ -5,7 +5,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
-binding = { path = "../binding" }
+binding = { package = "journal_binding", path = "../binding" }
 echoes = { path = "../echoes" }
 product_journal = { path = "../../../../packages/products/crates/journal" }
 sync_postgres = { path = "../../../../packages/sync/crates/postgres" }

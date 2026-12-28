@@ -10,7 +10,7 @@ name = "gym-copy"
 path = "src/main.rs"
 
 [dependencies]
-binding = { path = "../../crates/binding" }
+binding = { package = "gym_binding", path = "../../crates/binding" }
 product_gym = { path = "../../../../packages/products/crates/gym" }
 storage = { path = "../../crates/storage" }
 sync_core = { path = "../../../../packages/sync/crates/core" }

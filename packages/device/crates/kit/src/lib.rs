@@ -3,6 +3,7 @@ pub mod clock;
 pub mod day;
 pub mod draft;
 pub mod errors;
+pub mod picture_row;
 pub mod store;
 pub mod watch;
 pub mod zone;

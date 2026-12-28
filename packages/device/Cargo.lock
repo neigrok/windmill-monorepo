@@ -334,6 +334,7 @@ dependencies = [
 name = "device_kit"
 version = "0.0.0"
 dependencies = [
+ "base64",
  "jiff",
  "rustix",
  "serde",

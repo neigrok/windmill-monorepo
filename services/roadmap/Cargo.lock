@@ -6,8 +6,8 @@ version = 4
 name = "actions"
 version = "0.0.0"
 dependencies = [
- "binding",
  "product_roadmap",
+ "roadmap_binding",
  "sqlx",
  "storage",
  "sync_conformance",
@@ -176,19 +176,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
-name = "binding"
-version = "0.0.0"
-dependencies = [
- "product_roadmap",
- "proptest",
- "sync_conformance",
- "sync_core",
- "sync_memory",
- "sync_server",
- "tokio",
-]
-
-[[package]]
 name = "bitflags"
 version = "2.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -303,8 +290,8 @@ dependencies = [
 name = "copy"
 version = "0.0.0"
 dependencies = [
- "binding",
  "product_roadmap",
+ "roadmap_binding",
  "serde_json",
  "sqlx",
  "storage",
@@ -1753,6 +1740,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "roadmap_binding"
+version = "0.0.0"
+dependencies = [
+ "product_roadmap",
+ "proptest",
+ "sync_conformance",
+ "sync_core",
+ "sync_memory",
+ "sync_server",
+ "tokio",
+]
+
+[[package]]
 name = "rustc-demangle"
 version = "0.1.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2059,12 +2059,12 @@ version = "0.0.0"
 dependencies = [
  "actions",
  "axum",
- "binding",
  "futures-util",
  "mcp",
  "product_roadmap",
  "reqwest",
  "rest",
+ "roadmap_binding",
  "serde",
  "serde_json",
  "service_mcp",
@@ -2351,8 +2351,8 @@ checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 name = "storage"
 version = "0.0.0"
 dependencies = [
- "binding",
  "product_roadmap",
+ "roadmap_binding",
  "serde_json",
  "sqlx",
  "sync_conformance",
