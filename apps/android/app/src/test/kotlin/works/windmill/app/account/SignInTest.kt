@@ -189,7 +189,7 @@ class SignInTest {
         played(Page.InRoom(Room.Journal)) { app, pages ->
             app.writes("Big task")
             app.journal.look()
-            waitUntil(timeoutMillis = 30_000) { app.journal.offersKeep }
+            until { app.journal.offersKeep }
 
             app.signIn.offer(SignInOffer.KeepPages, onDeclined = app.journal::declineKeep)
             tap("Continue with email")
@@ -201,7 +201,7 @@ class SignInTest {
             app.signIn.offer(SignInOffer.KeepPages, onDeclined = app.journal::declineKeep)
             waitForIdle()
             onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss)).performSemanticsAction(SemanticsActions.Dismiss)
-            waitUntil(timeoutMillis = 30_000) { !app.journal.offersKeep }
+            until { !app.journal.offersKeep }
             assertEquals(false, app.signIn.isOffering)
         }
 
