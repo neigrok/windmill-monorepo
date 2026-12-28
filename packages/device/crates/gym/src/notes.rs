@@ -299,6 +299,7 @@ mod tests {
         assert_eq!(told(NoteField::Title, " cafe\u{301} \n"), (4, 60, true));
         assert_eq!(told(NoteField::Title, "  "), (0, 60, false));
         assert_eq!(told(NoteField::Title, &"é".repeat(61)), (61, 60, false));
+        assert_eq!(told(NoteField::Body, " cafe\u{301} \n"), (5, 500, true));
         assert_eq!(told(NoteField::Body, ""), (0, 500, true));
         assert_eq!(told(NoteField::Body, &"é".repeat(250)), (500, 500, true));
         assert_eq!(told(NoteField::Body, &"é".repeat(251)), (502, 500, false));

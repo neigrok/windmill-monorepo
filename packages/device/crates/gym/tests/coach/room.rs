@@ -216,6 +216,7 @@ fn a_conversation_is_read_in_windows_in_the_order_it_was_said() {
         );
     }
     phone.write_row(9000, "runningTurn", r#""answer-ours""#);
+    phone.said("gone-talk", "said-to-nobody", 1, r#""role":"lifter""#);
 
     let conversation = phone.conversation("big-talk");
 
@@ -247,6 +248,11 @@ fn a_conversation_is_read_in_windows_in_the_order_it_was_said() {
     );
     let window = |first, count| conversation.window(first, count).unwrap().len();
     assert_eq!([window(0, 3), window(14, 9), window(16, 1)], [3, 2, 0]);
+
+    // Another device calls a turn interrupted that this phone runs all the same.
+    phone.write_row(9000, "runningTurn", r#""answer-broken""#);
+    let still_ours = phone.conversation("big-talk");
+    assert_eq!(told(&still_ours)[11], "answer-broken: Working(None), None");
 
     let gone = phone.conversation("gone-talk");
     assert_eq!((gone.thread(), gone.count()), (None, 0));
@@ -291,6 +297,10 @@ fn what_an_answer_read_is_told_from_the_log_as_it_stands() {
         read("6", "list_exercises", "seat-required", empty),
     ]
     .join(",");
+    let proposal = format!(
+        r#"[{{"op":"create","t":"workoutProposal","id":"day-proposal","f":{{"sessionId":"{first}","summary":"Fewer sets","changes":[],"door":"ask"}}}}]"#
+    );
+    phone.write(7000, &proposal);
     let answer = |id: &str, at: u64, calls: &str| {
         let fields = format!(r#""role":"coach","state":"completed","calls":[{calls}]"#);
         phone.said("big-talk", id, at, &fields);
@@ -302,7 +312,7 @@ fn what_an_answer_read_is_told_from_the_log_as_it_stands() {
         7000,
         &read("1", "get_stats", "refused", empty),
     );
-    let making = r#"{"callId":"1","name":"save_note","outcome":"ok","created":[{"t":"note","id":"own-note"},{"t":"proposal","id":"gone-proposal"}],"read":{"sessions":[],"sets":[],"weeks":[]}}"#;
+    let making = r#"{"callId":"1","name":"save_note","outcome":"ok","created":[{"t":"note","id":"own-note"},{"t":"proposal","id":"gone-proposal"},{"t":"workoutProposal","id":"day-proposal"}],"read":{"sessions":[],"sets":[],"weeks":[]}}"#;
     answer("only-made", 8000, making);
     let looked = read("2", "list_notes", "ok", empty);
     answer("made-and-looked", 9000, &format!("{making},{looked}"));
@@ -335,12 +345,16 @@ fn what_an_answer_read_is_told_from_the_log_as_it_stands() {
     };
     assert_eq!(
         made(only_made.made()),
-        ["gone proposal", "note My own note"]
+        [
+            "proposal Outdated(WorkoutFinished)",
+            "gone proposal",
+            "note My own note"
+        ]
     );
     let only_made = conversation.steps(only_made.message().message().id()).unwrap().unwrap();
     assert_eq!(
         steps(&only_made),
-        [r#"save_note: made ["note My own note"]"#]
+        [r#"save_note: made ["note My own note", "proposal Outdated(WorkoutFinished)"]"#]
     );
 
     let needs_account =
@@ -351,6 +365,27 @@ fn what_an_answer_read_is_told_from_the_log_as_it_stands() {
     assert_eq!(
         needs_account.collect::<Vec<bool>>(),
         [true, false, false, false, false]
+    );
+}
+
+#[test]
+fn a_look_at_nothing_names_nothing() {
+    let folder = Folder::new("room_nothing");
+    let phone = Phone::new(folder.path());
+    phone.thread("big-talk");
+    let read = r#""outcome":"ok","created":[],"read":{"sessions":[],"sets":[],"weeks":[]}"#;
+    let calls = ["list_notes", "list_routines"]
+        .map(|name| format!(r#"{{"callId":"{name}","name":"{name}",{read}}}"#))
+        .join(",");
+    let fields = format!(r#""role":"coach","state":"completed","calls":[{calls}]"#);
+    phone.said("big-talk", "big-answer", 1000, &fields);
+
+    let answer = MessageId::new("big-answer").unwrap();
+    let conversation = phone.conversation("big-talk");
+
+    assert_eq!(
+        steps(&conversation.steps(&answer).unwrap().unwrap()),
+        ["list_notes: nothing", "list_routines: nothing"]
     );
 }
 
@@ -366,6 +401,17 @@ fn the_conversations_stand_newest_first_with_what_each_came_to() {
     };
     let proposal = r#"[{"op":"create","t":"proposal","id":"big-proposal","f":{"routineId":"original-routine","intent":"remove","proposedName":"Original routine","summary":"Fewer days","changes":[],"door":"ask"}}]"#;
     phone.write(1500, proposal);
+    phone.person(1500, GymAct::StartWorkout(None));
+    let day = phone.held().workouts.remove(0);
+    let proposal = format!(
+        r#"[{{"op":"create","t":"workoutProposal","id":"day-proposal","f":{{"sessionId":"{}","summary":"Fewer sets","changes":[],"door":"ask"}}}}]"#,
+        day.as_str()
+    );
+    phone.write(1500, &proposal);
+
+    let several = r#"{"t":"proposal","id":"gone-proposal"},{"t":"proposal","id":"big-proposal"},{"t":"workoutProposal","id":"day-proposal"}"#;
+    let several = created("proposal", "gone-proposal")
+        .replace(r#"{"t":"proposal","id":"gone-proposal"}"#, several);
     let threads = [
         ("words", "completed", String::new()),
         ("running", "running", String::new()),
@@ -373,7 +419,7 @@ fn the_conversations_stand_newest_first_with_what_each_came_to() {
         ("failed", "failed", created("routine", Phone::ROUTINE)),
         ("stopped", "stopped", String::new()),
         ("typed", "completed", created("routine", Phone::ROUTINE)),
-        ("proposed", "completed", created("proposal", "big-proposal")),
+        ("proposed", "completed", several),
         (
             "forgotten",
             "completed",
@@ -407,13 +453,14 @@ fn the_conversations_stand_newest_first_with_what_each_came_to() {
         Chat::In(ThreadId::new("typed-talk").unwrap()),
         "Small task?",
     );
+    typed(Chat::In(ThreadId::new("a-silent").unwrap()), "Silent task?");
     typed(Chat::New, "New task?");
 
     let list = phone.conversations();
 
     let rows = list.window(0, list.count()).unwrap().into_iter().map(|row| {
         let comes_to = match row.comes_to() {
-            ComesTo::Proposal(card) => format!("{:?}", card.standing()),
+            ComesTo::Proposal(card) => card.name().text().to_owned(),
             ComesTo::Answering
             | ComesTo::Interrupted
             | ComesTo::Stopped
@@ -430,7 +477,7 @@ fn the_conversations_stand_newest_first_with_what_each_came_to() {
             "deleted-talk Some(10000) Words",
             "routine-talk Some(9000) Routines(1)",
             "forgotten-talk Some(8000) Words",
-            "proposed-talk Some(7000) Waiting",
+            "proposed-talk Some(7000) big-proposal",
             "typed-talk Some(6000) Draft",
             "stopped-talk Some(5000) Stopped",
             "failed-talk Some(4000) Interrupted",
@@ -438,7 +485,7 @@ fn the_conversations_stand_newest_first_with_what_each_came_to() {
             "running-talk Some(2000) Answering",
             "words-talk Some(1000) Words",
             "b-silent None Words",
-            "a-silent None Words",
+            "a-silent None Draft",
         ]
     );
     let window = |first, count| list.window(first, count).unwrap().len();
@@ -507,6 +554,12 @@ fn coach_speaks_first_only_in_a_gym_nobody_has_used() {
         r#""op":"put","t":"weighin","id":"2026-01-01","f":{"kg":80,"recordedAt":1000}"#,
         r#""op":"create","t":"exercise","id":"big-record","f":{"name":"Big movement","pattern":"squat","equipment":"barbell","stepKg":2.5}"#,
     ];
+    let deleted = Folder::new("room_setup_deleted");
+    let deleted = Phone::new(deleted.path());
+    deleted.write(1000, &format!("[{{{}}}]", records[1]));
+    deleted.write(2000, r#"[{"op":"delete","t":"note","id":"big-record"}]"#);
+    assert!(deleted.offers_setup());
+
     for (number, record) in records.iter().enumerate() {
         let folder = Folder::new(&format!("room_setup_{number}"));
         let phone = Phone::new(folder.path());

@@ -91,6 +91,30 @@ mod tests {
     }
 
     #[test]
+    fn messages_of_one_moment_stand_by_who_spoke_and_then_by_id() {
+        let said = |role: Role, id: &str| {
+            let thread = ThreadId::new("thread-01").unwrap();
+            Message::new(
+                MessageId::new(id).unwrap(),
+                thread,
+                role,
+                EpochMillis::new(1000),
+            )
+        };
+        let messages = vec![
+            said(Role::Coach, "a-answer"),
+            said(Role::Lifter, "c-question"),
+            said(Role::Lifter, "b-question"),
+        ];
+
+        let conversation = Conversation::new(messages);
+        let order: Vec<&str> =
+            conversation.messages().iter().map(|message| message.id().as_str()).collect();
+
+        assert_eq!(order, ["b-question", "c-question", "a-answer"]);
+    }
+
+    #[test]
     fn no_more_turns_are_carried_than_fit_and_none_of_them_in_part() {
         let answered = |at: u64, answer: &str| turn(at, "", answer, MessageState::Completed);
         let many: Vec<Message> = (0..25).flat_map(|at| answered(at, &at.to_string())).collect();
