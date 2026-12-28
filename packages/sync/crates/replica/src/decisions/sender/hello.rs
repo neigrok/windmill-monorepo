@@ -6,7 +6,7 @@ use crate::given::Given;
 use crate::instance::sender::SenderWait;
 use crate::instance::value::Instance;
 use crate::model::device_meta::DeviceMeta;
-use crate::model::replica_meta::Replicas;
+use crate::model::replica_meta::{Binding, ReplicaMeta, Replicas};
 use crate::outcome::{Decided, DecidedAnswer, Greeting, Next};
 use crate::sender::server_answer::ServerAnswer;
 use crate::store::batch::Batch;
@@ -17,6 +17,8 @@ use crate::store::slice::SliceReader;
 pub struct Hello {
     app_version: Box<str>,
     answer: ServerAnswer,
+    // The binding that stood as it was asked, where its host says one.
+    asked_under: Option<Binding>,
     live: bool,
     instance: Instance,
     draws: Vec<u8>,
@@ -25,10 +27,17 @@ pub struct Hello {
 impl Hello {
     pub const NAME: &'static str = "hello";
 
-    pub fn new(app_version: &str, answer: ServerAnswer, live: bool, instance: Instance) -> Self {
+    pub fn new(
+        app_version: &str,
+        answer: ServerAnswer,
+        asked_under: Option<Binding>,
+        live: bool,
+        instance: Instance,
+    ) -> Self {
         Self {
             app_version: app_version.into(),
             answer,
+            asked_under,
             live,
             instance,
             draws: Vec::new(),
@@ -40,15 +49,20 @@ impl Hello {
         self
     }
 
-    // What an answer to a push is read from.
+    // What an answer to a push is read from, and the binding.
     pub fn decode(args: &Json, given: &mut Given) -> Result<Self, FrameFault> {
-        let (app_version, answer, live) = ServerAnswer::decode(args, &given.take_body()?)?;
+        let (app_version, answer, live) =
+            ServerAnswer::decode(args, &["binding"], &given.take_body()?)?;
+        let asked_under = match args.get("binding") {
+            Some(binding) => Binding::planned(Some(binding))?,
+            None => None,
+        };
         let instance = given.take_instance()?;
         let draws = given.take_draws()?;
 
         Ok(Self {
             draws,
-            ..Self::new(&app_version, answer, live, instance)
+            ..Self::new(&app_version, answer, asked_under, live, instance)
         })
     }
 
@@ -78,10 +92,14 @@ impl Hello {
             return Ok(answered(Greeting::Registry(stop)).with_instance(instance));
         }
 
-        let active = replicas.active();
+        // What it says of the server holds for whoever asked. That it knows an account, or does not, is of the one it was asked for, and a person may have signed in since.
+        let asked_for = |meta: &&ReplicaMeta| {
+            self.asked_under.as_ref().is_none_or(|asked_under| *asked_under == meta.binding())
+        };
+        let active = replicas.active().filter(asked_for);
         let account = active.map(|meta| meta.binding());
         let account = account.as_ref().and_then(|binding| binding.account());
-        let unauthenticated = self.answer.is_unauthenticated(account);
+        let unauthenticated = active.is_some() && self.answer.is_unauthenticated(account);
         if let Some(meta) = active {
             let mut heard = meta.clone();
             if let Some(server_time) = self.answer.server_time() {

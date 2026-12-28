@@ -42,9 +42,14 @@ impl ServerAnswer {
         }
     }
 
-    // An answer as its host hands it over: under `answer` the status and the two readings, and the body's bytes apart, with the version of the app that asked and whether a live channel is open.
-    pub fn decode(args: &Json, body: &[u8]) -> Result<(Box<str>, Self, bool), FrameFault> {
+    // An answer as its host hands it over: under `answer` the status and the two readings, and the body's bytes apart, with the version of the app that asked and whether a live channel is open. A call that takes more beside them names it.
+    pub fn decode(
+        args: &Json,
+        beside: &[&str],
+        body: &[u8],
+    ) -> Result<(Box<str>, Self, bool), FrameFault> {
         let members = ["appVersion", "live", "recv", "send", "status"];
+        let members = [&members[..], beside].concat();
         let args = args.as_object().filter(|args| args.holds_only(&members));
         let args = args.ok_or(FrameFault::shape("args", "an answer of the server"))?;
 
