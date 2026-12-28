@@ -214,3 +214,24 @@ impl PullAnswer {
         Ok(members.as_object().and_then(|page| PulledPage::new(page, rows)))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // The bytes of a second answer behind the first say that a connection mixed two, and nothing tells which part is whose.
+    #[test]
+    fn an_answer_with_more_behind_its_end_is_none() {
+        let document = include_bytes!("../../../../../api-contract/sync/probe.registry.json");
+        let registry = Registry::load(&Json::parse(document).unwrap()).unwrap();
+        let clock = ClockReading::new(5000, 0, "first boot");
+        let check = |body: &str| {
+            let body = body.as_bytes().to_vec();
+            PullAnswer::new(&registry, 200, body, clock.clone(), clock.clone()).head().check_body()
+        };
+
+        let whole = r#"{"as":"John Doe","epoch":"ep-1","pages":[]}"#;
+        assert_eq!(check(whole), Ok(()));
+        assert_eq!(check(&format!("{whole}{whole}")), Err(UnreadAnswer));
+    }
+}
