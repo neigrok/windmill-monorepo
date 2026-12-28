@@ -665,92 +665,36 @@ impl HeldGymSetup {
 
 #[cfg(test)]
 mod tests {
-    use std::path::{Path, PathBuf};
-    use std::{env, fs, process};
-
-    use device_gym::coach::records::act::{CoachAct, Decision};
-    use device_gym::errors::ReadError;
-    use device_gym::gym::Gym;
-    use device_kit::acts::Outcome;
     use device_kit::draft::{Draft, RecordWrite};
-    use device_kit::store::DataPlace;
+    use product_gym::time::EpochMillis;
     use sync_core::id::RecordId;
     use sync_core::json::Json;
-    use sync_replica::clock::ClockReading;
-    use sync_replica::instance::presence::Presence;
-    use sync_replica_sqlite::function::{WritePlan, WritingDesk};
 
     use super::*;
-    use crate::device::DeviceStartIn;
     use crate::gym::GymEndOut;
+    use crate::testing::Folder;
 
-    struct Folder(PathBuf);
+    // Three conversations, one said in after the other, as another phone of the account left them.
+    fn talks() -> Draft {
+        let text = |text: &str| Json::String(text.into());
+        let talks = ["big-talk", "small-talk", "last-talk"].into_iter().zip([1000, 2000, 3000]);
 
-    impl Folder {
-        fn new(test: &str) -> Folder {
-            let folder = env::temp_dir().join(format!("android_coach_{test}_{}", process::id()));
-            fs::create_dir_all(&folder).unwrap();
-            Folder(folder)
-        }
-
-        // Three conversations, one said in after the other, as another phone of the account left them.
-        fn talks(&self) {
-            let place = DataPlace::new(&self.0, &self.0);
-            let gym = Gym::new(&place, Presence::new(true)).unwrap();
-            let binding = gym.notes().unwrap().into_parts().0.unwrap().binding().cloned();
-            let plan = WritePlan::new(binding, ClockReading::new(9000, 1000, "first boot"));
-
-            let text = |text: &str| Json::String(text.into());
-            let talks = ["big-talk", "small-talk", "last-talk"].into_iter().zip([1000, 2000, 3000]);
-            let draft = talks.fold(Draft::new(), |draft, (thread, at)| {
-                let begun = RecordWrite::create("thread", RecordId::named(thread))
-                    .with_value("title", text(thread));
-                let said =
-                    RecordWrite::create("message", RecordId::named(&format!("{thread}-said")))
-                        .with_value("threadId", text(thread))
-                        .with_value("role", text("lifter"))
-                        .with_value("at", Json::parse(format!("{at}").as_bytes()).unwrap())
-                        .with_value("text", text("Big task?"));
-                draft.with(begun).with(said)
-            });
-            let planted = gym.coach_act(plan, Planted(draft)).unwrap();
-            assert_eq!(planted.outcome(), Outcome::Done(()));
-        }
-
-        fn device(&self) -> Device {
-            let folder = |path: &Path| path.to_str().unwrap().to_owned();
-            Device::new(DeviceStartIn {
-                backed_up: folder(&self.0),
-                left_out: folder(&self.0),
-                is_present: true,
-                boot: "first boot".to_owned(),
-                app_version: "1.0.0".to_owned(),
-                zone_tables: "/usr/share/zoneinfo".to_owned(),
-            })
-        }
-    }
-
-    impl Drop for Folder {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
-
-    // What nothing here writes yet.
-    struct Planted(Draft);
-
-    impl CoachAct for Planted {
-        type Made = ();
-
-        fn decide(self, _: &mut WritingDesk<'_, '_>) -> Result<Decision<()>, ReadError> {
-            Ok(Decision::new((), self.0))
-        }
+        talks.fold(Draft::new(), |draft, (thread, at)| {
+            let begun = RecordWrite::create("thread", RecordId::named(thread))
+                .with_value("title", text(thread));
+            let said = RecordWrite::create("message", RecordId::named(&format!("{thread}-said")))
+                .with_value("threadId", text(thread))
+                .with_value("role", text("lifter"))
+                .with_value("at", Json::parse(format!("{at}").as_bytes()).unwrap())
+                .with_value("text", text("Big task?"));
+            draft.with(begun).with(said)
+        })
     }
 
     #[test]
     fn a_window_of_the_conversations_is_what_there_is_of_it_and_each_knows_its_place() {
         let folder = Folder::new("windows");
-        folder.talks();
+        folder.plant(talks());
         let list = folder.device().gym_conversations().conversations.unwrap();
         let titles = |first: u32, count: u32| -> Vec<String> {
             let rows = list.window(first, count).unwrap().unwrap();
@@ -769,7 +713,7 @@ mod tests {
     #[test]
     fn a_conversation_crosses_with_its_messages_and_one_that_is_gone_is_read_without_a_title() {
         let folder = Folder::new("conversation");
-        folder.talks();
+        folder.plant(talks());
         let device = folder.device();
         let talk = |id: &str| device.gym_conversation(id.to_owned()).conversation.unwrap();
 
@@ -813,5 +757,28 @@ mod tests {
         assert_eq!(kept.end, GymEndOut::NotWritten);
         let field = device.gym_question(None).question.unwrap();
         assert_eq!(field.text().unwrap(), "");
+        let sent = device.gym_sent_picture("too-short".to_owned()).picture;
+        assert!(matches!(sent, SentPictureOut::Elsewhere));
+    }
+
+    #[test]
+    fn what_a_call_read_and_did_keeps_its_name_and_its_order() {
+        let detail = GymStepDetail::from(&StepDetail::Workouts {
+            count: 3,
+            weeks: 2,
+            began: Some((EpochMillis::new(1000), EpochMillis::new(2000))),
+        });
+        let expected = GymStepDetail::Workouts {
+            count: 3,
+            weeks: 2,
+            first_began_ms: Some(1000),
+            last_began_ms: Some(2000),
+        };
+        assert_eq!(detail, expected);
+
+        for ability in GymAbility::all() {
+            let told = CoachAbility::from(ability);
+            assert_eq!(format!("{told:?}"), format!("{ability:?}"));
+        }
     }
 }

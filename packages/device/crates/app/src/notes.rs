@@ -186,6 +186,31 @@ mod tests {
     }
 
     #[test]
+    fn a_note_whose_title_an_agent_wrote_in_two_lines_stays_until_its_text_changes() {
+        let phone = Phone::new("agent");
+        let id = NoteId::new("agent-note").unwrap();
+        let title = "Big\nday";
+        let save = NoteSave::create(id.clone(), title, "Big words");
+        let plan = phone.device.gym_plan(&phone.notes());
+        let made = phone.device.gym.act(CallName::new("gym.test"), plan, || {
+            Ok(GymAct::SaveNote(save))
+        });
+        assert_eq!(made, written());
+
+        let notes = phone.notes();
+        let text = notes.shown().find(&id).unwrap().text();
+        let typed = |text: String| TypedNote::new(id.clone(), text).edited();
+        assert_eq!(phone.device.save_note(&notes, typed(text)), unchanged());
+        assert_eq!(phone.told(), [(title.to_owned(), "Big words".to_owned())]);
+        let changed = phone.device.save_note(&notes, typed("Big note\nBig words".to_owned()));
+        assert_eq!(changed, written());
+        assert_eq!(
+            phone.told(),
+            [("Big note".to_owned(), "Big words".to_owned())]
+        );
+    }
+
+    #[test]
     fn notes_are_moved_and_deleted_and_there_are_ten_at_most() {
         let phone = Phone::new("moved");
         let first = phone.add("First note");

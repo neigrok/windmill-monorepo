@@ -14,6 +14,8 @@ mod roadmap_openable;
 mod roadmap_step;
 pub mod shell;
 pub mod sync;
+#[cfg(test)]
+mod testing;
 pub mod turn;
 pub mod workout;
 

@@ -165,6 +165,52 @@ impl TypedNoteIn {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gym::{GymEndOut, GymRefusalOut, RecordOut};
+    use crate::testing::Folder;
+
+    #[test]
+    fn a_note_is_refused_by_what_is_wrong_with_it() {
+        let folder = Folder::new("notes");
+        let device = folder.device();
+        let save = |id: &str, is_new: bool, text: &str| {
+            let note = TypedNoteIn {
+                id: id.to_owned(),
+                is_new,
+                text: text.to_owned(),
+            };
+            device.save_note(device.notes().notes.unwrap(), note).end
+        };
+        let refused = |refusal: GymRefusalOut| GymEndOut::Refused { refusal };
+
+        assert_eq!(
+            save("blank-note", true, "  "),
+            refused(GymRefusalOut::NoteBlank)
+        );
+        let long = "a".repeat(501);
+        assert_eq!(
+            save("long-note", true, &long),
+            refused(GymRefusalOut::CoachNoteTooLong)
+        );
+        let gone = GymRefusalOut::Gone {
+            record: RecordOut::Note {
+                id: "gone-note".to_owned(),
+            },
+        };
+        assert_eq!(save("gone-note", false, "Big task"), refused(gone));
+        assert_eq!(save("", true, "Big task"), GymEndOut::NotWritten);
+
+        for number in 0..Note::MOST {
+            assert_eq!(
+                save(&format!("big-note-{number}"), true, "Big task"),
+                GymEndOut::Done
+            );
+        }
+        assert!(!device.notes().notes.unwrap().has_room().unwrap());
+        assert_eq!(
+            save("last-note", true, "Big task"),
+            refused(GymRefusalOut::NotesFull)
+        );
+    }
 
     #[test]
     fn a_note_is_measured_by_what_a_save_counts() {

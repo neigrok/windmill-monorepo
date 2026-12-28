@@ -466,6 +466,24 @@ mod tests {
     }
 
     #[test]
+    fn an_earlier_turn_that_cannot_be_read_is_told_by_each_reading_and_hides_none() {
+        let phone = Phone::new("unreadable");
+        let nameless = RecordWrite::create("message", RecordId::named("broken-message"));
+        let mark = Json::String("broken-message".into());
+        phone.act(Planted(
+            Draft::new().with(nameless).with_device_row("runningTurn", Some(mark)),
+        ));
+
+        for _ in 0..2 {
+            let (field, turn) = phone.device.gym_question(Chat::New);
+            let reports: Vec<CallName> =
+                turn.reports().iter().map(|report| report.call()).collect();
+            assert!(field.is_some());
+            assert_eq!(reports, [CallName::new("gym.recover_turn")]);
+        }
+    }
+
+    #[test]
     fn coach_speaks_first_until_it_was_answered_on_this_phone() {
         let mut phone = Phone::new("setup");
         let setup = read(phone.device.gym_setup());
@@ -481,6 +499,8 @@ mod tests {
 
         let used = Phone::new("setup_used");
         used.conversation("big-talk");
+        // Nothing is asked of the phone's own store about a gym that is used, so one that is broken is not told of.
+        fs::write(used.root.join("phone.db"), "no store, and more of it than a header holds, so that SQLite reads it, which takes a hundred bytes").unwrap();
         assert!(!read(used.device.gym_setup()).shown());
 
         // A phone that cannot say whether it was answered is not asked again and again.

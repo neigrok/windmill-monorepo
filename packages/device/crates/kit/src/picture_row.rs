@@ -69,6 +69,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_chosen_picture_is_kept_whole_beside_the_copy_a_model_reads() {
+        let row = PictureRow::row("image/png", &[1, 2, 3], &[255, 216, 255]);
+
+        let expected = br#"{"mediaType":"image/png","original":"AQID","model":"/9j/"}"#;
+        assert_eq!(row, Json::parse(expected).unwrap());
+    }
+
+    #[test]
     fn a_picture_is_read_from_its_row_only_where_its_copy_is_whole() {
         let model = |row: &str| {
             let row = Json::parse(row.as_bytes()).unwrap();

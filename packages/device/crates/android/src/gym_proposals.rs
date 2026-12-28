@@ -433,7 +433,96 @@ impl From<&ChangedValue> for GymChangedValue {
 
 #[cfg(test)]
 mod tests {
+    use device_kit::draft::{Draft, RecordWrite};
+    use sync_core::id::RecordId;
+    use sync_core::json::Json;
+
     use super::*;
+    use crate::gym::{GymEndOut, GymRefusalOut, PlanLine, TypedRoutineIn};
+    use crate::testing::Folder;
+
+    #[test]
+    fn proposals_are_read_in_windows_and_a_word_said_to_one_stands() {
+        let folder = Folder::new("proposals");
+        let device = folder.device();
+        let squats = PlanLine {
+            movement: "back-squat".to_owned(),
+            sets: None,
+            rest_seconds: None,
+        };
+        let routine = TypedRoutineIn {
+            id: "big-routine".to_owned(),
+            is_new: true,
+            name: "Big day".to_owned(),
+            lines: vec![squats],
+            movements: vec![],
+        };
+        let saved = device.save_routine(device.gym().gym.unwrap(), routine);
+        assert_eq!(saved.end, GymEndOut::Done);
+
+        let text = |text: &str| Json::String(text.into());
+        let proposal = |id: &str, door: &str| {
+            RecordWrite::create("proposal", RecordId::named(id))
+                .with_value("routineId", text("big-routine"))
+                .with_value("intent", text("remove"))
+                .with_value("proposedName", text("Big day"))
+                .with_value("summary", text("Fewer days"))
+                .with_value("changes", Json::Array([].into()))
+                .with_value("door", text(door))
+        };
+        let first = proposal("first-proposal", "ask");
+        let second = proposal("second-proposal", "mcp");
+        folder.plant(Draft::new().with(first).with(second));
+
+        let board = device.gym_proposals().proposals.unwrap();
+        let window = |first: u32, count: u32| -> Vec<bool> {
+            let shown = board.window(first, count).unwrap();
+            shown.into_iter().map(|proposal| proposal.is_coach_s).collect()
+        };
+        let all = window(0, 5);
+        assert_eq!(
+            (all.len(), all.contains(&true), all.contains(&false)),
+            (2, true, true)
+        );
+        assert_eq!([window(0, 1), window(1, 5)].concat(), all);
+        assert_eq!(window(2, 5), Vec::<bool>::new());
+
+        let name = |id: &str| GymProposalName::Routine { id: id.to_owned() };
+        let coach_s = board.find(name("first-proposal")).unwrap().unwrap();
+        assert!(coach_s.is_coach_s);
+        let waiting = board.waiting_on("big-routine".to_owned()).unwrap().unwrap();
+        let decide = |verdict: ProposalVerdict| {
+            let GymProposalName::Routine { id } = &waiting.name else {
+                panic!("it is a routine's");
+            };
+            device.decide_gym_proposal(board.clone(), name(id), verdict).end
+        };
+        assert_eq!(decide(ProposalVerdict::Dismiss), GymEndOut::Done);
+        let settled = GymRefusalOut::ProposalSettled {
+            verdict: ProposalVerdict::Dismiss,
+        };
+        assert_eq!(
+            decide(ProposalVerdict::Apply),
+            GymEndOut::Refused { refusal: settled }
+        );
+    }
+
+    #[test]
+    fn what_left_a_proposal_behind_keeps_its_name() {
+        let outdated = [
+            Outdated::Replaced,
+            Outdated::RoutineChanged,
+            Outdated::Superseded,
+            Outdated::WorkoutFinished,
+            Outdated::WorkoutChanged,
+            Outdated::WorkoutMoved,
+        ];
+
+        for outdated in outdated {
+            let told = OutdatedBy::from(outdated);
+            assert_eq!(format!("{told:?}"), format!("{outdated:?}"));
+        }
+    }
 
     #[test]
     fn each_side_of_a_change_that_is_there_crosses_even_where_it_leaves_the_target_open() {
