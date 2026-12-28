@@ -1336,6 +1336,10 @@ above the products, and is not this document's.
   Each query says its own `Basis`, by what it asks alone, and `TypedQuery` requires it, so a new one cannot forget to;
   a function's is that of its questions together. A basis may name more than its answer took and never less, so the
   worst it costs is one reading that finds nothing new. A new active replica outdates every answer.
+- **Whether all of a scope is here is asked, and never read off its rows.** `LentStore::is_whole` is true once the
+  scope's first pull ended, where the replica does not follow the scope, and with nobody signed in;
+  `has_caught_up` is false besides while a write of the server's is known to be missing. Which scopes are followed
+  depends on what the engine holds open, so both are answered with its instance.
 - **What a screen draws is kept, and what moved is read.** `LentStore::drawn` answers what a `ViewQuery` of what is
   drawn would, and the engine keeps the last four such views. A decision's change names every record that may be drawn
   otherwise after it (§3.4, `scopes`), which the proof holds each step of the corpus to, and a record is drawn from its own row
