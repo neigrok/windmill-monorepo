@@ -72,13 +72,13 @@ class PreparedPhotoTest {
     @Test
     fun `a camera's photo goes upright, and says neither where it was taken nor with what`() {
         val taken = withNotes(drawn(80, 40).written(Bitmap.CompressFormat.JPEG))
-        assertEquals(listOf(true, true), listOf("Exif", "Big place").map(taken::holds))
+        assertEquals(listOf(true, true), listOf("Exif", "Big place").map { taken.holds(it) })
 
         val photo = checkNotNull(prepared(taken))
 
         for (copy in listOf(photo.original, photo.model)) {
             assertEquals(40 to 80, copy.size())
-            assertEquals(listOf(false, false), listOf("Exif", "Big place").map(copy::holds))
+            assertEquals(listOf(false, false), listOf("Exif", "Big place").map { copy.holds(it) })
 
             val seen = BitmapFactory.decodeByteArray(copy, 0, copy.size)
             val isRedAbove = Color.red(seen.getPixel(20, 10)) > 200 && Color.blue(seen.getPixel(20, 70)) > 200

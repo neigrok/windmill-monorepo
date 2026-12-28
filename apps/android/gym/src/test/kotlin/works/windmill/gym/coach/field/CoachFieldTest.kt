@@ -57,6 +57,7 @@ class CoachFieldTest {
         shadowOf(app.packageManager).addActivityIfNotPresent(ComponentName(app, ComponentActivity::class.java))
         shadowOf(app.packageManager).setSystemFeature(PackageManager.FEATURE_CAMERA_ANY, true)
         RuntimeEnvironment.setQualifiers("en-w412dp-h915dp-mdpi")
+        attachTakenPhotos(app)
     }
 
     private fun inCoach(rig: CoachRig, steps: AndroidComposeUiTest<ComponentActivity>.() -> Unit) =
@@ -248,13 +249,12 @@ class CoachFieldTest {
         val rig = CoachRig(emptyList())
         var kept = 0
         val made = Made.OfRoutine(Routine("legs", "Legs", listOf(PlanLine("leg-curl"))))
+        rig.calls = CoachCalls(onKeepRoutines = { kept += 1 })
         inCoach(rig) {
             openTalk()
-            rig.talks.tell("big", answer("a1", "Your routine is ready.", "2030-06-15T10:00:10", made = listOf(made)))
-            waitForIdle()
             assertGone("Only on this phone · Keep it")
 
-            rig.calls = CoachCalls(onKeepRoutines = { kept += 1 })
+            rig.talks.tell("big", answer("a1", "Your routine is ready.", "2030-06-15T10:00:10", made = listOf(made)))
             waitForIdle()
             tap("Only on this phone · Keep it")
             assertEquals(1, kept)
@@ -273,6 +273,13 @@ class CoachFieldTest {
             tap("Build my own")
             assertEquals(false, rig.talks.offersSetup)
             assertShows("New routine")
+        }
+
+        runAndroidComposeUiTest<ComponentActivity> {
+            val other = CoachRig(emptyList(), hasRoutines = false)
+            setContent { other.Room() }
+            waitForIdle()
+            assertGone("Hi, I’m Coach. I can help you with:")
         }
     }
 

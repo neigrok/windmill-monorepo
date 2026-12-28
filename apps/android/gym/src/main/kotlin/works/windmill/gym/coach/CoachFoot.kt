@@ -8,9 +8,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import works.windmill.design.theme.Space
@@ -36,12 +36,16 @@ internal fun CoachFoot(place: CoachPlace, talk: Read<Conversation>?) {
 private fun FootOf(conversation: String?, newest: Standing?, place: CoachPlace) {
     val calls = place.coach.calls
     val work = place.coach.work
-    val question = work.question(conversation)
+    val begun by produceState(work.begunQuestion(conversation)) {
+        val question = work.question(conversation)
+        value = question
+        question.keepAsTyped()
+    }
+    val question = begun ?: return
+
     val interactions = remember { MutableInteractionSource() }
     val isTyping by interactions.collectIsFocusedAsState()
     val tooLongBy = remember(question.words.text) { work.tooLongBy(question) }
-
-    LaunchedEffect(question) { question.keepAsTyped() }
 
     val isAnswering = when (newest) {
         is Standing.Working, Standing.WorkingElsewhere -> true

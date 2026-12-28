@@ -3,7 +3,6 @@ package works.windmill.gym.coach
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshots.Snapshot
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -27,11 +26,13 @@ class CoachWork(private val store: TalkStore, private val scope: CoroutineScope)
     // The oldest answer that no screen has taken yet.
     val answer: Answer? get() = answers.firstOrNull()
 
-    // The one of a conversation, or of the next that begins, the same for as long as the app lives. A drawing that asks for
-    // it may be thrown away, and the question may not go with it.
-    fun question(conversation: String?): TypedQuestion = questions.getOrPut(conversation) {
-        Snapshot.global { TypedQuestion(scope) { store.question(conversation) } }
-    }
+    // The one of a conversation, or of the next that begins, the same for as long as the app lives. It is never begun by a
+    // drawing, which may be thrown away and the question with it.
+    fun question(conversation: String?): TypedQuestion =
+        questions.getOrPut(conversation) { TypedQuestion(scope) { store.question(conversation) } }
+
+    // For a drawing: none until somebody has begun it.
+    fun begunQuestion(conversation: String?): TypedQuestion? = questions[conversation]
 
     fun tooLongBy(question: TypedQuestion): Int = maxOf(0, question.words.text.toString().toByteArray().size - questionBytes)
 

@@ -38,7 +38,7 @@ class TakenPhotos(private val context: Context) {
 internal class TakeOnePhoto : TakePicture() {
     override fun createIntent(context: Context, input: Uri): Intent = super.createIntent(context, input).apply {
         clipData = ClipData.newRawUri("", input)
-        addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        flags = Intent.FLAG_GRANT_WRITE_URI_PERMISSION
     }
 }
 

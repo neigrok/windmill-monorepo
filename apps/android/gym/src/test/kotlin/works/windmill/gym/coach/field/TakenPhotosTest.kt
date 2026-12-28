@@ -8,15 +8,25 @@ import androidx.core.content.IntentCompat
 import android.net.Uri
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 
+// Android attaches it once, as the app starts, and it then holds the folder that app has. Here each test has one of its own.
+internal fun attachTakenPhotos(app: Application) {
+    val info = app.packageManager.resolveContentProvider("${app.packageName}.taken-photos", PackageManager.GET_META_DATA)
+    TakenPhotoProvider().attachInfo(app, checkNotNull(info))
+}
+
 @RunWith(RobolectricTestRunner::class)
 class TakenPhotosTest {
     private val app: Application = RuntimeEnvironment.getApplication()
     private val photos = TakenPhotos(app)
+
+    @Before
+    fun `the provider knows the folder of this test`() = attachTakenPhotos(app)
 
     private fun written(name: String) {
         checkNotNull(app.contentResolver.openOutputStream(photos.address(name))).use { it.write("Big words".toByteArray()) }
