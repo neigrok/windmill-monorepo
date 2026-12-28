@@ -62,7 +62,14 @@ impl<'c> CallInput<'c> {
         links.collect::<Result<Vec<Link>, CoachRefusal>>().map(Some)
     }
 
-    fn malformed() -> CoachRefusal {
+    // Each of a list of things by its fields.
+    pub fn items(self, name: &str) -> Result<Vec<CallInput<'c>>, CoachRefusal> {
+        let items = self.0.get(name).and_then(Json::as_array).ok_or(CallInput::malformed())?;
+
+        Ok(items.iter().map(CallInput).collect())
+    }
+
+    pub fn malformed() -> CoachRefusal {
         CoachRefusal::new(RefusalCode::InvalidInput)
     }
 }

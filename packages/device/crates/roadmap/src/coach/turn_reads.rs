@@ -97,6 +97,10 @@ impl TurnReads {
         self
     }
 
+    pub fn with_seen(self, seen: Vec<RecordStamps>) -> TurnReads {
+        TurnReads { seen, ..self }
+    }
+
     pub fn seen(&self) -> &[RecordStamps] {
         &self.seen
     }

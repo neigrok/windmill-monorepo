@@ -9,6 +9,9 @@ use sync_core::jcs::Canonical;
 use sync_core::json::{Json, ObjectBuilder};
 
 use crate::coach::ability::{ReadAbility, WriteAbility};
+use crate::coach::input::CallInput;
+use crate::coach::proposals::sent_change::SentChange;
+use crate::coach::refusal::CoachRefusal;
 use crate::coach::schema::InputSchema;
 
 // What a conversation lets Coach do: each roadmap the person has can be read, and one of their own that it is about can be written to.
@@ -187,6 +190,29 @@ impl RoadmapCoach {
         described
             .find(|described| described.name == ability)
             .is_some_and(|it| it.input.holds(input))
+    }
+
+    // Why it does not. Of a set of changes that is the first one not of the catalog's form.
+    pub fn refusal(&self, ability: &str, input: &Json) -> Option<CoachRefusal> {
+        if self.takes(ability, input) {
+            return None;
+        }
+
+        let refusal = CallInput::malformed();
+        let mut described = self.abilities.iter();
+        let at = described
+            .find(|described| described.name == ability)
+            .and_then(|it| it.input.misfit(input, "changes"));
+        let Some(at) = at else {
+            return Some(refusal);
+        };
+        let change = input.get("changes").and_then(Json::as_array).and_then(|all| all.get(at));
+        let subject = change.and_then(|change| SentChange::new(change).subject());
+        let refusal = match subject {
+            Some(subject) => CoachRefusal::naming(refusal.code(), subject),
+            None => refusal,
+        };
+        Some(refusal.with_place(at))
     }
 
     // What was said before the question, oldest first, with no more of it than fits. Each text stands inside a string, so none of it reads as a line of ours. Empty where nothing was said.
