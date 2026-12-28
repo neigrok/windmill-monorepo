@@ -6,6 +6,7 @@ pub mod binding;
 pub mod cleanup_owed;
 pub mod device;
 pub mod device_rows;
+pub mod due;
 pub mod head;
 pub mod kept_view;
 pub mod last_place;
