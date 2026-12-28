@@ -1,3 +1,4 @@
+use std::cmp::Ordering;
 use std::ops::RangeInclusive;
 
 use crate::errors::ShapeError;
@@ -178,6 +179,13 @@ impl Message {
             calls: None,
             receipt: None,
         }
+    }
+
+    // The order in which a conversation was said. A question and its answer begin at one moment, and the question was said first.
+    pub fn compare_said(&self, other: &Message) -> Ordering {
+        let place = |message: &Message| (message.at, message.role == Role::Coach);
+
+        place(self).cmp(&place(other)).then_with(|| self.id.cmp(&other.id))
     }
 
     pub fn id(&self) -> &MessageId {

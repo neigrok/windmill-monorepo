@@ -37,6 +37,7 @@ use sync_replica_sqlite::function::LentStore;
 
 use crate::coach::records::call_register::CallRegister;
 use crate::coach::records::coach_message::CoachMessage;
+use crate::coach::room::room_records::Said;
 use crate::errors::{ReadError, Unreadable};
 use crate::rest::RestPreference;
 use crate::workout::log::StoredWorkout;
@@ -144,6 +145,12 @@ impl GymView {
         let names = names.filter(|name| name.type_name() == type_name);
 
         names.cloned().collect()
+    }
+
+    pub fn shows_any(&self, type_names: &[&str]) -> bool {
+        let mut shown = self.0.records().iter().filter(|shown| shown.is_visible());
+
+        shown.any(|shown| type_names.contains(&shown.name().type_name()))
     }
 
     // Those of one type, each read by its id.
@@ -445,6 +452,17 @@ impl<'r> StoredRecord<'r> {
         let is_truncated = stored.value("truncated").and_then(Json::as_bool).unwrap_or(false);
         let pictures = stored.value("pictures").map(SentPicture::listed).unwrap_or_default();
         Ok(CoachMessage::new(message, is_truncated, pictures))
+    }
+
+    // Where and when a message was said, for a list that reads no word of it.
+    pub fn said(id: &str, stored: &StoredRecord<'_>) -> Result<Said, Unreadable> {
+        let thread = stored.word("threadId")?.and_then(|id| ThreadId::new(id).ok());
+
+        Ok(Said::new(
+            MessageId::new(id).map_err(|_| stored.unreadable("id"))?,
+            stored.required("threadId", thread)?,
+            stored.required("at", stored.instant("at")?)?,
+        ))
     }
 
     fn off_shape(member: &str) -> ShapeError {

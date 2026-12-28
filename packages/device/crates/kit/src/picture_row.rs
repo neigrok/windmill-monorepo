@@ -9,6 +9,16 @@ pub struct PictureRow {
     model: Arc<[u8]>,
 }
 
+// A picture's bytes for a screen. It is the person's, so it is never printed.
+#[derive(Clone, PartialEq, Eq)]
+pub struct PictureBytes(Arc<[u8]>);
+
+impl PictureBytes {
+    pub fn bytes(&self) -> &[u8] {
+        &self.0
+    }
+}
+
 impl PictureRow {
     pub const KIND: &'static str = "picture";
 
@@ -23,16 +33,25 @@ impl PictureRow {
 
     // None of a row that holds no copy that can be read, which is a picture that is missing.
     pub fn from_row(row: &Json) -> Option<PictureRow> {
-        let model = row.get("model").and_then(Json::as_str)?;
-        let model = STANDARD.decode(model).ok().filter(|model| !model.is_empty())?;
+        let model = PictureRow::copy(row, "model")?;
 
-        Some(PictureRow {
-            model: model.into(),
-        })
+        Some(PictureRow { model })
+    }
+
+    // The picture as the person chose it, for a screen.
+    pub fn original(row: &Json) -> Option<PictureBytes> {
+        PictureRow::copy(row, "original").map(PictureBytes)
     }
 
     pub fn into_model(self) -> Arc<[u8]> {
         self.model
+    }
+
+    fn copy(row: &Json, member: &str) -> Option<Arc<[u8]>> {
+        let copy = row.get(member).and_then(Json::as_str)?;
+        let copy = STANDARD.decode(copy).ok().filter(|copy| !copy.is_empty())?;
+
+        Some(copy.into())
     }
 }
 

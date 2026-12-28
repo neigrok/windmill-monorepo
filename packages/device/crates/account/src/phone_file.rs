@@ -27,6 +27,9 @@ impl PhoneFile {
 
     const SHUT_DOOR: &'static [u8] = b"ai/shut_door";
 
+    // One row for each seat: the handle of its replica follows.
+    const COACH_SETUP: &'static str = "gym/coach_setup/";
+
     const SEEN: &'static [u8] = b"seen";
 
     pub fn new(path: &Path) -> Result<PhoneFile, StoreError> {
@@ -121,6 +124,20 @@ impl PhoneFile {
             kept(PhoneFile::NOTICE_ANSWERED, answered),
             kept(PhoneFile::NOTICE_OFF_IN, notice.off_in().map(str::as_bytes)),
         ])?)
+    }
+
+    // Whether a person of this seat answered Coach's first words in an empty gym, or sent them away.
+    pub fn is_coach_setup_answered(&self, seat: &str) -> Result<bool, StoreError> {
+        let kept = self.table.value(format!("{}{seat}", PhoneFile::COACH_SETUP).as_bytes())?;
+
+        Ok(kept.is_some())
+    }
+
+    pub fn keep_coach_setup_answered(&self, seat: &str) -> Result<(), StoreError> {
+        let key = format!("{}{seat}", PhoneFile::COACH_SETUP);
+        let answered = Entry::new(key.as_bytes(), PhoneFile::SEEN);
+
+        Ok(self.table.write(&[EntryWrite::Put(answered)])?)
     }
 
     // The last answer that signed-out AI is switched off. One that cannot be read is none, so the door is asked.
@@ -263,6 +280,20 @@ mod tests {
             table.write(&[EntryWrite::Put(written)]).unwrap();
             assert_eq!(door(), Ok(None), "{unread}");
         }
+    }
+
+    #[test]
+    fn the_setup_is_answered_for_one_seat_and_stays_so() {
+        let folder = Folder::new("setup");
+        let answered = |seat: &str| {
+            PhoneFile::new(&folder.file()).unwrap().is_coach_setup_answered(seat).unwrap()
+        };
+        assert!(!answered("john"));
+
+        PhoneFile::new(&folder.file()).unwrap().keep_coach_setup_answered("john").unwrap();
+
+        let seats = ["john", "joh", "jane"];
+        assert_eq!(seats.map(answered), [true, false, false]);
     }
 
     #[test]

@@ -35,7 +35,7 @@ use device_kit::draft::Draft;
 use device_kit::store::DataPlace;
 use product_gym::addresses::AppOrigin;
 use product_gym::coach::{Created, Role, Thread};
-use product_gym::ids::{MovementId, NoteId, RoutineId};
+use product_gym::ids::{MovementId, NoteId, RoutineId, WorkoutId};
 use product_gym::note::Note;
 use product_gym::plan::{PlanEntry, SetTarget, Targets};
 use product_gym::proposal::RoutineProposal;
@@ -262,7 +262,7 @@ impl Phone {
             Outcome::Done(made) => made,
             Outcome::Refused(never) => match never {},
             Outcome::NotTaken(_) => panic!("not taken"),
-            Outcome::Unreadable(_) => panic!("unreadable"),
+            Outcome::Unreadable(unreadable) => panic!("{unreadable:?}"),
         }
     }
 
@@ -370,6 +370,7 @@ pub struct HeldPhone {
     pub pictures: Vec<String>,
     pub notes: Vec<Note>,
     pub routines: Vec<Routine>,
+    pub workouts: Vec<WorkoutId>,
     pub proposals: Vec<RoutineProposal>,
 }
 
@@ -477,6 +478,8 @@ impl ReadingFunction for ReadHeld {
                 pictures: reading.kept_pictures()?,
                 notes: drawn.records(GymScope::NOTE, StoredRecord::note)?,
                 routines: drawn.records(GymScope::ROUTINE, StoredRecord::routine)?,
+                workouts: drawn
+                    .records(GymScope::WORKOUT, |id, _| Ok(WorkoutId::new(id).unwrap()))?,
                 proposals: drawn
                     .records(GymScope::ROUTINE_PROPOSAL, StoredRecord::routine_proposal)?,
             })

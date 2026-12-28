@@ -113,6 +113,8 @@ turn of Coach's asks anew at each of its writes, and a test winds.
   out of them where the app opens. The rest of what D-10 puts here joins with the steps that write it.
 - **WorkoutNotice** (`workout_notice.rs`): whether a person was asked for the workout's notification, which happens in one
   workout alone, and the workout whose notification they swiped away.
+- **Coach's setup** is a row for each seat, by the handle of its replica: that the person answered Coach's first words in an
+  empty gym, or sent them away.
 - **ShutDoor** (`shut_door.rs`): that signed-out AI was answered `anonymous_ai_unavailable`, by the day of UTC and the
   build it was answered to. While both are the same nobody asks again (D-21).
 
@@ -303,6 +305,17 @@ What the model may read and write of the gym, and the turn that keeps it.
   (`turn_store.rs`) holds each write to the person whose turn it is, and keeps what went wrong as a `TurnFault`, which holds no
   word of theirs or of the model's. A write whose end is not known is asked again only where the act finds its own work. It runs
   a `CoachAct` alone, and to apply a proposal is none: that is the person's.
+
+- **The room's reads** (`room/`): each is one reading of the store, a pure function over plain values, and answers codes that
+  a screen words. `RoomRecords` is the gym beside a conversation, in which what a call read or made is looked up as it stands
+  now. `RoomConversation` is one conversation in windows: an `AnswerStanding` for each answer, what it made that is still
+  there, and by `AnswerReading` its line and its steps. `ConversationList` is all of them, the last one spoken in first, each
+  with what it `ComesTo`. `TypedQuestion` is what is typed in a chat, with its picture. `SetupPicture` tells a gym nobody has
+  used; that the person answered Coach's first words there is a row of `PhoneFile`. A turn that an earlier process left still
+  bears the phone's mark, so the room runs `RecoverTurn` at its start, before it reads.
+
+On an M-series Mac in a release build, with 200 conversations of 2,390 messages, one of 400 messages is read in some 47 ms
+the first time and 1.3 ms after a write, the list in 0.9 ms, and a window of twenty in 0.6 ms at most. No phone was measured.
 
 They answer sixteen of the files of `abilities-3` to the byte. A test names the other eight: the two shares are the
 account's to run, and the catalog withholds the other six from Coach.

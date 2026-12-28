@@ -8,12 +8,8 @@ impl Conversation {
     const TURNS: usize = 24;
     const BYTES: usize = 24_000;
 
-    // A question and its answer begin at one moment, and the question was said first.
     pub fn new(mut messages: Vec<Message>) -> Conversation {
-        messages.sort_by_key(|message| {
-            let is_answer = message.role() == Role::Coach;
-            (message.at(), is_answer, message.id().clone())
-        });
+        messages.sort_by(Message::compare_said);
 
         Conversation(messages)
     }

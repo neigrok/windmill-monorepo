@@ -2,9 +2,10 @@ use std::convert::Infallible;
 
 use device_kit::acts::{Acted, Held};
 use device_kit::errors::StoreError;
+use device_kit::picture_row::PictureBytes;
 use device_kit::store::{DataPlace, ProductStore};
 use device_kit::watch::Observed;
-use product_gym::ids::{MovementId, NoteId, RoutineId, WorkoutId};
+use product_gym::ids::{MovementId, NoteId, RoutineId, ThreadId, WorkoutId};
 use product_gym::movement::Seeds;
 use product_gym::time::EpochMillis;
 use sync_replica::instance::presence::Presence;
@@ -12,6 +13,11 @@ use sync_replica_sqlite::function::WritePlan;
 
 use crate::acts::{GymAct, MintId, RunAct};
 use crate::coach::records::act::{Acting, CoachAct};
+use crate::coach::records::chat::Chat;
+use crate::coach::room::conversation::{ReadConversation, RoomConversation};
+use crate::coach::room::conversation_list::{ConversationList, ReadConversations};
+use crate::coach::room::setup::{ReadSetup, SetupPicture};
+use crate::coach::room::typed::{ReadSentPicture, ReadTyped, TypedQuestion};
 use crate::errors::{Refused, Unreadable};
 use crate::notes::{Notes, ReadNotes};
 use crate::picture::{GymPicture, ReadGym};
@@ -60,6 +66,39 @@ impl Gym {
         now: EpochMillis,
     ) -> Result<Observed<Result<Held<ProposalBoard>, Unreadable>>, StoreError> {
         self.store.read(ReadProposals::new(&self.seeds, now))
+    }
+
+    pub fn conversation(
+        &self,
+        id: &ThreadId,
+        now: EpochMillis,
+    ) -> Result<Observed<Result<Held<RoomConversation>, Unreadable>>, StoreError> {
+        self.store.read(ReadConversation::new(id.clone(), &self.seeds, now))
+    }
+
+    pub fn conversations(
+        &self,
+        now: EpochMillis,
+    ) -> Result<Observed<Result<Held<ConversationList>, Unreadable>>, StoreError> {
+        self.store.read(ReadConversations::new(&self.seeds, now))
+    }
+
+    pub fn typed(
+        &self,
+        chat: Chat,
+    ) -> Result<Observed<Result<Option<TypedQuestion>, Unreadable>>, StoreError> {
+        self.store.read(ReadTyped::new(chat))
+    }
+
+    pub fn sent_picture(
+        &self,
+        picture: &str,
+    ) -> Result<Observed<Result<Option<PictureBytes>, Unreadable>>, StoreError> {
+        self.store.read(ReadSentPicture::new(picture))
+    }
+
+    pub fn setup(&self) -> Result<Observed<Result<Held<SetupPicture>, Unreadable>>, StoreError> {
+        self.store.read(ReadSetup)
     }
 
     // None where the workout is not over, or not there.
