@@ -56,10 +56,12 @@ pub(crate) struct StoreSync {
     is_behind: bool,
     // The app was left, and the holds still stand.
     is_leaving: bool,
+    // An account is leaving, and nothing is asked for it any more.
+    is_silent: bool,
     // There may be something to send, or the service may be there again.
     is_kicked: bool,
-    // The credential was replaced, or let go, since what is out was sent with it.
-    is_account_changed: bool,
+    // Nobody waits for what is out any more: its credential was replaced or let go, or its account is leaving.
+    is_given_up: bool,
     next: Option<ServerAsk>,
     exchange: Exchange,
 }
@@ -72,8 +74,9 @@ impl StoreSync {
             last_ask: 0,
             is_behind: false,
             is_leaving: false,
+            is_silent: false,
             is_kicked: true,
-            is_account_changed: false,
+            is_given_up: false,
             next: None,
             exchange: Exchange::Idle,
         }
@@ -85,8 +88,21 @@ impl StoreSync {
 
     // Whoever signs in again may be the same, and the replica cannot tell the old credential from the new one: only this can.
     pub fn change_account(&mut self) {
-        self.is_account_changed = true;
+        self.is_given_up = true;
         self.is_kicked = true;
+    }
+
+    // Whether the service may be asked. What is out is given up where it may not, and what was put off is asked as soon as it may be again.
+    pub fn let_ask(&mut self, may_ask: bool) {
+        if self.is_silent != may_ask {
+            return;
+        }
+
+        self.is_silent = !may_ask;
+        self.is_kicked = true;
+        if self.is_silent && self.ask_out().is_some() {
+            self.is_given_up = true;
+        }
     }
 
     pub fn is_kicked(&self) -> bool {
@@ -97,7 +113,7 @@ impl StoreSync {
     pub fn hear(&mut self, heard: Heard) {
         match heard {
             Heard::Answered { ask, answer } => {
-                if self.ask_out() != Some(ask) {
+                if self.is_given_up || self.ask_out() != Some(ask) {
                     return;
                 }
                 let out = mem::replace(&mut self.exchange, Exchange::Idle);
@@ -174,6 +190,7 @@ impl StoreSync {
             engine: Arc::downgrade(engine),
             last_ask: self.last_ask,
             is_behind: self.is_behind,
+            is_silent: self.is_silent,
             ..StoreSync::new(self.schema)
         };
         match given_up {
@@ -184,13 +201,13 @@ impl StoreSync {
 
     // A request ends when its time is up, and when its account or its credential was replaced: an answer to an account that left is let go of, and the one that came is asked for at once.
     fn outlived(&mut self, moment: &ClockReading) -> Option<Order> {
-        let is_account_changed = mem::take(&mut self.is_account_changed);
+        let is_given_up = mem::take(&mut self.is_given_up);
         let is_late = match &self.exchange {
             Exchange::Out { until, .. } => *until <= moment.mono(),
             Exchange::Answered { .. } => false,
             Exchange::Idle | Exchange::Failed => return None,
         };
-        if !is_account_changed && !is_late {
+        if !is_given_up && !is_late {
             return None;
         }
 
@@ -233,6 +250,10 @@ impl StoreSync {
         now: &Now<'_>,
         stepped: Stepped,
     ) -> Result<Stepped, CallError<TurnError>> {
+        if self.is_silent {
+            return Ok(stepped);
+        }
+
         let (Exchange::Idle, Some(binding)) = (&self.exchange, due.asks_for()) else {
             return Ok(stepped);
         };
@@ -285,12 +306,12 @@ impl StoreSync {
         stepped.with_order(Order::Send(request))
     }
 
-    // The first of what is waited for: the end of a request's time, the next one, and the end of a hold. Behind, no timer runs for a request that is still to be made: the app makes it as it comes back.
+    // The first of what is waited for: the end of a request's time, the next one, and the end of a hold. Behind, or while an account leaves, no timer runs for a request that is still to be made: the app makes it as it comes back, or once somebody may be asked for again.
     fn wait(&self, due: &Due, moment: &ClockReading) -> Order {
         let asks_at = match (&self.exchange, self.next) {
             (Exchange::Out { until, .. }, _) => Some(*until),
             (Exchange::Idle, Some(ServerAsk::Hello { at } | ServerAsk::Push { at }))
-                if !self.is_behind && due.asks_for().is_some() =>
+                if !self.is_behind && !self.is_silent && due.asks_for().is_some() =>
             {
                 Some(at)
             }

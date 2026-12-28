@@ -152,6 +152,13 @@ impl<'s> PhoneStores<'s> {
         }
     }
 
+    // Whether any service may be asked for whoever the stores are of.
+    pub fn let_ask(&self, may_ask: bool) {
+        for store in [self.seat].into_iter().chain(self.beside.iter().copied()) {
+            store.let_ask(may_ask);
+        }
+    }
+
     // Whether its service is still asked to take what it holds.
     pub fn owes(&self, name: &StoreName) -> Result<bool, StoreError> {
         self.store(name).owes(self.app_version)

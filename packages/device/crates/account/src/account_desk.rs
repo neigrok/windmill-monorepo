@@ -352,8 +352,14 @@ impl AccountDesk {
         };
         let Some(answered) = answered else {
             let step = stores.standing(credentials)?.next_step(&self.wish.change());
+            if let Some(may_ask) = AccountDesk::may_ask(&step) {
+                stores.let_ask(may_ask);
+            }
             return self.take(step, stores, None);
         };
+
+        // The seat leaves first, and the stores after it are the account's still: nothing of theirs goes out against the answer.
+        stores.let_ask(false);
 
         // Somebody may sign in meanwhile, whose credential was just saved and is no stray one.
         let signing_in = match &self.wish {
@@ -364,6 +370,28 @@ impl AccountDesk {
         let known: Vec<AccountId> = known.cloned().collect();
         let step = stores.standing(&known)?.next_step(&answered.change());
         self.take(step, stores, Some(&answered))
+    }
+
+    // Whether the services may be asked while the step is taken. None may for an account that is let go of, be it one that a person has just turned away from, nor while its unsent work is counted: `BeginSignOut` tells itself when that begins.
+    fn may_ask(step: &AccountStep) -> Option<bool> {
+        match step {
+            AccountStep::CancelSignIn { .. }
+            | AccountStep::ForgetCredential(_)
+            | AccountStep::SignOut { .. }
+            | AccountStep::CheckSignOut(_) => Some(false),
+            AccountStep::BeginSignOut(_) => None,
+            AccountStep::Clear { .. }
+            | AccountStep::BeginSignIn { .. }
+            | AccountStep::AskSignIn { .. }
+            | AccountStep::CheckSignIn { .. }
+            | AccountStep::SignIn { .. }
+            | AccountStep::DiscardUnsent { .. }
+            | AccountStep::EndSession { .. }
+            | AccountStep::SignedIn(_)
+            | AccountStep::SignOutOpen(_)
+            | AccountStep::Overtaken
+            | AccountStep::Done => Some(true),
+        }
     }
 
     fn take(
@@ -429,7 +457,9 @@ impl AccountDesk {
             AccountStep::BeginSignOut(names) => {
                 let signing_out = self.signing_out();
                 signing_out.release(stores, &names)?;
-                if signing_out.is_sending(stores, &names)? {
+                let is_sending = signing_out.is_sending(stores, &names)?;
+                stores.let_ask(is_sending);
+                if is_sending {
                     return Ok(Some(Standstill::Sends));
                 }
 

@@ -321,37 +321,44 @@ fn nothing_is_held_any_more_once_somebody_asks_to_leave() {
     assert_eq!(first_hold(), None);
 }
 
-// The process of a sign-out ended before the first store left, and somebody else signs in as the first thing of the next.
+// The process of a sign-out ended before the first store left, and somebody else signs in as the first thing of the next. Every service can be reached, and still none is sent anything of the person who leaves.
 #[test]
 fn a_sign_out_that_was_answered_ends_before_the_next_person_signs_in() {
-    let folder = Folder::new("another_after");
-    let services = Services::new();
-    phone_with_unsent_work(&folder, &services);
-    let mut desk_steps = 0;
-    let first = loop {
-        desk_steps += 1;
-        let first = Process {
-            answer: SignOutAnswer::Keep,
+    for answer in [SignOutAnswer::Keep, SignOutAnswer::Discard] {
+        let folder = Folder::new(&format!("another_after_{answer:?}"));
+        let services = Services::new();
+        phone_with_unsent_work(&folder, &services);
+        let process = |steps: usize| Process {
+            answer,
             begins: true,
-            steps: desk_steps,
+            steps,
             writes_after: None,
         };
-        let first = first.run(&folder);
-        if first.kept_after.is_some() {
-            break first;
+        let mut steps = 1;
+        let mut first = process(steps).run(&folder);
+        while first.kept_after.is_none() {
+            steps += 1;
+            first = process(steps).run(&folder);
         }
-    };
-    assert!(!first.is_at_rest);
+        assert!(!first.is_at_rest);
 
-    let mut phone = WholePhone::new(&folder, &services);
-    phone.credentials.push(AccountId::new("John Doe").unwrap());
-    let rests = Progress::Stands(Standstill::Rests);
-    assert_eq!(phone.signs_in("Jane Doe"), rests);
-    phone.comes_to_the_front();
+        let mut phone = WholePhone::new(&folder, &services);
+        phone.credentials.push(AccountId::new("John Doe").unwrap());
+        let rests = Progress::Stands(Standstill::Rests);
+        assert_eq!(phone.signs_in("Jane Doe"), rests);
+        phone.comes_to_the_front();
+        assert_eq!(phone.credentials, [AccountId::new("Jane Doe").unwrap()]);
+        assert_eq!(services.behind(Lane::Journal).records(), [""; 0]);
+        assert_eq!(services.behind(Lane::Gym).records(), [""; 0]);
 
-    assert_eq!(phone.credentials, [AccountId::new("Jane Doe").unwrap()]);
-    assert_eq!(page_count(&services), 0);
-    assert_eq!(services.counts(Lane::Gym), [""; 0]);
+        phone.leaves("Jane Doe");
+        assert_eq!(phone.answers_to_leave(SignOutAnswer::Keep), rests);
+        assert_eq!(phone.signs_in("John Doe"), rests);
+        phone.comes_to_the_front();
+        let is_kept = usize::from(answer == SignOutAnswer::Keep);
+        assert_eq!(page_count(&services), is_kept);
+        assert_eq!(services.counts(Lane::Gym).len(), is_kept);
+    }
 }
 
 // Whether the seat, the journal and the gym are somebody's.

@@ -1,6 +1,7 @@
 use device_account::account_desk::{AccountDesk, Standstill};
 use device_account::phone_file::PhoneFile;
 use device_account::phone_stores::PhoneStores;
+use device_app::account::Progress;
 use device_app::turn::Lane;
 use device_gym::gym::Gym;
 use device_journal::journal::Journal;
@@ -29,7 +30,6 @@ struct Ended {
 struct Process {
     choice: SignInChoice,
     begins: bool,
-    cancels: bool,
     steps: usize,
     // After so many steps the person writes one more page.
     writes_after: Option<usize>,
@@ -49,10 +49,9 @@ impl Process {
         let account = AccountId::new("John Doe").unwrap();
         let mut credentials = vec![account.clone()];
         let mut desk = AccountDesk::new();
-        match (self.begins, self.cancels) {
-            (true, _) => desk.begin(account.clone()),
-            (false, true) => desk.cancel(account.clone()),
-            (false, false) => desk.resume(),
+        match self.begins {
+            true => desk.begin(account.clone()),
+            false => desk.resume(),
         }
 
         let mut ended = Ended {
@@ -153,7 +152,6 @@ fn a_sign_in_that_dies_after_any_step_goes_on_and_loses_nothing_that_is_added() 
         let process = |begins: bool, steps: usize| Process {
             choice: SignInChoice::Add,
             begins,
-            cancels: false,
             steps,
             writes_after: None,
         };
@@ -194,7 +192,6 @@ fn a_discard_is_not_carried_into_the_next_process() {
         let process = |choice: SignInChoice, begins: bool, steps: usize| Process {
             choice,
             begins,
-            cancels: false,
             steps,
             writes_after: None,
         };
@@ -217,7 +214,7 @@ fn a_discard_is_not_carried_into_the_next_process() {
     assert!(asked_again > 1, "{asked_again}");
 }
 
-// What a run cut short had bound is the account's: it stays under its name, and comes back with it.
+// What a run cut short had bound is the account's: it stays under its name and comes back with it, and nothing of it is sent once the person turned away.
 #[test]
 fn a_sign_in_that_dies_after_any_step_can_be_turned_away_and_begun_anew() {
     let mut deaths = 1;
@@ -227,21 +224,25 @@ fn a_sign_in_that_dies_after_any_step_can_be_turned_away_and_begun_anew() {
         let folder = Folder::new(&test);
         let services = Services::new();
         phone_with_work(&folder, &services, &test);
-        let process = |begins: bool, cancels: bool, steps: usize| Process {
+        let process = |steps: usize| Process {
             choice: SignInChoice::Add,
-            begins,
-            cancels,
+            begins: true,
             steps,
             writes_after: None,
         };
 
-        let first = process(true, false, deaths).run(&folder, &services);
-        assert!(process(false, true, 100).run(&folder, &services).is_at_rest);
+        let first = process(deaths).run(&folder, &services);
+        let mut phone = WholePhone::new(&folder, &services);
+        phone.credentials.push(AccountId::new("John Doe").unwrap());
+        let rests = Progress::Stands(Standstill::Rests);
+        assert_eq!(phone.turns_away("John Doe"), rests);
+        phone.comes_to_the_front();
+        let is_over = !phone.credentials.is_empty();
         let sent = page_and_routine_counts(&services);
-        assert!(process(true, false, 100).run(&folder, &services).is_at_rest);
-        sends_all(&folder, &services);
+        assert_eq!(sent, [is_over; 2], "after {deaths} steps");
 
-        assert_eq!(sent, [false, false], "after {deaths} steps");
+        assert!(process(100).run(&folder, &services).is_at_rest);
+        sends_all(&folder, &services);
         assert_eq!(
             page_and_routine_counts(&services),
             [true, true],
@@ -268,7 +269,6 @@ fn a_discard_takes_a_page_only_where_the_question_counted_it() {
         let discards = Process {
             choice: SignInChoice::Discard,
             begins: true,
-            cancels: false,
             steps: 100,
             writes_after: Some(writes_after),
         };

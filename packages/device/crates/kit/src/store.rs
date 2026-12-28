@@ -300,6 +300,11 @@ impl ProductStore {
         Ok(emptied?)
     }
 
+    // Whether its service may be asked for anything. A new process may ask, until it is told otherwise.
+    pub fn let_ask(&self, may_ask: bool) {
+        self.syncing().let_ask(may_ask);
+    }
+
     // Whether it was written, or told of something, since the last step looked at what there is to send.
     pub fn is_kicked(&self) -> bool {
         self.syncing().is_kicked()

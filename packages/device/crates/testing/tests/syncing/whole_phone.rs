@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, VecDeque};
+use std::mem;
 use std::path::Path;
 use std::rc::Rc;
 
@@ -10,7 +11,7 @@ use device_app::journal::TypedPage;
 use device_app::turn::{End, Lane, Turn};
 use device_gym::coach::records::chat::Chat;
 use device_kit::store::DataPlace;
-use device_kit::syncing::orders::{Heard, Order, Request};
+use device_kit::syncing::orders::{AskId, Heard, Order, Request};
 use device_roadmap::read_plan::ReadPlan;
 use device_testing::service::{self, Service};
 use product_gym::ids::MovementId;
@@ -66,6 +67,11 @@ pub struct WholePhone<'s> {
     services: &'s Services,
     // The one no request reaches.
     pub down: Option<Lane>,
+    // The one that takes what it is sent and answers late.
+    pub slow: Option<Lane>,
+    // The requests that somebody waits for.
+    pub out: Vec<(Lane, AskId)>,
+    late_answers: Vec<(Lane, AskId, ServerAnswer)>,
     // The accounts whose credential the phone keeps.
     pub credentials: Vec<AccountId>,
     // The lanes that wait for their timer.
@@ -87,6 +93,9 @@ impl<'s> WholePhone<'s> {
             device: Device::new(&place, &start),
             services,
             down: None,
+            slow: None,
+            out: vec![],
+            late_answers: vec![],
             credentials: vec![],
             waiting: vec![],
             cleared: vec![],
@@ -208,7 +217,8 @@ impl<'s> WholePhone<'s> {
                 match ordered.order() {
                     Order::Send(request) => turns.push_back(self.send(lane, request)),
                     Order::WakeAfter(_) => self.waiting.push(lane),
-                    Order::GiveUp(_) | Order::Rest => {}
+                    Order::GiveUp(ask) => self.out.retain(|out| *out != (lane, *ask)),
+                    Order::Rest => {}
                 }
             }
             for lane in turn.more() {
@@ -217,7 +227,7 @@ impl<'s> WholePhone<'s> {
         }
     }
 
-    fn send(&self, lane: Lane, request: &Request) -> Turn {
+    fn send(&mut self, lane: Lane, request: &Request) -> Turn {
         if self.down == Some(lane) {
             return self.device.hear(lane, || Heard::NoAnswer(request.ask()));
         }
@@ -229,7 +239,19 @@ impl<'s> WholePhone<'s> {
         };
         let answer = ServerAnswer::new(status, &body, sent_at, self.device.moment());
         let ask = request.ask();
+        if self.slow == Some(lane) {
+            self.out.push((lane, ask));
+            self.late_answers.push((lane, ask, answer));
+            return Turn::default();
+        }
         self.device.hear(lane, || Heard::Answered { ask, answer })
+    }
+
+    pub fn late_answers_come(&mut self) {
+        for (lane, ask, answer) in mem::take(&mut self.late_answers) {
+            let turn = self.device.hear(lane, || Heard::Answered { ask, answer });
+            self.follow(turn);
+        }
     }
 
     pub fn writes_page(&mut self, day: &str) {

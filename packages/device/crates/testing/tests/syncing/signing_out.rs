@@ -173,6 +173,48 @@ fn whoever_the_services_let_in_no_more_can_leave_and_is_told_what_waits() {
     assert_eq!(phone.signs_in("Jane Doe"), rests);
 }
 
+// The service took the routine, and its answer comes when nobody waits for it: while the person is asked, or once they have left.
+#[test]
+fn an_answer_that_comes_after_the_count_changes_nothing_and_brings_nothing_back() {
+    for answer in [SignOutAnswer::Keep, SignOutAnswer::Discard] {
+        for comes_while_asked in [true, false] {
+            let services = Services::new();
+            let folder = Folder::new(&format!("late_{answer:?}_{comes_while_asked}"));
+            let mut phone = WholePhone::new(&folder, &services);
+            phone.signs_in("John Doe");
+            phone.slow = Some(Lane::Gym);
+            phone.makes_routine("Big day");
+            assert_eq!(phone.out.len(), 1);
+            assert_eq!(services.counts(Lane::Gym), ["routine 1"]);
+
+            let waiting = [
+                counted("roadmap", 0, 0),
+                counted("journal", 0, 0),
+                counted("gym", 1, 0),
+            ];
+            assert_eq!(asked(phone.leaves("John Doe")), waiting);
+            phone.comes_to_the_front();
+            assert_eq!(phone.out, []);
+
+            if comes_while_asked {
+                phone.late_answers_come();
+            }
+            let rests = Progress::Stands(Standstill::Rests);
+            assert_eq!(phone.answers_to_leave(answer), rests);
+            phone.late_answers_come();
+            assert_eq!(phone.out, []);
+            assert_eq!(routine_count(&phone), 0);
+
+            phone.slow = None;
+            assert_eq!(phone.signs_in("John Doe"), rests);
+            phone.comes_to_the_front();
+            assert_eq!(services.counts(Lane::Gym), ["routine 1"]);
+            let is_kept = usize::from(answer == SignOutAnswer::Keep);
+            assert_eq!(routine_count(&phone), is_kept);
+        }
+    }
+}
+
 #[test]
 fn whoever_stays_after_all_stays_signed_in_and_goes_on_sending() {
     let services = Services::new();
@@ -182,9 +224,12 @@ fn whoever_stays_after_all_stays_signed_in_and_goes_on_sending() {
     phone.down = Some(Lane::Gym);
     phone.makes_routine("Big day");
     asked(phone.leaves("John Doe"));
+    phone.writes_page("2026-01-01");
+    assert_eq!(services.counts(Lane::Journal), [""; 0]);
 
     let rests = Progress::Stands(Standstill::Rests);
     assert_eq!(phone.resumes(), rests);
+    assert_eq!(services.counts(Lane::Journal), ["journalState 1", "page 1"]);
     phone.down = None;
     phone.comes_to_the_front();
 
