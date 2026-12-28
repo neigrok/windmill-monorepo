@@ -17,6 +17,7 @@ use domain::reads::guides::Guides;
 use domain::reads::legend::Legend;
 use domain::reads::progress::Progress;
 use domain::reads::search::StepSearch;
+use domain::reads::summaries::TreeSummaries;
 use domain::records::Hue;
 use serde_json::Value;
 
@@ -29,6 +30,7 @@ fn the_server_answers_every_case_of_its_files_and_names_every_other_file_a_devic
     let claimed = [
         "account",
         "diagnostics",
+        "folders",
         "graph",
         "guides",
         "legend",
@@ -42,6 +44,8 @@ fn the_server_answers_every_case_of_its_files_and_names_every_other_file_a_devic
         "board",
         "conversation-actions",
         "effects",
+        "folders-actions",
+        "folders-undo",
         "kinds-actions",
         "landing",
         "landing-actions",
@@ -101,6 +105,17 @@ fn answer(input: &Value) -> Value {
             let tree = names.id(input["tree"].as_str().unwrap());
             encode::progress(Progress::new(&account, tree))
         }
+        "folders" => {
+            let account = decode::account(input, &names);
+            let summaries = TreeSummaries::new(&account, &decode::dates(input, &names));
+            encode::folders(account.folders(), &summaries, &names)
+        }
+        "folderOf" => {
+            let account = decode::account(input, &names);
+            let tree = names.id(input["tree"].as_str().unwrap());
+            account.folder(tree).map_or(Value::Null, |folder| Value::String(folder.id().text()))
+        }
+        "twins" => encode::twins(decode::account(input, &names).folders()),
         "guides" => {
             let account = decode::account(input, &names);
             let tree = names.id(input["tree"].as_str().unwrap());
