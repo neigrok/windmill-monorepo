@@ -26,7 +26,6 @@ impl Opened for Journal {
 
 impl Product for Journal {
     type Shown = Room;
-    type Refused = Violation;
     type Unreadable = Violation;
 
     const LANE: Lane = Lane::Journal;
@@ -49,6 +48,7 @@ impl Synced for Journal {
 
 impl Performs<PageAct> for Journal {
     type Made = ();
+    type Refused = Violation;
 
     fn perform(
         &self,

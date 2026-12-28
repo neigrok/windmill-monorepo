@@ -4,7 +4,7 @@ use device_kit::acts::Held;
 use device_kit::draft::{Draft, RecordWrite};
 use product_gym::errors::RecordRef;
 use product_gym::ids::NoteId;
-use product_gym::note::Note;
+use product_gym::note::{Note, NoteText};
 use product_gym::values::EnteredText;
 use sync_core::id::RecordId;
 use sync_core::json::Json;
@@ -216,6 +216,21 @@ impl NoteSave {
         }
     }
 
+    // The one text a note is written as, over the note its editor was opened with. One that is left as it was changes nothing, however it would be cut today.
+    pub fn typed(id: NoteId, opened: Option<Note>, text: &str) -> NoteSave {
+        let cut = NoteText::new(text);
+
+        match opened {
+            Some(opened) if opened.text() == text => {
+                let title = opened.title().as_str().to_owned();
+                let body = opened.body().to_owned();
+                NoteSave::edit(opened, &title, &body)
+            }
+            Some(opened) => NoteSave::edit(opened, cut.title(), cut.body()),
+            None => NoteSave::create(id, cut.title(), cut.body()),
+        }
+    }
+
     // None where it changes nothing. A new note goes below every other one.
     pub fn draft(&self, notes: &HeldNotes) -> Result<Option<Draft>, Refused> {
         let Some(opened) = &self.opened else {
@@ -227,11 +242,11 @@ impl NoteSave {
 
         let mut changed: Vec<(NoteField, EnteredText)> = Vec::new();
         for field in NoteField::all() {
-            if self.typed(field) == field.text(opened) {
+            if self.entry(field) == field.text(opened) {
                 continue;
             }
 
-            let entered = field.entered(self.typed(field))?;
+            let entered = field.entered(self.entry(field))?;
             if entered.as_str() != field.text(stored) {
                 changed.push((field, entered));
             }
@@ -273,7 +288,7 @@ impl NoteSave {
         Ok(Draft::new().with(created))
     }
 
-    fn typed(&self, field: NoteField) -> &str {
+    fn entry(&self, field: NoteField) -> &str {
         match field {
             NoteField::Title => &self.title,
             NoteField::Body => &self.body,

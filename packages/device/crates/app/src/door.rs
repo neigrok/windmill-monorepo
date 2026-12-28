@@ -24,7 +24,6 @@ pub(crate) trait Opened: Sized {
 // A product as the app calls it: a store of its own, what it shows, and the acts on that.
 pub(crate) trait Product: Opened {
     type Shown;
-    type Refused: Clone;
     type Unreadable: Clone;
 
     const LANE: Lane;
@@ -43,9 +42,10 @@ pub(crate) trait Synced: Product {
     fn store(&self) -> &ProductStore;
 }
 
-// An act that a product takes, which names what it makes: whoever asked for it is answered with that.
+// An act that a product takes, which names what it makes and why it may be refused: whoever asked for it is answered with that.
 pub(crate) trait Performs<A>: Product {
     type Made: Clone;
+    type Refused: Clone;
 
     #[expect(
         clippy::type_complexity,
@@ -170,8 +170,8 @@ impl<P: Product> Door<P> {
         &self,
         call: CallName,
         plan: WritePlan,
-        asked: impl FnOnce() -> Result<A, P::Refused>,
-    ) -> Answer<P::Refused, P::Made>
+        asked: impl FnOnce() -> Result<A, <P as Performs<A>>::Refused>,
+    ) -> Answer<<P as Performs<A>>::Refused, P::Made>
     where
         P: Performs<A>,
     {
@@ -192,10 +192,10 @@ impl<P: Product> Door<P> {
         }
     }
 
-    fn ended<M: Clone>(
+    fn ended<R: Clone, M: Clone>(
         call: CallName,
-        acted: &Acted<P::Refused, P::Unreadable, M>,
-    ) -> Answer<P::Refused, M> {
+        acted: &Acted<R, P::Unreadable, M>,
+    ) -> Answer<R, M> {
         match acted.outcome() {
             Outcome::Done(made) if acted.has_written() => {
                 Answer::new(End::Done(made), Turn::written(P::LANE))
@@ -343,7 +343,6 @@ mod tests {
 
     impl Product for FailingDisk {
         type Shown = ();
-        type Refused = ();
         type Unreadable = ();
 
         const LANE: Lane = Lane::Gym;
@@ -356,6 +355,7 @@ mod tests {
 
     impl Performs<()> for FailingDisk {
         type Made = ();
+        type Refused = ();
 
         fn perform(&self, _: WritePlan, _: ()) -> Result<Acted<(), ()>, StoreError> {
             let fault = FileFault::Failed { code: 10 };

@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use sync_core::json::Json;
+use sync_core::json::{Json, ObjectBuilder};
 
 // A picture a person sent to a Coach, as a row of the phone's keeps it: the original, and beside it the smaller copy a model reads.
 pub struct PictureRow {
@@ -29,6 +29,15 @@ impl PictureRow {
     // The picture a row of this kind is of.
     pub fn picture(key: &str) -> Option<&str> {
         key.strip_prefix(PictureRow::KIND)?.strip_prefix(':')
+    }
+
+    // The row of a picture that was just chosen.
+    pub fn row(media_type: &str, original: &[u8], model: &[u8]) -> Json {
+        ObjectBuilder::new()
+            .str("mediaType", media_type)
+            .str("original", &STANDARD.encode(original))
+            .str("model", &STANDARD.encode(model))
+            .object()
     }
 
     // None of a row that holds no copy that can be read, which is a picture that is missing.
@@ -58,6 +67,14 @@ impl PictureRow {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_chosen_picture_is_kept_whole_beside_the_copy_a_model_reads() {
+        let row = PictureRow::row("image/png", &[1, 2, 3], &[255, 216, 255]);
+
+        let expected = br#"{"mediaType":"image/png","original":"AQID","model":"/9j/"}"#;
+        assert_eq!(row, Json::parse(expected).unwrap());
+    }
 
     #[test]
     fn a_picture_is_read_from_its_row_only_where_its_copy_is_whole() {
