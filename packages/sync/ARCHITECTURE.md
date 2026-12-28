@@ -1102,7 +1102,8 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     An `ActingFunction` writes several gestures as one act: its `ActingDesk` stages each, and the `LentStore` it lends
     answers through those staged (`ActSoFar`, which keeps the act, its bytes and what was loaded for it). `Acted` is what
     came of it, written or refused.
-    `LentStore::drawn` answers what is drawn of a scope's part from the views the engine keeps.
+    `LentStore::drawn` answers what is drawn of a scope's part from the views the engine keeps, and `is_whole` and
+    `has_caught_up` whether all of the scope is here, which its rows do not tell.
   - `kept_views` (its own): `KeptViews`, the four views an engine was asked for last, each at the turn of the file it
     stands at. A reading is handed one of its own turn alone, and a turn that is settled tells each what it moved; one
     that did not hear of the turn before is let go.

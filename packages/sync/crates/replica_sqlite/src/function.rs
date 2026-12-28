@@ -3,20 +3,24 @@ use std::mem;
 use std::sync::Arc;
 
 use sync_core::declarations::registry::Registry;
-use sync_core::id::RecordId;
+use sync_core::id::{RecordId, ScopeRef};
 use sync_replica::clock::ClockReading;
 use sync_replica::decisions::commit_act::CommitAct;
 use sync_replica::gestures::gesture::{Gesture, SaidChange};
+use sync_replica::instance::value::Instance;
 use sync_replica::model::head::Head;
 use sync_replica::model::references::RecordName;
 use sync_replica::model::replica_meta::Binding;
 use sync_replica::outcome::ActRefusal;
 use sync_replica::queries::arguments::{ScopePart, ScopeType};
 use sync_replica::queries::basis::Basis;
+use sync_replica::queries::binding::BindingQuery;
 use sync_replica::queries::kept_view::KeptView;
+use sync_replica::queries::pulled::PulledQuery;
 use sync_replica::queries::record_id::RecordIdQuery;
 use sync_replica::queries::typed_query::TypedQuery;
 use sync_replica::queries::view::ViewQuery;
+use sync_replica::views::pulled_scope::PulledScope;
 use sync_replica::views::view::{View, ViewKind};
 
 use crate::entropy::Entropy;
@@ -118,6 +122,8 @@ impl WritePlan {
 pub struct LentStore<'l, 't> {
     turn: &'l Turn<'t>,
     kept_views: &'l KeptViews,
+    // As the last turn before it left it: which scopes the engine holds open.
+    instance: Instance,
     // The first question that failed. It ends the turn whatever the function makes of it: nothing is answered or written beside a store that did not answer.
     failed: Option<TurnError>,
     // What every question so far was answered from.
@@ -127,10 +133,11 @@ pub struct LentStore<'l, 't> {
 }
 
 impl<'l, 't> LentStore<'l, 't> {
-    pub(crate) fn new(turn: &'l Turn<'t>, kept_views: &'l KeptViews) -> Self {
+    pub(crate) fn new(turn: &'l Turn<'t>, kept_views: &'l KeptViews, instance: Instance) -> Self {
         Self {
             turn,
             kept_views,
+            instance,
             failed: None,
             basis: Basis::default(),
             act: None,
@@ -161,6 +168,30 @@ impl<'l, 't> LentStore<'l, 't> {
             None => self.up_to_date(&whole),
         };
         self.heed(drawn)
+    }
+
+    // Whether all of a scope is here. Its own rows do not tell: until its first pull ended, more may be on its way. With nobody signed in there is no more.
+    pub fn is_whole(&mut self, scope: &ScopeRef) -> Result<bool, TurnError> {
+        Ok(self.is_signed_out()? || self.pulled(scope)?.is_first_complete())
+    }
+
+    // The same, with no write of the server's known to be missing since.
+    pub fn has_caught_up(&mut self, scope: &ScopeRef) -> Result<bool, TurnError> {
+        if self.is_signed_out()? {
+            return Ok(true);
+        }
+
+        let pulled = self.pulled(scope)?;
+        Ok(pulled.is_first_complete() && pulled.clean_seq().is_some())
+    }
+
+    fn is_signed_out(&mut self) -> Result<bool, TurnError> {
+        let binding = self.read(&BindingQuery)?;
+        Ok(binding.is_none_or(|binding| binding.account().is_none()))
+    }
+
+    fn pulled(&mut self, scope: &ScopeRef) -> Result<PulledScope, TurnError> {
+        self.read(&PulledQuery::new(scope.clone(), self.instance.clone()))
     }
 
     fn up_to_date(&self, whole: &ViewQuery) -> Result<Arc<View>, TurnError> {
@@ -221,11 +252,12 @@ impl<'l, 't> WritingDesk<'l, 't> {
     pub(crate) fn new(
         turn: &'l Turn<'t>,
         kept_views: &'l KeptViews,
+        instance: Instance,
         head: Head,
         entropy: &'l dyn Entropy,
     ) -> Self {
         Self {
-            store: LentStore::new(turn, kept_views),
+            store: LentStore::new(turn, kept_views, instance),
             head,
             entropy,
             given: BTreeSet::new(),
