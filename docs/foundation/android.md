@@ -791,7 +791,8 @@ library passes its budget again, the sorts are the first place to look: some 0.7
 sorted or collected into an ordered map.
 
 SQLite was built fast until 2026-12-28, and never measured small. Small, it takes 0.41 MB less of the library, and a
-push, a pull of 20,000 rows and a year of the gym take 0.98 to 1.03 of the processor's cycles they took.
+push, a pull of 20,000 rows and a year of the gym take 0.98 to 1.03 of the processor's cycles they took, and 1.05 at
+worst by the fewest cycles of a run.
 
 The budget was 7 MB until step 18, whose driver brings the whole of the sync client into the app:
 
