@@ -159,7 +159,9 @@ jobs:
       - name: What the probe holds
         run: ./check-app.sh probe x86_64
 
+      # Each walk goes on after one that failed, and none begins without an emulator to walk on.
       - name: Start the emulator
+        id: emulator
         timeout-minutes: 10
         run: ./drive/start-emulator.sh 'system-images;${{ matrix.android }};x86_64' 180
 
@@ -168,22 +170,22 @@ jobs:
         run: node drive/app.mjs --built --abi x86_64
 
       - name: Write on the journal's page
-        if: always()
+        if: ${{ !cancelled() && steps.emulator.outcome == 'success' }}
         timeout-minutes: 10
         run: node drive/journal.mjs --built --abi x86_64
 
       - name: Grow a roadmap
-        if: always()
+        if: ${{ !cancelled() && steps.emulator.outcome == 'success' }}
         timeout-minutes: 10
         run: node drive/roadmap.mjs --built --abi x86_64
 
       - name: Train a workout
-        if: always()
+        if: ${{ !cancelled() && steps.emulator.outcome == 'success' }}
         timeout-minutes: 15
         run: node drive/workout.mjs --built --abi x86_64
 
       - name: Train outside the app
-        if: always()
+        if: ${{ !cancelled() && steps.emulator.outcome == 'success' }}
         timeout-minutes: 15
         run: node drive/outside.mjs --built --abi x86_64
 
