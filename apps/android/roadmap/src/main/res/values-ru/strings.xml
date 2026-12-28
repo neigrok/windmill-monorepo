@@ -305,7 +305,7 @@
     <string name="its_note">заметка</string>
     <string name="of_total">%1$s из %2$s</string>
     <string name="olive">Оливковый</string>
-    <string name="open">Свободно</string>
+    <string name="open">Открыть</string>
     <string name="open_in_graph">Открыть на графе</string>
     <string name="open_roadmap">Открыть карту</string>
     <string name="paste_steps">Вставить шаги</string>
