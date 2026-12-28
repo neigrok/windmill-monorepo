@@ -4,9 +4,9 @@ name: Android CI
 # with warnings denied and the tests; the app's modules, its words against the iPhone's, the theme against what Figma
 # says, and every part, the way in and the frame around the rooms against their pictures; every shared case of the
 # products through the binding, on Linux; the release, with its size, pages, symbols, permissions and languages checked;
-# and the app gone through and the probe driven on an emulator. A pull request gets the newest Android with pages of
-# 16 KB. Android 11, the oldest the app serves, and Android 14, the first with a preview of Back, run each night, and no
-# branch waits for them.
+# that only the release speaks to the real services; and the app gone through and the probe driven on an emulator. A pull
+# request gets the newest Android with pages of 16 KB. Android 11, the oldest the app serves, and Android 14, the first
+# with a preview of Back, run each night, and no branch waits for them.
 # GitHub keeps a night only for a workflow on main, so until this file is there the two run after each merge into
 # android-app instead. The day it reaches main ends that: android-app then leaves the branches and the images below.
 #
@@ -136,6 +136,12 @@ jobs:
 
       - name: What the release holds
         run: ./check-app.sh release
+
+      # Nothing else here builds the debug build, and it too may never reach the real services.
+      - name: Whom the debug build speaks to
+        run: |
+          ./gradlew :app:assembleDebug
+          ./check-address.sh debug
 
   emulator:
     runs-on: ubuntu-24.04
