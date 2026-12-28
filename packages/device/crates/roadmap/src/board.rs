@@ -526,7 +526,7 @@ impl Board {
 
 #[cfg(test)]
 mod tests {
-    use product_roadmap::time::RecordStamp;
+    use product_roadmap::time::{RecordStamp, Stamp};
 
     use super::*;
 
@@ -567,6 +567,48 @@ mod tests {
         assert_eq!(
             places(column.window(0, 10)),
             ["step 03", "step 02", "step 04", "step 01"]
+        );
+    }
+
+    #[test]
+    fn steps_of_one_moment_keep_their_order_and_one_without_a_time_comes_last() {
+        let made = |place: usize, made_at: u64| {
+            let born = RecordStamp::Minted(Stamp::new(made_at, 0, "r_phone"));
+            BoardRow::new(&Step::new(id(place), born), StepState::Available)
+        };
+        let done = |place: usize, done_at: u64| {
+            let done_at = Some(EpochMillis::new(done_at));
+            row(place, StepState::Complete).with_completed_at(done_at)
+        };
+        let rows = vec![
+            row(1, StepState::Available),
+            made(2, 1000),
+            made(3, 2000),
+            made(4, 1000),
+            row(5, StepState::Complete),
+            done(6, 1000),
+            done(7, 2000),
+            done(8, 1000),
+        ];
+
+        let newest = board(rows.clone(), &BoardQuery::new(BoardOrder::Newest));
+        let up_next = newest.column(StepState::Available);
+        assert_eq!(
+            places(up_next.window(0, 10)),
+            ["step 03", "step 02", "step 04", "step 01"]
+        );
+
+        let oldest = board(rows, &BoardQuery::new(BoardOrder::Oldest));
+        let up_next = oldest.column(StepState::Available);
+        assert_eq!(
+            places(up_next.window(0, 10)),
+            ["step 02", "step 04", "step 03", "step 01"]
+        );
+
+        let done = oldest.column(StepState::Complete);
+        assert_eq!(
+            places(done.window(0, 10)),
+            ["step 07", "step 06", "step 08", "step 05"]
         );
     }
 
