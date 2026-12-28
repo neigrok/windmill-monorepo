@@ -263,8 +263,12 @@ either.
 
 - Creating, naming, filing, deleting and ungrouping are the domain's acts, and the shared vectors under
   `packages/api-contract/roadmap/domain/` pin them for the web and the iPhone.
-- A folder deleted leaves its roadmaps in none or takes them with it: the one question asks which. It has no Undo here.
-- Two folders one person made under one name on two devices settle into the elder once the phone has read the whole list.
+- A folder deleted leaves its roadmaps in none or takes them with it: the one question asks which. It takes the roadmaps the
+  question counted and no other: one that arrives while the question stands stays, in none. It has no Undo here.
+- Two folders one person made under one name on two devices settle into the elder once the phone has read the whole list, and
+  what is typed of either goes on with the elder.
+- A folder deleted elsewhere under words typed of it says so: a rename ends, and a guide's words stay to be copied.
+- With folders and no roadmap the empty room leads to All Roadmaps.
 
 ## §7 A roadmap and its kinds
 

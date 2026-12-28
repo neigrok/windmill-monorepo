@@ -11,7 +11,7 @@ import SyncObservation
 // reads first (FI.4). The domain reads it from the phone's copy, and it is written on the same page from one draft, saved
 // once through the room's write door. Saving a blank draft removes the guide. A draft holding the person's words keeps its
 // sheet open on what it last read of a roadmap or a folder deleted meanwhile, here or by another device, until Save or
-// Discard.
+// Discard; a folder's then says that it cannot be saved, and offers its words to copy.
 @Observable @MainActor
 final class GuideSheet: Identifiable {
   @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
@@ -32,7 +32,9 @@ final class GuideSheet: Identifiable {
   }
 
   unowned let room: RoadmapModel
-  let subject: Subject
+  private(set) var subject: Subject
+  // The folder was deleted under the person's words, which can be copied and saved no more.
+  private(set) var isGone = false
   // The guide as the page last read it: as it stands, and what it held once its roadmap or its folder does not.
   private(set) var read: Read
   // The draft while the page writes; none while it reads.
@@ -98,7 +100,7 @@ final class GuideSheet: Identifiable {
   // begun from a guide another device has since replaced is told as a conflict, as the web tells it; refused or failed, the
   // draft stays as it was typed, told by why, a roadmap or a folder the phone holds deleted among them.
   func save() {
-    guard let draft, draft.changed, draft.fits else { return }
+    guard let draft, draft.changed, draft.fits, !isGone else { return }
     let replaced = draft.base != text
     let written = switch subject {
     case .roadmap(let tree): room.write(WriteRoadmap(tree: tree, guide: draft.saved), as: "guide")
@@ -118,6 +120,14 @@ final class GuideSheet: Identifiable {
     case .overtaken:
       tell(["step": "save", "outcome": "failed", "length": draft.lengthBucket, "reason": "account-changed"])
     }
+  }
+
+  // Copy, in Save's place once the folder is gone: the words go to the clipboard, and the draft stays as it is.
+  func copy() {
+    guard let draft else { return }
+    room.clipboard.copy(draft.text)
+    room.feel(.success)
+    tell(["step": "copy"])
   }
 
   // Cancel: a changed draft asks once, and an unchanged one goes with nothing written.
@@ -159,13 +169,28 @@ final class GuideSheet: Identifiable {
   // The room read the phone's copy anew (Roadmap on the sync engine §6), a guide this page wrote included. While the
   // roadmap or the folder stands the page reads its guide as it is now, and a draft holding no change starts again from it,
   // so the field shows what another device wrote; one that holds a change keeps the person's words, which its save writes
-  // over the guide. Once it does not stand the page stays on what it last read.
+  // over the guide. A folder's page goes on with the folder it is read as now, its elder where another device merged the
+  // two. Once it does not stand the page stays on what it last read, and a folder's says so once.
   func follow() {
-    guard let standing else { return }
+    if case .folder(let folder) = subject, let now = room.folders.folder(folder.description) {
+      subject = .folder(DomainKit.ID(RecordID(now.id)))
+    }
+    guard let standing else {
+      guard case .folder = subject, !isGone, draft?.changed == true else { return }
+      isGone = true
+      room.say(Self.folderGone)
+      return tell(["step": "gone"])
+    }
+
     read = standing
     lastWrite = nil
     guard let draft, !draft.changed, draft.base != text else { return }
     self.draft = GuideDraft(text)
+  }
+
+  static var folderGone: String {
+    String(localized: "The folder was deleted elsewhere. Copy your words to keep them.",
+           comment: "A folder's guide being written, once another device deleted the folder: why the words cannot be saved, over the Copy button")
   }
 
   // What VoiceOver reads of Guides in Roadmap Details: how many guides of the roadmaps above apply too.

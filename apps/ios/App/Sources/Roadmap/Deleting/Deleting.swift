@@ -34,7 +34,7 @@ extension RoadmapModel {
   }
 
   // The question a delete asks before anything is written, standing where it was asked. What goes is read as the question is
-  // shown.
+  // shown, but for a folder's, whose answer takes the roadmaps the question counted.
   enum Question {
     // A step's, on its Board row or on its page: the step, and the gesture that asked.
     case step(Row, by: Door)
@@ -44,8 +44,8 @@ extension RoadmapModel {
     case kind(RoadmapLegend.Entry, in: KindsSheet)
     // A roadmap's, in Roadmap Details, on its row in All Roadmaps or on its folder's page.
     case roadmap(ListedRoadmap, from: Place)
-    // A folder's, on its row in All Roadmaps or on its own page.
-    case folder(Folder, from: Place)
+    // A folder's, on its row in All Roadmaps or on its own page, as it was asked about.
+    case folder(RoomFolders.Deletion)
   }
 
   // A row asked about as it stands now, since the roadmap may change under its question.
@@ -115,17 +115,17 @@ extension RoadmapModel {
     case .roadmap(let roadmap, let place):
       telemetry.event("roadmap_deletion", properties: ["step": confirmed ? "confirm" : "cancel"])
       if confirmed { delete(roadmap, from: place) }
-    case .folder(let folder, let place):
-      if confirmed { folders.delete(folder, from: place) }
-      else { telemetry.event("roadmap_folder", properties: ["step": "cancel", "door": place.rawValue]) }
+    case .folder(let asked):
+      if confirmed { folders.delete(asked) }
+      else { telemetry.event("roadmap_folder", properties: ["step": "cancel", "door": asked.place.rawValue]) }
     }
   }
 
   // A folder's other answer, Delete Folder Only: its roadmaps stay.
   func answerUngroup() {
-    guard case .folder(let folder, let place) = question else { return }
+    guard case .folder(let asked) = question else { return }
     question = nil
-    folders.ungroup(folder, from: place)
+    folders.ungroup(asked)
   }
 
   // Delete Step: the step alone goes, with what was being written of it, and the room stands on the Board. A step that came to be

@@ -22,8 +22,8 @@ final class RoadmapFolderCaptures: DesignCapture {
   }
 
   // A folder's page.
-  func page(_ name: String, _ look: Look) -> XCUIApplication {
-    let app = list(look)
+  func page(_ name: String, _ look: Look, on board: String = "roadmap-folders") -> XCUIApplication {
+    let app = list(look, on: board)
     XCTAssertTrue(folder(name, app).waitForHittable(timeout: 10))
     folder(name, app).tap()
     XCTAssertTrue(app.navigationBars[name].waitForExistence(timeout: 10))
@@ -31,8 +31,8 @@ final class RoadmapFolderCaptures: DesignCapture {
   }
 
   // A folder's page with its menu open.
-  func menu(_ name: String, _ look: Look) -> XCUIApplication {
-    let app = page(name, look)
+  func menu(_ name: String, _ look: Look, on board: String = "roadmap-folders") -> XCUIApplication {
+    let app = page(name, look, on: board)
     app.buttons["roadmap-folder-more"].tap()
     XCTAssertTrue(app.buttons["roadmap-folder-rename"].waitForExistence(timeout: 5))
     return app
@@ -178,5 +178,65 @@ final class RoadmapFolderCaptures: DesignCapture {
       XCTAssertTrue(app.navigationBars["Guide"].waitForExistence(timeout: 5))
       return app
     }
+  }
+
+  // The folder goes elsewhere while its guide is written: the words stay with Copy in Save's place, and the footer says why.
+  func testFolderGoneUnderItsGuide() {
+    captureBoard("FI.4-roadmap-folder-guide-gone") { look in
+      let app = menu("Windmill", look, on: "roadmap-folders-gone")
+      app.buttons["roadmap-folder-guide"].tap()
+      XCTAssertTrue(app.buttons["roadmap-guide-edit"].waitForHittable(timeout: 5))
+      app.buttons["roadmap-guide-edit"].tap()
+      let field = app.textViews["roadmap-guide-field"]
+      XCTAssertTrue(field.waitForHittable(timeout: 5))
+      field.typeText(" Ship on Fridays.")
+      XCTAssertTrue(app.buttons["roadmap-guide-copy"].waitForExistence(timeout: 10))
+      XCTAssertTrue(app.staticTexts["roadmap-guide-gone"].exists && !app.buttons["roadmap-guide-save"].exists)
+      return app
+    }
+  }
+
+  // The folder goes elsewhere while its delete is asked: the question goes with its page.
+  func testFolderGoneUnderItsDeleteQuestion() {
+    let app = menu("Windmill", Look(appearance: .dark), on: "roadmap-folders-gone")
+    app.buttons["Delete Folder"].tap()
+    XCTAssertTrue(app.navigationBars["All Roadmaps"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.buttons["Delete Folder Only"].waitForNonExistence(timeout: 5))
+    XCTAssertTrue(row("Windmill app", app).waitForExistence(timeout: 5) && !folder("Windmill", app).exists)
+  }
+
+  // The folder goes elsewhere while it is renamed: the alert and the page go, the list says why, and no other folder's page
+  // brings the alert back.
+  func testFolderGoneUnderItsRename() {
+    let rename = { (look: Look) -> XCUIApplication in
+      let app = self.menu("Windmill", look, on: "roadmap-folders-gone")
+      app.buttons["roadmap-folder-rename"].tap()
+      XCTAssertTrue(app.alerts.textFields.firstMatch.waitForExistence(timeout: 5))
+      app.alerts.textFields.firstMatch.typeText(" app")
+      XCTAssertTrue(app.alerts.firstMatch.waitForNonExistence(timeout: 10))
+      XCTAssertTrue(app.navigationBars["All Roadmaps"].waitForExistence(timeout: 5))
+      XCTAssertTrue(app.roadmapBand.waitForExistence(timeout: 5))
+      return app
+    }
+    captureBoard("FI.8-roadmap-folder-rename-gone", in: Look.dark, opening: rename)
+    let app = rename(Look(appearance: .dark))
+    folder("Health", app).tap()
+    XCTAssertTrue(app.navigationBars["Health"].waitForExistence(timeout: 5))
+    XCTAssertFalse(app.alerts.firstMatch.waitForExistence(timeout: 2))
+  }
+
+  // Folders and no roadmap: the empty room leads to them, and stays New Roadmap's.
+  func testFoldersAlone() {
+    let empty = { (look: Look) -> XCUIApplication in
+      let app = self.launch("roadmap-folders-alone", look)
+      XCTAssertTrue(app.buttons["roadmap-all"].waitForExistence(timeout: 60) && app.buttons["roadmap-new"].exists)
+      return app
+    }
+    captureBoard("01.5-roadmap-empty-with-folders", opening: empty)
+    let app = empty(Look(appearance: .dark))
+    app.buttons["roadmap-all"].tap()
+    XCTAssertTrue(app.navigationBars["All Roadmaps"].waitForExistence(timeout: 5))
+    folder("Health", app).tap()
+    XCTAssertTrue(app.staticTexts["No roadmaps here yet"].waitForExistence(timeout: 5))
   }
 }

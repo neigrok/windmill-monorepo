@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import RoadmapDomain
 
 // A folder's page (Roadmap · iOS FI.3, FI.4, FI.6), pushed over All Roadmaps: its name in the bar, its menu and + beside it,
@@ -46,7 +47,6 @@ struct FolderPage: View {
           Button("New Roadmap", systemImage: "plus") { roadmap.nameRoadmap(from: .folder, in: folder.id) }.accessibilityIdentifier("roadmap-folder-new")
         }
       }.roomBar(.roadmap)
-      .modifier(FolderNameAlert(folders: folders, place: .folder))
       .roadmapFoot(roadmap) {}
   }
 
@@ -109,21 +109,40 @@ struct FolderMenu: View {
   }
 }
 
-// The system's alert that names a folder (FI.8), over the screen or the sheet it was asked on. A name another folder holds
-// brings it back saying so, the words typed kept.
+// The system's alert that names a folder (FI.8), over the room's stack, or over the Move sheet where it was asked there. The
+// stack holds it, not the page that asked: a folder's page goes with its folder, and an alert it held would stay on screen
+// with nothing under it. A name another folder holds brings it back saying so, the words typed kept.
 struct FolderNameAlert: ViewModifier {
   @Bindable var folders: RoomFolders
-  let place: RoadmapModel.Place
+  let overMove: Bool
 
   func body(content: Content) -> some View {
-    let asked = folders.naming.flatMap { $0.place == place ? $0 : nil }
+    let asked = folders.naming.flatMap { ($0.place == .move) == overMove ? $0 : nil }
     return content.alert(asked.map { Self.title(of: $0) } ?? "", isPresented: Binding(get: { asked != nil }, set: { if !$0 { folders.naming = nil } })) {
       TextField("Name", text: Binding(get: { folders.naming?.name ?? "" }, set: { folders.naming?.name = $0 })).accessibilityIdentifier("roadmap-folder-name")
       Button("Cancel", role: .cancel) {}
       Button(asked.map { Self.answer(to: $0) } ?? "") { folders.commitName() }.keyboardShortcut(.defaultAction).disabled(asked?.names != true)
     } message: {
       if let refusal = asked?.refusal { Text(refusal.words) }
+    }.onChange(of: asked == nil) { _, closed in
+      guard closed else { return }
+      Task {
+        await Self.leavesTheScreen()
+        folders.namingClosed()
+      }
     }
+  }
+
+  // The system lets an alert go before it has left the screen, and one asked for meanwhile is never shown. An alert announces
+  // no dismissal, so the next look is a short wait away (`UpdateRequiredAlert`), two seconds of them at most.
+  static func leavesTheScreen() async {
+    let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+    let stands = {
+      windows.contains { window in
+        sequence(first: window.rootViewController, next: { $0?.presentedViewController }).contains { $0 is UIAlertController }
+      }
+    }
+    for _ in 0..<40 where stands() { try? await Task.sleep(for: .milliseconds(50)) }
   }
 
   static func title(of asked: RoomFolders.Naming) -> String {

@@ -25,7 +25,7 @@ struct MoveRoadmap: View {
         .toolbar {
           ToolbarItem(placement: .cancellationAction) { SheetClose(word: "Cancel") { folders.moving = nil }.accessibilityIdentifier("roadmap-move-close") }
         }.roomBar(.roadmap)
-        .modifier(FolderNameAlert(folders: folders, place: .move))
+        .modifier(FolderNameAlert(folders: folders, overMove: true))
     }.tint(RoadmapPalette.accent).presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
   }
 

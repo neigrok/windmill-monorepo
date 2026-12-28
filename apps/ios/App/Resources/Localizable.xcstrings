@@ -42055,6 +42055,53 @@
         }
       }
     },
+    "Its guide goes with it." : {
+      "comment" : "A folder's delete question, where the folder holds no roadmap: its guide is deleted too",
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "এর সঙ্গে গাইডও মুছে যাবে।"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Leitfaden wird mitgelöscht."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Su guía también se elimina."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Son guide est supprimé avec lui."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Panduannya ikut terhapus."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O guia dela também é excluído."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вместе с ней удалится инструкция."
+          }
+        }
+      }
+    },
     "Its guides and kinds" : {
       "comment" : "What Coach Read: of a large roadmap, what opens it, its guides and its kinds, and none of its steps",
       "localizations" : {
@@ -46446,7 +46493,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Crée-en un avec +, ou déplaces-en un ici depuis Tous les parcours."
+            "value" : "Crées-en un avec +, ou déplaces-en un ici depuis Tous les parcours."
           }
         },
         "id" : {
@@ -69196,6 +69243,99 @@
         }
       }
     },
+    "The folder was deleted elsewhere." : {
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ফোল্ডারটি অন্য কোথাও মুছে ফেলা হয়েছে।"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Ordner wurde anderswo gelöscht."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La carpeta se eliminó en otro lugar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le dossier a été supprimé ailleurs."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Folder ini dihapus di tempat lain."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A pasta foi excluída em outro lugar."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Папку удалили в другом месте."
+          }
+        }
+      }
+    },
+    "The folder was deleted elsewhere. Copy your words to keep them." : {
+      "comment" : "A folder's guide being written, once another device deleted the folder: why the words cannot be saved, over the Copy button",
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ফোল্ডারটি অন্য কোথাও মুছে ফেলা হয়েছে। লেখাটি রাখতে চাইলে কপি করে নিন।"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Ordner wurde anderswo gelöscht. Kopier deinen Text, wenn du ihn behalten willst."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La carpeta se eliminó en otro lugar. Copia tu texto para no perderlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le dossier a été supprimé ailleurs. Copie ton texte pour le garder."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Folder ini dihapus di tempat lain. Salin tulisanmu kalau mau menyimpannya."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A pasta foi excluída em outro lugar. Copie seu texto para não perder."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Папку удалили в другом месте. Скопируй текст, чтобы он не пропал."
+          }
+        }
+      }
+    },
     "The link is dead" : {
       "localizations" : {
         "bn" : {
@@ -82821,53 +82961,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "из голосовой заметки"
-          }
-        }
-      }
-    },
-    "guide" : {
-      "comment" : "Inside a folder's delete question, after Its: the folder's guide",
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "গাইড"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Leitfaden"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "guía"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "guide"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "panduan"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "guia"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "инструкция"
           }
         }
       }

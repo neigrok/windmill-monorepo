@@ -324,28 +324,26 @@ struct DeleteRoadmapQuestion: ViewModifier {
 }
 
 // A folder's, on its row in All Roadmaps or on its page's … button (FI.9): whether its roadmaps stay, in no folder, or go
-// with it. A folder that holds none has its guide alone to lose, and one answer.
+// with it. A folder shown with none has its guide alone to lose, and one answer.
 struct DeleteFolderQuestion: ViewModifier {
   let roadmap: RoadmapModel
-  let asked: (name: String, roadmaps: Int, message: String)?
+  let asked: RoomFolders.Deletion?
 
   init(roadmap: RoadmapModel, folder id: String, from place: RoadmapModel.Place) {
     self.roadmap = roadmap
-    guard case .folder(let folder, place) = roadmap.question, folder.id == id else {
+    guard case .folder(let deletion) = roadmap.question, deletion.folder == id, deletion.place == place else {
       asked = nil
       return
     }
-    let filed = roadmap.folders.roadmaps(in: folder)
-    asked = (folder.name, filed.count, Self.message(roadmaps: filed.count, openers: roadmap.folders.openers(of: filed) ?? 0,
-                                                    words: filed.contains { roadmap.keepsWords(in: $0.id) }))
+    asked = deletion
   }
 
   func body(content: Content) -> some View {
     content.confirmationDialog(String(localized: "Delete \(asked?.name ?? "")?", comment: "The question a delete asks, with the name of the step, the kind or the roadmap"),
                                isPresented: Binding(get: { asked != nil }, set: { if !$0 { roadmap.answer(delete: false) } }), titleVisibility: .visible) {
-      if let asked, asked.roadmaps > 0 {
+      if let asked, !asked.roadmaps.isEmpty {
         Button("Delete Folder Only") { roadmap.answerUngroup() }
-        Button(String(localized: "Delete \(asked.roadmaps) Roadmaps Too", locale: .app,
+        Button(String(localized: "Delete \(asked.roadmaps.count) Roadmaps Too", locale: .app,
                       comment: "A folder's delete question: the answer that deletes the folder and every roadmap in it, how many"),
                role: .destructive) { roadmap.answer(delete: true) }
       } else {
@@ -355,21 +353,23 @@ struct DeleteFolderQuestion: ViewModifier {
       Text(asked?.message ?? "")
     }
   }
+}
 
+extension RoomFolders.Deletion {
   // What the two answers do to its roadmaps, then what else goes with them: the steps elsewhere that open them, and words
   // typed in them and not saved.
-  static func message(roadmaps: Int, openers: Int, words: Bool) -> String {
+  var message: String {
     let final = String(localized: "You can’t undo this.")
-    guard roadmaps > 0 else {
-      let guide = String(localized: "guide", comment: "Inside a folder's delete question, after Its: the folder's guide")
-      return [DeleteQuestion.goes(guide, count: 1), final].joined(separator: " ")
+    guard !roadmaps.isEmpty else {
+      let guide = String(localized: "Its guide goes with it.", comment: "A folder's delete question, where the folder holds no roadmap: its guide is deleted too")
+      return [guide, final].joined(separator: " ")
     }
-    let choice = String(localized: "Keep its \(roadmaps) roadmaps, or delete them too.", locale: .app,
+    let choice = String(localized: "Keep its \(roadmaps.count) roadmaps, or delete them too.", locale: .app,
                         comment: "A folder's delete question: how many roadmaps it holds, which stay in no folder or go with it")
-    let left = openers > 0
-      ? String(localized: "That also removes \(openers) steps elsewhere that lead there.", locale: .app,
-               comment: "A folder's delete question, after the choice to delete its roadmaps too: how many steps of other roadmaps open them")
-      : nil
+    let left = openers.flatMap { steps in
+      steps == 0 ? nil : String(localized: "That also removes \(steps) steps elsewhere that lead there.", locale: .app,
+                                comment: "A folder's delete question, after the choice to delete its roadmaps too: how many steps of other roadmaps open them")
+    }
     return [choice, left, words ? DeleteQuestion.unsaved : nil, final].compactMap { $0 }.joined(separator: " ")
   }
 }

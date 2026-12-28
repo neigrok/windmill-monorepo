@@ -167,12 +167,12 @@ nonisolated enum TelemetryPrivacy {
     // cancelled, or reading nothing for an empty clipboard or a paste not allowed, and Settings opened from that band. Of
     // a step that opens a roadmap: attached, changed or detached, whether the roadmap attached is a top-level one or a
     // subtree under `target`, and the attach list opened, a link pasted into it and a roadmap forked first. Of folders:
-    // one named, its name taken by another, made and renamed, a roadmap moved to a folder or to none under `place`, and a
-    // folder ungrouped, its roadmaps staying. Of Journal Talk: a press let go while its check ran.
+    // one named, its name taken by another, made and renamed, a roadmap moved to a folder or to none under `place`, a
+    // folder ungrouped, its roadmaps staying, and one gone elsewhere under words typed of it. Of Journal Talk: a press let go while its check ran.
     "step": ["confirm", "cancel", "ask", "details", "open", "switch", "search", "new", "rename", "saved", "discard", "pick", "close",
              "start", "end", "recolor", "delete", "delete_refused", "kind", "unfold", "shown", "ended", "edit", "save", "tooLong", "conflict",
              "read", "clear", "unread", "settings", "refused", "paste", "fork", "attach", "change", "detach", "copy", "discardAll",
-             "taken", "create", "move", "ungroup",
+             "taken", "create", "move", "ungroup", "gone",
              "publish", "private", "link", "sign_in", "update", "resume",
              "checking"],
     "sort": ["roadmap", "newest", "oldest"],

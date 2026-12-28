@@ -57,9 +57,19 @@ import SyncTesting
     #expect(list(model) == expected)
   }
 
-  // The alert that comes back does once this one has let go.
-  func alertReturns(_ model: RoadmapModel) async {
-    for _ in 0..<100 where model.folders.naming == nil { await Task.yield() }
+  // The acts of the account's other phone, which writes what this one has yet to hear of, and syncs while the test keeps it.
+  func acts(on other: SteppedEngine) -> ActionRunner {
+    ActionRunner(replica: other.replica, registry: Roadmap.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
+  }
+
+  // A roadmap of one step, which stays on the phone that made it until the two sync.
+  @discardableResult
+  func unsent(_ title: String, in folder: ID<RoadmapFolder>, _ runner: ActionRunner) throws -> ID<RoadmapEntry> {
+    let steps = ImportedSteps(steps: [ImportedStep(key: "one", RoadmapStep.Changes(label: "Step one"))])
+    guard case .committed(let made, _) = try runner.runAct(CreateRoadmap(title: title, steps: steps, folder: folder)) else {
+      throw AppFailure(message: "\(title) was not made.")
+    }
+    return made.tree
   }
 
   func told(_ telemetry: TelemetryRecorder) -> [String] {
@@ -109,7 +119,9 @@ import SyncTesting
     #expect(model.folders.naming?.names == false)
     model.folders.naming?.name = "windmill "
     model.folders.commitName()
-    await alertReturns(model)
+    // The system closes the alert with its button, and the view then says so.
+    model.folders.naming = nil
+    model.folders.namingClosed()
     #expect(model.folders.naming?.name == "windmill " && model.folders.naming?.refusal?.words == "You already have a folder named Windmill.")
     #expect(model.folders.moving?.id == sail.id && model.band == nil)
 
@@ -120,8 +132,8 @@ import SyncTesting
     #expect(told(telemetry) == ["door=move step=new", "door=move step=taken", "door=move step=create"])
   }
 
-  // FI.9: the delete question's words, for one roadmap and for several, with the steps elsewhere that lead into them, and for
-  // a folder with its guide alone; one that holds neither goes unasked. Delete Folder Only leaves the roadmaps in none, and
+  // FI.9: the delete question's words, for one roadmap and for several, with the steps elsewhere that lead into them; a folder
+  // that holds neither roadmap nor guide goes unasked. Delete Folder Only leaves the roadmaps in none, and
   // the other answer takes them, the open one among them, and the folder's page with them.
   @Test func deletingAFolderKeepsItsRoadmapsOrTakesThem() async throws {
     let (engine, runner, memory, suite) = phone()
@@ -146,7 +158,7 @@ import SyncTesting
     await shows(model, "[Garden] 0\n[Health] 1\n[Windmill] 2\nSail | 1 of 2 done", on: engine)
     let question = { (name: String) throws -> String? in
       let id = try #require(model.account.folders.named(name)).id
-      return DeleteFolderQuestion(roadmap: model, folder: id, from: .folder).asked.map { "\($0.name), \($0.roadmaps): \($0.message)" }
+      return DeleteFolderQuestion(roadmap: model, folder: id, from: .folder).asked.map { "\($0.name), \($0.roadmaps.count): \($0.message)" }
     }
 
     model.path = [.roadmaps]
@@ -174,7 +186,6 @@ import SyncTesting
     await shows(model, "Sail | 1 of 1 done\nRun | 1 of 2 done", on: engine)
     #expect(model.shown?.listed.name == "Sail" && model.path == [.roadmaps])
 
-    #expect(DeleteFolderQuestion.message(roadmaps: 0, openers: 0, words: false) == "Its guide goes with it. You can’t undo this.")
     #expect(told(telemetry) == [
       "count=0 door=list step=ask", "count=0 door=list openers=none step=delete",
       "count=1 step=open", "count=1 door=folder step=ask", "count=1 door=folder step=ungroup",
@@ -227,16 +238,11 @@ import SyncTesting
   @Test func twinsSettleSilentlyAndAFolderGoneElsewhereTakesItsPage() async throws {
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }
-    let other = engine.device()
-    let elsewhere = ActionRunner(replica: other.replica, registry: Roadmap.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
+    let other = engine.device(), elsewhere = acts(on: other)
     let elder = try folder("Windmill", elsewhere)
     engine.advance(ms: 60_000)
     let younger = try folder("windmill", runner)
-    let steps = ImportedSteps(steps: [ImportedStep(key: "one", RoadmapStep.Changes(label: "Step one"))])
-    guard case .committed = try runner.runAct(CreateRoadmap(title: "Sail", steps: steps, folder: younger)) else {
-      Issue.record("Sail was not made")
-      return
-    }
+    try unsent("Sail", in: younger, runner)
 
     let model = room(engine, runner, memory)
     model.roomOpened()
@@ -259,5 +265,220 @@ import SyncTesting
     engine.sync()
     await shows(model, "Sail | 0 of 1 done", on: engine)
     #expect(model.path == [.roadmaps])
+  }
+
+  // FI.9 with two phones: the question counts one roadmap, and while it stands the elder twin arrives with *Plan* in it. The
+  // answer takes the one it counted, with both folders, and *Plan* stays, in none.
+  @Test func theDeleteQuestionTakesOnlyTheRoadmapsItCounted() async throws {
+    let (engine, runner, memory, suite) = phone()
+    defer { memory.removePersistentDomain(forName: suite) }
+    let other = engine.device(), elsewhere = acts(on: other)
+    let elder = try folder("Windmill", elsewhere)
+    try unsent("Plan", in: elder, elsewhere)
+    engine.advance(ms: 60_000)
+    let younger = try folder("windmill", runner)
+    try unsent("Sail", in: younger, runner)
+    let model = room(engine, runner, memory)
+    model.roomOpened()
+    await shows(model, "[windmill] 1", on: engine)
+
+    model.path = [.roadmaps, .folder(younger.description)]
+    model.folders.askDelete(try #require(model.folders.listed.first), from: .folder)
+    engine.sync()
+    await shows(model, "[Windmill] 2", on: engine)
+    let asked = try #require(DeleteFolderQuestion(roadmap: model, folder: elder.description, from: .folder).asked)
+    #expect("\(asked.name): \(asked.message)" == "windmill: Keep its 1 roadmap, or delete it too. You can’t undo this.")
+    model.answer(delete: true)
+    engine.sync()
+    await shows(model, "Plan | 0 of 1 done", on: engine)
+    #expect(model.question == nil && model.path == [.roadmaps])
+  }
+
+  // Two folders shown empty, one with a guide, each take a roadmap elsewhere before the room reads it: deleted, unasked and
+  // by the one answer the guide's question has, neither takes the roadmap with it.
+  @Test func aFolderShownEmptyTakesNoRoadmapWithIt() async throws {
+    let (engine, runner, memory, suite) = phone()
+    defer { memory.removePersistentDomain(forName: suite) }
+    let other = engine.device(), elsewhere = acts(on: other)
+    let garden = try folder("Garden", runner)
+    let health = try folder("Health", guide: "Sleep first.", runner)
+    engine.sync()
+    let model = room(engine, runner, memory)
+    model.roomOpened()
+    await shows(model, "[Garden] 0\n[Health] 0", on: engine)
+
+    model.folders.askDelete(try #require(model.account.folders.named("Health")), from: .list)
+    #expect(DeleteFolderQuestion(roadmap: model, folder: health.description, from: .list).asked?.message == "Its guide goes with it. You can’t undo this.")
+    try unsent("Sow", in: garden, elsewhere)
+    engine.sync()
+    engine.advance(ms: 60_000)
+    try unsent("Run", in: health, elsewhere)
+    engine.sync()
+    model.answer(delete: true)
+    model.folders.askDelete(try #require(model.account.folders.named("Garden")), from: .list)
+    engine.sync()
+    await shows(model, "Run | 0 of 1 done\nSow | 0 of 1 done", on: engine)
+  }
+
+  // Everything held of a folder goes on with the elder where another phone merges the two before this one hears of either:
+  // its page, the name typed for it, its guide's words, New Roadmap and the delete question.
+  @Test func whatIsHeldOfAFolderFollowsItToItsElder() async throws {
+    let (engine, runner, memory, suite) = phone()
+    defer { memory.removePersistentDomain(forName: suite) }
+    let other = engine.device(), elsewhere = acts(on: other)
+    let elder = try folder("Windmill", elsewhere)
+    engine.advance(ms: 60_000)
+    let younger = try folder("windmill", runner)
+    try unsent("Sail", in: younger, runner)
+    let model = room(engine, runner, memory)
+    model.roomOpened()
+    await shows(model, "[windmill] 1", on: engine)
+
+    let shown = try #require(model.folders.listed.first)
+    model.path = [.roadmaps, .folder(younger.description)]
+    model.nameRoadmap(from: .folder, in: younger.description)
+    model.newRoadmap?.name = "Paint"
+    model.folders.rename(shown, from: .folder)
+    model.folders.naming?.name = "Boats"
+    model.folders.openGuide(of: shown, from: .folder)
+    let guide = try #require(model.folders.guide)
+    guide.edit(via: .add)
+    guide.type("Small steps.")
+    model.folders.askDelete(shown, from: .folder)
+    engine.sync()
+    guard case .committed = try elsewhere.runAct(SettleFolderTwins()) else {
+      Issue.record("The twins were not merged elsewhere")
+      return
+    }
+    engine.sync()
+    await shows(model, "[Windmill] 1", on: engine)
+    #expect(model.path == [.roadmaps, .folder(elder.description)] && model.question != nil)
+    model.answer(delete: false)
+
+    guide.save()
+    #expect(guide.draft == nil)
+    model.newRoadmap?.create()
+    model.folders.commitName()
+    await shows(model, "[Boats] 2", on: engine)
+    #expect(model.account.folders.listed.map { "\($0.id) \($0.guide)" } == ["\(elder) Small steps."])
+  }
+
+  // A folder deleted elsewhere while it is renamed ends the naming, which no other folder's page brings back, and the room
+  // says why; its guide's sheet stays with the words typed, says why they cannot be saved, and saves nothing; and its delete
+  // question goes.
+  @Test func aFolderGoneElsewhereEndsItsNamingAndKeepsItsGuidesWords() async throws {
+    let (engine, runner, memory, suite) = phone()
+    defer { memory.removePersistentDomain(forName: suite) }
+    let other = engine.device(), elsewhere = acts(on: other)
+    let windmill = try folder("Windmill", runner)
+    let health = try folder("Health", runner)
+    try roadmap("Sail", in: windmill, on: engine, runner)
+    let model = room(engine, runner, memory)
+    model.roomOpened()
+    await shows(model, "[Health] 0\n[Windmill] 1", on: engine)
+
+    let shown = try #require(model.account.folders.named("Windmill"))
+    model.path = [.roadmaps, .folder(windmill.description)]
+    model.folders.openGuide(of: shown, from: .folder)
+    let guide = try #require(model.folders.guide)
+    guide.edit(via: .add)
+    guide.type("Small steps.")
+    model.folders.rename(shown, from: .folder)
+    model.folders.naming?.name = "Boats"
+    model.folders.askDelete(shown, from: .folder)
+    guard case .committed = try elsewhere.runAct(UngroupFolder(folder: windmill)) else {
+      Issue.record("Windmill was not ungrouped elsewhere")
+      return
+    }
+    engine.sync()
+    await shows(model, "[Health] 0\nSail | 1 of 2 done", on: engine)
+    #expect(model.question == nil && model.path == [.roadmaps])
+    #expect(model.folders.naming == nil && model.band?.words == "The folder was deleted elsewhere.")
+    model.path.append(.folder(health.description))
+    #expect(model.folders.naming == nil)
+
+    guide.save()
+    #expect(model.folders.guide === guide && guide.draft?.text == "Small steps.")
+    guide.discard()
+    #expect(model.folders.guide == nil)
+  }
+
+  // New Folder asked for on the Move sheet of a roadmap that then goes elsewhere: the words stay, and the folder is made with
+  // nothing filed in it.
+  @Test func aFolderNamedForARoadmapThatGoesIsMadeEmpty() async throws {
+    let (engine, runner, memory, suite) = phone()
+    defer { memory.removePersistentDomain(forName: suite) }
+    let other = engine.device(), elsewhere = acts(on: other)
+    let sail = try roadmap("Sail", on: engine, runner)
+    let model = room(engine, runner, memory)
+    model.roomOpened()
+    await shows(model, "Sail | 1 of 2 done", on: engine)
+
+    let listed = try #require(model.roadmaps.first)
+    model.folders.move(listed)
+    model.folders.nameNew(filing: listed, from: .move)
+    model.folders.naming?.name = "Water"
+    guard case .committed = try elsewhere.runAct(DeleteRoadmap(tree: sail.tree)) else {
+      Issue.record("Sail was not deleted elsewhere")
+      return
+    }
+    engine.sync()
+    await shows(model, "", on: engine)
+    #expect(model.folders.naming?.name == "Water")
+    model.folders.commitName()
+    await shows(model, "[Water] 0", on: engine)
+    #expect(model.folders.naming == nil && model.folders.moving == nil)
+  }
+
+  // A room whose last roadmap goes keeps All Roadmaps and a folder's page open while there is a folder, and with none left it
+  // is the empty room alone.
+  @Test func foldersAreReachedWithNoRoadmap() async throws {
+    let (engine, runner, memory, suite) = phone()
+    defer { memory.removePersistentDomain(forName: suite) }
+    let windmill = try folder("Windmill", runner)
+    let health = try folder("Health", runner)
+    let sail = try roadmap("Sail", on: engine, runner)
+    let model = room(engine, runner, memory)
+    model.roomOpened()
+    await shows(model, "[Health] 0\n[Windmill] 0\nSail | 1 of 2 done", on: engine)
+
+    model.path = [.roadmaps, .folder(windmill.description)]
+    guard case .committed = try runner.runAct(DeleteRoadmap(tree: sail.tree)) else {
+      Issue.record("Sail was not deleted")
+      return
+    }
+    await shows(model, "[Health] 0\n[Windmill] 0", on: engine)
+    #expect(model.shown == nil && model.path == [.roadmaps, .folder(windmill.description)])
+
+    for folder in [windmill, health] {
+      guard case .committed = try runner.runAct(UngroupFolder(folder: folder)) else {
+        Issue.record("A folder was not deleted")
+        return
+      }
+    }
+    await shows(model, "", on: engine)
+    #expect(model.path.isEmpty)
+  }
+
+  // A room that asks for twins to settle after the phone has none left writes nothing, and the next ones settle all the same.
+  @Test func twinsSettleAfterATimeWithNothingToSettle() async throws {
+    let (engine, runner, memory, suite) = phone()
+    defer { memory.removePersistentDomain(forName: suite) }
+    let other = engine.device(), elsewhere = acts(on: other)
+    let model = room(engine, runner, memory)
+    model.roomOpened()
+    model.account = RoadmapAccount([], folders: Folders([Folder(id: "f_elder", name: "Windmill"), Folder(id: "f_younger", name: "windmill")]))
+    model.folders.settleTwins()
+
+    _ = try folder("Windmill", elsewhere)
+    engine.advance(ms: 60_000)
+    _ = try folder("windmill", runner)
+    engine.sync()
+    await shows(model, "[Windmill] 0", on: engine)
+    for _ in 0..<100 where !model.account.folders.twins.isEmpty {
+      await engine.settleViews()
+      model.observe()
+    }
+    #expect(model.account.folders.twins.isEmpty)
   }
 }

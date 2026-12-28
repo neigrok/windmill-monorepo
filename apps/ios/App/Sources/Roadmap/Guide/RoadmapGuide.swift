@@ -8,7 +8,8 @@ import RoadmapDomain
 // folder with no guide of its own stands as the room's empty view with Add Guide. Edit and
 // Add Guide turn the same page into the editor: one field over the draft with the keyboard up, Cancel and Save in the bar in
 // place of Back, and the footer counting from 4,500 characters, in ink past 5,000, where Save is dimmed. Cancel asks once on
-// a changed draft, which a swipe down does not send away.
+// a changed draft, which a swipe down does not send away. Once a folder is deleted elsewhere under the words typed, Copy
+// stands in Save's place and the footer says why.
 struct RoadmapGuide: View {
   @Bindable var sheet: GuideSheet
   let signedIn: Bool
@@ -35,10 +36,14 @@ struct RoadmapGuide: View {
           }.accessibilityIdentifier("roadmap-guide-cancel")
       }
       ToolbarItem(placement: .confirmationAction) {
-        Button("Save") {
-          writing = false
-          sheet.save()
-        }.fontWeight(.semibold).disabled(!draft.changed || !draft.fits).accessibilityIdentifier("roadmap-guide-save")
+        if sheet.isGone {
+          Button("Copy") { sheet.copy() }.fontWeight(.semibold).accessibilityIdentifier("roadmap-guide-copy")
+        } else {
+          Button("Save") {
+            writing = false
+            sheet.save()
+          }.fontWeight(.semibold).disabled(!draft.changed || !draft.fits).accessibilityIdentifier("roadmap-guide-save")
+        }
       }
     } else if sheet.written {
       ToolbarItem(placement: .primaryAction) { Button("Edit") { sheet.edit(via: .edit) }.accessibilityIdentifier("roadmap-guide-edit") }
@@ -96,7 +101,9 @@ struct RoadmapGuide: View {
         .contentMargins(.bottom, RoomSpace.related, for: .scrollContent)
         .accessibilityLabel("Guide").accessibilityIdentifier("roadmap-guide-field")
       Group {
-        if let count = draft.count {
+        if sheet.isGone {
+          Text(GuideSheet.folderGone).foregroundStyle(RoadmapPalette.ink).accessibilityIdentifier("roadmap-guide-gone")
+        } else if let count = draft.count {
           Text(count).foregroundStyle(draft.fits ? RoadmapPalette.inkDim : RoadmapPalette.ink).accessibilityIdentifier("roadmap-guide-count")
         } else {
           audience

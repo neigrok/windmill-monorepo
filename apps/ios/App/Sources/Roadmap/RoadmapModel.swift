@@ -92,6 +92,14 @@ final class RoadmapModel {
       return self == asked
     }
 
+    // The person's roadmaps and folders, which stand over whatever roadmap is open.
+    var isList: Bool {
+      switch self {
+      case .roadmaps, .folder: true
+      case .group, .step, .history, .attach, .roadmap, .coach, .coachHistory, .coachRead: false
+      }
+    }
+
     // Whether the screen still has what it shows in the roadmap the room has open: a group's list a step in it, a step's
     // screens their step, and a roadmap gone into the step gone through, while it still leads into it. A chat keeps the
     // person's words, whatever goes. A folder's page stands while the room holds its folder (`standing(of:)`).
@@ -171,14 +179,16 @@ final class RoadmapModel {
   }
 
   // What the room's foot tells for six seconds, in place of what stands there: a change of the person's that met one made
-  // elsewhere, told once (F.10), a write refused at a limit that no control of the screen can say on itself, and a paste
-  // that read nothing.
+  // elsewhere, told once (F.10), a write refused at a limit that no control of the screen can say on itself, a paste that
+  // read nothing, and a rename that ended with its folder.
   enum Band: Equatable {
     case landed(Landed.Line)
     case refused(Limit)
     // Paste Steps found no text to read back on the clipboard, or the system was not allowed to hand it over.
     case noText
     case pasteRefused
+    // The folder being renamed was deleted by another device.
+    case folderGone
   }
 
   // What VoiceOver says of an act the room shows where it stands, with how many it has said, so the same words are said
@@ -206,6 +216,8 @@ final class RoadmapModel {
   static let lastOpen = "roadmapLastOpen"
   static let lastLens = "roadmapLastLens"
   static let bandLasts = Duration.seconds(6)
+  // How long a question whose folder is gone has to close before the room shows it gone.
+  static let questionCloses = Duration.milliseconds(50)
 
   let records: Records
   // Roadmap's runner, which holds no removal: a delete is released as it is written.
@@ -690,9 +702,17 @@ final class RoadmapModel {
       try RoadmapTree(id: id, listed: held.listed, scope: treeScopes.scope(of: id, in: held.tree), overlay: held.overlaid,
                       read: list.firstPullComplete && held.firstPullComplete, made: made[id.made] != nil)
     }
+    let filed = try Folders(reading: filing.records)
+    guard !folders.closeQuestion(reading: filed) else {
+      Task { [weak self, wait] in
+        guard (try? await wait(Self.questionCloses)) != nil else { return }
+        self?.observe()
+      }
+      return
+    }
     self.drawn = Drawn(listRead: list.firstPullComplete, roadmaps: drawn)
     treeScopes.keep(Set(drawn.keys))
-    account = RoadmapAccount(trees, folders: try Folders(reading: filing.records))
+    account = RoadmapAccount(trees, folders: filed)
     seat = reading
     // A roadmap whose tree holds no meta names nothing: one deleted elsewhere reads so while its delete reaches the phone
     // scope by scope, its tree ended before the list lets it go, and the copy read before keeps its names for Set Aside.
@@ -769,10 +789,16 @@ final class RoadmapModel {
     reading.read(shown, shown: view(of: shown), underChat: path.contains { $0.chat != nil })
   }
 
+  // The room holds folders and no roadmap, so All Roadmaps is its one way to them.
+  var listsFoldersAlone: Bool {
+    guard case .empty = phase else { return false }
+    return !folders.listed.isEmpty
+  }
+
   // The screens that stay as what they show is read again, or the roadmap closes, a folder's page leaving alone as its folder
   // goes, and standing on the elder where its folder is read as that: every one while each still has it, a step's
   // page that holds words of a step deleted elsewhere among them; else none, but for the chats with the screens under them
-  // and what still stands over the last of them.
+  // and what still stands over the last of them. A room with no roadmap keeps its lists while they lead to a folder.
   func standing(of path: [Visit]) -> [Visit] {
     let path = path.compactMap { (visit: Visit) -> Visit? in
       guard case .folder(let folder) = visit else { return visit }
@@ -780,7 +806,7 @@ final class RoadmapModel {
     }
     let written = editors.filter { $0.isGone && $0.tree == shown?.id }.map(\.step.description)
     let stands = { (visit: Visit) -> Bool in
-      guard let open = self.shown else { return visit.chat != nil }
+      guard let open = self.shown else { return visit.chat != nil || visit.isList && self.listsFoldersAlone }
       return visit.stands(in: open) || visit.step.map(written.contains) == true
     }
     guard !path.allSatisfy(stands) else { return path }

@@ -43,8 +43,8 @@ final class NewRoadmapDraft: Identifiable {
   nonisolated static let fileBound = 2_000_000
 
   unowned let room: RoadmapModel
-  // The folder the roadmap is made in, whose page asked for it; none from any other door.
-  let folder: String?
+  // The folder the roadmap is made in, whose page asked for it; none from any other door, or once it is deleted elsewhere.
+  private(set) var folder: String?
   // The field holds no more of a name than the domain takes.
   var name = "" {
     didSet { if name != RoadmapSpecs.title.holding(name) { name = RoadmapSpecs.title.holding(name) } }
@@ -61,6 +61,9 @@ final class NewRoadmapDraft: Identifiable {
     self.room = room
     self.folder = folder
   }
+
+  // The room read the phone's copy anew.
+  func follow() { folder = room.folders.folder(folder)?.id }
 
   // The door Create plants by, as its events name it.
   var door: String { read?.source.rawValue ?? "blank" }
@@ -193,10 +196,10 @@ final class NewRoadmapDraft: Identifiable {
   // Create: a blank roadmap starts with one step, named as the roadmap and in the first kind's colour, as the web's birth
   // plants it (`NewTreeBirth.plant`); a plan plants its steps, links and kinds, then the marks of the steps it brings
   // done (`ReplicaBirth.plant`). A creation the domain refuses leaves the sheet open, and one from a plan that no limit
-  // refused reports. A folder deleted elsewhere meanwhile holds it no more, and the roadmap is made in none.
+  // refused reports.
   func create() {
     guard let planting else { return }
-    let creation = planting.creation.filed(in: room.folders.folder(folder).map { DomainKit.ID(RecordID($0.id)) })
+    let creation = planting.creation.filed(in: folder.map { DomainKit.ID(RecordID($0)) })
     let written = room.write(creation, as: "createRoadmap")
     if read != nil, case .refused(let refusal) = written, !refusal.isFull {
       room.telemetry.failure("roadmap_plant", kind: "refusal", properties: ["refusal": refusal.label])
