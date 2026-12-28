@@ -191,6 +191,7 @@ fn a_socket_goes_with_the_account_it_was_opened_as() {
     }
     assert_eq!(phone.whole(), before);
     assert_eq!(phone.days(), [""; 0]);
+    phone.run(35_000);
 
     let said = phone.line().take_said();
     let sockets = said.iter().filter(|said| !said.starts_with('{'));
@@ -227,6 +228,11 @@ fn a_credential_that_was_renewed_ends_the_pause_and_the_socket_that_was_open() {
         panic!("one is open");
     };
     assert_ne!(first, second);
+
+    // What failed before is of no account to it: the next one waits as after a first that broke.
+    phone.line().break_sockets();
+    phone.run(1_500);
+    assert_eq!(phone.line().open_sockets().len(), 1);
 }
 
 // We hear of it by a word, and of nothing that it said.
