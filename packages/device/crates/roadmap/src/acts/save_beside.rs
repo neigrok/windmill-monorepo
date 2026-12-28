@@ -80,7 +80,6 @@ impl SaveBeside {
                 overtaken(held.title())?;
                 Ok(Some(BesideChange::RetitleLink(id.clone(), title)))
             }
-            LineTarget::SharedLink(_) => Ok(None),
         }
     }
 

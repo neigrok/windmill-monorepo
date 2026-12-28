@@ -54,22 +54,9 @@ pub enum LineTarget {
     NewLink,
     Subtask(ItemId),
     Link(ItemId),
-    // One of the step's own links, which goes by its address.
-    SharedLink(String),
 }
 
 impl LineTarget {
-    // Whether it is the person's own, beside the step and not of it.
-    pub fn is_beside(&self) -> bool {
-        match self {
-            LineTarget::NewSubtask
-            | LineTarget::NewLink
-            | LineTarget::Subtask(_)
-            | LineTarget::Link(_) => true,
-            LineTarget::SharedLink(_) => false,
-        }
-    }
-
     fn from_row(row: &Json) -> Option<LineTarget> {
         let named = row.get("renames").and_then(Json::as_str);
 
@@ -78,7 +65,6 @@ impl LineTarget {
             ("subtask", Some(id)) => Some(LineTarget::Subtask(ItemId::new(id))),
             ("link", None) => Some(LineTarget::NewLink),
             ("link", Some(id)) => Some(LineTarget::Link(ItemId::new(id))),
-            ("shared", Some(url)) => Some(LineTarget::SharedLink(url.to_owned())),
             (_, None | Some(_)) => None,
         }
     }
@@ -89,7 +75,6 @@ impl LineTarget {
             LineTarget::NewLink => row.str("kind", "link"),
             LineTarget::Subtask(id) => row.str("kind", "subtask").str("renames", id.as_str()),
             LineTarget::Link(id) => row.str("kind", "link").str("renames", id.as_str()),
-            LineTarget::SharedLink(url) => row.str("kind", "shared").str("renames", url),
         }
     }
 }
@@ -207,19 +192,9 @@ pub struct Saving {
 }
 
 impl Saving {
-    pub fn whole(draft: StepDraft) -> Saving {
-        Saving {
-            saved: draft,
-            kept: StepDraft::default(),
-        }
-    }
-
-    // The line alone, while the rest of the page is still being written.
-    pub fn line(draft: StepDraft) -> Saving {
-        Saving {
-            saved: StepDraft::default().with_line(draft.line.clone()),
-            kept: draft.with_line(None),
-        }
+    // `kept` is what goes on being unsaved: the rest of a page whose line alone is saved.
+    pub fn new(saved: StepDraft, kept: StepDraft) -> Saving {
+        Saving { saved, kept }
     }
 
     pub fn saved(&self) -> &StepDraft {
@@ -228,11 +203,9 @@ impl Saving {
 
     // What is unsaved still once the step's own words are written.
     pub fn after_step(&self) -> StepDraft {
-        let line = self.saved.line.as_ref().filter(|line| line.target.is_beside());
-
         StepDraft {
             note: self.saved.note.clone().or_else(|| self.kept.note.clone()),
-            line: line.cloned(),
+            line: self.saved.line.clone(),
             ..self.kept.clone()
         }
     }
@@ -313,7 +286,6 @@ mod tests {
             LineTarget::NewLink,
             LineTarget::Subtask(ItemId::new("sub00001")),
             LineTarget::Link(ItemId::new("lnk00001")),
-            LineTarget::SharedLink("https://example.org".to_owned()),
         ];
 
         let mut drafts = StepDrafts::default();

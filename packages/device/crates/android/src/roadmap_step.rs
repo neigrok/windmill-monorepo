@@ -6,12 +6,13 @@ use device_roadmap::board::BoardRow;
 use device_roadmap::errors::WordsError;
 use device_roadmap::step::choices::{Side, StepChoices};
 use device_roadmap::step::draft::{DraftLine, LineTarget, Saving, StepDraft, Typed};
+use device_roadmap::step::note_text::{Emphasis, NoteBlock, NoteRun};
 use device_roadmap::step::page::StepPage;
 use device_roadmap::step::workspace::{ItemId, OwnLink, Subtask};
 use product_roadmap::ids::StepId;
 use product_roadmap::records::{EdgeKey, Link};
 use product_roadmap::typed_address::TypedAddress;
-use product_roadmap::values::{Links, OwnLinkTitle, StepNoteText};
+use product_roadmap::values::{Links, StepNoteText};
 
 use crate::device::Device;
 use crate::roadmap::{BoardStepOut, HeldRoadmap, RoadmapAnswerOut};
@@ -33,21 +34,17 @@ impl Device {
         })
     }
 
-    // Saves the whole draft, or the line of the card alone while the rest is still written. What is not saved stays kept.
+    // Saves what was typed, or some of it, while what is `left` stays unsaved and kept. What is not written stays kept too.
     pub fn save_step(
         &self,
         roadmap: Arc<HeldRoadmap>,
         step: String,
-        draft: StepDraftIo,
-        is_line_alone: bool,
+        saved: StepDraftIo,
+        left: StepDraftIo,
     ) -> RoadmapAnswerOut {
         RoadmapAnswerOut::or_mistaken("roadmap.save_step", || {
             let step = StepId::new(&step).ok()?;
-            let draft = StepDraft::from(draft);
-            let saving = match is_line_alone {
-                true => Saving::line(draft),
-                false => Saving::whole(draft),
-            };
+            let saving = Saving::new(StepDraft::from(saved), StepDraft::from(left));
 
             Some(self.0.save_step(roadmap.held(), step, saving))
         })
@@ -167,8 +164,12 @@ pub struct StepPageOut {
     // The steps it follows: those it waits for lead.
     pub requires: Vec<BoardStepOut>,
     pub opens: Vec<BoardStepOut>,
+    // How many steps its Reset locks again.
+    pub relocks: u32,
     // Of the person alone: empty where there is no note.
     pub note: String,
+    // The same note as it reads, without its marks.
+    pub note_blocks: Vec<NoteBlockOut>,
     pub subtasks: Vec<SubtaskOut>,
     pub own_links: Vec<OwnLinkOut>,
     // What was typed and not saved.
@@ -179,6 +180,7 @@ impl From<&StepPage> for StepPageOut {
     fn from(page: &StepPage) -> Self {
         let row = page.row();
         let workspace = page.workspace();
+        let blocks = NoteBlock::read(workspace.note());
         let linked =
             |rows: &[Arc<BoardRow>]| rows.iter().map(|row| BoardStepOut::new(row, None)).collect();
 
@@ -190,7 +192,9 @@ impl From<&StepPage> for StepPageOut {
             takes_links: page.links().len() < Links::MAX_LINKS,
             requires: linked(page.requires()),
             opens: linked(page.opens()),
+            relocks: page.relocks() as u32,
             note: workspace.note().to_owned(),
+            note_blocks: blocks.iter().map(NoteBlockOut::from).collect(),
             subtasks: workspace.subtasks().iter().map(SubtaskOut::from).collect(),
             own_links: workspace.links().iter().map(OwnLinkOut::from).collect(),
             draft: StepDraftIo::from(page.draft()),
@@ -223,6 +227,61 @@ impl StepLinkOut {
 impl From<&Link> for StepLinkOut {
     fn from(link: &Link) -> Self {
         StepLinkOut::new(link.url(), link.label())
+    }
+}
+
+// Lines of a note that stand together: a paragraph, or a list of items.
+#[derive(Debug, PartialEq, uniffi::Record)]
+#[uniffi(name = "NoteBlock")]
+pub struct NoteBlockOut {
+    pub is_list: bool,
+    pub lines: Vec<Vec<NoteRunOut>>,
+}
+
+impl From<&NoteBlock> for NoteBlockOut {
+    fn from(block: &NoteBlock) -> Self {
+        let lines = block.lines().iter();
+
+        NoteBlockOut {
+            is_list: block.is_list(),
+            lines: lines.map(|line| line.runs().iter().map(NoteRunOut::from).collect()).collect(),
+        }
+    }
+}
+
+// Words of one line that are set in one way.
+#[derive(Debug, PartialEq, uniffi::Record)]
+#[uniffi(name = "NoteRun")]
+pub struct NoteRunOut {
+    pub text: String,
+    pub emphasis: Option<EmphasisOut>,
+    // The address to open, or none where the words open nothing.
+    pub opens: Option<String>,
+}
+
+impl From<&NoteRun> for NoteRunOut {
+    fn from(run: &NoteRun) -> Self {
+        NoteRunOut {
+            text: run.text().to_owned(),
+            emphasis: run.emphasis().map(EmphasisOut::from),
+            opens: run.opens().map(str::to_owned),
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, uniffi::Enum)]
+#[uniffi(name = "Emphasis")]
+pub enum EmphasisOut {
+    Bold,
+    Italic,
+}
+
+impl From<Emphasis> for EmphasisOut {
+    fn from(emphasis: Emphasis) -> Self {
+        match emphasis {
+            Emphasis::Bold => EmphasisOut::Bold,
+            Emphasis::Italic => EmphasisOut::Italic,
+        }
     }
 }
 
@@ -291,8 +350,6 @@ pub enum LineTargetIo {
     NewLink,
     Subtask { id: String },
     OwnLink { id: String },
-    // One the step itself carries, by its address.
-    SharedLink { url: String },
 }
 
 impl From<&LineTarget> for LineTargetIo {
@@ -306,7 +363,6 @@ impl From<&LineTarget> for LineTargetIo {
             LineTarget::Link(id) => LineTargetIo::OwnLink {
                 id: id.as_str().to_owned(),
             },
-            LineTarget::SharedLink(url) => LineTargetIo::SharedLink { url: url.clone() },
         }
     }
 }
@@ -318,7 +374,6 @@ impl From<LineTargetIo> for LineTarget {
             LineTargetIo::NewLink => LineTarget::NewLink,
             LineTargetIo::Subtask { id } => LineTarget::Subtask(ItemId::new(&id)),
             LineTargetIo::OwnLink { id } => LineTarget::Link(ItemId::new(&id)),
-            LineTargetIo::SharedLink { url } => LineTarget::SharedLink(url),
         }
     }
 }
@@ -373,7 +428,6 @@ pub enum BesideChangeIn {
     DeleteNote,
     TickSubtask { id: String, is_done: bool },
     DeleteSubtask { id: String },
-    RetitleLink { id: String, title: String },
     DeleteLink { id: String },
 }
 
@@ -389,10 +443,6 @@ impl BesideChangeIn {
             }
             BesideChangeIn::DeleteSubtask { id } => {
                 Ok(BesideChange::DeleteSubtask(ItemId::new(&id)))
-            }
-            BesideChangeIn::RetitleLink { id, title } => {
-                let title = OwnLinkTitle::new(&title).map_err(WordsError::OwnLinkTitle)?;
-                Ok(BesideChange::RetitleLink(ItemId::new(&id), title))
             }
             BesideChangeIn::DeleteLink { id } => Ok(BesideChange::DeleteLink(ItemId::new(&id))),
         }
@@ -514,7 +564,6 @@ mod tests {
             LineTarget::NewLink,
             LineTarget::Subtask(ItemId::new("sub00001")),
             LineTarget::Link(ItemId::new("lnk00001")),
-            LineTarget::SharedLink("https://example.org".to_owned()),
         ];
 
         for target in targets {

@@ -1444,6 +1444,8 @@ mod tests {
     use std::time::Instant;
     use std::{env, fs, process};
 
+    use device_roadmap::step::draft::StepDraft;
+
     use super::*;
     use crate::device::DeviceStartIn;
     use crate::roadmap_step::{LinkedSideIn, StepDraftIo, TypedWordsIo};
@@ -1621,7 +1623,12 @@ mod tests {
             device.keep_step_draft(roadmap.clone(), page.step.id.clone(), draft.clone());
             println!("a draft kept in {:?}", started.elapsed());
             let started = Instant::now();
-            device.save_step(roadmap, page.step.id, draft, false);
+            device.save_step(
+                roadmap,
+                page.step.id,
+                draft,
+                StepDraftIo::from(&StepDraft::default()),
+            );
             println!("a step saved in {:?}", started.elapsed());
             open();
             println!("and to the new rows in {:?}", started.elapsed());

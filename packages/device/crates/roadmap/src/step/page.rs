@@ -13,6 +13,7 @@ pub struct StepPage {
     links: Vec<Link>,
     requires: Vec<Arc<BoardRow>>,
     opens: Vec<Arc<BoardRow>>,
+    relocks: usize,
     workspace: Workspace,
     draft: StepDraft,
 }
@@ -24,6 +25,7 @@ impl StepPage {
             links: Vec::new(),
             requires: Vec::new(),
             opens: Vec::new(),
+            relocks: 0,
             workspace: Workspace::default(),
             draft: StepDraft::default(),
         }
@@ -46,6 +48,10 @@ impl StepPage {
             opens,
             ..self
         }
+    }
+
+    pub fn with_relocks(self, relocks: usize) -> StepPage {
+        StepPage { relocks, ..self }
     }
 
     pub fn with_workspace(self, workspace: Workspace) -> StepPage {
@@ -71,6 +77,11 @@ impl StepPage {
 
     pub fn opens(&self) -> &[Arc<BoardRow>] {
         &self.opens
+    }
+
+    // How many steps its Reset locks again.
+    pub fn relocks(&self) -> usize {
+        self.relocks
     }
 
     pub fn workspace(&self) -> &Workspace {

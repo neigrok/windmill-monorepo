@@ -1,19 +1,17 @@
 use product_roadmap::errors::TextError;
 use product_roadmap::ids::{StepId, TreeId};
-use product_roadmap::records::Link;
 use sync_replica_sqlite::function::WritingDesk;
 
 use crate::acts::act::{Decision, RoadmapAct};
-use crate::acts::change_links::LinkChange;
 use crate::acts::change_step::ChangeStep;
 use crate::drawn::RoadmapScope;
 use crate::errors::{ActError, Refusal, WordsError};
 use crate::held_step::HeldStep;
 use crate::reading::RoadmapReading;
-use crate::step::draft::{LineTarget, Saving, StepDrafts};
+use crate::step::draft::{Saving, StepDrafts};
 use crate::words::StepWords;
 
-// Saves what was typed of the step itself: its name, its description and the title of a link it carries. A step deleted meanwhile comes back, for its words are here.
+// Saves what was typed of the step itself: its name and its description. A step deleted meanwhile comes back, for its words are here.
 pub struct SaveStep {
     tree: TreeId,
     step: StepId,
@@ -45,22 +43,6 @@ impl SaveStep {
         if let Some(description) = saved.description() {
             let now = held.step().map_or(description.over(), |step| step.description());
             words = words.with_description(&description.joined(now))?;
-        }
-
-        let shared = saved.line().and_then(|line| match line.target() {
-            LineTarget::SharedLink(url) => Some((url, line.words())),
-            LineTarget::NewSubtask
-            | LineTarget::NewLink
-            | LineTarget::Subtask(_)
-            | LineTarget::Link(_) => None,
-        });
-        if let Some((url, typed)) = shared {
-            let retitled = LinkChange::Retitle {
-                link: Link::new(url.clone(), typed.over().to_owned()),
-                title: typed.text().to_owned(),
-            };
-            let links = held.step().map_or(&[][..], |step| step.links());
-            words = words.with_links(retitled.onto(links)?)?;
         }
 
         Ok(words)

@@ -45,7 +45,7 @@ fn state(state: StepState) -> &'static str {
     }
 }
 
-// What an act costs is answered as far as the Board asks it. A Reset, a roadmap attached and the loops a link would close are a step's own page's, as is the draft of a step that is there or that opens a roadmap.
+// What an act costs is answered as far as the Board asks it. A roadmap attached is a step's own page's, as is the draft of a step that is there or that opens a roadmap.
 #[test]
 fn what_an_act_does_to_the_other_steps_is_told_as_the_shared_cases_say() {
     let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../api-contract");
@@ -86,6 +86,7 @@ fn what_an_act_does_to_the_other_steps_is_told_as_the_shared_cases_say() {
             "deletable": effects.is_deletable(),
             "follow": effects.followers().into_iter().map(StepId::as_str).collect::<Vec<&str>>(),
             "marks": only.map(|only| roadmap.takes_mark(only)),
+            "relocks": effects.relocks().into_iter().map(StepId::as_str).collect::<Vec<&str>>(),
             "pasted": input.get("graft").map(|said| {
                 let graft = graft(said);
                 let landing = effects.landing(&graft).unwrap();
@@ -97,6 +98,15 @@ fn what_an_act_does_to_the_other_steps_is_told_as_the_shared_cases_say() {
         });
         for (fact, told) in told.as_object().unwrap() {
             assert_eq!(told, &expected[fact], "{}: {fact}", case["name"]);
+        }
+
+        if let Some(only) = only.filter(|_| input["links"].is_null()) {
+            let after: Vec<&str> =
+                graph.after(only).iter().map(|step| step.id().as_str()).collect();
+            let before = graph.before(only);
+            let before: Vec<&str> = before.iter().map(|step| step.id().as_str()).collect();
+            let loops = json!({ "requires": after, "opens": before });
+            assert_eq!(loops, expected["loops"], "{}", case["name"]);
         }
 
         let links = &input["links"];

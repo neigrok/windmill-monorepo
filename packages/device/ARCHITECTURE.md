@@ -209,6 +209,15 @@ product's too (`written_plan`).
   nothing of the store, so the words being typed cost a fraction of a millisecond. **FoundLine** (`found_line.rs`) is the
   part of a description that the words were found in. **ChosenSteps** (`chosen_steps.rs`) are those ticked on a Board, or
   all of its but them.
+- **StepPage** (`step/page.rs`): one step with all that is said of it: the steps on both of its sides, its links, and what the
+  person keeps beside it (`step/workspace.rs`), with a note as it reads (`step/note_text.rs`). **StepChoices** are the steps
+  it can be linked to, those that would close a loop apart.
+- **StepDrafts** (`step/draft.rs`): what was typed on the pages of a roadmap's steps and not saved, in the device row
+  `stepDrafts:<roadmap>`. It lies there and not with Android's saved state, which has a limit, and not in `phone.db`, which
+  another transaction writes: a save lets go of the words in the same gesture that writes them, and a delete can say that
+  it takes some along. Each text is kept with the one it was typed over. A long text that changed meanwhile is joined with
+  what is typed; a line has no room for both, so the save is refused and says what stands now. A step's texts and its card
+  are two scopes, so a save is two gestures, and each lets go of the words it wrote alone.
 - **RoadmapAct** (`acts/act.rs`): what a person does, one file for each: a roadmap made, renamed and deleted; steps made,
   pasted, marked, changed, moved, recolored and deleted, by `progress-actions.json`, `steps-actions.json` and
   `roadmaps-actions.json`. An act reads what it needs and decides in one turn; its `decision` is of values alone, which is
@@ -235,7 +244,8 @@ product's too (`written_plan`).
 the first time; android.md §11.5 asks 50 ms and 300 ms of a slow phone. The library keeps the last four views it drew
 (`sync_replica_sqlite`), and a Board needs its roadmap's, its overlay's and the list's. **The list reads every roadmap**, so
 with twenty of them it takes some 90 ms and lets the Board's views go, and the Board's next reading takes some 60 ms. A
-screen therefore reads the list when it is opened and not after each mark. A window of 50 rows takes microseconds, and a
+screen therefore reads the list when it is opened and not after each mark. A step's page takes some 4 ms of such a
+roadmap, the steps it can be linked to 2 ms, a kept draft under 1 ms, and a save some 15 ms, or 33 ms to the new rows. A window of 50 rows takes microseconds, and a
 query a fraction of a millisecond. The ignored tests of `device_roadmap` and `device_android` tell these times.
 
 ## `device_graph`
@@ -266,7 +276,8 @@ constant, and the probe's that only hand values over.
 A picture is an object that never changes: `HeldJournal` is the journal as it stood at one moment, and `HeldPages` its
 earlier pages, read in windows. `HeldGym` is the gym's routines and movements and the workout under way; a receipt is a value,
 for nothing is done over one. `HeldRoadmaps` is the list, `HeldRoadmap` one roadmap whose steps stay in Rust, and
-`HeldBoard` what a query sees of it, of which a screen takes the rows in view. `HeldPlan` and `HeldPaste` are texts read
+`HeldBoard` what a query sees of it, of which a screen takes the rows in view, as it does of `HeldChoices`, the steps that
+one can be linked to. `HeldPlan` and `HeldPaste` are texts read
 back. After a change another one is asked for,
 and an act is asked with the one its editor was opened over.
 

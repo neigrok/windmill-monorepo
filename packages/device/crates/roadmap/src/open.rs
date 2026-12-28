@@ -186,6 +186,7 @@ impl OpenRoadmap {
             StepPage::new(Arc::clone(row))
                 .with_links(roadmap.step(step)?.links().to_vec())
                 .with_neighbours(self.rows_of(&requires), self.rows_of(&opens))
+                .with_relocks(Effects::new(&graph, slice::from_ref(step)).relocks().len())
                 .with_workspace(self.workspaces.step(step).clone())
                 .with_draft(draft),
         )

@@ -491,7 +491,11 @@ mod tests {
             .with_line(Some(line("no address")));
 
         let refusal = Refusal::Words(WordsError::NotAnAddress);
-        let saved = phone.device.save_step(&open, first.clone(), Saving::whole(draft));
+        let saved = phone.device.save_step(
+            &open,
+            first.clone(),
+            Saving::new(draft, StepDraft::default()),
+        );
         let turn = Turn::default().with_change(Changed::Roadmap);
         assert_eq!(saved, Answer::new(End::Refused(refusal), turn));
         let page = phone.open(tree).shown().page(&first).unwrap();
@@ -499,7 +503,10 @@ mod tests {
         let left = StepDraft::default().with_line(Some(line("no address")));
         assert_eq!(page.draft(), &left);
 
-        let whole = Saving::whole(left.with_line(Some(line("example.org"))));
+        let whole = Saving::new(
+            left.with_line(Some(line("example.org"))),
+            StepDraft::default(),
+        );
         assert_eq!(
             phone.device.save_step(&open, first.clone(), whole),
             written()

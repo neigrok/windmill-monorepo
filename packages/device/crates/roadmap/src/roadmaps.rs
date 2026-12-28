@@ -154,7 +154,7 @@ mod tests {
     use device_kit::draft::Draft;
     use product_roadmap::account::Counts;
     use product_roadmap::reads::graph::StepState;
-    use product_roadmap::records::{Hue, Link};
+    use product_roadmap::records::Hue;
     use product_roadmap::values::{StepNoteText, SubtaskLabel, TreeTitle};
     use product_roadmap::written_plan::imported::{Graft, Planting};
     use product_roadmap::written_plan::kinds::{PlanKind, PlanUse};
@@ -896,7 +896,7 @@ mod tests {
         );
 
         // An app that dies once the step is written keeps the words beside it.
-        let saving = Saving::whole(draft.clone());
+        let saving = Saving::new(draft.clone(), StepDraft::default());
         phone.act(7000, SaveStep::new(tree, big.clone(), saving.clone()));
         phone.restart();
         let between = phone.page("t_000000000000000a", "big");
@@ -921,10 +921,12 @@ mod tests {
     #[test]
     fn a_line_is_saved_alone_and_the_rest_of_the_page_stays_unsaved() {
         let phone = Phone::new("line");
-        let links = json!([{ "url": "https://example.org", "label": "Original title" }]);
-        let mut big = step("big", "Big task", "a0");
-        big["f"]["links"] = links;
-        phone.make(5000, "t_000000000000000a", "Original roadmap", vec![big]);
+        phone.make(
+            5000,
+            "t_000000000000000a",
+            "Original roadmap",
+            vec![step("big", "Big task", "a0")],
+        );
         let tree = TreeId::new("t_000000000000000a").unwrap();
         let big = StepId::new("big").unwrap();
 
@@ -932,16 +934,10 @@ mod tests {
         let rest = StepDraft::default()
             .with_name(Some(typed("Renamed task", "Big task")))
             .with_note(Some(typed("Its words", "")));
-        let shared = LineTarget::SharedLink("https://example.org".to_owned());
-        let lines = [
-            DraftLine::new(LineTarget::NewLink, typed("example.org/big task", "")),
-            DraftLine::new(shared, typed("Renamed title", "Original title")),
-        ];
-        for (at, line) in (6000..).zip(lines) {
-            let saving = Saving::line(rest.clone().with_line(Some(line)));
-            phone.act(at, SaveStep::new(tree, big.clone(), saving.clone()));
-            phone.act(at, SaveBeside::new(tree, big.clone(), saving));
-        }
+        let line = DraftLine::new(LineTarget::NewLink, typed("example.org/big task", ""));
+        let saving = Saving::new(StepDraft::default().with_line(Some(line)), rest.clone());
+        phone.act(6000, SaveStep::new(tree, big.clone(), saving.clone()));
+        phone.act(6000, SaveBeside::new(tree, big.clone(), saving));
 
         let page = phone.page("t_000000000000000a", "big");
         assert_eq!(page.draft(), &rest);
@@ -949,8 +945,6 @@ mod tests {
         assert_eq!(page.workspace().note(), "");
         let own: Vec<&str> = page.workspace().links().iter().map(OwnLink::url).collect();
         assert_eq!(own, ["https://example.org/big%20task"]);
-        let shared: Vec<&str> = page.links().iter().map(Link::label).collect();
-        assert_eq!(shared, ["Renamed title"]);
     }
 
     #[test]
@@ -986,7 +980,7 @@ mod tests {
         let their_part = vec![BesideChange::RenameSubtask(part.clone(), their_part)];
         phone.act(6000, ChangeBeside::new(tree, big.clone(), their_part));
 
-        let saving = Saving::whole(long);
+        let saving = Saving::new(long, StepDraft::default());
         phone.act(7000, SaveStep::new(tree, big.clone(), saving.clone()));
         phone.act(7000, SaveBeside::new(tree, big.clone(), saving));
         let page = phone.page("t_000000000000000a", "big");
@@ -1005,7 +999,7 @@ mod tests {
             .with_name(Some(typed("My task", "Big task")))
             .with_line(Some(line));
         phone.act(8000, KeepDraft::new(tree, big.clone(), short.clone()));
-        let saving = Saving::whole(short.clone());
+        let saving = Saving::new(short.clone(), StepDraft::default());
         let named = phone.act(8000, SaveStep::new(tree, big.clone(), saving.clone())).outcome();
         let now = "Their task".to_owned();
         assert_eq!(named, Outcome::Refused(Refusal::Overtaken { now }));
@@ -1019,7 +1013,7 @@ mod tests {
         phone.act(9000, ChangeBeside::new(tree, big.clone(), gone));
         let line = DraftLine::new(LineTarget::Subtask(part), typed("My part", "Their part"));
         let short = short.with_name(Some(typed("My task", "Their task"))).with_line(Some(line));
-        let saving = Saving::whole(short);
+        let saving = Saving::new(short, StepDraft::default());
         phone.act(9000, SaveStep::new(tree, big.clone(), saving.clone()));
         phone.act(9000, SaveBeside::new(tree, big, saving));
         let page = phone.page("t_000000000000000a", "big");
@@ -1042,7 +1036,10 @@ mod tests {
         phone.act(6000, DeleteSteps::new(tree, vec![big.clone()]));
 
         let note = Typed::new("Its words".to_owned(), String::new());
-        let saving = Saving::whole(StepDraft::default().with_note(Some(note)));
+        let saving = Saving::new(
+            StepDraft::default().with_note(Some(note)),
+            StepDraft::default(),
+        );
         phone.act(7000, SaveStep::new(tree, big.clone(), saving.clone()));
         phone.act(7000, SaveBeside::new(tree, big, saving));
 
