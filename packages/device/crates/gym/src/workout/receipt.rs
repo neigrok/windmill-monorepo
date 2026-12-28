@@ -8,7 +8,6 @@ use product_gym::plan::{PlanEntry, SetTarget, Targets};
 use product_gym::proposal::{DiffLine, LineChange};
 use product_gym::reads::plan_changes::{PlanChanges, PlanOffer};
 use product_gym::reads::review::{ComparedMovement, Review, TopSet};
-use product_gym::reads::volume::{LoadsMoved, SetVolume};
 use product_gym::routine::Routine;
 use product_gym::time::EpochMillis;
 use product_gym::values::RestSeconds;
@@ -218,7 +217,7 @@ impl WorkoutReceipt {
                 .or(ended.workout().shown_name())
                 .map(str::to_owned),
             movements: movements.collect(),
-            volume_kg: WorkoutReceipt::weighed(&logged, catalogue),
+            volume_kg: catalogue.volume_kg(logged.sets()),
             is_first: others.is_empty(),
             workout: ended.clone(),
             review,
@@ -253,15 +252,6 @@ impl WorkoutReceipt {
         own.flat_map(|(place, line)| LineRevision::all(line, moved.contains(&place))).collect()
     }
 
-    fn weighed(logged: &LoggedWorkout, catalogue: &Catalogue) -> Option<f64> {
-        let parts = logged.sets().iter().map(|set| {
-            let moved = catalogue.find(set.movement()).map(LoadsMoved::new);
-            SetVolume::new(set.id().clone(), set.load(), set.reps(), moved)
-        });
-
-        SetVolume::total_kg(parts.collect())
-    }
-
     pub fn workout(&self) -> &Workout {
         self.workout.workout()
     }
@@ -281,9 +271,7 @@ impl WorkoutReceipt {
 
     // How long it took, in whole minutes. The shortest one took one.
     pub fn minutes(&self) -> u32 {
-        let minutes = self.review.length().as_secs() / 60;
-
-        u32::try_from(minutes).unwrap_or(u32::MAX).max(1)
+        self.workout.workout().span().map_or(1, |span| span.whole_minutes())
     }
 
     // None where a set of it cannot be weighed.

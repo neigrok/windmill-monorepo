@@ -97,6 +97,7 @@ mod tests {
 
     use device_kit::acts::{Outcome, Undrafted};
     use device_kit::draft::{Draft, RecordWrite};
+    use device_kit::zone::ZoneTables;
     use product_gym::errors::RecordRef;
     use product_gym::movement::{Equipment, LoadCount, Loading, Pattern};
     use product_gym::plan::{PlanEntry, SetTarget, Targets};
@@ -113,6 +114,10 @@ mod tests {
     use sync_replica_sqlite::function::{Drafted, WritingDesk, WritingFunction};
 
     use super::*;
+    use crate::history::chart::ChartWindow;
+    use crate::history::log_page::LogPage;
+    use crate::history::past::History;
+    use crate::history::record::MovementRecord;
     use crate::movement_edit::{MovementEdit, NewMovement};
     use crate::routine_save::{RoutineSave, StagedMovement};
     use crate::routines::Program;
@@ -947,6 +952,31 @@ mod tests {
             let open = phone.open_workout().unwrap();
             println!("logged {logged:?}, on the screen {:?}", started.elapsed());
             assert_eq!(open.movements()[0].last_time().unwrap().sets().len(), 20);
+        }
+
+        let tables = ZoneTables::open(Path::new("/usr/share/zoneinfo")).unwrap();
+        for _ in 0..5 {
+            let held = phone.held();
+            let zone = tables.zone("Europe/Berlin").unwrap();
+
+            let started = Instant::now();
+            let logbook = held.shown().logbook().unwrap();
+            let catalogue = held.shown().program().catalogue();
+            let history = History::new(logbook, catalogue, zone).unwrap();
+            let opened = started.elapsed();
+
+            let started = Instant::now();
+            assert!(LogPage::new(&history, 1).has_older());
+            let page = started.elapsed();
+
+            let started = Instant::now();
+            let squat = movement("back-squat");
+            let record = MovementRecord::new(&history, &squat, ChartWindow::All);
+            assert!(record.strength().is_some());
+            println!(
+                "log {opened:?}, a page {page:?}, a record {:?}",
+                started.elapsed()
+            );
         }
     }
 }

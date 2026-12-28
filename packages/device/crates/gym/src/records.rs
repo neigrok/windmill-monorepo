@@ -1,12 +1,13 @@
 use std::sync::Arc;
 
+use product_gym::body::{BodyWeight, WeighIn};
 use product_gym::ids::{MovementId, RoutineId, SetId, WorkoutId};
 use product_gym::movement::{
     Aliases, Equipment, LoadCount, MovementOverride, OwnMovement, Pattern, Step,
 };
 use product_gym::plan::{Plan, PlanEntry, SetTarget, Targets};
 use product_gym::routine::Routine;
-use product_gym::time::EpochMillis;
+use product_gym::time::{Day, EpochMillis};
 use product_gym::values::{HeldLoad, Name, Reps, RestSeconds, Revision, SetNumber, TargetReps};
 use product_gym::workout::{ClosedBy, Finish, LoggedSet, NotedSet, Workout};
 use sync_core::id::ScopeRef;
@@ -35,6 +36,8 @@ impl GymScope {
     pub const MOVEMENT_OVERRIDE: &'static str = "exerciseName";
     pub const WORKOUT: &'static str = "session";
     pub const SET: &'static str = "set";
+    // Keyed by its day.
+    pub const WEIGH_IN: &'static str = "weighin";
     // One record, which goes by the name of its type.
     pub const PREFERENCES: &'static str = "prefs";
     // The kind of the phone's own rows of how a workout is gone through, one a workout.
@@ -227,6 +230,17 @@ impl<'r> StoredRecord<'r> {
             set,
             stored.word("note")?.unwrap_or_default().to_owned(),
         ))
+    }
+
+    // None where its key is no day of the calendar, for then it stands on none.
+    pub fn weigh_in(id: &str, stored: &StoredRecord<'_>) -> Result<Option<WeighIn>, Unreadable> {
+        let kg = stored.value("kg").and_then(Json::as_number);
+        let weight = kg.and_then(|kg| BodyWeight::new(kg.get()).ok());
+        let weight = stored.required("kg", weight)?;
+        let recorded_at = stored.required("recordedAt", stored.instant("recordedAt")?)?;
+
+        let day = Day::entered(id).ok();
+        Ok(day.map(|day| WeighIn::new(day, weight, recorded_at)))
     }
 
     pub fn rest(_: &str, stored: &StoredRecord<'_>) -> Result<RestPreference, Unreadable> {

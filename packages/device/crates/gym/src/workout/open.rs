@@ -192,10 +192,10 @@ impl OpenWorkout {
     pub fn read(
         store: &mut LentStore<'_, '_>,
         gym: &HeldGym,
+        log: &HeldLog,
+        workouts: &[NotedWorkout],
         catalogue: &Catalogue,
-        now: EpochMillis,
     ) -> Result<Option<OpenWorkout>, ReadError> {
-        let log = HeldLog::shown(gym, now)?;
         let Some(open) = log.open() else {
             return Ok(None);
         };
@@ -204,7 +204,7 @@ impl OpenWorkout {
         let preferred_rest = RestPreference::shown(gym.drawn())?.rest();
         Ok(Some(OpenWorkout::new(
             &log.drawn().noted(open.workout()),
-            &log.workouts(),
+            workouts,
             walk,
             catalogue,
             preferred_rest,
