@@ -269,6 +269,7 @@ dependencies = [
  "product_vectors",
  "sync_core",
  "sync_replica",
+ "sync_replica_sqlite",
  "uniffi",
 ]
 
@@ -277,6 +278,7 @@ name = "device_app"
 version = "0.0.0"
 dependencies = [
  "device_account",
+ "device_coach",
  "device_graph",
  "device_gym",
  "device_journal",

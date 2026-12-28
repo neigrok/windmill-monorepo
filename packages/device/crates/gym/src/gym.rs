@@ -17,7 +17,7 @@ use crate::coach::records::chat::Chat;
 use crate::coach::room::conversation::{ReadConversation, RoomConversation};
 use crate::coach::room::conversation_list::{ConversationList, ReadConversations};
 use crate::coach::room::setup::{ReadSetup, SetupPicture};
-use crate::coach::room::typed::{ReadSentPicture, ReadTyped, TypedQuestion};
+use crate::coach::room::typed::{ChatField, ReadSentPicture, ReadTyped};
 use crate::errors::{Refused, Unreadable};
 use crate::notes::{Notes, ReadNotes};
 use crate::picture::{GymPicture, ReadGym};
@@ -86,7 +86,7 @@ impl Gym {
     pub fn typed(
         &self,
         chat: Chat,
-    ) -> Result<Observed<Result<Option<TypedQuestion>, Unreadable>>, StoreError> {
+    ) -> Result<Observed<Result<Held<ChatField>, Unreadable>>, StoreError> {
         self.store.read(ReadTyped::new(chat))
     }
 

@@ -34,5 +34,9 @@ sync_core = { path = "../../../sync/crates/core", optional = true }
 sync_replica = { path = "../../../sync/crates/replica" }
 uniffi = { version = "=0.33.0", default-features = false, features = ["macro-scaffolding"] }
 
+[dev-dependencies]
+sync_core = { path = "../../../sync/crates/core" }
+sync_replica_sqlite = { path = "../../../sync/crates/replica_sqlite" }
+
 [lints]
 workspace = true

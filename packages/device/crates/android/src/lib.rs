@@ -1,8 +1,11 @@
 pub mod device;
 pub mod graph;
 pub mod gym;
+pub mod gym_coach;
+pub mod gym_proposals;
 pub mod history;
 pub mod journal;
+pub mod notes;
 #[cfg(feature = "probe")]
 pub mod probe;
 pub mod roadmap;

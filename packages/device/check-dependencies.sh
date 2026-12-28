@@ -23,6 +23,7 @@ device_android -> product_roadmap
 device_android -> sync_core
 device_android -> sync_replica
 device_app -> device_account
+device_app -> device_coach
 device_app -> device_graph
 device_app -> device_gym
 device_app -> device_journal

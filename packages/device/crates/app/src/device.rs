@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 
 use device_account::phone_file::PhoneFile;
 use device_gym::gym::Gym;
@@ -54,6 +55,8 @@ pub struct Device {
     pub(crate) phone: Door<PhoneFile>,
     pub(crate) clock: PhoneClock,
     pub(crate) entry: Entry,
+    // Whether Coach's room in the gym was read in this process.
+    pub(crate) has_gym_coach_begun: AtomicBool,
     app_version: String,
     // Or why there are none, which `today` tells each time it is asked.
     zone_tables: Result<ZoneTables, Cause>,
@@ -78,6 +81,7 @@ impl Device {
             phone: Door::new(place, start.presence),
             clock: PhoneClock::new(&start.boot),
             entry,
+            has_gym_coach_begun: AtomicBool::new(false),
             app_version: start.app_version.clone(),
             zone_tables,
         }

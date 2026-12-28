@@ -500,8 +500,8 @@ fn what_is_typed_in_a_chat_is_there_again_with_its_picture() {
     let folder = Folder::new("room_typed");
     let phone = Phone::new(folder.path());
     let typed = |chat: Chat| {
-        let typed = phone.gym.typed(chat).unwrap().into_parts().0.unwrap();
-        typed.map(|typed| {
+        let field = phone.gym.typed(chat).unwrap().into_parts().0.unwrap();
+        field.shown().typed().map(|typed| {
             let picture = typed.picture().map(PictureBytes::bytes).map(<[u8]>::to_vec);
             (typed.draft().text().to_owned(), picture)
         })
