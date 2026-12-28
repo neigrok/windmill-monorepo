@@ -71,7 +71,16 @@ impl TurnFault {
 
         match refusal {
             StoreRefusal::ReplicaChanged | StoreRefusal::NotWritable => true,
-            StoreRefusal::StoreNotEmpty { .. } | StoreRefusal::Malformed(_) => false,
+            StoreRefusal::StoreNotEmpty { .. }
+            | StoreRefusal::SignedIn
+            | StoreRefusal::SignedOut
+            | StoreRefusal::SignOutOpen
+            | StoreRefusal::SignOutEnded
+            | StoreRefusal::NotDormant
+            | StoreRefusal::DeviceRowsDiffer
+            | StoreRefusal::Misanswered(_)
+            | StoreRefusal::UnreadAnswer
+            | StoreRefusal::Malformed(_) => false,
         }
     }
 }

@@ -10,7 +10,7 @@ use sync_core::json::Json;
 use sync_replica::model::device_row::DeviceRow;
 use sync_replica::model::references::RecordName;
 use sync_replica::model::replica_meta::Binding;
-use sync_replica::queries::arguments::{ScopeNames, ScopeType};
+use sync_replica::queries::arguments::{ScopeNames, ScopePart, ScopeType};
 use sync_replica::queries::binding::BindingQuery;
 use sync_replica::queries::device_rows::{DeviceRowsPart, DeviceRowsQuery};
 use sync_replica::queries::records::RecordsQuery;
@@ -96,7 +96,7 @@ impl<'r, 'l, 't> CoachReading<'r, 'l, 't> {
     pub fn written_at(&mut self, message: &MessageId) -> Result<Option<EpochMillis>, ReadError> {
         let name = RecordName::new(GymScope::MESSAGE, RecordId::named(message.as_str()));
         let names = ScopeNames::new(self.gym.scope().clone(), BTreeSet::from([name.clone()]));
-        let received = self.store.read(&RecordsQuery::new(names))?;
+        let received = self.store.read(&RecordsQuery::new(ScopePart::Named(names)))?;
 
         Ok(received.row(&name).map(|row| EpochMillis::new(row.ru().get())))
     }
