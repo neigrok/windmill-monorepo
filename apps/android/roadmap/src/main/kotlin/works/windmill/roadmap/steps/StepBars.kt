@@ -54,9 +54,7 @@ internal fun StepMenu(page: StepPage, acts: StepActs, onHistory: () -> Unit) {
             }
             MenuItem(stringResource(R.string.add_next_step), onClick = { pick { acts.begin(after = row.id) } }, Design.drawable.add)
             MenuItem(stringResource(R.string.edit_details), onClick = { pick { acts.edit(row.id) } }, Design.drawable.tune)
-            if (acts.doors.onGraph != null) {
-                MenuItem(stringResource(R.string.open_in_graph), { pick { acts.openInGraph(row.id) } }, Design.drawable.graph_3)
-            }
+            MenuItem(stringResource(R.string.open_in_graph), { pick { acts.openInGraph(row.id) } }, Design.drawable.graph_3)
             MenuItem(stringResource(R.string.history), onClick = { pick(onHistory) }, Design.drawable.history)
 
             if (row.canBeDeleted) {

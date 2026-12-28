@@ -157,6 +157,7 @@
     <string name="find_a_roadmap">Encontrar um roteiro</string>
     <string name="find_a_step">Encontrar uma etapa</string>
     <string name="first_steps">Primeiras etapas</string>
+    <string name="fit">Ajustar</string>
     <string name="gold">Dourado</string>
     <string name="graph">Mapa</string>
     <string name="it_goes">Também exclui: %1$s.</string>
@@ -255,6 +256,7 @@
     <string name="new_roadmap">Novo roteiro</string>
     <string name="new_step">Nova etapa</string>
     <string name="new_step_named">Nova etapa “%1$s”</string>
+    <string name="next_steps">Próxima</string>
     <string name="no_roadmaps_match">Nenhum roteiro corresponde a “%1$s”</string>
     <string name="no_roadmaps_yet">Nenhum roteiro ainda</string>
     <string name="no_steps_match">Nenhuma etapa corresponde a “%1$s”</string>
@@ -264,6 +266,7 @@
     <string name="not_loaded">Não foi possível carregar</string>
     <string name="not_saved">Não foi possível salvar. Tente de novo.</string>
     <string name="its_note">nota</string>
+    <string name="of_total">%1$s de %2$s</string>
     <string name="olive">Oliva</string>
     <string name="open">Em aberto</string>
     <string name="open_in_graph">Abrir no Mapa</string>
@@ -297,12 +300,14 @@
         <item quantity="other">%1$s deixadas de lado</item>
     </plurals>
     <string name="show_all">Mostrar todas</string>
+    <string name="show_board">Mostrar quadro</string>
     <string name="sky">Céu</string>
     <string name="start_from">Começar a partir de</string>
     <string name="steps">Etapas</string>
     <string name="steps_cannot_be_added">Estas etapas não podem ser adicionadas.</string>
     <string name="subtree">subárvore</string>
     <string name="terracotta">Terracota</string>
+    <string name="board_lists_every_step">O Quadro lista todas as etapas.</string>
     <string name="they_go">Também exclui: %1$s.</string>
     <string name="title_and_counts">%1$s · %2$s de %3$s</string>
     <string name="title_and_no_steps">%1$s · Sem etapas</string>
@@ -318,6 +323,11 @@
     <string name="untitled_roadmap">Roteiro sem título</string>
     <string name="untitled_step">Etapa sem título</string>
     <string name="up_next">A seguir</string>
+    <plurals name="count_up_next">
+        <item quantity="one">%1$s a seguir</item>
+        <item quantity="many">%1$s a seguir</item>
+        <item quantity="other">%1$s a seguir</item>
+    </plurals>
     <string name="yesterday">Ontem</string>
     <string name="your_first_step">Sua primeira etapa</string>
     <string name="added">Adicionado</string>

@@ -157,6 +157,7 @@
     <string name="find_a_roadmap">Trouver un parcours</string>
     <string name="find_a_step">Trouver une étape</string>
     <string name="first_steps">Premières étapes</string>
+    <string name="fit">Ajuster</string>
     <string name="gold">Or</string>
     <string name="graph">Graphe</string>
     <string name="it_goes">Supprime aussi : %1$s.</string>
@@ -255,6 +256,7 @@
     <string name="new_roadmap">Nouveau parcours</string>
     <string name="new_step">Nouvelle étape</string>
     <string name="new_step_named">Nouvelle étape « %1$s »</string>
+    <string name="next_steps">Ensuite</string>
     <string name="no_roadmaps_match">Aucun parcours ne correspond à « %1$s »</string>
     <string name="no_roadmaps_yet">Aucun parcours pour l’instant</string>
     <string name="no_steps_match">Aucune étape ne correspond à « %1$s »</string>
@@ -264,6 +266,7 @@
     <string name="not_loaded">Chargement impossible</string>
     <string name="not_saved">Ça n’a pas pu être enregistré. Réessaie.</string>
     <string name="its_note">note</string>
+    <string name="of_total">%1$s sur %2$s</string>
     <string name="olive">Olive</string>
     <string name="open">Libre</string>
     <string name="open_in_graph">Ouvrir dans le graphe</string>
@@ -297,12 +300,14 @@
         <item quantity="other">%1$s mises de côté</item>
     </plurals>
     <string name="show_all">Tout afficher</string>
+    <string name="show_board">Afficher le tableau</string>
     <string name="sky">Ciel</string>
     <string name="start_from">Partir de</string>
     <string name="steps">Étapes</string>
     <string name="steps_cannot_be_added">Ces étapes ne peuvent pas être ajoutées.</string>
     <string name="subtree">sous-arbre</string>
     <string name="terracotta">Terre cuite</string>
+    <string name="board_lists_every_step">Le tableau liste chaque étape.</string>
     <string name="they_go">Supprime aussi : %1$s.</string>
     <string name="title_and_counts">%1$s · %2$s sur %3$s</string>
     <string name="title_and_no_steps">%1$s · Aucune étape</string>
@@ -318,6 +323,11 @@
     <string name="untitled_roadmap">Parcours sans titre</string>
     <string name="untitled_step">Étape sans titre</string>
     <string name="up_next">À faire</string>
+    <plurals name="count_up_next">
+        <item quantity="one">%1$s à faire</item>
+        <item quantity="many">%1$s à faire</item>
+        <item quantity="other">%1$s à faire</item>
+    </plurals>
     <string name="yesterday">Hier</string>
     <string name="your_first_step">Ta première étape</string>
     <string name="added">Ajouté</string>

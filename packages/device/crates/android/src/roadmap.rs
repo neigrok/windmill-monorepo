@@ -590,7 +590,7 @@ pub struct BoardStepOut {
 }
 
 impl BoardStepOut {
-    pub fn new(row: &BoardRow, found: Option<&FoundLine>) -> BoardStepOut {
+    pub(crate) fn new(row: &BoardRow, found: Option<&FoundLine>) -> BoardStepOut {
         BoardStepOut {
             id: row.step().as_str().to_owned(),
             name: row.label().to_owned(),
@@ -1604,12 +1604,25 @@ mod tests {
             let next = board.window(BoardColumnName::UpNext, 0, 1).unwrap().remove(0);
             device.mark_step(roadmap.clone(), next.id, StepMarkIn::Complete);
         };
-        open();
+        let roadmap = open();
+        let started = Instant::now();
+        let mut graph = device.roadmap_graph(roadmap, None).graph.unwrap();
+        println!("the Graph seated in {:?}", started.elapsed());
+        let started = Instant::now();
+        let seats = graph.seats().unwrap();
+        println!(
+            "{} bytes of seats in {:?}",
+            seats.seats.len(),
+            started.elapsed()
+        );
         for _ in 0..3 {
             println!("- after a mark");
             mark(&open());
             let roadmap = open();
 
+            let started = Instant::now();
+            graph = device.roadmap_graph(roadmap.clone(), Some(graph)).graph.unwrap();
+            println!("the Graph in the same seats in {:?}", started.elapsed());
             let started = Instant::now();
             let board = roadmap.board(query("")).unwrap();
             println!("the Board in {:?}", started.elapsed());

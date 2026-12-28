@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import works.windmill.roadmap.graph.GraphReading
 import works.windmill.roadmap.kept.Board
 import works.windmill.roadmap.kept.BoardQuery
 import works.windmill.roadmap.kept.OpenRoadmap
@@ -48,6 +49,8 @@ class BoardReading {
     var opening by mutableStateOf<Opening?>(null)
         private set
 
+    val map = GraphReading()
+
     var tries by mutableIntStateOf(0)
         private set
 
@@ -81,8 +84,11 @@ class BoardReading {
     }
 }
 
-// Follows a roadmap and its Board for as long as they are shown.
+// Follows a roadmap and its Board for as long as they are shown, and its Graph once that is.
 @Composable
-fun BoardReading.Following(roadmaps: Roadmaps, id: String, query: BoardQuery) {
+fun BoardReading.Following(roadmaps: Roadmaps, id: String, query: BoardQuery, isGraph: Boolean) {
     LaunchedEffect(this, roadmaps, query, tries) { read(roadmaps, id, query) }
+
+    val roadmap = (opening as? Opening.Read)?.roadmap
+    LaunchedEffect(this, roadmap, isGraph) { if (isGraph && roadmap != null) map.read(roadmap) }
 }

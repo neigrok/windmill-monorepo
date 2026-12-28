@@ -179,6 +179,7 @@
     <string name="find_a_roadmap">Найти карту</string>
     <string name="find_a_step">Найти шаг</string>
     <string name="first_steps">Первые шаги</string>
+    <string name="fit">По размеру</string>
     <string name="gold">Золотой</string>
     <string name="graph">Граф</string>
     <string name="it_goes">Вместе с ним удалится: %1$s.</string>
@@ -292,6 +293,7 @@
     <string name="new_roadmap">Новая карта</string>
     <string name="new_step">Новый шаг</string>
     <string name="new_step_named">Новый шаг «%1$s»</string>
+    <string name="next_steps">Далее</string>
     <string name="no_roadmaps_match">По запросу «%1$s» карт не найдено</string>
     <string name="no_roadmaps_yet">Карт пока нет</string>
     <string name="no_steps_match">По запросу «%1$s» шагов не найдено</string>
@@ -301,6 +303,7 @@
     <string name="not_loaded">Не удалось загрузить</string>
     <string name="not_saved">Не удалось сохранить. Попробуй ещё раз.</string>
     <string name="its_note">заметка</string>
+    <string name="of_total">%1$s из %2$s</string>
     <string name="olive">Оливковый</string>
     <string name="open">Свободно</string>
     <string name="open_in_graph">Открыть на графе</string>
@@ -337,12 +340,14 @@
         <item quantity="other">Отложено: %1$s</item>
     </plurals>
     <string name="show_all">Показать все</string>
+    <string name="show_board">Показать доску</string>
     <string name="sky">Небесный</string>
     <string name="start_from">Начать с</string>
     <string name="steps">Шаги</string>
     <string name="steps_cannot_be_added">Эти шаги нельзя добавить.</string>
     <string name="subtree">поддерево</string>
     <string name="terracotta">Терракотовый</string>
+    <string name="board_lists_every_step">Доска показывает все шаги списком.</string>
     <string name="they_go">Вместе с ним удалятся: %1$s.</string>
     <string name="title_and_counts">%1$s · %2$s из %3$s</string>
     <string name="title_and_no_steps">%1$s · Нет шагов</string>
@@ -359,6 +364,12 @@
     <string name="untitled_roadmap">Карта без названия</string>
     <string name="untitled_step">Шаг без названия</string>
     <string name="up_next">На очереди</string>
+    <plurals name="count_up_next">
+        <item quantity="one">На очереди: %1$s</item>
+        <item quantity="few">На очереди: %1$s</item>
+        <item quantity="many">На очереди: %1$s</item>
+        <item quantity="other">На очереди: %1$s</item>
+    </plurals>
     <string name="yesterday">Вчера</string>
     <string name="your_first_step">Твой первый шаг</string>
     <string name="added">Добавлено</string>

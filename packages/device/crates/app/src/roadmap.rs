@@ -1,4 +1,5 @@
 use device_account::phone_file::PhoneFile;
+use device_graph::layout::engine::LayoutName;
 use device_kit::acts::{Acted, Held};
 use device_kit::errors::StoreError;
 use device_kit::store::DataPlace;
@@ -14,6 +15,7 @@ use device_roadmap::acts::move_step::MoveStep;
 use device_roadmap::acts::recolor_steps::RecolorSteps;
 use device_roadmap::acts::rename_roadmap::RenameRoadmap;
 use device_roadmap::errors::{Refusal, Unreadable, WordsError};
+use device_roadmap::graph::{RoadmapGraph, Unseated};
 use device_roadmap::list::RoadmapList;
 use device_roadmap::losses::{RoadmapLosses, StepLosses};
 use device_roadmap::open::{Asked, OpenRoadmap};
@@ -30,7 +32,7 @@ use sync_replica_sqlite::function::WritePlan;
 
 use crate::device::Device;
 use crate::door::{Opened, Performs, Product};
-use crate::report::CallName;
+use crate::report::{CallName, Cause, Report};
 use crate::turn::{Answer, Changed, Turn};
 
 impl Opened for Roadmaps {
@@ -142,6 +144,31 @@ impl Device {
         });
 
         (asked, finished.followed_by(turn))
+    }
+
+    // The Graph of an open roadmap, or none where its steps cannot be seated. That is told, and so is a layout that had to be fallen back from, once for each seating.
+    pub fn roadmap_graph(
+        &self,
+        open: &Held<OpenRoadmap>,
+        earlier: Option<&RoadmapGraph>,
+    ) -> (Option<RoadmapGraph>, Turn) {
+        let call = CallName::new("roadmap.graph");
+        let failed = |word| Turn::default().with_report(Report::new(call, Cause::word(word)));
+
+        let graph = match self.entry.run(call, || open.shown().graph(earlier)) {
+            Ok(Ok(graph)) => graph,
+            Ok(Err(Unseated::Circle)) => return (None, failed("graph.circle")),
+            Ok(Err(Unseated::Unfit)) => return (None, failed("graph.unfit")),
+            Err(report) => return (None, Turn::default().with_report(report)),
+        };
+
+        let keeps_seats =
+            earlier.is_some_and(|earlier| graph.picture().is_seated_as(earlier.picture()));
+        let turn = match graph.picture().layout() {
+            LayoutName::Radial if !keeps_seats => failed("graph.fallback"),
+            LayoutName::Radial | LayoutName::Bubble => Turn::default(),
+        };
+        (Some(graph), turn)
     }
 
     // What goes with some steps, to be told before their delete is asked.

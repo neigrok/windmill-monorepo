@@ -28,37 +28,62 @@ impl CaptionText {
     }
 }
 
+// How high a line of a caption is, and how wide its words may be.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CaptionSize {
+    line_px: f64,
+    text_px: f64,
+}
+
+impl CaptionSize {
+    // The web's, and everybody's whose text is not enlarged.
+    pub const USUAL: CaptionSize = CaptionSize {
+        line_px: CAPTION_LINE_PX,
+        text_px: CAPTION_TEXT_PX,
+    };
+
+    pub fn new(line_px: f64, text_px: f64) -> CaptionSize {
+        CaptionSize { line_px, text_px }
+    }
+}
+
 // The names of a roadmap, wrapped for one text style: another font, or another size, starts from an empty value.
 #[derive(Clone, Debug)]
-pub struct CaptionTexts(HashMap<String, Option<CaptionText>>);
+pub struct CaptionTexts {
+    size: CaptionSize,
+    texts: HashMap<String, Option<CaptionText>>,
+}
 
 impl CaptionTexts {
-    pub fn empty() -> CaptionTexts {
-        CaptionTexts(HashMap::new())
+    pub fn empty(size: CaptionSize) -> CaptionTexts {
+        CaptionTexts {
+            size,
+            texts: HashMap::new(),
+        }
     }
 
     // Wraps the names this value does not hold yet, and forgets those that no step has any more.
     pub fn wrap(mut self, roadmap: &Roadmap) -> Wrapping {
-        let mut wrapped = CaptionTexts::empty();
+        let mut wrapped = CaptionTexts::empty(self.size);
         let mut unwrapped = BTreeSet::new();
         for step in roadmap.steps() {
-            match self.0.remove_entry(step.label()) {
+            match self.texts.remove_entry(step.label()) {
                 Some((label, text)) => {
-                    wrapped.0.insert(label, text);
+                    wrapped.texts.insert(label, text);
                 }
-                None if wrapped.0.contains_key(step.label()) => {}
+                None if wrapped.texts.contains_key(step.label()) => {}
                 None => {
                     unwrapped.insert(step.label().to_owned());
                 }
             }
         }
 
-        Wrapping::new(wrapped, unwrapped, Widths(HashMap::new()))
+        Wrapping::new(wrapped, unwrapped, Widths::new(self.size.text_px))
     }
 
     // None for a blank name, which has no caption, and for a name never wrapped.
     pub fn text(&self, label: &str) -> Option<&CaptionText> {
-        self.0.get(label)?.as_ref()
+        self.texts.get(label)?.as_ref()
     }
 }
 
@@ -74,9 +99,9 @@ impl Wrapping {
         let mut texts = BTreeSet::new();
         let mut still_unwrapped = BTreeSet::new();
         for label in unwrapped {
-            match widths.caption(&label) {
+            match widths.caption(&label, wrapped.size.line_px) {
                 Ok(text) => {
-                    wrapped.0.insert(label, text);
+                    wrapped.texts.insert(label, text);
                 }
                 Err(Unmeasured(text)) => {
                     texts.insert(text);
@@ -123,7 +148,7 @@ impl Lacks {
             return Err(WidthsError::NotAWidth { at });
         }
 
-        self.widths.0.extend(self.texts.into_iter().zip(widths.iter().copied()));
+        self.widths.told.extend(self.texts.into_iter().zip(widths.iter().copied()));
         Ok(Wrapping::new(self.wrapped, self.unwrapped, self.widths))
     }
 }
@@ -155,21 +180,31 @@ impl std::error::Error for WidthsError {}
 
 // The widths told so far. A line that needs another ends there, with the text to measure.
 #[derive(Debug)]
-struct Widths(HashMap<String, f64>);
+struct Widths {
+    most_px: f64,
+    told: HashMap<String, f64>,
+}
 
 struct Unmeasured(String);
 
 impl Widths {
+    fn new(most_px: f64) -> Widths {
+        Widths {
+            most_px,
+            told: HashMap::new(),
+        }
+    }
+
     fn width(&self, text: &str) -> Result<f64, Unmeasured> {
-        self.0.get(text).copied().ok_or_else(|| Unmeasured(text.to_owned()))
+        self.told.get(text).copied().ok_or_else(|| Unmeasured(text.to_owned()))
     }
 
     fn fits(&self, text: &str) -> Result<bool, Unmeasured> {
-        Ok(self.width(text)? <= CAPTION_TEXT_PX)
+        Ok(self.width(text)? <= self.most_px)
     }
 
     // The words on one line if they fit, else on two, the second cut short with an ellipsis if it must be.
-    fn caption(&self, label: &str) -> Result<Option<CaptionText>, Unmeasured> {
+    fn caption(&self, label: &str, line_px: f64) -> Result<Option<CaptionText>, Unmeasured> {
         let words: Vec<&str> =
             label.split(is_white_space).filter(|word| !word.is_empty()).collect();
         let [first_word, ..] = words.as_slice() else {
@@ -180,7 +215,7 @@ impl Widths {
             return Ok(Some(CaptionText {
                 width: self.width(&name)?,
                 lines: vec![name],
-                height: CAPTION_LINE_PX,
+                height: line_px,
             }));
         }
 
@@ -198,7 +233,7 @@ impl Widths {
         Ok(Some(CaptionText {
             width: max(self.width(&first)?, self.width(&second)?),
             lines: vec![first, second],
-            height: CAPTION_LINE_PX * 2.0,
+            height: line_px * 2.0,
         }))
     }
 
@@ -266,7 +301,7 @@ mod tests {
         let first = roadmap(&["Big task", "Small task", "Big task", "  "]);
         let renamed = roadmap(&["Big task", "Other task", "Big task", "  "]);
 
-        let asked = lacks(CaptionTexts::empty().wrap(&first));
+        let asked = lacks(CaptionTexts::empty(CaptionSize::USUAL).wrap(&first));
         assert_eq!(asked.texts(), ["Big task", "Small task"]);
 
         let Wrapping::Wrapped(texts) = asked.measured(&[60.0, 160.0]).unwrap() else {
@@ -289,7 +324,7 @@ mod tests {
     fn an_answer_that_is_not_the_widths_asked_for_is_refused_without_the_texts() {
         let roadmap = roadmap(&["Big task", "Small task"]);
         let refusal = |widths: &[f64]| {
-            let asked = lacks(CaptionTexts::empty().wrap(&roadmap));
+            let asked = lacks(CaptionTexts::empty(CaptionSize::USUAL).wrap(&roadmap));
             asked.measured(widths).unwrap_err().to_string()
         };
 
@@ -324,7 +359,7 @@ mod tests {
     fn a_ruler_that_finds_everything_too_wide_is_asked_for_few_rounds() {
         let roadmap = roadmap(&["One big task and another small task after it"]);
 
-        let mut wrapping = CaptionTexts::empty().wrap(&roadmap);
+        let mut wrapping = CaptionTexts::empty(CaptionSize::USUAL).wrap(&roadmap);
         let mut rounds = Vec::new();
         for _ in 0..20 {
             let asked = match wrapping {

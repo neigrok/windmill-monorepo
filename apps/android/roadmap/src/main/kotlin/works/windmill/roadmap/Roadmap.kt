@@ -16,7 +16,6 @@ class Roadmap(
 // there.
 class RoadmapDoors(
     // About a step, or about the whole roadmap.
-    val onGraph: ((roadmap: String, step: String?) -> Unit)? = null,
     val onCoach: ((roadmap: String, step: String?) -> Unit)? = null,
     val onSetAside: (() -> Unit)? = null,
 )

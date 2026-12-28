@@ -57,6 +57,7 @@ import works.windmill.roadmap.RoadmapPages
 import works.windmill.roadmap.RoomPage
 import works.windmill.roadmap.colour
 import works.windmill.roadmap.counted
+import works.windmill.roadmap.graph.GraphPage
 import works.windmill.roadmap.kept.Choice
 import works.windmill.roadmap.kept.Chosen
 import works.windmill.roadmap.kept.Hue
@@ -80,7 +81,7 @@ class BoardFrame(
     val onPaste: (roadmap: String) -> Unit,
 )
 
-// A roadmap's steps: what can be done now, what waits, and the way to what is done. The bar and the foot turn with what a
+// A roadmap's steps: what can be done now, what waits, and the way to what is done, or all of them as a map. The bar and the foot turn with what a
 // person does there, who may look for a step or choose several.
 @Composable
 fun BoardPage(id: String, depth: Int, reading: BoardReading, room: Roadmap, pages: RoadmapPages, frame: BoardFrame) {
@@ -110,6 +111,12 @@ fun BoardPage(id: String, depth: Int, reading: BoardReading, room: Roadmap, page
     }
 
     val acts = stepActs(opened, pages, room.work, room.doors)
+    if (pages.open.isGraph && opened.counts.total > 0) {
+        val bar = @Composable { BoardBar(opened, room, pages, frame, acts, lead) }
+        GraphPage(reading.map.drawn, acts, room.doors, pages, bar, onPaste = { frame.onPaste(id) }, frame.snackbar)
+        return
+    }
+
     val chosen = remember(drawn, choice) { choice?.let(drawn.board::chosen) }
     val layout = remember(drawn, choice == null, finding == null) {
         BoardLayout(drawn, isWhole = choice != null || finding?.looksForNothing == false)
@@ -196,13 +203,10 @@ private fun BoardBar(
 
     Box {
         TopBar(roadmapTitle(roadmap.title), line = progress(roadmap.counts), onTitle = { isMenuOpen = true }, lead = lead) {
-            if (room.doors.onGraph != null) {
-                IconButton(
-                    Design.drawable.graph_3,
-                    stringResource(R.string.graph),
-                    onClick = { acts.openInGraph(null) },
-                    enabled = hasSteps,
-                )
+            if (pages.open.isGraph && hasSteps) {
+                IconButton(Design.drawable.format_list_bulleted, stringResource(R.string.show_board), acts::showBoard)
+            } else {
+                IconButton(Design.drawable.graph_3, stringResource(R.string.graph), onClick = { pages.showGraph() }, enabled = hasSteps)
             }
         }
 

@@ -135,6 +135,7 @@
     <string name="find_a_roadmap">রোডম্যাপ খুঁজুন</string>
     <string name="find_a_step">ধাপ খুঁজুন</string>
     <string name="first_steps">প্রথম ধাপগুলো</string>
+    <string name="fit">পুরোটা দেখান</string>
     <string name="gold">সোনালি</string>
     <string name="graph">গ্রাফ</string>
     <string name="it_goes">এর সঙ্গে মুছে যাবে: %1$s।</string>
@@ -218,6 +219,7 @@
     <string name="new_roadmap">নতুন রোডম্যাপ</string>
     <string name="new_step">নতুন ধাপ</string>
     <string name="new_step_named">নতুন ধাপ “%1$s”</string>
+    <string name="next_steps">এরপর</string>
     <string name="no_roadmaps_match">“%1$s”-এর সঙ্গে কোনো রোডম্যাপ মেলে না</string>
     <string name="no_roadmaps_yet">এখনো কোনো রোডম্যাপ নেই</string>
     <string name="no_steps_match">“%1$s”-এর সঙ্গে কোনো ধাপ মেলে না</string>
@@ -227,6 +229,7 @@
     <string name="not_loaded">লোড করা যায়নি</string>
     <string name="not_saved">সেভ করা যায়নি। আবার চেষ্টা করুন।</string>
     <string name="its_note">নোট</string>
+    <string name="of_total">%2$sটির মধ্যে %1$sটি</string>
     <string name="olive">জলপাই</string>
     <string name="open">খোলা</string>
     <string name="open_in_graph">গ্রাফে খুলুন</string>
@@ -257,12 +260,14 @@
         <item quantity="other">%1$sটি সরিয়ে রাখা পরিবর্তন</item>
     </plurals>
     <string name="show_all">সব দেখান</string>
+    <string name="show_board">বোর্ড দেখান</string>
     <string name="sky">আকাশি</string>
     <string name="start_from">যা দিয়ে শুরু করবেন</string>
     <string name="steps">ধাপ</string>
     <string name="steps_cannot_be_added">এই ধাপগুলো যোগ করা যাবে না।</string>
     <string name="subtree">ভেতরের গাছ</string>
     <string name="terracotta">টেরাকোটা</string>
+    <string name="board_lists_every_step">বোর্ডে প্রতিটি ধাপের তালিকা থাকে।</string>
     <string name="they_go">এর সঙ্গে মুছে যাবে: %1$s।</string>
     <string name="title_and_counts">%1$s · %3$sটির মধ্যে %2$sটি</string>
     <string name="title_and_no_steps">%1$s · কোনো ধাপ নেই</string>
@@ -277,6 +282,10 @@
     <string name="untitled_roadmap">শিরোনামহীন রোডম্যাপ</string>
     <string name="untitled_step">শিরোনামহীন ধাপ</string>
     <string name="up_next">পরবর্তী</string>
+    <plurals name="count_up_next">
+        <item quantity="one">%1$sটি পরবর্তী</item>
+        <item quantity="other">%1$sটি পরবর্তী</item>
+    </plurals>
     <string name="yesterday">গতকাল</string>
     <string name="your_first_step">আপনার প্রথম ধাপ</string>
     <string name="added">যোগ হয়েছে</string>
