@@ -1,10 +1,9 @@
 use std::collections::BTreeSet;
-use std::slice;
 
 use device_kit::draft::Draft;
 use product_roadmap::errors::{Capacity, LinksError, TextError};
 use product_roadmap::ids::{KindId, StepId, TreeId};
-use product_roadmap::records::{EdgeKey, Hue, Link, Step, Tree};
+use product_roadmap::records::{EdgeKey, Hue, Link, Meta, Step, Tree};
 use product_roadmap::roadmap::Roadmap;
 use product_roadmap::values::{OwnLinkTitle, OwnLinkUrl, StepNoteText, SubtaskLabel, TreeTitle};
 use product_roadmap::written_plan::imported::{Graft, Planting};
@@ -17,25 +16,30 @@ use sync_replica::gestures::gesture::{Gesture, SaidChange};
 
 use crate::acts::act::Decision;
 use crate::acts::change_beside::{BesideChange, ChangeBeside};
+use crate::acts::change_kind::ChangeKind;
 use crate::acts::change_step::ChangeStep;
+use crate::acts::create_kind::CreateKind;
 use crate::acts::create_roadmap::CreateRoadmap;
 use crate::acts::create_step::CreateStep;
+use crate::acts::delete_kind::DeleteKind;
 use crate::acts::delete_roadmap::DeleteRoadmap;
 use crate::acts::delete_steps::DeleteSteps;
 use crate::acts::import_steps::ImportSteps;
 use crate::acts::link_steps::LinkSteps;
 use crate::acts::mark_step::{MarkStep, StepMark};
 use crate::acts::move_step::MoveStep;
-use crate::acts::planted_kinds::PlantedKinds;
+use crate::acts::recolor_kind::{RecolorKind, Wearers};
 use crate::acts::rename_roadmap::RenameRoadmap;
+use crate::acts::write_guide::WriteGuide;
 use crate::cases::CaseRecord;
 use crate::drawn::{DrawnRecord, RoadmapScope};
 use crate::errors::{ActError, Refusal, WordsError};
 use crate::held::{Arrival, HeldRecords};
+use crate::held_kind::{HeldKind, KindWords};
 use crate::held_step::HeldStep;
 use crate::landing::LandingNote;
 use crate::made_note::MadeNote;
-use crate::step::draft::StepDrafts;
+use crate::step::draft::{StepDrafts, Typed};
 use crate::step::workspace::{ItemId, Workspaces};
 use crate::words::StepWords;
 
@@ -247,6 +251,13 @@ fn refused(refusal: &Refusal) -> Value {
             "custom": "worn",
         } }),
         Refusal::Title(error) => too_long("meta.title", "title", error),
+        Refusal::Guide(error) => too_long("meta.guide", "guide", error),
+        Refusal::GoneKind(kind) => json!({ "gone": {
+            "subject": { "t": "kind", "id": kind.as_str() }, "path": "predicted",
+        } }),
+        Refusal::Full(Capacity::Kinds) => json!({ "full": {
+            "type": "kind", "cap": Roadmap::MAX_KINDS, "path": "predicted",
+        } }),
         Refusal::Kind { place, error } => {
             too_long("kind.label", &format!("kinds.{place}.label"), error)
         }
@@ -261,7 +272,8 @@ fn refused(refusal: &Refusal) -> Value {
         }
         Refusal::Words(error) => words_refused(error),
         Refusal::KeepsStart
-        | Refusal::Full(_)
+        | Refusal::KindWorn(_)
+        | Refusal::Full(Capacity::Steps | Capacity::Edges)
         | Refusal::Overtaken { .. }
         | Refusal::ClosesLoop(_) => panic!("no case refuses {refusal:?} so"),
     }
@@ -595,15 +607,25 @@ fn a_roadmap_is_made_named_and_deleted_as_the_shared_cases_say() {
                 let decision = decision.map_err(|refusal| refused(&refusal));
                 decision.map(|decision| written(&registry, decision))
             }
-            // A guide is written on the roadmap's own page.
-            "WriteRoadmap" if asked.get("title").is_some() && asked.get("guide").is_none() => {
-                let title = TreeTitle::new(asked["title"].as_str().unwrap()).unwrap();
+            "WriteRoadmap" => {
                 let scene = Scene::new(&registry, input);
-                let decision = RenameRoadmap::new(scene.tree, title).decision(scene.roadmap.meta());
-                Ok(written(&registry, decision))
+                let meta = scene.roadmap.meta();
+                let decision = match asked["guide"].as_str() {
+                    Some(guide) => {
+                        let over = meta.map_or("", Meta::guide).to_owned();
+                        let typed = Typed::new(guide.to_owned(), over);
+                        WriteGuide::new(scene.tree, typed).decision(meta)
+                    }
+                    None => {
+                        let title = TreeTitle::new(asked["title"].as_str().unwrap()).unwrap();
+                        Ok(RenameRoadmap::new(scene.tree, title).decision(meta))
+                    }
+                };
+                let decision = decision.map_err(|refusal| refused(&refusal));
+                decision.map(|decision| written(&registry, decision))
             }
             // Who sees a roadmap is sharing's, a subtree is made on its step's page, and Coach's proposals are Coach's.
-            "WriteRoadmap" | "SetVisibility" | "CreateSubtree" => continue,
+            "SetVisibility" | "CreateSubtree" => continue,
             other => panic!("no act is called {other}"),
         };
         answered += 1;
@@ -614,50 +636,105 @@ fn a_roadmap_is_made_named_and_deleted_as_the_shared_cases_say() {
             "{name}"
         );
     }
-    assert_eq!(answered, 15);
+    assert_eq!(answered, 17);
 }
 
-// Pasted steps bring their new kinds so. The other acts on kinds belong to the kinds' own page.
 #[test]
-fn a_kind_is_brought_as_the_shared_cases_say_of_one_that_is_made() {
+fn a_kind_is_made_changed_recolored_and_deleted_as_the_shared_cases_say() {
     let registry = CaseRecord::registry();
     let cases = include_str!("../../../../../api-contract/roadmap/domain/kinds-actions.json");
     let cases: Vec<Value> = serde_json::from_str(cases).unwrap();
-    let made = cases.iter().filter(|case| case["input"]["action"] == "CreateKind");
 
     let mut answered = 0;
-    for case in made {
-        answered += 1;
-        let scene = Scene::new(&registry, &case["input"]);
-        let kind = legend(slice::from_ref(&case["input"]["input"]["kind"])).remove(0);
-        let id = KindId::new(case["input"]["ids"][0].as_str().unwrap()).unwrap();
+    for case in &cases {
+        let name = case["name"].as_str().unwrap();
+        let input = &case["input"];
+        let asked = &input["input"];
+        // The first three call the account's command, which the sync library does not take yet, and a hue is one of the six by its type.
+        if name.starts_with("recolouring a kind runs the command")
+            || name.starts_with("recolouring a kind this device deleted")
+            || name.starts_with("recolouring a kind another device deleted")
+            || name.starts_with("a hue no kind may wear")
+        {
+            continue;
+        }
 
-        let scope = RoadmapScope::Tree(scene.tree);
-        let answer = match PlantedKinds::new(&[(kind, id)], &scene.roadmap) {
-            Ok(kinds) => Ok(vec![Segment::new(
-                &registry,
-                scope,
-                kinds.written(Draft::new()),
-            )]),
-            Err(ActError::Refused(Refusal::Full(Capacity::Kinds))) => Err(json!({ "full": {
-                "type": "kind", "cap": Roadmap::MAX_KINDS, "path": "predicted",
-            } })),
+        let scene = Scene::new(&registry, input);
+        let hue = |said: &Value| Hue::palette().into_iter().find(|hue| *said == hue.name());
+        let kind = || KindId::new(asked["kind"].as_str().unwrap()).unwrap();
+        let words = |said: &Value| {
+            let mut words = KindWords::default();
+            if let Some(label) = said["label"].as_str() {
+                words = words.with_label(label)?;
+            }
+            if let Some(description) = said["description"].as_str() {
+                words = words.with_description(description)?;
+            }
+            Ok(words)
+        };
+        let broken = |error| ActError::from(Refusal::Kind { place: 0, error });
+
+        let decision = match input["action"].as_str().unwrap() {
+            "CreateKind" => words(&asked["kind"]).map_err(broken).and_then(|words| {
+                let hue = hue(&asked["kind"]["hue"]).unwrap();
+                let id = KindId::new(input["ids"][0].as_str().unwrap()).unwrap();
+                let act = CreateKind::new(scene.tree, hue, words);
+                Ok(act.decision(id, &scene.roadmap)?.into_parts())
+            }),
+            "ChangeKind" => {
+                let kinds = scene.roadmap.kinds();
+                let drawn = kinds.iter().find(|held| *held.id() == kind()).cloned();
+                let spent = input["scopes"][format!("tree/{}", scene.tree.text())]["spent"]
+                    .as_array()
+                    .into_iter()
+                    .flatten();
+                let is_spent = spent
+                    .filter(|spent| spent["t"] == DrawnRecord::KIND)
+                    .any(|spent| spent["id"] == kind().as_str());
+                let held = HeldKind::new(kind(), drawn, is_spent);
+                let act = ChangeKind::new(scene.tree, kind(), words(&asked["changes"]).unwrap());
+                act.decision(&held)
+                    .map(Decision::into_parts)
+                    .map_err(ActError::from)
+                    .map(|((), written, note)| (kind(), written, note))
+            }
+            "RecolourKind" => {
+                let hue = hue(&asked["hue"]).unwrap();
+                let act = RecolorKind::new(scene.tree, Wearers::Kind(kind()), hue);
+                act.decision(&scene.roadmap)
+                    .map(Decision::into_parts)
+                    .map_err(ActError::from)
+                    .map(|((), written, note)| (kind(), written, note))
+            }
+            "DeleteKind" => {
+                let act = DeleteKind::new(scene.tree, kind());
+                let ((), written, note) = act.decision(&scene.roadmap).into_parts();
+                Ok((kind(), written, note))
+            }
+            // No screen moves a kind.
+            "MoveKind" => continue,
+            other => panic!("no act is called {other}"),
+        };
+        answered += 1;
+
+        let answer = match decision {
+            Ok((_, written_parts, _)) => Ok(written(&registry, Decision::new((), written_parts))),
             Err(ActError::Refused(refusal)) => {
                 let mut refused = refused(&refusal);
-                let path = refused["invalid"]["path"].as_str().unwrap().replace("kinds.0.", "");
-                refused["invalid"]["path"] = json!(path);
+                if let Some(path) = refused["invalid"]["path"].as_str() {
+                    refused["invalid"]["path"] = json!(path.replace("kinds.0.", ""));
+                }
                 Err(refused)
             }
-            Err(error) => panic!("{}: {error:?}", case["name"]),
+            Err(error) => panic!("{name}: {error:?}"),
         };
         assert_eq!(
             answer,
             expected(&registry, &case["expect"]["decision"]),
-            "{}",
-            case["name"]
+            "{name}"
         );
     }
-    assert_eq!(answered, 5);
+    assert_eq!(answered, 15);
 }
 
 fn legend(said: &[Value]) -> Vec<PlanKind> {

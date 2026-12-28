@@ -4,6 +4,7 @@ use std::path::Path;
 
 use product_roadmap::ids::{KindId, StepId};
 use product_roadmap::records::{EdgeKey, Hue};
+use product_roadmap::written_plan::file::PlanFile;
 use product_roadmap::written_plan::imported::{Graft, Planting};
 use product_roadmap::written_plan::kinds::{PlanKind, PlanUse};
 use product_roadmap::written_plan::plan::{Liberty, PlanStep, WrittenPlan};
@@ -150,7 +151,6 @@ fn new_kinds(kinds: &[PlanKind]) -> Vec<Value> {
     kinds.collect()
 }
 
-// What a roadmap is written as belongs with its export, which nothing here makes yet: `write.json` waits for it.
 #[test]
 fn a_text_is_read_as_a_plan_as_the_shared_cases_say() {
     let planted = cases("read.json");
@@ -220,9 +220,54 @@ fn a_plan_is_pasted_into_a_roadmap_as_the_shared_cases_say() {
     assert_eq!(cases.len(), 18);
 }
 
+#[test]
+fn a_roadmap_is_written_and_read_back_as_the_shared_cases_say() {
+    let cases = cases("write.json");
+    for case in &cases {
+        let input = &case["input"];
+        let id = |said: &Value| StepId::new(said.as_str().unwrap()).unwrap();
+        let done = input["done"].as_array().unwrap();
+        let nodes = input["nodes"].as_array().unwrap();
+
+        let steps = nodes.iter().map(|node| {
+            let hue = Hue::palette().into_iter().find(|hue| hue.name() == node["color"]);
+            let links = node["links"].as_array().into_iter().flatten();
+            let links = links.map(|link| link["url"].as_str().unwrap().to_owned());
+            PlanStep::new(
+                id(&node["id"]),
+                node["label"].as_str().unwrap().to_owned(),
+                hue.unwrap(),
+            )
+            .with_done(done.contains(&node["id"]))
+            .with_description(node["description"].as_str().map(str::to_owned))
+            .with_addresses(links.collect())
+        });
+        let steps: Vec<PlanStep> = steps.collect();
+        let links = nodes.iter().flat_map(|node| {
+            let followed = node["prerequisites"].as_array().unwrap().iter();
+            followed.map(|followed| EdgeKey::new(id(followed), id(&node["id"])))
+        });
+        let links: Vec<EdgeKey> = links.collect();
+        let file = PlanFile::new(
+            input["title"].as_str().unwrap(),
+            input["guide"].as_str().unwrap_or_default(),
+            &kinds(&input["kinds"]),
+            &steps,
+            &links,
+        );
+
+        let read_over = kinds(&input["readOver"]);
+        let plan = WrittenPlan::new(file.text(), read_over, PlanUse::Planted);
+        let answer = json!({ "text": file.text(), "readBack": read_back(&plan) });
+        assert_eq!(answer, case["expect"], "{}", case["name"]);
+    }
+
+    assert_eq!(cases.len(), 29);
+}
+
 // Every step alike, and every line an entity left open: neither may cost more than its length.
 #[test]
-fn a_long_text_is_read_in_time_with_its_length() {
+fn a_long_text_is_read_and_a_deep_roadmap_written_in_time() {
     let alike = "- Small task\n".repeat(20_000);
     let plan = WrittenPlan::new(&alike, Vec::new(), PlanUse::Planted);
     assert_eq!(plan.steps().len(), 20_001);
@@ -234,4 +279,17 @@ fn a_long_text_is_read_in_time_with_its_length() {
     );
     let plan = WrittenPlan::new(&open, Vec::new(), PlanUse::Planted);
     assert_eq!(plan.steps()[0].label(), "&#".repeat(100));
+
+    let hue = Hue::palette()[0];
+    let keys = (0..2_000).map(|place| StepId::new(&format!("step-{place}")).unwrap());
+    let keys: Vec<StepId> = keys.collect();
+    let steps = keys.iter().map(|key| PlanStep::new(key.clone(), "Small task".to_owned(), hue));
+    let steps: Vec<PlanStep> = steps.collect();
+    let links = keys.windows(2).map(|pair| EdgeKey::new(pair[0].clone(), pair[1].clone()));
+    let links: Vec<EdgeKey> = links.collect();
+    let file = PlanFile::new("Original roadmap", "", &[], &steps, &links);
+    assert_eq!(
+        file.text().lines().last(),
+        Some(format!("{}- Small task", "  ".repeat(1_999)).as_str())
+    );
 }

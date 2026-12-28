@@ -18,12 +18,13 @@ use device_roadmap::open::{Asked, LegendRow, NewStepLanding, OpenRoadmap};
 use device_roadmap::read_plan::{LandingStep, PastedSteps, PlanCounts, ReadPlan};
 use product_roadmap::account::{Counts, OpeningStatus};
 use product_roadmap::errors::{Capacity, LinksError, TextError};
-use product_roadmap::ids::{StepId, TreeId};
+use product_roadmap::ids::{KindId, StepId, TreeId};
 use product_roadmap::reads::graph::StepState;
 use product_roadmap::records::Hue;
 use product_roadmap::roadmap::Roadmap;
 use product_roadmap::values::{
-    OwnLinkTitle, StepDescription, StepLabel, StepNoteText, SubtaskLabel, TreeTitle,
+    GuideText, KindDescription, KindLabel, OwnLinkTitle, StepDescription, StepLabel, StepNoteText,
+    SubtaskLabel, TreeTitle,
 };
 
 use crate::device::Device;
@@ -38,6 +39,9 @@ pub struct RoadmapLimits {
     pub note_length: u32,
     pub subtask_length: u32,
     pub link_title_length: u32,
+    pub guide_length: u32,
+    pub kind_name_length: u32,
+    pub kind_description_length: u32,
     pub steps: u32,
     // The most of a file that is read as a plan.
     pub plan_bytes: u32,
@@ -52,6 +56,9 @@ pub fn roadmap_limits() -> RoadmapLimits {
         note_length: StepNoteText::MAX_CHARS as u32,
         subtask_length: SubtaskLabel::MAX_CHARS as u32,
         link_title_length: OwnLinkTitle::MAX_CHARS as u32,
+        guide_length: GuideText::MAX_CHARS as u32,
+        kind_name_length: KindLabel::MAX_CHARS as u32,
+        kind_description_length: KindDescription::MAX_CHARS as u32,
         steps: Roadmap::MAX_STEPS as u32,
         plan_bytes: ReadPlan::MAX_BYTES as u32,
     }
@@ -1137,6 +1144,7 @@ pub enum MadeOut {
     Nothing,
     Roadmap { id: String },
     Steps { ids: Vec<String> },
+    Kind { id: String },
 }
 
 impl From<&()> for MadeOut {
@@ -1155,6 +1163,14 @@ impl From<&StepId> for MadeOut {
     fn from(step: &StepId) -> Self {
         MadeOut::Steps {
             ids: vec![step.as_str().to_owned()],
+        }
+    }
+}
+
+impl From<&KindId> for MadeOut {
+    fn from(kind: &KindId) -> Self {
+        MadeOut::Kind {
+            id: kind.as_str().to_owned(),
         }
     }
 }
@@ -1237,6 +1253,16 @@ pub enum RoadmapRefusalOut {
     },
     Name {
         fault: TextFaultOut,
+    },
+    Guide {
+        fault: TextFaultOut,
+    },
+    KindGone {
+        kind: String,
+    },
+    // Steps wear it, so it stays.
+    KindWorn {
+        kind: String,
     },
     KindText {
         place: u32,
@@ -1337,6 +1363,15 @@ impl From<&Refusal> for RoadmapRefusalOut {
             },
             Refusal::Title(error) => RoadmapRefusalOut::Name {
                 fault: TextFaultOut::from(error),
+            },
+            Refusal::Guide(error) => RoadmapRefusalOut::Guide {
+                fault: TextFaultOut::from(error),
+            },
+            Refusal::GoneKind(kind) => RoadmapRefusalOut::KindGone {
+                kind: kind.as_str().to_owned(),
+            },
+            Refusal::KindWorn(kind) => RoadmapRefusalOut::KindWorn {
+                kind: kind.as_str().to_owned(),
             },
             Refusal::Kind { place, error } => RoadmapRefusalOut::KindText {
                 place: *place as u32,

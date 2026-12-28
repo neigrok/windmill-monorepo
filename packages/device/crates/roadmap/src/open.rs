@@ -5,7 +5,7 @@ use std::sync::Arc;
 use device_kit::acts::Held;
 use product_roadmap::account::{Account, Counts, Standing};
 use product_roadmap::errors::Capacity;
-use product_roadmap::ids::{StepId, TreeId};
+use product_roadmap::ids::{KindId, StepId, TreeId};
 use product_roadmap::reads::effects::Effects;
 use product_roadmap::reads::graph::{Debt, FollowGraph, StepState};
 use product_roadmap::reads::legend::{Legend, LegendEntry};
@@ -16,6 +16,8 @@ use product_roadmap::time::EpochMillis;
 use sync_replica::model::replica_meta::Binding;
 
 use crate::board::{Board, BoardQuery, BoardRow, Needs, OpenedRoadmap, Unlocks};
+use crate::details::RoadmapDetails;
+use crate::export::ExportedRoadmap;
 use crate::read_plan::PastedSteps;
 use crate::step::choices::{Side, StepChoices};
 use crate::step::draft::StepDrafts;
@@ -55,6 +57,7 @@ impl Asked {
 // A kind as it is shown and chosen, with how many steps wear it. A hue no kind has claimed has no name.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LegendRow {
+    kind: Option<KindId>,
     hue: Hue,
     label: String,
     description: String,
@@ -64,11 +67,22 @@ pub struct LegendRow {
 impl LegendRow {
     pub fn new(entry: LegendEntry<'_>, owner: Option<&Kind>) -> LegendRow {
         LegendRow {
+            kind: entry.kind().cloned(),
             hue: entry.hue(),
             label: owner.map_or("", Kind::label).to_owned(),
             description: owner.map_or("", Kind::description).to_owned(),
             steps: entry.steps(),
         }
+    }
+
+    // None of a hue that steps wear and no kind has claimed.
+    pub fn kind(&self) -> Option<&KindId> {
+        self.kind.as_ref()
+    }
+
+    // A kind goes only while no step wears it.
+    pub fn is_removable(&self) -> bool {
+        self.kind.is_some() && self.steps == 0
     }
 
     pub fn hue(&self) -> Hue {
@@ -247,6 +261,24 @@ impl OpenRoadmap {
 
         let choices = legend.choices().into_iter();
         choices.map(|entry| LegendRow::new(entry, legend.owner(entry.hue()))).collect()
+    }
+
+    // What the roadmap says of itself beside its steps.
+    pub fn details(&self) -> Option<RoadmapDetails> {
+        RoadmapDetails::new(&self.account, self.tree)
+    }
+
+    // The roadmap as a file that a new one can be made of, under the name it is shown by.
+    pub fn exported(&self, shown_name: &str) -> Option<ExportedRoadmap> {
+        let roadmap = self.account.roadmap(self.tree)?;
+        let graph = FollowGraph::new(roadmap, &[]);
+
+        Some(ExportedRoadmap::new(
+            self.title(),
+            shown_name,
+            &graph,
+            &self.rows,
+        ))
     }
 
     // The kinds that narrow a Board, which are none where its steps wear one hue.

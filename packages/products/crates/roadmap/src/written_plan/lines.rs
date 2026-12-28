@@ -30,8 +30,8 @@ pub(crate) struct PlanLine<'t> {
 }
 
 impl<'t> PlanLine<'t> {
-    const KIND_MARKER: &'static str = "<!-- windmill:kind ";
-    const MARKER_END: &'static str = " -->";
+    pub(crate) const KIND_MARKER: &'static str = "<!-- windmill:kind ";
+    pub(crate) const MARKER_END: &'static str = " -->";
     const BULLETS: [char; 3] = ['-', '*', '\u{2022}'];
 
     // The text comes with its line ends made one: a cut is an LF or a CR.
