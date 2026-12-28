@@ -43,6 +43,16 @@ impl UnsentWork {
         }
     }
 
+    // How many changes wait to be sent, those among them that were and brought no answer.
+    pub fn queued(&self) -> u64 {
+        self.ready + self.sent
+    }
+
+    // How many changes the server refused, that nobody dismissed.
+    pub fn refused(&self) -> u64 {
+        self.refused
+    }
+
     pub fn counted(&self) -> &Counted {
         &self.counted
     }

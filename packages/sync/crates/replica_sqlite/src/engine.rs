@@ -1070,6 +1070,15 @@ mod tests {
             john_leaves(None),
             format!(r#"{{"complete":false,{entry},"ready":1,"sent":0,"unsent":1}}"#)
         );
+        let asked = engine.decide(AskedRequest::SignOut {
+            choice: None,
+            cleanup: None,
+        });
+        let asked = asked.unwrap();
+        let Some(DecidedAnswer::SignedOut(asked)) = asked.decided().answer() else {
+            panic!("it does not say what a sign-out would ask");
+        };
+        assert_eq!((asked.work().queued(), asked.work().refused()), (1, 0));
         assert_eq!(owed(), "null");
         assert_eq!(
             john_leaves(Some(SignOutChoice::Keep)),
@@ -1107,6 +1116,19 @@ mod tests {
         assert_eq!(drawn(), [false, true]);
 
         let probe = ProductName::new("probe").unwrap();
+        let asked = engine.decide(AskedRequest::AskSignIn {
+            holds_records: BTreeSet::from([probe.clone()]),
+        });
+        let asked = asked.unwrap();
+        let Some(DecidedAnswer::SignedIn(asked)) = asked.decided().answer() else {
+            panic!("it does not say what a sign-in would ask");
+        };
+        let counts = asked.due().iter().map(|work| work.count().by_type().clone());
+        assert_eq!(
+            counts.collect::<Vec<_>>(),
+            [BTreeMap::from([("card".into(), 1)])]
+        );
+
         let add = SignInAnswer::new(SignInChoice::Add, None);
         assert_eq!(
             jane_comes(BTreeMap::from([(probe, add)])),
