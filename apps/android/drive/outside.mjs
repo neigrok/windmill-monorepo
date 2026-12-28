@@ -61,8 +61,8 @@ async function killProcess() {
 // reads the shade. So on GitHub's emulators, whose screen is 320 by 640, they are known from its pictures, by the version of
 // Android; elsewhere they are looked for until one look succeeds, and remembered, for every card is as high.
 const onEmulators = {
-  30: { log: { x: 43, y: 338 }, open: { x: 110, y: 338 }, arrow: { x: 289, y: 379 }, locked: { x: 43, y: 469 } },
-  34: { log: { x: 90, y: 343 }, open: { x: 158, y: 343 } },
+  30: { log: { x: 43, y: 338 }, open: { x: 110, y: 338 }, arrows: [{ x: 289, y: 379 }, { x: 289, y: 379 }], locked: { x: 43, y: 469 } },
+  34: { log: { x: 90, y: 343 }, open: { x: 158, y: 343 }, arrows: [{ x: 276, y: 252 }], locked: { x: 90, y: 338 } },
   37: { log: { x: 94, y: 327 }, open: { x: 226, y: 327 } },
 };
 let buttons = (width === 320 && height === 640 && onEmulators[sdk]) || null;
@@ -205,6 +205,7 @@ async function showAgain() {
   await walk.keepPicture('notification-off');
   await walk.tap('Show');
   await walk.say(await waitsFor(3), 'and Show brings it back');
+  phone('input keyevent KEYCODE_BACK');
 }
 
 const lock = async () => {
@@ -233,9 +234,12 @@ async function onLockedPhone() {
   await walk.say(isLocked(), 'the phone is locked');
   await walk.keepPicture('locked');
   await openCard();
-  if (buttons.arrow) tapAt(buttons.arrow);
+  for (const arrow of buttons.arrows ?? []) tapAt(arrow);
   await walk.keepPicture('locked-shade');
-  tapAt(buttons.locked ?? buttons.log);
+  for (let tries = 0; tries < 3 && !card()?.text.endsWith('Set 4'); tries += 1) {
+    tapAt(buttons.locked ?? buttons.log);
+    await sleep(4_000);
+  }
   await walk.say(await waitsFor(4), 'one that shows everything logs the third set');
   await walk.say(isLocked(), 'and stays locked');
 
@@ -256,6 +260,8 @@ async function onLockedPhone() {
 
   // The tile showed a set until now, so the first tap only draws it as this phone wants it.
   const before = card()?.text;
+  phone('cmd statusbar expand-settings; logcat -c');
+  await sleep(2_000);
   for (const _ of [1, 2]) {
     phone(`cmd statusbar click-tile ${TILE}`);
     await sleep(4_000);
@@ -274,6 +280,7 @@ async function onLockedPhone() {
   await walk.say((await within(WAIT, () => !isLocked())) !== null, 'it is unlocked');
   await sleep(3_000);
   console.log(`         and then the card says: ${card()?.text}, after ${before}`);
+  console.log(phone('logcat -d').split('\n').filter((line) => /tile|windmill|unlock|keyguard/i.test(line)).slice(-90).join('\n'));
 }
 
 async function shortcuts() {
