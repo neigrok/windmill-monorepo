@@ -674,13 +674,25 @@ an answer means, what is tried again and when.
 - **`next` names one thing to ask**, `helloAt` or `pushAt`, the instant of the monotonic clock from which on, and
   none while a push is out. It replaces what the host had armed. `next.acked`, in the last turn of an answer, names
   the scopes whose entries it acked, each once, which the puller reads (step 7).
-- **A server that calls everything malformed** (a 400 to every push) is taken at its word, as the law says: a push is
-  halved until one entry goes alone, that entry ends refused `invalid`, and the next push begins at once. A queue
-  drains so into notices, one for each gesture with what hangs on it, in some seven requests each and with no wait. All
-  a person wrote stands in them, to copy or to discard, but it leaves the screens and nothing sends it again by
-  itself. Each 400 reports `sync-push-malformed`.
-- **The sender's part of the instance** is memory alone: whether the hello is awaited, the wait and how often it
-  failed, the halved limit, and the push that is out: its replica, its first number, its count and how far its answer
+- **A server that takes no push at all** (a 400 to every one, a fault of its own release, or a 413 of a proxy whose
+  limit is too small) is taken at its word, as the law says: a push is halved until one entry goes alone, and that entry
+  ends refused, `invalid` or `too-large`, in a notice with what hangs on it. **The next push then waits** (engine.md
+  §7.4 **The wait after a lone refusal**), longer with each such refusal in a row, until a push is taken. A queue of
+  6,000 entries loses about 32 in the first hour, and 24 in each one after. Before the wait it lost as many as the
+  network answered for, seven requests each: all 6,000 in 35 minutes at 50 ms a request, some 5,100 in an hour at
+  100 ms. An entry that is truly malformed costs those behind it one wait of less than a second, half of one on average.
+  - The wait is the server's own kind: a floor in the instance, and `pushRetryAt` in the store, written with the
+    refusal. No kick cuts it short, and no sign-out's flush passes it. A 413 has it as well: the replica never sends
+    an entry alone that is over the law's limit, so one that is refused alone was most likely refused by mistake.
+  - **An engine started anew** waits out what is left of it. How many refusals came in a row is memory, so after that
+    it waits below one second again, then below two: each start costs about nine entries before the wait is at its
+    ceiling again, over some four minutes. A count in the store would be one more word of the law for that.
+  - It ends at most five minutes after the server is mended, also with a live channel open.
+  - Each 400 reports `sync-push-malformed`, so whoever runs the service hears of it with the first one.
+  - **Today's web and iPhone engines have no such wait** and still drain at once. The web's calls the reference's
+    `SenderWait` but not what this adds to it, and takes the replica's with step 12.
+- **The sender's part of the instance** is memory alone: whether the hello is awaited, the wait, how often it
+  failed and how many lone entries were refused in a row, the halved limit, and the push that is out: its replica, its first number, its count and how far its answer
   is taken. A new process starts without it and loses a backoff, never an entry.
 - **The journal's part of an answer waits for step 4's J**, which writes the first act: the receipt kept for a source
   entry, the rows a preimage steps over, the inverse's outcome and the journal's side of a write map. No store of
@@ -2638,6 +2650,14 @@ that brings its vectors. L-9 to L-11 are owed: engine.md does not say them yet, 
   web keeps the JS engine and Rust serves the phones only.
 - **Q-2 Which phone follows the web.** Answered on 2026-12-24: Android, built from nothing on the replica, with
   its host in Rust (android.md). Whether the iPhone moves onto it is open, and nothing here depends on it.
+- **Q-3 Whether a refused gesture can be sent again.** A notice offers a copy of its words and nothing more, also
+  where the fault was the server's and is mended. Proposed: a notice whose code is `invalid` or `too-large` offers
+  *Try again*, a new gesture of its own. The product builds it from the notice's content through its own actions, as if
+  the person had typed it, so today's rules and today's record decide, and a card that was deleted since is made anew or
+  said to be gone. In the turn that commits the new gesture the old notice is dismissed, so nothing is there
+  twice. The replica would need one call, a commit that dismisses a notice, and no new state. Sending the old entries
+  again as they were is no way: their stamps are old, their ids may be taken, and one that is truly malformed would
+  come straight back. Nothing of it is built.
 
 ## Appendix R: what android.md asked
 

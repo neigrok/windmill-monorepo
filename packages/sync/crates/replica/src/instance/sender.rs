@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::time::Duration;
 
 use sync_core::id::{ReplicaId, ScopeRef};
 use sync_core::json::{Json, ObjectBuilder};
@@ -93,6 +94,8 @@ pub struct SenderWait {
     until: u64,
     floor: u64,
     after_skew: bool,
+    // How many lone entries the server would not take in a row, since it last took a push.
+    lone_refusals: u32,
 }
 
 impl SenderWait {
@@ -110,10 +113,7 @@ impl SenderWait {
             true => BACKOFF_LIVE_CEILING,
             false => BACKOFF_CEILING,
         };
-        let doubled = BACKOFF_BASE.saturating_mul(2_u32.saturating_pow(self.failures));
-        let bound = doubled.min(ceiling).as_millis();
-        let slept = (u128::from(u64::from_be_bytes(drawn)) * bound) >> u64::BITS;
-        let slept = u64::try_from(slept).unwrap_or(u64::MAX);
+        let slept = Self::sleep(self.failures, ceiling, drawn);
 
         Self {
             failures: self.failures.saturating_add(1),
@@ -121,6 +121,36 @@ impl SenderWait {
             after_skew: false,
             ..self
         }
+    }
+
+    // How long a sleep is after so many failures, drawn below a bound that doubles with each up to a ceiling.
+    fn sleep(failures: u32, ceiling: Duration, drawn: [u8; Self::DRAWS]) -> u64 {
+        let doubled = BACKOFF_BASE.saturating_mul(2_u32.saturating_pow(failures));
+        let bound = doubled.min(ceiling).as_millis();
+        let slept = (u128::from(u64::from_be_bytes(drawn)) * bound) >> u64::BITS;
+        u64::try_from(slept).unwrap_or(u64::MAX)
+    }
+
+    // The server would not take one entry alone, and it may be the server that is at fault: the next push waits as if it had asked for that, longer with each in a row, so that it cannot empty a queue as fast as it answers. A live channel tells that it is there, not that it is mended, and shortens nothing.
+    pub fn refused_alone(self, mono: u64, drawn: [u8; Self::DRAWS]) -> Self {
+        let slept = Self::sleep(self.lone_refusals, BACKOFF_CEILING, drawn);
+        Self {
+            lone_refusals: self.lone_refusals.saturating_add(1),
+            ..self.asked(mono, slept)
+        }
+    }
+
+    // The server took a push, whatever it says of the entries in it.
+    pub fn taken(self) -> Self {
+        Self {
+            lone_refusals: 0,
+            ..self
+        }
+    }
+
+    // How much of what the server asked for is left.
+    pub fn asked_left(&self, mono: u64) -> u64 {
+        self.floor.saturating_sub(mono)
     }
 
     // The backoff that follows a recovery from a skewed clock, which no kick cuts short.
@@ -166,20 +196,28 @@ impl SenderWait {
     }
 
     fn to_json(self) -> Json {
-        ObjectBuilder::new()
+        let wait = ObjectBuilder::new()
             .bool("afterSkew", self.after_skew)
             .count("failures", u64::from(self.failures))
             .count("floor", self.floor)
-            .count("until", self.until)
-            .object()
+            .count("until", self.until);
+        match self.lone_refusals {
+            0 => wait.object(),
+            refusals => wait.count("loneRefusals", u64::from(refusals)).object(),
+        }
     }
 
     fn decode(wait: &Json) -> Option<Self> {
         let count = |member: &str| wait.get(member)?.as_number()?.safe_count();
+        let lone_refusals = match wait.get("loneRefusals") {
+            Some(refusals) => u32::try_from(refusals.as_number()?.safe_count()?).ok()?,
+            None => 0,
+        };
         Some(Self {
             failures: u32::try_from(count("failures")?).ok()?,
             until: count("until")?,
             floor: count("floor")?,
+            lone_refusals,
             after_skew: *wait.get("afterSkew")? == Json::Bool(true),
         })
     }
@@ -408,10 +446,37 @@ mod tests {
     }
 
     #[test]
+    fn each_lone_entry_refused_in_a_row_waits_longer_past_every_kick_until_a_push_is_taken() {
+        let refused = |wait: SenderWait| {
+            let after = wait.refused_alone(wait.until(), drawn(128));
+            assert_eq!(after.kicked(wait.until()).until(), after.until());
+            assert_eq!(after.asked_left(wait.until()), after.until() - wait.until());
+            (after.kicked(after.until()), after.until() - wait.until())
+        };
+
+        let mut wait = SenderWait::default();
+        let mut waited = Vec::new();
+        for _ in 0..11 {
+            let (after, slept) = refused(wait);
+            wait = after;
+            waited.push(slept);
+        }
+        assert_eq!(
+            waited,
+            [
+                500, 1000, 2000, 4000, 8000, 16_000, 32_000, 64_000, 128_000, 150_000, 150_000
+            ]
+        );
+        assert_eq!(refused(wait.answered(wait.until())).1, 150_000);
+        assert_eq!(refused(wait.taken()).1, 500);
+    }
+
+    #[test]
     fn a_sender_is_read_back_from_its_form_as_it_was_and_from_no_other() {
         let replica = ReplicaId::new("rp_000000000000000000000000000000b1").unwrap();
         let scopes = ["self/probe", "tree/b_00000001"].map(|scope| ScopeRef::new(scope).unwrap());
-        let wait = SenderWait::default().asked(100, 50).backoff(100, false, drawn(1)).after_skew();
+        let wait = SenderWait::default().refused_alone(90, drawn(200)).asked(100, 50);
+        let wait = wait.backoff(100, false, drawn(1)).after_skew();
         let out = PushOut::new(replica, 7, 12);
         let busy = Sender::started()
             .stopped(RegistryStop::new("first registry", Some("next registry")))
