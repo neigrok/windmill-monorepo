@@ -61,7 +61,7 @@ pub const LEDGER: Ledger = {
         ("admit/server-stamps.json", Served(Vectors(Admit))),
         ("admit/shape.json", Served(Vectors(Admit))),
         ("admit/text.json", Served(Vectors(Admit))),
-        ("commit/acts.json", Pending),
+        ("commit/acts.json", Stepped),
         ("commit/deltas.json", Stepped),
         ("commit/grouping.json", Stepped),
         ("commit/guards.json", Stepped),

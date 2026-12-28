@@ -1,3 +1,4 @@
+pub mod act_readings;
 pub mod byte_store;
 pub mod client_steps;
 pub mod door_host;

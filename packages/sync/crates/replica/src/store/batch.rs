@@ -50,6 +50,26 @@ impl Batch {
         self.writes.push(Some(StoreWrite::Delete(key_set)));
     }
 
+    // The writes so far, in the order they were made.
+    pub fn writes(&self) -> Vec<&StoreWrite> {
+        self.writes.iter().flatten().collect()
+    }
+
+    // The writes of a segment after those of the segments before it, as if one decision had made them all.
+    pub fn append(&mut self, segment: Self) {
+        for write in segment.writes.into_iter().flatten() {
+            if let StoreWrite::Put(record) = &write {
+                let last = self.writes.len();
+                if let Some(earlier) = self.puts.insert(record.body().key().clone(), last) {
+                    self.writes[earlier] = None;
+                }
+            }
+            self.writes.push(Some(write));
+        }
+
+        self.again.extend(segment.again);
+    }
+
     // What a store that held the slice's bodies has to apply, in order: a put of a body it holds is left out, but for one that is put again. The slice is spent with it.
     pub fn into_writes(self, loaded: Slice) -> Vec<StoreWrite> {
         let mut deletes: Vec<KeySet> = Vec::new();
@@ -191,6 +211,33 @@ mod tests {
         assert_eq!(
             deleted_after.into_writes(loaded(&first_draft)),
             [StoreWrite::Delete(every_device_row)]
+        );
+    }
+
+    // Two gestures of an act that write one record: the store is told of it once, as the second left it. And what a gesture puts again is put, though the store holds that very body.
+    #[test]
+    fn a_batch_appended_to_another_writes_as_one_decision_of_both_would() {
+        let first_draft = draft("First draft");
+        let second_draft = draft("Second draft");
+
+        let mut changed_twice = Batch::new();
+        changed_twice.put(&first_draft);
+        let mut second_gesture = Batch::new();
+        second_gesture.put(&second_draft);
+        changed_twice.append(second_gesture);
+        let mut found_elsewhere = Batch::new();
+        let mut moving_gesture = Batch::new();
+        moving_gesture.put_again(&first_draft);
+        found_elsewhere.append(moving_gesture);
+
+        let put = |draft: &DeviceRow| [StoreWrite::Put(draft.stored().remove(0))];
+        assert_eq!(
+            changed_twice.into_writes(Slice::default()),
+            put(&second_draft)
+        );
+        assert_eq!(
+            found_elsewhere.into_writes(loaded(&first_draft)),
+            put(&first_draft)
         );
     }
 }

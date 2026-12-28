@@ -718,7 +718,10 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     is planned before any of those readings, as `EndedGestures` and the `Ending` that starts from them, read
     level by level until the plan names nothing unread; every reading after it is through that ending, and what
     ended leaves the queue with the batch, the slots it held settled (`EndedSlots`). The record that governs the
-    gesture's tree alone is read with the queue as it stands: the scope is judged before anything ends. A label asks for the rows, the spent ids and the queued writings
+    gesture's tree alone is read with the queue as it stands: the scope is judged before anything ends. `commit_act`
+    holds `CommitAct`, several gestures committed as one (engine.md §7.1): each is a `Commit` written over the slice
+    as those before it leave it, at its `SegmentPlace` among the act's entries, and nothing reaches the batch until all of
+    them are staged. What is staged is what a query is read through too, by the same value with fewer gestures. A label asks for the rows, the spent ids and the queued writings
     that begin as every id it derives does, each beginning once however many labels share it. `holds` holds the
     four requests of a hold (engine.md §7.3), a file each. `release` ends the hold of one entry of the active
     replica and answers whether it found it held. `release_all` and `release_due` end holds in every replica of
@@ -792,8 +795,9 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     takes in the records a decision's change names, `unread` is the question of those alone, and `with_read` puts
     their answer in place (`View::with_read`). It ends with the replica it was read of, and where so much has moved
     that the whole is read sooner. The web's host keeps none yet.
-    Step 5's readers are what a product's function reads through (sync-client.md §3.6), and none takes an act yet:
-    `records` (`RecordsQuery`, a scope and names: each named record the scope draws, in its three forms),
+    Step 5's readers are what a product's function reads through (sync-client.md §3.6), and `Replica::read_through` asks any query
+    over what a `CommitAct` with the gestures so far would leave:
+    `records` (`RecordsQuery`, a `ScopePart`: each of its records the scope draws, in its three forms),
     `spent` (`SpentQuery`, the spent ids among names), `deviceRows` (`DeviceRowsQuery`, a product's rows by
     their keys or by one kind, `DeviceRowsPart`) and `recordId` (`RecordIdQuery`, the first id a type's recipe
     mints of the host's draws that its function was not given, its scope did not spend and under which it
@@ -818,7 +822,9 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     one are told alike of a type its scope does not hold, a kind or a key its product does not declare, a type
     whose ids are not minted, a type the registry does not cap and a field that names no record or orders no
     list. A fault both a decoder and a constructor answer is one constant of its query. `Query::decode` takes
-    the registry for it, as `Request::decode` does. `undoOffers` (`UndoOffersQuery`) answers a scope's
+    the registry for it, as `Request::decode` does. `anchorPlace` (`AnchorPlaceQuery`) answers the key a
+    commit would give a record dropped below another, and `pulled` (`PulledQuery`) a `PulledScope`, how far a scope was
+    pulled. `undoOffers` (`UndoOffersQuery`) answers a scope's
     gestures that can still be taken back. Every reader asks all it can name in one round, so it lacks in a view's
     three rounds at most, and names by the thousand are one selection of keys.
   - `views`: what `read` answers of a scope (engine.md §7.6). `view` holds `View`, `ViewRecord`, `ViewKind`,
@@ -886,7 +892,8 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     `OutboxEntry::is_unsent`.
   - `gestures`: a gesture before it is entries. `gesture` holds `Gesture`, the changes of one scope with its
     guards, device rows and options, first of `SaidChange`s as its request said them, read by the registry alone,
-    then of `Change`s once its commit chose each id and place. `ids` holds `TakenIds`, the ids a create may not
+    then of `Change`s once its commit chose each id and place. `act` holds `Act`, the gestures of one act with its hold,
+    its id and the ids its product was given. `ids` holds `TakenIds`, the ids a create may not
     take. `command` holds `Command`, what a gesture asks the server to run, with each `Prediction` the device draws until
     it is answered, those in other scopes grouped as `Projection`s. `diff` holds `Diff`, what the gesture writes at its stamp: one delta for each record, the guards, the
     text each edit was edited from, the growth of each capped type, and the law's grouping into intents.
@@ -948,6 +955,8 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     one load brings them all: `select_all` asks a whole level before it says that any of it is lacking, and the
     keys lacked by name leave as one selection, last, however many they are. An answer
     that stopped at its limit says nothing past its last body, and one with a limit of nothing says nothing.
+    `Slice::after` is the slice as writes staged over it leave it: each answer keeps how far it reached, whatever the
+    writes put into it or take from it, so a walk that lost records says it stopped where it stopped.
     An answer has two ways in, and each fails with `AnswerError` on a record its selection could not have found.
     `Answered::new` takes what keys named or a range of keys found, each record once: a key that `KeySet::holds`
     denies, under a range of keys a key that `Selection::walks` denies, since it does not follow the one before it
@@ -1062,10 +1071,13 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     its host after the store holds what it stands for. A turn that ends any other way leaves the store as it found
     it, but for a commit that failed otherwise than for want of room, which says that it does not know. The
     `Rounds` are its host's, which can tell of a call that took too many.
-  - `function`: what a product's code runs through. `ReadingFunction` and `WritingFunction` are the two kinds, each a
+  - `function`: what a product's code runs through. `ReadingFunction`, `WritingFunction` and `ActingFunction` are the kinds, each a
     named type of the product's. A `LentStore` answers either's questions and keeps the first that failed; a
     `WritingDesk` lends the second the head and ids beside it. `Drafted` is what a writing function made, `Written`
     what came of it, and a `WritePlan` the binding and the moment its gate and its commit are both held to.
+    An `ActingFunction` writes several gestures as one act: its `ActingDesk` stages each, and the `LentStore` it lends
+    answers through those staged (`ActSoFar`, which keeps the act, its bytes and what was loaded for it). `Acted` is what
+    came of it, written or refused.
     `LentStore::drawn` answers what is drawn of a scope's part from the views the engine keeps.
   - `kept_views` (its own): `KeptViews`, the four views an engine was asked for last, each at the turn of the file it
     stands at. A reading is handed one of its own turn alone, and a turn that is settled tells each what it moved; one

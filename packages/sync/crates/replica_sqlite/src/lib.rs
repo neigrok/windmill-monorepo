@@ -1,3 +1,5 @@
+#[cfg(test)]
+mod acts;
 pub mod asked;
 pub mod connections;
 #[cfg(test)]

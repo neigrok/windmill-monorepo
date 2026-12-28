@@ -1,7 +1,7 @@
 use std::collections::{BTreeSet, VecDeque};
 use std::sync::Arc;
 
-use sync_core::id::{GestureId, ReplicaId, ScopeRef};
+use sync_core::id::{GestureId, RecordId, ReplicaId, ScopeRef};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object, ObjectBuilder};
 use sync_core::limits::ByteCount;
@@ -9,6 +9,7 @@ use sync_core::number::Number;
 use sync_core::stamp::Actor;
 use sync_replica::clock::ClockReading;
 use sync_replica::decisions::commit::Commit;
+use sync_replica::decisions::commit_act::CommitAct;
 use sync_replica::decisions::dismiss::Dismiss;
 use sync_replica::decisions::holds::release::Release;
 use sync_replica::decisions::holds::release_all::ReleaseAll;
@@ -41,6 +42,7 @@ use sync_replica::instance::actor::EngineActor;
 use sync_replica::instance::open::OpenScope;
 use sync_replica::limits::Limits;
 use sync_replica::model::device_meta::ForkGuard;
+use sync_replica::queries::anchor_place::AnchorPlaceQuery;
 use sync_replica::queries::anon_count::AnonCountQuery;
 use sync_replica::queries::binding::BindingQuery;
 use sync_replica::queries::device::DeviceQuery;
@@ -48,6 +50,7 @@ use sync_replica::queries::device_rows::DeviceRowsQuery;
 use sync_replica::queries::head::HeadQuery;
 use sync_replica::queries::last_place::LastPlaceQuery;
 use sync_replica::queries::notices::NoticesQuery;
+use sync_replica::queries::pulled::PulledQuery;
 use sync_replica::queries::queued_commands::QueuedCommandsQuery;
 use sync_replica::queries::record_id::RecordIdQuery;
 use sync_replica::queries::records::RecordsQuery;
@@ -82,6 +85,8 @@ pub struct StepCall {
     actors: Option<Vec<EngineActor>>,
     fork_guards: Option<Vec<ForkGuard>>,
     body: Option<Vec<u8>>,
+    // The act a query is read through, as its host would commit it so far.
+    act: Option<Box<StepCall>>,
     // How many turns the call has before its process dies; as many as it asks for where it does not.
     turns: Option<usize>,
 }
@@ -143,6 +148,17 @@ impl StepCall {
         let args = ObjectBuilder::new()
             .str("scope", &scope.to_string())
             .json("names", Json::Array(names.into()));
+
+        Self::new(RecordsQuery::NAME, args.object())
+    }
+
+    // The same query for every record of the scope, or for those of one type: what a product reads of a scope where it asks when the server received each record.
+    pub fn records_of(scope: &ScopeRef, type_name: Option<&str>) -> Self {
+        let args = ObjectBuilder::new().str("scope", &scope.to_string());
+        let args = match type_name {
+            Some(type_name) => args.str("type", type_name),
+            None => args,
+        };
 
         Self::new(RecordsQuery::NAME, args.object())
     }
@@ -240,6 +256,31 @@ impl StepCall {
             .str("field", field);
 
         Self::new(LastPlaceQuery::NAME, args.object())
+    }
+
+    // The query for the key a record dropped into a list would have, below the member named or at the top.
+    pub fn anchor_place(
+        scope: &ScopeRef,
+        type_name: &str,
+        field: &str,
+        dropped: &RecordId,
+        below: Option<&RecordId>,
+    ) -> Self {
+        let args = ObjectBuilder::new()
+            .str("scope", &scope.to_string())
+            .str("type", type_name)
+            .str("field", field)
+            .json("id", dropped.to_json())
+            .json("below", below.map_or(Json::Null, RecordId::to_json));
+
+        Self::new(AnchorPlaceQuery::NAME, args.object())
+    }
+
+    // The query for how much of a scope a tab's replica received.
+    pub fn pulled(scope: &ScopeRef, tab: EngineActor) -> Self {
+        let args = ObjectBuilder::new().str("scope", &scope.to_string());
+
+        Self::new(PulledQuery::NAME, args.object()).with_tab(tab)
     }
 
     // The query of the corpus's `notices` step: the notices of the active replica a product is shown, with how many that replica holds that do not decode.
@@ -359,6 +400,42 @@ impl StepCall {
     pub fn undo(gesture_id: &str) -> Self {
         let args = ObjectBuilder::new().str("gestureId", gesture_id);
         Self::new(Undo::NAME, args.object())
+    }
+
+    // The corpus's `commitAct` step as a tab asks it: its segments, each the scope, the changes and the opts of a commit, held whole where one of them holds, under the id its opts give, with what a commit is handed.
+    pub fn commit_act(
+        step: &Json,
+        binding: &Json,
+        tab: EngineActor,
+        moment: ClockReading,
+        minted: &[GestureId],
+        drawn: &[u8],
+    ) -> Self {
+        let segments = step.get("segments").and_then(Json::as_array).unwrap_or_default();
+        let holds = |segment: &Json| {
+            let hold = segment.get("opts").and_then(|opts| opts.get("hold"));
+            hold.and_then(Json::as_bool) == Some(true)
+        };
+        let args = ObjectBuilder::new()
+            .json("binding", binding.clone())
+            .json("gestures", Json::Array(segments.into()))
+            .bool("hold", segments.iter().any(holds));
+        let args = match step.get("given") {
+            Some(given) => args.json("given", given.clone()),
+            None => args,
+        };
+        let args = match step.get("opts").and_then(|opts| opts.get("gestureId")) {
+            Some(gesture_id) => args.json("gestureId", gesture_id.clone()),
+            None => args,
+        };
+
+        Self {
+            tab: Some(tab),
+            moment: Some(moment),
+            gesture_ids: Some(minted.to_vec()),
+            draws: Some(drawn.to_vec()),
+            ..Self::new(CommitAct::NAME, args.object())
+        }
     }
 
     // The corpus's `signIn` step: every member of the step but the runner's own, with the replica ids minted for it so far.
@@ -498,7 +575,16 @@ impl StepCall {
             actors: None,
             fork_guards: None,
             body: None,
+            act: None,
             turns: None,
+        }
+    }
+
+    // The same query over what an act so far would leave, which is its `commitAct` as a tab asks it. No step of the corpus asks one: it is what an act's product reads before its next gesture.
+    pub fn through(self, act: StepCall) -> Self {
+        Self {
+            act: Some(Box::new(act)),
+            ..self
         }
     }
 
@@ -627,6 +713,10 @@ impl StepCall {
     }
 
     // The body of the server's answer the call is handed; none where it takes none in.
+    pub fn act(&self) -> Option<&StepCall> {
+        self.act.as_deref()
+    }
+
     pub fn body(&self) -> Option<&[u8]> {
         self.body.as_deref()
     }
@@ -978,6 +1068,7 @@ impl<'h> StepRunner<'h> {
                                 | HostError::DoorRefused { .. }
                                 | HostError::DoorUnreadable { .. }
                                 | HostError::Corrupt(_)
+                                | HostError::ActRefused(_)
                                 | HostError::NothingNew(_)
                                 | HostError::LacksDraws { .. }
                                 | HostError::Answer(_)
@@ -1031,11 +1122,13 @@ impl<'h> StepRunner<'h> {
                     let held = held.as_array().and_then(|held| held.first());
                     held.cloned().unwrap_or(Json::Null)
                 }
-                Some("commit") => {
+                Some(op @ ("commit" | "commitAct")) => {
                     let binding = parsed(host.query(&StepCall::binding()).map_err(failed)?)?;
 
                     // A product's function that decides no gesture passed the gate and read its views, and nothing more.
-                    let commits = step.get("changes").is_some_and(|changes| *changes != Json::Null);
+                    let is_act = op == CommitAct::NAME;
+                    let commits =
+                        is_act || step.get("changes").is_some_and(|changes| *changes != Json::Null);
                     let mut minted = Vec::new();
                     let mut passed = gestures;
                     let mut drawn: Vec<u8> = Vec::new();
@@ -1043,9 +1136,11 @@ impl<'h> StepRunner<'h> {
                         let ended = match commits {
                             true => {
                                 let moment = moment.clone();
-                                host.request(&StepCall::commit(
-                                    step, &binding, tab, moment, &minted, &drawn,
-                                ))
+                                let asked = match is_act {
+                                    true => StepCall::commit_act,
+                                    false => StepCall::commit,
+                                };
+                                host.request(&asked(step, &binding, tab, moment, &minted, &drawn))
                             }
                             false => host
                                 .query(&StepCall::head(&binding, tab, moment.clone()))
@@ -1080,10 +1175,13 @@ impl<'h> StepRunner<'h> {
                     };
 
                     match ended {
-                        // The ids the commit passed are spent, the one it took among them.
+                        // The ids the commit passed are spent, the one it took among them. An act that wrote nothing gives its id back.
                         Ok(answer) => {
-                            gestures = passed;
-                            parsed(answer)?
+                            let answer = parsed(answer)?;
+                            if !is_act || answer.get("gestureId").is_some() {
+                                gestures = passed;
+                            }
+                            answer
                         }
                         // A throw of the corpus is a request the replica refuses or a call it cannot read; it takes no gesture id.
                         Err(
@@ -1097,6 +1195,7 @@ impl<'h> StepRunner<'h> {
                         }
                         Err(
                             error @ (HostError::Corrupt(_)
+                            | HostError::ActRefused(_)
                             | HostError::NothingNew(_)
                             | HostError::LacksIds { .. }
                             | HostError::LacksDraws { .. }
@@ -1203,6 +1302,7 @@ impl<'h> StepRunner<'h> {
                             error @ (HostError::Arguments(_)
                             | HostError::DoorUnreadable { .. }
                             | HostError::Corrupt(_)
+                            | HostError::ActRefused(_)
                             | HostError::NothingNew(_)
                             | HostError::LacksIds { .. }
                             | HostError::LacksDraws { .. }
@@ -1269,7 +1369,7 @@ impl<'h> StepRunner<'h> {
                         Err(HostError::Refused(Refusal::Misanswered(_))) => {
                             ObjectBuilder::new().str("failed", "hook").object()
                         }
-                        Err(HostError::DoorRefused { code, .. }) if code == "misanswered" => {
+                        Err(HostError::DoorRefused { code, .. }) if &*code == "misanswered" => {
                             ObjectBuilder::new().str("failed", "hook").object()
                         }
                         // A throw of the corpus is an answer that is none of the law's.
@@ -1281,6 +1381,7 @@ impl<'h> StepRunner<'h> {
                             error @ (HostError::Arguments(_)
                             | HostError::DoorUnreadable { .. }
                             | HostError::Corrupt(_)
+                            | HostError::ActRefused(_)
                             | HostError::NothingNew(_)
                             | HostError::LacksIds { .. }
                             | HostError::LacksDraws { .. }

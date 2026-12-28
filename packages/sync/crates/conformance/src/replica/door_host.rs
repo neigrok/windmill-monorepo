@@ -7,6 +7,7 @@ use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object, ObjectBuilder};
 use sync_core::number::Number;
 use sync_replica::clock::ClockReading;
+use sync_replica::decisions::commit_act::CommitAct;
 use sync_replica::door::{Door, Frames};
 use sync_replica::hooks::answered_push::{HeardResult, HeardResults, LandedRows, RenamedRecord};
 use sync_replica::hooks::questions::{
@@ -59,6 +60,15 @@ impl DoorCall {
             tab: None,
             hook_answers: None,
         }
+    }
+
+    // The act the query is read through, as it would cross alone: its frames are the call's first, so what its arguments name stands where they name it.
+    pub fn with_act(self, act: DoorCall) -> Self {
+        let through = Self {
+            named: act.named,
+            ..self
+        };
+        through.given("act", act.args)
     }
 
     // A tab's instance as the door last answered it, handed back unread: a frame of the call, named among its arguments.
@@ -411,9 +421,17 @@ impl DoorOutcome {
         match self.text("outcome")? {
             "refused" => Err(HostError::DoorRefused {
                 code: self.text("code")?.into(),
-                reason: said("reason"),
+                reason: said("reason").map(String::into_boxed_str),
                 change: counted("change"),
+                segment: counted("segment"),
             }),
+            "actRefused" => {
+                let unread = HostError::OutcomeUnread { place: "answer" };
+                let refused = self.frame("answer", self.members.get("answer"))?;
+                Err(HostError::ActRefused(
+                    Canonical::parse(refused).map_err(|_| unread)?,
+                ))
+            }
             "corrupt" => Err(HostError::DoorCorrupt {
                 table: self.text("table")?.into(),
             }),
@@ -623,15 +641,25 @@ impl<'d> DoorHost<'d> {
                     return Ok(answer.to_vec());
                 }
                 "lacks" => {
-                    // This host draws no byte: whoever made the call makes it again with what it lacks.
+                    // This host mints no id and draws no byte: whoever made the call makes it again with what it lacks.
+                    if let Some(kinds) = outcome.members.get("ids") {
+                        let kinds = kinds.as_array().map(|kinds| kinds.iter().map(Json::as_str));
+                        let kinds = kinds.and_then(|kinds| kinds.collect::<Option<Vec<&str>>>());
+                        let kinds = kinds.ok_or(HostError::OutcomeUnread { place: "ids" })?;
+                        return Err(HostError::LacksIds {
+                            call: call.name,
+                            kinds: kinds.into_iter().map(String::from).collect(),
+                        });
+                    }
                     if let Some(draws) = outcome.members.get("draws") {
                         let draws = draws.as_number().and_then(Number::safe_count);
                         let draws = draws.and_then(|draws| usize::try_from(draws).ok());
                         let draws = draws.ok_or(HostError::OutcomeUnread { place: "draws" })?;
-                        return Err(HostError::LacksDraws {
-                            call: call.name,
-                            draws,
-                        });
+                        let call = match outcome.members.get("act") {
+                            Some(_) => CommitAct::NAME,
+                            None => call.name,
+                        };
+                        return Err(HostError::LacksDraws { call, draws });
                     }
 
                     let rows = outcome.rows()?;
@@ -675,6 +703,10 @@ impl StepHost for DoorHost<'_> {
 
     fn query(&self, call: &StepCall) -> Result<Canonical, HostError> {
         let crossing = DoorCall::query(call.name(), call.args().clone());
+        let crossing = match call.act() {
+            Some(act) => crossing.with_act(self.crossing(act)),
+            None => crossing,
+        };
         let crossing = match call.tab() {
             Some(tab) => crossing.with_instance(tab, &self.tab(tab)),
             None => crossing,

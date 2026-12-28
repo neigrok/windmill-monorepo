@@ -365,6 +365,7 @@ impl Error for Refusal {}
 pub struct Malformed {
     reason: MalformedReason,
     change: Option<usize>,
+    segment: Option<usize>,
 }
 
 impl Malformed {
@@ -372,6 +373,7 @@ impl Malformed {
         Self {
             reason,
             change: None,
+            segment: None,
         }
     }
 
@@ -379,6 +381,7 @@ impl Malformed {
         Self {
             reason,
             change: Some(change),
+            segment: None,
         }
     }
 
@@ -388,6 +391,18 @@ impl Malformed {
 
     pub fn change(&self) -> Option<usize> {
         self.change
+    }
+
+    // The same fault of one segment of an act, counted from its first.
+    pub fn in_segment(self, segment: usize) -> Self {
+        Self {
+            segment: Some(segment),
+            ..self
+        }
+    }
+
+    pub fn segment(&self) -> Option<usize> {
+        self.segment
     }
 }
 
@@ -415,6 +430,8 @@ pub enum MalformedReason {
     TooDeep,
     // The replica's clock has no stamp left at the commit's moment.
     Clock,
+    // A segment of an act writes a scope its product was given an id in, and no segment before it created the record that governs the scope.
+    Unborn,
 }
 
 impl MalformedReason {
@@ -432,6 +449,7 @@ impl MalformedReason {
             Self::Nul => "nul",
             Self::TooDeep => "too-deep",
             Self::Clock => "clock",
+            Self::Unborn => "unborn",
         }
     }
 }
@@ -448,6 +466,21 @@ pub enum Stopped {
     Asking(Question),
     Refused(Refusal),
     Corrupt(BodyError),
+}
+
+impl Stopped {
+    // The same end of one segment of an act, whose segments before it read so many of the random bytes: a fault says which segment is at fault, and bytes are counted for the act.
+    pub(crate) fn in_segment(self, segment: usize, drawn: usize) -> Self {
+        match self {
+            Self::Refused(Refusal::Malformed(malformed)) => malformed.in_segment(segment).into(),
+            Self::LackingDraws(draws) => Self::LackingDraws(drawn + draws),
+            stopped @ (Self::Lacking
+            | Self::LackingIds(_)
+            | Self::Asking(_)
+            | Self::Refused(_)
+            | Self::Corrupt(_)) => stopped,
+        }
+    }
 }
 
 impl From<Malformed> for Stopped {

@@ -1,3 +1,4 @@
+pub mod anchor_place;
 pub mod anon_count;
 pub mod arguments;
 pub mod basis;
@@ -9,6 +10,7 @@ pub mod head;
 pub mod kept_view;
 pub mod last_place;
 pub mod notices;
+pub mod pulled;
 pub mod queued_commands;
 pub mod record_id;
 pub mod records;

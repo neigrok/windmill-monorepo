@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::errors::AnswerError;
+use crate::store::batch::StoreWrite;
 use crate::store::body::Body;
 use crate::store::key::{Key, SearchKey, Table};
 use crate::store::selection::{Direction, KeySet, Selection};
@@ -31,6 +32,13 @@ impl Met {
     }
 }
 
+// How far an answer reached: to its range's end, or to the last its walk met before its limit, or, at a limit of nothing, nowhere. Writes staged over it move its bodies and not its reach: what they left past it was never read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Reach {
+    Whole,
+    Through(Option<(Option<SearchKey>, Key)>),
+}
+
 // One selection and the bodies a store found for it, in the selection's order: under a range of search keys, a body for each search key its record was met at.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Answered {
@@ -38,6 +46,7 @@ pub struct Answered {
     bodies: Vec<Body>,
     // The search key each body was met at, where the selection walks a range of them: it tells what the index holds of a record without its body being read.
     met_at: Vec<SearchKey>,
+    reach: Reach,
 }
 
 impl Answered {
@@ -55,11 +64,19 @@ impl Answered {
 
         match stray {
             Some(position) => Err(AnswerError::new(position)),
-            None => Ok(Self {
-                selection,
-                bodies,
-                met_at: Vec::new(),
-            }),
+            None => {
+                let last = bodies.last().map(|body| (None, body.key().clone()));
+                let reach = match selection.limit().is_some_and(|limit| bodies.len() >= limit) {
+                    true => Reach::Through(last),
+                    false => Reach::Whole,
+                };
+                Ok(Self {
+                    selection,
+                    bodies,
+                    met_at: Vec::new(),
+                    reach,
+                })
+            }
         }
     }
 
@@ -78,12 +95,20 @@ impl Answered {
         match stray {
             Some(position) => Err(AnswerError::new(position)),
             None => {
+                let last = met.last();
+                let last =
+                    last.map(|last| (Some(last.search_key.clone()), last.body.key().clone()));
+                let reach = match selection.limit().is_some_and(|limit| met.len() >= limit) {
+                    true => Reach::Through(last),
+                    false => Reach::Whole,
+                };
                 let (met_at, bodies) =
                     met.into_iter().map(|entry| (entry.search_key, entry.body)).unzip();
                 Ok(Self {
                     selection,
                     bodies,
                     met_at,
+                    reach,
                 })
             }
         }
@@ -95,7 +120,7 @@ impl Answered {
 
     // Whether the answer stopped at its limit and not at its range's end: past its last body it says nothing.
     pub fn stopped(&self) -> bool {
-        self.selection.limit().is_some_and(|limit| self.bodies.len() >= limit)
+        self.reach != Reach::Whole
     }
 
     // Whether it says if a key is stored: one asked by name, or within an asked range of keys no further than it reached. A range of search keys tells of no key: a record it did not meet may hold none of them.
@@ -106,16 +131,11 @@ impl Answered {
                 if *table != key.table() || !range.holds(key.parts()) {
                     return false;
                 }
-                if !self.stopped() {
-                    return true;
-                }
-                // An answer that stopped before its first body, at a limit of nothing, reached no key.
-                let Some(reached) = self.bodies.last() else {
-                    return false;
-                };
-                match self.selection.direction() {
-                    Direction::Ascending => key <= reached.key(),
-                    Direction::Descending => key >= reached.key(),
+                match (&self.reach, self.selection.direction()) {
+                    (Reach::Whole, _) => true,
+                    (Reach::Through(None), _) => false,
+                    (Reach::Through(Some((_, reached))), Direction::Ascending) => key <= reached,
+                    (Reach::Through(Some((_, reached))), Direction::Descending) => key >= reached,
                 }
             }
             KeySet::SearchRange { .. } => false,
@@ -143,6 +163,61 @@ impl Answered {
     pub fn covered_at(&self, asked: &Selection) -> Option<&[SearchKey]> {
         let covered = self.covered(asked)?;
         Some(&self.met_at[..covered.len().min(self.met_at.len())])
+    }
+
+    // The same selection answered over the store as the writes leave it, as far as this answer reached: a record put stands where its walk now meets it, and one deleted or moved away stands there no longer.
+    fn after(&self, writes: &[&StoreWrite]) -> Self {
+        let mut met: Vec<(Option<SearchKey>, Body)> = match self.selection.key_set() {
+            KeySet::Keys(_) | KeySet::KeyRange { .. } => {
+                self.bodies.iter().map(|body| (None, body.clone())).collect()
+            }
+            KeySet::SearchRange { .. } => {
+                self.met_at.iter().cloned().map(Some).zip(self.bodies.iter().cloned()).collect()
+            }
+        };
+
+        for write in writes {
+            match write {
+                StoreWrite::Put(record) => {
+                    let key = record.body().key();
+                    met.retain(|(_, body)| body.key() != key);
+                    if self.selection.key_set().holds(key) {
+                        met.push((None, record.body().clone()));
+                    }
+                    let search_keys = record.search_keys().iter();
+                    let there = search_keys.filter(|at| self.selection.key_set().meets(at, key));
+                    met.extend(there.map(|at| (Some(at.clone()), record.body().clone())));
+                }
+                StoreWrite::Delete(deleted) => met.retain(|(_, body)| !deleted.holds(body.key())),
+            }
+        }
+
+        // A range keeps its walk's order, and holds nothing past its reach. Keys named come in any order, and were asked whole.
+        let is_a_range = !matches!(self.selection.key_set(), KeySet::Keys(_));
+        if is_a_range {
+            let walks = |from: &(Option<SearchKey>, Key), to: &(Option<SearchKey>, Key)| match self
+                .selection
+                .direction()
+            {
+                Direction::Ascending => from.cmp(to),
+                Direction::Descending => to.cmp(from),
+            };
+            let place = |(at, body): &(Option<SearchKey>, Body)| (at.clone(), body.key().clone());
+            met.retain(|entry| match &self.reach {
+                Reach::Whole => true,
+                Reach::Through(None) => false,
+                Reach::Through(Some(reached)) => walks(&place(entry), reached).is_le(),
+            });
+            met.sort_by(|left, right| walks(&place(left), &place(right)));
+        }
+
+        let (met_at, bodies): (Vec<Option<SearchKey>>, Vec<Body>) = met.into_iter().unzip();
+        Self {
+            selection: self.selection.clone(),
+            bodies,
+            met_at: met_at.into_iter().flatten().collect(),
+            reach: self.reach.clone(),
+        }
     }
 }
 
@@ -188,6 +263,34 @@ impl Slice {
         }
 
         self
+    }
+
+    // The slice as a transaction would load it once the writes were in, which nobody has applied: what a segment of an act reads through those before it. Every record written is known by its key, and one an earlier answer found is found as it was left.
+    pub fn after(&self, writes: &[&StoreWrite]) -> Self {
+        let mut written = BTreeMap::new();
+        for write in writes {
+            match write {
+                StoreWrite::Put(record) => {
+                    written.insert(record.body().key().clone(), Some(record.body().clone()));
+                }
+                StoreWrite::Delete(KeySet::Keys(keys)) => {
+                    written.extend(keys.iter().map(|key| (key.clone(), None)));
+                }
+                StoreWrite::Delete(KeySet::KeyRange { .. } | KeySet::SearchRange { .. }) => {
+                    unreachable!("a segment deletes the records it read, each by its key")
+                }
+            }
+        }
+        let keys = KeySet::keys(written.keys().cloned().collect());
+        let named = Answered {
+            selection: Selection::new(keys),
+            bodies: written.into_values().flatten().collect(),
+            met_at: Vec::new(),
+            reach: Reach::Whole,
+        };
+
+        let answered = self.answered.iter().map(|answered| answered.after(writes));
+        Self::new(answered.chain([named]).collect())
     }
 
     pub fn answered(&self) -> &[Answered] {
@@ -267,11 +370,30 @@ impl<'s> SliceReader<'s> {
         let asked = slice.asked.get(selection.key_set()).into_iter().flatten();
         let mut answers = asked.filter_map(|answer| slice.answered.get(*answer));
         let reached = answers.find(|answered| answered.covered(selection).is_some());
-        if reached.is_none() && self.lacked_once.insert(selection.clone()) {
-            self.lacked.push(selection.clone());
+        if reached.is_some() {
+            return reached;
         }
 
-        reached
+        // A slice that writes are staged over may hold an answer that was asked this far and has lost records since: the store is asked past it, each time as far again.
+        let asked = slice.asked.get(selection.key_set()).into_iter().flatten();
+        let answers = asked.filter_map(|answer| slice.answered.get(*answer));
+        let walked = answers.filter(|answered| {
+            answered.stopped() && answered.selection.direction() == selection.direction()
+        });
+        let walked = walked.filter_map(|answered| answered.selection.limit()).max();
+        let wanted = match (selection.limit(), walked) {
+            (Some(limit), Some(walked)) if walked >= limit => Selection::first(
+                selection.key_set().clone(),
+                walked.saturating_mul(2).max(1),
+                selection.direction(),
+            ),
+            (Some(_) | None, Some(_) | None) => selection.clone(),
+        };
+        if self.lacked_once.insert(wanted.clone()) {
+            self.lacked.push(wanted);
+        }
+
+        None
     }
 
     // The bodies of every selection of one level, or none where any of them is lacking: each is asked, so one load brings them all.
@@ -279,6 +401,20 @@ impl<'s> SliceReader<'s> {
         let asked: Vec<Option<&'s [Body]>> =
             selections.iter().map(|selection| self.select(selection)).collect();
         asked.into_iter().collect()
+    }
+
+    // The slice it reads, which outlives the reader.
+    pub fn slice(&self) -> &'s Slice {
+        self.slice
+    }
+
+    // What another reader lacked, over this slice with writes staged on it: one load brings both. Each selection stays as it was asked, since an answer is found by the very set of keys it was asked for.
+    pub fn lack(&mut self, lacks: Vec<Selection>) {
+        for selection in lacks {
+            if self.lacked_once.insert(selection.clone()) {
+                self.lacked.push(selection);
+            }
+        }
     }
 
     // Everything the run lacked: each selection as it was asked, and last the keys lacked by name, as one. The slice it read is free again, to go back with them or to be spent.
@@ -300,6 +436,7 @@ mod tests {
     use sync_core::order_key::OrderKey;
 
     use super::*;
+    use crate::store::entity::StoredRecord;
     use crate::store::key::{Handle, KeyPart, Range, RowSet, Table};
 
     fn device_row(name: &str) -> Body {
@@ -591,6 +728,81 @@ mod tests {
         assert_eq!(
             Answered::met(first_two, met).err(),
             Some(AnswerError::new(2))
+        );
+    }
+
+    // The two walks that reach two rows of three, with one row put before what each reached, one past it, and one it reached deleted. Each knows what it knew: a row that moved in is there, one that moved out is absent, and past its reach it tells of nothing it was not told by name.
+    #[test]
+    fn writes_staged_over_a_walk_move_its_rows_and_never_its_reach() {
+        let [apple, banana, cherry, damson, elder] =
+            ["apple", "banana", "cherry", "damson", "elder"].map(device_row);
+        let under_probe = Range::new(["replica", "probe"].map(KeyPart::text).to_vec());
+        let probe_rows = KeySet::key_range(Table::DeviceRow, under_probe);
+        let first_one = Selection::first(probe_rows.clone(), 1, Direction::Ascending);
+        let first_two = Selection::first(probe_rows.clone(), 2, Direction::Ascending);
+        let last_two = Selection::first(probe_rows.clone(), 2, Direction::Descending);
+        let put = |body: &Body| StoreWrite::Put(StoredRecord::new(body.clone(), Vec::new()));
+        let delete =
+            |body: &Body| StoreWrite::Delete(KeySet::keys(BTreeSet::from([body.key().clone()])));
+
+        let upwards = loaded(first_two.clone(), vec![apple.clone(), cherry.clone()]);
+        let upwards = upwards.after(&[&delete(&apple), &put(&banana), &put(&elder)]);
+        let mut reader = SliceReader::new(&upwards);
+        assert_eq!(
+            reader.select(&first_two),
+            Some(&[banana.clone(), cherry.clone()][..])
+        );
+        assert_eq!(reader.find(apple.key()), Found::Absent);
+        assert_eq!(reader.find(elder.key()), Found::Body(&elder));
+        assert_eq!(reader.find(damson.key()), Found::Lacking);
+
+        // Downwards, the row put past its reach is none of the walk's.
+        let downwards = loaded(last_two.clone(), vec![elder.clone(), cherry.clone()]);
+        let downwards = downwards.after(&[&put(&damson), &put(&apple)]);
+        let mut reader = SliceReader::new(&downwards);
+        assert_eq!(reader.select(&last_two), Some(&[elder.clone(), damson][..]));
+        assert_eq!(reader.find(banana.key()), Found::Lacking);
+
+        // One of the two gone, the walk holds the other alone: the row past its reach is not taken for the second.
+        let shortened = loaded(first_two.clone(), vec![apple.clone(), cherry.clone()]);
+        let shortened = shortened.after(&[&delete(&apple), &put(&elder)]);
+        let mut reader = SliceReader::new(&shortened);
+        assert_eq!(reader.select(&first_one), Some(&[cherry.clone()][..]));
+        assert_eq!(reader.select(&first_two), None);
+
+        // A walk that lost what it had met asks further than it was asked before, and does not take the rest for missing.
+        let emptied = loaded(first_two.clone(), vec![apple.clone(), cherry.clone()]);
+        let emptied = emptied.after(&[&delete(&apple), &delete(&cherry)]);
+        let mut reader = SliceReader::new(&emptied);
+        assert_eq!(reader.select(&first_one), None);
+        assert_eq!(
+            reader.into_lacks(),
+            [Selection::first(probe_rows, 4, Direction::Ascending)]
+        );
+    }
+
+    #[test]
+    fn a_record_staged_at_other_search_keys_leaves_the_places_it_stood_at() {
+        let (cards, [first_place, second_place, third_place]) = queued_cards();
+        let whole = Selection::new(cards);
+        let met = vec![first_place.clone(), second_place.clone()];
+        let slice = Slice::new(vec![Answered::met(whole.clone(), met).unwrap()]);
+
+        // The entry of the first two places stands now at the third alone.
+        let moved = StoredRecord::new(
+            first_place.body().clone(),
+            vec![third_place.search_key().clone()],
+        );
+        let slice = slice.after(&[&StoreWrite::Put(moved)]);
+
+        let mut reader = SliceReader::new(&slice);
+        assert_eq!(
+            reader.select(&whole),
+            Some(&[first_place.body().clone()][..])
+        );
+        assert_eq!(
+            reader.met_at(&whole),
+            Some(&[third_place.search_key().clone()][..])
         );
     }
 

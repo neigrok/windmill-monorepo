@@ -3,11 +3,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use sync_core::id::{AccountId, GestureId, RecordId, ReplicaId, ScopeRef};
 use sync_core::jcs::{Canonical, ObjectWriter};
 use sync_core::json::{Json, ObjectBuilder};
-use sync_core::order_key::ListMember;
+use sync_core::number::Number;
+use sync_core::order_key::{ListMember, OrderKey};
 use sync_core::stamp::Stamp;
 
 use crate::account_change::standing::StoreStanding;
-use crate::errors::{BodyError, Refusal};
+use crate::errors::{BodyError, Refusal, Stopped};
 use crate::hooks::questions::Question;
 use crate::identity::IdKind;
 use crate::instance::actor::EngineActor;
@@ -35,6 +36,7 @@ use crate::store::key::Key;
 use crate::store::selection::Selection;
 use crate::store::slice::Slice;
 use crate::views::named_records::NamedRecords;
+use crate::views::pulled_scope::PulledScope;
 use crate::views::subscription_set::SubscriptionSet;
 use crate::views::undo_offers::UndoOffers;
 use crate::views::view::View;
@@ -214,7 +216,7 @@ impl Telemetry {
 }
 
 // What a decision moves in the active replica, named and never carried: whoever observes a scope reads again the records it names there. A record is named where what is drawn of it may differ, a device row by its product and key, an entry where it came into the queue or stands there changed, an entry that left it as the corpus lists one, and a notice by its scope. What moves in another replica is not named, as no view shows it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StoreChange {
     records: Vec<(ScopeRef, BTreeSet<RecordName>)>,
     rows: BTreeMap<Box<str>, BTreeSet<Box<str>>>,
@@ -268,6 +270,19 @@ impl StoreChange {
             self.notices.push(scope.clone());
         }
         self
+    }
+
+    // What two decisions of one act moved, the one after the other.
+    pub(crate) fn joined(self, later: Self) -> Self {
+        let mut joined = self.with_ended(&later.ended);
+        for (scope, names) in &later.records {
+            joined = names.iter().fold(joined, |joined, name| joined.with_record(scope, name));
+        }
+        for (product, row_keys) in &later.rows {
+            joined = row_keys.iter().fold(joined, |joined, key| joined.with_row(product, key));
+        }
+        joined = later.entries.iter().fold(joined, Self::with_entry);
+        later.notices.iter().fold(joined, Self::with_notice)
     }
 
     // Each scope in which what is drawn of a record may differ, with those records by their names; a scope stands once, in the order the decision came to them.
@@ -344,6 +359,7 @@ pub enum DecidedAnswer {
     // The scope a subscribe named is known gone, which is final: it is held open and never pulled.
     Gone,
     Commit(CommitAnswer),
+    Act(ActAnswer),
     Started(EngineStarted),
     SignedIn(SignedIn),
     SignedOut(SignedOut),
@@ -432,6 +448,7 @@ impl DecidedAnswer {
         match self {
             Self::Gone => Canonical::new(&Json::String("gone".into())),
             Self::Commit(answer) => answer.canonical(),
+            Self::Act(answer) => answer.canonical(),
             Self::Started(started) => started.canonical(),
             Self::SignedIn(signed_in) => signed_in.canonical(),
             Self::SignedOut(signed_out) => signed_out.canonical(),
@@ -584,8 +601,9 @@ impl SignedOut {
 // What a commit answers: the receipt of a gesture it wrote, or the law's local refusal, which is a result and no failure.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CommitAnswer {
-    // The entries the gesture was enqueued as, in order, none where it wrote nothing, the gestures it retired and those it superseded, each list in the order they were committed, and its stamp.
+    // The entries the gesture was enqueued as, in order, none where it wrote nothing, the id of the record each change names, one it left to its type among them, the gestures it retired and those it superseded, each list in the order they were committed, and its stamp.
     Committed {
+        ids: Vec<RecordId>,
         local_ids: Vec<LocalId>,
         retired: Vec<GestureId>,
         superseded: Vec<GestureId>,
@@ -595,10 +613,11 @@ pub enum CommitAnswer {
 }
 
 impl CommitAnswer {
-    // The corpus's form of a commit's answer. `retired` is always there, and `superseded` only where the gesture superseded any.
+    // The corpus's form of a commit's answer, which names no record. `retired` is always there, and `superseded` only where the gesture superseded any.
     pub fn canonical(&self) -> Canonical {
         let answer = match self {
             Self::Committed {
+                ids: _,
                 local_ids,
                 retired,
                 superseded,
@@ -628,6 +647,189 @@ impl CommitAnswer {
             }
         };
         Canonical::new(&answer.object())
+    }
+}
+
+// What an act answers: the receipt of what its segments wrote, or the local refusal of the segment that met one, after which none of them wrote.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ActAnswer {
+    Committed(ActReceipt),
+    Refused(ActRefusal),
+}
+
+impl ActAnswer {
+    pub fn canonical(&self) -> Canonical {
+        match self {
+            Self::Committed(receipt) => receipt.canonical(),
+            Self::Refused(refusal) => refusal.canonical(),
+        }
+    }
+}
+
+// The receipt of an act: its one gesture, what each segment wrote, the gestures the segments retired and superseded, each once, and the end of its hold on the device's own clock where it holds an entry.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ActReceipt {
+    gesture_id: GestureId,
+    segments: Vec<SegmentReceipt>,
+    retired: Vec<GestureId>,
+    superseded: Vec<GestureId>,
+    release_at: Option<u64>,
+}
+
+impl ActReceipt {
+    pub(crate) fn new(
+        gesture_id: GestureId,
+        segments: Vec<SegmentReceipt>,
+        release_at: Option<u64>,
+    ) -> Self {
+        let each_once = |ended: fn(&SegmentReceipt) -> &[GestureId]| {
+            let mut met = BTreeSet::new();
+            let ended = segments.iter().flat_map(ended);
+            ended.filter(|gesture| met.insert((*gesture).clone())).cloned().collect()
+        };
+        let retired = each_once(|segment| &segment.retired);
+        let superseded = each_once(|segment| &segment.superseded);
+
+        Self {
+            gesture_id,
+            segments,
+            retired,
+            superseded,
+            release_at,
+        }
+    }
+
+    pub fn gesture_id(&self) -> &GestureId {
+        &self.gesture_id
+    }
+
+    pub fn segments(&self) -> &[SegmentReceipt] {
+        &self.segments
+    }
+
+    pub fn retired(&self) -> &[GestureId] {
+        &self.retired
+    }
+
+    pub fn superseded(&self) -> &[GestureId] {
+        &self.superseded
+    }
+
+    pub fn release_at(&self) -> Option<u64> {
+        self.release_at
+    }
+
+    // The corpus's form of an act's receipt.
+    pub fn canonical(&self) -> Canonical {
+        let gestures = |gestures: &[GestureId]| {
+            let ids = gestures.iter().map(|gesture| Json::String(gesture.as_str().into()));
+            Json::Array(ids.collect())
+        };
+        let segments = self.segments.iter().map(SegmentReceipt::to_json);
+        let release_at = self.release_at.map(|at| Json::Number(Number::count(at)));
+
+        let receipt = ObjectBuilder::new()
+            .str("gestureId", self.gesture_id.as_str())
+            .json("segments", Json::Array(segments.collect()))
+            .json("retired", gestures(&self.retired))
+            .json("superseded", gestures(&self.superseded))
+            .json("releaseAt", release_at.unwrap_or(Json::Null));
+        Canonical::new(&receipt.object())
+    }
+}
+
+// What one segment of an act wrote: its entries, the record each of its changes names, what it ended, and its stamp, none where it wrote nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SegmentReceipt {
+    scope: ScopeRef,
+    ids: Vec<RecordId>,
+    local_ids: Vec<LocalId>,
+    retired: Vec<GestureId>,
+    superseded: Vec<GestureId>,
+    stamp: Option<Stamp>,
+}
+
+impl SegmentReceipt {
+    pub(crate) fn new(
+        scope: ScopeRef,
+        ids: Vec<RecordId>,
+        local_ids: Vec<LocalId>,
+        retired: Vec<GestureId>,
+        superseded: Vec<GestureId>,
+        stamp: Option<Stamp>,
+    ) -> Self {
+        Self {
+            scope,
+            ids,
+            local_ids,
+            retired,
+            superseded,
+            stamp,
+        }
+    }
+
+    pub fn scope(&self) -> &ScopeRef {
+        &self.scope
+    }
+
+    pub fn ids(&self) -> &[RecordId] {
+        &self.ids
+    }
+
+    pub fn local_ids(&self) -> &[LocalId] {
+        &self.local_ids
+    }
+
+    pub fn stamp(&self) -> Option<&Stamp> {
+        self.stamp.as_ref()
+    }
+
+    pub fn to_json(&self) -> Json {
+        let local_ids = self.local_ids.iter().map(|id| Json::String(id.text().into()));
+        let ids = self.ids.iter().map(RecordId::to_json);
+
+        let receipt = ObjectBuilder::new()
+            .str("scope", &self.scope.to_string())
+            .json(
+                "stamp",
+                self.stamp.as_ref().map_or(Json::Null, Stamp::to_json),
+            )
+            .json("localIds", Json::Array(local_ids.collect()))
+            .json("ids", Json::Array(ids.collect()));
+        receipt.object()
+    }
+}
+
+// The local refusal of one segment of an act, counted from its first: what a read through that segment answers too.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ActRefusal {
+    segment: usize,
+    refusal: LocalRefusal,
+}
+
+impl ActRefusal {
+    pub(crate) fn new(segment: usize, refusal: LocalRefusal) -> Self {
+        Self { segment, refusal }
+    }
+
+    pub fn segment(&self) -> usize {
+        self.segment
+    }
+
+    pub fn refusal(&self) -> &LocalRefusal {
+        &self.refusal
+    }
+
+    // The corpus's form of an act's refusal.
+    pub fn canonical(&self) -> Canonical {
+        let refused = ObjectBuilder::new()
+            .str("refused", self.refusal.code())
+            .count("segment", self.segment as u64);
+        let refused = match self.refusal.detail() {
+            Some(detail) => refused.json("detail", detail),
+            None => refused,
+        };
+        Canonical::new(&refused.object())
     }
 }
 
@@ -800,6 +1002,8 @@ pub struct Lacks {
     question: Option<Question>,
     ids: Vec<IdKind>,
     draws: usize,
+    // Whether the ids and the bytes are of the act a query reads through, and not of the query.
+    act: bool,
 }
 
 impl Lacks {
@@ -809,6 +1013,7 @@ impl Lacks {
             question: None,
             ids: Vec::new(),
             draws: 0,
+            act: false,
         }
     }
 
@@ -827,6 +1032,10 @@ impl Lacks {
         Self { draws, ..self }
     }
 
+    pub(crate) fn of_the_act(self) -> Self {
+        Self { act: true, ..self }
+    }
+
     pub fn rows(&self) -> &[Selection] {
         &self.rows
     }
@@ -839,6 +1048,11 @@ impl Lacks {
     // The ids its host mints and hands the same call again with, beside those it gave: one for each kind named, a kind as often as the call lacks an id of it.
     pub fn ids(&self) -> &[IdKind] {
         &self.ids
+    }
+
+    // Whether its ids and its bytes go to the act a query reads through.
+    pub fn is_of_the_act(&self) -> bool {
+        self.act
     }
 
     // How many random bytes its host hands the same call again with, or more; none where it lacks none.
@@ -854,8 +1068,34 @@ pub enum Reading<A> {
     Lacks(Lacks),
     // The gate of a write turned away, as a decision is: nothing was to be written, and its caller hears the code.
     Refused(Refusal),
+    // The act a reader reads through has a segment that a rule of the device turns away: there is nothing past it to read.
+    ActRefused(ActRefusal),
     // A stored body no reading goes on past: its table and why, and nothing of the body.
     Corrupt(BodyError),
+}
+
+impl<A> Reading<A> {
+    // A reading ends as a decision does: nothing is answered, and nothing refused, over a body it did not load.
+    pub(crate) fn new(ended: Result<A, Stopped>, rows: Vec<Selection>) -> Self {
+        match ended {
+            Err(Stopped::Corrupt(error)) => Self::Corrupt(error),
+            Ok(_)
+            | Err(
+                Stopped::Refused(_)
+                | Stopped::Lacking
+                | Stopped::LackingIds(_)
+                | Stopped::LackingDraws(_)
+                | Stopped::Asking(_),
+            ) if !rows.is_empty() => Self::Lacks(Lacks::new(rows)),
+            Ok(answer) => Self::Answered(answer),
+            Err(Stopped::Refused(refusal)) => Self::Refused(refusal),
+            Err(Stopped::LackingIds(kinds)) => Self::Lacks(Lacks::new(rows).with_ids(kinds)),
+            Err(Stopped::LackingDraws(draws)) => Self::Lacks(Lacks::new(rows).with_draws(draws)),
+            Err(Stopped::Asking(_)) => unreachable!("a query asks no product: it reads its rows"),
+            // Stopped as lacking with no lack kept: a `Lacks` that names nothing, which a host reports as this library's bug.
+            Err(Stopped::Lacking) => Self::Lacks(Lacks::new(rows)),
+        }
+    }
 }
 
 // What a call answers its caller.
@@ -878,6 +1118,8 @@ pub enum Answer {
     Room(Room),
     // The last member of a list in what is stored; none of an empty list.
     LastPlace(Option<ListMember>),
+    AnchorPlace(Option<OrderKey>),
+    Pulled(PulledScope),
     Notices(Notices),
     UnsentWrites(UnsentWrites),
     QueuedCommands(QueuedCommands),
@@ -924,6 +1166,10 @@ impl Answer {
                 Canonical::new(&last.object())
             }
             Self::LastPlace(None) => Canonical::new(&Json::Null),
+            // The key alone, or null where the anchor stands in no list.
+            Self::AnchorPlace(Some(key)) => Canonical::new(&Json::String(key.as_str().into())),
+            Self::AnchorPlace(None) => Canonical::new(&Json::Null),
+            Self::Pulled(pulled) => pulled.canonical(),
             Self::Notices(notices) => notices.canonical(),
             Self::UnsentWrites(writes) => writes.canonical(),
             Self::QueuedCommands(commands) => commands.canonical(),

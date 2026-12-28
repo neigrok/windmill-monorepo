@@ -12,6 +12,7 @@ use sync_core::stamp::Actor;
 
 use crate::call::{Call, Query, Request};
 use crate::clock::ClockReading;
+use crate::decisions::commit_act::CommitAct;
 use crate::errors::{FrameError, FrameFault, Refusal, RegistryBytesError};
 use crate::given::Given;
 use crate::hooks::questions::{HookAnswers, Hooks};
@@ -256,14 +257,40 @@ impl Door {
         let args = directory.remove("args");
         let name = directory.get("query").and_then(Json::as_str);
         let name = name.ok_or(shape("query", "a query by its name"))?;
+        let (args, act) = match args {
+            Some(Json::Object(args)) => {
+                let mut members: BTreeMap<Box<str>, Json> =
+                    args.into_members().into_iter().collect();
+                let act = members.remove("act");
+                (
+                    Some(Json::Object(Object::new(members.into_iter().collect()))),
+                    act,
+                )
+            }
+            args => (args, None),
+        };
         let (args, given) = frames.arguments(args)?;
         let asked = Query::decode(self.replica.registry(), name, &args, given);
         let asked = asked.map_err(|fault| FrameError::new(0, fault))?;
 
+        // The act a query reads through is a commit of its gestures so far, with what its host gave it: its own instance, moment, id and bytes among its own members.
+        let act = match act {
+            Some(act) => {
+                let (args, mut given) = frames.arguments(Some(act))?;
+                let act = CommitAct::decode(self.replica.registry(), &args, &mut given);
+                let act = act.and_then(|act| given.finish().map(|()| act));
+                Some(act.map_err(|fault| FrameError::new(0, fault))?)
+            }
+            None => None,
+        };
+
         let loaded = frames.slice(directory.get("slice"))?;
         frames.finish()?;
 
-        let reading = self.replica.read(&asked, &loaded);
+        let reading = match &act {
+            Some(act) => self.replica.read_through(act, &asked, &loaded),
+            None => self.replica.read(&asked, &loaded),
+        };
 
         let mut outcome = OutcomeFrames::new();
         let members = match reading {
@@ -274,6 +301,11 @@ impl Door {
             }
             Reading::Lacks(lacks) => outcome.lacks(&lacks),
             Reading::Refused(refusal) => OutcomeFrames::refused(&refusal),
+            // The local refusal of a segment of the act it read through, a frame as an answer is.
+            Reading::ActRefused(refusal) => {
+                let refused = outcome.canonical(refusal.canonical());
+                ObjectBuilder::new().str("outcome", "actRefused").json("answer", refused)
+            }
             Reading::Corrupt(error) => {
                 ObjectBuilder::new().str("outcome", "corrupt").str("table", error.table().name())
             }
@@ -814,6 +846,9 @@ impl OutcomeFrames {
             let draws = u64::try_from(lacks.draws()).unwrap_or(u64::MAX);
             members = members.count("draws", draws);
         }
+        if lacks.is_of_the_act() {
+            members = members.bool("act", true);
+        }
 
         members
     }
@@ -837,8 +872,12 @@ impl OutcomeFrames {
         };
 
         let members = members.str("reason", malformed.reason().name());
-        match malformed.change() {
+        let members = match malformed.change() {
             Some(change) => members.count("change", change as u64),
+            None => members,
+        };
+        match malformed.segment() {
+            Some(segment) => members.count("segment", segment as u64),
             None => members,
         }
     }

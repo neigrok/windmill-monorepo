@@ -2,6 +2,7 @@ use sync_core::declarations::registry::Registry;
 use sync_core::json::Json;
 
 use crate::decisions::commit::Commit;
+use crate::decisions::commit_act::CommitAct;
 use crate::decisions::dismiss::Dismiss;
 use crate::decisions::holds::release::Release;
 use crate::decisions::holds::release_all::ReleaseAll;
@@ -35,6 +36,7 @@ use crate::heard::sender::SenderWord;
 use crate::hooks::questions::HookAnswer;
 use crate::identity::Minted;
 use crate::outcome::Answer;
+use crate::queries::anchor_place::AnchorPlaceQuery;
 use crate::queries::anon_count::AnonCountQuery;
 use crate::queries::basis::Basis;
 use crate::queries::binding::BindingQuery;
@@ -44,6 +46,7 @@ use crate::queries::device_rows::DeviceRowsQuery;
 use crate::queries::head::HeadQuery;
 use crate::queries::last_place::LastPlaceQuery;
 use crate::queries::notices::NoticesQuery;
+use crate::queries::pulled::PulledQuery;
 use crate::queries::queued_commands::QueuedCommandsQuery;
 use crate::queries::record_id::RecordIdQuery;
 use crate::queries::records::RecordsQuery;
@@ -64,6 +67,7 @@ pub enum Request {
     SeedDevice(SeedDevice),
     Subscribe(Subscribe),
     Commit(Box<Commit>),
+    CommitAct(Box<CommitAct>),
     EngineStart(EngineStart),
     Dismiss(Dismiss),
     Release(Release),
@@ -95,6 +99,7 @@ impl Request {
             Self::SeedDevice(_) => SeedDevice::NAME,
             Self::Subscribe(_) => Subscribe::NAME,
             Self::Commit(_) => Commit::NAME,
+            Self::CommitAct(_) => CommitAct::NAME,
             Self::EngineStart(_) => EngineStart::NAME,
             Self::Dismiss(_) => Dismiss::NAME,
             Self::Release(_) => Release::NAME,
@@ -134,6 +139,10 @@ impl Request {
             Commit::NAME => {
                 let commit = Commit::decode(registry, args, &mut given)?;
                 Self::Commit(Box::new(commit))
+            }
+            CommitAct::NAME => {
+                let commit_act = CommitAct::decode(registry, args, &mut given)?;
+                Self::CommitAct(Box::new(commit_act))
             }
             EngineStart::NAME => Self::EngineStart(EngineStart::decode(args, &mut given)?),
             Dismiss::NAME => Self::Dismiss(Dismiss::decode(args)?),
@@ -189,6 +198,7 @@ impl Call {
     pub fn with_minted(self, minted: Minted) -> Self {
         let request = match self.request {
             Request::Commit(commit) => Request::Commit(Box::new(commit.with_minted(minted))),
+            Request::CommitAct(act) => Request::CommitAct(Box::new(act.with_minted(minted))),
             Request::EngineStart(start) => Request::EngineStart(start.with_minted(minted)),
             Request::SignIn(sign_in) => Request::SignIn(sign_in.with_minted(minted)),
             Request::SignOut(sign_out) => Request::SignOut(sign_out.with_minted(minted)),
@@ -236,6 +246,7 @@ impl Call {
             request @ (Request::SeedDevice(_)
             | Request::Subscribe(_)
             | Request::Commit(_)
+            | Request::CommitAct(_)
             | Request::EngineStart(_)
             | Request::Dismiss(_)
             | Request::Release(_)
@@ -263,6 +274,7 @@ impl Call {
     pub fn with_draws(self, drawn: &[u8]) -> Self {
         let request = match self.request {
             Request::Commit(commit) => Request::Commit(Box::new(commit.with_draws(drawn))),
+            Request::CommitAct(act) => Request::CommitAct(Box::new(act.with_draws(drawn))),
             Request::PushResponse(response) => {
                 Request::PushResponse(Box::new(response.with_draws(drawn)))
             }
@@ -310,6 +322,8 @@ pub enum Query {
     Referring(ReferringQuery),
     Room(RoomQuery),
     LastPlace(LastPlaceQuery),
+    AnchorPlace(AnchorPlaceQuery),
+    Pulled(PulledQuery),
     Notices(NoticesQuery),
     UnsentWrites(UnsentWritesQuery),
     QueuedCommands(QueuedCommandsQuery),
@@ -335,7 +349,7 @@ impl Query {
             }
             BindingQuery::NAME => Self::Binding(BindingQuery::decode(args)?),
             HeadQuery::NAME => Self::Head(HeadQuery::decode(args, &mut given)?),
-            RecordsQuery::NAME => Self::Records(RecordsQuery::decode(args)?),
+            RecordsQuery::NAME => Self::Records(RecordsQuery::decode(registry, args)?),
             SpentQuery::NAME => Self::Spent(SpentQuery::decode(args)?),
             RecordIdQuery::NAME => {
                 Self::RecordId(RecordIdQuery::decode(registry, args, &mut given)?)
@@ -344,6 +358,8 @@ impl Query {
             ReferringQuery::NAME => Self::Referring(ReferringQuery::decode(registry, args)?),
             RoomQuery::NAME => Self::Room(RoomQuery::decode(registry, args)?),
             LastPlaceQuery::NAME => Self::LastPlace(LastPlaceQuery::decode(registry, args)?),
+            AnchorPlaceQuery::NAME => Self::AnchorPlace(AnchorPlaceQuery::decode(registry, args)?),
+            PulledQuery::NAME => Self::Pulled(PulledQuery::decode(args, &mut given)?),
             NoticesQuery::NAME => Self::Notices(NoticesQuery::decode(registry, args)?),
             UnsentWritesQuery::NAME => Self::UnsentWrites(UnsentWritesQuery::decode(args)?),
             QueuedCommandsQuery::NAME => Self::QueuedCommands(QueuedCommandsQuery::decode(args)?),
@@ -376,6 +392,8 @@ impl TypedQuery for Query {
             Self::Referring(_) => ReferringQuery::NAME,
             Self::Room(_) => RoomQuery::NAME,
             Self::LastPlace(_) => LastPlaceQuery::NAME,
+            Self::AnchorPlace(_) => AnchorPlaceQuery::NAME,
+            Self::Pulled(_) => PulledQuery::NAME,
             Self::Notices(_) => NoticesQuery::NAME,
             Self::UnsentWrites(_) => UnsentWritesQuery::NAME,
             Self::QueuedCommands(_) => QueuedCommandsQuery::NAME,
@@ -400,6 +418,8 @@ impl TypedQuery for Query {
             Self::Referring(query) => query.basis(),
             Self::Room(query) => query.basis(),
             Self::LastPlace(query) => query.basis(),
+            Self::AnchorPlace(query) => query.basis(),
+            Self::Pulled(query) => query.basis(),
             Self::Notices(query) => query.basis(),
             Self::UnsentWrites(query) => query.basis(),
             Self::QueuedCommands(query) => query.basis(),
@@ -430,6 +450,8 @@ impl TypedQuery for Query {
             Self::Referring(query) => query.answer(registry, reader).map(Answer::View),
             Self::Room(query) => query.answer(registry, reader).map(Answer::Room),
             Self::LastPlace(query) => query.answer(registry, reader).map(Answer::LastPlace),
+            Self::AnchorPlace(query) => query.answer(registry, reader).map(Answer::AnchorPlace),
+            Self::Pulled(query) => query.answer(registry, reader).map(Answer::Pulled),
             Self::Notices(query) => query.answer(registry, reader).map(Answer::Notices),
             Self::UnsentWrites(query) => query.answer(registry, reader).map(Answer::UnsentWrites),
             Self::QueuedCommands(query) => {

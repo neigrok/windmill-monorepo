@@ -1,6 +1,7 @@
 use sync_core::declarations::registry::Registry;
 
 use crate::call::{Call, Heard, Request};
+use crate::decisions::commit_act::{CommitAct, Staged};
 use crate::errors::{FrameFault, Stopped};
 use crate::hooks::questions::Hooks;
 use crate::instance::value::Instance;
@@ -68,6 +69,9 @@ impl Replica {
             }
             Request::Commit(commit) => {
                 commit.decide(&self.registry, &self.limits, &mut reader, &mut batch)
+            }
+            Request::CommitAct(act) => {
+                act.decide(&self.registry, &self.limits, &mut reader, &mut batch)
             }
             Request::EngineStart(start) => start.decide(&self.registry, &mut reader, &mut batch),
             Request::Dismiss(dismiss) => dismiss.decide(&self.registry, &mut reader, &mut batch),
@@ -167,25 +171,30 @@ impl Replica {
 
         let ended = query.answer(&self.registry, &mut reader);
 
-        // A reading ends as a decision does: nothing is answered, and nothing refused, over a body it did not load.
-        let rows = reader.into_lacks();
-        match ended {
-            Err(Stopped::Corrupt(error)) => Reading::Corrupt(error),
-            Ok(_)
-            | Err(
-                Stopped::Refused(_)
-                | Stopped::Lacking
-                | Stopped::LackingIds(_)
-                | Stopped::LackingDraws(_)
-                | Stopped::Asking(_),
-            ) if !rows.is_empty() => Reading::Lacks(Lacks::new(rows)),
-            Ok(answer) => Reading::Answered(answer),
-            Err(Stopped::Refused(refusal)) => Reading::Refused(refusal),
-            Err(Stopped::LackingIds(kinds)) => Reading::Lacks(Lacks::new(rows).with_ids(kinds)),
-            Err(Stopped::LackingDraws(draws)) => Reading::Lacks(Lacks::new(rows).with_draws(draws)),
-            Err(Stopped::Asking(_)) => unreachable!("a query asks no product: it reads its rows"),
-            // Stopped as lacking with no lack kept: a `Lacks` that names nothing, which a host reports as this library's bug.
-            Err(Stopped::Lacking) => Reading::Lacks(Lacks::new(rows)),
+        Reading::new(ended, reader.into_lacks())
+    }
+
+    // The same query over what the segments of an act so far would leave, which nothing has written: what an act's next segment reads. An act that lacks a body, an id or bytes of its own is lacked before the query is asked, and one a segment of which is refused is read no further.
+    pub fn read_through<Q: TypedQuery>(
+        &self,
+        act: &CommitAct,
+        query: &Q,
+        loaded: &Slice,
+    ) -> Reading<Q::Answer> {
+        let mut reader = SliceReader::new(loaded);
+        let staged = act.staged(&self.registry, &self.limits, &mut reader);
+
+        match Reading::new(staged, reader.into_lacks()) {
+            Reading::Answered(Staged::Segments(staged)) => match staged.into_slice() {
+                Some(slice) => self.read(query, &slice),
+                None => self.read(query, loaded),
+            },
+            Reading::Answered(Staged::Refused(refusal)) | Reading::ActRefused(refusal) => {
+                Reading::ActRefused(refusal)
+            }
+            Reading::Lacks(lacks) => Reading::Lacks(lacks.of_the_act()),
+            Reading::Refused(refusal) => Reading::Refused(refusal),
+            Reading::Corrupt(error) => Reading::Corrupt(error),
         }
     }
 }

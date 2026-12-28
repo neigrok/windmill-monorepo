@@ -458,6 +458,7 @@ fn through_the_door_a_value_is_too_deep_until_the_doors_parser_reads_no_deeper()
         code: "malformed".into(),
         reason: Some("too-deep".into()),
         change: Some(0),
+        segment: None,
     };
     let unreadable = HostError::DoorUnreadable {
         frame: 0,
@@ -690,6 +691,7 @@ fn a_commit_passes_the_gate_of_the_binding_it_was_planned_under_and_says_what_it
         code: "replica-changed".into(),
         reason: None,
         change: None,
+        segment: None,
     };
     assert_eq!(
         refused,
