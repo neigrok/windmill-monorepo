@@ -32,7 +32,7 @@ class SessionVaultTest {
 
     private val file get() = File(folder.root, "sessions")
 
-    private fun vault(seal: Seal) = SessionVault(file, seal, faults::add)
+    private fun vault(seal: Seal) = SessionVault({ file }, seal, faults::add)
 
     private fun session(account: String, token: String) = Session(account, Credential(token), name = "John", email = "john@example.com")
 

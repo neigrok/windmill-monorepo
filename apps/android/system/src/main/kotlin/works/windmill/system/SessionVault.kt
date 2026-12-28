@@ -37,7 +37,9 @@ enum class VaultFault(val word: String) {
 }
 
 // The credentials of this phone, in one file that no backup holds, closed by a key of its own. A credential whose account has left stays in it until the server ended its session.
-class SessionVault(private val file: File, private val seal: Seal, private val tell: (VaultFault) -> Unit) {
+class SessionVault(whereItLies: () -> File, private val seal: Seal, private val tell: (VaultFault) -> Unit) {
+    // Asked for at the first use: an app has no folders before Android has started it.
+    private val file by lazy(whereItLies)
     private class Contents(val sessions: List<Session>, val ended: List<Credential>)
 
     private val using = Mutex()
