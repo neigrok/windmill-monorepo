@@ -30,6 +30,8 @@ for (const browserName of ['chromium', 'webkit']) {
       await landed(page, selection, { lit: ['knots', 'dock'], bar: '2 selected' });
       await page.getByRole('button', { name: 'Recolor selection to Learn', exact: true }).click();
       await landed(page, () => window.session.treeData().nodes.map(({ id, color }) => `${id} ${color}`), ['course terracotta', 'wind olive', 'dock olive', 'knots olive']);
+      // A step's change that reaches the server after its delete brings the step back, so the recolour is sent first.
+      await landed(page, () => window.engine.device.activeReplica.outbox.length, 0);
 
       await device.run(new ChangeStep(TREE, 'charts', { label: 'Read the new charts' }));
       await pulled(page, stands, 'charts');
