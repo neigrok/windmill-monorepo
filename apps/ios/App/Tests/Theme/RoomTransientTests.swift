@@ -83,4 +83,36 @@ import Testing
     #expect(try await footHeight(short, typeSize: .accessibility5) == bandHeight(short, limit: .infinity, typeSize: .accessibility5))
     #expect(try await footHeight(long, typeSize: .xxxLarge) == bandHeight(long, limit: .infinity, typeSize: .xxxLarge))
   }
+
+  // What the page is told, in the order it is told, and with which of it the band's ask comes due.
+  @Test func aBandAsksForTheFieldOnceTheListHasItsRoomWhicheverIsToldFirst() {
+    enum Told { case band(CGFloat, keyboard: CGFloat), room(CGFloat) }
+    let told: [String: [Told]] = [
+      "the band first": [.room(300), .band(60, keyboard: 300), .room(300), .room(360), .room(360)],
+      "the list's room first": [.room(300), .room(360), .band(60, keyboard: 300), .room(360)],
+      "a keyboard that comes under it": [.band(60, keyboard: 0), .room(60), .band(60, keyboard: 300), .room(360)],
+      "a band that grows as it stands": [.band(60, keyboard: 300), .room(360), .band(80, keyboard: 300), .room(380)],
+      "a band that shrinks before the room": [.band(80, keyboard: 300), .band(60, keyboard: 300), .room(360)],
+      "a band that goes before the room": [.room(300), .band(60, keyboard: 300), .band(0, keyboard: 300), .room(360)],
+    ]
+
+    let due = told.mapValues { told in
+      var ask = BandAsk()
+      return told.map {
+        switch $0 {
+        case .band(let height, let keyboard): ask.comesDue(band: BandAsk.Band(height: height, below: keyboard))
+        case .room(let room): ask.comesDue(room: room)
+        }
+      }
+    }
+
+    #expect(due == [
+      "the band first": [false, false, false, true, false],
+      "the list's room first": [false, false, true, false],
+      "a keyboard that comes under it": [false, true, false, false],
+      "a band that grows as it stands": [false, true, false, true],
+      "a band that shrinks before the room": [false, false, true],
+      "a band that goes before the room": [false, false, false, false],
+    ])
+  }
 }

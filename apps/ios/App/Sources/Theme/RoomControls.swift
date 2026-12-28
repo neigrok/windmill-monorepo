@@ -117,17 +117,55 @@ enum BandEdge {
   case hard
 }
 
+// The one ask that a band owes the field being typed in as it comes or grows. It is due once the list has the band's room,
+// both measured from the page's foot, whichever of the two is told first. A band that goes owes nothing.
+nonisolated struct BandAsk {
+  struct Band: Equatable {
+    var height: CGFloat = 0
+    var below: CGFloat = 0
+  }
+
+  private var band = Band()
+  private var room: CGFloat = 0
+  private var owed = false
+
+  mutating func comesDue(band: Band) -> Bool {
+    owed = band.height > 0 && (owed || band.height > self.band.height)
+    self.band = band
+    return comesDue()
+  }
+
+  mutating func comesDue(room: CGFloat) -> Bool {
+    self.room = room
+    return comesDue()
+  }
+
+  private mutating func comesDue() -> Bool {
+    let hair: CGFloat = 1
+    guard owed, room + hair > band.height + band.below else { return false }
+
+    owed = false
+    return true
+  }
+}
+
 // What stands at the foot of a screen — its one primary, its transient — sits in a bar, so the list's last row clears it at
 // rest and what scrolls beneath it ends at the band's edge (`BandEdge`). iOS 18 draws no scroll edge: there a band takes the
 // bar material while content is beneath, or the page's colour. A band that may hold a text field stands as iOS 18's does
 // wherever the bar reports no focus for the field, so the field's focus reaches the screen.
+//
+// The system brings the field being typed in into sight over the keyboard, but not over a band that comes after it. A page
+// that names how tall its field is drawn has it brought once as a band comes or grows; the list is the person's otherwise.
+@available(iOSApplicationExtension, unavailable)
 struct ReachBand<Band: View>: ViewModifier {
   let edge: BandEdge
   let holdsField: Bool
+  let keepsTypingInSight: CGFloat?
   let band: Band
   @Environment(\.dynamicTypeSize) private var typeSize
   @State private var beneath = false
   @State private var height = CGFloat.infinity
+  @State private var ask = BandAsk()
 
   // iOS 26's bar reports no focus for a text field in it: a tap leaves the field's `FocusState` false. iOS 27's reports it.
   static var barReportsFocus: Bool {
@@ -136,7 +174,9 @@ struct ReachBand<Band: View>: ViewModifier {
   }
 
   func body(content: Content) -> some View {
-    barred(content.onScrollGeometryChange(for: Bool.self) { $0.contentSize.height > $0.visibleRect.maxY - $0.contentInsets.bottom + 1 } action: { beneath = $1 })
+    barred(content
+      .onScrollGeometryChange(for: Bool.self) { $0.contentSize.height > $0.visibleRect.maxY - $0.contentInsets.bottom + 1 } action: { beneath = $1 }
+      .onScrollGeometryChange(for: CGFloat.self) { $0.contentInsets.bottom } action: { if ask.comesDue(room: $1) { bringFieldIntoSight() } })
       .background {
         if typeSize.isAccessibilitySize {
           Color.clear.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
@@ -148,11 +188,23 @@ struct ReachBand<Band: View>: ViewModifier {
   // band, which would otherwise measure its own answer.
   private var bandLimit: CGFloat { height * 2 / 3 }
 
+  private var heldBand: some View {
+    band.environment(\.bandLimit, bandLimit)
+      .onGeometryChange(for: BandAsk.Band.self) { BandAsk.Band(height: $0.size.height, below: $0.safeAreaInsets.bottom) } action: {
+        if ask.comesDue(band: $0) { bringFieldIntoSight() }
+      }
+  }
+
+  private func bringFieldIntoSight() {
+    guard let keepsTypingInSight else { return }
+    Keyboard.bringFieldIntoSight(height: keepsTypingInSight)
+  }
+
   @ViewBuilder func barred(_ content: some View) -> some View {
     if #available(iOS 26.0, *), !holdsField || Self.barReportsFocus {
       content.scrollEdgeEffectStyle(scrollEdge, for: .bottom)
         .safeAreaBar(edge: .bottom) {
-          band.environment(\.bandLimit, bandLimit).background {
+          heldBand.background {
             switch edge {
             case .system, .soft: EmptyView()
             case .page(let color): ground(color)
@@ -163,7 +215,7 @@ struct ReachBand<Band: View>: ViewModifier {
     }
     else {
       content.safeAreaInset(edge: .bottom) {
-        band.environment(\.bandLimit, bandLimit).background {
+        heldBand.background {
           switch edge {
           case .system, .soft, .hard: material
           case .page(let color): ground(color)
@@ -315,6 +367,29 @@ enum Keyboard {
   @MainActor static func resign() {
     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
   }
+
+  // Whichever field holds the keyboard answers. An action carries one thing, here how tall that field is drawn.
+  @MainActor static func bringFieldIntoSight(height: CGFloat) {
+    UIApplication.shared.sendAction(#selector(UITextField.scrollIntoSight), to: nil, from: height as NSNumber, for: nil)
+  }
+}
+
+private extension UITextField {
+  // The list moves no farther than the field needs to stand whole, in the middle where the room is lower than that. A list
+  // under a finger or still slowing down is left alone, and so is a field scrolled off it or behind the bar at its top.
+  @objc func scrollIntoSight(_ height: NSNumber) {
+    let holders = sequence(first: self as UIView, next: \.superview)
+    guard let list = holders.lazy.compactMap({ $0 as? UIScrollView }).first, !list.isTracking, !list.isDecelerating else { return }
+
+    let place = convert(bounds, to: list), covered = list.adjustedContentInset
+    let belowTheBar = list.bounds.inset(by: UIEdgeInsets(top: covered.top, left: 0, bottom: 0, right: 0))
+    guard belowTheBar.intersects(place) else { return }
+
+    let hair: CGFloat = 1
+    let room = list.bounds.inset(by: covered).height
+    let drawn = min(max(bounds.height, height.doubleValue) + 2 * hair, room)
+    list.scrollRectToVisible(place.insetBy(dx: 0, dy: (bounds.height - drawn) / 2), animated: !UIAccessibility.isReduceMotionEnabled)
+  }
 }
 
 extension View {
@@ -322,8 +397,9 @@ extension View {
   func roomGlass(in shape: some Shape, interactive: Bool = false, floating: Bool = false, fill: Color? = nil) -> some View {
     modifier(RoomGlass(shape: shape, interactive: interactive, floating: floating, fill: fill))
   }
-  func reachBand(edge: BandEdge = .system, holdsField: Bool = false, @ViewBuilder _ band: () -> some View) -> some View {
-    modifier(ReachBand(edge: edge, holdsField: holdsField, band: band()))
+  @available(iOSApplicationExtension, unavailable)
+  func reachBand(edge: BandEdge = .system, holdsField: Bool = false, keepsTypingInSight: CGFloat? = nil, @ViewBuilder _ band: () -> some View) -> some View {
+    modifier(ReachBand(edge: edge, holdsField: holdsField, keepsTypingInSight: keepsTypingInSight, band: band()))
   }
   // A bar's items take the room's label colour; the accent stays with the page under the bar and with a confirmation.
   // The tint reaches the items declared before it, so it follows a screen's toolbar.
