@@ -1,6 +1,7 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::iter;
 use std::sync::Arc;
 
-use sync_core::declarations::commands::CommandDecl;
 use sync_core::declarations::fields::FieldKind;
 use sync_core::declarations::identity::IdentityKind;
 use sync_core::declarations::leaves::LeafBase;
@@ -14,7 +15,7 @@ use sync_core::stamp::Stamp;
 
 use crate::errors::{FrameFault, Malformed, MalformedReason};
 use crate::gestures::gesture::TextEdit;
-use crate::model::intent::{Cmd, RecordDelta};
+use crate::model::intent::{Cmd, RecordDelta, ScopedPrediction};
 use crate::model::references::RecordName;
 use crate::views::view::Records;
 
@@ -247,42 +248,76 @@ impl Prediction {
     }
 }
 
-// The command a gesture calls, as the server will hear it, and what it is expected to leave in the gesture's own scope until the server has answered.
+// What a command that writes in several scopes is expected to leave in one of them, each record once.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Projection {
+    scope: ScopeRef,
+    predictions: Vec<Prediction>,
+}
+
+impl Projection {
+    pub fn scope(&self) -> &ScopeRef {
+        &self.scope
+    }
+
+    pub fn names(&self) -> BTreeSet<RecordName> {
+        self.predictions.iter().map(Prediction::name).cloned().collect()
+    }
+
+    // The deltas it draws at a stamp over the records of its scope as they are drawn.
+    pub fn drawn(
+        &self,
+        registry: &Registry,
+        records: &Records,
+        stamp: Stamp,
+    ) -> Result<ScopedPrediction, Malformed> {
+        let predictions = self.predictions.iter();
+        let deltas =
+            predictions.map(|predicted| predicted.delta(registry, &self.scope, records, stamp));
+        let deltas = deltas.collect::<Result<Vec<RecordDelta>, Malformed>>()?;
+
+        Ok(ScopedPrediction::empty(self.scope.clone()).with_deltas(deltas))
+    }
+}
+
+// The command a gesture calls, as the server will hear it, and what it is expected to leave until the server has answered: in the gesture's own scope alone, or scope by scope where the command writes in several.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Command {
     cmd: Cmd,
     predictions: Vec<Prediction>,
+    projections: Option<Vec<Projection>>,
 }
 
 impl Command {
-    // The command a gesture's opts name, `cmd` beside `predict`; none where they name none. A command the registry does not declare is left as it is, for admission to refuse. One that predicts in other scopes than its own is not read yet, so it is a fault here.
+    // The command a gesture's opts name, `cmd` beside `predict` or `scopedPredict`; none where they name none. A command the registry does not declare is left as it is, for admission to refuse.
     pub fn decode(
         registry: &Registry,
         scope: &ScopeRef,
         cmd: Option<&Json>,
         predict: Option<&Json>,
+        scoped_predict: Option<&Json>,
     ) -> Result<Option<Self>, FrameFault> {
         let shape = FrameFault::shape;
         let Some(cmd) = cmd else {
             if predict.is_some() {
                 return Err(shape("args.opts.predict", "a command it is predicted of"));
             }
+            if scoped_predict.is_some() {
+                return Err(shape(
+                    "args.opts.scopedPredict",
+                    "a command it is predicted of",
+                ));
+            }
             return Ok(None);
         };
 
-        let no_cmd = shape(
-            "args.opts.cmd",
-            "a name and arguments its registry reads, of a command that writes in its own scope",
-        );
+        let no_cmd = shape("args.opts.cmd", "a name and arguments its registry reads");
         let members = cmd.as_object().filter(|members| members.holds_only(&["args", "name"]));
         let members = members.ok_or(no_cmd.clone())?;
         let name = members.get("name").and_then(Json::as_str).ok_or(no_cmd.clone())?;
         let args = members.get("args").ok_or(no_cmd.clone())?;
 
         let declared = registry.command_id(name).map(|id| registry.command(id));
-        if declared.is_some_and(CommandDecl::scoped_effects) {
-            return Err(no_cmd);
-        }
         let args = match (declared, args.as_object()) {
             (Some(declared), Some(given)) => {
                 let rounded = given.members().iter().fold(
@@ -312,10 +347,81 @@ impl Command {
         };
         let predictions =
             predicted.iter().map(|predicted| Prediction::decode(registry, scope, predicted));
+        let predictions = predictions.collect::<Result<Vec<Prediction>, FrameFault>>()?;
+
+        let cmd = Cmd::new(registry, scope, name, args);
+        let Some(declared) = declared.filter(|declared| declared.scoped_effects()) else {
+            if scoped_predict.is_some() {
+                let no_scopes = "no scopes: the command writes in its own alone";
+                return Err(shape("args.opts.scopedPredict", no_scopes));
+            }
+            return Ok(Some(Self {
+                cmd,
+                predictions,
+                projections: None,
+            }));
+        };
+
+        // What such a command predicts in the gesture's scope alone is what it predicts there among its scopes. That scope is always one of them, and the first; the others follow by their names.
+        let no_projection = shape(
+            "args.opts.scopedPredict",
+            "a list, each a scope the registry holds and its predictions, in place of any prediction in the gesture's scope alone",
+        );
+        let projected = match scoped_predict {
+            Some(projected) => projected.as_array().ok_or(no_projection.clone())?,
+            None => &[],
+        };
+        if !predictions.is_empty() && !projected.is_empty() {
+            return Err(no_projection);
+        }
+        let mut own = predictions;
+        let mut elsewhere: BTreeMap<ScopeRef, Vec<Prediction>> = BTreeMap::new();
+        for projection in projected {
+            let members = projection.as_object();
+            let members = members.filter(|members| members.holds_only(&["changes", "scope"]));
+            let members = members.ok_or(no_projection.clone())?;
+            let target = members.get("scope").and_then(Json::as_str);
+            let target = target.and_then(|target| ScopeRef::new(target).ok());
+            let target = target.filter(|target| registry.scope_kind(target).is_some());
+            let target = target.ok_or(no_projection.clone())?;
+            let changes = members.get("changes").and_then(Json::as_array);
+            let changes = changes.ok_or(no_projection.clone())?;
+
+            let predicted =
+                changes.iter().map(|change| Prediction::decode(registry, &target, change));
+            let predicted = predicted.collect::<Result<Vec<Prediction>, FrameFault>>()?;
+            match target == *scope {
+                true => own.extend(predicted),
+                false => elsewhere.entry(target).or_default().extend(predicted),
+            }
+        }
+        let own = Projection {
+            scope: scope.clone(),
+            predictions: own,
+        };
+        let mut others: Vec<Projection> = elsewhere
+            .into_iter()
+            .map(|(scope, predictions)| Projection { scope, predictions })
+            .collect();
+        others.sort_by_key(|projection| projection.scope.to_string());
+        let projections: Vec<Projection> = iter::once(own).chain(others).collect();
+
+        for projection in &projections {
+            let mut types = projection.predictions.iter().map(|predicted| &predicted.type_decl);
+            if types.any(|type_decl| !declared.predicts().contains(&type_decl.id())) {
+                let undeclared = "a type its command declares it predicts";
+                return Err(shape("args.opts.scopedPredict.t", undeclared));
+            }
+            if projection.names().len() < projection.predictions.len() {
+                let twice = "no record of a scope predicted twice";
+                return Err(shape("args.opts.scopedPredict.id", twice));
+            }
+        }
 
         Ok(Some(Self {
-            cmd: Cmd::new(registry, scope, name, args),
-            predictions: predictions.collect::<Result<Vec<Prediction>, FrameFault>>()?,
+            cmd,
+            predictions: Vec::new(),
+            projections: Some(projections),
         }))
     }
 
@@ -323,7 +429,13 @@ impl Command {
         &self.cmd
     }
 
+    // What it predicts in the gesture's own scope alone; nothing of a command that writes in several.
     pub fn predictions(&self) -> &[Prediction] {
         &self.predictions
+    }
+
+    // What it predicts scope by scope, the gesture's own first and there even where it predicts nothing; none of a command that writes in its own scope alone.
+    pub fn projections(&self) -> Option<&[Projection]> {
+        self.projections.as_deref()
     }
 }

@@ -234,6 +234,8 @@ impl PushResults {
 pub struct PushResult {
     n: u64,
     verdict: Verdict,
+    // The result as the server said it, which a product hears.
+    said: Json,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -267,7 +269,8 @@ impl PushResult {
             _ => return None,
         };
 
-        Some(Self { n, verdict })
+        let said = result.clone();
+        Some(Self { n, verdict, said })
     }
 
     pub fn n(&self) -> u64 {
@@ -276,6 +279,18 @@ impl PushResult {
 
     pub fn verdict(&self) -> &Verdict {
         &self.verdict
+    }
+
+    pub fn said(&self) -> &Json {
+        &self.said
+    }
+
+    // Whether taking it may move a device row or a notice, which a product that hears of the next result must see: a refusal is told in a notice, and a record the server resolved may rename rows.
+    pub fn may_move_rows(&self) -> bool {
+        match &self.verdict {
+            Verdict::Ok(accepted) => accepted.write().is_some_and(|write| !write.is_empty()),
+            Verdict::Refused(_) => true,
+        }
     }
 }
 

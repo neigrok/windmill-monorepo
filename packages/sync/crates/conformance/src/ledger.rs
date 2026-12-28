@@ -147,7 +147,7 @@ pub const LEDGER: Ledger = {
         ("view/drawn.json", Claimed(Runner::ViewDrawn)),
         ("view/stored.json", Claimed(Runner::ViewStored)),
         ("write/map.json", Stepped),
-        ("write/push-answers.json", Pending),
+        ("write/push-answers.json", Stepped),
         ("write/references.json", Stepped),
         ("write/scoped-predictions.json", Stepped),
     ])

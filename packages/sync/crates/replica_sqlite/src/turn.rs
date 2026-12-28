@@ -130,7 +130,7 @@ impl<'t> Turn<'t> {
             }
 
             if let Some(question) = lacks.question() {
-                rounds.ask(question.hook()).map_err(TurnError::NothingNew)?;
+                rounds.ask(question).map_err(TurnError::NothingNew)?;
                 call = call.with_hook_answer(question.answered_by(self.products));
                 loaded = read;
                 continue;

@@ -8,13 +8,15 @@ use sync_core::stamp::{Actor, Stamp};
 use sync_core::versions::Slot;
 
 use crate::errors::{BodyError, Malformed, MalformedReason, Stopped};
+use crate::hooks::answered_push::HeardResult;
+use crate::hooks::questions::AskedHooks;
 use crate::journal::value::Journal;
 use crate::model::confirmed_row::ConfirmedRow;
 use crate::model::cursor_rec::CursorRec;
-use crate::model::intent::{RecordDelta, ScopedPrediction};
+use crate::model::intent::{Cmd, RecordDelta, ScopedPrediction};
 use crate::model::notice::{Notice, NoticeContent};
 use crate::model::outbox_entry::{DeltaPlace, EntryState, IntentEvent, OutboxEntry};
-use crate::model::references::RecordName;
+use crate::model::references::{Mapping, RecordName};
 use crate::model::replica_meta::ReplicaMeta;
 use crate::model::scope_records::{KnownKind, KnownScope, SpentId};
 use crate::outcome::{StoreChange, Telemetry};
@@ -23,8 +25,9 @@ use crate::queue::outbox::{Followers, Outbox};
 use crate::queue::refused_fold::RefusedFold;
 use crate::queue::value::Queue;
 use crate::sender::accepted_versions::AcceptedVersions;
+use crate::sender::product_rows::ProductRows;
 use crate::sender::receipt::{ScopedReceipt, UnreadReceipt};
-use crate::sender::server_answer::{Accepted, Refused};
+use crate::sender::server_answer::{Accepted, PushResult, Refused};
 use crate::sender::write_map::WriteMap;
 use crate::store::batch::Batch;
 use crate::store::entity::Entity;
@@ -42,6 +45,10 @@ pub struct Work<'r> {
     // The notices written or changed, by their ids, and the position the next new one takes, once one was asked for.
     notices: BTreeMap<Box<str>, Notice>,
     next_position: Option<u64>,
+    // The scopes whose notices a product dismissed, which no notice shows any more.
+    dismissed_in: BTreeSet<ScopeRef>,
+    // The rows of its products, where any of them is asked about an answer.
+    products: Option<ProductRows<'r>>,
     rewound: Vec<CursorRec>,
     journal: Option<Journal>,
     telemetry: Vec<Telemetry>,
@@ -65,11 +72,22 @@ impl<'r> Work<'r> {
             outbox: Outbox::new(queue),
             notices: BTreeMap::new(),
             next_position: None,
+            dismissed_in: BTreeSet::new(),
+            products: None,
             rewound: Vec::new(),
             journal: None,
             telemetry: Vec::new(),
             actor,
             now,
+        }
+    }
+
+    // The same for an answer that products may be asked about.
+    pub fn with_products(self, hooks: AskedHooks<'r>) -> Self {
+        let products = ProductRows::new(hooks, self.handle.clone());
+        Self {
+            products: Some(products),
+            ..self
         }
     }
 
@@ -99,6 +117,89 @@ impl<'r> Work<'r> {
 
     pub fn report(&mut self, word: Telemetry) {
         self.telemetry.push(word);
+    }
+
+    // The products hear the first of the results that come next before it is applied, and what they do with it is done. They are asked of as many at once as leave their rows and notices to them alone: a refusal, and a command whose records the server resolved, end the list.
+    pub(crate) fn hear_next(
+        &mut self,
+        reader: &mut SliceReader<'_>,
+        upcoming: &[&PushResult],
+        epoch: &str,
+    ) -> Result<(), Stopped> {
+        let Some(mut products) = self.products.take_if(|products| products.hears_results()) else {
+            return Ok(());
+        };
+
+        if products.is_heard_out() {
+            let ends = upcoming.iter().position(|result| result.may_move_rows());
+            let run = &upcoming[..ends.map_or(upcoming.len(), |place| place + 1)];
+            let heard = run.iter().map(|result| {
+                let entry = self.outbox.sent_at(result.n());
+                let command = entry.and_then(|entry| entry.intent().cmd()).map(Cmd::to_json);
+                HeardResult::new(command, result.said().clone(), epoch)
+            });
+            let heard: Vec<HeardResult> = heard.collect();
+
+            let stored = Selection::new(KeySet::notices(&self.handle));
+            let stored = reader.select(&stored).ok_or(Stopped::Lacking)?;
+            let mut notices = BTreeMap::new();
+            for body in stored {
+                if let Some(notice) = Notice::decoded(body, self.registry)? {
+                    notices.insert(Box::from(notice.id()), notice);
+                }
+            }
+            notices.extend(self.notices.clone());
+            notices.retain(|_, notice| notice.shown_in().is_some());
+            let told = notices.into_iter().filter_map(|(id, notice)| {
+                let content = notice.content()?.to_json();
+                Some((id, content))
+            });
+
+            products.ask_results(reader, self.registry, &heard, &told.collect())?;
+        }
+
+        for id in products.apply_next(self.registry)? {
+            if let Some(Some(notice)) = self.find_notice(reader, &id)? {
+                self.dismissed_in.extend(notice.shown_in().cloned());
+                self.notices.insert(id, notice.dismissed());
+            }
+        }
+        self.products = Some(products);
+        Ok(())
+    }
+
+    // The records an answer renamed, in the device rows of the product whose command it is of.
+    pub(crate) fn rename_rows(
+        &mut self,
+        reader: &mut SliceReader<'_>,
+        scope: &ScopeRef,
+        renamed: &[Mapping],
+    ) -> Result<(), Stopped> {
+        let product = self.registry.owning_product(scope).map(|product| product.name());
+        let (Some(products), Some(product)) = (&mut self.products, product) else {
+            return Ok(());
+        };
+
+        for mapping in renamed {
+            products.rename(reader, self.registry, product, mapping)?;
+        }
+        Ok(())
+    }
+
+    // A notice as the steps so far leave it: none where there is none by its id, and none within where its type does not read it.
+    fn find_notice(
+        &self,
+        reader: &mut SliceReader<'_>,
+        id: &str,
+    ) -> Result<Option<Option<Notice>>, Stopped> {
+        if let Some(notice) = self.notices.get(id) {
+            return Ok(Some(Some(notice.clone())));
+        }
+        match reader.find(&Notice::key(&self.handle, id)) {
+            Found::Body(notice) => Ok(Some(Notice::decoded(notice, self.registry)?)),
+            Found::Absent => Ok(None),
+            Found::Lacking => Err(Stopped::Lacking),
+        }
     }
 
     // The server holds an entry: it is acked at the seq and under the epoch of the answer, what the answer resolved and versioned of it reaches the queue, and where a cursor of each scope it wrote covers it already it settles at once. A receipt that cannot be read says nothing of all that but the write itself. It answers the scopes the entry wrote.
@@ -345,15 +446,7 @@ impl<'r> Work<'r> {
 
         if let Some(origin) = entry.orphan_of().map(Box::<str>::from) {
             let id = format!("notice:{origin}");
-            let stored = match self.notices.get(&*id) {
-                Some(notice) => Some(Some(notice.clone())),
-                None => match reader.find(&Notice::key(&self.handle, &id)) {
-                    Found::Body(notice) => Some(Notice::decoded(notice, self.registry)?),
-                    Found::Absent => None,
-                    Found::Lacking => return Err(Stopped::Lacking),
-                },
-            };
-
+            let stored = self.find_notice(reader, &id)?;
             if let Some(Some(notice)) = stored {
                 self.outbox.end(order, event);
                 let fold = RefusedFold::read(
@@ -661,13 +754,15 @@ impl<'r> Work<'r> {
         for (scope, name) in self.outbox.moved() {
             change = change.with_record(&scope, &name);
         }
-        for notice in self.notices.values() {
-            if let Some(scope) = notice.shown_in() {
-                change = change.with_notice(scope);
-            }
+        let shown = self.notices.values().filter_map(Notice::shown_in);
+        for scope in shown.chain(&self.dismissed_in) {
+            change = change.with_notice(scope);
         }
 
-        change
+        match &self.products {
+            Some(products) => products.change(change),
+            None => change,
+        }
     }
 
     pub(crate) fn offload(&self, batch: &mut Batch) {
@@ -675,6 +770,9 @@ impl<'r> Work<'r> {
         self.outbox.offload(batch);
         for notice in self.notices.values() {
             batch.put(notice);
+        }
+        if let Some(products) = &self.products {
+            products.offload(batch);
         }
 
         // Every scope is read from its start again, over the rows it holds, and what a boot had staged goes.

@@ -9,6 +9,7 @@ use crate::clock::ClockReading;
 use crate::decisions::renewal::Renewal;
 use crate::errors::{FrameFault, Stopped};
 use crate::given::Given;
+use crate::hooks::questions::{AskedHooks, HookAnswer, HookAnswers, Hooks};
 use crate::identity::Minted;
 use crate::instance::sender::{PushOut, Sender, SenderWait};
 use crate::instance::value::Instance;
@@ -19,7 +20,9 @@ use crate::outcome::{Decided, DecidedAnswer, Next, PushTaken, Telemetry};
 use crate::queue::ending::Ending;
 use crate::queue::value::Queue;
 use crate::sender::receipt::ScopedReceipt;
-use crate::sender::server_answer::{PushResults, Refused, ServerAnswer, UnreadAnswer, Verdict};
+use crate::sender::server_answer::{
+    PushResult, PushResults, Refused, ServerAnswer, UnreadAnswer, Verdict,
+};
 use crate::sender::work::Work;
 use crate::store::batch::Batch;
 use crate::store::selection::KeySet;
@@ -37,6 +40,7 @@ pub struct PushResponse {
     // The ids of an answer that ends the replica's old one, and the random bytes of a backoff.
     renewal: Renewal,
     draws: Vec<u8>,
+    hook_answers: HookAnswers,
 }
 
 impl PushResponse {
@@ -57,6 +61,7 @@ impl PushResponse {
             moment,
             renewal: Renewal::default(),
             draws: Vec::new(),
+            hook_answers: HookAnswers::default(),
         }
     }
 
@@ -71,6 +76,14 @@ impl PushResponse {
         self
     }
 
+    pub(crate) fn with_hook_answer(self, answer: HookAnswer) -> Self {
+        let hook_answers = self.hook_answers.with(answer);
+        Self {
+            hook_answers,
+            ..self
+        }
+    }
+
     // The version of the app that asked, whether a live channel is open, and the answer: its status, its body in a frame, and the clocks as the request left and as the answer came.
     pub fn decode(args: &Json, given: &mut Given) -> Result<Self, FrameFault> {
         let (app_version, answer, live) = ServerAnswer::decode(args, &given.take_body()?)?;
@@ -78,10 +91,12 @@ impl PushResponse {
         let moment = given.take_moment()?;
         let draws = given.take_draws()?;
         let renewal = Renewal::decode(given)?;
+        let hook_answers = given.take_hook_answers();
 
         Ok(Self {
             renewal,
             draws,
+            hook_answers,
             ..Self::new(&app_version, answer, live, instance, moment)
         })
     }
@@ -89,6 +104,7 @@ impl PushResponse {
     pub(crate) fn decide(
         &self,
         registry: &Registry,
+        hooks: &Hooks,
         results_per_turn: usize,
         reader: &mut SliceReader<'_>,
         batch: &mut Batch,
@@ -118,13 +134,14 @@ impl PushResponse {
                 .with_instance(self.instance_with(sender)));
         };
 
-        let sent = [EntryState::Sent, EntryState::Acked];
-        let sent = sent.map(|state| KeySet::standing(meta.handle(), state.name()));
-        let queue = Queue::read(reader, registry, &sent, &Ending::none())?;
+        // What was answered before and waits for its pull may be thousands, and only a restored server asks after it.
+        let sent = KeySet::standing(meta.handle(), EntryState::Sent.name());
+        let queue = Queue::read(reader, registry, &[sent], &Ending::none())?;
         let queue = queue.ok_or(Stopped::Lacking)?;
         let actor = self.instance.actor().get();
         let now = self.moment.wall();
         let work = Work::new(registry, meta.clone(), &queue, actor, now);
+        let mut work = work.with_products(AskedHooks::new(hooks, &self.hook_answers));
 
         let binding = meta.binding();
         let decided = if self.answer.is_unauthenticated(binding.account()) {
@@ -136,8 +153,10 @@ impl PushResponse {
                     let epoch = self.answer.epoch()?;
                     let restored = meta.server_epoch().is_some_and(|held| held != epoch);
                     match (restored, out.as_ref().and_then(PushOut::through)) {
-                        (true, _) => self.restart(work, device, sender, &results, reader, batch)?,
-                        (false, None) => self.check(work, sender, &results, batch)?,
+                        (_, None) => self.check(work, sender, &results, batch)?,
+                        (true, Some(_)) => {
+                            self.restart(work, device, sender, &results, reader, batch)?
+                        }
                         (false, Some(through)) => {
                             let next = Taking {
                                 results: &results,
@@ -153,6 +172,7 @@ impl PushResponse {
                     let epoch = self.answer.conflict()?;
                     match meta.server_epoch() {
                         Some(held) if held != epoch => {
+                            let sender = self.heard(&mut work, sender);
                             self.restart(work, device, sender, &PushResults::none(), reader, batch)?
                         }
                         Some(_) | None => self.reidentify(work, device, sender, epoch, batch)?,
@@ -310,20 +330,28 @@ impl PushResponse {
         reader: &mut SliceReader<'_>,
         batch: &mut Batch,
     ) -> Result<Decided, Stopped> {
-        self.report_unread(&mut work, results)?;
         let epoch = self.answer.epoch()?;
         let previous = *work.meta().replica();
-        let sender = self.heard(&mut work, sender).with_out(None);
+        let sender = sender.with_out(None);
 
+        let answered = KeySet::standing(work.meta().handle(), EntryState::Acked.name());
+        work.join(reader, &[answered].into())?;
         let entries = work.outbox().entries().into_iter();
         let mut acked = entries.filter(|entry| entry.state() == EntryState::Acked);
         let all_of_epoch = acked.all(|entry| entry.result_epoch() == Some(epoch));
         if all_of_epoch {
-            for result in results.results() {
-                let sent = work.outbox().sent_at(result.n()).map(OutboxEntry::commit_order);
-                if let (Some(order), Verdict::Ok(accepted)) = (sent, result.verdict()) {
-                    work.accept(reader, order, accepted, epoch)?;
+            let answered = results.results().iter().filter_map(|result| {
+                let order = work.outbox().sent_at(result.n())?.commit_order();
+                match result.verdict() {
+                    Verdict::Ok(accepted) => Some((order, result, accepted)),
+                    Verdict::Refused(_) => None,
                 }
+            });
+            let answered: Vec<_> = answered.collect();
+            let heard: Vec<&PushResult> = answered.iter().map(|(_, result, _)| *result).collect();
+            for (place, (order, _, accepted)) in answered.iter().enumerate() {
+                work.hear_next(reader, &heard[place..], epoch)?;
+                work.accept(reader, *order, accepted, epoch)?;
             }
         }
 
@@ -390,7 +418,7 @@ impl PushResponse {
         let mut acked: BTreeSet<ScopeRef> = BTreeSet::new();
         let mut whole = true;
 
-        for result in next.results.results() {
+        for (place, result) in next.results.results().iter().enumerate() {
             if result.n() <= next.through {
                 continue;
             }
@@ -402,6 +430,11 @@ impl PushResponse {
                 whole = false;
                 break;
             }
+
+            let upcoming = next.results.results()[place..].iter();
+            let upcoming = upcoming.filter(|result| work.outbox().sent_at(result.n()).is_some());
+            let upcoming: Vec<&PushResult> = upcoming.take(next.most - taken).collect();
+            work.hear_next(reader, &upcoming, next.epoch)?;
 
             work.adopt_epoch(next.epoch);
             match result.verdict() {

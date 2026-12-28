@@ -2,6 +2,8 @@ pub mod asked;
 pub mod connections;
 #[cfg(test)]
 mod cut_changes;
+#[cfg(test)]
+mod cut_sending;
 pub mod engine;
 pub mod entropy;
 pub mod errors;

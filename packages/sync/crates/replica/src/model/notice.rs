@@ -24,7 +24,7 @@ pub struct NoticeContent {
 }
 
 impl NoticeContent {
-    // The containers a written delta lies under in the deepest form the law keeps one in, a notice's where the delta is a dependent's: the notice, its content, the dependents, the dependent's content and its deltas. An entry holds its deltas under fewer, so a written delta that fits here fits wherever it comes to lie. A prediction's delta lies deeper in the same form, and gets a number of its own with the commands. The number is the law's form's, so that every client takes or refuses one gesture alike: this store keeps that form one container down, beside its position, in a body its own parser reads.
+    // The containers a written delta lies under in the deepest form the law keeps one in, a notice's where the delta is a dependent's: the notice, its content, the dependents, the dependent's content and its deltas. An entry holds its deltas under fewer, so a written delta that fits here fits wherever it comes to lie. What a command predicts in a scope of its own lies there whole, its scope around its deltas. The number is the law's form's, so that every client takes or refuses one gesture alike: this store keeps that form one container down, beside its position, in a body its own parser reads.
     pub const CONTAINERS_OVER_A_DELTA: usize = 5;
 
     // What a commit refused before it enqueued it: the deltas of the gesture and the command it called, in the notice's own scope.
@@ -357,6 +357,14 @@ impl Notice {
         match &self.told {
             Told::Read { .. } => false,
             Told::Hidden(_) => true,
+        }
+    }
+
+    // What the notice tells of; none where its type does not read it.
+    pub fn content(&self) -> Option<&NoticeContent> {
+        match &self.told {
+            Told::Read { content, .. } => Some(content),
+            Told::Hidden(_) => None,
         }
     }
 

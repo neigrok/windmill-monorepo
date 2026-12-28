@@ -12,10 +12,10 @@ fn the_ledger_holds_how_much_of_the_client_corpus_still_waits_for_its_claim() {
 
     let pending = LEDGER.pending(&corpus).unwrap();
 
-    // The step runner runs 373 vectors of twenty-six files. Fifteen of those wait no longer, and each of the others waits for what its vectors ask that no request answers yet: a pull, a frame of the live channel or a set of scopes brought in line, which is the puller's (step 7); an act and its Undo (step 4's J); a command's predictions in scopes beside its own and a product's push hooks (step 6's B). Of refusal/undecodable none runs: what a damaged row costs its scope is the puller's too, as refusal/pull-faults is, which holds no steps.
+    // The step runner runs 403 vectors of twenty-seven files. Seventeen of those wait no longer, and each of the others waits for what its vectors ask that no request answers yet: a pull, a frame of the live channel or a set of scopes brought in line, which is the puller's (step 7), or an act and its Undo (step 4's J). Of refusal/undecodable none runs: what a damaged row costs its scope is the puller's too, as refusal/pull-faults is, which holds no steps.
     let vectors: usize = pending.iter().map(|(_, vectors)| vectors).sum();
-    assert_eq!(pending.len(), 16);
-    assert_eq!(vectors, 297);
+    assert_eq!(pending.len(), 15);
+    assert_eq!(vectors, 267);
 }
 
 #[test]

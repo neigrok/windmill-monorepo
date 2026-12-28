@@ -102,6 +102,22 @@ fn started(host: &mut DoorHost<'_>) -> Result<String, HostError> {
     started.map(|started| started.into_string())
 }
 
+fn pushed(host: &mut DoorHost<'_>) -> Result<String, HostError> {
+    let clocks = ClockReading::new(5000, 1000, "first boot");
+    let pushed = host.request(&StepCall::push(&json("{}"), starting_actor(), clocks));
+    pushed.map(|pushed| pushed.into_string())
+}
+
+// The server's answer to a push of one entry, which took it.
+fn taken(host: &mut DoorHost<'_>) -> Result<String, HostError> {
+    let clocks = ClockReading::new(5001, 1001, "first boot");
+    let step = json(
+        r#"{"response":{"status":200,"body":{"as":"John Doe","epoch":"ep-1","serverTime":5000,"lastN":1,"results":[{"n":1,"s":"ok","seq":1}]}}}"#,
+    );
+    let answer = StepCall::push_response(&step, starting_actor(), clocks, &[], &[], &[0; 8]);
+    host.request(&answer).map(|taken| taken.into_string())
+}
+
 // A build of another registry keys the store again, which reads every record. A torn device row and a torn row of the server's are passed over: they keep their bytes, no list leads to them any longer, and the person's other rows open.
 #[test]
 fn a_store_that_holds_torn_rows_is_keyed_again_and_keeps_them_out_of_its_lists() {
@@ -294,4 +310,32 @@ fn a_torn_entry_stops_each_call_that_reads_it_and_loses_nothing() {
             table: "OutboxEntry".into()
         })
     );
+}
+
+// The sender meets a torn entry where it would number it, and where it would take the answer of one it sent. It stops either time and says so: it sends nothing past the entry, takes no result, and what the person made stays where it lies for a build that can read it.
+#[test]
+fn a_torn_entry_stops_the_sender_which_neither_passes_it_nor_loses_it() {
+    let todays = door(6);
+    let stopped = Err(HostError::DoorCorrupt {
+        table: "OutboxEntry".into(),
+    });
+    let mut unsent = seeded(&todays, "b1", &[replica("b1", "bound", "John Doe", "")]);
+    let mut sent = seeded(&todays, "b1", &[replica("b1", "bound", "John Doe", "")]);
+    let request = pushed(&mut sent).unwrap();
+    assert!(request.contains(r#""gestureId":"gb1""#), "{request}");
+    for host in [&mut unsent, &mut sent] {
+        assert_ne!(tear(host, Table::OutboxEntry, &["g"]), 0);
+    }
+    let before = [&unsent, &sent].map(|host| host.store().clone());
+
+    let numbering = pushed(&mut unsent);
+    let answer = taken(&mut sent);
+    let sending_again = pushed(&mut sent);
+
+    assert_eq!(
+        [numbering, answer, sending_again],
+        [stopped.clone(), stopped.clone(), stopped]
+    );
+    assert_eq!(unsent.store().records(), before[0].records());
+    assert_eq!(sent.store().records(), before[1].records());
 }
