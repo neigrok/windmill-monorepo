@@ -48,6 +48,21 @@ impl Tally {
         Self { digest, ..self }
     }
 
+    // The tally of the same rows with none counted yet, and once one more of them is: how a store is counted again under another registry's caps. The digest is the rows' own, which no registry moves.
+    pub fn uncounted(self) -> Self {
+        Self {
+            counts: BTreeMap::new(),
+            ..self
+        }
+    }
+
+    pub fn counting(mut self, row: &ConfirmedRow) -> Self {
+        if let Some(type_name) = row.counted() {
+            *self.counts.entry(type_name.into()).or_default() += 1;
+        }
+        self
+    }
+
     // The tally once a row is written over the one it replaces, or removed: the one place a digest and a count move.
     pub fn confirmed(
         self,
@@ -192,6 +207,27 @@ impl CursorRec {
             self.scope.clone(),
             staging.generation,
         ))
+    }
+
+    // The record with none of its rows counted yet, and once one more is, in the tally of the row set the row is of; a row of neither set leaves it as it was.
+    pub fn uncounted(self) -> Self {
+        Self {
+            current: self.current.uncounted(),
+            staging: self.staging.map(Tally::uncounted),
+            ..self
+        }
+    }
+
+    pub fn counting(self, row: &ConfirmedRow) -> Self {
+        if self.row_set() == *row.row_set() {
+            let current = self.current.counting(row);
+            return Self { current, ..self };
+        }
+        if self.staging_set().as_ref() == Some(row.row_set()) {
+            let staging = self.staging.map(|staging| staging.counting(row));
+            return Self { staging, ..self };
+        }
+        self
     }
 
     // The law's name for the table a row under this key is kept in: `Staging` in the row set a boot stages, `ConfirmedRow` in any other.

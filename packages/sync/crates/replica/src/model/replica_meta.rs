@@ -336,6 +336,46 @@ impl ReplicaMeta {
         }
     }
 
+    // The record once an account signs in to its replica, whose own the replica is from here on: the credential is fresh, so nothing holds its sender.
+    pub fn signed_in(self, account: AccountId) -> Self {
+        Self {
+            state: ReplicaState::Bound(account),
+            auth_paused: false,
+            ..self
+        }
+    }
+
+    // The record once its account signs out and leaves its work here: the replica lies dormant for that account, and for no other. One that nobody is signed in to stands as it was, as the replica machine has no sign-out from any other state.
+    pub fn signed_out(self) -> Self {
+        let state = match self.state {
+            ReplicaState::Bound(account) => ReplicaState::Dormant(account),
+            state @ (ReplicaState::Anon | ReplicaState::Dormant(_)) => state,
+        };
+        Self { state, ..self }
+    }
+
+    // The record without what paused its sender: a credential that is gone holds back nobody else.
+    pub fn unpaused(self) -> Self {
+        Self {
+            auth_paused: false,
+            ..self
+        }
+    }
+
+    // The record once its replica has seen stamps: its clock and the highest stamp it knows rise to the greatest of them, and never fall.
+    pub fn observing(self, stamps: &[Stamp]) -> Self {
+        stamps.iter().fold(self, |meta, stamp| {
+            let clock = (meta.hlc_ms, meta.hlc_counter);
+            let (hlc_ms, hlc_counter) = clock.max((stamp.ms(), u64::from(stamp.counter())));
+            Self {
+                hlc_ms,
+                hlc_counter,
+                hlc_high: meta.hlc_high.max(*stamp),
+                ..meta
+            }
+        })
+    }
+
     // The active replica among a store's, as the law names it: the bound one while an account is signed in, and otherwise the anon one.
     pub fn active<'m>(metas: &[&'m Self]) -> Option<&'m Self> {
         let in_state =
@@ -353,6 +393,14 @@ impl ReplicaMeta {
 
     pub fn state(&self) -> &ReplicaState {
         &self.state
+    }
+
+    // Whether it lies dormant for an account, which signs in to it again.
+    pub fn is_dormant_of(&self, account: &AccountId) -> bool {
+        match &self.state {
+            ReplicaState::Dormant(owner) => owner == account,
+            ReplicaState::Anon | ReplicaState::Bound(_) => false,
+        }
     }
 
     pub fn binding(&self) -> Binding {
@@ -463,6 +511,21 @@ impl Replicas {
         let metas = metas.iter().map(|meta| ReplicaMeta::read(meta, &[], registry));
         let metas = metas.collect::<Result<Vec<ReplicaMeta>, BodyError>>()?;
         Ok(Some(Self::new(metas)))
+    }
+
+    // The one nobody is signed in to, whose work a sign-in asks about; none in a store that made none yet.
+    pub fn anon(&self) -> Option<&ReplicaMeta> {
+        self.metas.iter().find(|meta| *meta.state() == ReplicaState::Anon)
+    }
+
+    // The one that lies dormant for an account; none where that account never left work here.
+    pub fn dormant_of(&self, account: &AccountId) -> Option<&ReplicaMeta> {
+        self.metas.iter().find(|meta| meta.is_dormant_of(account))
+    }
+
+    // The one that has an id now, whatever handle it was made under.
+    pub fn named(&self, replica: &ReplicaId) -> Option<&ReplicaMeta> {
+        self.metas.iter().find(|meta| meta.replica() == replica)
     }
 
     // The one that writes, by the law's one rule of it; none in a store whose replicas all lie dormant, or that holds none.

@@ -133,7 +133,7 @@ impl AskingHost<'_> {
 impl StepHost for AskingHost<'_> {
     fn request(&mut self, call: &StepCall) -> Result<Canonical, HostError> {
         let before = MemoryHost::reopened(self.replica, self.host.store().clone());
-        let decided = self.host.decide_step(call)?;
+        let decided = self.host.decide_step(call, None)?;
 
         // A seed is the proof's own, and its host reads the store anew.
         if call.name() != "seedDevice" {

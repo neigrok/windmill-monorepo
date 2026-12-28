@@ -5,7 +5,7 @@ use crate::errors::BodyError;
 use crate::model::outbox_entry::LocalId;
 use crate::store::body::Body;
 use crate::store::entity::{Stored, StoredRecord};
-use crate::store::key::{Key, SearchKey, Table};
+use crate::store::key::{Handle, Key, SearchKey, Table};
 
 // A body its type does not read, as stored: never guessed at, repaired or deleted alone. Its table's holder says what follows.
 #[derive(Clone, Debug, PartialEq)]
@@ -34,8 +34,22 @@ impl Unread {
         Ok(Self { body, error })
     }
 
+    // The same bytes among another replica's, which reads them no better.
+    pub fn moved_to(self, handle: &Handle) -> Self {
+        let key = self.body.key().under(handle);
+        Self {
+            body: Body::stored(key, self.body.bytes()),
+            ..self
+        }
+    }
+
     pub fn key(&self) -> &Key {
         self.body.key()
+    }
+
+    // What its replica names the record by, where its table's keys name one so: an entry by its local id, a notice and an Undo record by their ids.
+    pub fn named(&self) -> Option<&str> {
+        self.body.key().text(1, "what its replica names the record by").ok()
     }
 
     // The canonical text it was stored as. A notice whose bytes are no such text has none: the canonical device has no form for it.
@@ -56,7 +70,7 @@ impl Stored for Unread {
     // The same bytes, found by the one thing a key tells by itself: the gesture id its entry, notice or Undo record is named by.
     fn stored(&self) -> Vec<StoredRecord> {
         let key = self.body.key();
-        let named = key.text(1, "what its replica names the record by").ok();
+        let named = self.named();
         let of_local_id =
             |text: &str| LocalId::parse(text).map(|local_id| local_id.gesture().clone());
 

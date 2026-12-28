@@ -262,6 +262,14 @@ pub enum Refusal {
     NotWritable,
     // A write lands under the binding it was planned under, and the active replica's is another now.
     ReplicaChanged,
+    // A sign-in, or the end of one that waits, of a store an account is signed in to: that account signs out first.
+    SignedIn,
+    // A sign-out of a store nobody is signed in to.
+    SignedOut,
+    // An account change while a sign-out of the store is open: it ends first, by its finish or its cancel.
+    SignOutOpen,
+    // Unsent work is given up of a replica that lies dormant alone: this one is in use.
+    NotDormant,
     // A gesture that cannot be written as it was said, which a person's act can lead to: a second tap, a screen the store has moved under.
     Malformed(Malformed),
 }
@@ -273,6 +281,10 @@ impl Refusal {
             Self::StoreNotEmpty { .. } => "store-not-empty",
             Self::NotWritable => "not-writable",
             Self::ReplicaChanged => "replica-changed",
+            Self::SignedIn => "signed-in",
+            Self::SignedOut => "signed-out",
+            Self::SignOutOpen => "sign-out-open",
+            Self::NotDormant => "not-dormant",
             Self::Malformed(_) => "malformed",
         }
     }
@@ -291,6 +303,18 @@ impl fmt::Display for Refusal {
             ),
             Self::ReplicaChanged => formatter.write_str(
                 "a write lands under the binding it was planned under, and the active replica's is another now",
+            ),
+            Self::SignedIn => formatter.write_str(
+                "a sign-in begins and is cancelled while nobody is signed in, and an account is signed in to this store",
+            ),
+            Self::SignedOut => {
+                formatter.write_str("a sign-out is of the account signed in, and none is signed in to this store")
+            }
+            Self::SignOutOpen => formatter.write_str(
+                "an account change waits for the sign-out that is open in this store, which ends by its finish or its cancel",
+            ),
+            Self::NotDormant => formatter.write_str(
+                "unsent work is given up of a replica that lies dormant, and the one named is in use",
             ),
             Self::Malformed(malformed) => match malformed.change {
                 Some(change) => write!(

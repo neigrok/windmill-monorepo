@@ -187,6 +187,18 @@ impl RecordDelta {
         self.written.get("born").and_then(|born| Born::decode(born).ok())
     }
 
+    // The stamps of its life, its born and its registers. A text is edited under its entry's own, and a serial bears none.
+    pub fn stamps(&self) -> Vec<Stamp> {
+        let life = self.life().map(|life| life.stamp());
+        let born = self.born().map(|born| born.stamp());
+        let registers = self.written.get(Part::Registers.name()).and_then(Json::as_object);
+        let registers = registers.map(Object::members).unwrap_or_default().iter();
+        let registers = registers.filter_map(|(_, register)| Register::decode(register).ok());
+
+        let stamps = life.into_iter().chain(born);
+        stamps.chain(registers.map(|register| register.stamp())).collect()
+    }
+
     // What its type declares of it, which is all a view draws: a life, a born, a field, a text or a rank the type does not declare is left out. A part a receipt versions stands at the stamp the server accepted.
     pub fn declared(&self, type_decl: &Arc<TypeDecl>, accepted: &[SlotVersion]) -> Delta {
         let accepted_stamp = |slot: Slot, written: Stamp| match accepted

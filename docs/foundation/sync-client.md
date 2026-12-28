@@ -238,7 +238,7 @@ pub struct Next {
 **What stands of it** (step 4's first piece and its holds, and step 5's S). `Decided` holds `writes`, `change`,
 `answer`, `instance`, `events` and `next`, `Next` holds `send` and `keep_guard`, and `Lacks` holds `rows`, `ids`
 and `draws`. `change` stands since step 4's holds. `events` has its one event since S, whose start is the first
-decision to emit one. `telemetry` comes with step 5's E, and `run` and `wake` with the sender and the puller. A
+decision to emit one; a sign-in and a sign-out that make another replica the active one emit it too. `telemetry` comes with step 5's E, and `run` and `wake` with the sender and the puller. A
 request that answers nothing has no `answer`. One that took no instance answers none, and one that only read the
 instance it took, as a `commit` does, answers none either, so a host adopts an instance only from a decision it
 handed one. The one exception is `engineStart`, which is handed none and answers the first (§4). A decision's
@@ -259,7 +259,11 @@ each empty where it names nothing:
 - `rows` names device rows by their product and key.
 - `entries` names the entries of the queue that stand and moved or are new, by their local ids. `ended` names
   each entry that left the queue with its outcome and the corpus's word for how, and `orphanOf` where it has
-  one: the runner's `ended` list is these, in order. An entry is in one of the two and never both.
+  one: the runner's `ended` list is these, in order. An entry is in one of the two and never both. A decision
+  that ends entries of a replica that is not the active one, or is not once it is in, names those as `ended`
+  too, since whoever waits for one hears of its end wherever it lay: a sign-in that discards, a sign-out and
+  `discardUnsent`. It names nothing else of such a replica, and an observer that heard `activeReplicaChanged`
+  reads anew whatever it shows.
 - `notices` names each scope whose notices moved.
 
 A decision that moved nothing of these names no change, and its `decided` carries none. A `commit` names the
@@ -653,10 +657,41 @@ browser, and null where its copy is missing. It takes no instance and no clock. 
    with them the sign-in a process left incomplete (`pendingSignIn`), for its host to resume; and in `next` the
    guard to keep a copy of.
 
+Over a store another registry keyed it takes more turns than one (§6.1): each but the last answers no instance,
+and in `next` the key it came to, `keyed_through`, with which its host asks the same start again at once. Nobody is
+handed an engine before the last.
+
 It leaves a sign-out's phase, the upgrade stop, an owed cleanup, the session and `pushRetryAt` as they stand.
 The journal's part of a start comes with step 4's J, and the hello it owes and what nobody-present changes with
 steps 6 and 7. The reference's start makes no replica and no vector starts an empty store, so the first launch
 is held by tests of its own (§9.3).
+
+**A sign-in and a sign-out** (as built, step 5's I1 and O1). `signIn` takes the account, the products it holds
+records in, as a hello said, and the person's answer for each product they were asked about, with the entries
+that answer counted. One question is due for each product that the account holds records of and that work was
+made in signed out. Until every one is answered for the work as it stands, the sign-in waits: the holds end, the
+store remembers whose it is (`pendingSignIn`), and nothing else changes. Then one batch does the whole of it.
+
+- **Which replica the account takes.** Its own, where it left one here: the work joins it behind its last entry,
+  with the notices, the device rows it holds no row under the key of, and the journal, and nobody's replica goes
+  whole. Else nobody's as it stands, where work is left in it. Else a new one beside nobody's, for an id its host
+  mints. The state carries the account, so no replica is bound without one, and every entry in it takes that
+  account as its lineage in the same batch.
+- **A replica left beside the account's keeps no tree a person opened signed out**, and one that is taken up
+  again keeps no cursor and no confirmed row of before: it follows every scope anew. The law keeps the rows; no
+  view reads one without its cursor.
+- **`signOut`** counts what the server may not hold, the entries it did not accept and the refused saves nobody
+  dismissed, one whose bytes do not decode among them. Without a choice it answers the count. A `keep` leaves
+  that work, the notices, the device rows and the journal under the account's name in a dormant replica and
+  deletes the rest; a `discard` deletes the replica. Nobody's replica is the active one after either.
+- **`discardUnsent`** deletes a dormant replica. One that is gone already is no fault, and one that is not
+  dormant is refused (`not-dormant`).
+- **What is refused.** A sign-in while an account is signed in (`signed-in`): the law has that account sign out
+  first, where the reference would bind a second replica. Either while a sign-out is open (`sign-out-open`), and
+  a sign-out of nobody (`signed-out`).
+- Clearing `cleanupOwed` and `storeCleared` at these comes with step 5's O2 and E, and so does the holder of an
+  open sign-out. A Discard leaves the journal's records of the product until step 5's I2, and until its Q no product
+  is asked about a device row: where the account holds one under the same key, the account's stands.
 
 **Six the browser's engine made alone.** engine.md §2.5 names each with its stored form and the corpus
 runs each: the law's own pull request, first in the build order (L-5). An account's closure is the shell's (§4).
@@ -1250,11 +1285,15 @@ rows and, like a notice's position, outside the canonical device. It is a member
 cursor: no table is added for it. Whatever makes a store's first record writes it: `seedDevice`, and the first
 launch of `engineStart` (step 5's S).
 
-- **Engine start compares it with its own** (step 5's K). Where they differ, up or down, it reads the bodies whose
-  keys or counts come from the registry, which are the confirmed rows with their cursors' tallies, the queue's
-  writings and the device rows, and puts them again, in slices, each batch over no slice, since nothing the store holds is keyed as
-  this registry keys it. It writes the mark last, so a start cut short begins again. No list or cap is answered
-  before it is done.
+- **Engine start compares it with its own** (step 5's K, which stands). Where they differ, up or down, it reads the
+  bodies whose keys or counts come from the registry, which are the confirmed rows with their cursors' tallies, the
+  queue's writings and the device rows, and puts them again, in slices: 1,000 rows, 100 entries or 16 device rows a
+  turn, since one of those may be a photo. A put of a body the slice already holds is written all the same
+  (`Batch::put_again`), since the slice does not say which keys the store finds it by. The first turn takes the mark
+  away and the last writes this registry's, so a store keyed in part is keyed for nobody: whichever build starts over
+  it next begins again, the one that keyed it before included. No list or cap is answered before it is done. A row the
+  registry does not read is in no list and counts for nothing until its scope's reset. An entry or a device row that
+  does not decode answers `Corrupt` as anywhere (§8), and leaves the mark to the build that does read it.
 - **Bodies do not change,** so nothing is pulled again and nothing queued offline is lost. This is what a phone
   does on a store of the layout it knows whose keys a build with another registry made (engine.md §7.8
   Downgrades), and it refuses nobody.
@@ -1375,10 +1414,10 @@ compares bytewise or hands back, and never builds or reads.
 
 | Frame 0 of | Members |
 |---|---|
-| a call | `request` (for `decide`) or `query` (for `read`): its name. `args`: its arguments (§3.3), with what its host gives where it reads it: `instance`, the frame of the instance, `moment`, `gestureIds`, a list of strings, `draws`, the frame of the random bytes, and `ids`, `actors` and `forkGuards`, each a list of strings. `slice`: each answered selection, `{"selection": s, "found": [{"key": k, "body": b}]}`, and under a range of search keys each record found with `"searchKey": k`, the search key it was met at |
+| a call | `request` (for `decide`) or `query` (for `read`): its name. `args`: its arguments (§3.3), with what its host gives where it reads it: `instance`, the frame of the instance, `moment`, `gestureIds`, a list of strings, `draws`, the frame of the random bytes, `ids`, `actors` and `forkGuards`, each a list of strings, and `keyedThrough`, the frame a start answered under that name. `slice`: each answered selection, `{"selection": s, "found": [{"key": k, "body": b}]}`, and under a range of search keys each record found with `"searchKey": k`, the search key it was met at |
 | a `mint` | `kind`: `replica`, `actor`, `forkGuard` or `gesture`. `entropy`: the frame of random bytes |
 | `minted` | `id`: an id is nothing a person wrote, so it rides in frame 0 |
-| `decided` | `writes`, in order: a put, `{"write": "put", "table", "key": k, "body": b, "searchKeys": [k]}`, or a key set with `"write": "delete"`. `next`: `{"send": [f]}`, each the frame of a post as its channel carries it, and with it `keepGuard`, the fork guard to keep a copy of, where a start made one the store's (§6). `instance`: the frame of the instance to adopt, where the request changed the one it took or, as a start, made the first: a `commit` takes one and answers none. `events`, where the decision has any: each the frame of one, as the corpus has it. `answer`: a frame of canonical JSON, where the request answers one |
+| `decided` | `writes`, in order: a put, `{"write": "put", "table", "key": k, "body": b, "searchKeys": [k]}`, or a key set with `"write": "delete"`. `next`: `{"send": [f]}`, each the frame of a post as its channel carries it, with it `keepGuard`, the fork guard to keep a copy of, where a start made one the store's (§6), and `keyedThrough`, the frame of the key a start keyed its store through, where it has more to key (§6.1). `instance`: the frame of the instance to adopt, where the request changed the one it took or, as a start, made the first: a `commit` takes one and answers none. `events`, where the decision has any: each the frame of one, as the corpus has it. `answer`: a frame of canonical JSON, where the request answers one |
 | `lacks` | `rows`: each a key set with `"selection": s`, and for a range its `direction` and, where it has one, its `limit`. `ids`, where every row is in and the call lacks an id its host mints: the kinds, as `mint` names them, each once for every id lacked. `draws`, where it lacks random bytes: how many it wants in all, a count |
 | `refused` | `code` (§8). For `malformed`, its `reason`, a word of a closed list (`absent`, `no-born`, `twice`, `anchor`, `id`, `gesture-taken`, `nul`, `too-deep`, `clock`, `supersede-bound`, `supersede-gesture`), and `change`, the index of the change it stands at, where it stands at one |
 | `corrupt` | `table` (§8) |
@@ -1417,8 +1456,10 @@ in a store of no active replica. `head` takes that answer back as `binding`, the
 (`{"wall", "mono", "boot"}`) and `instance`, and answers `{"actor", "binding", "now", "replica"}`; refused, it
 answers `{"code": …, "outcome": "refused"}` as a decision does. Of the requests, `subscribe` takes `scope` and
 `instance`, and answers `"gone"` or nothing. `engineStart` takes the step's `backupGuard`, a fork guard, `null`
-or no such member, and `present`, a boolean it is always told; of what its host gives it takes `actors`, `ids`
-and `forkGuards`; and it answers `{"actor", "reidentified"}`, with `pendingSignIn` where the store holds one.
+or no such member, and `present`, a boolean it is always told; of what its host gives it takes `actors`, `ids`,
+`forkGuards` and `keyedThrough`; and it answers `{"actor", "reidentified"}`, with `pendingSignIn` where the store
+holds one. `signIn` takes the step's `account`, `holdsRecords`, `decisions` and `counted`, `signOut` its `choice` and
+`counted`, each with `ids`, and `discardUnsent` its `replica`; the first two answer what the corpus's steps return.
 `commit` takes the step's `scope`, `changes` and `opts`, the
 `binding` as it was answered, and `instance`, `moment` and `gestureIds`; it answers `{"localIds", "retired",
 "stamp"}`, with `"superseded"` where it superseded any gesture, or `{"refused": code}` for the law's local
@@ -1705,6 +1746,13 @@ engine.md §11.2's properties that are a client's, and the boundary's own:
   killed before its host saved the guard costs (§6), and no more. Over a first launch, a restored store of two
   replicas and a store that takes its first guard, on both hosts; the first two end as the whole start left
   them. A start tells of the active replica's new id only where it finds the replica under its old one;
+- a store an older or a newer registry keyed holds, once a start over it is done, every record with the search
+  keys and the counts of a store today's registry made; one whose start was cut after any of its turns is keyed for
+  neither, and either build's next start ends in that build's own store. Over more rows, entries and device rows
+  than a turn takes, through the calls and the door, and over a file with the process killed at each statement;
+- two accounts and nobody take turns at one store, and what each made stands after every turn where its person
+  left it, and nowhere once they gave it up. Over a file, with the process killed at each statement of each turn:
+  the store stands between two turns, and the turns left end in the store the whole run leaves;
 - a product's function run again is given the same ids, and its act decides the same writes.
 
 ### §9.4 The JS reference as the oracle
@@ -1876,7 +1924,7 @@ and it is a projection until step 9 of §12 builds the module.
 
 | What | Today's JS engine | The trial | Budget for the replica | Gate |
 |---|---|---|---|---|
-| Compressed size (brotli 11), stripped | 65.7 KB for the whole engine bundle | 117.7 KB for the core as the module ships it, and 2.6 KB of glue | **400 KB**. 358.9 KB measured with step 4's holds whole, over step 5's readers, notices and queue readers; 540 to 570 KB projected for the whole (below). | The built module's size, in CI. Passing 400 KB stops the work for the owner's decision (Q-1). |
+| Compressed size (brotli 11), stripped | 65.7 KB for the whole engine bundle | 117.7 KB for the core as the module ships it, and 2.6 KB of glue | **400 KB**. 391.3 KB measured with step 5's sign-in, sign-out and keying, before its questions; 540 to 570 KB projected for the whole (below). | The built module's size, in CI. Passing 400 KB stops the work for the owner's decision (Q-1). |
 | Raw size | 236 KB minified | 332 KB | Within the offline shell's precache budget, of which it will take about a quarter | `offlineShell.js`'s own check. |
 | Load: fetch from cache, compile, start, read the registries, first call | 4.3–5.1 ms to import the bundle; 5.7–5.9 ms at 4× CPU throttle | 5.0–7.7 ms; 16.3–17.5 ms at 4× | **40 ms at 4×**, and never before first paint: the module is fetched beside the store's opening | The Chromium script of Appendix T, in CI, on the built module. |
 | A gesture in the largest scope, from the call to `oncomplete`: a create among 10,000 nodes and 10,766 edges | 29 ms for the reference's commit alone, in memory; 124 ms at 4×; 60 ms in WebKit | 0.5 ms for six keys read and one written durably; 2.8 ms at 4× | **8 ms** median and **30 ms at 4×**; until the swap, never more than the JS engine's in the same run | A browser script on the built module with the product's own function, in Chromium and WebKit, in CI. |
@@ -1908,7 +1956,10 @@ and it is a projection until step 9 of §12 builds the module.
   lines. The first half of step 4's holds brought it to 352.8 KB. Built in the same sitting, the module before it
   is 331.3 KB, so the holds cost 21.5 KB for some 1,500 lines outside tests: 14 KB for each 1,000. Their second
   half, what a commit retires and supersedes, brought it to 358.9 KB: 6.2 KB. Judging a cap by the queue's index, and
-  keys that are copied by sharing, brought it to 362.4 KB: 3.5 KB. The view a phone keeps is not in it.
+  keys that are copied by sharing, brought it to 362.4 KB: 3.5 KB. The view a phone keeps is not in it. Step 5's I1, O1 and K, a sign-in, a
+  sign-out and the keying of a store again, brought it to 391.3 KB. Built in the same sitting, the module before
+  them is 367.0 KB, so they cost 24.3 KB for some 1,460 lines outside tests: 17 KB for each 1,000. That leaves
+  8.7 KB of the budget.
 - **The projection.** By the plan about 14,700 lines are still to write, 6,700 of step 4 and 8,000 of steps 5
   to 7b. At the replica's rate so far the whole module is about 540 KB, and at the rate of step 4's three
   pieces about 570: past the budget at either. One small piece is thin ground for a rate: the second stood at
@@ -2074,9 +2125,9 @@ step 4 has pieces of the same letters.
 | The readers | The readers of step 7b that need nothing of steps 5 to 7, which is what the first room of `packages/device`'s kit reads (§3.6): `records`, `view` by `type`, `spent`, `recordId`, `deviceRows` with the device row's search key by its kind (§6.1), `referring`, `room` and `lastPlace`. None takes an act, since the first room writes through none. **Stands.** | None: no vector asks a reader. Each is held, over every device of the corpora, to the scope's whole views and to the raw device. |
 | N | `notices` and `dismiss` (§3.6, §6.1), and the mend of `device`: a notice whose bytes do not parse ends no reading (§6.1). **Stands.** | `refusal/fold`, 1 of its 30: its three more that dismiss wait for step 6's sender. One of `lineage/signin` and one of `lineage/signout` read notices too, which I1 and O1 claim. 101 of the 663 are claimed with it. |
 | U | `unsentWrites` and `queuedCommands` (§3.6), with `OutboxEntry::is_unsent`, which step 4's `supersede` reads too. **Stands.** | None: no vector asks either. Each is held, over every device of the corpora, to a walk of the raw device's queue. |
-| I1 | Sign-in: what is due, pins, Add and Discard, the bind, the join, lineage, `pendingSignIn`, the anon replica emptied. | `lineage/signin` 13, `lineage/start` 1, `lineage/binding` 1. |
-| O1 | Sign-out in one step, and `discardUnsent`. | `lineage/signout` 12, `lineage/binding` 2, `commit/throws` 1. |
-| K | A store keyed for another registry: the start compares the mark and puts again (§6.1). | None: properties of its own. |
+| I1 | Sign-in: what is due, pins, Add and Discard, the bind, the join, lineage, `pendingSignIn`, the anon replica emptied. **Stands.** | `lineage/signin` 13, `lineage/start` 1, `lineage/binding` 1. |
+| O1 | Sign-out in one step, and `discardUnsent`. **Stands.** | `lineage/signout` 12, `lineage/binding` 2, `commit/throws` 1. 185 of the 663 are claimed with it. |
+| K | A store keyed for another registry: the start compares the mark and puts again (§6.1). **Stands.** | None: properties of its own. |
 | Q | The three questions of a sign-in and a sign-out (§3.6), which read the device rows of a kind by the search key the readers brought. Gym's sign-in asks first: the workout a person began signed out is a device row its hook adopts, and on the web gym is the one product that answers these today. | None: the reference's runner registers no hook, so it is held against the reference with the probe's hooks registered. |
 | I2 | Cancelling a sign-in, `anonCount`, the journal at a sign-in. | `lineage/signin` 4, `undo/journal` 5, `undo/restore` 1. |
 | X | `reidentify` and `epochChange` as requests. | `lineage/binding` 1, `write/references` 1, `write/scoped-predictions` 1. |

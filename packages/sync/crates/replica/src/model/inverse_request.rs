@@ -535,6 +535,11 @@ impl InverseRequest {
         &self.handle
     }
 
+    // The request in another replica's journal, under the id it was made with.
+    pub fn moved_to(self, handle: Handle) -> Self {
+        Self { handle, ..self }
+    }
+
     pub fn request_id(&self) -> &GestureId {
         &self.request_id
     }

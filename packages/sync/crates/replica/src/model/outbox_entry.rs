@@ -496,6 +496,23 @@ impl OutboxEntry {
         }
     }
 
+    // The entry once it is an account's own work: bound where it stands, or moved.
+    pub fn owned_by(self, account: AccountId) -> Self {
+        Self {
+            lineage: Lineage::Account(account),
+            ..self
+        }
+    }
+
+    // The entry in another replica's queue, at a place of its own there. Its ids and its stamps stand, by which a server that saw it knows it.
+    pub fn moved_to(self, handle: Handle, commit_order: u64) -> Self {
+        Self {
+            handle,
+            commit_order,
+            ..self
+        }
+    }
+
     // The place in its replica's order that a standing holds, read from that half alone: the next entry's order needs no writing.
     pub fn standing_order(standing: &Body) -> Result<u64, BodyError> {
         let standing = standing.json()?;
@@ -668,6 +685,13 @@ impl OutboxEntry {
         }
 
         effects
+    }
+
+    // Every stamp the entry carries: its own, and those of everything it wrote and predicted.
+    pub fn stamps(&self) -> Vec<Stamp> {
+        let effects = self.effects().into_iter();
+        let written = effects.flat_map(|(_, delta)| delta.stamps());
+        [self.stamp].into_iter().chain(written).collect()
     }
 
     // What an Undo offer names of the entry in a scope; none where the entry draws nothing there while it is pending. Without scoped predictions it draws in its own scope, and the offer names what it wrote; with them it draws in the scope of each prediction no cursor covers yet, and the offer names what it draws there.

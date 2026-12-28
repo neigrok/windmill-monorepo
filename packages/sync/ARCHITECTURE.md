@@ -653,9 +653,10 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
   door that carries all but `prepare` as bytes. It depends on `sync_core` alone.
   - Its folders stand in one direction, which `check-dependencies.sh` holds (`REPLICA_MODULE_EDGES`): `store`, and
     over it `model`, what is at rest; `instance`, which names nothing of the crate but may name `model`, and never a
-    store; `queue` and `journal`, each a value read from what is at rest; `views`, over those and the queue;
+    store; `queue` and `journal`, each a value read from what is at rest; `lineage`, over the journal, what an
+    account change asks and moves; `views`, over those and the queue;
     `gestures`, over the views; `heard`, over `instance`; `decisions`, over all of them, and `queries`, over all
-    but `heard`, `gestures` and `journal`. `heard`, `decisions` and `queries` answer in `outcome`'s types. So what an instance holds is never read from a store, and no record knows of an
+    but `heard`, `gestures`, `lineage` and `journal`. `heard`, `decisions` and `queries` answer in `outcome`'s types. So what an instance holds is never read from a store, and no record knows of an
     instance.
   - `replica` holds `Replica`, one product's registry and nothing that changes while its store is open, with the
     calls as methods over the library's own types. `decide` takes a `Call` and the slice loaded for it, by value:
@@ -679,7 +680,7 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     or, as a start, made the first, the `events` it emitted, of the closed list `Event`, whose one member is
     `activeReplicaChanged`, and `Next`, what the engine does now: so far `send`, of the closed list `Outbound`,
     whose one member is what a tab tells the other tabs it holds open, and `keep_guard`, the fork guard a start
-    made the store's own, which its host keeps a copy of. It holds a `StoreChange` too, where its writes moved
+    made the store's own, which its host keeps a copy of, and `keyed_through`, where a start that keys its store again goes on. It holds a `StoreChange` too, where its writes moved
     anything the active replica shows: the records by their scopes, the device rows, the entries that stand, the
     entries that ended with how, and the scopes whose notices moved, by names alone, which is what a host tells
     its observers and its other tabs. What moves in another replica is not in it, and neither is the binding. A
@@ -732,6 +733,17 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     the store's record first, nobody's replica at a first launch, every hold released, and of a store that forked
     each replica under a new id with what it had sent ready again. It answers the first instance, and names the
     entries of the active replica among those in its change, as every decision names what it moves there.
+    A store another registry keyed it keys again first (`keying`, `Keying`), a slice in each turn: every confirmed row
+    with the counts of its cursor, every entry and every device row is put under the keys this registry gives it, and
+    each turn but the last answers the key it came to in `Next`, with which the host asks again.
+    `sign_in` holds `SignIn`, the account, the products it holds records in and the answers (`SignInAnswer`, a
+    choice and the `Counted` work it was made for): it waits while a question is unanswered, and else binds the
+    account's own replica, nobody's or a new one, with what was added under the account's lineage. `sign_out` holds
+    `SignOut` and its choice, which leaves a dormant replica or none, and `discard_unsent` the giving up of a dormant
+    one. `lineage` holds the values they are made of: `SignedOutWork`, what a sign-in asks of one product;
+    `UnsentWork`, what a sign-out asks; `Counted`, the names a question counts and an answer pins; `KeptNotices`,
+    every notice of a replica, those that do not decode with them; and `Adoption`, what an account's replica takes
+    of nobody's beside its entries.
     `dismiss` holds `Dismiss`, the ids of notices, each once: it reads the replicas' metas and then every notice it
     names by its key, puts each one the active replica holds as dismissed, one dismissed already and one that
     does not decode not at all, and answers for each whether the replica holds it (engine.md D-17). It reads no

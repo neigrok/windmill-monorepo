@@ -11,6 +11,8 @@ use crate::identity::IdKind;
 use crate::instance::actor::EngineActor;
 use crate::instance::open::OpenScope;
 use crate::instance::value::Instance;
+use crate::lineage::signed_out_work::SignedOutWork;
+use crate::lineage::unsent_work::UnsentWork;
 use crate::model::device::Device;
 use crate::model::device_meta::ForkGuard;
 use crate::model::device_row::DeviceRow;
@@ -24,6 +26,7 @@ use crate::queries::queued_commands::QueuedCommands;
 use crate::queries::room::Room;
 use crate::queries::unsent_writes::UnsentWrites;
 use crate::store::batch::StoreWrite;
+use crate::store::key::Key;
 use crate::store::selection::Selection;
 use crate::store::slice::Slice;
 use crate::views::named_records::NamedRecords;
@@ -291,6 +294,8 @@ pub enum DecidedAnswer {
     Gone,
     Commit(CommitAnswer),
     Started(EngineStarted),
+    SignedIn(SignedIn),
+    SignedOut(SignedOut),
     // Whether the active replica holds each notice a dismissal named, in the order it named them: one it holds is left dismissed, and one it does not hold or does not decode is left alone, which is no failure.
     Dismissed(Vec<bool>),
     // Whether a release found its entry held, and whether an undo found every entry of its gesture held: what was asked was done, or nothing was.
@@ -303,6 +308,8 @@ impl DecidedAnswer {
             Self::Gone => Canonical::new(&Json::String("gone".into())),
             Self::Commit(answer) => answer.canonical(),
             Self::Started(started) => started.canonical(),
+            Self::SignedIn(signed_in) => signed_in.canonical(),
+            Self::SignedOut(signed_out) => signed_out.canonical(),
             // What the corpus's step answers of its one notice, for each.
             Self::Dismissed(held) => {
                 let held = held.iter().map(|held| Json::Bool(*held));
@@ -360,6 +367,73 @@ impl EngineStarted {
         };
 
         Canonical::new(&started.object())
+    }
+}
+
+// What a sign-in answers: whether it completed, and the questions it had, one for each product: those to put to the person where it waits, and those that were answered where it completed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SignedIn {
+    complete: bool,
+    due: Vec<SignedOutWork>,
+}
+
+impl SignedIn {
+    pub(crate) fn complete(due: Vec<SignedOutWork>) -> Self {
+        Self {
+            complete: true,
+            due,
+        }
+    }
+
+    pub(crate) fn waiting(due: Vec<SignedOutWork>) -> Self {
+        Self {
+            complete: false,
+            due,
+        }
+    }
+
+    pub fn is_complete(&self) -> bool {
+        self.complete
+    }
+
+    pub fn due(&self) -> &[SignedOutWork] {
+        &self.due
+    }
+
+    // The corpus's form of the step's answer.
+    pub fn canonical(&self) -> Canonical {
+        let due = self.due.iter().map(SignedOutWork::to_json);
+        let answer = ObjectBuilder::new()
+            .bool("complete", self.complete)
+            .json("due", Json::Array(due.collect()));
+        Canonical::new(&answer.object())
+    }
+}
+
+// What a sign-out answers: whether it finished, and the work it asked of, which a later answer pins.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SignedOut {
+    complete: bool,
+    work: UnsentWork,
+}
+
+impl SignedOut {
+    pub(crate) fn new(complete: bool, work: UnsentWork) -> Self {
+        Self { complete, work }
+    }
+
+    pub fn is_complete(&self) -> bool {
+        self.complete
+    }
+
+    pub fn work(&self) -> &UnsentWork {
+        &self.work
+    }
+
+    // The corpus's form of the step's answer.
+    pub fn canonical(&self) -> Canonical {
+        let answer = ObjectBuilder::new().bool("complete", self.complete);
+        Canonical::new(&self.work.members(answer).object())
     }
 }
 
@@ -450,6 +524,7 @@ impl LocalRefusal {
 pub struct Next {
     send: Vec<Outbound>,
     keep_guard: Option<ForkGuard>,
+    keyed_through: Option<Key>,
 }
 
 impl Next {
@@ -458,6 +533,7 @@ impl Next {
         Self {
             send: Vec::new(),
             keep_guard: None,
+            keyed_through: None,
         }
     }
 
@@ -470,6 +546,13 @@ impl Next {
         Self { keep_guard, ..self }
     }
 
+    pub(crate) fn with_keyed_through(self, keyed_through: Key) -> Self {
+        Self {
+            keyed_through: Some(keyed_through),
+            ..self
+        }
+    }
+
     // What the host sends, in order.
     pub fn send(&self) -> &[Outbound] {
         &self.send
@@ -478,6 +561,11 @@ impl Next {
     // The fork guard the store holds once the writes are in, where they gave it a new one: its host keeps a copy of this one outside every backup, and of no guard it minted that is not named here.
     pub fn keep_guard(&self) -> Option<&ForkGuard> {
         self.keep_guard.as_ref()
+    }
+
+    // The key an engine start keyed its store through, where another registry had keyed it and there is more to key: its host asks the same start again with it at once, and until one answers an instance the engine has not started.
+    pub fn keyed_through(&self) -> Option<&Key> {
+        self.keyed_through.as_ref()
     }
 }
 

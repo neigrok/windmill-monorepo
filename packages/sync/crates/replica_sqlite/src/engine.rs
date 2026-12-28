@@ -37,7 +37,7 @@ pub struct Engine {
 }
 
 impl Engine {
-    // Opens the store, or makes it where its file holds nothing, and starts over it in its first turn. Only the caller knows whether a person is there or the system woke the process alone, and what stands in the copy of the fork guard it keeps outside every backup: none where the copy is missing. It is handed what the start decided, and keeps a copy of the guard that names, if any.
+    // Opens the store, or makes it where its file holds nothing, and starts over it in its first turns. Only the caller knows whether a person is there or the system woke the process alone, and what stands in the copy of the fork guard it keeps outside every backup: none where the copy is missing. It is handed what the start decided, and keeps a copy of the guard that names, if any.
     pub fn new(
         file: StoreFile,
         replica: Replica,
@@ -48,13 +48,23 @@ impl Engine {
         let lane = Lane::new(file.into_database()).map_err(CallError::Open)?;
 
         let backup = guard_copy.map_or(BackupCopy::Missing, BackupCopy::Held);
-        let start = EngineStart::new(presence, backup, None, Vec::new(), None);
-        let call = Call::new(Request::EngineStart(start));
-        let started = lane.write(|writer| {
-            let mut rounds = Rounds::new(call.request().name());
-            let turn = writer.turn(&replica).map_err(TurnError::File)?;
-            turn.decide(call, &*entropy, &mut rounds)
-        })?;
+        let mut start = EngineStart::new(presence, backup, None, Vec::new(), None);
+        // A store another registry keyed is keyed again a turn at a time, and starts in the last of them.
+        let started = loop {
+            let call = Call::new(Request::EngineStart(start.clone()));
+            let started = lane.write(|writer| {
+                let mut rounds = Rounds::new(call.request().name());
+                let turn = writer.turn(&replica).map_err(TurnError::File)?;
+                turn.decide(call, &*entropy, &mut rounds)
+            })?;
+
+            match started.next().keyed_through() {
+                Some(keyed_through) => {
+                    start = start.with_keyed_through(Some(keyed_through.clone()));
+                }
+                None => break started,
+            }
+        };
         let Some(instance) = started.instance().cloned() else {
             unreachable!("an engine start answers the first instance");
         };
@@ -173,6 +183,7 @@ impl Engine {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::{BTreeMap, BTreeSet};
     use std::panic::{self, AssertUnwindSafe};
     use std::path::Path;
     use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
@@ -181,13 +192,16 @@ mod tests {
     use std::{env, fs, thread};
 
     use rusqlite::Connection;
-    use sync_conformance::probe::load_probe_registry;
+    use sync_conformance::probe::{PROBE_REGISTRY, load_probe_registry};
     use sync_conformance::scratch_folder::ScratchFolder;
-    use sync_core::id::{AccountId, RecordId, ReplicaId, ScopeRef, TreeId};
+    use sync_core::declarations::registry::Registry;
+    use sync_core::id::{AccountId, ProductName, RecordId, ReplicaId, ScopeRef, TreeId};
     use sync_core::jcs::Canonical;
     use sync_core::json::Json;
     use sync_replica::call::{Query, Request};
     use sync_replica::clock::ClockReading;
+    use sync_replica::decisions::lifecycle::sign_in::{SignInAnswer, SignInChoice};
+    use sync_replica::decisions::lifecycle::sign_out::SignOutChoice;
     use sync_replica::decisions::seed_device::SeedDevice;
     use sync_replica::errors::{Malformed, MalformedReason, Refusal};
     use sync_replica::gestures::gesture::{Gesture, SaidChange};
@@ -750,6 +764,136 @@ mod tests {
             fs::metadata(path.with_extension("db-wal")).unwrap().len(),
             0
         );
+    }
+
+    // Its store holds one more device row than one turn keys, so the start takes two, and nobody is handed an engine before the last.
+    #[test]
+    fn an_engine_starts_over_the_store_of_an_older_build_once_it_is_keyed_whole() {
+        let folder = ScratchFolder::new("keyed_again").unwrap();
+        let path = folder.new_store();
+        let older = fs::read_to_string(PROBE_REGISTRY).unwrap();
+        let older = older.replace(r#""version": 6"#, r#""version": 5"#);
+        let older = Registry::load(&Json::parse(older.as_bytes()).unwrap()).unwrap();
+        let marks = || {
+            let store = Connection::open(&path).unwrap();
+            let marks = "SELECT CAST(value AS TEXT) FROM body WHERE value LIKE '%keyedFor%'";
+            let mark: String = store.query_row(marks, [], |row| row.get(0)).unwrap();
+            mark
+        };
+
+        let pictures: Vec<String> = (1..=17)
+            .map(|place| format!(r#""picture:card{place:04}":"Picture {place}""#))
+            .collect();
+        let device = format!(
+            r#"{{"active":"rp_00000000000000000000000000000001",
+                "meta":{{"forkGuard":"fg_00000000000000000000000000000001"}},"replicas":[{{
+                "meta":{{"replica":"rp_00000000000000000000000000000001","state":"anon","nextN":1,
+                         "hlc":{{"ms":0,"counter":0}},"hlcHigh":"0:0:","admittedHigh":"0:0:","serverOffsetMs":0,
+                         "offsetSamples":[],"serverEpoch":null,"ackThrough":0,"authPaused":false}},
+                "device":{{"probe":{{{}}}}}}}]}}"#,
+            pictures.join(",")
+        );
+        let device = Json::parse(device.as_bytes()).unwrap();
+        let device = Device::decode(&device, &older).unwrap();
+        let mut writer = StoreFile::new(&path).open_writer().unwrap();
+        let older = Replica::new(older);
+        let turn = writer.turn(&older).unwrap();
+        let seed = Call::new(Request::SeedDevice(SeedDevice::new(device)));
+        turn.decide(seed, &SystemEntropy, &mut Rounds::new("seedDevice")).unwrap();
+        drop(writer);
+        let before = (marks(), stored(&path));
+
+        engine(StoreFile::new(&path), Box::new(SystemEntropy));
+
+        let guard = r#""forkGuard":"fg_00000000000000000000000000000001""#;
+        assert_eq!(before.0, format!(r#"{{{guard},"keyedFor":5}}"#));
+        assert_eq!(marks(), format!(r#"{{{guard},"keyedFor":6}}"#));
+        assert_eq!(stored(&path), before.1);
+    }
+
+    // An account leaves, another takes the work made while nobody was signed in, once the person said so, and what the first left is given up. Each screen draws from the replica that is the active one.
+    #[test]
+    fn an_account_leaves_and_another_takes_what_was_made_signed_out_by_a_persons_word() {
+        let folder = ScratchFolder::new("accounts").unwrap();
+        let path = folder.new_store();
+        let engine = engine(
+            seeded_store(&path),
+            Box::new(Arc::new(KnownBytes::default())),
+        );
+        let binding =
+            || engine.read(AskedQuery::Binding).unwrap().answer().canonical().into_string();
+        let drawn = || {
+            let whole = ScopePart::Whole(ScopeRef::new("self/probe").unwrap());
+            let view = AskedQuery::View(ViewQuery::new(whole, ViewKind::Drawn));
+            let view = engine.read(view).unwrap().answer().canonical().into_string();
+            ["card0001", "card0002"].map(|card| view.contains(card))
+        };
+        let john_leaves = |choice: Option<SignOutChoice>| {
+            let settled = engine.decide(AskedRequest::SignOut(choice)).unwrap();
+            settled.decided().answer().unwrap().canonical().into_string()
+        };
+        let jane_comes = |answers: BTreeMap<ProductName, SignInAnswer>| {
+            let settled = engine.decide(AskedRequest::SignIn {
+                account: AccountId::new("Jane Roe").unwrap(),
+                holds_records: BTreeSet::from([ProductName::new("probe").unwrap()]),
+                answers,
+            });
+            settled.unwrap().decided().answer().unwrap().canonical().into_string()
+        };
+
+        engine.decide(create("card0001")).unwrap();
+        let entry = r#""counted":["g_123456789abcdefghijklmno/0"]"#;
+        assert_eq!(drawn(), [true, false]);
+        assert_eq!(
+            john_leaves(None),
+            format!(r#"{{"complete":false,{entry},"ready":1,"sent":0,"unsent":1}}"#)
+        );
+        assert_eq!(
+            john_leaves(Some(SignOutChoice::Keep)),
+            format!(r#"{{"complete":true,{entry},"ready":1,"sent":0,"unsent":1}}"#)
+        );
+        assert_eq!(drawn(), [false, false]);
+        let nobodys = binding();
+        assert_eq!(
+            nobodys,
+            r#"{"handle":"rp_23456789abcdef0123456789abcdef01"}"#
+        );
+
+        let nobodys = Binding::decode(&Json::parse(nobodys.as_bytes()).unwrap()).unwrap();
+        engine
+            .decide(AskedRequest::Commit {
+                planned: Some(nobodys),
+                gesture: Box::new(gesture(
+                    r#"[{"op":"create","t":"card","id":"card0002","f":{"title":"Small task"}}]"#,
+                    "{}",
+                )),
+                moment: ClockReading::new(6000, 2000, "first boot"),
+            })
+            .unwrap();
+        let due = r#""due":[{"count":{"card":1},"counted":["g_3456789abcdefghijklmnopq/0"],"kind":"signed-out","product":"probe"}]"#;
+        assert_eq!(
+            jane_comes(BTreeMap::new()),
+            format!(r#"{{"complete":false,{due}}}"#)
+        );
+        assert_eq!(drawn(), [false, true]);
+
+        let probe = ProductName::new("probe").unwrap();
+        let add = SignInAnswer::new(SignInChoice::Add, None);
+        assert_eq!(
+            jane_comes(BTreeMap::from([(probe, add)])),
+            format!(r#"{{"complete":true,{due}}}"#)
+        );
+        assert_eq!(
+            binding(),
+            r#"{"account":"Jane Roe","handle":"rp_23456789abcdef0123456789abcdef01"}"#
+        );
+        assert_eq!(drawn(), [false, true]);
+
+        let johns = ReplicaId::new("rp_00000000000000000000000000000001").unwrap();
+        assert!(stored(&path).contains("card0001"));
+        engine.decide(AskedRequest::DiscardUnsent(johns)).unwrap();
+        assert!(!stored(&path).contains("card0001"));
+        assert_eq!(drawn(), [false, true]);
     }
 
     #[test]

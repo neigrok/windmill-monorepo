@@ -261,6 +261,28 @@ impl Notice {
         self.position
     }
 
+    // The id its key names it by, whether or not its type reads the rest.
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    // Whether the person has had enough of it. One its type does not read says so in the form it came in.
+    pub fn is_dismissed(&self) -> bool {
+        match &self.told {
+            Told::Read { dismissed, .. } => *dismissed,
+            Told::Hidden(kept) => kept.get("dismissed") == Some(&Json::Bool(true)),
+        }
+    }
+
+    // The notice among another replica's, at a place of its own there, telling what it told.
+    pub fn moved_to(self, handle: Handle, position: u64) -> Self {
+        Self {
+            handle,
+            position,
+            ..self
+        }
+    }
+
     // Whether no read shows the notice: its type does not read what it holds.
     pub fn is_hidden(&self) -> bool {
         match &self.told {

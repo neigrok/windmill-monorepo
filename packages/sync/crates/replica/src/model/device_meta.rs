@@ -7,6 +7,7 @@ use crate::errors::BodyError;
 use crate::store::body::{Body, Members};
 use crate::store::entity::{Bodies, Entity, Stored, StoredRecord};
 use crate::store::key::{Key, Table};
+use crate::store::slice::{Found, SliceReader};
 
 // An open sign-out: flushing until its deadline, or waiting for the person's decision.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -129,6 +130,18 @@ impl DeviceMeta {
         Key::new(Self::TABLE, Vec::new())
     }
 
+    // The device's record as a slice holds it, which a store that never wrote one holds empty; none where the slice lacks it.
+    pub fn find(
+        reader: &mut SliceReader<'_>,
+        registry: &Registry,
+    ) -> Result<Option<Self>, BodyError> {
+        match reader.find(&Self::key()) {
+            Found::Body(device) => Self::read(device, &[], registry).map(Some),
+            Found::Absent => Ok(Some(Self::default())),
+            Found::Lacking => Ok(None),
+        }
+    }
+
     // The device's record from the law's form of it, which says nothing of what its keys were made for.
     pub fn new(meta: &Json) -> Result<Self, BodyError> {
         let members = Members::new(Self::TABLE, "meta", meta, &Self::LAW)?;
@@ -232,6 +245,11 @@ impl DeviceMeta {
         self.pending_sign_in.as_ref()
     }
 
+    // The sign-out an instance of a shared store began and nobody has ended, which no sign-in passes.
+    pub fn sign_out(&self) -> Option<&SignOut> {
+        self.sign_out.as_ref()
+    }
+
     pub fn keyed_for(&self) -> Option<u64> {
         self.keyed_for
     }
@@ -262,6 +280,14 @@ impl DeviceMeta {
         }
     }
 
+    // The record while a sign-in waits for the person's answer, or once none does.
+    pub fn with_pending_sign_in(self, account: Option<AccountId>) -> Self {
+        Self {
+            pending_sign_in: account,
+            ..self
+        }
+    }
+
     // The record of a store whose keys and counts a registry of this version made.
     pub fn with_keyed_for(self, registry_version: u64) -> Self {
         Self {
@@ -270,13 +296,17 @@ impl DeviceMeta {
         }
     }
 
+    // The record while the store is keyed again: until the last of it is, no registry finds it keyed for itself, the one that keyed it before included.
+    pub fn without_keyed_for(self) -> Self {
+        Self {
+            keyed_for: None,
+            ..self
+        }
+    }
+
     // Whether the law's record says nothing: what a store keeps beside it is none of it.
     pub fn is_empty(&self) -> bool {
-        let law = Self {
-            keyed_for: None,
-            ..self.clone()
-        };
-        law == Self::default()
+        self.clone().without_keyed_for() == Self::default()
     }
 
     // The law's form: the device's record without what a store keeps beside it.

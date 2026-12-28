@@ -25,6 +25,10 @@ pub enum Place {
         scope: String,
         id: String,
     },
+    // Which replica is the active one, by the id it has now.
+    ActiveReplica {
+        replica: String,
+    },
 }
 
 impl fmt::Display for Place {
@@ -38,6 +42,7 @@ impl fmt::Display for Place {
             Self::Row { product, key } => write!(formatter, "the device row {key} of {product}"),
             Self::Entry { local_id } => write!(formatter, "the entry {local_id}"),
             Self::Notice { scope, id } => write!(formatter, "the notice {id} of {scope}"),
+            Self::ActiveReplica { replica } => write!(formatter, "the active replica {replica}"),
         }
     }
 }
@@ -45,6 +50,9 @@ impl fmt::Display for Place {
 // What the active replica shows whoever observes it, as the queries answer it: each scope's drawn records, its device rows, its queue and its notices. The runner reads it before and after a step, and holds the step's change to what moved between the two.
 #[derive(Debug)]
 pub struct Shown {
+    // The active replica's id and the handle it was made under; null in a store that names none.
+    replica: Json,
+    handle: Json,
     places: BTreeMap<Place, Json>,
 }
 
@@ -81,8 +89,8 @@ impl Shown {
         scopes.into_iter().filter_map(|scope| ScopeRef::new(scope).ok()).collect()
     }
 
-    // What a device's active replica shows, from the device and the drawn view of each of its scopes, each as its query answered.
-    pub fn new(device: &Json, views: &[(ScopeRef, Json)]) -> Self {
+    // What a device's active replica shows, from the device, the replica's binding and the drawn view of each of its scopes, each as its query answered.
+    pub fn new(device: &Json, binding: &Json, views: &[(ScopeRef, Json)]) -> Self {
         let mut places = BTreeMap::new();
         let text = |value: &Json, member: &str| {
             value.get(member).and_then(Json::as_str).unwrap_or_default().to_owned()
@@ -138,11 +146,28 @@ impl Shown {
             places.insert(place, notice.clone());
         }
 
-        Self { places }
+        Self {
+            replica: device.get("active").cloned().unwrap_or(Json::Null),
+            handle: binding.get("handle").cloned().unwrap_or(Json::Null),
+            places,
+        }
     }
 
-    // What moved from this to a later reading that no change of those told between the two names as it must; none where they name all of it. A record, a device row and a notice are named where they are. An entry that stands is named among the entries and not among the ended, and one that left the queue among the ended and not among the entries.
-    pub fn unnamed(&self, later: &Self, changes: &[Json]) -> Vec<Place> {
+    // What moved from this to a later reading that nothing told between the two names as it must; none where all of it is named. An active replica of another id is named by an event of the two ids. Where it is another replica, and not the same one re-identified, every view shows other records and the event says so for all of them. What the same replica shows is named by the changes. A record, a device row and a notice are named where they are. An entry that stands is named among the entries and not among the ended, and one that left the queue among the ended and not among the entries.
+    pub fn unnamed(&self, later: &Self, changes: &[Json], events: &[Json]) -> Vec<Place> {
+        let announced = events.iter().any(|event| {
+            event.get("event").and_then(Json::as_str) == Some("activeReplicaChanged")
+                && event.get("previous") == Some(&self.replica)
+                && event.get("replica") == Some(&later.replica)
+        });
+        if self.replica != later.replica && !announced {
+            let replica = later.replica.as_str().unwrap_or("of no id").to_owned();
+            return vec![Place::ActiveReplica { replica }];
+        }
+        if self.handle != later.handle {
+            return Vec::new();
+        }
+
         let named = |list: &str| {
             let lists = changes.iter().filter_map(|change| change.get(list)?.as_array());
             lists.flatten().collect::<Vec<&Json>>()
@@ -185,6 +210,7 @@ impl Shown {
                 let scope = text(scope);
                 !named("notices").into_iter().any(|named| *named == scope)
             }
+            Place::ActiveReplica { .. } => unreachable!("no reading lists its replica as a place"),
         });
         unnamed.cloned().collect()
     }

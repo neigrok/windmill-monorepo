@@ -8,12 +8,13 @@ use crate::model::cancellation_receipt::{CancellationReceipt, RedoUnit};
 use crate::model::inverse_request::InverseRequest;
 use crate::model::outbox_entry::LocalId;
 use crate::model::reversible_act::ReversibleAct;
+use crate::store::batch::Batch;
 use crate::store::entity::Entity;
 use crate::store::key::{Handle, Key, Table};
 use crate::store::selection::{KeySet, Selection};
 use crate::store::slice::SliceReader;
 
-// A replica's journal as one decision loaded it, whole: the acts opted into Undo, the inverse requests and the cancellations. It is what a product's stack still holds, so it is small, and it is read only by a decision that settles a request.
+// A replica's journal as one decision loaded it, whole: the acts opted into Undo, the inverse requests and the cancellations. It is what a product's stack still holds, so it is small, and it is read only by a decision that settles a request or moves the replica's work to another.
 #[derive(Debug)]
 pub struct Journal {
     acts: Vec<ReversibleAct>,
@@ -55,6 +56,20 @@ impl Journal {
         }))
     }
 
+    // The journal in another replica, every record under the id it was made with.
+    pub fn moved_to(self, handle: &Handle) -> Self {
+        let acts = self.acts.into_iter().map(|act| act.moved_to(handle.clone()));
+        let requests = self.requests.into_iter().map(|request| request.moved_to(handle.clone()));
+        let cancellations = self.cancellations.into_iter();
+        let cancellations = cancellations.map(|receipt| receipt.moved_to(handle.clone()));
+
+        Self {
+            acts: acts.collect(),
+            requests: requests.collect(),
+            cancellations: cancellations.collect(),
+        }
+    }
+
     // The journal with a request as a decision leaves it, in place of the one it holds under that id.
     pub fn with_request(mut self, request: InverseRequest) -> Self {
         self.requests.retain(|held| held.request_id() != request.request_id());
@@ -82,5 +97,17 @@ impl Journal {
 
         let dropped = dropped.into_iter().flat_map(Entity::keys);
         dropped.chain(dropped_acts.flat_map(Entity::keys)).collect()
+    }
+
+    pub(crate) fn offload(&self, batch: &mut Batch) {
+        for act in &self.acts {
+            batch.put(act);
+        }
+        for request in &self.requests {
+            batch.put(request);
+        }
+        for cancellation in &self.cancellations {
+            batch.put(cancellation);
+        }
     }
 }

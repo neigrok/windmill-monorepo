@@ -199,6 +199,11 @@ impl CancellationReceipt {
         &self.handle
     }
 
+    // The receipt in another replica's journal, under the id it was made with.
+    pub fn moved_to(self, handle: Handle) -> Self {
+        Self { handle, ..self }
+    }
+
     pub fn inverse_act_id(&self) -> &GestureId {
         &self.inverse_act_id
     }

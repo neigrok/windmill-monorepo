@@ -66,6 +66,16 @@ impl Table {
         Self::CancellationReceipt,
     ];
 
+    // The tables that hold what a replica followed of the server, which it holds too: a scope's rows, staged ones among them, its spent ids, its cursor and what is known of its end.
+    pub fn followed() -> [Self; 4] {
+        [
+            Self::ConfirmedRow,
+            Self::SpentId,
+            Self::CursorRec,
+            Self::KnownScope,
+        ]
+    }
+
     // The tables whose records carry a gesture id, of any replica: an entry, a notice, a journaled act, a request and a cancellation.
     pub fn gesture_holders() -> [Self; 5] {
         [
@@ -331,6 +341,13 @@ impl Key {
         Ok(())
     }
 
+    // The key of the same record in another replica's part of its table: every part after the handle stands.
+    pub fn under(&self, handle: &Handle) -> Self {
+        let named = self.parts.iter().skip(1).cloned();
+        let parts = [KeyPart::text(handle.as_str())].into_iter().chain(named);
+        Self::new(self.table, parts.collect())
+    }
+
     // How many parts two keys begin alike with: the place of the first in which they differ.
     pub fn shared_parts(&self, other: &Self) -> usize {
         let parts = self.parts.iter().zip(&*other.parts);
@@ -578,17 +595,22 @@ impl Range {
         }
     }
 
-    // The run narrowed to the keys whose next part is the id of a string that begins with a text: past the opening of that id's canonical form, and through the same with the greatest character behind it. It leaves out an id that goes on with that character, which no id of letters, digits and hyphens does.
+    // The run narrowed to the keys whose next part is a text that goes on from another: past that one, and through the same with the greatest character behind it. It leaves out a text that goes on with that character, which no id and no scope does.
+    pub fn with_text_beginning(self, beginning: &str) -> Self {
+        Self {
+            after: Some(vec![KeyPart::text(beginning)]),
+            through: Some(vec![KeyPart::text(&format!("{beginning}\u{10FFFF}"))]),
+            ..self
+        }
+    }
+
+    // The run narrowed to the keys whose next part is the id of a string that begins with a text, which is how that id's canonical form opens.
     pub fn with_id_beginning(self, beginning: &str) -> Self {
         let whole = RecordId::named(beginning);
         let canonical = whole.canonical().as_str();
         let opening = canonical.strip_suffix('"').unwrap_or(canonical);
 
-        Self {
-            after: Some(vec![KeyPart::text(opening)]),
-            through: Some(vec![KeyPart::text(&format!("{opening}\u{10FFFF}"))]),
-            ..self
-        }
+        self.with_text_beginning(opening)
     }
 
     pub fn within(&self) -> &[KeyPart] {

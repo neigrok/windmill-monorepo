@@ -19,6 +19,7 @@ use sync_replica::queries::device::DeviceQuery;
 use sync_replica::queries::typed_query::TypedQuery;
 use sync_replica::replica::Replica;
 use sync_replica::rounds::Rounds;
+use sync_replica::store::key::Key;
 use sync_replica::store::slice::{Answered, Slice};
 
 use crate::errors::HostError;
@@ -156,8 +157,12 @@ impl<'r> MemoryHost<'r> {
         Ok(())
     }
 
-    // A call of the table, with what was decided of it.
-    pub fn decide_step(&mut self, call: &StepCall) -> Result<Decided, HostError> {
+    // One turn of a call of the table, with what was decided of it: the turn of an engine start that goes on from where the one before keyed the store through, and of any other call its only one.
+    pub fn decide_step(
+        &mut self,
+        call: &StepCall,
+        keyed_through: Option<Key>,
+    ) -> Result<Decided, HostError> {
         let given = Given::new(
             call.tab().map(|tab| self.tab(tab)),
             call.moment().cloned(),
@@ -169,6 +174,7 @@ impl<'r> MemoryHost<'r> {
             call.actors().map(<[EngineActor]>::to_vec),
             call.fork_guards().map(<[ForkGuard]>::to_vec),
         );
+        let given = given.with_keyed_through(keyed_through);
         let request = Request::decode(self.replica.registry(), call.name(), call.args(), given);
         let request = request.map_err(HostError::Arguments)?;
 
@@ -202,7 +208,10 @@ impl<'r> MemoryHost<'r> {
 // A call of the table is read by the request or the query it names, as the door reads it, and handed what the table names: the instance as the value its tab holds, the clocks' reading, the gesture ids, the random bytes, and the replica ids, actors and fork guards minted for it.
 impl StepHost for MemoryHost<'_> {
     fn request(&mut self, call: &StepCall) -> Result<Canonical, HostError> {
-        let decided = self.decide_step(call)?;
+        let mut decided = self.decide_step(call, None)?;
+        while let Some(keyed_through) = decided.next().keyed_through().cloned() {
+            decided = self.decide_step(call, Some(keyed_through))?;
+        }
 
         let answer = decided.answer().map(DecidedAnswer::canonical);
         Ok(answer.unwrap_or_else(|| Canonical::new(&Json::Null)))

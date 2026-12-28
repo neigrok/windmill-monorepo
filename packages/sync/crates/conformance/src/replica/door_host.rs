@@ -21,6 +21,7 @@ use crate::replica::byte_store::{
 use crate::replica::client_steps::{StepCall, StepHost, StepHosts};
 
 // One call as a host of the door holds it through a transaction: what it asks, and the slice its rounds loaded, each part a frame.
+#[derive(Clone)]
 pub struct DoorCall {
     asked: &'static str,
     name: &'static str,
@@ -98,6 +99,14 @@ impl DoorCall {
         self.given("draws", index)
     }
 
+    // The key the turn before keyed the store through, as the door answered it: a frame of the call, named among its arguments.
+    pub fn with_keyed_through(mut self, keyed_through: &[u8]) -> Self {
+        self.named.push(keyed_through.to_vec());
+        let index = Json::Number(Number::count(self.named.len() as u64));
+
+        self.given("keyedThrough", index)
+    }
+
     // One more member among the arguments, which the host gives beside what the call says.
     fn given(mut self, name: &str, value: Json) -> Self {
         let members = self.args.as_object().map(|args| args.members().to_vec());
@@ -158,6 +167,16 @@ impl DoorOutcome {
 
         let frames = frames.into_iter().map(<[u8]>::to_vec).collect();
         Ok(Self { members, frames })
+    }
+
+    // The key an engine start keyed its store through, which its host asks it again with; none where the outcome names none.
+    pub fn keyed_through(&self) -> Result<Option<Vec<u8>>, HostError> {
+        let next = self.members.get("next");
+        let Some(keyed_through) = next.and_then(|next| next.get("keyedThrough")) else {
+            return Ok(None);
+        };
+        let keyed_through = self.frame("next.keyedThrough", Some(keyed_through))?;
+        Ok(Some(keyed_through.to_vec()))
     }
 
     pub fn text(&self, member: &'static str) -> Result<&str, HostError> {
@@ -478,7 +497,10 @@ impl StepHost for DoorHost<'_> {
             Some(minted) => crossing.with_fork_guards(minted),
             None => crossing,
         };
-        let decided = self.decide(crossing)?;
+        let mut decided = self.decide(crossing.clone())?;
+        while let Some(keyed_through) = decided.keyed_through()? {
+            decided = self.decide(crossing.clone().with_keyed_through(&keyed_through))?;
+        }
 
         let Some(answer) = decided.members.get("answer") else {
             return Ok(Canonical::new(&Json::Null));
