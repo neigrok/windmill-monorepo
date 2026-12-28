@@ -83,12 +83,15 @@ private val UnderTheFirstPage = 136.dp
 
 // Every page of the journal down to tonight's, which is written where it stands. The bar and the foot make way for the
 // keyboard and come back as it goes: it covers the one, and the other slides away as it rises, and as a person reads on.
+// Where a person `asksToWrite` as they come, tonight is written on at once.
 @Composable
 fun JournalPage(
     writing: Writing,
     deletion: Deletion,
     earlier: EarlierPages,
     window: Window,
+    asksToWrite: Boolean = false,
+    onAsked: () -> Unit = {},
     menu: @Composable () -> Unit,
 ) {
     val field = rememberSaveable(saver = PageField.Saver) { PageField() }
@@ -112,6 +115,13 @@ fun JournalPage(
     // The place that the list kept is of another height, and tonight may lie below it.
     LaunchedEffect(field, list) {
         if (field.goesOn) list.scrollToItem(earlier.count, TO_THE_FOOT)
+    }
+    LaunchedEffect(asksToWrite) {
+        if (asksToWrite) {
+            list.scrollToItem(earlier.count, TO_THE_FOOT)
+            field.writeOnceThere(window)
+            onAsked()
+        }
     }
     // It stays until the person closes it, or asks for a page again.
     LaunchedEffect(deletion.hasFailed) {

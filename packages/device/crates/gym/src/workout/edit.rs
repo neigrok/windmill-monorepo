@@ -8,6 +8,8 @@ use crate::catalogue::Catalogue;
 use crate::errors::{DraftError, ReadError, Refused};
 use crate::workout::log::HeldLog;
 use crate::workout::plan::PlanChange;
+use crate::workout::rack_set::RackSet;
+use crate::workout::sets::SetBook;
 use crate::workout::walk::Walk;
 
 // What a person changes of a workout while they are in it. What they change of a line is over that line as they saw it.
@@ -31,10 +33,11 @@ pub enum WorkoutEdit {
         movement: MovementId,
         to: usize,
     },
-    // Where the person is in the walk, none for where they were, and whether they have hidden the workout.
+    // Where the person is in the walk, none for where they were, whether they have hidden the workout, and the set that waits there as they have changed it.
     StandAt {
         movement: Option<MovementId>,
         is_hidden: bool,
+        dialled: Option<RackSet>,
     },
 }
 
@@ -51,8 +54,11 @@ impl WorkoutEdit {
         let logged = log.stored().logged(standing.workout());
         PlanChange::refuse_closed(&logged, log)?;
 
-        let shown = held.clone().beside(&log.drawn().logged(standing.workout()));
-        let walk = self.walked(shown.clone())?;
+        let drawn = log.drawn().logged(standing.workout());
+        let shown = held.clone().beside(&drawn);
+        let book = SetBook::new(log, catalogue);
+        let is_loggable = |set: &RackSet| set.waits(&drawn) && book.takes_load(set);
+        let walk = self.walked(shown.clone(), is_loggable)?;
         if self.is_of_walk() {
             let is_moved = walk != shown;
             return Ok(is_moved.then(|| WorkoutEdit::kept(Draft::new(), workout, &walk)));
@@ -85,7 +91,8 @@ impl WorkoutEdit {
         }
     }
 
-    fn walked(&self, walk: Walk) -> Result<Walk, Refused> {
+    // Numbers that could not be logged as they stand are no ones to offer, so the set keeps none.
+    fn walked(&self, walk: Walk, is_loggable: impl Fn(&RackSet) -> bool) -> Result<Walk, Refused> {
         match self {
             WorkoutEdit::Retarget { .. } => Ok(walk),
             WorkoutEdit::Swap { seen, with, .. } => Ok(walk.swapping(seen.movement(), with)),
@@ -95,7 +102,12 @@ impl WorkoutEdit {
             WorkoutEdit::StandAt {
                 movement,
                 is_hidden,
-            } => walk.standing_at(movement.as_ref(), *is_hidden),
+                dialled,
+            } => {
+                let dialled = dialled.clone().filter(is_loggable);
+
+                Ok(walk.standing_at(movement.as_ref(), *is_hidden)?.dialling(dialled))
+            }
         }
     }
 

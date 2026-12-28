@@ -41,7 +41,7 @@ class LogKeeperTest {
     private inner class Opened(scope: CoroutineScope) {
         private val device = phoneDevice(phone.root)
         val store = UnsteadyGym(StoredGym(device))
-        val keeper = GymKeeper(store, LibraryRules, LibraryWorkoutRules(device), ::libraryWeights, scope)
+        val keeper = GymKeeper(store, LibraryRules, LibraryWorkoutRules(device), ::libraryWeights, NothingOutside, scope)
 
         val gym get() = checkNotNull(keeper.gym)
         val log: LogStore get() = checkNotNull(gym.logs).work.store
@@ -67,10 +67,10 @@ class LogKeeperTest {
             assertEquals(Kept.Made, keeper.save(RoutineSave(null, routine, "Big day", listOf(squats), emptyList())))
             val id = (rack.start(routine) as Outcome.Made).workout
 
-            rack.log(id, NewSet("back-squat", 1, Lift(85.0, 5)))
-            rack.log(id, NewSet("back-squat", 2, Lift(80.0, 3)))
+            rack.log(id, NewSet("back-squat", 1, Lift(85.0, 5)), movesOn = false)
+            rack.log(id, NewSet("back-squat", 2, Lift(80.0, 3)), movesOn = false)
             rack.add(id, checkNotNull(gym.program.movement("deadlift")), isNew = false)
-            rack.log(id, NewSet("deadlift", 1, Lift(120.0, 20)))
+            rack.log(id, NewSet("deadlift", 1, Lift(120.0, 20)), movesOn = false)
             assertEquals(Outcome.Made(id), rack.finish(id))
 
             return id

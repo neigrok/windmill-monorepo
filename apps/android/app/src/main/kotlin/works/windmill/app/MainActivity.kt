@@ -1,19 +1,29 @@
 package works.windmill.app
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
+import works.windmill.app.outside.Way
 
 // The one activity. Android may end it with the whole app, and gives its pages back when a person returns.
 class MainActivity : ComponentActivity() {
+    // Asked for from outside the app and not followed yet.
+    private var way by mutableStateOf<Way?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val app = application as WindmillApplication
         // The splash stands until it is known where the app begins, and how light.
         installSplashScreen().setKeepOnScreenCondition { app.remembered.firstPage == null }
         super.onCreate(savedInstanceState)
+        // An activity made anew is given its old intent, which was followed before.
+        way = if (savedInstanceState == null) Way.asked(intent) else Way.kept(savedInstanceState)
 
         // The activity's own call of this name would lay a veil under the phone's three buttons, and set the clock anew
         // at every change of light.
@@ -22,12 +32,23 @@ class MainActivity : ComponentActivity() {
         setContent {
             val firstPage = app.remembered.firstPage ?: return@setContent
             Windmill(
-                rememberSaveable(saver = Pages.Saver) { Pages(firstPage) },
+                rememberSaveable(saver = Pages.Saver) { Pages(way?.let { Page.InRoom(it.room) } ?: firstPage) },
                 app.remembered,
-                journal = { menu -> KeptJournal(app.journal, window, menu) },
-                gym = { menu -> KeptGym(app.gym, menu) },
+                journal = { menu -> KeptJournal(app.journal, window, asksToWrite = way == Way.WriteTonight, onAsked = { way = null }, menu) },
+                gym = { menu -> KeptGym(app.gym, app.notice, app.outside, menu, (way as? Way.InGym)?.way, onArrived = { way = null }) },
                 roadmap = { menu -> KeptRoadmap(app.roadmap, menu) },
+                way,
             )
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        Way.asked(intent)?.let { way = it }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        way?.let { Way.keep(it, outState) }
     }
 }

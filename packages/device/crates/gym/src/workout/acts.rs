@@ -139,6 +139,7 @@ mod tests {
 
     use super::*;
     use crate::cases::{Case, CaseFile};
+    use crate::workout::rack_set::RackSet;
     use crate::workout::sets::SetValues;
 
     fn id(asked: &Json, name: &str) -> WorkoutId {
@@ -342,7 +343,7 @@ mod tests {
 
         let logged = |reps: i64| {
             let movement = MovementId::new("back-squat").unwrap();
-            NewSet::new(movement, 1, HeldLoad::ZERO, reps).err()
+            RackSet::typed(movement, 1, HeldLoad::ZERO, reps).err()
         };
         assert_eq!(logged(bound("set.reps", "min")), None);
         assert_eq!(logged(bound("set.reps", "min") - 1), Some(Refused::SetReps));

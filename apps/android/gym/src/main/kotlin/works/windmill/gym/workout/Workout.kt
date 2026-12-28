@@ -19,6 +19,9 @@ data class Workout(
     // When the last set of any movement was logged.
     val lastSetAt: Instant?,
 
+    // When it closes by itself, unless something is done in it before.
+    val closesAt: Instant,
+
     // In the order a person walks through them.
     val movements: List<WorkoutMovement>,
     val place: Place,
@@ -45,7 +48,7 @@ data class WorkoutMovement(
     // How long to rest after a set of it, where anything says so.
     val restSeconds: Int?,
 
-    // What the rack shows for the set to be logged now, until a person changes it.
+    // What the rack shows for the set to be logged now: as its person left it, or as the plan and the last time say.
     val offer: Lift,
 
     // Its plan in this workout, and whether that may still change and the movement be swapped or taken out.
@@ -79,6 +82,7 @@ sealed interface AimedLoad {
 }
 
 // What a person logs, for the set that they saw waiting. The store refuses it where another one waits by now.
+@Serializable
 data class NewSet(val movement: String, val number: Int, val lift: Lift)
 
 // A key beside the load: by how much it changes it, and what the load is then.
@@ -103,7 +107,8 @@ interface WorkoutStore : WorkoutRules {
     // From a routine, or from nothing. The workout it made is its answer.
     suspend fun start(routine: String?): Outcome
 
-    suspend fun log(workout: String, set: NewSet): Outcome
+    // Where nobody sees the rack the walk goes on by itself, once its movement has every set it was to have.
+    suspend fun log(workout: String, set: NewSet, movesOn: Boolean): Outcome
 
     // `opened` is the set as the person saw it.
     suspend fun fix(workout: String, opened: LoggedSet, lift: Lift, note: String): Outcome
@@ -128,8 +133,9 @@ interface WorkoutStore : WorkoutRules {
     // A movement's name and equipment, everywhere.
     suspend fun keepMovement(workout: String, change: MovementChange): Outcome
 
-    // Told as it happens, for the next start of the app. Nobody waits for it.
-    suspend fun keepPlace(workout: String, place: Place)
+    // Told as it happens, with the set that waits there where the person has changed it: for the next start of the app, and
+    // for whatever shows the workout outside it. Nobody waits for it.
+    suspend fun keepPlace(workout: String, place: Place, dialled: NewSet?)
 
     suspend fun finish(workout: String): Outcome
 

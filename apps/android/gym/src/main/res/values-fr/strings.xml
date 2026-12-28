@@ -185,13 +185,16 @@
     <string name="not_started">Pas commencé</string>
     <string name="note">Note</string>
     <string name="note_too_long">Cette note est trop longue. Raccourcis-la pour l’enregistrer.</string>
+    <string name="nothing_logged">Rien n’a été noté</string>
     <string name="nothing_logged_yet">Rien de noté pour l’instant</string>
+    <string name="notification_off">Notification désactivée</string>
     <string name="of_this_workout">%1$s · cette séance</string>
     <string name="one">Un</string>
     <string name="one_dumbbell">Un haltère</string>
     <string name="one_mark_only">Un seul séparateur décimal.</string>
     <string name="one_of_all">%1$s sur %2$s</string>
     <string name="one_rep_short">une en moins</string>
+    <string name="open_from_outside">Ouvrir</string>
     <string name="open_in_a_row">libre</string>
     <string name="open_plan">Plan libre</string>
     <string name="open_sets">Libre</string>
@@ -202,6 +205,7 @@
     <string name="past_best">Dépasse %1$s (%2$s)</string>
     <string name="past_workouts_stay">Tes séances %1$s passées restent dans le carnet.</string>
     <string name="personal_record">Record personnel</string>
+    <string name="pick_movement_in_app">Choisis un exercice dans l’appli.</string>
     <string name="plan_of">plan %1$s</string>
     <string name="planned_as">Prévu %1$s</string>
     <string name="receipt_done">OK</string>
@@ -221,6 +225,7 @@
     <string name="rest">Repos</string>
     <string name="rest_changed">Repos %1$s → %2$s</string>
     <string name="rest_of">repos %1$s</string>
+    <string name="rest_target">Objectif de repos %1$s</string>
     <string name="routine">Routine</string>
     <string name="routine_changed_since">La routine %1$s a changé depuis le début de ta séance.</string>
     <string name="routine_gone">Cette routine n’est plus dans ton programme</string>
@@ -242,6 +247,7 @@
         <item quantity="other">Série %1$s, notée, %2$s kilogrammes, %3$s répétitions</item>
     </plurals>
     <string name="set_number">Série %1$s</string>
+    <string name="set_of_all">Série %1$s sur %2$s</string>
     <string name="set_planned">Série %1$s, prévue, %2$s</string>
     <string name="sets">Séries</string>
     <plurals name="sets_of_all">
@@ -255,8 +261,11 @@
         <item quantity="many">%1$s min</item>
         <item quantity="other">%1$s min</item>
     </plurals>
+    <string name="show">Afficher</string>
+    <string name="show_on_lock_screen_question">Afficher sur l’écran verrouillé ?</string>
     <string name="since_last_set">Depuis la dernière série</string>
     <string name="start">Commencer</string>
+    <string name="start_named">Commencer %1$s</string>
     <string name="start_workout">Commencer la séance</string>
     <string name="swap_movement">Remplacer l’exercice</string>
     <string name="swap_named">Remplacer %1$s</string>
