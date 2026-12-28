@@ -200,8 +200,9 @@ console.log('\nThe ways to fail, each told at the next start');
 const names = new KeptNames();
 const MAY_LEAVE = {
   envelope: ['event_id', 'sdk', 'trace', 'sent_at'],
-  sdk: ['name', 'version'],
-  trace: ['trace_id', 'public_key', 'release', 'environment'],
+  sdk: ['name', 'version', 'packages', 'integrations'],
+  package: ['name', 'version'],
+  trace: ['trace_id', 'public_key', 'release', 'environment', 'sample_rand'],
   event: [
     'event_id', 'timestamp', 'level', 'release', 'environment', 'platform', 'sdk', 'threads', 'exception', 'debug_meta',
     'contexts',
@@ -217,9 +218,17 @@ const MAY_LEAVE = {
 };
 const beyond = (part, held) =>
   Object.keys(held ?? {}).filter((field) => !MAY_LEAVE[part]?.includes(field)).map((field) => `${part}.${field}`);
+// A field may be on the list and hold what it should not: a part of Sentry's library is a word of its own, and the fraction a number.
+const strange = ({ sdk, trace }) => [
+  ...(sdk?.integrations ?? []).filter((part) => !/^[A-Z][A-Za-z]+(V2)?$/.test(part)).map((part) => `the part ${part}`),
+  ...[trace?.sample_rand].filter((drawn) => drawn !== undefined && !(/^[01](\.\d+)?$/.test(drawn) && Number(drawn) <= 1))
+    .map((drawn) => `the fraction ${drawn}`),
+];
 const unwanted = ({ envelope, event }) => [
+  ...strange(envelope),
   ...beyond('envelope', envelope),
   ...beyond('sdk', envelope.sdk),
+  ...(envelope.sdk?.packages ?? []).flatMap((held) => beyond('package', held)),
   ...beyond('trace', envelope.trace),
   ...beyond('event', event),
   ...event.exception.values.flatMap((exception) => beyond('exception', exception)),
@@ -248,6 +257,7 @@ const failures = [
 ];
 adb('logcat', '-c');
 const traces = [];
+const fractions = [];
 for (const { way, told, places, where } of failures) {
   phone(`am start -S -n ${APP}/.probe.ProbeActivity --es fail ${way}`);
   await sleep(3_000);
@@ -262,6 +272,7 @@ for (const { way, told, places, where } of failures) {
   }
   const { envelope, event } = came;
   if (envelope.trace) traces.push(envelope.trace.trace_id);
+  if (envelope.trace?.sample_rand) fractions.push(envelope.trace.sample_rand);
 
   const named = places(event);
   say(named.some(where), `${way}: it names where${named.some(where) ? '' : `, and here only ${named.join(', ') || 'nothing'}`}`);
@@ -271,8 +282,9 @@ for (const { way, told, places, where } of failures) {
   say(extra.length === 0, `${way}: it holds only what may leave${extra.length ? `, and here also ${extra.join(', ')}` : ''}`);
 }
 
-// Each came from a start of its own, so a trace they share would tell the installation.
+// Each came from a start of its own, so what they share of a trace would tell the installation.
 say(new Set(traces).size === traces.length, 'no two starts share a trace');
+say(new Set(fractions).size === fractions.length, `no two starts share a fraction: ${fractions.join(', ')}`);
 
 // Android itself writes a Kotlin crash into the phone's log, words and all. A panic's words are ours to keep out of it.
 say(!adb('logcat', '-d').includes(WORDS_OF_THE_PANIC), 'panic: its words are not in the phone\'s log');
