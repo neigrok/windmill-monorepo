@@ -17,6 +17,9 @@ use sync_replica::call::{Call, Request};
 use sync_replica::door::Door;
 use sync_replica::errors::Refusal;
 use sync_replica::given::Given;
+use sync_replica::hooks::answered_push::{
+    HeardResult, HeardResults, KeptRow, RenamedRecord, ResultEdits,
+};
 use sync_replica::hooks::questions::{
     Hook, HookAnswer, Hooks, MetRows, ProductHooks, Question, RowValues,
 };
@@ -457,6 +460,35 @@ impl ProductHooks for OneRack {
 
     fn ending_rows(&self, _product: &ProductName, _rows: &RowValues) -> BTreeSet<Box<str>> {
         BTreeSet::default()
+    }
+
+    fn push_result(
+        &self,
+        _product: &ProductName,
+        _result: &HeardResult,
+        _over: &HeardResults,
+    ) -> ResultEdits {
+        unreachable!("this product hears no result")
+    }
+
+    fn renamed_row(
+        &self,
+        _product: &ProductName,
+        _renamed: &RenamedRecord,
+        _row_key: &str,
+        _value: &Json,
+    ) -> KeptRow {
+        unreachable!("this product renames no row")
+    }
+
+    fn landed_row(
+        &self,
+        _product: &ProductName,
+        _row_key: &str,
+        _kept: &Json,
+        _moved: &Json,
+    ) -> Json {
+        unreachable!("this product merges no row")
     }
 }
 

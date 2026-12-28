@@ -153,7 +153,7 @@ impl Shown {
         }
     }
 
-    // What moved from this to a later reading that nothing told between the two names as it must; none where all of it is named. An active replica of another id is named by an event of the two ids. Where it is another replica, and not the same one re-identified, every view shows other records and the event says so for all of them. What the same replica shows is named by the changes. A record, a device row and a notice are named where they are. An entry that stands is named among the entries and not among the ended, and one that left the queue among the ended and not among the entries.
+    // What moved from this to a later reading that nothing told between the two names as it must; none where all of it is named. An active replica of another id is named by an event of the two ids. Where it is another replica, and not the same one re-identified, every view shows other records and the event says so for all of them. What the same replica shows is named by the changes. A record, a device row and a notice are named where they are. An entry that stands is named among the entries and not among the ended, and one that left the queue among the ended and not among the entries; a step of several turns has a change for each, and the last that names the entry says how it is left.
     pub fn unnamed(&self, later: &Self, changes: &[Json], events: &[Json]) -> Vec<Place> {
         let announced = events.iter().any(|event| {
             event.get("event").and_then(Json::as_str) == Some("activeReplicaChanged")
@@ -197,13 +197,19 @@ impl Shown {
             }),
             Place::Entry { local_id } => {
                 let local_id = text(local_id);
-                let stands = named("entries").into_iter().any(|entry| *entry == local_id);
-                let ended =
-                    named("ended").into_iter().any(|ended| ended.get("localId") == Some(&local_id));
+                let names = changes.iter().rev().map(|change| {
+                    let listed = |list: &str| change.get(list).and_then(Json::as_array);
+                    let mut entries = listed("entries").unwrap_or_default().iter();
+                    let stands = entries.any(|entry| *entry == local_id);
+                    let mut ended = listed("ended").unwrap_or_default().iter();
+                    let ended = ended.any(|ended| ended.get("localId") == Some(&local_id));
+                    (stands, ended)
+                });
+                let last_named = names.into_iter().find(|(stands, ended)| *stands || *ended);
 
                 match later.places.contains_key(*place) {
-                    true => !stands || ended,
-                    false => !ended || stands,
+                    true => last_named != Some((true, false)),
+                    false => last_named != Some((false, true)),
                 }
             }
             Place::Notice { scope, .. } => {

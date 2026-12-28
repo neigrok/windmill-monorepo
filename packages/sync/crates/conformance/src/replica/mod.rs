@@ -6,3 +6,4 @@ pub mod memory_store;
 pub mod probe_hooks;
 pub mod several_stores;
 pub mod shown;
+pub mod tabled_hooks;

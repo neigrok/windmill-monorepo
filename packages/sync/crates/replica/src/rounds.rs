@@ -1,13 +1,13 @@
 use crate::errors::NothingNew;
-use crate::hooks::questions::Hook;
+use crate::hooks::questions::Question;
 
-// The rounds of one transaction, which its host counts: every selection it was asked for, in that host's form, whether it minted, how many bytes it drew and which hooks it called, so that a round which asks for nothing new ends it.
+// The rounds of one transaction, which its host counts: every selection it was asked for, in that host's form, whether it minted, how many bytes it drew and what it asked its products, so that a round which asks for nothing new ends it.
 pub struct Rounds<S> {
     call: &'static str,
     asked: Vec<S>,
     minted: bool,
     drawn: usize,
-    hooks: Vec<Hook>,
+    questions: Vec<Question>,
     count: usize,
 }
 
@@ -18,7 +18,7 @@ impl<S: Clone + PartialEq> Rounds<S> {
             asked: Vec::new(),
             minted: false,
             drawn: 0,
-            hooks: Vec::new(),
+            questions: Vec::new(),
             count: 0,
         }
     }
@@ -62,15 +62,15 @@ impl<S: Clone + PartialEq> Rounds<S> {
         Ok(more)
     }
 
-    // The round of a `Lacks` that asks a product's hook. A decision asks each once, with all it asks of it, so one that asks a hook again was answered and did not take it.
-    pub fn ask(&mut self, hook: Hook) -> Result<(), NothingNew> {
+    // The round of a `Lacks` that asks a product's hook. One that asks what was asked before was answered and did not take it.
+    pub fn ask(&mut self, question: &Question) -> Result<(), NothingNew> {
         self.count += 1;
 
-        if self.hooks.contains(&hook) {
+        if self.questions.contains(question) {
             return Err(NothingNew::new(self.call, self.count));
         }
 
-        self.hooks.push(hook);
+        self.questions.push(question.clone());
         Ok(())
     }
 
@@ -81,6 +81,8 @@ impl<S: Clone + PartialEq> Rounds<S> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use super::*;
 
     #[test]
@@ -98,10 +100,10 @@ mod tests {
         assert_eq!(rounds.draw(40), Ok(40));
         assert_eq!(rounds.draw(65), Ok(25));
         assert_eq!(rounds.draw(65), Err(NothingNew::new("commit", 10)));
-        assert_eq!(rounds.ask(Hook::PendingRows), Ok(()));
-        assert_eq!(rounds.ask(Hook::EndingRows), Ok(()));
+        assert_eq!(rounds.ask(&Question::PendingRows(BTreeMap::new())), Ok(()));
+        assert_eq!(rounds.ask(&Question::EndingRows(BTreeMap::new())), Ok(()));
         assert_eq!(
-            rounds.ask(Hook::PendingRows),
+            rounds.ask(&Question::PendingRows(BTreeMap::new())),
             Err(NothingNew::new("commit", 13))
         );
         assert_eq!(rounds.count(), 13);

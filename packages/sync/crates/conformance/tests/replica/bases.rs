@@ -2,20 +2,22 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use sync_conformance::corpus::{Corpus, GOLDEN_CORPUS};
 use sync_conformance::errors::HostError;
 use sync_conformance::ledger::LEDGER;
 use sync_conformance::probe::load_probe_registry;
-use sync_conformance::replica::client_steps::{StepCall, StepHost, StepHosts};
+use sync_conformance::replica::client_steps::{StepCall, StepHost, StepHosts, VectorTerms};
 use sync_conformance::replica::memory_host::MemoryHost;
+use sync_conformance::replica::probe_hooks::ProbeHooks;
 use sync_conformance::replica::shown::Shown;
 use sync_core::id::{RecordId, ScopeRef};
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_replica::call::Query;
 use sync_replica::given::Given;
-use sync_replica::limits::Limits;
+use sync_replica::hooks::questions::ProductHooks;
 use sync_replica::model::references::RecordName;
 use sync_replica::outcome::DecidedAnswer;
 use sync_replica::queries::basis::{Basis, BasisPart};
@@ -34,6 +36,7 @@ struct Found {
 
 struct AskingHosts {
     replica: Replica,
+    products: Arc<dyn ProductHooks>,
     found: Rc<Found>,
 }
 
@@ -41,14 +44,16 @@ impl StepHosts for AskingHosts {
     fn open(&self) -> Box<dyn StepHost + '_> {
         Box::new(AskingHost {
             replica: &self.replica,
-            host: MemoryHost::new(&self.replica),
+            host: MemoryHost::new(&self.replica).with_products(Arc::clone(&self.products)),
             found: &self.found,
         })
     }
 
-    fn shrunk(&self, limits: Limits) -> Box<dyn StepHosts> {
+    fn under(&self, terms: VectorTerms) -> Box<dyn StepHosts> {
+        let replica = self.replica.with_limits(terms.limits());
         Box::new(Self {
-            replica: self.replica.with_limits(limits),
+            replica: replica.with_hooks(terms.products().hooks()).unwrap(),
+            products: Arc::clone(terms.products()),
             found: Rc::clone(&self.found),
         })
     }
@@ -194,6 +199,7 @@ fn over_every_step_of_the_corpus_an_answer_that_moved_was_made_from_what_the_ste
     let found = Rc::new(Found::default());
     let hosts = AskingHosts {
         replica: Replica::new(load_probe_registry().unwrap()),
+        products: Arc::new(ProbeHooks),
         found: Rc::clone(&found),
     };
 

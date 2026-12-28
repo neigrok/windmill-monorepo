@@ -1,4 +1,5 @@
 use std::collections::{BTreeSet, VecDeque};
+use std::sync::Arc;
 
 use sync_core::id::{GestureId, ReplicaId, ScopeRef};
 use sync_core::jcs::Canonical;
@@ -33,6 +34,8 @@ use sync_replica::decisions::sender::hello::Hello;
 use sync_replica::decisions::sender::push::Push;
 use sync_replica::decisions::sender::push_response::PushResponse;
 use sync_replica::decisions::subscribe::Subscribe;
+use sync_replica::errors::Refusal;
+use sync_replica::hooks::questions::ProductHooks;
 use sync_replica::identity::IdKind;
 use sync_replica::instance::actor::EngineActor;
 use sync_replica::instance::open::OpenScope;
@@ -62,7 +65,9 @@ use crate::corpus::{CorpusFile, Vector};
 use crate::errors::{CorpusError, HostError};
 use crate::names::EntryName;
 use crate::probe::load_probe_registry;
+use crate::replica::probe_hooks::ProbeHooks;
 use crate::replica::shown::Shown;
+use crate::replica::tabled_hooks::TabledHooks;
 
 // The runner's table: one call by the name the replica knows it by, with the arguments of the corpus's step of that name, and what its host hands it beside them. A host hands exactly that, so a call the table gives too little or too much is found by the call. Each call is written here once, for every host.
 pub struct StepCall {
@@ -663,12 +668,33 @@ pub trait StepHost {
     fn changes(&self) -> &[Canonical];
 }
 
+// What a vector runs under that the others do not: the bounds it shrinks, and the hooks its tables answer for.
+#[derive(Clone)]
+pub struct VectorTerms {
+    limits: Limits,
+    products: Arc<dyn ProductHooks>,
+}
+
+impl VectorTerms {
+    pub fn new(limits: Limits, products: Arc<dyn ProductHooks>) -> Self {
+        Self { limits, products }
+    }
+
+    pub fn limits(&self) -> Limits {
+        self.limits
+    }
+
+    pub fn products(&self) -> &Arc<dyn ProductHooks> {
+        &self.products
+    }
+}
+
 // Where the runner gets its hosts: a new one for each vector, whose store holds nothing.
 pub trait StepHosts {
     fn open(&self) -> Box<dyn StepHost + '_>;
 
-    // The same hosts under the bounds a vector shrinks for itself.
-    fn shrunk(&self, limits: Limits) -> Box<dyn StepHosts>;
+    // The same hosts under what a vector says of its own.
+    fn under(&self, terms: VectorTerms) -> Box<dyn StepHosts>;
 }
 
 // What one vector's steps came to: the corpus's expectation of it as the runner answers it, and why each step that threw did.
@@ -769,31 +795,42 @@ impl<'h> StepRunner<'h> {
             return Err(file.malformed(vector, "holds no device to start from"));
         };
 
-        // A vector may shrink a bound for itself, and runs in hosts under it. The runner shrinks the one a commit holds a gesture to; a vector that names another fails: nothing is passed over.
+        // A vector may shrink a bound for itself, and runs in hosts under it. The runner shrinks the two a commit holds a gesture to; a vector that names another fails: nothing is passed over.
         let shrunk = match vector.input().get("limits") {
             Some(limits) => {
-                let only_push = ["PUSH_MAX_BYTES"];
-                let limits = limits.as_object().filter(|limits| limits.holds_only(&only_push));
-                let bytes = limits.and_then(|limits| limits.get("PUSH_MAX_BYTES"));
-                let bytes = bytes.and_then(Json::as_number).and_then(Number::safe_count);
-                let Some(bytes) = bytes.and_then(|bytes| usize::try_from(bytes).ok()) else {
-                    let other =
-                        "names limits that are not PUSH_MAX_BYTES alone, as a count of bytes";
-                    return Err(file.malformed(vector, other));
-                };
+                let known = ["EFFECT_MAX_BYTES", "PUSH_MAX_BYTES"];
+                let limits = limits.as_object().filter(|limits| limits.holds_only(&known));
+                let other = "names limits other than PUSH_MAX_BYTES and EFFECT_MAX_BYTES, or one that is no count of bytes";
+                let named = limits.ok_or_else(|| file.malformed(vector, other))?;
 
-                Some(Limits::new().with_push_max_bytes(ByteCount::new(bytes)))
+                let mut shrunk = Limits::new();
+                for (name, bytes) in named.members() {
+                    let bytes = bytes.as_number().and_then(Number::safe_count);
+                    let bytes = bytes.and_then(|bytes| usize::try_from(bytes).ok());
+                    let bytes = bytes.ok_or_else(|| file.malformed(vector, other))?;
+                    shrunk = match &**name {
+                        "EFFECT_MAX_BYTES" => shrunk.with_effect_max_bytes(ByteCount::new(bytes)),
+                        _ => shrunk.with_push_max_bytes(ByteCount::new(bytes)),
+                    };
+                }
+                Some(shrunk)
             }
             None => None,
         };
-        // A step whose process dies counts the results it had taken, so each has a turn of its own.
-        let shrunk = match steps.iter().any(|step| step.get("dieAfter").is_some()) {
+        // A step whose process dies counts the results it had taken, and so does one whose hook fails, so each has a turn of its own.
+        let tabled = TabledHooks::new(vector.input());
+        let dies = steps.iter().any(|step| step.get("dieAfter").is_some());
+        let shrunk = match dies || tabled.is_some() {
             true => Some(shrunk.unwrap_or_default().with_results_per_turn(1)),
             false => shrunk,
         };
-        let shrunk = shrunk.map(|limits| self.hosts.shrunk(limits));
-        let hosts: &dyn StepHosts = match &shrunk {
-            Some(shrunk) => shrunk.as_ref(),
+        let products: Arc<dyn ProductHooks> = match tabled {
+            Some(tabled) => Arc::new(tabled),
+            None => Arc::new(ProbeHooks),
+        };
+        let under = shrunk.map(|limits| self.hosts.under(VectorTerms::new(limits, products)));
+        let hosts: &dyn StepHosts = match &under {
+            Some(under) => under.as_ref(),
             None => self.hosts,
         };
 
@@ -1228,6 +1265,13 @@ impl<'h> StepRunner<'h> {
                     }
                     match ended {
                         Ok(answer) => parsed(answer)?,
+                        // A hook whose answer cannot be applied fails its turn, and the corpus says so in a word of its own.
+                        Err(HostError::Refused(Refusal::Misanswered(_))) => {
+                            ObjectBuilder::new().str("failed", "hook").object()
+                        }
+                        Err(HostError::DoorRefused { code, .. }) if code == "misanswered" => {
+                            ObjectBuilder::new().str("failed", "hook").object()
+                        }
                         // A throw of the corpus is an answer that is none of the law's.
                         Err(error @ (HostError::Refused(_) | HostError::DoorRefused { .. })) => {
                             thrown.push(error);

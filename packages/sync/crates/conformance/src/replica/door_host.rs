@@ -1,17 +1,21 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::iter;
+use std::sync::Arc;
 
-use sync_core::id::{GestureId, ProductName, ReplicaId};
+use sync_core::id::{GestureId, ProductName, RecordId, ReplicaId};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object, ObjectBuilder};
 use sync_core::number::Number;
 use sync_replica::clock::ClockReading;
 use sync_replica::door::{Door, Frames};
-use sync_replica::hooks::questions::{Hook, HookAnswer, MetRows, Question, RowValues};
+use sync_replica::hooks::answered_push::{HeardResult, HeardResults, LandedRows, RenamedRecord};
+use sync_replica::hooks::questions::{
+    Hook, HookAnswer, MetRows, ProductHooks, Question, RowValues,
+};
 use sync_replica::instance::actor::EngineActor;
 use sync_replica::instance::value::Instance;
-use sync_replica::limits::Limits;
 use sync_replica::model::device_meta::ForkGuard;
+use sync_replica::model::references::RecordName;
 use sync_replica::rounds::Rounds;
 use sync_replica::store::key::Table;
 
@@ -19,7 +23,7 @@ use crate::errors::HostError;
 use crate::replica::byte_store::{
     ByteMet, ByteRecord, ByteSelection, ByteSet, ByteStore, ByteWrite,
 };
-use crate::replica::client_steps::{StepCall, StepHost, StepHosts};
+use crate::replica::client_steps::{StepCall, StepHost, StepHosts, VectorTerms};
 use crate::replica::probe_hooks::ProbeHooks;
 
 // One call as a host of the door holds it through a transaction: what it asks, and the slice its rounds loaded, each part a frame.
@@ -120,10 +124,10 @@ impl DoorCall {
         self.given("keyedThrough", index)
     }
 
-    // What the products answered so far: a frame of the call, by the hook and the product, named among its arguments in place of the one before.
-    pub fn with_hook_answers(mut self, answers: &BTreeMap<Hook, Json>) -> Self {
-        let answers = answers.iter().map(|(hook, told)| (hook.name().into(), told.clone()));
-        let answers = Canonical::new(&Json::Object(Object::new(answers.collect())));
+    // What the products answered so far: a frame of the call, a list in the order they were asked, named among its arguments in place of the one before.
+    pub fn with_hook_answers(mut self, answers: &[HookAnswer]) -> Self {
+        let answers = answers.iter().map(HookAnswer::to_json);
+        let answers = Canonical::new(&Json::Array(answers.collect()));
         let answers = answers.into_string().into_bytes();
 
         match self.hook_answers {
@@ -251,6 +255,47 @@ impl DoorOutcome {
                     Some((product, MetRows::new(incoming, kept)))
                 });
                 met.collect::<Option<BTreeMap<ProductName, MetRows>>>().map(Question::AdoptedRows)
+            }
+            Hook::PushResults => {
+                let heard = products.into_iter().map(|(product, heard)| {
+                    let results = heard.get("results")?.as_array()?.iter().map(|result| {
+                        let command =
+                            result.get("command").filter(|command| **command != Json::Null);
+                        let epoch = result.get("epoch")?.as_str()?;
+                        let said = result.get("result")?.clone();
+                        Some(HeardResult::new(command.cloned(), said, epoch))
+                    });
+                    let results = results.collect::<Option<Vec<HeardResult>>>()?;
+                    let rows = RowValues::decode(heard.get("rows")?)?;
+                    let notices = heard.get("notices")?.as_object()?.members().iter().cloned();
+                    Some((product, HeardResults::new(results, rows, notices.collect())))
+                });
+                heard.collect::<Option<_>>().map(Question::PushResults)
+            }
+            Hook::RenamedRows => {
+                let renamed = products.into_iter().map(|(product, renamed)| {
+                    let name = |id: &str| {
+                        let id = RecordId::new(renamed.get(id)?).ok()?;
+                        Some(RecordName::new(renamed.get("t")?.as_str()?, id))
+                    };
+                    let rows = RowValues::decode(renamed.get("rows")?)?;
+                    Some((
+                        product,
+                        RenamedRecord::new(name("from")?, name("to")?, rows),
+                    ))
+                });
+                renamed.collect::<Option<_>>().map(Question::RenamedRows)
+            }
+            Hook::LandedRows => {
+                let landed = products.into_iter().map(|(product, landed)| {
+                    let landed = landed.as_object()?.members().iter().map(|(row_key, rows)| {
+                        let moved = rows.get("moved")?.as_array()?.iter().cloned();
+                        let landed = LandedRows::new(rows.get("kept")?.clone());
+                        Some((row_key.clone(), moved.fold(landed, LandedRows::with_moved)))
+                    });
+                    Some((product, landed.collect::<Option<_>>()?))
+                });
+                landed.collect::<Option<_>>().map(Question::LandedRows)
             }
         };
         question.map(Some).ok_or(unread)
@@ -385,6 +430,7 @@ impl DoorOutcome {
 // A host of the door in memory, as the web's is: it packs frames, looks inside frame 0 only, and hands every key, body and instance on unread.
 pub struct DoorHost<'d> {
     door: &'d Door,
+    products: Arc<dyn ProductHooks>,
     store: ByteStore,
     // Each tab's instance as a frame, by the actor its engine started with. A vector that runs no engine start has a tab that never asked for one, so this host takes that tab's first from the library.
     tabs: BTreeMap<EngineActor, Vec<u8>>,
@@ -402,6 +448,7 @@ impl<'d> DoorHost<'d> {
     pub fn new(door: &'d Door) -> Self {
         Self {
             door,
+            products: Arc::new(ProbeHooks),
             store: ByteStore::new(),
             tabs: BTreeMap::new(),
             events: Vec::new(),
@@ -409,6 +456,11 @@ impl<'d> DoorHost<'d> {
             most_rounds: BTreeMap::new(),
             changes: Vec::new(),
         }
+    }
+
+    // The same host, whose products have these hooks in place of the probe's own.
+    pub fn with_products(self, products: Arc<dyn ProductHooks>) -> Self {
+        Self { products, ..self }
     }
 
     // A host over a store as another left it: what a process finds that opens a store again, with no instance of the one before.
@@ -443,7 +495,7 @@ impl<'d> DoorHost<'d> {
     pub fn decide(&mut self, mut call: DoorCall) -> Result<DoorOutcome, HostError> {
         let request = call.name;
         let mut rounds = Rounds::new(request);
-        let mut answers: BTreeMap<Hook, Json> = BTreeMap::new();
+        let mut answers: Vec<HookAnswer> = Vec::new();
 
         let decided = loop {
             let outcome = DoorOutcome::new(&self.door.decide(&call.frames()))?;
@@ -471,26 +523,8 @@ impl<'d> DoorHost<'d> {
                     }
 
                     if let Some(question) = outcome.question()? {
-                        rounds.ask(question.hook())?;
-
-                        let named = |named: BTreeMap<ProductName, BTreeSet<Box<str>>>| {
-                            let named = named.into_iter().map(|(product, row_keys)| {
-                                let row_keys = row_keys.into_iter().map(Json::String);
-                                (product.as_str().into(), Json::Array(row_keys.collect()))
-                            });
-                            Json::Object(Object::new(named.collect()))
-                        };
-                        let answer = match question.answered_by(&ProbeHooks) {
-                            HookAnswer::PendingRows(pending) => named(pending),
-                            HookAnswer::EndingRows(ending) => named(ending),
-                            HookAnswer::AdoptedRows(adopted) => {
-                                let adopted = adopted.into_iter().map(|(product, rows)| {
-                                    (product.as_str().into(), rows.to_json())
-                                });
-                                Json::Object(Object::new(adopted.collect()))
-                            }
-                        };
-                        answers.insert(question.hook(), answer);
+                        rounds.ask(&question)?;
+                        answers.push(question.answered_by(self.products.as_ref()));
                         call = call.with_hook_answers(&answers);
                         continue;
                     }
@@ -541,7 +575,7 @@ impl<'d> DoorHost<'d> {
     }
 
     // A request of the table as it crosses, with the instance its tab holds now.
-    fn crossing(&self, call: &StepCall) -> DoorCall {
+    pub fn crossing(&self, call: &StepCall) -> DoorCall {
         let crossing = DoorCall::request(call.name(), call.args().clone());
         let crossing = match call.tab() {
             Some(tab) => crossing.with_instance(tab, &self.tab(tab)),
@@ -681,7 +715,37 @@ impl StepHosts for Door {
         Box::new(DoorHost::new(self))
     }
 
-    fn shrunk(&self, limits: Limits) -> Box<dyn StepHosts> {
-        Box::new(self.with_limits(limits))
+    fn under(&self, terms: VectorTerms) -> Box<dyn StepHosts> {
+        Box::new(DoorsUnderTerms::new(self, terms))
+    }
+}
+
+// The hosts of a vector that says something of its own.
+struct DoorsUnderTerms {
+    door: Door,
+    products: Arc<dyn ProductHooks>,
+}
+
+impl DoorsUnderTerms {
+    fn new(door: &Door, terms: VectorTerms) -> Self {
+        let hooks = Canonical::new(&terms.products().hooks().to_json());
+        let door = door.with_limits(terms.limits());
+        let Ok(door) = door.with_hooks(hooks.as_str().as_bytes()) else {
+            unreachable!("a vector's hooks read kinds the probe declares");
+        };
+        Self {
+            door,
+            products: Arc::clone(terms.products()),
+        }
+    }
+}
+
+impl StepHosts for DoorsUnderTerms {
+    fn open(&self) -> Box<dyn StepHost + '_> {
+        Box::new(DoorHost::new(&self.door).with_products(Arc::clone(&self.products)))
+    }
+
+    fn under(&self, terms: VectorTerms) -> Box<dyn StepHosts> {
+        Box::new(Self::new(&self.door, terms))
     }
 }

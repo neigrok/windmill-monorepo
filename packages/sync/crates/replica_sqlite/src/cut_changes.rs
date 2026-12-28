@@ -407,12 +407,8 @@ fn a_change_of_account_killed_anywhere_left_the_store_between_two_turns_and_goes
     // Each process left the store as it stands after a whole number of turns, one more at each commit, and the turns after them end in the same store.
     let waiting = "cut_changes::changes_of_account_that_wait_to_be_killed";
     let killed = KilledWrites::new(statements, waiting, &seeded, &folder);
-    let committed = |killed_at: usize| {
-        let ran = killed.statements()[..killed_at].iter();
-        ran.filter(|statement| *statement == "COMMIT").count()
-    };
     for (killed_at, (store, _)) in killed.stores().iter().enumerate() {
-        let turns = committed(killed_at);
+        let turns = killed.commits(killed_at);
         assert!(bodies(store) == stood[turns], "killed at {killed_at}");
 
         let mut writer = StoreFile::new(store).open_writer().unwrap();
@@ -495,13 +491,9 @@ fn a_sign_out_whose_page_died_anywhere_is_ended_by_the_next_page_and_loses_nothi
 
     let waiting = "cut_changes::a_sign_out_that_waits_to_be_killed";
     let killed = KilledWrites::new(statements, waiting, &seeded, &folder);
-    let committed = |killed_at: usize| {
-        let ran = killed.statements()[..killed_at].iter();
-        ran.filter(|statement| *statement == "COMMIT").count()
-    };
     let finished = 7;
     for (killed_at, (store, _)) in killed.stores().iter().enumerate() {
-        let turns = committed(killed_at);
+        let turns = killed.commits(killed_at);
         assert!(bodies(store) == stood[turns], "killed at {killed_at}");
 
         let mut writer = StoreFile::new(store).open_writer().unwrap();

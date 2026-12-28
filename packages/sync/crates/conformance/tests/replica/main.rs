@@ -24,6 +24,7 @@ mod keys;
 mod new_identities;
 mod notices;
 mod pending;
+mod product_answers;
 mod pushes;
 mod queue_readers;
 mod readers;

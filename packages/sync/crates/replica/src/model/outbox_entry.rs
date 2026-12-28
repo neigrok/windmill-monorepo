@@ -484,6 +484,14 @@ impl OutboxEntry {
         Self { predict, ..self }
     }
 
+    // The entry with what its command predicts scope by scope, where it writes in several.
+    pub fn with_projected(self, projected: Option<&[ScopedPrediction]>) -> Self {
+        Self {
+            predictions: projected.map(<[ScopedPrediction]>::to_vec),
+            ..self
+        }
+    }
+
     pub fn with_predictions(self, predictions: Vec<ScopedPrediction>) -> Self {
         Self {
             predictions: self.predictions.is_some().then_some(predictions),

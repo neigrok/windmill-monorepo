@@ -776,8 +776,9 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     (`PushResults`), a wait, a stop. What it lacks of the law's form is an answer nobody can read. `work` holds `Work`, the
     device as an answer changes it: entries acked, refused, sent again and folded, with the notices, the cursors and what
     became known of scopes, and one batch and one change at its end. `write_map` holds `WriteMap`, what a result's
-    restamps, joins and births do to every later entry; `receipt` a command's receipt over several scopes; and
-    `accepted_versions` the versions an answer proves. `limits` holds `Limits`, the bounds a vector may shrink, a
+    restamps, joins and births do to every later entry; `receipt` a command's receipt over several scopes; 
+    `accepted_versions` the versions an answer proves; and `product_rows` `ProductRows`, the device rows as the products
+    change them while results are applied, which asks each hook and holds its answer to what it was asked of. `limits` holds `Limits`, the bounds a vector may shrink, a
     commit's and a push's.
   - `queries`: `typed_query` holds `TypedQuery`, a query with the type of its own answer, which every query is and
     `Query`, the closed list a call names one of, is too. Then one file for each query, as `decisions` has one for each request, which holds the query's own
@@ -887,12 +888,13 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     guards, device rows and options, first of `SaidChange`s as its request said them, read by the registry alone,
     then of `Change`s once its commit chose each id and place. `ids` holds `TakenIds`, the ids a create may not
     take. `command` holds `Command`, what a gesture asks the server to run, with each `Prediction` the device draws until
-    it is answered. `diff` holds `Diff`, what the gesture writes at its stamp: one delta for each record, the guards, the
+    it is answered, those in other scopes grouped as `Projection`s. `diff` holds `Diff`, what the gesture writes at its stamp: one delta for each record, the guards, the
     text each edit was edited from, the growth of each capped type, and the law's grouping into intents.
   - `hooks`: `questions` holds what a decision asks a product of its device rows (sync-client.md §3.6): `Hook`, a
     closed list; `Hooks`, which products registered each and the kinds of row it reads, held by the `Replica`;
     `Question` and `HookAnswer`, by product; `HookAnswers`, those a call carries so far; and `AskedHooks`, through which
-    a decision takes an answer or stops to ask. `ProductHooks` is the trait of a host written in Rust. A decision never
+    a decision takes an answer or stops to ask. `answered_push` holds what a product hears of a push and says of it:
+    `HeardResults` and `ResultEdits`, `RenamedRecord` and `KeptRow`, and `LandedRows`. `ProductHooks` is the trait of a host written in Rust. A decision never
     calls a product.
   - `journal`: `value` holds `Journal`, a replica's Undo records as one decision loaded them whole, the acts, the
     inverse requests and the cancellations, and what of them it keeps no longer once a request settled. It is
@@ -1105,7 +1107,7 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
   `MemoryStore`, and compare random selections of both after each batch; point every page a photo spills into past the
   file's end, and find its neighbours; search the bytes of the file and of its log for words and a photo that were
   removed; end a turn on a full disk and in its commit; and kill a process at each statement of a turn and of a write
-  of entries, which `killing` runs. They fail the calls that write the store, its log and the log's index and that
+  of entries, which `killing` runs, and around each commit of a phone that sends (`cut_sending`). They fail the calls that write the store, its log and the log's index and that
   sync the log, in processes that `failing` starts with `failing_calls.c` before the system's own calls, and hold what
   a call was told to what stands after a death and after a cut of the power. They hold a turn open beside readings,
   let turns and readings panic, and damage files; run an engine through a commit that fails and a corrupt store; and
@@ -1158,7 +1160,8 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
   those. `door_host` holds the host of the door, as the web's will be: `DoorCall` packs a call and each round's
   answers, `DoorOutcome` reads frame 0 and nothing else, and `DoorHost` runs the same loop over a `ByteStore`.
   `probe_hooks` holds `ProbeHooks`, the probe's answers to a decision's questions, with which each host of the proof
-  answers where its replica registered them.
+  answers where its replica registered them, and `tabled_hooks` holds `TabledHooks`, which answers a push as the
+  tables of a vector say.
   `several_stores` holds `SeveralStores`, a host of several stores for the proof of an account change: it takes the steps
   `AccountStores` names over a `StepHost` each, may die before any turn, and lets a gesture come between two. The vectors of
   `ACCOUNT_CHANGES`, beside the golden corpus, are the `account_change` family's and the client-step runner's.

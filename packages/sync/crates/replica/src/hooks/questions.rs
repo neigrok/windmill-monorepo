@@ -6,6 +6,9 @@ use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object, ObjectBuilder};
 
 use crate::errors::{BodyError, FrameFault, Refusal, Stopped};
+use crate::hooks::answered_push::{
+    HeardResult, HeardResults, KeptRow, LandedRows, RenamedRecord, ResultEdits,
+};
 use crate::model::device_row::DeviceRow;
 use crate::store::key::Handle;
 use crate::store::selection::{KeySet, Selection};
@@ -20,16 +23,32 @@ pub enum Hook {
     AdoptedRows,
     // Which of a replica's rows end with a sign-out that keeps the rest.
     EndingRows,
+    // What a product does with each result of a push, before it is applied.
+    PushResults,
+    // What the rows that name a record become once the server knew it under another name.
+    RenamedRows,
+    // What rows become that such a rename brought under one key.
+    LandedRows,
 }
 
 impl Hook {
-    pub const ALL: [Self; 3] = [Self::PendingRows, Self::AdoptedRows, Self::EndingRows];
+    pub const ALL: [Self; 6] = [
+        Self::PendingRows,
+        Self::AdoptedRows,
+        Self::EndingRows,
+        Self::PushResults,
+        Self::RenamedRows,
+        Self::LandedRows,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::PendingRows => "pendingRows",
             Self::AdoptedRows => "adoptedRows",
             Self::EndingRows => "endingRows",
+            Self::PushResults => "pushResults",
+            Self::RenamedRows => "renamedRows",
+            Self::LandedRows => "landedRows",
         }
     }
 }
@@ -109,6 +128,18 @@ impl Hooks {
         Some(read)
     }
 
+    pub fn to_json(&self) -> Json {
+        let hooks = self.0.iter().map(|(hook, products)| {
+            let products = products.iter().map(|(product, kinds)| {
+                let kinds = kinds.iter().cloned().map(Json::String);
+                (product.as_str().into(), Json::Array(kinds.collect()))
+            });
+            let products = Json::Object(Object::new(products.collect()));
+            (hook.name().into(), products)
+        });
+        Json::Object(Object::new(hooks.collect()))
+    }
+
     // Held to the registry they are to be asked under: each reads kinds of row its product declares.
     pub(crate) fn check(&self, registry: &Registry) -> Result<(), FrameFault> {
         let undeclared = self.0.values().flatten().any(|(product, kinds)| {
@@ -135,7 +166,12 @@ impl Hooks {
         })
     }
 
-    // The rows of a replica a hook is asked about, by each product that registered it and has some; none where the slice lacks them. A walk names candidates: a row the registry declares under another kind by now is not one of them.
+    // The products that registered a hook.
+    pub(crate) fn products(&self, hook: Hook) -> Vec<&ProductName> {
+        self.0.get(&hook).into_iter().flat_map(BTreeMap::keys).collect()
+    }
+
+    // The rows of a replica a hook is asked about, by each product that registered it and has some; none where the slice lacks them.
     pub(crate) fn rows(
         &self,
         hook: Hook,
@@ -143,29 +179,48 @@ impl Hooks {
         registry: &Registry,
         handle: &Handle,
     ) -> Result<Option<BTreeMap<ProductName, RowValues>>, BodyError> {
-        let registered = self.0.get(&hook).into_iter().flatten();
-        let registered: Vec<(&ProductName, &Box<str>)> = registered
-            .flat_map(|(product, kinds)| kinds.iter().map(move |kind| (product, kind)))
-            .collect();
-        let of_kinds: Vec<Selection> = registered
+        let mut whole = true;
+        let mut rows = BTreeMap::new();
+        for product in self.products(hook) {
+            match self.product_rows(hook, product, reader, registry, handle)? {
+                Some(held) if held.0.is_empty() => {}
+                Some(held) => {
+                    rows.insert(product.clone(), held);
+                }
+                None => whole = false,
+            }
+        }
+        Ok(whole.then_some(rows))
+    }
+
+    // One product's rows of the kinds its hook reads, which are none where it registered none. A walk names candidates: a row the registry declares under another kind by now is not one of them.
+    pub(crate) fn product_rows(
+        &self,
+        hook: Hook,
+        product: &ProductName,
+        reader: &mut SliceReader<'_>,
+        registry: &Registry,
+        handle: &Handle,
+    ) -> Result<Option<RowValues>, BodyError> {
+        let kinds = self.0.get(&hook).and_then(|registered| registered.get(product));
+        let kinds: Vec<&Box<str>> = kinds.into_iter().flatten().collect();
+        let of_kinds: Vec<Selection> = kinds
             .iter()
-            .map(|(product, kind)| KeySet::device_rows(handle, product.as_str(), kind))
-            .map(Selection::new)
+            .map(|kind| Selection::new(KeySet::device_rows(handle, product.as_str(), kind)))
             .collect();
         let Some(met) = reader.select_all(&of_kinds) else {
             return Ok(None);
         };
 
-        let mut rows: BTreeMap<ProductName, RowValues> = BTreeMap::new();
-        for ((product, kind), bodies) in registered.into_iter().zip(met) {
+        let mut rows = RowValues::default();
+        for (kind, bodies) in kinds.into_iter().zip(met) {
             for body in bodies {
                 // A row whose bytes are no value has nothing to hand its product.
                 let Some(row) = DeviceRow::legible(body, registry)? else {
                     continue;
                 };
                 if row.kind() == Some(kind) {
-                    let asked = rows.entry(product.clone()).or_default();
-                    asked.0.insert(row.row_key().into(), row.value().clone());
+                    rows.0.insert(row.row_key().into(), row.value().clone());
                 }
             }
         }
@@ -179,6 +234,10 @@ pub enum Question {
     PendingRows(BTreeMap<ProductName, RowValues>),
     AdoptedRows(BTreeMap<ProductName, MetRows>),
     EndingRows(BTreeMap<ProductName, RowValues>),
+    PushResults(BTreeMap<ProductName, HeardResults>),
+    RenamedRows(BTreeMap<ProductName, RenamedRecord>),
+    // By the key the rows came under.
+    LandedRows(BTreeMap<ProductName, BTreeMap<Box<str>, LandedRows>>),
 }
 
 impl Question {
@@ -187,6 +246,9 @@ impl Question {
             Self::PendingRows(_) => Hook::PendingRows,
             Self::AdoptedRows(_) => Hook::AdoptedRows,
             Self::EndingRows(_) => Hook::EndingRows,
+            Self::PushResults(_) => Hook::PushResults,
+            Self::RenamedRows(_) => Hook::RenamedRows,
+            Self::LandedRows(_) => Hook::LandedRows,
         }
     }
 
@@ -211,6 +273,41 @@ impl Question {
                     .map(|(product, rows)| (product.clone(), products.ending_rows(product, rows)));
                 HookAnswer::EndingRows(ending.collect())
             }
+            Self::PushResults(asked) => {
+                let answered = asked.iter().map(|(product, heard)| {
+                    let mut left = heard.clone();
+                    let edits = heard.results().iter().map(|result| {
+                        let edits = products.push_result(product, result, &left);
+                        left = left.clone().edited(&edits);
+                        edits
+                    });
+                    (product.clone(), edits.collect())
+                });
+                HookAnswer::PushResults(answered.collect())
+            }
+            Self::RenamedRows(asked) => {
+                let kept = asked.iter().map(|(product, renamed)| {
+                    let rows = renamed.rows().rows().iter().map(|(row_key, value)| {
+                        let kept = products.renamed_row(product, renamed, row_key, value);
+                        (row_key.clone(), kept)
+                    });
+                    (product.clone(), rows.collect())
+                });
+                HookAnswer::RenamedRows(kept.collect())
+            }
+            Self::LandedRows(asked) => {
+                let merged = asked.iter().map(|(product, landed)| {
+                    let rows = landed.iter().map(|(row_key, rows)| {
+                        let merged =
+                            rows.moved().iter().fold(rows.kept().clone(), |kept, moved| {
+                                products.landed_row(product, row_key, &kept, moved)
+                            });
+                        (row_key.clone(), merged)
+                    });
+                    (product.clone(), RowValues::new(rows.collect()))
+                });
+                HookAnswer::LandedRows(merged.collect())
+            }
         }
     }
 
@@ -224,6 +321,24 @@ impl Question {
             Self::AdoptedRows(asked) => asked
                 .iter()
                 .map(|(product, met)| (product.as_str().into(), met.to_json()))
+                .collect(),
+            Self::PushResults(asked) => asked
+                .iter()
+                .map(|(product, heard)| (product.as_str().into(), heard.to_json()))
+                .collect(),
+            Self::RenamedRows(asked) => asked
+                .iter()
+                .map(|(product, renamed)| (product.as_str().into(), renamed.to_json()))
+                .collect(),
+            Self::LandedRows(asked) => asked
+                .iter()
+                .map(|(product, landed)| {
+                    let landed = landed.iter().map(|(key, rows)| (key.clone(), rows.to_json()));
+                    (
+                        product.as_str().into(),
+                        Json::Object(Object::new(landed.collect())),
+                    )
+                })
                 .collect(),
         };
         Canonical::new(&Json::Object(Object::new(asked)))
@@ -239,6 +354,112 @@ pub enum HookAnswer {
     AdoptedRows(BTreeMap<ProductName, RowValues>),
     // The keys of the rows that end.
     EndingRows(BTreeMap<ProductName, BTreeSet<Box<str>>>),
+    // What each does with each result, in their order.
+    PushResults(BTreeMap<ProductName, Vec<ResultEdits>>),
+    // What each row becomes, by the key it was asked about under.
+    RenamedRows(BTreeMap<ProductName, BTreeMap<Box<str>, KeptRow>>),
+    // The one value that stands under each key.
+    LandedRows(BTreeMap<ProductName, RowValues>),
+}
+
+impl HookAnswer {
+    pub fn hook(&self) -> Hook {
+        match self {
+            Self::PendingRows(_) => Hook::PendingRows,
+            Self::AdoptedRows(_) => Hook::AdoptedRows,
+            Self::EndingRows(_) => Hook::EndingRows,
+            Self::PushResults(_) => Hook::PushResults,
+            Self::RenamedRows(_) => Hook::RenamedRows,
+            Self::LandedRows(_) => Hook::LandedRows,
+        }
+    }
+
+    // The form a host in another language answers in: by the hook, what each product answered.
+    fn decode(answer: &Json) -> Option<Self> {
+        let answer = answer.as_object().filter(|it| it.holds_only(&["answered", "hook"]))?;
+        let hook = answer.get("hook")?.as_str()?;
+        let hook = Hook::ALL.into_iter().find(|known| known.name() == hook)?;
+        let products = answer.get("answered")?.as_object()?.members().iter();
+        let named = products.map(|(product, told)| Some((ProductName::new(product).ok()?, told)));
+        let named = named.collect::<Option<BTreeMap<ProductName, &Json>>>()?.into_iter();
+
+        let keys = |told: &Json| {
+            let keys = told.as_array()?.iter().map(|key| key.as_str().map(Box::from));
+            keys.collect::<Option<BTreeSet<Box<str>>>>()
+        };
+        Some(match hook {
+            Hook::PendingRows => {
+                let pending = named.map(|(product, told)| Some((product, keys(told)?)));
+                Self::PendingRows(pending.collect::<Option<_>>()?)
+            }
+            Hook::AdoptedRows => {
+                let adopted =
+                    named.map(|(product, told)| Some((product, RowValues::decode(told)?)));
+                Self::AdoptedRows(adopted.collect::<Option<_>>()?)
+            }
+            Hook::EndingRows => {
+                let ending = named.map(|(product, told)| Some((product, keys(told)?)));
+                Self::EndingRows(ending.collect::<Option<_>>()?)
+            }
+            Hook::PushResults => {
+                let edited = named.map(|(product, told)| {
+                    let edits = told.as_array()?.iter().map(ResultEdits::decode);
+                    Some((product, edits.collect::<Option<Vec<ResultEdits>>>()?))
+                });
+                Self::PushResults(edited.collect::<Option<_>>()?)
+            }
+            Hook::RenamedRows => {
+                let kept = named.map(|(product, told)| {
+                    let rows = told.as_object()?.members().iter();
+                    let rows = rows.map(|(key, kept)| Some((key.clone(), KeptRow::decode(kept)?)));
+                    Some((product, rows.collect::<Option<BTreeMap<_, _>>>()?))
+                });
+                Self::RenamedRows(kept.collect::<Option<_>>()?)
+            }
+            Hook::LandedRows => {
+                let merged = named.map(|(product, told)| Some((product, RowValues::decode(told)?)));
+                Self::LandedRows(merged.collect::<Option<_>>()?)
+            }
+        })
+    }
+
+    pub fn to_json(&self) -> Json {
+        let keys = |keys: &BTreeSet<Box<str>>| {
+            Json::Array(keys.iter().cloned().map(Json::String).collect())
+        };
+        let answered: BTreeMap<Box<str>, Json> = match self {
+            Self::PendingRows(named) | Self::EndingRows(named) => named
+                .iter()
+                .map(|(product, named)| (product.as_str().into(), keys(named)))
+                .collect(),
+            Self::AdoptedRows(rows) | Self::LandedRows(rows) => rows
+                .iter()
+                .map(|(product, rows)| (product.as_str().into(), rows.to_json()))
+                .collect(),
+            Self::PushResults(edited) => edited
+                .iter()
+                .map(|(product, edits)| {
+                    let edits = edits.iter().map(ResultEdits::to_json).collect();
+                    (product.as_str().into(), Json::Array(edits))
+                })
+                .collect(),
+            Self::RenamedRows(kept) => kept
+                .iter()
+                .map(|(product, rows)| {
+                    let rows = rows.iter().map(|(key, kept)| (key.clone(), kept.to_json()));
+                    (
+                        product.as_str().into(),
+                        Json::Object(Object::new(rows.collect())),
+                    )
+                })
+                .collect(),
+        };
+
+        ObjectBuilder::new()
+            .json("answered", Json::Object(Object::new(answered)))
+            .str("hook", self.hook().name())
+            .object()
+    }
 }
 
 // The products of a host written in Rust, which it calls between two evaluations of a decision, inside its transaction. A hook that panics ends the transaction with nothing written.
@@ -251,6 +472,26 @@ pub trait ProductHooks: Send + Sync {
     fn adopted_rows(&self, product: &ProductName, met: &MetRows) -> RowValues;
 
     fn ending_rows(&self, product: &ProductName, rows: &RowValues) -> BTreeSet<Box<str>>;
+
+    // What a product does with one result, over the rows and the notices as the results before it left them.
+    fn push_result(
+        &self,
+        product: &ProductName,
+        result: &HeardResult,
+        over: &HeardResults,
+    ) -> ResultEdits;
+
+    // What one row becomes of a record's new name.
+    fn renamed_row(
+        &self,
+        product: &ProductName,
+        renamed: &RenamedRecord,
+        row_key: &str,
+        value: &Json,
+    ) -> KeptRow;
+
+    // What the row under a key becomes of one that moved onto it.
+    fn landed_row(&self, product: &ProductName, row_key: &str, kept: &Json, moved: &Json) -> Json;
 }
 
 // The products of a host that has no hook.
@@ -272,6 +513,35 @@ impl ProductHooks for NoHooks {
     fn ending_rows(&self, _product: &ProductName, _rows: &RowValues) -> BTreeSet<Box<str>> {
         unreachable!("no hook is registered, so none is asked")
     }
+
+    fn push_result(
+        &self,
+        _product: &ProductName,
+        _result: &HeardResult,
+        _over: &HeardResults,
+    ) -> ResultEdits {
+        unreachable!("no hook is registered, so none is asked")
+    }
+
+    fn renamed_row(
+        &self,
+        _product: &ProductName,
+        _renamed: &RenamedRecord,
+        _row_key: &str,
+        _value: &Json,
+    ) -> KeptRow {
+        unreachable!("no hook is registered, so none is asked")
+    }
+
+    fn landed_row(
+        &self,
+        _product: &ProductName,
+        _row_key: &str,
+        _kept: &Json,
+        _moved: &Json,
+    ) -> Json {
+        unreachable!("no hook is registered, so none is asked")
+    }
 }
 
 // The answers a call carries so far. A decision takes each where it would ask, and is evaluated again over the same rows, so an answer is of the rows its question carried.
@@ -284,40 +554,10 @@ impl HookAnswers {
         self
     }
 
-    // The form a host in another language answers in: by the hook and the product, the keys of rows, or the rows adopted.
+    // The form a host in another language hands them back in: a list, in the order it was asked.
     pub fn decode(answers: &Json) -> Option<Self> {
-        let mut read = Self::default();
-        for (hook, products) in answers.as_object()?.members() {
-            let hook = Hook::ALL.into_iter().find(|known| known.name() == &**hook)?;
-            let products = products.as_object()?.members().iter();
-            let named =
-                products.map(|(product, told)| Some((ProductName::new(product).ok()?, told)));
-            let named = named.collect::<Option<BTreeMap<ProductName, &Json>>>()?.into_iter();
-
-            let keys = |told: &Json| {
-                let keys = told.as_array()?.iter().map(|key| key.as_str().map(Box::from));
-                keys.collect::<Option<BTreeSet<Box<str>>>>()
-            };
-            let answer = match hook {
-                Hook::PendingRows => HookAnswer::PendingRows(
-                    named
-                        .map(|(product, told)| Some((product, keys(told)?)))
-                        .collect::<Option<_>>()?,
-                ),
-                Hook::AdoptedRows => {
-                    let adopted =
-                        named.map(|(product, told)| Some((product, RowValues::decode(told)?)));
-                    HookAnswer::AdoptedRows(adopted.collect::<Option<_>>()?)
-                }
-                Hook::EndingRows => HookAnswer::EndingRows(
-                    named
-                        .map(|(product, told)| Some((product, keys(told)?)))
-                        .collect::<Option<_>>()?,
-                ),
-            };
-            read = read.with(answer);
-        }
-        Some(read)
+        let answers = answers.as_array()?.iter().map(HookAnswer::decode);
+        answers.collect::<Option<Vec<HookAnswer>>>().map(Self)
     }
 }
 
@@ -337,6 +577,11 @@ impl<'h> AskedHooks<'h> {
         self.hooks
     }
 
+    // The answer to the question a call asked at this place in their order; none where it did not come yet.
+    pub(crate) fn answer_at(&self, place: usize) -> Option<&'h HookAnswer> {
+        self.answers.0.get(place)
+    }
+
     // The rows of a replica that hold work, as their products say, by each product that has some.
     pub(crate) fn pending_rows(
         &self,
@@ -352,7 +597,11 @@ impl<'h> AskedHooks<'h> {
 
         let answered = self.answers.0.iter().find_map(|answer| match answer {
             HookAnswer::PendingRows(pending) => Some(pending),
-            HookAnswer::AdoptedRows(_) | HookAnswer::EndingRows(_) => None,
+            HookAnswer::AdoptedRows(_)
+            | HookAnswer::EndingRows(_)
+            | HookAnswer::PushResults(_)
+            | HookAnswer::RenamedRows(_)
+            | HookAnswer::LandedRows(_) => None,
         });
         match answered {
             Some(pending) => Self::named(Hook::PendingRows, asked, pending),
@@ -375,7 +624,11 @@ impl<'h> AskedHooks<'h> {
 
         let answered = self.answers.0.iter().find_map(|answer| match answer {
             HookAnswer::EndingRows(ending) => Some(ending),
-            HookAnswer::PendingRows(_) | HookAnswer::AdoptedRows(_) => None,
+            HookAnswer::PendingRows(_)
+            | HookAnswer::AdoptedRows(_)
+            | HookAnswer::PushResults(_)
+            | HookAnswer::RenamedRows(_)
+            | HookAnswer::LandedRows(_) => None,
         });
         match answered {
             Some(ending) => Self::named(Hook::EndingRows, asked, ending),
@@ -396,7 +649,11 @@ impl<'h> AskedHooks<'h> {
 
         let answered = self.answers.0.iter().find_map(|answer| match answer {
             HookAnswer::AdoptedRows(adopted) => Some(adopted),
-            HookAnswer::PendingRows(_) | HookAnswer::EndingRows(_) => None,
+            HookAnswer::PendingRows(_)
+            | HookAnswer::EndingRows(_)
+            | HookAnswer::PushResults(_)
+            | HookAnswer::RenamedRows(_)
+            | HookAnswer::LandedRows(_) => None,
         });
         let adopted =
             answered.ok_or_else(|| Stopped::Asking(Question::AdoptedRows(met.clone())))?;
