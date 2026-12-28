@@ -130,17 +130,18 @@ where
         (answer.status().get(), body)
     }
 
+    // One that was deleted leaves a row with no record in it.
     fn records(&self) -> Vec<String> {
         let tables = self.engine.store().snapshot().unwrap();
-        let records = tables.rows().all().map(|write| {
+        let records = tables.rows().all().filter_map(|write| {
             let stored = write.stored_row();
-            let row = stored.row().unwrap().unwrap();
+            let row = stored.row().unwrap()?;
             let scope = stored.address().scope().as_str();
-            format!(
-                "{scope} {} {}",
-                row.type_decl().name(),
+            let type_name = row.type_decl().name();
+            Some(format!(
+                "{scope} {type_name} {}",
                 row.id().canonical().as_str()
-            )
+            ))
         });
         records.collect()
     }

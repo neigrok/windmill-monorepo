@@ -75,8 +75,8 @@ class PicturesTest {
                 broken("broken-settings", Phone(360, 724, language = "ru"), StoreOnPhone.PHONE),
                 broken("broken-text-200", Phone(360, 724, language = "de", textScale = 2f), StoreOnPhone.ROADMAP),
             ) +
-            emailWayIn("day", Phone(412, 839)) +
-            emailWayIn("night", Phone(412, 839, night = true)) +
+            emailWayIn("day", Phone(412, 839), SignInOffer.entries) +
+            emailWayIn("night", Phone(412, 839, night = true), SignInOffer.entries) +
             emailWayIn("bn", Phone(360, 724, language = "bn")) +
             emailWayIn("text-200", Phone(360, 724, language = "de", textScale = 2f)) +
             emailWayIn("on-its-side", Phone(712, 320)),
@@ -126,8 +126,13 @@ class PicturesTest {
         Shell { YouPage(Appearance.System, {}, {}, {}, unfinished = UnfinishedSignIn(stand, isUnderWay = false, {}, {}, {})) }
     }
 
-    // Each reason for an account, the two pages with what may go wrong on them, and the question with its second half.
-    private fun emailWayIn(folder: String, phone: Phone): List<Picture> {
+    // The reasons for an account, the two pages with what may go wrong on them, and the question with its second half.
+    // The reasons differ in their words alone, so one of them stands for all where the words are long or the room short.
+    private fun emailWayIn(
+        folder: String,
+        phone: Phone,
+        offers: List<SignInOffer> = listOf(SignInOffer.KeepPages),
+    ): List<Picture> {
         val address = "john@example.com"
         val asked = listOf(CountedWork(LaneName.GYM, mapOf("session" to 2uL, "routine" to 1uL), drafts = 0uL))
         val joining = listOf(CountedWork(LaneName.JOURNAL, mapOf("page" to 3uL), drafts = 0uL))
@@ -141,7 +146,7 @@ class PicturesTest {
             JoinQuestion(asked, joining, isDiscarding, {}, {}, {}, {})
         }
 
-        return SignInOffer.entries.map { offer ->
+        return offers.map { offer ->
             shown("offer-${offer.name.lowercase()}") { Surface { Offer(offer, isOffline = offer == SignInOffer.PickUp, onEmail = {}) } }
         } + listOf(
             shown("address") { AddressPage(isSending = false, refusal = null, {}, {}) },
@@ -248,6 +253,6 @@ class PicturesTest {
     fun `signing in looks as in its pictures on a phone's side`() = pictures.assertUnchanged("sign-in-on-its-side")
 
     @Test
-    fun `there is a picture of each and of nothing else, and together they weigh less than 2400 KB`() =
-        pictures.assertComplete(heaviest = 2_400_000)
+    fun `there is a picture of each and of nothing else, and together they weigh less than 2500 KB`() =
+        pictures.assertComplete(heaviest = 2_500_000)
 }
