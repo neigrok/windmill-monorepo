@@ -91,14 +91,17 @@ export const Folder = new EntityType({
   ],
 });
 
-// The person's folders as their records hold them, each present while it is alive.
+// The person's folders as their records hold them, each present while it is alive, as plain data.
 /** @param {ViewRecord[]} records */
-export function readFolders(records) {
-  return new Folders(records.map((record) => {
+export function folderInputs(records) {
+  return records.map((record) => {
     const { name, guide } = Folder.decode(Fields.record(record));
     return { id: String(record.id), present: record.life?.[0] === 'alive', born: record.born ?? null, name, guide };
-  }));
+  });
 }
+
+/** @param {ViewRecord[]} records */
+export function readFolders(records) { return new Folders(folderInputs(records)); }
 
 // A roadmap's own words and a root's visibility, the singleton of its tree scope. Its place, its reach, whether its guide
 // is inherited and the roadmap a fork was copied from are the server's.

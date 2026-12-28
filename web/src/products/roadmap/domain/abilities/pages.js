@@ -16,8 +16,8 @@ import { AbilityCodes } from './answers.js';
 export const MAX_BYTES = 16384;
 // The fields whose text or list can pass a page, filled in key order (rule 3).
 const LONG = Object.freeze(['description', 'frontier', 'links', 'prerequisites', 'subtasks', 'text']);
-// What names an object in each of its parts: a step's or a row's id, a guide's roadmap.
-const NAMES = Object.freeze(['id', 'treeId']);
+// What names an object in each of its parts: a step's or a row's id, a guide's roadmap or folder.
+const NAMES = Object.freeze(['id', 'treeId', 'folderId']);
 const CURSOR = /^(0|[1-9][0-9]{0,8})\.([1-9][0-9]{0,8})\.([0-9a-f]{16})$/;
 // The cuts an object's parts may take for the number they name to hold: past them the pager is at fault, not the object.
 const RECUTS = 8;
