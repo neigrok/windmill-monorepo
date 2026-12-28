@@ -11,6 +11,11 @@ use sync_replica::gestures::gesture::{Gesture, SaidChange};
 enum Op {
     Write,
     Create,
+    // Into a list, below another record of it or at the top.
+    CreateIn {
+        field: &'static str,
+        below: Option<RecordId>,
+    },
     Update,
     // Below another record of its list, or at the top.
     Move {
@@ -28,7 +33,7 @@ impl Op {
     fn name(&self) -> &'static str {
         match self {
             Op::Write => "write",
-            Op::Create => "create",
+            Op::Create | Op::CreateIn { .. } => "create",
             Op::Update => "update",
             Op::Move { .. } => "move",
             Op::Revive => "revive",
@@ -56,6 +61,16 @@ impl RecordWrite {
 
     pub fn create(type_name: &'static str, id: RecordId) -> RecordWrite {
         RecordWrite::with_op(Op::Create, type_name, id)
+    }
+
+    // Into its list, whose order stands in `field`, below another record or at the top.
+    pub fn create_in(
+        type_name: &'static str,
+        id: RecordId,
+        field: &'static str,
+        below: Option<RecordId>,
+    ) -> RecordWrite {
+        RecordWrite::with_op(Op::CreateIn { field, below }, type_name, id)
     }
 
     pub fn update(type_name: &'static str, id: RecordId) -> RecordWrite {
@@ -115,7 +130,12 @@ impl RecordWrite {
     pub fn is_empty(&self) -> bool {
         match self.op {
             Op::Write | Op::Update => self.values.is_empty() && self.texts.is_empty(),
-            Op::Create | Op::Move { .. } | Op::Revive | Op::Delete | Op::Put { .. } => false,
+            Op::Create
+            | Op::CreateIn { .. }
+            | Op::Move { .. }
+            | Op::Revive
+            | Op::Delete
+            | Op::Put { .. } => false,
         }
     }
 
@@ -126,7 +146,7 @@ impl RecordWrite {
             .json("id", self.id.to_json());
 
         match self.op {
-            Op::Move { field, below } => {
+            Op::CreateIn { field, below } | Op::Move { field, below } => {
                 let below = below.map_or(Json::Null, |below| below.to_json());
                 let anchor = ObjectBuilder::new().str("field", field).json("below", below);
                 change = change.json("anchor", anchor.object());
@@ -163,6 +183,14 @@ pub struct Draft {
 impl Draft {
     pub fn new() -> Draft {
         Draft::default()
+    }
+
+    // Whether it writes nothing, neither records nor rows of the phone's.
+    pub fn is_empty(&self) -> bool {
+        self.changes.is_empty()
+            && self.retired.is_empty()
+            && self.device_rows.is_empty()
+            && self.command.is_none()
     }
 
     pub fn with(mut self, write: RecordWrite) -> Draft {

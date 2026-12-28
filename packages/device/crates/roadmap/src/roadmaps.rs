@@ -18,7 +18,7 @@ use crate::acts::drop_left::DropLeft;
 use crate::acts::write_left::WriteLeft;
 use crate::errors::{Refusal, Unreadable};
 use crate::list::RoadmapList;
-use crate::losses::{Openers, StepLosses};
+use crate::losses::{RoadmapLosses, StepLosses};
 use crate::open::Asked;
 use crate::reading::{ReadList, ReadRoadmap, ReadRoadmapLosses, ReadStepLosses, ReadUnfinished};
 
@@ -63,7 +63,7 @@ impl Roadmaps {
     pub fn roadmap_losses(
         &self,
         tree: TreeId,
-    ) -> Result<Observed<Result<Option<Openers>, Unreadable>>, StoreError> {
+    ) -> Result<Observed<Result<RoadmapLosses, Unreadable>>, StoreError> {
         self.store.read(ReadRoadmapLosses::new(tree))
     }
 
@@ -154,8 +154,8 @@ mod tests {
     use device_kit::draft::Draft;
     use product_roadmap::account::Counts;
     use product_roadmap::reads::graph::StepState;
-    use product_roadmap::records::Hue;
-    use product_roadmap::values::TreeTitle;
+    use product_roadmap::records::{Hue, Link};
+    use product_roadmap::values::{StepNoteText, SubtaskLabel, TreeTitle};
     use product_roadmap::written_plan::imported::{Graft, Planting};
     use product_roadmap::written_plan::kinds::{PlanKind, PlanUse};
     use product_roadmap::written_plan::plan::WrittenPlan;
@@ -164,26 +164,34 @@ mod tests {
     use sync_replica::gestures::gesture::Gesture;
     use sync_replica::model::replica_meta::Binding;
     use sync_replica::queries::binding::BindingQuery;
+    use sync_replica::queries::device_rows::{DeviceRowsPart, DeviceRowsQuery};
     use sync_replica_sqlite::errors::TurnError;
     use sync_replica_sqlite::function::{
         Drafted, LentStore, ReadingFunction, WritingDesk, WritingFunction,
     };
 
     use super::*;
+    use crate::acts::change_beside::{BesideChange, ChangeBeside};
     use crate::acts::change_step::ChangeStep;
     use crate::acts::create_roadmap::CreateRoadmap;
     use crate::acts::create_step::CreateStep;
     use crate::acts::delete_roadmap::DeleteRoadmap;
     use crate::acts::delete_steps::DeleteSteps;
     use crate::acts::import_steps::ImportSteps;
+    use crate::acts::keep_draft::KeepDraft;
     use crate::acts::mark_step::{MarkStep, StepMark};
     use crate::acts::move_step::MoveStep;
     use crate::acts::recolor_steps::RecolorSteps;
     use crate::acts::rename_roadmap::RenameRoadmap;
+    use crate::acts::save_beside::SaveBeside;
+    use crate::acts::save_step::SaveStep;
     use crate::board::{Board, BoardQuery};
     use crate::losses::Beside;
     use crate::made_note::MadeNote;
     use crate::open::OpenRoadmap;
+    use crate::step::draft::{DraftLine, LineTarget, Saving, StepDraft, StepDrafts, Typed};
+    use crate::step::page::StepPage;
+    use crate::step::workspace::{OwnLink, Subtask, Workspace};
     use crate::words::StepWords;
 
     struct Phone {
@@ -277,6 +285,28 @@ mod tests {
                 Asked::Open(open) => open,
                 Asked::Missing | Asked::Unread => panic!("{tree} is not open"),
             }
+        }
+
+        fn page(&self, tree: &str, step: &str) -> StepPage {
+            self.open(tree).shown().page(&StepId::new(step).unwrap()).unwrap()
+        }
+
+        fn held_drafts(&self, tree: TreeId) -> Option<Json> {
+            self.roadmaps.store().read(AskDrafts(tree)).unwrap().into_parts().0
+        }
+    }
+
+    struct AskDrafts(TreeId);
+
+    impl ReadingFunction for AskDrafts {
+        type Answer = Option<Json>;
+
+        fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
+            let scope = ScopeRef::new("self/roadmap").unwrap();
+            let key = StepDrafts::key(self.0).into();
+            let rows = DeviceRowsPart::Keys(BTreeSet::from([key]));
+            let rows = DeviceRowsQuery::new(store.registry(), &scope, rows)?;
+            Ok(store.read(&rows)?.first().map(|row| row.value().clone()))
         }
     }
 
@@ -816,7 +846,8 @@ mod tests {
         assert_eq!(both.beside(), beside(1, 3));
 
         let whole = phone.roadmaps.roadmap_losses(tree(home)).unwrap().into_parts().0.unwrap();
-        let whole = whole.unwrap();
+        assert!(!whole.loses_words());
+        let whole = whole.openers().unwrap();
         assert_eq!(whole.steps(), 1);
         assert_eq!(whole.roadmaps(), [Some("Second roadmap".to_owned())]);
 
@@ -834,6 +865,228 @@ mod tests {
             [found(" RENAMED "), found("original"), found("")],
             [1, 0, 1]
         );
+    }
+
+    #[test]
+    fn unsaved_words_outlive_the_app_until_a_save_writes_each_where_it_belongs() {
+        let mut phone = Phone::new("unsaved");
+        let steps = vec![
+            step("big", "Big task", "a0"),
+            step("small", "Small task", "a1"),
+        ];
+        phone.make(5000, "t_000000000000000a", "Original roadmap", steps);
+        let tree = TreeId::new("t_000000000000000a").unwrap();
+        let big = StepId::new("big").unwrap();
+
+        let typed = |text: &str, over: &str| Some(Typed::new(text.to_owned(), over.to_owned()));
+        let line = DraftLine::new(LineTarget::NewSubtask, typed("Small part", "").unwrap());
+        let draft = StepDraft::default()
+            .with_name(typed(" Renamed task ", "Big task"))
+            .with_note(typed("Its words", ""))
+            .with_line(Some(line));
+        phone.act(6000, KeepDraft::new(tree, big.clone(), draft.clone()));
+        assert!(!phone.act(6000, KeepDraft::new(tree, big.clone(), draft.clone())).has_written());
+        phone.restart();
+        let kept = phone.page("t_000000000000000a", "big");
+        assert_eq!(kept.draft(), &draft);
+        assert_eq!(kept.row().label(), "Big task");
+        assert_eq!(
+            phone.page("t_000000000000000a", "small").draft(),
+            &StepDraft::default()
+        );
+
+        // An app that dies once the step is written keeps the words beside it.
+        let saving = Saving::whole(draft.clone());
+        phone.act(7000, SaveStep::new(tree, big.clone(), saving.clone()));
+        phone.restart();
+        let between = phone.page("t_000000000000000a", "big");
+        assert_eq!(between.row().label(), "Renamed task");
+        assert_eq!(between.workspace(), &Workspace::default());
+        assert_eq!(between.draft(), &draft.with_name(None));
+
+        phone.act(8000, SaveBeside::new(tree, big, saving));
+        let saved = phone.page("t_000000000000000a", "big");
+        assert_eq!(saved.draft(), &StepDraft::default());
+        assert_eq!(saved.workspace().note(), "Its words");
+        let subtasks: Vec<(&str, bool)> = saved
+            .workspace()
+            .subtasks()
+            .iter()
+            .map(|subtask| (subtask.label(), subtask.is_done()))
+            .collect();
+        assert_eq!(subtasks, [("Small part", false)]);
+        assert!(phone.held_drafts(tree).is_none());
+    }
+
+    #[test]
+    fn a_line_is_saved_alone_and_the_rest_of_the_page_stays_unsaved() {
+        let phone = Phone::new("line");
+        let links = json!([{ "url": "https://example.org", "label": "Original title" }]);
+        let mut big = step("big", "Big task", "a0");
+        big["f"]["links"] = links;
+        phone.make(5000, "t_000000000000000a", "Original roadmap", vec![big]);
+        let tree = TreeId::new("t_000000000000000a").unwrap();
+        let big = StepId::new("big").unwrap();
+
+        let typed = |text: &str, over: &str| Typed::new(text.to_owned(), over.to_owned());
+        let rest = StepDraft::default()
+            .with_name(Some(typed("Renamed task", "Big task")))
+            .with_note(Some(typed("Its words", "")));
+        let shared = LineTarget::SharedLink("https://example.org".to_owned());
+        let lines = [
+            DraftLine::new(LineTarget::NewLink, typed("example.org/big task", "")),
+            DraftLine::new(shared, typed("Renamed title", "Original title")),
+        ];
+        for (at, line) in (6000..).zip(lines) {
+            let saving = Saving::line(rest.clone().with_line(Some(line)));
+            phone.act(at, SaveStep::new(tree, big.clone(), saving.clone()));
+            phone.act(at, SaveBeside::new(tree, big.clone(), saving));
+        }
+
+        let page = phone.page("t_000000000000000a", "big");
+        assert_eq!(page.draft(), &rest);
+        assert_eq!(page.row().label(), "Big task");
+        assert_eq!(page.workspace().note(), "");
+        let own: Vec<&str> = page.workspace().links().iter().map(OwnLink::url).collect();
+        assert_eq!(own, ["https://example.org/big%20task"]);
+        let shared: Vec<&str> = page.links().iter().map(Link::label).collect();
+        assert_eq!(shared, ["Renamed title"]);
+    }
+
+    #[test]
+    fn a_save_over_a_step_that_changed_meanwhile_keeps_both_texts() {
+        let phone = Phone::new("meanwhile");
+        phone.make(
+            5000,
+            "t_000000000000000a",
+            "Original roadmap",
+            vec![step("big", "Big task", "a0")],
+        );
+        let tree = TreeId::new("t_000000000000000a").unwrap();
+        let big = StepId::new("big").unwrap();
+        let written = StepWords::default().with_description("One\nTwo\n").unwrap();
+        phone.act(5000, ChangeStep::new(tree, big.clone(), written));
+        let subtask = SubtaskLabel::new("Small part").unwrap();
+        let subtask = vec![BesideChange::AddSubtask(subtask)];
+        phone.act(5000, ChangeBeside::new(tree, big.clone(), subtask));
+        let part = phone.page("t_000000000000000a", "big").workspace().subtasks()[0].id().clone();
+
+        let typed = |text: &str, over: &str| Typed::new(text.to_owned(), over.to_owned());
+        let long = StepDraft::default()
+            .with_description(Some(typed("One\nTwo\nMine\n", "One\nTwo\n")))
+            .with_note(Some(typed("My note", "")));
+        let theirs = StepWords::default().with_label("Their task").unwrap();
+        let theirs = theirs.with_description("Theirs\nOne\nTwo\n").unwrap();
+        phone.act(6000, ChangeStep::new(tree, big.clone(), theirs));
+        let their_note = vec![BesideChange::WriteNote(
+            StepNoteText::new("Their note").unwrap(),
+        )];
+        phone.act(6000, ChangeBeside::new(tree, big.clone(), their_note));
+        let their_part = SubtaskLabel::new("Their part").unwrap();
+        let their_part = vec![BesideChange::RenameSubtask(part.clone(), their_part)];
+        phone.act(6000, ChangeBeside::new(tree, big.clone(), their_part));
+
+        let saving = Saving::whole(long);
+        phone.act(7000, SaveStep::new(tree, big.clone(), saving.clone()));
+        phone.act(7000, SaveBeside::new(tree, big.clone(), saving));
+        let page = phone.page("t_000000000000000a", "big");
+        assert_eq!(page.row().description(), "Theirs\nOne\nTwo\nMine\n");
+        let note = page.workspace().note();
+        assert!(
+            note.contains("Their note") && note.contains("My note"),
+            "{note}"
+        );
+
+        let line = DraftLine::new(
+            LineTarget::Subtask(part.clone()),
+            typed("My part", "Small part"),
+        );
+        let short = StepDraft::default()
+            .with_name(Some(typed("My task", "Big task")))
+            .with_line(Some(line));
+        phone.act(8000, KeepDraft::new(tree, big.clone(), short.clone()));
+        let saving = Saving::whole(short.clone());
+        let named = phone.act(8000, SaveStep::new(tree, big.clone(), saving.clone())).outcome();
+        let now = "Their task".to_owned();
+        assert_eq!(named, Outcome::Refused(Refusal::Overtaken { now }));
+        let renamed = phone.act(8000, SaveBeside::new(tree, big.clone(), saving)).outcome();
+        let now = "Their part".to_owned();
+        assert_eq!(renamed, Outcome::Refused(Refusal::Overtaken { now }));
+        assert_eq!(phone.page("t_000000000000000a", "big").draft(), &short);
+
+        // Typed over what stands now, the words are saved, and a subtask that is gone is made anew.
+        let gone = vec![BesideChange::DeleteSubtask(part.clone())];
+        phone.act(9000, ChangeBeside::new(tree, big.clone(), gone));
+        let line = DraftLine::new(LineTarget::Subtask(part), typed("My part", "Their part"));
+        let short = short.with_name(Some(typed("My task", "Their task"))).with_line(Some(line));
+        let saving = Saving::whole(short);
+        phone.act(9000, SaveStep::new(tree, big.clone(), saving.clone()));
+        phone.act(9000, SaveBeside::new(tree, big, saving));
+        let page = phone.page("t_000000000000000a", "big");
+        assert_eq!(page.row().label(), "My task");
+        let parts: Vec<&str> = page.workspace().subtasks().iter().map(Subtask::label).collect();
+        assert_eq!(parts, ["My part"]);
+        assert_eq!(page.draft(), &StepDraft::default());
+    }
+
+    #[test]
+    fn saving_words_for_a_step_deleted_meanwhile_brings_it_back() {
+        let phone = Phone::new("revived");
+        let steps = vec![
+            step("big", "Big task", "a0"),
+            step("small", "Small task", "a1"),
+        ];
+        phone.make(5000, "t_000000000000000a", "Original roadmap", steps);
+        let tree = TreeId::new("t_000000000000000a").unwrap();
+        let big = StepId::new("big").unwrap();
+        phone.act(6000, DeleteSteps::new(tree, vec![big.clone()]));
+
+        let note = Typed::new("Its words".to_owned(), String::new());
+        let saving = Saving::whole(StepDraft::default().with_note(Some(note)));
+        phone.act(7000, SaveStep::new(tree, big.clone(), saving.clone()));
+        phone.act(7000, SaveBeside::new(tree, big, saving));
+
+        let page = phone.page("t_000000000000000a", "big");
+        assert_eq!(page.row().label(), "Big task");
+        assert_eq!(page.workspace().note(), "Its words");
+    }
+
+    #[test]
+    fn a_delete_tells_of_unsaved_words_and_takes_them_along() {
+        let phone = Phone::new("lost_words");
+        let steps = vec![
+            step("big", "Big task", "a0"),
+            step("small", "Small task", "a1"),
+        ];
+        phone.make(5000, "t_000000000000000a", "Original roadmap", steps);
+        let tree = TreeId::new("t_000000000000000a").unwrap();
+        let id = |step: &str| StepId::new(step).unwrap();
+        let loses = |step: &str| {
+            let losses = phone.roadmaps.step_losses(tree, vec![id(step)]).unwrap();
+            losses.into_parts().0.unwrap().loses_words()
+        };
+        let whole = || {
+            let losses = phone.roadmaps.roadmap_losses(tree).unwrap();
+            losses.into_parts().0.unwrap().loses_words()
+        };
+        assert_eq!((loses("big"), whole()), (false, false));
+
+        let words = |text: &str| {
+            let note = Typed::new(text.to_owned(), String::new());
+            StepDraft::default().with_note(Some(note))
+        };
+        phone.act(6000, KeepDraft::new(tree, id("big"), words("Big words")));
+        assert_eq!((loses("big"), loses("small"), whole()), (true, false, true));
+        phone.act(
+            6000,
+            KeepDraft::new(tree, id("small"), words("Small words")),
+        );
+
+        phone.act(7000, DeleteSteps::new(tree, vec![id("big")]));
+        let left = StepDrafts::default().with_draft(id("small"), words("Small words"));
+        assert_eq!(phone.held_drafts(tree), left.row());
+        phone.act(8000, DeleteRoadmap::new(tree));
+        assert_eq!(phone.held_drafts(tree), None);
     }
 
     #[test]

@@ -21,6 +21,7 @@ pub mod repositories;
 pub mod roadmap;
 pub mod rules;
 pub mod time;
+pub mod typed_address;
 pub mod values;
 pub mod written_plan;
 

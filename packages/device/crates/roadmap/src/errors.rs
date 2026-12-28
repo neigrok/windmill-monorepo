@@ -107,6 +107,12 @@ pub enum WordsError {
     Icon(TextError),
     Description(TextError),
     Links(LinksError),
+    Note(TextError),
+    Subtask(TextError),
+    OwnLinkUrl(TextError),
+    OwnLinkTitle(TextError),
+    // What was typed for a link is no address of the web.
+    NotAnAddress,
 }
 
 impl fmt::Display for WordsError {
@@ -116,6 +122,11 @@ impl fmt::Display for WordsError {
             WordsError::Icon(error) => write!(formatter, "the step's icon {error}"),
             WordsError::Description(error) => write!(formatter, "the step's description {error}"),
             WordsError::Links(error) => error.fmt(formatter),
+            WordsError::Note(error) => write!(formatter, "the step's note {error}"),
+            WordsError::Subtask(error) => write!(formatter, "the subtask {error}"),
+            WordsError::OwnLinkUrl(error) => write!(formatter, "the link's address {error}"),
+            WordsError::OwnLinkTitle(error) => write!(formatter, "the link's title {error}"),
+            WordsError::NotAnAddress => formatter.write_str("the link has no address of the web"),
         }
     }
 }
@@ -142,6 +153,12 @@ pub enum Refusal {
     // A kind or a step of those brought, by its place among them.
     Kind { place: usize, error: TextError },
     Step { place: usize, error: WordsError },
+    // What was typed on a step's page.
+    Words(WordsError),
+    // The line that was typed over says something else since. Both stand, and the person chooses.
+    Overtaken { now: String },
+    // The step comes before the one it would follow, or is that one.
+    ClosesLoop(StepId),
 }
 
 // Why an act came to no decision.
@@ -176,6 +193,12 @@ impl From<FrameFault> for ActError {
 impl From<Unreadable> for ActError {
     fn from(unreadable: Unreadable) -> ActError {
         ActError::Unreadable(unreadable)
+    }
+}
+
+impl From<WordsError> for Refusal {
+    fn from(error: WordsError) -> Refusal {
+        Refusal::Words(error)
     }
 }
 

@@ -15,7 +15,7 @@ use device_roadmap::acts::recolor_steps::RecolorSteps;
 use device_roadmap::acts::rename_roadmap::RenameRoadmap;
 use device_roadmap::errors::{Refusal, Unreadable, WordsError};
 use device_roadmap::list::RoadmapList;
-use device_roadmap::losses::{Openers, StepLosses};
+use device_roadmap::losses::{RoadmapLosses, StepLosses};
 use device_roadmap::open::{Asked, OpenRoadmap};
 use device_roadmap::read_plan::{PastedSteps, ReadPlan};
 use device_roadmap::roadmaps::Roadmaps;
@@ -157,8 +157,8 @@ impl Device {
         })
     }
 
-    // The steps elsewhere that open it, or none within while a roadmap that may hold one is still on its way.
-    pub fn roadmap_losses(&self, tree: TreeId) -> (Option<Option<Openers>>, Turn) {
+    // What goes with a roadmap beside its own steps.
+    pub fn roadmap_losses(&self, tree: TreeId) -> (Option<RoadmapLosses>, Turn) {
         self.roadmap.look(CallName::new("roadmap.losses"), |roadmaps| {
             Ok(roadmaps.roadmap_losses(tree)?.into_parts().0.ok())
         })
@@ -303,7 +303,7 @@ impl Device {
         })
     }
 
-    fn roadmap_plan<T>(&self, held: &Held<T>) -> WritePlan {
+    pub(crate) fn roadmap_plan<T>(&self, held: &Held<T>) -> WritePlan {
         WritePlan::new(held.binding().cloned(), self.clock.now())
     }
 }
@@ -314,6 +314,7 @@ mod tests {
     use std::{env, fs, process};
 
     use device_roadmap::board::BoardQuery;
+    use device_roadmap::step::draft::{DraftLine, LineTarget, Saving, StepDraft, Typed};
     use product_roadmap::reads::graph::StepState;
 
     use super::*;
@@ -474,6 +475,42 @@ mod tests {
         let missing = phone.device.open_roadmap(tree).0;
         assert!(matches!(missing, Some(Asked::Missing)));
         assert!(phone.list().shown().listings().is_empty());
+    }
+
+    #[test]
+    fn a_page_is_saved_as_far_as_its_words_are_taken_and_the_rest_stays_unsaved() {
+        let phone = Phone::new("page");
+        let tree = phone.plant("Original roadmap", "- Big task\n- Small task\n");
+        let open = phone.open(tree);
+        let first = open.shown().rows()[1].step().clone();
+        let typed = |text: &str, over: &str| Typed::new(text.to_owned(), over.to_owned());
+        let line = |text: &str| DraftLine::new(LineTarget::NewLink, typed(text, ""));
+        let label = open.shown().rows()[1].label().to_owned();
+        let draft = StepDraft::default()
+            .with_name(Some(typed("Renamed task", &label)))
+            .with_line(Some(line("no address")));
+
+        let refusal = Refusal::Words(WordsError::NotAnAddress);
+        let saved = phone.device.save_step(&open, first.clone(), Saving::whole(draft));
+        let turn = Turn::default().with_change(Changed::Roadmap);
+        assert_eq!(saved, Answer::new(End::Refused(refusal), turn));
+        let page = phone.open(tree).shown().page(&first).unwrap();
+        assert_eq!(page.row().label(), "Renamed task");
+        let left = StepDraft::default().with_line(Some(line("no address")));
+        assert_eq!(page.draft(), &left);
+
+        let whole = Saving::whole(left.with_line(Some(line("example.org"))));
+        assert_eq!(
+            phone.device.save_step(&open, first.clone(), whole),
+            written()
+        );
+        assert_eq!(
+            phone.device.rename_step(&open, first.clone(), " "),
+            refused(Refusal::Words(WordsError::Label(TextError::Blank)))
+        );
+        let page = phone.open(tree).shown().page(&first).unwrap();
+        assert_eq!(page.workspace().links()[0].url(), "https://example.org");
+        assert_eq!(page.draft(), &StepDraft::default());
     }
 
     #[test]

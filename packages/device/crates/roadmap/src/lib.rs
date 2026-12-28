@@ -16,4 +16,5 @@ pub mod open;
 pub mod read_plan;
 pub mod reading;
 pub mod roadmaps;
+pub mod step;
 pub mod words;

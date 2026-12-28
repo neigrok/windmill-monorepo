@@ -8,6 +8,7 @@ use product_roadmap::ids::{AccountId, StepId, TreeId};
 use product_roadmap::reads::neighbourhood::{Neighbourhood, Reach, Records, Wave};
 use product_roadmap::records::{Life, Mark, Meta, Pointer, Step, Tree};
 use product_roadmap::roadmap::Roadmap;
+use product_roadmap::rules::roadmap_death::RoadmapDeath;
 use product_roadmap::time::EpochMillis;
 use sync_core::id::RecordId;
 use sync_replica::model::device_row::DeviceRow;
@@ -30,9 +31,11 @@ use crate::held::{Arrival, HeldRecords, RoadmapDates};
 use crate::held_step::HeldStep;
 use crate::landing::LandingNote;
 use crate::list::RoadmapList;
-use crate::losses::{Beside, Openers, OwnedRoadmap, StepLosses};
+use crate::losses::{Openers, OwnedRoadmap, RoadmapLosses, StepLosses};
 use crate::made_note::MadeNote;
 use crate::open::Asked;
+use crate::step::draft::StepDrafts;
+use crate::step::workspace::Workspaces;
 
 // The person's own list of roadmaps, as the store holds it now.
 pub struct ReadList;
@@ -61,12 +64,15 @@ impl ReadRoadmapLosses {
 }
 
 impl ReadingFunction for ReadRoadmapLosses {
-    type Answer = Result<Option<Openers>, Unreadable>;
+    type Answer = Result<RoadmapLosses, Unreadable>;
 
     fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
         let losses = RoadmapReading::new(store).and_then(|mut reading| {
             let (account, own) = reading.whole()?;
-            Ok(Openers::new(&account, &own, &[self.tree]))
+            let openers = Openers::new(&account, &own, &[self.tree]);
+
+            let loses_words = reading.loses_words(&account, &[self.tree])?;
+            Ok(RoadmapLosses::new(openers, loses_words))
         });
         ReadingError::answered(losses)
     }
@@ -90,15 +96,21 @@ impl ReadingFunction for ReadStepLosses {
     fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
         let losses = RoadmapReading::new(store).and_then(|mut reading| {
             let account = reading.around(self.tree)?;
-            let beside = reading.beside(self.tree, &self.steps)?;
-            let losses = StepLosses::new(&account, self.tree, &self.steps, beside);
+            let beside = reading.workspaces(self.tree)?.beside(&self.steps);
+            let drafts = reading.drafts(self.tree)?;
+            let loses_words = self.steps.iter().any(|step| drafts.draft(step).is_some());
+            let losses = StepLosses::new(&account, self.tree, &self.steps, beside)
+                .with_loses_words(loses_words);
             if losses.owned().is_empty() {
                 return Ok(losses);
             }
 
             let (account, own) = reading.whole()?;
             let ending: Vec<TreeId> = losses.owned().iter().map(OwnedRoadmap::tree).collect();
-            Ok(losses.with_openers(Openers::new(&account, &own, &ending)))
+            let loses_words = loses_words || reading.loses_words(&account, &ending)?;
+            Ok(losses
+                .with_openers(Openers::new(&account, &own, &ending))
+                .with_loses_words(loses_words))
         });
         ReadingError::answered(losses)
     }
@@ -163,7 +175,16 @@ impl ReadingFunction for ReadRoadmap {
     fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
         let asked = RoadmapReading::new(store).and_then(|mut reading| {
             let account = reading.around(self.tree)?;
-            Ok(Asked::new(reading.binding, account, self.tree))
+            let workspaces = reading.workspaces(self.tree)?;
+            let drafts = reading.drafts(self.tree)?;
+
+            Ok(Asked::new(
+                reading.binding,
+                account,
+                self.tree,
+                workspaces,
+                drafts,
+            ))
         });
         ReadingError::answered(asked)
     }
@@ -303,24 +324,33 @@ impl<'s, 'l, 't> RoadmapReading<'s, 'l, 't> {
         Ok((mark.transpose()?, pointer.transpose()?.flatten()))
     }
 
-    // What the person keeps beside the steps named: their notes, their subtasks and their own links.
-    pub fn beside(&mut self, tree: TreeId, steps: &[StepId]) -> Result<Beside, ReadingError> {
+    // What the person keeps beside the steps of a roadmap: their notes, their subtasks and their own links.
+    pub fn workspaces(&mut self, tree: TreeId) -> Result<Workspaces, ReadingError> {
         let overlay = ScopePart::Whole(RoadmapScope::Overlay(tree).reference()?);
+
         let view = self.store.drawn(overlay)?;
 
-        let mut beside = Beside::default();
-        for held in RoadmapReading::drawn(&view, None) {
-            let (type_name, count) = match held.type_name() {
-                DrawnRecord::NOTE => (DrawnRecord::NOTE, &mut beside.notes),
-                DrawnRecord::SUBTASK => (DrawnRecord::SUBTASK, &mut beside.subtasks),
-                DrawnRecord::OWN_LINK => (DrawnRecord::OWN_LINK, &mut beside.links),
-                _ => continue,
-            };
-            if held.beside(type_name)?.is_some_and(|step| steps.contains(&step)) {
-                *count += 1;
+        Ok(Workspaces::new(&RoadmapReading::drawn(&view, None))?)
+    }
+
+    pub fn drafts(&mut self, tree: TreeId) -> Result<StepDrafts, ReadingError> {
+        let key = StepDrafts::key(tree).into();
+        let rows = self.rows(DeviceRowsPart::Keys(BTreeSet::from([key])))?;
+
+        let drafts = rows.first().map(|row| StepDrafts::new(row.value()));
+        Ok(drafts.unwrap_or_default())
+    }
+
+    // Whether words nobody saved go with these roadmaps and those under them.
+    fn loses_words(&mut self, account: &Account, ending: &[TreeId]) -> Result<bool, ReadingError> {
+        let death = RoadmapDeath::new(account.branches(), account.roadmaps());
+        for tree in death.ended(ending) {
+            if !self.drafts(tree)?.is_empty() {
+                return Ok(true);
             }
         }
-        Ok(beside)
+
+        Ok(false)
     }
 
     pub fn every_tree(&mut self) -> Result<Vec<Tree>, ReadingError> {

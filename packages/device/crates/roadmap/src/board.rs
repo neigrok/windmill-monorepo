@@ -194,6 +194,15 @@ impl BoardRow {
         BoardRow { is_kept, ..self }
     }
 
+    // Its place among steps a person looks for the next one in: what can be done now, what waits, what is done.
+    pub fn reach(&self) -> u8 {
+        match self.state {
+            StepState::Available => 0,
+            StepState::Locked => 1,
+            StepState::Complete => 2,
+        }
+    }
+
     pub fn step(&self) -> &StepId {
         &self.step
     }
@@ -212,6 +221,10 @@ impl BoardRow {
 
     pub fn description(&self) -> &str {
         &self.description
+    }
+
+    pub fn created_at(&self) -> Option<EpochMillis> {
+        self.created_at
     }
 
     pub fn completed_at(&self) -> Option<EpochMillis> {
@@ -352,14 +365,17 @@ impl BoardQuery {
         self.branch.as_ref()
     }
 
+    // Whether a step's name or description says the words, as every step does where there are none.
+    pub fn finds(&self, row: &BoardRow) -> bool {
+        self.needle.is_empty()
+            || row.label.to_lowercase().contains(&self.needle)
+            || row.description.to_lowercase().contains(&self.needle)
+    }
+
     fn keeps(&self, part: QueryPart, row: &BoardRow, branch: Option<&BTreeSet<StepId>>) -> bool {
         match part {
             QueryPart::Kinds => self.kinds.is_empty() || self.kinds.contains(&row.hue),
-            QueryPart::Search => {
-                self.needle.is_empty()
-                    || row.label.to_lowercase().contains(&self.needle)
-                    || row.description.to_lowercase().contains(&self.needle)
-            }
+            QueryPart::Search => self.finds(row),
             QueryPart::Branch => branch.is_none_or(|branch| branch.contains(&row.step)),
         }
     }

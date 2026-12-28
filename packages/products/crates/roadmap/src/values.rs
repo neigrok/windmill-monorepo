@@ -23,6 +23,16 @@ impl BoundedText {
         Ok(BoundedText(text.into()))
     }
 
+    // One that says something, without the white space around it.
+    fn written(text: &str, max_chars: usize) -> Result<BoundedText, TextError> {
+        let trimmed = text.trim();
+        if trimmed.is_empty() {
+            return Err(TextError::Blank);
+        }
+
+        BoundedText::new(trimmed, max_chars)
+    }
+
     fn is_blank(&self) -> bool {
         self.0.trim_matches(&BoundedText::BLANKS[..]).is_empty()
     }
@@ -258,6 +268,71 @@ impl Links {
     }
 }
 
+// The words of a subtask a person keeps beside a step, without the white space around them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SubtaskLabel(BoundedText);
+
+impl SubtaskLabel {
+    pub const MAX_CHARS: usize = 200;
+
+    pub fn new(text: &str) -> Result<SubtaskLabel, TextError> {
+        BoundedText::written(text, SubtaskLabel::MAX_CHARS).map(SubtaskLabel)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0.0
+    }
+}
+
+// The address of a link a person keeps beside a step.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OwnLinkUrl(BoundedText);
+
+impl OwnLinkUrl {
+    pub const MAX_CHARS: usize = 2048;
+
+    pub fn new(text: &str) -> Result<OwnLinkUrl, TextError> {
+        BoundedText::written(text, OwnLinkUrl::MAX_CHARS).map(OwnLinkUrl)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0.0
+    }
+}
+
+// Its title, which may be empty: the link then goes by its address.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OwnLinkTitle(BoundedText);
+
+impl OwnLinkTitle {
+    pub const MAX_CHARS: usize = 200;
+
+    pub fn new(text: &str) -> Result<OwnLinkTitle, TextError> {
+        BoundedText::new(text.trim(), OwnLinkTitle::MAX_CHARS).map(OwnLinkTitle)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0.0
+    }
+}
+
+// A person's note on a step, which is none where it holds nothing but white space.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StepNoteText(BoundedText);
+
+impl StepNoteText {
+    pub const MAX_CHARS: usize = 16000;
+
+    pub fn new(text: &str) -> Result<StepNoteText, TextError> {
+        let note = if text.trim().is_empty() { "" } else { text };
+        BoundedText::new(note, StepNoteText::MAX_CHARS).map(StepNoteText)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0.0
+    }
+}
+
 // How many items one page of a read holds: its default unless asked, else 1 up to the read's own most.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PageLimit(usize);
@@ -341,6 +416,20 @@ mod tests {
             StepIcon::new("star").map(|icon| icon.as_str().to_owned()),
             Ok("star".to_owned())
         );
+    }
+
+    #[test]
+    fn what_a_person_keeps_beside_a_step_says_something_or_is_none() {
+        let label = SubtaskLabel::new(" Small task ").map(|label| label.as_str().to_owned());
+        assert_eq!(label, Ok("Small task".to_owned()));
+        assert_eq!(SubtaskLabel::new(" \n"), Err(TextError::Blank));
+        assert_eq!(OwnLinkUrl::new(" "), Err(TextError::Blank));
+        let titles = [" Its title ", " "]
+            .map(|title| OwnLinkTitle::new(title).map(|title| title.as_str().to_owned()));
+        assert_eq!(titles, [Ok("Its title".to_owned()), Ok(String::new())]);
+        let notes = [" Its words\n", " \n"]
+            .map(|note| StepNoteText::new(note).map(|note| note.as_str().to_owned()));
+        assert_eq!(notes, [Ok(" Its words\n".to_owned()), Ok(String::new())]);
     }
 
     #[test]
