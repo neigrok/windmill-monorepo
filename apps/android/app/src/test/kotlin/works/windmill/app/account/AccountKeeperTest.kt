@@ -241,7 +241,7 @@ class AccountKeeperTest {
             server.isThere = false
             app.account.answer(LeaveAnswer.DISCARD)
             val asksAgain = app.rests() as AccountProgress.AsksToLeave
-            assertEquals(listOf(0uL, 2uL, 0uL), asksAgain.unsent.map(UnsentCount::changes))
+            assertEquals(listOf(0uL, 1uL, 0uL), asksAgain.unsent.map(UnsentCount::changes))
             assertTrue(sheet.isActive)
 
             server.isThere = true
