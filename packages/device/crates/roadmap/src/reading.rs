@@ -11,12 +11,14 @@ use product_roadmap::roadmap::Roadmap;
 use product_roadmap::rules::roadmap_death::RoadmapDeath;
 use product_roadmap::time::EpochMillis;
 use sync_core::id::RecordId;
+use sync_core::order_key::OrderKey;
 use sync_replica::model::device_row::DeviceRow;
 use sync_replica::model::references::RecordName;
 use sync_replica::model::replica_meta::Binding;
 use sync_replica::queries::arguments::{ScopeNames, ScopePart, ScopeType};
 use sync_replica::queries::binding::BindingQuery;
 use sync_replica::queries::device_rows::{DeviceRowsPart, DeviceRowsQuery};
+use sync_replica::queries::last_place::LastPlaceQuery;
 use sync_replica::queries::records::RecordsQuery;
 use sync_replica::queries::spent::SpentQuery;
 use sync_replica::queries::view::ViewQuery;
@@ -248,6 +250,18 @@ impl<'s, 'l, 't> RoadmapReading<'s, 'l, 't> {
         })
     }
 
+    pub fn binding(&self) -> Option<&Binding> {
+        self.binding.as_ref()
+    }
+
+    pub fn is_signed_in(&self) -> bool {
+        self.is_signed_in
+    }
+
+    pub fn store(&mut self) -> &mut LentStore<'l, 't> {
+        self.store
+    }
+
     // Every roadmap of the person's own, with the dates of each.
     pub fn whole(&mut self) -> Result<(Account, BTreeMap<TreeId, RoadmapDates>), ReadingError> {
         let trees = self.trees(&Records::Every)?;
@@ -428,6 +442,15 @@ impl<'s, 'l, 't> RoadmapReading<'s, 'l, 't> {
         Ok(Workspaces::new(&RoadmapReading::drawn(&view, None))?)
     }
 
+    // The place of the last subtask of a roadmap, whose subtasks all stand in one list.
+    pub fn last_subtask(&mut self, tree: TreeId) -> Result<Option<OrderKey>, ReadingError> {
+        let scope = RoadmapScope::Overlay(tree).reference()?;
+        let subtasks = ScopeType::new(self.store.registry(), scope, DrawnRecord::SUBTASK)?;
+        let last = self.store.read(&LastPlaceQuery::new(subtasks, "ord")?)?;
+
+        Ok(last.map(|last| last.key().clone()))
+    }
+
     pub fn drafts(&mut self, tree: TreeId) -> Result<StepDrafts, ReadingError> {
         let key = StepDrafts::key(tree).into();
         let rows = self.rows(DeviceRowsPart::Keys(BTreeSet::from([key])))?;
@@ -454,6 +477,11 @@ impl<'s, 'l, 't> RoadmapReading<'s, 'l, 't> {
 
     pub fn every_tree(&mut self) -> Result<Vec<Tree>, ReadingError> {
         self.trees(&Records::Every)
+    }
+
+    // A roadmap's own line on the person's list, a deleted one's too.
+    pub fn listed(&mut self, tree: TreeId) -> Result<Option<Tree>, ReadingError> {
+        Ok(self.trees(&Records::Of(BTreeSet::from([tree])))?.pop())
     }
 
     pub fn meta(&mut self, tree: TreeId) -> Result<Option<Meta>, ReadingError> {
@@ -503,14 +531,14 @@ impl<'s, 'l, 't> RoadmapReading<'s, 'l, 't> {
         Ok(rows.iter().map(|row| row.row_key().into()).collect())
     }
 
-    fn rows(&mut self, part: DeviceRowsPart) -> Result<Vec<DeviceRow>, ReadingError> {
+    pub fn rows(&mut self, part: DeviceRowsPart) -> Result<Vec<DeviceRow>, ReadingError> {
         let scope = RoadmapScope::Account.reference()?;
         let rows = DeviceRowsQuery::new(self.store.registry(), &scope, part)?;
 
         Ok(self.store.read(&rows)?)
     }
 
-    fn step_names(tree: TreeId, steps: &[StepId]) -> Result<ScopeNames, ReadingError> {
+    pub fn step_names(tree: TreeId, steps: &[StepId]) -> Result<ScopeNames, ReadingError> {
         let names = steps.iter();
         let names =
             names.map(|step| RecordName::new(DrawnRecord::STEP, DrawnRecord::step_id(step)));
@@ -609,7 +637,7 @@ impl<'s, 'l, 't> RoadmapReading<'s, 'l, 't> {
         Ok((view, Some(received)))
     }
 
-    fn drawn<'v>(view: &'v View, received: Option<&NamedRecords>) -> Vec<DrawnRecord<'v>> {
+    pub fn drawn<'v>(view: &'v View, received: Option<&NamedRecords>) -> Vec<DrawnRecord<'v>> {
         let drawn = view.records().iter().filter_map(|held| {
             let name = held.name();
             let row = received.and_then(|received| received.row(name));

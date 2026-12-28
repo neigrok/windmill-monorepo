@@ -13,35 +13,26 @@ enum Relevance {
 }
 
 impl Relevance {
-    fn new(step: &Step, needle: &str) -> Option<Relevance> {
+    // The needle is folded as the step's texts are to be.
+    fn new(step: &Step, needle: &str, folding: LetterFolding) -> Option<Relevance> {
         if needle.is_empty() {
             return Some(Relevance::Unranked);
         }
 
-        let id = step.id().as_str();
-        let holds = |text: &str| {
-            text.as_bytes()
-                .windows(needle.len())
-                .any(|window| window.eq_ignore_ascii_case(needle.as_bytes()))
-        };
-
-        if id.eq_ignore_ascii_case(needle) {
+        let id = folding.folded(step.id().as_str());
+        if id == needle {
             return Some(Relevance::ExactId);
         }
-        if id
-            .as_bytes()
-            .get(..needle.len())
-            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(needle.as_bytes()))
-        {
+        if id.starts_with(needle) {
             return Some(Relevance::IdPrefix);
         }
-        if holds(step.label()) {
+        if folding.folded(step.label()).contains(needle) {
             return Some(Relevance::Label);
         }
-        if holds(id) {
+        if id.contains(needle) {
             return Some(Relevance::IdPart);
         }
-        if holds(step.description()) {
+        if folding.folded(step.description()).contains(needle) {
             return Some(Relevance::Description);
         }
 
@@ -49,8 +40,28 @@ impl Relevance {
     }
 }
 
+// Which letters a search takes in either case: those of ASCII, as the server's does, or every one, as Coach's does on a device.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LetterFolding {
+    Ascii,
+    Every,
+}
+
+impl LetterFolding {
+    // A letter whose capital is two letters folds as those two, and a sigma as itself wherever it stands in its word.
+    fn folded(self, text: &str) -> String {
+        match self {
+            LetterFolding::Ascii => text.to_ascii_lowercase(),
+            LetterFolding::Every => {
+                text.chars().flat_map(char::to_uppercase).flat_map(char::to_lowercase).collect()
+            }
+        }
+    }
+}
+
 pub struct StepSearch {
-    needle: String,
+    query: String,
+    folding: LetterFolding,
     color: Option<Hue>,
     kind: Option<KindId>,
 }
@@ -58,10 +69,15 @@ pub struct StepSearch {
 impl StepSearch {
     pub fn new(query: &str) -> StepSearch {
         StepSearch {
-            needle: query.to_owned(),
+            query: query.to_owned(),
+            folding: LetterFolding::Ascii,
             color: None,
             kind: None,
         }
+    }
+
+    pub fn with_folding(self, folding: LetterFolding) -> StepSearch {
+        StepSearch { folding, ..self }
     }
 
     pub fn with_color(self, color: Hue) -> StepSearch {
@@ -91,6 +107,7 @@ impl StepSearch {
             }
         };
 
+        let needle = self.folding.folded(&self.query);
         let mut ranked: Vec<(Relevance, &'a Step)> = roadmap
             .steps()
             .iter()
@@ -98,7 +115,7 @@ impl StepSearch {
             .filter(|step| self.color.is_none_or(|color| step.color() == color))
             .filter(|step| kind_hue.is_none_or(|hue| step.color() == hue))
             .filter_map(|step| {
-                Relevance::new(step, &self.needle).map(|relevance| (relevance, step))
+                Relevance::new(step, &needle, self.folding).map(|relevance| (relevance, step))
             })
             .collect();
         ranked.sort_by_key(|&(relevance, _)| relevance);
@@ -135,5 +152,27 @@ mod tests {
 
         let ids: Vec<&str> = ranked.iter().map(|step| step.id().as_str()).collect();
         assert_eq!(ids, ["first", "second-big", "old-big-task"]);
+    }
+
+    #[test]
+    fn a_word_is_found_in_either_case_of_its_letters_as_far_as_the_search_folds_them() {
+        let home = TreeId::new("t_0000000000000001").unwrap();
+        let steps = ["ΣΟΦΟΣ", "Straße", "Big task"].map(|label| {
+            let id = StepId::new(&label.to_ascii_lowercase()).unwrap();
+            Step::new(id, RecordStamp::Unstamped).with_label(label.to_owned())
+        });
+        let roadmap =
+            Roadmap::new(home, None, steps.to_vec(), vec![], vec![], vec![], vec![]).unwrap();
+        let found = |query: &str, folding: LetterFolding| -> Vec<&str> {
+            let steps = StepSearch::new(query).with_folding(folding).find(&roadmap);
+            steps.into_iter().map(Step::label).collect()
+        };
+
+        assert_eq!(found("σοφος", LetterFolding::Every), ["ΣΟΦΟΣ"]);
+        assert_eq!(found("STRASSE", LetterFolding::Every), ["Straße"]);
+        assert_eq!(found("BIG", LetterFolding::Every), ["Big task"]);
+
+        assert_eq!(found("σοφος", LetterFolding::Ascii), Vec::<&str>::new());
+        assert_eq!(found("BIG", LetterFolding::Ascii), ["Big task"]);
     }
 }
