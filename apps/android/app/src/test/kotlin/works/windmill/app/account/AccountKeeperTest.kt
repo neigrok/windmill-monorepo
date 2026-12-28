@@ -240,6 +240,30 @@ class AccountKeeperTest {
     }
 
     @Test
+    fun `a start knows where the account stands though another word follows in the same moment`() = played { _, server ->
+        val app = App(server, this)
+        val resumed = launch(start = CoroutineStart.UNDISPATCHED) { app.account.resume() }
+        app.account.goOnAsBefore()
+
+        withTimeout(30_000) { resumed.join() }
+        assertEquals(AccountProgress.Rests, app.rests())
+    }
+
+    @Test
+    fun `an answer reaches the stores though another word follows in the same moment`() = played { _, server ->
+        val app = App(server, this)
+        app.starts()
+        app.signsIn("John Doe")
+        app.leaves("John Doe")
+        app.rests()
+
+        app.account.answer(LeaveAnswer.KEEP)
+        app.account.goOnAsBefore()
+        assertEquals(AccountProgress.Rests, app.rests())
+        assertEquals(emptyList<Session>(), app.vault.sessions())
+    }
+
+    @Test
     fun `a second tap on an answer says nothing more`() = played { _, server ->
         val app = App(server, this)
         app.starts()
