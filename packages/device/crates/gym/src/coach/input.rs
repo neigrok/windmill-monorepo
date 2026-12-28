@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 use std::ops::RangeInclusive;
 
 use product_gym::commands::propose_routine::ProposeRoutine;
+use product_gym::ids::MovementId;
 use product_gym::plan::{PlanEntry, SetTarget, Targets};
 use product_gym::routine::Routine;
 use product_gym::values::{HeldLoad, Name};
@@ -89,28 +90,30 @@ impl<'c> CallInput<'c> {
         Ok(ids)
     }
 
-    // The lines of a routine or a plan, their loads to the cent, as a record keeps them.
+    // The lines of a routine or a plan, their loads to the cent, as a record keeps them. Every bound is read before any movement's id.
     pub fn lines(self) -> Result<Vec<PlanEntry>, CoachRefusal> {
-        let lines = self.member("entries").and_then(PlanLines::read);
+        let lines = self.member("entries").and_then(Json::as_array);
         let lines = lines.ok_or(CoachRefusal::InvalidArguments)?;
+        let targets: Option<Vec<Targets>> = lines.iter().map(PlanLines::targets).collect();
+        let targets = targets.ok_or(CoachRefusal::InvalidArguments)?;
 
-        let is_long = |line: &PlanEntry| {
-            line.targets().sets().is_some_and(|sets| sets.len() > *Targets::SCHEME.end())
+        let is_long = |targets: &Targets| {
+            targets.sets().is_some_and(|sets| sets.len() > *Targets::SCHEME.end())
         };
-        if lines.len() > *RoutineSave::LINES.end() || lines.iter().any(is_long) {
+        if lines.len() > *RoutineSave::LINES.end() || targets.iter().any(is_long) {
             return Err(CoachRefusal::InvalidArguments);
         }
 
         let in_cents =
             |set: &SetTarget| SetTarget::new(set.reps(), set.load().map(HeldLoad::in_cents));
-        let lines = lines.into_iter().map(|line| {
-            let sets = line.targets().sets().map(|sets| sets.iter().map(in_cents).collect());
-            PlanEntry::new(
-                line.movement().clone(),
-                Targets::new(sets, line.targets().rest()),
-            )
+        let entries = lines.iter().zip(targets).map(|(line, targets)| {
+            let movement = CallInput(line).text("exerciseId")?;
+            let movement = MovementId::new(movement).map_err(|_| CoachRefusal::Refused)?;
+            let sets = targets.sets().map(|sets| sets.iter().map(in_cents).collect());
+
+            Ok(PlanEntry::new(movement, Targets::new(sets, targets.rest())))
         });
-        Ok(lines.collect())
+        entries.collect()
     }
 
     pub fn position(self) -> Result<u32, CoachRefusal> {

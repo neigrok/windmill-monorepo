@@ -27,16 +27,22 @@ pub struct ProposeRoutine {
 
 impl ProposeRoutine {
     pub fn change(input: CallInput<'_>) -> Result<ProposeRoutine, CoachRefusal> {
-        let ask = RoutineAsk::revise(input.name()?, input.lines()?);
+        let name = input.name()?;
+        let summary = input.summary()?;
+        let ask = RoutineAsk::revise(name, input.lines()?);
 
-        ProposeRoutine::new(input, ask.map_err(|_| CoachRefusal::Refused)?)
+        ProposeRoutine::new(input, summary, ask.map_err(|_| CoachRefusal::Refused)?)
     }
 
     pub fn removal(input: CallInput<'_>) -> Result<ProposeRoutine, CoachRefusal> {
-        ProposeRoutine::new(input, RoutineAsk::Remove)
+        ProposeRoutine::new(input, input.summary()?, RoutineAsk::Remove)
     }
 
-    fn new(input: CallInput<'_>, ask: RoutineAsk) -> Result<ProposeRoutine, CoachRefusal> {
+    fn new(
+        input: CallInput<'_>,
+        summary: Option<&str>,
+        ask: RoutineAsk,
+    ) -> Result<ProposeRoutine, CoachRefusal> {
         let id = RoutineProposalId::new(input.text("id")?);
         let routine = RoutineId::new(input.text("routineId")?);
         let source = ProposalSource::new(Door::Ask, None, None, None);
@@ -45,7 +51,7 @@ impl ProposeRoutine {
             id.map_err(|_| CoachRefusal::InvalidArguments)?,
             routine.map_err(|_| CoachRefusal::Refused)?,
             ask,
-            input.summary()?,
+            summary,
             source,
         );
         Ok(ProposeRoutine {

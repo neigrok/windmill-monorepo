@@ -363,6 +363,44 @@ fn a_routine_is_told_as_the_call_made_it_and_refused_where_the_call_asks_another
 }
 
 #[test]
+fn a_malformed_id_is_refused_as_one_nobody_knows_and_only_after_every_bound_is_read() {
+    let told = Told::new();
+    let lines = |movement: &str, rest: u32| {
+        format!(r#"[{{"exerciseId":"{movement}","restSeconds":{rest}}}]"#)
+    };
+
+    let create = |movement: &str, rest: u32| {
+        let lines = lines(movement, rest);
+        let ask =
+            format!(r#"{{"id":"routine-1","name":"Big day","position":0,"entries":{lines}}}"#);
+        told.told(&[], GymAbility::CreateRoutine, &ask)
+    };
+    assert_eq!(create("back squat", 60), "refused");
+    assert_eq!(create("no-such-lift", 60), "refused");
+    assert_eq!(create("back squat", 5), "invalid-arguments");
+
+    let long = "a".repeat(401);
+    let change = |ability: GymAbility, target: &str, summary: &str, rest: u32| {
+        let lines = lines("back squat", rest);
+        let ask = format!(
+            r#"{{"id":"proposal-1","{target}":"no id","name":null,"summary":"{summary}","entries":{lines}}}"#
+        );
+        told.told(&[], ability, &ask)
+    };
+    for (ability, target) in [
+        (GymAbility::ProposeRoutineChange, "routineId"),
+        (GymAbility::ProposeWorkoutChange, "sessionId"),
+    ] {
+        assert_eq!(change(ability, target, "Rest longer", 60), "refused");
+        assert_eq!(
+            change(ability, target, "Rest longer", 5),
+            "invalid-arguments"
+        );
+        assert_eq!(change(ability, target, &long, 60), "invalid-arguments");
+    }
+}
+
+#[test]
 fn a_load_lands_to_the_cent_and_a_name_is_counted_in_letters_before_its_bytes() {
     let told = Told::new();
     let ask = |name: &str, kg: &str| {

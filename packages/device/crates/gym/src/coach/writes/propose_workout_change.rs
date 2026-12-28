@@ -21,6 +21,9 @@ pub struct ProposeWorkoutChange {
 
 impl ProposeWorkoutChange {
     pub fn new(input: CallInput<'_>) -> Result<ProposeWorkoutChange, CoachRefusal> {
+        let summary = input.summary()?;
+        let lines = input.lines()?;
+
         let id = WorkoutProposalId::new(input.text("id")?);
         let workout = WorkoutId::new(input.text("sessionId")?);
         let source = ProposalSource::new(Door::Ask, None, None, None);
@@ -28,8 +31,8 @@ impl ProposeWorkoutChange {
         let asked = ProposeWorkout::new(
             id.map_err(|_| CoachRefusal::InvalidArguments)?,
             workout.map_err(|_| CoachRefusal::Refused)?,
-            input.lines()?,
-            input.summary()?,
+            lines,
+            summary,
             source,
         );
         Ok(ProposeWorkoutChange {

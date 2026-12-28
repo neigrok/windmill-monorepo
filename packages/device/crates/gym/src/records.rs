@@ -654,7 +654,7 @@ impl PlanLines {
         Some(PlanEntry::new(movement, PlanLines::targets(line)?))
     }
 
-    fn targets(line: &Json) -> Option<Targets> {
+    pub fn targets(line: &Json) -> Option<Targets> {
         let sets = match line.get("sets") {
             Some(sets) => Some(PlanLines::sets(sets)?),
             None => None,
