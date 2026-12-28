@@ -170,7 +170,7 @@ impl Pull {
             let scopes = Json::Array(scopes.collect());
             Canonical::new(&ObjectBuilder::new().json("scopes", scopes).object())
         });
-        let out = body.is_some().then(|| PullOut::new(meta.binding(), from));
+        let out = body.is_some().then(|| PullOut::new(*meta.replica(), meta.binding(), from));
         let waits = out.is_none();
         let puller = puller.sent(out, &awaiting);
         let puller = if waits { puller.taken(mono) } else { puller };

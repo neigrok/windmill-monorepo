@@ -111,10 +111,9 @@ impl PullResponse {
             return Ok(decided.with_instance(self.instance.clone().with_puller(puller)));
         }
 
-        // The binding a pull went under may stand no longer: another replica is active, or its person signed in since. An answer that was taken in already is heard again as one that nothing was asked for.
-        let active = replicas
-            .active()
-            .filter(|meta| puller.out().is_none_or(|out| *out.binding() == meta.binding()));
+        // What a pull went under may stand no longer: another replica is active, its person signed in since, or it took another id. An answer that was taken in already is heard again as one that nothing was asked for.
+        let active =
+            replicas.active().filter(|meta| puller.out().is_none_or(|out| out.is_of(meta)));
         let Some(meta) = active else {
             let decided = Decided::new().with_answer(DecidedAnswer::Pulled(PullTaken::OfAnother));
             let puller = puller.with_out(None).wanting_every();
@@ -122,7 +121,7 @@ impl PullResponse {
         };
 
         let out = puller.out().cloned();
-        let out = out.unwrap_or_else(|| PullOut::new(meta.binding(), Vec::new()));
+        let out = out.unwrap_or_else(|| PullOut::new(*meta.replica(), meta.binding(), Vec::new()));
         let actor = self.instance.actor().get();
         let queue = Queue::new(Vec::new());
         let work = Work::new(registry, meta.clone(), &queue, actor, self.moment.wall());
@@ -216,6 +215,10 @@ impl PullResponse {
                 let sender = sender.with_out(None).with_wait(wait);
                 let next = again.with_ask(sender.ask());
                 let instance = instance.with_sender(sender).with_actor(actor);
+                // The pages of this answer are the replica's still, under the id it has now.
+                let puller = instance.puller().clone();
+                let out = puller.out().cloned().map(|out| out.renamed(replica));
+                let instance = instance.with_puller(puller.with_out(out));
                 let decided = Self::decided(&work, instance, Vec::new(), batch).with_next(next);
                 Ok(decided.with_events(Renewal::told(previous, replica)))
             }

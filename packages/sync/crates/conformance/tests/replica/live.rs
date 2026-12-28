@@ -292,7 +292,7 @@ fn a_change_is_applied_where_it_follows_and_pulled_where_it_does_not() {
 
 // The app writes on the same store, so a message of more rows than one turn takes is left to a pull, which takes them in turns.
 #[test]
-fn a_change_of_more_rows_than_one_turn_takes_is_pulled() {
+fn a_change_of_more_rows_than_one_turn_takes_comes_with_a_pull() {
     let limits = Limits::new().with_rows_per_turn(2);
     let probe = Replica::new(load_probe_registry().unwrap()).with_limits(limits);
     let mut host = started(&probe, &johns(""));
@@ -301,13 +301,19 @@ fn a_change_of_more_rows_than_one_turn_takes_is_pulled() {
     open(&mut host, false, 3);
 
     let new = ["card0001", "card0002", "card0003"].map(|id| card(id, "New", 2));
-    let (all, next) = frame(&mut host, &change(&new, 2, &new), 4);
-    assert_eq!((all.as_str(), next.pull()), ("pull", Some(4)));
+    let (taken, next) = frame(&mut host, &change(&new, 2, &new), 4);
+    assert_eq!((taken.as_str(), next.pull()), ("pull", Some(4)));
     assert_eq!(cards(&host), Vec::<String>::new());
 
-    let two = &new[..2];
-    let (two, _) = frame(&mut host, &change(two, 2, two), 5);
-    assert_eq!((two.as_str(), cards(&host).len()), ("applied", 2));
+    assert_eq!(asked(&pull(&mut host, 4)), ["self/probe"]);
+    answer(&mut host, &[page("self/probe", &new, 2)], 5);
+    assert_eq!(cards(&host), ["New", "New", "New"]);
+
+    let moved = ["card0001", "card0002"].map(|id| card(id, "Moved", 3));
+    let after = [&moved[..], &new[2..]].concat();
+    let (taken, _) = frame(&mut host, &change(&moved, 3, &after), 6);
+    assert_eq!(taken, "applied");
+    assert_eq!(cards(&host), ["Moved", "Moved", "New"]);
 }
 
 // The rows a frame leaves are not the server's by their sum: the scope is read anew.

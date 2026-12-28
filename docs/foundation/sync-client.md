@@ -798,7 +798,9 @@ socket, what it follows, what a message changes and what is pulled for it.
 - **`frame`** takes the app's version, the message's bytes, the binding its socket was opened under, `moment` and a
   sleep's 8 random bytes, and is one turn. A change is applied where it is the next after the rows the device holds
   whole. Any other brings a pull of its scope, and so does one that covers more of what a person sent than one turn lets
-  go of. While a pull of the scope is out nothing is applied, and the scope is pulled once more after it. The message
+  go of. One of more rows than one turn takes, 64, is left to that pull whole, as those are whose rows the server leaves
+  out for their size. There the replica differs from the reference, which applies all of them at once: 600 rows held the
+  store for 20 to 100 ms. While a pull of the scope is out nothing is applied, and the scope is pulled once more after it. The message
   itself is not kept, since that pull brings the same.
 - **What a message answers**: `applied`, `pull`, `gone`, `not-found`, `ignored`, `outside` or `paused`, which a host
   may count and need not read.
@@ -2410,7 +2412,8 @@ and it is a projection until step 9 of §12 builds the module.
   for some 4,800 lines, 16 KB for each 1,000. Its B, what a product adds, brought it to 538.8 KB: 30.2 KB for
   some 1,230 lines, 24 KB for each 1,000, the dearest rate so far. Step 5b, one account change over several stores,
   brought it to 541.9 KB. Step 7b, the act and the readers, brought it to 560.0 KB: 18 KB. Step 7's A, pulling, brought
-  it to 602.5 KB: 42.5 KB. The live channel, the forgetting and the journal's part of an answer are unwritten.
+  it to 602.5 KB: 42.5 KB. Its B, the live channel, brought it to 618.4 KB: 16 KB. The forgetting and the journal's
+  part of an answer are unwritten.
 - **The projection.** By the plan about 14,700 lines are still to write, 6,700 of step 4 and 8,000 of steps 5
   to 7b. At the replica's rate so far the whole module is about 540 KB, and at the rate of step 4's three
   pieces about 570: past the budget at either. One small piece is thin ground for a rate: the second stood at
@@ -2488,17 +2491,26 @@ and it is a projection until step 9 of §12 builds the module.
   | 20,000 rows that moved, over as many | 315 | 3.6 to 14 ms | 0.36 to 0.5 s |
   | 2,000 answered entries a page covers | 65 | 5 ms | 0.13 s |
   | The `pull` that asks, beside a year of rows | 1 | 0.6 ms | |
-  | The `pull` that asks, with 50 boards and 100 unsent | 1 | 2.2 ms | |
-  | With 500 boards and 100 unsent | 1 | 16 ms at best, 28 at worst | |
-  | With 50 boards and 6,000 unsent | 1 | 15 ms at best, 23 at worst | |
-  | With 500 boards and 6,000 unsent | 1 | 29 ms at best, 32 to 45 often, 114 once | |
+  | A message of the live socket with 64 rows, the most it is taken with, over 20,000 | 1 | 2.3 ms at best, 5.7 at worst | |
 
   The 4 MB of the first answer are read off the store in 40 to 60 ms. A person's write beside a year of rows waited
   12 ms at worst over three runs, and took 0.3 ms alone at best.
 
-  The last three rows may hold a write longer than 16 ms. The boards' rows are decoded again in each round of the turn,
-  and the queue's 6,000 search keys are walked for the scopes they name. The levers are fewer rounds, and a turn of its
-  own for reconciling the set, before the one that asks.
+  **The `pull` that asks** reads the subscription set, and so the boards and the queue. It asked the store for each
+  tree's record in a round of its own, and decoded the boards' rows again in each. Step 7's B asks for all of them
+  together. Before and after in one sitting, at a load of 24 to 30, the shortest of twenty in each of three runs:
+
+  | Boards and unsent entries | Before | After |
+  |---|---|---|
+  | 50 and 100 | 2.2 to 3.0 ms | 1.1 to 1.2 ms |
+  | 500 and 100 | 20 to 29 ms | 7.0 to 10.2 ms |
+  | 50 and 6,000 | 18 to 24 ms | 14 to 28.5 ms |
+  | 500 and 6,000 | 39 to 62 ms | 26 to 28 ms |
+
+  At a load of 14 to 17 the four took 1.0, 6.6, 13 and 19 to 20.5 ms at best, and 5, 36, 53 and 67 at worst. So the
+  last may hold a write longer than 16 ms, mostly for the queue's 6,000 search keys, which are walked for the scopes
+  they name. The lever left, unused, is a turn of its own for reconciling the set, before the one that asks. It changes
+  what a host does.
 - **Keys named by the thousand cost their logarithm.** That Delete names 5,000 records by their keys, so the
   library's own work over them is held by counts, in `slice.rs`: named keys are a set by their type, what one
   evaluation lacks by name leaves as one selection however many keys it is, and its one answer tells of each

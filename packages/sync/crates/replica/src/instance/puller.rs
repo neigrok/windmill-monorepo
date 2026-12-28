@@ -1,13 +1,13 @@
 use std::collections::BTreeSet;
 
 use sync_core::cursor::Cursor;
-use sync_core::id::ScopeRef;
+use sync_core::id::{ReplicaId, ScopeRef};
 use sync_core::json::{Json, Object, ObjectBuilder};
 use sync_core::limits::{JOINED_PULL_FAULT, JOINED_PULL_GAP, PULL_FALLBACK};
 use sync_core::number::Number;
 
 use crate::instance::request_wait::RequestWait;
-use crate::model::replica_meta::Binding;
+use crate::model::replica_meta::{Binding, ReplicaMeta};
 
 // What became of one page of an answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -130,9 +130,10 @@ impl PullPlace {
     }
 }
 
-// A pull whose answer is still to come, or is being taken in: the binding it was asked under, each scope with the cursor it was asked from, and what became of the pages so far.
+// A pull whose answer is still to come, or is being taken in: the replica's id and the binding it was asked under, each scope with the cursor it was asked from, and what became of the pages so far.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PullOut {
+    replica: ReplicaId,
     binding: Binding,
     asked: Vec<(ScopeRef, Option<Cursor>)>,
     place: PullPlace,
@@ -140,8 +141,13 @@ pub struct PullOut {
 }
 
 impl PullOut {
-    pub fn new(binding: Binding, asked: Vec<(ScopeRef, Option<Cursor>)>) -> Self {
+    pub fn new(
+        replica: ReplicaId,
+        binding: Binding,
+        asked: Vec<(ScopeRef, Option<Cursor>)>,
+    ) -> Self {
         Self {
+            replica,
             binding,
             asked,
             place: PullPlace::Unread,
@@ -149,8 +155,14 @@ impl PullOut {
         }
     }
 
-    pub fn binding(&self) -> &Binding {
-        &self.binding
+    // Whether a replica is the one that asked: under the id it had then, and for the same person.
+    pub fn is_of(&self, meta: &ReplicaMeta) -> bool {
+        self.replica == *meta.replica() && self.binding == meta.binding()
+    }
+
+    // Its own answer gave the replica another id.
+    pub fn renamed(self, replica: ReplicaId) -> Self {
+        Self { replica, ..self }
     }
 
     pub fn asked(&self) -> &[(ScopeRef, Option<Cursor>)] {
@@ -195,6 +207,7 @@ impl PullOut {
             .json("binding", self.binding.to_json())
             .json("outcomes", Json::Array(outcomes.collect()))
             .json("place", self.place.to_json())
+            .str("replica", self.replica.as_str())
             .object()
     }
 
@@ -213,6 +226,7 @@ impl PullOut {
         });
 
         Some(Self {
+            replica: ReplicaId::new(out.get("replica")?.as_str()?).ok()?,
             binding: Binding::decode(out.get("binding")?)?,
             asked: asked.collect::<Option<Vec<_>>>()?,
             place: PullPlace::decode(out.get("place")?)?,
@@ -677,7 +691,8 @@ mod tests {
             (scope("self/probe"), Some(cursor)),
             (scope("tree/b_00000001"), None),
         ];
-        let out = PullOut::new(johns(), asked);
+        let replica = ReplicaId::new("rp_000000000000000000000000000000b1").unwrap();
+        let out = PullOut::new(replica, johns(), asked);
         let halfway = PullPlace::Rows {
             page: 1,
             from: 64,

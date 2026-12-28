@@ -5,7 +5,7 @@ use sync_core::stamp::Stamp;
 
 use crate::errors::{BodyError, Stopped};
 use crate::model::confirmed_row::ConfirmedRow;
-use crate::model::cursor_rec::{CursorRec, DigestCheck};
+use crate::model::cursor_rec::DigestCheck;
 use crate::model::replica_meta::ReplicaState;
 use crate::model::scope_records::KnownKind;
 use crate::outcome::Telemetry;

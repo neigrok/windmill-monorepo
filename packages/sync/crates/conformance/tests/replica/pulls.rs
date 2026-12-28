@@ -428,10 +428,8 @@ fn a_server_restored_in_the_middle_of_an_answer_leaves_none_of_the_rest_of_it() 
     restore(&mut host);
     let left = hear(&mut host, 200, &body, 3);
 
-    assert_eq!(
-        left.iter().map(outcomes).collect::<Vec<String>>(),
-        ["self/probe stale"]
-    );
+    let answers = left.iter().map(|turn| turn.answer().unwrap().canonical().as_str().to_string());
+    assert_eq!(answers.collect::<Vec<String>>(), ["null"]);
     assert_eq!(queue(&host), ["g1 ready"]);
     assert_eq!(
         drawn(&host),
@@ -1200,6 +1198,29 @@ fn a_push_that_is_out_does_not_hold_the_queue_once_a_pull_heard_of_a_restored_se
     let asked = turns.iter().find_map(|turn| turn.next().ask());
     assert_eq!(asked, Some(ServerAsk::Push { at: 10 }));
     assert_eq!(pushed(&mut host), ["g1"]);
+}
+
+// The server took the replica's id for another device's while a pull was out, so the replica has a new one. The answer went to the one before: nothing of it is taken, and the scope is asked for again.
+#[test]
+fn an_answer_to_the_replica_under_its_id_before_is_let_go_of() {
+    let probe = Replica::new(load_probe_registry().unwrap());
+    let mut host = MemoryHost::new(&probe);
+    host.request(&StepCall::seed_device(&johns(""))).unwrap();
+    assert_eq!(asked(&pull(&mut host, 1)), ["self/probe"]);
+
+    let replica = ReplicaId::new("rp_000000000000000000000000000000c1").unwrap();
+    host.request(&StepCall::reidentify(
+        starting_actor(),
+        &[replica],
+        &[starting_actor()],
+    ))
+    .unwrap();
+    let new = cards(1..=1, "Task");
+    let body = answer("ep-1", &[page("self/probe", &new, 1, &new)]);
+    let taken = hear(&mut host, 200, &body, 2).pop().unwrap();
+
+    assert_eq!(taken.answer().unwrap().canonical().as_str(), "null");
+    assert_eq!(pull_wanted(&mut host, 3), ["self/probe"]);
 }
 
 // The server fails a tree each time it is asked for alone, and answers the rest. The command whose answer joined its record into that tree waits for five minutes and no longer.
