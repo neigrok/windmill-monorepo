@@ -337,7 +337,14 @@ impl<P: Synced> Door<P> {
 #[cfg(test)]
 mod tests {
     use std::path::Path;
+    use std::{env, fs, process};
 
+    use device_journal::acts::PageAct;
+    use device_journal::edit::PageEdit;
+    use device_journal::journal::Journal;
+    use product_journal::day::Day;
+    use product_journal::errors::Violation;
+    use product_journal::page::Page;
     use sync_replica::outcome::Telemetry;
     use sync_replica_sqlite::errors::{CallError, FileFault};
 
@@ -383,6 +390,49 @@ mod tests {
         }
     }
 
+    // A journal that opens, and the first time the end of the commit it opens with is not known.
+    struct OpensLate(Journal);
+
+    impl Opened for OpensLate {
+        const OPENING: CallName = CallName::new("journal.open");
+
+        fn open(place: &DataPlace, presence: Presence) -> Result<OpensLate, StoreError> {
+            let journal = Journal::new(place, presence)?;
+
+            let met = place.store("journal").with_extension("met");
+            if met.exists() {
+                return Ok(OpensLate(journal));
+            }
+            fs::write(met, "").unwrap();
+            let fault = FileFault::Unsettled { code: 1034 };
+            Err(StoreError::Start(CallError::Unsettled(fault)))
+        }
+    }
+
+    impl Product for OpensLate {
+        type Unreadable = Violation;
+
+        const LANE: Lane = Lane::Journal;
+        const UNREADABLE: &'static str = "journal.unreadable";
+
+        fn has_forgotten(&self) -> bool {
+            self.0.store().has_forgotten()
+        }
+    }
+
+    impl Performs<PageAct> for OpensLate {
+        type Made = ();
+        type Refused = Violation;
+
+        fn perform(
+            &self,
+            plan: WritePlan,
+            act: PageAct,
+        ) -> Result<Acted<Violation, Violation>, StoreError> {
+            self.0.act(plan, act)
+        }
+    }
+
     fn told(call: CallName, word: &'static str, code: Option<i32>) -> Turn {
         Turn::default().with_report(Report::new(call, Cause::Failure { word, code }))
     }
@@ -420,6 +470,44 @@ mod tests {
         let unread = (None, told(call, "gym.unreadable", None));
         assert_eq!(door.read(call, |_| Ok(None::<()>)), unread);
     }
+
+    #[test]
+    fn an_act_whose_store_opens_with_no_known_end_is_not_written_and_made_again_is_written_once() {
+        let root = env::temp_dir().join(format!("app_opens_late_{}", process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let place = DataPlace::new(&root, &root);
+        let journal = Journal::new(&place, Presence::new(true)).unwrap();
+        let room = journal.room().unwrap().into_parts().0.unwrap();
+        drop(journal);
+
+        let door = Door::<OpensLate>::new(&place, Presence::new(true));
+        let call = CallName::new("journal.save_page");
+        let day = Day::new("2026-10-04").unwrap();
+        let moment = ClockReading::new(5000, 1000, "first boot");
+        let save = || {
+            let plan = WritePlan::new(room.binding().cloned(), moment.clone());
+            door.act(call, plan, || {
+                let typed = room.shown().page(day).with_body("Big task".to_owned())?;
+                Ok(PageAct::Save(PageEdit::new(typed, Page::empty(day))))
+            })
+        };
+        let shown = || {
+            let (shown, turn) = door.ask(call, |journal| journal.0.room());
+            assert_eq!(turn, Turn::default());
+            shown.unwrap().into_parts().0.unwrap().shown().page(day)
+        };
+
+        let late = told(CallName::new("journal.open"), "store.unsettled", Some(1034));
+        assert_eq!(save(), Answer::new(End::NotWritten, late));
+        assert_eq!(shown(), Page::empty(day));
+
+        let written = Turn::written(Lane::Journal);
+        assert_eq!(save(), Answer::new(End::Done(()), written));
+        assert_eq!(save(), Answer::new(End::Done(()), Turn::default()));
+        assert_eq!(shown().document().body(), "Big task");
+        fs::remove_dir_all(&root).unwrap();
+    }
+
     #[test]
     fn what_came_of_a_step_is_told_whole_and_in_words_that_say_nothing_of_a_person() {
         let fault = FileFault::Failed { code: 10 };
