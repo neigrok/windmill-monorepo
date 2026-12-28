@@ -1,4 +1,5 @@
 pub mod device;
+pub mod graph;
 pub mod gym;
 pub mod history;
 pub mod journal;

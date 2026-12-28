@@ -15,6 +15,7 @@ use product_roadmap::time::EpochMillis;
 use sync_replica::model::replica_meta::Binding;
 
 use crate::board::{Board, BoardQuery, BoardRow, Needs, OpenedRoadmap, Unlocks};
+use crate::graph::{RoadmapGraph, Unseated};
 use crate::read_plan::PastedSteps;
 
 // What came of asking for a roadmap: there is none that stands, it is still on its way, or here it is.
@@ -149,6 +150,16 @@ impl OpenRoadmap {
         let branch = query.branch().and_then(|step| self.branch(step));
 
         Board::new(self.counts, &self.rows, branch.as_ref(), query)
+    }
+
+    // Its Graph, which keeps the seats of an earlier one while no step has come, gone or changed its place.
+    pub fn graph(&self, earlier: Option<&RoadmapGraph>) -> Result<RoadmapGraph, Unseated> {
+        let Some(roadmap) = self.account.roadmap(self.tree) else {
+            return Err(Unseated::Unfit);
+        };
+        let completed = self.account.completed_steps(self.tree);
+
+        RoadmapGraph::new(&self.rows, &FollowGraph::new(roadmap, &completed), earlier)
     }
 
     // The kinds a step may be given: those that have a name, and then each hue that is left.

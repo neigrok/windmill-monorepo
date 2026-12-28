@@ -8,7 +8,10 @@ import org.junit.Test
 import works.windmill.roadmap.kept.BoardQuery
 import works.windmill.roadmap.kept.FakeRoadmap
 import works.windmill.roadmap.kept.FakeStep
+import works.windmill.roadmap.kept.Graph
+import works.windmill.roadmap.kept.Opening
 import works.windmill.roadmap.kept.RoadmapFake
+import works.windmill.roadmap.kept.StepState
 
 class BoardReadingTest {
     private val chain = List(20) { FakeStep("step $it", after = setOfNotNull("step ${it - 1}".takeIf { _ -> it > 0 })) }
@@ -77,5 +80,20 @@ class BoardReadingTest {
 
         assertEquals(listOf(true, true, false), listOf(layout.isAllDone, layout.showsDone, layout.leadsToDone))
         assertEquals(2, layout.place("step 0"))
+    }
+
+    @Test
+    fun `the Graph after a mark has the seats of the one before it`() = runTest {
+        suspend fun graph(): Graph {
+            read()
+            reading.map.read((reading.opening as Opening.Read).roadmap)
+            return checkNotNull(reading.map.drawn?.graph)
+        }
+
+        val first = graph()
+        store.change("big") { steps -> steps.map { if (it.id == "step 0") it.copy(doneAt = Instant.EPOCH) else it } }
+        val marked = graph()
+        assertSame(first.seats, marked.seats)
+        assertEquals(listOf(StepState.UpNext, StepState.Done), listOf(first, marked).map { it.state(0) })
     }
 }

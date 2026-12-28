@@ -251,6 +251,7 @@ version = "0.0.0"
 dependencies = [
  "device_account",
  "device_app",
+ "device_graph",
  "device_gym",
  "device_journal",
  "device_kit",
@@ -269,6 +270,7 @@ name = "device_app"
 version = "0.0.0"
 dependencies = [
  "device_account",
+ "device_graph",
  "device_gym",
  "device_journal",
  "device_kit",
@@ -327,6 +329,7 @@ dependencies = [
 name = "device_roadmap"
 version = "0.0.0"
 dependencies = [
+ "device_graph",
  "device_kit",
  "product_roadmap",
  "product_vectors",

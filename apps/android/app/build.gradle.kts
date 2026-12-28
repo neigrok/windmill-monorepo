@@ -94,6 +94,7 @@ tasks.withType<Test>().configureEach {
     val library = objects.newInstance<HostLibrary>()
     library.folder.from(hostLibraryFolder)
     jvmArgumentProviders.add(library)
+    inputs.dir(rootProject.file("../../packages/api-contract/roadmap/layout")).withPathSensitivity(PathSensitivity.RELATIVE)
     // Android's cleaner, which frees what the library handed out, stands on one of Java's own that is closed to others.
     jvmArgs("--add-exports=java.base/jdk.internal.ref=ALL-UNNAMED")
 }

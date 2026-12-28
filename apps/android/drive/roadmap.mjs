@@ -1,6 +1,6 @@
 // Grows a roadmap on a phone as a person does, in the app itself, and says where it stands otherwise than it should: a
-// room that nobody has used yet leads to a first roadmap; a step is added to it and ticked off; and after the end of the
-// app the roadmap opens again with all of it.
+// room that nobody has used yet leads to a first roadmap; a step is added to it, looked at on the Graph and ticked off;
+// and after the end of the app the roadmap opens again with all of it.
 //
 //   node drive/roadmap.mjs [--abi arm64-v8a] [--built]
 //
@@ -80,6 +80,29 @@ async function addStep() {
   await keepPicture('step-made');
 }
 
+// On the map a step says its name, how it stands and its kind, and so does the foot while the step is selected.
+async function lookAtGraph() {
+  console.log('\nThe Graph');
+  const said = () => screen().filter((part) => part.said.startsWith(`${STEP}, Up next, `)).length;
+
+  await tap('Graph');
+  await say((await holds('Graph, 0 of 2 done.')) && (await within(10_000, () => said() === 1)) !== null, 'the Graph shows the steps of the Board');
+  await keepPicture('graph');
+
+  const step = screen().find((part) => part.said.startsWith(`${STEP}, `));
+  phone(`input tap ${step.x} ${step.y}`);
+  await say((await within(10_000, () => said() === 2)) !== null, 'a step is selected at a tap, and stands at the foot');
+  await keepPicture('graph-selected');
+
+  phone('input keyevent BACK');
+  await say((await within(10_000, () => said() === 1)) !== null && (await shows('Show Board')), 'Back lets go of it and stays on the Graph');
+
+  phone(`input swipe ${step.x} ${step.y} ${step.x} ${step.y + 200} 100`);
+  await keepPicture('graph-moved');
+  await tap('Show Board');
+  await say(await shows(STEP), 'and the Board is a tap away');
+}
+
 // A step has no page of its own yet, so a tap on its row opens the menu of what can be done with it.
 async function completeStep() {
   await tap(STEP);
@@ -111,6 +134,7 @@ phone('logcat -b crash -c');
 try {
   await makeRoadmap();
   await addStep();
+  await lookAtGraph();
   await completeStep();
   await openAgain();
 } catch (error) {

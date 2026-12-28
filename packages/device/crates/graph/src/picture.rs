@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use crate::arithmetic::AngleTooLarge;
 use crate::curve::{Curve, Sway};
@@ -86,14 +87,20 @@ impl Link {
     }
 }
 
-// A roadmap seated: where every step is, the link to every step it follows, and the box around it all.
-#[derive(Clone, Debug)]
-pub struct Picture {
+// All of a picture that stands while the roadmap keeps its shape.
+#[derive(Debug)]
+struct Shape {
     roadmap: Roadmap,
     seating: Seating,
-    tiers: PerStep<Tier>,
     links: Vec<Link>,
     bounds: Rect,
+}
+
+// A roadmap seated: where every step is, the link to every step it follows, and the box around it all. A copy shares the shape.
+#[derive(Clone, Debug)]
+pub struct Picture {
+    shape: Arc<Shape>,
+    tiers: PerStep<Tier>,
 }
 
 impl Picture {
@@ -124,31 +131,55 @@ impl Picture {
 
         Ok(Picture {
             tiers: roadmap.per_step(|step| Tier::new(&roadmap, step, &HashSet::new())),
-            links,
-            bounds: around_seats.grown(NODE_SIZE),
-            seating,
-            roadmap,
+            shape: Arc::new(Shape {
+                links,
+                bounds: around_seats.grown(NODE_SIZE),
+                seating,
+                roadmap,
+            }),
         })
     }
 
     // The same picture with these steps done, and no others: no seat depends on it.
     pub fn with_done(self, done: &HashSet<StepId>) -> Picture {
+        let roadmap = &self.shape.roadmap;
+
         Picture {
-            tiers: self.roadmap.per_step(|step| Tier::new(&self.roadmap, step, done)),
-            ..self
+            tiers: roadmap.per_step(|step| Tier::new(roadmap, step, done)),
+            shape: self.shape,
         }
     }
 
+    // Whether both are of one seating, so that they can differ in nothing but what is done.
+    pub fn is_seated_as(&self, other: &Picture) -> bool {
+        Arc::ptr_eq(&self.shape, &other.shape)
+    }
+
+    // Every step once: a root, then all that grows from it, branch after branch, as one would follow the map with a finger.
+    pub fn walk(&self) -> Vec<Place> {
+        let trunk = self.roadmap().trunk();
+        let roots = self.roadmap().places().rev().filter(|step| trunk.parent(*step).is_none());
+        let mut ahead: Vec<Place> = roots.collect();
+
+        let mut walked = Vec::with_capacity(self.seats().len());
+        while let Some(step) = ahead.pop() {
+            walked.push(step);
+            ahead.extend(trunk.children(step).iter().rev());
+        }
+
+        walked
+    }
+
     pub fn roadmap(&self) -> &Roadmap {
-        &self.roadmap
+        &self.shape.roadmap
     }
 
     pub fn layout(&self) -> LayoutName {
-        self.seating.layout()
+        self.shape.seating.layout()
     }
 
     pub fn seats(&self) -> &[Point] {
-        self.seating.seats().values()
+        self.shape.seating.seats().values()
     }
 
     pub fn tiers(&self) -> &[Tier] {
@@ -156,15 +187,15 @@ impl Picture {
     }
 
     pub fn links(&self) -> &[Link] {
-        &self.links
+        &self.shape.links
     }
 
     pub fn bounds(&self) -> &Rect {
-        &self.bounds
+        &self.shape.bounds
     }
 
     pub(crate) fn seat(&self, place: Place) -> Point {
-        *self.seating.seats().at(place)
+        *self.shape.seating.seats().at(place)
     }
 
     pub(crate) fn tier(&self, place: Place) -> Tier {
@@ -173,6 +204,56 @@ impl Picture {
 
     // A step that follows nothing wears the crown.
     pub(crate) fn crowned(&self, place: Place) -> bool {
-        self.roadmap.followed(place).is_empty()
+        self.shape.roadmap.followed(place).is_empty()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::steps::{Stamp, Step};
+
+    #[test]
+    fn a_walk_goes_out_along_each_branch_before_the_next_and_a_mark_keeps_the_seats() {
+        let step = |id: &str, ord: &str, follows: &[&str]| {
+            let follows = follows.iter().map(|id| StepId::new(id)).collect();
+            Step::new(
+                StepId::new(id),
+                id,
+                ord,
+                Stamp::new(0, 0, ""),
+                "sky",
+                follows,
+            )
+        };
+        let steps = vec![
+            step("joins", "a0", &["left", "right"]),
+            step("right", "a2", &["root"]),
+            step("root", "a0", &[]),
+            step("left", "a1", &["root"]),
+            step("alone", "a0", &[]),
+        ];
+        let picture = Picture::new(Roadmap::new(steps).unwrap(), LayoutName::Bubble).unwrap();
+
+        let ids = picture.walk().into_iter().map(|step| picture.roadmap().step(step).id().as_str());
+        assert_eq!(
+            ids.collect::<Vec<_>>(),
+            ["root", "left", "joins", "right", "alone"]
+        );
+
+        let marked = picture.clone().with_done(&HashSet::from([StepId::new("root")]));
+        let again = Picture::new(picture.roadmap().clone(), LayoutName::Bubble).unwrap();
+        assert!(marked.is_seated_as(&picture));
+        assert!(!again.is_seated_as(&picture));
+        assert_eq!(
+            marked.tiers(),
+            [
+                Tier::Locked,
+                Tier::Available,
+                Tier::Complete,
+                Tier::Available,
+                Tier::Available
+            ]
+        );
     }
 }

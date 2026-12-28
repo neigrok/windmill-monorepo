@@ -295,6 +295,12 @@
     "why": "Steps that are done. The catalog’s own Done is what a button says."
   },
   {
+    "android": "Next",
+    "name": "next_steps",
+    "iphone": "roadmap.graph.next",
+    "why": "The steps up next. The catalog’s own Next goes on to a next page."
+  },
+  {
     "android": "The copy on this phone couldn’t be read.",
     "iphone": "The copy on this iPhone couldn’t be read.",
     "why": "The iPhone’s sentence names an iPhone.",

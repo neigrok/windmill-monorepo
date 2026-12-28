@@ -4,10 +4,15 @@ use std::sync::Arc;
 use device_app::entry::Entry;
 use device_app::report::{CallName, Report};
 use device_app::turn::Turn;
+use device_graph::layout::engine::LayoutName;
+use device_graph::picture::Picture;
+use device_graph::roadmap::Roadmap;
+use device_graph::steps::{Stamp, Step, StepId};
 use product_vectors::errors::CaseError;
 use product_vectors::file::VectorFile;
 use product_vectors::verdict::Verdict;
 
+use crate::graph::GraphSeatsOut;
 use crate::turn::TurnOut;
 
 // What shows this bridge at work: the products' shared cases, the calls a screen will make, and the ways to fail.
@@ -36,6 +41,14 @@ impl Probe {
     // A list as a screen gets one: whole and frozen here, read there in windows.
     pub fn list(&self, rows: u32) -> Arc<ProbeList> {
         Arc::new(ProbeList::new(rows))
+    }
+
+    // Where the steps of a layout's case are seated, as a screen is handed them. None of what is no roadmap.
+    pub fn seat(&self, steps: Vec<CaseStep>) -> Option<GraphSeatsOut> {
+        let roadmap = Roadmap::new(steps.iter().map(CaseStep::step).collect()).ok()?;
+        let picture = Picture::new(roadmap, LayoutName::Bubble).ok()?;
+
+        Some(GraphSeatsOut::from(&picture))
     }
 
     pub fn echo(&self, bytes: Vec<u8>) -> Vec<u8> {
@@ -98,6 +111,32 @@ pub struct ProbeRow {
     pub title: String,
     pub detail: Option<String>,
     pub complete: bool,
+}
+
+// A step as the layout's cases write one, but for its stamp, which is in its three parts.
+#[derive(uniffi::Record)]
+pub struct CaseStep {
+    pub id: String,
+    pub label: String,
+    pub ord: String,
+    pub born_ms: u64,
+    pub born_counter: u64,
+    pub born_actor: String,
+    pub color: String,
+    pub follows: Vec<String>,
+}
+
+impl CaseStep {
+    fn step(&self) -> Step {
+        Step::new(
+            StepId::new(&self.id),
+            &self.label,
+            &self.ord,
+            Stamp::new(self.born_ms, self.born_counter, &self.born_actor),
+            &self.color,
+            self.follows.iter().map(|id| StepId::new(id)).collect(),
+        )
+    }
 }
 
 #[derive(uniffi::Record)]

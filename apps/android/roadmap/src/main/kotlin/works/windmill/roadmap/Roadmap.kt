@@ -18,7 +18,6 @@ class RoadmapDoors(
     val onStep: ((roadmap: String, step: String) -> Unit)? = null,
     val onEdit: ((roadmap: String, step: String) -> Unit)? = null,
     // About a step, or about the whole roadmap.
-    val onGraph: ((roadmap: String, step: String?) -> Unit)? = null,
     val onCoach: ((roadmap: String, step: String?) -> Unit)? = null,
     val onDetails: ((roadmap: String) -> Unit)? = null,
     val onSetAside: (() -> Unit)? = null,

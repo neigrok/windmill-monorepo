@@ -1,16 +1,16 @@
 use std::cmp::Ordering;
+use std::collections::HashMap;
 
 use crate::arithmetic::max;
-use crate::captions::caption::{Anchor, Caption, CaptionRecords, Rank, Record};
+use crate::captions::caption::{Addition, Anchor, Caption, CaptionRecords, Rank, Record};
 use crate::captions::obstacles::{Obstacle, Obstacles};
 use crate::captions::wrapping::{CaptionText, CaptionTexts};
 use crate::framing::{Camera, Canvas};
-use crate::geometry::{Circle, Rect, Segment};
+use crate::geometry::{Circle, Point, Rect, Segment};
 use crate::picture::{Picture, Tier};
 use crate::steps::{Place, StepId};
 use crate::theme::{
-    BODY_FRACTION, CAPTION_PAD_PX, MIN_BODY_PX, MIN_ROOT_BODY_PX, NODE_SIZE, ROOT_BODY_SCALE,
-    SELECTED_SCALE,
+    BODY_FRACTION, MIN_BODY_PX, MIN_ROOT_BODY_PX, NODE_SIZE, ROOT_BODY_SCALE, SELECTED_SCALE,
 };
 
 // The most captions on the canvas at once, and the most steps weighed for one.
@@ -75,6 +75,7 @@ pub struct CaptionPlacer<'a> {
     picture: &'a Picture,
     texts: &'a CaptionTexts,
     canvas: &'a Canvas,
+    additions: Option<&'a HashMap<StepId, Addition>>,
 }
 
 impl<'a> CaptionPlacer<'a> {
@@ -87,6 +88,14 @@ impl<'a> CaptionPlacer<'a> {
             picture,
             texts,
             canvas,
+            additions: None,
+        }
+    }
+
+    pub fn with_additions(self, additions: &'a HashMap<StepId, Addition>) -> CaptionPlacer<'a> {
+        CaptionPlacer {
+            additions: Some(additions),
+            ..self
         }
     }
 
@@ -98,7 +107,7 @@ impl<'a> CaptionPlacer<'a> {
         let mut obstacles = view.obstacles();
         let mut captions = Vec::new();
         let mut records = CaptionRecords::empty();
-        for candidate in view.candidates(self.texts, held) {
+        for candidate in view.candidates(self.texts, self.additions, held) {
             if captions.len() == POOL {
                 break;
             }
@@ -112,8 +121,8 @@ impl<'a> CaptionPlacer<'a> {
                 candidate.step,
                 candidate.text,
                 &record,
-                &bounds,
-                candidate.width(),
+                Point::new(bounds.left(), bounds.top()),
+                candidate.size,
             ));
             records.insert(roadmap.step(candidate.step).id(), record);
         }
@@ -199,7 +208,12 @@ impl<'a> View<'a> {
     }
 
     // The steps named at this zoom and those whose captions are still on screen, by their claims.
-    fn candidates(&self, texts: &'a CaptionTexts, held: &CaptionRecords) -> Vec<Candidate<'a>> {
+    fn candidates(
+        &self,
+        texts: &'a CaptionTexts,
+        additions: Option<&HashMap<StepId, Addition>>,
+        held: &CaptionRecords,
+    ) -> Vec<Candidate<'a>> {
         let roadmap = self.picture.roadmap();
         let mut records = roadmap.per_step(|_| None);
         for (step, record) in held.iter() {
@@ -220,6 +234,7 @@ impl<'a> View<'a> {
                 continue;
             };
 
+            let addition = additions.and_then(|additions| additions.get(roadmap.step(*step).id()));
             let weight = if rank == Rank::Landmark {
                 roadmap.trunk().steps(*step)
             } else {
@@ -230,6 +245,7 @@ impl<'a> View<'a> {
                 step: *step,
                 disc: *disc,
                 text,
+                size: addition.copied().unwrap_or_default().around(text),
                 rank,
                 named: rank <= self.last_named,
                 overview_crown: self.picture.crowned(*step) && self.last_named < Rank::Rest,
@@ -279,6 +295,7 @@ struct Candidate<'a> {
     step: Place,
     disc: Circle,
     text: &'a CaptionText,
+    size: (f64, f64),
     rank: Rank,
     // Whether this zoom names it. One it does not is on screen still, and only leaves.
     named: bool,
@@ -301,12 +318,10 @@ impl Candidate<'_> {
             .then(self.distance.total_cmp(&other.distance))
     }
 
-    fn width(&self) -> f64 {
-        self.text.width() + CAPTION_PAD_PX * 2.0
-    }
-
     fn bounds(&self, anchor: Anchor) -> Rect {
-        anchor.bounds(&self.disc, self.width(), self.text.height())
+        let (width, height) = self.size;
+
+        anchor.bounds(&self.disc, width, height)
     }
 
     // None where the step gets no caption.
@@ -355,9 +370,8 @@ impl Candidate<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::captions::wrapping::Wrapping;
+    use crate::captions::wrapping::{CaptionSize, Wrapping};
     use crate::framing::{Insets, Viewport};
-    use crate::geometry::Point;
     use crate::layout::engine::LayoutName;
     use crate::roadmap::Roadmap;
     use crate::steps::{Stamp, Step};
@@ -373,7 +387,9 @@ mod tests {
     }
 
     fn texts(picture: &Picture) -> CaptionTexts {
-        let Wrapping::Lacks(lacks) = CaptionTexts::empty().wrap(picture.roadmap()) else {
+        let Wrapping::Lacks(lacks) =
+            CaptionTexts::empty(CaptionSize::USUAL).wrap(picture.roadmap())
+        else {
             panic!("no name was measured");
         };
         let widths = vec![80.0; lacks.texts().len()];
@@ -460,6 +476,29 @@ mod tests {
 
         let placed = placer.place(&moment, &CaptionRecords::empty());
         assert_eq!(placed_names(&placed), ["Task a waits", "Task b waits"]);
+    }
+
+    #[test]
+    fn what_a_name_holds_beside_it_takes_room_of_its_own() {
+        let picture = picture(&[("root", "Big task", &[])]);
+        let texts = texts(&picture);
+        let canvas = canvas(1000.0, 1000.0);
+        let moment = Moment::new(canvas.fit(&picture), 0, None, None);
+        let additions = |addition| HashMap::from([(StepId::new("root"), addition)]);
+
+        let sizes = [
+            additions(Addition::new(20.0, 30.0, 16.0)),
+            additions(Addition::new(0.0, 120.0, 16.0)),
+            HashMap::new(),
+        ]
+        .map(|additions| {
+            let placer = CaptionPlacer::new(&picture, &texts, &canvas).with_additions(&additions);
+            let placed = placer.place(&moment, &CaptionRecords::empty());
+            let caption = placed.captions()[0];
+            (caption.width(), caption.height())
+        });
+
+        assert_eq!(sizes, [(108.0, 36.0), (128.0, 36.0), (88.0, 20.0)]);
     }
 
     #[test]

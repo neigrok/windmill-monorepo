@@ -231,6 +231,8 @@ product's too (`written_plan`).
   nothing of the store, so the words being typed cost a fraction of a millisecond. **FoundLine** (`found_line.rs`) is the
   part of a description that the words were found in. **ChosenSteps** (`chosen_steps.rs`) are those ticked on a Board, or
   all of its but them.
+- **RoadmapGraph** (`graph.rs`): the same moment as a map. It takes the picture of an earlier one of that roadmap while
+  nothing but marks has changed, and is refused where the steps go round in a circle or `device_graph` cannot seat them.
 - **RoadmapAct** (`acts/act.rs`): what a person does, one file for each: a roadmap made, renamed and deleted; steps made,
   pasted, marked, changed, moved, recolored and deleted, by `progress-actions.json`, `steps-actions.json` and
   `roadmaps-actions.json`. An act reads what it needs and decides in one turn; its `decision` is of values alone, which is
@@ -262,13 +264,17 @@ query a fraction of a millisecond. The ignored tests of `device_roadmap` and `de
 
 ## `device_graph`
 
-No call reaches it yet: it joins the app with the Graph's screen. A roadmap goes in and its seats come out, and with an
-extent, a framing and the captions of it. The web's picture is the rule, so its files are the proof
+A roadmap goes in and its seats come out, and with an extent, a framing and the captions of it. The web's picture is the rule, so its files are the proof
 ([its README](../api-contract/roadmap/layout/README.md)), and a number that differs from one of them in the last bit is
 at fault here.
 
-Every caption is drawn in one text style, so `CaptionTexts` belongs to one: another font or size starts from an empty
-value. A `Place` is only ever handed out, never taken, so none is read against another roadmap.
+Every caption is drawn in one text style, so `CaptionTexts` belongs to one, whose line and widest line are its
+`CaptionSize`: another font or size starts from an empty value. A name that has a mark before it, or a line of its own
+under it, says so as an `Addition`, and room is kept for both. A `Place` is only ever handed out, never taken, so none is read against another roadmap.
+
+**Seating is dear and a mark is not.** A `Picture` shares its shape, the seats and the links, with the one it was made
+from by `with_done`, so a mark seats nothing anew. A new name or another kind does, since a seat is chosen by both. On a
+Mac 5,000 steps are seated in some 70 ms, and after a mark the next picture is there in 4.
 
 ## `device_android`
 
@@ -288,7 +294,8 @@ constant, and the probe's that only hand values over.
 A picture is an object that never changes: `HeldJournal` is the journal as it stood at one moment, and `HeldPages` its
 earlier pages, read in windows. `HeldGym` is the gym's routines and movements and the workout under way; a receipt is a value,
 for nothing is done over one. `HeldRoadmaps` is the list, `HeldRoadmap` one roadmap whose steps stay in Rust, and
-`HeldBoard` what a query sees of it, of which a screen takes the rows in view. `HeldPlan` and `HeldPaste` are texts read
+`HeldBoard` what a query sees of it, of which a screen takes the rows in view. `HeldGraph` is it as a map: its seats are long and read whole, so they go over as
+bytes, the least first, and once for as long as `is_seated_as` holds. Names go over once they are placed, and only those in view. `HeldPlan` and `HeldPaste` are texts read
 back. After a change another one is asked for,
 and an act is asked with the one its editor was opened over.
 
@@ -309,14 +316,14 @@ the load changes (`load_steps`).
 
 | Crate | May depend on |
 |---|---|
-| `device_app` | `device_account`, `device_gym`, `device_journal`, `device_kit`, `device_roadmap`, `sync_replica`, `sync_replica_sqlite`, `product_gym`, `product_journal`, `product_roadmap` |
+| `device_app` | `device_account`, `device_graph`, `device_gym`, `device_journal`, `device_kit`, `device_roadmap`, `sync_replica`, `sync_replica_sqlite`, `product_gym`, `product_journal`, `product_roadmap` |
 | `device_account` | `device_kit`, `sync_replica_sqlite` |
 | `device_graph` | nothing |
 | `device_kit` | `sync_replica_sqlite`, `sync_replica`, `sync_core`; `jiff`, without the zones it can bundle; `rustix`, for the clock that counts sleep |
 | `device_gym` | `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_gym` |
 | `device_journal` | `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_journal` |
-| `device_roadmap` | `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_roadmap`; its tests, `product_vectors` |
-| `device_android` | `device_account`, `device_app`, `device_gym`, `device_journal`, `device_kit`, `device_roadmap`, `product_gym`, `product_journal`, `product_roadmap`, `sync_replica`; `uniffi`, pinned to one version; and by the feature `probe` alone `product_vectors` and `sync_core` |
+| `device_roadmap` | `device_graph`, `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_roadmap`; its tests, `product_vectors` |
+| `device_android` | `device_account`, `device_app`, `device_graph`, `device_gym`, `device_journal`, `device_kit`, `device_roadmap`, `product_gym`, `product_journal`, `product_roadmap`, `sync_replica`; `uniffi`, pinned to one version; and by the feature `probe` alone `product_vectors` and `sync_core` |
 
 `check-dependencies.sh` enforces the table over every feature, and that no other feature turns the probe on. It also
 refuses a crate not named `device_` and a comment that breaks the library's one-line rule.

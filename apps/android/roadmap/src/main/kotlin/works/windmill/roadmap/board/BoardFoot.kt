@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.Icon
@@ -55,48 +56,57 @@ import works.windmill.roadmap.kept.Kind
 import works.windmill.roadmap.kindName
 import works.windmill.roadmap.number
 
-// What stands at the foot of a Board that is only read: Coach, a search where there is much to search, and the plus, which
-// offers a second way when a finger is held on it.
+// What stands at the foot of a Board that is only read: Coach, a search where there is much to search, and the plus.
 @Composable
 fun BoardFoot(onCoach: (() -> Unit)?, onFind: (() -> Unit)?, onNew: () -> Unit, onPaste: () -> Unit) {
-    var isMenuOpen by rememberSaveable { mutableStateOf(false) }
     val round = @Composable {
         if (onFind != null) IconButton(Design.drawable.search, stringResource(R.string.find), onFind, style = IconButtonStyle.Neutral)
-
-        Box {
-            IconButton(
-                Design.drawable.add,
-                stringResource(R.string.new_step),
-                onNew,
-                style = IconButtonStyle.Neutral,
-                hold = Hold(stringResource(R.string.open_menu)) { isMenuOpen = true },
-            )
-            Menu(isMenuOpen, onDismiss = { isMenuOpen = false }, atEnd = true) {
-                MenuItem(
-                    stringResource(R.string.new_step),
-                    onClick = {
-                        isMenuOpen = false
-                        onNew()
-                    },
-                    symbol = Design.drawable.add,
-                )
-                MenuItem(
-                    stringResource(R.string.paste_steps),
-                    onClick = {
-                        isMenuOpen = false
-                        onPaste()
-                    },
-                    symbol = Design.drawable.assignment,
-                )
-            }
-        }
+        Plus(onNew, onPaste)
     }
 
-    Foot {
-        if (onCoach == null) {
-            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(Space.close, Alignment.End)) { round() }
-        } else {
-            WideAct({ DoorButton(stringResource(R.string.ask_coach), Design.drawable.forum, onCoach) }) { round() }
+    RestingFoot(onCoach) { round() }
+}
+
+// The foot while nothing is under way: the wide door to Coach, where there is one, and what is round beside it.
+@Composable
+internal fun RestingFoot(onCoach: (() -> Unit)?, round: @Composable RowScope.() -> Unit) = Foot {
+    if (onCoach == null) {
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(Space.close, Alignment.End), content = round)
+    } else {
+        WideAct({ DoorButton(stringResource(R.string.ask_coach), Design.drawable.forum, onCoach) }, round = round)
+    }
+}
+
+// Makes a step, and offers a second way to when a finger is held on it.
+@Composable
+internal fun Plus(onNew: () -> Unit, onPaste: () -> Unit) {
+    var isMenuOpen by rememberSaveable { mutableStateOf(false) }
+
+    Box {
+        IconButton(
+            Design.drawable.add,
+            stringResource(R.string.new_step),
+            onNew,
+            style = IconButtonStyle.Neutral,
+            hold = Hold(stringResource(R.string.open_menu)) { isMenuOpen = true },
+        )
+        Menu(isMenuOpen, onDismiss = { isMenuOpen = false }, atEnd = true) {
+            MenuItem(
+                stringResource(R.string.new_step),
+                onClick = {
+                    isMenuOpen = false
+                    onNew()
+                },
+                symbol = Design.drawable.add,
+            )
+            MenuItem(
+                stringResource(R.string.paste_steps),
+                onClick = {
+                    isMenuOpen = false
+                    onPaste()
+                },
+                symbol = Design.drawable.assignment,
+            )
         }
     }
 }
