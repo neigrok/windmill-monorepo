@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -142,7 +143,11 @@ class PicturesTest {
         }
 
         return offers.map { offer ->
-            shown("offer-${offer.name.lowercase()}") { Surface { Offer(offer, isOffline = offer == SignInOffer.PickUp, onEmail = {}) } }
+            shown("offer-${offer.name.lowercase()}") {
+                Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    Offer(offer, isOffline = offer == SignInOffer.PickUp, onEmail = {})
+                }
+            }
         } + listOf(
             shown("address") { AddressPage(isSending = false, refusal = null, {}, {}) },
             shown("address-too-many-codes") { AddressPage(isSending = false, SignInRefusal.TooManyCodes, {}, {}) },
