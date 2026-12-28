@@ -1,6 +1,6 @@
 use device_coach::asked::{ChatDraft, ChatRow};
 use product_roadmap::ids::{StepId, TreeId};
-use sync_core::json::{Json, ObjectBuilder};
+use sync_core::json::Json;
 
 // Where a person asks: about a roadmap or all of them, and from a step or from none.
 #[derive(Clone, Debug, PartialEq, Eq)]
