@@ -80,3 +80,35 @@ impl AnsweredSignOut {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_kept_answer_is_read_only_where_all_of_it_says_what_it_should() {
+        let kept = r#"{"account":"John Doe","answer":"discard","counted":[{"store":"journal","work":["g1/0"]}]}"#;
+        let work = Counted::new(vec!["g1/0".into()]);
+        let answered = AnsweredSignOut::new(
+            AccountId::new("John Doe").unwrap(),
+            SignOutAnswer::Discard,
+            vec![(StoreName::new("journal"), work)],
+        );
+
+        let read = |kept: &str| AnsweredSignOut::decode(&Json::parse(kept.as_bytes()).unwrap());
+        assert_eq!(read(kept), Some(answered));
+
+        let changed = [
+            (
+                r#""account":"John Doe""#,
+                r#""account":"John Doe","asked":1"#,
+            ),
+            (r#""answer":"discard""#, r#""answer":"forget""#),
+            (r#""store":"journal""#, r#""store":"journal","asked":1"#),
+            (r#"["g1/0"]"#, r#"["g1/0",1]"#),
+            (r#"["g1/0"]"#, "null"),
+        ];
+        let changed = changed.map(|(from, to)| read(&kept.replace(from, to)));
+        assert_eq!(changed, [None, None, None, None, None]);
+    }
+}
