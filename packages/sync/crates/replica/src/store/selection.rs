@@ -183,6 +183,11 @@ impl KeySet {
         Self::search_range(Table::OutboxEntry, SearchKey::state(handle, state))
     }
 
+    // The held entries, as their deadlines come.
+    pub fn deadlines(handle: &Handle) -> Self {
+        Self::search_range(Table::OutboxEntry, SearchKey::holds(handle))
+    }
+
     // The held entries whose deadline has come.
     pub fn due(handle: &Handle, now: u64) -> Self {
         let holds = SearchKey::holds(handle);

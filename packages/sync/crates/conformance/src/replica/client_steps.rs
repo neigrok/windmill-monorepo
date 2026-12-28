@@ -47,6 +47,7 @@ use sync_replica::queries::anon_count::AnonCountQuery;
 use sync_replica::queries::binding::BindingQuery;
 use sync_replica::queries::device::DeviceQuery;
 use sync_replica::queries::device_rows::DeviceRowsQuery;
+use sync_replica::queries::due::DueQuery;
 use sync_replica::queries::head::HeadQuery;
 use sync_replica::queries::last_place::LastPlaceQuery;
 use sync_replica::queries::notices::NoticesQuery;
@@ -472,6 +473,14 @@ impl StepCall {
     // The query for where the store stands in an account change.
     pub fn standing() -> Self {
         Self::new(StandingQuery::NAME, ObjectBuilder::new().object())
+    }
+
+    // The query for when the first hold ends, and for whom a version of the app asks its server and what it owes.
+    pub fn due(app_version: &str) -> Self {
+        Self::new(
+            DueQuery::NAME,
+            ObjectBuilder::new().str("appVersion", app_version).object(),
+        )
     }
 
     // The corpus's `cancelSignIn` step: the sign-in that waits as an account, or by a session, is turned away from.
