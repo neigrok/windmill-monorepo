@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::{env, fs, process};
@@ -64,12 +65,16 @@ impl Drop for Folder {
 struct WritePage {
     day: String,
     is_held: bool,
+    rounds: Rc<Cell<u32>>,
 }
 
+// It answers with the round it ran in, since a call that is made again runs it again.
 impl WritingFunction for WritePage {
-    type Answer = ();
+    type Answer = u32;
 
-    fn run(self, desk: &mut WritingDesk<'_, '_>) -> Result<Drafted<()>, TurnError> {
+    fn run(self, desk: &mut WritingDesk<'_, '_>) -> Result<Drafted<u32>, TurnError> {
+        self.rounds.set(self.rounds.get() + 1);
+
         let day = self.day;
         let page =
             format!(r#"[{{"op":"write","t":"page","id":"{day}","x":{{"body":"Big task"}}}}]"#);
@@ -80,7 +85,7 @@ impl WritingFunction for WritePage {
         let registry = desk.store().registry();
         let opts = self.is_held.then_some(&held);
         let gesture = Gesture::decode(registry, Some(&scope), Some(&page), opts)?;
-        Ok(Drafted::new((), Some(gesture)))
+        Ok(Drafted::new(self.rounds.get(), Some(gesture)))
     }
 }
 
@@ -131,7 +136,8 @@ pub trait Person {
     // A page the store takes no step for yet.
     fn saves_page(&self, day: &str);
 
-    fn tries_page(&self, day: &str) -> Result<(), StoreError>;
+    // The round in which it was written, where it was.
+    fn tries_page(&self, day: &str) -> Result<u32, StoreError>;
 
     // A page that waits a few seconds before it goes, as an act that offers an Undo does.
     fn writes_held_page(&mut self, day: &str);
@@ -173,18 +179,19 @@ impl Person for Phone {
         self.tries_page(day).unwrap();
     }
 
-    fn tries_page(&self, day: &str) -> Result<(), StoreError> {
+    fn tries_page(&self, day: &str) -> Result<u32, StoreError> {
         let (whose, _) = self.store().read(WhoseItIs).unwrap().into_parts();
         let plan = WritePlan::new(whose, self.moment());
         let is_held = false;
-        self.store().write(
+        let written = self.store().write(
             plan,
             WritePage {
                 day: day.to_owned(),
                 is_held,
+                rounds: Rc::default(),
             },
         )?;
-        Ok(())
+        Ok(*written.answer())
     }
 
     fn writes_held_page(&mut self, day: &str) {
@@ -197,6 +204,7 @@ impl Person for Phone {
                 WritePage {
                     day: day.to_owned(),
                     is_held,
+                    rounds: Rc::default(),
                 },
             )
             .unwrap();

@@ -86,6 +86,16 @@ impl Unanswered {
             turn: Turn::default().with_report(report),
         }
     }
+
+    // What it is to whoever asked for an act. Where nobody knows what stands, all of the lane is asked again.
+    fn ended<R, M>(self, lane: Lane) -> Answer<R, M> {
+        match self.end {
+            WriteEnd::NotWritten => Answer::new(End::NotWritten, self.turn),
+            WriteEnd::NotKnown => {
+                Answer::new(End::NotKnown, self.turn.followed_by(Turn::written(lane)))
+            }
+        }
+    }
 }
 
 // The way to one store. It is opened by the first call that comes, and where it does not open the next one tries again: so a store that is shut shuts no other.
@@ -119,15 +129,25 @@ impl<P: Opened> Door<P> {
         }
     }
 
+    // What stands behind it, for a call that takes several doors, or what is told where it does not open.
+    pub fn held_open(&self) -> Result<Arc<P>, Turn> {
+        let opened = self.entry.run(P::OPENING, || self.opened()).map_err(Unanswered::panicked);
+        let opened = opened
+            .and_then(|opened| opened.map_err(|error| Unanswered::failed(P::OPENING, &error)));
+
+        opened.map_err(|unanswered| unanswered.turn)
+    }
+
     fn call<A>(
         &self,
         call: CallName,
         work: impl FnOnce(&P) -> Result<A, StoreError>,
     ) -> Result<A, Unanswered> {
-        let opened = self.entry.run(P::OPENING, || self.opened());
-        let product = opened
-            .map_err(Unanswered::panicked)?
-            .map_err(|error| Unanswered::failed(P::OPENING, &error))?;
+        // Where it does not open, nothing of the call was begun.
+        let product = self.held_open().map_err(|turn| Unanswered {
+            end: WriteEnd::NotWritten,
+            turn,
+        })?;
 
         let answered = self.entry.run(call, || work(&product));
         answered.map_err(Unanswered::panicked)?.map_err(|error| Unanswered::failed(call, &error))
@@ -181,20 +201,14 @@ impl<P: Product> Door<P> {
         P: Performs<A>,
     {
         let answered = self.call(call, |product| match asked() {
-            Ok(act) => product.perform(plan, act).map(Ok),
-            Err(refused) => Ok(Err(refused)),
+            Ok(act) => {
+                let acted = product.perform(plan, act)?;
+                Ok(Door::<P>::ended(call, &acted))
+            }
+            Err(refused) => Ok(Answer::new(End::Refused(refused), Turn::default())),
         });
 
-        let answer = match answered {
-            Ok(Ok(acted)) => Door::<P>::ended(call, &acted),
-            Ok(Err(refused)) => Answer::new(End::Refused(refused), Turn::default()),
-            Err(Unanswered { end, turn }) => match end {
-                WriteEnd::NotWritten => Answer::new(End::NotWritten, turn),
-                WriteEnd::NotKnown => {
-                    Answer::new(End::NotKnown, turn.followed_by(Turn::written(P::LANE)))
-                }
-            },
-        };
+        let answer = answered.unwrap_or_else(|unanswered| unanswered.ended(P::LANE));
         answer.followed_by(self.asks_anew())
     }
 
