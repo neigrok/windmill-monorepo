@@ -207,10 +207,18 @@ impl Draft {
         self
     }
 
-    // Asks the account to do what its own rules decide, and shows meanwhile what it is expected to leave of a record.
-    pub fn calling(mut self, name: &str, args: Json, predicted: RecordWrite) -> Draft {
+    // Asks the account to do what its own rules decide.
+    pub fn calling(self, name: &str, args: Json) -> Draft {
         let command = ObjectBuilder::new().str("name", name).json("args", args);
-        self.command = Some(command.object());
+
+        Draft {
+            command: Some(command.object()),
+            ..self
+        }
+    }
+
+    // What a command is expected to leave of a record, which is shown until the account has answered.
+    pub fn predicting(mut self, predicted: RecordWrite) -> Draft {
         self.predicted.push(predicted.into_change());
         self
     }
@@ -394,7 +402,7 @@ mod tests {
         let args = args.json("finishedAt", finished.clone()).object();
         let predicted = RecordWrite::update("session", RecordId::named("workout1"))
             .with_value("finishedAt", finished);
-        let draft = Draft::new().calling("gym.finish", args, predicted);
+        let draft = Draft::new().calling("gym.finish", args).predicting(predicted);
 
         let expected = gesture(
             "self/gym",
@@ -424,11 +432,7 @@ mod tests {
         let written = draft().held().gesture(&registry, &scope);
         assert_eq!(kept.gesture(&registry, &scope), written);
 
-        let called = draft().calling(
-            "tree.start",
-            Json::Null,
-            RecordWrite::put("edge", link.clone(), true),
-        );
+        let called = draft().calling("tree.start", Json::Null);
         assert!(called.into_row().is_err());
         assert!(Draft::from_row(&Json::Array([].into())).is_none());
     }

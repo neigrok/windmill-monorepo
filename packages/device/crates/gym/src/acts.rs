@@ -1,8 +1,9 @@
 use device_kit::acts::Undrafted;
 use device_kit::day::LocalDay;
 use device_kit::draft::Draft;
-use product_gym::ids::{RoutineId, WorkoutId};
+use product_gym::ids::{NoteId, RoutineId, WorkoutId};
 use product_gym::movement::Seeds;
+use product_gym::proposal::Verdict;
 use product_gym::values::RestSeconds;
 use sync_core::id::RecordId;
 use sync_replica::queries::arguments::ScopeType;
@@ -13,6 +14,9 @@ use sync_replica_sqlite::function::{Drafted, WritingDesk, WritingFunction};
 use crate::errors::{DraftError, ReadError, Refused, Unreadable};
 use crate::history::weigh_ins::{WeighInSave, WeighIns};
 use crate::movement_edit::{HeldMovements, MovementEdit, NewMovement};
+use crate::notes::{HeldNotes, NoteSave, Notes};
+use crate::proposals::decision::{Decision, ProposalName};
+use crate::proposals::held::HeldProposals;
 use crate::records::GymScope;
 use crate::rest::RestPreference;
 use crate::routine_save::{HeldRoutines, RoutineSave};
@@ -33,6 +37,12 @@ pub enum GymAct {
     InWorkout(WorkoutId, WorkoutAct),
     SaveWeighIn(WeighInSave),
     DeleteWeighIn(LocalDay),
+    SaveNote(NoteSave),
+    // Below another note, or to the top.
+    MoveNote(NoteId, Option<NoteId>),
+    DeleteNote(NoteId),
+    // Only a person decides on what Coach proposes.
+    DecideProposal(ProposalName, Verdict),
     // How long to rest where a movement has no rest of its own, none for not at all.
     SetRest(Option<RestSeconds>),
 }
@@ -67,6 +77,24 @@ impl GymAct {
             GymAct::InWorkout(workout, act) => act.draft(workout, desk, seeds),
             GymAct::SaveWeighIn(save) => Ok(Some(save.draft(WorkoutAct::now(desk)))),
             GymAct::DeleteWeighIn(day) => Ok(WeighIns::read(desk.store())?.deletion(*day)),
+            GymAct::SaveNote(save) => {
+                let notes = HeldNotes::read(desk.store())?;
+                Ok(save.draft(&notes)?)
+            }
+            GymAct::MoveNote(id, below) => {
+                let notes = HeldNotes::read(desk.store())?;
+                Ok(notes.placing(id, below.as_ref())?)
+            }
+            GymAct::DeleteNote(id) => {
+                let notes = Notes::read(desk.store(), ViewKind::Drawn)?;
+                Ok(notes.deletion(id))
+            }
+            GymAct::DecideProposal(proposal, verdict) => {
+                let now = WorkoutAct::now(desk);
+                let decision = Decision::new(proposal.clone(), *verdict, now);
+                let proposals = HeldProposals::read(desk.store(), seeds, now)?;
+                proposals.draft(&decision)
+            }
             GymAct::SetRest(rest) => {
                 let held = RestPreference::read(desk.store())?;
                 Ok(RestPreference::new(*rest, held.has_sound()).draft(&held))

@@ -57,11 +57,9 @@ impl WorkoutStart {
             }
             None => workout,
         };
-        Ok(Draft::new().calling(
-            "gym.start",
-            args.object(),
-            WorkoutStart::predicted(&workout),
-        ))
+        Ok(Draft::new()
+            .calling("gym.start", args.object())
+            .predicting(WorkoutStart::predicted(&workout)))
     }
 
     fn predicted(workout: &Workout) -> RecordWrite {

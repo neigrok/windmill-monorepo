@@ -2,6 +2,7 @@ pub mod addresses;
 pub mod body;
 pub mod changes;
 pub mod coach;
+pub mod collation;
 pub mod commands;
 pub mod errors;
 pub mod ids;

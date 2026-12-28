@@ -43,6 +43,18 @@ impl ReadReceipt {
         self.weeks.extend(other.weeks);
     }
 
+    pub fn sets(&self) -> &BTreeSet<SetId> {
+        &self.sets
+    }
+
+    pub fn workouts(&self) -> &BTreeSet<WorkoutId> {
+        &self.workouts
+    }
+
+    pub fn weeks(&self) -> &BTreeSet<Week> {
+        &self.weeks
+    }
+
     pub fn tally(&self) -> Tally {
         Tally::new(
             self.sets.len() as u32,

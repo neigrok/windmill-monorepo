@@ -2,7 +2,7 @@ use device_kit::acts::{Acted, Held};
 use device_kit::errors::StoreError;
 use device_kit::store::{DataPlace, ProductStore};
 use device_kit::watch::Observed;
-use product_gym::ids::{MovementId, RoutineId, WorkoutId};
+use product_gym::ids::{MovementId, NoteId, RoutineId, WorkoutId};
 use product_gym::movement::Seeds;
 use product_gym::time::EpochMillis;
 use sync_replica::instance::presence::Presence;
@@ -10,7 +10,9 @@ use sync_replica_sqlite::function::WritePlan;
 
 use crate::acts::{GymAct, MintId, RunAct};
 use crate::errors::{Refused, Unreadable};
+use crate::notes::{Notes, ReadNotes};
 use crate::picture::{GymPicture, ReadGym};
+use crate::proposals::board::{ProposalBoard, ReadProposals};
 use crate::records::GymScope;
 use crate::seeds::SeedList;
 use crate::workout::receipt::{ReadReceipt, WorkoutReceipt};
@@ -43,6 +45,18 @@ impl Gym {
         now: EpochMillis,
     ) -> Result<Observed<Result<Held<GymPicture>, Unreadable>>, StoreError> {
         self.store.read(ReadGym::new(&self.seeds, now))
+    }
+
+    pub fn notes(&self) -> Result<Observed<Result<Held<Notes>, Unreadable>>, StoreError> {
+        self.store.read(ReadNotes)
+    }
+
+    // What Coach and the person's connected agents asked to change, each beside what it would change.
+    pub fn proposals(
+        &self,
+        now: EpochMillis,
+    ) -> Result<Observed<Result<Held<ProposalBoard>, Unreadable>>, StoreError> {
+        self.store.read(ReadProposals::new(&self.seeds, now))
     }
 
     // None where the workout is not over, or not there.
@@ -82,6 +96,15 @@ impl Gym {
         Ok(id)
     }
 
+    pub fn mint_note_id(&self, plan: WritePlan) -> Result<NoteId, StoreError> {
+        let minted = self.mint(plan, GymScope::NOTE)?;
+        let Ok(id) = NoteId::new(&minted) else {
+            unreachable!("the registry mints a note's id by the pattern the id is held to");
+        };
+
+        Ok(id)
+    }
+
     fn mint(&self, plan: WritePlan, type_name: &'static str) -> Result<Box<str>, StoreError> {
         let minted = self.store.write(plan, MintId::new(type_name))?;
 
@@ -98,10 +121,13 @@ mod tests {
     use device_kit::acts::{Outcome, Undrafted};
     use device_kit::draft::{Draft, RecordWrite};
     use device_kit::zone::ZoneTables;
+    use product_gym::addresses::AppOrigin;
     use product_gym::errors::RecordRef;
+    use product_gym::ids::{RoutineProposalId, WorkoutProposalId};
     use product_gym::movement::{Equipment, LoadCount, Loading, Pattern};
     use product_gym::plan::{PlanEntry, SetTarget, Targets};
     use product_gym::plan_edit::PlanEditRefusal;
+    use product_gym::proposal::{Outdated, Verdict};
     use product_gym::reads::plan_changes::PlanOffer;
     use product_gym::routine::Routine;
     use product_gym::values::{HeldLoad, Name, RestSeconds, TargetReps};
@@ -113,12 +139,17 @@ mod tests {
     use sync_replica_sqlite::function::{Drafted, WritingDesk, WritingFunction};
 
     use super::*;
+    use crate::coach::ability::GymAbility;
+    use crate::coach::refusal::Unanswered;
+    use crate::coach::standing_gym::StandingGym;
     use crate::history::chart::ChartWindow;
     use crate::history::log_page::LogPage;
     use crate::history::past::History;
     use crate::history::record::MovementRecord;
     use crate::history::weigh_ins::WeighInSave;
     use crate::movement_edit::{MovementEdit, NewMovement};
+    use crate::notes::NoteSave;
+    use crate::proposals::decision::{ProposalName, ProposalStanding};
     use crate::routine_save::{RoutineSave, StagedMovement};
     use crate::routines::Program;
     use crate::workout::acts::WorkoutAct;
@@ -1057,6 +1088,330 @@ mod tests {
         let gym = phone.held();
         assert!(gym.shown().workout().is_err());
         assert_eq!(gym.shown().program().routines().all().len(), 1);
+    }
+
+    // A call of Coach's over the store, and what it writes in the same turn. It answers what the model reads, or the refusal's name.
+    struct Ask {
+        ability: GymAbility,
+        input: String,
+    }
+
+    impl WritingFunction for Ask {
+        type Answer = String;
+
+        fn run(self, desk: &mut WritingDesk<'_, '_>) -> Result<Drafted<String>, TurnError> {
+            let now = EpochMillis::new(desk.head().now());
+            let input = Json::parse(self.input.as_bytes()).unwrap();
+            let app = AppOrigin::new("https://example.test");
+
+            let seeds = SeedList::seeds();
+            let gym = StandingGym::read(desk.store(), &seeds, now).unwrap();
+            let answer = match self.ability.answer(&input, &gym, &app) {
+                Ok(answer) => answer,
+                Err(Unanswered::Refused(refusal)) => {
+                    return Ok(Drafted::new(refusal.outcome().name().to_owned(), None));
+                }
+                Err(Unanswered::Unreadable(unreadable)) => {
+                    return Ok(Drafted::new(unreadable.to_string(), None));
+                }
+            };
+
+            let told = answer.result().unwrap().as_str().to_owned();
+            let gym = GymScope::new()?;
+            let gesture = answer.into_write().map(|write| {
+                write.into_draft().gesture(desk.store().registry(), gym.scope()).unwrap()
+            });
+            Ok(Drafted::new(told, gesture))
+        }
+    }
+
+    impl Phone {
+        fn ask(&self, ability: GymAbility, input: &str) -> String {
+            let input = input.to_owned();
+            let written = self.gym.store.write(self.plan(), Ask { ability, input }).unwrap();
+            written.answer().clone()
+        }
+    }
+
+    #[test]
+    fn a_proposal_over_a_routine_the_account_never_saw_waits_on_it_and_is_answered_again_as_it_stands()
+     {
+        let phone = Phone::new("coach_proposes");
+        let routine = phone.add_day("Big day", &["back-squat"]);
+        let id = routine.id().as_str();
+        let change = format!(
+            r#"{{"id":"proposal-1","routineId":"{id}","entries":[{{"exerciseId":"front-squat"}}],"summary":"Small change"}}"#
+        );
+
+        let proposed = phone.ask(GymAbility::ProposeRoutineChange, &change);
+        assert!(proposed.contains(r#""baseName":"Big day""#), "{proposed}");
+        assert_eq!(
+            phone.ask(GymAbility::ProposeRoutineChange, &change),
+            proposed
+        );
+        let program = phone.ask(GymAbility::ListRoutines, "{}");
+        assert_eq!(
+            program.matches(r#""pendingProposal":{"changeCount":2,"id":"proposal-1""#).count(),
+            1,
+            "{program}"
+        );
+        assert_eq!(phone.routine_names(), ["Big day"]);
+
+        assert_eq!(
+            phone.act(GymAct::DeleteRoutine(routine.id().clone())),
+            Outcome::Done(())
+        );
+        let removal = format!(r#"{{"id":"proposal-2","routineId":"{id}"}}"#);
+        assert_eq!(
+            phone.ask(GymAbility::ProposeRoutineRemoval, &removal),
+            "refused"
+        );
+        let anew = format!(
+            r#"{{"id":"{id}","name":"Big day","position":0,"entries":[{{"exerciseId":"back-squat","sets":[{{"reps":5,"weightKg":80}}]}}]}}"#
+        );
+        assert_eq!(phone.ask(GymAbility::CreateRoutine, &anew), "refused");
+    }
+
+    #[test]
+    fn notes_land_below_each_other_and_one_asked_twice_is_one() {
+        let phone = Phone::new("coach_notes");
+        let first = r#"{"id":"note-0001","title":"Big note","body":"First"}"#;
+        let second = r#"{"id":"note-0002","title":"Small note","body":"Second"}"#;
+
+        let saved = r#"{"note":{"body":"First","id":"note-0001","position":0,"title":"Big note"},"saved":true}"#;
+        assert_eq!(phone.ask(GymAbility::SaveNote, first), saved);
+        phone.ask(GymAbility::SaveNote, second);
+        assert_eq!(phone.ask(GymAbility::SaveNote, first), saved);
+
+        assert_eq!(
+            phone.ask(GymAbility::ListNotes, "{}"),
+            r#"{"notes":[{"body":"First","position":0,"title":"Big note"},{"body":"Second","position":1,"title":"Small note"}]}"#
+        );
+    }
+
+    impl Phone {
+        fn decide(&self, proposal: &ProposalName, said: Verdict) -> Outcome<Refused, Unreadable> {
+            self.act(GymAct::DecideProposal(proposal.clone(), said))
+        }
+
+        fn proposals(&self) -> ProposalBoard {
+            let read = self.gym.proposals(EpochMillis::new(self.now)).unwrap();
+            read.into_parts().0.unwrap().shown().clone()
+        }
+
+        fn standing(&self, proposal: &ProposalName) -> ProposalStanding {
+            self.proposals().find(proposal).unwrap().standing()
+        }
+
+        fn note_titles(&self) -> Vec<String> {
+            let read = self.gym.notes().unwrap().into_parts().0.unwrap();
+            let notes = read.shown().all().iter();
+            notes.map(|note| note.title().as_str().to_owned()).collect()
+        }
+
+        fn propose_change(&self, id: &str, routine: &Routine, movement: &str) -> ProposalName {
+            let change = format!(
+                r#"{{"id":"{id}","routineId":"{}","entries":[{{"exerciseId":"{movement}"}}],"summary":"Small change"}}"#,
+                routine.id().as_str()
+            );
+            let proposed = self.ask(GymAbility::ProposeRoutineChange, &change);
+            assert!(proposed.contains(id), "{proposed}");
+            ProposalName::Routine(RoutineProposalId::new(id).unwrap())
+        }
+    }
+
+    #[test]
+    fn a_proposal_changes_its_routine_once_a_person_applies_it_and_keeps_what_it_changed() {
+        let mut phone = Phone::new("applied");
+        let routine = phone.add_day("Big day", &["back-squat"]);
+        let proposal = phone.propose_change("proposal-1", &routine, "front-squat");
+        assert_eq!(phone.standing(&proposal), ProposalStanding::Waiting);
+        let board = phone.proposals();
+        assert_eq!(board.waiting_on(routine.id()).unwrap().name(), &proposal);
+
+        phone.now = 6000;
+        assert_eq!(phone.decide(&proposal, Verdict::Apply), Outcome::Done(()));
+
+        phone.gym = Phone::open(&phone.root);
+        let program = phone.program();
+        let changed = program.routines().find(routine.id()).unwrap();
+        let movements = changed.entries().iter().map(|line| line.movement().as_str());
+        assert_eq!(movements.collect::<Vec<&str>>(), ["front-squat"]);
+        assert_eq!(changed.name().as_str(), "Big day");
+
+        let board = phone.proposals();
+        let card = board.find(&proposal).unwrap();
+        assert_eq!(card.standing(), ProposalStanding::Decided(Verdict::Apply));
+        assert_eq!(card.settled_at(), Some(EpochMillis::new(6000)));
+        assert_eq!(card.change_count(), Some(2));
+        assert_eq!(board.waiting_on(routine.id()), None);
+
+        phone.now = 7000;
+        assert_eq!(phone.decide(&proposal, Verdict::Apply), Outcome::Done(()));
+        assert_eq!(phone.proposals(), board);
+        assert_eq!(
+            phone.decide(&proposal, Verdict::Dismiss),
+            Outcome::Refused(Refused::ProposalSettled(Verdict::Apply))
+        );
+    }
+
+    #[test]
+    fn a_proposal_over_what_changed_since_says_so_and_writes_nothing() {
+        let phone = Phone::new("outdated");
+        let routine = phone.add_day("Big day", &["back-squat"]);
+        let first = phone.propose_change("proposal-1", &routine, "front-squat");
+        let second = phone.propose_change("proposal-2", &routine, "bench-press");
+        let refused = |reason| Outcome::Refused(Refused::ProposalOutdated(reason));
+        assert_eq!(
+            phone.decide(&first, Verdict::Apply),
+            refused(Outdated::Replaced)
+        );
+        assert_eq!(phone.standing(&second), ProposalStanding::Waiting);
+
+        let renamed = routine.clone().with_name(Name::new("Small day"));
+        let there = RoutineSave::new(Some(routine.clone()), renamed.clone(), vec![]);
+        assert_eq!(phone.act(GymAct::SaveRoutine(there)), Outcome::Done(()));
+        let back = RoutineSave::new(Some(renamed), routine.clone(), vec![]);
+        assert_eq!(phone.act(GymAct::SaveRoutine(back)), Outcome::Done(()));
+
+        let board = phone.proposals();
+        assert_eq!(
+            phone.decide(&second, Verdict::Apply),
+            refused(Outdated::RoutineChanged)
+        );
+        assert_eq!(phone.proposals(), board);
+        let program = phone.program();
+        assert_eq!(program.routines().find(routine.id()), Some(&routine));
+
+        let third = phone.propose_change("proposal-3", &routine, "front-squat");
+        let delete = GymAct::DeleteRoutine(routine.id().clone());
+        assert_eq!(phone.act(delete), Outcome::Done(()));
+        let gone = RecordRef::Routine(routine.id().clone());
+        assert_eq!(
+            phone.decide(&third, Verdict::Apply),
+            Outcome::Refused(Refused::Gone(gone))
+        );
+        assert_eq!(phone.decide(&third, Verdict::Dismiss), Outcome::Done(()));
+        assert_eq!(
+            phone.standing(&third),
+            ProposalStanding::Decided(Verdict::Dismiss)
+        );
+    }
+
+    #[test]
+    fn a_workout_takes_a_proposal_to_its_plan_until_what_it_changes_is_logged() {
+        let phone = Phone::new("workout_proposals");
+        let routine = phone.add_day("Big day", &["back-squat", "bench-press"]);
+        let workout = phone.start(Some(&routine));
+        let propose = |id: &str, movements: [&str; 2]| {
+            let [first, second] = movements;
+            let change = format!(
+                r#"{{"id":"{id}","sessionId":"{}","entries":[{{"exerciseId":"{first}","sets":[{{"reps":5,"weightKg":80}}]}},{{"exerciseId":"{second}","sets":[{{"reps":5,"weightKg":80}}]}}],"summary":"Small change"}}"#,
+                workout.as_str()
+            );
+            let proposed = phone.ask(GymAbility::ProposeWorkoutChange, &change);
+            assert!(proposed.contains(id), "{proposed}");
+            ProposalName::Workout(WorkoutProposalId::new(id).unwrap())
+        };
+
+        let swap = propose("proposal-1", ["back-squat", "front-squat"]);
+        assert_eq!(phone.decide(&swap, Verdict::Apply), Outcome::Done(()));
+        let open = phone.open_workout().unwrap();
+        assert_eq!(walked(&open), [("back-squat", 0), ("front-squat", 0)]);
+
+        let board = phone.proposals();
+        assert_eq!(board.find(&swap).unwrap().change_count(), Some(2));
+        assert_eq!(phone.decide(&swap, Verdict::Apply), Outcome::Done(()));
+
+        let late = propose("proposal-2", ["bench-press", "front-squat"]);
+        assert_eq!(
+            phone.log_set(&workout, "back-squat", 80.0),
+            Outcome::Done(())
+        );
+        let board = phone.proposals();
+        let card = board.find(&late).unwrap();
+        assert_eq!(card.logged_since(), Some(&movement("back-squat")));
+        assert_eq!(
+            phone.decide(&late, Verdict::Apply),
+            Outcome::Refused(Refused::ProposalOutdated(Outdated::WorkoutMoved))
+        );
+        let open = phone.open_workout().unwrap();
+        assert_eq!(walked(&open), [("back-squat", 1), ("front-squat", 0)]);
+    }
+
+    #[test]
+    fn a_person_keeps_notes_puts_them_in_order_and_deletes_them_for_good() {
+        let mut phone = Phone::new("notes");
+        let save = |title: &str| {
+            let id = phone.gym.mint_note_id(phone.plan()).unwrap();
+            let save = NoteSave::create(id.clone(), title, "Some words");
+            assert_eq!(phone.act(GymAct::SaveNote(save)), Outcome::Done(()));
+            id
+        };
+        let first = save("First");
+        let second = save("Second");
+        let third = save("Third");
+        assert_eq!(phone.note_titles(), ["First", "Second", "Third"]);
+
+        let up = GymAct::MoveNote(third.clone(), None);
+        assert_eq!(phone.act(up), Outcome::Done(()));
+        let below = GymAct::MoveNote(first.clone(), Some(second.clone()));
+        assert_eq!(phone.act(below), Outcome::Done(()));
+        phone.gym = Phone::open(&phone.root);
+        assert_eq!(phone.note_titles(), ["Third", "Second", "First"]);
+
+        let delete = GymAct::DeleteNote(second.clone());
+        assert_eq!(phone.act(delete.clone()), Outcome::Done(()));
+        assert_eq!(phone.act(delete), Outcome::Done(()));
+        assert_eq!(phone.note_titles(), ["Third", "First"]);
+
+        let gone = Refused::Gone(RecordRef::Note(second.clone()));
+        let below = GymAct::MoveNote(third, Some(second));
+        assert_eq!(phone.act(below), Outcome::Refused(gone));
+    }
+
+    // A note whose deletion waits for its Undo, as another app of the account leaves one.
+    struct DeleteNote(&'static str);
+
+    impl WritingFunction for DeleteNote {
+        type Answer = ();
+
+        fn run(self, desk: &mut WritingDesk<'_, '_>) -> Result<Drafted<()>, TurnError> {
+            let delete = RecordWrite::delete(GymScope::NOTE, RecordId::named(self.0));
+            let gym = GymScope::new()?;
+            let draft = Draft::new().with(delete).held();
+            let gesture = draft.gesture(desk.store().registry(), gym.scope())?;
+            Ok(Drafted::new((), Some(gesture)))
+        }
+    }
+
+    #[test]
+    fn a_note_stands_for_a_call_until_nobody_can_bring_it_back() {
+        let phone = Phone::new("coach_held_note");
+        let first = r#"{"id":"note-0001","title":"Big note","body":"First"}"#;
+        let same = r#"{"id":"note-0002","title":"Big note","body":"First"}"#;
+
+        let saved = phone.ask(GymAbility::SaveNote, first);
+        phone.gym.store.write(phone.plan(), DeleteNote("note-0001")).unwrap();
+
+        assert_eq!(phone.ask(GymAbility::ListNotes, "{}"), r#"{"notes":[]}"#);
+        assert_eq!(phone.ask(GymAbility::SaveNote, first), saved);
+        assert_eq!(phone.ask(GymAbility::SaveNote, same), saved);
+    }
+
+    #[test]
+    fn a_set_nobody_can_read_stops_the_calls_that_read_the_log_and_no_other() {
+        let phone = Phone::new("coach_unreadable");
+        let id = phone.start(None);
+        let unread = AddSets {
+            workout: id,
+            reps: 0,
+        };
+        phone.gym.store.write(phone.plan(), unread).unwrap();
+
+        let unreadable = Unreadable::new(GymScope::SET, "reps").to_string();
+        assert_eq!(phone.ask(GymAbility::GetStats, "{}"), unreadable);
+        assert_eq!(phone.ask(GymAbility::ListNotes, "{}"), r#"{"notes":[]}"#);
     }
 
     #[test]

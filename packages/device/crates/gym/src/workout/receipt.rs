@@ -1,5 +1,3 @@
-use std::collections::BTreeSet;
-
 use device_kit::draft::Draft;
 use product_gym::errors::RecordRef;
 use product_gym::ids::{MovementId, WorkoutId};
@@ -246,10 +244,10 @@ impl WorkoutReceipt {
             return Vec::new();
         };
 
-        let moved: BTreeSet<usize> = changes.diff().moved_lines(changes.base().entries());
+        let moved = changes.diff().moves(changes.base().entries());
         let lines = changes.diff().lines().iter().enumerate();
         let own = lines.filter(|(_, line)| line.movement() == id);
-        own.flat_map(|(place, line)| LineRevision::all(line, moved.contains(&place))).collect()
+        own.flat_map(|(place, line)| LineRevision::all(line, moved.contains_key(&place))).collect()
     }
 
     pub fn workout(&self) -> &Workout {
