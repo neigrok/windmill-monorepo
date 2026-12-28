@@ -226,7 +226,13 @@ class ProposalTest {
         val rig = CoachRig(listOf(heavy))
         inTalk(rig) {
             tap("Review")
+            rig.talks.isWhole = false
             rig.talks.propose(emptyList())
+            waitForIdle()
+            assertShows("Your full training history needs a connection to finish syncing.")
+            assertGone("That proposal is gone")
+
+            rig.talks.isWhole = true
             waitForIdle()
             assertShows("That proposal is gone")
         }

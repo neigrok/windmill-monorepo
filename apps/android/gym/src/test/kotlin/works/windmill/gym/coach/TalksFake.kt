@@ -49,7 +49,11 @@ class TalkFake(
 class TalksFake(rows: List<ConversationRow> = emptyList(), talks: Map<String, TalkFake> = emptyMap(), isWhole: Boolean = true) : TalkStore {
     private var rows = rows
     private var kept = talks
-    private var isWhole = isWhole
+    var isWhole = isWhole
+        set(value) {
+            field = value
+            show()
+        }
 
     var deletes = true
 
