@@ -237,6 +237,42 @@ fn a_store_keyed_in_part_is_keyed_for_nobody_and_whichever_build_starts_next_beg
     }
 }
 
+// The build that wrote the row placed it in a list by a field of its own. This one does not read the row, whose old place would lead a list to it, so it is kept word for word and stands in none.
+#[test]
+fn a_row_todays_build_does_not_read_is_kept_as_it_is_and_leaves_the_lists_it_stood_in() {
+    let builds = Builds::new();
+    let newer = Builds::replica(&builds.newer);
+    let todays = Builds::replica(&builds.todays);
+    let row = r#"{"f":{"ord":[7,"1000:0:r_aaaaaaaaaaaa"],"rank":["a1","1000:0:r_aaaaaaaaaaaa"]},"id":"card0001","rc":1000,"ru":1000,"seq":1,"t":"card"}"#;
+    let digest = Digest::ZERO.add_hash(RowHash::new(&Canonical::new(
+        &Json::parse(row.as_bytes()).unwrap(),
+    )));
+    let device = format!(
+        r#"{{"active":"rp_00000000000000000000000000000001","replicas":[{{
+            "meta":{{"replica":"rp_00000000000000000000000000000001","state":"bound","account":"John Doe","nextN":1,
+                     "hlc":{{"ms":9000,"counter":0}},"hlcHigh":"9000:0:r_aaaaaaaaaaaa","admittedHigh":"1000:0:srv",
+                     "serverOffsetMs":0,"offsetSamples":[],"serverEpoch":"ep-1","ackThrough":0,"authPaused":false}},
+            "cursors":{{"self/probe":{{"cursor":"eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0","booted":true,"digest":"{digest}"}}}},
+            "confirmed":{{"self/probe":[{row}]}}}}]}}"#
+    );
+    let mut host = MemoryHost::new(&newer);
+    let device = Json::parse(device.as_bytes()).unwrap();
+    host.request(&StepCall::seed_device(&device)).unwrap();
+    let rows = |store: &MemoryStore| {
+        let records = records(store).into_iter();
+        let rows = records.filter(|record| record.body().key().table() == Table::ConfirmedRow);
+        let rows = rows.map(|row| (row.body().bytes().to_vec(), row.search_keys().len()));
+        rows.collect::<Vec<(Vec<u8>, usize)>>()
+    };
+    let bytes = row.as_bytes().to_vec();
+    assert_eq!(rows(host.store()), [(bytes.clone(), 1)]);
+
+    let mut host = MemoryHost::reopened(&todays, host.store().clone());
+    host.request(&start()).unwrap();
+
+    assert_eq!(rows(host.store()), [(bytes, 0)]);
+}
+
 // The key a turn ended at crosses the door as a frame its host hands back unread, and one no turn ends at is no place to go on from.
 #[test]
 fn a_start_over_the_door_keys_its_store_as_one_over_the_calls_does() {
