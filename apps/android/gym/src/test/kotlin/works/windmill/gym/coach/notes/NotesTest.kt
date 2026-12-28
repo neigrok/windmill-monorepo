@@ -82,6 +82,9 @@ class NotesTest {
         waitForIdle()
     }
 
+    private fun AndroidComposeUiTest<ComponentActivity>.offered(note: String): List<String> =
+        onNodeWithText(note).fetchSemanticsNode().config[SemanticsActions.CustomActions].map { it.label }
+
     // What TalkBack says of the page, row by row.
     private fun AndroidComposeUiTest<ComponentActivity>.spoken(): List<String> =
         onAllNodes(hasScrollToIndexAction()).onLast().fetchSemanticsNode().children.mapNotNull { row ->
@@ -108,6 +111,9 @@ class NotesTest {
         row.performTouchInput { up() }
         waitForIdle()
         assertEquals(listOf("Sore knee", "Short nights", "Big goal\nSmall steps"), texts)
+
+        assertEquals(listOf("Move up", "Move down", "Delete note"), offered("Short nights"))
+        assertEquals(listOf("Move up", "Delete note"), offered("Big goal"))
 
         act("Short nights", "Move up")
         act("Sore knee", "Move down")
@@ -190,6 +196,11 @@ class NotesTest {
         tap("Save")
 
         assertEquals(listOf("Big goal"), texts)
+        assertGone("How I want to be talked to")
+
+        rig.talks.isWhole = false
+        rig.talks.write(emptyList())
+        waitForIdle()
         assertGone("How I want to be talked to")
     }
 
