@@ -111,7 +111,6 @@
     <string name="hide_workout">Ocultar entrenamiento</string>
     <string name="in_the_log_still">Todo lo que registraste con él sigue en el registro.</string>
     <string name="keep_editing">Seguir editando</string>
-    <string name="keep_it">Conservar</string>
     <string name="kettlebell">Kettlebell</string>
     <string name="kg">kg</string>
     <string name="kg_added">kg de lastre</string>
@@ -300,8 +299,6 @@
     <string name="workout_no_longer_here">Este entrenamiento ya no está aquí</string>
     <string name="workout_no_longer_open">Este entrenamiento ya no está abierto</string>
     <string name="workout_not_read">No se pudo leer tu entrenamiento.</string>
-    <string name="workout_only_on_device">Solo en este dispositivo</string>
-    <string name="workout_only_on_phone">Solo en este teléfono</string>
     <string name="workout_time">Tiempo de entrenamiento</string>
     <string name="workout_unavailable">Entrenamiento no disponible</string>
     <string name="yesterday_in_a_row">ayer</string>

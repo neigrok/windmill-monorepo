@@ -104,7 +104,6 @@
     <string name="hide_workout">ওয়ার্কআউট লুকান</string>
     <string name="in_the_log_still">এর জন্য আপনি যা লগ করেছেন, সব এখনো লগে আছে।</string>
     <string name="keep_editing">এডিট চালিয়ে যান</string>
-    <string name="keep_it">রাখুন</string>
     <string name="kettlebell">কেটলবেল</string>
     <string name="kg">kg</string>
     <string name="kg_added">kg অতিরিক্ত</string>
@@ -286,8 +285,6 @@
     <string name="workout_no_longer_here">এই ওয়ার্কআউটটি আর এখানে নেই</string>
     <string name="workout_no_longer_open">এই ওয়ার্কআউটটি আর খোলা নেই</string>
     <string name="workout_not_read">আপনার ওয়ার্কআউট পড়া যায়নি।</string>
-    <string name="workout_only_on_device">শুধু এই ডিভাইসে</string>
-    <string name="workout_only_on_phone">শুধু এই ফোনে</string>
     <string name="workout_time">ওয়ার্কআউটের সময়</string>
     <string name="workout_unavailable">ওয়ার্কআউট পাওয়া যাচ্ছে না</string>
     <string name="yesterday_in_a_row">গতকাল</string>

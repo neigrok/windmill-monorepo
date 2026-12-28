@@ -55,7 +55,7 @@ fun KeptSignIn(signIn: SignInKeeper, pages: Pages) {
         },
         onClose = {
             signIn.choose(AccountScreen.KEEP, AccountAction.CLOSE)
-            signIn.lowerOffer()
+            signIn.declineOffer()
         },
     )
 

@@ -42,6 +42,7 @@ impl PhoneFile {
 
     // One row for each seat: the handle of its replica follows.
     const COACH_SETUP: &'static str = "gym/coach_setup/";
+    const KEEP_DECLINED: &'static str = "journal/keep_declined/";
 
     const ANSWERED_SIGN_OUT: &'static [u8] = b"account/answered_sign_out";
 
@@ -153,6 +154,20 @@ impl PhoneFile {
         let answered = Entry::new(key.as_bytes(), PhoneFile::SEEN);
 
         Ok(self.table.write(&[EntryWrite::Put(answered)])?)
+    }
+
+    // Whether a person of this seat sent away the offer to keep their pages in an account.
+    pub fn is_keep_declined(&self, seat: &str) -> Result<bool, StoreError> {
+        let kept = self.table.value(format!("{}{seat}", PhoneFile::KEEP_DECLINED).as_bytes())?;
+
+        Ok(kept.is_some())
+    }
+
+    pub fn decline_keep(&self, seat: &str) -> Result<(), StoreError> {
+        let key = format!("{}{seat}", PhoneFile::KEEP_DECLINED);
+        let declined = Entry::new(key.as_bytes(), PhoneFile::SEEN);
+
+        Ok(self.table.write(&[EntryWrite::Put(declined)])?)
     }
 
     // The last answer that signed-out AI is switched off. One that cannot be read is none, so the door is asked.

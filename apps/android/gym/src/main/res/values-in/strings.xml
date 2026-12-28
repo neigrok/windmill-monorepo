@@ -97,7 +97,6 @@
     <string name="hide_workout">Sembunyikan latihan</string>
     <string name="in_the_log_still">Semua yang kamu catat untuknya masih ada di log.</string>
     <string name="keep_editing">Lanjut mengedit</string>
-    <string name="keep_it">Simpan</string>
     <string name="kettlebell">Kettlebell</string>
     <string name="kg">kg</string>
     <string name="kg_added">kg tambahan</string>
@@ -272,8 +271,6 @@
     <string name="workout_no_longer_here">Latihan ini sudah tidak ada di sini</string>
     <string name="workout_no_longer_open">Latihan ini sudah tidak terbuka</string>
     <string name="workout_not_read">Latihanmu tidak bisa dibaca.</string>
-    <string name="workout_only_on_device">Hanya di perangkat ini</string>
-    <string name="workout_only_on_phone">Hanya di ponsel ini</string>
     <string name="workout_time">Waktu latihan</string>
     <string name="workout_unavailable">Latihan tidak tersedia</string>
     <string name="yesterday_in_a_row">kemarin</string>

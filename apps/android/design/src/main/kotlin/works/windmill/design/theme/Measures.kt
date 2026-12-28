@@ -4,6 +4,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Shapes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 
@@ -62,3 +63,7 @@ val onItsSide: Boolean
 
 // What a control rests at while it cannot be used, its ground and its words alike.
 const val RESTING = 0.38f
+
+// A tablet is no phone, and what names or draws one says so.
+val isTablet: Boolean
+    @Composable @ReadOnlyComposable get() = LocalConfiguration.current.smallestScreenWidthDp >= 600

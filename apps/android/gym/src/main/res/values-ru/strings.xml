@@ -118,7 +118,6 @@
     <string name="hide_workout">Скрыть тренировку</string>
     <string name="in_the_log_still">Всё, что записано по нему, осталось в журнале.</string>
     <string name="keep_editing">Продолжить</string>
-    <string name="keep_it">Оставить</string>
     <string name="kettlebell">Гиря</string>
     <string name="kg">кг</string>
     <string name="kg_added">кг доп.</string>
@@ -314,8 +313,6 @@
     <string name="workout_no_longer_here">Этой тренировки больше нет</string>
     <string name="workout_no_longer_open">Эта тренировка больше не открыта</string>
     <string name="workout_not_read">Не удалось загрузить тренировку.</string>
-    <string name="workout_only_on_device">Только на этом устройстве</string>
-    <string name="workout_only_on_phone">Только на этом телефоне</string>
     <string name="workout_time">Время тренировки</string>
     <string name="workout_unavailable">Тренировка недоступна</string>
     <string name="yesterday_in_a_row">вчера</string>

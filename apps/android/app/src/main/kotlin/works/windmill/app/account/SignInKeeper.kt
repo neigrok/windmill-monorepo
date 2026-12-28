@@ -31,6 +31,7 @@ class SignInKeeper(
     private val scope: CoroutineScope,
 ) {
     private var counting: Job? = null
+    private var onDeclined: () -> Unit = {}
 
     // What an account is offered for. The sheet still says it while it goes down.
     var offer by mutableStateOf(SignInOffer.PickUp)
@@ -59,13 +60,19 @@ class SignInKeeper(
         isOffline = !isThere
     }
 
-    fun offer(offered: SignInOffer) {
+    fun offer(offered: SignInOffer, onDeclined: () -> Unit = {}) {
         offer = offered
+        this.onDeclined = onDeclined
         isOffering = true
     }
 
     fun lowerOffer() {
         isOffering = false
+    }
+
+    fun declineOffer() {
+        lowerOffer()
+        onDeclined()
     }
 
     // A page of the way in is opened anew, and what went wrong on the last one is over.

@@ -92,6 +92,12 @@ class PicturesTest {
             notSaved("text-200", Phone(412, 839, textScale = 2f)),
             notSaved("full", Phone(412, 839), Saved.Full),
 
+            keep("night", Phone(412, 839, night = true)),
+            keep("day", Phone(412, 839)),
+            keep("german", Phone(360, 724, language = "de")),
+            keep("text-200", Phone(412, 839, textScale = 2f)),
+            keep("wide", Phone(840, 852)),
+
             readingBack("up", Phone(412, 839), distance = 0f),
             readingBack("down-again", Phone(412, 839), distance = -300f),
         ),
@@ -139,6 +145,9 @@ class PicturesTest {
     private fun notSaved(name: String, phone: Phone, saved: Saved = Saved.NotWritten) =
         Picture("not-saved", name, phone) { AtRest(tonight, nights, saved = saved, typed = "${tonight.words} All of it.") }
 
+    private fun keep(name: String, phone: Phone) =
+        Picture("keep", name, phone) { AtRest(tonight, emptyList(), onKeep = {}) }
+
     // Up among the earlier pages, and from there down again.
     private fun readingBack(name: String, phone: Phone, distance: Float) = Picture(
         "reading-back",
@@ -172,6 +181,7 @@ class PicturesTest {
         isFirstOpen: Boolean = false,
         saved: Saved = Saved.NotWritten,
         typed: String = page.words,
+        onKeep: (() -> Unit)? = null,
     ) {
         val scope = rememberCoroutineScope()
         val writing = remember {
@@ -183,7 +193,7 @@ class PicturesTest {
         val deletion = remember { Deletion(NoPages(), scope) }
 
         WindmillTheme(Palette.Journal) {
-            JournalPage(writing, deletion, Given(earlier), checkNotNull(LocalActivity.current).window) {
+            JournalPage(writing, deletion, Given(earlier), checkNotNull(LocalActivity.current).window, onKeep) {
                 IconButton(R.drawable.book_2, "Journal", {})
             }
         }
@@ -206,6 +216,9 @@ class PicturesTest {
 
     @Test
     fun `a page that could not be saved`() = pictures.assertUnchanged("not-saved")
+
+    @Test
+    fun `an account is offered under the page`() = pictures.assertUnchanged("keep")
 
     @Test
     fun `reading back`() = pictures.assertUnchanged("reading-back")

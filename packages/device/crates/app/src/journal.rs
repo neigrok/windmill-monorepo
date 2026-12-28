@@ -90,6 +90,30 @@ impl Device {
         })
     }
 
+    // Whether the journal offers to keep its pages in an account, which whoever has one is not offered. A phone that cannot say whether the offer was sent away does not make it.
+    pub fn offers_keep(&self, room: &Held<Room>) -> (bool, Turn) {
+        let seat = room.binding().filter(|binding| binding.account().is_none());
+        let Some(seat) = seat.filter(|_| room.shown().offers_keep(false)) else {
+            return (false, Turn::default());
+        };
+
+        let call = CallName::new("phone.keep_declined");
+        let (is_declined, asked) =
+            self.phone.ask(call, |phone| phone.is_keep_declined(seat.handle().as_str()));
+
+        (room.shown().offers_keep(is_declined.unwrap_or(true)), asked)
+    }
+
+    // The person sent that offer away. Whoever begins a journal on this phone after them is made it anew.
+    pub fn decline_keep(&self, room: &Held<Room>) -> Turn {
+        let Some(seat) = room.binding() else {
+            return Turn::default();
+        };
+
+        let call = CallName::new("phone.decline_keep");
+        self.phone.ask(call, |phone| phone.decline_keep(seat.handle().as_str())).1
+    }
+
     // A page is saved to the journal its room was read from, and to no other.
     pub fn save_page(&self, room: &Held<Room>, typed: TypedPage<'_>) -> Answer<Violation> {
         let plan = WritePlan::new(room.binding().cloned(), self.clock.now());
@@ -167,6 +191,20 @@ mod tests {
         let deleted = phone.device.delete_page(&phone.room(), day);
         assert_eq!(deleted, Answer::new(End::Done(()), changed));
         assert_eq!(phone.room().shown().page(day), Page::empty(day));
+    }
+
+    #[test]
+    fn an_account_is_offered_from_the_first_page_on_until_that_is_declined() {
+        let phone = Phone::new("keep");
+        let offered = || phone.device.offers_keep(&phone.room());
+        assert_eq!(offered(), (false, Turn::default()));
+
+        let day = Day::new("2026-10-04").unwrap();
+        phone.device.save_page(&phone.room(), TypedPage::new(day, "Big task", ""));
+        assert_eq!(offered(), (true, Turn::default()));
+
+        assert_eq!(phone.device.decline_keep(&phone.room()), Turn::default());
+        assert_eq!(offered(), (false, Turn::default()));
     }
 
     #[test]

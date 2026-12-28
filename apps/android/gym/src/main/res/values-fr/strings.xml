@@ -111,7 +111,6 @@
     <string name="hide_workout">Masquer la séance</string>
     <string name="in_the_log_still">Tout ce que tu as noté avec elle est toujours dans le carnet.</string>
     <string name="keep_editing">Continuer à modifier</string>
-    <string name="keep_it">Garder</string>
     <string name="kettlebell">Kettlebell</string>
     <string name="kg">kg</string>
     <string name="kg_added">kg ajoutés</string>
@@ -300,8 +299,6 @@
     <string name="workout_no_longer_here">Cette séance n’est plus là</string>
     <string name="workout_no_longer_open">Cette séance n’est plus ouverte</string>
     <string name="workout_not_read">Ta séance n’a pas pu être lue.</string>
-    <string name="workout_only_on_device">Uniquement sur cet appareil</string>
-    <string name="workout_only_on_phone">Uniquement sur ce téléphone</string>
     <string name="workout_time">Durée de la séance</string>
     <string name="workout_unavailable">Séance indisponible</string>
     <string name="yesterday_in_a_row">hier</string>

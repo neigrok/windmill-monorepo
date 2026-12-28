@@ -104,7 +104,6 @@
     <string name="hide_workout">Hide workout</string>
     <string name="in_the_log_still">Everything you logged against it is still in the log.</string>
     <string name="keep_editing">Keep editing</string>
-    <string name="keep_it">Keep it</string>
     <string name="kettlebell">Kettlebell</string>
     <string name="kg">kg</string>
     <string name="kg_added">kg added</string>
@@ -286,8 +285,6 @@
     <string name="workout_no_longer_here">This workout is no longer here</string>
     <string name="workout_no_longer_open">This workout is no longer open</string>
     <string name="workout_not_read">Your workout could not be read.</string>
-    <string name="workout_only_on_device">Only on this device</string>
-    <string name="workout_only_on_phone">Only on this phone</string>
     <string name="workout_time">Workout time</string>
     <string name="workout_unavailable">Workout unavailable</string>
     <string name="yesterday_in_a_row">yesterday</string>

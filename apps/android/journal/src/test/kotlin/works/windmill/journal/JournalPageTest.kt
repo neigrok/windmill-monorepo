@@ -23,6 +23,7 @@ import androidx.compose.ui.test.WindowInsets
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -94,11 +95,12 @@ class JournalPageTest {
     private fun onPage(
         earlier: List<DayPage> = shown,
         writing: Writing = this.writing,
+        onKeep: (() -> Unit)? = null,
         steps: AndroidComposeUiTest<ComponentActivity>.() -> Unit,
     ) = runAndroidComposeUiTest<ComponentActivity> {
         shown = earlier
         setContent {
-            WindmillTheme(Palette.Journal) { JournalPage(writing, deletion, Given(shown), activity!!.window) {} }
+            WindmillTheme(Palette.Journal) { JournalPage(writing, deletion, Given(shown), activity!!.window, onKeep) {} }
         }
         waitForIdle()
         steps()
@@ -124,6 +126,20 @@ class JournalPageTest {
 
         assertTrue(field.isFocused)
         assertEquals(8, field.selectionEnd)
+    }
+
+    @Test
+    fun `the offer of an account waits while the page is written on`() {
+        var asked = 0
+        onPage(onKeep = { asked++ }) {
+            val offer = onNode(hasText("Keep it", substring = true))
+            offer.performClick()
+            assertEquals(1, asked)
+
+            runOnUiThread { field.requestFocus() }
+            waitForIdle()
+            offer.assertDoesNotExist()
+        }
     }
 
     @Test
@@ -191,7 +207,7 @@ class JournalPageTest {
             val screen = StateRestorationTester(this)
             screen.setContent {
                 WindmillTheme(Palette.Journal) {
-                    Box(Modifier.height(height)) { JournalPage(writing, deletion, Given(earlier), activity!!.window) {} }
+                    Box(Modifier.height(height)) { JournalPage(writing, deletion, Given(earlier), activity!!.window, onKeep) {} }
                 }
             }
             onNodeWithContentDescription("Write").performClick()

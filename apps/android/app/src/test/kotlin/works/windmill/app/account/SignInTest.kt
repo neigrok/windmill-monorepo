@@ -2,12 +2,15 @@ package works.windmill.app.account
 
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.v2.runEmptyComposeUiTest
@@ -26,6 +29,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import works.windmill.app.JournalKeeper
 import works.windmill.app.Page
 import works.windmill.app.Pages
 import works.windmill.app.StoredJournal
@@ -84,6 +88,7 @@ class SignInTest {
         private val vault = SessionVault({ File(folder.root, "sessions") }, NoSeal) { throw AssertionError(it.word) }
         val account = AccountKeeper(phone, server, vault, { }, { }, told::add, scope)
         val signIn = SignInKeeper(AccountDoors(server, told::add), account, told::add, scope)
+        val journal = JournalKeeper(StoredJournal(phone), scope) { 100 }
 
         fun words(): String = runBlocking { checkNotNull(StoredJournal(phone).read()).words(DAY) }
 
@@ -166,6 +171,27 @@ class SignInTest {
                 AccountScreen.AUTH_PENDING to AccountAction.CANCEL,
             )
             assertEquals(expected, choices)
+        }
+
+    @Test
+    fun `whoever goes on from the pages' offer is made it again, and whoever closes it is not`() =
+        played(Page.InRoom(Room.Journal)) { app, pages ->
+            app.writes("Big task")
+            app.journal.look()
+            waitUntil(timeoutMillis = 30_000) { app.journal.offersKeep }
+
+            app.signIn.offer(SignInOffer.KeepPages, onDeclined = app.journal::declineKeep)
+            tap("Continue with email")
+            runOnIdle { pages.back() }
+            app.journal.look()
+            waitForIdle()
+            assertEquals(true, app.journal.offersKeep)
+
+            app.signIn.offer(SignInOffer.KeepPages, onDeclined = app.journal::declineKeep)
+            waitForIdle()
+            onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss)).performSemanticsAction(SemanticsActions.Dismiss)
+            waitUntil(timeoutMillis = 30_000) { !app.journal.offersKeep }
+            assertEquals(false, app.signIn.isOffering)
         }
 
     @Test
