@@ -1,4 +1,4 @@
-name: iOS probe, a finger's lift on the canvas
+name: iOS probe, a way ends the finger's hold
 
 # THROWAWAY, on a branch that is never merged: the journal's canvas with every page in its place and only the near ones views, beside 1.0's
 # own room (its stack, its ways, its text views), on iOS 27.2, 26.5 and 18.6. The app is built once, with the iOS 27 SDK.
@@ -71,8 +71,9 @@ jobs:
       max-parallel: 4
       matrix:
         include:
-          - { name: "18.6, 1.0 first", runner: macos-26, xcode: "26.6", system: iOS-18-6, fetch: "18.6", phone: iPhone-16-Pro, order: "today", limit: 130, artifact: combo-stands-today }
-          - { name: "18.6, ours first", runner: macos-26, xcode: "26.6", system: iOS-18-6, fetch: "18.6", phone: iPhone-16-Pro, order: "new", limit: 130, artifact: combo-stands-new }
+          - { name: "18.6, the hold", runner: macos-26, xcode: "26.6", system: iOS-18-6, fetch: "18.6", phone: iPhone-16-Pro, part: ended, limit: 160, artifact: combo-ended-18 }
+          - { name: "26.5, the hold", runner: macos-26, xcode: "26.6", system: iOS-26-5, phone: iPhone-17-Pro, part: ended, limit: 160, artifact: combo-ended-26 }
+          - { name: "27, the hold", runner: xcode-27, xcode: "27.3", system: iOS-27-2, phone: iPhone-17-Pro, part: ended, limit: 160, artifact: combo-ended-27 }
     env:
       DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
     steps:
@@ -148,11 +149,15 @@ jobs:
           }
           EOF
 
-      - name: Write under a finger, 1.0 and ours by turns, from the phone's first minutes on
+      - name: A way ends the finger's hold, hosted, its reds, and by turns with 1.0 and the way that waited
         run: |
           source "$RUNNER_TEMP/walk.sh"
-          walk lift 5400 "rounds=6 stalls=yes order=${{ matrix.order }} sides=1.0,waits fingers=throws,lies,moved" WindmillUITests/PagesProbeTests/testWriteUnderAFingerByTurns
-          grep -a "COUNT GAP\|COUNT LIFT\|COUNT STALLED" "$OUT/lift.log" | cut -c1-1500
+          one="WindmillTests/JournalCanvasTests/aWayEndsAFingersHold()" turns=WindmillUITests/PagesProbeTests/testWriteUnderAFingerByTurns
+          walk ended-hold 600 "days=3" "$one"
+          for red in held off phase; do walk "ended-$red" 600 "wrong=$red" "$one"; done
+          walk ended-turns 5400 "rounds=4 sides=1.0,reverted,ends fingers=lies,moved,throws,indicator" $turns
+          walk ended-words 1200 "rounds=2 sides=1.0,ends fingers=chosen,selects" $turns
+          grep -a "COUNT write, in sight" "$OUT/ended-turns.log" "$OUT/ended-words.log" || true
 
       - name: Every plain round is green, and none was cut off
         if: ${{ !cancelled() }}

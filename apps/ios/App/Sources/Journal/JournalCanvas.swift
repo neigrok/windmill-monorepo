@@ -317,11 +317,19 @@ nonisolated final class PageHeights: Sendable {
   // By the scroll view's word: SwiftUI's phase tells of no finger while the system scrolls under one, as for the keyboard (iOS 27.0).
   var isHeld: Bool { YearProbe.wrong.contains("wrong=phase") ? phase == .tracking || phase == .interacting : ground?.scroll?.isTracking == true || YearProbe.wrong.contains("cure=state") && ground?.scroll?.isDragging == true && ground?.scroll?.isDecelerating == false || YearProbe.wrong.contains("cure=pan") && [.began, .changed].contains(ground?.scroll?.panGestureRecognizer.state) }
 
-  // The way is seen to its end whether or not somebody waits for it. A canvas under a finger sets out on none: the last one asked for
-  // waits until the finger is lifted.
+  // The way is seen to its end whether or not somebody waits for it. Whoever asks for one has said last where the canvas is to go, so a
+  // finger that still holds it lets go.
   func setOut(for place: CanvasPlace, to edge: UnitPoint, glides: Bool) {
+    let waits = YearProbe.wrong.contains("wrong=waits")
+    if isHeld, !waits, !YearProbe.wrong.contains("wrong=held"), let finger = ground?.scroll?.panGestureRecognizer {
+      if let scroll = ground?.scroll { YearProbe.lets(scroll, true) }
+      finger.isEnabled = false
+      if !YearProbe.wrong.contains("wrong=off") { finger.isEnabled = true }
+      if let scroll = ground?.scroll { YearProbe.lets(scroll, false) }
+    }
+
     ways += YearProbe.wrong.contains("wrong=anew") ? 0 : 1
-    guard !isHeld || YearProbe.wrong.contains("wrong=held") else {
+    guard !isHeld || !waits else {
       if YearProbe.wrong.contains("wrong=refused") { return }
       let asked = ways, frames = DrawnFrames()
       Task {
@@ -361,8 +369,7 @@ nonisolated final class PageHeights: Sendable {
   }
 
   // Whether the way has brought the canvas where it leads, and with that the way is over. A cut is made here, also where the canvas
-  // stands there but still rolls: as the keyboard comes, UIKit scrolls it there beside a finger's throw, whose next step takes it back to its
-  // own path (iOS 18.6 and 27.2). A glide is SwiftUI's, which
+  // stands there but still rolls, for the next step of a fling or of the clock's way would take it on. A glide is SwiftUI's, which
   // takes its last step to where the way ended a frame before, and the pages measured since have moved that on: a canvas at rest at an
   // end the way has had goes on to the one it has now.
   private func arrives(in scroll: UIScrollView) -> Bool {

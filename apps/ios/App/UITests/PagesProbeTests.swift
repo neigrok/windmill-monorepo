@@ -23,6 +23,7 @@ import XCTest
     if asked["motion"] != "off" { app.launchArguments += ["-year-moves", "yes"] }
     if asked["stalls"] != nil { app.launchArguments += ["-year-stalls", "yes"] }
     if asked["still"] != nil { app.launchArguments += ["-year-still", "yes"] }
+    if asked["sides"] != nil { app.launchArguments += ["-year-watch", "yes"] }
     if asked["who"] != nil { app.launchArguments += ["-year-who", "yes"] }
     if asked["pool"] != nil { app.launchEnvironment["LIBDISPATCH_COOPERATIVE_POOL_STRICT"] = "1" }
     if let faults { app.launchEnvironment["WM_PROBE"] = faults }
@@ -214,7 +215,7 @@ import XCTest
   // and ours that lets the way wait. A finger that lies still, one that moved before it lay still, and one that throws as it lifts.
   func testWriteUnderAFingerByTurns() {
     let rounds = Int(asked["rounds"] ?? "") ?? 5, days = asked["days"] ?? "90", kinds = (asked["fingers"] ?? "lies,moved,throws").split(separator: ",").map(String.init)
-    let sides = [("1.0", nil), ("refuses", "wrong=refused wrong=phase"), ("refuses, tracking", "wrong=refused"), ("waits", nil), ("reverted", "wrong=over"), ("put", "meets=end"), ("lost", "meets=end wrong=over")].filter { asked["sides"]?.contains($0.0) != false } as [(String, String?)]
+    let sides = [("1.0", nil), ("refuses", "wrong=refused wrong=phase"), ("refuses, tracking", "wrong=refused"), ("waits", "wrong=waits"), ("reverted", "wrong=waits wrong=over"), ("ends", nil)].filter { asked["sides"]?.contains($0.0) != false } as [(String, String?)]
     var filled = false, inSight: [String: Int] = [:], times: [String: Int] = [:], unasked: [String: Int] = [:]
     for round in 0..<(rounds * 2) {
       for (turn, kind) in kinds.enumerated() {
@@ -228,7 +229,13 @@ import XCTest
           XCTAssertTrue(waits(170) { self.text().contains("QUIET opening") })
           let write = app.buttons["write-today"], keyboard = app.keyboards.firstMatch
           XCTAssertTrue(write.waitForExistence(timeout: 30))
-          for _ in 0..<2 { drag(420, in: 0.2); rest(1.5) }
+          if !["beyond", "stops", "warm"].contains(kind) { for _ in 0..<2 { drag(420, in: 0.2); rest(1.5) } }
+          // The launch's first keyboard is loaded by a Write before.
+          if ["stops", "warm"].contains(kind) { write.tap(); rest(2.5); app.buttons["done-writing"].tap(); rest(2); for _ in 0..<2 { drag(420, in: 0.2); rest(1.5) } }
+          // A page's words that show, away from its date and its last line.
+          let bodies = app.textViews.matching(NSPredicate(format: "identifier BEGINSWITH 'journal-body-'")).allElementsBoundByIndex.map(\.frame).map { $0.intersection(CGRect(x: 0, y: 150, width: 402, height: 380)) }
+          let page = bodies.filter { !$0.isNull }.max { $0.height < $1.height } ?? .zero, words = CGPoint(x: page.minX + 90, y: page.midY)
+          if kind == "chosen" { finger([(words, 0.0), (CGPoint(x: words.x, y: words.y + 0.2), 1.2)]); rest(1.5) }
           let at = CGPoint(x: write.frame.midX, y: write.frame.midY), from = CGPoint(x: 190, y: 180), lies = CGPoint(x: 190, y: 240)
           var way = kind == "moved" ? [(from, 0.0)] + steps(from: from, to: lies, at: 0, in: 0.3) : [(lies, 0.0)]
           let after = (asked["lifts"] ?? "1.45").split(separator: ",").compactMap { Double($0) }, lifts = 1.5 + after[round % after.count]
@@ -241,15 +248,38 @@ import XCTest
             way = [(end, 0.5), (CGPoint(x: end.x, y: end.y - 0.5), 1.0)] + steps(from: end, to: stops, at: 1.0, in: 0.4) + [(stops, 2.95)]
           }
           if kind == "throws" { way += steps(from: lies, to: CGPoint(x: 190, y: 540), at: way.last!.1, in: 0.08) }
-          fingers((shows.isEmpty ? [] : [shows]) + [way, [(at, kind == "indicator" ? 2.0 : 1.5), (at, kind == "indicator" ? 2.06 : 1.56)]])
+          // On after Write: down the screen for a second, back a little, and still until the lift.
+          if kind == "goes" || kind == "selects" { way += steps(from: lies, to: CGPoint(x: 190, y: 440), at: way.last!.1, in: 0.8) + steps(from: CGPoint(x: 190, y: 440), to: CGPoint(x: 190, y: 340), at: way.last!.1 + 0.8, in: 0.4) + [(CGPoint(x: 190, y: 340), way.last!.1 + 1.7)] }
+          // Words are being chosen as Write is tapped: a long press, then a pull over them.
+          if kind == "selects" {
+            let far = CGPoint(x: words.x + 60, y: words.y + 40), farther = CGPoint(x: words.x + 20, y: words.y + 90)
+            way = [(words, 0.0), (words, 1.0)] + steps(from: words, to: far, at: 1.0, in: 0.3) + [(far, 2.4)] + steps(from: far, to: farther, at: 2.4, in: 0.5) + [(farther, 3.6)]
+          }
+          // The canvas is pulled beyond its end.
+          if kind == "beyond" { let low = CGPoint(x: 190, y: 560), high = CGPoint(x: 190, y: 360); way = [(low, 0.0)] + steps(from: low, to: high, at: 0, in: 0.4) + [(high, 3.0)] }
+          if kind == "on" {
+            guard let bar = text().split(separator: "\n").last(where: { $0.hasPrefix("INDICATOR") })?.split(separator: " ").compactMap({ Double($0) }), bar.count == 3 else { XCTFail("no indicator"); continue }
+            let end = CGPoint(x: bar[0], y: bar[1]), still = CGPoint(x: 190, y: 500), stops = CGPoint(x: bar[0], y: bar[1] - 60), high = CGPoint(x: bar[0], y: bar[1] - 200)
+            shows = [(still, 0.0)] + steps(from: still, to: CGPoint(x: 190, y: 470), at: 0, in: 0.25)
+            way = [(end, 0.5), (CGPoint(x: end.x, y: end.y - 0.5), 1.0)] + steps(from: end, to: stops, at: 1.0, in: 0.4) + [(stops, 2.6)] + steps(from: stops, to: high, at: 2.6, in: 0.8) + [(high, 4.0)]
+          }
+          // Write first, and the finger lands on the canvas during its glide.
+          let lands = Double(asked["lands"] ?? "0.25") ?? 0.25
+          if kind == "stops" { way = [(lies, lands), (CGPoint(x: 190, y: 240.3), lands + 0.8), (lies, lands + 2.5)] }
+          if kind == "none" || kind == "warm" { fingers([[(at, 0.0), (at, 0.06)]]) } else { fingers((shows.isEmpty ? [] : [shows]) + [way, kind == "stops" ? [(at, 0.0), (at, 0.06)] : [(at, kind == "indicator" || kind == "on" ? 2.0 : 1.5), (at, kind == "indicator" || kind == "on" ? 2.06 : 1.56)]]) }
           let said = waits(40) { self.text().contains("WRITE stood") }
           let places = text().split(separator: "\n").first { $0.hasPrefix("WRITE stood") }?.split(separator: " ").compactMap { Int($0) } ?? []
           let top = keyboard.exists ? keyboard.frame.minY : -1, line = places.count == 4 ? CGFloat(places[2]) : -9_999, seen = line > 40 && line + 40 < (top > 0 ? top : app.frame.maxY)
           let lift = text().split(separator: "\n").last { $0.hasPrefix("LIFT longest") }?.components(separatedBy: " LIFTED ").dropFirst().first ?? ""
-          let isAsked = kind == "throws" ? lift.prefix(400).contains("DR") : !lift.isEmpty
+          let isAsked = kind == "none" || kind == "warm" || side.0 == "ends" ? !lift.isEmpty || text().contains("LETS on again") : kind == "throws" ? lift.prefix(400).contains("DR") : !lift.isEmpty
           if isAsked { times[what, default: 0] += 1; if seen { inSight[what, default: 0] += 1 } } else { unasked[what, default: 0] += 1 }
           print("COUNT write \(round + 1).\(number + 1) \(kind), \(side.0): today's page before the lift \(places.first ?? -9_999), at it \(places.dropFirst().first ?? -9_999), at last \(places.dropFirst(2).first ?? -9_999), keyboard from \(top) of \(app.frame.maxY), \(said ? seen ? "in sight" : "NOT in sight" : "nothing said")\(isAsked ? "" : ", NOT ASKED"), lifted after \(places.last ?? -1)")
-          for line in text().split(separator: "\n") where line.hasPrefix("LIFT") || line.hasPrefix("STALLED") || line.hasPrefix("JUMPED") || line.hasPrefix("SCROLLS") || line.hasPrefix("SENT under") || line.hasPrefix("GAP") { print("COUNT \(line)") }
+          for line in text().split(separator: "\n") where line.hasPrefix("LIFT") || line.hasPrefix("STALLED") || line.hasPrefix("JUMPED") || line.hasPrefix("HOLD") || line.hasPrefix("LETS") || line.hasPrefix("PATH") || line.hasPrefix("SEEN") || line.hasPrefix("WRITE arrived") || line.hasPrefix("WRITE finger") || line.hasPrefix("WRITE responds") || line.hasPrefix("SCROLLS") || line.hasPrefix("SENT under") || line.hasPrefix("GAP") { print("COUNT \(line)") }
+          let today = app.textViews["journal-editor"], stood = today.exists ? today.frame.minY : -1
+          drag(150, in: 0.3); rest(1)
+          let moved = today.exists ? today.frame.minY : -1
+          print("COUNT then a finger scrolls today's page from \(Int(stood)) to \(Int(moved))")
+          if side.0 == "ends" { XCTAssertNotEqual(stood, moved, "\(what): the next finger scrolls") }
           app.terminate()
         }
       }

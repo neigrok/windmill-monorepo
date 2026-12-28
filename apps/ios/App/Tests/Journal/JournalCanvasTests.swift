@@ -163,23 +163,39 @@ import WindmillPlatform
       return scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height - scroll.contentOffset.y
     }
 
-    // The canvas under a finger, as its scroll view and the delegate tell of it. Nothing within the app can touch the screen, so for as long
-    // the scroll view is of a class of its own that says so.
-    func hold(_ act: () async throws -> Void) async throws {
-      let scroll = try scroll(), itself: AnyClass = type(of: scroll), name = "\(NSStringFromClass(itself))UnderAFinger"
-      if objc_lookUpClass(name) == nil {
-        let held: AnyClass = try #require(objc_allocateClassPair(itself, name, 0))
-        let isTracking: @convention(block) (UIScrollView) -> Bool = { _ in true }
-        class_addMethod(held, #selector(getter: UIScrollView.isTracking), imp_implementationWithBlock(isTracking), "B@:")
-        objc_registerClassPair(held)
-      }
-      object_setClass(scroll, try #require(objc_lookUpClass(name)))
-      scroll.delegate?.scrollViewWillBeginDragging?(scroll)
-      defer {
-        object_setClass(scroll, itself)
+    // A finger on the canvas, until it lifts.
+    @MainActor private final class Touch {
+      let scroll: UIScrollView
+      var holds = true
+      init(_ scroll: UIScrollView) { self.scroll = scroll }
+      func lift() {
+        guard holds else { return }
+        holds = false
         scroll.delegate?.scrollViewDidEndDragging?(scroll, willDecelerate: false)
       }
-      try #require(ground?.canvas.isHeld == true, "The canvas knows of the finger")
+    }
+
+    // The canvas under a finger until that lifts or its pan is turned off, as its scroll view and the delegate tell of it. Nothing within the
+    // app can touch the screen, so for as long the scroll view is of a class of its own that says so.
+    func hold(_ act: () async throws -> Void) async throws {
+      let scroll = try scroll(), itself: AnyClass = type(of: scroll), touch = Touch(scroll)
+      let held: AnyClass = try #require(objc_allocateClassPair(itself, "\(NSStringFromClass(itself))UnderAFinger\(UUID())", 0))
+      let isTracking: @convention(block) (UIScrollView) -> Bool = { _ in touch.holds }
+      class_addMethod(held, #selector(getter: UIScrollView.isTracking), imp_implementationWithBlock(isTracking), "B@:")
+      objc_registerClassPair(held)
+
+      try #require(scroll.panGestureRecognizer.isEnabled, "A finger can take the canvas")
+      object_setClass(scroll, held)
+      scroll.delegate?.scrollViewWillBeginDragging?(scroll)
+      let turnedOff = scroll.panGestureRecognizer.observe(\.isEnabled) { _, _ in
+        MainActor.assumeIsolated { if !touch.scroll.panGestureRecognizer.isEnabled { touch.lift() } }
+      }
+      defer {
+        turnedOff.invalidate()
+        touch.lift()
+        object_setClass(scroll, itself)
+      }
+      try #require(scroll.isTracking, "The scroll view tells of the finger")
       try await act()
     }
 
@@ -539,50 +555,6 @@ import WindmillPlatform
     #expect(scroll.contentOffset.y == 9_000)
   }
 
-  // No cut takes the canvas from under a finger, though the system may scroll it there and SwiftUI tell of no finger. What is asked for
-  // meanwhile, by Write or an echo, keeps nobody waiting for the finger and comes once that is lifted, wherever the finger has moved the
-  // canvas, to where the place stands by then. Of several ways the last one asked for counts.
-  @Test func aWayAskedForUnderAFingerComesOnceItIsLifted() async throws {
-    let (canvas, ground, scroll, days) = try stand(over: 100)
-    let pages = canvas.places.last, older = PagePlace(day: days[0].adding(days: -1), top: 0, bottom: 960)
-    func roll(to offset: CGFloat) {
-      scroll.contentOffset.y = offset
-      canvas.scrolled(to: scroll.bounds)
-      ground.setNeedsLayout()
-      ground.layoutIfNeeded()
-    }
-    func isLaidOut(at offset: CGFloat) -> Bool {
-      ground.layoutIfNeeded()
-      return scroll.contentOffset.y == offset
-    }
-    roll(to: 4_000)
-
-    scroll.isUnderAFinger = true
-    canvas.phase = .interacting
-    canvas.places.tell(pages, mark: .init(place: .page(days[30]), top: pages[30].top, bottom: pages[30].bottom))
-    canvas.setOut(for: .page(days[30]), to: .top, glides: false)
-    #expect(!canvas.isOnItsWay, "Nobody waits for the finger")
-    canvas.phase = .animating
-    try await Task.sleep(for: .milliseconds(50))
-    roll(to: 4_300)
-    #expect(scroll.contentOffset.y == 4_300, "The finger holds the canvas")
-
-    let moved = pages.map { PagePlace(day: $0.day, top: $0.top + 1_000, bottom: $0.bottom + 1_000) }
-    canvas.places.tell([older] + moved, mark: .init(place: .page(days[30]), top: moved[30].top, bottom: moved[30].bottom))
-    scroll.contentSize.height += 1_000
-    scroll.isUnderAFinger = false
-    try await until("The canvas has come to the page") { isLaidOut(at: JournalScreen.canvasTop + 7_000) }
-
-    scroll.isUnderAFinger = true
-    canvas.setOut(for: .page(days[30]), to: .top, glides: false)
-    roll(to: 4_000)
-    scroll.isUnderAFinger = false
-    canvas.setOut(for: .today, to: .bottom, glides: false)
-    try await until("The canvas has come to its end") { isLaidOut(at: 20_200) }
-    try await Task.sleep(for: .milliseconds(50))
-    #expect(isLaidOut(at: 20_200), "The page asked for before is no longer wanted")
-  }
-
   // A way home passes pages that are measured as they come near. Its last step leads to where the canvas ended a frame before, and the
   // canvas goes on to where it ends now. The way is over then: what today's page grows by afterwards takes nobody along.
   @Test func theLastStepOfAWayGoesOnToWhereTheWayEndsNow() throws {
@@ -678,7 +650,7 @@ import WindmillPlatform
   // The canvas alone over pages of 160 points, in a scroll view as tall as a phone.
   private final class HeldScrollView: UIScrollView {
     var isUnderAFinger = false
-    // Where a throw's next step takes the canvas: on along its own path, wherever UIKit's animated scroll has put the canvas beside it.
+    // Where a fling's next step takes the canvas: on along its own path, wherever something else has put the canvas meanwhile.
     var throwsTo: CGFloat?
     override var isTracking: Bool { isUnderAFinger }
     override var isDecelerating: Bool { throwsTo != nil }
@@ -832,8 +804,8 @@ import WindmillPlatform
     #expect(measured.take() == bodies, "Those at the width before did not")
   }
 
-  // A finger throws the canvas while UIKit scrolls it to the caret, as the keyboard comes: for a frame it stands where a cut leads, and the
-  // throw's next step would take it back to its own path (iOS 18.6 and 27.2). The cut is made all the same, and that ends the throw.
+  // A flung canvas stands for a frame just where a cut leads, and the fling's next step would take it on along its own path. The cut is
+  // made all the same, and that ends the fling.
   @Test func aCutStopsAThrowWhereItLeads() throws {
     let (canvas, ground, scroll, days) = try stand(over: 100)
     scroll.throwsTo = 9_000
@@ -1199,21 +1171,45 @@ import WindmillPlatform
     #expect(lit == [passage])
   }
 
-  // A finger on the canvas has it: the way to a page far from the screen waits until the finger is lifted, and then leads to the passage.
-  @Test func anEchosWayWaitsForTheFingerOnTheCanvas() async throws {
-    let (canvas, matches) = try await echoes(over: Array(repeating: 10, count: 90), of: 20, then: 10)
-    let echoes = canvas.app.journal.echoes, scroll = try canvas.scroll(), stands = scroll.contentOffset.y
-    defer { canvas.close(); echoes.suspend() }
-
-    try await canvas.hold {
-      echoes.walk(from: canvas.app.journal.editorDay.text, to: matches[0])
-      try await canvas.rest()
-      #expect(scroll.contentOffset.y == stands)
+  // Whoever asks for a way has said last where the canvas is to go, so a finger that still holds it lets go, also where SwiftUI tells of
+  // none, as while the system scrolls under one. The way is then like any other: a glide to an echo near the screen, home and by Write, a
+  // cut to an echo far from it. The next finger can take the canvas again.
+  @Test func aWayEndsAFingersHold() async throws {
+    let (canvas, matches) = try await echoes(over: Array(repeating: 10, count: 40), of: 37, then: 10)
+    let journal = canvas.app.journal, scroll = try canvas.scroll(), stand = try #require(canvas.ground?.canvas)
+    defer { canvas.close(); journal.echoes.suspend() }
+    func leads(_ setOut: () throws -> Void) async throws -> [CGFloat] {
+      var way: [CGFloat] = []
+      try await canvas.hold {
+        stand.phase = .animating
+        try setOut()
+        way = try await canvas.rest()
+        #expect(!scroll.isTracking, "The finger has let go")
+      }
+      return way.reduce(into: []) { stood, place in if stood.last != place { stood.append(place) } }
     }
-    try await canvas.rest()
+    func stands(on match: JournalEchoMatch) throws {
+      let line = try canvas.place(of: match.text), middle = try canvas.middle()
+      #expect(abs(line.midY - middle) < line.height, "\(match.text) It stands at \(line.midY), the middle of the screen at \(middle)")
+    }
 
-    let line = try canvas.place(of: matches[0].text), middle = try canvas.middle()
-    #expect(abs(line.midY - middle) < line.height, "The passage stands at \(line.midY), the middle of the screen at \(middle)")
+    let echo = try await leads { journal.echoes.walk(from: journal.editorDay.text, to: matches[0]) }
+    try stands(on: matches[0])
+    let home = try await leads { journal.echoes.stand(on: journal.editorDay.text) }
+    #expect(abs(try canvas.fromTheEnd()) < 1)
+    #expect([echo, home].allSatisfy { $0.count > 5 }, "The glides took \(echo.count) and \(home.count) steps")
+
+    let above = scroll.contentOffset.y - 700
+    try await canvas.drag { max(above - scroll.contentOffset.y, -100) }
+    _ = try await leads {
+      let foot = canvas.window.bounds.height - scroll.adjustedContentInset.bottom
+      try #require(canvas.controls(below: foot).first as? UIControl).performPrimaryAction()
+    }
+    #expect(journal.editing)
+    #expect(abs(try canvas.fromTheEnd()) < 1)
+
+    _ = try await leads { journal.echoes.walk(from: matches[0].day, to: matches[1]) }
+    try stands(on: matches[1])
   }
 
   // The passage stands just above the screen, on a page whose middle is far below it: the canvas goes up to the passage and never

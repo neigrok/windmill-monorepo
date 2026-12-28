@@ -201,6 +201,7 @@ import UIKit
 
   static func quiet(_ phase: Int) {
     say("QUIET \(phase == 1 ? "opening" : "tap") last hold ended \(Int(last)) longest \(Int(longest)) held \(Int(held)) now \(Int(now())), \(memory())")
+    if phase == 1, value("watch") != nil, let window { watch.cancelsTouchesInView = false; watch.delaysTouchesEnded = false; window.addGestureRecognizer(watch) }
     if phase == 1 { say("BUSY \(Int(busy)) by now"); todays(); say("ASKED at the opening: \(Asked.take())"); switches(); if value("film") == "short" { film.shortWays() }; if value("film") == "rolls" { film.cutsOverWhatRolls() }; if value("film") == "stops" { film.stopsWhatRolls() } }
     guard phase == 1, let window else { return }
     let drawn = layers(in: window.layer).filter { $0.contents != nil }, scale = window.screen.scale
@@ -300,8 +301,27 @@ import UIKit
       var page: UIView?, tracked = false, held = CGFloat(-1), lifted: CGFloat?, liftedAt = 0.0, last = CGFloat(-1), frame = 0, longest = (ms: 0.0, at: 0.0)
       let from = tappedAt.value
       var before = now(), had = computed(), gap = "", sent: [(at: Int, y: CGFloat)] = [], over = false
+      var path: [(at: Int, y: CGFloat, how: String)] = [], keyboard = "", next = -1.0
+      var drawn = drawnPages(window), went = CGFloat(0), ends: [(at: Int, y: CGFloat)] = [(0, 0)], leaps = 0, bare = (under: 0, after: 0), frames = (under: 0, after: 0), underIt: CGFloat?
+      let foot = window.bounds.height - 300
+      let hears = [(UIResponder.keyboardWillShowNotification, "up"), (UIResponder.keyboardDidShowNotification, "open"), (UIResponder.keyboardWillHideNotification, "down")].map { name, word in
+        NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { _ in MainActor.assumeIsolated { keyboard += " \(word) \(Int(now() - from))\(scroll.isTracking ? " under the finger" : "")" } }
+      }
+      say("HOLD as Write is tapped: " + hold(scroll))
       await Ticks.run {
         let at = now(), has = computed()
+        if at - from < 6_000 { afterThisCommit { path.append((Int(now() - from), scroll.contentOffset.y, how(scroll) + (scroll.isScrollAnimating ? "A" : ""))) } }
+        if at - from < 6_000 {
+          let now = drawnPages(window), shows = now.values.contains { $0.maxY > 100 && $0.minY < foot }
+          if let page = now.keys.first(where: { drawn[$0] != nil }) { went += drawn[page]!.minY - now[page]!.minY } else if let earlier = drawn.keys.max(), let later = now.keys.max() { went += later > earlier ? 1_000 : -1_000; leaps += 1 }
+          if watch.down > 0 { frames.under += 1; bare.under += shows ? 0 : 1; underIt = now["today"]?.minY } else { frames.after += 1; bare.after += shows ? 0 : 1 }
+          if !now.isEmpty { drawn = now }
+          let last = ends[ends.count - 1], before = ends.count > 1 ? ends[ends.count - 2].y : last.y
+          if last.y == before { if abs(went - last.y) >= 400 { ends.append((Int(at - from), went)) } }
+          else if (went - last.y) * (last.y - before) > 0 { ends[ends.count - 1] = (Int(at - from), went) }
+          else if abs(went - last.y) >= 400 { ends.append((Int(at - from), went)) }
+        }
+        if at - from > next, next < 3_000 { next += 250; say("HOLD \(Int(at - from)) ms on: " + hold(scroll)) }
         if at - before > longest.ms {
           longest = (at - before, before - from)
           gap = "GAP \(Int(at - before)) ms at \(Int(before - from)): the main thread computed \(Int(has.main - had.main)) ms, of these our canvas \(Int(has.ours - had.ours)), the whole app \(Int(has.all - had.all)), a sleeping thread woke \(Int(overslept.value)) ms late"
@@ -327,6 +347,13 @@ import UIKit
         }
         return at - from < min(20_000, max(7_000, liftedAt + 4_000)) || scroll.isTracking && at - from < 20_000
       }
+      for one in hears { NotificationCenter.default.removeObserver(one) }
+      let wide = zip(path, path.dropFirst()).map { $1.y - $0.y }.filter { abs($0) > 400 }
+      var told: (y: CGFloat, how: String)?, way: [String] = []
+      for one in path where told == nil || told!.how != one.how || abs(told!.y - one.y) > 300 { told = (one.y, one.how); way.append("\(one.at):\(Int(one.y))\(one.how)") }
+      let lifts = Int(watch.liftedAt - from), turns = zip(ends.dropFirst(), ends.dropFirst(2)).map { $0.0.at }
+      say("SEEN \(turns.filter { $0 < lifts }.count) turns before the lift at \(lifts), \(turns.filter { $0 >= lifts }.count) after it, today's page drawn at \(underIt.map { String(Int($0)) } ?? "none") before it and \(drawn["today"].map { String(Int($0.minY)) } ?? "none") at last, no page in \(bare.under) of \(frames.under) frames and \(bare.after) of \(frames.after), \(leaps) leaps: " + ends.map { "\($0.at):\(Int($0.y))" }.joined(separator: " "))
+      say("PATH \(path.count) commits, \(zip(wide, wide.dropFirst()).filter { $0 * $1 < 0 }.count) back again, keyboard\(keyboard.isEmpty ? " none" : keyboard): " + way.prefix(90).joined(separator: " "))
       say(gap)
       say("LIFT longest gap \(Int(longest.ms)) ms at \(Int(longest.at)), at last \(Int(scroll.contentOffset.y)) of \(Int(scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)): " + lift.joined(separator: " "))
       say("WRITE stood \(Int(held)) \(lifted.map { Int($0) } ?? -1) \(Int(last)) lifted after \(Int(liftedAt))")
@@ -351,6 +378,45 @@ import UIKit
     }
   }
 
+  static func drawnPages(_ window: UIWindow) -> [String: CGRect] {
+    guard let screen = window.layer.presentation() else { return [:] }
+    var drawn: [String: CGRect] = [:]
+    for page in all(in: window, { $0 is UITextView && $0.accessibilityIdentifier?.hasPrefix("journal-") == true }) {
+      guard let name = page.accessibilityIdentifier, let seen = page.layer.presentation() else { continue }
+      drawn[name == "journal-editor" ? "today" : name] = seen.convert(seen.bounds, to: screen)
+    }
+    return drawn
+  }
+  static func lets(_ scroll: UIScrollView, _ before: Bool) { say((before ? "LETS before: " : "LETS on again: ") + hold(scroll)) }
+  static let watch = Fingers()
+  final class Fingers: UIGestureRecognizer {
+    var down = 0, liftedAt = 0.0
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) { down += touches.count }
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { lifts(touches.count) }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { lifts(touches.count) }
+    override func canBePrevented(by other: UIGestureRecognizer) -> Bool { false }
+    override func canPrevent(_ other: UIGestureRecognizer) -> Bool { false }
+    func lifts(_ count: Int) { down = max(0, down - count); if down == 0 { liftedAt = YearProbe.now() } }
+  }
+  static func hold(_ scroll: UIScrollView) -> String {
+    var above: [UIView] = [], view = scroll.superview, said = "", count: [String: Int] = [:]
+    while let next = view { above.append(next); view = next.superview }
+    let views: [UIView] = all(in: scroll) { _ in true } + above
+    for one in views {
+      for asks in one.gestureRecognizers ?? [] where asks.state == .began || asks.state == .changed || asks.state == .possible && asks.numberOfTouches > 0 { count["\(type(of: asks)) \(asks.state.rawValue)", default: 0] += 1 }
+      if let words = one as? UITextView, words.selectedRange.length > 0 { said += ", words chosen in \(words.accessibilityIdentifier ?? "?") \(words.selectedRange.location)+\(words.selectedRange.length)" }
+    }
+    let held: [String] = count.map { "\($0.value) \($0.key)" }.sorted()
+    return how(scroll) + " at \(Int(scroll.contentOffset.y)), " + held.joined(separator: ", ") + said
+  }
+  static func lets(_ scroll: UIScrollView) {
+    say("LETS before: " + hold(scroll))
+    scroll.panGestureRecognizer.isEnabled = false
+    say("LETS off: " + hold(scroll))
+    scroll.panGestureRecognizer.isEnabled = true
+    say("LETS on again: " + hold(scroll))
+    DispatchQueue.main.async { say("LETS a turn later: " + hold(scroll)) }
+  }
   static func goes(_ scroll: UIScrollView) {
     lift.append("GOES" + how(scroll))
     guard wrong.contains("meets=end") else { return }
