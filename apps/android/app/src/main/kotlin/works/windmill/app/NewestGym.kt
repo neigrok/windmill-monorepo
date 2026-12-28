@@ -28,6 +28,9 @@ interface GymStore {
     // None where it could not be read.
     suspend fun read(): GymMoment?
 
+    // Not beside a write, which reads what it has left itself.
+    suspend fun readAgain() = writing.withLock { read() }
+
     suspend fun receipt(workout: String): AskedReceipt
 }
 
@@ -141,6 +144,9 @@ class NewestGym(private val store: GymStore, private val outside: GymOutside) {
 
         return true
     }
+
+    // Not beside a write, which reads what it has left itself.
+    suspend fun readAgain() = writing.withLock { read() }
 
     suspend fun receipt(workout: String) = store.receipt(workout)
 

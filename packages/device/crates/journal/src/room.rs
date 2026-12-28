@@ -82,9 +82,11 @@ impl ReadingFunction for ReadRoom {
         let whole = ScopePart::Whole(journal.scope().clone());
         let view = store.read(&ViewQuery::new(whole, ViewKind::Drawn))?;
 
-        // Signed in, all the account has is here once a pull says so, and nothing pulls yet.
+        // Signed in, all the account has is here once its first pull ended.
         let binding = store.read(&BindingQuery)?;
-        let reach = if Keeper::is_phone(binding.as_ref()) {
+        let is_whole = Keeper::is_phone(binding.as_ref())
+            || store.pulled(journal.scope())?.is_first_complete();
+        let reach = if is_whole {
             Reach::Whole
         } else {
             Reach::Partial

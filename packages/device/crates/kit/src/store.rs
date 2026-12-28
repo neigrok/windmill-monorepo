@@ -8,7 +8,9 @@ use sync_core::json::Json;
 use sync_replica::clock::ClockReading;
 use sync_replica::instance::presence::Presence;
 use sync_replica::model::device_meta::ForkGuard;
+use sync_replica::puller::pull_answer::PullAnswer;
 use sync_replica::replica::Replica;
+use sync_replica::sender::server_answer::ServerAnswer;
 use sync_replica_sqlite::asked::AskedRequest;
 use sync_replica_sqlite::engine::Engine;
 use sync_replica_sqlite::entropy::SystemEntropy;
@@ -20,7 +22,7 @@ use sync_replica_sqlite::function::{
 use sync_replica_sqlite::watch::Settled;
 
 use crate::errors::StoreError;
-use crate::syncing::orders::{Heard, Stepped};
+use crate::syncing::orders::{AskId, Heard, Stepped};
 use crate::syncing::store_sync::{Now, StoreSync};
 use crate::watch::{Observed, Written};
 
@@ -214,6 +216,31 @@ impl ProductStore {
     // Whether it was written, or told of something, since the last step looked at what there is to send.
     pub fn is_kicked(&self) -> bool {
         self.syncing().is_kicked()
+    }
+
+    // Reads an answer to one of the requests that are out. That of a pull may take a while, and no step waits for it. Nothing is read of one that nobody waits for.
+    pub fn receive(
+        &self,
+        ask: AskId,
+        status: u16,
+        body: Vec<u8>,
+        send: ClockReading,
+        recv: ClockReading,
+    ) -> Heard {
+        let syncing = self.syncing();
+        let is_sending = syncing.is_sending(ask);
+        let is_pulling = syncing.is_pulling(ask);
+        drop(syncing);
+
+        if is_pulling {
+            let answer = PullAnswer::new(&self.opening.registry, status, body, send, recv);
+            return Heard::Pulled { ask, answer };
+        }
+        if is_sending {
+            let answer = ServerAnswer::new(status, &body, send, recv);
+            return Heard::Answered { ask, answer };
+        }
+        Heard::NoAnswer(ask)
     }
 
     // What came from outside is kept for the next step, which acts on it.

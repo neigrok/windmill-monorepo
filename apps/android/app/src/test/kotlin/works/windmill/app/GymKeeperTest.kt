@@ -85,6 +85,20 @@ class GymKeeperTest {
     }
 
     @Test
+    fun `a routine that came to the store from elsewhere is shown once it is read again`() = runBlocking {
+        val store = store()
+        val keeper = keeper(store)
+        val elsewhere = keeper(store)
+        val routine = checkNotNull(elsewhere.newRoutineId())
+        assertEquals(Kept.Made, elsewhere.save(RoutineSave(null, routine, "Big day", listOf(squats), emptyList())))
+        assertEquals(emptyList<Routine>(), keeper.program.routines)
+
+        keeper.readAgain()
+
+        assertEquals(listOf(Routine(routine, "Big day", listOf(squats))), keeper.program.routines)
+    }
+
+    @Test
     fun `what the library refuses is said as what is wrong with it`() = runBlocking {
         val keeper = keeper(store())
         val routine = checkNotNull(keeper.newRoutineId())

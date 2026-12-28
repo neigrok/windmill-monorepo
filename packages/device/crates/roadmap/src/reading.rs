@@ -605,9 +605,16 @@ impl<'s, 'l, 't> RoadmapReading<'s, 'l, 't> {
         Ok((roadmap, held.dates()))
     }
 
-    // Signed in, a roadmap is whole once a pull says so, and nothing pulls yet.
-    fn arrival(&mut self, tree: TreeId) -> Result<Arrival, ReadingError> {
+    // Whether all of a scope is here. Signed in, it is once its first pull ended.
+    pub fn is_whole(&mut self, scope: RoadmapScope) -> Result<bool, ReadingError> {
         if !self.is_signed_in {
+            return Ok(true);
+        }
+        Ok(self.store.pulled(&scope.reference()?)?.is_first_complete())
+    }
+
+    fn arrival(&mut self, tree: TreeId) -> Result<Arrival, ReadingError> {
+        if self.is_whole(RoadmapScope::Tree(tree))? && self.is_whole(RoadmapScope::Overlay(tree))? {
             return Ok(Arrival::Whole);
         }
 

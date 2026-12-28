@@ -4,6 +4,7 @@ import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
@@ -46,10 +47,49 @@ class DriverTest {
     }
 
     @Test
+    fun `what one phone wrote is told of on the other, which shows it`() = driven {
+        val folders = listOf(folder.newFolder("first"), folder.newFolder("second"))
+        ServicesOnLoopback(folders).use { services ->
+            val first = phoneDevice(folders[0])
+            writes("2026-01-01", first, PlainNetwork(services.origin, lostAnswers = 0))
+            withTimeout(30_000) {
+                while (withContext(Dispatchers.IO) { services.records("journal") }.none { " page " in it }) delay(100)
+            }
+
+            val second = phoneDevice(folders[1])
+            val told = Channel<LaneName>(Channel.UNLIMITED)
+            val driver = Driver(second, PlainNetwork(services.origin, lostAnswers = 1), everybody, told::send, this)
+            driver.start()
+            driver.hear(Heard.InFront)
+
+            withTimeout(30_000) {
+                while (told.receive() != LaneName.JOURNAL) continue
+            }
+            val journal = checkNotNull(StoredJournal(second).read())
+            assertEquals("Big task", journal.words(LocalDate.parse("2026-01-01")))
+        }
+    }
+
+    @Test
+    fun `a store that asks for two things at once waits for both answers`() = driven {
+        val network = SilentNetwork()
+        val phone = phoneDevice(folder.root)
+        Driver(phone, network, everybody, nobody, this).start()
+
+        phone.tell(ordered(Order.Send(LaneName.GYM, hello(ask = 1u)), Order.Send(LaneName.GYM, hello(ask = 2u))))
+        repeat(2) { assertEquals("/gym/v1/sync/hello by {Sync-Schema=17}, up to 100 bytes", network.next()) }
+        phone.tell(ordered(Order.GiveUp(LaneName.GYM, 1u)))
+
+        assertEquals("ended", network.next())
+        delay(200)
+        assertEquals(null, network.met.tryReceive().getOrNull())
+    }
+
+    @Test
     fun `a request that is given up ends, and one that was replaced is not taken for it`() = driven {
         val network = SilentNetwork()
         val phone = phoneDevice(folder.root)
-        Driver(phone, network, everybody, this).start()
+        Driver(phone, network, everybody, nobody, this).start()
 
         phone.tell(ordered(Order.Send(LaneName.GYM, hello(ask = 1u))))
         assertEquals("/gym/v1/sync/hello by {Sync-Schema=17}, up to 100 bytes", network.next())
@@ -68,7 +108,7 @@ class DriverTest {
         val network = SilentNetwork()
         ServicesOnLoopback(listOf(folder.root)).close()
 
-        val driver = Driver(phoneDevice(folder.root), network, everybody, this)
+        val driver = Driver(phoneDevice(folder.root), network, everybody, nobody, this)
         driver.start()
         driver.hear(Heard.InFront)
 
@@ -80,11 +120,12 @@ class DriverTest {
     @Test
     fun `a store has one timer at most, and none once it rests`() = driven {
         val phone = phoneDevice(folder.root)
-        Driver(phone, SilentNetwork(), everybody, this).start()
+        Driver(phone, SilentNetwork(), everybody, nobody, this).start()
+        val working = coroutineContext.job.children.count()
         suspend fun waiting(order: Order): Int {
             phone.tell(ordered(order))
             delay(100)
-            return coroutineContext.job.children.count { it.isActive } - 1
+            return coroutineContext.job.children.count { it.isActive } - working
         }
 
         assertEquals(1, waiting(Order.WakeAfter(LaneName.GYM, 60_000u)))
@@ -97,7 +138,7 @@ class DriverTest {
     fun `nothing leaves for an account without a session`() = driven {
         val network = SilentNetwork()
         val phone = phoneDevice(folder.root)
-        Driver(phone, network, { null }, this).start()
+        Driver(phone, network, { null }, nobody, this).start()
 
         phone.tell(ordered(Order.Send(LaneName.GYM, hello(ask = 1u))))
         delay(200)
@@ -112,13 +153,16 @@ class DriverTest {
     }
 
     private suspend fun CoroutineScope.writes(day: String, phone: PhoneDevice, network: Network) {
-        val driver = Driver(phone, network, everybody, this)
+        val driver = Driver(phone, network, everybody, nobody, this)
         driver.start()
         driver.hear(Heard.InFront)
 
         val journal = checkNotNull(StoredJournal(phone).read())
         assertEquals(WriteEnd.Written, journal.save(LocalDate.parse(day), "Big task", over = ""))
     }
+
+    // Shows nothing of any store.
+    private val nobody = Shown { }
 
     private val everybody = Sessions { account -> Credential("session of $account") }
 

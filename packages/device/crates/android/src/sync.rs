@@ -1,7 +1,10 @@
+use std::sync::Arc;
+
 use device_app::turn::{Lane, LaneOrder};
 use device_kit::syncing::orders::{AskId, Heard, Order, Request};
 use sync_replica::clock::ClockReading;
-use sync_replica::sender::server_answer::ServerAnswer;
+
+use crate::turn::TurnOut;
 
 #[derive(Clone, Copy, Debug, PartialEq, uniffi::Enum)]
 #[uniffi(name = "LaneName")]
@@ -115,21 +118,25 @@ impl From<&LaneOrder> for OrderOut {
     }
 }
 
+// An answer as it was read, which stays here until it is said to its lane.
+#[derive(uniffi::Object)]
+#[uniffi(name = "Received")]
+pub struct ReceivedIo(pub(crate) Heard);
+
+#[derive(uniffi::Record)]
+#[uniffi(name = "Receiving")]
+pub struct ReceivedOut {
+    pub received: Arc<ReceivedIo>,
+    pub turn: TurnOut,
+}
+
 // What came to a lane from outside.
-#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+#[derive(uniffi::Enum)]
 #[uniffi(name = "Heard")]
 pub enum HeardIn {
-    Answered {
-        ask: u64,
-        status: u16,
-        body: Vec<u8>,
-        // Read just before the request was sent, and just after its answer was in.
-        sent_at: MomentIo,
-        came_at: MomentIo,
-    },
-    NoAnswer {
-        ask: u64,
-    },
+    // An answer that was read before it is said.
+    Received { received: Arc<ReceivedIo> },
+    NoAnswer { ask: u64 },
     Woke,
     InFront,
     Behind,
@@ -139,16 +146,7 @@ pub enum HeardIn {
 impl From<HeardIn> for Heard {
     fn from(heard: HeardIn) -> Self {
         match heard {
-            HeardIn::Answered {
-                ask,
-                status,
-                body,
-                sent_at,
-                came_at,
-            } => Heard::Answered {
-                ask: AskId::new(ask),
-                answer: ServerAnswer::new(status, &body, sent_at.into(), came_at.into()),
-            },
+            HeardIn::Received { received } => received.0.clone(),
             HeardIn::NoAnswer { ask } => Heard::NoAnswer(AskId::new(ask)),
             HeardIn::Woke => Heard::Woke,
             HeardIn::InFront => Heard::InFront,

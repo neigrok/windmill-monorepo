@@ -212,11 +212,15 @@ mod tests {
             };
 
             for (kept, whole) in parts().into_iter().zip(parts()) {
-                let kept = LentStore::new(turn, kept_views).drawn(kept).unwrap();
+                let kept = LentStore::new(turn, kept_views, unopened()).drawn(kept).unwrap();
                 let fresh = turn.read(&ViewQuery::new(whole, ViewKind::Drawn)).unwrap();
                 assert_eq!(*kept, fresh, "after {after}");
             }
         }
+    }
+
+    fn unopened() -> Instance {
+        Instance::new(EngineActor::new(Actor::new("r_bbbbbbbbbbbb").unwrap()).unwrap())
     }
 
     fn run(id: u64) -> String {
@@ -225,7 +229,7 @@ mod tests {
 
     fn whole_scope(turn: &Turn<'_>, kept_views: &KeptViews) -> Arc<View> {
         let whole = ScopePart::Whole(ScopeRef::new("self/probe").unwrap());
-        LentStore::new(turn, kept_views).drawn(whole).unwrap()
+        LentStore::new(turn, kept_views, unopened()).drawn(whole).unwrap()
     }
 
     // Gestures held and not, holds undone and run out, turns of another process, turns that end without their commit, a new start, and readings that began before a turn and ask after it.

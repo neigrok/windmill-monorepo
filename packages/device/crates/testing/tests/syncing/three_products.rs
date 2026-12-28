@@ -1,6 +1,7 @@
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::Path;
 use std::rc::Rc;
+use std::time::Duration;
 
 use device_app::device::{Device, DeviceStart};
 use device_app::gym::TypedRoutine;
@@ -18,7 +19,6 @@ use product_gym::plan::{PlanEntry, Targets};
 use product_journal::day::Day;
 use sync_core::id::AccountId;
 use sync_replica::instance::presence::Presence;
-use sync_replica::sender::server_answer::ServerAnswer;
 use sync_replica_sqlite::asked::AskedRequest;
 
 use crate::pages::Folder;
@@ -65,7 +65,7 @@ struct WholePhone<'s> {
     services: &'s Services,
     // The one no request reaches.
     down: Option<Lane>,
-    // The lanes that wait for their timer.
+    // The lanes that wait for less than the look around, so for another try.
     waiting: Vec<Lane>,
 }
 
@@ -100,7 +100,7 @@ impl<'s> WholePhone<'s> {
 
     fn comes_to_the_front(&mut self) {
         for lane in [Lane::Journal, Lane::Gym, Lane::Roadmap] {
-            let turn = self.device.hear(lane, || Heard::InFront);
+            let turn = self.device.hear(lane, Heard::InFront);
             self.follow(turn);
         }
     }
@@ -118,8 +118,10 @@ impl<'s> WholePhone<'s> {
                 self.waiting.retain(|waiting| *waiting != lane);
                 match ordered.order() {
                     Order::Send(request) => turns.push_back(self.send(lane, request)),
-                    Order::WakeAfter(_) => self.waiting.push(lane),
-                    Order::GiveUp(_) | Order::Rest => {}
+                    Order::WakeAfter(after) if *after < Duration::from_secs(290) => {
+                        self.waiting.push(lane);
+                    }
+                    Order::WakeAfter(_) | Order::GiveUp(_) | Order::Rest => {}
                 }
             }
             for lane in turn.more() {
@@ -130,14 +132,37 @@ impl<'s> WholePhone<'s> {
 
     fn send(&self, lane: Lane, request: &Request) -> Turn {
         if self.down == Some(lane) {
-            return self.device.hear(lane, || Heard::NoAnswer(request.ask()));
+            return self.device.hear(lane, Heard::NoAnswer(request.ask()));
         }
 
         let sent_at = self.device.moment();
         let (status, body) = self.services.behind(lane).answer(request, sent_at.wall());
-        let answer = ServerAnswer::new(status, &body, sent_at, self.device.moment());
-        let ask = request.ask();
-        self.device.hear(lane, || Heard::Answered { ask, answer })
+        let came_at = self.device.moment();
+        let (heard, turn) =
+            self.device.receive(lane, request.ask(), status, body, sent_at, came_at);
+        assert_eq!(turn, Turn::default());
+        self.device.hear(lane, heard)
+    }
+
+    // What a person sees in each of the three rooms.
+    fn shown(&self) -> [Vec<String>; 3] {
+        let journal = self.device.journal_room().0.unwrap();
+        let gym = self.device.gym_picture().0.unwrap();
+        let roadmaps = self.device.roadmaps().0.unwrap();
+
+        let pages = journal.shown().earlier(Day::new("2026-02-01").unwrap());
+        let days = pages.window(0, pages.count()).iter().map(|page| page.day().text());
+        let routines = gym.shown().program().routines().all().iter();
+        // Each phone placed its own first, so nothing but their ids orders the two.
+        let names: BTreeSet<String> =
+            routines.map(|routine| routine.name().as_str().to_owned()).collect();
+        let listings = roadmaps.shown().listings().iter();
+        let titles = listings.map(|listed| listed.title().unwrap().to_owned());
+        [
+            days.collect(),
+            names.into_iter().collect(),
+            titles.collect(),
+        ]
     }
 
     fn writes_page(&mut self, day: &str) {
@@ -205,4 +230,14 @@ fn two_phones_send_all_three_products_and_a_service_that_is_down_holds_up_no_oth
     assert_eq!(services.counts(Lane::Roadmap), steps);
     assert_eq!(services.counts(Lane::Gym), ["routine 2"]);
     assert_eq!(first.waiting, []);
+
+    // Whoever looks at either phone sees what was made on both.
+    second.comes_to_the_front();
+    let made = [
+        vec!["2026-01-01", "2026-01-02"],
+        vec!["Big day", "Small day"],
+        vec!["Big roadmap"],
+    ];
+    assert_eq!(first.shown(), made);
+    assert_eq!(second.shown(), made);
 }

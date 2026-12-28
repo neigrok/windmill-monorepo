@@ -162,7 +162,8 @@ impl Engine {
         let as_of = self.revision();
         self.lane.read(|reader| {
             let turn = reader.turn(&self.replica).map_err(TurnError::File)?;
-            let mut store = LentStore::new(&turn, &self.kept_views);
+            let instance = self.instance().clone();
+            let mut store = LentStore::new(&turn, &self.kept_views, instance);
             let answered = function.run(&mut store);
             let watch = Watch::new(store.basis().clone(), as_of);
 
@@ -181,10 +182,12 @@ impl Engine {
             let turn = writer.turn(&self.replica).map_err(TurnError::File)?;
 
             let instance = self.instance().clone();
-            let gate = HeadQuery::new(plan.planned().cloned(), plan.moment().clone(), instance);
+            let moment = plan.moment().clone();
+            let gate = HeadQuery::new(plan.planned().cloned(), moment, instance.clone());
             let head = turn.read(&gate)?;
 
-            let mut desk = WritingDesk::new(&turn, &self.kept_views, head, &*self.entropy);
+            let mut desk =
+                WritingDesk::new(&turn, &self.kept_views, instance, head, &*self.entropy);
             let drafted = function.run(&mut desk);
             let (answer, gesture) = desk.settle(drafted)?.into_parts();
             let Some(gesture) = gesture else {
@@ -229,9 +232,9 @@ impl Engine {
             let planned = plan.planned().cloned();
             let act = Act::new(hold, Some(gesture_id));
             let moment = plan.moment().clone();
-            let so_far = CommitAct::new(planned, act, instance, moment, None, Vec::new());
+            let so_far = CommitAct::new(planned, act, instance.clone(), moment, None, Vec::new());
 
-            let desk = WritingDesk::new(&turn, &self.kept_views, head, &*self.entropy);
+            let desk = WritingDesk::new(&turn, &self.kept_views, instance, head, &*self.entropy);
             let mut desk = ActingDesk::new(desk, ActSoFar::new(so_far, &*self.entropy));
             let answered = function.run(&mut desk);
             let (answer, commit_act) = match desk.settle(answered) {

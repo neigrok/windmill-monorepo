@@ -145,11 +145,19 @@ class RoadmapKeeper(private val shelf: RoadmapShelf, private val scope: Coroutin
     var isShut by mutableStateOf(false)
         private set
 
-    // A person has come to the roadmaps, or asks for them once more. Nobody else writes here, so what was read stands.
+    // A person has come to the roadmaps, or asks for them once more. What was read stands until something changes it.
     fun look() {
         if (moment != null) return
 
         scope.launch { isShut = !readList() }
+    }
+
+    // The store has changed by itself. The list and the roadmap that is open are read anew together, where anybody has
+    // come to them yet.
+    suspend fun readAgain() {
+        if (moment == null) return
+
+        writing.withLock { if (!readList(keepsRead = false)) moveOn() }
     }
 
     override val limits get() = shelf.limits

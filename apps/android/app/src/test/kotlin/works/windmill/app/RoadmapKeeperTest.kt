@@ -92,6 +92,23 @@ class RoadmapKeeperTest {
     }
 
     @Test
+    fun `what came to the store from elsewhere is shown in the list and on the Board once it is read again`() = runBlocking {
+        val shelf = phone.shelf()
+        val keeper = keeper(shelf)
+        val first = keeper.plant("Original roadmap", "")
+        assertEquals(listOf("Original roadmap"), keeper.board(first).upNext.titles)
+
+        val elsewhere = keeper(shelf)
+        val step = checkNotNull(elsewhere.newStepId(first))
+        assertEquals(done, elsewhere.create(NewStep(step, first, "Big task", "", after = null)))
+        elsewhere.plant("Second roadmap", "")
+        keeper.readAgain()
+
+        assertEquals(setOf("Original roadmap", "Second roadmap"), keeper.roadmaps.listed.map { it.title }.toSet())
+        assertEquals(setOf("Original roadmap", "Big task"), keeper.board(first).upNext.titles.toSet())
+    }
+
+    @Test
     fun `several steps are recoloured and deleted as they were chosen on the board`() = runBlocking {
         val keeper = keeper(phone.shelf())
         val id = keeper.plant("", "# Original roadmap\n\n- Big task\n- Small task\n- Last task\n")

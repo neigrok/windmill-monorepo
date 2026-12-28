@@ -307,7 +307,10 @@ CREATE INDEX search_by_body ON search (body);
   Kotlin each store has one *lane*, a dispatcher that runs one call at a time, first come, first served.
   `Turn.more` names the lane that has a step to run, and the driver puts one `step` at the end of that lane for each:
   a step does one turn of the engine that writes at most, so a tap waits for the one before it and never for a pull,
-  which is what sync-client.md §4 asks of a host's queue.
+  which is what sync-client.md §4 asks of a host's queue. An answer is read beside the lane, before it is said to it.
+- **What is shown is read again after a store's own step** as after a person's write, by whoever keeps that room, and a
+  room nobody has come to yet is not read. During a long first reading that is twice a second at most, and the last
+  change is always shown.
 - The receiver, the tile and the job run in the app's own process, so there is one instance of the engine and nothing
   to lead.
 - Reads run beside the writer on the read connections, off the main thread.

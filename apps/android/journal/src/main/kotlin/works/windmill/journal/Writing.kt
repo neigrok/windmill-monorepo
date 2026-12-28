@@ -3,6 +3,7 @@ package works.windmill.journal
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -96,6 +97,15 @@ class Writing(tonight: Tonight, private val pages: Pages, private val scope: Cor
     fun arrived(page: DayPage) {
         waiting = page
         takeWaiting()
+    }
+
+    // The store has changed by itself. The day on the page stays, and so does one that waits for it.
+    fun readAgain(read: (LocalDate) -> String) {
+        val awaited = waiting
+        val day = (awaited ?: given).day
+        if (awaited == null && read(day) == over) return
+
+        arrived(DayPage(day, read(day)))
     }
 
     // At once: the keyboard left, the app goes to the back, or a person asked to try again.

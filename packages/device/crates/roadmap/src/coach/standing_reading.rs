@@ -100,8 +100,7 @@ impl StandingReading {
             copies.insert(tree, copy);
         }
 
-        // A phone nobody signed in to holds the person's whole list, and nothing pulls one yet.
-        let is_whole = !reading.is_signed_in();
+        let is_whole = reading.is_whole(RoadmapScope::Account)?;
         Ok(StandingRoadmaps::new(account, copies, is_whole))
     }
 

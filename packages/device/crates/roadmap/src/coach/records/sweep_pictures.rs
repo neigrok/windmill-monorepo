@@ -44,6 +44,6 @@ impl RoadmapAct for SweepPictures {
         let drafts = reading.every_draft()?;
         let named = reading.named_pictures(&drafts)?;
 
-        Ok(self.decision(kept, &named, reading.has_caught_up()))
+        Ok(self.decision(kept, &named, reading.has_caught_up()?))
     }
 }

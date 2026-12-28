@@ -11,6 +11,7 @@ import works.windmill.app.syncing.Driver
 import works.windmill.app.syncing.FrontWatch
 import works.windmill.app.syncing.Sessions
 import works.windmill.core.Heard
+import works.windmill.core.LaneName
 import works.windmill.core.maxPageBytes
 import works.windmill.system.NetworkWatch
 import works.windmill.system.OkHttpNetwork
@@ -30,7 +31,7 @@ class WindmillApplication : Application() {
     val roadmap = RoadmapKeeper(StoredRoadmap(phone), scope)
 
     // Nobody can sign in yet, so there is no session and no store asks for one.
-    private val driver = Driver(phone, OkHttpNetwork(BuildConfig.SERVICES), Sessions { null }, scope)
+    private val driver = Driver(phone, OkHttpNetwork(BuildConfig.SERVICES), Sessions { null }, ::readAgain, scope)
 
     override fun onCreate() {
         super.onCreate()
@@ -51,6 +52,12 @@ class WindmillApplication : Application() {
                 },
             ),
         )
+    }
+
+    private suspend fun readAgain(lane: LaneName) = when (lane) {
+        LaneName.JOURNAL -> journal.readAgain()
+        LaneName.GYM -> gym.readAgain()
+        LaneName.ROADMAP -> roadmap.readAgain()
     }
 
     // Its words and its colours are the phone's, which may change while a workout is under way.
