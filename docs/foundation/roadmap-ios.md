@@ -255,6 +255,17 @@ guide and the guides above it, and an owner edits their own.
 - Forking first needs a connection, as every fork does.
 - Each state is built from its board in the design's sections 07, 08 and 14.
 
+## §6.1 Folders
+
+All Roadmaps lists the person's folders by name over the roadmaps in none, and a folder opens on a page of its own. A
+folder groups top-level roadmaps and holds one guide, read first in each of them; only the person and their agents see
+either.
+
+- Creating, naming, filing, deleting and ungrouping are the domain's acts, and the shared vectors under
+  `packages/api-contract/roadmap/domain/` pin them for the web and the iPhone.
+- A folder deleted leaves its roadmaps in none or takes them with it: the one question asks which. It has no Undo here.
+- Two folders one person made under one name on two devices settle into the elder once the phone has read the whole list.
+
 ## §7 A roadmap and its kinds
 
 A person renames and deletes a roadmap on the phone, and adds, renames, recolours and removes its
@@ -400,7 +411,7 @@ chat over the whole screen, a page on the room's stack. New Step has no Coach: h
   opened; a roadmap created, switched and deleted; a step created, edited, completed, reset and
   deleted, with editing begun, taken up again, let go and saved; kinds changed; several steps recoloured or deleted, with their count as a bucket; a workspace edited; the
   order, Find, its kinds and the lists of Locked and Done used; going into a nested roadmap and back;
-  attach, change and detach; a guide read and edited; a fork; a change that met one made elsewhere,
+  attach, change and detach; a guide read and edited; a folder made, named, opened and deleted, and a roadmap filed, with the folder's count as a bucket; a fork; a change that met one made elsewhere,
   and one that could not land, with its rule or code; the list of what could not land opened,
   copied from and discarded from; roadmap's answer to the sign-in and sign-out questions; a link
   opened, by kind of address and whether the roadmap was the person's, and for their own where it
