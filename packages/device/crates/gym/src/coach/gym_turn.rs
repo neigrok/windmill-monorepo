@@ -44,14 +44,6 @@ pub enum TurnSubject {
 enum TurnStage {
     Unopened(TurnSubject),
     Opened(Box<OpenedRecords>),
-    Recovered(MessageId),
-}
-
-// The answer as its record holds it, and when that was written.
-#[derive(Default)]
-struct ShownText {
-    text: String,
-    at: Option<u64>,
 }
 
 // One turn of Gym's Coach over the phone's store: its records, and what the model may do. It has no way to apply what Coach proposes, for that is the person's own act.
@@ -61,14 +53,13 @@ pub struct GymTurn {
     app: AppOrigin,
     seat: SeatKind,
     stage: TurnStage,
-    shown: ShownText,
+    // When its record last took the answer.
+    shown_at: Option<u64>,
 }
 
 impl GymTurn {
     // An answer is written to its record so often while it grows. The beginning of a round and the turn's end write all of it.
     const SHOWN_EVERY_MS: u64 = 1000;
-    // How many pictures one question brings to the model, that of the question before it among them.
-    const MAX_PICTURES: usize = 2;
 
     pub fn new(
         store: TurnStore,
@@ -83,7 +74,7 @@ impl GymTurn {
             app,
             seat,
             stage: TurnStage::Unopened(subject),
-            shown: ShownText::default(),
+            shown_at: None,
         }
     }
 
@@ -91,9 +82,7 @@ impl GymTurn {
     pub fn message(&self) -> Option<&MessageId> {
         match &self.stage {
             TurnStage::Opened(opened) => Some(opened.ids().answer()),
-            TurnStage::Recovered(message) | TurnStage::Unopened(TurnSubject::Left(message)) => {
-                Some(message)
-            }
+            TurnStage::Unopened(TurnSubject::Left(message)) => Some(message),
             TurnStage::Unopened(TurnSubject::Draft(_)) => None,
         }
     }
@@ -157,13 +146,6 @@ impl GymTurn {
         Ok(false)
     }
 
-    fn keep_shown(&mut self, text: &Words) {
-        self.shown = ShownText {
-            text: text.as_str().to_owned(),
-            at: Some(self.store.now()),
-        };
-    }
-
     fn picture(carried: &CarriedPicture) -> Option<Picture> {
         let model = PictureRow::from_row(carried.row()?)?.into_model();
 
@@ -209,7 +191,7 @@ impl TurnRecords for GymTurn {
         let pictures = records.pictures().iter().filter_map(GymTurn::picture);
         let question = Question::new(
             Words::new(records.asked().text().to_owned()),
-            pictures.take(GymTurn::MAX_PICTURES).collect(),
+            pictures.collect(),
         );
 
         let history = self.coach.history(records.earlier());
@@ -241,8 +223,7 @@ impl TurnRecords for GymTurn {
         };
 
         let text = Words::new(text.to_owned());
-        self.keep_shown(&text);
-        self.stage = TurnStage::Recovered(message);
+        self.shown_at = Some(self.store.now());
         Ok(Some(MarkedTurn::new(text, left.mark().round().cloned())))
     }
 
@@ -250,20 +231,20 @@ impl TurnRecords for GymTurn {
         let message = self.running()?;
         self.record(KeepRound::new(message, round.call().clone(), text.as_str()))?;
 
-        self.keep_shown(text);
+        self.shown_at = Some(self.store.now());
         Ok(())
     }
 
     fn show(&mut self, text: &Words) -> Result<(), ProductFailure> {
         let message = self.running()?;
         let now = self.store.now();
-        let is_early = self.shown.at.is_some_and(|at| now.abs_diff(at) < GymTurn::SHOWN_EVERY_MS);
-        if is_early || self.shown.text == text.as_str() {
+        let is_early = self.shown_at.is_some_and(|at| now.abs_diff(at) < GymTurn::SHOWN_EVERY_MS);
+        if is_early {
             return Ok(());
         }
 
         self.record(ShowText::new(message, text.as_str()))?;
-        self.keep_shown(text);
+        self.shown_at = Some(self.store.now());
         Ok(())
     }
 

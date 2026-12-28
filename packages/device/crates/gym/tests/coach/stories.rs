@@ -21,7 +21,7 @@ use sync_core::id::ReplicaId;
 use sync_replica::model::replica_meta::Binding;
 use sync_replica::store::key::Handle;
 
-use crate::phone::{Folder, HeldPhone, Phone, WoundClock, call, call_id, told, words};
+use crate::phone::{Folder, HeldPhone, Phone, WoundClock, call, call_id, parsed, told, words};
 
 // A phone whose question is asked, in the round of the call A.
 struct Asked {
@@ -202,9 +202,12 @@ fn a_turn_whose_calls_cannot_be_read_is_ended_all_the_same() {
     );
     asked.phone.write(12_000, &damaged);
 
-    let ended = asked.end(EndState::Completed, "One");
+    let spent = Some(EndCode::Product("one-note".into()));
+    let end = TurnEnd::new(EndState::Failed, words("One"), false, spent);
+    let ended = asked.turn.end(&end).unwrap();
 
     assert_eq!(ended.state(), EndState::Failed);
+    assert_eq!(ended.text().as_str(), "");
     assert_eq!(ended.code(), Some(&EndCode::HostFault));
     assert_eq!(
         asked.turn.take_faults(),
@@ -310,15 +313,115 @@ fn a_picture_that_cannot_be_read_is_told_of_and_the_words_are_sent() {
 }
 
 #[test]
+fn a_turn_that_was_ended_elsewhere_stays_as_it_ended_and_is_let_go_of() {
+    let mut asked = Asked::new("ended_elsewhere");
+    let message = asked.turn.message().unwrap().clone();
+    let stopped = format!(
+        r#"[{{"op":"update","t":"message","id":"{}","f":{{"state":"stopped"}}}}]"#,
+        message.as_str()
+    );
+    asked.phone.write(12_000, &stopped);
+
+    let clock = Box::new(asked.clock.clone());
+    let mut left = asked.phone.turn(clock, TurnSubject::Left(message));
+    let ended = asked.end(EndState::Completed, "One");
+    assert_eq!(ended.state(), EndState::Stopped);
+    assert_eq!(asked.phone.held().told(), r#"stopped """#);
+    assert_eq!(asked.phone.held().marks, 2);
+
+    let ran = asked.turn.run(&call("one", "list_notes", "{}"), &call_id("A"));
+    assert_eq!(ran.err(), Some(ProductFailure::Gone));
+    assert_eq!(asked.phone.held().marks, 0);
+    assert_eq!(asked.turn.take_faults(), []);
+    assert_eq!(left.recover(), Ok(None));
+}
+
+#[test]
+fn a_turn_that_is_over_when_the_app_starts_again_is_let_go_of() {
+    let asked = Asked::new("over_at_start");
+    let message = asked.turn.message().unwrap().clone();
+    let stopped = format!(
+        r#"[{{"op":"update","t":"message","id":"{}","f":{{"state":"stopped"}}}}]"#,
+        message.as_str()
+    );
+    asked.phone.write(12_000, &stopped);
+
+    let clock = Box::new(asked.clock.clone());
+    let mut left = asked.phone.turn(clock, TurnSubject::Left(message));
+
+    assert_eq!(left.recover(), Ok(None));
+    assert_eq!(asked.phone.held().marks, 0);
+}
+
+#[test]
+fn a_call_with_what_no_record_holds_is_refused_and_told_of_without_its_input() {
+    let mut asked = Asked::new("not_held");
+    let deep = format!("{}{}", "[".repeat(32), "]".repeat(32));
+
+    let nul = r#"{"id":"note_1","title":"Big note","body":"Big\u0000words"}"#;
+    let deep = format!(r#"{{"id":"note_1","title":"Big note","body":"Big words","more":{deep}}}"#);
+    let ran = [("one", nul), ("two", &deep)].map(|(id, note)| asked.run(id, "save_note", note));
+
+    assert_eq!(ran, ["refused: invalid-arguments"; 2]);
+    let held = asked.phone.held();
+    assert_eq!(held.calls(), ["save_note: invalid-arguments"; 2]);
+    let calls = held.answer().unwrap().calls().unwrap();
+    assert!(calls.all().iter().all(|call| call.input().is_none()));
+    assert_eq!(asked.turn.take_faults(), []);
+}
+
+#[test]
+fn a_call_is_held_to_its_schema_by_that_rule_alone() {
+    let mut asked = Asked::new("rules");
+    let shapeless = call("one", "save_note", "{}");
+
+    let rules = [ProductRule::Seat, ProductRule::Shape, ProductRule::Product];
+    let said = rules.map(|rule| asked.turn.check(rule, &shapeless).unwrap());
+
+    assert_eq!(said, [None, Some("invalid-input"), None]);
+}
+
+#[test]
+fn a_question_says_which_workout_is_open_and_which_picture_was_there_before() {
+    let mut asked = Asked::new("setting");
+    asked.end(EndState::Completed, "One");
+    asked.phone.person(11_000, GymAct::StartWorkout(None));
+    let row = format!("picture:{}", Phone::PICTURE);
+    let damaged = r#"{"mediaType":"image/jpeg","original":"","model":"not base64"}"#;
+    asked.phone.write_row(12_000, &row, damaged);
+    let chat = Chat::In(asked.thread());
+    asked.type_in(chat.clone(), "Small task?");
+
+    let clock = Box::new(asked.clock.clone());
+    let mut turn = asked.phone.turn(clock, TurnSubject::Draft(chat));
+    let opened = turn.open().unwrap();
+
+    let context = opened.context().iter().map(|line| line.as_str().contains("workout"));
+    assert_eq!(context.collect::<Vec<bool>>(), [true]);
+    // The picture of an earlier question may be another phone's, so one that is not here is no fault.
+    assert_eq!(opened.question().pictures().len(), 0);
+    assert_eq!(turn.take_faults(), []);
+}
+
+#[test]
 fn a_question_ends_the_turn_an_earlier_process_left() {
     let mut asked = Asked::new("left");
     asked.save_note("one");
     let left = asked.message();
     asked.type_in(Chat::New, "Small task?");
+    let round = "A".repeat(22);
+    let stray = format!(r#"{{"message":"somebody-else","callId":"{round}","bytesBefore":0}}"#);
+    asked.phone.write_row(12_000, "runningRound", &stray);
 
     let clock = Box::new(asked.clock.clone());
     let mut turn = asked.phone.turn(clock, TurnSubject::Draft(Chat::New));
     turn.open().unwrap();
+    assert_eq!(asked.phone.row("runningRound"), None);
+
+    // The turn that was left finds the mark of another, and leaves it.
+    let clock = Box::new(asked.clock.clone());
+    let subject = TurnSubject::Left(asked.turn.message().unwrap().clone());
+    assert_eq!(asked.phone.turn(clock, subject).recover(), Ok(None));
 
     let held = asked.phone.held();
     let answers = held.messages.iter().filter(|message| message.is_answer());
@@ -371,15 +474,22 @@ fn a_conversation_that_is_deleted_takes_its_turn_its_pictures_and_what_was_typed
     let mut asked = Asked::new("deleted");
     asked.save_note("one");
     let chat = Chat::In(asked.thread());
-    asked.type_in(chat.clone(), "Small task?");
+    let picture = parsed(r#"{"mediaType":"image/jpeg","original":"","model":"/9j/4AAQ"}"#);
+    let typed = ChatDraft::new("Small task?".to_owned(), Some("small-picture".to_owned()));
+    let keep = KeepChatDraft::new(chat.clone(), typed, Some(picture));
+    asked.phone.act(12_000, keep);
 
     asked.phone.act(12_000, DeleteConversation::new(asked.thread()));
+    assert_eq!(asked.phone.row(&chat.row_key()), None);
     asked.type_in(chat.clone(), "Too late.");
     asked.clock.wind(2000);
     let shown = asked.turn.show(&words("One"));
     let note = r#"{"id":"note_2","title":"Small note","body":"Small words"}"#;
     let ran = asked.turn.run(&call("two", "save_note", note), &call_id("A"));
+    let clock = Box::new(asked.clock.clone());
+    let mut late = asked.phone.turn(clock, TurnSubject::Draft(chat.clone()));
 
+    assert_eq!(late.open().err(), Some(ProductFailure::Gone));
     assert_eq!(shown, Err(ProductFailure::Gone));
     assert_eq!(ran.err(), Some(ProductFailure::Gone));
     assert_eq!(asked.turn.take_faults(), []);
@@ -409,6 +519,10 @@ fn a_picture_goes_with_the_last_that_names_it() {
     let held = phone.held();
     assert_eq!(held.pictures, [""; 0]);
     assert_eq!(held.draft.unwrap().text(), "Big task?");
+
+    let nothing = ChatDraft::new(String::new(), None);
+    phone.act(6000, KeepChatDraft::new(Chat::New, nothing, None));
+    assert_eq!(phone.row("chatDrafts:new"), None);
 }
 
 #[test]

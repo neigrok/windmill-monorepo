@@ -111,5 +111,13 @@ mod tests {
         let same = KeepChatDraft::new(Chat::New, was.clone(), None);
         let unchanged = same.decision(Some(&was), false, &elsewhere);
         assert!(unchanged.into_parts().1.is_empty());
+
+        // Its bytes may come after its name.
+        let brought = KeepChatDraft::new(Chat::New, was.clone(), Some(row.clone()));
+        let brought = brought.decision(Some(&was), false, &elsewhere).into_parts().1;
+        let expected = Draft::new()
+            .with_device_row("chatDrafts:new", Some(was.row()))
+            .with_device_row("picture:old-picture", Some(row));
+        assert_eq!(written(brought), written(expected));
     }
 }

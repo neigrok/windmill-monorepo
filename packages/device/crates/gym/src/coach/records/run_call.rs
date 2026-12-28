@@ -267,6 +267,17 @@ mod tests {
 
     // What came of one more `save_note`, over a gym that holds these rows of the account's: what the model reads, and how many records are written, that of the call among them.
     fn saved(calls: Vec<Call>, rows: &str) -> (RanCall, usize) {
+        let input = ObjectBuilder::new().str("title", "Big note").str("body", "Big words");
+
+        ran(calls, rows, input.object(), None)
+    }
+
+    fn ran(
+        calls: Vec<Call>,
+        rows: &str,
+        input: Json,
+        refused: Option<CoachRefusal>,
+    ) -> (RanCall, usize) {
         let file = CaseFile::new("[]");
         let seeds = SeedList::seeds();
         let app = AppOrigin::new("https://example.test");
@@ -278,11 +289,13 @@ mod tests {
             EpochMillis::new(5000),
         );
 
-        let input = ObjectBuilder::new().str("title", "Big note").str("body", "Big words").object();
         let round = CallId::new(&"A".repeat(22)).unwrap();
         let asked = AskedCall::new(round, "one".to_owned(), GymAbility::SaveNote, input);
         let message = MessageId::new("coach000000001").unwrap();
-        let run = RunCall::new(message, asked, &seeds, &app);
+        let run = RunCall {
+            refused,
+            ..RunCall::new(message, asked, &seeds, &app)
+        };
         let decision = run.decision(&turn(calls), file.registry(), &gym).unwrap();
 
         let (ran, draft) = decision.into_parts();
@@ -326,5 +339,32 @@ mod tests {
 
         let refused = RanCall::Refused(CallOutcome::CoachTurnVolume);
         assert_eq!(saved(earlier(32_500), "[]"), (refused, 1));
+    }
+
+    #[test]
+    fn a_call_the_store_would_not_take_is_told_of_as_refused_and_makes_nothing() {
+        let input = ObjectBuilder::new().str("title", "Big note").str("body", "Big words");
+
+        let refused = ran(vec![], "[]", input.object(), Some(CoachRefusal::Refused));
+
+        assert_eq!(refused, (RanCall::Refused(CallOutcome::Refused), 1));
+    }
+
+    #[test]
+    fn an_input_deeper_than_a_record_holds_is_refused_and_the_call_told_of_without_it() {
+        let nested = |depth: usize| {
+            let input = ObjectBuilder::new().str("title", "Big note").str("body", "Big words");
+            let deep =
+                (2..depth).fold(Json::Array([].into()), |deep, _| Json::Array([deep].into()));
+            input.json("more", deep).object()
+        };
+        assert_eq!(nested(32).depth(), 32);
+
+        let (deepest, records) = ran(vec![], "[]", nested(32), None);
+        assert!(matches!(deepest, RanCall::Answered(_)));
+        assert_eq!(records, 2);
+
+        let refused = RanCall::Refused(CallOutcome::InvalidArguments);
+        assert_eq!(ran(vec![], "[]", nested(33), None), (refused, 1));
     }
 }

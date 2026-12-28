@@ -77,3 +77,17 @@ impl CoachAct for DeleteConversation {
         Ok(self.decision(is_drawn, &messages, &mark, typed.as_ref()))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_conversation_that_is_gone_is_not_deleted_again() {
+        let deletion = DeleteConversation::new(ThreadId::new("thread00000001").unwrap());
+
+        let again = deletion.decision(false, &[], &TurnMark::new(None, None), None);
+
+        assert!(again.into_parts().1.is_empty());
+    }
+}

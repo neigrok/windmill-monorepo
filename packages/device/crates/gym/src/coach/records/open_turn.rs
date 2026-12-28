@@ -49,7 +49,7 @@ pub struct OpenedRecords {
     earlier: Vec<Message>,
     open_workout: Option<WorkoutId>,
     asked: ChatDraft,
-    // This question's own and that of the question before it, newest first.
+    // This question's own and that of the question before it, newest first, so two at most: a question has one.
     pictures: Vec<CarriedPicture>,
 }
 
