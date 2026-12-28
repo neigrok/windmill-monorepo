@@ -185,6 +185,7 @@ mod tests {
     use crate::acts::keep_draft::KeepDraft;
     use crate::acts::mark_step::{MarkStep, StepMark};
     use crate::acts::move_step::MoveStep;
+    use crate::acts::name_hue::NameHue;
     use crate::acts::recolor_kind::{RecolorKind, Wearers};
     use crate::acts::recolor_steps::RecolorSteps;
     use crate::acts::rename_roadmap::RenameRoadmap;
@@ -1138,14 +1139,14 @@ mod tests {
         );
 
         let kind = Wearers::Kind(build.clone());
-        let claimed = RecolorKind::new(tree, Wearers::StepsAlone(Hue::Olive), Hue::Terracotta);
+        let claimed = RecolorKind::new(tree, Wearers::Hue(Hue::Olive), Hue::Terracotta);
         let worn = Refusal::HueWorn {
             place: 0,
             hue: Hue::Terracotta,
         };
         assert_eq!(phone.act(9000, claimed).outcome(), Outcome::Refused(worn));
         assert!(phone.act(9000, RecolorKind::new(tree, kind, Hue::Plum)).has_written());
-        let alone = RecolorKind::new(tree, Wearers::StepsAlone(Hue::Olive), Hue::Sky);
+        let alone = RecolorKind::new(tree, Wearers::Hue(Hue::Olive), Hue::Sky);
         assert!(phone.act(10_000, alone).has_written());
         assert_eq!(
             legend(),
@@ -1155,14 +1156,38 @@ mod tests {
             ]
         );
 
+        let named = NameHue::new(
+            tree,
+            Hue::Sky,
+            KindWords::default().with_label("Learn").unwrap(),
+        );
+        assert!(phone.act(10_100, named).has_written());
+        let described = KindWords::default().with_description("Things to know").unwrap();
+        assert!(phone.act(10_200, NameHue::new(tree, Hue::Sky, described)).has_written());
+        assert!(
+            phone
+                .act(
+                    10_300,
+                    RecolorKind::new(tree, Wearers::Hue(Hue::Sky), Hue::Gold)
+                )
+                .has_written()
+        );
+        assert_eq!(
+            legend(),
+            [
+                row(Hue::Plum, "Build", "Things you make", 1),
+                row(Hue::Gold, "Learn", "Things to know", 1),
+            ]
+        );
+
         let refused = phone.act(11_000, DeleteKind::new(tree, build.clone())).outcome();
         assert_eq!(refused, Outcome::Refused(Refusal::KindWorn(build.clone())));
         let big = vec![StepId::new("big").unwrap()];
-        assert!(phone.act(12_000, RecolorSteps::new(tree, big, Hue::Sky)).has_written());
+        assert!(phone.act(12_000, RecolorSteps::new(tree, big, Hue::Gold)).has_written());
         assert!(phone.act(13_000, DeleteKind::new(tree, build.clone())).has_written());
         assert!(!phone.act(14_000, DeleteKind::new(tree, build.clone())).has_written());
-        assert_eq!(legend(), [row(Hue::Sky, "", "", 2)]);
-        let gone = RecolorKind::new(tree, Wearers::Kind(build.clone()), Hue::Gold);
+        assert_eq!(legend(), [row(Hue::Gold, "Learn", "Things to know", 2)]);
+        let gone = RecolorKind::new(tree, Wearers::Kind(build.clone()), Hue::Brick);
         let gone = phone.act(15_000, gone).outcome();
         assert_eq!(gone, Outcome::Refused(Refusal::GoneKind(build)));
     }

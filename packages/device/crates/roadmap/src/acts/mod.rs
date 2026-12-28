@@ -18,6 +18,7 @@ pub mod link_steps;
 pub mod mark_step;
 pub mod mint_id;
 pub mod move_step;
+pub mod name_hue;
 mod planted_kinds;
 mod planted_steps;
 pub mod recolor_kind;

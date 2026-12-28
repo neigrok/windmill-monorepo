@@ -2,6 +2,7 @@ use device_kit::acts::Held;
 use device_roadmap::acts::change_kind::ChangeKind;
 use device_roadmap::acts::create_kind::CreateKind;
 use device_roadmap::acts::delete_kind::DeleteKind;
+use device_roadmap::acts::name_hue::NameHue;
 use device_roadmap::acts::recolor_kind::{RecolorKind, Wearers};
 use device_roadmap::acts::write_guide::WriteGuide;
 use device_roadmap::errors::Refusal;
@@ -62,6 +63,19 @@ impl Device {
             CallName::new("roadmap.create_kind"),
             self.roadmap_plan(open),
             || Ok(CreateKind::new(open.shown().tree(), hue, typed.words()?)),
+        )
+    }
+
+    pub fn name_hue(
+        &self,
+        open: &Held<OpenRoadmap>,
+        hue: Hue,
+        typed: TypedKind,
+    ) -> Answer<Refusal, KindId> {
+        self.roadmap.act(
+            CallName::new("roadmap.name_hue"),
+            self.roadmap_plan(open),
+            || Ok(NameHue::new(open.shown().tree(), hue, typed.words()?)),
         )
     }
 

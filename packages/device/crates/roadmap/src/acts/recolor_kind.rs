@@ -11,14 +11,15 @@ use crate::drawn::{DrawnRecord, RoadmapScope};
 use crate::errors::{ActError, Refusal};
 use crate::reading::RoadmapReading;
 
-// What wears the hue that is to change: a kind with its steps, or steps whose hue no kind has claimed.
+// A kind with its steps, or whatever wears a hue, which is steps alone where no kind has claimed it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Wearers {
     Kind(KindId),
-    StepsAlone(Hue),
+    Hue(Hue),
 }
 
-// Another hue for all that wear one, in one gesture. The account's own command, `roadmap.recolourKind`, would reach steps this phone has not received as well, but the sync library takes no command yet that writes in other scopes. A step deleted elsewhere stays deleted.
+// Another hue for all that wear one, in one gesture. The library does not take `roadmap.recolourKind` yet, which would also
+// reach the steps that this phone has not received.
 pub struct RecolorKind {
     tree: TreeId,
     wearers: Wearers,
@@ -32,12 +33,13 @@ impl RecolorKind {
 
     pub fn decision(&self, roadmap: &Roadmap) -> Result<Decision<()>, Refusal> {
         let kinds = roadmap.present_kinds();
-        let worn = match &self.wearers {
+        let (kind, worn) = match &self.wearers {
             Wearers::Kind(id) => {
                 let kind = kinds.iter().find(|kind| kind.id() == id);
-                kind.ok_or_else(|| Refusal::GoneKind(id.clone()))?.hue()
+                let kind = kind.ok_or_else(|| Refusal::GoneKind(id.clone()))?;
+                (Some(kind), kind.hue())
             }
-            Wearers::StepsAlone(hue) => *hue,
+            Wearers::Hue(hue) => (kinds.iter().find(|kind| kind.hue() == *hue), *hue),
         };
         if worn == self.hue {
             return Ok(Decision::new((), None));
@@ -49,8 +51,9 @@ impl RecolorKind {
 
         let hue = Json::String(self.hue.name().into());
         let mut draft = Draft::new();
-        if let Wearers::Kind(id) = &self.wearers {
-            let kind = RecordWrite::update(DrawnRecord::KIND, RecordId::named(id.as_str()));
+        if let Some(kind) = kind {
+            let kind = RecordId::named(kind.id().as_str());
+            let kind = RecordWrite::update(DrawnRecord::KIND, kind);
             draft = draft.with(kind.with_value("hue", hue.clone()));
         }
         for step in roadmap.steps().iter().filter(|step| step.present() && step.color() == worn) {

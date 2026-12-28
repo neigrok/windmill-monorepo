@@ -48,7 +48,19 @@ impl Device {
         })
     }
 
-    // The kind with every step of it, or the steps alone whose hue no kind has claimed.
+    // Words for a hue that no kind had claimed as it was shown. They make a kind of it, or go to the one that has it by now.
+    pub fn name_hue(
+        &self,
+        roadmap: Arc<HeldRoadmap>,
+        hue: RoadmapHue,
+        words: TypedKindIn,
+    ) -> RoadmapAnswerOut {
+        RoadmapAnswerOut::or_mistaken("roadmap.name_hue", || {
+            Some(self.0.name_hue(roadmap.held(), Hue::from(hue), TypedKind::from(words)))
+        })
+    }
+
+    // The kind with every step of it, or whatever wears a hue.
     pub fn recolor_kind(
         &self,
         roadmap: Arc<HeldRoadmap>,
@@ -58,7 +70,7 @@ impl Device {
         RoadmapAnswerOut::or_mistaken("roadmap.recolor_kind", || {
             let wearers = match wearers {
                 KindWearersIn::Kind { id } => Wearers::Kind(KindId::new(&id).ok()?),
-                KindWearersIn::StepsAlone { hue } => Wearers::StepsAlone(Hue::from(hue)),
+                KindWearersIn::Hue { hue } => Wearers::Hue(Hue::from(hue)),
             };
 
             Some(self.0.recolor_kind(roadmap.held(), wearers, Hue::from(hue)))
@@ -109,7 +121,7 @@ impl From<TypedKindIn> for TypedKind {
 #[uniffi(name = "KindWearers")]
 pub enum KindWearersIn {
     Kind { id: String },
-    StepsAlone { hue: RoadmapHue },
+    Hue { hue: RoadmapHue },
 }
 
 #[derive(Debug, PartialEq, uniffi::Record)]

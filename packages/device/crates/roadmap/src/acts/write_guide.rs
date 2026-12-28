@@ -11,7 +11,7 @@ use crate::errors::{ActError, Refusal};
 use crate::reading::RoadmapReading;
 use crate::step::draft::Typed;
 
-// What a roadmap is for, in the person's own words, which are joined with what was written elsewhere since. An empty one leaves no guide.
+// What a roadmap is for, joined with what was written of it since. An empty one leaves no guide.
 pub struct WriteGuide {
     tree: TreeId,
     typed: Typed,
