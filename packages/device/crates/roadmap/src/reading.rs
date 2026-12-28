@@ -254,10 +254,6 @@ impl<'s, 'l, 't> RoadmapReading<'s, 'l, 't> {
         self.binding.as_ref()
     }
 
-    pub fn is_signed_in(&self) -> bool {
-        self.is_signed_in
-    }
-
     pub fn store(&mut self) -> &mut LentStore<'l, 't> {
         self.store
     }
@@ -605,12 +601,8 @@ impl<'s, 'l, 't> RoadmapReading<'s, 'l, 't> {
         Ok((roadmap, held.dates()))
     }
 
-    // Whether all of a scope is here. Signed in, it is once its first pull ended.
     pub fn is_whole(&mut self, scope: RoadmapScope) -> Result<bool, ReadingError> {
-        if !self.is_signed_in {
-            return Ok(true);
-        }
-        Ok(self.store.pulled(&scope.reference()?)?.is_first_complete())
+        Ok(self.store.is_whole(&scope.reference()?)?)
     }
 
     fn arrival(&mut self, tree: TreeId) -> Result<Arrival, ReadingError> {

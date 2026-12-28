@@ -236,12 +236,8 @@ impl<'r, 's, 'l, 't> CoachReading<'r, 's, 'l, 't> {
 
     // Whether everything of the person's own scope is here, and no write of the server's is known to be missing.
     pub fn has_caught_up(&mut self) -> Result<bool, ReadingError> {
-        if !self.reading.is_signed_in() {
-            return Ok(true);
-        }
-
-        let pulled = self.reading.store().pulled(&RoadmapScope::Account.reference()?)?;
-        Ok(pulled.is_first_complete() && pulled.clean_seq().is_some())
+        let account = RoadmapScope::Account.reference()?;
+        Ok(self.reading.store().has_caught_up(&account)?)
     }
 
     pub fn row(&mut self, key: &str) -> Result<Option<Json>, ReadingError> {

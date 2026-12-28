@@ -12,7 +12,6 @@ use sync_replica_sqlite::function::{LentStore, ReadingFunction};
 
 use crate::drawn::{DrawnRecord, JournalScope};
 use crate::earlier::EarlierPages;
-use crate::held::Keeper;
 
 // Whether this phone holds all that the account has. Until it does, a page it lacks may still be on its way.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,9 +83,7 @@ impl ReadingFunction for ReadRoom {
 
         // Signed in, all the account has is here once its first pull ended.
         let binding = store.read(&BindingQuery)?;
-        let is_whole = Keeper::is_phone(binding.as_ref())
-            || store.pulled(journal.scope())?.is_first_complete();
-        let reach = if is_whole {
+        let reach = if store.is_whole(journal.scope())? {
             Reach::Whole
         } else {
             Reach::Partial

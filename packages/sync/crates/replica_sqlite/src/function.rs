@@ -14,6 +14,7 @@ use sync_replica::model::replica_meta::Binding;
 use sync_replica::outcome::ActRefusal;
 use sync_replica::queries::arguments::{ScopePart, ScopeType};
 use sync_replica::queries::basis::Basis;
+use sync_replica::queries::binding::BindingQuery;
 use sync_replica::queries::kept_view::KeptView;
 use sync_replica::queries::pulled::PulledQuery;
 use sync_replica::queries::record_id::RecordIdQuery;
@@ -169,8 +170,27 @@ impl<'l, 't> LentStore<'l, 't> {
         self.heed(drawn)
     }
 
-    // How much of a scope came to this store, which its own rows do not tell.
-    pub fn pulled(&mut self, scope: &ScopeRef) -> Result<PulledScope, TurnError> {
+    // Whether all of a scope is here. Its own rows do not tell: until its first pull ended, more may be on its way. With nobody signed in there is no more.
+    pub fn is_whole(&mut self, scope: &ScopeRef) -> Result<bool, TurnError> {
+        Ok(self.is_signed_out()? || self.pulled(scope)?.is_first_complete())
+    }
+
+    // The same, with no write of the server's known to be missing since.
+    pub fn has_caught_up(&mut self, scope: &ScopeRef) -> Result<bool, TurnError> {
+        if self.is_signed_out()? {
+            return Ok(true);
+        }
+
+        let pulled = self.pulled(scope)?;
+        Ok(pulled.is_first_complete() && pulled.clean_seq().is_some())
+    }
+
+    fn is_signed_out(&mut self) -> Result<bool, TurnError> {
+        let binding = self.read(&BindingQuery)?;
+        Ok(binding.is_none_or(|binding| binding.account().is_none()))
+    }
+
+    fn pulled(&mut self, scope: &ScopeRef) -> Result<PulledScope, TurnError> {
         self.read(&PulledQuery::new(scope.clone(), self.instance.clone()))
     }
 

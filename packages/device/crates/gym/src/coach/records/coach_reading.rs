@@ -9,9 +9,7 @@ use sync_core::id::RecordId;
 use sync_core::json::Json;
 use sync_replica::model::device_row::DeviceRow;
 use sync_replica::model::references::RecordName;
-use sync_replica::model::replica_meta::Binding;
 use sync_replica::queries::arguments::{ScopeNames, ScopePart, ScopeType};
-use sync_replica::queries::binding::BindingQuery;
 use sync_replica::queries::device_rows::{DeviceRowsPart, DeviceRowsQuery};
 use sync_replica::queries::records::RecordsQuery;
 use sync_replica::queries::referring::ReferringQuery;
@@ -152,11 +150,9 @@ impl<'r, 'l, 't> CoachReading<'r, 'l, 't> {
         Ok(kept.map(str::to_owned).collect())
     }
 
-    // Whether everything the person has is here. Nothing pulls yet, so it is where nobody signed in.
+    // Whether everything the person has is here, and no write of the server's is known to be missing.
     pub fn has_caught_up(&mut self) -> Result<bool, ReadError> {
-        let binding = self.store.read(&BindingQuery)?;
-
-        Ok(binding.is_none_or(|binding| binding == Binding::new(binding.handle().clone(), None)))
+        Ok(self.store.has_caught_up(self.gym.scope())?)
     }
 
     pub fn row(&mut self, key: &str) -> Result<Option<Json>, ReadError> {

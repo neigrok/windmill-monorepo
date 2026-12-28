@@ -12,7 +12,7 @@ use sync_replica_sqlite::function::{LentStore, ReadingFunction};
 use crate::catalogue::{Catalogue, FormerNames};
 use crate::errors::{ReadError, Unreadable};
 use crate::history::logbook::Logbook;
-use crate::records::HeldGym;
+use crate::records::{GymScope, HeldGym};
 use crate::routines::Program;
 use crate::workout::log::HeldLog;
 use crate::workout::open::OpenWorkout;
@@ -38,7 +38,12 @@ impl GymPicture {
         let (workout, logbook) = match HeldLog::shown(&gym, now) {
             Ok(log) => {
                 let workouts: Arc<[NotedWorkout]> = log.workouts().into();
-                let open = OpenWorkout::read(store, &gym, &log, &workouts, &catalogue);
+                // Until the whole log is here nobody can say which time was the last.
+                let beside = match store.is_whole(GymScope::new()?.scope())? {
+                    true => &workouts[..],
+                    false => &[],
+                };
+                let open = OpenWorkout::read(store, &gym, &log, beside, &catalogue);
                 let logbook = Logbook::shown(gym.drawn(), workouts, now);
                 (ReadError::answered(open)?, logbook)
             }

@@ -192,10 +192,11 @@ mod tests {
     use product_gym::reads::plan_changes::PlanOffer;
     use product_gym::routine::Routine;
     use product_gym::values::{HeldLoad, Name, RestSeconds, TargetReps};
-    use sync_core::id::RecordId;
+    use sync_core::id::{AccountId, RecordId};
     use sync_core::json::Json;
     use sync_core::number::Number;
     use sync_replica::clock::ClockReading;
+    use sync_replica_sqlite::asked::AskedRequest;
     use sync_replica_sqlite::errors::TurnError;
     use sync_replica_sqlite::function::{Drafted, WritingDesk, WritingFunction};
 
@@ -572,6 +573,32 @@ mod tests {
             phone.open_workout().unwrap().movements()[0].last_time(),
             None
         );
+    }
+
+    // The account may hold a later one, which is still on its way to this phone.
+    #[test]
+    fn the_last_time_is_told_only_once_the_whole_log_is_here() {
+        let mut phone = Phone::new("last_time_partial");
+        let routine = phone.add_day("Big day", &["back-squat"]);
+        let first = phone.start(Some(&routine));
+        assert_eq!(phone.log_set(&first, "back-squat", 80.0), Outcome::Done(()));
+        phone.now += 60_000;
+        assert_eq!(
+            phone.in_workout(&first, WorkoutAct::Finish),
+            Outcome::Done(())
+        );
+        phone.start(Some(&routine));
+        assert!(phone.open_workout().unwrap().movements()[0].last_time().is_some());
+
+        let sign_in = || AskedRequest::SignIn {
+            account: AccountId::new("John Doe").unwrap(),
+            holds_records: Default::default(),
+            answers: Default::default(),
+            asks: false,
+        };
+        phone.gym.store().change_account(sign_in).unwrap();
+
+        assert!(phone.open_workout().unwrap().movements()[0].last_time().is_none());
     }
 
     #[test]
