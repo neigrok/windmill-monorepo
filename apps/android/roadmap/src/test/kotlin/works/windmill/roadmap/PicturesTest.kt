@@ -271,7 +271,7 @@ class PicturesTest {
             picture("step", "history", day, listOf(furnished)) { openDone(); tap("Find a plot"); openStepMenu(); tap("History") } +
 
             overlaidEverywhere("step-details", listOf(furnished)) { openDetails() } +
-            overlaid("step-details", "kind", night, listOf(furnished)) { openDetails(); tap("Kind") } +
+            overlaid("step-details", "kind", onItsSide, listOf(furnished)) { openDetails(); tap("Kind") } +
             picture("step-details", "requires", day, listOf(furnished)) { openRequires() } +
             picture("step-details", "requires-night", night, listOf(furnished)) { openRequires() } +
             picture("step-details", "requires-text-200", largeText, listOf(furnished)) { openRequires() } +
