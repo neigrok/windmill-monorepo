@@ -55,14 +55,14 @@ async function killProcess() {
   await walk.say(ended !== null, 'the process of the app is dead');
 }
 
-// Where the buttons of the card are in the open shade. Its clock beats each second and Android reads only a screen at rest,
-// so they are looked for until one look succeeds, over a shade opened anew each time, and remembered: every card is as high.
+// Where the buttons of the card are in the open shade. They are looked for once and remembered, for a look takes long beside
+// the card's clock, and every card is as high.
 let buttons = null;
 
 async function openCard() {
   await openShade();
-  for (let looks = 0; looks < 12 && buttons === null; looks += 1) {
-    const parts = screenAtRest() ?? [];
+  for (let looks = 0; looks < 6 && buttons === null; looks += 1) {
+    const parts = screenAtRest({ isShadeHeld: true }) ?? [];
     const at = (words) => parts.find(({ said }) => said === words);
     if (at('Log set') && at('Open')) buttons = { log: at('Log set'), open: at('Open') };
 
@@ -236,7 +236,7 @@ async function onLockedPhone() {
   await lock();
   await sleep(2_000);
   await walk.keepPicture('locked-hiding');
-  const said = screenAtRest()?.map(({ said: words }) => words);
+  const said = screenAtRest({ isShadeHeld: true })?.map(({ said: words }) => words);
   if (said) await walk.say(!said.some((words) => words.includes('kg ×') || words === 'Log set'), 'one that hides says nothing of a set');
   console.log(`         ${said ? `it says: ${said.join(' | ')}` : 'the clock kept it from being read, so its picture tells'}`);
 

@@ -60,13 +60,19 @@ export function screen() {
   throw new Error('the screen has not come to rest');
 }
 
+// Holds the system's own screen still for moments, from which Android may read it although a clock beats there. Only an
+// emulator lets the shell do so; elsewhere it changes nothing.
+const HOLDING_THE_SHADE =
+  'ui=$(pidof com.android.systemui); (for i in 1 2 3 4 5; do su 0 kill -STOP $ui; sleep 1.6; su 0 kill -CONT $ui; sleep 0.4; done) >/dev/null 2>&1 &';
+
 // The same by one look, or nothing where the screen moved for as long as Android waits.
-export function screenAtRest() {
+export function screenAtRest({ isShadeHeld = false } = {}) {
   const file = '/sdcard/windmill.xml';
   const attribute = (node, name) => new RegExp(`${name}="([^"]*)"`).exec(node)[1];
 
   // While something on the screen still moves Android writes nothing, and what it wrote before is of another screen.
-  const written = phone(`rm -f ${file}; uiautomator dump ${file} >/dev/null 2>&1; cat ${file} 2>/dev/null || true`);
+  const beside = isShadeHeld ? HOLDING_THE_SHADE : '';
+  const written = phone(`rm -f ${file}; ${beside} uiautomator dump ${file} >/dev/null 2>&1; wait; cat ${file} 2>/dev/null || true`);
   if (!written) return null;
 
   return [...written.matchAll(/<node [^>]*>/g)].flatMap(([node]) => {
