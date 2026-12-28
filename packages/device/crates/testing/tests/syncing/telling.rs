@@ -122,6 +122,49 @@ fn a_socket_that_breaks_is_opened_again_and_what_it_missed_is_pulled() {
     assert_eq!(first.take_failures(), []);
 }
 
+// A service tells of what changes from then on, and nobody of what they missed.
+#[test]
+fn what_was_written_between_the_last_pull_and_the_opening_is_pulled_as_the_socket_opens() {
+    let first_folder = Folder::new("missed_first");
+    let second_folder = Folder::new("missed_second");
+    let service: Rc<dyn Service> = Rc::from(service::journal());
+    let mut first = listening(&first_folder, &service, "John Doe");
+    let mut second = listening(&second_folder, &service, "John Doe");
+
+    first.line().lay_down_for_sockets(SocketFate::Refused);
+    first.line().break_sockets();
+    first.run(60_000);
+    first.line().take_said();
+    while opened(&first.line().take_said()) == 0 {
+        first.run(100);
+    }
+    first.run(300);
+
+    first.line().lay_down_for_sockets(SocketFate::Opens);
+    second.writes_page("2026-01-01");
+    second.run(1_000);
+    while first.line().open_sockets().is_empty() {
+        assert_eq!(first.days(), [""; 0]);
+        first.run(100);
+    }
+    first.run(500);
+    assert_eq!(first.days(), ["2026-01-01"]);
+}
+
+#[test]
+fn a_socket_that_nobody_answers_is_let_go_of_after_a_minute() {
+    let folder = Folder::new("nobody_answers");
+    let service: Rc<dyn Service> = Rc::from(service::journal());
+    let mut phone = folder.phone(&service);
+    phone.line().lay_down_for_sockets(SocketFate::Silent);
+    phone.signs_in("John Doe");
+
+    phone.run(59_000);
+    assert_eq!(phone.line().take_said(), ["opens as John Doe"]);
+    phone.run(3_000);
+    assert_eq!(phone.line().take_said(), ["closes", "opens as John Doe"]);
+}
+
 #[test]
 fn a_socket_that_says_nothing_is_asked_after_25_seconds_and_let_go_of_10_later() {
     let folder = Folder::new("gone_quiet");

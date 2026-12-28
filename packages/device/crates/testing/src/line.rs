@@ -112,6 +112,13 @@ impl Line {
     pub fn connect(&mut self, socket: &Socket, server_now: u64) -> Option<bool> {
         self.said.push(format!("opens as {}", socket.account().as_str()));
 
+        // It is opened in the version that the requests are made in.
+        let asked = self.sent.last().unwrap();
+        assert_eq!(
+            socket.path(),
+            format!("/v1/sync/live?schema={}", asked.schema())
+        );
+
         let served = match self.socket_fate {
             SocketFate::Opens => self.service.live().and_then(|live| live.open(socket, server_now)),
             SocketFate::Refused => None,
