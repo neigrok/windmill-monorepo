@@ -1,5 +1,6 @@
 package works.windmill.app.syncing
 
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URI
 import kotlinx.coroutines.Dispatchers
@@ -21,7 +22,14 @@ class PlainNetwork(private val origin: String, private var lostAnswers: Int) : N
         return null
     }
 
-    private fun answered(request: ServiceRequest): ServiceAnswer {
+    // Services that have ended answer nothing, as on the phone's own network.
+    private fun answered(request: ServiceRequest): ServiceAnswer? = try {
+        answer(request)
+    } catch (_: IOException) {
+        null
+    }
+
+    private fun answer(request: ServiceRequest): ServiceAnswer {
         val connection = URI(origin + request.path).toURL().openConnection() as HttpURLConnection
         request.headers.forEach(connection::setRequestProperty)
         request.credential?.let { connection.setRequestProperty("Authorization", "Bearer ${it.token}") }
