@@ -38,6 +38,9 @@ review drawing the changes on the Graph and listing them, and Apply as one act (
 with no Undo there of a write or of an Apply ([Roadmap on iOS](roadmap-ios.md) R-17).
 The check of `draft_step` (§6.2) is built on both domains, which claim its vectors; no surface offers it, since neither's
 New step form has a composer (§8).
+On Android (`packages/device/crates/roadmap/src/coach/`) the abilities but `propose_roadmap_change`, the turn's records, the
+chat's drafts and the engine's profile stand in the library over the phone's store, and claim the same vectors. No screen
+asks a turn yet, proposals are not built, and nothing there undoes a write (§15.1).
 On the web a turn runs for everyone, signed in and signed out: the page's Coach (`web/src/products/roadmap/coach/roadmapCoach.js`)
 runs it on the Coach engine with roadmap's profile and host over the room's standing roadmap,
 each direct write through the room's doors with its receipt and its Undo's fate, each proposal minted, a turn a closed tab
@@ -464,6 +467,19 @@ The ability and the host check first:
    still stands (§5). So Coach cannot add a link or a line and lose what the step had, nor what the person wrote since it
    read. What the turn wrote itself counts as read.
 
+**A write in two commits, on Android.** Its store takes the records of one scope at a time, and a step's words lie in the
+roadmap's scope while its subtasks lie in the person's. So an `update_node` that sends both is written in two commits. The
+first writes the words, the run's ids and what is left; the second adds the subtasks, only over the step and the checklist
+as the first left them. The model is answered once both stand. After a kill the next start writes what is left by the same
+rule: where the person changed or deleted the step or its subtasks since, or the store refuses the second part, nothing more
+is written. The answer then says what stands: `{"stands": ["description"], "missing": ["subtasks"], "code":
+"roadmap-changed"}`, with field names alone in both lists, a code of §6.1 and no word of the person's or the model's. The
+engine counts it as a call that was carried out, so it is not run again, and the receipt holds `missing: ["subtasks"]`,
+which a surface that does not know it passes over. No end takes an unfinished part with it: an end, a Stop, a refused
+withdrawal, a recovery and a turn that another device ended each write it first or leave the mark for the next start. The
+web and the iPhone never answer so, since both parts are one act there. It ends on Android too once its store commits
+several scopes at once.
+
 The check and the write run in one synchronous task, so nothing arriving from the server or from the
 person's hand comes between them. A door that answers that it wrote nothing is `roadmap-not-ready`
 or `no-change`, never success, and the write leaves nothing on the room's Undo stack, so the
@@ -780,6 +796,11 @@ stays in History under its tag and opens as any other, and an answer of its that
 
 - The mark is the device row `runningTurn:<turnId>`, which holds the round in flight as the engine's
   mark does.
+- On Android the mark also holds `runs`, a key of that device's own: each direct write that stands, by the call it was asked
+  in and the ability's own id, with its facts, its receipt and what is left of it (§6). It is written in the write's own
+  commit, so a run whose round was not kept is known after a kill and is not made twice, and a recovered turn's end has its
+  receipts. A key or a run that a build does not know is passed over. A mark that names no round is let go of, and the
+  answer it left running is ended `interrupted`; the question stays in the conversation.
 - A running turn's text is written to its message at most once a second, so another tab or device
   sees the answer grow.
 - A turn never stays `running` because a write of its own records was refused. An end the record
@@ -788,6 +809,10 @@ stays in History under its tag and opens as any other, and an answer of its that
   or code, so its direct writes stand with no receipt. A withdrawal the record refuses ends the turn
   the same way, its question kept in the conversation. Where the record refuses that too, the host
   clears the mark and lets go of the turn, for another device's sweep to end.
+- On Android a turn that made too many calls to fit its message ends with less told of the first ones: the ids a call named
+  go first, and of a receipt its items and then its prerequisites. The answer's words are never what gives way.
+- On Android a picture that is gone from the device or cannot be read is not sent. The question's words are, and the app
+  tells us by a code alone.
 - A turn withdrawn before its answer began is a held delete, held for the 9 s of any roadmap
   delete. An Undo in that time brings back its messages without the turn's mark, which recovery
   follows, so the Coach message reads as `running` until it has stood `TURN_STALE` with no write and
@@ -1039,6 +1064,15 @@ states them. This document's own:
 | R-16 | Coach adds subtasks | Through `update_node`, appending to a step's private checklist, never editing, checking or removing an item. (owner, 2026-11-24) |
 | R-17 | When a proposal is found out of date | When Apply is pressed, and when its review opens over changes that no longer fold, which marks it `stale` at once so no card says Rejected of a suggestion that can no longer apply (§7). (owner, 2026-11-28) |
 | R-18 | What a turn is told before Coach reads | Nothing of a roadmap: the earlier conversation, one line of setting and the question. Coach is an agent in a loop, which reads what the question needs (D-8, §5). (owner, 2026-12-24) |
+
+### §15.1 Open
+
+- **What an Undo of Coach's write needs on Android.** An Undo restores what stood before the write, which Android's sync
+  client does not answer yet (`requestInverse`). Nothing is stored for it today. Proposed, to be decided once the client has
+  it: a `localOnly` row `coachUndo:<turnId>:<receipt's index>`, written in the write's own commit, which holds the gesture's
+  id and the recipe that `undo.json` names for the act, by ids and stamps and without the words that were replaced. It goes
+  when the Undo is taken or its time in the room has passed, and at the next start at the latest. It would be a new row kind
+  in the registry that every client reads.
 
 The four states the design's first boards did not draw are each drawn and ✅ Ready for dev (owner, 2026-11-24): on
 the Roadmap Coach page, section 10 (10.1 a reader's Coach on the web, 10.2 a card applied and then undone, 10.3 a

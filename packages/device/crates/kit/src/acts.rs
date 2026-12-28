@@ -23,6 +23,10 @@ impl<S> Held<S> {
     pub fn shown(&self) -> &S {
         &self.shown
     }
+
+    pub fn into_shown(self) -> S {
+        self.shown
+    }
 }
 
 // Why an act drafted nothing.
