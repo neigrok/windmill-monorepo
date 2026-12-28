@@ -6,11 +6,11 @@ use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object, ObjectBuilder};
 use sync_core::number::Number;
 use sync_replica::clock::ClockReading;
-use sync_replica::decisions::commit::CommitLimits;
 use sync_replica::door::{Door, Frames};
 use sync_replica::hooks::questions::{Hook, HookAnswer, MetRows, Question, RowValues};
 use sync_replica::instance::actor::EngineActor;
 use sync_replica::instance::value::Instance;
+use sync_replica::limits::Limits;
 use sync_replica::model::device_meta::ForkGuard;
 use sync_replica::rounds::Rounds;
 use sync_replica::store::key::Table;
@@ -102,6 +102,14 @@ impl DoorCall {
         let index = Json::Number(Number::count(self.named.len() as u64));
 
         self.given("draws", index)
+    }
+
+    // The body of the server's answer, as its bytes came: a frame of the call, named among its arguments.
+    pub fn with_body(mut self, body: &[u8]) -> Self {
+        self.named.push(body.to_vec());
+        let index = Json::Number(Number::count(self.named.len() as u64));
+
+        self.given("body", index)
     }
 
     // The key the turn before keyed the store through, as the door answered it: a frame of the call, named among its arguments.
@@ -202,6 +210,12 @@ impl DoorOutcome {
         };
         let keyed_through = self.frame("next.keyedThrough", Some(keyed_through))?;
         Ok(Some(keyed_through.to_vec()))
+    }
+
+    // Whether the outcome asks its host to make the same call again.
+    pub fn asks_again(&self) -> bool {
+        let next = self.members.get("next");
+        next.and_then(|next| next.get("again")) == Some(&Json::Bool(true))
     }
 
     // The question a `Lacks` asks its products; none where it asks none.
@@ -526,6 +540,43 @@ impl<'d> DoorHost<'d> {
         Ok(decided)
     }
 
+    // A request of the table as it crosses, with the instance its tab holds now.
+    fn crossing(&self, call: &StepCall) -> DoorCall {
+        let crossing = DoorCall::request(call.name(), call.args().clone());
+        let crossing = match call.tab() {
+            Some(tab) => crossing.with_instance(tab, &self.tab(tab)),
+            None => crossing,
+        };
+        let crossing = match call.moment() {
+            Some(moment) => crossing.with_moment(moment),
+            None => crossing,
+        };
+        let crossing = match call.gesture_ids() {
+            Some(minted) => crossing.with_gesture_ids(minted),
+            None => crossing,
+        };
+        let crossing = match call.draws() {
+            Some(drawn) => crossing.with_draws(drawn),
+            None => crossing,
+        };
+        let crossing = match call.replica_ids() {
+            Some(minted) => crossing.with_replica_ids(minted),
+            None => crossing,
+        };
+        let crossing = match call.actors() {
+            Some(minted) => crossing.with_actors(minted),
+            None => crossing,
+        };
+        let crossing = match call.fork_guards() {
+            Some(minted) => crossing.with_fork_guards(minted),
+            None => crossing,
+        };
+        match call.body() {
+            Some(body) => crossing.with_body(body),
+            None => crossing,
+        }
+    }
+
     // One query inside one read transaction, by the same loop. Its answer is a frame, which the host parses where it wants an object.
     pub fn read(&self, mut call: DoorCall) -> Result<Vec<u8>, HostError> {
         let mut rounds = Rounds::new(call.name);
@@ -568,38 +619,17 @@ impl<'d> DoorHost<'d> {
 impl StepHost for DoorHost<'_> {
     // An answer is a frame where the decision holds one, and the request answers nothing where it names none.
     fn request(&mut self, call: &StepCall) -> Result<Canonical, HostError> {
-        let crossing = DoorCall::request(call.name(), call.args().clone());
-        let crossing = match call.tab() {
-            Some(tab) => crossing.with_instance(tab, &self.tab(tab)),
-            None => crossing,
-        };
-        let crossing = match call.moment() {
-            Some(moment) => crossing.with_moment(moment),
-            None => crossing,
-        };
-        let crossing = match call.gesture_ids() {
-            Some(minted) => crossing.with_gesture_ids(minted),
-            None => crossing,
-        };
-        let crossing = match call.draws() {
-            Some(drawn) => crossing.with_draws(drawn),
-            None => crossing,
-        };
-        let crossing = match call.replica_ids() {
-            Some(minted) => crossing.with_replica_ids(minted),
-            None => crossing,
-        };
-        let crossing = match call.actors() {
-            Some(minted) => crossing.with_actors(minted),
-            None => crossing,
-        };
-        let crossing = match call.fork_guards() {
-            Some(minted) => crossing.with_fork_guards(minted),
-            None => crossing,
-        };
+        let crossing = self.crossing(call);
         let mut decided = self.decide(crossing.clone())?;
         while let Some(keyed_through) = decided.keyed_through()? {
             decided = self.decide(crossing.clone().with_keyed_through(&keyed_through))?;
+        }
+
+        // An answer of the server's may take more turns than one, each with the instance the one before answered.
+        let mut turns = 1;
+        while decided.asks_again() && call.goes_on_after(turns) {
+            decided = self.decide(self.crossing(call))?;
+            turns += 1;
         }
 
         let Some(answer) = decided.members.get("answer") else {
@@ -651,7 +681,7 @@ impl StepHosts for Door {
         Box::new(DoorHost::new(self))
     }
 
-    fn shrunk(&self, limits: CommitLimits) -> Box<dyn StepHosts> {
+    fn shrunk(&self, limits: Limits) -> Box<dyn StepHosts> {
         Box::new(self.with_limits(limits))
     }
 }

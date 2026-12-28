@@ -1,20 +1,20 @@
 use sync_core::declarations::registry::Registry;
 
 use crate::call::{Call, Heard, Request};
-use crate::decisions::commit::CommitLimits;
 use crate::errors::{FrameFault, Stopped};
 use crate::hooks::questions::Hooks;
 use crate::instance::value::Instance;
+use crate::limits::Limits;
 use crate::outcome::{Decision, Lacks, Prepared, Reading};
 use crate::queries::typed_query::TypedQuery;
 use crate::store::batch::Batch;
 use crate::store::key::Table;
 use crate::store::slice::{Slice, SliceReader};
 
-// One product's replica: the registry it decides under, the bounds it holds a gesture to and the hooks its host's products have, and nothing that changes while its store is open.
+// One product's replica: the registry it decides under, the bounds it writes and sends within and the hooks its host's products have, and nothing that changes while its store is open.
 pub struct Replica {
     registry: Registry,
-    limits: CommitLimits,
+    limits: Limits,
     hooks: Hooks,
 }
 
@@ -22,7 +22,7 @@ impl Replica {
     pub fn new(registry: Registry) -> Self {
         Self {
             registry,
-            limits: CommitLimits::new(),
+            limits: Limits::new(),
             hooks: Hooks::default(),
         }
     }
@@ -34,7 +34,7 @@ impl Replica {
     }
 
     // A replica of the same registry under other bounds, which a corpus vector shrinks and no product sets.
-    pub fn with_limits(&self, limits: CommitLimits) -> Self {
+    pub fn with_limits(&self, limits: Limits) -> Self {
         Self {
             registry: self.registry.clone(),
             limits,
@@ -101,6 +101,14 @@ impl Replica {
                 reidentify.decide(&self.registry, &mut reader, &mut batch)
             }
             Request::EpochChange(change) => change.decide(&self.registry, &mut reader, &mut batch),
+            Request::Push(push) => {
+                push.decide(&self.registry, &self.limits, &mut reader, &mut batch)
+            }
+            Request::PushResponse(response) => {
+                let results = self.limits.results_per_turn();
+                response.decide(&self.registry, results, &mut reader, &mut batch)
+            }
+            Request::Hello(hello) => hello.decide(&self.registry, &mut reader, &mut batch),
         };
 
         let rows = reader.into_lacks();
@@ -142,6 +150,7 @@ impl Replica {
     pub fn prepare(&self, heard: &Heard, instance: Instance) -> Prepared {
         match heard {
             Heard::Peer(post) => post.prepare(instance),
+            Heard::Sender(word) => word.prepare(instance),
         }
     }
 

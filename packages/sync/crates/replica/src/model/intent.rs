@@ -8,13 +8,13 @@ use sync_core::errors::{RecordError, RecordFault};
 use sync_core::id::{GestureId, RecordId, ScopeRef};
 use sync_core::json::{Json, Object, ObjectBuilder};
 use sync_core::order_key::OrderKey;
-use sync_core::record::{Born, Lattices, Life, Part, Register};
+use sync_core::record::{Born, Lattices, Life, LifeState, Part, Register};
 use sync_core::seq::Serial;
 use sync_core::stamp::Stamp;
 use sync_core::versions::{Slot, SlotVersion};
 
 use crate::errors::BodyError;
-use crate::model::references::{RecordName, Reference, Traversal};
+use crate::model::references::{RecordMap, RecordName, Reference, Traversal};
 use crate::store::body::Members;
 use crate::store::key::Table;
 
@@ -302,6 +302,82 @@ impl RecordDelta {
         declared
     }
 
+    // The stamp a slot of it bears; none where it writes none there, and none of a text, which bears its entry's own.
+    pub fn stamp(&self, slot: &Slot) -> Option<Stamp> {
+        match slot {
+            Slot::Born => self.born().map(|born| born.stamp()),
+            Slot::Life => self.life().map(|life| life.stamp()),
+            Slot::Field(field) => {
+                let registers = self.written.get(Part::Registers.name())?;
+                Register::decode(registers.get(field)?).ok().map(|register| register.stamp())
+            }
+            Slot::Text(_) => None,
+        }
+    }
+
+    // Its life and each register it writes, where that bears a stamp no older than `since`: what an entry of that stamp wrote itself. An older one is a life a keyed put carries as it stood.
+    pub fn slots_since(&self, since: &Stamp) -> Vec<Slot> {
+        let registers = self.written.get(Part::Registers.name()).and_then(Json::as_object);
+        let registers = registers.map(Object::members).unwrap_or_default().iter();
+        let fields = registers.map(|(field, _)| Slot::Field(field.clone()));
+
+        let slots = [Slot::Life].into_iter().chain(fields);
+        slots.filter(|slot| self.stamp(slot).is_some_and(|stamp| stamp >= *since)).collect()
+    }
+
+    // Whether it makes its record: alive from the stamp it is born at.
+    pub fn creates(&self) -> bool {
+        let life = self.life().filter(|life| life.is_alive());
+        life.is_some_and(|life| self.stamp(&Slot::Born) == Some(life.stamp()))
+    }
+
+    // The delta with a slot it writes at another stamp, its value as it was. One that writes nothing there stands. A stamp names no record and places none, so what the delta touches stands with it.
+    pub fn restamped(self, slot: &Slot, stamp: Stamp) -> Self {
+        let restamped = |pair: &Json| {
+            let value = pair.as_array().and_then(|pair| pair.first()).cloned();
+            Json::Array([value.unwrap_or(Json::Null), stamp.to_json()].into())
+        };
+        let changed = match slot {
+            Slot::Born => self.written.get("born").map(|_| ("born", stamp.to_json())),
+            Slot::Life => self.written.get("life").map(|life| ("life", restamped(life))),
+            Slot::Field(field) => {
+                let registers = self.written.get(Part::Registers.name());
+                let register = registers.and_then(|registers| registers.get(field));
+                registers.and_then(Json::as_object).zip(register).map(|(registers, register)| {
+                    let registers = registers.with_member(field, restamped(register));
+                    (Part::Registers.name(), Json::Object(registers))
+                })
+            }
+            Slot::Text(_) => None,
+        };
+        let (Some((member, value)), Some(held)) = (changed, self.written.as_object()) else {
+            return self;
+        };
+
+        let written = Json::Object(held.with_member(member, value));
+        Self { written, ..self }
+    }
+
+    // The delta with each text it edits based on that text itself, in place of the revision its server no longer has. A text with no base kept stands.
+    pub fn with_text_bases(self, base_texts: &BTreeMap<Box<str>, Json>) -> Self {
+        let texts = self.written.get(Part::Texts.name()).and_then(Json::as_object);
+        let (Some(texts), Some(held)) = (texts, self.written.as_object()) else {
+            return self;
+        };
+
+        let mut based = texts.clone();
+        for (field, write) in texts.members() {
+            let (Some(write), Some(text)) = (write.as_object(), base_texts.get(field)) else {
+                continue;
+            };
+            let base = ObjectBuilder::new().json("text", text.clone()).object();
+            based = based.with_member(field, Json::Object(write.with_member("base", base)));
+        }
+
+        let written = Json::Object(held.with_member(Part::Texts.name(), Json::Object(based)));
+        Self { written, ..self }
+    }
+
     // The texts it edits, each under the name it was written by.
     pub fn texts(&self) -> Vec<(&str, TextWrite)> {
         let edited = self.written.get(Part::Texts.name()).and_then(Json::as_object);
@@ -319,6 +395,61 @@ impl RecordDelta {
     // Whether a string or a member's name of it holds U+0000, which no store and no wire takes.
     pub fn holds_nul(&self) -> bool {
         self.written.holds_nul()
+    }
+
+    // The delta as a write map renames it: its record, each record it names and the scope it stands in.
+    pub fn renamed(
+        &self,
+        registry: &Registry,
+        scope: &ScopeRef,
+        map: &RecordMap,
+    ) -> Result<Self, RecordError> {
+        let written = match registry.type_decl(self.name.type_name()) {
+            Some(declared) => Traversal::new(registry, declared).renamed(scope, &self.written, map),
+            None => self.written.clone(),
+        };
+        Self::decode(registry, &map.scope(scope), &written)
+    }
+
+    // Each register it writes, by its field's name.
+    pub fn registers(&self) -> Vec<(Box<str>, Register)> {
+        let registers = self.written.get(Part::Registers.name()).and_then(Json::as_object);
+        let registers = registers.map(Object::members).unwrap_or_default().iter();
+        let registers = registers.filter_map(|(field, register)| {
+            Some((field.clone(), Register::decode(register).ok()?))
+        });
+        registers.collect()
+    }
+
+    // The delta as the one that makes its record, alive and born at a stamp.
+    pub fn born_at(self, stamp: Stamp) -> Self {
+        let Some(held) = self.written.as_object() else {
+            return self;
+        };
+
+        let written = held.with_member("born", stamp.to_json());
+        let written = written.with_member("life", Life::new(LifeState::Alive, stamp).to_json());
+        Self {
+            written: Json::Object(written),
+            ..self
+        }
+    }
+
+    // The delta with these values beside its own, which stand where it has them.
+    pub fn with_registers_beneath(self, beneath: &[(Box<str>, Register)]) -> Self {
+        let registers = self.written.get(Part::Registers.name()).and_then(Json::as_object);
+        let mut fields = registers.cloned().unwrap_or(Object::new(BTreeMap::new()));
+        for (field, register) in beneath {
+            if fields.get(field).is_none() {
+                fields = fields.with_member(field, register.to_json());
+            }
+        }
+        let Some(held) = self.written.as_object() else {
+            return self;
+        };
+
+        let written = Json::Object(held.with_member(Part::Registers.name(), Json::Object(fields)));
+        Self { written, ..self }
     }
 
     // The delta as it was committed, which is what a push carries.
@@ -388,6 +519,28 @@ impl Guard {
         &self.name
     }
 
+    pub fn field(&self) -> &str {
+        &self.field
+    }
+
+    pub fn stamp(&self) -> Option<&Stamp> {
+        self.stamp.as_ref()
+    }
+
+    // The guard at the stamp the field it holds a write to bears once that field's own write took another.
+    pub fn restamped(self, stamp: Stamp) -> Self {
+        Self {
+            stamp: Some(stamp),
+            ..self
+        }
+    }
+
+    // The guard as a write map renames the record it guards.
+    pub fn renamed(&self, registry: &Registry, scope: &ScopeRef, map: &RecordMap) -> Self {
+        let name = map.renamed_name(registry, scope, &self.name);
+        Self::new(registry, &map.scope(scope), name, &self.field, self.stamp)
+    }
+
     // Every record the guard touches, each in the scope it lives in: first the one it guards, then each that one's id names, as a delta's.
     pub fn touched(&self) -> &[Reference] {
         &self.touched
@@ -447,6 +600,17 @@ impl Cmd {
 
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    // The command as a write map renames the records its arguments name.
+    pub fn renamed(&self, registry: &Registry, scope: &ScopeRef, map: &RecordMap) -> Self {
+        let declared = registry.command_id(&self.name).map(|id| registry.command(id));
+        let renamed = declared.map(|declared| {
+            Traversal::command(registry, declared).renamed(scope, &self.to_json(), map)
+        });
+        let args = renamed.as_ref().and_then(|cmd| cmd.get("args")).unwrap_or(&self.args);
+
+        Self::new(registry, &map.scope(scope), &self.name, args.clone())
     }
 
     // Every record its arguments name, each in the scope it lives in.
@@ -551,6 +715,52 @@ impl Intent {
         self.cmd.as_ref()
     }
 
+    // The intent with another delta at one of its places. A place it has none at changes nothing.
+    pub fn with_delta(mut self, place: usize, delta: RecordDelta) -> Self {
+        let held = self.deltas.as_mut().and_then(|deltas| deltas.get_mut(place));
+        if let Some(held) = held {
+            *held = delta;
+        }
+
+        self
+    }
+
+    // The intent as a write map renames everything it names, its scope with the record that governs it.
+    pub fn renamed(
+        self,
+        registry: &Registry,
+        map: &RecordMap,
+        recalled: BTreeMap<RecordName, RecordId>,
+    ) -> Result<Self, RecordError> {
+        let deltas = match &self.deltas {
+            Some(deltas) => {
+                let deltas = deltas.iter().map(|delta| delta.renamed(registry, &self.scope, map));
+                Some(deltas.collect::<Result<Vec<RecordDelta>, RecordError>>()?)
+            }
+            None => None,
+        };
+        let guards = self.guards.as_ref().map(|guards| {
+            guards.iter().map(|guard| guard.renamed(registry, &self.scope, map)).collect()
+        });
+        let called = map.clone().with_recalled(recalled);
+        let cmd = self.cmd.as_ref().map(|cmd| cmd.renamed(registry, &self.scope, &called));
+
+        Ok(Self {
+            scope: map.scope(&self.scope),
+            deltas,
+            guards,
+            cmd,
+            ..self
+        })
+    }
+
+    pub fn with_guards(self, guards: Vec<Guard>) -> Self {
+        Self {
+            guards: Some(guards).filter(|guards| !guards.is_empty()),
+            ..self
+        }
+    }
+
     // The intent as a fold leaves it: without the deltas at `places`, the guards on the records those wrote, the guards at `guard_places` and, where it goes, its command. A list left with nothing is held no longer.
     pub fn without(
         self,
@@ -647,6 +857,63 @@ impl ScopedPrediction {
 
     pub fn with_deltas(self, deltas: Vec<RecordDelta>) -> Self {
         Self { deltas, ..self }
+    }
+
+    // The prediction with another delta at one of its places. A place it has none at changes nothing.
+    pub fn with_delta(mut self, place: usize, delta: RecordDelta) -> Self {
+        if let Some(held) = self.deltas.get_mut(place) {
+            *held = delta;
+        }
+
+        self
+    }
+
+    // The prediction as a write map renames everything it names, its scope with the record that governs it.
+    pub fn renamed(self, registry: &Registry, map: &RecordMap) -> Result<Self, RecordError> {
+        let deltas = self.deltas.iter().map(|delta| delta.renamed(registry, &self.scope, map));
+        Ok(Self {
+            deltas: deltas.collect::<Result<Vec<RecordDelta>, RecordError>>()?,
+            scope: map.scope(&self.scope),
+            ..self
+        })
+    }
+
+    // Nothing predicted in a scope, whose answer is still to come.
+    pub fn empty(scope: ScopeRef) -> Self {
+        Self {
+            scope,
+            deltas: Vec::new(),
+            result_seq: None,
+            covered: false,
+        }
+    }
+
+    // The prediction once its command is answered, at the seq its scope had then, or at none where the command left no scope there: nothing is to come, so it is covered at once.
+    pub fn answered(self, seq: Option<u64>) -> Self {
+        match seq {
+            Some(seq) => Self {
+                result_seq: Some(seq),
+                ..self
+            },
+            None => Self {
+                covered: true,
+                ..self
+            },
+        }
+    }
+
+    // One prediction of a scope that two names led to: what both predicted, covered once both are, at the later answer.
+    pub fn joined(mut self, other: Self) -> Self {
+        self.deltas.extend(other.deltas);
+        Self {
+            result_seq: self.result_seq.max(other.result_seq),
+            covered: self.covered && other.covered,
+            ..self
+        }
+    }
+
+    pub fn result_seq(&self) -> Option<u64> {
+        self.result_seq
     }
 
     // The prediction once its answer is lost: no cursor covers it, and it is drawn again.

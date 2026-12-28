@@ -7,7 +7,7 @@ use sync_core::limits::ByteCount;
 use sync_core::number::Number;
 use sync_core::stamp::Actor;
 use sync_replica::clock::ClockReading;
-use sync_replica::decisions::commit::{Commit, CommitLimits};
+use sync_replica::decisions::commit::Commit;
 use sync_replica::decisions::dismiss::Dismiss;
 use sync_replica::decisions::holds::release::Release;
 use sync_replica::decisions::holds::release_all::ReleaseAll;
@@ -27,10 +27,14 @@ use sync_replica::decisions::lifecycle::reidentify::Reidentify;
 use sync_replica::decisions::lifecycle::sign_in::SignIn;
 use sync_replica::decisions::lifecycle::sign_out::SignOut;
 use sync_replica::decisions::seed_device::SeedDevice;
+use sync_replica::decisions::sender::hello::Hello;
+use sync_replica::decisions::sender::push::Push;
+use sync_replica::decisions::sender::push_response::PushResponse;
 use sync_replica::decisions::subscribe::Subscribe;
 use sync_replica::identity::IdKind;
 use sync_replica::instance::actor::EngineActor;
 use sync_replica::instance::open::OpenScope;
+use sync_replica::limits::Limits;
 use sync_replica::model::device_meta::ForkGuard;
 use sync_replica::queries::anon_count::AnonCountQuery;
 use sync_replica::queries::binding::BindingQuery;
@@ -69,6 +73,9 @@ pub struct StepCall {
     replica_ids: Option<Vec<ReplicaId>>,
     actors: Option<Vec<EngineActor>>,
     fork_guards: Option<Vec<ForkGuard>>,
+    body: Option<Vec<u8>>,
+    // How many turns the call has before its process dies; as many as it asks for where it does not.
+    turns: Option<usize>,
 }
 
 impl StepCall {
@@ -467,7 +474,87 @@ impl StepCall {
             replica_ids: None,
             actors: None,
             fork_guards: None,
+            body: None,
+            turns: None,
         }
+    }
+
+    // The corpus's `push` step: what the device has to send now, asked by a tab of a build at the clocks' one reading.
+    pub fn push(step: &Json, tab: EngineActor, moment: ClockReading) -> Self {
+        let args = ObjectBuilder::new().str("appVersion", Self::app_version(step));
+        let args = match step.get("limit") {
+            Some(limit) => args.json("limit", limit.clone()),
+            None => args,
+        };
+
+        Self {
+            moment: Some(moment),
+            ..Self::new(Push::NAME, args.object()).with_tab(tab)
+        }
+    }
+
+    // The corpus's `pushResponse` step: the server's answer to the last push, with the ids minted and the random bytes drawn for it so far.
+    pub fn push_response(
+        step: &Json,
+        tab: EngineActor,
+        moment: ClockReading,
+        replica_ids: &[ReplicaId],
+        actors: &[EngineActor],
+        drawn: &[u8],
+    ) -> Self {
+        // A process that dies after so many results had one turn before them, which checked the answer.
+        let died = step.get("dieAfter").and_then(Json::as_number).and_then(Number::safe_count);
+        let turns = died.and_then(|results| usize::try_from(results + 1).ok());
+        let answered = Self::answered(PushResponse::NAME, step, tab, &moment, drawn);
+
+        Self {
+            moment: Some(moment),
+            replica_ids: Some(replica_ids.to_vec()),
+            actors: Some(actors.to_vec()),
+            turns,
+            ..answered
+        }
+    }
+
+    // The corpus's `hello` step: the server's answer to a hello.
+    pub fn hello(step: &Json, tab: EngineActor, moment: &ClockReading, drawn: &[u8]) -> Self {
+        Self::answered(Hello::NAME, step, tab, moment, drawn)
+    }
+
+    // An answer of the server's as a step gives it: its body as the bytes of its canonical form, and the clocks read around the request, which the step gives whole, or as two instants of a steady clock, or not at all.
+    fn answered(
+        name: &'static str,
+        step: &Json,
+        tab: EngineActor,
+        moment: &ClockReading,
+        drawn: &[u8],
+    ) -> Self {
+        let reading = |whole: &str, instant: &str| {
+            let at = step.get(instant).and_then(Json::as_number).and_then(Number::safe_count);
+            let steady = at.map(|at| ClockReading::new(at, at, "boot-1").to_json());
+            step.get(whole).cloned().or(steady).unwrap_or_else(|| moment.to_json())
+        };
+        let response = step.get("response");
+        let status = response.and_then(|response| response.get("status")).cloned();
+        let body = response.and_then(|response| response.get("body"));
+        let body = body.map(|body| Canonical::new(body).into_string().into_bytes());
+
+        let args = ObjectBuilder::new()
+            .str("appVersion", Self::app_version(step))
+            .bool("live", false)
+            .json("recv", reading("recv", "tRecv"))
+            .json("send", reading("send", "tSend"))
+            .json("status", status.unwrap_or(Json::Null));
+        Self {
+            draws: Some(drawn.to_vec()),
+            body: Some(body.unwrap_or_default()),
+            ..Self::new(name, args.object()).with_tab(tab)
+        }
+    }
+
+    // The version of the app a step names, or the one the corpus's runner has where it names none.
+    fn app_version(step: &Json) -> &str {
+        step.get("appVersion").and_then(Json::as_str).unwrap_or("1")
     }
 
     // The same call as another tab asks it: the one an engine start made, once a vector ran one.
@@ -516,6 +603,16 @@ impl StepCall {
         self.actors.as_deref()
     }
 
+    // The body of the server's answer the call is handed; none where it takes none in.
+    pub fn body(&self) -> Option<&[u8]> {
+        self.body.as_deref()
+    }
+
+    // Whether the call is made again after so many turns of it, where the last one asked for another.
+    pub fn goes_on_after(&self, turns: usize) -> bool {
+        self.turns.is_none_or(|most| turns < most)
+    }
+
     // The fork guards the call is handed; none where it gives the store none.
     pub fn fork_guards(&self) -> Option<&[ForkGuard]> {
         self.fork_guards.as_deref()
@@ -553,7 +650,7 @@ pub trait StepHosts {
     fn open(&self) -> Box<dyn StepHost + '_>;
 
     // The same hosts under the bounds a vector shrinks for itself.
-    fn shrunk(&self, limits: CommitLimits) -> Box<dyn StepHosts>;
+    fn shrunk(&self, limits: Limits) -> Box<dyn StepHosts>;
 }
 
 // What one vector's steps came to: the corpus's expectation of it as the runner answers it, and why each step that threw did.
@@ -667,11 +764,16 @@ impl<'h> StepRunner<'h> {
                     return Err(file.malformed(vector, other));
                 };
 
-                let limits = CommitLimits::new().with_push_max_bytes(ByteCount::new(bytes));
-                Some(self.hosts.shrunk(limits))
+                Some(Limits::new().with_push_max_bytes(ByteCount::new(bytes)))
             }
             None => None,
         };
+        // A step whose process dies counts the results it had taken, so each has a turn of its own.
+        let shrunk = match steps.iter().any(|step| step.get("dieAfter").is_some()) {
+            true => Some(shrunk.unwrap_or_default().with_results_per_turn(1)),
+            false => shrunk,
+        };
+        let shrunk = shrunk.map(|limits| self.hosts.shrunk(limits));
         let hosts: &dyn StepHosts = match &shrunk {
             Some(shrunk) => shrunk.as_ref(),
             None => self.hosts,
@@ -1034,6 +1136,77 @@ impl<'h> StepRunner<'h> {
                     match ended {
                         Ok(answer) => parsed(answer)?,
                         // A throw of the corpus is an account change the store's state refuses.
+                        Err(error @ (HostError::Refused(_) | HostError::DoorRefused { .. })) => {
+                            thrown.push(error);
+                            throws
+                        }
+                        Err(
+                            error @ (HostError::Arguments(_)
+                            | HostError::DoorUnreadable { .. }
+                            | HostError::Corrupt(_)
+                            | HostError::NothingNew(_)
+                            | HostError::LacksIds { .. }
+                            | HostError::LacksDraws { .. }
+                            | HostError::Answer(_)
+                            | HostError::DoorCorrupt { .. }
+                            | HostError::OutcomeUnread { .. }),
+                        ) => return Err(failed(error)),
+                    }
+                }
+                Some("push") => {
+                    parsed(host.request(&StepCall::push(step, tab, moment)).map_err(failed)?)?
+                }
+                Some(op @ ("pushResponse" | "hello")) => {
+                    let mut given_ids: Vec<ReplicaId> = Vec::new();
+                    let mut given_actors: Vec<EngineActor> = Vec::new();
+                    let mut drawn: Vec<u8> = Vec::new();
+                    let ended = loop {
+                        let ended = host.request(&match op {
+                            "hello" => StepCall::hello(step, tab, &moment, &drawn),
+                            _ => StepCall::push_response(
+                                step,
+                                tab,
+                                moment.clone(),
+                                &given_ids,
+                                &given_actors,
+                                &drawn,
+                            ),
+                        });
+
+                        // How long the sender sleeps is no part of a vector, so its bytes are any.
+                        if let Err(HostError::LacksDraws { draws: asked, .. }) = &ended
+                            && *asked > drawn.len()
+                        {
+                            drawn.resize(*asked, 0);
+                            continue;
+                        }
+
+                        let Err(HostError::LacksIds { kinds, .. }) = &ended else {
+                            break ended;
+                        };
+                        for kind in kinds {
+                            let handed = match IdKind::named(kind) {
+                                Some(IdKind::Replica) => {
+                                    replica_ids.pop_front().map(|id| given_ids.push(id))
+                                }
+                                Some(IdKind::Actor) => {
+                                    actors.pop_front().map(|actor| given_actors.push(actor))
+                                }
+                                Some(IdKind::ForkGuard | IdKind::Gesture) | None => None,
+                            };
+                            if handed.is_none() {
+                                let too_few = "gives an answer fewer ids than it takes";
+                                return Err(file.malformed(vector, too_few));
+                            }
+                        }
+                    };
+
+                    if let [renewed] = given_actors.as_slice() {
+                        first_tab = *renewed;
+                    }
+                    match ended {
+                        Ok(answer) => parsed(answer)?,
+                        // A throw of the corpus is an answer that is none of the law's.
                         Err(error @ (HostError::Refused(_) | HostError::DoorRefused { .. })) => {
                             thrown.push(error);
                             throws

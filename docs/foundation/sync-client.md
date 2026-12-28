@@ -236,13 +236,16 @@ pub struct Next {
   mends it.
 
 **What stands of it** (step 4's first piece and its holds, and step 5's S). `Decided` holds `writes`, `change`,
-`answer`, `instance`, `events` and `next`, `Next` holds `send` and `keep_guard`, and `Lacks` holds `rows`,
+`answer`, `instance`, `events` and `next`, `Next` holds `send`, `keep_guard` and, since step 6's A, `again`, `ask` and
+`acked` (§3.7), and `Lacks` holds `rows`,
 `ids`, `draws` and, since step 5's Q, the one `question` a decision asks at a time. `change` stands since step
 4's holds. `events` has its one event since S, whose start is the first decision to emit one; a sign-in and a
-sign-out that make another replica the active one emit it too. `telemetry` stands since step 5's E, and `run`
-and `wake` come with the sender and the puller. Its words are a closed list, `Telemetry`, each with bounded
+sign-out that make another replica the active one emit it too. `telemetry` stands since step 5's E. A step that goes
+on is asked again by the same call (`again`), so `run` has no use yet, and the one timer of the sender is `ask`; the
+others of `wake` come with the puller. Its words are a closed list, `Telemetry`, each with bounded
 labels and counts and nothing else: `sync-inverse` (`outcome`: `settled`, `applied` and `skipped`), said once by
-the step that ended the last entry of an inverse request, and `sync-store-cleared`, which has no member at all.
+the step that ended the last entry of an inverse request, and `sync-store-cleared`, `sync-push-malformed` (the server could not read a push, or a receipt of its answer does not hold
+together) and `sync-orphan-origin-gone`, which have no member at all.
 No word holds an id, an account, a scope or a text, and none can, since the list has no place for one. A host
 sends them once the transaction is in. A request that answers nothing has no `answer`. One that took no instance
 answers none, and one that only read the instance it took, as a `commit` does, answers none either, so a host
@@ -583,11 +586,11 @@ The lists are closed enums. A request that is one corpus client step has that st
 |---|---|
 | `decide`, from a gesture | `commit`, `commitAct`, `release`, `releaseAll`, `releaseDue`, `undo`, `requestInverse`, `releaseReversibleAct`, `dismiss`, `subscribe`, `unsubscribe`, `reconcile`, `dropDeviceRows` |
 | `decide`, from the lifecycle | `engineStart`, `signIn`, `cancelSignIn`, `signOut`, `discardUnsent`, `reidentify`, `epochChange`, `cleanup` (rows a transaction took out of every view, engine.md §2.5), and the six of the next table |
-| `decide`, for the sender and the puller | `push` and `pull`: each names the next request and answers its body, ready to send |
-| `decide`, steps a `next` names | a batch of push results, a hello heard, one chunk of a page with the rows it takes, one settling slice, a frame, `releaseJoined` |
+| `decide`, for the sender and the puller | `push` and `pull`: each names the next request and answers its body, ready to send; `pushResponse` and `hello`: what the server answered |
+| `decide`, steps a `next` names | one chunk of a page with the rows it takes, one settling slice, a frame, `releaseJoined` |
 | `decide`, for the proof | `seedDevice`: a canonical device written through the batch, into an empty store only (§9) |
 | `read` | the queries of §3.6; `view` (drawn, stored), `notices`, `subscriptions`, `undoOffers`, `readInverseResult`, `anonCount`, `anonymousRecords`, `countedWrites`, the sign-in questions and the sign-out counts, `freshness`, `pulledSinceStart`, `settledHolder`, `sessionAccount`, `cleanupOwed`, `status`, `due`, `device` (the canonical device) |
-| `prepare` | a push, pull or hello answered (status and body), a live frame, the socket opened or closed, a transport failure with `liveHint`, a timer that fired, a step that did not commit, what another tab said (engine.md §7.8), what `due` answered, and what the page or the app saw: visible, online, leaving, restored, leader or not |
+| `prepare` | a pull answered (status and body), a live frame, the socket opened or closed, a kick of the sender, a push or a hello that has no answer with `liveHint`, a timer that fired, a step that did not commit, what another tab said (engine.md §7.8), what `due` answered, and what the page or the app saw: visible, online, leaving, restored, leader or not |
 
 A decision names its own wakes: a commit its hold's deadline; a release, a numbering and a batch of results
 the next hold and whether a push is due. What another tab wrote, a tab learns from `due`: a `read` of the first
@@ -600,8 +603,62 @@ names them, whether the active replica holds it (engine.md D-17): true for one i
 not, and false for one it does not hold or that does not decode, which is no failure. It writes the notices it
 newly dismisses and nothing else, in one transaction, and reads no binding: another replica's notice is one the
 active replica does not hold. A notice named twice is a fault of the call. The corpus's step names one, which
-is a list of one. That content folding into a dismissed notice shows it again is the fold's, with step 6's
-sender.
+is a list of one. Content that folds into a dismissed notice shows it again: the fold clears the mark (step 6's A).
+
+**Sending** (as built, step 6's A). Three requests and one thing heard, and the law's loop (engine.md §7.4) is a
+host's loop over them. The replica decides everything of it: what goes, in which order and under which number, what
+an answer means, what is tried again and when.
+
+- **`push`** takes the app's version and `moment`, and answers the body to post, as bytes, or none. It numbers the
+  ready entries a push has room for, passes over what is held back, stops after a command, and refuses into a notice
+  an entry that outgrew a push alone. Entries already sent and not answered go first, under the numbers and with the
+  bytes they went with, so asking again after a lost answer sends the same intents. It answers none before the server
+  said hello, while the account is signed out for its server, under a registry or an upgrade stop, while a sign-out
+  holds the sender, and within the wait the server asked for, which the store keeps: there `next` says when.
+- **A long queue is read by its beginning.** A numbering reads the first 128 ready entries, with every held, sent and
+  acked one, and four times as many each time all of those wait behind others. 6,000 unsent entries cost it no more
+  than 128 do.
+- **`pushResponse`** takes the app's version, the status, the body's bytes, the clocks as the request left and as the
+  answer came, `live` (engine.md §7.4's `liveHint`), `moment` and a backoff's 8 random bytes. A status and a body are
+  all it is told, so what an answer is stands in one place. A 200 that takes and refuses entries is taken **in turns**:
+  the first holds the answer together whole and changes nothing of the queue but the sampled clock, and each later one
+  takes the next 16 results. While `next.again` is true the host makes the same call again, with the instance the last
+  one answered, and a commit may go between two of them. A process that dies between two has the results so far, and
+  the rest still sent, for `ackThrough` moves in the last. Everything else is one turn, a changed epoch among it.
+- **An answer nobody can read is refused** by the code `unread-answer`, and nothing is written: a body that is no
+  JSON object under a status whose body decides (a network's sign-in page answers 200), an epoch or a result that
+  lacks what the law gives it. Its host then says `unanswered`, as for a request that failed.
+- **`hello`** takes what `pushResponse` does but `moment`, and answers whether the store may go on: `null`, or why it
+  stopped. An engine that starts asks for one before anything else.
+- **What `prepare` hears of it** is `kick`, that there may be something to send or the server may be back, and
+  `unanswered`, with `live` and 8 random bytes, that the request that was out has no answer. Both read no store.
+- **`next` names one thing to ask**, `helloAt` or `pushAt`, the instant of the monotonic clock from which on, and
+  none while a push is out. It replaces what the host had armed. `next.acked`, in the last turn of an answer, names
+  the scopes whose entries it acked, each once, which the puller reads (step 7).
+- **The sender's part of the instance** is memory alone: whether the hello is awaited, the wait and how often it
+  failed, the halved limit, and the push that is out: its replica, its first number, its count and how far its answer
+  is taken. A new process starts without it and loses a backoff, never an entry.
+- **The journal's part of an answer waits for step 4's J**, which writes the first act: the receipt kept for a source
+  entry, the rows a preimage steps over, the inverse's outcome and the journal's side of a write map. No store of
+  this library holds an act before it, and a numbering stops at an inverse, so none is sent and answered without it.
+
+**What a host does to send, exactly.** It holds the network, one timer and one lane for each store, and no rule:
+
+1. After `engineStart` it says `kick`, and from then on obeys the last `next` that named something to ask: at that
+   instant, or at once where it has passed, it asks `hello` of the server or calls `push`.
+2. It posts a push's bytes as they are, one at a time, reads the clocks before and after, and calls `pushResponse` or
+   `hello` with the status and the body whatever they are. It repeats `pushResponse` while `next.again`.
+3. A request that failed, that timed out, or whose answer was refused `unread-answer`, it gives up for good and says
+   `unanswered`. An answer that comes after that it drops: the entries may have other numbers by then.
+4. It says `kick` after a commit, a release, an undo, a sign-in and a discard, when the network is back, when the app
+   comes to the front and when a credential was renewed. A kick that comes too often costs nothing, and one that never
+   comes costs the delay until the next.
+5. It runs all of these in the store's lane, one at a time, and adopts the instance each answers once its writes are
+   in. It never holds the lane while the network works.
+6. It forwards `telemetry`, shows notices as it shows any row that `change` names, and lets the credentials go or asks
+   a person to sign in as its account state says. It never reads a code of an answer itself.
+7. It gives up what it was sending when the store's replica changes under it (`activeReplicaChanged`): an answer for
+   a replica that left changes nothing, and the next ask is in `next`.
 
 **Holding a scope open** (as built, step 3c). `subscribe` takes a tree or an overlay. Its argument is a type that
 holds nothing else, `OpenScope`, made from a scope in one place, so no decision meets a product's scope or a
@@ -2045,7 +2102,7 @@ and it is a projection until step 9 of §12 builds the module.
 
 | What | Today's JS engine | The trial | Budget for the replica | Gate |
 |---|---|---|---|---|
-| Compressed size (brotli 11), stripped | 65.7 KB for the whole engine bundle | 117.7 KB for the core as the module ships it, and 2.6 KB of glue | **400 KB**. 432.4 KB measured with step 5 whole, which is past it; 540 to 570 KB projected for the whole (below). | The built module's size, in CI. The owner has the projection, and decides at step 9 with the built module's figure (Q-1). Nothing stops before it: the phone needs the library whatever the web's answer. |
+| Compressed size (brotli 11), stripped | 65.7 KB for the whole engine bundle | 117.7 KB for the core as the module ships it, and 2.6 KB of glue | **400 KB**. 508.6 KB measured with step 6's A, which is past it; 540 to 570 KB projected for the whole (below). | The built module's size, in CI. The owner has the projection, and decides at step 9 with the built module's figure (Q-1). Nothing stops before it: the phone needs the library whatever the web's answer. |
 | Raw size | 236 KB minified | 332 KB | Within the offline shell's precache budget, of which it will take about a quarter | `offlineShell.js`'s own check. |
 | Load: fetch from cache, compile, start, read the registries, first call | 4.3–5.1 ms to import the bundle; 5.7–5.9 ms at 4× CPU throttle | 5.0–7.7 ms; 16.3–17.5 ms at 4× | **40 ms at 4×**, and never before first paint: the module is fetched beside the store's opening | The Chromium script of Appendix T, in CI, on the built module. |
 | A gesture in the largest scope, from the call to `oncomplete`: a create among 10,000 nodes and 10,766 edges | 29 ms for the reference's commit alone, in memory; 124 ms at 4×; 60 ms in WebKit | 0.5 ms for six keys read and one written durably; 2.8 ms at 4× | **8 ms** median and **30 ms at 4×**; until the swap, never more than the JS engine's in the same run | A browser script on the built module with the product's own function, in Chromium and WebKit, in CI. |
@@ -2083,7 +2140,8 @@ and it is a projection until step 9 of §12 builds the module.
   and X, the questions, the journal at a sign-in, the new id and the new epoch, brought it to 424.5 KB: 33.2 KB for
   some 2,000 lines, 17 KB for each 1,000, spread over them with no one part that stands out. Its O2 and E, a sign-out's
   phases, the session and telemetry, brought it to 432.4 KB: 7.9 KB for some
-  1,270 lines, 6 KB for each 1,000. That is past the budget, with steps 6 and 7 unwritten.
+  1,270 lines, 6 KB for each 1,000. That is past the budget. Step 6's A, the sender, brought it to 508.6 KB: 76.2 KB
+  for some 4,800 lines, 16 KB for each 1,000, with step 7 and the journal's part of an answer unwritten.
 - **The projection.** By the plan about 14,700 lines are still to write, 6,700 of step 4 and 8,000 of steps 5
   to 7b. At the replica's rate so far the whole module is about 540 KB, and at the rate of step 4's three
   pieces about 570: past the budget at either. One small piece is thin ground for a rate: the second stood at
@@ -2256,6 +2314,15 @@ step 4 has pieces of the same letters.
 | X | `reidentify` and `epochChange` as requests. **Stands.** | `lineage/binding` 1, `write/references` 1, `write/scoped-predictions` 1, and three more of `write/references`, whose commits throw. 195 of the 663 are claimed with it. |
 | O2 | A sign-out's phases: the begin, the flush, the cancel, the holder, the cleanup. **Stands.** | `lineage/signout-session`, 12 of its 18: six wait for step 6. |
 | E | The session: heard, ended, a sign-in and a cancel by it, `formerReplicas`, `storeCleared`; `telemetry` (§3.4), and with it `sync-inverse`, the word of an inverse request that settled. The web engine's `sync-auth-paused` is the shell's word of a read of the account and comes with step 9. **Stands.** | `lineage/session` 22. 229 of the 663 are claimed with it. |
+
+**Step 6 in pieces,** each a pull request, in this order.
+
+| Step 6's | What | Claims |
+|---|---|---|
+| A | The sender (§3.7 **Sending**): the numbering with what is held back, the push that is out, the answer in turns, the settling of what a cursor covers, refusal, fold into a notice that shows again, the write map with its restamps, joins and births, scoped receipts and accepted versions, the recovery of a clock that ran ahead, a new id and a new epoch by the server's word, the pauses and the stops, the hello, the wait, and the phone's engine for all of it. `reidentify` and `epochChange` (step 5's X) go through the same work. **Stands.** | 144 more, 373 of the 663: all of `refusal/fold`, `refusal/base-unknown`, `write/references`, `commit/retire`, `commit/throws`, `hold/*` and `lineage/*`, and what of `refusal/restamp`, `refusal/server-wait`, `refusal/transport`, `refusal/upgrade` and `write/map`, `write/scoped-predictions` and `view/declared` asks no pull, no act and nothing of B. |
+| B | What a product adds to it: a command's predictions in scopes beside its own (`scopedPredict`), and the hooks a product has in an answer (§3.6): `onPushResult`, and the device rows of a joined record. The generated comparison with the reference (§9.3) over both hosts, with the process killed between any two statements, and the costs (§10). | The rest of `write/push-answers` and of `write/scoped-predictions` that pulls nothing. |
+
+What of the corpus then still waits for an answer to a push waits for a pull too (step 7) or for an act (step 4's J).
 
 **One count for a cap is owed,** as a piece of its own once step 4's holds and its commit's last piece stand.
 A capped type's count is read two ways today: a commit reads the cursor's count and the queue's entries in a

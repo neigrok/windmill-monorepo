@@ -12,13 +12,14 @@ use sync_core::stamp::Actor;
 
 use crate::call::{Call, Query, Request};
 use crate::clock::ClockReading;
-use crate::decisions::commit::CommitLimits;
 use crate::errors::{FrameError, FrameFault, Refusal, RegistryBytesError};
 use crate::given::Given;
 use crate::hooks::questions::{HookAnswers, Hooks};
 use crate::identity::IdKind;
 use crate::instance::actor::EngineActor;
+use crate::instance::sender::ServerAsk;
 use crate::instance::value::Instance;
+use crate::limits::Limits;
 use crate::model::device_meta::ForkGuard;
 use crate::outcome::{Decision, Lacks, Next, Reading};
 use crate::replica::Replica;
@@ -113,7 +114,7 @@ impl Door {
     }
 
     // A door of the same registry under other bounds, for a host in Rust that runs the corpus's vectors. No frame carries a bound, so no other host shrinks one.
-    pub fn with_limits(&self, limits: CommitLimits) -> Self {
+    pub fn with_limits(&self, limits: Limits) -> Self {
         Self {
             replica: self.replica.with_limits(limits),
         }
@@ -395,6 +396,15 @@ impl<'f> CallFrames<'f> {
             None => None,
         };
 
+        // The body of a server's answer rides as the bytes that came, whatever they are: whether they are JSON at all is for the request to say.
+        let body = match members.remove("body") {
+            Some(index) => {
+                let (_, body) = self.take("args.body", Some(&index))?;
+                Some(body.to_vec())
+            }
+            None => None,
+        };
+
         // What a host minted for the lifecycle rides as texts, each list in the order its ids may be taken: they are ids and nothing of a person's. A replica id and an actor are read in their form, and an actor that is the server's is none an engine bears. A fork guard is any text, as a gesture id is.
         let replica_ids = match members.remove("ids") {
             Some(minted) => {
@@ -456,6 +466,7 @@ impl<'f> CallFrames<'f> {
         };
 
         let given = Given::new(instance, moment, gesture_ids, draws)
+            .with_body(body)
             .with_minted(replica_ids, actors, fork_guards)
             .with_keyed_through(keyed_through)
             .with_hook_answers(hook_answers);
@@ -681,9 +692,26 @@ impl OutcomeFrames {
             None => members,
         };
 
-        match next.keep_guard() {
-            Some(guard) => members.str("keepGuard", guard.as_str()).object(),
-            None => members.object(),
+        let members = match next.keep_guard() {
+            Some(guard) => members.str("keepGuard", guard.as_str()),
+            None => members,
+        };
+
+        // What the sender does next: the same call again, the hello or the push to ask for and from which instant, and the scopes its answer accepted writes in, each named only where there is one.
+        let members = match next.again() {
+            true => members.bool("again", true),
+            false => members,
+        };
+        let members = match next.ask() {
+            Some(ServerAsk::Hello { at }) => members.count("helloAt", at),
+            Some(ServerAsk::Push { at }) => members.count("pushAt", at),
+            None => members,
+        };
+        let acked = next.acked().iter().map(|scope| Json::String(scope.to_string().into()));
+        let acked: Vec<Json> = acked.collect();
+        match acked.as_slice() {
+            [] => members.object(),
+            [_, ..] => members.json("acked", Json::Array(acked.into())).object(),
         }
     }
 
@@ -804,7 +832,8 @@ impl OutcomeFrames {
             | Refusal::SignOutEnded
             | Refusal::NotDormant
             | Refusal::DeviceRowsDiffer
-            | Refusal::Misanswered(_) => return members,
+            | Refusal::Misanswered(_)
+            | Refusal::UnreadAnswer => return members,
         };
 
         let members = members.str("reason", malformed.reason().name());
@@ -978,7 +1007,7 @@ mod tests {
     fn a_tree_is_opened_with_the_instance_as_a_frame_each_way_and_the_post_as_another_held_to_the_byte()
      {
         let door = probe_door();
-        let started = br#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[],"peers":[]},"presence":{"present":true}}"#;
+        let started = br#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[],"peers":[]},"presence":{"present":true},"sender":{"awaitsHello":false,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#;
 
         let first = br#"{"args":{"instance":1,"scope":"tree/b_00000001"},"request":"subscribe","slice":[]}"#;
         let lacks = door.decide(&Frames::new(&[first.to_vec(), started.to_vec()]));
@@ -1006,7 +1035,7 @@ mod tests {
             Frames::new(&[
                 br#"{"instance":2,"next":{"send":[1]},"outcome":"decided","writes":[]}"#.to_vec(),
                 br#"{"scopes":["tree/b_00000001"],"type":"scopes"}"#.to_vec(),
-                br#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[{"holders":1,"scope":"tree/b_00000001"}],"peers":[]},"presence":{"present":true}}"#
+                br#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[{"holders":1,"scope":"tree/b_00000001"}],"peers":[]},"presence":{"present":true},"sender":{"awaitsHello":false,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#
                     .to_vec(),
             ])
         );
@@ -1016,7 +1045,7 @@ mod tests {
     fn a_scope_nobody_opens_and_a_frame_that_holds_no_instance_are_faults_of_the_call_and_nothing_is_decided()
      {
         let door = probe_door();
-        let started = br#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[],"peers":[]},"presence":{"present":true}}"#;
+        let started = br#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[],"peers":[]},"presence":{"present":true},"sender":{"awaitsHello":false,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#;
         let subscribe = |args: &str, named: &[&[u8]]| {
             let call = format!(r#"{{"args":{args},"request":"subscribe","slice":[]}}"#);
             let named = named.iter().map(|frame| frame.to_vec());
@@ -1060,10 +1089,10 @@ mod tests {
         let no_instances: [&[u8]; 6] = [
             b"{}",
             b"null",
-            br#"{"open":{"held":[],"peers":[]},"presence":{"present":true}}"#,
-            br#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[]},"presence":{"present":true}}"#,
+            br#"{"open":{"held":[],"peers":[]},"presence":{"present":true},"sender":{"awaitsHello":false,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#,
+            br#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[]},"presence":{"present":true},"sender":{"awaitsHello":false,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#,
             br#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[],"peers":[]}}"#,
-            br#"{"actor":"srv","open":{"held":[],"peers":[]},"presence":{"present":true}}"#,
+            br#"{"actor":"srv","open":{"held":[],"peers":[]},"presence":{"present":true},"sender":{"awaitsHello":false,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#,
         ];
         for no_instance in no_instances {
             assert_eq!(
@@ -1177,7 +1206,7 @@ mod tests {
                     r#""nextN":1,"offsetSamples":[],"replica":"rp_000000000000000000000000000000c1","serverEpoch":null,"#,
                     r#""serverOffsetMs":0,"state":"anon"}"#
                 ),
-                r#"{"actor":"r_cccccccccccc","open":{"held":[],"peers":[]},"presence":{"present":true}}"#,
+                r#"{"actor":"r_cccccccccccc","open":{"held":[],"peers":[]},"presence":{"present":true},"sender":{"awaitsHello":true,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#,
                 r#"{"actor":"r_cccccccccccc","reidentified":false}"#,
             ]
         );
@@ -1196,7 +1225,7 @@ mod tests {
     #[test]
     fn a_start_reads_no_instance_and_no_clock_and_takes_no_actor_that_is_the_servers() {
         let door = probe_door();
-        let started = br#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[],"peers":[]},"presence":{"present":true}}"#;
+        let started = br#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[],"peers":[]},"presence":{"present":true},"sender":{"awaitsHello":false,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#;
         let start = |args: &str| {
             let call = format!(r#"{{"args":{args},"request":"engineStart","slice":[]}}"#);
             said(&door.decide(&Frames::new(&[call.into_bytes(), started.to_vec()])))
@@ -1279,7 +1308,7 @@ mod tests {
     fn a_head_takes_the_binding_as_it_was_answered_and_in_a_store_of_no_replica_no_write_passes_the_gate()
      {
         let door = probe_door();
-        let started = br#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[],"peers":[]},"presence":{"present":true}}"#;
+        let started = br#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[],"peers":[]},"presence":{"present":true},"sender":{"awaitsHello":false,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#;
         let asked = |query: &str, args: &str| {
             let query = format!(r#"{{"args":{args},"query":"{query}","slice":[]}}"#);
             said(&door.read(&Frames::new(&[query.into_bytes(), started.to_vec()])))

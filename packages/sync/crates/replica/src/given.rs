@@ -15,6 +15,7 @@ pub struct Given {
     moment: Option<ClockReading>,
     gesture_ids: Option<Vec<GestureId>>,
     draws: Option<Vec<u8>>,
+    body: Option<Vec<u8>>,
     replica_ids: Option<Vec<ReplicaId>>,
     actors: Option<Vec<EngineActor>>,
     fork_guards: Option<Vec<ForkGuard>>,
@@ -34,6 +35,7 @@ impl Given {
             moment,
             gesture_ids,
             draws,
+            body: None,
             replica_ids: None,
             actors: None,
             fork_guards: None,
@@ -55,6 +57,11 @@ impl Given {
             fork_guards,
             ..self
         }
+    }
+
+    // With the body of an answer of the server, as its bytes came.
+    pub fn with_body(self, body: Option<Vec<u8>>) -> Self {
+        Self { body, ..self }
     }
 
     // With the key the last turn of an engine start keyed the store through, which its host hands back as it was answered.
@@ -101,6 +108,12 @@ impl Given {
             "the random bytes its host drew for it, which may be none",
         );
         self.draws.take().ok_or(missing)
+    }
+
+    // The body of the server's answer, for a call that takes one in.
+    pub fn take_body(&mut self) -> Result<Vec<u8>, FrameFault> {
+        let missing = FrameFault::shape("args.body", "the bytes the server answered");
+        self.body.take().ok_or(missing)
     }
 
     // The replica ids its host minted, for a call that may make or re-identify a replica: none where its host gave none and waits to be asked.
@@ -152,6 +165,12 @@ impl Given {
             return Err(FrameFault::shape(
                 "args.draws",
                 "no random bytes: its call mints no id",
+            ));
+        }
+        if self.body.is_some() {
+            return Err(FrameFault::shape(
+                "args.body",
+                "no body: its call takes in no answer",
             ));
         }
         if self.replica_ids.is_some() {

@@ -11,6 +11,7 @@ use crate::hooks::questions::Question;
 use crate::identity::IdKind;
 use crate::instance::actor::EngineActor;
 use crate::instance::open::OpenScope;
+use crate::instance::sender::{RegistryStop, ServerAsk};
 use crate::instance::value::Instance;
 use crate::lineage::signed_out_work::{RecordCount, SignedOutWork};
 use crate::lineage::unsent_work::UnsentWork;
@@ -183,6 +184,10 @@ pub enum Telemetry {
     InverseSettled { applied: u64, skipped: u64 },
     // The browser cleared the store and left its session signed in.
     StoreCleared,
+    // The server could not read a push, or answered one with a receipt that does not hold together.
+    PushMalformed,
+    // An entry was refused whose origin's notice is gone, so it has one of its own.
+    OrphanOriginGone,
 }
 
 impl Telemetry {
@@ -200,6 +205,8 @@ impl Telemetry {
                 .count("applied", *applied)
                 .count("skipped", *skipped),
             Self::StoreCleared => ObjectBuilder::new().str("event", "sync-store-cleared"),
+            Self::PushMalformed => ObjectBuilder::new().str("event", "sync-push-malformed"),
+            Self::OrphanOriginGone => ObjectBuilder::new().str("event", "sync-orphan-origin-gone"),
         };
         Canonical::new(&word.object())
     }
@@ -351,6 +358,72 @@ pub enum DecidedAnswer {
     Dismissed(Vec<bool>),
     // What was asked was done, or nothing was: whether a release found its entry held and an undo every entry of its gesture, whether a read of the session was heard, and whether a cancel or a cleared cleanup found what it ends.
     Done(bool),
+    // The body of a push its host sends; none where nothing is to be sent, or nothing may be now.
+    Push(Option<PushRequest>),
+    PushTaken(PushTaken),
+    Greeted(Greeting),
+}
+
+// What one push asks of its server: the bytes of its body, the number of its first entry and how many it holds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PushRequest {
+    body: Canonical,
+    first_n: u64,
+    count: usize,
+}
+
+impl PushRequest {
+    pub(crate) fn new(body: Canonical, first_n: u64, count: usize) -> Self {
+        Self {
+            body,
+            first_n,
+            count,
+        }
+    }
+
+    pub fn body(&self) -> &Canonical {
+        &self.body
+    }
+
+    pub fn first_n(&self) -> u64 {
+        self.first_n
+    }
+
+    pub fn count(&self) -> usize {
+        self.count
+    }
+}
+
+// How the answer to a push was taken.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PushTaken {
+    // For all it says.
+    Whole,
+    // It was too much for the server: the next push holds no more entries than this.
+    Halved(usize),
+    // The server takes no request of this build any more.
+    Upgrade,
+}
+
+// Whether a hello leaves the store free to ask on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Greeting {
+    Heard,
+    // The server takes no request of this build any more.
+    Upgrade,
+    // The server serves another product's registry, or names none.
+    Registry(RegistryStop),
+}
+
+impl Greeting {
+    // The corpus's form of the step's answer.
+    pub fn to_json(&self) -> Json {
+        match self {
+            Self::Heard => Json::Null,
+            Self::Upgrade => ObjectBuilder::new().str("stopped", "upgrade").object(),
+            Self::Registry(stop) => stop.to_json(),
+        }
+    }
 }
 
 impl DecidedAnswer {
@@ -379,6 +452,13 @@ impl DecidedAnswer {
                 Canonical::new(&Json::Array(held.collect()))
             }
             Self::Done(done) => Canonical::new(&Json::Bool(*done)),
+            Self::Push(Some(request)) => request.body().clone(),
+            Self::Push(None) | Self::PushTaken(PushTaken::Whole) => Canonical::new(&Json::Null),
+            Self::PushTaken(PushTaken::Halved(limit)) => {
+                Canonical::new(&ObjectBuilder::new().count("limit", *limit as u64).object())
+            }
+            Self::PushTaken(PushTaken::Upgrade) => Canonical::new(&Greeting::Upgrade.to_json()),
+            Self::Greeted(greeting) => Canonical::new(&greeting.to_json()),
         }
     }
 }
@@ -588,6 +668,9 @@ pub struct Next {
     send: Vec<Outbound>,
     keep_guard: Option<ForkGuard>,
     keyed_through: Option<Key>,
+    again: bool,
+    ask: Option<ServerAsk>,
+    acked: BTreeSet<ScopeRef>,
 }
 
 impl Next {
@@ -597,7 +680,25 @@ impl Next {
             send: Vec::new(),
             keep_guard: None,
             keyed_through: None,
+            again: false,
+            ask: None,
+            acked: BTreeSet::new(),
         }
+    }
+
+    pub(crate) fn with_again(self) -> Self {
+        Self {
+            again: true,
+            ..self
+        }
+    }
+
+    pub(crate) fn with_ask(self, ask: Option<ServerAsk>) -> Self {
+        Self { ask, ..self }
+    }
+
+    pub(crate) fn with_acked(self, acked: BTreeSet<ScopeRef>) -> Self {
+        Self { acked, ..self }
     }
 
     pub(crate) fn with_send(mut self, outbound: Outbound) -> Self {
@@ -629,6 +730,21 @@ impl Next {
     // The key an engine start keyed its store through, where another registry had keyed it and there is more to key: its host asks the same start again with it at once, and until one answers an instance the engine has not started.
     pub fn keyed_through(&self) -> Option<&Key> {
         self.keyed_through.as_ref()
+    }
+
+    // Whether the call took a part of what it was given: its host makes the same call again at once, with the instance this one answered.
+    pub fn again(&self) -> bool {
+        self.again
+    }
+
+    // What the host asks the server next and when, in place of what the decision before named; none where the server is not asked before a kick.
+    pub fn ask(&self) -> Option<ServerAsk> {
+        self.ask
+    }
+
+    // The scopes in which the server accepted what a push carried: what it made of them comes with their next pull.
+    pub fn acked(&self) -> &BTreeSet<ScopeRef> {
+        &self.acked
     }
 }
 

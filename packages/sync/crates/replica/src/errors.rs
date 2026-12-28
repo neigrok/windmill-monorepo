@@ -277,6 +277,8 @@ pub enum Refusal {
     DeviceRowsDiffer,
     // A product's hook answered of other products or rows than it was asked about, which is that product's bug.
     Misanswered(Hook),
+    // What came back from the server is no answer of the law's, so nothing of it was taken: its host tells the engine that none came.
+    UnreadAnswer,
     // A gesture that cannot be written as it was said, which a person's act can lead to: a second tap, a screen the store has moved under.
     Malformed(Malformed),
 }
@@ -295,6 +297,7 @@ impl Refusal {
             Self::NotDormant => "not-dormant",
             Self::DeviceRowsDiffer => "device-rows-differ",
             Self::Misanswered(_) => "misanswered",
+            Self::UnreadAnswer => "unread-answer",
             Self::Malformed(_) => "malformed",
         }
     }
@@ -332,6 +335,8 @@ impl fmt::Display for Refusal {
             Self::DeviceRowsDiffer => formatter.write_str(
                 "the account's own replica holds another value under the key of a device row with work in it, and its product merges neither into the other",
             ),
+            Self::UnreadAnswer => formatter
+                .write_str("the server's answer is none of the law's, so nothing of it was taken"),
             Self::Misanswered(hook) => write!(
                 formatter,
                 "the hook `{}` answered of other products or rows than it was asked about",

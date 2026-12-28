@@ -14,10 +14,10 @@ use sync_core::id::{GestureId, ReplicaId};
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_replica::call::{Call, Query, Request};
-use sync_replica::decisions::commit::CommitLimits;
 use sync_replica::given::Given;
 use sync_replica::instance::actor::EngineActor;
 use sync_replica::instance::value::Instance;
+use sync_replica::limits::Limits;
 use sync_replica::model::device_meta::ForkGuard;
 use sync_replica::outcome::{Decided, DecidedAnswer, Event, StoreChange, Telemetry};
 use sync_replica::queries::arguments::ScopePart;
@@ -146,29 +146,33 @@ impl<'r> SqliteHost<'r> {
 impl StepHost for SqliteHost<'_> {
     fn request(&mut self, call: &StepCall) -> Result<Canonical, HostError> {
         let mut keyed_through = None;
-        let (decided, rounds) = loop {
+        let mut turns = 0;
+        let decided = loop {
             let given = self.given(call).with_keyed_through(keyed_through);
+            let given = given.with_body(call.body().map(<[u8]>::to_vec));
             let request = Request::decode(self.replica.registry(), call.name(), call.args(), given);
             let request = Call::new(request.map_err(HostError::Arguments)?);
 
             let turn = self.writer.turn(self.replica).unwrap().with_products(&ProbeHooks);
             let mut rounds = Rounds::new(call.name());
             let decided = turn.decide(request, &NoBytes, &mut rounds).map_err(Self::told)?;
+            if let Some(instance) = decided.instance() {
+                self.tabs.insert(*instance.actor(), instance.clone());
+            }
+            self.events.extend(decided.events().iter().map(Event::canonical));
+            self.telemetry.extend(decided.telemetry().iter().map(Telemetry::canonical));
+            self.changes.extend(decided.change().map(StoreChange::canonical));
+            self.prove_kept_views(&decided);
+            let most = self.most_rounds.entry(call.name()).or_default();
+            *most = rounds.count().max(*most);
+
             keyed_through = decided.next().keyed_through().cloned();
-            if keyed_through.is_none() {
-                break (decided, rounds);
+            turns += 1;
+            let again = decided.next().again() && call.goes_on_after(turns);
+            if keyed_through.is_none() && !again {
+                break decided;
             }
         };
-
-        if let Some(instance) = decided.instance() {
-            self.tabs.insert(*instance.actor(), instance.clone());
-        }
-        self.events.extend(decided.events().iter().map(Event::canonical));
-        self.telemetry.extend(decided.telemetry().iter().map(Telemetry::canonical));
-        self.changes.extend(decided.change().map(StoreChange::canonical));
-        self.prove_kept_views(&decided);
-        let most = self.most_rounds.entry(call.name()).or_default();
-        *most = rounds.count().max(*most);
 
         let answer = decided.answer().map(DecidedAnswer::canonical);
         Ok(answer.unwrap_or_else(|| Canonical::new(&Json::Null)))
@@ -229,7 +233,7 @@ impl StepHosts for SqliteHosts {
         Box::new(SqliteHost::new(&self.replica, &self.folder.new_store()))
     }
 
-    fn shrunk(&self, limits: CommitLimits) -> Box<dyn StepHosts> {
+    fn shrunk(&self, limits: Limits) -> Box<dyn StepHosts> {
         Box::new(Self {
             replica: self.replica.with_limits(limits),
             folder: Rc::clone(&self.folder),
