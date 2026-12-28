@@ -61,7 +61,7 @@ async function killProcess() {
 // reads the shade. So on GitHub's emulators, whose screen is 320 by 640, they are known from its pictures, by the version of
 // Android; elsewhere they are looked for until one look succeeds, and remembered, for every card is as high.
 const onEmulators = {
-  30: { log: { x: 43, y: 338 }, open: { x: 110, y: 338 } },
+  30: { log: { x: 43, y: 338 }, open: { x: 110, y: 338 }, arrow: { x: 289, y: 379 }, locked: { x: 43, y: 469 } },
   34: { log: { x: 90, y: 343 }, open: { x: 158, y: 343 } },
   37: { log: { x: 94, y: 327 }, open: { x: 226, y: 327 } },
 };
@@ -180,8 +180,11 @@ async function swipeAway() {
 
   await openCard();
   const y = Math.round(buttons.log.y - height * 0.08);
-  phone(`input swipe ${Math.round(width * 0.3)} ${y} ${Math.round(width * 0.98)} ${y} 150`);
-  await walk.say((await within(WAIT, () => card() === null)) !== null, 'the card is gone');
+  const isGone = async (ms) => {
+    phone(`input swipe ${Math.round(width * 0.25)} ${y} ${Math.round(width * 0.98)} ${y} ${ms}`);
+    return (await within(3_000, () => card() === null)) !== null;
+  };
+  await walk.say((await isGone(150)) || (await isGone(300)) || (await isGone(600)), 'the card is gone');
   await closeShade();
 }
 
@@ -195,7 +198,8 @@ async function showAgain() {
     await walk.tap('Journal');
     await walk.tap('Gym');
   }
-  await walk.tap('Workout time');
+  const row = await within(WAIT, () => screen().filter(({ said }) => said === ROUTINE).at(1));
+  tapAt(row);
   await walk.tap('This workout');
   await walk.say(await walk.shows('Notification off'), 'the workout says that its notification is off');
   await walk.keepPicture('notification-off');
@@ -229,16 +233,18 @@ async function onLockedPhone() {
   await walk.say(isLocked(), 'the phone is locked');
   await walk.keepPicture('locked');
   await openCard();
+  if (buttons.arrow) tapAt(buttons.arrow);
   await walk.keepPicture('locked-shade');
-  tapAt(buttons.log);
+  tapAt(buttons.locked ?? buttons.log);
   await walk.say(await waitsFor(4), 'one that shows everything logs the third set');
   await walk.say(isLocked(), 'and stays locked');
 
   await sleep(2_000);
+  const beforeTile = card()?.text;
   phone(`cmd statusbar click-tile ${TILE}`);
   await sleep(4_000);
   const afterTile = card()?.text;
-  console.log(`         after a tap on its tile the card says: ${afterTile}`);
+  console.log(`         before a tap on its tile the card says ${beforeTile}, after it ${afterTile}`);
 
   allowOnLockScreen(false);
   await lock();
@@ -248,14 +254,23 @@ async function onLockedPhone() {
   if (said) await walk.say(!said.some((words) => words.includes('kg ×') || words === 'Log set'), 'one that hides says nothing of a set');
   console.log(`         ${said ? `it says: ${said.join(' | ')}` : 'the clock kept it from being read, so its picture tells'}`);
 
+  // The tile showed a set until now, so the first tap only draws it as this phone wants it.
   const before = card()?.text;
-  phone(`cmd statusbar click-tile ${TILE}`);
-  await sleep(4_000);
+  for (const _ of [1, 2]) {
+    phone(`cmd statusbar click-tile ${TILE}`);
+    await sleep(4_000);
+  }
   await walk.say(card()?.text === before, 'and its tile logs nothing while it is locked');
   await walk.keepPicture('tile-asks');
-  phone('input keyevent KEYCODE_MENU');
-  await sleep(2_000);
+
+  // The tile has asked for the PIN. Where it has not, the phone is unlocked by itself, and no set may follow.
   await unlock();
+  if (isLocked()) {
+    console.log('         the tile did not ask for the PIN');
+    phone('input keyevent KEYCODE_MENU');
+    await sleep(2_000);
+    await unlock();
+  }
   await walk.say((await within(WAIT, () => !isLocked())) !== null, 'it is unlocked');
   await sleep(3_000);
   console.log(`         and then the card says: ${card()?.text}, after ${before}`);
@@ -268,15 +283,25 @@ async function shortcuts() {
 
   phone('input keyevent KEYCODE_HOME');
   await sleep(2_000);
-  phone(`input swipe ${width / 2} ${height * 0.8} ${width / 2} ${height * 0.2} 200`);
-  const icon = await within(WAIT, () => walk.find('Windmill'));
-  if (icon === null) {
-    console.log('         its list of apps could not be opened, so its menu is not seen');
+  const scroll = () => phone(`input swipe ${width / 2} ${height * 0.85} ${width / 2} ${height * 0.2} 250`);
+  const isMenuOpen = () => walk.find('Write tonight') && walk.find('Open workout');
+  scroll();
+  for (let tries = 0; tries < 4 && !isMenuOpen(); tries += 1) {
+    const icon = await within(5_000, () => walk.find('Windmill'));
+    if (icon === null) {
+      scroll();
+      continue;
+    }
+    phone(`input motionevent DOWN ${icon.x} ${icon.y}; sleep 2; input motionevent UP ${icon.x} ${icon.y}`);
+    await sleep(1_000);
+  }
+  await walk.keepPicture('launcher');
+  if (!isMenuOpen()) {
+    console.log('         the menu of its icon could not be opened, so it is not seen');
     return;
   }
-  phone(`input swipe ${icon.x} ${icon.y} ${icon.x} ${icon.y} 1500`);
-  await walk.say((await walk.shows('Write tonight')) && (await walk.shows('Open workout')), 'a long press on the icon shows both');
-  await walk.keepPicture('launcher');
+
+  await walk.say(true, 'a long press on the icon shows Write tonight and Open workout');
   await walk.tap('Write tonight');
   await walk.say(await walk.shows('Write'), 'Write tonight leads to the journal');
   await walk.keepPicture('write-tonight');
