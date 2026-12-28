@@ -109,7 +109,7 @@ one key become, and where a row goes once the service has another name for its r
 
 **What a store asks of its service** is in `syncing/`. The replica decides what is asked and when; `StoreSync`
 (`store_sync.rs`) turns that into the few `Order`s (`orders.rs`) a host carries out without deciding anything: send this
-request, give that one up, wake me after so long, rest. It holds what no disk keeps: the requests that are out, by their
+request, give that one up, wake me after so long, rest, open a socket, say this over it, close it. It holds what no disk keeps: the requests that are out, by their
 numbers, and the moments nobody waits for them any more. There are two ways, each an `Exchange` (`exchange.rs`) with one
 request at a time: what is sent, a hello or a push, and what is pulled. Neither waits for the other.
 
@@ -122,7 +122,19 @@ request at a time: what is sent, a hello or a push, and what is pulled. Neither 
   it beside the store's lane, and then says to the lane what it read.
 - **When to pull is the replica's**, as `next.pull` says after each turn. Woken, by an app that comes to the front, a
   network that is back or an account that changed, it pulls at once; in front with nothing to call it, every five
-  minutes until the live connection stands; behind, never.
+  minutes, beside the live connection too; behind, never.
+- **One socket tells of a change as it is made** (`LiveSocket`, `live.rs`). The replica says whether one is kept
+  (`next.live`); it is kept while the app is in front and has a network. A message is one turn, in the order they came,
+  and what a person wrote goes before the next of them. Whatever an account change or a leaving closed says nothing
+  more: every word of a socket is held to its number, and each message is taken in under the account it was opened as.
+- **A socket has broken** where it ended of itself, did not open within 60 seconds, or said nothing for 10 seconds after
+  a ping, which goes out after 25 seconds of silence. The store pulls once, and the next one opens after a random wait
+  below a bound that doubles from a second to 30, and begins anew after one that stayed open for 30 seconds. Nothing
+  shortens that wait. One that was closed because nobody wanted it opens at once when it is wanted again.
+- **Messages that wait are bounded** at 256 and at a megabyte, and one at 128 KiB. Past that the socket is closed and the
+  scopes are pulled, which brings the same rows.
+- A refused session and an app too old need no rule here: the pull that follows the first broken socket hears it, and the
+  replica wants no socket any more.
 - **What is not here says why** (`Awaits`, `awaits.rs`): a pull may still bring it, there is no network, the person is not
   signed in any more, or the service has no more answers for this version of the app. The network is the host's word
   (`NetworkGone`, `NetworkBack`); the rest is the replica's. A step tells of a change when the reason changes, so a room

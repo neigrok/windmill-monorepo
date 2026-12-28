@@ -40,8 +40,8 @@ class GymKeeperTest {
         coroutineContext.job.children.forEach { it.join() }
     }
 
-    private suspend fun CoroutineScope.keeper(store: GymStore) = 
-        GymKeeper(store, LibraryRules, NoWorkoutRules, ::libraryWeights, NothingOutside, this).also { look(it) }
+    private suspend fun CoroutineScope.keeper(store: GymStore) =
+        GymKeeper(store, StoredCoach(phoneDevice(phone.root)), LibraryRules, NoWorkoutRules, ::libraryWeights, NothingOutside, this).also { look(it) }
 
     // No test here asks one.
     private object NoWorkoutRules : WorkoutRules {

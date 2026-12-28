@@ -9,12 +9,15 @@ import works.windmill.system.Credential
 import works.windmill.system.Network
 import works.windmill.system.ServiceAnswer
 import works.windmill.system.ServiceRequest
+import works.windmill.system.ServiceSocket
 
 @RunWith(RobolectricTestRunner::class)
 class AccountDoorsTest {
     // Answers everything alike, and keeps what it was asked.
     private class Server(private val status: Int?, private val body: String = "") : Network {
         val asked = mutableListOf<String>()
+
+        override suspend fun open(path: String, credential: Credential): ServiceSocket? = null
 
         override suspend fun send(request: ServiceRequest): ServiceAnswer? {
             asked += "${request.path} ${request.body} by ${request.credential?.token}"

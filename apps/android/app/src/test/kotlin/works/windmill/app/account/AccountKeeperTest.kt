@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
@@ -40,6 +41,7 @@ import works.windmill.system.Network
 import works.windmill.system.Seal
 import works.windmill.system.ServiceAnswer
 import works.windmill.system.ServiceRequest
+import works.windmill.system.ServiceSocket
 import works.windmill.system.Session
 import works.windmill.system.SessionVault
 
@@ -62,6 +64,32 @@ class AccountKeeperTest {
 
             ended += request.credential?.token
             return ServiceAnswer(204, ByteArray(0))
+        }
+
+        override suspend fun open(path: String, credential: Credential): ServiceSocket? =
+            if (isThere) services.open(path, credential) else null
+    }
+
+    // Tells by whose session each socket opens, and as it closes. One of them may bring a text though it is closed.
+    private class Overheard(private val server: Server, private val scope: CoroutineScope) : Network by server {
+        val told = mutableListOf<String>()
+        val brought = mutableListOf<Channel<String>>()
+
+        override suspend fun open(path: String, credential: Credential): ServiceSocket? {
+            val socket = server.open(path, credential) ?: return null
+            val texts = Channel<String>(Channel.UNLIMITED)
+            scope.launch { for (text in socket.said) texts.trySend(text) }
+            told += "${credential.token} opens"
+            brought += texts
+
+            return object : ServiceSocket by socket {
+                override val said = texts
+
+                override fun close() {
+                    socket.close()
+                    told += "${credential.token} closes"
+                }
+            }
         }
     }
 
@@ -160,6 +188,30 @@ class AccountKeeperTest {
             app.account.answer(JoinChoice.DISCARD)
             assertEquals(AccountProgress.Rests, app.rests())
             until { app.words() == "Big task" }
+        }
+
+    @Test
+    fun `the sockets of an account close before the next one's open, and what still comes over them reaches nobody`() =
+        played { _, server ->
+            val overheard = Overheard(server, this)
+            val app = App(overheard, this)
+            app.starts()
+            app.signsIn("John Doe")
+            until { overheard.told.size == 3 }
+
+            app.leaves("John Doe")
+            app.rests()
+            app.account.answer(LeaveAnswer.KEEP)
+            assertEquals(AccountProgress.Rests, app.rests())
+            app.signsIn("Jane Doe")
+            until { overheard.told.count { it == "session of Jane Doe opens" } == 3 }
+
+            // Whoever took it in would fail to read it, tell of that, and let go of the socket.
+            overheard.brought.take(3).forEach { it.trySend("nothing that a service says") }
+            delay(500)
+            val johns = List(3) { "session of John Doe opens" } + List(3) { "session of John Doe closes" }
+            assertEquals(johns + List(3) { "session of Jane Doe opens" }, overheard.told)
+            assertEquals("", app.words())
         }
 
     @Test

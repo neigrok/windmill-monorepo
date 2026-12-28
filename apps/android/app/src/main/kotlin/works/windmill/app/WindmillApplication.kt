@@ -33,7 +33,7 @@ class WindmillApplication : Application() {
     val journal = JournalKeeper(StoredJournal(phone), scope) { maxPageBytes().toInt() }
     val notice = NoticeKeeper(phone, phoneFile)
     val outside = Outside(this, LibraryRules, notice, phone::now)
-    val gym = GymKeeper(StoredGym(phone), LibraryRules, LibraryWorkoutRules(phone), ::libraryWeights, outside, scope)
+    val gym = GymKeeper(StoredGym(phone), StoredCoach(phone), LibraryRules, LibraryWorkoutRules(phone), ::libraryWeights, outside, scope)
     val outsideActs = OutsideActs(gym, outside, notice)
     val roadmap = RoadmapKeeper(StoredRoadmap(phone), scope)
 

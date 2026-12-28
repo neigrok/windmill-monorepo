@@ -368,8 +368,12 @@ What Android does, and what the design makes of it:
 - **The app is in front** from its first activity on the screen until its last is left. The driver says so to every
   store, which opens all three; while it is in front it also says when a network is there again, and when there is none.
 - **The live connection** is one socket for each product, open only while the app is in front, carried by OkHttp like
-  every other request. When it opens, closes and is tried again is decided in `sync_replica_sqlite`, since
-  sync-client.md leaves that to the host and the driver decides nothing.
+  every other request. When it opens, closes and is tried again is decided in `device_kit`'s `syncing`, since
+  sync-client.md leaves that to the host and the driver decides nothing. A phone behind has none: what was held is
+  released and pushed as the app is left, and the socket closes then. One that breaks is told to nobody, since phones do
+  that all day; a message that cannot be read is told of by a word alone. What comes faster than a store takes it in
+  waits in OkHttp's own thread, and with it the service; past 256 messages or a megabyte the socket is closed and the
+  scopes are pulled. OkHttp itself bounds no message's length, so one that is too long is refused after it was read.
 - **What a person typed and did not save outlives the process.** A form's words are kept in the activity's saved state
   while they are small. A form that can hold much (a step's text, a chat's draft, a pasted plan, a photo) keeps them
   as the product's own device row, as `stepDrafts` and `chatDrafts` already are in roadmap's registry. The stack of
@@ -797,8 +801,10 @@ of §11.3, on the release build.
 The library is built small, and what a person waits for over 5,000 steps is built fast: `device_roadmap`,
 `product_roadmap` and `sync_core`, each named in `packages/device/Cargo.toml` with the figure it holds. The slow phone
 has to confirm two figures of that build first: the Board after a mark, and the Graph as it is first seated. Where the
-library passes its budget again, the sorts are the first place to look: some 0.7 MB, one copy for each type that is
-sorted or collected into an ordered map.
+library passes its budget again, there is a reserve, at a price: all of it at `z` but for those three, and SQLite and the
+Graph at `s`, takes 0.58 MB less and 18 to 31 % more of the processor's cycles on the Board, the Graph, a page typed and
+a year of the gym; a push and a pull were not measured. The sorts look larger than they are to be had: some 0.7 MB, but
+one copy for each of 121 types that is sorted or collected into an ordered map, and only 0.1 MB of it a second copy.
 
 SQLite was built fast until 2026-12-28, and never measured small. Small, it takes 0.41 MB less of the library, and a
 push, a pull of 20,000 rows and a year of the gym take 0.98 to 1.03 of the processor's cycles they took, and 1.05 at
@@ -901,6 +907,16 @@ until a store holds a replica every gesture is answered `not-writable`.
 - **Two strings a second pair of hands can take at any time:** the Graph (16), and the server's halves (Google's doors
   of 19b, Apple's of 19c, the restore key's of 21, the adapter and the claim of 32).
 
+### Step 27: its screens
+
+They come in three pull requests: a conversation read, with its photos, what it rests on and History; the proposals and
+the notes; and the field, with its photo and the first chat. They stand in `gym/coach`, and Coach's words are read into
+blocks in `gym/coach/answer`, by the app's own reader of Markdown, which the iPhone's cases hold.
+
+**Nothing in the app leads to them until step 25.** One value in `GymRoom.kt`, `COACH_IS_OPEN`, is off, and with it Coach's
+tab, its button on the rack and its pages are absent. Whoever turns it gives the screens the acts they have as values
+already: to send, to stop, to sign in and to report. One that is none has no button.
+
 ### Step 27: what its screens still need from Rust
 
 The part of step 27 below the screens stands in `device_gym` (`packages/device/ARCHITECTURE.md`): the abilities, the turn
@@ -916,6 +932,7 @@ and its records, the proposals and the notes. Its calls stand in `device_app` an
 | GY-05, GY-06, routines saved | `RoomAnswer::made`; `GymAct::StartWorkout` | Nothing. GY-04 is not built (its row says why) |
 | GY-07, GY-08, GY-76, GY-78, refused or used up | `EndCode` and `Access` of `device_coach`; `CallRefusal` of `device_ai`; a refused question is back in its field (`WithdrawTurn`) | The last refusal as a typed value for the notice, with the time it ends. All but the drawing waits for steps 19a and 25 |
 | GY-09, GY-22, GY-72 to GY-74, proposals | `Gym::proposals` (`ProposalBoard`, `ProposalCard`, `ChangeBlock`, `ProposalStanding`), `waiting_on` for a routine's row, `GymAct::DecideProposal` | With an account: a decision that waits for its answer, one that no connection holds up, and one the account refused, with why. It comes with the test the row of step 27 owes |
+| GY-05, a movement made (board 2510:82039) | `Made::OfMovement` with its name, its equipment and whether it is one of a pair | The step of its load. A movement on the phone holds none, so the card leaves out the board's third line |
 | GY-38, Coach over the workout | The turn tells the model which workout is open; `StandingWorkoutProposal` | Nothing of its own: the same reads |
 | GY-69, a new chat | `Chat::New`, `Chat::In`, `Gym::typed` | Nothing |
 | GY-77, ended early | `MessageState`, `RecoverTurn` for the turn a process left, `InterruptStaleTurn` for another device's | No act and no read: an answer that broke goes on from where it broke, which is `Turn`'s and step 25's client's. The first reading of a process runs `RecoverTurn` by itself |

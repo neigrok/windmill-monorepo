@@ -3,6 +3,9 @@ package works.windmill.system
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
+import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.trySendBlocking
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
@@ -12,6 +15,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
 
 // Our services over OkHttp, at one origin. It logs nothing and keeps nothing: no cookie, no cache.
 class OkHttpNetwork internal constructor(private val origin: String, connections: List<ConnectionSpec>) : Network {
@@ -39,10 +44,21 @@ class OkHttpNetwork internal constructor(private val origin: String, connections
         })
     }
 
+    // Whoever stops waiting for it to open ends it.
+    override suspend fun open(path: String, credential: Credential): ServiceSocket? = suspendCancellableCoroutine { waiting ->
+        val opening = client.newWebSocket(addressed(path, credential).build(), Listening(waiting))
+        waiting.invokeOnCancellation { opening.cancel() }
+    }
+
+    private fun addressed(path: String, credential: Credential?): Request.Builder {
+        val addressed = Request.Builder().url(origin + path)
+
+        return if (credential == null) addressed else addressed.header("Authorization", "Bearer ${credential.token}")
+    }
+
     private fun addressed(request: ServiceRequest): Request {
-        val addressed = Request.Builder().url(origin + request.path)
+        val addressed = addressed(request.path, request.credential)
         request.headers.forEach { (name, value) -> addressed.header(name, value) }
-        request.credential?.let { addressed.header("Authorization", "Bearer ${it.token}") }
         request.body?.let { addressed.post(it.toByteArray().toRequestBody(JSON)) }
 
         return addressed.build()
@@ -56,6 +72,40 @@ class OkHttpNetwork internal constructor(private val origin: String, connections
         }
     } catch (_: IOException) {
         null
+    }
+
+    private class OpenSocket(private val socket: WebSocket, override val said: Channel<String>) : ServiceSocket {
+        override fun send(text: String) {
+            socket.send(text)
+        }
+
+        override fun close() {
+            said.cancel()
+            socket.cancel()
+        }
+    }
+
+    // A text waits here until those before it are taken, and so does the service that says it: nobody holds more than a few.
+    private class Listening(private val waiting: CancellableContinuation<ServiceSocket?>) : WebSocketListener() {
+        private val said = Channel<String>(capacity = 16)
+
+        override fun onOpen(webSocket: WebSocket, response: Response) =
+            waiting.resume(OpenSocket(webSocket, said)) { _, socket, _ -> socket?.close() }
+
+        override fun onMessage(webSocket: WebSocket, text: String) {
+            said.trySendBlocking(text)
+        }
+
+        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+            said.close()
+            webSocket.cancel()
+        }
+
+        // It did not open, or it broke. What came before is still said.
+        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+            said.close()
+            if (waiting.isActive) waiting.resume(null)
+        }
     }
 
     private companion object {

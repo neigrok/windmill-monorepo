@@ -39,8 +39,9 @@ fn what_was_written_signed_out_goes_once_after_a_hello_as_the_account_that_signs
             r#"acct:John Doe/journal page "2026-01-02""#,
         ]
     );
+    // It asks the socket whether it is still there.
     let looks_again = phone.waits().unwrap();
-    assert!((299_000..300_000).contains(&looks_again), "{looks_again}");
+    assert!((23_000..=25_000).contains(&looks_again), "{looks_again}");
 }
 
 // Whatever the line does to a request, its entries go again under the numbers they had, and the service holds each page once.
