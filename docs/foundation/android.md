@@ -769,6 +769,7 @@ of §11.3, on the release build.
 | From a tap on the icon to the last room drawn | 1 s | step 9 |
 | From *Log set* to the set on the screen | 100 ms for nineteen in twenty | step 11 |
 | The Board of 5,000 steps: first drawn, and after a mark | 300 ms, 50 ms | step 14 |
+| A call of Coach's over 5,000 steps: its list of roadmaps, and 100 changes proposed, reviewed or applied | 1 s each; 0.15 s and 0.2 s on an M-series Mac | step 28 |
 | Frames late while scrolling the Board, the log or an answer that arrives | 1 in 100 | steps 13, 14, 27 |
 | Memory after an hour of use | no growth between the second and the tenth pass through the rooms | step 20 |
 
