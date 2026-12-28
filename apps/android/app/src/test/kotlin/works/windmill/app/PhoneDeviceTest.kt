@@ -11,6 +11,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import works.windmill.core.DeviceStart
+import works.windmill.core.LaneName
 
 class PhoneDeviceTest {
     @get:Rule
@@ -41,5 +42,18 @@ class PhoneDeviceTest {
         assertTrue(slow.await())
         next.await()
         assertEquals(listOf("routine", "slow page", "next page"), done)
+    }
+
+    @Test
+    fun `an answer that comes to a store which does not open is told of`() = runBlocking {
+        val taken = folder.newFile("taken").path
+        val told = mutableListOf<String>()
+        val start = DeviceStart(taken, taken, isPresent = true, boot = "1", appVersion = "1.0.0", "/usr/share/zoneinfo")
+        val phone = PhoneDevice({ start }) { told += it.call }
+
+        val now = phone.moment()
+        phone.receive(LaneName.JOURNAL, 1u, 200u, ByteArray(0), now, now)
+
+        assertEquals(listOf("journal.open"), told)
     }
 }
