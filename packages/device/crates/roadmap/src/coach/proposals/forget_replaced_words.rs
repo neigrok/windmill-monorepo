@@ -47,3 +47,23 @@ impl RoadmapAct for ForgetReplacedWords {
         Ok(self.decision(kept, &shown, coach.has_caught_up()))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_words_stay_until_all_the_person_has_is_here_to_say_that_nothing_shows_them() {
+        let is_written = |shown: &[&str], has_caught_up: bool| {
+            let kept = vec!["replaced:first".to_owned()];
+            let shown = shown.iter().map(|&key| key.to_owned()).collect();
+            let decision = ForgetReplacedWords.decision(kept, &shown, has_caught_up);
+
+            decision.into_parts().1.is_some()
+        };
+
+        assert!(!is_written(&[], false));
+        assert!(!is_written(&["replaced:first"], true));
+        assert!(is_written(&[], true));
+    }
+}

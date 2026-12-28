@@ -281,6 +281,19 @@ fn an_apply_that_cannot_be_finished_says_so_and_the_next_one_waits_for_it() {
 }
 
 #[test]
+fn an_apply_first_writes_what_an_earlier_act_left() {
+    let (asked, id) = proposed("left_before", every_part());
+    let phone = &asked.phone;
+    let left = r#"{"made":false,"left":[{"scope":"steps","changes":[{"op":"create","t":"node","id":"left","f":{"label":"Original task"}}],"retire":[]}]}"#;
+    phone.write_row(20_000, &format!("made:{}", Phone::TREE), left);
+
+    assert_eq!(applied(phone, 21_000, &id), Ok(ProposalState::Applied));
+
+    assert_eq!(phone.held().labelled("Original task"), 1);
+    assert_eq!(phone.held().labelled("Bigger task"), 1);
+}
+
+#[test]
 fn a_proposal_whose_apply_has_parts_to_come_is_not_settled_before_they_are_written() {
     let (asked, id) = proposed("not_settled", every_part());
     let phone = &asked.phone;
