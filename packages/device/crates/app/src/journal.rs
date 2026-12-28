@@ -187,6 +187,31 @@ mod tests {
     }
 
     #[test]
+    fn a_page_for_a_journal_that_does_not_open_is_not_written_and_is_saved_once_it_opens() {
+        let phone = Phone::new("shut");
+        let other = Phone::new("shut_other");
+        let day = Day::new("2026-10-04").unwrap();
+        let typed = TypedPage::new(day, "Big task", "");
+        let room = other.room();
+        let file = DataPlace::new(&phone.root, &phone.root).store("journal");
+        fs::write(&file, "no store, and more of it than a header holds, so that SQLite reads it, which takes a hundred bytes").unwrap();
+
+        let shut = phone.device.save_page(&room, typed);
+        let cause = Cause::Failure {
+            word: "store.damaged",
+            code: Some(26),
+        };
+        let report = Report::new(CallName::new("journal.open"), cause);
+        let turn = Turn::default().with_report(report);
+        assert_eq!(shut, Answer::new(End::NotWritten, turn));
+
+        fs::remove_file(&file).unwrap();
+        let saved = phone.device.save_page(&phone.room(), typed);
+        assert_eq!(saved.end(), &End::Done(()));
+        assert_eq!(phone.room().shown().page(day).document().body(), "Big task");
+    }
+
+    #[test]
     fn words_from_a_room_of_somebody_else_s_are_not_written_and_that_is_told() {
         let phone = Phone::new("whose");
         let other = Phone::new("whose_other");

@@ -18,17 +18,26 @@ pub struct Observed<A> {
     watch: Watch,
 }
 
-impl<A> Observed<A> {
-    pub(crate) fn new(engine: &Arc<Engine>, observed: watch::Observed<A>) -> Observed<A> {
-        let (answer, watch) = observed.into_parts();
+impl Observed<()> {
+    pub(crate) fn new(engine: &Arc<Engine>, observed: watch::Observed<()>) -> Observed<()> {
         let engine = Arc::downgrade(engine);
+        let watch = observed.into_parts().1;
 
         Observed {
-            answer,
+            answer: (),
             watch: Watch { engine, watch },
         }
     }
 
+    pub(crate) fn with_answer<A>(self, answer: A) -> Observed<A> {
+        Observed {
+            answer,
+            watch: self.watch,
+        }
+    }
+}
+
+impl<A> Observed<A> {
     pub fn answer(&self) -> &A {
         &self.answer
     }
@@ -45,21 +54,33 @@ impl<A> Observed<A> {
 // What came of a product's function that writes.
 #[derive(Debug)]
 pub struct Written<A> {
+    answer: A,
     engine: Weak<Engine>,
-    written: function::Written<A>,
+    written: function::Written<()>,
 }
 
-impl<A> Written<A> {
-    pub(crate) fn new(engine: &Arc<Engine>, written: function::Written<A>) -> Written<A> {
+impl Written<()> {
+    pub(crate) fn new(engine: &Arc<Engine>, written: function::Written<()>) -> Written<()> {
         Written {
+            answer: (),
             engine: Arc::downgrade(engine),
             written,
         }
     }
 
+    pub(crate) fn with_answer<A>(self, answer: A) -> Written<A> {
+        Written {
+            answer,
+            engine: self.engine,
+            written: self.written,
+        }
+    }
+}
+
+impl<A> Written<A> {
     // The function's answer. A commit may refuse its gesture by a rule of the device, and the answer then tells of a write that is not there.
     pub fn answer(&self) -> &A {
-        self.written.answer()
+        &self.answer
     }
 
     // What the commit of its gesture decided, none where it made none.

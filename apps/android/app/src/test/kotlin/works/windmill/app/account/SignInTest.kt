@@ -128,6 +128,12 @@ class SignInTest {
         tap("Send code")
     }
 
+    // The page checks a code by itself, once it has seen what was typed.
+    private fun ComposeUiTest.typeCode(code: String) {
+        onNode(hasSetTextAction()).performTextReplacement(code)
+        waitForIdle()
+    }
+
     @Test
     fun `an address, a wrong code and the right one lead back to where the person came from, signed in`() =
         played(Page.WhereToStart) { app, pages ->
@@ -137,11 +143,11 @@ class SignInTest {
             until { pages.all.last() == Page.EmailCode("john@example.com") }
             waitForIdle()
 
-            onNode(hasSetTextAction()).performTextReplacement("654321")
+            typeCode("654321")
             until { app.signIn.refusal != null }
             assertEquals(listOf(Page.WhereToStart, Page.EmailAddress, Page.EmailCode("john@example.com")), pages.all.toList())
 
-            onNode(hasSetTextAction()).performTextReplacement("123456")
+            typeCode("123456")
             until { pages.all.toList() == listOf<Page>(Page.WhereToStart) }
             assertEquals(Whose.Persons(Person("John", "john@example.com", isPaused = false)), app.account.whose)
             assertEquals(0, onAllNodes(hasText("Sign in")).fetchSemanticsNodes().size)
@@ -159,7 +165,7 @@ class SignInTest {
             typeAddress()
             until { pages.all.last() is Page.EmailCode }
             waitForIdle()
-            onNode(hasSetTextAction()).performTextReplacement("123456")
+            typeCode("123456")
 
             tap("Try again")
             assertEquals(listOf(Page.InRoom(Room.Journal), Page.You), pages.all.toList())
