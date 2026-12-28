@@ -5,6 +5,8 @@ use sync_replica::call::{Query, Request};
 use sync_replica::clock::ClockReading;
 use sync_replica::decisions::commit::Commit;
 use sync_replica::decisions::holds::release_all::ReleaseAll;
+use sync_replica::decisions::lifecycle::ask_sign_in::AskSignIn;
+use sync_replica::decisions::lifecycle::begin_sign_in::BeginSignIn;
 use sync_replica::decisions::lifecycle::cancel_sign_in::CancelSignIn;
 use sync_replica::decisions::lifecycle::clear_cleanup::ClearCleanup;
 use sync_replica::decisions::lifecycle::discard_unsent::DiscardUnsent;
@@ -23,6 +25,7 @@ use sync_replica::queries::anon_count::AnonCountQuery;
 use sync_replica::queries::binding::BindingQuery;
 use sync_replica::queries::cleanup_owed::CleanupOwedQuery;
 use sync_replica::queries::head::HeadQuery;
+use sync_replica::queries::standing::StandingQuery;
 use sync_replica::queries::subscriptions::SubscriptionsQuery;
 use sync_replica::queries::view::ViewQuery;
 
@@ -37,11 +40,18 @@ pub enum AskedRequest {
         gesture: Box<Gesture<SaidChange>>,
         moment: ClockReading,
     },
-    // A person signs in, after a hello that said in which products the account holds records. Until every product that asks is answered the sign-in waits, and it is asked again with the answers.
+    // A person signs in with a credential the caller just saved: the store remembers it before any service is asked. The account signed in already goes on where its credential had failed.
+    BeginSignIn(AccountId),
+    // What a sign-in would ask of the store, after a hello that said in which products the account holds records. Nothing binds.
+    AskSignIn {
+        holds_records: BTreeSet<ProductName>,
+    },
+    // A person signs in, after that hello. While it asks, the sign-in waits until every product that asks is answered, and it is asked again with the answers. Where it asks no more, work the answers do not cover joins the account whole.
     SignIn {
         account: AccountId,
         holds_records: BTreeSet<ProductName>,
         answers: BTreeMap<ProductName, SignInAnswer>,
+        asks: bool,
     },
     // The person turns away from a sign-in that waits as an account, whose credential the caller then deletes.
     CancelSignIn(AccountId),
@@ -79,12 +89,17 @@ impl AskedRequest {
                 account,
                 holds_records,
                 answers,
-            } => Request::SignIn(SignIn::new(
-                SignInAs::Account(account),
-                holds_records,
-                answers,
-                None,
-            )),
+                asks,
+            } => {
+                let signing_in = SignInAs::Account(account);
+                let sign_in = SignIn::new(signing_in, holds_records, answers, None);
+                Request::SignIn(match asks {
+                    true => sign_in,
+                    false => sign_in.asking_nothing_more(),
+                })
+            }
+            Self::BeginSignIn(account) => Request::BeginSignIn(BeginSignIn::new(account)),
+            Self::AskSignIn { holds_records } => Request::AskSignIn(AskSignIn::new(holds_records)),
             Self::SignOut { choice, cleanup } => {
                 let sign_out = SignOut::new(choice, None);
                 Request::SignOut(match cleanup {
@@ -121,6 +136,8 @@ pub enum AskedQuery {
     Binding,
     // What a finished sign-out left the caller to clear, which it asks as it starts.
     CleanupOwed,
+    // Where the store stands in an account change, which the caller asks of each of its stores before every step of one.
+    Standing,
     // The gate of a write planned under a binding.
     Head {
         planned: Option<Binding>,
@@ -136,6 +153,7 @@ impl AskedQuery {
             Self::AnonCount(count) => Query::AnonCount(count),
             Self::Binding => Query::Binding(BindingQuery),
             Self::CleanupOwed => Query::CleanupOwed(CleanupOwedQuery),
+            Self::Standing => Query::Standing(StandingQuery),
             Self::Head { planned, moment } => {
                 Query::Head(HeadQuery::new(planned, moment, instance))
             }

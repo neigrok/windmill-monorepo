@@ -79,6 +79,10 @@ impl Replica {
                 release_due.decide(&self.registry, &mut reader, &mut batch)
             }
             Request::Undo(undo) => undo.decide(&self.registry, &mut reader, &mut batch),
+            Request::BeginSignIn(begin) => begin.decide(&self.registry, &mut reader, &mut batch),
+            Request::AskSignIn(ask) => {
+                ask.decide(&self.registry, &self.hooks, &mut reader, &mut batch)
+            }
             Request::SignIn(sign_in) => {
                 sign_in.decide(&self.registry, &self.hooks, &mut reader, &mut batch)
             }

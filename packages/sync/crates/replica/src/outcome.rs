@@ -6,6 +6,7 @@ use sync_core::json::{Json, ObjectBuilder};
 use sync_core::order_key::ListMember;
 use sync_core::stamp::Stamp;
 
+use crate::account_change::standing::StoreStanding;
 use crate::errors::{BodyError, Refusal};
 use crate::hooks::questions::Question;
 use crate::identity::IdKind;
@@ -767,6 +768,7 @@ pub enum Answer {
     UndoOffers(UndoOffers),
     AnonCount(RecordCount),
     CleanupOwed(Option<CleanupOwed>),
+    Standing(Box<StoreStanding>),
 }
 
 impl Answer {
@@ -813,6 +815,7 @@ impl Answer {
             Self::AnonCount(count) => Canonical::new(&count.to_json()),
             Self::CleanupOwed(Some(owed)) => Canonical::new(&owed.to_json()),
             Self::CleanupOwed(None) => Canonical::new(&Json::Null),
+            Self::Standing(standing) => Canonical::new(&standing.to_json()),
         }
     }
 }

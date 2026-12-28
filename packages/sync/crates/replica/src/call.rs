@@ -7,6 +7,8 @@ use crate::decisions::holds::release::Release;
 use crate::decisions::holds::release_all::ReleaseAll;
 use crate::decisions::holds::release_due::ReleaseDue;
 use crate::decisions::holds::undo::Undo;
+use crate::decisions::lifecycle::ask_sign_in::AskSignIn;
+use crate::decisions::lifecycle::begin_sign_in::BeginSignIn;
 use crate::decisions::lifecycle::begin_sign_out::BeginSignOut;
 use crate::decisions::lifecycle::cancel_sign_in::CancelSignIn;
 use crate::decisions::lifecycle::cancel_sign_out::CancelSignOut;
@@ -44,6 +46,7 @@ use crate::queries::records::RecordsQuery;
 use crate::queries::referring::ReferringQuery;
 use crate::queries::room::RoomQuery;
 use crate::queries::spent::SpentQuery;
+use crate::queries::standing::StandingQuery;
 use crate::queries::subscriptions::SubscriptionsQuery;
 use crate::queries::typed_query::TypedQuery;
 use crate::queries::undo_offers::UndoOffersQuery;
@@ -63,6 +66,8 @@ pub enum Request {
     ReleaseAll(ReleaseAll),
     ReleaseDue(ReleaseDue),
     Undo(Undo),
+    BeginSignIn(BeginSignIn),
+    AskSignIn(AskSignIn),
     SignIn(SignIn),
     SignOut(SignOut),
     BeginSignOut(BeginSignOut),
@@ -89,6 +94,8 @@ impl Request {
             Self::ReleaseAll(_) => ReleaseAll::NAME,
             Self::ReleaseDue(_) => ReleaseDue::NAME,
             Self::Undo(_) => Undo::NAME,
+            Self::BeginSignIn(_) => BeginSignIn::NAME,
+            Self::AskSignIn(_) => AskSignIn::NAME,
             Self::SignIn(_) => SignIn::NAME,
             Self::SignOut(_) => SignOut::NAME,
             Self::BeginSignOut(_) => BeginSignOut::NAME,
@@ -124,6 +131,8 @@ impl Request {
             ReleaseAll::NAME => Self::ReleaseAll(ReleaseAll::decode(args)?),
             ReleaseDue::NAME => Self::ReleaseDue(ReleaseDue::decode(args, &mut given)?),
             Undo::NAME => Self::Undo(Undo::decode(args)?),
+            BeginSignIn::NAME => Self::BeginSignIn(BeginSignIn::decode(args)?),
+            AskSignIn::NAME => Self::AskSignIn(AskSignIn::decode(args, &mut given)?),
             SignIn::NAME => Self::SignIn(SignIn::decode(args, &mut given)?),
             SignOut::NAME => Self::SignOut(SignOut::decode(args, &mut given)?),
             BeginSignOut::NAME => Self::BeginSignOut(BeginSignOut::decode(args, &mut given)?),
@@ -181,6 +190,8 @@ impl Call {
             | Request::ReleaseAll(_)
             | Request::ReleaseDue(_)
             | Request::Undo(_)
+            | Request::BeginSignIn(_)
+            | Request::AskSignIn(_)
             | Request::BeginSignOut(_)
             | Request::FlushSignOut(_)
             | Request::CancelSignOut(_)
@@ -196,6 +207,7 @@ impl Call {
     // The same call with what the products answered a question of it since, beside what they answered before. A request that asks none leaves it, and the next evaluation asks as the last did.
     pub fn with_hook_answer(self, answer: HookAnswer) -> Self {
         let request = match self.request {
+            Request::AskSignIn(ask) => Request::AskSignIn(ask.with_hook_answer(answer)),
             Request::SignIn(sign_in) => Request::SignIn(sign_in.with_hook_answer(answer)),
             Request::SignOut(sign_out) => Request::SignOut(sign_out.with_hook_answer(answer)),
             request @ (Request::SeedDevice(_)
@@ -207,6 +219,7 @@ impl Call {
             | Request::ReleaseAll(_)
             | Request::ReleaseDue(_)
             | Request::Undo(_)
+            | Request::BeginSignIn(_)
             | Request::BeginSignOut(_)
             | Request::FlushSignOut(_)
             | Request::CancelSignOut(_)
@@ -235,6 +248,8 @@ impl Call {
             | Request::Undo(_)
             | Request::SignIn(_)
             | Request::SignOut(_)
+            | Request::BeginSignIn(_)
+            | Request::AskSignIn(_)
             | Request::BeginSignOut(_)
             | Request::FlushSignOut(_)
             | Request::CancelSignOut(_)
@@ -271,6 +286,7 @@ pub enum Query {
     UndoOffers(UndoOffersQuery),
     AnonCount(AnonCountQuery),
     CleanupOwed(CleanupOwedQuery),
+    Standing(StandingQuery),
 }
 
 impl Query {
@@ -304,6 +320,7 @@ impl Query {
             UndoOffersQuery::NAME => Self::UndoOffers(UndoOffersQuery::decode(args)?),
             AnonCountQuery::NAME => Self::AnonCount(AnonCountQuery::decode(args)?),
             CleanupOwedQuery::NAME => Self::CleanupOwed(CleanupOwedQuery::decode(args)?),
+            StandingQuery::NAME => Self::Standing(StandingQuery::decode(args)?),
             _ => return Err(FrameFault::shape("query", "a query of the closed list")),
         };
         given.finish()?;
@@ -335,6 +352,7 @@ impl TypedQuery for Query {
             Self::UndoOffers(_) => UndoOffersQuery::NAME,
             Self::AnonCount(_) => AnonCountQuery::NAME,
             Self::CleanupOwed(_) => CleanupOwedQuery::NAME,
+            Self::Standing(_) => StandingQuery::NAME,
         }
     }
 
@@ -358,6 +376,7 @@ impl TypedQuery for Query {
             Self::UndoOffers(query) => query.basis(),
             Self::AnonCount(query) => query.basis(),
             Self::CleanupOwed(query) => query.basis(),
+            Self::Standing(query) => query.basis(),
         }
     }
 
@@ -389,6 +408,9 @@ impl TypedQuery for Query {
             Self::UndoOffers(query) => query.answer(registry, reader).map(Answer::UndoOffers),
             Self::AnonCount(query) => query.answer(registry, reader).map(Answer::AnonCount),
             Self::CleanupOwed(query) => query.answer(registry, reader).map(Answer::CleanupOwed),
+            Self::Standing(query) => {
+                query.answer(registry, reader).map(|standing| Answer::Standing(Box::new(standing)))
+            }
         }
     }
 }

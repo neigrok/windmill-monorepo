@@ -28,6 +28,7 @@ mod queue_readers;
 mod readers;
 mod registries;
 mod sessions;
+mod several_stores;
 mod sign_out_phases;
 mod subscriptions;
 mod undeclared_rows;

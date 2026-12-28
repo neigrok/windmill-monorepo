@@ -1,6 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use sync_core::declarations::products::ProductDecl;
 use sync_core::declarations::registry::Registry;
 use sync_core::id::{ProductName, ReplicaId};
 use sync_core::json::Json;
@@ -13,11 +12,11 @@ use crate::identity::{IdKind, Minted};
 use crate::journal::value::Journal;
 use crate::lineage::adoption::{AddedWork, Adoption};
 use crate::lineage::counted::Counted;
-use crate::lineage::pending_work::PendingWork;
+use crate::lineage::offered_work::OfferedWork;
 use crate::lineage::signed_out_work::SignedOutWork;
 use crate::model::device_meta::DeviceMeta;
 use crate::model::device_row::DeviceRow;
-use crate::model::outbox_entry::{EndedEntry, EntryState, IntentEvent, LocalId, OutboxEntry};
+use crate::model::outbox_entry::{EndedEntry, IntentEvent, LocalId, OutboxEntry};
 use crate::model::replica_meta::{ReplicaMeta, ReplicaState, Replicas};
 use crate::model::session::SignInAs;
 use crate::outcome::{Decided, DecidedAnswer, Event, SignedIn, StoreChange, Telemetry};
@@ -151,15 +150,8 @@ impl SignIn {
             "an account id, or a session's in its place",
         ))?;
 
-        // Only a browser's sign-in ends its asking: any other is resumed by the next start until the person has answered.
-        let asks = match (&signing_in, members.get("asks").map(Json::as_bool)) {
-            (SignInAs::Account(_) | SignInAs::Session(_), None) => true,
-            (SignInAs::Session(_), Some(Some(asks))) => asks,
-            (SignInAs::Session(_), Some(None)) | (SignInAs::Account(_), Some(_)) => {
-                let of_a_session = "true or false, of a sign-in by its session";
-                return Err(FrameFault::shape("args.asks", of_a_session));
-            }
-        };
+        let asks = members.get("asks").map(Json::as_bool).unwrap_or(Some(true));
+        let asks = asks.ok_or(FrameFault::shape("args.asks", "true or false"))?;
 
         // An object by product; an absent one names none.
         let by_product = |member: &'static str, place: &'static str| match members.get(member) {
@@ -273,35 +265,22 @@ impl SignIn {
         };
         let dormant = replicas.dormant_of(&account);
 
-        // The queue of nobody's replica, and that of the account's own where it left one here.
-        let queued = [KeySet::replica(Table::OutboxEntry, anon.handle())];
-        let queued = Queue::read(reader, registry, &queued, &Ending::none())?;
+        // The queue the account's own replica holds, where it left one here, and the work of nobody's.
         let left: Vec<KeySet> = dormant
             .iter()
             .map(|dormant| KeySet::replica(Table::OutboxEntry, dormant.handle()))
             .collect();
         let left = Queue::read(reader, registry, &left, &Ending::none())?;
-        let (Some(queued), Some(left)) = (queued, left) else {
+        let hooks = AskedHooks::new(hooks, &self.hook_answers);
+        let offered = OfferedWork::read(reader, registry, hooks, anon.handle())?;
+        let (Some(offered), Some(left)) = (offered, left) else {
             return Err(Stopped::Lacking);
         };
+        let work = offered.entries();
+        let pending = offered.pending();
 
-        // Every hold ends before the questions, answered or not: Undo does not survive a sign-in.
-        let held = queued.entries().iter().filter(|entry| entry.state() == EntryState::Held);
-        let released = held.map(|entry| entry.local_id().clone());
-        let released = released.fold(StoreChange::new(), |change, local_id| {
-            change.with_entry(&local_id)
-        });
-        let work: Vec<OutboxEntry> =
-            queued.entries().iter().map(|entry| entry.clone().released()).collect();
-        let hooks = AskedHooks::new(hooks, &self.hook_answers);
-        let pending = PendingWork::read(reader, registry, hooks, anon.handle())?;
-
-        // One question for each product the account holds records of and work was made in, in the order of their names, each judged by its own answer.
-        let products = registry.products().iter().map(ProductDecl::name);
-        let asked = products.filter(|product| self.holds_records.contains(product));
-        let due: Vec<SignedOutWork> = asked
-            .filter_map(|product| SignedOutWork::new(registry, product, &work, &pending))
-            .collect();
+        // Each question is judged by its own answer.
+        let due = offered.questions(registry, &self.holds_records);
         let answers: Vec<Option<&SignInAnswer>> = due
             .iter()
             .map(|asked| self.answers.get(asked.product()).filter(|answer| answer.answers(asked)))
@@ -313,7 +292,7 @@ impl SignIn {
             (None, false) => (Vec::new(), Vec::new()),
             // The sign-in waits, and changes nothing but the holds. The store remembers whose it is for the next start, but for a session's, which the next read of the account asks for again.
             (None, true) => {
-                for entry in &work {
+                for entry in work {
                     batch.put(entry);
                 }
                 let waiting = match &self.signing_in {
@@ -323,6 +302,7 @@ impl SignIn {
                 batch.put(&device.with_pending_sign_in(waiting));
 
                 let answer = DecidedAnswer::SignedIn(SignedIn::waiting(due));
+                let released = offered.released().clone();
                 return Ok(Decided::new().with_change(released).with_answer(answer));
             }
         };
@@ -388,7 +368,7 @@ impl SignIn {
             left.map(|entry| entry.clone().owned_by(account.clone())).collect();
         let (added, journal, adoption) = match (joins_own, journal) {
             (true, Some(journal)) => {
-                let added = AddedWork::new(anon.handle(), added, journal, &pending, &discarded);
+                let added = AddedWork::new(anon.handle(), added, journal, pending, &discarded);
                 let adoption =
                     Adoption::read(reader, registry, hooks, added, taken.handle(), &left)?;
                 (Vec::new(), None, Some(adoption))

@@ -126,8 +126,8 @@ struct Turn {
 }
 
 impl Turn {
-    // The server says John's replica has another device's id, and then is restored, so what it took is his alone again. John leaves and his work stays. A card is made signed out and added to what Jane left, who discards everything as she leaves. One more is made signed out, John signs in, is asked, turns away, comes again and adds it to his own.
-    const ALL: [Self; 11] = [
+    // The server says John's replica has another device's id, and then is restored, so what it took is his alone again. John leaves and his work stays. A card is made signed out and added to what Jane left, who discards everything as she leaves. One more is made signed out, John's sign-in is remembered and its question counted, he signs in, is asked, turns away, comes again and adds it to his own.
+    const ALL: [Self; 13] = [
         Self {
             name: "reidentify",
             minted: "rp_000000000000000000000000000000b2",
@@ -166,6 +166,16 @@ impl Turn {
             args: r#"{"binding":{"handle":"rp_000000000000000000000000000000a3"},"scope":"self/probe",
                       "changes":[{"op":"create","t":"card","id":"card0002","f":{"title":"Next task"}}],
                       "opts":{"local":{"picture:card0002":{"text":"Next photo","work":true},"rack":{"next":"Next rack"}}}}"#,
+        },
+        Self {
+            name: "beginSignIn",
+            minted: "",
+            args: r#"{"account":"John Doe"}"#,
+        },
+        Self {
+            name: "askSignIn",
+            minted: "",
+            args: r#"{"holdsRecords":{"probe":true}}"#,
         },
         Self {
             name: "signIn",
@@ -294,9 +304,8 @@ impl Turn {
                 let now = ClockReading::new(10_000, 6000, "first boot");
                 Given::new(None, Some(now), None, None)
             }
-            "cancelSignIn" | "cancelSignOut" | "hearSession" | "endSession" | "clearCleanup" => {
-                Given::new(None, None, None, None)
-            }
+            "beginSignIn" | "askSignIn" | "cancelSignIn" | "cancelSignOut" | "hearSession"
+            | "endSession" | "clearCleanup" => Given::new(None, None, None, None),
             _ => {
                 let minted = ReplicaId::new(self.minted).unwrap();
                 Given::new(None, None, None, None).with_minted(Some(vec![minted]), None, None)
@@ -385,6 +394,8 @@ fn a_change_of_account_killed_anywhere_left_the_store_between_two_turns_and_goes
             format!("{johns}, {janes}, {first}"),
             format!("{johns}, {janes}, {first}"),
             johns.into(),
+            format!("{johns}, {next}"),
+            format!("{johns}, {next}"),
             format!("{johns}, {next}"),
             format!("{johns}, {next}"),
             format!("{johns}, {next}"),

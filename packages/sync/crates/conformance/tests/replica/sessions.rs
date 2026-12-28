@@ -307,7 +307,7 @@ fn an_end_is_owed_of_the_leavers_session_alone_and_an_answer_ends_what_is_owed_b
     );
 }
 
-// Which of the two a sign-in is by decides what an unanswered one leaves behind, so a call says one and not both, and only a page's sign-in asks nothing more.
+// Which of the two a sign-in is by decides what an unanswered one leaves behind, so a call says one and not both. Whether it asks is said of either.
 #[test]
 fn a_sign_in_is_by_an_account_or_by_a_session_and_a_call_that_says_otherwise_is_not_read() {
     let registry = Replica::new(load_probe_registry().unwrap());
@@ -321,7 +321,7 @@ fn a_sign_in_is_by_an_account_or_by_a_session_and_a_call_that_says_otherwise_is_
     };
 
     let both = r#""account":"John Doe","session":"first session""#;
-    let sign_ins = [both, "", r#""account":"John Doe","asks":false"#];
+    let sign_ins = [both, "", r#""account":"John Doe","asks":"never""#];
     let sign_ins = sign_ins.map(|said| {
         let comma = if said.is_empty() { "" } else { "," };
         let step = format!(r#"{{"op":"signIn","holdsRecords":{{}}{comma}{said}}}"#);

@@ -12,10 +12,11 @@ import { scopeDigest } from '../core/digest.js';
 import { TransitionError } from '../core/machines.js';
 import { compareRecords, isAlive } from '../core/rows.js';
 import { Cursor } from '../core/wire.js';
+import { standing } from '../client/account-change.js';
 import { commitAct } from '../client/acts.js';
 import { CommitError, DeviceHookError, commit } from '../client/commit.js';
 import { release, releaseAll, releaseDue, undo } from '../client/hold.js';
-import { anonCount, cancelSignIn, discardUnsent, engineStart, epochChange, reidentify, renewActor, signIn } from '../client/lifecycle.js';
+import { anonCount, askSignIn, beginSignIn, cancelSignIn, discardUnsent, engineStart, epochChange, reidentify, renewActor, signIn } from '../client/lifecycle.js';
 import { onFrame, onPullResponse, pullRequest, releaseJoined } from '../client/puller.js';
 import { dismiss, noticesOfProduct, unreadNotices } from '../client/refusal.js';
 import { Device } from '../client/replica.js';
@@ -326,10 +327,17 @@ export function runSteps({ device: deviceJson, ids, actors, forkGuards, draws, a
         case 'subscriptions':
           answer(subscriptionsOf(replica, registry, ['probe'], opened));
           break;
+        case 'beginSignIn':
+          beginSignIn(device, step.account);
+          answer(null);
+          break;
+        case 'askSignIn':
+          answer(askSignIn(device, ctx, step.holdsRecords));
+          break;
         case 'signIn': {
-          const given = { holdsRecords: step.holdsRecords, decisions: step.decisions, counted: step.counted };
+          const given = { holdsRecords: step.holdsRecords, decisions: step.decisions, counted: step.counted, asks: step.asks };
           if (step.session === undefined) answer(signIn(device, ctx, { account: step.account, ...given }));
-          else answer(signInBySession(device, ctx, { session: step.session, ...given, ...(step.asks === undefined ? {} : { asks: step.asks }) }));
+          else answer(signInBySession(device, ctx, { session: step.session, ...given }));
           break;
         }
         case 'cancelSignIn':
@@ -357,6 +365,9 @@ export function runSteps({ device: deviceJson, ids, actors, forkGuards, draws, a
         case 'endSession':
           endSession(device, step.session);
           answer(null);
+          break;
+        case 'standing':
+          answer(standing(device));
           break;
         case 'binding':
           answer({ handle: handleOf(replica), account: replica.meta.account ?? null });
