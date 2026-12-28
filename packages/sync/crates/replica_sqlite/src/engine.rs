@@ -884,6 +884,7 @@ mod tests {
                 account: AccountId::new("Jane Roe").unwrap(),
                 holds_records: BTreeSet::from([ProductName::new("probe").unwrap()]),
                 answers,
+                asks: true,
             });
             settled.unwrap().decided().answer().unwrap().canonical().into_string()
         };

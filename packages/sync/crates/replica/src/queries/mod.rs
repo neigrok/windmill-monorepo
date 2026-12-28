@@ -15,6 +15,7 @@ pub mod records;
 pub mod referring;
 pub mod room;
 pub mod spent;
+pub mod standing;
 pub mod subscriptions;
 pub mod typed_query;
 pub mod undo_offers;

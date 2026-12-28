@@ -14,6 +14,8 @@ use sync_replica::decisions::holds::release::Release;
 use sync_replica::decisions::holds::release_all::ReleaseAll;
 use sync_replica::decisions::holds::release_due::ReleaseDue;
 use sync_replica::decisions::holds::undo::Undo;
+use sync_replica::decisions::lifecycle::ask_sign_in::AskSignIn;
+use sync_replica::decisions::lifecycle::begin_sign_in::BeginSignIn;
 use sync_replica::decisions::lifecycle::begin_sign_out::BeginSignOut;
 use sync_replica::decisions::lifecycle::cancel_sign_in::CancelSignIn;
 use sync_replica::decisions::lifecycle::cancel_sign_out::CancelSignOut;
@@ -52,6 +54,7 @@ use sync_replica::queries::records::RecordsQuery;
 use sync_replica::queries::referring::ReferringQuery;
 use sync_replica::queries::room::RoomQuery;
 use sync_replica::queries::spent::SpentQuery;
+use sync_replica::queries::standing::StandingQuery;
 use sync_replica::queries::subscriptions::SubscriptionsQuery;
 use sync_replica::queries::undo_offers::UndoOffersQuery;
 use sync_replica::queries::unsent_writes::UnsentWritesQuery;
@@ -379,6 +382,21 @@ impl StepCall {
         Self::new(DiscardUnsent::NAME, Self::said(step))
     }
 
+    // The `beginSignIn` step: a sign-in as an account is remembered, or the account signed in signs in again.
+    pub fn begin_sign_in(step: &Json) -> Self {
+        Self::new(BeginSignIn::NAME, Self::said(step))
+    }
+
+    // The `askSignIn` step: what a sign-in would ask of the store.
+    pub fn ask_sign_in(step: &Json) -> Self {
+        Self::new(AskSignIn::NAME, Self::said(step))
+    }
+
+    // The query for where the store stands in an account change.
+    pub fn standing() -> Self {
+        Self::new(StandingQuery::NAME, ObjectBuilder::new().object())
+    }
+
     // The corpus's `cancelSignIn` step: the sign-in that waits as an account, or by a session, is turned away from.
     pub fn cancel_sign_in(step: &Json) -> Self {
         Self::new(CancelSignIn::NAME, Self::said(step))
@@ -702,7 +720,7 @@ impl Stepped {
     }
 }
 
-// The client-step runner, as far as it is built: it gives each vector a host of its own, seeds its device, and runs the steps that commit a gesture, open a scope, start the engine, end a hold, take a held gesture back, sign an account in or out by its phases, hear of a browser's session, give up what one left, read the binding, read a view, read a product's notices and dismiss one. It holds each step's change to what the step moved in what the active replica shows.
+// The client-step runner, as far as it is built: it gives each vector a host of its own, seeds its device, and runs the steps that commit a gesture, open a scope, start the engine, end a hold, take a held gesture back, sign an account in or out by its phases, begin a sign-in or ask what it would, say where a store stands in one, hear of a browser's session, give up what one left, read the binding, read a view, read a product's notices and dismiss one. It holds each step's change to what the step moved in what the active replica shows.
 pub struct StepRunner<'h> {
     hosts: &'h dyn StepHosts,
 }
@@ -1117,18 +1135,22 @@ impl<'h> StepRunner<'h> {
                     let binding = ObjectBuilder::new().json("handle", handle);
                     binding.json("account", account).object()
                 }
+                Some("standing") => parsed(host.query(&StepCall::standing()).map_err(failed)?)?,
                 Some("anonCount") => {
                     parsed(host.query(&StepCall::anon_count(step)).map_err(failed)?)?
                 }
                 Some(
-                    op @ ("signIn" | "signOut" | "beginSignOut" | "flushSignOut" | "cancelSignOut"
-                    | "clearCleanup" | "cancelSignIn" | "hearSession" | "endSession"
-                    | "discardUnsent" | "reidentify" | "epochChange"),
+                    op @ ("beginSignIn" | "askSignIn" | "signIn" | "signOut" | "beginSignOut"
+                    | "flushSignOut" | "cancelSignOut" | "clearCleanup" | "cancelSignIn"
+                    | "hearSession" | "endSession" | "discardUnsent" | "reidentify"
+                    | "epochChange"),
                 ) => {
                     let mut given_ids: Vec<ReplicaId> = Vec::new();
                     let mut given_actors: Vec<EngineActor> = Vec::new();
                     let ended = loop {
                         let ended = host.request(&match op {
+                            "beginSignIn" => StepCall::begin_sign_in(step),
+                            "askSignIn" => StepCall::ask_sign_in(step),
                             "signIn" => StepCall::sign_in(step, &given_ids),
                             "signOut" => StepCall::sign_out(step, &given_ids),
                             "cancelSignIn" => StepCall::cancel_sign_in(step),

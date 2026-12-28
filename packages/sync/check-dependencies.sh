@@ -80,7 +80,8 @@ PRODUCT_SOURCES='crates/probe/src'
 # per line: what an instance holds reads no store, nothing of a store or a model knows an instance, and a store
 # knows no model. A file's unit tests, from its `#[cfg(test)]` on, may name what they need.
 REPLICA_SOURCE='crates/replica/src'
-REPLICA_MODULE_EDGES='instance -> model
+REPLICA_MODULE_EDGES='account_change -> model
+instance -> model
 queue -> model
 queue -> store
 queue -> errors
@@ -133,6 +134,7 @@ decisions -> outcome
 decisions -> model
 decisions -> store
 decisions -> errors
+queries -> account_change
 queries -> given
 queries -> instance
 queries -> views

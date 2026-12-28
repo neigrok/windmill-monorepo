@@ -654,7 +654,7 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
   - Its folders stand in one direction, which `check-dependencies.sh` holds (`REPLICA_MODULE_EDGES`): `store`, and
     over it `model`, what is at rest; `instance`, which names nothing of the crate but may name `model`, and never a
     store; `queue` and `journal`, each a value read from what is at rest; `hooks`, what a product is asked of its
-    device rows; `sender`, over the queue and the journal, how a push is numbered and what an answer to one does; `lineage`, over the journal and the hooks, what an account change asks and moves; `views`, over those and the queue;
+    device rows; `account_change`, over the model alone; `sender`, over the queue and the journal, how a push is numbered and what an answer to one does; `lineage`, over the journal and the hooks, what an account change asks and moves; `views`, over those and the queue;
     `gestures`, over the views; `heard`, over `instance`; `decisions`, over all of them, and `queries`, over all
     but `heard`, `gestures`, `hooks` and `journal`. `heard`, `decisions` and `queries` answer in `outcome`'s types. So what an instance holds is never read from a store, and no record knows of an
     instance.
@@ -742,10 +742,14 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     choice and the `Counted` work it was made for): it waits while a question is unanswered, and else binds the
     account's own replica, nobody's or a new one, with what was added under the account's lineage. `sign_out` holds
     `SignOut` and its choice, which leaves a dormant replica or none, and `discard_unsent` the giving up of a dormant
-    one. `lineage` holds the values they are made of: `SignedOutWork`, what a sign-in asks of one product;
+    one. `lineage` holds the values they are made of: `OfferedWork`, all that nobody's replica offers a sign-in once
+    its holds end, with the questions it makes; `SignedOutWork`, what a sign-in asks of one product;
     `UnsentWork`, what a sign-out asks; `PendingWork`, the device rows a product says hold work, by the hash of each;
     `Counted`, the names a question counts and an answer pins; `KeptNotices`, every notice of a replica, those that do
     not decode with them; and `Adoption`, what an account's replica takes of nobody's `AddedWork`, its entries with it.
+    `begin_sign_in`
+    remembers whose sign-in begins, or ends the pause of the account signed in, and `ask_sign_in` answers what a
+    sign-in would ask and binds nothing.
     `cancel_sign_in` ends the wait of an account's sign-in, or owes the end of the session it was by. A sign-in and its
     cancel are by an account or by a session (`SignInAs`). `begin_sign_out`, `flush_sign_out` and `cancel_sign_out` hold
     the phases of a sign-out that a store of several instances keeps (`OpenSignOut`), which `SignOut` finishes for the
@@ -761,6 +765,11 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     names by its key, puts each one the active replica holds as dismissed, one dismissed already and one that
     does not decode not at all, and answers for each whether the replica holds it (engine.md D-17). It reads no
     binding and tells no event, and its change names the scope of each notice a read showed before it.
+  - `account_change`: one account change over the several stores of a host (engine.md §7.10), beside the calls and not
+    one of them: it reads no store. `standing` holds `StoreStanding`, where one store stands, which the query of that
+    name answers; `change` holds `AccountChange`, what a host asks of all its stores, with how far its `Question` has
+    come; `step` holds `AccountStep`, what the host does next; and `stores` holds `AccountStores`, the host's order
+    (`RememberedBy`, the seat, those beside it) whose `next_step` is the whole of the function.
   - `sender`: what the sender's decisions are made of (engine.md §7.4 to §7.6). `numbering` holds `Sendable`, the part of
     the queue a push is made of, read by its beginning, and `Numbered`, what goes, or who outgrew a push. `server_answer`
     holds `ServerAnswer`, a status, a body and its clock readings, with what each means: an epoch, results
@@ -1153,6 +1162,9 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
   `probe_hooks` holds `ProbeHooks`, the probe's answers to a decision's questions, with which each host of the proof
   answers where its replica registered them, and `tabled_hooks` holds `TabledHooks`, which answers a push as the
   tables of a vector say.
+  `several_stores` holds `SeveralStores`, a host of several stores for the proof of an account change: it takes the steps
+  `AccountStores` names over a `StepHost` each, may die before any turn, and lets a gesture come between two. The vectors of
+  `ACCOUNT_CHANGES`, beside the golden corpus, are the `account_change` family's and the client-step runner's.
   `client_steps` holds the frame of the client-step runner. `StepCall` is its table: one call by the name the
   replica knows it by, with the arguments of the corpus's step of that name and whether its host hands it the
   instance, written once for every host. Its port `StepHost` is two transports and knows no call by its name:
@@ -1323,7 +1335,7 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
 | `sync_postgres` | built: `store`, `meta`, `accounts`, `account_fences`, `erased_accounts`, `scopes`, `rows`, `revisions`, `replicas`, `results`, `requests`, `columns`, `errors`, `migrate`, `visibility`, `claims`, `import`, `tools` and the binaries `sync-epoch`, `sync-digest`, `sync-visibility` |
 | `sync_http` | built: `doors`, `actions`, `head`, `exchange`, `allowance`, `answer`, `line`, `connections`, `deadline`, `written`, `routes` (`hello`, `push`, `pull`, `live`), `live` (`handshake`, `socket`, `sockets`), `errors` |
 | `sync_memory` | built: `store`, `tables`, `state`, `gates`, `clock`, `publisher`, `credentials`, `errors` |
-| `sync_replica` | at rest: `store` (`key`, `body`, `selection`, `slice`, `entity`, `batch`), `model` (the records of engine.md §2.5, `intent`, `unread`, `replica_tables`, `device`), `clock`, `errors`. Of the calls: `replica` with `decide`, `read` and `prepare`, `call`, `outcome`; of `instance` `value` and `open`; of `heard` `peer` and `sender`; of `decisions` `seed_device`, `subscribe`, `commit`, `dismiss`, `lifecycle`, `sender`, `renewal` and the `holds` (`release`, `release_all`, `release_due`, `undo`); of `queries` a file for each, which `views` answers; `given`; `queue` (`value`, `dependents`, `ending`, `outbox`, `held_back`, `refused_fold`); `sender` (`numbering`, `server_answer`, `work`, `write_map`, `receipt`, `accepted_versions`); `limits`; `gestures` (`gesture`, `command`, `ids`, `diff`); `journal`; `identity` with `mint`; `door`, the byte form of all but `prepare` |
+| `sync_replica` | at rest: `store` (`key`, `body`, `selection`, `slice`, `entity`, `batch`), `model` (the records of engine.md §2.5, `intent`, `unread`, `replica_tables`, `device`), `clock`, `errors`. Of the calls: `replica` with `decide`, `read` and `prepare`, `call`, `outcome`; of `instance` `value` and `open`; of `heard` `peer` and `sender`; of `decisions` `seed_device`, `subscribe`, `commit`, `dismiss`, `lifecycle`, `sender`, `renewal` and the `holds` (`release`, `release_all`, `release_due`, `undo`); of `queries` a file for each, which `views` answers; `given`; `queue` (`value`, `dependents`, `ending`, `outbox`, `held_back`, `refused_fold`); `sender` (`numbering`, `server_answer`, `work`, `write_map`, `receipt`, `accepted_versions`); `limits`; `gestures` (`gesture`, `command`, `ids`, `diff`); `journal`; `account_change`; `identity` with `mint`; `door`, the byte form of all but `prepare` |
 | `sync_replica_sqlite` | built: a file and the way to it, `file`, `connections`, `lane`, `errors`; the store and its one transaction, `turn`, `port`; the engine over them, `engine`, `asked`, `function`, `entropy`, `watch`, `kept_views`; the phone's own entries, `keyed_table` |
 | `sync_probe` | built: `binding`, `tables`, `memory`, `postgres`, `rules`, `commands`, `projection`, `fields`, `errors` |
 | `sync_conformance` | built: the ledger, the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry`, `identity`, `join`, `digest`, `text`, `machine`, `envelope` and `fracindex` runners, the replica's `MemoryStore` and `MemoryHost`, the door's `ByteStore` and `DoorHost`, the client-step runner with the proof of each step's change, the `admit`, `requests`, `pull`, `push`, `live` and `protocol` runners over either store, the `state` round trip, `budgets.json`, the `differential` run against the reference, and the `latency` scenarios with their load test `latencies` and `criterion` suite |

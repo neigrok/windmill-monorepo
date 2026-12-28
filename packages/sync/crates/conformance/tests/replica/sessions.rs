@@ -171,6 +171,21 @@ fn a_cleared_store_is_told_of_once_and_by_no_name_through_the_calls_and_the_door
     by_account.request(&StepCall::sign_in(&signs_in, &[])).unwrap();
     assert_eq!(by_account.telemetry(), []);
 
+    // Nobody's replica that goes into John's own is no replica the store still holds: a session that last pushed for it finds the store cleared, as the reference has it.
+    let mut joined = store(
+        &registry,
+        false,
+        &[
+            replica(1, "anon", None),
+            replica(2, "dormant", Some("John Doe")),
+        ],
+    );
+    let pushed_for_nobodys = read.replace(id(9).as_str(), id(1).as_str());
+    joined.request(&StepCall::hear_session(&json(&pushed_for_nobodys))).unwrap();
+    joined.request(&StepCall::sign_in(&json(sign_in), &[])).unwrap();
+    let told: Vec<&str> = joined.telemetry().iter().map(Canonical::as_str).collect();
+    assert_eq!(told, [r#"{"event":"sync-store-cleared"}"#]);
+
     for hosts in [&registry as &dyn StepHosts, &door] {
         let mut host = hosts.open();
         host.request(&StepCall::seed_device(&json(&device))).unwrap();
@@ -307,7 +322,7 @@ fn an_end_is_owed_of_the_leavers_session_alone_and_an_answer_ends_what_is_owed_b
     );
 }
 
-// Which of the two a sign-in is by decides what an unanswered one leaves behind, so a call says one and not both, and only a page's sign-in asks nothing more.
+// Which of the two a sign-in is by decides what an unanswered one leaves behind, so a call says one and not both. Whether it asks is said of either.
 #[test]
 fn a_sign_in_is_by_an_account_or_by_a_session_and_a_call_that_says_otherwise_is_not_read() {
     let registry = Replica::new(load_probe_registry().unwrap());
@@ -321,7 +336,7 @@ fn a_sign_in_is_by_an_account_or_by_a_session_and_a_call_that_says_otherwise_is_
     };
 
     let both = r#""account":"John Doe","session":"first session""#;
-    let sign_ins = [both, "", r#""account":"John Doe","asks":false"#];
+    let sign_ins = [both, "", r#""account":"John Doe","asks":"never""#];
     let sign_ins = sign_ins.map(|said| {
         let comma = if said.is_empty() { "" } else { "," };
         let step = format!(r#"{{"op":"signIn","holdsRecords":{{}}{comma}{said}}}"#);

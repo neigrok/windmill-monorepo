@@ -54,6 +54,7 @@ pub enum Runner {
     ViewDrawn,
     ViewStored,
     RefsTraversal,
+    AccountChange,
 }
 
 impl Runner {
@@ -95,6 +96,7 @@ impl Runner {
             Self::ViewDrawn => families::view::views(file, ViewKind::Drawn)?,
             Self::ViewStored => families::view::views(file, ViewKind::Stored)?,
             Self::RefsTraversal => families::references::traversal(file)?,
+            Self::AccountChange => families::account_change::next_steps(file)?,
         };
 
         let answers = answers.into_iter().map(|(entry, json)| Answer::new(entry, json));
