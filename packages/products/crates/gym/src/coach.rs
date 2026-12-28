@@ -317,6 +317,22 @@ impl CallOutcome {
             CallOutcome::CoachTurnVolume => "coach-turn-volume",
         }
     }
+
+    // Whether the call was let through to run. One that was not takes no number of what the turn makes.
+    pub fn is_admitted(self) -> bool {
+        match self {
+            CallOutcome::NotOffered | CallOutcome::SeatRequired | CallOutcome::InvalidInput => {
+                false
+            }
+            CallOutcome::Ok
+            | CallOutcome::InvalidArguments
+            | CallOutcome::Refused
+            | CallOutcome::LoadFloor
+            | CallOutcome::LoadBound
+            | CallOutcome::ResultTooLarge
+            | CallOutcome::CoachTurnVolume => true,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -402,6 +418,14 @@ impl Tally {
         })
     }
 
+    pub fn plus(self, other: Tally) -> Tally {
+        Tally {
+            sets: self.sets.saturating_add(other.sets),
+            workouts: self.workouts.saturating_add(other.workouts),
+            weeks: self.weeks.saturating_add(other.weeks),
+        }
+    }
+
     fn count(sent: i64) -> Result<u32, ShapeError> {
         match u32::try_from(sent) {
             Ok(count) if sent <= Tally::MAX_COUNT => Ok(count),
@@ -434,7 +458,7 @@ pub enum CallRead {
 }
 
 // A week as a call names it, an instant JavaScript still counts exactly.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct WeekInstant(u64);
 
 impl WeekInstant {
@@ -528,6 +552,77 @@ impl Call {
 
     pub fn round(&self) -> Option<&Round> {
         self.round.as_ref()
+    }
+
+    pub fn is_admitted(&self) -> bool {
+        self.outcome.is_admitted()
+    }
+
+    pub fn with_read(self, read: CallRead) -> Call {
+        Call { read, ..self }
+    }
+
+    pub fn without_input(self) -> Call {
+        Call {
+            input: None,
+            ..self
+        }
+    }
+
+    // With nothing of what it would have made or read.
+    pub fn refused(self, outcome: CallOutcome) -> Call {
+        Call {
+            outcome,
+            created: Vec::new(),
+            read: CallRead::Served {
+                workouts: Vec::new(),
+                sets: Vec::new(),
+                weeks: Vec::new(),
+            },
+            ..self
+        }
+    }
+
+    // The same call run again, which made what either run made.
+    pub fn after(self, earlier: Option<&Call>) -> Call {
+        let mut created = earlier.map(|earlier| earlier.created.clone()).unwrap_or_default();
+        for made in &self.created {
+            if !created.contains(made) {
+                created.push(made.clone());
+            }
+        }
+
+        Call { created, ..self }
+    }
+}
+
+// An answer as its message holds it, without any NUL and cut between two letters where it is past what a message takes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeldAnswer {
+    text: Words,
+    is_cut: bool,
+}
+
+impl HeldAnswer {
+    pub const MAX_BYTES: usize = 131_072;
+
+    pub fn new(answer: &str) -> HeldAnswer {
+        let mut text = answer.replace('\0', "");
+        let is_cut = text.len() > HeldAnswer::MAX_BYTES;
+        text.truncate(text.floor_char_boundary(HeldAnswer::MAX_BYTES));
+
+        HeldAnswer {
+            text: Words::new(text),
+            is_cut,
+        }
+    }
+
+    pub fn text(&self) -> &str {
+        self.text.as_str()
+    }
+
+    pub fn is_cut(&self) -> bool {
+        self.is_cut
     }
 }
 

@@ -1,3 +1,5 @@
+use std::convert::Infallible;
+
 use device_kit::acts::{Acted, Held};
 use device_kit::errors::StoreError;
 use device_kit::store::{DataPlace, ProductStore};
@@ -9,6 +11,7 @@ use sync_replica::instance::presence::Presence;
 use sync_replica_sqlite::function::WritePlan;
 
 use crate::acts::{GymAct, MintId, RunAct};
+use crate::coach::records::act::{Acting, CoachAct};
 use crate::errors::{Refused, Unreadable};
 use crate::notes::{Notes, ReadNotes};
 use crate::picture::{GymPicture, ReadGym};
@@ -76,6 +79,25 @@ impl Gym {
         let written = self.store.write(plan, RunAct::new(act, &self.seeds))?;
 
         Ok(Acted::new(written))
+    }
+
+    // What a turn of Coach's writes of its own, and what the person does to their conversations.
+    pub fn coach_act<A>(
+        &self,
+        plan: WritePlan,
+        act: A,
+    ) -> Result<Acted<Infallible, Unreadable, A::Made>, StoreError>
+    where
+        A: CoachAct,
+        A::Made: Clone,
+    {
+        let written = self.store.write(plan, Acting::new(act))?;
+
+        Ok(Acted::new(written))
+    }
+
+    pub fn seeds(&self) -> &Seeds {
+        &self.seeds
     }
 
     pub fn mint_routine_id(&self, plan: WritePlan) -> Result<RoutineId, StoreError> {

@@ -1,0 +1,207 @@
+use device_coach::asked::{ChatDraft, SentPicture};
+use device_kit::draft::Draft;
+use device_kit::picture_row::PictureRow;
+use product_gym::coach::{Message, MessageState};
+use product_gym::ids::{MessageId, ThreadId, WorkoutId};
+use product_gym::reads::conversation::Conversation;
+use product_gym::time::EpochMillis;
+use sync_core::json::Json;
+use sync_replica::queries::arguments::ScopeType;
+use sync_replica::views::view::ViewKind;
+use sync_replica_sqlite::function::WritingDesk;
+
+use crate::coach::records::act::{CoachAct, Decision};
+use crate::coach::records::asked_question::{AskedQuestion, TurnIds};
+use crate::coach::records::chat::Chat;
+use crate::coach::records::coach_message::CoachMessage;
+use crate::coach::records::coach_reading::CoachReading;
+use crate::coach::records::end_turn::EndTurn;
+use crate::coach::records::fail_turn::FailTurn;
+use crate::coach::records::record_refusal::RecordRefusal;
+use crate::coach::records::turn_mark::TurnMark;
+use crate::coach::records::turn_message::TurnMessage;
+use crate::errors::{ReadError, Unreadable};
+use crate::records::{GymScope, HeldGym};
+use crate::workout::log::HeldLog;
+
+// A picture that goes with a question, by its id, and the phone's row of it, none where that is gone.
+#[derive(Clone)]
+pub struct CarriedPicture {
+    id: String,
+    row: Option<Json>,
+}
+
+impl CarriedPicture {
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    pub fn row(&self) -> Option<&Json> {
+        self.row.as_ref()
+    }
+}
+
+// What a turn was opened with, read as its records were written.
+#[derive(Clone)]
+pub struct OpenedRecords {
+    ids: TurnIds,
+    // The turns before it that the question carries, oldest first.
+    earlier: Vec<Message>,
+    open_workout: Option<WorkoutId>,
+    asked: ChatDraft,
+    // This question's own and that of the question before it, newest first.
+    pictures: Vec<CarriedPicture>,
+}
+
+impl OpenedRecords {
+    pub fn ids(&self) -> &TurnIds {
+        &self.ids
+    }
+
+    pub fn earlier(&self) -> &[Message] {
+        &self.earlier
+    }
+
+    pub fn open_workout(&self) -> Option<&WorkoutId> {
+        self.open_workout.as_ref()
+    }
+
+    pub fn asked(&self) -> &ChatDraft {
+        &self.asked
+    }
+
+    pub fn pictures(&self) -> &[CarriedPicture] {
+        &self.pictures
+    }
+}
+
+// Asks what stands in a chat's draft, which goes as the question is written. A turn the phone still marks is over with it, for one runs at a time.
+pub struct OpenTurn {
+    chat: Chat,
+}
+
+impl OpenTurn {
+    // The picture leaves the phone in this one form, whatever the person chose.
+    const MEDIA_TYPE: &'static str = "image/jpeg";
+
+    pub fn new(chat: Chat) -> OpenTurn {
+        OpenTurn { chat }
+    }
+
+    // The opening, with the end of the turn that was left. One whose own end is refused fails, as any other.
+    pub fn ending(opening: Draft, left: Option<&TurnMessage>, mark: &TurnMark) -> Draft {
+        let running = left.and_then(|left| Some((left.id(), left.running().ok()?)));
+        let opening = match running {
+            Some((id, answer)) => {
+                let end = EndTurn::new(id.clone(), MessageState::Interrupted).written(answer);
+                opening.with(end.unwrap_or(FailTurn::new(id.clone()).written()))
+            }
+            None => opening,
+        };
+
+        match mark.round().is_some() || mark.has_stray_round() {
+            true => opening.with_device_row(TurnMark::ROUND, None),
+            false => opening,
+        }
+    }
+
+    fn minted(
+        desk: &mut WritingDesk<'_, '_>,
+        type_name: &'static str,
+    ) -> Result<Box<str>, ReadError> {
+        let gym = GymScope::new()?;
+        let of_type = ScopeType::new(desk.store().registry(), gym.scope().clone(), type_name)?;
+
+        Ok(desk.mint_record_id(of_type)?.text().unwrap_or_default())
+    }
+
+    fn carried(
+        reading: &mut CoachReading<'_, '_, '_>,
+        picture: &str,
+    ) -> Result<CarriedPicture, ReadError> {
+        Ok(CarriedPicture {
+            id: picture.to_owned(),
+            row: reading.row(&PictureRow::key(picture))?,
+        })
+    }
+}
+
+impl CoachAct for OpenTurn {
+    type Made = Result<OpenedRecords, RecordRefusal>;
+
+    fn decide(self, desk: &mut WritingDesk<'_, '_>) -> Result<Decision<Self::Made>, ReadError> {
+        let replica = desk.head().replica().as_str().to_owned();
+        let now = EpochMillis::new(desk.head().now());
+
+        let mut reading = CoachReading::new(desk.store())?;
+        let messages = match self.chat.thread() {
+            Some(thread) if reading.thread(thread)?.is_none() => {
+                let refusal = RecordRefusal::GoneThread(thread.clone());
+                return Ok(Decision::unchanged(Err(refusal)));
+            }
+            Some(thread) => reading.messages(thread, ViewKind::Drawn)?,
+            None => Vec::new(),
+        };
+        let asked = reading.draft(&self.chat)?.unwrap_or(ChatDraft::new(String::new(), None));
+
+        let mut pictures = Vec::new();
+        let mut sent = Vec::new();
+        if let Some(picture) = asked.picture() {
+            let carried = OpenTurn::carried(&mut reading, picture)?;
+            let chosen = carried.row().and_then(|row| row.get("mediaType")).and_then(Json::as_str);
+            let media_type = chosen.unwrap_or(OpenTurn::MEDIA_TYPE);
+            sent.push(SentPicture::new(
+                picture.to_owned(),
+                media_type.to_owned(),
+                true,
+            ));
+            pictures.push(carried);
+        }
+        let question = match AskedQuestion::new(asked.text().to_owned(), sent) {
+            Ok(question) => question,
+            Err(refusal) => return Ok(Decision::unchanged(Err(refusal))),
+        };
+
+        let said = messages.iter().map(CoachMessage::message).cloned().collect();
+        let conversation = Conversation::new(said);
+        let last = conversation.last_question().map(Message::id);
+        let last = messages.iter().find(|message| Some(message.message().id()) == last);
+        for picture in last.map(CoachMessage::pictures).unwrap_or_default() {
+            pictures.push(OpenTurn::carried(&mut reading, picture.id())?);
+        }
+
+        let mark = reading.mark()?;
+        let left = match mark.message() {
+            Some(message) => Some(reading.turn_message(message, &replica)?),
+            None => None,
+        };
+        let log = HeldLog::shown(&HeldGym::read(desk.store())?, now)?;
+        let open_workout = log.open().map(|open| open.workout().id().clone());
+
+        let thread = match self.chat.thread() {
+            Some(thread) => thread.clone(),
+            None => {
+                let minted = OpenTurn::minted(desk, GymScope::THREAD)?;
+                ThreadId::new(&minted).map_err(|_| Unreadable::new(GymScope::THREAD, "id"))?
+            }
+        };
+        let question_id = OpenTurn::minted(desk, GymScope::MESSAGE)?;
+        let answer_id = OpenTurn::minted(desk, GymScope::MESSAGE)?;
+        let message =
+            |id: &str| MessageId::new(id).map_err(|_| Unreadable::new(GymScope::MESSAGE, "id"));
+        let ids = TurnIds::new(thread, message(&question_id)?, message(&answer_id)?);
+
+        let is_new = self.chat.thread().is_none();
+        let opening = question.opening(&ids, is_new, &replica, now);
+        let draft = OpenTurn::ending(opening, left.as_ref(), &mark)
+            .with_device_row(&self.chat.row_key(), None);
+        let opened = OpenedRecords {
+            ids,
+            earlier: conversation.recent(),
+            open_workout,
+            asked,
+            pictures,
+        };
+        Ok(Decision::new(Ok(opened), draft))
+    }
+}

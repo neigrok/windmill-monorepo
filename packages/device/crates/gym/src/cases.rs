@@ -16,9 +16,14 @@ use product_gym::values::{HeldLoad, Name, Reps};
 use product_gym::workout::{LoggedSet, NotedSet};
 use sync_core::declarations::registry::Registry;
 use sync_core::declarations::types::TypeDecl;
+use sync_core::id::ReplicaId;
 use sync_core::json::{Json, ObjectBuilder};
 use sync_core::record::Record;
 use sync_replica::gestures::gesture::{Gesture, SaidChange};
+use sync_replica::model::confirmed_row::ConfirmedRow;
+use sync_replica::queue::value::Queue;
+use sync_replica::store::key::{Handle, RowSet};
+use sync_replica::views::view::{View, ViewKind, ViewPart, ViewSource};
 
 use device_kit::draft::Draft;
 use device_kit::zone::ZoneTables;
@@ -31,7 +36,7 @@ use crate::history::weigh_ins::WeighIns;
 use crate::movement_edit::HeldMovements;
 use crate::notes::{HeldNotes, Notes};
 use crate::proposals::decision::ProposalName;
-use crate::records::{GymScope, PlanLines, StoredRecord};
+use crate::records::{GymScope, GymView, PlanLines, StoredRecord};
 use crate::rest::RestPreference;
 use crate::routine_save::HeldRoutines;
 use crate::routines::Routines;
@@ -55,6 +60,10 @@ impl CaseFile {
             seeds: SeedList::seeds(),
             cases: Json::parse(cases.as_bytes()).unwrap(),
         }
+    }
+
+    pub fn registry(&self) -> &Registry {
+        &self.registry
     }
 
     pub fn cases(&self) -> Vec<Case<'_>> {
@@ -242,8 +251,50 @@ impl<'f> Case<'f> {
         HeldNotes::new(notes("drawn"), notes("stored"))
     }
 
+    pub fn registry(&self) -> &'f Registry {
+        self.file.registry()
+    }
+
+    // What the phone keeps of its own under a key.
+    pub fn device_row(&self, key: &str) -> Option<&'f Json> {
+        self.case.get("input").unwrap().get("records").unwrap().get("device")?.get(key)
+    }
+
+    pub fn drawn(&self) -> GymView {
+        let records = self.case.get("input").unwrap().get("records").unwrap();
+        Case::view(
+            &self.file.registry,
+            records.get("drawn").unwrap().as_array().unwrap(),
+        )
+    }
+
+    // The gym of an account that holds these rows, and nothing on the phone waits to be sent. A row says when it was written, or it was long ago.
+    pub fn view(registry: &Registry, rows: &[Json]) -> GymView {
+        let scope = GymScope::new().unwrap().scope().clone();
+        let replica = ReplicaId::new(&format!("rp_{}", "0".repeat(32))).unwrap();
+        let row_set = RowSet::new(Handle::new(&replica), scope.clone(), 1);
+
+        let rows = rows.iter().map(|row| {
+            let members = row.as_object().unwrap().members().iter();
+            let dated = members.fold(ObjectBuilder::new(), |dated, (name, value)| {
+                dated.json(name, value.clone())
+            });
+            let undated = ["rc", "ru"].into_iter().filter(|member| row.get(member).is_none());
+            let dated = undated.fold(dated, |dated, member| dated.count(member, 1000));
+            ConfirmedRow::new(row_set.clone(), registry, &dated.object()).unwrap()
+        });
+        let source = ViewSource::new(scope, ViewPart::Whole, rows.collect());
+        let queue = Queue::new(Vec::new());
+        GymView::new(Arc::new(View::new(
+            registry,
+            ViewKind::Drawn,
+            &source,
+            &queue,
+        )))
+    }
+
     // What the account holds of one type. A case that names nothing stored stores what it draws, and a record that is dead is in neither.
-    fn records<T>(
+    pub fn records<T>(
         &self,
         view: &str,
         type_name: &'static str,

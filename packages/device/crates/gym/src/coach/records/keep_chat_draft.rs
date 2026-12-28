@@ -1,0 +1,115 @@
+use std::collections::BTreeSet;
+
+use device_coach::asked::ChatDraft;
+use device_kit::draft::Draft;
+use device_kit::picture_row::PictureRow;
+use sync_core::json::Json;
+use sync_replica_sqlite::function::WritingDesk;
+
+use crate::coach::records::act::{CoachAct, Decision};
+use crate::coach::records::chat::Chat;
+use crate::coach::records::coach_reading::CoachReading;
+use crate::errors::ReadError;
+
+// Keeps what is typed in a chat until it is sent, on this phone alone. In a conversation that was deleted nothing is kept.
+#[derive(Clone)]
+pub struct KeepChatDraft {
+    chat: Chat,
+    draft: ChatDraft,
+    // The picture beside the words, as its row is to keep it, where the phone has none of it yet.
+    picture: Option<Json>,
+}
+
+impl KeepChatDraft {
+    pub fn new(chat: Chat, draft: ChatDraft, picture: Option<Json>) -> KeepChatDraft {
+        KeepChatDraft {
+            chat,
+            draft,
+            picture,
+        }
+    }
+
+    // A picture that leaves the draft goes, unless a message or another chat still names it.
+    pub fn decision(
+        &self,
+        was: Option<&ChatDraft>,
+        is_gone: bool,
+        named_elsewhere: &BTreeSet<String>,
+    ) -> Decision<()> {
+        let kept = (!is_gone && !self.draft.is_empty()).then_some(&self.draft);
+        let picture = kept.and_then(ChatDraft::picture);
+        let brought = picture.map(PictureRow::key).zip(self.picture.clone());
+        if kept == was && brought.is_none() {
+            return Decision::unchanged(());
+        }
+
+        let draft = Draft::new().with_device_row(&self.chat.row_key(), kept.map(ChatDraft::row));
+        let left = was.and_then(ChatDraft::picture);
+        let left = left.filter(|left| picture != Some(left) && !named_elsewhere.contains(*left));
+        let draft = match left {
+            Some(left) => draft.with_device_row(&PictureRow::key(left), None),
+            None => draft,
+        };
+        let draft = match brought {
+            Some((key, row)) => draft.with_device_row(&key, Some(row)),
+            None => draft,
+        };
+        Decision::new((), draft)
+    }
+}
+
+impl CoachAct for KeepChatDraft {
+    type Made = ();
+
+    fn decide(self, desk: &mut WritingDesk<'_, '_>) -> Result<Decision<()>, ReadError> {
+        let mut reading = CoachReading::new(desk.store())?;
+        let was = reading.draft(&self.chat)?;
+        let is_gone = match self.chat.thread() {
+            Some(thread) => reading.thread(thread)?.is_none(),
+            None => false,
+        };
+        let named_elsewhere = reading.named_pictures(Some(&self.chat))?;
+
+        Ok(self.decision(was.as_ref(), is_gone, &named_elsewhere))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cases::CaseFile;
+    use crate::records::GymScope;
+
+    #[test]
+    fn a_picture_that_leaves_what_was_typed_goes_unless_something_else_names_it() {
+        let file = CaseFile::new("[]");
+        let gym = GymScope::new().unwrap();
+        let written = |draft: Draft| draft.gesture(file.registry(), gym.scope()).unwrap();
+
+        let was = ChatDraft::new("Big task?".to_owned(), Some("old-picture".to_owned()));
+        let now = ChatDraft::new("Big task?".to_owned(), Some("new-picture".to_owned()));
+        let row = Json::parse(br#"{"mediaType":"image/jpeg","original":"","model":""}"#).unwrap();
+        let elsewhere = BTreeSet::from(["old-picture".to_owned()]);
+        let keep = KeepChatDraft::new(Chat::New, now.clone(), Some(row.clone()));
+        let kept = |is_gone: bool, named: &BTreeSet<String>| {
+            written(keep.decision(Some(&was), is_gone, named).into_parts().1)
+        };
+
+        let both = || {
+            Draft::new()
+                .with_device_row("chatDrafts:new", Some(now.row()))
+                .with_device_row("picture:new-picture", Some(row.clone()))
+        };
+        let without_old = both().with_device_row("picture:old-picture", None);
+        assert_eq!(kept(false, &elsewhere), written(both()));
+        assert_eq!(kept(false, &BTreeSet::new()), written(without_old));
+
+        // In a conversation that is gone nothing is kept, and what was typed there goes.
+        let nothing = Draft::new().with_device_row("chatDrafts:new", None);
+        assert_eq!(kept(true, &elsewhere), written(nothing));
+
+        let same = KeepChatDraft::new(Chat::New, was.clone(), None);
+        let unchanged = same.decision(Some(&was), false, &elsewhere);
+        assert!(unchanged.into_parts().1.is_empty());
+    }
+}

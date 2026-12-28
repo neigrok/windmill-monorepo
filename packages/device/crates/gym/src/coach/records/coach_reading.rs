@@ -1,0 +1,156 @@
+use std::collections::BTreeSet;
+
+use device_coach::asked::ChatDraft;
+use device_kit::picture_row::PictureRow;
+use product_gym::coach::Thread;
+use product_gym::ids::{MessageId, ThreadId};
+use product_gym::time::EpochMillis;
+use sync_core::id::RecordId;
+use sync_core::json::Json;
+use sync_replica::model::device_row::DeviceRow;
+use sync_replica::model::references::RecordName;
+use sync_replica::model::replica_meta::Binding;
+use sync_replica::queries::arguments::{ScopeNames, ScopeType};
+use sync_replica::queries::binding::BindingQuery;
+use sync_replica::queries::device_rows::{DeviceRowsPart, DeviceRowsQuery};
+use sync_replica::queries::records::RecordsQuery;
+use sync_replica::queries::referring::ReferringQuery;
+use sync_replica::views::view::ViewKind;
+use sync_replica_sqlite::function::LentStore;
+
+use crate::coach::records::chat::Chat;
+use crate::coach::records::coach_message::CoachMessage;
+use crate::coach::records::turn_mark::TurnMark;
+use crate::coach::records::turn_message::TurnMessage;
+use crate::errors::ReadError;
+use crate::records::{GymScope, GymView, StoredRecord};
+
+// What Coach's acts ask of the phone's store in one turn of it.
+pub struct CoachReading<'r, 'l, 't> {
+    store: &'r mut LentStore<'l, 't>,
+    gym: GymScope,
+}
+
+impl<'r, 'l, 't> CoachReading<'r, 'l, 't> {
+    pub fn new(store: &'r mut LentStore<'l, 't>) -> Result<CoachReading<'r, 'l, 't>, ReadError> {
+        Ok(CoachReading {
+            store,
+            gym: GymScope::new()?,
+        })
+    }
+
+    // One that is there, and none that was deleted.
+    pub fn thread(&mut self, id: &ThreadId) -> Result<Option<Thread>, ReadError> {
+        let drawn = GymView::drawn(self.store)?;
+
+        Ok(drawn.named(GymScope::THREAD, id.as_str(), StoredRecord::thread)?.alive().cloned())
+    }
+
+    pub fn message(&mut self, id: &MessageId) -> Result<Option<CoachMessage>, ReadError> {
+        let drawn = GymView::drawn(self.store)?;
+
+        Ok(drawn.named(GymScope::MESSAGE, id.as_str(), StoredRecord::message)?.alive().cloned())
+    }
+
+    pub fn mark(&mut self) -> Result<TurnMark, ReadError> {
+        let turn = self.row(TurnMark::TURN)?;
+        let round = self.row(TurnMark::ROUND)?;
+
+        Ok(TurnMark::new(turn.as_ref(), round.as_ref()))
+    }
+
+    pub fn turn_message(
+        &mut self,
+        id: &MessageId,
+        replica: &str,
+    ) -> Result<TurnMessage, ReadError> {
+        let message = self.message(id)?;
+        let mark = self.mark()?;
+
+        Ok(TurnMessage::new(
+            id.clone(),
+            message,
+            mark,
+            replica.to_owned(),
+        ))
+    }
+
+    // Those of a conversation as they are drawn, or as they stand beneath a delete that can still be undone, in the order of their ids.
+    pub fn messages(
+        &mut self,
+        thread: &ThreadId,
+        kind: ViewKind,
+    ) -> Result<Vec<CoachMessage>, ReadError> {
+        let scope = self.gym.scope().clone();
+        let of_type = ScopeType::new(self.store.registry(), scope, GymScope::MESSAGE)?;
+        let named = RecordId::named(thread.as_str());
+        let view = self.store.read(&ReferringQuery::new(of_type, "threadId", named, kind)?)?;
+
+        let mut messages =
+            GymView::new(view.into()).records(GymScope::MESSAGE, StoredRecord::message)?;
+        messages.sort_by(|one, other| one.message().id().cmp(other.message().id()));
+        Ok(messages)
+    }
+
+    // The server's time of its last write to a message. None of one it has not taken.
+    pub fn written_at(&mut self, message: &MessageId) -> Result<Option<EpochMillis>, ReadError> {
+        let name = RecordName::new(GymScope::MESSAGE, RecordId::named(message.as_str()));
+        let names = ScopeNames::new(self.gym.scope().clone(), BTreeSet::from([name.clone()]));
+        let received = self.store.read(&RecordsQuery::new(names))?;
+
+        Ok(received.row(&name).map(|row| EpochMillis::new(row.ru().get())))
+    }
+
+    pub fn draft(&mut self, chat: &Chat) -> Result<Option<ChatDraft>, ReadError> {
+        let row = self.row(&chat.row_key())?;
+
+        Ok(row.as_ref().and_then(ChatDraft::from_row))
+    }
+
+    // Every picture that a message names, or something typed and not sent. The chat that is left out is about to change.
+    pub fn named_pictures(&mut self, but: Option<&Chat>) -> Result<BTreeSet<String>, ReadError> {
+        let left_out = but.map(Chat::row_key);
+        let drafts = self.rows(DeviceRowsPart::Kind(Chat::KIND.into()))?;
+        let drafts = drafts.iter().filter(|row| Some(row.row_key()) != left_out.as_deref());
+        let drafts = drafts.filter_map(|row| ChatDraft::from_row(row.value()));
+        let typed = drafts.filter_map(|draft| draft.picture().map(str::to_owned));
+        let mut named: BTreeSet<String> = typed.collect();
+
+        let messages = self.gym.read_all(
+            self.store,
+            ViewKind::Stored,
+            GymScope::MESSAGE,
+            StoredRecord::message,
+        )?;
+        let sent = messages.iter().flat_map(CoachMessage::pictures);
+        named.extend(sent.map(|picture| picture.id().to_owned()));
+        Ok(named)
+    }
+
+    // The pictures whose bytes the phone keeps.
+    pub fn kept_pictures(&mut self) -> Result<Vec<String>, ReadError> {
+        let rows = self.rows(DeviceRowsPart::Kind(PictureRow::KIND.into()))?;
+        let kept = rows.iter().filter_map(|row| PictureRow::picture(row.row_key()));
+
+        Ok(kept.map(str::to_owned).collect())
+    }
+
+    // Whether everything the person has is here. Nothing pulls yet, so it is where nobody signed in.
+    pub fn has_caught_up(&mut self) -> Result<bool, ReadError> {
+        let binding = self.store.read(&BindingQuery)?;
+
+        Ok(binding.is_none_or(|binding| binding == Binding::new(binding.handle().clone(), None)))
+    }
+
+    pub fn row(&mut self, key: &str) -> Result<Option<Json>, ReadError> {
+        let rows = self.rows(DeviceRowsPart::Keys(BTreeSet::from([key.into()])))?;
+
+        Ok(rows.first().map(|row| row.value().clone()))
+    }
+
+    fn rows(&mut self, part: DeviceRowsPart) -> Result<Vec<DeviceRow>, ReadError> {
+        let rows = DeviceRowsQuery::new(self.store.registry(), self.gym.scope(), part)?;
+
+        Ok(self.store.read(&rows)?)
+    }
+}
