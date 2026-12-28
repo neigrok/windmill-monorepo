@@ -24,7 +24,7 @@ use sync_replica::views::view::{View, ViewKind, ViewPart, ViewSource};
 use crate::coach::ability::GymAbility;
 use crate::coach::answer::CoachAnswer;
 use crate::coach::profile::GymCoach;
-use crate::coach::refusal::Unanswered;
+use crate::coach::refusal::{CoachRefusal, Unanswered};
 use crate::coach::standing_gym::StandingGym;
 use crate::records::{GymScope, GymView, HeldGym};
 use crate::seeds::SeedList;
@@ -265,5 +265,61 @@ fn a_proposal_holds_what_it_was_made_over_until_the_account_takes_it() {
     assert_eq!(
         guarded(GymAbility::ProposeWorkoutChange),
         ["session sesOOOOOOOOOOOO1 plan"]
+    );
+}
+
+#[test]
+fn a_routine_that_the_person_changed_since_is_told_as_the_call_made_it() {
+    let registry = AbilityCase::registry();
+    let seeds = SeedList::seeds();
+    let case = r#"{
+        "now": 1000,
+        "given": {"records": [
+            {"t": "routine", "id": "routine-1", "seq": 1, "born": "1000:0:r_aaaaaaaaaaaa", "rc": 1000, "ru": 1000,
+             "life": ["alive", "1000:0:r_aaaaaaaaaaaa"],
+             "f": {"name": ["Other day", "1000:0:r_aaaaaaaaaaaa"], "position": [0, "1000:0:r_aaaaaaaaaaaa"],
+                   "entries": [[{"exerciseId": "deadlift"}], "1000:0:r_aaaaaaaaaaaa"], "revision": [2, "1000:0:r_aaaaaaaaaaaa"]}},
+            {"t": "routineCreation", "id": "routine-1", "seq": 1, "rc": 1000, "ru": 1000,
+             "f": {"snapshot": [{"id": "routine-1", "name": "Big day"}, "1000:0:r_aaaaaaaaaaaa"]}}
+        ]},
+        "call": {"input": {"id": "routine-1", "name": "Big day", "position": 0, "entries": [{"exerciseId": "back-squat"}]}}
+    }"#;
+    let case = AbilityCase {
+        registry: &registry,
+        seeds: &seeds,
+        case: &Json::parse(case.as_bytes()).unwrap(),
+    };
+
+    let answer = case.answer(GymAbility::CreateRoutine).unwrap();
+    assert_eq!(
+        answer.result().unwrap().as_str(),
+        r#"{"id":"routine-1","name":"Big day"}"#
+    );
+    assert!(answer.into_write().is_none());
+}
+
+#[test]
+fn a_page_that_starts_at_an_id_alone_and_a_day_that_is_none_are_refused() {
+    let registry = AbilityCase::registry();
+    let seeds = SeedList::seeds();
+    let refused = |ability: GymAbility, input: &str| {
+        let case = format!(r#"{{"now":1000,"given":{{"records":[]}},"call":{{"input":{input}}}}}"#);
+        let case = AbilityCase {
+            registry: &registry,
+            seeds: &seeds,
+            case: &Json::parse(case.as_bytes()).unwrap(),
+        };
+        case.answer(ability).unwrap_err()
+    };
+
+    assert_eq!(
+        [
+            refused(GymAbility::ListSessions, r#"{"beforeId":"workout-1"}"#),
+            refused(GymAbility::ListBodyweight, r#"{"from":"2026-02-30"}"#),
+        ],
+        [
+            Unanswered::Refused(CoachRefusal::InvalidArguments),
+            Unanswered::Refused(CoachRefusal::Refused),
+        ]
     );
 }

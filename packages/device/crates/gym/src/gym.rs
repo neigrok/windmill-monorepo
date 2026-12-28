@@ -98,6 +98,7 @@ mod tests {
     use device_kit::acts::{Outcome, Undrafted};
     use device_kit::draft::{Draft, RecordWrite};
     use device_kit::zone::ZoneTables;
+    use product_gym::addresses::AppOrigin;
     use product_gym::errors::RecordRef;
     use product_gym::movement::{Equipment, LoadCount, Loading, Pattern};
     use product_gym::plan::{PlanEntry, SetTarget, Targets};
@@ -113,6 +114,9 @@ mod tests {
     use sync_replica_sqlite::function::{Drafted, WritingDesk, WritingFunction};
 
     use super::*;
+    use crate::coach::ability::GymAbility;
+    use crate::coach::refusal::Unanswered;
+    use crate::coach::standing_gym::StandingGym;
     use crate::history::chart::ChartWindow;
     use crate::history::log_page::LogPage;
     use crate::history::past::History;
@@ -1057,6 +1061,120 @@ mod tests {
         let gym = phone.held();
         assert!(gym.shown().workout().is_err());
         assert_eq!(gym.shown().program().routines().all().len(), 1);
+    }
+
+    // A call of Coach's over the store, and what it writes in the same turn. It answers what the model reads, or the refusal's name.
+    struct Ask {
+        ability: GymAbility,
+        input: String,
+    }
+
+    impl WritingFunction for Ask {
+        type Answer = String;
+
+        fn run(self, desk: &mut WritingDesk<'_, '_>) -> Result<Drafted<String>, TurnError> {
+            let now = EpochMillis::new(desk.head().now());
+            let input = Json::parse(self.input.as_bytes()).unwrap();
+            let app = AppOrigin::new("https://example.test");
+
+            let seeds = SeedList::seeds();
+            let gym = StandingGym::read(desk.store(), &seeds, now).unwrap();
+            let answer = match self.ability.answer(&input, &gym, &app) {
+                Ok(answer) => answer,
+                Err(Unanswered::Refused(refusal)) => {
+                    return Ok(Drafted::new(refusal.outcome().name().to_owned(), None));
+                }
+                Err(Unanswered::Unreadable(unreadable)) => {
+                    return Ok(Drafted::new(unreadable.to_string(), None));
+                }
+            };
+
+            let told = answer.result().unwrap().as_str().to_owned();
+            let gym = GymScope::new()?;
+            let gesture = answer.into_write().map(|write| {
+                write.into_draft().gesture(desk.store().registry(), gym.scope()).unwrap()
+            });
+            Ok(Drafted::new(told, gesture))
+        }
+    }
+
+    impl Phone {
+        fn ask(&self, ability: GymAbility, input: &str) -> String {
+            let input = input.to_owned();
+            let written = self.gym.store.write(self.plan(), Ask { ability, input }).unwrap();
+            written.answer().clone()
+        }
+    }
+
+    #[test]
+    fn a_proposal_over_a_routine_the_account_never_saw_waits_on_it_and_is_answered_again_as_it_stands()
+     {
+        let phone = Phone::new("coach_proposes");
+        let routine = phone.add_day("Big day", &["back-squat"]);
+        let id = routine.id().as_str();
+        let change = format!(
+            r#"{{"id":"proposal-1","routineId":"{id}","entries":[{{"exerciseId":"front-squat"}}],"summary":"Small change"}}"#
+        );
+
+        let proposed = phone.ask(GymAbility::ProposeRoutineChange, &change);
+        assert!(proposed.contains(r#""baseName":"Big day""#), "{proposed}");
+        assert_eq!(
+            phone.ask(GymAbility::ProposeRoutineChange, &change),
+            proposed
+        );
+        let program = phone.ask(GymAbility::ListRoutines, "{}");
+        assert_eq!(
+            program.matches(r#""pendingProposal":{"changeCount":2,"id":"proposal-1""#).count(),
+            1,
+            "{program}"
+        );
+        assert_eq!(phone.program().routines().all(), [routine.clone()]);
+
+        assert_eq!(
+            phone.act(GymAct::DeleteRoutine(routine.id().clone())),
+            Outcome::Done(())
+        );
+        let removal = format!(r#"{{"id":"proposal-2","routineId":"{id}"}}"#);
+        assert_eq!(
+            phone.ask(GymAbility::ProposeRoutineRemoval, &removal),
+            "refused"
+        );
+        let anew = format!(
+            r#"{{"id":"{id}","name":"Big day","position":0,"entries":[{{"exerciseId":"back-squat"}}]}}"#
+        );
+        assert_eq!(phone.ask(GymAbility::CreateRoutine, &anew), "refused");
+    }
+
+    #[test]
+    fn notes_land_below_each_other_and_one_asked_twice_is_one() {
+        let phone = Phone::new("coach_notes");
+        let first = r#"{"id":"note-0001","title":"Big note","body":"First"}"#;
+        let second = r#"{"id":"note-0002","title":"Small note","body":"Second"}"#;
+
+        let saved = r#"{"note":{"body":"First","id":"note-0001","position":0,"title":"Big note"},"saved":true}"#;
+        assert_eq!(phone.ask(GymAbility::SaveNote, first), saved);
+        phone.ask(GymAbility::SaveNote, second);
+        assert_eq!(phone.ask(GymAbility::SaveNote, first), saved);
+
+        assert_eq!(
+            phone.ask(GymAbility::ListNotes, "{}"),
+            r#"{"notes":[{"body":"First","position":0,"title":"Big note"},{"body":"Second","position":1,"title":"Small note"}]}"#
+        );
+    }
+
+    #[test]
+    fn a_set_nobody_can_read_stops_the_calls_that_read_the_log_and_no_other() {
+        let phone = Phone::new("coach_unreadable");
+        let id = phone.start(None);
+        let unread = AddSets {
+            workout: id,
+            reps: 0,
+        };
+        phone.gym.store.write(phone.plan(), unread).unwrap();
+
+        let unreadable = Unreadable::new(GymScope::SET, "reps").to_string();
+        assert_eq!(phone.ask(GymAbility::GetStats, "{}"), unreadable);
+        assert_eq!(phone.ask(GymAbility::ListNotes, "{}"), r#"{"notes":[]}"#);
     }
 
     #[test]

@@ -15,7 +15,7 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
 | `device_coach` | a Coach turn, for any product |
 | `device_graph` | the Graph's geometry: where every step sits, the framing and the captions, bit for bit the web's |
 | `device_journal` | the journal's room as a phone draws it: tonight's page, the earlier ones, the first open |
-| `device_gym` | the gym's routines, movements, the workout under way, the log and the weigh-ins as a phone keeps them; Coach is not here yet |
+| `device_gym` | the gym's routines, movements, the workout under way, the log and the weigh-ins as a phone keeps them, and what its Coach may read and write of them |
 | `device_roadmap` | the roadmaps as a phone draws them: the person's list, one roadmap's Board, and what is done to them there |
 | `device_android` | the binding: typed values and calls that only delegate, out of which UniFFI makes the Kotlin |
 
@@ -254,6 +254,22 @@ keeps each workout's sets beside it, so none is looked for among all. With 6,000
 new snapshot, 11 ms. A test tells the first two, and no phone has. The
 log of such a year takes 2 ms to make, a page of it a hundredth of one, a record 0.2 ms and a weigh-in 4.5 ms to write.
 
+### `coach/`
+
+What the model may read and write of the gym. No turn runs over it yet.
+
+- **GymAbility** (`ability.rs`): the sixteen that this phone runs, one file for each under `reads/` and `writes/`; the two
+  proposals over a routine are one. Each is read from its call, a `CallInput` that holds the bounds a strict schema cannot
+  state, and answered over a `StandingGym`: one reading of the store, of which a part is read only as a call asks for it.
+- **CoachAnswer** (`answer.rs`): what the model reads, how much of the log it was handed, and a `Draft` that nobody has
+  committed. A write whose id stands already is answered by what stands there, and writes nothing.
+- **GymCoach** (`profile.rs`): the prompt, the tools, the limits and the first content, read from the contract's files, which
+  are built into the library. `admit` holds a call to its name, its seat and its schema, in that order.
+- **`documents/`**: the workouts, the program and the proposals in the words of the catalog.
+
+They answer sixteen of the files of `abilities-3` to the byte. A test names the other eight: the two shares are the
+account's to run, and the catalog withholds the other six from Coach.
+
 ## `device_roadmap`
 
 What a roadmap is, what stands, what a step follows and what is owed are `product_roadmap`'s; here is where a phone keeps
@@ -399,7 +415,7 @@ the load changes (`load_steps`).
 | `device_coach` | `device_ai`, `sync_core`; its tests, `device_kit`, `sync_replica`, `sync_replica_sqlite` |
 | `device_graph` | nothing |
 | `device_kit` | `sync_replica_sqlite`, `sync_replica`, `sync_core`; `jiff`, without the zones it can bundle; `rustix`, for the clock that counts sleep |
-| `device_gym` | `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_gym` |
+| `device_gym` | `device_coach`, `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_gym` |
 | `device_journal` | `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_journal` |
 | `device_roadmap` | `device_graph`, `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_roadmap`; its tests, `product_vectors` |
 | `device_android` | `device_account`, `device_app`, `device_graph`, `device_gym`, `device_journal`, `device_kit`, `device_roadmap`, `product_gym`, `product_journal`, `product_roadmap`, `sync_replica`; `uniffi`, pinned to one version; and by the feature `probe` alone `product_vectors` and `sync_core` |

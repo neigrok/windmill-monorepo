@@ -91,3 +91,20 @@ impl CoachWrite {
         self.draft
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_result_is_sent_to_its_last_byte_and_refused_one_byte_past_it() {
+        let told = |bytes: usize| CoachAnswer::new(Json::String("a".repeat(bytes - 2).into()));
+
+        let whole = told(16_384).result().unwrap();
+        assert_eq!(whole.as_str().len(), 16_384);
+        assert_eq!(
+            told(16_385).result().unwrap_err(),
+            CoachRefusal::ResultTooLarge
+        );
+    }
+}

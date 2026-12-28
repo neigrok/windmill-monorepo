@@ -43,7 +43,9 @@ impl ProposalDocument {
     ) -> Json {
         let proposal = proposed.proposal();
         let base_name = proposed.base_name().or(routine.map(Routine::name));
-        let base_revision = proposal.base_revision().or(routine.and_then(Routine::revision));
+        // A routine the account has not counted yet is at its first revision.
+        let counted = routine.map(|routine| routine.revision().unwrap_or(Revision::FIRST));
+        let base_revision = proposal.base_revision().or(counted);
 
         let mut told = ProposalDocument::routine_head(proposed, routine)
             .str("name", proposed.name().as_str())

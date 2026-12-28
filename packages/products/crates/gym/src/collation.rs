@@ -22,3 +22,12 @@ impl CollationKey {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    // The catalogue's names are plain letters that no version moves, so a person's own accented names need the version itself held: a newer one is taken once `collation.json` was read against it.
+    #[test]
+    fn letters_and_accents_are_told_apart_by_the_unicode_the_order_was_checked_with() {
+        assert_eq!(unicode_normalization::UNICODE_VERSION, (18, 0, 0));
+    }
+}
