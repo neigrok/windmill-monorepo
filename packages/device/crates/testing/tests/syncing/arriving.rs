@@ -13,6 +13,7 @@ use device_gym::coach::records::record_refusal::RecordRefusal;
 use device_gym::coach::records::run_call::{AskedCall, RanCall, RunCall};
 use device_gym::errors::ReadError;
 use device_gym::gym::Gym;
+use device_gym::proposals::board::ProposalCard;
 use device_kit::acts::Outcome;
 use device_kit::draft::{Draft, RecordWrite};
 use device_kit::store::{DataPlace, ProductStore};
@@ -34,15 +35,13 @@ use crate::pages::{Folder, Person};
 
 // Records as another phone of the account made them.
 #[derive(Clone)]
-struct Filled(Vec<RecordWrite>);
+struct Filled(Draft);
 
 impl CoachAct for Filled {
     type Made = ();
 
     fn decide(self, _: &mut WritingDesk<'_, '_>) -> Result<Decision<()>, ReadError> {
-        let records = self.0.into_iter().fold(Draft::new(), Draft::with);
-
-        Ok(Decision::new((), records))
+        Ok(Decision::new((), self.0))
     }
 }
 
@@ -152,6 +151,14 @@ impl CoachRoom {
         }
     }
 
+    // When each proposal was made, as its card says it.
+    fn proposed_at(&self) -> Vec<Option<EpochMillis>> {
+        let read = self.gym().proposals(EpochMillis::new(0)).unwrap();
+        let board = read.into_parts().0.unwrap();
+
+        board.shown().all().iter().map(ProposalCard::made_at).collect()
+    }
+
     // How many conversations are here, and whether these are all of them.
     fn conversations(&self) -> (usize, bool) {
         let read = self.gym().conversations(EpochMillis::new(0)).unwrap();
@@ -167,7 +174,7 @@ fn fill(service: &Rc<dyn Service>, test: &str, records: Vec<RecordWrite>) {
     let folder = Folder::new(test);
     let room = CoachRoom::new(folder.path());
     room.sign_in();
-    room.act(Filled(records));
+    room.act(Filled(records.into_iter().fold(Draft::new(), Draft::with)));
 
     let mut phone = room.phone(service);
     phone.step();
@@ -259,4 +266,44 @@ fn a_call_reads_the_whole_gym_while_a_pull_that_begins_anew_is_halfway() {
     phone.run(10_000);
     assert_eq!(room.weigh_ins(opened.ids().answer()), 100);
     assert_eq!(room.conversations(), (1, true));
+}
+
+#[test]
+fn a_proposal_says_when_it_was_made_once_the_account_has_taken_it() {
+    let service: Rc<dyn Service> = Rc::from(service::gym());
+    let json = |text: &str| Json::parse(text.as_bytes()).unwrap();
+    let routine_id = RecordId::named("big-routine");
+    let routine = RecordWrite::create("routine", routine_id.clone())
+        .with_value("name", json(r#""Big day""#))
+        .with_value("entries", json(r#"[{"exerciseId":"back-squat"}]"#));
+    let removal = RecordWrite::create("proposal", RecordId::named("big-proposal"))
+        .with_value("routineId", json(r#""big-routine""#))
+        .with_value("intent", json(r#""remove""#))
+        .with_value("proposedName", json(r#""Big day""#))
+        .with_value("summary", json(r#""Fewer days""#))
+        .with_value(
+            "changes",
+            json(r#"[{"kind":"removed","exerciseId":"back-squat","before":{}}]"#),
+        )
+        .with_value("door", json(r#""ask""#))
+        .with_value("connection", json(r#""""#))
+        .with_value("agent", json(r#""""#));
+
+    let folder = Folder::new("gym_proposed");
+    let room = CoachRoom::new(folder.path());
+    room.sign_in();
+    room.act(Filled(Draft::new().with(routine)));
+    let guarded = Draft::new().guarding("routine", &routine_id, &["entries", "name"]);
+    room.act(Filled(guarded.with(removal)));
+    assert_eq!(room.proposed_at(), [None]);
+
+    // The phone was away for an hour, and the proposal goes after its routine.
+    let mut phone = room.phone(&service);
+    phone.freeze(3_600_000);
+    phone.step();
+    phone.run(10_000);
+    assert_eq!(
+        room.proposed_at(),
+        [Some(EpochMillis::new(1_800_003_600_100))]
+    );
 }

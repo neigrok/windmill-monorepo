@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use device_kit::acts::Held;
 use product_gym::ids::{MovementId, RoutineId, WorkoutId};
 use product_gym::movement::Seeds;
@@ -41,7 +43,11 @@ pub struct ProposalCard {
     logged_since: Option<MovementId>,
     summary: String,
     source: ProposalSource,
+    // None until the account has it.
+    made_at: Option<EpochMillis>,
     settled_at: Option<EpochMillis>,
+    // When the routine it removes was last done, none where nobody can say or it never was.
+    last_done_at: Option<EpochMillis>,
     change_count: Option<u32>,
     blocks: Vec<ChangeBlock>,
     unchanged: usize,
@@ -76,7 +82,9 @@ impl ProposalCard {
             logged_since: None,
             summary: proposal.summary().to_owned(),
             source: proposal.source().clone(),
+            made_at: None,
             settled_at: proposal.settled_at(),
+            last_done_at: None,
             change_count: proposal.change_count().or(counted),
             blocks,
             unchanged,
@@ -97,10 +105,23 @@ impl ProposalCard {
             logged_since: standing.logged_since(),
             summary: proposal.summary().to_owned(),
             source: proposal.source().clone(),
+            made_at: None,
             settled_at: proposal.settled_at(),
+            last_done_at: None,
             change_count: proposal.change_count().or(counted),
             blocks,
             unchanged,
+        }
+    }
+
+    pub fn with_made_at(self, made_at: Option<EpochMillis>) -> ProposalCard {
+        ProposalCard { made_at, ..self }
+    }
+
+    pub fn with_last_done_at(self, last_done_at: Option<EpochMillis>) -> ProposalCard {
+        ProposalCard {
+            last_done_at,
+            ..self
         }
     }
 
@@ -128,8 +149,16 @@ impl ProposalCard {
         &self.source
     }
 
+    pub fn made_at(&self) -> Option<EpochMillis> {
+        self.made_at
+    }
+
     pub fn settled_at(&self) -> Option<EpochMillis> {
         self.settled_at
+    }
+
+    pub fn last_done_at(&self) -> Option<EpochMillis> {
+        self.last_done_at
     }
 
     // None where it was decided before anybody counted them.
@@ -158,10 +187,28 @@ impl ProposalBoard {
     pub fn shown(held: &HeldProposals, is_whole: bool) -> Result<ProposalBoard, Unreadable> {
         let routines = held.routine_proposals()?;
         let workouts = held.workout_proposals()?;
-        let routines = routines.iter().map(ProposalCard::of_routine);
+
+        // The whole log is read for removals alone, and only one that is all here says when a routine was last done.
+        let removes = |standing: &StandingRoutineProposal| {
+            standing.proposed().intent() == RoutineIntent::Remove
+        };
+        let last_done = match is_whole && routines.iter().any(removes) {
+            true => held.last_done()?,
+            false => BTreeMap::new(),
+        };
+        let routines = routines.iter().map(|standing| {
+            let last_done_at = match removes(standing) {
+                true => last_done.get(standing.proposed().routine()).copied(),
+                false => None,
+            };
+            ProposalCard::of_routine(standing).with_last_done_at(last_done_at)
+        });
         let workouts = workouts.iter().map(ProposalCard::of_workout);
 
-        let dated = routines.chain(workouts).map(|card| (held.born(card.name()), card));
+        let dated = routines.chain(workouts).map(|card| {
+            let made_at = held.made_at(card.name());
+            (held.born(card.name()), card.with_made_at(made_at))
+        });
         let mut dated: Vec<(Option<Stamp>, ProposalCard)> = dated.collect();
         dated.sort_by_key(|(born, _)| std::cmp::Reverse(*born));
         Ok(ProposalBoard {
