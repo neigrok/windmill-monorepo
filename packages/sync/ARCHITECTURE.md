@@ -666,7 +666,7 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     against it where it decides. `read` takes a `Query` and borrows its slice, since a read writes nothing. An
     evaluation that lacked anything is a `Lacks` whatever it went on to answer, so no decision is made over a body
     it did not load, and no reading answered over one: every query ends in the one place that says so. One that
-    met a body that does not decode is `Corrupt` whatever it lacked, since no load mends it. `prepare` takes a
+    met a body that does not decode is `Corrupt` whatever it lacked, since no load mends it, or `Forgets` where the server gives that body again. `prepare` takes a
     `Heard` and the instance by value and answers a `Prepared`. It takes no slice, so it reads no store.
   - `call` holds what a host asks or tells: `Call`, a `Request` with the arguments its decision may take, `Query`,
     and `Heard`, each a closed list named as the corpus names its steps. A request or a query that reads the
@@ -675,9 +675,9 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     request and each query reads its own arguments, strictly, and what it cannot read is a `FrameFault` of
     shape at its place (`args`, `args.scope`, `request`). The door and a host that hands over no frames read
     through these two, so a call's arguments are read in one place. `outcome` holds what it is answered:
-    `Decision` (`Decided`, `Lacks` with the slice it read, `Refused`, or `Corrupt` with the `BodyError` of a store
+    `Decision` (`Decided`, `Lacks` with the slice it read, `Refused`, `Forgets` with the scopes to let go of first, or `Corrupt` with the `BodyError` of a store
     no decision goes on past), `Lacks`, every selection of the level an evaluation reached or the one `Question` it asks a product, `Reading` (an `Answer`,
-    a `Lacks`, or the same `BodyError`), and `Prepared`. A `Decided` holds its writes, what its request answers
+    a `Lacks`, or the same two), and `Prepared`. A `Decided` holds its writes, what its request answers
     whoever asked (`DecidedAnswer`, a closed list of its own), the instance to adopt where the request took one
     or, as a start, made the first, the `events` it emitted, of the closed list `Event`, whose one member is
     `activeReplicaChanged`, and `Next`, what the engine does now: so far `send`, of the closed list `Outbound`,
@@ -703,7 +703,7 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     limit, a `RegistryStop` and `PushOut`, the push that is out and how far its answer is taken. `puller` holds
     `Puller`, what pulling knows: the scopes wanted and those that wait for their record's create, the set as last
     reconciled, its own `RequestWait`, `PullFaults`, and `PullOut`, the pull that is out, with the place its answer is
-    taken to (`PullPlace`) and what became of each page (`PageOutcome`). `request_wait` holds the wait both share. `live` holds `Live`, a socket
+    taken to (`PullPlace`), what became of each page (`PageOutcome`), and the scopes read whole since the start. `request_wait` holds the wait both share. `live` holds `Live`, a socket
     that is closed or open under a binding, what it follows, and `LiveFrame`, what it is told; `doubts` holds `Doubts`,
     the scopes the server ended and the replica did not believe it of, each with its sleeps.
   - `heard`: what `prepare` takes, a file for each source. `peer` holds `PeerPost`, another tab's `hello`,
@@ -1047,6 +1047,8 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     repaired or deleted alone (engine.md §2.5), which a put writes again as the bytes it was stored as. It is
     kept as canonical text, but a notice, which is kept whatever its bytes are: one whose bytes do not parse
     hides itself alone, so it ends no reading and has no place in the canonical device.
+    `unread_scopes` holds `UnreadScopes`, the scopes of which a slice brought a body that does not read and the server
+    gives again, with the tables they were met in: what `Forgets` says and `forget` lets go of.
     `replica_tables` holds `ReplicaTables`, one replica's records with its unread bodies in one list beside them,
     and `device` holds `Device`, a whole local database in the corpus's canonical form: it is read from that form,
     seeds a store through the batch of a `seedDevice` and is read back from its records, each through
@@ -1369,7 +1371,7 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
 | `sync_postgres` | built: `store`, `meta`, `accounts`, `account_fences`, `erased_accounts`, `scopes`, `rows`, `revisions`, `replicas`, `results`, `requests`, `columns`, `errors`, `migrate`, `visibility`, `claims`, `import`, `tools` and the binaries `sync-epoch`, `sync-digest`, `sync-visibility` |
 | `sync_http` | built: `doors`, `actions`, `head`, `exchange`, `allowance`, `answer`, `line`, `connections`, `deadline`, `written`, `routes` (`hello`, `push`, `pull`, `live`), `live` (`handshake`, `socket`, `sockets`), `errors` |
 | `sync_memory` | built: `store`, `tables`, `state`, `gates`, `clock`, `publisher`, `credentials`, `errors` |
-| `sync_replica` | at rest: `store` (`key`, `body`, `selection`, `slice`, `entity`, `batch`), `model` (the records of engine.md §2.5, `intent`, `unread`, `replica_tables`, `device`), `clock`, `errors`. Of the calls: `replica` with `decide`, `read` and `prepare`, `call`, `outcome`; of `instance` `value` and `open`; of `heard` `peer`, `sender` and `puller`; of `decisions` `seed_device`, `subscribe`, `commit`, `dismiss`, `lifecycle`, `sender`, `puller`, `renewal` and the `holds` (`release`, `release_all`, `release_due`, `undo`); of `queries` a file for each, which `views` answers; `given`; `queue` (`value`, `dependents`, `ending`, `outbox`, `held_back`, `refused_fold`); `sender` (`numbering`, `server_answer`, `work`, `write_map`, `receipt`, `accepted_versions`); `followed` (`scopes`, `covering`); `puller` (`pull_answer`, `reconciled`); `limits`; `gestures` (`gesture`, `command`, `ids`, `diff`); `journal`; `account_change`; `identity` with `mint`; `door`, the byte form of all but `prepare` |
+| `sync_replica` | at rest: `store` (`key`, `body`, `selection`, `slice`, `entity`, `batch`), `model` (the records of engine.md §2.5, `intent`, `unread`, `unread_scopes`, `replica_tables`, `device`), `clock`, `errors`. Of the calls: `replica` with `decide`, `read` and `prepare`, `call`, `outcome`; of `instance` `value` and `open`; of `heard` `peer`, `sender` and `puller`; of `decisions` `seed_device`, `subscribe`, `commit`, `dismiss`, `lifecycle`, `sender`, `puller`, `renewal` and the `holds` (`release`, `release_all`, `release_due`, `undo`); of `queries` a file for each, which `views` answers; `given`; `queue` (`value`, `dependents`, `ending`, `outbox`, `held_back`, `refused_fold`); `sender` (`numbering`, `server_answer`, `work`, `write_map`, `receipt`, `accepted_versions`); `followed` (`scopes`, `covering`); `puller` (`pull_answer`, `reconciled`); `limits`; `gestures` (`gesture`, `command`, `ids`, `diff`); `journal`; `account_change`; `identity` with `mint`; `door`, the byte form of all but `prepare` |
 | `sync_replica_sqlite` | built: a file and the way to it, `file`, `connections`, `lane`, `errors`; the store and its one transaction, `turn`, `port`; the engine over them, `engine`, `asked`, `function`, `entropy`, `watch`, `kept_views`; the phone's own entries, `keyed_table` |
 | `sync_probe` | built: `binding`, `tables`, `memory`, `postgres`, `rules`, `commands`, `projection`, `fields`, `errors` |
 | `sync_conformance` | built: the ledger, the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry`, `identity`, `join`, `digest`, `text`, `machine`, `envelope` and `fracindex` runners, the replica's `MemoryStore` and `MemoryHost`, the door's `ByteStore` and `DoorHost`, the client-step runner with the proof of each step's change, the `admit`, `requests`, `pull`, `push`, `live` and `protocol` runners over either store, the `state` round trip, `budgets.json`, the `differential` run against the reference, and the `latency` scenarios with their load test `latencies` and `criterion` suite |

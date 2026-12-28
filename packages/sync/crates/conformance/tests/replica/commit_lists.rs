@@ -148,7 +148,7 @@ fn a_create_by_label_loads_the_rows_and_the_spent_ids_that_begin_as_its_label_do
                 loaded = read.with(answered);
             }
             Decision::Decided(_) => break,
-            Decision::Refused(_) | Decision::Corrupt(_) => {
+            Decision::Refused(_) | Decision::Forgets(_) | Decision::Corrupt(_) => {
                 panic!("the gesture is one its store takes")
             }
         }
@@ -260,7 +260,7 @@ fn labels_that_share_a_beginning_read_its_rows_and_its_spent_ids_once() {
                 loaded = read.with(answered);
             }
             Decision::Decided(_) => break,
-            Decision::Refused(_) | Decision::Corrupt(_) => {
+            Decision::Refused(_) | Decision::Forgets(_) | Decision::Corrupt(_) => {
                 panic!("the gesture is one its store takes")
             }
         }

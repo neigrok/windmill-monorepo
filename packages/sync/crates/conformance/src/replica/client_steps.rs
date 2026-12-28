@@ -30,6 +30,7 @@ use sync_replica::decisions::lifecycle::hear_session::HearSession;
 use sync_replica::decisions::lifecycle::reidentify::Reidentify;
 use sync_replica::decisions::lifecycle::sign_in::SignIn;
 use sync_replica::decisions::lifecycle::sign_out::SignOut;
+use sync_replica::decisions::puller::forget::Forget;
 use sync_replica::decisions::puller::frame::Frame;
 use sync_replica::decisions::puller::pull::Pull;
 use sync_replica::decisions::puller::pull_response::PullResponse;
@@ -44,6 +45,7 @@ use sync_replica::hooks::questions::ProductHooks;
 use sync_replica::identity::IdKind;
 use sync_replica::instance::actor::EngineActor;
 use sync_replica::instance::open::OpenScope;
+use sync_replica::instance::request_wait::RequestWait;
 use sync_replica::limits::Limits;
 use sync_replica::model::device_meta::ForkGuard;
 use sync_replica::queries::anchor_place::AnchorPlaceQuery;
@@ -52,6 +54,7 @@ use sync_replica::queries::binding::BindingQuery;
 use sync_replica::queries::device::DeviceQuery;
 use sync_replica::queries::device_rows::DeviceRowsQuery;
 use sync_replica::queries::due::DueQuery;
+use sync_replica::queries::freshness::FreshnessQuery;
 use sync_replica::queries::head::HeadQuery;
 use sync_replica::queries::last_place::LastPlaceQuery;
 use sync_replica::queries::notices::NoticesQuery;
@@ -107,6 +110,30 @@ impl StepCall {
     // The query for the device the store holds, in the corpus's canonical form, read from its bodies and from nothing else.
     pub fn device() -> Self {
         Self::new(DeviceQuery::NAME, ObjectBuilder::new().object())
+    }
+
+    // The same query, ended at a body that does not decode: how an engine meets each that loads its store whole.
+    pub fn decoded_device() -> Self {
+        let args = ObjectBuilder::new().bool("decoded", true);
+        Self::new(DeviceQuery::NAME, args.object())
+    }
+
+    // Whether the server tells of a scope as it changes. No step of the corpus asks it.
+    pub fn freshness(scope: &ScopeRef, tab: EngineActor, moment: ClockReading) -> Self {
+        let args = ObjectBuilder::new().str("scope", &scope.to_string());
+        Self {
+            moment: Some(moment),
+            ..Self::new(FreshnessQuery::NAME, args.object()).with_tab(tab)
+        }
+    }
+
+    // The request that forgets the scopes a call before it met, by the arguments that call's outcome named.
+    pub fn forget(unread: &Canonical, tab: EngineActor, moment: ClockReading) -> Self {
+        let args = Json::parse(unread.as_str().as_bytes()).unwrap_or(Json::Null);
+        Self {
+            moment: Some(moment),
+            ..Self::new(Forget::NAME, args).with_tab(tab)
+        }
     }
 
     // The query for a scope's records in the active replica, with the names of those the view shows. Its arguments are the step's: the scope, and whether the held entries are drawn.
@@ -1081,6 +1108,42 @@ impl<'h> StepRunner<'h> {
 
             Ok(Shown::new(&device, &binding, &views))
         };
+
+        // The corpus's engine loads its store whole, and so meets what does not decode before its first step: a scope it is in is forgotten, and a body nothing else holds stops every call.
+        let mut stopped = None;
+        while let Err(error) = host.query(&StepCall::decoded_device()) {
+            match error {
+                HostError::Forgets(unread) => {
+                    let moment = ClockReading::new(0, 0, "boot-1");
+                    let forget = StepCall::forget(&unread, first_tab, moment);
+                    host.request(&forget).map_err(failed)?;
+                }
+                HostError::Corrupt(error) => {
+                    stopped = Some(error.table().name().to_owned());
+                    break;
+                }
+                HostError::DoorCorrupt { table } => {
+                    stopped = Some(table);
+                    break;
+                }
+                error => return Err(failed(error)),
+            }
+        }
+        if let Some(table) = stopped {
+            let corrupt = ObjectBuilder::new().str("corrupt", &table).object();
+            let returns = steps.iter().map(|_| corrupt.clone()).collect();
+            let device = parsed(host.query(&StepCall::device()).map_err(failed)?)?;
+            let answer = ObjectBuilder::new()
+                .json("returns", Json::Array(returns))
+                .json("device", device)
+                .json("ended", Json::Array(Box::default()));
+            return Ok(Stepped {
+                vector: vector.name().clone(),
+                answer: answer.object(),
+                thrown: Vec::new(),
+            });
+        }
+
         let mut shown_before = shown(host.as_ref())?;
         let mut changes: Vec<Json> = Vec::new();
         let mut events_told = 0;
@@ -1165,6 +1228,7 @@ impl<'h> StepRunner<'h> {
                                 | HostError::Arguments(_)
                                 | HostError::DoorRefused { .. }
                                 | HostError::DoorUnreadable { .. }
+                                | HostError::Forgets(_)
                                 | HostError::Corrupt(_)
                                 | HostError::ActRefused(_)
                                 | HostError::NothingNew(_)
@@ -1292,7 +1356,8 @@ impl<'h> StepRunner<'h> {
                             throws
                         }
                         Err(
-                            error @ (HostError::Corrupt(_)
+                            error @ (HostError::Forgets(_)
+                            | HostError::Corrupt(_)
                             | HostError::ActRefused(_)
                             | HostError::NothingNew(_)
                             | HostError::LacksIds { .. }
@@ -1399,6 +1464,7 @@ impl<'h> StepRunner<'h> {
                         Err(
                             error @ (HostError::Arguments(_)
                             | HostError::DoorUnreadable { .. }
+                            | HostError::Forgets(_)
                             | HostError::Corrupt(_)
                             | HostError::ActRefused(_)
                             | HostError::NothingNew(_)
@@ -1435,7 +1501,11 @@ impl<'h> StepRunner<'h> {
                 Some(op @ ("pushResponse" | "pullResponse" | "hello" | "frame")) => {
                     let mut given_ids: Vec<ReplicaId> = Vec::new();
                     let mut given_actors: Vec<EngineActor> = Vec::new();
-                    let mut drawn: Vec<u8> = Vec::new();
+                    // An answer to a pull takes many turns. It is given its bytes with the first, since asked again halfway it would go on under an actor its first turn may have renewed.
+                    let mut drawn: Vec<u8> = match op {
+                        "pullResponse" => vec![0; RequestWait::DRAWS],
+                        _ => Vec::new(),
+                    };
                     let ended = loop {
                         let ended = host.request(&match op {
                             "hello" => StepCall::hello(step, tab, &moment, &drawn),
@@ -1506,6 +1576,7 @@ impl<'h> StepRunner<'h> {
                         Err(
                             error @ (HostError::Arguments(_)
                             | HostError::DoorUnreadable { .. }
+                            | HostError::Forgets(_)
                             | HostError::Corrupt(_)
                             | HostError::ActRefused(_)
                             | HostError::NothingNew(_)

@@ -407,7 +407,7 @@ mod tests {
     fn stored(path: &Path) -> String {
         let replica = Replica::new(load_probe_registry().unwrap());
         let mut reader = StoreFile::new(path).open_reader().unwrap();
-        let device = reader.read(&replica, &Query::Device(DeviceQuery));
+        let device = reader.read(&replica, &Query::Device(DeviceQuery::Stored));
         device.unwrap().canonical().into_string()
     }
 
@@ -838,6 +838,41 @@ mod tests {
         let met = by_a_reading.read(AskedQuery::Binding).unwrap_err();
         assert_eq!(met, CallError::Failed(TurnError::Corrupt(error)));
         assert_eq!(by_a_reading.decide(subscribe()).unwrap_err(), stopped);
+    }
+
+    // What is known of the tree is torn, which the server tells again: no call is lost to it, and none after it is stopped.
+    #[test]
+    fn a_row_the_server_gives_again_stops_no_call_once_the_engine_forgot_its_scope() {
+        let folder = ScratchFolder::new("forgotten").unwrap();
+        let path = folder.new_store();
+        let engine = engine(seeded_store(&path), Box::new(SystemEntropy));
+        let beside = Connection::open(&path).unwrap();
+        let known = "UPDATE body SET value = CAST('Dear diary' AS BLOB) WHERE place >= x'06' AND place < x'07'";
+        assert_eq!(beside.execute(known, []).unwrap(), 1);
+
+        let met = engine.read(AskedQuery::Subscriptions).unwrap_err();
+        assert_eq!(engine.decide(subscribe()).unwrap_err(), met);
+        assert_eq!(
+            met.to_string(),
+            "1 scopes are to be forgotten, for what does not decode of: KnownScope"
+        );
+        let CallError::Failed(TurnError::Forgets(unread)) = met else {
+            panic!("the reading ended otherwise: {met}");
+        };
+        let moment = ClockReading::new(5000, 1000, "first boot");
+        let forgotten = engine.decide(AskedRequest::Forget { unread, moment }).unwrap();
+
+        let told =
+            forgotten.decided().telemetry().iter().map(|word| word.canonical().into_string());
+        assert_eq!(
+            told.collect::<Vec<String>>(),
+            [r#"{"event":"sync-undecodable","table":"KnownScope"}"#]
+        );
+        assert!(engine.decide(subscribe()).is_ok());
+        assert_eq!(
+            engine.read(AskedQuery::Subscriptions).unwrap().answer().canonical().as_str(),
+            r#"["self/probe","tree/b_00000001","self/overlay/b_00000001"]"#
+        );
     }
 
     // Each gesture creates two runs, whose type has no cap, and opens the tree once more, from two threads at a time, while a third reads.

@@ -6,6 +6,7 @@ use crate::errors::{FrameFault, Stopped};
 use crate::hooks::questions::Hooks;
 use crate::instance::value::Instance;
 use crate::limits::Limits;
+use crate::model::unread_scopes::UnreadScopes;
 use crate::outcome::{Decision, Lacks, Prepared, Reading};
 use crate::queries::typed_query::TypedQuery;
 use crate::store::batch::Batch;
@@ -131,13 +132,19 @@ impl Replica {
             Request::Reconcile(reconcile) => {
                 reconcile.decide(&self.registry, &mut reader, &mut batch)
             }
+            Request::Forget(forget) => forget.decide(&self.registry, &mut reader, &mut batch),
             Request::Hello(hello) => hello.decide(&self.registry, &mut reader, &mut batch),
         };
 
         let rows = reader.into_lacks();
         match ended {
             // A body that does not decode ends the evaluation whatever else it lacked, as it ends a reading: no load mends it.
-            Err(Stopped::Corrupt(error)) => Decision::Corrupt(error),
+            Err(Stopped::Corrupt(error)) => {
+                match UnreadScopes::behind(&error, &self.registry, &loaded) {
+                    Some(unread) => Decision::Forgets(unread),
+                    None => Decision::Corrupt(error),
+                }
+            }
             // An evaluation that lacked anything is run again over what it named, whatever it went on to answer.
             Ok(_)
             | Err(
@@ -187,7 +194,7 @@ impl Replica {
 
         let ended = query.answer(&self.registry, &mut reader);
 
-        Reading::new(ended, reader.into_lacks())
+        Reading::new(ended, reader.into_lacks(), &self.registry, loaded)
     }
 
     // The same query over what the segments of an act so far would leave, which nothing has written: what an act's next segment reads. An act that lacks a body, an id or bytes of its own is lacked before the query is asked, and one a segment of which is refused is read no further.
@@ -200,7 +207,7 @@ impl Replica {
         let mut reader = SliceReader::new(loaded);
         let staged = act.staged(&self.registry, &self.limits, &mut reader);
 
-        match Reading::new(staged, reader.into_lacks()) {
+        match Reading::new(staged, reader.into_lacks(), &self.registry, loaded) {
             Reading::Answered(Staged::Segments(staged)) => match staged.into_slice() {
                 Some(slice) => self.read(query, &slice),
                 None => self.read(query, loaded),
@@ -210,6 +217,7 @@ impl Replica {
             }
             Reading::Lacks(lacks) => Reading::Lacks(lacks.of_the_act()),
             Reading::Refused(refusal) => Reading::Refused(refusal),
+            Reading::Forgets(unread) => Reading::Forgets(unread),
             Reading::Corrupt(error) => Reading::Corrupt(error),
         }
     }

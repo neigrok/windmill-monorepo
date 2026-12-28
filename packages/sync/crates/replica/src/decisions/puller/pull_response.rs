@@ -316,7 +316,16 @@ impl PullResponse {
             true => puller.wait().answered(mono),
             false => puller.wait().backoff(mono, self.live, self.drawn()?),
         };
-        let puller = puller.taken(mono).with_wait(wait).wanting(&unsaid);
+
+        let mut whole = Vec::new();
+        for (scope, outcome) in &outcomes {
+            let cursor = work.followed().find_cursor(reader, scope)?;
+            let is_whole = cursor.is_some_and(|cursor| cursor.stands_whole().is_some());
+            if *outcome == PageOutcome::Applied && is_whole {
+                whole.push(scope.clone());
+            }
+        }
+        let puller = puller.taken(mono).with_wait(wait).wanting(&unsaid).reached(&whole);
 
         // A page of rows ends the doubt of its scope, and an end nobody believed begins one.
         let doubts = self.instance.doubts().clone();

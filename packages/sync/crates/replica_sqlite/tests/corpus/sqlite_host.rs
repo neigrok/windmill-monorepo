@@ -90,7 +90,7 @@ impl<'r> SqliteHost<'r> {
         let mut kept: Vec<KeptView> =
             kept.filter_map(|kept| kept.after(registry, decided)).collect();
 
-        let Ok(device) = reader.read(self.replica, &DeviceQuery) else {
+        let Ok(device) = reader.read(self.replica, &DeviceQuery::Stored) else {
             return;
         };
         let device = Json::parse(device.canonical().as_str().as_bytes()).unwrap();
@@ -140,6 +140,7 @@ impl<'r> SqliteHost<'r> {
             TurnError::File(fault) => panic!("the store did not answer: {fault}"),
             TurnError::Refused(refusal) => HostError::Refused(refusal),
             TurnError::ActRefused(refusal) => HostError::ActRefused(refusal.canonical()),
+            TurnError::Forgets(unread) => HostError::Forgets(unread.canonical()),
             TurnError::Corrupt(error) => HostError::Corrupt(error),
             TurnError::NothingNew(error) => HostError::NothingNew(error),
             TurnError::LacksIds { call, kinds } => HostError::LacksIds {

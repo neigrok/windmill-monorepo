@@ -14,7 +14,7 @@ use crate::store::slice::{Found, SliceReader};
 use crate::views::pulled_scope::PulledScope;
 use crate::views::subscription_set::SubscriptionSet;
 
-// How much of a scope the active replica received: whether its first pull is complete, and its checkpoint. It takes the instance, since a scope a tab holds open is followed.
+// How much of a scope the active replica received: whether its first pull is complete, whether one asked for since the engine started brought it to its head, and its checkpoint. It takes the instance, since a scope a tab holds open is followed.
 #[derive(Debug)]
 pub struct PulledQuery {
     scope: ScopeRef,
@@ -62,9 +62,10 @@ impl TypedQuery for PulledQuery {
         };
         // A store of no active replica follows nothing.
         let Some(active) = replicas.active() else {
-            return Ok(PulledScope::new(true, None, None));
+            return Ok(PulledScope::new(true, false, None, None));
         };
         let epoch = active.server_epoch();
+        let is_whole = self.instance.puller().is_whole(&self.scope, &active.binding());
 
         let cursor = match reader.find(&CursorRec::key(active.handle(), &self.scope)) {
             Found::Body(cursor) => Some(CursorRec::read(cursor, &[], registry)?),
@@ -73,13 +74,13 @@ impl TypedQuery for PulledQuery {
         };
         let clean_seq = cursor.as_ref().and_then(|cursor| cursor.checkpoint(epoch));
         if cursor.is_some_and(|cursor| cursor.booted()) {
-            return Ok(PulledScope::new(true, epoch, clean_seq));
+            return Ok(PulledScope::new(true, is_whole, epoch, clean_seq));
         }
 
         // The scopes a replica follows are asked for only where the scope's own record does not tell.
         let followed = SubscriptionSet::read(reader, registry, self.instance.open())?;
         let followed = followed.ok_or(Stopped::Lacking)?;
         let is_followed = followed.scopes().contains(&self.scope);
-        Ok(PulledScope::new(!is_followed, epoch, clean_seq))
+        Ok(PulledScope::new(!is_followed, is_whole, epoch, clean_seq))
     }
 }
