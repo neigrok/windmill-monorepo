@@ -39,11 +39,17 @@ pub struct ChatField {
     chat: Chat,
     // None where nothing is typed.
     typed: Option<TypedQuestion>,
+    // Whether nothing is, and something waits to stand there.
+    is_due: bool,
 }
 
 impl ChatField {
-    pub fn new(chat: Chat, typed: Option<TypedQuestion>) -> ChatField {
-        ChatField { chat, typed }
+    pub fn new(chat: Chat, typed: Option<TypedQuestion>, is_due: bool) -> ChatField {
+        ChatField {
+            chat,
+            typed,
+            is_due,
+        }
     }
 
     pub fn chat(&self) -> &Chat {
@@ -52,6 +58,10 @@ impl ChatField {
 
     pub fn typed(&self) -> Option<&TypedQuestion> {
         self.typed.as_ref()
+    }
+
+    pub fn is_due(&self) -> bool {
+        self.is_due
     }
 }
 
@@ -93,17 +103,16 @@ impl ReadTyped {
         ReadTyped { chat }
     }
 
-    fn typed(&self, store: &mut LentStore<'_, '_>) -> Result<Option<TypedQuestion>, ReadError> {
+    fn field(self, store: &mut LentStore<'_, '_>) -> Result<ChatField, ReadError> {
         let mut reading = CoachReading::new(store)?;
-        let Some(draft) = reading.draft(&self.chat)? else {
-            return Ok(None);
-        };
+        let kept = reading.chat_row(&self.chat)?;
 
-        let picture = match draft.picture() {
+        let picture = match kept.typed().and_then(ChatDraft::picture) {
             Some(picture) => reading.picture(picture)?,
             None => None,
         };
-        Ok(Some(TypedQuestion::new(draft, picture)))
+        let typed = kept.typed().cloned().map(|draft| TypedQuestion::new(draft, picture));
+        Ok(ChatField::new(self.chat, typed, kept.is_due()))
     }
 }
 
@@ -112,9 +121,9 @@ impl ReadingFunction for ReadTyped {
 
     fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
         let binding = store.read(&BindingQuery)?;
-        let typed = self.typed(store);
+        let field = self.field(store);
 
-        ReadError::answered(typed.map(|typed| Held::new(binding, ChatField::new(self.chat, typed))))
+        ReadError::answered(field.map(|field| Held::new(binding, field)))
     }
 }
 

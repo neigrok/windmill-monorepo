@@ -1,7 +1,9 @@
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::{env, fs, process};
 
+use device_kit::own_rows::NoOwnRows;
 use device_kit::store::{DataPlace, ProductStore};
 use device_testing::line::Line;
 use device_testing::phone::Phone;
@@ -44,7 +46,14 @@ impl Folder {
         let place = DataPlace::new(folder, folder);
         let registry =
             include_str!("../../../../../api-contract/journal/sync/journal.registry.json");
-        ProductStore::new(&place, "journal", registry, Presence::new(true)).unwrap()
+        ProductStore::new(
+            &place,
+            "journal",
+            registry,
+            Presence::new(true),
+            Arc::new(NoOwnRows),
+        )
+        .unwrap()
     }
 
     pub fn phone(&self, service: &Rc<dyn Service>) -> Phone {

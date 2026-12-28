@@ -1,4 +1,5 @@
 use std::convert::Infallible;
+use std::sync::Arc;
 
 use device_kit::acts::{Acted, Held};
 use device_kit::errors::StoreError;
@@ -20,6 +21,7 @@ use crate::coach::room::setup::{ReadSetup, SetupPicture};
 use crate::coach::room::typed::{ChatField, ReadSentPicture, ReadTyped};
 use crate::errors::{Refused, Unreadable};
 use crate::notes::{Notes, ReadNotes};
+use crate::own_rows::GymRows;
 use crate::picture::{GymPicture, ReadGym};
 use crate::proposals::board::{ProposalBoard, ReadProposals};
 use crate::records::GymScope;
@@ -37,7 +39,7 @@ impl Gym {
         include_str!("../../../../api-contract/gym/sync/gym.registry.json");
 
     pub fn new(place: &DataPlace, presence: Presence) -> Result<Gym, StoreError> {
-        let store = ProductStore::new(place, "gym", Gym::REGISTRY, presence)?;
+        let store = ProductStore::new(place, "gym", Gym::REGISTRY, presence, Arc::new(GymRows))?;
 
         Ok(Gym {
             store,

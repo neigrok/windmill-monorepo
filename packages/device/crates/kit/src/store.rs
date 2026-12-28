@@ -4,8 +4,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use sync_core::declarations::registry::Registry;
+use sync_core::id::ProductName;
 use sync_core::json::Json;
 use sync_replica::clock::ClockReading;
+use sync_replica::errors::FrameFault;
 use sync_replica::instance::presence::Presence;
 use sync_replica::model::device_meta::ForkGuard;
 use sync_replica::replica::Replica;
@@ -20,6 +22,7 @@ use sync_replica_sqlite::function::{
 use sync_replica_sqlite::watch::Settled;
 
 use crate::errors::StoreError;
+use crate::own_rows::{OwnRows, StoreHooks};
 use crate::syncing::orders::{Heard, Stepped};
 use crate::syncing::store_sync::{Now, StoreSync};
 use crate::watch::{Observed, Written};
@@ -88,6 +91,8 @@ struct Opening {
     store: PathBuf,
     guard: GuardFile,
     registry: Registry,
+    product: ProductName,
+    rows: Arc<dyn OwnRows>,
     presence: Presence,
 }
 
@@ -108,7 +113,10 @@ impl Opening {
             self.guard.write(guard).map_err(|error| StoreError::Guard(error.kind()))?;
         }
 
-        Ok(engine)
+        let hooks = StoreHooks::new(self.product.clone(), self.rows.clone());
+        engine
+            .with_products(Box::new(hooks))
+            .map_err(|fault| StoreError::Start(CallError::Failed(fault.into())))
     }
 }
 
@@ -156,13 +164,20 @@ impl ProductStore {
         product: &str,
         registry: &str,
         presence: Presence,
+        rows: Arc<dyn OwnRows>,
     ) -> Result<ProductStore, StoreError> {
+        let product = ProductName::new(product).map_err(|_| {
+            let fault = FrameFault::shape("product", "the name of a product");
+            StoreError::Start(CallError::Failed(fault.into()))
+        })?;
         let registry = Json::parse(registry.as_bytes()).map_err(StoreError::RegistryText)?;
         let registry = Registry::load(&registry).map_err(StoreError::Registry)?;
         let opening = Opening {
-            store: place.store(product),
-            guard: GuardFile::new(place.guard(product)),
+            store: place.store(product.as_str()),
+            guard: GuardFile::new(place.guard(product.as_str())),
             registry,
+            product,
+            rows,
             presence,
         };
 
@@ -280,6 +295,7 @@ mod tests {
 
     use super::*;
     use crate::errors::WriteEnd;
+    use crate::own_rows::NoOwnRows;
 
     // The days a journal holds a page of, and whose journal it is.
     struct Days;
@@ -341,7 +357,14 @@ mod tests {
         let root = PathBuf::from(env::var("DEVICE_FAILING_STORE").unwrap());
         let place = DataPlace::new(&root, &root);
         let registry = include_str!("../../../../api-contract/journal/sync/journal.registry.json");
-        let store = ProductStore::new(&place, "journal", registry, Presence::new(true)).unwrap();
+        let store = ProductStore::new(
+            &place,
+            "journal",
+            registry,
+            Presence::new(true),
+            Arc::new(NoOwnRows),
+        )
+        .unwrap();
         let guard = fs::read(place.guard("journal")).unwrap();
 
         let ((_, binding), before) = store.read(Days).unwrap().into_parts();

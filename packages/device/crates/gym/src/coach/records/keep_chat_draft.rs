@@ -1,9 +1,9 @@
 use std::collections::BTreeSet;
 
-use device_coach::asked::ChatDraft;
+use device_coach::asked::{ChatDraft, ChatRow};
 use device_kit::draft::Draft;
 use device_kit::picture_row::PictureRow;
-use sync_core::json::Json;
+use sync_core::json::{Json, ObjectBuilder};
 use sync_replica_sqlite::function::WritingDesk;
 
 use crate::coach::records::act::{CoachAct, Decision};
@@ -32,24 +32,28 @@ impl KeepChatDraft {
     // A picture that leaves the draft goes, unless a message or another chat still names it.
     pub fn decision(
         &self,
-        was: Option<&ChatDraft>,
+        was: &ChatRow,
         is_gone: bool,
         named_elsewhere: &BTreeSet<String>,
     ) -> Decision<()> {
-        let kept = (!is_gone && !self.draft.is_empty()).then_some(&self.draft);
-        let picture = kept.and_then(ChatDraft::picture);
+        let kept = match is_gone {
+            true => ChatRow::default(),
+            false => was.clone().with_typed(Some(&self.draft)),
+        };
+        let picture = kept.typed().and_then(ChatDraft::picture);
         let brought = picture.map(PictureRow::key).zip(self.picture.clone());
-        if kept == was && brought.is_none() {
+        if kept == *was && brought.is_none() {
             return Decision::unchanged(());
         }
 
-        let draft = Draft::new().with_device_row(&self.chat.row_key(), kept.map(ChatDraft::row));
-        let left = was.and_then(ChatDraft::picture);
-        let left = left.filter(|left| picture != Some(left) && !named_elsewhere.contains(*left));
-        let draft = match left {
-            Some(left) => draft.with_device_row(&PictureRow::key(left), None),
-            None => draft,
+        let row = kept.fields().map(ObjectBuilder::object);
+        let draft = Draft::new().with_device_row(&self.chat.row_key(), row);
+        let is_left = |left: &&str| {
+            !kept.pictures().any(|picture| picture == *left) && !named_elsewhere.contains(*left)
         };
+        let draft = was.pictures().filter(is_left).fold(draft, |draft, left| {
+            draft.with_device_row(&PictureRow::key(left), None)
+        });
         let draft = match brought {
             Some((key, row)) => draft.with_device_row(&key, Some(row)),
             None => draft,
@@ -63,14 +67,14 @@ impl CoachAct for KeepChatDraft {
 
     fn decide(self, desk: &mut WritingDesk<'_, '_>) -> Result<Decision<()>, ReadError> {
         let mut reading = CoachReading::new(desk.store())?;
-        let was = reading.draft(&self.chat)?;
+        let was = reading.chat_row(&self.chat)?;
         let is_gone = match self.chat.thread() {
             Some(thread) => reading.thread(thread)?.is_none(),
             None => false,
         };
         let named_elsewhere = reading.named_pictures(Some(&self.chat))?;
 
-        Ok(self.decision(was.as_ref(), is_gone, &named_elsewhere))
+        Ok(self.decision(&was, is_gone, &named_elsewhere))
     }
 }
 
@@ -87,12 +91,13 @@ mod tests {
         let written = |draft: Draft| draft.gesture(file.registry(), gym.scope()).unwrap();
 
         let was = ChatDraft::new("Big task?".to_owned(), Some("old-picture".to_owned()));
+        let held = ChatRow::default().with_typed(Some(&was));
         let now = ChatDraft::new("Big task?".to_owned(), Some("new-picture".to_owned()));
         let row = Json::parse(br#"{"mediaType":"image/jpeg","original":"","model":""}"#).unwrap();
         let elsewhere = BTreeSet::from(["old-picture".to_owned()]);
         let keep = KeepChatDraft::new(Chat::New, now.clone(), Some(row.clone()));
         let kept = |is_gone: bool, named: &BTreeSet<String>| {
-            written(keep.decision(Some(&was), is_gone, named).into_parts().1)
+            written(keep.decision(&held, is_gone, named).into_parts().1)
         };
 
         let both = || {
@@ -109,12 +114,12 @@ mod tests {
         assert_eq!(kept(true, &elsewhere), written(nothing));
 
         let same = KeepChatDraft::new(Chat::New, was.clone(), None);
-        let unchanged = same.decision(Some(&was), false, &elsewhere);
+        let unchanged = same.decision(&held, false, &elsewhere);
         assert!(unchanged.into_parts().1.is_empty());
 
         // Its bytes may come after its name.
         let brought = KeepChatDraft::new(Chat::New, was.clone(), Some(row.clone()));
-        let brought = brought.decision(Some(&was), false, &elsewhere).into_parts().1;
+        let brought = brought.decision(&held, false, &elsewhere).into_parts().1;
         let expected = Draft::new()
             .with_device_row("chatDrafts:new", Some(was.row()))
             .with_device_row("picture:old-picture", Some(row));

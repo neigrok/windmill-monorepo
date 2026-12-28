@@ -471,7 +471,7 @@ impl ReadingFunction for ReadHeld {
             let marks = [TurnMark::TURN, TurnMark::ROUND].map(|key| reading.row(key));
 
             Ok(HeldPhone {
-                draft: reading.draft(&Chat::New)?,
+                draft: reading.chat_row(&Chat::New)?.typed().cloned(),
                 threads: drawn.records(GymScope::THREAD, StoredRecord::thread)?,
                 messages: drawn.records(GymScope::MESSAGE, StoredRecord::message)?,
                 marks: marks.into_iter().filter(|mark| mark != &Ok(None)).count(),

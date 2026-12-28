@@ -1,0 +1,116 @@
+use std::collections::BTreeMap;
+
+use device_coach::asked::ChatDraft;
+use device_gym::coach::records::bring_forward::BringForward;
+use device_gym::coach::records::chat::Chat;
+use device_gym::coach::records::keep_chat_draft::KeepChatDraft;
+use device_gym::own_rows::GymRows;
+use device_kit::own_rows::OwnRows;
+use sync_core::id::{AccountId, RecordId};
+use sync_replica::decisions::lifecycle::sign_out::SignOutChoice;
+use sync_replica::hooks::answered_push::{KeptRow, RenamedRecord};
+use sync_replica::hooks::questions::RowValues;
+use sync_replica::model::references::RecordName;
+use sync_replica::outcome::DecidedAnswer;
+use sync_replica_sqlite::asked::AskedRequest;
+
+use crate::phone::{Folder, Phone, parsed};
+
+fn sign_in(phone: &Phone, account: &str) {
+    let sign_in = || AskedRequest::SignIn {
+        account: AccountId::new(account).unwrap(),
+        holds_records: Default::default(),
+        answers: Default::default(),
+        asks: false,
+    };
+
+    phone.gym.store().change_account(sign_in).unwrap();
+}
+
+// What it counted of the gym, and whether the account left.
+fn sign_out(phone: &Phone, choice: Option<SignOutChoice>) -> (usize, bool) {
+    let sign_out = || AskedRequest::SignOut {
+        choice: choice.clone(),
+        cleanup: None,
+    };
+    let settled = phone.gym.store().change_account(sign_out).unwrap();
+
+    let Some(DecidedAnswer::SignedOut(left)) = settled.decided().answer() else {
+        panic!("nobody signed out");
+    };
+    (left.work().counted().names().len(), left.is_complete())
+}
+
+#[test]
+fn a_question_typed_signed_out_waits_behind_the_one_the_account_left_each_with_its_picture() {
+    let folder = Folder::new("seats");
+    let phone = Phone::new(folder.path());
+    sign_in(&phone, "John Doe");
+    phone.ask("Big task?");
+    assert_eq!(sign_out(&phone, None), (1, false));
+    assert_eq!(sign_out(&phone, Some(SignOutChoice::Keep)), (1, true));
+
+    // The one who types next sees none of it.
+    assert_eq!(
+        phone.held().draft.map(|draft| draft.text().to_owned()),
+        None
+    );
+    assert_eq!(phone.held().pictures, [""; 0]);
+    let picture = r#"{"mediaType":"image/png","original":"iVBORw0KGgo=","model":"/9j/4AAQ"}"#;
+    let typed = ChatDraft::new("Small task?".to_owned(), Some("small-picture".to_owned()));
+    let keep = KeepChatDraft::new(Chat::New, typed, Some(parsed(picture)));
+    phone.act(3000, keep);
+
+    sign_in(&phone, "John Doe");
+    let both = r#"{"picture":"picture-of-the-big-task","text":"Big task?","waiting":[{"picture":"small-picture","text":"Small task?"}]}"#;
+    assert_eq!(phone.row("chatDrafts:new").as_deref(), Some(both));
+    let mut pictures = phone.held().pictures;
+    pictures.sort();
+    assert_eq!(pictures, ["picture-of-the-big-task", "small-picture"]);
+
+    // The field is emptied and typed in again: what waits is neither shown there nor written over.
+    let nothing = ChatDraft::new(String::new(), None);
+    phone.act(4000, KeepChatDraft::new(Chat::New, nothing.clone(), None));
+    assert_eq!(phone.held().pictures, ["small-picture"]);
+    assert_eq!(
+        phone.held().draft.map(|draft| draft.text().to_owned()),
+        None
+    );
+    let next = ChatDraft::new("Next task?".to_owned(), None);
+    phone.act(5000, KeepChatDraft::new(Chat::New, next, None));
+    phone.act(6000, BringForward::new(Chat::New));
+    assert_eq!(phone.held().draft.unwrap().text(), "Next task?");
+
+    phone.act(7000, KeepChatDraft::new(Chat::New, nothing, None));
+    phone.act(8000, BringForward::new(Chat::New));
+    let brought = r#"{"picture":"small-picture","text":"Small task?"}"#;
+    assert_eq!(phone.row("chatDrafts:new").as_deref(), Some(brought));
+}
+
+#[test]
+fn an_account_that_discards_its_unsent_question_takes_the_picture_with_it() {
+    let folder = Folder::new("discarded_seat");
+    let phone = Phone::new(folder.path());
+    sign_in(&phone, "John Doe");
+    phone.ask("Big task?");
+    let discard = SignOutChoice::Discard(None);
+    assert_eq!(sign_out(&phone, Some(discard)), (1, true));
+
+    sign_in(&phone, "John Doe");
+    assert_eq!(phone.row("chatDrafts:new"), None);
+    assert_eq!(phone.held().pictures, [""; 0]);
+}
+
+#[test]
+fn the_way_through_a_workout_follows_it_to_the_name_the_service_has_for_it() {
+    let session = |id: &str| RecordName::new("session", RecordId::named(id));
+    let rows = RowValues::new(BTreeMap::new());
+    let joined = RenamedRecord::new(session("workout-one"), session("workout-two"), rows);
+    let walk = parsed(r#"{"order":["back-squat"]}"#);
+    let becomes = |row_key: &str| GymRows.renamed(&joined, row_key, &walk);
+
+    let kept = |row_key: &str| KeptRow::new(Some(row_key), walk.clone());
+    assert_eq!(becomes("rack:workout-one"), kept("rack:workout-two"));
+    assert_eq!(becomes("rack:workout-six"), kept("rack:workout-six"));
+    assert_eq!(becomes("rack:catalogue"), kept("rack:catalogue"));
+}

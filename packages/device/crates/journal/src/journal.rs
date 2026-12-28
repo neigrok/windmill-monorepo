@@ -1,5 +1,8 @@
+use std::sync::Arc;
+
 use device_kit::acts::{Acted, Held};
 use device_kit::errors::StoreError;
+use device_kit::own_rows::NoOwnRows;
 use device_kit::store::{DataPlace, ProductStore};
 use device_kit::watch::Observed;
 use product_journal::errors::Violation;
@@ -19,7 +22,8 @@ impl Journal {
         include_str!("../../../../api-contract/journal/sync/journal.registry.json");
 
     pub fn new(place: &DataPlace, presence: Presence) -> Result<Journal, StoreError> {
-        let store = ProductStore::new(place, "journal", Journal::REGISTRY, presence)?;
+        let rows = Arc::new(NoOwnRows);
+        let store = ProductStore::new(place, "journal", Journal::REGISTRY, presence, rows)?;
 
         Ok(Journal { store })
     }

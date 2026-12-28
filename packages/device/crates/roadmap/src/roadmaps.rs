@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use device_kit::acts::{Acted, Held, Outcome, Unwritten};
 use device_kit::errors::StoreError;
@@ -26,6 +26,7 @@ use crate::list::RoadmapList;
 use crate::losses::{RoadmapLosses, StepLosses};
 use crate::open::Asked;
 use crate::openable::OpenableRoadmaps;
+use crate::own_rows::RoadmapRows;
 use crate::reading::{
     ReadList, ReadOpenable, ReadRoadmap, ReadRoadmapLosses, ReadStepLosses, ReadUnfinished,
 };
@@ -58,7 +59,13 @@ impl Roadmaps {
         include_str!("../../../../api-contract/roadmap/sync/roadmap.registry.json");
 
     pub fn new(place: &DataPlace, presence: Presence) -> Result<Roadmaps, StoreError> {
-        let store = ProductStore::new(place, PRODUCT, Roadmaps::REGISTRY, presence)?;
+        let store = ProductStore::new(
+            place,
+            PRODUCT,
+            Roadmaps::REGISTRY,
+            presence,
+            Arc::new(RoadmapRows),
+        )?;
 
         let stuck = Mutex::new(BTreeMap::new());
         Ok(Roadmaps { store, stuck })

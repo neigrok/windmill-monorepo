@@ -168,6 +168,49 @@ impl StepDraft {
         *self == StepDraft::default()
     }
 
+    // With what was typed on the same page on the phone's other seat. Where words stand here already the others wait as lines of their own, for the page to bring back one by one.
+    pub fn joined(self, came: StepDraft) -> StepDraft {
+        let mut waiting = self.waiting;
+        let parts = [
+            (self.name, came.name),
+            (self.description, came.description),
+            (self.note, came.note),
+        ];
+        let [name, description, note] = parts.map(|parts| match parts {
+            (Some(stood), Some(came)) => {
+                if !came.text.trim().is_empty() && came.text != stood.text {
+                    let words = Typed::new(came.text, String::new());
+                    waiting.push(DraftLine::new(LineTarget::NewSubtask, words));
+                }
+                Some(stood)
+            }
+            (stood, came) => stood.or(came),
+        });
+
+        let line = match (self.line, came.line) {
+            (Some(stood), Some(came)) => {
+                if came != stood {
+                    waiting.push(came);
+                }
+                Some(stood)
+            }
+            (stood, came) => stood.or(came),
+        };
+        for came in came.waiting {
+            if !waiting.contains(&came) {
+                waiting.push(came);
+            }
+        }
+
+        StepDraft {
+            name,
+            description,
+            note,
+            line,
+            waiting,
+        }
+    }
+
     fn from_row(row: &Json) -> StepDraft {
         let typed = |member: &str| row.get(member).and_then(Typed::from_row);
         let waiting = row.get("waiting").and_then(Json::as_array).unwrap_or_default();
@@ -242,8 +285,11 @@ impl Saving {
 pub struct StepDrafts(BTreeMap<StepId, StepDraft>);
 
 impl StepDrafts {
+    // The kind of row the registry declares it under.
+    pub const KIND: &'static str = "stepDrafts";
+
     pub fn key(tree: TreeId) -> String {
-        format!("stepDrafts:{}", tree.text())
+        format!("{}:{}", StepDrafts::KIND, tree.text())
     }
 
     // What of the row can be read: it is the phone's own, and nothing is refused for its sake.
@@ -272,6 +318,14 @@ impl StepDrafts {
             self.0.insert(step, draft);
         }
         self
+    }
+
+    // With the drafts that came to this row, each beside that of its own step.
+    pub fn joined(self, came: StepDrafts) -> StepDrafts {
+        came.0.into_iter().fold(self, |mut drafts, (step, came)| {
+            let stood = drafts.0.remove(&step).unwrap_or_default();
+            drafts.with_draft(step, stood.joined(came))
+        })
     }
 
     pub fn without_steps(mut self, steps: &[StepId]) -> StepDrafts {

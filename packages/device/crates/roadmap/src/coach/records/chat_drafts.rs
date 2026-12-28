@@ -1,4 +1,4 @@
-use device_coach::asked::ChatDraft;
+use device_coach::asked::{ChatDraft, ChatRow};
 use product_roadmap::ids::{StepId, TreeId};
 use sync_core::json::{Json, ObjectBuilder};
 
@@ -46,37 +46,52 @@ impl ChatDrafts {
         }
     }
 
-    pub fn draft(&self, step: Option<&StepId>) -> Option<ChatDraft> {
-        let mut rows = self.rows.iter().filter(|row| ChatDrafts::is_about(row, step));
+    // What is kept of one of the chats.
+    pub fn chat(&self, step: Option<&StepId>) -> ChatRow {
+        self.chat_about(step.map(StepId::as_str))
+    }
 
-        rows.find_map(ChatDraft::from_row)
+    // What stands in the field of one.
+    pub fn draft(&self, step: Option<&StepId>) -> Option<ChatDraft> {
+        self.chat(step).typed().cloned()
     }
 
     // The pictures they hold, by their ids.
     pub fn pictures(&self) -> Vec<String> {
-        let drafts = self.rows.iter().filter_map(ChatDraft::from_row);
+        let chats = self.rows.iter().map(ChatRow::from_row);
 
-        drafts.filter_map(|draft| draft.picture().map(str::to_owned)).collect()
+        chats.flat_map(|chat| chat.pictures().map(str::to_owned).collect::<Vec<_>>()).collect()
     }
 
-    // With this in the place of what its chat held, or with nothing there.
-    pub fn with_draft(mut self, step: Option<&StepId>, draft: Option<&ChatDraft>) -> ChatDrafts {
-        self.rows
-            .retain(|row| !ChatDrafts::is_about(row, step) || ChatDraft::from_row(row).is_none());
+    // With this in the field of its chat, or with nothing there.
+    pub fn with_draft(self, step: Option<&StepId>, draft: Option<&ChatDraft>) -> ChatDrafts {
+        let chat = self.chat(step).with_typed(draft);
 
-        if let Some(draft) = draft.filter(|draft| !draft.is_empty()) {
-            let row = ObjectBuilder::new().str("text", draft.text());
-            let row = match step {
-                Some(step) => row.str("step", step.as_str()),
-                None => row,
-            };
-            let row = match draft.picture() {
-                Some(picture) => row.str("picture", picture),
-                None => row,
-            };
-            self.rows.push(row.object());
-        }
-        self
+        self.with_chat(step.map(StepId::as_str), &chat)
+    }
+
+    // With what waits for the field of a chat in it, where that is free.
+    pub fn brought_forward(self, step: Option<&StepId>) -> ChatDrafts {
+        let chat = self.chat(step).brought_forward();
+
+        self.with_chat(step.map(StepId::as_str), &chat)
+    }
+
+    // With the drafts that came to this row, each behind that of its own chat.
+    pub fn joined(self, came: ChatDrafts) -> ChatDrafts {
+        came.rows.into_iter().fold(self, |mut drafts, row| {
+            let chat = ChatRow::from_row(&row);
+            if chat.is_empty() {
+                if !drafts.rows.contains(&row) {
+                    drafts.rows.push(row);
+                }
+                return drafts;
+            }
+
+            let step = ChatDrafts::step(&row);
+            let met = drafts.chat_about(step).joined(chat);
+            drafts.with_chat(step, &met)
+        })
     }
 
     // None where nothing is kept.
@@ -84,8 +99,27 @@ impl ChatDrafts {
         (!self.rows.is_empty()).then(|| Json::Array(self.rows.clone().into()))
     }
 
-    fn is_about(row: &Json, step: Option<&StepId>) -> bool {
-        row.get("step").and_then(Json::as_str) == step.map(StepId::as_str)
+    fn chat_about(&self, step: Option<&str>) -> ChatRow {
+        let chats = self.rows.iter().filter(|row| ChatDrafts::step(row) == step);
+
+        chats.map(ChatRow::from_row).find(|chat| !chat.is_empty()).unwrap_or_default()
+    }
+
+    fn with_chat(mut self, step: Option<&str>, chat: &ChatRow) -> ChatDrafts {
+        self.rows.retain(|row| ChatDrafts::step(row) != step || ChatRow::from_row(row).is_empty());
+
+        if let Some(row) = chat.fields() {
+            let row = match step {
+                Some(step) => row.str("step", step),
+                None => row,
+            };
+            self.rows.push(row.object());
+        }
+        self
+    }
+
+    fn step(row: &Json) -> Option<&str> {
+        row.get("step").and_then(Json::as_str)
     }
 }
 
@@ -116,5 +150,22 @@ mod tests {
         assert!(changed.row() == Some(Json::parse(expected.as_bytes()).unwrap()));
         assert!(changed.draft(Some(&next)) == Some(draft("New words", None)));
         assert!(ChatDrafts::default().row().is_none());
+    }
+
+    #[test]
+    fn drafts_that_meet_wait_each_in_its_own_chat() {
+        let drafts = |row: &str| ChatDrafts::new(&Json::parse(row.as_bytes()).unwrap());
+        let stood = drafts(r#"[{"text":"Big task?"},{"step":"next","words":7}]"#);
+        let came = drafts(
+            r#"[{"text":"Small task?","picture":"photo-02"},{"step":"first","text":"Last task?"},{"step":"next","words":8}]"#,
+        );
+
+        let met = stood.joined(came);
+        let expected = r#"[{"step":"next","words":7},{"text":"Big task?","waiting":[{"text":"Small task?","picture":"photo-02"}]},{"step":"first","text":"Last task?"},{"step":"next","words":8}]"#;
+        assert!(met.row() == Some(Json::parse(expected.as_bytes()).unwrap()));
+        assert_eq!(met.pictures(), ["photo-02"]);
+
+        let opened = met.with_draft(None, None).brought_forward(None);
+        assert!(opened.draft(None) == Some(draft("Small task?", Some("photo-02"))));
     }
 }

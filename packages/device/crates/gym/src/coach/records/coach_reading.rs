@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use device_coach::asked::ChatDraft;
+use device_coach::asked::ChatRow;
 use device_kit::picture_row::{PictureBytes, PictureRow};
 use product_gym::coach::Thread;
 use product_gym::ids::{MessageId, ThreadId};
@@ -101,21 +101,19 @@ impl<'r, 'l, 't> CoachReading<'r, 'l, 't> {
         Ok(received.row(&name).map(|row| EpochMillis::new(row.ru().get())))
     }
 
-    pub fn draft(&mut self, chat: &Chat) -> Result<Option<ChatDraft>, ReadError> {
+    pub fn chat_row(&mut self, chat: &Chat) -> Result<ChatRow, ReadError> {
         let row = self.row(&chat.row_key())?;
 
-        Ok(row.as_ref().and_then(ChatDraft::from_row))
+        Ok(row.as_ref().map(ChatRow::from_row).unwrap_or_default())
     }
 
     // Everything typed and not sent, by the row that keeps it.
-    pub fn drafts(&mut self) -> Result<BTreeMap<String, ChatDraft>, ReadError> {
+    pub fn chat_rows(&mut self) -> Result<BTreeMap<String, ChatRow>, ReadError> {
         let rows = self.rows(DeviceRowsPart::Kind(Chat::KIND.into()))?;
-        let drafts = rows.iter().filter_map(|row| {
-            let draft = ChatDraft::from_row(row.value())?;
-            Some((row.row_key().to_owned(), draft))
-        });
+        let chats =
+            rows.iter().map(|row| (row.row_key().to_owned(), ChatRow::from_row(row.value())));
 
-        Ok(drafts.collect())
+        Ok(chats.filter(|(_, chat)| !chat.is_empty()).collect())
     }
 
     // A picture as the person chose it. None where this phone does not keep it.
@@ -128,9 +126,9 @@ impl<'r, 'l, 't> CoachReading<'r, 'l, 't> {
     // Every picture that a message names, or something typed and not sent. The chat that is left out is about to change.
     pub fn named_pictures(&mut self, but: Option<&Chat>) -> Result<BTreeSet<String>, ReadError> {
         let left_out = but.map(Chat::row_key);
-        let mut drafts = self.drafts()?;
-        drafts.retain(|key, _| Some(key) != left_out.as_ref());
-        let typed = drafts.values().filter_map(|draft| draft.picture().map(str::to_owned));
+        let mut chats = self.chat_rows()?;
+        chats.retain(|key, _| Some(key) != left_out.as_ref());
+        let typed = chats.values().flat_map(ChatRow::pictures).map(str::to_owned);
         let mut named: BTreeSet<String> = typed.collect();
 
         let messages = self.gym.read_all(

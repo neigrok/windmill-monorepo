@@ -93,6 +93,11 @@ again.
 Of a `StoreError`, `told` is the word a report names it by, `write_end` is whether the write is not there or not known, and
 `is_reported` is whether we hear of it: not of a full disk, nor of a call that a stopped store refused.
 
+**What a phone keeps beside its queue** goes with a person too: a question that is typed and not sent, words on a page that
+nobody saved. `OwnRows` (`own_rows.rs`) is what a product says of such rows, and `StoreHooks` asks it as the engine does,
+inside the turn that changes whose the store is: which kinds count as work, which end with a sign-out, what two rows under
+one key become, and where a row goes once the service has another name for its record. Two texts are never made one.
+
 **What a store asks of its service** is in `syncing/`. The replica decides what is asked and when; `StoreSync`
 (`store_sync.rs`) turns that into the few `Order`s (`orders.rs`) a host carries out without deciding anything: send this
 request, give that one up, wake me after so long, rest. It holds what no disk keeps: the one request that is out, by its
@@ -346,7 +351,10 @@ What the model may read and write of the gym, and the turn that keeps it.
   a screen words. `RoomRecords` is the gym beside a conversation, in which what a call read or made is looked up as it stands
   now. `RoomConversation` is one conversation in windows: an `AnswerStanding` for each answer, what it made that is still
   there, and by `AnswerReading` its line and its steps. `ConversationList` is all of them, the last one spoken in first, each
-  with what it `ComesTo`. `ChatField` is a chat's field and the `TypedQuestion` in it, with its picture. `SetupPicture` tells a gym nobody has
+  with what it `ComesTo`. `ChatField` is a chat's field and the `TypedQuestion` in it, with its picture. A `ChatRow`
+  (`device_coach`) holds what stands in the field and, behind it, what was typed on the phone's other seat. That comes into
+  the field as it is opened free (`BringForward`), and never into an open one, where the next letter would take its place.
+  `SetupPicture` tells a gym nobody has
   used; that the person answered Coach's first words there is a row of `PhoneFile`. A turn that an earlier process left still
   bears the phone's mark: the readings pass over what it left, and `device_app` runs `RecoverTurn` with the first of them.
 
