@@ -221,9 +221,18 @@ impl Door {
                     .iter()
                     .map(|event| outcome.canonical(event.canonical()))
                     .collect();
-                match events.as_slice() {
+                let members = match events.as_slice() {
                     [] => members,
                     [_, ..] => members.json("events", Json::Array(events.into())),
+                };
+
+                // What the host reports of the decision, each word a frame, named the same way.
+                let telemetry = decided.telemetry().iter();
+                let telemetry: Vec<Json> =
+                    telemetry.map(|word| outcome.canonical(word.canonical())).collect();
+                match telemetry.as_slice() {
+                    [] => members,
+                    [_, ..] => members.json("telemetry", Json::Array(telemetry.into())),
                 }
             }
             // The slice a `Lacks` gives back is dropped: its host keeps the frames it was read from.
@@ -792,6 +801,7 @@ impl OutcomeFrames {
             | Refusal::SignedIn
             | Refusal::SignedOut
             | Refusal::SignOutOpen
+            | Refusal::SignOutEnded
             | Refusal::NotDormant
             | Refusal::DeviceRowsDiffer
             | Refusal::Misanswered(_) => return members,

@@ -114,11 +114,16 @@ fn request(cards: &[&str], more: &str) -> String {
     )
 }
 
-fn device_after(registry: &Replica, device: &str, sign_in: &str) -> Json {
+fn device_after(registry: &Replica, device: &str, sign_in: &str) -> (Json, Vec<String>) {
     let mut host = MemoryHost::new(registry);
     host.request(&StepCall::seed_device(&json(device))).unwrap();
     host.request(&StepCall::sign_in(&json(sign_in), &[])).unwrap();
-    json(host.query(&StepCall::device()).unwrap().as_str())
+
+    let reported = host.telemetry().iter().map(|word| word.as_str().into()).collect();
+    (
+        json(host.query(&StepCall::device()).unwrap().as_str()),
+        reported,
+    )
 }
 
 // The work made signed out never read what the account wrote here before it. So what it could put back there would undo the account's own words: an act gives up each such title, one that waits in the queue and one the server took alike, and the request that waits counts it skipped and draws what is left.
@@ -148,7 +153,7 @@ fn an_act_that_joins_the_account_gives_up_what_the_account_wrote_before_it() {
         &format!(r#""outbox":[{janes_entry}],"journal":[{janes_act}]"#),
     );
 
-    let after = device_after(
+    let (after, reported) = device_after(
         &probe,
         &format!(
             r#"{{"active":"rp_000000000000000000000000000000a1","replicas":[{nobodys},{janes}]}}"#
@@ -175,6 +180,7 @@ fn an_act_that_joins_the_account_gives_up_what_the_account_wrote_before_it() {
     let joined =
         format!(r#"{{"active":"rp_000000000000000000000000000000c1","replicas":[{joined}]}}"#);
     assert_eq!(after, json(&joined));
+    assert_eq!(reported, [] as [&str; 0]);
 }
 
 // The probe beside a second product, the diary, with one type and one kind of device row of its own.
@@ -218,7 +224,7 @@ fn a_discard_leaves_nothing_of_its_product_in_the_journal_and_all_of_the_others(
         ),
     );
 
-    let after = device_after(
+    let (after, reported) = device_after(
         &both,
         &format!(r#"{{"active":"rp_000000000000000000000000000000a1","replicas":[{nobodys}]}}"#),
         r#"{"op":"signIn","account":"Jane Roe","holdsRecords":{"diary":true,"probe":true},
@@ -237,6 +243,7 @@ fn a_discard_leaves_nothing_of_its_product_in_the_journal_and_all_of_the_others(
     let bound =
         format!(r#"{{"active":"rp_000000000000000000000000000000a1","replicas":[{bound}]}}"#);
     assert_eq!(after, json(&bound));
+    assert_eq!(reported, [] as [&str; 0]);
 }
 
 // An act and its cancellation may be of two products, and each loses the discarded one's part alone. A request that waited on it settles, which lets go of the act it was for; and one that says a cancellation was undone goes with the cancellation.
@@ -335,7 +342,7 @@ fn a_record_of_two_products_loses_the_part_of_the_one_discarded() {
         ),
     );
 
-    let after = device_after(
+    let (after, reported) = device_after(
         &two_products(),
         &format!(r#"{{"active":"rp_000000000000000000000000000000a1","replicas":[{nobodys}]}}"#),
         r#"{"op":"signIn","account":"Jane Roe","holdsRecords":{"diary":true,"probe":true},
@@ -369,4 +376,8 @@ fn a_record_of_two_products_loses_the_part_of_the_one_discarded() {
     let bound =
         format!(r#"{{"active":"rp_000000000000000000000000000000a1","replicas":[{bound}]}}"#);
     assert_eq!(after, json(&bound));
+    assert_eq!(
+        reported,
+        [r#"{"applied":1,"event":"sync-inverse","outcome":"settled","skipped":1}"#]
+    );
 }

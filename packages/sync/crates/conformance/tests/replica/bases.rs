@@ -179,6 +179,10 @@ impl StepHost for AskingHost<'_> {
         self.host.events()
     }
 
+    fn telemetry(&self) -> &[Canonical] {
+        self.host.telemetry()
+    }
+
     fn changes(&self) -> &[Canonical] {
         self.host.changes()
     }

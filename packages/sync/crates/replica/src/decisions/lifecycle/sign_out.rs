@@ -13,9 +13,12 @@ use crate::lineage::kept_notices::KeptNotices;
 use crate::lineage::pending_work::PendingWork;
 use crate::lineage::unsent_work::UnsentWork;
 use crate::model::device_meta::DeviceMeta;
+use crate::model::device_meta::{CleanupOwed, CleanupToken};
 use crate::model::device_row::DeviceRow;
+use crate::model::open_sign_out::{HolderName, OpenSignOut};
 use crate::model::outbox_entry::{EndedEntry, EntryState, IntentEvent, OutboxEntry};
 use crate::model::replica_meta::{ReplicaMeta, ReplicaState, Replicas};
+use crate::model::session::KnownSession;
 use crate::outcome::{Decided, DecidedAnswer, Event, SignedOut, StoreChange};
 use crate::queue::ending::Ending;
 use crate::queue::value::Queue;
@@ -36,6 +39,12 @@ pub enum SignOutChoice {
 #[derive(Clone, Debug)]
 pub struct SignOut {
     choice: Option<SignOutChoice>,
+    // The instance that began the open sign-out this one finishes; none where none was begun.
+    holder: Option<HolderName>,
+    // What the finish leaves the host to clear, by its token.
+    cleanup: Option<CleanupToken>,
+    // The session the store knew as the person was asked; none for a host that keeps none.
+    known_session: Option<KnownSession>,
     replica_id: Option<ReplicaId>,
     hook_answers: HookAnswers,
 }
@@ -46,8 +55,34 @@ impl SignOut {
     pub fn new(choice: Option<SignOutChoice>, replica_id: Option<ReplicaId>) -> Self {
         Self {
             choice,
+            holder: None,
+            cleanup: None,
+            known_session: None,
             replica_id,
             hook_answers: HookAnswers::default(),
+        }
+    }
+
+    // The question and the finish of a sign-out its host began for this instance.
+    pub fn begun_by(self, holder: HolderName) -> Self {
+        Self {
+            holder: Some(holder),
+            ..self
+        }
+    }
+
+    pub fn owing_cleanup(self, token: CleanupToken) -> Self {
+        Self {
+            cleanup: Some(token),
+            ..self
+        }
+    }
+
+    // The same sign-out, of the session the store knew as it began: it leaves a store that has heard of another since as it stands.
+    pub fn knowing(self, session: KnownSession) -> Self {
+        Self {
+            known_session: Some(session),
+            ..self
         }
     }
 
@@ -78,10 +113,12 @@ impl SignOut {
         }
     }
 
-    // The arguments of the corpus's step: the choice where the person made one, and the work it pins. A Keep covers all of the work, whatever was counted for it.
+    // The arguments of the corpus's step: the choice where the person made one, and the work it pins, then the holder of a sign-out that was begun, the cleanup's token and the session known. A Keep covers all of the work, whatever was counted for it.
     pub fn decode(args: &Json, given: &mut Given) -> Result<Self, FrameFault> {
-        let members = args.as_object().filter(|args| args.holds_only(&["choice", "counted"]));
-        let no_members = "a choice, what it pins, and nothing else";
+        let names = ["choice", "cleanup", "counted", "holder", "knownSession"];
+        let members = args.as_object().filter(|args| args.holds_only(&names));
+        let no_members =
+            "a choice, what it pins, a holder, a cleanup, a known session, and nothing else";
         let members = members.ok_or(FrameFault::shape("args", no_members))?;
 
         let counted = match members.get("counted") {
@@ -112,7 +149,27 @@ impl SignOut {
             }
         };
 
-        let sign_out = Self::new(choice, replica_id);
+        let text = |member: &str, place: &'static str, expected: &'static str| {
+            let text = members.get(member).map(Json::as_str);
+            text.map(|text| text.ok_or(FrameFault::shape(place, expected))).transpose()
+        };
+        let holder = text("holder", "args.holder", "a holder's name")?;
+        let cleanup = text("cleanup", "args.cleanup", "a cleanup's token")?;
+        let known_session = match members.get("knownSession") {
+            Some(known) => {
+                let known = KnownSession::decode(known);
+                let no_session = FrameFault::shape("args.knownSession", "a session's id, or null");
+                Some(known.ok_or(no_session)?)
+            }
+            None => None,
+        };
+
+        let sign_out = Self {
+            holder: holder.map(HolderName::new),
+            cleanup: cleanup.map(CleanupToken::new),
+            known_session,
+            ..Self::new(choice, replica_id)
+        };
         Ok(sign_out.with_hook_answers(given.take_hook_answers()))
     }
 
@@ -130,13 +187,22 @@ impl SignOut {
             return Err(Stopped::Lacking);
         };
 
-        // A sign-out some instance of a shared store began is that instance's to end.
-        if device.sign_out().is_some() {
-            return Err(Stopped::Refused(Refusal::SignOutOpen));
+        // A sign-out some instance of a shared store began is that instance's to finish, while nobody cancelled it.
+        let open = device.sign_out().cloned();
+        match (open.as_ref().map(OpenSignOut::holder), &self.holder) {
+            (Some(open), Some(named)) if open == named => {}
+            (None, None) => {}
+            (Some(_), Some(_) | None) => return Err(Stopped::Refused(Refusal::SignOutOpen)),
+            (None, Some(_)) => return Err(Stopped::Refused(Refusal::SignOutEnded)),
+        }
+
+        // A page asked its person and signed out of a session the store knows no longer: another's work is not what they answered for.
+        if self.known_session.as_ref().is_some_and(|known| !device.knows(known)) {
+            return Ok(Decided::new().with_answer(DecidedAnswer::SignOutOvertaken));
         }
         let active = replicas.active().ok_or(Stopped::Refused(Refusal::NotWritable))?;
-        let bound = match active.state() {
-            ReplicaState::Bound(_) => active,
+        let (bound, account) = match active.state() {
+            ReplicaState::Bound(account) => (active, account),
             ReplicaState::Anon => return Err(Stopped::Refused(Refusal::SignedOut)),
             ReplicaState::Dormant(_) => unreachable!("a dormant replica is never the active one"),
         };
@@ -172,6 +238,9 @@ impl SignOut {
             for entry in &entries {
                 batch.put(entry);
             }
+
+            // The question ends the flush, or what it counts could be sent behind the person's back.
+            batch.put(&device.with_sign_out(open.map(OpenSignOut::at_decision)));
 
             let answer = DecidedAnswer::SignedOut(SignedOut::new(false, work));
             return Ok(Decided::new().with_change(released).with_answer(answer));
@@ -227,6 +296,18 @@ impl SignOut {
             }
         }
         batch.put(&anon);
+
+        // The store's own record: the sign-out is over, the session of the account that left is owed its end, and its host is told what to clear until it says it did.
+        let let_go: Vec<ReplicaId> = match keeps {
+            true => Vec::new(),
+            false => vec![*bound.replica()],
+        };
+        let device = device.with_sign_out(None).owing_session_end(account).letting_go(&let_go);
+        let owed = self.cleanup.clone().map(|token| CleanupOwed::new(account.clone(), token));
+        batch.put(&match owed {
+            Some(owed) => device.with_cleanup_owed(Some(owed)),
+            None => device,
+        });
 
         // Whoever observes the engine reads another replica from here on, so the change names what ended and nothing that is drawn.
         let changed = Event::ActiveReplicaChanged {

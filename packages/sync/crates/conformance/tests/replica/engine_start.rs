@@ -212,7 +212,8 @@ fn a_store_that_differs_from_its_hosts_copy_changes_in_its_guard_its_ids_its_num
                 "upgradeStop":{"appVersion":"1.0","schema":6},
                 "cleanupOwed":{"account":"Jane Roe","token":"first sweep"},
                 "session":{"id":"first session","account":"John Doe","pushedReplica":"rp_000000000000000000000000000000b2","state":"held"},
-                "formerReplicas":["rp_000000000000000000000000000000e1"],
+                "formerReplicas":["rp_000000000000000000000000000000e1","rp_000000000000000000000000000000a1",
+                                  "rp_000000000000000000000000000000b2"],
                 "storeCleared":{"account":"Jane Roe"}},
         "replicas":[{
         "meta":{"replica":"rp_000000000000000000000000000000c1","state":"dormant","account":"Jane Roe","nextN":1,
@@ -565,7 +566,11 @@ fn a_start_cut_after_any_of_its_writes_ends_in_the_device_two_whole_starts_leave
     );
 
     // A store that holds nothing, a restored store of two replicas, and the same two replicas in a store that holds no guard yet.
-    let restored = two_replicas();
+
+    // The device keeps no session here, so the store writes down no id it lets go: a cut transaction would leave that list short.
+    let session = r#""session":{"account":"John Doe","id":"first session","pushedReplica":"rp_000000000000000000000000000000b2","state":"held"},"#;
+    let restored = Canonical::new(&two_replicas()).as_str().replace(session, "");
+    let restored = Json::parse(restored.as_bytes()).unwrap();
     let unguarded = ObjectBuilder::new()
         .json("active", restored.get("active").unwrap().clone())
         .json("replicas", restored.get("replicas").unwrap().clone())
@@ -655,7 +660,10 @@ fn a_start_cut_after_any_of_its_writes_ends_in_the_device_two_whole_starts_leave
         )
     };
 
-    let restored = two_replicas();
+    // The device keeps no session here, so the store writes down no id it lets go: a cut transaction would leave that list short.
+    let session = r#""session":{"account":"John Doe","id":"first session","pushedReplica":"rp_000000000000000000000000000000b2","state":"held"},"#;
+    let restored = Canonical::new(&two_replicas()).as_str().replace(session, "");
+    let restored = Json::parse(restored.as_bytes()).unwrap();
     let unguarded = ObjectBuilder::new()
         .json("active", restored.get("active").unwrap().clone())
         .json("replicas", restored.get("replicas").unwrap().clone())

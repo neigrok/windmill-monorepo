@@ -415,6 +415,11 @@ fn an_undo_settles_the_slots_it_ends_and_the_journal_keeps_what_is_still_needed(
     assert_eq!(undone.into_string(), "true");
     assert_eq!(listed("outbox", "localId"), ["g3/1"]);
     assert_eq!(inverses, Some(settled));
+    let reported: Vec<&str> = host.telemetry().iter().map(Canonical::as_str).collect();
+    assert_eq!(
+        reported,
+        [r#"{"applied":0,"event":"sync-inverse","outcome":"settled","skipped":2}"#]
+    );
     assert_eq!(listed("journal", "actId"), ["g1", "g2", "g7"]);
     // The device lists a table by its keys, so the cancellation of `g1` stands before that of `g10`.
     assert_eq!(listed("cancellations", "inverseActId"), ["g1", "g10"]);

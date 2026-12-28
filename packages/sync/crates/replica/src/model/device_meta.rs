@@ -4,52 +4,12 @@ use sync_core::jcs::Canonical;
 use sync_core::json::{Json, ObjectBuilder};
 
 use crate::errors::BodyError;
+use crate::model::open_sign_out::OpenSignOut;
+use crate::model::session::{KnownSession, Session, SessionId, SessionState};
 use crate::store::body::{Body, Members};
 use crate::store::entity::{Bodies, Entity, Stored, StoredRecord};
 use crate::store::key::{Key, Table};
 use crate::store::slice::{Found, SliceReader};
-
-// An open sign-out: flushing until its deadline, or waiting for the person's decision.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum SignOutPhase {
-    Flush { deadline: u64 },
-    Decision,
-}
-
-// The sign-out one instance of a shared store began, which the others obey.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SignOut {
-    holder: Box<str>,
-    phase: SignOutPhase,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SessionState {
-    Held,
-    Owed,
-    Ended,
-}
-
-impl SessionState {
-    pub const ALL: [Self; 3] = [Self::Held, Self::Owed, Self::Ended];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Held => "held",
-            Self::Owed => "owed",
-            Self::Ended => "ended",
-        }
-    }
-}
-
-// The last session a store heard its host holds: whose it is, and the replica it last pushed for.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Session {
-    id: Box<str>,
-    account: AccountId,
-    pushed_replica: Option<ReplicaId>,
-    state: SessionState,
-}
 
 // The build the server refused, which holds every engine of exactly that build.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -58,11 +18,44 @@ pub struct UpgradeStop {
     schema: u64,
 }
 
-// What a finished sign-out leaves its host to clear from the device.
+// The name a host gives the cleanup a sign-out of its leaves to do, by which it says that one is done and no later one's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CleanupToken(Box<str>);
+
+impl CleanupToken {
+    pub fn new(text: &str) -> Self {
+        Self(text.into())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+// What a finished sign-out leaves its host to clear from the device once the account has left.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CleanupOwed {
     account: AccountId,
-    token: Box<str>,
+    token: CleanupToken,
+}
+
+impl CleanupOwed {
+    pub fn new(account: AccountId, token: CleanupToken) -> Self {
+        Self { account, token }
+    }
+
+    pub fn account(&self) -> &AccountId {
+        &self.account
+    }
+
+    pub fn token(&self) -> &CleanupToken {
+        &self.token
+    }
+
+    pub fn to_json(&self) -> Json {
+        let owed = ObjectBuilder::new().str("account", self.account.as_str());
+        owed.str("token", self.token.as_str()).object()
+    }
 }
 
 // A random token for a whole local database, kept in it and outside every backup: a store that differs from its copy was restored or cloned.
@@ -92,7 +85,7 @@ pub enum BackupCopy {
 pub struct DeviceMeta {
     fork_guard: Option<ForkGuard>,
     pending_sign_in: Option<AccountId>,
-    sign_out: Option<SignOut>,
+    sign_out: Option<OpenSignOut>,
     upgrade_stop: Option<UpgradeStop>,
     cleanup_owed: Option<CleanupOwed>,
     session: Option<Session>,
@@ -104,6 +97,8 @@ pub struct DeviceMeta {
 
 impl DeviceMeta {
     const TABLE: Table = Table::DeviceMeta;
+    // Every id a session can still name is one of these or of the store's replicas.
+    const FORMER_REPLICAS_KEPT: usize = 32;
     const LAW: [&str; 8] = [
         "forkGuard",
         "pendingSignIn",
@@ -159,45 +154,9 @@ impl DeviceMeta {
             let account = AccountId::new(part.text("account")?);
             account.map_err(|_| part.not_a("account", "an account id"))
         };
-        let replica = |members: &Members<'_>, member: &'static str, id: &Json| {
-            let id = id.as_str().and_then(|id| ReplicaId::new(id).ok());
-            id.ok_or_else(|| members.not_a(member, "a replica id"))
-        };
 
-        let sign_out = match part("signOut", &["holder", "phase", "deadline"])? {
-            Some(sign_out) => {
-                let phase = match (
-                    sign_out.text("phase")?,
-                    sign_out.optional_count("deadline")?,
-                ) {
-                    ("flush", Some(deadline)) => SignOutPhase::Flush { deadline },
-                    ("decision", None) => SignOutPhase::Decision,
-                    _ => return Err(sign_out.not_a("phase", "flush with a deadline, or decision")),
-                };
-                let holder = sign_out.text("holder")?.into();
-                Some(SignOut { holder, phase })
-            }
-            None => None,
-        };
-
-        let session = match part("session", &["id", "account", "pushedReplica", "state"])? {
-            Some(session) => {
-                let state = session.text("state")?;
-                let state = SessionState::ALL.into_iter().find(|known| known.name() == state);
-                let pushed_replica = match session.nullable("pushedReplica")? {
-                    Some(id) => Some(replica(&session, "pushedReplica", id)?),
-                    None => None,
-                };
-                Some(Session {
-                    id: session.text("id")?.into(),
-                    account: account(&session)?,
-                    pushed_replica,
-                    state: state.ok_or_else(|| session.not_a("state", "held, owed or ended"))?,
-                })
-            }
-            None => None,
-        };
-
+        let sign_out = part("signOut", &["holder", "phase", "deadline"])?;
+        let session = part("session", &["id", "account", "pushedReplica", "state"])?;
         let upgrade_stop = match part("upgradeStop", &["appVersion", "schema"])? {
             Some(stop) => Some(UpgradeStop {
                 app_version: stop.text("appVersion")?.into(),
@@ -208,14 +167,15 @@ impl DeviceMeta {
         let cleanup_owed = match part("cleanupOwed", &["account", "token"])? {
             Some(owed) => Some(CleanupOwed {
                 account: account(&owed)?,
-                token: owed.text("token")?.into(),
+                token: CleanupToken::new(owed.text("token")?),
             }),
             None => None,
         };
         let former_replicas = match members.optional_items("formerReplicas")? {
             Some(ids) => {
-                let ids = ids.iter().map(|id| replica(members, "formerReplicas", id));
-                Some(ids.collect::<Result<Vec<ReplicaId>, BodyError>>()?)
+                let ids = ids.iter().map(|id| id.as_str().map(ReplicaId::new)?.ok());
+                let ids = ids.collect::<Option<Vec<ReplicaId>>>();
+                Some(ids.ok_or_else(|| members.not_a("formerReplicas", "a replica id"))?)
             }
             None => None,
         };
@@ -226,10 +186,10 @@ impl DeviceMeta {
                 .as_ref()
                 .map(account)
                 .transpose()?,
-            sign_out,
+            sign_out: sign_out.as_ref().map(OpenSignOut::read).transpose()?,
             upgrade_stop,
             cleanup_owed,
-            session,
+            session: session.as_ref().map(Session::read).transpose()?,
             former_replicas,
             store_cleared: part("storeCleared", &["account"])?.as_ref().map(account).transpose()?,
             keyed_for,
@@ -246,8 +206,43 @@ impl DeviceMeta {
     }
 
     // The sign-out an instance of a shared store began and nobody has ended, which no sign-in passes.
-    pub fn sign_out(&self) -> Option<&SignOut> {
+    pub fn sign_out(&self) -> Option<&OpenSignOut> {
         self.sign_out.as_ref()
+    }
+
+    // What a finished sign-out left its host to clear, until the host says that it did.
+    pub fn cleanup_owed(&self) -> Option<&CleanupOwed> {
+        self.cleanup_owed.as_ref()
+    }
+
+    // The last session the store heard its browser holds, wherever it is on its way out.
+    pub fn session(&self) -> Option<&Session> {
+        self.session.as_ref()
+    }
+
+    // The session named, while the browser holds it; none once the store has heard of another or the person ended it here.
+    pub fn held_session(&self, id: &SessionId) -> Option<&Session> {
+        let session = self.session.as_ref().filter(|session| session.id() == id);
+        session.filter(|session| match session.state() {
+            SessionState::Held => true,
+            SessionState::Owed | SessionState::Ended => false,
+        })
+    }
+
+    // Whether the store has heard of no other session since a host knew it to know this one.
+    pub fn knows(&self, known: &KnownSession) -> bool {
+        *known == KnownSession::new(self.session.as_ref().map(|session| session.id().clone()))
+    }
+
+    // Whether the browser cleared the store, and the store never said so: it is bound to its session's account, and that session last pushed for a replica the store neither holds nor remembers letting go.
+    pub fn finds_itself_cleared(&self, bound: &AccountId, held: &[&ReplicaId]) -> bool {
+        let session = self.session.as_ref().filter(|session| session.account() == bound);
+        let pushed = session.and_then(Session::pushed_replica);
+        let former = self.former_replicas.iter().flatten();
+        let mut named = held.iter().copied().chain(former);
+
+        self.store_cleared.is_none()
+            && pushed.is_some_and(|pushed| named.all(|replica| replica != pushed))
     }
 
     pub fn keyed_for(&self) -> Option<u64> {
@@ -284,6 +279,58 @@ impl DeviceMeta {
     pub fn with_pending_sign_in(self, account: Option<AccountId>) -> Self {
         Self {
             pending_sign_in: account,
+            ..self
+        }
+    }
+
+    // The record while a sign-out is open, as far as it has come, or once none is.
+    pub fn with_sign_out(self, sign_out: Option<OpenSignOut>) -> Self {
+        Self { sign_out, ..self }
+    }
+
+    // The record while its host is yet to clear what a sign-out left, or once it did.
+    pub fn with_cleanup_owed(self, cleanup_owed: Option<CleanupOwed>) -> Self {
+        Self {
+            cleanup_owed,
+            ..self
+        }
+    }
+
+    pub fn with_session(self, session: Session) -> Self {
+        Self {
+            session: Some(session),
+            ..self
+        }
+    }
+
+    // The record once an account has left the store: its session, where the browser holds one of that account, is owed its end.
+    pub fn owing_session_end(self, account: &AccountId) -> Self {
+        let session = self.session.map(|session| match session.account() == account {
+            true => session.owed(),
+            false => session,
+        });
+        Self { session, ..self }
+    }
+
+    // The record of a store that told of the clear the browser made of it, under the account it is bound to.
+    pub fn with_store_cleared(self, account: AccountId) -> Self {
+        Self {
+            store_cleared: Some(account),
+            ..self
+        }
+    }
+
+    // The record once replicas of these ids hold them no longer. A store that keeps a session remembers the latest of them, by which it knows a session that pushed for one from a store the browser cleared; any other store has no use for them.
+    pub fn letting_go(self, replicas: &[ReplicaId]) -> Self {
+        if self.session.is_none() || replicas.is_empty() {
+            return self;
+        }
+
+        let former = self.former_replicas.unwrap_or_default().into_iter();
+        let former: Vec<ReplicaId> = former.chain(replicas.iter().copied()).collect();
+        let forgotten = former.len().saturating_sub(Self::FORMER_REPLICAS_KEPT);
+        Self {
+            former_replicas: Some(former[forgotten..].to_vec()),
             ..self
         }
     }
@@ -326,14 +373,7 @@ impl DeviceMeta {
             meta = meta.json("pendingSignIn", account(pending).object());
         }
         if let Some(sign_out) = &self.sign_out {
-            let open = ObjectBuilder::new().str("holder", &sign_out.holder);
-            let open = match sign_out.phase {
-                SignOutPhase::Flush { deadline } => {
-                    open.str("phase", "flush").count("deadline", deadline)
-                }
-                SignOutPhase::Decision => open.str("phase", "decision"),
-            };
-            meta = meta.json("signOut", open.object());
+            meta = meta.json("signOut", sign_out.to_json());
         }
         if let Some(stop) = &self.upgrade_stop {
             let stop = ObjectBuilder::new()
@@ -342,19 +382,10 @@ impl DeviceMeta {
             meta = meta.json("upgradeStop", stop.object());
         }
         if let Some(owed) = &self.cleanup_owed {
-            meta = meta.json(
-                "cleanupOwed",
-                account(&owed.account).str("token", &owed.token).object(),
-            );
+            meta = meta.json("cleanupOwed", owed.to_json());
         }
         if let Some(session) = &self.session {
-            let pushed = session.pushed_replica.as_ref();
-            let pushed = pushed.map_or(Json::Null, |id| Json::String(id.as_str().into()));
-            let session = account(&session.account)
-                .str("id", &session.id)
-                .json("pushedReplica", pushed)
-                .str("state", session.state.name());
-            meta = meta.json("session", session.object());
+            meta = meta.json("session", session.to_json());
         }
         if let Some(former) = &self.former_replicas {
             let ids = former.iter().map(|id| Json::String(id.as_str().into())).collect();

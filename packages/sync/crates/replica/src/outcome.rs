@@ -15,9 +15,11 @@ use crate::instance::value::Instance;
 use crate::lineage::signed_out_work::{RecordCount, SignedOutWork};
 use crate::lineage::unsent_work::UnsentWork;
 use crate::model::device::Device;
-use crate::model::device_meta::ForkGuard;
+use crate::model::device_meta::{CleanupOwed, ForkGuard};
 use crate::model::device_row::DeviceRow;
 use crate::model::head::Head;
+use crate::model::inverse_request::InverseRequest;
+use crate::model::open_sign_out::SignOutPhase;
 use crate::model::outbox_entry::{EndedEntry, LocalId};
 use crate::model::references::RecordName;
 use crate::model::replica_meta::Binding;
@@ -56,6 +58,7 @@ pub struct Decided {
     instance: Option<Instance>,
     next: Next,
     events: Vec<Event>,
+    telemetry: Vec<Telemetry>,
 }
 
 impl Decided {
@@ -68,6 +71,7 @@ impl Decided {
             instance: None,
             next: Next::new(),
             events: Vec::new(),
+            telemetry: Vec::new(),
         }
     }
 
@@ -101,6 +105,10 @@ impl Decided {
         Self { events, ..self }
     }
 
+    pub(crate) fn with_telemetry(self, telemetry: Vec<Telemetry>) -> Self {
+        Self { telemetry, ..self }
+    }
+
     // What a store that held the slice has to apply, in order.
     pub fn writes(&self) -> &[StoreWrite] {
         &self.writes
@@ -128,6 +136,11 @@ impl Decided {
     // What the host tells whoever observes the engine once the writes are in, in order.
     pub fn events(&self) -> &[Event] {
         &self.events
+    }
+
+    // What the host reports of the decision to whoever runs the service once the writes are in, in order.
+    pub fn telemetry(&self) -> &[Telemetry] {
+        &self.telemetry
     }
 
     // Whether another replica is the active one from here on, which shows other records under every name.
@@ -160,6 +173,35 @@ impl Event {
                 Canonical::new(&event.object())
             }
         }
+    }
+}
+
+// What a decision reports to whoever runs the service, of a closed list. A word of it holds labels and counts: nothing a person wrote, and no id, which would lead to one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Telemetry {
+    // An undo or a redo that waited for the server's answers, or for entries that ended without one, has them all: so many of its operations were applied, and so many skipped.
+    InverseSettled { applied: u64, skipped: u64 },
+    // The browser cleared the store and left its session signed in.
+    StoreCleared,
+}
+
+impl Telemetry {
+    // A word for each request that settled, in their order.
+    pub(crate) fn settled(requests: &[&InverseRequest]) -> Vec<Self> {
+        let counts = requests.iter().filter_map(|request| request.settled_counts());
+        counts.map(|(applied, skipped)| Self::InverseSettled { applied, skipped }).collect()
+    }
+
+    pub fn canonical(&self) -> Canonical {
+        let word = match self {
+            Self::InverseSettled { applied, skipped } => ObjectBuilder::new()
+                .str("event", "sync-inverse")
+                .str("outcome", "settled")
+                .count("applied", *applied)
+                .count("skipped", *skipped),
+            Self::StoreCleared => ObjectBuilder::new().str("event", "sync-store-cleared"),
+        };
+        Canonical::new(&word.object())
     }
 }
 
@@ -297,11 +339,17 @@ pub enum DecidedAnswer {
     Started(EngineStarted),
     SignedIn(SignedIn),
     SignedOut(SignedOut),
+    // A sign-in for a session the store holds no longer, which bound nothing: another was heard of since, or the person ended that one here.
+    SignInSuperseded,
+    // A sign-out finished for a session the store knows no longer, which changed nothing.
+    SignOutOvertaken,
+    // How far the open sign-out has come.
+    SignOutPhase(SignOutPhase),
     // The account whose sign-in was turned away from, whose credential its host deletes.
     SignInCancelled(AccountId),
     // Whether the active replica holds each notice a dismissal named, in the order it named them: one it holds is left dismissed, and one it does not hold or does not decode is left alone, which is no failure.
     Dismissed(Vec<bool>),
-    // Whether a release found its entry held, and whether an undo found every entry of its gesture held: what was asked was done, or nothing was.
+    // What was asked was done, or nothing was: whether a release found its entry held and an undo every entry of its gesture, whether a read of the session was heard, and whether a cancel or a cleared cleanup found what it ends.
     Done(bool),
 }
 
@@ -313,6 +361,14 @@ impl DecidedAnswer {
             Self::Started(started) => started.canonical(),
             Self::SignedIn(signed_in) => signed_in.canonical(),
             Self::SignedOut(signed_out) => signed_out.canonical(),
+            Self::SignInSuperseded => {
+                let superseded = ObjectBuilder::new().bool("complete", false);
+                Canonical::new(&superseded.bool("superseded", true).object())
+            }
+            Self::SignOutOvertaken => {
+                Canonical::new(&ObjectBuilder::new().bool("complete", false).object())
+            }
+            Self::SignOutPhase(phase) => Canonical::new(&Json::String(phase.name().into())),
             Self::SignInCancelled(account) => {
                 let cancelled = ObjectBuilder::new().str("credential", account.as_str());
                 Canonical::new(&cancelled.object())
@@ -710,6 +766,7 @@ pub enum Answer {
     QueuedCommands(QueuedCommands),
     UndoOffers(UndoOffers),
     AnonCount(RecordCount),
+    CleanupOwed(Option<CleanupOwed>),
 }
 
 impl Answer {
@@ -754,6 +811,8 @@ impl Answer {
             Self::QueuedCommands(commands) => commands.canonical(),
             Self::UndoOffers(offers) => offers.canonical(),
             Self::AnonCount(count) => Canonical::new(&count.to_json()),
+            Self::CleanupOwed(Some(owed)) => Canonical::new(&owed.to_json()),
+            Self::CleanupOwed(None) => Canonical::new(&Json::Null),
         }
     }
 }

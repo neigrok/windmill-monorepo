@@ -376,6 +376,11 @@ fn a_commit_settles_the_inverse_slot_of_an_entry_it_ends_and_the_journal_lets_it
     );
     assert_eq!(listed("outbox", "localId"), ["latest/0"]);
     assert_eq!(inverses, Some(settled.to_string()));
+    let reported: Vec<&str> = host.telemetry().iter().map(Canonical::as_str).collect();
+    assert_eq!(
+        reported,
+        [r#"{"applied":0,"event":"sync-inverse","outcome":"settled","skipped":2}"#]
+    );
     assert_eq!(listed("journal", "actId"), ["g2"]);
 }
 

@@ -222,6 +222,7 @@ mod tests {
     use sync_replica::identity::IdKind;
     use sync_replica::instance::open::OpenScope;
     use sync_replica::model::device::Device;
+    use sync_replica::model::device_meta::CleanupToken;
     use sync_replica::model::replica_meta::Binding;
     use sync_replica::outcome::{CommitAnswer, DecidedAnswer};
     use sync_replica::queries::arguments::{ScopePart, ScopeType};
@@ -843,9 +844,12 @@ mod tests {
             ["card0001", "card0002"].map(|card| view.contains(card))
         };
         let john_leaves = |choice: Option<SignOutChoice>| {
-            let settled = engine.decide(AskedRequest::SignOut(choice)).unwrap();
+            let cleanup = Some(CleanupToken::new("cleanup-1"));
+            let settled = engine.decide(AskedRequest::SignOut { choice, cleanup }).unwrap();
             settled.decided().answer().unwrap().canonical().into_string()
         };
+        let owed =
+            || engine.read(AskedQuery::CleanupOwed).unwrap().answer().canonical().into_string();
         let jane_comes = |answers: BTreeMap<ProductName, SignInAnswer>| {
             let settled = engine.decide(AskedRequest::SignIn {
                 account: AccountId::new("Jane Roe").unwrap(),
@@ -856,17 +860,25 @@ mod tests {
         };
 
         engine.decide(create("card0001")).unwrap();
+        engine.decide(AskedRequest::ReleaseAll).unwrap();
         let entry = r#""counted":["g_123456789abcdefghijklmno/0"]"#;
         assert_eq!(drawn(), [true, false]);
         assert_eq!(
             john_leaves(None),
             format!(r#"{{"complete":false,{entry},"ready":1,"sent":0,"unsent":1}}"#)
         );
+        assert_eq!(owed(), "null");
         assert_eq!(
             john_leaves(Some(SignOutChoice::Keep)),
             format!(r#"{{"complete":true,{entry},"ready":1,"sent":0,"unsent":1}}"#)
         );
         assert_eq!(drawn(), [false, false]);
+
+        let cleared = AskedRequest::ClearCleanup(CleanupToken::new("cleanup-1"));
+        assert_eq!(owed(), r#"{"account":"John Doe","token":"cleanup-1"}"#);
+        engine.decide(cleared).unwrap();
+        assert_eq!(owed(), "null");
+
         let nobodys = binding();
         assert_eq!(
             nobodys,

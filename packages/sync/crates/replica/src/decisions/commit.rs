@@ -25,7 +25,7 @@ use crate::model::outbox_entry::{
 use crate::model::references::RecordName;
 use crate::model::replica_meta::{Binding, Replicas};
 use crate::model::scope_records::{KnownScope, SpentId};
-use crate::outcome::{CommitAnswer, Decided, DecidedAnswer, LocalRefusal, StoreChange};
+use crate::outcome::{CommitAnswer, Decided, DecidedAnswer, LocalRefusal, StoreChange, Telemetry};
 use crate::queue::ended_gestures::EndedGestures;
 use crate::queue::ending::Ending;
 use crate::queue::value::Queue;
@@ -616,6 +616,8 @@ impl Commit {
             superseded: ended_gestures.superseded().to_vec(),
             stamp,
         };
-        Ok(Decided::new().with_change(change).with_answer(DecidedAnswer::Commit(committed)))
+        let decided = Decided::new().with_change(change);
+        let decided = decided.with_answer(DecidedAnswer::Commit(committed));
+        Ok(decided.with_telemetry(Telemetry::settled(&ended_slots.settled())))
     }
 }

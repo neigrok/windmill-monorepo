@@ -376,6 +376,8 @@ pub struct DoorHost<'d> {
     tabs: BTreeMap<EngineActor, Vec<u8>>,
     // What its decisions told whoever observes the engine, in order.
     events: Vec<Canonical>,
+    // What they reported to whoever runs the service, in order.
+    telemetry: Vec<Canonical>,
     // The most rounds a call of each name took.
     most_rounds: BTreeMap<&'static str, usize>,
     // What its decisions moved in what the active replica's views show, in order: one for each that moved anything.
@@ -389,6 +391,7 @@ impl<'d> DoorHost<'d> {
             store: ByteStore::new(),
             tabs: BTreeMap::new(),
             events: Vec::new(),
+            telemetry: Vec::new(),
             most_rounds: BTreeMap::new(),
             changes: Vec::new(),
         }
@@ -502,6 +505,14 @@ impl<'d> DoorHost<'d> {
         for event in emitted.unwrap_or_default() {
             let event = Canonical::parse(decided.frame("events", Some(event))?);
             self.events.push(event.map_err(|_| HostError::OutcomeUnread { place: "events" })?);
+        }
+
+        // A word of telemetry is one too.
+        let reported = decided.members.get("telemetry").and_then(Json::as_array);
+        for word in reported.unwrap_or_default() {
+            let word = Canonical::parse(decided.frame("telemetry", Some(word))?);
+            let word = word.map_err(|_| HostError::OutcomeUnread { place: "telemetry" })?;
+            self.telemetry.push(word);
         }
 
         // A change is a frame where the decision moved what a view shows, and the outcome names none where it moved nothing.
@@ -623,6 +634,10 @@ impl StepHost for DoorHost<'_> {
 
     fn events(&self) -> &[Canonical] {
         &self.events
+    }
+
+    fn telemetry(&self) -> &[Canonical] {
+        &self.telemetry
     }
 
     fn changes(&self) -> &[Canonical] {

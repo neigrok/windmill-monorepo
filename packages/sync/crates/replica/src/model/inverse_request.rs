@@ -733,6 +733,20 @@ impl InverseRequest {
         }
     }
 
+    // How many operations a settled request applied and how many it skipped; none before.
+    pub fn settled_counts(&self) -> Option<(u64, u64)> {
+        match self.result.as_ref()? {
+            InverseResult::Settled {
+                applied_count,
+                skipped_count,
+                ..
+            } => Some((*applied_count, *skipped_count)),
+            InverseResult::Cancelled { .. }
+            | InverseResult::Pending { .. }
+            | InverseResult::Unavailable { .. } => None,
+        }
+    }
+
     pub fn is_settled(&self) -> bool {
         self.state == InverseState::Settled
     }

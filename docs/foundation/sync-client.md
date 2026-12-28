@@ -238,8 +238,12 @@ pub struct Next {
 **What stands of it** (step 4's first piece and its holds, and step 5's S). `Decided` holds `writes`, `change`,
 `answer`, `instance`, `events` and `next`, `Next` holds `send` and `keep_guard`, and `Lacks` holds `rows`, `ids`,
 `draws` and, since step 5's Q, the one `question` a decision asks at a time. `change` stands since step 4's holds. `events` has its one event since S, whose start is the first
-decision to emit one; a sign-in and a sign-out that make another replica the active one emit it too. `telemetry` comes with step 5's E, and `run` and `wake` with the sender and the puller. A
-request that answers nothing has no `answer`. One that took no instance answers none, and one that only read the
+decision to emit one; a sign-in and a sign-out that make another replica the active one emit it too. `telemetry` stands since step 5's E, and `run` and `wake` come with
+the sender and the puller. Its words are a closed list, `Telemetry`, each with bounded labels and counts and
+nothing else: `sync-inverse` (`outcome`: `settled`, `applied` and `skipped`), said once by the step that ended the
+last entry of an inverse request, and `sync-store-cleared`, which has no member at all. No word holds an id, an
+account, a scope or a text, and none can, since the list has no place for one. A host sends them once the
+transaction is in. A request that answers nothing has no `answer`. One that took no instance answers none, and one that only read the
 instance it took, as a `commit` does, answers none either, so a host adopts an instance only from a decision it
 handed one. The one exception is `engineStart`, which is handed none and answers the first (§4). A decision's
 answer is a closed list of its own, `subscribe`'s `gone`, what a `commit` answers, what a start answers and
@@ -287,7 +291,7 @@ from the timer. `undo` takes a gesture of the active replica back while every en
 whether it did: its entries end `undone` with the entries that depend on them (engine.md §7.3), the device rows
 its gesture journaled are put back where they still read as it wrote them, and an inverse request each of whose
 slots has then settled is closed and the journal collected. None of the four emits an event, and the word of a
-request that settled is telemetry's (step 5's E). `undoOffers` reads, for a scope, the gestures that can still
+request that settled is telemetry's (`sync-inverse`, §3.4). `undoOffers` reads, for a scope, the gestures that can still
 be taken back with their deadlines and the records they drew.
 
 **What a commit ends** (as built, step 4's holds). `opts.retire` lists records as `{"t", "id"}` and
@@ -635,6 +639,8 @@ view of that scope and not the set, which goes on naming the scopes whose pulls 
 takes no surface: a store's replica subscribes each product its registry declares, and which stores a host
 opens is the host's (engine.md §2.4).
 
+Of the three that follow, `cleanupOwed` stands (step 5's O2) and answers the account and the token a finished
+sign-out left its host, or nothing. The other two are the web's shell's and come with step 9.
 `settledHolder` answers whose the store is once no account change is under way in it: an account, the anonymous
 person, or nobody yet. The shell reads its own note of a closure beside it (§11). `sessionAccount` answers the
 account of the session the browser still holds. Whether the tab a sign-out's row names still lives stays the
@@ -683,7 +689,8 @@ Over a store another registry keyed it takes more turns than one (§6.1): each b
 and in `next` the key it came to, `keyed_through`, with which its host asks the same start again at once. Nobody is
 handed an engine before the last.
 
-It leaves a sign-out's phase, the upgrade stop, an owed cleanup, the session and `pushRetryAt` as they stand.
+It leaves a sign-out's phase, the upgrade stop, an owed cleanup, the session and `pushRetryAt` as they stand. A
+store that keeps a session and forked remembers the ids its replicas gave up (`formerReplicas`).
 The journal's part of a start comes with step 4's J, and the hello it owes and what nobody-present changes with
 steps 6 and 7. The reference's start makes no replica and no vector starts an empty store, so the first launch
 is held by tests of its own (§9.3).
@@ -719,8 +726,65 @@ store remembers whose it is (`pendingSignIn`), and nothing else changes. Then on
 - **`cancelSignIn`** (step 5's I2) takes the account and ends its wait. Another account's stands. It is refused once
   the sign-in is complete (`signed-in`). `anonCount` answers how many records a replica's queue creates or changes in a
   product, by type; of a replica the store does not hold it answers none, where the reference throws.
-- Clearing `cleanupOwed` and `storeCleared` at these comes with step 5's O2 and E, and so does the holder of an
-  open sign-out.
+- **The word of what a decision settled.** A sign-in whose Discard ends the last entry of an inverse request says
+  so (`sync-inverse`, §3.4), as a commit and an `undo` do.
+
+**A sign-out's phases** (as built, step 5's O2). A sign-out may be one call or several. Several are for a host with
+more than one instance on its store: the row `DeviceMeta.signOut` tells the others who asks its person, and holds
+every sender from the decision on.
+
+- **`beginSignOut`** takes the `holder`'s name and whether it is `online`. It releases every hold of the active
+  replica and opens at `flush` with a deadline, `SIGNOUT_FLUSH` after its host's clock, or offline at `decision`.
+- **`flushSignOut`** answers the phase, or nothing where none is open. It goes to `decision` once nothing stands
+  ready or sent, or at the deadline.
+- **`signOut`** with a `holder` finishes the sign-out that holder began, and puts it at `decision` where it asks
+  instead. A `holder` that is missing or another's is refused while one is open (`sign-out-open`); a holder whose
+  own is gone, since another page found it dead and cancelled it, is refused too (`sign-out-ended`). The reference
+  throws at both without saying which. With `cleanup`, a token, the finish records the token and the account in the
+  same transaction (`cleanupOwed`).
+- **`cancelSignOut`** ends a sign-out, of the holder it names or of anybody where it names none, and answers whether
+  it did. What was released stays released. A page that finds a holder gone says so with its name.
+- **`clearCleanup`** ends what is owed under its own token and answers whether it did, so a sweep that ends late
+  clears no later one's.
+- **`OpenSignOut::holds_sender`** says at an instant whether the sender may number and send. It is a value for step
+  6, which reads it; a `flush` past its deadline holds as a `decision` does.
+
+**The session** (as built, step 5's E) is a browser's: the engine never sees its cookie, so the store remembers whose
+it is by its id, and whether its end is owed to the server.
+
+- **`hearSession`** takes what a read of the account answered, a session or null, and the id the store knew when
+  the read was sent (`since`). It answers false for a read that something overtook, and changes nothing then. A
+  session that ended or whose end is owed is not taken up again. An account's replica is paused where the read
+  names no session of its account.
+- **`signIn`** and **`cancelSignIn`** take a `session` in place of an `account`; a call that says both, or
+  neither, is a fault of its arguments. A session the store does not hold any longer answers `{"complete": false,
+  "superseded": true}`. One whose account is signed in already is complete. With `asks` false the work of a
+  person who is not asked stays with nobody. No `pendingSignIn` is written: the session is what a start finds. A
+  cancel by it owes its end, and answers whether it did.
+- **A finish of a sign-out owes the session its end** (`owed`), and `endSession` says it was given (`ended`). With
+  `knownSession` a sign-out whose store knows another session, or none, answers `{"complete": false}` and changes
+  nothing.
+- **`formerReplicas`** holds the last 32 ids the store's replicas gave up: by a new id, a new epoch, a fork, a join,
+  a Discard and `discardUnsent`. Only a store that keeps a session writes them. A session that pushed under an id
+  that is none of these nor of a replica here was a cleared store's: `storeCleared` says of whose account, once,
+  with its word (`sync-store-cleared`).
+
+**What a phone needs of these.** On a phone one process holds each store, so no other instance reads the row, and
+engine.md §2.5 lets such an engine keep an open sign-out in memory. A sign-out is not durable (engine.md §7.10): a
+process that dies before the finish leaves the account signed in, which is what a store without a row says.
+
+| A phone's sign-out | By |
+|---|---|
+| Releases every hold, then sends what is ready for at most `SIGNOUT_FLUSH` | `releaseAll` and the sender, which its host stops at the deadline and for as long as the question stands |
+| Counts what is left and asks | `signOut` without a choice |
+| Finishes, again with a new question where the work changed | `signOut` with the choice, what it counted, and a `cleanup` token |
+| Empties what the account left outside the store's rows | `cleanupOwed` at its start and after the finish, and `clearCleanup` once done. This one is durable, and a phone needs it: the process may die between the two |
+
+It leaves out `beginSignOut`, `flushSignOut`, `cancelSignOut` and the holder's name: to cancel is to send again, and
+no page can find another dead. It leaves out the session with `formerReplicas` and `storeCleared`: it holds its
+credential itself and deletes it at a start that finds no account bound (engine.md §7.10). A host that calls none of
+these writes none of their members. While a phone's sign-out is open in memory its host lets no sign-in through,
+which the row would have refused.
 
 **A new id and a new epoch** (as built, step 5's X). `reidentify` gives the active replica an id its host mints, numbers
 from one again and makes ready what was sent; the instance goes on under a new actor. `epochChange` takes the epoch the
@@ -1329,8 +1393,10 @@ launch of `engineStart` (step 5's S).
   (`Batch::put_again`), since the slice does not say which keys the store finds it by. The first turn takes the mark
   away and the last writes this registry's, so a store keyed in part is keyed for nobody: whichever build starts over
   it next begins again, the one that keyed it before included. No list or cap is answered before it is done. A row the
-  registry does not read is in no list and counts for nothing until its scope's reset. An entry or a device row that
-  does not decode answers `Corrupt` as anywhere (§8), and leaves the mark to the build that does read it.
+  registry does not read is in no list and counts for nothing until its scope's reset. A confirmed row
+  or a device row whose bytes are no record is kept as it stands, without the keys that would list it, and the start
+  goes on (§8). An entry that does not decode answers `Corrupt` as anywhere, and leaves the mark to the build that
+  does read it.
 - **Bodies do not change,** so nothing is pulled again and nothing queued offline is lost. This is what a phone
   does on a store of the layout it knows whose keys a build with another registry made (engine.md §7.8
   Downgrades), and it refuses nobody.
@@ -1495,8 +1561,12 @@ answers `{"code": …, "outcome": "refused"}` as a decision does. Of the request
 `instance`, and answers `"gone"` or nothing. `engineStart` takes the step's `backupGuard`, a fork guard, `null`
 or no such member, and `present`, a boolean it is always told; of what its host gives it takes `actors`, `ids`,
 `forkGuards` and `keyedThrough`; and it answers `{"actor", "reidentified"}`, with `pendingSignIn` where the store
-holds one. `signIn` takes the step's `account`, `holdsRecords`, `decisions` and `counted`, `signOut` its `choice` and
-`counted`, each with `ids`, and `discardUnsent` its `replica`; the first two answer what the corpus's steps return.
+holds one. `signIn` takes the step's `account` or `session`, `holdsRecords`, `decisions`, `counted` and `asks`,
+`signOut` its `holder`, `choice`, `counted`, `cleanup` and `knownSession`, each with `ids`, and `discardUnsent` its
+`replica`; `beginSignOut` takes `holder`, `online` and `moment`, `flushSignOut` a `moment`, `cancelSignOut` a `holder`,
+`clearCleanup` a `token`, `hearSession` a `read` and `since`, and `endSession` a `session`. Each answers what the
+corpus's step returns, and `cleanupOwed` `{"account", "token"}` or `null`. A decision's words of telemetry follow its
+events, a frame each.
 `commit` takes the step's `scope`, `changes` and `opts`, the
 `binding` as it was answered, and `instance`, `moment` and `gestureIds`; it answers `{"localIds", "retired",
 "stamp"}`, with `"superseded"` where it superseded any gesture, or `{"refused": code}` for the law's local
@@ -1656,7 +1726,8 @@ No panic takes a page down, and nothing a person wrote leaves through a failure.
 | A host mints for a start what it does not take: a fork guard for a store that keeps its own, a replica id for one that did not fork | Takes none of it, and names no guard to keep (§3.4). | Drops them. It writes a copy only of a guard `next` names, so it never holds one the store does not. | Nothing. |
 | A notice, a cursor or a receipt does not decode | What engine.md §7.6, §7.5 and §7.4 say. | Nothing of its own. | As the law says. |
 | A confirmed row, a staged row or a spent id does not decode | The server holds them: the decision resets that scope (engine.md §7.5), and `next` pulls it again. | Applies the writes like any other. | `sync-storage`, once, with the table's name and nothing of the row. |
-| An outbox entry, a meta row or a journal row does not decode, or a reading meets half an entry whose other half the store does not hold (§6.1 says which reading meets which) | Nothing else holds them: answers `Corrupt` with the table's name. Writes nothing. | Aborts the transaction, stops that store's engine and shows the status. It never drops the store by itself. | The same. |
+| A device row does not decode | Its value is its product's to read (engine.md §2.5), so it hides itself and nothing else: it is in no answer of `deviceRows` and asked of no hook, a sign-in moves it with the others and an Undo leaves it. A row that decodes takes its place: what its product writes there next, or at a sign-in the one the other side holds under its key. It counts as no work at a sign-out, since nothing can say what it held. | Nothing of its own. | Nothing: the law names no word for it. |
+| An outbox entry, a meta row or a journal row does not decode, or a reading meets half an entry whose other half the store does not hold (§6.1 says which reading meets which) | Nothing else holds them: answers `Corrupt` with the table's name. Writes nothing. Each call answers so once it reads the record: a start that keys a store, a sign-in and a sign-out read the whole queue, and meet any entry; an ordinary start reads the held entries and those a fork sent, so it passes a damaged one that is ready, which stops the first call that reads it. | Aborts the transaction, stops that store's engine and shows the status. It never drops the store by itself. | The same. |
 | The module traps (a panic compiles to an abort, which a host sees as `RuntimeError: unreachable`) | Nothing: it is gone. | The one wrapper that calls the module catches it, discards the module and builds a fresh one (about 1 ms). The turn fails as a transaction that did not commit: a gesture answers an error, the sender and the puller back off as for a hook that failed (engine.md §7.4). | `sync-replica`, a new operation, with the request's kind and the trap's stack, which holds function indices and no value. |
 | A call panics in a host of the same process (a phone's, §5.4) | Nothing: the stack unwound. `Replica` is immutable, so it is as good as before. | Its one entry catches the panic. The transaction ends with its connection and nothing was adopted, so the instance stays the host's as it was, as after a trap. The turn fails as a transaction that did not commit. It opens its store again, and a second panic in a row stops that store's engine (§5.4). | `sync-replica`, with the request's kind and the panic's file and line. Never its message: C-8 cannot promise what a standard library's message quotes. |
 | A `Lacks` names nothing new | — | As for a trap, but keeps the module. | `sync-replica`, with the request's kind. |
@@ -1791,7 +1862,14 @@ engine.md §11.2's properties that are a client's, and the boundary's own:
   left it, and nowhere once they gave it up. Over a file, with the process killed at each statement of each turn:
   the store stands between two turns, and the turns left end in the store the whole run leaves;
   Among the turns are a new id, a new epoch and a sign-in that is cancelled and made again, and the probe's hooks
-  answer in each;
+  answer in each. A sign-out is run so too: heard, begun, flushed, cancelled, begun again, finished, its session
+  ended and its cleanup cleared, over a file, with the page that holds it killed at each statement. The next page
+  ends the dead one's by its name and finishes its own, or ends what the finished one owes, and the store ends the
+  same wherever the page died;
+- a record whose bytes are no record at all, found by its search key still: a device row and a confirmed row are kept
+  byte for byte and out of every list, through a keying start, a sign-in and an Undo, and an entry stops each call
+  that reads it with nothing written;
+- a store that keeps a session remembers each id it lets go of, and one that keeps none writes none;
 - what a product answers of its device rows holds: work in a row is counted, pinned as it stood and never lost under
   a key both sides hold; a question carries no row of a kind its hook did not name; and an answer of what was not
   asked writes nothing;
@@ -1966,7 +2044,7 @@ and it is a projection until step 9 of §12 builds the module.
 
 | What | Today's JS engine | The trial | Budget for the replica | Gate |
 |---|---|---|---|---|
-| Compressed size (brotli 11), stripped | 65.7 KB for the whole engine bundle | 117.7 KB for the core as the module ships it, and 2.6 KB of glue | **400 KB**. 424.5 KB measured with step 5's I1 to X, which is past it; 540 to 570 KB projected for the whole (below). | The built module's size, in CI. Passing 400 KB stops the work for the owner's decision (Q-1). |
+| Compressed size (brotli 11), stripped | 65.7 KB for the whole engine bundle | 117.7 KB for the core as the module ships it, and 2.6 KB of glue | **400 KB**. SIZE KB measured with step 5 whole, which is past it; 540 to 570 KB projected for the whole (below). | The built module's size, in CI. The owner has the projection, and decides at step 9 with the built module's figure (Q-1). Nothing stops before it: the phone needs the library whatever the web's answer. |
 | Raw size | 236 KB minified | 332 KB | Within the offline shell's precache budget, of which it will take about a quarter | `offlineShell.js`'s own check. |
 | Load: fetch from cache, compile, start, read the registries, first call | 4.3–5.1 ms to import the bundle; 5.7–5.9 ms at 4× CPU throttle | 5.0–7.7 ms; 16.3–17.5 ms at 4× | **40 ms at 4×**, and never before first paint: the module is fetched beside the store's opening | The Chromium script of Appendix T, in CI, on the built module. |
 | A gesture in the largest scope, from the call to `oncomplete`: a create among 10,000 nodes and 10,766 edges | 29 ms for the reference's commit alone, in memory; 124 ms at 4×; 60 ms in WebKit | 0.5 ms for six keys read and one written durably; 2.8 ms at 4× | **8 ms** median and **30 ms at 4×**; until the swap, never more than the JS engine's in the same run | A browser script on the built module with the product's own function, in Chromium and WebKit, in CI. |
@@ -2002,8 +2080,9 @@ and it is a projection until step 9 of §12 builds the module.
   sign-out and the keying of a store again, brought it to 391.3 KB. Built in the same sitting, the module before
   them is 367.0 KB, so they cost 24.3 KB for some 1,460 lines outside tests: 17 KB for each 1,000. Step 5's Q, I2
   and X, the questions, the journal at a sign-in, the new id and the new epoch, brought it to 424.5 KB: 33.2 KB for
-  some 2,000 lines, 17 KB for each 1,000, spread over them with no one part that stands out. **That is 24.5 KB past the budget**, with steps 6
-  and 7 unwritten.
+  some 2,000 lines, 17 KB for each 1,000, spread over them with no one part that stands out. Its O2 and E, a sign-out's
+  phases, the session and telemetry, brought it to SIZE KB: SIZED KB. That is past the budget, with steps 6 and 7
+  unwritten.
 - **The projection.** By the plan about 14,700 lines are still to write, 6,700 of step 4 and 8,000 of steps 5
   to 7b. At the replica's rate so far the whole module is about 540 KB, and at the rate of step 4's three
   pieces about 570: past the budget at either. One small piece is thin ground for a rate: the second stood at
@@ -2012,8 +2091,7 @@ and it is a projection until step 9 of §12 builds the module.
   its core by lines in Swift (9,023 to 6,020), 2.1 times by minified bytes in the JS bundle (101 KB to 49 KB),
   and 2.6 with a third of the web's own 84 KB, so 500–860 KB more code at the trial's ratio of 0.35. The
   library is 1,048 KB raw now, inside the 830–1,190 KB that estimate gave the whole, with more than half of
-  the replica's lines still to write. The budget stands. The question is the owner's at step 9, with the built
-  module's figure (Q-1), and nothing before it waits: the phone needs the library whatever the web's answer.
+  the replica's lines still to write.
 - **What it replaces:** about 42 KB of today's 65.7 KB, of which 12.8 KB stays as the kit's values (§6.3). So
   the web's sync engine grows about nine times in transfer size.
 - **Levers, unused.** The registry's loader with its checks is 42 % of the trial's compressed size, and CI
@@ -2175,8 +2253,8 @@ step 4 has pieces of the same letters.
 | Q | The three questions of a sign-in and a sign-out (§3.6), which read the device rows of a kind by the search key the readers brought. Gym's sign-in asks first: the workout a person began signed out is a device row its hook adopts, and on the web gym is the one product that answers these today. **Stands.** | None: the reference's runner registers no hook, so it is held against the reference with the probe's hooks registered. |
 | I2 | Cancelling a sign-in, `anonCount`, the journal at a sign-in. **Stands.** | `lineage/signin` 4. The five of `undo/journal` and the one of `undo/restore` that end in a sign-in begin with `commitAct` or `requestInverse`, so step 4's J claims them; until then the journal here is held against the reference (§9.3). |
 | X | `reidentify` and `epochChange` as requests. **Stands.** | `lineage/binding` 1, `write/references` 1, `write/scoped-predictions` 1, and three more of `write/references`, whose commits throw. 195 of the 663 are claimed with it. |
-| O2 | A sign-out's phases: the begin, the flush, the cancel, the holder, the cleanup. | `lineage/signout-session`, 12 of its 18: six wait for step 6. |
-| E | The session: heard, ended, a sign-in and a cancel by it, `formerReplicas`, `storeCleared`; `telemetry` (§3.4), and with it `sync-inverse`, the word of an inverse request that an `undo` of step 4's holds settled, which emits nothing until then: it is telemetry and no event. | `lineage/session` 22. |
+| O2 | A sign-out's phases: the begin, the flush, the cancel, the holder, the cleanup. **Stands.** | `lineage/signout-session`, 12 of its 18: six wait for step 6. |
+| E | The session: heard, ended, a sign-in and a cancel by it, `formerReplicas`, `storeCleared`; `telemetry` (§3.4), and with it `sync-inverse`, the word of an inverse request that settled. The web engine's `sync-auth-paused` is the shell's word of a read of the account and comes with step 9. **Stands.** | `lineage/session` 22. 229 of the 663 are claimed with it. |
 
 **One count for a cap is owed,** as a piece of its own once step 4's holds and its commit's last piece stand.
 A capped type's count is read two ways today: a commit reads the cursor's count and the queue's entries in a
@@ -2309,8 +2387,7 @@ that brings its vectors. L-9 to L-11 are owed: engine.md does not say them yet, 
 
 ### What only the owner can answer
 
-- **Q-1 The module's size.** Asked at step 9 of §12, with the built module's figure in place of §10's
-  projection, which passes the budget. Nothing before that step depends on the answer. The alternative to accepting it is X-3: the
+- **Q-1 The module's size.** Asked at step 9 of §12 (§10). The alternative to accepting it is X-3: the
   web keeps the JS engine and Rust serves the phones only.
 - **Q-2 Which phone follows the web.** Answered on 2026-12-24: Android, built from nothing on the replica, with
   its host in Rust (android.md). Whether the iPhone moves onto it is open, and nothing here depends on it.

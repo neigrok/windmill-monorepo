@@ -744,7 +744,12 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     `UnsentWork`, what a sign-out asks; `PendingWork`, the device rows a product says hold work, by the hash of each;
     `Counted`, the names a question counts and an answer pins; `KeptNotices`, every notice of a replica, those that do
     not decode with them; and `Adoption`, what an account's replica takes of nobody's `AddedWork`, its entries with it.
-    `cancel_sign_in` ends the wait of an account's sign-in. `reidentify` gives the active replica a new id and sends
+    `cancel_sign_in` ends the wait of an account's sign-in, or owes the end of the session it was by. A sign-in and its
+    cancel are by an account or by a session (`SignInAs`). `begin_sign_out`, `flush_sign_out` and `cancel_sign_out` hold
+    the phases of a sign-out that a store of several instances keeps (`OpenSignOut`), which `SignOut` finishes for the
+    `HolderName` that began it, and `clear_cleanup` ends what a finish left its host to clear (`CleanupOwed`).
+    `hear_session` and `end_session` hold what a browser's store knows of its `Session`. `DeviceMeta` holds the rules
+    of all of them, as methods over its own record: which ids a store lets go of, and when it finds itself cleared. `reidentify` gives the active replica a new id and sends
     again what it had sent, and `epoch_change` does so for a server that was restored, with every entry no answer of
     its epoch covers, every cursor at its start and the journal without what another epoch proved.
     `dismiss` holds `Dismiss`, the ids of notices, each once: it reads the replicas' metas and then every notice it

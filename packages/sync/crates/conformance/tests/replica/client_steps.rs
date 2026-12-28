@@ -82,7 +82,7 @@ fn every_claimed_vector_is_run_by_each_kind_of_host() {
     let through_the_door = LEDGER.step(&corpus, &door).unwrap();
 
     let vectors: usize = claimed.values().map(BTreeSet::len).sum();
-    assert_eq!((claimed.len(), vectors), (17, 195));
+    assert_eq!((claimed.len(), vectors), (19, 229));
     assert_eq!(by_calls.answered(), claimed);
     assert_eq!(through_the_door.answered(), claimed);
 }
@@ -116,6 +116,7 @@ fn each_throw_of_a_claimed_vector_is_the_fault_its_vector_names() {
                 | Refusal::SignedIn
                 | Refusal::SignedOut
                 | Refusal::SignOutOpen
+                | Refusal::SignOutEnded
                 | Refusal::NotDormant
                 | Refusal::DeviceRowsDiffer
                 | Refusal::Misanswered(_) => None,
@@ -214,7 +215,13 @@ fn each_throw_of_a_claimed_vector_is_the_fault_its_vector_names() {
         "a whole put carrying a text edit throws: a wholePut type has no text field · unreadable frame 0, shape at args.changes.x",
         "a device row whose key matches none of its product's rows throws · unreadable frame 0, shape at args.opts.local",
         "a throwing change leaves the gesture's earlier changes and the clock unwritten · malformed, absent at change 1",
+        "a store bound to another account does not bind for the session: its sign-out comes first · signed-in, with no reason",
         "a cancel after the sign-in completed refuses and changes nothing · signed-in, with no reason",
+        "no second sign-out opens over the first · sign-out-open, with no reason",
+        "no sign-out opens on a replica that is not bound · signed-out, with no reason",
+        "the finish of a sign-out a Cancel ended throws and changes nothing · sign-out-ended, with no reason",
+        "no sign-in passes an open sign-out · sign-out-open, with no reason",
+        "a sign-out step that names no holder does not finish the one another began · sign-out-open, with no reason",
         "a sprout whose step is not a string throws before any change · unreadable frame 0, shape at args.opts.cmd",
         "a predicted parent without its tree throws before any change · unreadable frame 0, shape at args.opts.predict.f",
         "a predicted parent naming no board id throws before any change · unreadable frame 0, shape at args.opts.predict.f",

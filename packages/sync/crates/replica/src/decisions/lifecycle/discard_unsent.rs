@@ -3,6 +3,7 @@ use sync_core::id::ReplicaId;
 use sync_core::json::Json;
 
 use crate::errors::{FrameFault, Refusal, Stopped};
+use crate::model::device_meta::DeviceMeta;
 use crate::model::outbox_entry::{EndedEntry, IntentEvent};
 use crate::model::replica_meta::{ReplicaState, Replicas};
 use crate::outcome::{Decided, StoreChange};
@@ -44,7 +45,9 @@ impl DiscardUnsent {
         reader: &mut SliceReader<'_>,
         batch: &mut Batch,
     ) -> Result<Decided, Stopped> {
-        let Some(replicas) = Replicas::read(reader, registry)? else {
+        let device = DeviceMeta::find(reader, registry)?;
+        let replicas = Replicas::read(reader, registry)?;
+        let (Some(device), Some(replicas)) = (device, replicas) else {
             return Err(Stopped::Lacking);
         };
 
@@ -70,6 +73,7 @@ impl DiscardUnsent {
         for table in KeySet::whole_replica(left.handle()) {
             batch.delete(table);
         }
+        batch.put(&device.letting_go(&[*left.replica()]));
 
         Ok(Decided::new().with_change(StoreChange::new().with_ended(&ended)))
     }

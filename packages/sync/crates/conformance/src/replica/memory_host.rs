@@ -13,7 +13,7 @@ use sync_replica::instance::value::Instance;
 use sync_replica::model::device::Device;
 use sync_replica::model::device_meta::ForkGuard;
 use sync_replica::outcome::{
-    Answer, Decided, DecidedAnswer, Decision, Event, Reading, StoreChange,
+    Answer, Decided, DecidedAnswer, Decision, Event, Reading, StoreChange, Telemetry,
 };
 use sync_replica::queries::device::DeviceQuery;
 use sync_replica::queries::typed_query::TypedQuery;
@@ -35,6 +35,8 @@ pub struct MemoryHost<'r> {
     tabs: BTreeMap<EngineActor, Instance>,
     // What its decisions told whoever observes the engine, in order.
     events: Vec<Canonical>,
+    // What they reported to whoever runs the service, in order.
+    telemetry: Vec<Canonical>,
     // The most rounds a decision of each kind of request took.
     most_rounds: BTreeMap<&'static str, usize>,
     // What its decisions moved in what the active replica's views show, in order: one for each that moved anything.
@@ -48,6 +50,7 @@ impl<'r> MemoryHost<'r> {
             store: MemoryStore::new(),
             tabs: BTreeMap::new(),
             events: Vec::new(),
+            telemetry: Vec::new(),
             most_rounds: BTreeMap::new(),
             changes: Vec::new(),
         }
@@ -125,6 +128,7 @@ impl<'r> MemoryHost<'r> {
             self.tabs.insert(*instance.actor(), instance.clone());
         }
         self.events.extend(decided.events().iter().map(Event::canonical));
+        self.telemetry.extend(decided.telemetry().iter().map(Telemetry::canonical));
         self.changes.extend(decided.change().map(StoreChange::canonical));
         let most = self.most_rounds.entry(kind).or_default();
         *most = rounds.count().max(*most);
@@ -208,7 +212,8 @@ impl<'r> MemoryHost<'r> {
             | Answer::UnsentWrites(_)
             | Answer::QueuedCommands(_)
             | Answer::UndoOffers(_)
-            | Answer::AnonCount(_) => {
+            | Answer::AnonCount(_)
+            | Answer::CleanupOwed(_) => {
                 unreachable!("a query for the device is answered the device")
             }
         }
@@ -248,6 +253,10 @@ impl StepHost for MemoryHost<'_> {
 
     fn events(&self) -> &[Canonical] {
         &self.events
+    }
+
+    fn telemetry(&self) -> &[Canonical] {
+        &self.telemetry
     }
 
     fn changes(&self) -> &[Canonical] {
