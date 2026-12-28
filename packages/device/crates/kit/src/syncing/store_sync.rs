@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::mem;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
@@ -8,12 +9,13 @@ use sync_replica::errors::Refusal;
 use sync_replica::instance::sender::ServerAsk;
 use sync_replica::model::replica_meta::Binding;
 use sync_replica::model::unread_scopes::UnreadScopes;
-use sync_replica::outcome::DecidedAnswer;
+use sync_replica::outcome::{DecidedAnswer, Next, Outbound};
 use sync_replica::puller::pull_answer::PullAnswer;
 use sync_replica::queries::due::{Due, DueQuery};
 use sync_replica::sender::server_answer::ServerAnswer;
 use sync_replica_sqlite::asked::{AskedRequest, SaidWord};
 use sync_replica_sqlite::engine::Engine;
+use sync_replica_sqlite::entropy::{Entropy, SystemEntropy};
 use sync_replica_sqlite::errors::{CallError, TurnError};
 use sync_replica_sqlite::function::{LentStore, ReadingFunction};
 use sync_replica_sqlite::watch::Settled;
@@ -21,7 +23,8 @@ use sync_replica_sqlite::watch::Settled;
 use crate::errors::StoreError;
 use crate::syncing::awaits::Awaits;
 use crate::syncing::exchange::Exchange;
-use crate::syncing::orders::{AskId, Heard, Order, Question, Request, Stepped};
+use crate::syncing::live::LiveSocket;
+use crate::syncing::orders::{AskId, Heard, Order, Question, Request, Socket, SocketId, Stepped};
 
 // What the store sends of its own. A pull is asked for beside it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -41,8 +44,11 @@ pub(crate) struct StoreSync {
     schema: u64,
     // The opening of the store it speaks for.
     engine: Weak<Engine>,
+    // The last number given, to a request or to a socket.
     last_ask: u64,
     is_behind: bool,
+    // The engine was told that nobody is before the app.
+    is_left: bool,
     // The app was left, and the holds still stand.
     is_leaving: bool,
     // An account is leaving, and nothing is asked for it any more.
@@ -64,6 +70,11 @@ pub(crate) struct StoreSync {
     pulls_at: Option<u64>,
     sending: Exchange<Sent, ServerAnswer>,
     pulling: Exchange<Pull, PullAnswer>,
+    // The replica would have a socket kept.
+    wants_live: bool,
+    live: LiveSocket,
+    // What was told of its messages that could not be taken in, by the words a report names it by.
+    live_told: BTreeSet<(&'static str, Option<i32>)>,
 }
 
 impl StoreSync {
@@ -73,6 +84,7 @@ impl StoreSync {
             engine: Weak::new(),
             last_ask: 0,
             is_behind: false,
+            is_left: false,
             is_leaving: false,
             is_silent: false,
             is_kicked: true,
@@ -85,6 +97,9 @@ impl StoreSync {
             pulls_at: None,
             sending: Exchange::Idle,
             pulling: Exchange::Idle,
+            wants_live: false,
+            live: LiveSocket::new(),
+            live_told: BTreeSet::new(),
         }
     }
 
@@ -151,6 +166,9 @@ impl StoreSync {
                 self.sending.fail(ask);
                 self.pulling.fail(ask);
             }
+            Heard::LiveOpened(socket) => self.live.hear_opening(socket),
+            Heard::LiveMessage { socket, bytes } => self.live.hear_message(socket, bytes),
+            Heard::LiveEnded(socket) => self.live.hear_end(socket),
             Heard::Woke => {}
             Heard::InFront => {
                 self.is_behind = false;
@@ -201,10 +219,11 @@ impl StoreSync {
         for order in self.outlived(now.moment).into_iter().flatten() {
             self.owed = mem::take(&mut self.owed).with_order(order);
         }
-        self.tell_what_ended(now)?;
+        stepped = self.tell_what_ended(now, stepped)?;
 
         if let Exchange::Answered { asked, answer } = &self.sending {
-            let answered = now.engine.decide(now.answered(asked, answer.clone()));
+            let answered =
+                now.engine.decide(now.answered(asked, answer.clone(), self.live.is_open()));
             return self.answered(answered, stepped);
         }
         if due.first_hold().is_some_and(|ends| ends <= now.moment.wall()) {
@@ -216,7 +235,7 @@ impl StoreSync {
             let next = now.engine.hear(SaidWord::Kick(now.moment.clone()))?;
             self.is_kicked = false;
             self.next = next.ask();
-            self.pulls_at = next.pull();
+            stepped = self.adopt(&next, stepped);
         }
 
         let asks_for = due.asks_for().filter(|_| !self.is_silent);
@@ -237,8 +256,24 @@ impl StoreSync {
             }
         }
 
+        // What was ready went, so the service need tell nobody here of a change any more.
+        if self.is_behind && !self.is_left {
+            let next = now.engine.hear(SaidWord::Behind)?;
+            self.is_left = true;
+            stepped = self.adopt(&next, stepped);
+        }
+
+        // What was ordered so far is carried out whatever becomes of the turn that follows, which may have to be made again.
+        stepped = self.keep_socket(&due, now, stepped)?;
+        self.owed = mem::take(&mut self.owed).followed_by(mem::take(&mut stepped));
+
+        if let Some((opened_under, message)) = self.live.message() {
+            let framed = now.engine.decide(now.framed(opened_under, message));
+            return self.framed(framed, stepped);
+        }
+
         if let Exchange::Answered { answer, .. } = &self.pulling {
-            let pulled = now.engine.decide(now.pulled(answer.clone()));
+            let pulled = now.engine.decide(now.pulled(answer.clone(), self.live.is_open()));
             return self.pulled(pulled, stepped);
         }
         let is_pull_due = self.pull_waited_for().is_some_and(|at| at <= now.moment.mono());
@@ -254,7 +289,11 @@ impl StoreSync {
             return;
         }
 
-        let given_up = [self.sending.give_up(), self.pulling.give_up()];
+        let given_up = [
+            self.sending.give_up(),
+            self.pulling.give_up(),
+            self.live.close(),
+        ];
         let given_up = given_up.into_iter().flatten();
         let owed = given_up.fold(mem::take(&mut self.owed), Stepped::with_order);
         *self = StoreSync {
@@ -265,57 +304,169 @@ impl StoreSync {
             has_network: self.has_network,
             awaits: self.awaits,
             owed,
+            live_told: mem::take(&mut self.live_told),
             ..StoreSync::new(self.schema)
         };
     }
 
     // A request ends when its time is up, and when its account is leaving or its credential was replaced: an answer to an account that left is let go of, and the one that came is asked for at once.
-    fn outlived(&mut self, moment: &ClockReading) -> [Option<Order>; 2] {
+    fn outlived(&mut self, moment: &ClockReading) -> [Option<Order>; 3] {
         if mem::take(&mut self.is_given_up) {
-            return [self.sending.give_up(), self.pulling.give_up()];
+            return [
+                self.sending.give_up(),
+                self.pulling.give_up(),
+                self.live.begin_anew(),
+            ];
         }
 
         let sent = self.sending.is_late(moment).then(|| self.sending.give_up());
         let pull = self.pulling.is_late(moment).then(|| self.pulling.give_up());
-        [sent.flatten(), pull.flatten()]
+        [sent.flatten(), pull.flatten(), self.live.look_at(moment)]
     }
 
     // The engine is told of the requests that ended without an answer, and then that it may ask again: so whatever each had to wait for is over once it is woken.
-    fn tell_what_ended(&mut self, now: &Now<'_>) -> Result<(), CallError<TurnError>> {
+    fn tell_what_ended(
+        &mut self,
+        now: &Now<'_>,
+        mut stepped: Stepped,
+    ) -> Result<Stepped, CallError<TurnError>> {
+        let live = self.live.is_open();
         if let Exchange::Failed = &self.sending {
             let next = now.engine.hear(SaidWord::Unanswered {
                 moment: now.moment.clone(),
-                live: false,
+                live,
             })?;
             self.sending = Exchange::Idle;
             self.next = next.ask();
-            self.pulls_at = next.pull();
+            stepped = self.adopt(&next, stepped);
         }
 
         if let Exchange::Failed = &self.pulling {
             let next = now.engine.hear(SaidWord::PullUnanswered {
                 moment: now.moment.clone(),
-                live: false,
+                live,
             })?;
             self.pulling = Exchange::Idle;
-            self.pulls_at = next.pull();
+            stepped = self.adopt(&next, stepped);
+        }
+
+        if self.live.has_ended() {
+            let next = now.engine.hear(SaidWord::LiveEnded(now.moment.clone()))?;
+            let drawn = SystemEntropy.draw(LiveSocket::DRAWS);
+            let drawn = drawn.and_then(|drawn| drawn.try_into().ok());
+            self.live.wait_for_next(now.moment, drawn);
+            stepped = self.adopt(&next, stepped);
+        }
+        if self.live.is_shut() {
+            let next = now.engine.hear(SaidWord::LiveClosed(now.moment.clone()))?;
+            self.live.forget_shut();
+            stepped = self.adopt(&next, stepped);
         }
 
         if self.is_woken {
-            let next = now.engine.hear(SaidWord::Woken(now.moment.clone()))?;
+            let comes_back = self.is_left && !self.is_behind;
+            let next = now.engine.hear(match comes_back {
+                true => SaidWord::Front(now.moment.clone()),
+                false => SaidWord::Woken(now.moment.clone()),
+            })?;
             self.is_woken = false;
-            self.pulls_at = next.pull();
+            self.is_left &= !comes_back;
+            stepped = self.adopt(&next, stepped);
         }
-        Ok(())
+        Ok(stepped)
     }
 
-    // A turn of the engine is made, and another step follows. One that leaves the instance as it was says nothing of when to pull.
+    // What the engine says of the time to come, whatever it was told or asked: when to pull, whether a socket is kept, and what is said over it.
+    fn adopt(&mut self, next: &Next, stepped: Stepped) -> Stepped {
+        self.pulls_at = next.pull();
+        self.wants_live = next.live();
+
+        let said = next.send().iter().filter_map(|outbound| match outbound {
+            Outbound::Live(frame) => self.live.say(frame.canonical().as_str()),
+            // One process holds the store, so no other is told which scopes it has open.
+            Outbound::Scopes(_) => None,
+        });
+        said.fold(stepped, Stepped::with_order)
+    }
+
+    fn keeps_socket(&self, due: &Due) -> bool {
+        self.wants_live && self.has_network && !self.is_silent && due.asks_for().is_some()
+    }
+
+    // The socket is opened, or told of as it opened, or closed, whichever the engine asks for by now.
+    fn keep_socket(
+        &mut self,
+        due: &Due,
+        now: &Now<'_>,
+        stepped: Stepped,
+    ) -> Result<Stepped, CallError<TurnError>> {
+        if !self.keeps_socket(due) {
+            return Ok(match self.live.close() {
+                Some(order) => stepped.with_order(order).with_more(),
+                None => stepped,
+            });
+        }
+
+        if let Some((binding, missed)) = self.live.take_opening(now.moment) {
+            let next = now.engine.hear(SaidWord::LiveOpened {
+                binding,
+                missed,
+                moment: now.moment.clone(),
+            })?;
+            return Ok(self.adopt(&next, stepped));
+        }
+
+        let opened_as = due.asks_for().and_then(|binding| Some((binding, binding.account()?)));
+        match opened_as {
+            Some((binding, account)) if self.live.may_open(now.moment) => {
+                self.last_ask += 1;
+                let id = SocketId::new(self.last_ask);
+                self.live.open(id, binding.clone(), now.moment);
+                let socket = Socket::new(id, account.clone(), self.schema);
+                Ok(stepped.with_order(Order::OpenLive(socket)))
+            }
+            Some(_) | None => Ok(stepped),
+        }
+    }
+
+    // A turn of the engine is made, and another step follows. One that leaves the instance as it was says nothing of what is to come.
     fn taken(&mut self, settled: &Settled, stepped: Stepped) -> Stepped {
         let decided = settled.decided();
-        if decided.instance().is_some() {
-            self.pulls_at = decided.next().pull();
+        let stepped = stepped.with_turn(decided).with_more();
+        match decided.instance() {
+            Some(_) => self.adopt(decided.next(), stepped),
+            None => stepped,
         }
-        stepped.with_turn(decided).with_more()
+    }
+
+    // One turn over a message of the socket. One that nobody can read is no word of the service's, so the socket has broken. The next one may well bring the same again, which is told once in the life of a process.
+    fn framed(
+        &mut self,
+        framed: Result<Settled, CallError<TurnError>>,
+        stepped: Stepped,
+    ) -> Result<Stepped, CallError<TurnError>> {
+        match framed {
+            Ok(settled) => {
+                self.live.take_message();
+                Ok(self.taken(&settled, stepped))
+            }
+            Err(error @ CallError::Failed(TurnError::Forgets(_))) => Err(error),
+            Err(CallError::Failed(error)) => {
+                let is_unread = matches!(error, TurnError::Refused(Refusal::UnreadAnswer));
+                let failure = if is_unread {
+                    StoreError::LiveMessage
+                } else {
+                    StoreError::Call(CallError::Failed(error))
+                };
+
+                let stepped = self.live.break_off().into_iter().fold(stepped, Stepped::with_order);
+                match self.live_told.insert(failure.told()) {
+                    true => Ok(stepped.with_failure(failure).with_more()),
+                    false => Ok(stepped.with_more()),
+                }
+            }
+            Err(error) => Err(error),
+        }
     }
 
     // One turn over an answer to a hello or a push, which is asked again as it is while the turn says so.
@@ -461,7 +612,9 @@ impl StoreSync {
         });
         let ends_at = self.sending.ends_at().into_iter().chain(self.pulling.ends_at());
 
-        let first = asks_at.into_iter().chain(ends_at).min();
+        let looks_at = self.live.looks_at().filter(|_| self.keeps_socket(due));
+
+        let first = asks_at.into_iter().chain(ends_at).chain(looks_at).min();
         let first_in = first.map(|at| at.saturating_sub(moment.mono()));
         let hold_ends_in = due.first_hold().map(|ends| ends.saturating_sub(moment.wall()));
         match first_in.into_iter().chain(hold_ends_in).min() {
@@ -509,29 +662,38 @@ impl<'e> Now<'e> {
         Ok(due.into_parts().0)
     }
 
-    fn answered(&self, asked: &Sent, answer: ServerAnswer) -> AskedRequest {
+    fn answered(&self, asked: &Sent, answer: ServerAnswer, live: bool) -> AskedRequest {
         let app_version = self.app_version.into();
         match asked {
             Sent::Hello(asked_under) => AskedRequest::Greeted {
                 app_version,
                 answer,
                 asked_under: asked_under.clone(),
-                live: false,
+                live,
             },
             Sent::Push => AskedRequest::PushAnswered {
                 app_version,
                 answer,
-                live: false,
+                live,
                 moment: self.moment.clone(),
             },
         }
     }
 
-    fn pulled(&self, answer: PullAnswer) -> AskedRequest {
+    fn pulled(&self, answer: PullAnswer, live: bool) -> AskedRequest {
         AskedRequest::PullAnswered {
             app_version: self.app_version.into(),
             answer,
-            live: false,
+            live,
+            moment: self.moment.clone(),
+        }
+    }
+
+    fn framed(&self, opened_under: &Binding, message: &[u8]) -> AskedRequest {
+        AskedRequest::Frame {
+            app_version: self.app_version.into(),
+            bytes: message.to_vec(),
+            opened_under: opened_under.clone(),
             moment: self.moment.clone(),
         }
     }

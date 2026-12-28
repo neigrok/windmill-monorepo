@@ -1,7 +1,7 @@
-mod a_day_without_a_service;
 mod account_changes;
 mod arriving;
 mod forgetting;
+mod hours_without_a_service;
 mod kills;
 mod pages;
 mod pulling;
@@ -11,6 +11,7 @@ mod signing_in;
 mod signing_in_kills;
 mod signing_out;
 mod signing_out_kills;
+mod telling;
 mod three_products;
 mod waiting;
 mod whole_phone;

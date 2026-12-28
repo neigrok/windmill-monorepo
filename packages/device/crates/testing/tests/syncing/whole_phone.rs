@@ -286,11 +286,17 @@ impl<'s> WholePhone<'s> {
                 self.waiting.retain(|waiting| *waiting != lane);
                 match ordered.order() {
                     Order::Send(request) => turns.push_back(self.send(lane, request)),
-                    Order::WakeAfter(after) if *after < Duration::from_secs(290) => {
+                    // One that waits longer has only its socket to look at.
+                    Order::WakeAfter(after) if *after < Duration::from_secs(50) => {
                         self.waiting.push(lane);
                     }
                     Order::GiveUp(ask) => self.out.retain(|out| *out != (lane, *ask)),
-                    Order::WakeAfter(_) | Order::Rest => {}
+                    Order::WakeAfter(_)
+                    | Order::Rest
+                    // Nobody opens its sockets: each store waits for word of its own.
+                    | Order::OpenLive(_)
+                    | Order::SendLive { .. }
+                    | Order::CloseLive(_) => {}
                 }
             }
             for lane in turn.more() {
