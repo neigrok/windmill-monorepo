@@ -356,14 +356,18 @@ fn an_empty_room_is_told_from_one_whose_records_are_still_to_come() {
     assert_eq!(phone.still_missing(), (Some(Awaits::Answers), false, false));
 
     for lane in [Lane::Gym, Lane::Roadmap] {
-        phone.device.hear(lane, Heard::NetworkGone);
+        phone.down = Some(lane);
+        let turn = phone.device.hear(lane, Heard::NetworkGone);
+        phone.follow(turn);
     }
     assert_eq!(phone.still_missing(), (Some(Awaits::Network), false, false));
 
+    phone.down = None;
     for lane in [Lane::Gym, Lane::Roadmap] {
         let turn = phone.device.hear(lane, Heard::NetworkBack);
         phone.follow(turn);
     }
+    phone.comes_to_the_front();
     assert_eq!(phone.still_missing(), (None, true, true));
     assert_eq!(phone.shown(), [vec![], vec![], Vec::<String>::new()]);
 }

@@ -19,6 +19,8 @@ import works.windmill.core.Heard
 import works.windmill.roadmap.kept.Awaits
 import works.windmill.roadmap.kept.Opening
 import works.windmill.system.Credential
+import works.windmill.system.Network
+import works.windmill.system.ServiceRequest
 
 // A phone that is signed in, and has yet to hear from its services.
 class StillComingTest {
@@ -47,7 +49,12 @@ class StillComingTest {
             assertEquals(Told(false, false, Awaits.Answers, Opening.OnItsWay(Awaits.Answers)), told(phone))
 
             val sessions = Sessions { account -> Credential("session of $account") }
-            val driver = Driver(phone, PlainNetwork(services.origin, lostAnswers = 0), sessions, { }, this)
+            val plain = PlainNetwork(services.origin, lostAnswers = 0)
+            var isThere = false
+            val network = object : Network {
+                override suspend fun send(request: ServiceRequest) = if (isThere) plain.send(request) else null
+            }
+            val driver = Driver(phone, network, sessions, { }, this)
             driver.start()
             driver.hear(Heard.NetworkGone)
             withTimeout(30_000) {
@@ -55,6 +62,7 @@ class StillComingTest {
             }
             assertEquals(Told(false, false, Awaits.Network, Opening.OnItsWay(Awaits.Network)), told(phone))
 
+            isThere = true
             driver.hear(Heard.NetworkBack)
             driver.hear(Heard.InFront)
             withTimeout(30_000) {
