@@ -122,7 +122,7 @@ impl<'r, 's, 'l, 't> CoachReading<'r, 's, 'l, 't> {
         let name = RecordName::new(DrawnRecord::MESSAGE, RecordId::named(message.as_str()));
         let names = BTreeSet::from([name.clone()]);
         let names = ScopeNames::new(RoadmapScope::Account.reference()?, names);
-        let received = self.reading.store().read(&RecordsQuery::new(names))?;
+        let received = self.reading.store().read(&RecordsQuery::new(ScopePart::Named(names)))?;
 
         Ok(received.row(&name).map(|row| EpochMillis::new(row.ru().get())))
     }
