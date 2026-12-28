@@ -8,6 +8,7 @@ use sync_conformance::replica::memory_host::MemoryHost;
 use sync_core::id::ReplicaId;
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
+use sync_core::limits::PUSH_MAX_BYTES;
 use sync_core::stamp::Actor;
 use sync_replica::call::Heard;
 use sync_replica::clock::ClockReading;
@@ -76,6 +77,16 @@ fn answer(
         r#"{{"response":{{"status":{status},"body":{body}}}}}"#
     ));
     let call = StepCall::push_response(&step, starting_actor(), at(mono), &[], &[], &[0; 8]);
+    host.decide_step(&call, None)
+}
+
+// An answer that takes nothing of a push, to a device whose sleeps are half of the longest they may be.
+fn refuse_whole(host: &mut MemoryHost<'_>, status: u64, mono: u64) -> Result<Decided, HostError> {
+    let step = json(&format!(
+        r#"{{"response":{{"status":{status},"body":{{}}}}}}"#
+    ));
+    let half = [128, 0, 0, 0, 0, 0, 0, 0];
+    let call = StepCall::push_response(&step, starting_actor(), at(mono), &[], &[], &half);
     host.decide_step(&call, None)
 }
 
@@ -302,6 +313,54 @@ fn what_was_made_after_a_command_waits_until_the_command_is_answered() {
     assert_eq!(carried(&after), [(3, "g3".to_string())]);
 }
 
+// Whoever is leaving is asked what becomes of the rest of his work, and a replica whose account is signed out for its server waits for its credential. Neither sends an entry meanwhile, nor numbers one.
+#[test]
+fn nothing_is_sent_while_a_sign_out_asks_what_becomes_of_it_or_the_account_is_signed_out() {
+    let replica = Replica::new(load_probe_registry().unwrap());
+    let stored = Canonical::new(&johns(&new_cards(1..=2))).into_string();
+    let with_sign_out =
+        |sign_out: &str| stored.replacen('{', &format!(r#"{{"meta":{{"signOut":{sign_out}}},"#), 1);
+    let asking = with_sign_out(r#"{"holder":"first tab","phase":"decision"}"#);
+    let flushing = with_sign_out(r#"{"holder":"first tab","phase":"flush","deadline":10000}"#);
+    let signed_out = stored.replace(r#""authPaused":false"#, r#""authPaused":true"#);
+    let numbered = |stored: &str, mono: u64| {
+        let mut host = MemoryHost::new(&replica);
+        host.request(&StepCall::seed_device(&json(stored))).unwrap();
+        let sent = push(&mut host, mono).map_or(0, |body| carried(&body).len());
+        assert_eq!(queued(&host, "sent"), sent);
+        sent
+    };
+
+    assert_eq!(numbered(&asking, 1), 0);
+    assert_eq!(numbered(&flushing, 4999), 2);
+    assert_eq!(numbered(&flushing, 5000), 0);
+    assert_eq!(numbered(&signed_out, 1), 0);
+}
+
+// The commas between the entries count: over four lengths next to each other the last card fits, and then waits for the next push, and no body is over the limit.
+#[test]
+fn a_push_is_never_a_byte_over_its_limit() {
+    let replica = Replica::new(load_probe_registry().unwrap());
+    let sent = |padding: usize| {
+        let title = format!("Task 1 {}", "x".repeat(padding));
+        let mut entries = new_cards(1..=3);
+        entries[0] = entries[0].replace("Task 1", &title);
+        let mut host = MemoryHost::new(&replica);
+        host.request(&StepCall::seed_device(&johns(&entries))).unwrap();
+        let body = push(&mut host, 1).unwrap();
+        (carried(&body).len(), Canonical::new(&body).as_str().len())
+    };
+
+    let most = PUSH_MAX_BYTES.get();
+    let (_, unpadded) = sent(0);
+    let fitting = most - unpadded;
+
+    assert_eq!(sent(fitting - 1), (3, most - 1));
+    assert_eq!(sent(fitting), (3, most));
+    assert_eq!(sent(fitting + 1).0, 2);
+    assert_eq!(sent(fitting + 2).0, 2);
+}
+
 // The end of a run waits behind its start, which John Doe may still take back, and what he made after the end waits with it: once the end is answered it may read otherwise.
 #[test]
 fn what_was_made_after_a_command_that_waits_itself_waits_with_it() {
@@ -361,9 +420,9 @@ fn a_restored_server_is_sent_again_what_it_took_before_and_what_it_takes_now() {
     );
 }
 
-// A release of the server that calls every push malformed is taken at its word, as the law says: each push is halved until one entry goes alone, that one ends refused, and the next push begins whole again, none waiting for the one before. In the end nothing waits, and all John Doe wrote stands in his notices: the title he gave a card later beside the card.
+// A release of the server that calls every push malformed is taken at its word, as the law says: each push is halved at once until one entry goes alone, and that one ends refused. The next push then waits, longer each time, and John Doe, who goes on tapping, cuts no wait short. In the end nothing is left to send, and all he wrote stands in his notices: the title he gave a card later beside the card.
 #[test]
-fn a_server_that_takes_no_push_leaves_every_word_in_the_notices() {
+fn a_server_that_takes_no_push_empties_a_queue_slowly_and_leaves_every_word_in_the_notices() {
     let replica = Replica::new(load_probe_registry().unwrap());
     let mut entries = new_cards(1..=4);
     entries.push(entry(5, "ready", "card0001", false));
@@ -371,14 +430,38 @@ fn a_server_that_takes_no_push_leaves_every_word_in_the_notices() {
     host.request(&StepCall::seed_device(&johns(&entries))).unwrap();
 
     let mut sent = Vec::new();
-    while let Some(body) = push(&mut host, 1) {
-        sent.push(carried(&body).len());
-        let refused = answer(&mut host, 400, r#"{"error":"malformed"}"#, 1).unwrap();
-        let next = refused.next().ask();
-        assert_eq!(next, Some(ServerAsk::Push { at: 0 }));
+    let mut mono = 1;
+    while let Some(body) = push(&mut host, mono) {
+        refuse_whole(&mut host, 400, mono).unwrap();
+        let tapped = Heard::Sender(SenderWord::Kick { moment: at(mono) });
+        let kicked = replica.prepare(&tapped, host.instance()).next().ask();
+        let Some(ServerAsk::Push { at: next }) = kicked else {
+            panic!("a push is asked for");
+        };
+
+        let waited = next - mono;
+        if waited > 0 {
+            assert_eq!(push(&mut host, next - 1), None);
+        }
+        sent.push((carried(&body).len(), waited));
+        mono = next;
     }
 
-    assert_eq!(sent, [5, 3, 2, 1, 3, 2, 1, 2, 1, 1]);
+    assert_eq!(
+        sent,
+        [
+            (5, 0),
+            (3, 0),
+            (2, 0),
+            (1, 500),
+            (3, 0),
+            (2, 0),
+            (1, 1000),
+            (2, 0),
+            (1, 2000),
+            (1, 4000),
+        ]
+    );
     let device = json(host.query(&StepCall::device()).unwrap().as_str());
     let johns = &device.get("replicas").unwrap().as_array().unwrap()[0];
     assert!(johns.get("outbox").is_none_or(|outbox| outbox.as_array().unwrap().is_empty()));
@@ -402,6 +485,84 @@ fn a_server_that_takes_no_push_leaves_every_word_in_the_notices() {
             ("invalid", vec!["Task 3".to_string()]),
             ("invalid", vec!["Task 4".to_string()]),
         ]
+    );
+}
+
+// Two cards of John Doe's are truly malformed, with good ones behind each. Each costs what is behind it one short wait: the push that is taken between them begins the count anew.
+#[test]
+fn an_entry_that_is_malformed_itself_costs_those_behind_it_one_short_wait() {
+    let replica = Replica::new(load_probe_registry().unwrap());
+    let mut host = MemoryHost::new(&replica);
+    host.request(&StepCall::seed_device(&johns(&new_cards(1..=4)))).unwrap();
+
+    let mut waited = Vec::new();
+    let mut mono = 1;
+    while let Some(body) = push(&mut host, mono) {
+        let sent = carried(&body);
+        let malformed = sent.iter().any(|(_, gesture)| gesture == "g1" || gesture == "g3");
+        let answered = match malformed {
+            true => refuse_whole(&mut host, 400, mono).unwrap(),
+            false => loop {
+                let last = sent.last().unwrap().0;
+                let answered = answer(&mut host, 200, &taken(last), mono).unwrap();
+                if !answered.next().again() {
+                    break answered;
+                }
+            },
+        };
+        let Some(ServerAsk::Push { at: next }) = answered.next().ask() else {
+            panic!("a push is asked for");
+        };
+
+        if next > mono {
+            waited.push(next - mono);
+        }
+        mono = next.max(mono);
+    }
+
+    assert_eq!(waited, [500, 500]);
+    assert_eq!(queued(&host, "acked"), 2);
+}
+
+// Before the wait, an hour of such a server took a queue of 6,000 entries whole. Its answers take no time here, which is the worst a network can do, and each sleep is half of the longest it may be.
+#[test]
+fn an_hour_of_a_server_that_takes_no_push_costs_a_queue_some_thirty_entries() {
+    let replica = Replica::new(load_probe_registry().unwrap());
+
+    for status in [400, 413] {
+        let mut host = MemoryHost::new(&replica);
+        host.request(&StepCall::seed_device(&johns(&new_cards(1..=100)))).unwrap();
+
+        let mut mono = 1;
+        while mono < 3_600_000 {
+            push(&mut host, mono).unwrap();
+            let refused = refuse_whole(&mut host, status, mono).unwrap();
+            let Some(ServerAsk::Push { at: next }) = refused.next().ask() else {
+                panic!("a push is asked for");
+            };
+            mono = next.max(mono);
+        }
+
+        assert_eq!(queued(&host, "ready") + queued(&host, "sent"), 68);
+    }
+}
+
+// The wait is in the store as one the server asked for is, so that an engine started anew does not begin with the next entry at once.
+#[test]
+fn an_engine_started_anew_waits_out_what_a_refused_entry_left() {
+    let replica = Replica::new(load_probe_registry().unwrap());
+    let mut host = MemoryHost::new(&replica);
+    host.request(&StepCall::seed_device(&johns(&new_cards(1..=2)))).unwrap();
+    for _ in 0..2 {
+        push(&mut host, 1).unwrap();
+        refuse_whole(&mut host, 400, 1).unwrap();
+    }
+
+    let mut host = MemoryHost::reopened(&replica, host.store().clone());
+    assert_eq!(push(&mut host, 500), None);
+    assert_eq!(
+        carried(&push(&mut host, 501).unwrap()),
+        [(1, "g2".to_string())]
     );
 }
 

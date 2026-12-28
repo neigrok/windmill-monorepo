@@ -215,11 +215,14 @@ impl PushResponse {
         sender
     }
 
+    fn drawn(&self) -> Result<[u8; SenderWait::DRAWS], Stopped> {
+        let drawn = self.draws.first_chunk::<{ SenderWait::DRAWS }>();
+        drawn.copied().ok_or(Stopped::LackingDraws(SenderWait::DRAWS))
+    }
+
     // A sleep before the next push, drawn anew.
     fn backoff(&self, wait: SenderWait) -> Result<SenderWait, Stopped> {
-        let drawn = self.draws.first_chunk::<{ SenderWait::DRAWS }>();
-        let drawn = drawn.ok_or(Stopped::LackingDraws(SenderWait::DRAWS))?;
-        Ok(wait.backoff(self.moment.mono(), self.live, *drawn))
+        Ok(wait.backoff(self.moment.mono(), self.live, self.drawn()?))
     }
 
     fn decided(&self, work: &Work<'_>, sender: Sender, batch: &mut Batch) -> Decided {
@@ -250,7 +253,7 @@ impl PushResponse {
         Ok(self.decided(&work, sender.with_wait(wait), batch))
     }
 
-    // The server takes no push as it was made. One of several entries is halved until the one at fault goes alone, which is then refused, and those sent after it are numbered again.
+    // The server takes no push as it was made. One of several entries is halved until the one at fault goes alone, which is then refused, and those sent after it are numbered again. The next push then waits, in the store too: an engine that starts anew waits it out.
     fn shrink(
         &self,
         mut work: Work<'_>,
@@ -267,7 +270,7 @@ impl PushResponse {
         let sent: Vec<u64> = work.outbox().sent().iter().filter_map(|entry| entry.n()).collect();
         let out = sender.out().cloned();
         let count = out.as_ref().map_or(sent.len(), PushOut::count);
-        let sender = sender.with_out(None);
+        let mut sender = sender.with_out(None);
         if count > 1 {
             let limit = count.div_ceil(2);
             let decided = self.decided(&work, sender.with_limit(Some(limit)), batch);
@@ -280,6 +283,15 @@ impl PushResponse {
             work.rewind_after(n);
             let code = if malformed { "invalid" } else { "too-large" };
             work.end_refused(reader, order, IntentEvent::Refuse, &Refused::new(code))?;
+
+            let mono = self.moment.mono();
+            let wait = sender.wait().refused_alone(mono, self.drawn()?);
+            let left = wait.asked_left(mono);
+            if left > 0 {
+                let until = self.moment.wall().saturating_add(left);
+                work.put_meta(work.meta().clone().with_push_retry_at(until));
+            }
+            sender = sender.with_wait(wait);
         }
         Ok(self.decided(&work, sender.with_limit(None), batch))
     }
@@ -399,6 +411,8 @@ impl PushResponse {
 
         let out = sender.out().cloned();
         let out = out.unwrap_or_else(|| PushOut::new(*work.meta().replica(), 0, 0));
+        let wait = sender.wait().taken();
+        let sender = sender.with_wait(wait);
         let sender = sender.with_out(Some(out.taken_through(0, BTreeSet::new())));
         Ok(self.decided(&work, sender, batch).with_next(Next::new().with_again()))
     }
