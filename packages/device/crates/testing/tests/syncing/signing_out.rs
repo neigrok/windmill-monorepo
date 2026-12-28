@@ -224,17 +224,25 @@ fn a_delete_that_an_undo_still_held_is_sent_before_whoever_leaves_is_asked() {
     let folder = Folder::new("held_as_one_leaves");
     let mut phone = WholePhone::new(&folder, &services);
     phone.signs_in("John Doe");
-    phone.makes_routine("Big day");
+    phone.plants_roadmap("# Big roadmap\n\n- Big task\n");
+    let seen_elsewhere = |name: &str| {
+        let folder = Folder::new(name);
+        let mut other = WholePhone::new(&folder, &services);
+        other.signs_in("John Doe");
+        other.comes_to_the_front();
+        let list = other.device.roadmaps().0.unwrap();
+        list.shown().listings().len()
+    };
 
-    let gym = phone.device.gym_picture().0.unwrap();
-    let routine = gym.shown().program().routines().all()[0].id().clone();
-    let deleted = phone.device.delete_routine(&gym, routine);
+    let list = phone.device.roadmaps().0.unwrap();
+    let tree = list.shown().listings()[0].tree();
+    let deleted = phone.device.delete_roadmap(&list, tree);
     phone.follow(deleted.turn().clone());
-    assert_eq!(services.counts(Lane::Gym), ["routine 1"]);
+    assert_eq!(seen_elsewhere("before_the_question"), 1);
 
     let nothing = ["roadmap", "journal", "gym"].map(|product| counted(product, 0, 0));
     assert_eq!(asked(phone.leaves("John Doe")), nothing);
-    assert_eq!(services.counts(Lane::Gym), [""; 0]);
+    assert_eq!(seen_elsewhere("after_the_question"), 0);
 }
 
 // What was made since is due at once, and a store that set its timer by it would wake over and over.
