@@ -114,6 +114,7 @@ mod tests {
     use crate::own_rows::NoOwnRows;
     use crate::store::{DataPlace, ProductStore};
 
+    #[derive(Clone)]
     struct WhoseItIs;
 
     impl ReadingFunction for WhoseItIs {
@@ -125,6 +126,7 @@ mod tests {
     }
 
     // So many notes at once, each by an id of its own.
+    #[derive(Clone)]
     struct AddNotes(u32);
 
     impl WritingFunction for AddNotes {

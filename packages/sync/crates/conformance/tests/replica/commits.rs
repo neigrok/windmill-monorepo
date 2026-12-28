@@ -649,7 +649,7 @@ fn a_commit_under_an_id_its_product_gave_asks_one_record_of_each_table_that_can_
                 loaded = read.with(answered.collect());
             }
             Decision::Decided(_) => break,
-            Decision::Refused(_) | Decision::Corrupt(_) => {
+            Decision::Refused(_) | Decision::Forgets(_) | Decision::Corrupt(_) => {
                 panic!("the gesture is one its store takes")
             }
         }

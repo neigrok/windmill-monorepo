@@ -15,6 +15,7 @@ use crate::errors::ActError;
 use crate::reading::RoadmapReading;
 
 // Ends a turn that some device left running and nobody has written to for long, by the server's clock. It makes known whether it did.
+#[derive(Clone)]
 pub struct InterruptStaleTurn {
     message: MessageId,
     server_now: EpochMillis,

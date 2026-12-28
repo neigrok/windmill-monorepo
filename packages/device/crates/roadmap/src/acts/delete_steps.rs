@@ -16,6 +16,7 @@ use crate::reading::RoadmapReading;
 use crate::step::draft::StepDrafts;
 
 // The end of one step or of several, all at once, which waits on the phone until its Undo is gone. Their links stay, and what followed them follows through them.
+#[derive(Clone)]
 pub struct DeleteSteps {
     tree: TreeId,
     steps: Vec<StepId>,

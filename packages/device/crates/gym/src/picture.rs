@@ -98,6 +98,7 @@ impl GymPicture {
 }
 
 // The gym as the phone draws it at a moment, with whose it is, so what a person does to it goes to nobody else's.
+#[derive(Clone)]
 pub struct ReadGym<'s> {
     seeds: &'s Seeds,
     now: EpochMillis,

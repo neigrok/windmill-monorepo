@@ -81,6 +81,7 @@ impl Held {
     }
 }
 
+#[derive(Clone)]
 struct Read;
 
 impl ReadingFunction for Read {
@@ -130,6 +131,7 @@ impl ReadingFunction for Read {
     }
 }
 
+#[derive(Clone)]
 struct Write(Draft);
 
 impl WritingFunction for Write {

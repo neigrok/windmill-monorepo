@@ -184,6 +184,19 @@ impl Stepped {
         self
     }
 
+    // What the two of them have to say, as one.
+    pub fn followed_by(mut self, next: Stepped) -> Stepped {
+        self.orders.extend(next.orders);
+        self.told.extend(next.told);
+        self.failures.extend(next.failures);
+
+        Stepped {
+            has_more: self.has_more || next.has_more,
+            has_changed: self.has_changed || next.has_changed,
+            ..self
+        }
+    }
+
     pub(crate) fn with_turn(self, decided: &Decided) -> Stepped {
         let stepped = self.with_told(decided.telemetry());
 

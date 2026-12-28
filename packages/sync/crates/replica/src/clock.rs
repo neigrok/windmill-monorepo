@@ -124,6 +124,11 @@ impl ServerOffset {
         self.clock_reading.as_ref()
     }
 
+    // Whether the offset tells the server's time at a later reading: the device's clock has not jumped since the last sample, beside which alone a reading is kept.
+    pub fn holds_at(&self, now: &ClockReading) -> bool {
+        self.clock_reading.as_ref().is_some_and(|sampled| !sampled.jumped(now))
+    }
+
     // The offset after one response: readings that straddle a jump give no sample, and no sample outlives one.
     pub fn sampled(self, server_time: u64, send: &ClockReading, recv: &ClockReading) -> Self {
         if send.jumped(recv) {

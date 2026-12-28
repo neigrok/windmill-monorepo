@@ -12,6 +12,7 @@ use crate::reading::RoadmapReading;
 use crate::step::draft::Typed;
 
 // What a roadmap is for, joined with what was written of it since. An empty one leaves no guide.
+#[derive(Clone)]
 pub struct WriteGuide {
     tree: TreeId,
     typed: Typed,

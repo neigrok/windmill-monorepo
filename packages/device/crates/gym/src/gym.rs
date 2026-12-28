@@ -1134,6 +1134,7 @@ mod tests {
     }
 
     // Twenty sets of a workout, all in one turn.
+    #[derive(Clone)]
     struct AddSets {
         workout: WorkoutId,
         reps: u64,
@@ -1183,6 +1184,7 @@ mod tests {
     }
 
     // A call of Coach's over the store, and what it writes in the same turn. It answers what the model reads, or the refusal's name.
+    #[derive(Clone)]
     struct Ask {
         ability: GymAbility,
         input: String,
@@ -1463,6 +1465,7 @@ mod tests {
     }
 
     // A note whose deletion waits for its Undo, as another app of the account leaves one.
+    #[derive(Clone)]
     struct DeleteNote(&'static str);
 
     impl WritingFunction for DeleteNote {

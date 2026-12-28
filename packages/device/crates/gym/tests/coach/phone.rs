@@ -32,6 +32,7 @@ use device_gym::routine_save::RoutineSave;
 use device_kit::acts::Outcome;
 use device_kit::clock::Clock;
 use device_kit::draft::Draft;
+use device_kit::picture_row::PictureFiles;
 use device_kit::store::DataPlace;
 use product_gym::addresses::AppOrigin;
 use product_gym::coach::{Created, Role, Thread};
@@ -329,8 +330,9 @@ impl Phone {
 
     // A question that waits to be sent, with a picture beside it.
     pub fn ask(&self, words: &str) {
-        let picture =
-            parsed(r#"{"mediaType":"image/jpeg","original":"iVBORw0KGgo=","model":"/9j/4AAQ"}"#);
+        let original = vec![137, 80, 78, 71, 13, 10, 26, 10];
+        let model = vec![255, 216, 255, 224, 0, 16];
+        let picture = PictureFiles::new("image/jpeg", original, model);
         let draft = ChatDraft::new(words.to_owned(), Some(Phone::PICTURE.to_owned()));
 
         self.act(2000, KeepChatDraft::new(Chat::New, draft, Some(picture)));
@@ -474,6 +476,7 @@ impl HeldPhone {
     }
 }
 
+#[derive(Clone)]
 struct ReadHeld;
 
 impl ReadingFunction for ReadHeld {
@@ -502,6 +505,7 @@ impl ReadingFunction for ReadHeld {
     }
 }
 
+#[derive(Clone)]
 struct ReadRow(String);
 
 impl ReadingFunction for ReadRow {
@@ -515,6 +519,7 @@ impl ReadingFunction for ReadRow {
     }
 }
 
+#[derive(Clone)]
 struct SeededId {
     type_name: String,
     message: String,
@@ -531,6 +536,7 @@ impl ReadingFunction for SeededId {
     }
 }
 
+#[derive(Clone)]
 struct AskBinding;
 
 impl ReadingFunction for AskBinding {
@@ -541,6 +547,7 @@ impl ReadingFunction for AskBinding {
     }
 }
 
+#[derive(Clone)]
 struct WriteChanges(Json);
 
 impl WritingFunction for WriteChanges {
@@ -555,6 +562,7 @@ impl WritingFunction for WriteChanges {
     }
 }
 
+#[derive(Clone)]
 struct WriteRow {
     key: String,
     row: Json,

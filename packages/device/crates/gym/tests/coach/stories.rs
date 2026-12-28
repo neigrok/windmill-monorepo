@@ -18,6 +18,7 @@ use device_gym::coach::records::recover_turn::RecoverTurn;
 use device_gym::coach::records::sweep_pictures::SweepPictures;
 use device_gym::coach::turn_store::TurnFault;
 use device_gym::notes::NoteSave;
+use device_kit::picture_row::PictureFiles;
 use product_gym::coach::MessageState;
 use product_gym::ids::ThreadId;
 use product_gym::note::Note;
@@ -27,7 +28,7 @@ use sync_replica::model::replica_meta::Binding;
 use sync_replica::store::key::Handle;
 
 use crate::phone::{
-    Folder, HeldPhone, Phone, WoundClock, call, call_id, parsed, ports, read_by_model, told, words,
+    Folder, HeldPhone, Phone, WoundClock, call, call_id, ports, read_by_model, told, words,
 };
 
 // A phone whose question is asked, in the round of the call A.
@@ -573,7 +574,8 @@ fn a_conversation_that_is_deleted_takes_its_turn_its_pictures_and_what_was_typed
     let mut asked = Asked::new("deleted");
     asked.save_note("one");
     let chat = Chat::In(asked.thread());
-    let picture = parsed(r#"{"mediaType":"image/jpeg","original":"","model":"/9j/4AAQ"}"#);
+    let model = vec![255, 216, 255, 224, 0, 16];
+    let picture = PictureFiles::new("image/jpeg", vec![], model);
     let typed = ChatDraft::new("Small task?".to_owned(), Some("small-picture".to_owned()));
     let keep = KeepChatDraft::new(chat.clone(), typed, Some(picture));
     asked.phone.act(12_000, keep);

@@ -76,6 +76,7 @@ impl OpenedRecords {
 }
 
 // Asks what stands in a chat's draft, which goes as the question is written. A turn the phone still marks is over with it, for one runs at a time.
+#[derive(Clone)]
 pub struct OpenTurn {
     chat: Chat,
 }

@@ -125,10 +125,10 @@ impl Device {
             CallName::new("gym.keep_question"),
             self.gym_plan(field),
             || {
-                let (picture, row) = match picture {
+                let (picture, files) = match picture {
                     Some(TypedPicture::Kept(id)) => (Some(id), None),
                     Some(TypedPicture::Chosen(chosen)) => {
-                        (Some(chosen.id().to_owned()), Some(chosen.into_row()))
+                        (Some(chosen.id().to_owned()), Some(chosen.into_files()))
                     }
                     None => (None, None),
                 };
@@ -137,7 +137,7 @@ impl Device {
                 Ok(OnRecords(KeepChatDraft::new(
                     field.shown().chat().clone(),
                     draft,
-                    row,
+                    files,
                 )))
             },
         )
@@ -331,6 +331,7 @@ mod tests {
     }
 
     // What nothing here writes yet: a turn's records, and the rows a turn leaves.
+    #[derive(Clone)]
     struct Planted(Draft);
 
     impl CoachAct for Planted {
@@ -374,7 +375,7 @@ mod tests {
         let field = read(phone.device.gym_question(Chat::New));
         assert_eq!(typed(&field), None);
 
-        let chosen = ChosenPicture::new(id, "image/png", &[1, 2, 3], &[4, 5]).unwrap();
+        let chosen = ChosenPicture::new(id, "image/png", vec![1, 2, 3], vec![4, 5]).unwrap();
         let picture = Some(TypedPicture::Chosen(chosen));
         let kept = phone.device.keep_gym_question(&field, "Big".to_owned(), picture);
         assert_eq!(kept, written());
@@ -427,7 +428,7 @@ mod tests {
     #[test]
     fn a_picture_that_could_not_be_sent_is_none() {
         let is_one = |id: &str, media_type: &str, original: &[u8], model: &[u8]| {
-            ChosenPicture::new(id, media_type, original, model).is_some()
+            ChosenPicture::new(id, media_type, original.to_vec(), model.to_vec()).is_some()
         };
         let id = "picture-of-the-big-task";
 

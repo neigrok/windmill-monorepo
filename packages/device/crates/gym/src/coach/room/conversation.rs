@@ -210,6 +210,7 @@ impl RoomConversation {
 }
 
 // A conversation as the phone draws it at a moment, with whose it is.
+#[derive(Clone)]
 pub struct ReadConversation<'s> {
     thread: ThreadId,
     seeds: &'s Seeds,

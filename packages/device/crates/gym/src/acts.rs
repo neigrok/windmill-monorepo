@@ -104,6 +104,7 @@ impl GymAct {
 }
 
 // An act over the store, with the movements every account has.
+#[derive(Clone)]
 pub struct RunAct<'s> {
     act: GymAct,
     seeds: &'s Seeds,
@@ -138,6 +139,7 @@ impl WritingFunction for RunAct<'_> {
 }
 
 // An id for a routine or a movement that an editor makes before it is saved: the lines of the one name the other.
+#[derive(Clone)]
 pub struct MintId {
     type_name: &'static str,
 }

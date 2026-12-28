@@ -33,6 +33,7 @@ use sync_replica_sqlite::function::{WritePlan, WritingDesk};
 use crate::pages::{Folder, Person};
 
 // Records as another phone of the account made them.
+#[derive(Clone)]
 struct Filled(Vec<RecordWrite>);
 
 impl CoachAct for Filled {

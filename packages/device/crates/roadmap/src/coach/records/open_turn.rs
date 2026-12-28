@@ -191,6 +191,7 @@ impl OpenedRecords {
 }
 
 // Asks what stands in a chat's draft, which goes as the question is written.
+#[derive(Clone)]
 pub struct OpenTurn {
     chat: Chat,
     thread: Option<ThreadId>,

@@ -23,6 +23,7 @@ use crate::decisions::lifecycle::hear_session::HearSession;
 use crate::decisions::lifecycle::reidentify::Reidentify;
 use crate::decisions::lifecycle::sign_in::SignIn;
 use crate::decisions::lifecycle::sign_out::SignOut;
+use crate::decisions::puller::forget::Forget;
 use crate::decisions::puller::frame::Frame;
 use crate::decisions::puller::pull::Pull;
 use crate::decisions::puller::pull_response::PullResponse;
@@ -51,6 +52,7 @@ use crate::queries::cleanup_owed::CleanupOwedQuery;
 use crate::queries::device::DeviceQuery;
 use crate::queries::device_rows::DeviceRowsQuery;
 use crate::queries::due::DueQuery;
+use crate::queries::freshness::FreshnessQuery;
 use crate::queries::head::HeadQuery;
 use crate::queries::last_place::LastPlaceQuery;
 use crate::queries::notices::NoticesQuery;
@@ -103,6 +105,7 @@ pub enum Request {
     PullResponse(Box<PullResponse>),
     Frame(Box<Frame>),
     Reconcile(Box<Reconcile>),
+    Forget(Box<Forget>),
 }
 
 impl Request {
@@ -139,6 +142,7 @@ impl Request {
             Self::PullResponse(_) => PullResponse::NAME,
             Self::Frame(_) => Frame::NAME,
             Self::Reconcile(reconcile) => reconcile.name(),
+            Self::Forget(_) => Forget::NAME,
         }
     }
 
@@ -192,6 +196,7 @@ impl Request {
             Reconcile::NAME | Reconcile::UNSUBSCRIBE => {
                 Self::Reconcile(Box::new(Reconcile::decode(name, args, &mut given)?))
             }
+            Forget::NAME => Self::Forget(Box::new(Forget::decode(args, &mut given)?)),
             PushResponse::NAME => {
                 Self::PushResponse(Box::new(PushResponse::decode(args, &mut given)?))
             }
@@ -260,7 +265,8 @@ impl Call {
             | Request::Hello(_)
             | Request::Pull(_)
             | Request::Frame(_)
-            | Request::Reconcile(_)) => request,
+            | Request::Reconcile(_)
+            | Request::Forget(_)) => request,
         };
         Self::new(request)
     }
@@ -300,7 +306,8 @@ impl Call {
             | Request::Pull(_)
             | Request::PullResponse(_)
             | Request::Frame(_)
-            | Request::Reconcile(_)) => request,
+            | Request::Reconcile(_)
+            | Request::Forget(_)) => request,
         };
         Self::new(request)
     }
@@ -342,7 +349,8 @@ impl Call {
             | Request::EpochChange(_)
             | Request::Push(_)
             | Request::Pull(_)
-            | Request::Reconcile(_)) => request,
+            | Request::Reconcile(_)
+            | Request::Forget(_)) => request,
         };
         Self::new(request)
     }
@@ -373,6 +381,7 @@ pub enum Query {
     CleanupOwed(CleanupOwedQuery),
     Standing(StandingQuery),
     Due(DueQuery),
+    Freshness(FreshnessQuery),
 }
 
 impl Query {
@@ -410,6 +419,7 @@ impl Query {
             CleanupOwedQuery::NAME => Self::CleanupOwed(CleanupOwedQuery::decode(args)?),
             StandingQuery::NAME => Self::Standing(StandingQuery::decode(args)?),
             DueQuery::NAME => Self::Due(DueQuery::decode(args)?),
+            FreshnessQuery::NAME => Self::Freshness(FreshnessQuery::decode(args, &mut given)?),
             _ => return Err(FrameFault::shape("query", "a query of the closed list")),
         };
         given.finish()?;
@@ -445,6 +455,7 @@ impl TypedQuery for Query {
             Self::CleanupOwed(_) => CleanupOwedQuery::NAME,
             Self::Standing(_) => StandingQuery::NAME,
             Self::Due(_) => DueQuery::NAME,
+            Self::Freshness(_) => FreshnessQuery::NAME,
         }
     }
 
@@ -472,6 +483,7 @@ impl TypedQuery for Query {
             Self::CleanupOwed(query) => query.basis(),
             Self::Standing(query) => query.basis(),
             Self::Due(query) => query.basis(),
+            Self::Freshness(query) => query.basis(),
         }
     }
 
@@ -506,6 +518,7 @@ impl TypedQuery for Query {
             Self::AnonCount(query) => query.answer(registry, reader).map(Answer::AnonCount),
             Self::CleanupOwed(query) => query.answer(registry, reader).map(Answer::CleanupOwed),
             Self::Due(query) => query.answer(registry, reader).map(Answer::Due),
+            Self::Freshness(query) => query.answer(registry, reader).map(Answer::Freshness),
             Self::Standing(query) => {
                 query.answer(registry, reader).map(|standing| Answer::Standing(Box::new(standing)))
             }

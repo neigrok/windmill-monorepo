@@ -70,7 +70,7 @@ impl<A> Drafted<A> {
         Self { answer, gesture }
     }
 
-    pub(crate) fn into_parts(self) -> (A, Option<Box<Gesture<SaidChange>>>) {
+    pub fn into_parts(self) -> (A, Option<Box<Gesture<SaidChange>>>) {
         (self.answer, self.gesture)
     }
 }

@@ -8,10 +8,11 @@ use sync_core::id::{GestureId, RecordId, ReplicaId, ScopeRef};
 use sync_core::json::Json;
 use sync_core::row::Row;
 use sync_core::seq::Seq;
-use sync_replica::call::{Call, Heard, Request};
+use sync_replica::call::{Call, Heard, Query, Request};
 use sync_replica::clock::ClockReading;
 use sync_replica::decisions::puller::frame::Frame;
 use sync_replica::decisions::puller::pull::Pull;
+use sync_replica::decisions::puller::pull_response::PullResponse;
 use sync_replica::errors::Refusal;
 use sync_replica::heard::live::LiveWord;
 use sync_replica::heard::peer::PeerPost;
@@ -20,11 +21,15 @@ use sync_replica::heard::puller::PullerWord;
 use sync_replica::heard::sender::SenderWord;
 use sync_replica::instance::open::{OpenScope, TabId};
 use sync_replica::instance::sender::ServerAsk;
+use sync_replica::instance::value::Instance;
 use sync_replica::limits::Limits;
 use sync_replica::model::device_meta::ForkGuard;
 use sync_replica::model::replica_meta::Binding;
 use sync_replica::outcome::{Decided, Next, Outbound};
+use sync_replica::puller::pull_answer::PullAnswer;
 use sync_replica::queries::binding::BindingQuery;
+use sync_replica::queries::freshness::FreshnessQuery;
+use sync_replica::queries::pulled::PulledQuery;
 use sync_replica::replica::Replica;
 
 // What a host does with the live socket beyond the corpus's frames, which come over a socket nobody opened: when it is open, what it is told to follow, and what becomes of a message as the socket, the pull and the person move.
@@ -152,7 +157,7 @@ fn answer_as(
 }
 
 fn binding(host: &MemoryHost<'_>) -> Binding {
-    let binding = host.read(&sync_replica::call::Query::Binding(BindingQuery)).unwrap();
+    let binding = host.read(&Query::Binding(BindingQuery)).unwrap();
     Binding::decode(&json(binding.canonical().as_str())).unwrap()
 }
 
@@ -275,6 +280,228 @@ fn the_socket_is_told_to_follow_the_set_as_it_moves() {
         said(narrowed.next()),
         ["unsub tree/b_00000001 tree/b_00000002 self/overlay/b_00000001 self/overlay/b_00000002"]
     );
+}
+
+// The server's time is told of a scope for as long as its socket tells of it: not before the scope is followed or was read once, nor once the device's clock has jumped, nor while it is in doubt, nor after the socket has closed.
+#[test]
+fn a_scope_is_live_while_the_socket_tells_of_it_and_the_clock_stands() {
+    let probe = Replica::new(load_probe_registry().unwrap());
+    let mut host = started(&probe, &johns(""));
+    let fresh = |host: &MemoryHost<'_>, moment: ClockReading| {
+        let own = ScopeRef::new("self/probe").unwrap();
+        let asked = StepCall::freshness(&own, starting_actor(), moment);
+        host.query(&asked).unwrap().into_string()
+    };
+    let unknown = r#"{"serverNow":null,"syncLive":false}"#;
+
+    pull(&mut host, 1);
+    open(&mut host, false, 1);
+    assert_eq!(fresh(&host, at(1)), unknown);
+    answer(&mut host, &[page("self/probe", &[], 1)], 2);
+    // The server's clock read 5000 as the answer came, at 5002 by the device's.
+    assert_eq!(
+        fresh(&host, at(100)),
+        r#"{"serverNow":5098,"syncLive":true}"#
+    );
+    let jumped = ClockReading::new(65_000, 100, "first boot");
+    assert_eq!(fresh(&host, jumped), unknown);
+
+    // The server says it is no more, so tells of it no longer, though its rows are here.
+    frame(&mut host, &ending("gone", "self/probe"), 101);
+    assert_eq!(fresh(&host, at(101)), unknown);
+    pull(&mut host, 601);
+    answer(&mut host, &[page("self/probe", &[], 1)], 602);
+    assert_ne!(fresh(&host, at(603)), unknown);
+
+    host.hear(&Heard::Live(LiveWord::Ended { moment: at(604) }));
+    assert_eq!(fresh(&host, at(605)), unknown);
+}
+
+// The answer to a pull was on its way as the device's clock was set, so it says nothing of the server's.
+#[test]
+fn a_scope_whose_answer_straddled_a_jump_of_the_clock_tells_no_time() {
+    let probe = Replica::new(load_probe_registry().unwrap());
+    let registry = load_probe_registry().unwrap();
+    let mut host = started(&probe, &johns(""));
+    pull(&mut host, 1);
+    let body = format!(
+        r#"{{"as":"John Doe","epoch":"ep-1","serverTime":5000,"pages":[{}]}}"#,
+        page("self/probe", &[], 1)
+    );
+    let set = |mono: u64| ClockReading::new(65_000 + mono, mono, "first boot");
+    let came = PullAnswer::new(&registry, 200, body.into_bytes(), at(1), set(2));
+    loop {
+        let taking = PullResponse::new("1", came.clone(), true, host.instance(), set(2));
+        let taken = host.decide(&Call::new(Request::PullResponse(Box::new(taking)))).unwrap();
+        if !taken.next().again() {
+            break;
+        }
+    }
+    let binding = binding(&host);
+    let moment = set(3);
+    host.hear(&Heard::Live(LiveWord::Opened {
+        binding,
+        missed: false,
+        moment,
+    }));
+
+    let own = ScopeRef::new("self/probe").unwrap();
+    let asked = StepCall::freshness(&own, starting_actor(), set(4));
+    assert_eq!(
+        host.query(&asked).unwrap().as_str(),
+        r#"{"serverNow":null,"syncLive":false}"#
+    );
+}
+
+// Another tab signed John out and Jane in, and read her scope of the same name. What John's tab heard of his is not said of hers.
+#[test]
+fn a_tab_that_followed_one_persons_scope_says_nothing_new_of_anothers() {
+    let probe = Replica::new(load_probe_registry().unwrap());
+    let mut host = started(&probe, &johns(""));
+    pull(&mut host, 1);
+    answer(&mut host, &[page("self/probe", &[], 1)], 2);
+    open(&mut host, false, 3);
+    let johns_tab = host.instance();
+
+    let ids = [
+        "rp_000000000000000000000000000000a2",
+        "rp_000000000000000000000000000000c1",
+    ];
+    let ids = ids.map(|id| ReplicaId::new(id).unwrap());
+    let sign_out = json(r#"{"op":"signOut","choice":"keep"}"#);
+    host.request(&StepCall::sign_out(&sign_out, &ids[..1])).unwrap();
+    let jane = json(r#"{"account":"Jane Roe","decisions":{"probe":"add"}}"#);
+    host.request(&StepCall::sign_in(&jane, &ids[1..])).unwrap();
+    host.hear(&Heard::Puller(PullerWord::Wake { moment: at(5) }));
+    pull(&mut host, 5);
+    let hers = [page("self/probe", &[], 1)];
+    answer_as(&mut host, "Jane Roe", "ep-1", &hers, 6);
+
+    let own = ScopeRef::new("self/probe").unwrap();
+    let fresh = |tab: Instance| {
+        let fresh = FreshnessQuery::new(own.clone(), tab, at(7));
+        host.read(&Query::Freshness(fresh)).unwrap().canonical().into_string()
+    };
+    let pulled = |tab: Instance| {
+        let pulled = PulledQuery::new(own.clone(), tab);
+        let pulled = host.read(&Query::Pulled(pulled)).unwrap().canonical();
+        json(pulled.as_str()).get("pulledSinceStart") == Some(&Json::Bool(true))
+    };
+    assert_eq!(
+        fresh(johns_tab.clone()),
+        r#"{"serverNow":null,"syncLive":false}"#
+    );
+    assert_eq!([pulled(johns_tab), pulled(host.instance())], [false, true]);
+}
+
+// A tab whose socket is open says no time once nobody looks at it, nor once another tab paused the replica or began to sign it out, of which it hears by the store alone.
+#[test]
+fn a_tab_that_still_follows_a_scope_tells_no_time_of_it_once_the_replica_is_paused_or_left() {
+    let probe = Replica::new(load_probe_registry().unwrap());
+    let mut host = started(&probe, &johns(""));
+    pull(&mut host, 1);
+    answer(&mut host, &[page("self/probe", &[], 1)], 2);
+    open(&mut host, false, 3);
+    let tab = host.instance();
+    let tells = |host: &MemoryHost<'_>, tab: Instance| {
+        let own = ScopeRef::new("self/probe").unwrap();
+        let fresh = FreshnessQuery::new(own, tab, at(4));
+        let fresh = json(host.read(&Query::Freshness(fresh)).unwrap().canonical().as_str());
+        fresh.get("syncLive") == Some(&Json::Bool(true))
+    };
+    assert!(tells(&host, tab.clone()));
+
+    host.hear(&Heard::Presence(PresenceWord::Behind));
+    assert!(!tells(&host, host.instance()));
+
+    let begin = json(r#"{"op":"beginSignOut","holder":"second tab"}"#);
+    host.request(&StepCall::begin_sign_out(&begin, at(4))).unwrap();
+    assert!(!tells(&host, tab.clone()));
+    let cancel = json(r#"{"op":"cancelSignOut","holder":"second tab"}"#);
+    host.request(&StepCall::cancel_sign_out(&cancel)).unwrap();
+    assert!(tells(&host, tab.clone()));
+
+    let paused = change(&[], 2, &[]).replace("John Doe", "Jane Roe");
+    assert_eq!(frame(&mut host, &paused, 4).0, "paused");
+    assert!(!tells(&host, tab));
+}
+
+// The last start read the scope whole. In this one the server first gives a part of it, and then an end nobody believes.
+#[test]
+fn a_scope_is_whole_since_the_start_only_from_a_page_that_reached_its_head() {
+    let probe = Replica::new(load_probe_registry().unwrap());
+    let read = Cursor::live("ep-1", Seq::new(1).unwrap(), None).encode();
+    let read = format!(
+        r#","cursors":{{"self/probe":{{"cursor":"{read}","digest":"{}","booted":true}}}}"#,
+        digest(&[])
+    );
+    let is_new = |host: &MemoryHost<'_>| {
+        let own = ScopeRef::new("self/probe").unwrap();
+        let pulled = StepCall::pulled(&own, starting_actor());
+        let pulled = json(host.query(&pulled).unwrap().as_str());
+        pulled.get("pulledSinceStart") == Some(&Json::Bool(true))
+    };
+
+    let mut ended = started(&probe, &johns(&read));
+    pull(&mut ended, 1);
+    let gone = r#"{"scope":"self/probe","kind":"gone"}"#.to_string();
+    answer(&mut ended, &[gone], 2);
+    assert!(!is_new(&ended));
+
+    let mut halfway = started(&probe, &johns(&read));
+    let cards = [card("card0001", "Big task", 2)];
+    let whole = page("self/probe", &cards, 2);
+    let end = json(&whole).get("cursor").unwrap().as_str().unwrap().to_string();
+    let key = CursorKey::new("card", RecordId::named("card0001"));
+    let part = Cursor::live("ep-1", Seq::new(2).unwrap(), Some(key)).encode();
+    let part = whole.replace(&end, &part).replace(r#""more":false"#, r#""more":true"#);
+    pull(&mut halfway, 1);
+    answer(&mut halfway, &[part], 2);
+    assert!(!is_new(&halfway));
+
+    pull(&mut halfway, 3);
+    answer(
+        &mut halfway,
+        &[page("self/probe", &[], 2).replace(&digest(&[]), &digest(&cards))],
+        4,
+    );
+    assert!(is_new(&halfway));
+}
+
+// A tree is new for as long as it is followed: closed and opened again, or ended by the server, it is read anew before it counts as new.
+#[test]
+fn a_tree_is_whole_since_the_start_for_as_long_as_it_is_followed() {
+    let probe = Replica::new(load_probe_registry().unwrap());
+    let mut host = started(&probe, &johns(""));
+    let opened = tree("b_00000001");
+    let is_new = |host: &MemoryHost<'_>| {
+        let pulled = StepCall::pulled(&opened.scope(), starting_actor());
+        let pulled = json(host.query(&pulled).unwrap().as_str());
+        pulled.get("pulledSinceStart") == Some(&Json::Bool(true))
+    };
+    let pages =
+        ["self/probe", "tree/b_00000001", "self/overlay/b_00000001"].map(|of| page(of, &[], 1));
+
+    host.request(&StepCall::subscribe(&opened)).unwrap();
+    pull(&mut host, 1);
+    assert!(!is_new(&host));
+    answer(&mut host, &pages, 2);
+    assert!(is_new(&host));
+
+    host.request(&StepCall::unsubscribe(&opened, starting_actor())).unwrap();
+    pull(&mut host, 3);
+    host.request(&StepCall::subscribe(&opened)).unwrap();
+    assert!(!is_new(&host));
+
+    pull(&mut host, 4);
+    answer(&mut host, &pages[1..], 5);
+    assert!(is_new(&host));
+    open(&mut host, false, 6);
+    assert_eq!(
+        frame(&mut host, &ending("gone", "tree/b_00000001"), 7).0,
+        "gone"
+    );
+    assert!(!is_new(&host));
 }
 
 // The next change is applied as it comes, and one after a gap brings a pull. While that pull is out nothing comes between its rows: a frame is left to one pull more.

@@ -130,7 +130,7 @@ pub const LEDGER: Ledger = {
         ("refusal/restamp.json", Stepped),
         ("refusal/server-wait.json", Stepped),
         ("refusal/transport.json", Stepped),
-        ("refusal/undecodable.json", Pending),
+        ("refusal/undecodable.json", Stepped),
         ("refusal/upgrade.json", Stepped),
         ("registry/ids.json", Claimed(Runner::RegistryIds)),
         (

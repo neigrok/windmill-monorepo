@@ -30,13 +30,14 @@ impl<M> Decision<M> {
 }
 
 // Something done to Coach's own records: it reads what it needs of the store, and decides in the same turn. A rule that refuses it is a part of what it makes known.
-pub trait CoachAct {
+pub trait CoachAct: Clone {
     type Made;
 
     fn decide(self, desk: &mut WritingDesk<'_, '_>) -> Result<Decision<Self::Made>, ReadError>;
 }
 
 // An act as the store runs it.
+#[derive(Clone)]
 pub struct Acting<A>(A);
 
 impl<A> Acting<A> {

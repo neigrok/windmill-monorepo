@@ -126,7 +126,7 @@ fn answered(first: u64, last: u64, mono: u64) -> AskedRequest {
 fn standing(path: &Path) -> [usize; 3] {
     let replica = Replica::new(load_probe_registry().unwrap());
     let mut reader = StoreFile::new(path).open_reader().unwrap();
-    let device = reader.read(&replica, &Query::Device(DeviceQuery)).unwrap();
+    let device = reader.read(&replica, &Query::Device(DeviceQuery::Stored)).unwrap();
     let device: Canonical = device.canonical();
     let device = Json::parse(device.as_str().as_bytes()).unwrap();
     let replica = &device.get("replicas").unwrap().as_array().unwrap()[0];

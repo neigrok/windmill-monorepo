@@ -8,6 +8,7 @@ use crate::errors::ActError;
 use crate::made_note::MadeNote;
 
 // What an act left to write of a roadmap that is gone, let go of with its note.
+#[derive(Clone)]
 pub struct DropLeft {
     tree: TreeId,
 }

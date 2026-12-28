@@ -14,7 +14,7 @@ use crate::model::device_row::DeviceRow;
 use crate::model::inverse_request::InverseRequest;
 use crate::model::notice::Notice;
 use crate::model::outbox_entry::{LocalId, OutboxEntry};
-use crate::model::replica_meta::ReplicaMeta;
+use crate::model::replica_meta::{ReplicaMeta, ReplicaStateName};
 use crate::model::reversible_act::ReversibleAct;
 use crate::model::scope_records::{KnownScope, SpentId};
 use crate::model::unread::Unread;
@@ -353,6 +353,19 @@ impl ReplicaTables {
 
     pub fn meta(&self) -> Option<&ReplicaMeta> {
         self.meta.as_ref()
+    }
+
+    // The id its meta gives where it stands in a state, whether or not the rest of the meta reads.
+    pub fn named_in(&self, state: ReplicaStateName) -> Option<String> {
+        let stored = self.meta.as_ref().map(ReplicaMeta::canonical).or_else(|| {
+            let mut unread = self.unread.iter();
+            unread.find(|kept| kept.table() == Table::ReplicaMeta)?.text()
+        })?;
+        let meta = Json::parse(stored.as_str().as_bytes()).ok()?;
+
+        let said = |member: &str| meta.get(member).and_then(Json::as_str);
+        let replica = said("replica").filter(|_| said("state") == Some(state.name()));
+        replica.map(str::to_owned)
     }
 
     pub fn notices(&self) -> &[Notice] {

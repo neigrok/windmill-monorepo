@@ -9,7 +9,6 @@ fn every_device_seeded_through_decide_reads_back_through_read_as_itself() {
     let mut read_back = 0;
     let mut unread: BTreeMap<&str, usize> = BTreeMap::new();
     let mut hidden = 0;
-    let mut named_active_by_no_state: Vec<&str> = Vec::new();
     let mut rounds: BTreeSet<(&str, usize)> = BTreeSet::new();
 
     let corpora = CorpusDevices::all();
@@ -26,14 +25,7 @@ fn every_device_seeded_through_decide_reads_back_through_read_as_itself() {
             let notices = read.replicas().iter().flat_map(ReplicaTables::notices);
             hidden += notices.filter(|notice| notice.is_hidden()).count();
 
-            let as_the_corpus_has_it = device.canonical();
-            if read.canonical() == as_the_corpus_has_it {
-                continue;
-            }
-
-            // A meta its type does not read gives no state to name an active replica by, so the device reads back naming none.
-            assert_eq!(read.canonical(), device.naming_none(), "{}", device.place());
-            named_active_by_no_state.push(device.place());
+            assert_eq!(read.canonical(), device.canonical(), "{}", device.place());
         }
     }
 
@@ -55,13 +47,4 @@ fn every_device_seeded_through_decide_reads_back_through_read_as_itself() {
     ];
     assert_eq!(unread, kept_as_stored);
     assert_eq!(hidden, 24);
-
-    let a_meta_that_does_not_decode = "sync/refusal/undecodable.json · a replica's meta that does not decode stops the engine too";
-    assert_eq!(
-        named_active_by_no_state,
-        [
-            format!("{a_meta_that_does_not_decode} · input"),
-            format!("{a_meta_that_does_not_decode} · expect"),
-        ]
-    );
 }

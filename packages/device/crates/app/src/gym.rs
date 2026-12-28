@@ -37,6 +37,10 @@ impl Product for Gym {
 
     const LANE: Lane = Lane::Gym;
     const UNREADABLE: &'static str = "gym.unreadable";
+
+    fn has_forgotten(&self) -> bool {
+        self.store().has_forgotten()
+    }
 }
 
 impl Synced for Gym {
