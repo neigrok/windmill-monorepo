@@ -15,6 +15,7 @@ use crate::clock::ClockReading;
 use crate::decisions::commit::CommitLimits;
 use crate::errors::{FrameError, FrameFault, Refusal, RegistryBytesError};
 use crate::given::Given;
+use crate::hooks::questions::{HookAnswers, Hooks};
 use crate::identity::IdKind;
 use crate::instance::actor::EngineActor;
 use crate::instance::value::Instance;
@@ -98,6 +99,16 @@ impl Door {
         let registry = Registry::load(&document).map_err(RegistryBytesError::Refused)?;
 
         let replica = Replica::new(registry);
+        Ok(Self { replica })
+    }
+
+    // The same door for a host whose products have hooks: JSON that says, by the hook and the product, which kinds of device row each reads.
+    pub fn with_hooks(self, hooks: &[u8]) -> Result<Self, FrameFault> {
+        let hooks = Json::parse(hooks).map_err(FrameFault::NotJson)?;
+        let no_hooks = FrameFault::shape("hooks", "kinds of row by their hook and their product");
+        let hooks = Hooks::decode(&hooks).ok_or(no_hooks)?;
+
+        let replica = self.replica.with_hooks(hooks)?;
         Ok(Self { replica })
     }
 
@@ -421,9 +432,24 @@ impl<'f> CallFrames<'f> {
             None => None,
         };
 
+        // What the products answered holds a person's rows, so it rides as a frame.
+        let hook_answers = match members.remove("hookAnswers") {
+            Some(index) => {
+                let (frame, answers) = self.take("args.hookAnswers", Some(&index))?;
+                let answers = Json::parse(answers)
+                    .map_err(|error| FrameError::new(frame, FrameFault::NotJson(error)))?;
+                let no_answers =
+                    FrameFault::shape("hookAnswers", "answers by their hook and their product");
+                let answers = HookAnswers::decode(&answers);
+                Some(answers.ok_or(FrameError::new(frame, no_answers))?)
+            }
+            None => None,
+        };
+
         let given = Given::new(instance, moment, gesture_ids, draws)
             .with_minted(replica_ids, actors, fork_guards)
-            .with_keyed_through(keyed_through);
+            .with_keyed_through(keyed_through)
+            .with_hook_answers(hook_answers);
         Ok((Json::Object(Object::new(members)), given))
     }
 
@@ -733,10 +759,15 @@ impl OutcomeFrames {
         Canonical::new(&written.str("by", by).object()).into_string().into_bytes()
     }
 
-    // The outcome of an evaluation that lacks: the rows a store loads for it, and what its host makes for it, the ids by their kinds and how many random bytes, each named only where it lacks them.
+    // The outcome of an evaluation that lacks: the rows a store loads for it, and what its host makes for it, the ids by their kinds and how many random bytes, and the hook it asks with the rows it asks about in a frame of their own, each named only where it lacks them.
     fn lacks(&mut self, lacks: &Lacks) -> ObjectBuilder {
         let rows = self.rows(lacks.rows());
         let mut members = ObjectBuilder::new().str("outcome", "lacks").json("rows", rows);
+        if let Some(question) = lacks.question() {
+            let asked = self.canonical(question.canonical());
+            let question = ObjectBuilder::new().str("hook", question.hook().name());
+            members = members.json("question", question.json("asked", asked).object());
+        }
 
         if !lacks.ids().is_empty() {
             let ids = lacks.ids().iter().map(|kind| Json::String(kind.name().into()));
@@ -761,7 +792,9 @@ impl OutcomeFrames {
             | Refusal::SignedIn
             | Refusal::SignedOut
             | Refusal::SignOutOpen
-            | Refusal::NotDormant => return members,
+            | Refusal::NotDormant
+            | Refusal::DeviceRowsDiffer
+            | Refusal::Misanswered(_) => return members,
         };
 
         let members = members.str("reason", malformed.reason().name());

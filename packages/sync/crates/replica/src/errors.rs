@@ -3,6 +3,7 @@ use std::fmt;
 
 use sync_core::errors::{JsonError, RecordError, RegistryError};
 
+use crate::hooks::questions::{Hook, Question};
 use crate::identity::IdKind;
 use crate::store::key::Table;
 
@@ -270,6 +271,10 @@ pub enum Refusal {
     SignOutOpen,
     // Unsent work is given up of a replica that lies dormant alone: this one is in use.
     NotDormant,
+    // A sign-in brings together two device rows that differ under one key, and one holds work: no hook of its product merges them, so neither side gives way and nothing changes hands.
+    DeviceRowsDiffer,
+    // A product's hook answered of other products or rows than it was asked about, which is that product's bug.
+    Misanswered(Hook),
     // A gesture that cannot be written as it was said, which a person's act can lead to: a second tap, a screen the store has moved under.
     Malformed(Malformed),
 }
@@ -285,6 +290,8 @@ impl Refusal {
             Self::SignedOut => "signed-out",
             Self::SignOutOpen => "sign-out-open",
             Self::NotDormant => "not-dormant",
+            Self::DeviceRowsDiffer => "device-rows-differ",
+            Self::Misanswered(_) => "misanswered",
             Self::Malformed(_) => "malformed",
         }
     }
@@ -315,6 +322,14 @@ impl fmt::Display for Refusal {
             ),
             Self::NotDormant => formatter.write_str(
                 "unsent work is given up of a replica that lies dormant, and the one named is in use",
+            ),
+            Self::DeviceRowsDiffer => formatter.write_str(
+                "the account's own replica holds another value under the key of a device row with work in it, and its product merges neither into the other",
+            ),
+            Self::Misanswered(hook) => write!(
+                formatter,
+                "the hook `{}` answered of other products or rows than it was asked about",
+                hook.name()
             ),
             Self::Malformed(malformed) => match malformed.change {
                 Some(change) => write!(
@@ -410,7 +425,7 @@ impl MalformedReason {
     }
 }
 
-// Why an evaluation ended before it decided: its level asked for what the slice lacks, it needs an id its host did not mint for it or more random bytes than its host gave, its request is turned away, or a body it read does not decode.
+// Why an evaluation ended before it decided: its level asked for what the slice lacks, it needs an id its host did not mint for it, more random bytes than its host gave or a product's answer, its request is turned away, or a body it read does not decode.
 #[derive(Debug)]
 pub enum Stopped {
     Lacking,
@@ -418,6 +433,8 @@ pub enum Stopped {
     LackingIds(Vec<IdKind>),
     // How many random bytes the call is to come again with, those it was given among them.
     LackingDraws(usize),
+    // What a product is to answer before the call comes again.
+    Asking(Question),
     Refused(Refusal),
     Corrupt(BodyError),
 }

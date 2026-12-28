@@ -36,6 +36,11 @@ impl Instance {
         &self.presence
     }
 
+    // The instance under a fresh actor, once its replica has another id: what it stamps from here on is told from what it stamped before.
+    pub(crate) fn with_actor(self, actor: EngineActor) -> Self {
+        Self { actor, ..self }
+    }
+
     pub(crate) fn with_open(self, open: Open) -> Self {
         Self { open, ..self }
     }

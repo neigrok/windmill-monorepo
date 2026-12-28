@@ -148,8 +148,8 @@ pub const LEDGER: Ledger = {
         ("view/stored.json", Claimed(Runner::ViewStored)),
         ("write/map.json", Pending),
         ("write/push-answers.json", Pending),
-        ("write/references.json", Pending),
-        ("write/scoped-predictions.json", Pending),
+        ("write/references.json", Stepped),
+        ("write/scoped-predictions.json", Stepped),
     ])
     .with_waiting(include_str!("waiting_steps.json"))
 };

@@ -2,7 +2,8 @@ use sync_core::declarations::registry::Registry;
 
 use crate::call::{Call, Heard, Request};
 use crate::decisions::commit::CommitLimits;
-use crate::errors::Stopped;
+use crate::errors::{FrameFault, Stopped};
+use crate::hooks::questions::Hooks;
 use crate::instance::value::Instance;
 use crate::outcome::{Decision, Lacks, Prepared, Reading};
 use crate::queries::typed_query::TypedQuery;
@@ -10,10 +11,11 @@ use crate::store::batch::Batch;
 use crate::store::key::Table;
 use crate::store::slice::{Slice, SliceReader};
 
-// One product's replica: the registry it decides under and the bounds it holds a gesture to, and nothing that changes while its store is open.
+// One product's replica: the registry it decides under, the bounds it holds a gesture to and the hooks its host's products have, and nothing that changes while its store is open.
 pub struct Replica {
     registry: Registry,
     limits: CommitLimits,
+    hooks: Hooks,
 }
 
 impl Replica {
@@ -21,7 +23,14 @@ impl Replica {
         Self {
             registry,
             limits: CommitLimits::new(),
+            hooks: Hooks::default(),
         }
+    }
+
+    // The same replica for a host whose products have hooks, each of which reads kinds of device row its product declares.
+    pub fn with_hooks(self, hooks: Hooks) -> Result<Self, FrameFault> {
+        hooks.check(&self.registry)?;
+        Ok(Self { hooks, ..self })
     }
 
     // A replica of the same registry under other bounds, which a corpus vector shrinks and no product sets.
@@ -29,6 +38,7 @@ impl Replica {
         Self {
             registry: self.registry.clone(),
             limits,
+            hooks: self.hooks.clone(),
         }
     }
 
@@ -69,11 +79,20 @@ impl Replica {
                 release_due.decide(&self.registry, &mut reader, &mut batch)
             }
             Request::Undo(undo) => undo.decide(&self.registry, &mut reader, &mut batch),
-            Request::SignIn(sign_in) => sign_in.decide(&self.registry, &mut reader, &mut batch),
-            Request::SignOut(sign_out) => sign_out.decide(&self.registry, &mut reader, &mut batch),
+            Request::SignIn(sign_in) => {
+                sign_in.decide(&self.registry, &self.hooks, &mut reader, &mut batch)
+            }
+            Request::SignOut(sign_out) => {
+                sign_out.decide(&self.registry, &self.hooks, &mut reader, &mut batch)
+            }
+            Request::CancelSignIn(cancel) => cancel.decide(&self.registry, &mut reader, &mut batch),
             Request::DiscardUnsent(discard) => {
                 discard.decide(&self.registry, &mut reader, &mut batch)
             }
+            Request::Reidentify(reidentify) => {
+                reidentify.decide(&self.registry, &mut reader, &mut batch)
+            }
+            Request::EpochChange(change) => change.decide(&self.registry, &mut reader, &mut batch),
         };
 
         let rows = reader.into_lacks();
@@ -86,7 +105,8 @@ impl Replica {
                 Stopped::Refused(_)
                 | Stopped::Lacking
                 | Stopped::LackingIds(_)
-                | Stopped::LackingDraws(_),
+                | Stopped::LackingDraws(_)
+                | Stopped::Asking(_),
             ) if !rows.is_empty() => Decision::Lacks(Lacks::new(rows), loaded),
             Ok(decided) => {
                 let decided = decided.with_writes(batch.into_writes(loaded));
@@ -100,6 +120,10 @@ impl Replica {
             // Or random bytes, more than its host gave: the same call comes again with as many.
             Err(Stopped::LackingDraws(draws)) => {
                 Decision::Lacks(Lacks::new(rows).with_draws(draws), loaded)
+            }
+            // Or what a product answers of its device rows: the same call comes again with it.
+            Err(Stopped::Asking(question)) => {
+                Decision::Lacks(Lacks::new(rows).with_question(question), loaded)
             }
             // Stopped as lacking with no lack kept: a `Lacks` that names nothing, which a host reports as this library's bug.
             Err(Stopped::Lacking) => Decision::Lacks(Lacks::new(rows), loaded),
@@ -128,12 +152,14 @@ impl Replica {
                 Stopped::Refused(_)
                 | Stopped::Lacking
                 | Stopped::LackingIds(_)
-                | Stopped::LackingDraws(_),
+                | Stopped::LackingDraws(_)
+                | Stopped::Asking(_),
             ) if !rows.is_empty() => Reading::Lacks(Lacks::new(rows)),
             Ok(answer) => Reading::Answered(answer),
             Err(Stopped::Refused(refusal)) => Reading::Refused(refusal),
             Err(Stopped::LackingIds(kinds)) => Reading::Lacks(Lacks::new(rows).with_ids(kinds)),
             Err(Stopped::LackingDraws(draws)) => Reading::Lacks(Lacks::new(rows).with_draws(draws)),
+            Err(Stopped::Asking(_)) => unreachable!("a query asks no product: it reads its rows"),
             // Stopped as lacking with no lack kept: a `Lacks` that names nothing, which a host reports as this library's bug.
             Err(Stopped::Lacking) => Reading::Lacks(Lacks::new(rows)),
         }

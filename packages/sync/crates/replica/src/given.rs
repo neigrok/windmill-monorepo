@@ -2,6 +2,7 @@ use sync_core::id::{GestureId, ReplicaId};
 
 use crate::clock::ClockReading;
 use crate::errors::FrameFault;
+use crate::hooks::questions::HookAnswers;
 use crate::instance::actor::EngineActor;
 use crate::instance::value::Instance;
 use crate::model::device_meta::ForkGuard;
@@ -18,6 +19,7 @@ pub struct Given {
     actors: Option<Vec<EngineActor>>,
     fork_guards: Option<Vec<ForkGuard>>,
     keyed_through: Option<Key>,
+    hook_answers: Option<HookAnswers>,
 }
 
 impl Given {
@@ -36,6 +38,7 @@ impl Given {
             actors: None,
             fork_guards: None,
             keyed_through: None,
+            hook_answers: None,
         }
     }
 
@@ -58,6 +61,14 @@ impl Given {
     pub fn with_keyed_through(self, keyed_through: Option<Key>) -> Self {
         Self {
             keyed_through,
+            ..self
+        }
+    }
+
+    // With what its products answered of the questions the call asked so far.
+    pub fn with_hook_answers(self, hook_answers: Option<HookAnswers>) -> Self {
+        Self {
+            hook_answers,
             ..self
         }
     }
@@ -112,6 +123,11 @@ impl Given {
         self.keyed_through.take()
     }
 
+    // What its products answered so far, for a call that may ask them: nothing where its host waits to be asked.
+    pub fn take_hook_answers(&mut self) -> HookAnswers {
+        self.hook_answers.take().unwrap_or_default()
+    }
+
     // Whether the call read all it was given: the first member nobody took is at fault, at its own place.
     pub fn finish(self) -> Result<(), FrameFault> {
         if self.instance.is_some() {
@@ -160,6 +176,12 @@ impl Given {
             return Err(FrameFault::shape(
                 "args.keyedThrough",
                 "no key: its call keys no store",
+            ));
+        }
+        if self.hook_answers.is_some() {
+            return Err(FrameFault::shape(
+                "args.hookAnswers",
+                "no answers: its call asks no product",
             ));
         }
 

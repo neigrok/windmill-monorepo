@@ -68,7 +68,7 @@ impl Default for CommitLimits {
 }
 
 // A product's gesture becomes entries of the queue: the changes of one scope, each under the id and at the place the gesture left to its scope, diffed against what is drawn once the held removals it retires and the gestures it supersedes are out of it, stamped once and enqueued in the replica's order, with the device rows of its product that it writes.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Commit {
     planned: Option<Binding>,
     gesture: Gesture<SaidChange>,

@@ -21,7 +21,7 @@ use crate::store::selection::KeySet;
 use crate::store::slice::{Found, SliceReader};
 
 // A gesture is taken back while every entry of it is still held: its entries end, what depends on them is folded silently, and the device rows its act journaled go back.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Undo {
     gesture: GestureId,
 }

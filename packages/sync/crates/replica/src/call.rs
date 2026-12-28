@@ -7,8 +7,11 @@ use crate::decisions::holds::release::Release;
 use crate::decisions::holds::release_all::ReleaseAll;
 use crate::decisions::holds::release_due::ReleaseDue;
 use crate::decisions::holds::undo::Undo;
+use crate::decisions::lifecycle::cancel_sign_in::CancelSignIn;
 use crate::decisions::lifecycle::discard_unsent::DiscardUnsent;
 use crate::decisions::lifecycle::engine_start::EngineStart;
+use crate::decisions::lifecycle::epoch_change::EpochChange;
+use crate::decisions::lifecycle::reidentify::Reidentify;
 use crate::decisions::lifecycle::sign_in::SignIn;
 use crate::decisions::lifecycle::sign_out::SignOut;
 use crate::decisions::seed_device::SeedDevice;
@@ -17,8 +20,10 @@ use crate::errors::FrameFault;
 use crate::errors::Stopped;
 use crate::given::Given;
 use crate::heard::peer::PeerPost;
+use crate::hooks::questions::HookAnswer;
 use crate::identity::Minted;
 use crate::outcome::Answer;
+use crate::queries::anon_count::AnonCountQuery;
 use crate::queries::basis::Basis;
 use crate::queries::binding::BindingQuery;
 use crate::queries::device::DeviceQuery;
@@ -40,7 +45,7 @@ use crate::queries::view::ViewQuery;
 use crate::store::slice::SliceReader;
 
 // What `decide` is asked for, of a closed list. A request that is one client step of the corpus has that step's name, and holds what it took of what its host gave.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum Request {
     SeedDevice(SeedDevice),
     Subscribe(Subscribe),
@@ -53,7 +58,10 @@ pub enum Request {
     Undo(Undo),
     SignIn(SignIn),
     SignOut(SignOut),
+    CancelSignIn(CancelSignIn),
     DiscardUnsent(DiscardUnsent),
+    Reidentify(Box<Reidentify>),
+    EpochChange(Box<EpochChange>),
 }
 
 impl Request {
@@ -70,7 +78,10 @@ impl Request {
             Self::Undo(_) => Undo::NAME,
             Self::SignIn(_) => SignIn::NAME,
             Self::SignOut(_) => SignOut::NAME,
+            Self::CancelSignIn(_) => CancelSignIn::NAME,
             Self::DiscardUnsent(_) => DiscardUnsent::NAME,
+            Self::Reidentify(_) => Reidentify::NAME,
+            Self::EpochChange(_) => EpochChange::NAME,
         }
     }
 
@@ -96,7 +107,12 @@ impl Request {
             Undo::NAME => Self::Undo(Undo::decode(args)?),
             SignIn::NAME => Self::SignIn(SignIn::decode(args, &mut given)?),
             SignOut::NAME => Self::SignOut(SignOut::decode(args, &mut given)?),
+            CancelSignIn::NAME => Self::CancelSignIn(CancelSignIn::decode(args)?),
             DiscardUnsent::NAME => Self::DiscardUnsent(DiscardUnsent::decode(args)?),
+            Reidentify::NAME => Self::Reidentify(Box::new(Reidentify::decode(args, &mut given)?)),
+            EpochChange::NAME => {
+                Self::EpochChange(Box::new(EpochChange::decode(args, &mut given)?))
+            }
             _ => return Err(FrameFault::shape("request", "a request of the closed list")),
         };
         given.finish()?;
@@ -106,7 +122,7 @@ impl Request {
 }
 
 // One request with the arguments its decision may take: whatever a decision reads that no store holds rides here.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Call {
     request: Request,
 }
@@ -127,6 +143,12 @@ impl Call {
             Request::EngineStart(start) => Request::EngineStart(start.with_minted(minted)),
             Request::SignIn(sign_in) => Request::SignIn(sign_in.with_minted(minted)),
             Request::SignOut(sign_out) => Request::SignOut(sign_out.with_minted(minted)),
+            Request::Reidentify(reidentify) => {
+                Request::Reidentify(Box::new(reidentify.with_minted(minted)))
+            }
+            Request::EpochChange(change) => {
+                Request::EpochChange(Box::new(change.with_minted(minted)))
+            }
             request @ (Request::SeedDevice(_)
             | Request::Subscribe(_)
             | Request::Dismiss(_)
@@ -134,7 +156,30 @@ impl Call {
             | Request::ReleaseAll(_)
             | Request::ReleaseDue(_)
             | Request::Undo(_)
+            | Request::CancelSignIn(_)
             | Request::DiscardUnsent(_)) => request,
+        };
+        Self::new(request)
+    }
+
+    // The same call with what the products answered a question of it since, beside what they answered before. A request that asks none leaves it, and the next evaluation asks as the last did.
+    pub fn with_hook_answer(self, answer: HookAnswer) -> Self {
+        let request = match self.request {
+            Request::SignIn(sign_in) => Request::SignIn(sign_in.with_hook_answer(answer)),
+            Request::SignOut(sign_out) => Request::SignOut(sign_out.with_hook_answer(answer)),
+            request @ (Request::SeedDevice(_)
+            | Request::Subscribe(_)
+            | Request::Commit(_)
+            | Request::EngineStart(_)
+            | Request::Dismiss(_)
+            | Request::Release(_)
+            | Request::ReleaseAll(_)
+            | Request::ReleaseDue(_)
+            | Request::Undo(_)
+            | Request::CancelSignIn(_)
+            | Request::DiscardUnsent(_)
+            | Request::Reidentify(_)
+            | Request::EpochChange(_)) => request,
         };
         Self::new(request)
     }
@@ -153,7 +198,10 @@ impl Call {
             | Request::Undo(_)
             | Request::SignIn(_)
             | Request::SignOut(_)
-            | Request::DiscardUnsent(_)) => request,
+            | Request::CancelSignIn(_)
+            | Request::DiscardUnsent(_)
+            | Request::Reidentify(_)
+            | Request::EpochChange(_)) => request,
         };
         Self::new(request)
     }
@@ -178,6 +226,7 @@ pub enum Query {
     UnsentWrites(UnsentWritesQuery),
     QueuedCommands(QueuedCommandsQuery),
     UndoOffers(UndoOffersQuery),
+    AnonCount(AnonCountQuery),
 }
 
 impl Query {
@@ -209,6 +258,7 @@ impl Query {
             UnsentWritesQuery::NAME => Self::UnsentWrites(UnsentWritesQuery::decode(args)?),
             QueuedCommandsQuery::NAME => Self::QueuedCommands(QueuedCommandsQuery::decode(args)?),
             UndoOffersQuery::NAME => Self::UndoOffers(UndoOffersQuery::decode(args)?),
+            AnonCountQuery::NAME => Self::AnonCount(AnonCountQuery::decode(args)?),
             _ => return Err(FrameFault::shape("query", "a query of the closed list")),
         };
         given.finish()?;
@@ -238,6 +288,7 @@ impl TypedQuery for Query {
             Self::UnsentWrites(_) => UnsentWritesQuery::NAME,
             Self::QueuedCommands(_) => QueuedCommandsQuery::NAME,
             Self::UndoOffers(_) => UndoOffersQuery::NAME,
+            Self::AnonCount(_) => AnonCountQuery::NAME,
         }
     }
 
@@ -259,6 +310,7 @@ impl TypedQuery for Query {
             Self::UnsentWrites(query) => query.basis(),
             Self::QueuedCommands(query) => query.basis(),
             Self::UndoOffers(query) => query.basis(),
+            Self::AnonCount(query) => query.basis(),
         }
     }
 
@@ -288,6 +340,7 @@ impl TypedQuery for Query {
                 query.answer(registry, reader).map(Answer::QueuedCommands)
             }
             Self::UndoOffers(query) => query.answer(registry, reader).map(Answer::UndoOffers),
+            Self::AnonCount(query) => query.answer(registry, reader).map(Answer::AnonCount),
         }
     }
 }

@@ -3,6 +3,8 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use sync_replica::call::{Call, Request};
 use sync_replica::decisions::lifecycle::engine_start::EngineStart;
+use sync_replica::errors::FrameFault;
+use sync_replica::hooks::questions::{NoHooks, ProductHooks};
 use sync_replica::instance::presence::Presence;
 use sync_replica::instance::value::Instance;
 use sync_replica::model::device_meta::{BackupCopy, ForkGuard};
@@ -29,6 +31,7 @@ pub struct Engine {
     replica: Replica,
     lane: Lane,
     entropy: Box<dyn Entropy>,
+    products: Box<dyn ProductHooks>,
     // Locked for a moment and never through a call. Only a turn changes it, and the lane lets one run at a time.
     instance: Mutex<Instance>,
     // The turns that ended with their writes in, counted once they are.
@@ -73,11 +76,21 @@ impl Engine {
             replica,
             lane,
             entropy,
+            products: Box::new(NoHooks),
             instance: Mutex::new(instance),
             turns: AtomicU64::new(0),
             kept_views: KeptViews::default(),
         };
         Ok((engine, started))
+    }
+
+    // The same engine for products that have hooks, which each turn that asks them calls inside its transaction. No start asks any.
+    pub fn with_products(self, products: Box<dyn ProductHooks>) -> Result<Self, FrameFault> {
+        Ok(Self {
+            replica: self.replica.with_hooks(products.hooks())?,
+            products,
+            ..self
+        })
     }
 
     // One request, decided and written in one turn. The instance it answers is adopted once its writes are in.
@@ -156,6 +169,7 @@ impl Engine {
         let call = Call::new(asked.request(instance));
         let mut rounds = Rounds::new(call.request().name());
         let began_at = turn.begins_at()?;
+        let turn = turn.with_products(&*self.products);
         let decided = turn.decide(call, &*self.entropy, &mut rounds)?;
 
         // Nothing else writes the file while a turn runs, so one that wrote is the next by the file's count.

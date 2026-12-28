@@ -82,7 +82,7 @@ fn every_claimed_vector_is_run_by_each_kind_of_host() {
     let through_the_door = LEDGER.step(&corpus, &door).unwrap();
 
     let vectors: usize = claimed.values().map(BTreeSet::len).sum();
-    assert_eq!((claimed.len(), vectors), (15, 185));
+    assert_eq!((claimed.len(), vectors), (17, 195));
     assert_eq!(by_calls.answered(), claimed);
     assert_eq!(through_the_door.answered(), claimed);
 }
@@ -116,7 +116,9 @@ fn each_throw_of_a_claimed_vector_is_the_fault_its_vector_names() {
                 | Refusal::SignedIn
                 | Refusal::SignedOut
                 | Refusal::SignOutOpen
-                | Refusal::NotDormant => None,
+                | Refusal::NotDormant
+                | Refusal::DeviceRowsDiffer
+                | Refusal::Misanswered(_) => None,
             };
             let reason = malformed.map(|malformed| malformed.reason().name());
             refused(
@@ -167,7 +169,7 @@ fn each_throw_of_a_claimed_vector_is_the_fault_its_vector_names() {
         thrown
     });
 
-    // A throw is one of two things: a gesture the replica refuses as malformed, with the change it stands at, or arguments its reader cannot read, at their place.
+    // A throw is one of three things: a gesture the replica refuses as malformed, with the change it stands at, arguments its reader cannot read, at their place, or an account change the store's state refuses.
     let named = [
         "supersede a gesture from another scope throws atomically · malformed, supersede-gesture",
         "supersede fails before a malformed replacement can remove source · unreadable frame 0, shape at args.changes.f",
@@ -212,6 +214,10 @@ fn each_throw_of_a_claimed_vector_is_the_fault_its_vector_names() {
         "a whole put carrying a text edit throws: a wholePut type has no text field · unreadable frame 0, shape at args.changes.x",
         "a device row whose key matches none of its product's rows throws · unreadable frame 0, shape at args.opts.local",
         "a throwing change leaves the gesture's earlier changes and the clock unwritten · malformed, absent at change 1",
+        "a cancel after the sign-in completed refuses and changes nothing · signed-in, with no reason",
+        "a sprout whose step is not a string throws before any change · unreadable frame 0, shape at args.opts.cmd",
+        "a predicted parent without its tree throws before any change · unreadable frame 0, shape at args.opts.predict.f",
+        "a predicted parent naming no board id throws before any change · unreadable frame 0, shape at args.opts.predict.f",
     ];
     let named: Vec<String> = named.iter().map(|named| named.to_string()).collect();
     assert_eq!(thrown, [named.clone(), named]);

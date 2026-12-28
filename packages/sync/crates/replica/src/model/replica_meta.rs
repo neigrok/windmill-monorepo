@@ -336,6 +336,18 @@ impl ReplicaMeta {
         }
     }
 
+    // The epoch of its server it holds; none until the server first answered it.
+    pub fn server_epoch(&self) -> Option<&str> {
+        self.server_epoch.as_deref()
+    }
+
+    pub fn in_epoch(self, epoch: &str) -> Self {
+        Self {
+            server_epoch: Some(epoch.into()),
+            ..self
+        }
+    }
+
     // The record once an account signs in to its replica, whose own the replica is from here on: the credential is fresh, so nothing holds its sender.
     pub fn signed_in(self, account: AccountId) -> Self {
         Self {

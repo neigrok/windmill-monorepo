@@ -6,6 +6,7 @@ pub mod errors;
 pub mod gestures;
 pub mod given;
 pub mod heard;
+pub mod hooks;
 pub mod identity;
 pub mod instance;
 pub mod journal;

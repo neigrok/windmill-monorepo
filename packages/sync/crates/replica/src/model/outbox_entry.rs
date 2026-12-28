@@ -470,6 +470,74 @@ impl OutboxEntry {
         Self { predict, ..self }
     }
 
+    pub fn with_predictions(self, predictions: Vec<ScopedPrediction>) -> Self {
+        Self {
+            predictions: self.predictions.is_some().then_some(predictions),
+            ..self
+        }
+    }
+
+    // The entry once its replica's server is in another epoch: one answered under any other goes again, bound to the records its command made of the ids it was called with, so that the server makes the same ones. Any other stands as it was.
+    pub fn in_epoch(self, epoch: &str) -> Self {
+        match self.state {
+            EntryState::Acked => {}
+            EntryState::Held | EntryState::Ready | EntryState::Sent => return self,
+        }
+        if self.result_epoch.as_deref() == Some(epoch) {
+            return self;
+        }
+
+        let write_targets = match (&self.write_targets, self.intent.cmd()) {
+            (None, Some(cmd)) => Some(self.bound_targets(cmd)),
+            (Some(_), Some(_) | None) | (None, None) => self.write_targets,
+        };
+        let predictions = self
+            .predictions
+            .map(|predictions| predictions.into_iter().map(ScopedPrediction::unanswered).collect());
+        Self {
+            state: EntryState::Ready,
+            n: None,
+            digest: None,
+            result_seq: None,
+            result_epoch: None,
+            write_targets,
+            predictions,
+            ..self
+        }
+    }
+
+    // What an answered command's targets are bound to: each record it predicted that alone of its type is told from what the command names, by the id it was called with, a creation's before any other's.
+    fn bound_targets(&self, cmd: &Cmd) -> Box<[Json]> {
+        let predicted = self.predict();
+        let targets = predicted.iter().filter_map(|delta| {
+            let type_name = delta.name().type_name();
+            let alone = predicted.iter().filter(|other| other.name().type_name() == type_name);
+            let called = |role: Role| {
+                let called = cmd.touched().iter().filter(move |called| called.role() == role);
+                called.filter(|called| called.name().type_name() == type_name)
+            };
+
+            let role = match called(Role::Creation).next() {
+                Some(_) => Role::Creation,
+                None => Role::Ordinary,
+            };
+            let sources: Vec<&Reference> = called(role).collect();
+            let ([source], 1) = (sources.as_slice(), alone.count()) else {
+                return None;
+            };
+
+            let target = ObjectBuilder::new()
+                .str("t", type_name)
+                .json("from", source.name().id().to_json())
+                .json("id", delta.name().id().to_json());
+            Some(match delta.born() {
+                Some(born) => target.json("born", born.to_json()).object(),
+                None => target.object(),
+            })
+        });
+        targets.collect()
+    }
+
     // The entry once its hold is released: ready, with the deadline it was held until. One that is not held stands as it was, as the intent machine has no release from any other state.
     pub fn released(self) -> Self {
         match self.state {

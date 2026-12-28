@@ -25,6 +25,7 @@ use sync_replica::store::slice::{Answered, Slice};
 use crate::errors::HostError;
 use crate::replica::client_steps::{StepCall, StepHost, StepHosts, starting_actor};
 use crate::replica::memory_store::MemoryStore;
+use crate::replica::probe_hooks::ProbeHooks;
 
 // A host in memory that makes the replica's calls themselves, as a phone's does: one store, the instance each of its tabs holds between two calls, and the loop every host runs for a call.
 pub struct MemoryHost<'r> {
@@ -82,11 +83,12 @@ impl<'r> MemoryHost<'r> {
     // One decision inside one transaction: evaluated again over what each `Lacks` names, then applied whole or not at all. The instance it answers is adopted by its tab once its writes are in.
     pub fn decide(&mut self, call: &Call) -> Result<Decided, HostError> {
         let kind = call.request().name();
+        let mut call = call.clone();
         let mut rounds = Rounds::new(kind);
         let mut loaded = Slice::default();
 
         let decided = loop {
-            match self.replica.decide(call, loaded) {
+            match self.replica.decide(&call, loaded) {
                 Decision::Decided(decided) => break *decided,
                 Decision::Lacks(lacks, read) => {
                     // This host mints no id and draws no byte: whoever made the call makes it again with what it lacks.
@@ -99,6 +101,13 @@ impl<'r> MemoryHost<'r> {
                             call: kind,
                             draws: lacks.draws(),
                         });
+                    }
+
+                    if let Some(question) = lacks.question() {
+                        rounds.ask(question.hook())?;
+                        call = call.with_hook_answer(question.answered_by(&ProbeHooks));
+                        loaded = read;
+                        continue;
                     }
 
                     rounds.open(lacks.rows())?;
@@ -198,7 +207,8 @@ impl<'r> MemoryHost<'r> {
             | Answer::Notices(_)
             | Answer::UnsentWrites(_)
             | Answer::QueuedCommands(_)
-            | Answer::UndoOffers(_) => {
+            | Answer::UndoOffers(_)
+            | Answer::AnonCount(_) => {
                 unreachable!("a query for the device is answered the device")
             }
         }

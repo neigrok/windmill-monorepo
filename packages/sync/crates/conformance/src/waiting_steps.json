@@ -28,15 +28,6 @@
     "undo of a held create keeps a later guard on its record: the guard names no stamp, since it reads stored, and the entry is sent with it",
     "a keyed put that carries the life a held put wrote is held back, and the undo folds it silently"
   ],
-  "lineage/binding.json": [
-    "a re-identify changes the replica's id and not its binding"
-  ],
-  "lineage/signin.json": [
-    "cancelling an incomplete sign-in drops pendingSignIn, so nothing resumes, and owes its credential; the anon replica stays active with its work",
-    "a cancel naming another account owes that account's credential and leaves the pending sign-in as it was",
-    "a cancel after the sign-in completed refuses and changes nothing",
-    "anonCount counts, by type, the distinct records the product's entries create or change"
-  ],
   "lineage/start.json": [
     "a missing backup-excluded copy re-identifies every replica under a new forkGuard"
   ],
@@ -147,5 +138,61 @@
     "an orphan the server refuses whose origin notice is gone ends with a notice of its own, its code the server's, holding its content and its held-back dependent",
     "an orphan the server refuses whose origin notice does not decode ends with a notice of its own and leaves the origin's as stored",
     "an orphan whose origin notice does not decode only by a stamp in a newer spelling ends with a notice of its own, while the origin as stored still holds the orphan's content: a build that reads that origin shows the work twice, never losing it"
+  ],
+  "write/references.json": [
+    "a redirected child moves a queued grandchild's parent.board and never its parent.tag, a title, JSON or text that spell the id",
+    "a persisted queue holds everything the map needs: the redirect after a restart lands the same",
+    "undoing a held step folds the sprout whose step names it and keeps the same step id in another tree",
+    "refusing a step folds only the sprout that names it in its tree",
+    "a proposed child depends on no earlier create of its id, and a sprout under it depends on its sprout",
+    "a scoped tag map renames every reference into its tree, an overlay mark's key included, and never the same id in a sibling tree",
+    "a renamed mark key keeps the text it was edited from, which a base-unknown refusal resends",
+    "a governor redirect then a tag map in the redirected tree rename an overlay key and a step through both"
+  ],
+  "write/scoped-predictions.json": [
+    "one offline command draws its origin and two independent tree projections",
+    "ACK keeps projections until each target is covered: self/probe, tree/b_00000001, tree/b_00000002",
+    "ACK keeps projections until each target is covered: self/probe, tree/b_00000002, tree/b_00000001",
+    "ACK keeps projections until each target is covered: tree/b_00000001, self/probe, tree/b_00000002",
+    "ACK keeps projections until each target is covered: tree/b_00000001, tree/b_00000002, self/probe",
+    "ACK keeps projections until each target is covered: tree/b_00000002, self/probe, tree/b_00000001",
+    "ACK keeps projections until each target is covered: tree/b_00000002, tree/b_00000001, self/probe",
+    "an existing target pulled before ACK is covered immediately while the new governor waits for ACK",
+    "a missing target receipt acknowledges its entry with no receipt, ends its projections and reports it",
+    "a duplicate scope receipt acknowledges its entry with no receipt, ends its projections and reports it",
+    "a row in wrong scope receipt acknowledges its entry with no receipt, ends its projections and reports it",
+    "a value hidden in metadata receipt acknowledges its entry with no receipt, ends its projections and reports it",
+    "a invalid version receipt acknowledges its entry with no receipt, ends its projections and reports it",
+    "a nonadvancing changed scope receipt acknowledges its entry with no receipt, ends its projections and reports it",
+    "a NUL scope receipt acknowledges its entry with no receipt, ends its projections and reports it",
+    "a duplicate ACK preserves independently covered projections",
+    "a refused scoped command restores every scope and keeps target-qualified notice content",
+    "a partial target cursor does not cover its projection",
+    "after restart a covering newer text deactivates only that target and reset does not revive it",
+    "a terminal target resolves its projection while the origin remains pending",
+    "an additional discovered receipt target persists as an empty projection until covered",
+    "an absent declared target covers immediately without discarding another pending projection",
+    "scoped local prediction byte limit 162 is atomic",
+    "scoped local prediction byte limit 163 is atomic",
+    "invalid scoped prediction shape 0 leaves no partial entry",
+    "invalid scoped prediction shape 1 leaves no partial entry",
+    "global governor remaps preserve per-tree singleton versions and later owned writes",
+    "epoch replay remaps prior governor targets again without touching another tree singleton",
+    "a merged scoped create refuses a queued deletion of its predicted identity",
+    "epoch replay carries a resolved born into queued work even without an origin prediction",
+    "prior scoped accepted versions rebase a later guard even when the target had no predicted row",
+    "a capture's ordinary write draws and guards at the version its receipt accepted",
+    "a write map moves a tree command's product projection and the product guards that read it follow",
+    "mixed replay stops acknowledgement pruning before the first saved scoped receipt",
+    "after restart an already-covered first scoped receipt cannot prune the next unreturned receipt",
+    "restart between exclusive replay batches fetches the remaining exact saved receipt",
+    "invalid continuation 0 changes neither offset nor ACK state",
+    "invalid continuation 5 changes neither offset nor ACK state",
+    "invalid continuation 2 changes neither offset nor ACK state",
+    "a lost probe.branch result replays from a new replica and settles by its receipt",
+    "a target update without life carries the held target-record dependency across command scopes",
+    "refusing a target create folds a later cross-scope command and retains every target delta",
+    "a scoped receipt answers the sent entry at its n, not an older acknowledged entry that kept the same n",
+    "a reconcile that leaves out a tree never pulled ends an opted and an ordinary acknowledged entry there once each"
   ]
 }

@@ -410,3 +410,89 @@ fn a_keep_that_is_said_at_once_releases_what_was_held_and_leaves_nobodys_replica
     );
     assert_eq!(device(&host), json(&left));
 }
+
+// A person turns away from the account that waits for their answer, and from no other: what another account's sign-in asked of them still waits, and no start resumes one that was cancelled.
+#[test]
+fn a_cancel_ends_the_wait_of_its_own_account_alone_and_leaves_the_work_with_nobody() {
+    let registry = Replica::new(load_probe_registry().unwrap());
+    let work = r#","outbox":[{"localId":"g1/0","gestureId":"g1","scope":"self/probe","state":"ready","commitOrder":1,"lineage":"anon",
+                   "releaseAt":0,"stamp":"0:0:r_aaaaaaaaaaaa",
+                   "intent":{"scope":"self/probe","gestureId":"g1","d":[{"t":"card","id":"card0001","f":{"title":["Big task","0:0:r_aaaaaaaaaaaa"]}}]}}]"#;
+    let nobodys = replica("a1", "anon", None, work);
+    let device_that_waits = |waits: &str| {
+        json(&format!(
+            r#"{{"active":"rp_000000000000000000000000000000a1","replicas":[{nobodys}]{waits}}}"#
+        ))
+    };
+    let waiting = device_that_waits(r#","meta":{"pendingSignIn":{"account":"Jane Roe"}}"#);
+    let mut host = MemoryHost::new(&registry);
+    host.request(&StepCall::seed_device(&waiting)).unwrap();
+
+    let cancel = |account: &str| {
+        StepCall::cancel_sign_in(&json(&format!(
+            r#"{{"op":"cancelSignIn","account":"{account}"}}"#
+        )))
+    };
+    let another = host.request(&cancel("John Doe")).unwrap();
+    let after_another = device(&host);
+    let its_own = host.request(&cancel("Jane Roe")).unwrap();
+    let after_its_own = device(&host);
+
+    assert_eq!(
+        [another.as_str(), its_own.as_str()],
+        [
+            r#"{"credential":"John Doe"}"#,
+            r#"{"credential":"Jane Roe"}"#
+        ]
+    );
+    assert_eq!(after_another, waiting);
+    assert_eq!(after_its_own, device_that_waits(""));
+}
+
+// A screen says how much was made signed out before a sign-in asks of it, each product by itself, with what is still held; of a replica that is gone it says nothing was.
+#[test]
+fn the_work_made_signed_out_is_counted_by_product_before_anyone_signs_in() {
+    let registry = two_products();
+    let entry = |id: &str, product: &str, state: &str, order: u64, delta: &str| {
+        format!(
+            r#"{{"localId":"{id}/0","gestureId":"{id}","scope":"self/{product}","state":"{state}","commitOrder":{order},"lineage":"anon",
+                 "releaseAt":{},"stamp":"0:0:r_aaaaaaaaaaaa",
+                 "intent":{{"scope":"self/{product}","gestureId":"{id}","d":[{delta}]}}}}"#,
+            if state == "held" { 9000 } else { 0 }
+        )
+    };
+    let card = r#"{"t":"card","id":"card0001","f":{"title":["Big task","0:0:r_aaaaaaaaaaaa"]}}"#;
+    let next_card =
+        r#"{"t":"card","id":"card0002","f":{"title":["Small task","0:0:r_aaaaaaaaaaaa"]}}"#;
+    let page = r#"{"t":"page","id":"2025-01-31","f":{"line":["Dear diary","0:0:r_aaaaaaaaaaaa"]}}"#;
+    let outbox = [
+        entry("g1", "probe", "ready", 1, card),
+        entry("g2", "probe", "held", 2, &format!("{card},{next_card}")),
+        entry("g3", "diary", "ready", 3, page),
+    ];
+    let nobodys = replica(
+        "a1",
+        "anon",
+        None,
+        &format!(r#","outbox":[{}]"#, outbox.join(",")),
+    );
+    let host = seeded(
+        &registry,
+        &format!(r#"{{"active":"rp_000000000000000000000000000000a1","replicas":[{nobodys}]}}"#),
+    );
+
+    let counted = |id: &str, product: &str| {
+        let step = format!(
+            r#"{{"op":"anonCount","replica":"rp_000000000000000000000000000000{id}","product":"{product}"}}"#
+        );
+        host.query(&StepCall::anon_count(&json(&step))).unwrap().as_str().to_string()
+    };
+    assert_eq!(
+        [
+            counted("a1", "probe"),
+            counted("a1", "diary"),
+            counted("b1", "probe"),
+        ],
+        [r#"{"card":2}"#, r#"{"page":1}"#, "{}"]
+    );
+}

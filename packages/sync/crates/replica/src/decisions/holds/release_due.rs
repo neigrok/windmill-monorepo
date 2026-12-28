@@ -13,7 +13,7 @@ use crate::store::selection::KeySet;
 use crate::store::slice::SliceReader;
 
 // The timer of the holds fires: each hold whose deadline has come by the device's clock ends, in every replica of the store. A timer may fire late or early, so the deadline is read again here and never taken from the timer.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct ReleaseDue {
     moment: ClockReading,
 }

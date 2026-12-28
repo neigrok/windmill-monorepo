@@ -8,13 +8,16 @@ use sync_core::stamp::Stamp;
 
 use crate::errors::{BodyError, FrameFault, Refusal, Stopped};
 use crate::given::Given;
+use crate::hooks::questions::{AskedHooks, HookAnswer, HookAnswers, Hooks};
 use crate::identity::{IdKind, Minted};
-use crate::lineage::adoption::Adoption;
+use crate::journal::value::Journal;
+use crate::lineage::adoption::{AddedWork, Adoption};
 use crate::lineage::counted::Counted;
+use crate::lineage::pending_work::PendingWork;
 use crate::lineage::signed_out_work::SignedOutWork;
 use crate::model::device_meta::DeviceMeta;
 use crate::model::device_row::DeviceRow;
-use crate::model::outbox_entry::{EndedEntry, EntryState, IntentEvent, OutboxEntry};
+use crate::model::outbox_entry::{EndedEntry, EntryState, IntentEvent, LocalId, OutboxEntry};
 use crate::model::replica_meta::{ReplicaMeta, ReplicaState, Replicas};
 use crate::outcome::{Decided, DecidedAnswer, Event, SignedIn, StoreChange};
 use crate::queue::ending::Ending;
@@ -62,12 +65,13 @@ impl SignInAnswer {
 }
 
 // A person signs in to a store nobody is signed in to, after a hello that said in which products the account holds records. Work made signed out joins the account, and in such a product only by the person's word: until every such question is answered nothing changes hands.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct SignIn {
     account: AccountId,
     holds_records: BTreeSet<ProductName>,
     answers: BTreeMap<ProductName, SignInAnswer>,
     replica_id: Option<ReplicaId>,
+    hook_answers: HookAnswers,
 }
 
 impl SignIn {
@@ -84,6 +88,23 @@ impl SignIn {
             holds_records,
             answers,
             replica_id,
+            hook_answers: HookAnswers::default(),
+        }
+    }
+
+    // The same sign-in with what the products answered of their device rows, so far or since.
+    pub fn with_hook_answers(self, hook_answers: HookAnswers) -> Self {
+        Self {
+            hook_answers,
+            ..self
+        }
+    }
+
+    pub(crate) fn with_hook_answer(self, answer: HookAnswer) -> Self {
+        let hook_answers = self.hook_answers.with(answer);
+        Self {
+            hook_answers,
+            ..self
         }
     }
 
@@ -167,12 +188,14 @@ impl SignIn {
             }
         };
 
-        Ok(Self::new(account, holds_records, answers, replica_id))
+        let sign_in = Self::new(account, holds_records, answers, replica_id);
+        Ok(sign_in.with_hook_answers(given.take_hook_answers()))
     }
 
     pub(crate) fn decide(
         &self,
         registry: &Registry,
+        hooks: &Hooks,
         reader: &mut SliceReader<'_>,
         batch: &mut Batch,
     ) -> Result<Decided, Stopped> {
@@ -215,12 +238,15 @@ impl SignIn {
         });
         let work: Vec<OutboxEntry> =
             queued.entries().iter().map(|entry| entry.clone().released()).collect();
+        let hooks = AskedHooks::new(hooks, &self.hook_answers);
+        let pending = PendingWork::read(reader, registry, hooks, anon.handle())?;
 
         // One question for each product the account holds records of and work was made in, in the order of their names, each judged by its own answer.
         let products = registry.products().iter().map(ProductDecl::name);
         let asked = products.filter(|product| self.holds_records.contains(product));
-        let due: Vec<SignedOutWork> =
-            asked.filter_map(|product| SignedOutWork::new(registry, product, &work)).collect();
+        let due: Vec<SignedOutWork> = asked
+            .filter_map(|product| SignedOutWork::new(registry, product, &work, &pending))
+            .collect();
         let answers: Vec<Option<&SignInAnswer>> = due
             .iter()
             .map(|asked| self.answers.get(asked.product()).filter(|answer| answer.answers(asked)))
@@ -247,7 +273,7 @@ impl SignIn {
             .map(|(asked, _)| asked.product())
             .collect();
         let is_of = |entry: &OutboxEntry, product: &ProductName| {
-            SignedOutWork::is_of(registry, entry.intent().scope(), product)
+            registry.owns(product, entry.intent().scope())
         };
         let ending: Vec<&OutboxEntry> = discarded
             .iter()
@@ -260,35 +286,47 @@ impl SignIn {
         let added: Vec<OutboxEntry> =
             added.map(|entry| entry.clone().owned_by(self.account.clone())).collect();
 
+        // Work is left to add in the entries, or in a device row of a product that was not discarded.
+        let pending_left = pending.products().any(|product| !discarded.contains(&product));
+        let leaves_work = !added.is_empty() || pending_left;
+
         // The replica the account takes is its own, which lay dormant; or nobody's, bound as it stands, where work is left in it; or a new one beside nobody's, whose id is asked for once every row is in.
-        let taken = match (dormant, added.is_empty(), self.replica_id) {
+        let taken = match (dormant, leaves_work, self.replica_id) {
             (Some(own), true | false, _) => own.clone(),
-            (None, false, _) => anon.clone(),
-            (None, true, Some(replica)) => ReplicaMeta::first(replica),
-            (None, true, None) => return Err(Stopped::LackingIds(vec![IdKind::Replica])),
+            (None, true, _) => anon.clone(),
+            (None, false, Some(replica)) => ReplicaMeta::first(replica),
+            (None, false, None) => return Err(Stopped::LackingIds(vec![IdKind::Replica])),
         };
         let bound_in_place = taken.handle() == anon.handle();
-        let joins_own = dormant.is_some() && !added.is_empty();
+        let joins_own = dormant.is_some() && leaves_work;
 
-        // The work joins what the account left here, behind it: every entry after its last, and beside them what else nobody's replica kept.
+        // The journal of nobody's replica without the products that are discarded, read only where one is, or where it joins the account's.
+        let journal = match joins_own || !discarded.is_empty() {
+            true => Some(Journal::read(reader, registry, anon.handle())?.ok_or(Stopped::Lacking)?),
+            false => None,
+        };
+        let journaled = journal.as_ref().map(Journal::keys).unwrap_or_default();
+        let journal = journal.map(|journal| {
+            discarded.iter().fold(journal, |journal, product| {
+                let ended = ending.iter().filter(|entry| is_of(entry, product));
+                let ended: Vec<&LocalId> = ended.map(|entry| entry.local_id()).collect();
+                journal.without_product(registry, product, &ended)
+            })
+        });
+
+        // The work joins what the account left here, behind it, with what else nobody's replica kept.
         let left = left.entries().iter();
         let left: Vec<OutboxEntry> =
             left.map(|entry| entry.clone().owned_by(self.account.clone())).collect();
-        let last_order = left.last().map_or(0, OutboxEntry::commit_order);
-        let added: Vec<OutboxEntry> = match joins_own {
-            true => (last_order + 1..)
-                .zip(added)
-                .map(|(order, entry)| entry.moved_to(taken.handle().clone(), order))
-                .collect(),
-            false => added,
-        };
-        let adoption = match joins_own {
-            true => {
-                let read =
-                    Adoption::read(reader, registry, anon.handle(), taken.handle(), &discarded)?;
-                Some(read.ok_or(Stopped::Lacking)?)
+        let (added, journal, adoption) = match (joins_own, journal) {
+            (true, Some(journal)) => {
+                let added = AddedWork::new(anon.handle(), added, journal, &pending, &discarded);
+                let adoption =
+                    Adoption::read(reader, registry, hooks, added, taken.handle(), &left)?;
+                (Vec::new(), None, Some(adoption))
             }
-            false => None,
+            (true, None) => unreachable!("a journal that joins another was read"),
+            (false, journal) => (added, journal, None),
         };
 
         // The device rows a discarded product loses in the replica that stays the active one, which its observers are told of by name.
@@ -315,6 +353,11 @@ impl SignIn {
             for rows in discarded_rows {
                 batch.delete(rows);
             }
+            if let Some(journal) = &journal {
+                let dropped = journaled.difference(&journal.keys()).cloned().collect();
+                batch.delete(KeySet::keys(dropped));
+                journal.offload(batch);
+            }
 
             let trees = KeySet::followed_trees(anon.handle()).into_iter();
             for followed in trees.filter(|_| !bound_in_place) {
@@ -329,7 +372,8 @@ impl SignIn {
         }
 
         // Every entry of the account's replica is the account's, and the replica's clock is past each stamp they carry.
-        let owned: Vec<&OutboxEntry> = left.iter().chain(&added).collect();
+        let adopted = adoption.as_ref().map(Adoption::entries).unwrap_or_default();
+        let owned: Vec<&OutboxEntry> = left.iter().chain(&added).chain(adopted).collect();
         let stamps: Vec<Stamp> = owned.iter().flat_map(|entry| entry.stamps()).collect();
         for entry in &owned {
             batch.put(*entry);

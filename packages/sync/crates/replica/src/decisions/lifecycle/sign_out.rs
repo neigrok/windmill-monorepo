@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use sync_core::declarations::registry::Registry;
 use sync_core::id::ReplicaId;
@@ -6,11 +6,14 @@ use sync_core::json::Json;
 
 use crate::errors::{FrameFault, Refusal, Stopped};
 use crate::given::Given;
+use crate::hooks::questions::{AskedHooks, HookAnswer, HookAnswers, Hooks};
 use crate::identity::{IdKind, Minted};
 use crate::lineage::counted::Counted;
 use crate::lineage::kept_notices::KeptNotices;
+use crate::lineage::pending_work::PendingWork;
 use crate::lineage::unsent_work::UnsentWork;
 use crate::model::device_meta::DeviceMeta;
+use crate::model::device_row::DeviceRow;
 use crate::model::outbox_entry::{EndedEntry, EntryState, IntentEvent, OutboxEntry};
 use crate::model::replica_meta::{ReplicaMeta, ReplicaState, Replicas};
 use crate::outcome::{Decided, DecidedAnswer, Event, SignedOut, StoreChange};
@@ -30,17 +33,38 @@ pub enum SignOutChoice {
 }
 
 // The account signed in leaves the store, after its host flushed what it could. What the server may not hold is kept here for the account's return or discarded, as the person says; until they say nothing changes hands.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct SignOut {
     choice: Option<SignOutChoice>,
     replica_id: Option<ReplicaId>,
+    hook_answers: HookAnswers,
 }
 
 impl SignOut {
     pub const NAME: &'static str = "signOut";
 
     pub fn new(choice: Option<SignOutChoice>, replica_id: Option<ReplicaId>) -> Self {
-        Self { choice, replica_id }
+        Self {
+            choice,
+            replica_id,
+            hook_answers: HookAnswers::default(),
+        }
+    }
+
+    // The same sign-out with what the products answered of their device rows, so far or since.
+    pub fn with_hook_answers(self, hook_answers: HookAnswers) -> Self {
+        Self {
+            hook_answers,
+            ..self
+        }
+    }
+
+    pub(crate) fn with_hook_answer(self, answer: HookAnswer) -> Self {
+        let hook_answers = self.hook_answers.with(answer);
+        Self {
+            hook_answers,
+            ..self
+        }
     }
 
     // The same sign-out with the id its host minted for it since: the replica of nobody signed in takes it, in a store that holds none.
@@ -88,12 +112,14 @@ impl SignOut {
             }
         };
 
-        Ok(Self::new(choice, replica_id))
+        let sign_out = Self::new(choice, replica_id);
+        Ok(sign_out.with_hook_answers(given.take_hook_answers()))
     }
 
     pub(crate) fn decide(
         &self,
         registry: &Registry,
+        hooks: &Hooks,
         reader: &mut SliceReader<'_>,
         batch: &mut Batch,
     ) -> Result<Decided, Stopped> {
@@ -130,7 +156,9 @@ impl SignOut {
         });
         let entries: Vec<OutboxEntry> =
             queued.entries().iter().map(|entry| entry.clone().released()).collect();
-        let work = UnsentWork::new(&entries, &notices);
+        let hooks = AskedHooks::new(hooks, &self.hook_answers);
+        let pending = PendingWork::read(reader, registry, hooks, bound.handle())?;
+        let work = UnsentWork::new(&entries, &pending, &notices);
 
         // A Keep takes in whatever there is. A Discard is of the work the person was asked about, and work that came since is asked about again.
         let keeps = match &self.choice {
@@ -148,6 +176,17 @@ impl SignOut {
             let answer = DecidedAnswer::SignedOut(SignedOut::new(false, work));
             return Ok(Decided::new().with_change(released).with_answer(answer));
         };
+
+        // Of the device rows a Keep leaves, those a product says end with the session, as a turn that runs on a server does.
+        let ending = match keeps {
+            true => hooks.ending_rows(reader, registry, bound.handle())?,
+            false => BTreeMap::new(),
+        };
+        let ending = ending.iter().flat_map(|(product, rows)| {
+            let row_keys = rows.rows().keys();
+            row_keys.map(|row_key| DeviceRow::key(bound.handle(), product.as_str(), row_key))
+        });
+        let ending: BTreeSet<Key> = ending.collect();
 
         // Nobody's replica is the active one from here on: the one that lay beside the account's, or a new one, whose id is asked for once every row is in.
         let anon = match (replicas.anon(), self.replica_id) {
@@ -169,10 +208,11 @@ impl SignOut {
             }
         };
 
-        // A Keep leaves what a person made alone, under the account's name: the unsent entries, the notices, the device rows and the journal. All that was followed of the server goes, for the server holds it. A Discard leaves nothing.
+        // A Keep leaves what a person made alone, under the account's name: the unsent entries, the notices, the device rows but those that end, and the journal. All that was followed of the server goes, for the server holds it. A Discard leaves nothing.
         if keeps {
             let accepted = accepted.iter().flat_map(|entry| entry.keys());
             batch.delete(KeySet::keys(accepted.collect::<BTreeSet<Key>>()));
+            batch.delete(KeySet::keys(ending));
             for table in Table::followed() {
                 batch.delete(KeySet::replica(table, bound.handle()));
             }
