@@ -144,8 +144,17 @@ impl BoardRow {
         BoardRow { is_kept, ..self }
     }
 
-    // Its place among steps a person looks for the next one in: what can be done now, what waits, what is done.
-    pub fn reach(&self) -> u8 {
+    // By a time of theirs. Those that tie keep the order they came in, and one without a time comes last.
+    fn put_latest_first(rows: &mut [Arc<BoardRow>], moment: fn(&BoardRow) -> Option<EpochMillis>) {
+        rows.sort_by_key(|row| Reverse(moment(row)));
+    }
+
+    // As a person looks for the next one among them: what can be done now, what waits, what is done.
+    pub(crate) fn put_nearest_first(rows: &mut [Arc<BoardRow>]) {
+        rows.sort_by_key(|row| row.reach());
+    }
+
+    fn reach(&self) -> u8 {
         match self.state {
             StepState::Available => 0,
             StepState::Locked => 1,
@@ -235,7 +244,7 @@ impl BoardOrder {
                 let unlocks = row.unlocks().map_or(0, |unlocks| unlocks.steps().len());
                 (to_go, Reverse(unlocks))
             }),
-            BoardOrder::Newest => rows.sort_by_key(|row| Reverse(row.created_at)),
+            BoardOrder::Newest => BoardRow::put_latest_first(rows, BoardRow::created_at),
             BoardOrder::Oldest => {
                 rows.sort_by_key(|row| (row.created_at.is_none(), row.created_at))
             }
@@ -432,7 +441,7 @@ impl Board {
         query.order.arrange(&mut locked);
 
         let mut done = kept(StepState::Complete);
-        done.sort_by_key(|row| Reverse(row.completed_at));
+        BoardRow::put_latest_first(&mut done, BoardRow::completed_at);
         let done = BoardColumn::new(done);
 
         let revealed = query.revealed.as_ref();
