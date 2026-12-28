@@ -142,6 +142,7 @@ object LibraryRules : ProgramRules {
 }
 
 private class StoredProgram(private val held: HeldGym) : Program {
+    override val isWhole = held.isWhole()
     override val routines = held.routines().map(::shownRoutine)
     override val movements = held.movements(words = "").map(::shownMovement)
 

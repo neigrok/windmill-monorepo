@@ -47,6 +47,7 @@ import works.windmill.roadmap.kept.RoadmapAbout
 import works.windmill.roadmap.kept.Plan
 import works.windmill.roadmap.kept.RoadmapStore
 import works.windmill.roadmap.kept.RoadmapWork
+import works.windmill.roadmap.kept.areComing
 import works.windmill.roadmap.lists.ListActs
 import works.windmill.roadmap.lists.NewRoadmapPage
 import works.windmill.roadmap.lists.RoadmapDraft
@@ -203,7 +204,8 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
                     StepList.Requires -> LinkedSteps(place.step, LinkedSide.Requires, opened, work, pages::closeStepList, snackbar)
                     StepList.Opens -> LinkedSteps(place.step, LinkedSide.Opens, opened, work, pages::closeStepList, snackbar)
                     StepList.Links -> StepLinks(place.step, opened, work, pages::closeStepList, snackbar)
-                    StepList.Roadmap -> AttachRoadmap(place.step, opened, work, pages::closeStepList, snackbar)
+                    StepList.Roadmap ->
+                        AttachRoadmap(place.step, opened, roadmap.roadmaps.areComing, work, pages::closeStepList, snackbar)
                 }
             }
 

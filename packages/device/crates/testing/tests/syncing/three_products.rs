@@ -191,13 +191,17 @@ impl<'s> WholePhone<'s> {
         turn
     }
 
-    // What the rest of the list of roadmaps waits for, and whether the log holds all that was ever logged.
-    fn still_missing(&self) -> (Option<Awaits>, bool) {
+    // What the rest of the list of roadmaps waits for, and whether the gym and its log are all here.
+    fn still_missing(&self) -> (Option<Awaits>, bool, bool) {
         let roadmaps = self.device.roadmaps().0.unwrap();
         let gym = self.device.gym_picture().0.unwrap();
         let history = self.device.history(&gym, "Europe/Berlin").0.unwrap();
 
-        (roadmaps.shown().awaits(), history.is_whole())
+        (
+            roadmaps.shown().awaits(),
+            gym.shown().is_whole(),
+            history.is_whole(),
+        )
     }
 
     // What a person sees in each of the three rooms.
@@ -345,21 +349,21 @@ fn an_empty_room_is_told_from_one_whose_records_are_still_to_come() {
     let services = Services::new();
     let alone = Folder::new("empty_signed_out");
     let alone = WholePhone::signed_out(&alone, &services);
-    assert_eq!(alone.still_missing(), (None, true));
+    assert_eq!(alone.still_missing(), (None, true, true));
 
     let folder = Folder::new("empty_signed_in");
     let mut phone = WholePhone::new(&folder, &services);
-    assert_eq!(phone.still_missing(), (Some(Awaits::Answers), false));
+    assert_eq!(phone.still_missing(), (Some(Awaits::Answers), false, false));
 
     for lane in [Lane::Gym, Lane::Roadmap] {
         phone.device.hear(lane, Heard::NetworkGone);
     }
-    assert_eq!(phone.still_missing(), (Some(Awaits::Network), false));
+    assert_eq!(phone.still_missing(), (Some(Awaits::Network), false, false));
 
     for lane in [Lane::Gym, Lane::Roadmap] {
         let turn = phone.device.hear(lane, Heard::NetworkBack);
         phone.follow(turn);
     }
-    assert_eq!(phone.still_missing(), (None, true));
+    assert_eq!(phone.still_missing(), (None, true, true));
     assert_eq!(phone.shown(), [vec![], vec![], Vec::<String>::new()]);
 }

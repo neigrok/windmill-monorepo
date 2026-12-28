@@ -23,6 +23,7 @@ pub struct GymPicture {
     program: Program,
     workout: Result<Option<OpenWorkout>, Unreadable>,
     logbook: Result<Logbook, Unreadable>,
+    is_whole: bool,
 }
 
 impl GymPicture {
@@ -35,10 +36,10 @@ impl GymPicture {
         let gym = HeldGym::read(store)?;
         let former_names = FormerNames::read(store)?;
         let catalogue = Catalogue::shown(gym.drawn(), seeds, &former_names)?;
+        let is_whole = store.is_whole(GymScope::new()?.scope())?;
         let (workout, logbook) = match HeldLog::shown(&gym, now) {
             Ok(log) => {
                 let workouts: Arc<[NotedWorkout]> = log.workouts().into();
-                let is_whole = store.is_whole(GymScope::new()?.scope())?;
                 // Until the whole log is here nobody can say which time was the last.
                 let beside = match is_whole {
                     true => &workouts[..],
@@ -55,12 +56,18 @@ impl GymPicture {
             program: Program::shown(gym.drawn(), catalogue)?,
             workout,
             logbook,
+            is_whole,
         })
     }
 
-    // Whether nothing of it is missing for a record that nobody can read.
-    pub fn is_whole(&self) -> bool {
+    // Whether no part of it is shut by a record that nobody can read.
+    pub fn is_readable(&self) -> bool {
         self.workout.is_ok() && self.logbook.is_ok()
+    }
+
+    // Whether all the person keeps in the gym is here. Until it is, a program without routines is not known to have none.
+    pub fn is_whole(&self) -> bool {
+        self.is_whole
     }
 
     pub fn program(&self) -> &Program {

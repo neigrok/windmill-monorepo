@@ -702,7 +702,7 @@ pub enum OpenedRoadmapState {
     // It leads back to the roadmap the step stands in, so neither is ever done.
     LoopsBack,
     OnItsWay,
-    // The phone does not know of it, which it may once it has heard of all.
+    // The phone has heard of all there are, and this is none of them.
     NotKnown,
     Gone,
 }

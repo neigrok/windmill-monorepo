@@ -176,7 +176,7 @@ impl Device {
         let now = EpochMillis::new(self.clock.now().wall());
         let (gym, turn) = self.gym.read(call, |gym| Ok(gym.picture(now)?.into_parts().0.ok()));
 
-        match gym.as_ref().is_none_or(|gym| gym.shown().is_whole()) {
+        match gym.as_ref().is_none_or(|gym| gym.shown().is_readable()) {
             true => (gym, turn),
             false => (gym, turn.with_report(Door::<Gym>::unreadable(call))),
         }

@@ -24,6 +24,9 @@ interface Roadmaps {
     suspend fun open(roadmap: String): Opening
 }
 
+// Whether a roadmap or its name may still come, so that nobody can say that none goes by some words.
+internal val Roadmaps.areComing get() = awaits != null || listed.any(Listing::isOnItsWay)
+
 // Without a title it is yet to be named, unless it is still on its way here.
 data class Listing(val id: String, val title: String?, val counts: Counts?, val isOnItsWay: Boolean = false)
 

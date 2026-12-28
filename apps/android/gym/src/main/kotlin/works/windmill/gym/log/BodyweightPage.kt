@@ -42,6 +42,7 @@ import works.windmill.design.theme.Space
 import works.windmill.gym.R
 import works.windmill.gym.routines.Numbers
 import works.windmill.gym.routines.PageColumn
+import works.windmill.gym.routines.QuietLine
 import works.windmill.gym.routines.counted
 
 internal class BodyweightActs(
@@ -51,12 +52,14 @@ internal class BodyweightActs(
     val onBack: () -> Unit,
 )
 
-// What a person weighed last, how that went over time, and every weigh-in before it. A tap puts one right.
+// What a person weighed last, how that went over time, and every weigh-in before it. A tap puts one right. Until the log
+// `isWhole` it says so, and never that there is no weigh-in.
 @Composable
 internal fun BodyweightPage(
     bodyweight: Bodyweight,
     window: ChartWindow,
     today: LocalDate,
+    isWhole: Boolean,
     numbers: Numbers,
     acts: BodyweightActs,
     snackbar: @Composable () -> Unit,
@@ -69,6 +72,10 @@ internal fun BodyweightPage(
         snackbar = snackbar,
     ) { inside ->
         val latest = bodyweight.latest
+        if (latest == null && !isWhole) {
+            QuietLine(stringResource(R.string.history_needs_a_connection), Modifier.padding(inside))
+            return@PageColumn
+        }
         if (latest == null) {
             Box(Modifier.fillMaxSize().padding(inside), Alignment.Center) {
                 StatePage(
@@ -86,6 +93,7 @@ internal fun BodyweightPage(
             contentPadding = PaddingValues(Space.side, Space.side, Space.side, Space.side + inside.calculateBottomPadding()),
             verticalArrangement = Arrangement.spacedBy(RowGap),
         ) {
+            if (!isWhole) item("still syncing") { QuietLine(stringResource(R.string.history_needs_a_connection)) }
             item("latest") {
                 BigNumber(
                     numbers.load(latest.kg),
@@ -96,7 +104,7 @@ internal fun BodyweightPage(
                         .clickable(role = Role.Button) { acts.onCorrect(latest) },
                 )
             }
-            item("chart") { WeightOverTime(bodyweight.chart, window, numbers, dates, today, acts.onWindow) }
+            item("chart") { WeightOverTime(bodyweight.chart, window, isWhole, numbers, dates, today, acts.onWindow) }
 
             itemsIndexed(bodyweight.earlier, key = { _, weight -> "${weight.day}" }) { at, weight ->
                 Box(Modifier.animateItem().padding(top = if (at == 0) Space.close else 0.dp)) {
@@ -111,6 +119,7 @@ internal fun BodyweightPage(
 private fun WeightOverTime(
     chart: Chart?,
     window: ChartWindow,
+    isWhole: Boolean,
     numbers: Numbers,
     dates: LogDates,
     today: LocalDate,
@@ -128,13 +137,14 @@ private fun WeightOverTime(
 
     if (chart == null) {
         Column {
-            ChartLine(stringResource(R.string.no_weigh_in_lately))
+            if (isWhole) ChartLine(stringResource(R.string.no_weigh_in_lately))
             WindowRow(words, window, onWindow)
         }
         return
     }
 
-    DatedChart(chart, words, window, onWindow, numbers, dates) { from, to -> stringResource(R.string.no_weigh_in_between, from, to) }
+    val told = if (isWhole) chart else chart.copy(gaps = emptyList())
+    DatedChart(told, words, window, onWindow, numbers, dates) { from, to -> stringResource(R.string.no_weigh_in_between, from, to) }
 }
 
 @Composable

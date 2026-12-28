@@ -258,6 +258,7 @@ internal fun LogBodyweightPage(place: LogPlace) {
         remember(history, window) { history.bodyweight(window) },
         window,
         history.today,
+        history.isWhole,
         weights,
         BodyweightActs(
             onWindow = pages::turnBodyweight,

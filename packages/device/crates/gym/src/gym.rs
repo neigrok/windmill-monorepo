@@ -600,6 +600,7 @@ mod tests {
 
         assert!(phone.open_workout().unwrap().movements()[0].last_time().is_none());
         assert!(!phone.held().shown().logbook().unwrap().is_whole());
+        assert!(!phone.held().shown().is_whole());
     }
 
     #[test]

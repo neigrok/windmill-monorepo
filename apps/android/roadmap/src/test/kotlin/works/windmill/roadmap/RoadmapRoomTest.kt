@@ -398,6 +398,22 @@ class RoadmapRoomTest {
     }
 
     @Test
+    fun `no roadmap is said to be missing from a search before all of them are here`() {
+        store = RoadmapFake(List(9) { FakeRoadmap("$it", "Roadmap $it", listOf(FakeStep("step", "Big task"))) }, awaits = Awaits.Answers)
+        inRoom {
+            tap("Roadmap 0")
+            tap("All roadmaps…")
+            type("garden", "Find a roadmap")
+            onNodeWithText("Still syncing").assertIsDisplayed()
+            onNodeWithText("No roadmaps match “garden”").assertDoesNotExist()
+
+            store.wait(null)
+            waitForIdle()
+            onNodeWithText("No roadmaps match “garden”").assertIsDisplayed()
+        }
+    }
+
+    @Test
     fun `a room with nothing in it is called empty only once all of it is here`() {
         store = RoadmapFake(emptyList(), awaits = Awaits.Answers)
         inRoom {

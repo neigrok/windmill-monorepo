@@ -383,6 +383,11 @@ class LogTest {
         store = LogFake(program, isWhole = false)
         inLog {
             assertSays("Your full training history needs a connection to finish syncing.")
+            hold("82.4 kg")
+            tap("Bodyweight")
+            assertSays("Your full training history needs a connection to finish syncing.")
+            goBack()
+
             tap("Lower B")
             tap("Back Squat")
             assertSays("Still syncing")
