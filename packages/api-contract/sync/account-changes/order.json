@@ -2302,6 +2302,78 @@
     }
   },
   {
+    "name": "browser: a sign-in whose question named the seat alone, as it begins",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signIn",
+        "session": "session-a",
+        "question": {
+          "asked": [
+            "roadmap"
+          ],
+          "stands": true
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "askSignIn",
+        "account": "A",
+        "stores": [
+          "roadmap",
+          "journal",
+          "gym"
+        ]
+      }
+    }
+  },
+  {
     "name": "browser: a sign-in as B in place of a pending one as A, as it begins",
     "input": {
       "remembers": "stores",
@@ -17039,6 +17111,117 @@
     }
   },
   {
+    "name": "iphone: a sign-in whose question named the seat alone, as it begins",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        }
+      ],
+      "credentials": [
+        "A"
+      ],
+      "change": {
+        "change": "signIn",
+        "account": "A",
+        "question": {
+          "asked": [
+            "roadmap"
+          ],
+          "stands": true
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "beginSignIn",
+        "store": "roadmap",
+        "account": "A"
+      }
+    }
+  },
+  {
+    "name": "iphone: a sign-in whose question named the seat alone, after beginSignIn roadmap",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "pendingSignIn": {
+              "account": "A"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        }
+      ],
+      "credentials": [
+        "A"
+      ],
+      "change": {
+        "change": "signIn",
+        "account": "A",
+        "question": {
+          "asked": [
+            "roadmap"
+          ],
+          "stands": true
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "askSignIn",
+        "account": "A",
+        "stores": [
+          "roadmap",
+          "gym",
+          "journal"
+        ]
+      }
+    }
+  },
+  {
     "name": "iphone: a sign-in as B in place of a pending one as A, as it begins",
     "input": {
       "remembers": "seat",
@@ -26817,6 +27000,117 @@
     "expect": {
       "step": {
         "step": "done"
+      }
+    }
+  },
+  {
+    "name": "android: a sign-in whose question named the seat alone, as it begins",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        }
+      ],
+      "credentials": [
+        "A"
+      ],
+      "change": {
+        "change": "signIn",
+        "account": "A",
+        "question": {
+          "asked": [
+            "roadmap"
+          ],
+          "stands": true
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "beginSignIn",
+        "store": "roadmap",
+        "account": "A"
+      }
+    }
+  },
+  {
+    "name": "android: a sign-in whose question named the seat alone, after beginSignIn roadmap",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "pendingSignIn": {
+              "account": "A"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        }
+      ],
+      "credentials": [
+        "A"
+      ],
+      "change": {
+        "change": "signIn",
+        "account": "A",
+        "question": {
+          "asked": [
+            "roadmap"
+          ],
+          "stands": true
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "askSignIn",
+        "account": "A",
+        "stores": [
+          "roadmap",
+          "journal",
+          "gym"
+        ]
       }
     }
   },

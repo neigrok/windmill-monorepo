@@ -167,6 +167,7 @@ function changes(host) {
     })(), { change: 'cancelSignIn', ...as('A'), asked: stores }],
     ['a Cancel of a sign-in cut short between two binds', cut.copy(), { change: 'cancelSignIn', ...as('A'), asked: isBrowser ? stores.slice(1) : stores }],
     ['a Cancel that an answer overtook', cut.copy(), { change: 'cancelSignIn', ...as('A'), asked: stores }],
+    ['a sign-in whose question named the seat alone', on(working('A'), ['A']), { change: 'signIn', ...as('A'), question: { asked: stores.slice(0, 1), stands: true } }],
     ['a sign-in as B in place of a pending one as A', cut.copy(), { change: 'signIn', ...as('B') }],
     ['a sign-out that keeps the work', on(bound('A'), ['A']), { change: 'signOut', account: 'A', choice: 'keep' }],
     ['a sign-out that discards the work', on(bound('A'), ['A']), { change: 'signOut', account: 'A', choice: 'discard' }],
