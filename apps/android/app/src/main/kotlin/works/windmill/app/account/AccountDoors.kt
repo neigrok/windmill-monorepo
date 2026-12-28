@@ -2,10 +2,8 @@ package works.windmill.app.account
 
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.serialization.SerialName
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.SerializationException
-import kotlinx.serialization.json.Json
+import org.json.JSONException
+import org.json.JSONObject
 import works.windmill.system.Credential
 import works.windmill.system.Network
 import works.windmill.system.ServiceAnswer
@@ -30,7 +28,7 @@ sealed interface CodeAnswer {
 // The account's own doors at the server: a code by email, and the end of a session.
 class AccountDoors(private val network: Network) {
     suspend fun requestCode(email: String): CodeRequest {
-        val answer = post("/v1/auth/magic-link", FORM.encodeToString(MailedCode(email, door = "app")))
+        val answer = post("/v1/auth/magic-link", JSONObject().put("email", email).put("door", "app").toString())
 
         return when (answer?.status) {
             200 -> CodeRequest.Sent
@@ -42,7 +40,8 @@ class AccountDoors(private val network: Network) {
     }
 
     suspend fun verifyCode(email: String, code: String): CodeAnswer {
-        val answer = post("/v1/auth/verify-code", FORM.encodeToString(TypedCode(email, code, sessionTransport = "bearer")))
+        val typed = JSONObject().put("email", email).put("code", code).put("sessionTransport", "bearer")
+        val answer = post("/v1/auth/verify-code", typed.toString())
 
         return when (answer?.status) {
             200 -> session(answer)?.let(CodeAnswer::SignedIn) ?: CodeAnswer.Refused(DoorRefusal.NoAnswer)
@@ -66,31 +65,18 @@ class AccountDoors(private val network: Network) {
         }
 
     // None where a page of the network's stands in the server's place.
-    private fun session(answer: ServiceAnswer): Session? {
-        val opened = try {
-            FORM.decodeFromString<OpenedSession>(answer.body.decodeToString())
-        } catch (_: SerializationException) {
-            return null
-        }
-        if (opened.user.id.isEmpty() || opened.token.isEmpty()) return null
+    private fun session(answer: ServiceAnswer): Session? = try {
+        val opened = JSONObject(answer.body.decodeToString())
+        val user = opened.getJSONObject("user")
+        val shown = { name: String -> if (user.isNull(name)) "" else user.getString(name) }
 
-        return Session(opened.user.id, Credential(opened.token), opened.user.name.orEmpty(), opened.user.email.orEmpty())
+        Session(user.getString("id"), Credential(opened.getString("session")), shown("name"), shown("email"))
+            .takeIf { it.account.isNotEmpty() && it.credential.token.isNotEmpty() }
+    } catch (_: JSONException) {
+        null
     }
 
-    @Serializable
-    private class MailedCode(val email: String, val door: String)
-
-    @Serializable
-    private class TypedCode(val email: String, val code: String, val sessionTransport: String)
-
-    @Serializable
-    private class OpenedSession(val user: Person, @SerialName("session") val token: String)
-
-    @Serializable
-    private class Person(val id: String, val name: String? = null, val email: String? = null)
-
     private companion object {
-        val FORM = Json { ignoreUnknownKeys = true }
         val LONGEST_WAIT = 15.seconds
         const val LONGEST_ANSWER = 64L * 1024
     }
