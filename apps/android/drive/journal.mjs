@@ -47,6 +47,11 @@ function nodes() {
 const field = () => nodes().find((node) => node.field);
 const keyboardIsUp = () => /mInputShown=true/.test(phone('dumpsys input_method'));
 const becomes = async (holds) => (await within(10_000, holds)) !== null;
+// Android 14's own keyboard hangs for over a minute once a very long text is copied, and drops the letters of the next walk.
+const beginKeyboardAnew = () => {
+  const [keyboard] = phone('settings get secure default_input_method').split('/');
+  if (keyboard && keyboard !== 'null') phone(`am force-stop ${keyboard}`);
+};
 const press = (key) => phone(`input keyevent ${key}`);
 const type = (words) => phone(`input text '${words.replaceAll(' ', '%s')}'`);
 const openPage = (extras = '') => open(PAGE, extras);
@@ -271,6 +276,7 @@ try {
   await turn(0);
   phone(`settings put system accelerometer_rotation ${turns}`);
   phone(`settings delete secure ${SENTENCES_STAY}`);
+  beginKeyboardAnew();
 }
 
 const crashes = phone('logcat -b crash -d -v raw');
