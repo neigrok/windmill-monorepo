@@ -900,6 +900,16 @@ until a store holds a replica every gesture is answered `not-writable`.
 - **Two strings a second pair of hands can take at any time:** the Graph (16), and the server's halves (Google's doors
   of 19b, Apple's of 19c, the restore key's of 21, the adapter and the claim of 32).
 
+### Step 27: its screens
+
+They come in three pull requests: a conversation read, with its photos, what it rests on and History; the proposals and
+the notes; and the field, with its photo and the first chat. They stand in `gym/coach`, and Coach's words are read into
+blocks in `gym/coach/answer`, by the app's own reader of Markdown, which the iPhone's cases hold.
+
+**Nothing in the app leads to them until step 25.** One value in `GymRoom.kt`, `COACH_IS_OPEN`, is off, and with it Coach's
+tab, its button on the rack and its pages are absent. Whoever turns it gives the screens the acts they have as values
+already: to send, to stop, to sign in and to report. One that is none has no button.
+
 ### Step 27: what its screens still need from Rust
 
 The part of step 27 below the screens stands in `device_gym` (`packages/device/ARCHITECTURE.md`): the abilities, the turn
@@ -915,6 +925,7 @@ and its records, the proposals and the notes. Its calls stand in `device_app` an
 | GY-05, GY-06, routines saved | `RoomAnswer::made`; `GymAct::StartWorkout` | Nothing. GY-04 is not built (its row says why) |
 | GY-07, GY-08, GY-76, GY-78, refused or used up | `EndCode` and `Access` of `device_coach`; `CallRefusal` of `device_ai`; a refused question is back in its field (`WithdrawTurn`) | The last refusal as a typed value for the notice, with the time it ends. All but the drawing waits for steps 19a and 25 |
 | GY-09, GY-22, GY-72 to GY-74, proposals | `Gym::proposals` (`ProposalBoard`, `ProposalCard`, `ChangeBlock`, `ProposalStanding`), `waiting_on` for a routine's row, `GymAct::DecideProposal` | With an account: a decision that waits for its answer, one that no connection holds up, and one the account refused, with why. It comes with the test the row of step 27 owes |
+| GY-05, a movement made (board 2510:82039) | `Made::OfMovement` with its name, its equipment and whether it is one of a pair | The step of its load. A movement on the phone holds none, so the card leaves out the board's third line |
 | GY-38, Coach over the workout | The turn tells the model which workout is open; `StandingWorkoutProposal` | Nothing of its own: the same reads |
 | GY-69, a new chat | `Chat::New`, `Chat::In`, `Gym::typed` | Nothing |
 | GY-77, ended early | `MessageState`, `RecoverTurn` for the turn a process left, `InterruptStaleTurn` for another device's | No act and no read: an answer that broke goes on from where it broke, which is `Turn`'s and step 25's client's. The first reading of a process runs `RecoverTurn` by itself |
