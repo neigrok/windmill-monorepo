@@ -49,6 +49,10 @@ impl Product for Roadmaps {
 
     const LANE: Lane = Lane::Roadmap;
     const UNREADABLE: &'static str = "roadmap.unreadable";
+
+    fn has_forgotten(&self) -> bool {
+        self.store().has_forgotten()
+    }
 }
 
 impl Synced for Roadmaps {

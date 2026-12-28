@@ -460,6 +460,7 @@ impl HeldPhone {
     }
 }
 
+#[derive(Clone)]
 struct ReadHeld;
 
 impl ReadingFunction for ReadHeld {
@@ -488,6 +489,7 @@ impl ReadingFunction for ReadHeld {
     }
 }
 
+#[derive(Clone)]
 struct ReadRow(String);
 
 impl ReadingFunction for ReadRow {
@@ -501,6 +503,7 @@ impl ReadingFunction for ReadRow {
     }
 }
 
+#[derive(Clone)]
 struct SeededId {
     type_name: String,
     message: String,
@@ -517,6 +520,7 @@ impl ReadingFunction for SeededId {
     }
 }
 
+#[derive(Clone)]
 struct AskBinding;
 
 impl ReadingFunction for AskBinding {
@@ -527,6 +531,7 @@ impl ReadingFunction for AskBinding {
     }
 }
 
+#[derive(Clone)]
 struct WriteChanges(Json);
 
 impl WritingFunction for WriteChanges {
@@ -541,6 +546,7 @@ impl WritingFunction for WriteChanges {
     }
 }
 
+#[derive(Clone)]
 struct WriteRow {
     key: String,
     row: Json,

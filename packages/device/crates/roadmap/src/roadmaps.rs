@@ -394,6 +394,7 @@ mod tests {
         }
     }
 
+    #[derive(Clone)]
     struct AskDrafts(TreeId);
 
     impl ReadingFunction for AskDrafts {
@@ -415,6 +416,7 @@ mod tests {
     }
 
     // Whether words would go with a roadmap, and whether two go by the name that its steps open.
+    #[derive(Clone)]
     struct AskBelow<'a> {
         account: &'a Account,
         tree: TreeId,
@@ -433,6 +435,7 @@ mod tests {
         }
     }
 
+    #[derive(Clone)]
     struct AskBinding;
 
     impl ReadingFunction for AskBinding {
@@ -443,6 +446,7 @@ mod tests {
         }
     }
 
+    #[derive(Clone)]
     struct WriteChanges {
         scope: Json,
         changes: Json,
@@ -462,6 +466,7 @@ mod tests {
         }
     }
 
+    #[derive(Clone)]
     struct WriteRow {
         key: String,
         row: Json,

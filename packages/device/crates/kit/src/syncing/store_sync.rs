@@ -7,6 +7,7 @@ use sync_replica::clock::ClockReading;
 use sync_replica::errors::Refusal;
 use sync_replica::instance::sender::ServerAsk;
 use sync_replica::model::replica_meta::Binding;
+use sync_replica::model::unread_scopes::UnreadScopes;
 use sync_replica::outcome::DecidedAnswer;
 use sync_replica::puller::pull_answer::PullAnswer;
 use sync_replica::queries::due::{Due, DueQuery};
@@ -52,6 +53,8 @@ pub(crate) struct StoreSync {
     has_network: bool,
     // What a missing part of the store waits for, as whoever shows that was last told.
     awaits: Awaits,
+    // What came between two steps or of one that failed, and the next one tells.
+    owed: Stepped,
     // The credential was replaced, or let go, since what is out was sent with it.
     is_account_changed: bool,
     next: Option<ServerAsk>,
@@ -73,6 +76,7 @@ impl StoreSync {
             is_woken: false,
             has_network: true,
             awaits: Awaits::Answers,
+            owed: Stepped::default(),
             is_account_changed: false,
             next: None,
             pulls_at: None,
@@ -89,6 +93,24 @@ impl StoreSync {
     pub fn change_account(&mut self) {
         self.is_account_changed = true;
         self.wake();
+    }
+
+    // The replica lets go of the scopes a call could not read, and asks for them anew: each was due since the phone started, so no reading of its clocks is needed. What a person made and has not sent stays.
+    pub fn forget(
+        &mut self,
+        engine: &Engine,
+        unread: UnreadScopes,
+    ) -> Result<(), CallError<TurnError>> {
+        let moment = ClockReading::new(0, 0, "");
+        let forgotten = engine.decide(AskedRequest::Forget { unread, moment })?;
+
+        self.owed = mem::take(&mut self.owed).with_turn(forgotten.decided());
+        self.is_kicked = true;
+        Ok(())
+    }
+
+    pub fn has_forgotten(&self) -> bool {
+        !self.owed.told().is_empty()
     }
 
     pub fn is_kicked(&self) -> bool {
@@ -138,9 +160,17 @@ impl StoreSync {
         self.is_woken = true;
     }
 
-    // The next thing to do, in one turn of the engine that writes at most, and what is waited for once nothing is left to do at once. What a person wrote goes before what is taken in: a turn of a long answer to a pull is made only where nothing is to be sent.
+    // The next thing to do, and what was still to be told. A step that failed leaves that to the one after it.
     pub fn step(&mut self, now: &Now<'_>) -> Result<Stepped, CallError<TurnError>> {
-        let mut stepped = self.speak_for(now.engine);
+        self.speak_for(now.engine);
+        let stepped = self.go_on(now)?;
+
+        Ok(mem::take(&mut self.owed).followed_by(stepped))
+    }
+
+    // The next thing to do, in one turn of the engine that writes at most, and what is waited for once nothing is left to do at once. What a person wrote goes before what is taken in: a turn of a long answer to a pull is made only where nothing is to be sent.
+    fn go_on(&mut self, now: &Now<'_>) -> Result<Stepped, CallError<TurnError>> {
+        let mut stepped = Stepped::default();
 
         if self.is_leaving {
             let released = now.engine.decide(AskedRequest::ReleaseAll)?;
@@ -152,10 +182,10 @@ impl StoreSync {
         let due = now.due()?;
         let awaits = Awaits::new(due.silence(), self.has_network);
         if awaits != mem::replace(&mut self.awaits, awaits) {
-            stepped = stepped.with_change();
+            self.owed = mem::take(&mut self.owed).with_change();
         }
         for order in self.outlived(now.moment).into_iter().flatten() {
-            stepped = stepped.with_order(order);
+            self.owed = mem::take(&mut self.owed).with_order(order);
         }
         self.tell_what_ended(now)?;
 
@@ -204,21 +234,23 @@ impl StoreSync {
     }
 
     // An engine that opened the store again knows of no request that the one before it sent, and has released what was held.
-    fn speak_for(&mut self, engine: &Arc<Engine>) -> Stepped {
+    fn speak_for(&mut self, engine: &Arc<Engine>) {
         if Weak::ptr_eq(&self.engine, &Arc::downgrade(engine)) {
-            return Stepped::default();
+            return;
         }
 
         let given_up = [self.sending.give_up(), self.pulling.give_up()];
+        let given_up = given_up.into_iter().flatten();
+        let owed = given_up.fold(mem::take(&mut self.owed), Stepped::with_order);
         *self = StoreSync {
             engine: Arc::downgrade(engine),
             last_ask: self.last_ask,
             is_behind: self.is_behind,
             has_network: self.has_network,
             awaits: self.awaits,
+            owed,
             ..StoreSync::new(self.schema)
         };
-        given_up.into_iter().flatten().fold(Stepped::default(), Stepped::with_order)
     }
 
     // A request ends when its time is up, and when its account or its credential was replaced: an answer to an account that left is let go of, and the one that came is asked for at once.
@@ -278,6 +310,7 @@ impl StoreSync {
     ) -> Result<Stepped, CallError<TurnError>> {
         let settled = match answered {
             Ok(settled) => settled,
+            Err(error @ CallError::Failed(TurnError::Forgets(_))) => return Err(error),
             Err(CallError::Failed(error)) => {
                 self.sending = Exchange::Failed;
                 return Ok(StoreSync::untaken(error, stepped));
@@ -301,6 +334,7 @@ impl StoreSync {
     ) -> Result<Stepped, CallError<TurnError>> {
         let settled = match pulled {
             Ok(settled) => settled,
+            Err(error @ CallError::Failed(TurnError::Forgets(_))) => return Err(error),
             Err(CallError::Failed(error)) => {
                 self.pulling = Exchange::Failed;
                 return Ok(StoreSync::untaken(error, stepped));
@@ -421,11 +455,12 @@ impl StoreSync {
     }
 }
 
-pub(crate) struct ReadDue(DueQuery);
+#[derive(Clone)]
+pub(crate) struct ReadDue(Box<str>);
 
 impl ReadDue {
     pub fn new(app_version: &str) -> ReadDue {
-        ReadDue(DueQuery::new(app_version))
+        ReadDue(app_version.into())
     }
 }
 
@@ -433,7 +468,7 @@ impl ReadingFunction for ReadDue {
     type Answer = Due;
 
     fn run(self, store: &mut LentStore<'_, '_>) -> Result<Due, TurnError> {
-        store.read(&self.0)
+        store.read(&DueQuery::new(&self.0))
     }
 }
 

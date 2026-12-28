@@ -74,9 +74,16 @@ holds, where the copy of the store's guard lies. So a restored store finds no co
 the server. A guard's copy that cannot be read is a failure and not a missing one, and one that is no text is another's.
 
 A commit that fails may leave its write in the file, and then its engine takes no more calls. The call answers that this is
-not known, and **the first call after it opens the file again and shows what stands**. No call is made twice: one that finds
-its engine stopped was never begun. An opening that fails leaves the next call to try again. A second panic in a row and a
+not known, and **the first call after it opens the file again and shows what stands**. No write is made twice: a call
+that finds its engine stopped was never begun. An opening that fails leaves the next call to try again. A second panic in a row and a
 file that is damaged stay stopped until the process ends.
+
+**A torn body the service gives again costs nobody anything.** A call that meets one is answered `Forgets` and has written
+nothing. `ProductStore::call`, which every reading, every write, every change of account and every step goes through, has
+its scope let go of in a turn of its own and makes the call again, so a function a product hands to its store is `Clone`.
+What was forgotten waits in `StoreSync` for the next step, which tells it: whoever shows the store reads it again, one
+report names the table and nothing else, and the scope is pulled anew. What a person made and has not sent stays. A call
+of theirs that forgot has a step follow it (`Product::has_forgotten`).
 
 Each engine counts its turns from none, so a `Watch` (`watch.rs`) names the engine its count is of, and a write by another
 outdates it whatever the counts say. No turn tells of a write whose end is not known: after one, everything shown is asked

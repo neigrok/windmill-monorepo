@@ -9,7 +9,7 @@ use sync_core::text::diff3::Diff3;
 use crate::drawn::JournalScope;
 
 // What a save changes: a page beside the one it was typed over.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct PageEdit {
     typed: Page,
     typed_over: Page,

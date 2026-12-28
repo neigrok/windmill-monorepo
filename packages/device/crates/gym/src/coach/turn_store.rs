@@ -127,7 +127,7 @@ impl TurnStore {
 
     pub fn read<A, F>(&mut self, function: F) -> Result<A, ProductFailure>
     where
-        F: ReadingFunction<Answer = Result<A, Unreadable>>,
+        F: ReadingFunction<Answer = Result<A, Unreadable>> + Clone,
     {
         match self.gym.store().read(function).map(|read| read.into_parts().0) {
             Ok(Ok(answer)) => Ok(answer),
@@ -155,7 +155,7 @@ impl TurnStore {
     // The same of an act that finds its own work done: it is made once more where the store does not know whether it was.
     pub fn settle<A>(&self, act: A) -> Result<A::Made, TurnFault>
     where
-        A: CoachAct + Clone,
+        A: CoachAct,
         A::Made: Clone,
     {
         match self.act(act.clone()) {

@@ -16,9 +16,7 @@ use sync_replica_sqlite::engine::Engine;
 use sync_replica_sqlite::entropy::SystemEntropy;
 use sync_replica_sqlite::errors::{CallError, Stop, TurnError};
 use sync_replica_sqlite::file::StoreFile;
-use sync_replica_sqlite::function::{
-    Drafted, LentStore, ReadingFunction, WritePlan, WritingDesk, WritingFunction,
-};
+use sync_replica_sqlite::function::{ReadingFunction, WritePlan, WritingFunction};
 use sync_replica_sqlite::watch::Settled;
 
 use crate::errors::StoreError;
@@ -115,34 +113,6 @@ impl Opening {
     }
 }
 
-// A function that is still its caller's until it runs, so a call that was never begun can be made again.
-struct Unbegun<'f, F>(&'f mut Option<F>);
-
-impl<F> Unbegun<'_, F> {
-    fn begin(self) -> F {
-        match self.0.take() {
-            Some(function) => function,
-            None => unreachable!("a call that was begun is not made again"),
-        }
-    }
-}
-
-impl<F: ReadingFunction> ReadingFunction for Unbegun<'_, F> {
-    type Answer = F::Answer;
-
-    fn run(self, store: &mut LentStore<'_, '_>) -> Result<F::Answer, TurnError> {
-        self.begin().run(store)
-    }
-}
-
-impl<F: WritingFunction> WritingFunction for Unbegun<'_, F> {
-    type Answer = F::Answer;
-
-    fn run(self, desk: &mut WritingDesk<'_, '_>) -> Result<Drafted<F::Answer>, TurnError> {
-        self.begin().run(desk)
-    }
-}
-
 // One product's store on a phone: its engine, started, with the copy of its guard kept.
 pub struct ProductStore {
     opening: Opening,
@@ -178,25 +148,24 @@ impl ProductStore {
         })
     }
 
-    pub fn read<F: ReadingFunction>(&self, function: F) -> Result<Observed<F::Answer>, StoreError> {
-        let mut unbegun = Some(function);
-
+    pub fn read<F: ReadingFunction + Clone>(
+        &self,
+        function: F,
+    ) -> Result<Observed<F::Answer>, StoreError> {
         self.call(|engine| {
-            let observed = engine.read_through(Unbegun(&mut unbegun))?;
+            let observed = engine.read_through(function.clone())?;
             Ok(Observed::new(engine, observed))
         })
     }
 
     // No turn tells of a write whose end is not known, so after one everything shown of the store is to be asked again.
-    pub fn write<F: WritingFunction>(
+    pub fn write<F: WritingFunction + Clone>(
         &self,
         plan: WritePlan,
         function: F,
     ) -> Result<Written<F::Answer>, StoreError> {
-        let mut unbegun = Some(function);
-
         let written = self.call(|engine| {
-            let written = engine.write_through(plan.clone(), Unbegun(&mut unbegun))?;
+            let written = engine.write_through(plan.clone(), function.clone())?;
             Ok(Written::new(engine, written))
         })?;
         if written.decided().is_some() {
@@ -205,18 +174,25 @@ impl ProductStore {
         Ok(written)
     }
 
-    // One change of whose the store is, or a word on that. The request is asked for anew where the store had to be opened again first.
+    // One change of whose the store is, or a word on that. The request is asked for anew each time the call is made again.
     pub fn change_account(&self, asked: impl Fn() -> AskedRequest) -> Result<Settled, StoreError> {
-        let mut syncing = self.syncing();
+        self.call(|engine| {
+            let mut syncing = self.syncing();
 
-        let settled = self.call(|engine| engine.decide(asked()))?;
-        syncing.change_account();
-        Ok(settled)
+            let settled = engine.decide(asked())?;
+            syncing.change_account();
+            Ok(settled)
+        })
     }
 
     // Whether it was written, or told of something, since the last step looked at what there is to send.
     pub fn is_kicked(&self) -> bool {
         self.syncing().is_kicked()
+    }
+
+    // Whether a call let go of what it could not read, which the next step tells of and asks for anew.
+    pub fn has_forgotten(&self) -> bool {
+        self.syncing().has_forgotten()
     }
 
     // What the rest of it waits for, where not all of it is here.
@@ -258,12 +234,10 @@ impl ProductStore {
 
     // The next thing the store does by itself. After one that says there is more another follows at once, and after any other what its orders say is waited for.
     pub fn step(&self, app_version: &str, moment: &ClockReading) -> Result<Stepped, StoreError> {
-        let mut syncing = self.syncing();
-
-        self.call(|engine| syncing.step(&Now::new(engine, app_version, moment)))
+        self.call(|engine| self.syncing().step(&Now::new(engine, app_version, moment)))
     }
 
-    // A commit whose end is not known stops its engine, and only the file, opened again, tells what stands. The call that made it is told so, and the first call after it opens the file: an engine that has stopped begins no call, so none is made twice.
+    // A call that wrote nothing is made again once what kept it from its end is out of the way. One that met a body it cannot read, which the service gives again, has its scope let go of first: each time names scopes the last did not. A commit whose end is not known stops its engine, and only the file, opened again, tells what stands: the call that made it is told so, and the first call after it opens the file.
     fn call<Answered>(
         &self,
         mut work: impl FnMut(&Arc<Engine>) -> Result<Answered, CallError<TurnError>>,
@@ -272,6 +246,9 @@ impl ProductStore {
             let engine = self.engine().clone();
 
             match work(&engine) {
+                Err(CallError::Failed(TurnError::Forgets(unread))) => {
+                    self.syncing().forget(&engine, unread).map_err(StoreError::Call)?;
+                }
                 Err(CallError::Stopped(Stop::Unsettled(_))) => self.reopen(&engine)?,
                 answered => return answered.map_err(StoreError::Call),
             }
@@ -312,11 +289,13 @@ mod tests {
     use sync_replica::queries::view::ViewQuery;
     use sync_replica::views::view::ViewKind;
     use sync_replica_sqlite::errors::FileFault;
+    use sync_replica_sqlite::function::{Drafted, LentStore, WritingDesk};
 
     use super::*;
     use crate::errors::WriteEnd;
 
     // The days a journal holds a page of, and whose journal it is.
+    #[derive(Clone)]
     struct Days;
 
     impl ReadingFunction for Days {
@@ -332,6 +311,7 @@ mod tests {
         }
     }
 
+    #[derive(Clone)]
     struct WritePage(&'static str);
 
     impl WritingFunction for WritePage {

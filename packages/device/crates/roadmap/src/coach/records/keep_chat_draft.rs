@@ -15,6 +15,7 @@ use crate::errors::ActError;
 use crate::reading::RoadmapReading;
 
 // Keeps what is typed in a chat until it is sent, on this phone alone. About a roadmap that was deleted nothing is kept.
+#[derive(Clone)]
 pub struct KeepChatDraft {
     chat: Chat,
     draft: ChatDraft,

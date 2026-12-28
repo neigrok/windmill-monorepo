@@ -6,6 +6,7 @@ use crate::errors::ActError;
 use crate::reading::RoadmapReading;
 
 // The next part of what an act left to write of a roadmap. It makes known whether there was one.
+#[derive(Clone)]
 pub struct WriteLeft {
     tree: TreeId,
 }

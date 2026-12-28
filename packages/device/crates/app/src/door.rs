@@ -7,7 +7,7 @@ use device_kit::syncing::orders::{AskId, Heard, Order, Stepped};
 use sync_core::limits::BACKOFF_CEILING;
 use sync_replica::clock::ClockReading;
 use sync_replica::instance::presence::Presence;
-use sync_replica::outcome::{LocalRefusal, Telemetry};
+use sync_replica::outcome::LocalRefusal;
 use sync_replica_sqlite::function::WritePlan;
 
 use crate::entry::Entry;
@@ -29,6 +29,9 @@ pub(crate) trait Product: Opened {
     const LANE: Lane;
     // Which record is not readable, or why, would say something of it: that one is not is all that is told.
     const UNREADABLE: &'static str;
+
+    // Whether a call let go of what the store could not read, which is asked for anew.
+    fn has_forgotten(&self) -> bool;
 }
 
 // A product whose store asks its service by itself, a step at a time.
@@ -150,10 +153,21 @@ impl<P: Product> Door<P> {
         call: CallName,
         question: impl FnOnce(&P) -> Result<Option<A>, StoreError>,
     ) -> (Option<A>, Turn) {
-        match self.ask(call, question) {
+        let (shown, turn) = match self.ask(call, question) {
             (Some(Some(shown)), turn) => (Some(shown), turn),
             (Some(None), turn) => (None, turn.with_report(Door::<P>::unreadable(call))),
             (None, turn) => (None, turn),
+        };
+        (shown, turn.followed_by(self.asks_anew()))
+    }
+
+    // A step to follow, where the call before it let go of what it could not read.
+    fn asks_anew(&self) -> Turn {
+        let product = self.product.lock().unwrap_or_else(PoisonError::into_inner).clone();
+
+        match product.is_some_and(|product| product.has_forgotten()) {
+            true => Turn::default().with_more(P::LANE),
+            false => Turn::default(),
         }
     }
 
@@ -171,7 +185,7 @@ impl<P: Product> Door<P> {
             Err(refused) => Ok(Err(refused)),
         });
 
-        match answered {
+        let answer = match answered {
             Ok(Ok(acted)) => Door::<P>::ended(call, &acted),
             Ok(Err(refused)) => Answer::new(End::Refused(refused), Turn::default()),
             Err(Unanswered { end, turn }) => match end {
@@ -180,7 +194,8 @@ impl<P: Product> Door<P> {
                     Answer::new(End::NotKnown, turn.followed_by(Turn::written(P::LANE)))
                 }
             },
-        }
+        };
+        answer.followed_by(self.asks_anew())
     }
 
     fn ended<M: Clone>(
@@ -297,16 +312,8 @@ impl<P: Synced> Door<P> {
             turn = turn.with_order(LaneOrder::new(P::LANE, order.clone()));
         }
 
-        let words = stepped.told().iter().filter_map(|told| match told {
-            Telemetry::PushMalformed => Some("sync.push_malformed"),
-            Telemetry::OrphanOriginGone => Some("sync.orphan_origin_gone"),
-            Telemetry::DigestMismatch { .. } => Some("sync.digest_mismatch"),
-            Telemetry::InverseSettled { .. } | Telemetry::StoreCleared => None,
-        });
-        let told = words.map(|word| {
-            let report = Report::new(P::SYNCING, Cause::word(word));
-            Turn::default().with_report(report)
-        });
+        let told = stepped.told().iter().filter_map(Cause::told);
+        let told = told.map(|cause| Turn::default().with_report(Report::new(P::SYNCING, cause)));
         let failed = stepped.failures().iter();
         let failed = failed.map(|error| Unanswered::failed(P::SYNCING, error).turn);
         told.chain(failed).fold(turn, Turn::followed_by)
@@ -317,6 +324,7 @@ impl<P: Synced> Door<P> {
 mod tests {
     use std::path::Path;
 
+    use sync_replica::outcome::Telemetry;
     use sync_replica_sqlite::errors::{CallError, FileFault};
 
     use super::*;
@@ -338,6 +346,10 @@ mod tests {
 
         const LANE: Lane = Lane::Gym;
         const UNREADABLE: &'static str = "gym.unreadable";
+
+        fn has_forgotten(&self) -> bool {
+            false
+        }
     }
 
     impl Performs<()> for FailingDisk {

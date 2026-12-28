@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::mem;
 use std::path::Path;
 use std::rc::Rc;
 use std::time::Duration;
@@ -6,6 +7,7 @@ use std::time::Duration;
 use device_app::device::{Device, DeviceStart};
 use device_app::gym::TypedRoutine;
 use device_app::journal::TypedPage;
+use device_app::report::Report;
 use device_app::turn::{End, Lane, Turn};
 use device_gym::gym::Gym;
 use device_journal::journal::Journal;
@@ -27,14 +29,14 @@ use sync_replica_sqlite::asked::AskedRequest;
 use crate::pages::Folder;
 
 // The three services one account's phones speak with.
-struct Services {
+pub struct Services {
     journal: Rc<dyn Service>,
     gym: Rc<dyn Service>,
     roadmap: Rc<dyn Service>,
 }
 
 impl Services {
-    fn new() -> Services {
+    pub fn new() -> Services {
         Services {
             journal: Rc::from(service::journal()),
             gym: Rc::from(service::gym()),
@@ -63,7 +65,7 @@ impl Services {
 }
 
 // A whole device with whoever carries its orders out, over the phone's own clock.
-struct WholePhone<'s> {
+pub struct WholePhone<'s> {
     device: Device,
     services: &'s Services,
     // The one no request reaches.
@@ -74,10 +76,11 @@ struct WholePhone<'s> {
     seen: Vec<String>,
     // A look may write, and its turn is followed like any other: only a test about what is seen asks for it.
     is_watched: bool,
+    reports: Vec<Report>,
 }
 
 impl<'s> WholePhone<'s> {
-    fn new(folder: &Folder, services: &'s Services) -> WholePhone<'s> {
+    pub fn new(folder: &Folder, services: &'s Services) -> WholePhone<'s> {
         let place = DataPlace::new(folder.path(), folder.path());
         let presence = Presence::new(true);
         WholePhone::sign_in(Journal::new(&place, presence).unwrap().store());
@@ -99,6 +102,7 @@ impl<'s> WholePhone<'s> {
             waiting: vec![],
             seen: vec![],
             is_watched: false,
+            reports: vec![],
         }
     }
 
@@ -120,11 +124,26 @@ impl<'s> WholePhone<'s> {
         store.change_account(sign_in).unwrap();
     }
 
-    fn comes_to_the_front(&mut self) {
+    pub fn comes_to_the_front(&mut self) {
         for lane in [Lane::Journal, Lane::Gym, Lane::Roadmap] {
             let turn = self.device.hear(lane, Heard::InFront);
             self.follow(turn);
         }
+    }
+
+    // Each room is looked at, and what that brings is done.
+    pub fn looks_around(&mut self) {
+        let journal = self.device.journal_room().1;
+        self.follow(journal);
+        let gym = self.device.gym_picture().1;
+        self.follow(gym);
+        let roadmap = self.device.roadmaps().1;
+        self.follow(roadmap);
+    }
+
+    // What went wrong, as we hear of it.
+    pub fn take_reports(&mut self) -> Vec<Report> {
+        mem::take(&mut self.reports)
     }
 
     // Does what a turn orders, and what that brings, until nothing is left to do at once.
@@ -134,7 +153,7 @@ impl<'s> WholePhone<'s> {
         while let Some(turn) = turns.pop_front() {
             followed += 1;
             assert!(followed < 1_000, "it never comes to rest");
-            assert_eq!(turn.reports(), []);
+            self.reports.extend_from_slice(turn.reports());
             for ordered in turn.orders() {
                 let lane = ordered.lane();
                 self.waiting.retain(|waiting| *waiting != lane);
@@ -205,7 +224,7 @@ impl<'s> WholePhone<'s> {
     }
 
     // What a person sees in each of the three rooms.
-    fn shown(&self) -> [Vec<String>; 3] {
+    pub fn shown(&self) -> [Vec<String>; 3] {
         let journal = self.device.journal_room().0.unwrap();
         let gym = self.device.gym_picture().0.unwrap();
         let roadmaps = self.device.roadmaps().0.unwrap();
@@ -225,7 +244,7 @@ impl<'s> WholePhone<'s> {
         ]
     }
 
-    fn writes_page(&mut self, day: &str) {
+    pub fn writes_page(&mut self, day: &str) {
         let room = self.device.journal_room().0.unwrap();
         let typed = TypedPage::new(Day::new(day).unwrap(), "Big task", "");
         let answer = self.device.save_page(&room, typed);
@@ -233,7 +252,7 @@ impl<'s> WholePhone<'s> {
         self.follow(answer.turn().clone());
     }
 
-    fn makes_routine(&mut self, name: &str) {
+    pub fn makes_routine(&mut self, name: &str) {
         let gym = self.device.gym_picture().0.unwrap();
         let id = self.device.mint_routine_id(&gym).0.unwrap();
         let squat = MovementId::new("back-squat").unwrap();
@@ -244,7 +263,7 @@ impl<'s> WholePhone<'s> {
         self.follow(answer.turn().clone());
     }
 
-    fn plants_roadmap(&mut self, plan: &str) {
+    pub fn plants_roadmap(&mut self, plan: &str) {
         let list = self.device.roadmaps().0.unwrap();
         let End::Done(id) = self.device.mint_roadmap_id(&list).end().clone() else {
             panic!("no id was minted");
@@ -314,6 +333,10 @@ fn two_phones_send_all_three_products_and_a_service_that_is_down_holds_up_no_oth
     ];
     assert_eq!(first.shown(), made);
     assert_eq!(second.shown(), made);
+    assert_eq!(
+        [first.take_reports(), second.take_reports()],
+        [vec![], vec![]]
+    );
 }
 
 // A roadmap of many steps comes in many turns, and shows no count until its steps and its marks are both here. Until the journal was read whole, a page may still be on its way.
@@ -349,6 +372,10 @@ fn shows_no_half_count(tasks: usize) {
             counted.as_str(),
         ]
     );
+    assert_eq!(
+        [first.take_reports(), second.take_reports()],
+        [vec![], vec![]]
+    );
 }
 
 // Only a room that was read whole may say that there is nothing in it. That of somebody who is not signed in is whole from the start.
@@ -378,4 +405,5 @@ fn an_empty_room_is_told_from_one_whose_records_are_still_to_come() {
     phone.comes_to_the_front();
     assert_eq!(phone.still_missing(), (None, true, true));
     assert_eq!(phone.shown(), [vec![], vec![], Vec::<String>::new()]);
+    assert_eq!(phone.take_reports(), []);
 }

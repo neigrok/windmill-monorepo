@@ -30,6 +30,7 @@ impl TypedQuestion {
 }
 
 // None where nothing is typed.
+#[derive(Clone)]
 pub struct ReadTyped {
     chat: Chat,
 }
@@ -62,6 +63,7 @@ impl ReadingFunction for ReadTyped {
 }
 
 // A picture that a message names, as the person chose it. None on every phone but the one that sent it.
+#[derive(Clone)]
 pub struct ReadSentPicture {
     picture: String,
 }

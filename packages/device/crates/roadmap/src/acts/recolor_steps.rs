@@ -10,6 +10,7 @@ use crate::reading::RoadmapReading;
 use crate::words::StepWords;
 
 // One hue for several steps, all at once. One deleted since they were chosen stays deleted.
+#[derive(Clone)]
 pub struct RecolorSteps {
     tree: TreeId,
     steps: Vec<StepId>,

@@ -29,6 +29,10 @@ impl Product for Journal {
 
     const LANE: Lane = Lane::Journal;
     const UNREADABLE: &'static str = "journal.unreadable";
+
+    fn has_forgotten(&self) -> bool {
+        self.store().has_forgotten()
+    }
 }
 
 impl Synced for Journal {

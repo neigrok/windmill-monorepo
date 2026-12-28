@@ -506,6 +506,7 @@ impl HeldPhone {
     }
 }
 
+#[derive(Clone)]
 struct ReadDrawn;
 
 impl ReadingFunction for ReadDrawn {
@@ -543,6 +544,7 @@ impl ReadingFunction for ReadDrawn {
     }
 }
 
+#[derive(Clone)]
 struct ReadHeld;
 
 impl ReadingFunction for ReadHeld {
@@ -604,6 +606,7 @@ fn every_message(
     Ok(messages.collect::<Result<Vec<CoachMessage>, Unreadable>>()?)
 }
 
+#[derive(Clone)]
 struct ReadRow(String);
 
 impl ReadingFunction for ReadRow {
@@ -616,6 +619,7 @@ impl ReadingFunction for ReadRow {
     }
 }
 
+#[derive(Clone)]
 struct AskBinding;
 
 impl ReadingFunction for AskBinding {
@@ -626,6 +630,7 @@ impl ReadingFunction for AskBinding {
     }
 }
 
+#[derive(Clone)]
 struct ReadOffers;
 
 impl ReadingFunction for ReadOffers {
@@ -639,6 +644,7 @@ impl ReadingFunction for ReadOffers {
     }
 }
 
+#[derive(Clone)]
 struct TakeBack(Vec<GestureId>);
 
 impl WritingFunction for TakeBack {
@@ -657,6 +663,7 @@ impl WritingFunction for TakeBack {
     }
 }
 
+#[derive(Clone)]
 struct WriteChanges {
     scope: Json,
     changes: Json,
@@ -673,6 +680,7 @@ impl WritingFunction for WriteChanges {
     }
 }
 
+#[derive(Clone)]
 struct WriteRow {
     key: String,
     row: Json,

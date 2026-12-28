@@ -59,6 +59,7 @@ impl Drop for Folder {
     }
 }
 
+#[derive(Clone)]
 struct WritePage {
     day: String,
     is_held: bool,
@@ -82,6 +83,7 @@ impl WritingFunction for WritePage {
     }
 }
 
+#[derive(Clone)]
 struct Days;
 
 impl ReadingFunction for Days {
@@ -97,16 +99,18 @@ impl ReadingFunction for Days {
     }
 }
 
+#[derive(Clone)]
 struct Whole;
 
 impl ReadingFunction for Whole {
     type Answer = String;
 
     fn run(self, store: &mut LentStore<'_, '_>) -> Result<String, TurnError> {
-        Ok(store.read(&DeviceQuery)?.canonical().into_string())
+        Ok(store.read(&DeviceQuery::Stored)?.canonical().into_string())
     }
 }
 
+#[derive(Clone)]
 struct WhoseItIs;
 
 impl ReadingFunction for WhoseItIs {

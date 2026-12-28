@@ -1,0 +1,186 @@
+use std::rc::Rc;
+
+use device_app::report::{CallName, Cause, Report};
+use device_app::turn::Lane;
+use device_kit::store::DataPlace;
+use device_kit::syncing::orders::Heard;
+use device_testing::line::Fate;
+use device_testing::phone::Phone;
+use device_testing::service::{self, Service};
+use rusqlite::Connection;
+use sync_replica::decisions::lifecycle::sign_out::SignOutChoice;
+use sync_replica::outcome::Telemetry;
+use sync_replica::store::key::Table;
+use sync_replica_sqlite::asked::AskedRequest;
+
+use crate::pages::{Folder, Person};
+use crate::pulling::written_elsewhere;
+use crate::three_products::{Services, WholePhone};
+
+// Each body the store keeps of a table is torn, beside whoever has it open, and says no more what it was.
+fn tear(folder: &Folder, product: &str, table: Table) {
+    let place = DataPlace::new(folder.path(), folder.path());
+    let store = Connection::open(place.store(product)).unwrap();
+    let tears =
+        "UPDATE body SET value = CAST('Dear diary' AS BLOB) WHERE place >= ?1 AND place < ?2";
+    let number = table.number();
+
+    let torn = store.execute(tears, ([number], [number + 1])).unwrap();
+    assert!(torn > 0, "the store keeps no {}", table.name());
+}
+
+// It holds a year of pages that it pulled, and one that it could not send.
+fn phone_with_unsent_page(folder: &Folder, service: &Rc<dyn Service>) -> Phone {
+    let mut phone = folder.phone(service);
+    phone.signs_in("John Doe");
+    phone.run(10_000);
+
+    phone.line().lay_down(&[Fate::Lost, Fate::Answered]);
+    phone.writes_page("2026-01-01");
+    phone.run(100);
+    phone
+}
+
+#[test]
+fn a_store_with_a_torn_table_opens_and_ends_with_every_page_the_unsent_one_too() {
+    for table in [Table::ConfirmedRow, Table::CursorRec] {
+        let folder = Folder::new(&format!("torn_{}", table.number()));
+        let service: Rc<dyn Service> = Rc::from(service::journal());
+        let mut days = written_elsewhere(&service);
+        drop(phone_with_unsent_page(&folder, &service));
+        assert_eq!(service.records().len(), days.len());
+
+        // The room opens at once, with what the service does not hold.
+        tear(&folder, "journal", table);
+        let mut phone = folder.phone(&service);
+        assert_eq!(phone.days(), ["2026-01-01"]);
+        assert!(phone.store().has_forgotten());
+
+        phone.step();
+        phone.run(60_000);
+        days.push(String::from("2026-01-01"));
+        assert_eq!(phone.days(), days);
+        assert_eq!(service.records().len(), days.len());
+        assert!(!phone.store().has_forgotten());
+        assert_eq!(phone.take_failures(), []);
+        assert_eq!(
+            phone.told(),
+            [Telemetry::Undecodable {
+                table: table.name()
+            }]
+        );
+    }
+}
+
+// The turn that reads the answer meets the torn cursor, and is made again once the scope was let go of.
+#[test]
+fn a_cursor_that_is_torn_while_a_push_and_a_pull_are_out_costs_no_page() {
+    let folder = Folder::new("torn_on_the_way");
+    let service: Rc<dyn Service> = Rc::from(service::journal());
+    let mut days = written_elsewhere(&service);
+    let mut phone = phone_with_unsent_page(&folder, &service);
+
+    phone.hear(Heard::InFront);
+    assert!(phone.is_asking());
+    tear(&folder, "journal", Table::CursorRec);
+    phone.run(1_000);
+
+    days.push(String::from("2026-01-01"));
+    assert_eq!(phone.days(), days);
+    assert_eq!(service.records().len(), days.len());
+    assert_eq!(phone.take_failures(), []);
+    let table = Table::CursorRec.name();
+    assert_eq!(phone.told(), [Telemetry::Undecodable { table }]);
+}
+
+// The write itself meets the torn row, before any reading does.
+#[test]
+fn a_page_that_is_written_over_a_torn_one_is_kept_and_sent() {
+    let folder = Folder::new("written_over");
+    let service: Rc<dyn Service> = Rc::from(service::journal());
+    let days = written_elsewhere(&service);
+    let mut phone = folder.phone(&service);
+    phone.signs_in("John Doe");
+    phone.run(10_000);
+
+    tear(&folder, "journal", Table::ConfirmedRow);
+    phone.saves_page("2025-01-01");
+    assert!(phone.store().has_forgotten());
+    assert_eq!(phone.days(), ["2025-01-01"]);
+
+    phone.step();
+    phone.run(60_000);
+    assert_eq!(phone.days(), days);
+    assert_eq!(phone.requests().last().unwrap(), "/v1/sync/push John Doe 1");
+    assert_eq!(phone.take_failures(), []);
+}
+
+// Whoever leaves takes the page that was not sent along in the replica they left, and finds it there as they come back.
+#[test]
+fn a_person_whose_store_is_torn_can_sign_out_and_comes_back_to_every_page() {
+    let folder = Folder::new("torn_and_left");
+    let service: Rc<dyn Service> = Rc::from(service::journal());
+    let mut days = written_elsewhere(&service);
+    let mut phone = phone_with_unsent_page(&folder, &service);
+
+    tear(&folder, "journal", Table::CursorRec);
+    let sign_out = || AskedRequest::SignOut {
+        choice: Some(SignOutChoice::Keep),
+        cleanup: None,
+    };
+    phone.store().change_account(sign_out).unwrap();
+    phone.step();
+    assert!(!phone.is_signed_in());
+    assert_eq!(phone.days(), [""; 0]);
+
+    phone.signs_in("John Doe");
+    phone.run(10_000);
+    days.push(String::from("2026-01-01"));
+    assert_eq!(phone.days(), days);
+    assert_eq!(service.records().len(), days.len());
+    assert_eq!(phone.take_failures(), []);
+}
+
+// The word a report names a table by is ours: nothing of the torn body, and nothing of whose it was, goes with it.
+#[test]
+fn a_person_who_only_looks_has_the_torn_room_filled_again_and_one_report_names_the_table() {
+    let torn = [
+        (
+            Lane::Journal,
+            "journal.sync",
+            Table::ConfirmedRow,
+            "sync.undecodable.confirmed_row",
+        ),
+        (
+            Lane::Gym,
+            "gym.sync",
+            Table::CursorRec,
+            "sync.undecodable.cursor_rec",
+        ),
+        (
+            Lane::Roadmap,
+            "roadmap.sync",
+            Table::ConfirmedRow,
+            "sync.undecodable.confirmed_row",
+        ),
+    ];
+    for (lane, call, table, word) in torn {
+        let services = Services::new();
+        let folder = Folder::new(&format!("only_looks_{}", lane.product()));
+        let mut phone = WholePhone::new(&folder, &services);
+        phone.comes_to_the_front();
+        phone.writes_page("2026-01-01");
+        phone.makes_routine("Big day");
+        phone.plants_roadmap("# Big roadmap\n\n- Big task\n");
+        let shown = phone.shown();
+        phone.comes_to_the_front();
+
+        tear(&folder, lane.product(), table);
+        phone.looks_around();
+        assert_eq!(phone.shown(), shown);
+        assert_eq!(
+            phone.take_reports(),
+            [Report::new(CallName::new(call), Cause::word(word))]
+        );
+    }
+}

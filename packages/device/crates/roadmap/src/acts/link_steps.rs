@@ -14,6 +14,7 @@ use crate::landing::LandingNote;
 use crate::reading::RoadmapReading;
 
 // Lets one step follow another, or no more.
+#[derive(Clone)]
 pub struct LinkSteps {
     tree: TreeId,
     link: EdgeKey,
