@@ -35,7 +35,9 @@ enum State {
     Opened(Kept),
     Open(Kept),
     // It did not open, or ended of itself, which the engine is still to be told.
-    Ended,
+    Ended {
+        opened_at: Option<u64>,
+    },
     // It was closed here, which the engine is still to be told too.
     Shut,
 }
@@ -124,20 +126,24 @@ impl LiveSocket {
 
     pub fn hear_end(&mut self, ended: SocketId) {
         if self.socket() == Some(ended) {
-            self.state = State::Ended;
+            self.end();
         }
     }
 
     // What time does to it: one that opens or answers too late has broken, and one that said nothing for a while is asked whether it is there.
     pub fn look_at(&mut self, moment: &ClockReading) -> Option<Order> {
         let now = moment.mono();
+        if self.has_stayed(now) {
+            self.failures = 0;
+        }
+
         let kept = match &mut self.state {
             State::Opening { until, .. } if *until <= now => return self.break_off(),
             State::Open(kept) => kept,
             State::Closed
             | State::Opening { .. }
             | State::Opened(_)
-            | State::Ended
+            | State::Ended { .. }
             | State::Shut => return None,
         };
 
@@ -147,9 +153,6 @@ impl LiveSocket {
         if mem::take(&mut kept.is_heard) {
             kept.heard_at = now;
             kept.asked_at = None;
-        }
-        if LiveSocket::after(kept.opened_at, LiveSocket::STAYS) <= now {
-            self.failures = 0;
         }
         if kept.speaks_by() > now {
             return None;
@@ -186,7 +189,7 @@ impl LiveSocket {
     }
 
     pub fn has_ended(&self) -> bool {
-        matches!(self.state, State::Ended)
+        matches!(self.state, State::Ended { .. })
     }
 
     pub fn is_shut(&self) -> bool {
@@ -232,7 +235,7 @@ impl LiveSocket {
     // It is taken for one that ended of itself.
     pub fn break_off(&mut self) -> Option<Order> {
         let socket = self.socket()?;
-        self.state = State::Ended;
+        self.end();
         Some(Order::CloseLive(socket))
     }
 
@@ -256,15 +259,30 @@ impl LiveSocket {
             State::Closed => Some(self.opens_at),
             State::Opening { until, .. } => Some(*until),
             State::Opened(kept) | State::Open(kept) => Some(kept.speaks_by()),
-            State::Ended | State::Shut => None,
+            State::Ended { .. } | State::Shut => None,
         }
+    }
+
+    // It was open for long enough that what failed before it is over, also where it has just ended.
+    fn has_stayed(&self, now: u64) -> bool {
+        let opened_at = match &self.state {
+            State::Open(kept) => Some(kept.opened_at),
+            State::Ended { opened_at } => *opened_at,
+            State::Closed | State::Opening { .. } | State::Opened(_) | State::Shut => None,
+        };
+        opened_at.is_some_and(|at| LiveSocket::after(at, LiveSocket::STAYS) <= now)
+    }
+
+    fn end(&mut self) {
+        let opened_at = self.kept().map(|kept| kept.opened_at);
+        self.state = State::Ended { opened_at };
     }
 
     fn socket(&self) -> Option<SocketId> {
         match &self.state {
             State::Opening { socket, .. } => Some(*socket),
             State::Opened(kept) | State::Open(kept) => Some(kept.socket),
-            State::Closed | State::Ended | State::Shut => None,
+            State::Closed | State::Ended { .. } | State::Shut => None,
         }
     }
 
@@ -274,7 +292,7 @@ impl LiveSocket {
             State::Closed
             | State::Opening { .. }
             | State::Opened(_)
-            | State::Ended
+            | State::Ended { .. }
             | State::Shut => None,
         }
     }

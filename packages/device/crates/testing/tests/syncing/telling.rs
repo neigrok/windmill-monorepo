@@ -135,6 +135,31 @@ fn a_service_that_will_not_speak_to_a_phone_is_tried_once() {
     }
 }
 
+// Only one that stayed open for half a minute puts an end to the waits that grew.
+#[test]
+fn a_socket_that_breaks_soon_waits_longer_each_time_and_one_that_stayed_waits_a_second_at_most() {
+    let folder = Folder::new("breaks_soon");
+    let service: Rc<dyn Service> = Rc::from(service::journal());
+    let mut phone = listening(&folder, &service, "John Doe");
+
+    let mut waited = 0;
+    for _ in 0..20 {
+        phone.line().break_sockets();
+        phone.run(0);
+        while phone.line().open_sockets().is_empty() {
+            phone.run(500);
+            waited += 500;
+        }
+        phone.run(5_000);
+    }
+    assert!(waited > 60_000, "{waited}");
+
+    phone.run(30_000);
+    phone.line().break_sockets();
+    phone.run(1_500);
+    assert_eq!(phone.line().open_sockets().len(), 1);
+}
+
 // Whoever leaves a tunnel or comes back to the app does not wait for the end of a pause.
 #[test]
 fn a_network_or_a_person_that_comes_back_has_the_socket_opened_at_once() {
