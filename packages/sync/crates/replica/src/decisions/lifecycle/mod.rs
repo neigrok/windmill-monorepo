@@ -1,1 +1,16 @@
+pub mod ask_sign_in;
+pub mod begin_sign_in;
+pub mod begin_sign_out;
+pub mod cancel_sign_in;
+pub mod cancel_sign_out;
+pub mod clear_cleanup;
+pub mod discard_unsent;
+pub mod end_session;
 pub mod engine_start;
+pub mod epoch_change;
+pub mod flush_sign_out;
+pub mod hear_session;
+pub mod keying;
+pub mod reidentify;
+pub mod sign_in;
+pub mod sign_out;

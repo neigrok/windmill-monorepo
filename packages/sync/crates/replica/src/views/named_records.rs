@@ -11,7 +11,7 @@ use crate::model::references::RecordName;
 use crate::queue::value::Queue;
 use crate::views::view::{View, ViewKind, ViewRecord, ViewSource};
 
-// What a product's function reads of the records it names in a scope: each as it is drawn, as it is stored and as its row confirmed it, of one reading of the store, with what a row alone tells and whether an entry of the queue still draws the record.
+// What a product's function reads of records of a scope, under their names: each as it is drawn, as it is stored and as its row confirmed it, of one reading of the store, with what a row alone tells and whether an entry of the queue still draws the record.
 #[derive(Clone, Debug, PartialEq)]
 pub struct NamedRecords {
     drawn: View,

@@ -1,18 +1,23 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use sync_core::declarations::commands::{CommandDecl, EngineCommand};
+use sync_core::declarations::identity::IdSpace;
 use sync_core::declarations::leaves::Role;
 use sync_core::declarations::registry::Registry;
-use sync_core::id::{AccountId, GestureId, RecordId, ScopeRef};
+use sync_core::digest::PayloadDigest;
+use sync_core::errors::RecordError;
+use sync_core::id::{AccountId, GestureId, RecordId, ScopeRef, TreeId};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object, ObjectBuilder};
 use sync_core::receipt::{EffectReceipt, RowReceipt};
+use sync_core::seq::Seq;
 use sync_core::stamp::Stamp;
-use sync_core::versions::SlotVersion;
+use sync_core::versions::{Slot, SlotVersion};
 
 use crate::errors::{BodyError, BodyFault, KeyError};
 use crate::model::intent::{Cmd, Guard, Intent, RecordDelta, ScopedPrediction};
-use crate::model::references::{RecordName, Reference};
+use crate::model::references::{Mapping, RecordMap, RecordName, Reference};
+use crate::model::write_target::WriteTarget;
 use crate::store::body::{Body, Members};
 use crate::store::entity::{Bodies, Entity, Stored, StoredRecord};
 use crate::store::key::{Handle, Key, KeyPart, SearchKey, Table};
@@ -136,6 +141,14 @@ impl EntryPart {
     pub fn is_none(&self) -> bool {
         self.deltas.is_empty() && !self.cmd && self.guards.is_empty()
     }
+}
+
+// Where a delta stands in its entry: among those its gesture wrote, those its command predicted in its own scope, or those of one of its scoped predictions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum DeltaPlace {
+    Written(usize),
+    Predicted(usize),
+    Scoped { prediction: usize, delta: usize },
 }
 
 // Where an entry is after an event: still queued in a state, or out of the outbox with an outcome.
@@ -323,9 +336,10 @@ pub struct OutboxEntry {
     stamp: Stamp,
     predict: Option<Vec<RecordDelta>>,
     predictions: Option<Vec<ScopedPrediction>>,
-    // What no decision reads yet is kept as it came: the texts its deltas were edited from, each under `jcs([type, id, field])`, and its bound targets.
+    // The texts its deltas were edited from, each under `jcs([type, id, field])`.
     base_texts: Option<Object>,
-    write_targets: Option<Box<[Json]>>,
+    // The records its command was held to, where an answer or a restore bound them.
+    write_targets: Option<Vec<WriteTarget>>,
     accepted_effects: Option<Vec<EffectReceipt>>,
     inverse_of: Option<Box<str>>,
     // Its standing: where it is in the queue, and what its answer was.
@@ -470,6 +484,455 @@ impl OutboxEntry {
         Self { predict, ..self }
     }
 
+    // The entry with what its command predicts scope by scope, where it writes in several.
+    pub fn with_projected(self, projected: Option<&[ScopedPrediction]>) -> Self {
+        Self {
+            predictions: projected.map(<[ScopedPrediction]>::to_vec),
+            ..self
+        }
+    }
+
+    pub fn with_predictions(self, predictions: Vec<ScopedPrediction>) -> Self {
+        Self {
+            predictions: self.predictions.is_some().then_some(predictions),
+            ..self
+        }
+    }
+
+    // The entry once its replica's server is in another epoch: one answered under any other goes again, bound to the records its command made of the ids it was called with, so that the server makes the same ones. Any other stands as it was.
+    pub fn in_epoch(self, epoch: &str) -> Self {
+        match self.state {
+            EntryState::Acked => {}
+            EntryState::Held | EntryState::Ready | EntryState::Sent => return self,
+        }
+        if self.result_epoch.as_deref() == Some(epoch) {
+            return self;
+        }
+
+        let write_targets = match (&self.write_targets, self.intent.cmd()) {
+            (None, Some(cmd)) => Some(self.bound_targets(cmd)),
+            (Some(_), Some(_) | None) | (None, None) => self.write_targets,
+        };
+        let predictions = self
+            .predictions
+            .map(|predictions| predictions.into_iter().map(ScopedPrediction::unanswered).collect());
+        Self {
+            state: EntryState::Ready,
+            n: None,
+            digest: None,
+            result_seq: None,
+            result_epoch: None,
+            write_targets,
+            predictions,
+            ..self
+        }
+    }
+
+    // What an answered command's targets are bound to: each record it predicted that alone of its type is told from what the command names, by the id it was called with, a creation's before any other's.
+    fn bound_targets(&self, cmd: &Cmd) -> Vec<WriteTarget> {
+        let predicted = self.predict();
+        let targets = predicted.iter().filter_map(|delta| {
+            let type_name = delta.name().type_name();
+            let alone = predicted.iter().filter(|other| other.name().type_name() == type_name);
+            let called = |role: Role| {
+                let called = cmd.touched().iter().filter(move |called| called.role() == role);
+                called.filter(|called| called.name().type_name() == type_name)
+            };
+
+            let role = match called(Role::Creation).next() {
+                Some(_) => Role::Creation,
+                None => Role::Ordinary,
+            };
+            let sources: Vec<&Reference> = called(role).collect();
+            let ([source], 1) = (sources.as_slice(), alone.count()) else {
+                return None;
+            };
+
+            let id = delta.name().id().clone();
+            Some(WriteTarget::new(
+                source.name().clone(),
+                id,
+                delta.stamp(&Slot::Born),
+            ))
+        });
+        targets.collect()
+    }
+
+    // The entry as the sender numbers it: sent, under the number and the digest of the intent it goes as.
+    pub fn numbered(self, n: u64, digest: &PayloadDigest) -> Self {
+        Self {
+            state: EntryState::Sent,
+            n: Some(n),
+            digest: Some(digest.to_string().into()),
+            ..self
+        }
+    }
+
+    // The entry once the server holds what it sent, at the seq its scope had then and under the epoch it answered in.
+    pub fn acked(self, seq: u64, epoch: &str) -> Self {
+        Self {
+            state: EntryState::Acked,
+            result_seq: Some(seq),
+            result_epoch: Some(epoch.into()),
+            ..self
+        }
+    }
+
+    // The entry whose content the notice of a refused one holds, by that one's local id, or with none once it is refused as its own.
+    pub fn with_orphan_of(self, origin: Option<Box<str>>) -> Self {
+        Self {
+            orphan_of: origin,
+            ..self
+        }
+    }
+
+    // The entry under another stamp of its gesture, as a recovery of the clock gives it one.
+    pub fn restamped(self, stamp: Stamp) -> Self {
+        Self { stamp, ..self }
+    }
+
+    // The entry with each text its gesture edited based on the text it was edited from.
+    pub fn with_text_bases(self) -> Self {
+        let mut entry = self;
+        for (place, delta) in entry.intent.written().to_vec().into_iter().enumerate() {
+            let mut held = BTreeMap::new();
+            for (field, _) in delta.texts() {
+                let text = entry.base_text(delta.name(), field).cloned();
+                held.extend(text.map(|text| (Box::from(field), text)));
+            }
+            entry = entry.with_delta(DeltaPlace::Written(place), delta.with_text_bases(&held));
+        }
+
+        entry
+    }
+
+    // The text a field of a record was edited from, where the entry keeps it.
+    fn base_text(&self, name: &RecordName, field: &str) -> Option<&Json> {
+        let key = Self::base_text_key(name, &Json::String(field.into()));
+        self.base_texts.as_ref()?.get(&key)
+    }
+
+    fn base_text_key(name: &RecordName, field: &Json) -> Box<str> {
+        let key = [
+            Json::String(name.type_name().into()),
+            name.id().to_json(),
+            field.clone(),
+        ];
+        Canonical::new(&Json::Array(key.into())).as_str().into()
+    }
+
+    // The delta at one of its places, in its scope.
+    pub fn delta(&self, place: DeltaPlace) -> Option<(&ScopeRef, &RecordDelta)> {
+        let own_scope = self.intent.scope();
+        match place {
+            DeltaPlace::Written(place) => {
+                self.intent.written().get(place).map(|delta| (own_scope, delta))
+            }
+            DeltaPlace::Predicted(place) => {
+                self.predict().get(place).map(|delta| (own_scope, delta))
+            }
+            DeltaPlace::Scoped { prediction, delta } => {
+                let prediction = self.predictions().get(prediction)?;
+                prediction.deltas().get(delta).map(|delta| (prediction.scope(), delta))
+            }
+        }
+    }
+
+    // The entry with another delta at one of its places.
+    pub fn with_delta(self, place: DeltaPlace, delta: RecordDelta) -> Self {
+        match place {
+            DeltaPlace::Written(place) => Self {
+                intent: self.intent.with_delta(place, delta),
+                ..self
+            },
+            DeltaPlace::Predicted(place) => {
+                let mut predict = self.predict;
+                let held = predict.as_mut().and_then(|predict| predict.get_mut(place));
+                if let Some(held) = held {
+                    *held = delta;
+                }
+                Self { predict, ..self }
+            }
+            DeltaPlace::Scoped {
+                prediction,
+                delta: place,
+            } => {
+                let mut predictions = self.predictions;
+                let held = predictions.as_mut().and_then(|held| held.get_mut(prediction));
+                if let Some(held) = held {
+                    *held = held.clone().with_delta(place, delta);
+                }
+                Self {
+                    predictions,
+                    ..self
+                }
+            }
+        }
+    }
+
+    // The entry as a write map renames everything it names, in one step: what its gesture wrote and guards, what its command calls and predicted, what the server accepted, and the scopes of all of it. `replayed` are the mappings of a command that was answered before: an argument that names a record by the id this entry's own command called it by then names what that record now resolves to.
+    pub fn renamed(
+        self,
+        registry: &Registry,
+        map: &RecordMap,
+        replayed: &[Mapping],
+    ) -> Result<Self, BodyError> {
+        let own_scope = self.intent.scope().clone();
+        let is_global = |name: &RecordName| {
+            let declared = registry.type_decl(name.type_name());
+            declared.is_some_and(|declared| declared.identity().space() == IdSpace::Global)
+        };
+
+        let targets = self.write_targets.clone().unwrap_or_default();
+        let mut recalled = BTreeMap::new();
+        for mapping in replayed {
+            if !is_global(mapping.from()) && map.scope(mapping.scope()) != map.scope(&own_scope) {
+                continue;
+            }
+            for target in targets.iter().filter(|target| target.name() == *mapping.from()) {
+                recalled.insert(target.source().clone(), mapping.id().clone());
+            }
+        }
+        let called = self.intent.cmd().into_iter().flat_map(Cmd::touched);
+        let called: BTreeSet<RecordName> = called.map(|called| called.name().clone()).collect();
+        let targets = targets.into_iter().map(|target| {
+            let renamed =
+                |name: &RecordName| map.renamed_id(&own_scope, name).unwrap_or(name.id()).clone();
+            let source = target.source();
+            let source_id = match recalled.get(source).filter(|_| called.contains(source)) {
+                Some(id) => id.clone(),
+                None => renamed(source),
+            };
+            let source = RecordName::new(source.type_name(), source_id);
+            WriteTarget::new(source, renamed(&target.name()), target.born())
+        });
+        let targets: Vec<WriteTarget> = targets.collect();
+        let write_targets = self.write_targets.is_some().then_some(targets);
+
+        let base_texts = self.base_texts.as_ref().map(|texts| {
+            let texts = texts.members().iter().map(|(key, text)| {
+                let named = Json::parse(key.as_bytes()).ok();
+                let named = named.as_ref().and_then(Json::as_array);
+                let Some([type_name, id, field]) = named else {
+                    return (key.clone(), text.clone());
+                };
+                let (Some(type_name), Ok(id)) = (type_name.as_str(), RecordId::new(id)) else {
+                    return (key.clone(), text.clone());
+                };
+
+                let name = RecordName::new(type_name, id);
+                let name = map.renamed_name(registry, &own_scope, &name);
+                (Self::base_text_key(&name, field), text.clone())
+            });
+            Object::new(texts.collect())
+        });
+
+        // What it predicted is renamed in the scope it was predicted in, before the entry's own scope moves.
+        let entry = self.predictions_renamed(registry, map)?;
+        let intent = entry.intent.clone().renamed(registry, map, recalled);
+        let entry = Self {
+            intent: intent.map_err(|error| BodyError::record(Self::TABLE, error))?,
+            base_texts,
+            write_targets,
+            ..entry
+        };
+        Ok(match map.moves_scopes() {
+            true => entry.with_predictions_merged(),
+            false => entry,
+        })
+    }
+
+    // The entry with what its command predicted and what the server accepted of it renamed, and nothing it sent: an answered command's own intent stands as it went.
+    pub fn predictions_renamed(
+        self,
+        registry: &Registry,
+        map: &RecordMap,
+    ) -> Result<Self, BodyError> {
+        let error = |error: RecordError| BodyError::record(Self::TABLE, error);
+        let own_scope = self.intent.scope();
+        let predict = match &self.predict {
+            Some(predict) => {
+                let predict = predict.iter().map(|delta| delta.renamed(registry, own_scope, map));
+                Some(predict.collect::<Result<Vec<RecordDelta>, RecordError>>().map_err(error)?)
+            }
+            None => None,
+        };
+        let predictions = match self.predictions {
+            Some(predictions) => {
+                let predictions = predictions.into_iter();
+                let predictions = predictions.map(|prediction| prediction.renamed(registry, map));
+                let predictions: Result<Vec<ScopedPrediction>, RecordError> = predictions.collect();
+                Some(predictions.map_err(error)?)
+            }
+            None => None,
+        };
+        let accepted_effects = self.accepted_effects.map(|effects| {
+            let effects = effects.into_iter().map(|effect| {
+                let rows = effect.rows().iter().map(|row| {
+                    let name = RecordName::new(row.type_name(), row.id().clone());
+                    let name = map.renamed_name(registry, effect.scope(), &name);
+                    row.clone().with_id(name.id().clone())
+                });
+                let rows = rows.collect();
+                let scope = map.scope(effect.scope());
+                effect.renamed(scope, rows)
+            });
+            effects.collect()
+        });
+
+        Ok(Self {
+            predict,
+            predictions,
+            accepted_effects,
+            ..self
+        })
+    }
+
+    // The entry with one prediction for each scope: its own scope's first, though it holds nothing there, then the others by their names. Two that came to name one scope are one.
+    pub fn with_predictions_merged(self) -> Self {
+        let Some(predictions) = self.predictions else {
+            return self;
+        };
+
+        let own_scope = self.intent.scope();
+        let mut merged: Vec<ScopedPrediction> = Vec::new();
+        for prediction in predictions {
+            let held = merged.iter().position(|held| held.scope() == prediction.scope());
+            match held {
+                Some(place) => {
+                    let held = merged.remove(place);
+                    merged.insert(place, held.joined(prediction));
+                }
+                None => merged.push(prediction),
+            }
+        }
+        if merged.iter().all(|prediction| prediction.scope() != own_scope) {
+            merged.push(ScopedPrediction::empty(own_scope.clone()));
+        }
+        merged.sort_by_key(|prediction| {
+            let scope = prediction.scope();
+            (scope != own_scope, scope.to_string())
+        });
+
+        Self {
+            predictions: Some(merged),
+            ..self
+        }
+    }
+
+    // The entry with what the server's receipt accepted of it, scope by scope: each prediction answered at its scope's seq, and one for each scope the command turned out to write that it had predicted nothing in.
+    pub fn with_receipt(self, effects: Vec<EffectReceipt>) -> Self {
+        let mut predictions = self.predictions.unwrap_or_default();
+        for effect in &effects {
+            if predictions.iter().all(|held| held.scope() != effect.scope()) {
+                predictions.push(ScopedPrediction::empty(effect.scope().clone()));
+            }
+        }
+        let answered = predictions.into_iter().map(|prediction| {
+            let effect = effects.iter().find(|effect| effect.scope() == prediction.scope());
+            match effect {
+                Some(effect) => prediction.answered(effect.seq().map(Seq::get)),
+                None => prediction,
+            }
+        });
+
+        let predictions = Some(answered.collect());
+        let entry = Self {
+            predictions,
+            accepted_effects: Some(effects),
+            ..self
+        };
+        entry.with_predictions_merged()
+    }
+
+    // The entry whose receipt says nothing that can be read: the server holds its write, so nothing it predicted is drawn any longer but in a joined scope, whose next pull says what is there.
+    pub fn without_receipt(self, joined: &[ScopeRef]) -> Self {
+        let predictions = self.predictions.map(|predictions| {
+            let answered = predictions.into_iter().map(|prediction| {
+                let seq = joined.contains(prediction.scope()).then_some(0);
+                prediction.answered(seq)
+            });
+            answered.collect()
+        });
+        Self {
+            predictions,
+            ..self
+        }
+    }
+
+    // The scopes its command's answer joined to another governing record's: those a target of a governing type governs whose id moved.
+    pub fn joined_scopes(&self, registry: &Registry) -> Vec<ScopeRef> {
+        let joined = self.write_targets().unwrap_or_default().iter().filter(|target| {
+            let declared = registry.type_decl(target.source().type_name());
+            target.is_joined() && declared.is_some_and(|declared| declared.governs())
+        });
+        let trees = joined.filter_map(|target| TreeId::new(target.id().text()?.as_ref()).ok());
+        trees.flat_map(|tree| [ScopeRef::Tree(tree.clone()), ScopeRef::Overlay(tree)]).collect()
+    }
+
+    // The records its answered command predicted creating in a scope its answer joined to another governing record's, which no receipt gave a birth: the server made none of them, so the births they were predicted with name nothing it holds, until a pull of that scope shows which does.
+    pub fn joined_births(&self, registry: &Registry) -> Vec<(ScopeRef, RecordName, Stamp)> {
+        match self.state {
+            EntryState::Acked if self.is_scoped() => {}
+            EntryState::Held | EntryState::Ready | EntryState::Sent | EntryState::Acked => {
+                return Vec::new();
+            }
+        }
+
+        let joined = self.joined_scopes(registry);
+        let uncovered = self.uncovered().into_iter();
+        let uncovered = uncovered.filter(|prediction| joined.contains(prediction.scope()));
+        let born = uncovered.flat_map(|prediction| {
+            let mut effects = self.accepted_effects.iter().flatten();
+            let effect = effects.find(|effect| effect.scope() == prediction.scope());
+            let predicted = prediction.deltas().iter().filter(|delta| delta.creates());
+            predicted.filter_map(move |delta| {
+                let name = delta.name();
+                let row = effect.and_then(|effect| effect.row(name.type_name(), name.id()));
+                let stamped = row.is_some_and(|row| {
+                    row.slots().iter().any(|version| version.slot() == Slot::Born)
+                });
+                let born = delta.stamp(&Slot::Born).filter(|_| !stamped)?;
+                Some((prediction.scope().clone(), name.clone(), born))
+            })
+        });
+        born.collect()
+    }
+
+    // The records its command was held to; none of an entry no answer and no restore bound.
+    pub fn write_targets(&self) -> Option<&[WriteTarget]> {
+        self.write_targets.as_deref()
+    }
+
+    pub fn with_write_targets(self, targets: Vec<WriteTarget>) -> Self {
+        Self {
+            write_targets: Some(targets),
+            ..self
+        }
+    }
+
+    // What the server accepted of it, scope by scope, as its last receipt said.
+    pub fn accepted_effects(&self) -> &[EffectReceipt] {
+        self.accepted_effects.as_deref().unwrap_or_default()
+    }
+
+    // The entry with its guards on a field of a record at the stamp that field's own write took, where they held the one it had.
+    pub fn with_guards_moved(self, name: &RecordName, field: &str, from: Stamp, to: Stamp) -> Self {
+        let guards = self.intent.guards().iter().map(|guard| {
+            let follows =
+                guard.name() == name && guard.field() == field && guard.stamp() == Some(&from);
+            match follows {
+                true => guard.clone().restamped(to),
+                false => guard.clone(),
+            }
+        });
+        let guards = guards.collect();
+        Self {
+            intent: self.intent.with_guards(guards),
+            ..self
+        }
+    }
+
     // The entry once its hold is released: ready, with the deadline it was held until. One that is not held stands as it was, as the intent machine has no release from any other state.
     pub fn released(self) -> Self {
         match self.state {
@@ -493,6 +956,23 @@ impl OutboxEntry {
                 ..self
             },
             EntryState::Held | EntryState::Ready | EntryState::Acked => self,
+        }
+    }
+
+    // The entry once it is an account's own work: bound where it stands, or moved.
+    pub fn owned_by(self, account: AccountId) -> Self {
+        Self {
+            lineage: Lineage::Account(account),
+            ..self
+        }
+    }
+
+    // The entry in another replica's queue, at a place of its own there. Its ids and its stamps stand, by which a server that saw it knows it.
+    pub fn moved_to(self, handle: Handle, commit_order: u64) -> Self {
+        Self {
+            handle,
+            commit_order,
+            ..self
         }
     }
 
@@ -550,6 +1030,14 @@ impl OutboxEntry {
             None => None,
         };
 
+        let write_targets = match written.optional_items("writeTargets")? {
+            Some(targets) => {
+                let targets = targets.iter().map(|target| WriteTarget::decode(table, target));
+                Some(targets.collect::<Result<Vec<WriteTarget>, BodyError>>()?)
+            }
+            None => None,
+        };
+
         let state = stands.text("state")?;
         let state = EntryState::ALL.into_iter().find(|known| known.name() == state);
         let lineage = match stands.text("lineage")? {
@@ -570,7 +1058,7 @@ impl OutboxEntry {
             predict,
             predictions,
             base_texts: written.optional_object("baseTexts")?.cloned(),
-            write_targets: written.optional_items("writeTargets")?.map(Box::from),
+            write_targets,
             accepted_effects: written.optional_receipts("acceptedEffects")?,
             inverse_of: written.optional_text("inverseOf")?.map(Box::from),
             state: state.ok_or_else(|| stands.not_a("state", "held, ready, sent or acked"))?,
@@ -607,6 +1095,39 @@ impl OutboxEntry {
 
     pub fn commit_order(&self) -> u64 {
         self.commit_order
+    }
+
+    // The number it was sent under; none of one that waits to be sent.
+    pub fn n(&self) -> Option<u64> {
+        self.n
+    }
+
+    // The refused entry whose notice holds this one's content, by its local id; none of an entry that is no orphan.
+    pub fn orphan_of(&self) -> Option<&str> {
+        self.orphan_of.as_deref()
+    }
+
+    pub fn result_seq(&self) -> Option<u64> {
+        self.result_seq
+    }
+
+    // The epoch the server answered it in; none of one no answer reached.
+    pub fn result_epoch(&self) -> Option<&str> {
+        self.result_epoch.as_deref()
+    }
+
+    // Whether a view draws the same of it as of the form it had before: its content, what the server accepted of that, which of its predictions no cursor covers yet, and whether it lost its answer, which a cursor may have covered.
+    pub fn draws_as(&self, other: &Self) -> bool {
+        self.intent == other.intent
+            && (self.result_seq.is_some() || other.result_seq.is_none())
+            && self.predict == other.predict
+            && self.accepted_effects == other.accepted_effects
+            && self.uncovered() == other.uncovered()
+    }
+
+    // Whether its command predicted in scopes of their own, which its answer then versions by a receipt.
+    pub fn is_scoped(&self) -> bool {
+        self.predictions.is_some()
     }
 
     pub fn intent(&self) -> &Intent {
@@ -653,21 +1174,43 @@ impl OutboxEntry {
 
     // Everything it wrote and predicted, each delta in its scope, whether or not a cursor covers it: what the law's dependents are read from, where `drawn` is what a view folds. With scoped predictions its own deltas stand in the prediction of its own scope, and nowhere without one.
     pub fn effects(&self) -> Vec<(&ScopeRef, &RecordDelta)> {
+        let placed = self.placed_effects().into_iter();
+        placed.map(|(_, scope, delta)| (scope, delta)).collect()
+    }
+
+    // The same deltas, each with its place in the entry, by which it is put back changed.
+    pub fn placed_effects(&self) -> Vec<(DeltaPlace, &ScopeRef, &RecordDelta)> {
         let own_scope = self.intent.scope();
-        let written = self.intent.written().iter().map(|delta| (own_scope, delta));
+        let written = self.intent.written().iter().enumerate();
+        let written = written.map(|(place, delta)| (DeltaPlace::Written(place), own_scope, delta));
         let Some(predictions) = &self.predictions else {
-            return written.chain(self.predicted()).collect();
+            let predicted = self.predict().iter().enumerate();
+            let predicted =
+                predicted.map(|(place, delta)| (DeltaPlace::Predicted(place), own_scope, delta));
+            return written.chain(predicted).collect();
         };
 
         let mut effects = Vec::new();
-        for prediction in predictions {
-            if prediction.scope() == own_scope {
+        for (prediction, scoped) in predictions.iter().enumerate() {
+            if scoped.scope() == own_scope {
                 effects.extend(written.clone());
             }
-            effects.extend(prediction.deltas().iter().map(|delta| (prediction.scope(), delta)));
+
+            let deltas = scoped.deltas().iter().enumerate();
+            effects.extend(deltas.map(|(delta, held)| {
+                let place = DeltaPlace::Scoped { prediction, delta };
+                (place, scoped.scope(), held)
+            }));
         }
 
         effects
+    }
+
+    // Every stamp the entry carries: its own, and those of everything it wrote and predicted.
+    pub fn stamps(&self) -> Vec<Stamp> {
+        let effects = self.effects().into_iter();
+        let written = effects.flat_map(|(_, delta)| delta.stamps());
+        [self.stamp].into_iter().chain(written).collect()
     }
 
     // What an Undo offer names of the entry in a scope; none where the entry draws nothing there while it is pending. Without scoped predictions it draws in its own scope, and the offer names what it wrote; with them it draws in the scope of each prediction no cursor covers yet, and the offer names what it draws there.
@@ -756,10 +1299,7 @@ impl OutboxEntry {
 
         // A target names the record its command creates, under the id the command was called with and the id it resolved to, in the scope the command writes.
         let bound = self.write_targets.iter().flatten().flat_map(|target| {
-            let type_name = target.get("t").and_then(Json::as_str);
-            let ids = ["from", "id"].into_iter().filter_map(|member| target.get(member));
-            let ids = ids.filter_map(|id| RecordId::new(id).ok());
-            let names = ids.filter_map(move |id| Some(RecordName::new(type_name?, id)));
+            let names = [target.source().clone(), target.name()].into_iter();
             names.map(|name| Reference::new(Role::Creation, scope.clone(), name))
         });
 
@@ -829,7 +1369,8 @@ impl OutboxEntry {
             writing = writing.json("baseTexts", Json::Object(base_texts.clone()));
         }
         if let Some(targets) = &self.write_targets {
-            writing = writing.json("writeTargets", Json::Array(targets.clone()));
+            let targets = targets.iter().map(WriteTarget::to_json).collect();
+            writing = writing.json("writeTargets", Json::Array(targets));
         }
         if let Some(effects) = &self.accepted_effects {
             let effects = effects.iter().map(EffectReceipt::to_json).collect();

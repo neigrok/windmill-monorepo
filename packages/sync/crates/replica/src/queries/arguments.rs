@@ -104,6 +104,24 @@ pub enum ScopePart {
 }
 
 impl ScopePart {
+    // The part among a query's arguments: the scope, which asks for every record, with `names` for the records named and no other, or with `type` for those of one type.
+    pub fn decode(registry: &Registry, members: &Object) -> Result<Self, FrameFault> {
+        match (members.get("names"), members.get("type")) {
+            (None, None) => {
+                let scope = members.get("scope").and_then(Json::as_str);
+                let scope = scope.and_then(|scope| ScopeRef::new(scope).ok());
+                let scope = scope.ok_or(FrameFault::shape("args.scope", "a scope"))?;
+                Ok(Self::Whole(scope))
+            }
+            (None, Some(_)) => Ok(Self::OneType(ScopeType::decode(registry, members)?)),
+            (Some(_), None) => Ok(Self::Named(ScopeNames::decode(members)?)),
+            (Some(_), Some(_)) => Err(FrameFault::shape(
+                "args",
+                "the names of records or one type, and not both",
+            )),
+        }
+    }
+
     pub fn scope(&self) -> &ScopeRef {
         match self {
             Self::Whole(scope) => scope,

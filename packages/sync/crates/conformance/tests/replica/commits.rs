@@ -397,6 +397,30 @@ fn a_gesture_no_store_takes_is_malformed_and_one_at_the_bound_of_depth_is_writte
     assert_eq!(form.depth(), STORED_MAX_DEPTH);
 }
 
+// What a command predicts in a scope of its own is stored whole beside its entry. A value there that nests too deep is refused as a change's is, before a store holds what it could never read again.
+#[test]
+fn a_command_whose_own_scopes_prediction_nests_too_deep_is_malformed_and_writes_nothing() {
+    let replica = Replica::new(load_probe_registry().unwrap());
+    let mut host = MemoryHost::new(&replica);
+    host.request(&StepCall::seed_device(&device())).unwrap();
+    let before = last_entry(&host);
+
+    let deep = format!(
+        r#"{{"op":"commit","scope":"self/probe","changes":[],"opts":{{
+            "cmd":{{"name":"probe.branch","args":{{"parent":"b_00000001","child":"b_00000002","title":"Branch"}}}},
+            "scopedPredict":[{{"scope":"self/probe","changes":[{{"op":"create","t":"board","id":"b_00000002"}}]}},
+                             {{"scope":"tree/b_00000002","changes":[{{"op":"write","t":"meta","id":"meta","f":{{"title":{}}}}}]}}]}}}}"#,
+        Canonical::new(&nested(STORED_MAX_DEPTH)).as_str()
+    );
+    let refused = host.request(&asked(&host, &deep, &["g_first"])).unwrap_err();
+
+    assert_eq!(
+        refused,
+        HostError::Refused(Refusal::Malformed(Malformed::new(MalformedReason::TooDeep)))
+    );
+    assert_eq!(last_entry(&host), before);
+}
+
 // Where the two bounds of depth meet. The commit's is the delta's, which a title passes from 121 lists on: the 128 containers a store holds, less the 5 a notice lays over a dependent's delta and the 3 of the delta over its value. The door's is its parser's: 1,000 containers of a frame. A host of the calls hands over no frame, so it hears the commit's fault however deep the value.
 #[test]
 fn by_the_calls_a_value_past_the_stored_bound_is_too_deep_however_deep_it_is() {
@@ -434,6 +458,7 @@ fn through_the_door_a_value_is_too_deep_until_the_doors_parser_reads_no_deeper()
         code: "malformed".into(),
         reason: Some("too-deep".into()),
         change: Some(0),
+        segment: None,
     };
     let unreadable = HostError::DoorUnreadable {
         frame: 0,
@@ -653,7 +678,7 @@ fn a_commit_passes_the_gate_of_the_binding_it_was_planned_under_and_says_what_it
     let given =
         r#","moment":{"boot":"first boot","mono":1000,"wall":5000},"gestureIds":["g_first"]"#;
     let started =
-        br#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[],"peers":[]},"presence":{"present":true}}"#;
+        br#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[],"peers":[]},"presence":{"present":true},"sender":{"awaitsHello":false,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#;
     let mut refused = Vec::new();
     for planned in [
         r#"{"handle":"rp_00000000000000000000000000000001"}"#,
@@ -666,6 +691,7 @@ fn a_commit_passes_the_gate_of_the_binding_it_was_planned_under_and_says_what_it
         code: "replica-changed".into(),
         reason: None,
         change: None,
+        segment: None,
     };
     assert_eq!(
         refused,

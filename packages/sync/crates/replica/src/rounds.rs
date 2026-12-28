@@ -1,11 +1,13 @@
 use crate::errors::NothingNew;
+use crate::hooks::questions::Question;
 
-// The rounds of one transaction, which its host counts: every selection it was asked for, in that host's form, whether it minted and how many bytes it drew, so that a round which asks for nothing new ends it.
+// The rounds of one transaction, which its host counts: every selection it was asked for, in that host's form, whether it minted, how many bytes it drew and what it asked its products, so that a round which asks for nothing new ends it.
 pub struct Rounds<S> {
     call: &'static str,
     asked: Vec<S>,
     minted: bool,
     drawn: usize,
+    questions: Vec<Question>,
     count: usize,
 }
 
@@ -16,6 +18,7 @@ impl<S: Clone + PartialEq> Rounds<S> {
             asked: Vec::new(),
             minted: false,
             drawn: 0,
+            questions: Vec::new(),
             count: 0,
         }
     }
@@ -59,6 +62,18 @@ impl<S: Clone + PartialEq> Rounds<S> {
         Ok(more)
     }
 
+    // The round of a `Lacks` that asks a product's hook. One that asks what was asked before was answered and did not take it.
+    pub fn ask(&mut self, question: &Question) -> Result<(), NothingNew> {
+        self.count += 1;
+
+        if self.questions.contains(question) {
+            return Err(NothingNew::new(self.call, self.count));
+        }
+
+        self.questions.push(question.clone());
+        Ok(())
+    }
+
     pub fn count(&self) -> usize {
         self.count
     }
@@ -66,6 +81,8 @@ impl<S: Clone + PartialEq> Rounds<S> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use super::*;
 
     #[test]
@@ -83,6 +100,12 @@ mod tests {
         assert_eq!(rounds.draw(40), Ok(40));
         assert_eq!(rounds.draw(65), Ok(25));
         assert_eq!(rounds.draw(65), Err(NothingNew::new("commit", 10)));
-        assert_eq!(rounds.count(), 10);
+        assert_eq!(rounds.ask(&Question::PendingRows(BTreeMap::new())), Ok(()));
+        assert_eq!(rounds.ask(&Question::EndingRows(BTreeMap::new())), Ok(()));
+        assert_eq!(
+            rounds.ask(&Question::PendingRows(BTreeMap::new())),
+            Err(NothingNew::new("commit", 13))
+        );
+        assert_eq!(rounds.count(), 13);
     }
 }

@@ -18,7 +18,7 @@ use crate::store::selection::KeySet;
 use crate::store::slice::{Found, SliceReader};
 
 // A product opens a tree, or the account's overlay of one: one more holder of it in this tab, told to the others.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Subscribe {
     scope: OpenScope,
     instance: Instance,

@@ -10,7 +10,7 @@ use crate::store::selection::{Direction, KeySet, Selection};
 use crate::store::slice::SliceReader;
 
 // The proof's way to a given state: a canonical device written whole, into a store that holds nothing. The device is as large as its replicas, so it stands apart from the request.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct SeedDevice {
     device: Box<Device>,
 }

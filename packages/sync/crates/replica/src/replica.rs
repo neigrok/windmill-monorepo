@@ -1,34 +1,45 @@
 use sync_core::declarations::registry::Registry;
 
 use crate::call::{Call, Heard, Request};
-use crate::decisions::commit::CommitLimits;
-use crate::errors::Stopped;
+use crate::decisions::commit_act::{CommitAct, Staged};
+use crate::errors::{FrameFault, Stopped};
+use crate::hooks::questions::Hooks;
 use crate::instance::value::Instance;
+use crate::limits::Limits;
 use crate::outcome::{Decision, Lacks, Prepared, Reading};
 use crate::queries::typed_query::TypedQuery;
 use crate::store::batch::Batch;
 use crate::store::key::Table;
 use crate::store::slice::{Slice, SliceReader};
 
-// One product's replica: the registry it decides under and the bounds it holds a gesture to, and nothing that changes while its store is open.
+// One product's replica: the registry it decides under, the bounds it writes and sends within and the hooks its host's products have, and nothing that changes while its store is open.
 pub struct Replica {
     registry: Registry,
-    limits: CommitLimits,
+    limits: Limits,
+    hooks: Hooks,
 }
 
 impl Replica {
     pub fn new(registry: Registry) -> Self {
         Self {
             registry,
-            limits: CommitLimits::new(),
+            limits: Limits::new(),
+            hooks: Hooks::default(),
         }
     }
 
+    // The same replica for a host whose products have hooks, each of which reads kinds of device row its product declares.
+    pub fn with_hooks(self, hooks: Hooks) -> Result<Self, FrameFault> {
+        hooks.check(&self.registry)?;
+        Ok(Self { hooks, ..self })
+    }
+
     // A replica of the same registry under other bounds, which a corpus vector shrinks and no product sets.
-    pub fn with_limits(&self, limits: CommitLimits) -> Self {
+    pub fn with_limits(&self, limits: Limits) -> Self {
         Self {
             registry: self.registry.clone(),
             limits,
+            hooks: self.hooks.clone(),
         }
     }
 
@@ -59,6 +70,9 @@ impl Replica {
             Request::Commit(commit) => {
                 commit.decide(&self.registry, &self.limits, &mut reader, &mut batch)
             }
+            Request::CommitAct(act) => {
+                act.decide(&self.registry, &self.limits, &mut reader, &mut batch)
+            }
             Request::EngineStart(start) => start.decide(&self.registry, &mut reader, &mut batch),
             Request::Dismiss(dismiss) => dismiss.decide(&self.registry, &mut reader, &mut batch),
             Request::Release(release) => release.decide(&self.registry, &mut reader, &mut batch),
@@ -69,6 +83,43 @@ impl Replica {
                 release_due.decide(&self.registry, &mut reader, &mut batch)
             }
             Request::Undo(undo) => undo.decide(&self.registry, &mut reader, &mut batch),
+            Request::BeginSignIn(begin) => begin.decide(&self.registry, &mut reader, &mut batch),
+            Request::AskSignIn(ask) => {
+                ask.decide(&self.registry, &self.hooks, &mut reader, &mut batch)
+            }
+            Request::SignIn(sign_in) => {
+                sign_in.decide(&self.registry, &self.hooks, &mut reader, &mut batch)
+            }
+            Request::SignOut(sign_out) => {
+                sign_out.decide(&self.registry, &self.hooks, &mut reader, &mut batch)
+            }
+            Request::BeginSignOut(begin) => begin.decide(&self.registry, &mut reader, &mut batch),
+            Request::FlushSignOut(flush) => flush.decide(&self.registry, &mut reader, &mut batch),
+            Request::CancelSignOut(cancel) => {
+                cancel.decide(&self.registry, &mut reader, &mut batch)
+            }
+            Request::ClearCleanup(clear) => clear.decide(&self.registry, &mut reader, &mut batch),
+            Request::HearSession(hear) => hear.decide(&self.registry, &mut reader, &mut batch),
+            Request::EndSession(end) => end.decide(&self.registry, &mut reader, &mut batch),
+            Request::CancelSignIn(cancel) => cancel.decide(&self.registry, &mut reader, &mut batch),
+            Request::DiscardUnsent(discard) => {
+                discard.decide(&self.registry, &mut reader, &mut batch)
+            }
+            Request::Reidentify(reidentify) => {
+                reidentify.decide(&self.registry, &mut reader, &mut batch)
+            }
+            Request::EpochChange(change) => change.decide(&self.registry, &mut reader, &mut batch),
+            Request::Push(push) => {
+                push.decide(&self.registry, &self.limits, &mut reader, &mut batch)
+            }
+            Request::PushResponse(response) => response.decide(
+                &self.registry,
+                &self.hooks,
+                &self.limits,
+                &mut reader,
+                &mut batch,
+            ),
+            Request::Hello(hello) => hello.decide(&self.registry, &mut reader, &mut batch),
         };
 
         let rows = reader.into_lacks();
@@ -81,7 +132,8 @@ impl Replica {
                 Stopped::Refused(_)
                 | Stopped::Lacking
                 | Stopped::LackingIds(_)
-                | Stopped::LackingDraws(_),
+                | Stopped::LackingDraws(_)
+                | Stopped::Asking(_),
             ) if !rows.is_empty() => Decision::Lacks(Lacks::new(rows), loaded),
             Ok(decided) => {
                 let decided = decided.with_writes(batch.into_writes(loaded));
@@ -96,6 +148,10 @@ impl Replica {
             Err(Stopped::LackingDraws(draws)) => {
                 Decision::Lacks(Lacks::new(rows).with_draws(draws), loaded)
             }
+            // Or what a product answers of its device rows: the same call comes again with it.
+            Err(Stopped::Asking(question)) => {
+                Decision::Lacks(Lacks::new(rows).with_question(question), loaded)
+            }
             // Stopped as lacking with no lack kept: a `Lacks` that names nothing, which a host reports as this library's bug.
             Err(Stopped::Lacking) => Decision::Lacks(Lacks::new(rows), loaded),
         }
@@ -105,6 +161,7 @@ impl Replica {
     pub fn prepare(&self, heard: &Heard, instance: Instance) -> Prepared {
         match heard {
             Heard::Peer(post) => post.prepare(instance),
+            Heard::Sender(word) => word.prepare(instance),
         }
     }
 
@@ -114,23 +171,30 @@ impl Replica {
 
         let ended = query.answer(&self.registry, &mut reader);
 
-        // A reading ends as a decision does: nothing is answered, and nothing refused, over a body it did not load.
-        let rows = reader.into_lacks();
-        match ended {
-            Err(Stopped::Corrupt(error)) => Reading::Corrupt(error),
-            Ok(_)
-            | Err(
-                Stopped::Refused(_)
-                | Stopped::Lacking
-                | Stopped::LackingIds(_)
-                | Stopped::LackingDraws(_),
-            ) if !rows.is_empty() => Reading::Lacks(Lacks::new(rows)),
-            Ok(answer) => Reading::Answered(answer),
-            Err(Stopped::Refused(refusal)) => Reading::Refused(refusal),
-            Err(Stopped::LackingIds(kinds)) => Reading::Lacks(Lacks::new(rows).with_ids(kinds)),
-            Err(Stopped::LackingDraws(draws)) => Reading::Lacks(Lacks::new(rows).with_draws(draws)),
-            // Stopped as lacking with no lack kept: a `Lacks` that names nothing, which a host reports as this library's bug.
-            Err(Stopped::Lacking) => Reading::Lacks(Lacks::new(rows)),
+        Reading::new(ended, reader.into_lacks())
+    }
+
+    // The same query over what the segments of an act so far would leave, which nothing has written: what an act's next segment reads. An act that lacks a body, an id or bytes of its own is lacked before the query is asked, and one a segment of which is refused is read no further.
+    pub fn read_through<Q: TypedQuery>(
+        &self,
+        act: &CommitAct,
+        query: &Q,
+        loaded: &Slice,
+    ) -> Reading<Q::Answer> {
+        let mut reader = SliceReader::new(loaded);
+        let staged = act.staged(&self.registry, &self.limits, &mut reader);
+
+        match Reading::new(staged, reader.into_lacks()) {
+            Reading::Answered(Staged::Segments(staged)) => match staged.into_slice() {
+                Some(slice) => self.read(query, &slice),
+                None => self.read(query, loaded),
+            },
+            Reading::Answered(Staged::Refused(refusal)) | Reading::ActRefused(refusal) => {
+                Reading::ActRefused(refusal)
+            }
+            Reading::Lacks(lacks) => Reading::Lacks(lacks.of_the_act()),
+            Reading::Refused(refusal) => Reading::Refused(refusal),
+            Reading::Corrupt(error) => Reading::Corrupt(error),
         }
     }
 }

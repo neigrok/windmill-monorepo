@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use sync_core::cursor::Cursor;
+use sync_core::cursor::{Cursor, CursorMode};
 use sync_core::declarations::registry::Registry;
 use sync_core::digest::Digest;
 use sync_core::id::ScopeRef;
@@ -46,6 +46,21 @@ impl Tally {
     // The tally of a row set no sum can be taken of, a row of it being one its type does not read: what its device states.
     pub fn stating(self, digest: Digest) -> Self {
         Self { digest, ..self }
+    }
+
+    // The tally of the same rows with none counted yet, and once one more of them is: how a store is counted again under another registry's caps. The digest is the rows' own, which no registry moves.
+    pub fn uncounted(self) -> Self {
+        Self {
+            counts: BTreeMap::new(),
+            ..self
+        }
+    }
+
+    pub fn counting(mut self, row: &ConfirmedRow) -> Self {
+        if let Some(type_name) = row.counted() {
+            *self.counts.entry(type_name.into()).or_default() += 1;
+        }
+        self
     }
 
     // The tally once a row is written over the one it replaces, or removed: the one place a digest and a count move.
@@ -192,6 +207,63 @@ impl CursorRec {
             self.scope.clone(),
             staging.generation,
         ))
+    }
+
+    // The seq up to which its replica received the scope whole: its cursor's, one less while the cursor stands within that seq; none while a boot runs or before the first pull.
+    pub fn clean_seq(&self) -> Option<u64> {
+        let cursor = self.cursor.as_ref()?;
+        match cursor.mode() {
+            CursorMode::Live => {
+                let within = u64::from(cursor.key().is_some());
+                cursor.seq().get().checked_sub(within)
+            }
+            CursorMode::Boot { .. } => None,
+        }
+    }
+
+    pub fn booted(&self) -> bool {
+        self.booted
+    }
+
+    // The seq through which its confirmed rows are the server's in an epoch, which a product may stand on: a live cursor's of that epoch, at the end of its seq. None while the scope is behind its server, after a sum that did not match until the next that does, or while a boot is staged.
+    pub fn checkpoint(&self, epoch: Option<&str>) -> Option<u64> {
+        let cursor = self.cursor.as_ref()?;
+        let is_live = matches!(cursor.mode(), CursorMode::Live) && cursor.key().is_none();
+        let is_doubted = self.behind || self.mismatch_reset || self.digest_stop.is_some();
+        let stands =
+            is_live && Some(cursor.epoch()) == epoch && !is_doubted && self.staging.is_none();
+
+        stands.then(|| cursor.seq().get())
+    }
+
+    // The record once its server is in another epoch, which knows none of its places: the scope is read anew from its start, and what a boot had staged is of the epoch before.
+    pub fn rewound(self) -> Self {
+        Self {
+            cursor: None,
+            staging: None,
+            ..self
+        }
+    }
+
+    // The record with none of its rows counted yet, and once one more is, in the tally of the row set the row is of; a row of neither set leaves it as it was.
+    pub fn uncounted(self) -> Self {
+        Self {
+            current: self.current.uncounted(),
+            staging: self.staging.map(Tally::uncounted),
+            ..self
+        }
+    }
+
+    pub fn counting(self, row: &ConfirmedRow) -> Self {
+        if self.row_set() == *row.row_set() {
+            let current = self.current.counting(row);
+            return Self { current, ..self };
+        }
+        if self.staging_set().as_ref() == Some(row.row_set()) {
+            let staging = self.staging.map(|staging| staging.counting(row));
+            return Self { staging, ..self };
+        }
+        self
     }
 
     // The law's name for the table a row under this key is kept in: `Staging` in the row set a boot stages, `ConfirmedRow` in any other.

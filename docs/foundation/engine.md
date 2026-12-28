@@ -2313,7 +2313,8 @@ loop while state = bound ∧ ¬authPaused ∧ online:
   400 or 413, one intent        → nextN := its n, every later sent entry returns to ready, and the
                                   entry is refused by §7.7 (400: invalid, 413: too-large) with its
                                   notice; an orphan ends without its own (its content rides its
-                                  origin's notice, while that decodes), and dependents fold transitively
+                                  origin's notice, while that decodes), and dependents fold transitively;
+                                  then the wait after a lone refusal (below)
   every 400                     → also emit the telemetry event sync-push-malformed, with no intent
                                   content
   authenticated 200, or 409 replica-forked | replica-foreign | gap:
@@ -2335,6 +2336,9 @@ backoff: sleep random(0, min(ceiling, 1 s · 2^k)), then k += 1; ceiling = liveH
 kick (wake now, k := 0): commit, release, undo, connectivity change, foreground, auth refresh, a
          pull's epoch the replica did not hold (§7.5 step 1); a kick
          never cuts short, or resets k during, the backoff after a clock-skew recovery
+wait after a lone refusal: as if the server had asked for random(0, min(300 s, 1 s · 2^r)), r the lone
+         refusals by a 400 or 413 since the last authenticated 200; then r += 1. Nothing else resets r,
+         and halving waits for nothing
 server-requested wait: a 503's or a retry's retryAfterMs, from the response's receipt; no push
          starts before it ends: a kick wakes the sender no earlier, and a leave (§7.3) attempts no
          push during it
@@ -2349,6 +2353,19 @@ the device clock plus its `retryAfterMs`, or the instant already stored where th
 answer, for a `503` and for an authenticated `200` that carries `retry`, and only for a wait above zero; an answer
 served as another principal applies nothing (§9.1) and so writes none. No instance numbers an entry of the replica
 before that instant, an engine start included. Nothing clears it: an instant that has passed holds nothing.
+
+**The wait after a lone refusal.** A `400` or `413` to a push of one intent ends that entry, and says nothing of
+whose fault it is. A release of the server that calls every push malformed, or a proxy before it with too small a
+limit on a body, would so empty a whole queue into notices as fast as the network answers: seven requests for each
+entry of a full push, 42,000 for 6,000 entries, and none of what the person made is on their screens any more. So each
+such refusal is followed by a wait of the sender's own, which grows with every one in a row. It is a
+server-requested wait in all else: no kick cuts it short, since every commit kicks and a person who goes on writing
+would drain their own queue; a leave makes no push during it; and a shared store keeps it in `pushRetryAt`, written
+with the refusal, so an engine started anew waits it out. The count r is memory, and begins at zero with the engine. The ceiling is 300 s with a live
+channel too, which tells that a server is there and not that its fault is mended. What is refused, and what its
+notice holds, is as it was. One entry that is truly malformed costs the entries behind it one wait, below a second:
+the push that takes them starts r anew. An entry refused as too large before it is numbered met no server, and is
+followed by no wait.
 
 **What holds work back.** The Swift engine publishes it as `SyncStatus`: `online`,
 `authPaused`, `upgradeRequired`, `registryStop` (§2.4 One registry a product) and `failedPushes`, the

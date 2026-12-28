@@ -11,7 +11,7 @@ use crate::store::batch::Batch;
 use crate::store::slice::{Found, SliceReader};
 
 // A product dismisses notices: each one the active replica holds is hidden from every read, until content folds into it again. It reads no binding: a notice of another replica is one the active replica does not hold.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Dismiss {
     notices: Vec<Box<str>>,
 }

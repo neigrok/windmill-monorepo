@@ -7,7 +7,7 @@ use crate::declarations::products::ProductDecl;
 use crate::declarations::registry::Registry;
 use crate::declarations::types::{ScopeKind, TypeDecl};
 use crate::errors::{ForeignDeclaration, ValueError, ValueFault};
-use crate::id::{CommandId, ScopeRef};
+use crate::id::{CommandId, ProductName, ScopeRef};
 use crate::json::Json;
 use crate::seq::Serial;
 
@@ -64,6 +64,11 @@ impl Registry {
         };
 
         Some(self.product(product))
+    }
+
+    // Whether what is written in a scope is a product's: its own scope's, or a tree's of the type it governs trees by.
+    pub fn owns(&self, product: &ProductName, scope: &ScopeRef) -> bool {
+        self.owning_product(scope).is_some_and(|owning| owning.name() == product)
     }
 
     // D-8: an id of the type, followed through keys down to the singleton, pattern or domain ids they name.

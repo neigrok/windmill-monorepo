@@ -633,7 +633,9 @@ impl<'s, 'l, 't> RoadmapReading<'s, 'l, 't> {
         }
 
         let names = view.records().iter().map(|held| held.name().clone()).collect();
-        let received = self.store.read(&RecordsQuery::new(ScopeNames::new(scope, names)))?;
+        let received = self.store.read(&RecordsQuery::new(ScopePart::Named(ScopeNames::new(
+            scope, names,
+        ))))?;
         Ok((view, Some(received)))
     }
 

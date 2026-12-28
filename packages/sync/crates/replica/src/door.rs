@@ -12,12 +12,15 @@ use sync_core::stamp::Actor;
 
 use crate::call::{Call, Query, Request};
 use crate::clock::ClockReading;
-use crate::decisions::commit::CommitLimits;
+use crate::decisions::commit_act::CommitAct;
 use crate::errors::{FrameError, FrameFault, Refusal, RegistryBytesError};
 use crate::given::Given;
+use crate::hooks::questions::{HookAnswers, Hooks};
 use crate::identity::IdKind;
 use crate::instance::actor::EngineActor;
+use crate::instance::sender::ServerAsk;
 use crate::instance::value::Instance;
+use crate::limits::Limits;
 use crate::model::device_meta::ForkGuard;
 use crate::outcome::{Decision, Lacks, Next, Reading};
 use crate::replica::Replica;
@@ -101,8 +104,18 @@ impl Door {
         Ok(Self { replica })
     }
 
+    // The same door for a host whose products have hooks: JSON that says, by the hook and the product, which kinds of device row each reads.
+    pub fn with_hooks(self, hooks: &[u8]) -> Result<Self, FrameFault> {
+        let hooks = Json::parse(hooks).map_err(FrameFault::NotJson)?;
+        let no_hooks = FrameFault::shape("hooks", "kinds of row by their hook and their product");
+        let hooks = Hooks::decode(&hooks).ok_or(no_hooks)?;
+
+        let replica = self.replica.with_hooks(hooks)?;
+        Ok(Self { replica })
+    }
+
     // A door of the same registry under other bounds, for a host in Rust that runs the corpus's vectors. No frame carries a bound, so no other host shrinks one.
-    pub fn with_limits(&self, limits: CommitLimits) -> Self {
+    pub fn with_limits(&self, limits: Limits) -> Self {
         Self {
             replica: self.replica.with_limits(limits),
         }
@@ -210,9 +223,18 @@ impl Door {
                     .iter()
                     .map(|event| outcome.canonical(event.canonical()))
                     .collect();
-                match events.as_slice() {
+                let members = match events.as_slice() {
                     [] => members,
                     [_, ..] => members.json("events", Json::Array(events.into())),
+                };
+
+                // What the host reports of the decision, each word a frame, named the same way.
+                let telemetry = decided.telemetry().iter();
+                let telemetry: Vec<Json> =
+                    telemetry.map(|word| outcome.canonical(word.canonical())).collect();
+                match telemetry.as_slice() {
+                    [] => members,
+                    [_, ..] => members.json("telemetry", Json::Array(telemetry.into())),
                 }
             }
             // The slice a `Lacks` gives back is dropped: its host keeps the frames it was read from.
@@ -235,14 +257,40 @@ impl Door {
         let args = directory.remove("args");
         let name = directory.get("query").and_then(Json::as_str);
         let name = name.ok_or(shape("query", "a query by its name"))?;
+        let (args, act) = match args {
+            Some(Json::Object(args)) => {
+                let mut members: BTreeMap<Box<str>, Json> =
+                    args.into_members().into_iter().collect();
+                let act = members.remove("act");
+                (
+                    Some(Json::Object(Object::new(members.into_iter().collect()))),
+                    act,
+                )
+            }
+            args => (args, None),
+        };
         let (args, given) = frames.arguments(args)?;
         let asked = Query::decode(self.replica.registry(), name, &args, given);
         let asked = asked.map_err(|fault| FrameError::new(0, fault))?;
 
+        // The act a query reads through is a commit of its gestures so far, with what its host gave it: its own instance, moment, id and bytes among its own members.
+        let act = match act {
+            Some(act) => {
+                let (args, mut given) = frames.arguments(Some(act))?;
+                let act = CommitAct::decode(self.replica.registry(), &args, &mut given);
+                let act = act.and_then(|act| given.finish().map(|()| act));
+                Some(act.map_err(|fault| FrameError::new(0, fault))?)
+            }
+            None => None,
+        };
+
         let loaded = frames.slice(directory.get("slice"))?;
         frames.finish()?;
 
-        let reading = self.replica.read(&asked, &loaded);
+        let reading = match &act {
+            Some(act) => self.replica.read_through(act, &asked, &loaded),
+            None => self.replica.read(&asked, &loaded),
+        };
 
         let mut outcome = OutcomeFrames::new();
         let members = match reading {
@@ -253,6 +301,11 @@ impl Door {
             }
             Reading::Lacks(lacks) => outcome.lacks(&lacks),
             Reading::Refused(refusal) => OutcomeFrames::refused(&refusal),
+            // The local refusal of a segment of the act it read through, a frame as an answer is.
+            Reading::ActRefused(refusal) => {
+                let refused = outcome.canonical(refusal.canonical());
+                ObjectBuilder::new().str("outcome", "actRefused").json("answer", refused)
+            }
             Reading::Corrupt(error) => {
                 ObjectBuilder::new().str("outcome", "corrupt").str("table", error.table().name())
             }
@@ -375,6 +428,15 @@ impl<'f> CallFrames<'f> {
             None => None,
         };
 
+        // The body of a server's answer rides as the bytes that came, whatever they are: whether they are JSON at all is for the request to say.
+        let body = match members.remove("body") {
+            Some(index) => {
+                let (_, body) = self.take("args.body", Some(&index))?;
+                Some(body.to_vec())
+            }
+            None => None,
+        };
+
         // What a host minted for the lifecycle rides as texts, each list in the order its ids may be taken: they are ids and nothing of a person's. A replica id and an actor are read in their form, and an actor that is the server's is none an engine bears. A fork guard is any text, as a gesture id is.
         let replica_ids = match members.remove("ids") {
             Some(minted) => {
@@ -411,11 +473,36 @@ impl<'f> CallFrames<'f> {
             None => None,
         };
 
-        let given = Given::new(instance, moment, gesture_ids, draws);
-        Ok((
-            Json::Object(Object::new(members)),
-            given.with_minted(replica_ids, actors, fork_guards),
-        ))
+        // The key an engine start stopped at rides as the frame it was answered in, which its host hands back unread.
+        let keyed_through = match members.remove("keyedThrough") {
+            Some(index) => {
+                let (frame, key) = self.take("args.keyedThrough", Some(&index))?;
+                let key = Key::read(key);
+                Some(key.map_err(|error| FrameError::new(frame, FrameFault::Key(error)))?)
+            }
+            None => None,
+        };
+
+        // What the products answered holds a person's rows, so it rides as a frame.
+        let hook_answers = match members.remove("hookAnswers") {
+            Some(index) => {
+                let (frame, answers) = self.take("args.hookAnswers", Some(&index))?;
+                let answers = Json::parse(answers)
+                    .map_err(|error| FrameError::new(frame, FrameFault::NotJson(error)))?;
+                let no_answers =
+                    FrameFault::shape("hookAnswers", "answers by their hook and their product");
+                let answers = HookAnswers::decode(&answers);
+                Some(answers.ok_or(FrameError::new(frame, no_answers))?)
+            }
+            None => None,
+        };
+
+        let given = Given::new(instance, moment, gesture_ids, draws)
+            .with_body(body)
+            .with_minted(replica_ids, actors, fork_guards)
+            .with_keyed_through(keyed_through)
+            .with_hook_answers(hook_answers);
+        Ok((Json::Object(Object::new(members)), given))
     }
 
     // The instance, from the frame the door last answered it in, which its host hands back unread. A frame that holds no instance of this build is at fault, and is never read as a new instance.
@@ -627,15 +714,36 @@ impl OutcomeFrames {
         self.add(canonical.into_string().into_bytes())
     }
 
-    // What the engine does now: each thing to send is a frame, in order, and the fork guard to keep a copy of is its text, named only where there is one.
+    // What the engine does now: each thing to send is a frame, in order, the fork guard to keep a copy of is its text, and the key an engine start goes on from is a frame. Those two are named only where there is one.
     fn next(&mut self, next: &Next) -> Json {
         let send: Vec<Json> =
             next.send().iter().map(|outbound| self.canonical(outbound.canonical())).collect();
         let members = ObjectBuilder::new().json("send", Json::Array(send.into()));
+        let members = match next.keyed_through() {
+            Some(key) => members.json("keyedThrough", self.add(key.bytes())),
+            None => members,
+        };
 
-        match next.keep_guard() {
-            Some(guard) => members.str("keepGuard", guard.as_str()).object(),
-            None => members.object(),
+        let members = match next.keep_guard() {
+            Some(guard) => members.str("keepGuard", guard.as_str()),
+            None => members,
+        };
+
+        // What the sender does next: the same call again, the hello or the push to ask for and from which instant, and the scopes its answer accepted writes in, each named only where there is one.
+        let members = match next.again() {
+            true => members.bool("again", true),
+            false => members,
+        };
+        let members = match next.ask() {
+            Some(ServerAsk::Hello { at }) => members.count("helloAt", at),
+            Some(ServerAsk::Push { at }) => members.count("pushAt", at),
+            None => members,
+        };
+        let acked = next.acked().iter().map(|scope| Json::String(scope.to_string().into()));
+        let acked: Vec<Json> = acked.collect();
+        match acked.as_slice() {
+            [] => members.object(),
+            [_, ..] => members.json("acked", Json::Array(acked.into())).object(),
         }
     }
 
@@ -720,10 +828,15 @@ impl OutcomeFrames {
         Canonical::new(&written.str("by", by).object()).into_string().into_bytes()
     }
 
-    // The outcome of an evaluation that lacks: the rows a store loads for it, and what its host makes for it, the ids by their kinds and how many random bytes, each named only where it lacks them.
+    // The outcome of an evaluation that lacks: the rows a store loads for it, and what its host makes for it, the ids by their kinds and how many random bytes, and the hook it asks with the rows it asks about in a frame of their own, each named only where it lacks them.
     fn lacks(&mut self, lacks: &Lacks) -> ObjectBuilder {
         let rows = self.rows(lacks.rows());
         let mut members = ObjectBuilder::new().str("outcome", "lacks").json("rows", rows);
+        if let Some(question) = lacks.question() {
+            let asked = self.canonical(question.canonical());
+            let question = ObjectBuilder::new().str("hook", question.hook().name());
+            members = members.json("question", question.json("asked", asked).object());
+        }
 
         if !lacks.ids().is_empty() {
             let ids = lacks.ids().iter().map(|kind| Json::String(kind.name().into()));
@@ -732,6 +845,9 @@ impl OutcomeFrames {
         if lacks.draws() > 0 {
             let draws = u64::try_from(lacks.draws()).unwrap_or(u64::MAX);
             members = members.count("draws", draws);
+        }
+        if lacks.is_of_the_act() {
+            members = members.bool("act", true);
         }
 
         members
@@ -742,14 +858,26 @@ impl OutcomeFrames {
         let members = ObjectBuilder::new().str("outcome", "refused").str("code", refusal.code());
         let malformed = match refusal {
             Refusal::Malformed(malformed) => malformed,
-            Refusal::StoreNotEmpty { .. } | Refusal::NotWritable | Refusal::ReplicaChanged => {
-                return members;
-            }
+            Refusal::StoreNotEmpty { .. }
+            | Refusal::NotWritable
+            | Refusal::ReplicaChanged
+            | Refusal::SignedIn
+            | Refusal::SignedOut
+            | Refusal::SignOutOpen
+            | Refusal::SignOutEnded
+            | Refusal::NotDormant
+            | Refusal::DeviceRowsDiffer
+            | Refusal::Misanswered(_)
+            | Refusal::UnreadAnswer => return members,
         };
 
         let members = members.str("reason", malformed.reason().name());
-        match malformed.change() {
+        let members = match malformed.change() {
             Some(change) => members.count("change", change as u64),
+            None => members,
+        };
+        match malformed.segment() {
+            Some(segment) => members.count("segment", segment as u64),
             None => members,
         }
     }
@@ -918,7 +1046,7 @@ mod tests {
     fn a_tree_is_opened_with_the_instance_as_a_frame_each_way_and_the_post_as_another_held_to_the_byte()
      {
         let door = probe_door();
-        let started = br#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[],"peers":[]},"presence":{"present":true}}"#;
+        let started = br#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[],"peers":[]},"presence":{"present":true},"sender":{"awaitsHello":false,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#;
 
         let first = br#"{"args":{"instance":1,"scope":"tree/b_00000001"},"request":"subscribe","slice":[]}"#;
         let lacks = door.decide(&Frames::new(&[first.to_vec(), started.to_vec()]));
@@ -946,7 +1074,7 @@ mod tests {
             Frames::new(&[
                 br#"{"instance":2,"next":{"send":[1]},"outcome":"decided","writes":[]}"#.to_vec(),
                 br#"{"scopes":["tree/b_00000001"],"type":"scopes"}"#.to_vec(),
-                br#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[{"holders":1,"scope":"tree/b_00000001"}],"peers":[]},"presence":{"present":true}}"#
+                br#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[{"holders":1,"scope":"tree/b_00000001"}],"peers":[]},"presence":{"present":true},"sender":{"awaitsHello":false,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#
                     .to_vec(),
             ])
         );
@@ -956,7 +1084,7 @@ mod tests {
     fn a_scope_nobody_opens_and_a_frame_that_holds_no_instance_are_faults_of_the_call_and_nothing_is_decided()
      {
         let door = probe_door();
-        let started = br#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[],"peers":[]},"presence":{"present":true}}"#;
+        let started = br#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[],"peers":[]},"presence":{"present":true},"sender":{"awaitsHello":false,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#;
         let subscribe = |args: &str, named: &[&[u8]]| {
             let call = format!(r#"{{"args":{args},"request":"subscribe","slice":[]}}"#);
             let named = named.iter().map(|frame| frame.to_vec());
@@ -1000,10 +1128,10 @@ mod tests {
         let no_instances: [&[u8]; 6] = [
             b"{}",
             b"null",
-            br#"{"open":{"held":[],"peers":[]},"presence":{"present":true}}"#,
-            br#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[]},"presence":{"present":true}}"#,
+            br#"{"open":{"held":[],"peers":[]},"presence":{"present":true},"sender":{"awaitsHello":false,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#,
+            br#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[]},"presence":{"present":true},"sender":{"awaitsHello":false,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#,
             br#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[],"peers":[]}}"#,
-            br#"{"actor":"srv","open":{"held":[],"peers":[]},"presence":{"present":true}}"#,
+            br#"{"actor":"srv","open":{"held":[],"peers":[]},"presence":{"present":true},"sender":{"awaitsHello":false,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#,
         ];
         for no_instance in no_instances {
             assert_eq!(
@@ -1117,7 +1245,7 @@ mod tests {
                     r#""nextN":1,"offsetSamples":[],"replica":"rp_000000000000000000000000000000c1","serverEpoch":null,"#,
                     r#""serverOffsetMs":0,"state":"anon"}"#
                 ),
-                r#"{"actor":"r_cccccccccccc","open":{"held":[],"peers":[]},"presence":{"present":true}}"#,
+                r#"{"actor":"r_cccccccccccc","open":{"held":[],"peers":[]},"presence":{"present":true},"sender":{"awaitsHello":true,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#,
                 r#"{"actor":"r_cccccccccccc","reidentified":false}"#,
             ]
         );
@@ -1136,7 +1264,7 @@ mod tests {
     #[test]
     fn a_start_reads_no_instance_and_no_clock_and_takes_no_actor_that_is_the_servers() {
         let door = probe_door();
-        let started = br#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[],"peers":[]},"presence":{"present":true}}"#;
+        let started = br#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[],"peers":[]},"presence":{"present":true},"sender":{"awaitsHello":false,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#;
         let start = |args: &str| {
             let call = format!(r#"{{"args":{args},"request":"engineStart","slice":[]}}"#);
             said(&door.decide(&Frames::new(&[call.into_bytes(), started.to_vec()])))
@@ -1219,7 +1347,7 @@ mod tests {
     fn a_head_takes_the_binding_as_it_was_answered_and_in_a_store_of_no_replica_no_write_passes_the_gate()
      {
         let door = probe_door();
-        let started = br#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[],"peers":[]},"presence":{"present":true}}"#;
+        let started = br#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[],"peers":[]},"presence":{"present":true},"sender":{"awaitsHello":false,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#;
         let asked = |query: &str, args: &str| {
             let query = format!(r#"{{"args":{args},"query":"{query}","slice":[]}}"#);
             said(&door.read(&Frames::new(&[query.into_bytes(), started.to_vec()])))

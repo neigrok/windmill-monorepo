@@ -228,23 +228,35 @@ pub struct Next {
   predicts, or of its command's arguments (engine.md §7.1 step 4), is held to its rule where the gesture is
   read. **A gesture may call a command**: `cmd`, with `predict` beside it for what the command is expected to
   leave in the gesture's own scope. The entry keeps the prediction, which is drawn and never sent, and an answer
-  settles it with the sender's step. A command with `scopedEffects`, whose predictions lie in other scopes
-  (`scopedPredict`), is not read yet and is a fault at `args.opts.cmd`.
+  settles it with the sender's step. **A command with `scopedEffects` predicts scope by scope** (`scopedPredict`, as
+  built, step 6's B): each group names one scope once and its changes, the gesture's own scope among them or not, and
+  a prediction of its shape alone, or beside `predict`, or for a command without such effects, is a fault at
+  `args.opts.scopedPredict`. Each group is planned over what its own scope draws. The gesture is refused `scope-dead`
+  if any scope it names is dead, and `too-large` where the predictions together, as the entry keeps them, are past
+  `EFFECT_MAX_BYTES`: the reference throws a gesture away then, so nothing is written and no notice is.
 - **`Corrupt`** carries the `BodyError` of a stored body that does not decode and that nothing else holds (§8):
   its table and why, and nothing of the body. A `read` over such a store answers the same type, as every step of
   the corpus does. An evaluation that met such a body and also lacks rows answers `Corrupt`: no further round
   mends it.
 
 **What stands of it** (step 4's first piece and its holds, and step 5's S). `Decided` holds `writes`, `change`,
-`answer`, `instance`, `events` and `next`, `Next` holds `send` and `keep_guard`, and `Lacks` holds `rows`, `ids`
-and `draws`. `change` stands since step 4's holds. `events` has its one event since S, whose start is the first
-decision to emit one. `telemetry` comes with step 5's E, and `run` and `wake` with the sender and the puller. A
-request that answers nothing has no `answer`. One that took no instance answers none, and one that only read the
-instance it took, as a `commit` does, answers none either, so a host adopts an instance only from a decision it
-handed one. The one exception is `engineStart`, which is handed none and answers the first (§4). A decision's
-answer is a closed list of its own, `subscribe`'s `gone`, what a `commit` answers, what a start answers and
-whether a release or an `undo` did what it was asked, apart from what a reading answers: a request returns a
-word about what it did, and a query the records themselves.
+`answer`, `instance`, `events` and `next`, `Next` holds `send`, `keep_guard` and, since step 6's A, `again`, `ask` and
+`acked` (§3.7), and `Lacks` holds `rows`,
+`ids`, `draws` and, since step 5's Q, the one `question` a decision asks at a time. `change` stands since step
+4's holds. `events` has its one event since S, whose start is the first decision to emit one; a sign-in and a
+sign-out that make another replica the active one emit it too. `telemetry` stands since step 5's E. A step that goes
+on is asked again by the same call (`again`), so `run` has no use yet, and the one timer of the sender is `ask`; the
+others of `wake` come with the puller. Its words are a closed list, `Telemetry`, each with bounded
+labels and counts and nothing else: `sync-inverse` (`outcome`: `settled`, `applied` and `skipped`), said once by
+the step that ended the last entry of an inverse request, and `sync-store-cleared`, `sync-push-malformed` (the server could not read a push, or a receipt of its answer does not hold
+together) and `sync-orphan-origin-gone`, which have no member at all.
+No word holds an id, an account, a scope or a text, and none can, since the list has no place for one. A host
+sends them once the transaction is in. A request that answers nothing has no `answer`. One that took no instance
+answers none, and one that only read the instance it took, as a `commit` does, answers none either, so a host
+adopts an instance only from a decision it handed one. The one exception is `engineStart`, which is handed none
+and answers the first (§4). A decision's answer is a closed list of its own, `subscribe`'s `gone`, what a
+`commit` answers, what a start answers and whether a release or an `undo` did what it was asked, apart from what
+a reading answers: a request returns a word about what it did, and a query the records themselves.
 
 **The change** (as built, step 4's holds). Its form is canonical JSON of five lists, each in a fixed order and
 each empty where it names nothing:
@@ -259,7 +271,11 @@ each empty where it names nothing:
 - `rows` names device rows by their product and key.
 - `entries` names the entries of the queue that stand and moved or are new, by their local ids. `ended` names
   each entry that left the queue with its outcome and the corpus's word for how, and `orphanOf` where it has
-  one: the runner's `ended` list is these, in order. An entry is in one of the two and never both.
+  one: the runner's `ended` list is these, in order. An entry is in one of the two and never both. A decision
+  that ends entries of a replica that is not the active one, or is not once it is in, names those as `ended`
+  too, since whoever waits for one hears of its end wherever it lay: a sign-in that discards, a sign-out and
+  `discardUnsent`. It names nothing else of such a replica, and an observer that heard `activeReplicaChanged`
+  reads anew whatever it shows.
 - `notices` names each scope whose notices moved.
 
 A decision that moved nothing of these names no change, and its `decided` carries none. A `commit` names the
@@ -283,7 +299,7 @@ from the timer. `undo` takes a gesture of the active replica back while every en
 whether it did: its entries end `undone` with the entries that depend on them (engine.md §7.3), the device rows
 its gesture journaled are put back where they still read as it wrote them, and an inverse request each of whose
 slots has then settled is closed and the journal collected. None of the four emits an event, and the word of a
-request that settled is telemetry's (step 5's E). `undoOffers` reads, for a scope, the gestures that can still
+request that settled is telemetry's (`sync-inverse`, §3.4). `undoOffers` reads, for a scope, the gestures that can still
 be taken back with their deadlines and the records they drew.
 
 **What a commit ends** (as built, step 4's holds). `opts.retire` lists records as `{"t", "id"}` and
@@ -417,8 +433,8 @@ left.
 
 | The law's hook | The question |
 |---|---|
-| `onPushResult` and its `PushAnswer` (engine.md §2.5) | The results of one batch, in order, with the product's device rows of the kinds its hook reads. The answer is the rows' edits and the notices each result dismisses. A result whose write map moves device rows ends the list. |
-| `rewriteDeviceValue`, `renameDeviceKey`, `mergeDeviceRow` (engine.md §7.7 step 1) | For one joined record, in the law's order: every value to rewrite; then every key to rename; then, for each key that rows meet on, the kept row and the moved ones in order. Three rounds for a joined record, whatever its rows. |
+| `onPushResult` and its `PushAnswer` (engine.md §2.5) | The results of one batch, in order, with the product's device rows of the kinds its hook reads. The answer is the rows' edits and the notices each result dismisses. A result that may move the product's rows or notices, a refusal or a command whose records the server resolved, ends the list. |
+| `rewriteDeviceValue`, `renameDeviceKey`, `mergeDeviceRow` (engine.md §7.7 step 1) | For one joined record: every row of the kinds the hook reads, with the two names, for the key and the value each is to have (`renamedRows`); then, for the keys rows meet on, the kept row and the moved ones in the order of their old keys (`landedRows`). Two rounds for a joined record, whatever its rows, and one where none meet. |
 | `adoptDeviceRows`, the pending device-row keys and the rows that end with a sign-out (engine.md §7.10) | One question each, answered as data. |
 | `liveHint` (engine.md §7.4, Appendix A) | No question: the host reads the product's view and passes the boolean with the failure it reports to `prepare`. |
 
@@ -431,6 +447,43 @@ device row it reads, which are the device rows its registry declares (engine.md 
 those and no others. A reader asks for one kind too. A row is found by its kind through a search key (§6.1),
 since a `keyPattern` is no range of keys. No decision but a photo's own loads such a body, and a sign-in or a
 sign-out that counts pending work (engine.md §7.10).
+
+**The three of an account change stand** (step 5's Q). They are `pendingRows`, `adoptedRows` and `endingRows`, each
+asked once in a transaction and of every product that registered it at once, so an account change takes three rounds
+for them at most.
+
+- **`Hooks`** says, for each hook, which products have it and the kinds of device row it reads. `Replica::with_hooks`
+  and the door's hold it to the registry: a kind its product does not declare is a fault of the open. A product that
+  registers no hook is asked nothing.
+- **A question** is a value, `Question`, in `Lacks` beside the rows it waited for. Its answer, `HookAnswer`, rides in
+  the call from then on, and the decision is evaluated again over the slice it had. An answer names every product it
+  was asked of, and rows it was asked about, or for `adoptedRows` rows of the kinds the hook reads. One that does not
+  ends the change (`misanswered`), with nothing written.
+- **`pendingRows`** answers the keys of the rows that hold work. Each is counted beside the entries and pinned by its
+  key and the hash of its value (engine.md §7.10), so an answer covers a draft as it was when it was counted.
+- **`adoptedRows`** answers the rows as they stand once two replicas' meet, whole: a row it leaves out is gone. Rows
+  of a kind it does not read keep the older rule, that the account's stands under a key both hold, except over
+  pending work: where that differs the sign-in ends (`device-rows-differ`) and both stay where they were. That is
+  stricter than the reference for a kind a product merges and does not name, since its hook sees every row.
+- **`endingRows`** answers the keys a `keep` drops.
+- **Through the door** a `Lacks` names the hook, the frame its rows are in and `asked`, how many questions the call
+  asked before it. The call's `hookAnswers` is a list, `[{"hook","answered"}]`, in the order they were asked, each
+  naming the frame of its answers: an answer to a push asks one hook more than once. `Turn::with_products` and `Engine::with_products` call a phone's products themselves
+  (`ProductHooks`).
+
+**The three of an answer stand** (step 6's B). `pushResults`, `renamedRows` and `landedRows` are asked inside the turn of
+`pushResponse` that applies the results, and what they answer is in that turn's writes: a row changes with its result
+or not at all.
+
+- **`pushResults`** gives each product the next results with the command each entry carried, its rows and what its
+  undismissed notices tell. It answers, for each result, the rows it puts, those it drops and the notices it
+  dismisses. A product that counts results hears each once, over what the one before left, though a process that
+  dies between two turns has the answer said to it again.
+- **An answer to what was not asked** ends the turn (`misanswered`) with nothing written: a result left out, a row of
+  a kind the hook did not name or under a key its product declares none for, a notice nobody was told of. The
+  reference writes any row a product declares, so this is stricter: a hook names each kind it writes.
+- **A hook that throws, or answers so,** leaves the results of that turn untaken and everything it is about still
+  sent. The host reports it as a failure of the hook, says `unanswered`, and the push goes again after a backoff.
 
 **A host written in Rust asks itself.** Its product's hooks are its own functions: between two evaluations it
 calls them in the same transaction, and they read through `read` (§5.4). The question and its answer are the
@@ -483,11 +536,18 @@ yes or no. They run in the host, inside the writer's transaction, before the one
   kind or a key its product does not declare, a type whose ids are not minted or that has no cap, and a field
   that names no record or orders no list are faults of the call. A reader is held to them where it is made,
   once: a call's decoder reads the JSON and makes the reader by the constructor a host in Rust makes it by, so
-  both are told the same fault of the same argument, and no host checks one again. **None takes an act yet:** the first room writes through none, and step 7b adds the argument to all of
-  them at once. Each names what it lacks in a view's three rounds: the replicas, then all that the
+  both are told the same fault of the same argument, and no host checks one again. Each names what it lacks in a view's three rounds: the replicas, then all that the
   active handle keys, then what the cursor's row set and the entries met name. Two may take more: `lastPlace` one
   for each longer range, and `recordId` one for each id it finds taken. Names by the thousand are asked
   as two are, their rows as one selection of keys, so 5,000 names cost work that grows in a line.
+- **Step 7b's readers stand.** `records` takes a scope whole, one type of it or names, as `view` does, so a
+  product's reading of a whole scope has each record's `seq`, `rc` and `ru` and whether an entry of the queue
+  still changes it. `anchorPlace` takes a type, the field its records are in the order of, the id of the record
+  that is dropped and the one it is dropped `below`, none at the top, and answers the key a commit would give it, or
+  none where that record is not in its list. `pulled` takes a scope and answers its `checkpoint`, the seq and the
+  epoch it is clean through, none while a pull is owed, and `firstPullComplete`: its first pull ended, or it waits for none,
+  since a scope the replica does not follow is never pulled. **A scope's freshness is not here:** it is what the
+  live channel last said, which step 7 brings.
 - **The queue's two readers stand** (step 5's U). `unsentWrites` takes a scope and names, and answers the
   gestures, oldest first and each once, whose entries were never sent and write a record named: what a save made
   signed out replaces by `supersede` (engine.md §7.1 step 4), so that one write of a record waits for a
@@ -521,6 +581,16 @@ yes or no. They run in the host, inside the writer's transaction, before the one
   host passes the gestures returned so far with each query, and `read` evaluates them over the slice before it
   answers. Nothing tentative is written, so a refused act has nothing to roll back. A read through a segment
   that a local rule turns away answers that refusal, as the law's `stage` does.
+  **Stands**, for every query at once: `Replica::read_through` takes the `CommitAct` with the gestures there are
+  so far, stages each segment's writes over the slice and asks the query of what they leave. At the door it is the
+  argument `act` beside the query's own, a `commitAct`'s arguments, and a refusal is the outcome `actRefused`.
+  What an evaluation lacks says whether it is the act's or the query's (`act`), since each draws its own bytes. The
+  host keeps the bytes an act's labels were made of and hands them to the commit, so the ids are the ones the
+  function saw.
+- **What an act costs.** Nothing staged is kept between two questions: each stages the act again, so a
+  function that reads after each of its gestures pays for the square of their number, and more (§10). An act of
+  five is not felt. One of 25 is, and a product that writes so many puts them in one gesture where they share a
+  scope, or reads before the first. A host that kept the writes of the segments would spare it; none does yet.
 - **An id is a query too.** `recordId` takes the type, the scope, the act so far, the ids already given and
   draws. It answers an id free in that view, among the spent ids and among those given. Of the five the web's
   door takes the type and the ids given alone, `recordId(type, taken)`: the scope and the act so far are bound
@@ -539,7 +609,10 @@ yes or no. They run in the host, inside the writer's transaction, before the one
 - **Then one decision.** `commit` takes the gesture. `commitAct` takes the whole act: its request, every
   segment's gesture in order, and the ids given. The one hold, the flat local ids and the Undo plan are
   known only with the last segment (engine.md §7.1, §7.3), so one decision makes them and one batch writes
-  them.
+  them. **Stands** but for the Undo plan, which is step 4's J: `commitAct` takes `gestures`, `hold`, `gestureId`
+  and `given`, each id given with its scope and type. A segment that writes a tree or an overlay in which an id was
+  given and that the store does not know is `malformed`, `unborn`, unless the record that governs it is alive as
+  the segments before it leave it. A malformed segment is named by its place, `segment`, beside the change's.
 
 A hook or a function that throws aborts the transaction in the host, where it was called. No exception
 ever unwinds through a Rust frame.
@@ -551,12 +624,12 @@ The lists are closed enums. A request that is one corpus client step has that st
 | Runs in | Requests |
 |---|---|
 | `decide`, from a gesture | `commit`, `commitAct`, `release`, `releaseAll`, `releaseDue`, `undo`, `requestInverse`, `releaseReversibleAct`, `dismiss`, `subscribe`, `unsubscribe`, `reconcile`, `dropDeviceRows` |
-| `decide`, from the lifecycle | `engineStart`, `signIn`, `cancelSignIn`, `signOut`, `discardUnsent`, `reidentify`, `epochChange`, `cleanup` (rows a transaction took out of every view, engine.md §2.5), and the six of the next table |
-| `decide`, for the sender and the puller | `push` and `pull`: each names the next request and answers its body, ready to send |
-| `decide`, steps a `next` names | a batch of push results, a hello heard, one chunk of a page with the rows it takes, one settling slice, a frame, `releaseJoined` |
+| `decide`, from the lifecycle | `engineStart`, `beginSignIn`, `askSignIn`, `signIn`, `cancelSignIn`, `signOut`, `discardUnsent`, `reidentify`, `epochChange`, `cleanup` (rows a transaction took out of every view, engine.md §2.5), and the six of the next table |
+| `decide`, for the sender and the puller | `push` and `pull`: each names the next request and answers its body, ready to send; `pushResponse` and `hello`: what the server answered |
+| `decide`, steps a `next` names | one chunk of a page with the rows it takes, one settling slice, a frame, `releaseJoined` |
 | `decide`, for the proof | `seedDevice`: a canonical device written through the batch, into an empty store only (§9) |
-| `read` | the queries of §3.6; `view` (drawn, stored), `notices`, `subscriptions`, `undoOffers`, `readInverseResult`, `anonCount`, `anonymousRecords`, `countedWrites`, the sign-in questions and the sign-out counts, `freshness`, `pulledSinceStart`, `settledHolder`, `sessionAccount`, `cleanupOwed`, `status`, `due`, `device` (the canonical device) |
-| `prepare` | a push, pull or hello answered (status and body), a live frame, the socket opened or closed, a transport failure with `liveHint`, a timer that fired, a step that did not commit, what another tab said (engine.md §7.8), what `due` answered, and what the page or the app saw: visible, online, leaving, restored, leader or not |
+| `read` | the queries of §3.6; `view` (drawn, stored), `notices`, `subscriptions`, `undoOffers`, `readInverseResult`, `anonCount`, `anonymousRecords`, `countedWrites`, the sign-in questions and the sign-out counts, `freshness`, `pulledSinceStart`, `settledHolder`, `sessionAccount`, `cleanupOwed`, `standing` (where the store stands in an account change), `status`, `due`, `device` (the canonical device) |
+| `prepare` | a pull answered (status and body), a live frame, the socket opened or closed, a kick of the sender, a push or a hello that has no answer with `liveHint`, a timer that fired, a step that did not commit, what another tab said (engine.md §7.8), what `due` answered, and what the page or the app saw: visible, online, leaving, restored, leader or not |
 
 A decision names its own wakes: a commit its hold's deadline; a release, a numbering and a batch of results
 the next hold and whether a push is due. What another tab wrote, a tab learns from `due`: a `read` of the first
@@ -569,8 +642,81 @@ names them, whether the active replica holds it (engine.md D-17): true for one i
 not, and false for one it does not hold or that does not decode, which is no failure. It writes the notices it
 newly dismisses and nothing else, in one transaction, and reads no binding: another replica's notice is one the
 active replica does not hold. A notice named twice is a fault of the call. The corpus's step names one, which
-is a list of one. That content folding into a dismissed notice shows it again is the fold's, with step 6's
-sender.
+is a list of one. Content that folds into a dismissed notice shows it again: the fold clears the mark (step 6's A).
+
+**Sending** (as built, step 6's A). Three requests and one thing heard, and the law's loop (engine.md §7.4) is a
+host's loop over them. The replica decides everything of it: what goes, in which order and under which number, what
+an answer means, what is tried again and when.
+
+- **`push`** takes the app's version and `moment`, and answers the body to post, as bytes, or none. It numbers the
+  ready entries a push has room for, passes over what is held back, stops after a command, and refuses into a notice
+  an entry that outgrew a push alone. Entries already sent and not answered go first, under the numbers and with the
+  bytes they went with, so asking again after a lost answer sends the same intents. It answers none before the server
+  said hello, while the account is signed out for its server, under a registry or an upgrade stop, while a sign-out
+  holds the sender, and within the wait the server asked for, which the store keeps: there `next` says when.
+- **A long queue is read by its beginning.** A numbering reads the first 128 ready entries, with every held, sent and
+  acked one, and four times as many each time all of those wait behind others. 6,000 unsent entries cost it no more
+  than 128 do.
+- **`pushResponse`** takes the app's version, the status, the body's bytes, the clocks as the request left and as the
+  answer came, `live` (engine.md §7.4's `liveHint`), `moment` and a backoff's 8 random bytes. A status and a body are
+  all it is told, so what an answer is stands in one place. A 200 that takes and refuses entries is taken **in turns**:
+  the first holds the answer together whole and changes nothing of the queue but the sampled clock, and each later one
+  takes the next 16 results. While `next.again` is true the host makes the same call again, with the instance the last
+  one answered, and a commit may go between two of them. A process that dies between two has the results so far, and
+  the rest still sent, for `ackThrough` moves in the last. Everything else is one turn, a changed epoch among it.
+- **An answer nobody can read is refused** by the code `unread-answer`, and nothing is written: a body that is no
+  JSON object under a status whose body decides (a network's sign-in page answers 200), an epoch or a result that
+  lacks what the law gives it. Its host then says `unanswered`, as for a request that failed.
+- **`hello`** takes what `pushResponse` does but `moment`, and answers whether the store may go on: `null`, or why it
+  stopped. An engine that starts asks for one before anything else.
+- **What `prepare` hears of it** is `kick`, that there may be something to send or the server may be back, and
+  `unanswered`, with `live` and 8 random bytes, that the request that was out has no answer. Both read no store.
+- **`next` names one thing to ask**, `helloAt` or `pushAt`, the instant of the monotonic clock from which on, and
+  none while a push is out. It replaces what the host had armed. `next.acked`, in the last turn of an answer, names
+  the scopes whose entries it acked, each once, which the puller reads (step 7).
+- **A server that takes no push at all** (a 400 to every one, a fault of its own release, or a 413 of a proxy whose
+  limit is too small) is taken at its word, as the law says: a push is halved until one entry goes alone, and that entry
+  ends refused, `invalid` or `too-large`, in a notice with what hangs on it. **The next push then waits** (engine.md
+  §7.4 **The wait after a lone refusal**), longer with each such refusal in a row, until a push is taken. A queue of
+  6,000 entries loses about 32 in the first hour, and 24 in each one after. Before the wait it lost as many as the
+  network answered for, seven requests each: all 6,000 in 35 minutes at 50 ms a request, some 5,100 in an hour at
+  100 ms. An entry that is truly malformed costs those behind it one wait of less than a second, half of one on average.
+  - The wait is the server's own kind: a floor in the instance, and `pushRetryAt` in the store, written with the
+    refusal. No kick cuts it short, and no sign-out's flush passes it. A 413 has it as well: the replica never sends
+    an entry alone that is over the law's limit, so one that is refused alone was most likely refused by mistake.
+  - **An engine started anew** waits out what is left of it. How many refusals came in a row is memory, so after that
+    it waits below one second again, then below two: each start costs about nine entries before the wait is at its
+    ceiling again, over some four minutes. A count in the store would be one more word of the law for that.
+  - It ends at most five minutes after the server is mended, also with a live channel open.
+  - Each 400 reports `sync-push-malformed`, so whoever runs the service hears of it with the first one.
+  - **Today's web and iPhone engines have no such wait** and still drain at once. The web's calls the reference's
+    `SenderWait` but not what this adds to it, and takes the replica's with step 12.
+- **The sender's part of the instance** is memory alone: whether the hello is awaited, the wait, how often it
+  failed and how many lone entries were refused in a row, the halved limit, and the push that is out: its replica, its first number, its count and how far its answer
+  is taken. A new process starts without it and loses a backoff, never an entry.
+- **The journal's part of an answer waits for step 4's J**, which writes the first act: the receipt kept for a source
+  entry, the rows a preimage steps over, the inverse's outcome and the journal's side of a write map. No store of
+  this library holds an act before it, and a numbering stops at an inverse, so none is sent and answered without it.
+
+**What a host does to send, exactly.** It holds the network, one timer and one lane for each store, and no rule:
+
+1. After `engineStart` it says `kick`, and from then on obeys the last `next` that named something to ask: at that
+   instant, or at once where it has passed, it asks `hello` of the server or calls `push`.
+2. It posts a push's bytes as they are, one at a time, reads the clocks before and after, and calls `pushResponse` or
+   `hello` with the status and the body whatever they are. It repeats `pushResponse` while `next.again`.
+3. A request that failed, that timed out, or whose answer was refused `unread-answer`, it gives up for good and says
+   `unanswered`. An answer that comes after that it drops: the entries may have other numbers by then.
+4. It says `kick` after a commit, a release, an undo, a sign-in and a discard, when the network is back, when the app
+   comes to the front and when a credential was renewed. A kick that comes too often costs nothing, and one that never
+   comes costs the delay until the next.
+5. It runs all of these in the store's lane, one at a time and **in the order they were asked**, and adopts the
+   instance each answers once its writes are in. The next turn of an answer is asked for only once the last one ended,
+   and queues behind what came meanwhile, so a person's write waits for one turn and not for the answer. It never
+   holds the lane while the network works.
+6. It forwards `telemetry`, shows notices as it shows any row that `change` names, and lets the credentials go or asks
+   a person to sign in as its account state says. It never reads a code of an answer itself.
+7. It gives up what it was sending when the store's replica changes under it (`activeReplicaChanged`): an answer for
+   a replica that left changes nothing, and the next ask is in `next`.
 
 **Holding a scope open** (as built, step 3c). `subscribe` takes a tree or an overlay. Its argument is a type that
 holds nothing else, `OpenScope`, made from a scope in one place, so no decision meets a product's scope or a
@@ -609,6 +755,8 @@ view of that scope and not the set, which goes on naming the scopes whose pulls 
 takes no surface: a store's replica subscribes each product its registry declares, and which stores a host
 opens is the host's (engine.md §2.4).
 
+Of the three that follow, `cleanupOwed` stands (step 5's O2) and answers the account and the token a finished
+sign-out left its host, or nothing. The other two are the web's shell's and come with step 9.
 `settledHolder` answers whose the store is once no account change is under way in it: an account, the anonymous
 person, or nobody yet. The shell reads its own note of a closure beside it (§11). `sessionAccount` answers the
 account of the session the browser still holds. Whether the tab a sign-out's row names still lives stays the
@@ -653,10 +801,163 @@ browser, and null where its copy is missing. It takes no instance and no clock. 
    with them the sign-in a process left incomplete (`pendingSignIn`), for its host to resume; and in `next` the
    guard to keep a copy of.
 
-It leaves a sign-out's phase, the upgrade stop, an owed cleanup, the session and `pushRetryAt` as they stand.
+Over a store another registry keyed it takes more turns than one (§6.1): each but the last answers no instance,
+and in `next` the key it came to, `keyed_through`, with which its host asks the same start again at once. Nobody is
+handed an engine before the last.
+
+It leaves a sign-out's phase, the upgrade stop, an owed cleanup, the session and `pushRetryAt` as they stand. A
+store that keeps a session and forked remembers the ids its replicas gave up (`formerReplicas`).
 The journal's part of a start comes with step 4's J, and the hello it owes and what nobody-present changes with
 steps 6 and 7. The reference's start makes no replica and no vector starts an empty store, so the first launch
 is held by tests of its own (§9.3).
+
+**A sign-in and a sign-out** (as built, step 5's I1 and O1). `signIn` takes the account, the products it holds
+records in, as a hello said, and the person's answer for each product they were asked about, with the entries
+that answer counted. One question is due for each product that the account holds records of and that work was
+made in signed out. Until every one is answered for the work as it stands, the sign-in waits: the holds end, the
+store remembers whose it is (`pendingSignIn`), and nothing else changes. Then one batch does the whole of it.
+
+- **Which replica the account takes.** Its own, where it left one here: the work joins it behind its last entry,
+  with the notices, the device rows it holds no row under the key of, and the journal, and nobody's replica goes
+  whole. Else nobody's as it stands, where work is left in it. Else a new one beside nobody's, for an id its host
+  mints. The state carries the account, so no replica is bound without one, and every entry in it takes that
+  account as its lineage in the same batch.
+- **A replica left beside the account's keeps no tree a person opened signed out**, and one that is taken up
+  again keeps no cursor and no confirmed row of before: it follows every scope anew. The law keeps the rows; no
+  view reads one without its cursor.
+- **`signOut`** counts what the server may not hold, the entries it did not accept and the refused saves nobody
+  dismissed, one whose bytes do not decode among them, and the device rows its products say hold work. Without a choice it answers the count. A `keep` leaves
+  that work, the notices, the device rows but those that end, and the journal under the account's name in a dormant replica and
+  deletes the rest; a `discard` deletes the replica. Nobody's replica is the active one after either.
+- **`discardUnsent`** deletes a dormant replica. One that is gone already is no fault, and one that is not
+  dormant is refused (`not-dormant`).
+- **What is refused.** A sign-in while an account is signed in (`signed-in`): the law has that account sign out
+  first, where the reference would bind a second replica. Either while a sign-out is open (`sign-out-open`), and
+  a sign-out of nobody (`signed-out`).
+- **The journal at a sign-in** (step 5's I2). A Discard takes the product's part of every record in it, settles the
+  slots of the requests whose entries ended, and drops what the journal then keeps no longer. An act that joins the
+  account's own replica gives up each field of a record that replica wrote before it, in an entry or by a receipt: it
+  never read those writes, and an Undo would put its own older value over them. A request that waits counts each such
+  field skipped (`history-changed`) and its entry draws what is left.
+- **`cancelSignIn`** (step 5's I2) takes the account and ends its wait. Another account's stands. It is refused once
+  the sign-in is complete (`signed-in`). `anonCount` answers how many records a replica's queue creates or changes in a
+  product, by type; of a replica the store does not hold it answers none, where the reference throws.
+- **The word of what a decision settled.** A sign-in whose Discard ends the last entry of an inverse request says
+  so (`sync-inverse`, §3.4), as a commit and an `undo` do.
+
+**A sign-out's phases** (as built, step 5's O2). A sign-out may be one call or several. Several are for a host with
+more than one instance on its store: the row `DeviceMeta.signOut` tells the others who asks its person, and holds
+every sender from the decision on.
+
+- **`beginSignOut`** takes the `holder`'s name and whether it is `online`. It releases every hold of the active
+  replica and opens at `flush` with a deadline, `SIGNOUT_FLUSH` after its host's clock, or offline at `decision`.
+- **`flushSignOut`** answers the phase, or nothing where none is open. It goes to `decision` once nothing stands
+  ready or sent, or at the deadline.
+- **`signOut`** with a `holder` finishes the sign-out that holder began, and puts it at `decision` where it asks
+  instead. A `holder` that is missing or another's is refused while one is open (`sign-out-open`); a holder whose
+  own is gone, since another page found it dead and cancelled it, is refused too (`sign-out-ended`). The reference
+  throws at both without saying which. With `cleanup`, a token, the finish records the token and the account in the
+  same transaction (`cleanupOwed`).
+- **`cancelSignOut`** ends a sign-out, of the holder it names or of anybody where it names none, and answers whether
+  it did. What was released stays released. A page that finds a holder gone says so with its name.
+- **`clearCleanup`** ends what is owed under its own token and answers whether it did, so a sweep that ends late
+  clears no later one's.
+- **`OpenSignOut::holds_sender`** says whether, at an instant, the sender must rest. It is a value for step
+  6, which reads it; a `flush` past its deadline holds as a `decision` does.
+
+**The session** (as built, step 5's E) is a browser's: the engine never sees its cookie, so the store remembers whose
+it is by its id, and whether its end is owed to the server.
+
+- **`hearSession`** takes what a read of the account answered, a session or null, and the id the store knew when
+  the read was sent (`since`). It answers false for a read that something overtook, and changes nothing then. A
+  session that ended or whose end is owed is not taken up again. An account's replica is paused where the read
+  names no session of its account.
+- **`signIn`** and **`cancelSignIn`** take a `session` in place of an `account`; a call that says both, or
+  neither, is a fault of its arguments. A session the store does not hold any longer answers `{"complete": false,
+  "superseded": true}`. One whose account is signed in already is complete. With `asks` false nothing is
+  asked again: where an answer no longer covers the work, all of it joins the account, what was answered Discard with
+  it, so nothing is lost. No `pendingSignIn` is written: the session is what a start finds. A
+  cancel by it owes its end, and answers whether it did.
+- **A finish of a sign-out owes the session its end** (`owed`), and `endSession` says it was given (`ended`). With
+  `knownSession` a sign-out whose store knows another session, or none, answers `{"complete": false}` and changes
+  nothing.
+- **`formerReplicas`** holds the last 32 ids the store's replicas gave up: by a new id, a new epoch, a fork, a join,
+  a Discard and `discardUnsent`. Only a store that keeps a session writes them. A session that pushed under an id
+  that is none of these nor of a replica here was a cleared store's: `storeCleared` says of whose account, once,
+  with its word (`sync-store-cleared`).
+
+**What a phone needs of these.** On a phone one process holds each store, so no other instance reads the row, and
+engine.md §2.5 lets such an engine keep an open sign-out in memory. A sign-out is not durable (engine.md §7.10): a
+process that dies before the finish leaves the account signed in, which is what a store without a row says.
+
+| A phone's sign-out | By |
+|---|---|
+| Releases every hold, then sends what is ready for at most `SIGNOUT_FLUSH` | `releaseAll` and the sender, which its host stops at the deadline and for as long as the question stands |
+| Counts what is left and asks | `signOut` without a choice |
+| Finishes, again with a new question where the work changed | `signOut` with the choice, what it counted, and a `cleanup` token |
+| Empties what the account left outside the store's rows | `cleanupOwed` at its start and after the finish, and `clearCleanup` once done. This one is durable, and a phone needs it: the process may die between the two |
+
+It leaves out `beginSignOut`, `flushSignOut`, `cancelSignOut` and the holder's name: to cancel is to send again, and
+no page can find another dead. It leaves out the session with `formerReplicas` and `storeCleared`: it holds its
+credential itself and deletes it at a start that finds no account bound and no sign-in pending (engine.md §7.10). A host that calls none of
+these writes none of their members. While a phone's sign-out is open in memory its host lets no sign-in through,
+which the row would have refused.
+
+**One account change over several stores** (as built, step 5b). A host with several stores changes its account by the
+steps `AccountStores::next_step` names, in `sync_replica`'s `account_change`. It is made of the stores in the host's one
+order, the seat first, each with its `StoreStanding`; of what remembers a sign-in, every store (`EveryStore`, the
+browser) or the seat alone (`TheSeat`, a phone); and of the accounts whose credential the host keeps itself. It is pure
+and keeps nothing between two steps, so the host reads the standings again before each, and a process that died after any
+store asks with `Resume` and goes on. Three calls of a store came with it:
+
+- **`standing`**, a query, answers whose the store is, whether that account is paused, the dormant replicas, and of the
+  device's record the pending sign-in, the session, the open sign-out and the cleanup owed.
+- **`beginSignIn`** remembers whose sign-in begins before any service is asked. For the account signed in already it ends
+  the pause (engine.md §8.2). Another account's is refused (`signed-in`), and so is any beside an open sign-out.
+- **`askSignIn`** ends every hold and answers what a `signIn` would ask, and remembers nothing. It is a request and no
+  query, since the holds end before anything is counted and a product's hook says which device rows hold work (§3.6).
+
+`signIn` by an account takes `asks` too: with false, work its answers do not cover joins the account whole, which is
+how every store after the first binds.
+
+What Android's host does, its stores being `roadmap` (the seat), `journal` and `gym`, and its own `phone.db` beside them.
+In every change it repeats: `standing` of each store, `next_step`, the step. It asks `Resume` until `Done` as it starts and
+before any other change. One lane of the host does all of it, so no two changes run at once.
+
+1. **Sign-in.** It saves the credential, then asks with `SignIn`. The steps come as `BeginSignIn` at the seat; one
+   `AskSignIn` for every store not bound, which is a hello of each as the account, side by side, then `askSignIn` of each
+   with the products the hello named. A store with nothing to ask needs no hello: where its service is out of reach it
+   counts as if the account held records of its product. A store with work and no `200` leaves the sign-in pending, and
+   the next `Resume` asks again.
+2. It adds up what every store has `due` and puts one question, or none where nothing is; `anonCount` says
+   what else joins unasked. It asks again with
+   `Question::answered` of those stores. `CheckSignIn` reads each once more by `askSignIn`: work that was not counted is
+   asked about, else the question is `standing`.
+3. `SignIn` binds one store at a time, `journal`, `gym`, then the seat, by `signIn` with the answers, what they counted
+   and the step's `asks`. No service is asked between two. A `signIn` that answers `complete: false` had new work: ask again.
+4. **Cancel.** `CancelSignIn` with the stores asked: `cancelSignIn` at the seat, `ForgetCredential`, then `signOut` with
+   Keep of each store a run cut short had bound.
+5. **Sign-out.** `BeginSignOut`: `releaseAll` of each store, their senders for at most `SIGNOUT_FLUSH`, then
+   `signOut` without a choice, which counts. One question for all of it, then `CheckSignOut` the same way. The person's
+   Cancel here is the host's alone: it asks nothing more and the senders go on.
+6. `SignOut` of the seat first, with the answer, what it counted and a new `cleanup` token. Then `ForgetCredential`,
+   `SignOut` of `journal` and `gym`, and for each `Clear`: the host empties what lies outside the store's rows, its log
+   among it, and then `clearCleanup` with the token. A Discard whose work changed is asked about again at the seat
+   (`Otherwise::Ask`) and kept in the stores after it (`Otherwise::Keep`).
+7. **Deletion.** Once the server deleted the account the host notes it in `phone.db`, asks with `Close` until `Done`, and
+   takes the note away. A process that finds the note asks with `Close` and not `Resume`. `SignOut` discards all in each
+   store, and `DiscardUnsent` what the account left there before.
+
+A process that dies in a sign-out after the seat has left keeps what the other stores hold, dormant, whatever was
+answered: nobody is there to be asked. It dies before, and the account is signed in as it was.
+
+**A new id and a new epoch** (as built, step 5's X). `reidentify` gives the active replica an id its host mints, numbers
+from one again and makes ready what was sent; the instance goes on under a new actor. `epochChange` takes the epoch the
+server is in and does that too, after what the restore costs: every entry whose answer is of another epoch is ready
+again, each cursor goes back to its start over the rows it holds, a boot's staging goes, and the journal forgets what
+another epoch proved. An act whose entry is gone and whose proof was of another epoch can no longer be taken back
+(`unavailable`). The change names each record such an entry draws again, for a cursor may have covered it. Both are
+requests a host makes: the hello and the pull that find them out come with steps 6 and 7.
 
 **Six the browser's engine made alone.** engine.md §2.5 names each with its stored form and the corpus
 runs each: the law's own pull request, first in the build order (L-5). An account's closure is the shell's (§4).
@@ -814,7 +1115,12 @@ changes no behaviour and whose proof is the server's tests. Moved so:
   new code breaks both builds. Each has the one path: `sync_server` gives none of them again.
 - `order_key`: `OrderKey::before`, `between` and `dropped`, the drop rule of D-25, beside `after`; a list
   that gives no key says why (`errors::OrderKeyError`). The corpus's `fracindex/*` are a client's files,
-  and the ledger claims them whole because the core holds their rule.
+  and the ledger claims them whole because the core holds their rule. A record whose order field holds no
+  key, as `"Big task"` is none, takes no place in its list (`OrderKey::placed`), so a create or a move beside it drops
+  where the list without it has its place, and carries a key of its own. The reference throws there and writes
+  nothing. Neither server refuses what the replica makes: admission judges each value a delta writes and never the
+  list, so both take the create, a move of the record itself, which mends it, and an edit of its title. Both refuse a
+  delta that writes such a value (`invalid`), so a row can hold one only from before its field was an order field.
 
 - `receipt`: `EffectReceipt` and its `RowReceipt` (engine.md §6.4), beside `versions`, whose `SlotVersion` a
   row's receipt lists. The server's admission writes them into the detail of a `scopedEffects` command, and the
@@ -861,7 +1167,11 @@ above the products, and is not this document's.
   store as the turn finds it, then the commit of the gesture it made, so nothing it read has changed by then. One
   that makes no gesture writes nothing. The function is lent the head, the readers and ids, none twice, and a
   question that failed ends the turn whatever the function makes of it. `Engine::read_through` runs one that only
-  reads, over one state of the store, beside the turns. Neither takes an act yet (step 7b).
+  reads, over one state of the store, beside the turns. `Engine::act_through` runs one that writes several
+  gestures: its desk lends what a writing function has, takes each gesture by `stage`, and reads the store through
+  those staged, a product's own readers too, which are handed the same `LentStore`. Once the function ends its
+  gestures are committed as one act, or the act's refusal is answered (`Acted::Refused`) and nothing is written. What
+  is drawn through an act is kept for nobody.
   Each question loads a slice of its own, and that stays: over a year of gym work, 200 sessions of 25 sets, on a
   Mac, one session by its name takes 0.03 ms, ten in ten questions 0.35 ms and in one 0.19 ms, a session's sets
   0.16 ms and every session 0.7 ms. Every set of the year takes 24 ms, and so do the sets of one exercise, since no
@@ -870,7 +1180,7 @@ above the products, and is not this document's.
   because it is immutable, so a store's writer and its readers share one.
 - **A phone's variant is an argument,** chosen by the host and never a `cfg`, wherever engine.md gives engines
   different behaviour (L-3): how a sign-in is remembered, the order of an account change over its stores
-  (§12, step 5b), whether anybody is present at a start (§3.7).
+  (§3.7), whether anybody is present at a start (§3.7).
 - **The store is the same port** (§6.1), over two tables. `body` holds each body under the bytes of its key, with
   a number of its own, and `search` holds each search key beside the number of its record's body. So an index
   never holds a body, which may be a photo. A walk over search keys sorts places alone, by the search key and
@@ -1250,11 +1560,17 @@ rows and, like a notice's position, outside the canonical device. It is a member
 cursor: no table is added for it. Whatever makes a store's first record writes it: `seedDevice`, and the first
 launch of `engineStart` (step 5's S).
 
-- **Engine start compares it with its own** (step 5's K). Where they differ, up or down, it reads the bodies whose
-  keys or counts come from the registry, which are the confirmed rows with their cursors' tallies, the queue's
-  writings and the device rows, and puts them again, in slices, each batch over no slice, since nothing the store holds is keyed as
-  this registry keys it. It writes the mark last, so a start cut short begins again. No list or cap is answered
-  before it is done.
+- **Engine start compares it with its own** (step 5's K, which stands). Where they differ, up or down, it reads the
+  bodies whose keys or counts come from the registry, which are the confirmed rows with their cursors' tallies, the
+  queue's writings and the device rows, and puts them again, in slices: 1,000 rows, 100 entries or 16 device rows a
+  turn, since one of those may be a photo. A put of a body the slice already holds is written all the same
+  (`Batch::put_again`), since the slice does not say which keys the store finds it by. The first turn takes the mark
+  away and the last writes this registry's, so a store keyed in part is keyed for nobody: whichever build starts over
+  it next begins again, the one that keyed it before included. No list or cap is answered before it is done. A row the
+  registry does not read is in no list and counts for nothing until its scope's reset. A confirmed row
+  or a device row whose bytes are no record is kept as it stands, without the keys that would list it, and the start
+  goes on (§8). An entry that does not decode answers `Corrupt` as anywhere, and leaves the mark to the build that
+  does read it.
 - **Bodies do not change,** so nothing is pulled again and nothing queued offline is lost. This is what a phone
   does on a store of the layout it knows whose keys a build with another registry made (engine.md §7.8
   Downgrades), and it refuses nobody.
@@ -1375,10 +1691,10 @@ compares bytewise or hands back, and never builds or reads.
 
 | Frame 0 of | Members |
 |---|---|
-| a call | `request` (for `decide`) or `query` (for `read`): its name. `args`: its arguments (§3.3), with what its host gives where it reads it: `instance`, the frame of the instance, `moment`, `gestureIds`, a list of strings, `draws`, the frame of the random bytes, and `ids`, `actors` and `forkGuards`, each a list of strings. `slice`: each answered selection, `{"selection": s, "found": [{"key": k, "body": b}]}`, and under a range of search keys each record found with `"searchKey": k`, the search key it was met at |
+| a call | `request` (for `decide`) or `query` (for `read`): its name. `args`: its arguments (§3.3), with what its host gives where it reads it: `instance`, the frame of the instance, `moment`, `gestureIds`, a list of strings, `draws`, the frame of the random bytes, `ids`, `actors` and `forkGuards`, each a list of strings, and `keyedThrough`, the frame a start answered under that name. `slice`: each answered selection, `{"selection": s, "found": [{"key": k, "body": b}]}`, and under a range of search keys each record found with `"searchKey": k`, the search key it was met at |
 | a `mint` | `kind`: `replica`, `actor`, `forkGuard` or `gesture`. `entropy`: the frame of random bytes |
 | `minted` | `id`: an id is nothing a person wrote, so it rides in frame 0 |
-| `decided` | `writes`, in order: a put, `{"write": "put", "table", "key": k, "body": b, "searchKeys": [k]}`, or a key set with `"write": "delete"`. `next`: `{"send": [f]}`, each the frame of a post as its channel carries it, and with it `keepGuard`, the fork guard to keep a copy of, where a start made one the store's (§6). `instance`: the frame of the instance to adopt, where the request changed the one it took or, as a start, made the first: a `commit` takes one and answers none. `events`, where the decision has any: each the frame of one, as the corpus has it. `answer`: a frame of canonical JSON, where the request answers one |
+| `decided` | `writes`, in order: a put, `{"write": "put", "table", "key": k, "body": b, "searchKeys": [k]}`, or a key set with `"write": "delete"`. `next`: `{"send": [f]}`, each the frame of a post as its channel carries it, with it `keepGuard`, the fork guard to keep a copy of, where a start made one the store's (§6), and `keyedThrough`, the frame of the key a start keyed its store through, where it has more to key (§6.1). `instance`: the frame of the instance to adopt, where the request changed the one it took or, as a start, made the first: a `commit` takes one and answers none. `events`, where the decision has any: each the frame of one, as the corpus has it. `answer`: a frame of canonical JSON, where the request answers one |
 | `lacks` | `rows`: each a key set with `"selection": s`, and for a range its `direction` and, where it has one, its `limit`. `ids`, where every row is in and the call lacks an id its host mints: the kinds, as `mint` names them, each once for every id lacked. `draws`, where it lacks random bytes: how many it wants in all, a count |
 | `refused` | `code` (§8). For `malformed`, its `reason`, a word of a closed list (`absent`, `no-born`, `twice`, `anchor`, `id`, `gesture-taken`, `nul`, `too-deep`, `clock`, `supersede-bound`, `supersede-gesture`), and `change`, the index of the change it stands at, where it stands at one |
 | `corrupt` | `table` (§8) |
@@ -1417,8 +1733,15 @@ in a store of no active replica. `head` takes that answer back as `binding`, the
 (`{"wall", "mono", "boot"}`) and `instance`, and answers `{"actor", "binding", "now", "replica"}`; refused, it
 answers `{"code": …, "outcome": "refused"}` as a decision does. Of the requests, `subscribe` takes `scope` and
 `instance`, and answers `"gone"` or nothing. `engineStart` takes the step's `backupGuard`, a fork guard, `null`
-or no such member, and `present`, a boolean it is always told; of what its host gives it takes `actors`, `ids`
-and `forkGuards`; and it answers `{"actor", "reidentified"}`, with `pendingSignIn` where the store holds one.
+or no such member, and `present`, a boolean it is always told; of what its host gives it takes `actors`, `ids`,
+`forkGuards` and `keyedThrough`; and it answers `{"actor", "reidentified"}`, with `pendingSignIn` where the store
+holds one. `beginSignIn` takes an `account` and answers nothing, `askSignIn` `holdsRecords`, and `standing` no argument.
+`signIn` takes the step's `account` or `session`, `holdsRecords`, `decisions`, `counted` and `asks`,
+`signOut` its `holder`, `choice`, `counted`, `cleanup` and `knownSession`, each with `ids`, and `discardUnsent` its
+`replica`; `beginSignOut` takes `holder`, `online` and `moment`, `flushSignOut` a `moment`, `cancelSignOut` a `holder`,
+`clearCleanup` a `token`, `hearSession` a `read` and `since`, and `endSession` a `session`. Each answers what the
+corpus's step returns, and `cleanupOwed` `{"account", "token"}` or `null`. A decision's words of telemetry follow its
+events, a frame each.
 `commit` takes the step's `scope`, `changes` and `opts`, the
 `binding` as it was answered, and `instance`, `moment` and `gestureIds`; it answers `{"localIds", "retired",
 "stamp"}`, with `"superseded"` where it superseded any gesture, or `{"refused": code}` for the law's local
@@ -1565,20 +1888,41 @@ Holding every record to its key (§6.1) costs a read 6 %: the largest device is 
 and 0.21 ms with it, since an entity composes its keys again and encodes nothing. The figures this table first
 held, 0.61, 0.53, 0.07 and 0.03 ms, were taken on a busier machine and are 2.6 times these throughout.
 
+**What a room and Coach read,** over SQLite in a release build on an Apple-silicon laptop, at the median, in
+milliseconds. The roadmap has 5,000 steps and 4,999 links, the log 6,000 sets in 240 workouts, all of them confirmed.
+
+| Asked in one turn | Time |
+|---|---|
+| The whole roadmap: its records drawn; in their three forms; again, as the engine keeps it | 36; 38; 0.00 |
+| Its steps; in their three forms; its links | 21; 23; 14 |
+| One step by its name; 50 in one question; 50 in 50 questions | 0.04; 0.9; 1.7 |
+| Room for one more step; a place below a step; the last step's place | 0.03; 0.09; 1.9 |
+| Every workout; one workout's sets; those of ten in ten questions | 0.8; 0.15; 1.5 |
+| Every set; in its three forms; the sets of one exercise, which no key finds | 29; 30; 30 |
+| An act of 1, 5 and 25 new steps, each with an id minted, committed | 0.6; 3.4; 149 |
+| The same, one step read after each | 0.8; 6.8; 435 |
+| An act of 5 new steps, the whole roadmap read after each | 399 |
+| An act of 1, 5 and 25 new sets, each with an id minted, committed | 0.4; 1.9; 53 |
+| The same, the workout's sets read after each | 1.0; 9.7; 693 |
+
+So a room reads a scope whole once and keeps it, and Coach reads by names or a workout at a time. An act that reads a
+whole scope through itself pays for that scope each time. A phone is slower by a factor nobody has measured yet.
+
 ## §8 Failure
 
 No panic takes a page down, and nothing a person wrote leaves through a failure.
 
 | What happens | What the replica does | What the host does | Reported as |
 |---|---|---|---|
-| A call is refused: a store that is not writable, a binding that no longer stands, or a gesture that is malformed, which is one a person's act can lead to (a second tap on an id that is taken, a record the store has moved from under a screen, a drop below a record that is gone from its list, a label no id of its type's length can be made of, U+0000 in what was typed, a value too deep to store) | Answers `Refused` with a code. A malformed gesture's is `malformed`, with a reason of a closed list and the index of the change it stands at, which cross the door beside the code (§7.2), and nothing of what was typed. Writes nothing. A value is too deep where the delta that writes it nests past what a store holds (128 containers, `STORED_MAX_DEPTH`) less what the deepest form lays over a written delta, which is the five a notice lays over a dependent's (engine.md §7.1 step 7): so whatever a refusal later folds a written delta into is a form every client's store takes. A prediction's delta lies deeper in that form and gets a number of its own with the commands. Depth is judged once no string holds U+0000, the gesture id's among them, and before the gesture takes an id. The count is the law's form's, so one gesture is taken or refused alike on every client; this store keeps a notice one container down, beside its position, in a body its own parser reads. Through the door such a value is `too-deep` as by the calls, until the frame that carries it nests past what the door's own parser reads (1,000 containers, `JSON_MAX_DEPTH`): there the call is `unreadable`, as frames the door cannot read are (below), which is the door's bound and no person's act through a screen. A device row a gesture puts is stored as it is written, so it is held to the 128 containers whole. | Aborts the transaction and gives the product the code, as today's `CommitError`. | One structured line: operation, product, door, the code, duration. Not an issue. |
+| A call is refused: a store that is not writable, a binding that no longer stands, or a gesture that is malformed, which is one a person's act can lead to (a second tap on an id that is taken, a record the store has moved from under a screen, a drop below a record that is gone from its list, a label no id of its type's length can be made of, U+0000 in what was typed, a value too deep to store) | Answers `Refused` with a code. A malformed gesture's is `malformed`, with a reason of a closed list and the index of the change it stands at, which cross the door beside the code (§7.2), and nothing of what was typed. Writes nothing. A value is too deep where the delta that writes it nests past what a store holds (128 containers, `STORED_MAX_DEPTH`) less what the deepest form lays over a written delta, which is the five a notice lays over a dependent's (engine.md §7.1 step 7): so whatever a refusal later folds a written delta into is a form every client's store takes. A prediction for a scope of its own lies one container pair deeper there, inside its scope's group, and is held to two fewer. Depth is judged once no string holds U+0000, the gesture id's among them, and before the gesture takes an id. The count is the law's form's, so one gesture is taken or refused alike on every client; this store keeps a notice one container down, beside its position, in a body its own parser reads. Through the door such a value is `too-deep` as by the calls, until the frame that carries it nests past what the door's own parser reads (1,000 containers, `JSON_MAX_DEPTH`): there the call is `unreadable`, as frames the door cannot read are (below), which is the door's bound and no person's act through a screen. A device row a gesture puts is stored as it is written, so it is held to the 128 containers whole. | Aborts the transaction and gives the product the code, as today's `CommitError`. | One structured line: operation, product, door, the code, duration. Not an issue. |
 | A commit answers the law's local refusal (engine.md §7.1) | Decides, with the refusal as its answer, and writes what the law says of it: nothing for `scope-dead` and for `cap`, which says the type and its cap (§3.4), and for `too-large` the notice that holds the gesture, with no entry, no device row and no clock. The notice follows its replica's last by the position the index holds for that one, whose body is not read: a last notice that does not decode hides itself (engine.md §7.6) and stops no gesture. | Applies the writes like any other, and gives the product the answer. | The same line, with the refusal as its outcome. |
 | A gesture's arguments are not of the shape its registry reads: an op its type does not take, a field no client writes, a text that is none of its type's or stands beside a delete or a revive, an anchor on an op that is dropped nowhere or on a field that orders no list, a value for the field an anchor places, a label where its type derives no id or beside an id, a device row under a key no row of its product takes, a member this build does not read. An update that names the field a move of the same record places is refused here too, as said twice: the move writes that field, and the two are one change (engine.md §7.1 step 4) | Never decides: its reader refuses it, at the door as `unreadable` with the place (§7.2). | As for frames it packed wrongly: the product's code made that gesture, and no person's act did. One act of a person could make such a call, a text cut inside an emoji, which leaves half a surrogate pair: no Rust string holds one and the law calls such a body malformed (engine.md §9.1). So it never reaches the door: a host makes each text a person typed well-formed before it packs the call, every lone half becoming U+FFFD, and mends no id and no key so. | `sync-replica`, with the request's kind and the place. |
 | A start finds the store's guard and its host's copy apart: the copy is missing or another, after a restore, a clone, or a process killed between a start's commit and the writing of the copy (§6) | Decides, as engine.md §7.11 says: every replica under a new id and a new guard, each sent entry ready again, and the active replica's new id told to whoever observes. Nothing is lost. | Mints what the start names, and writes its copy of the guard `next` names once the writes are in. | Nothing: it is a start like any other, and its answer says `reidentified`. |
 | A host mints for a start what it does not take: a fork guard for a store that keeps its own, a replica id for one that did not fork | Takes none of it, and names no guard to keep (§3.4). | Drops them. It writes a copy only of a guard `next` names, so it never holds one the store does not. | Nothing. |
 | A notice, a cursor or a receipt does not decode | What engine.md §7.6, §7.5 and §7.4 say. | Nothing of its own. | As the law says. |
 | A confirmed row, a staged row or a spent id does not decode | The server holds them: the decision resets that scope (engine.md §7.5), and `next` pulls it again. | Applies the writes like any other. | `sync-storage`, once, with the table's name and nothing of the row. |
-| An outbox entry, a meta row or a journal row does not decode, or a reading meets half an entry whose other half the store does not hold (§6.1 says which reading meets which) | Nothing else holds them: answers `Corrupt` with the table's name. Writes nothing. | Aborts the transaction, stops that store's engine and shows the status. It never drops the store by itself. | The same. |
+| A device row does not decode | Its value is its product's to read (engine.md §2.5), so it hides itself and nothing else: it is in no answer of `deviceRows` and asked of no hook, a sign-in moves it with the others and an Undo leaves it. A row that decodes takes its place: what its product writes there next, or at a sign-in the one the other side holds under its key. It counts as no work at a sign-out, since nothing can say what it held. | Nothing of its own. | Nothing: the law names no word for it. |
+| An outbox entry, a meta row or a journal row does not decode, or a reading meets half an entry whose other half the store does not hold (§6.1 says which reading meets which) | Nothing else holds them: answers `Corrupt` with the table's name. Writes nothing. Each call answers so once it reads the record: a start that keys a store, a sign-in and a sign-out read the whole queue, and meet any entry; an ordinary start reads the held entries and those a fork sent, so it passes a damaged one that is ready, which stops the first call that reads it. **The sender** reads every held, sent and acked entry and the beginning of what is ready, so it stops at a damaged one when the queue comes to it: `push` sends nothing, neither past it nor before it, `pushResponse` takes no result, and what was sent stays sent. It is neither skipped nor refused into a notice, since nobody can say what it held, and a later gesture may rest on it. | Aborts the transaction, stops that store's engine and shows the status. It never drops the store by itself. What waits in the queue is not sent until a build reads the entry or a person gives the account's work up, so the status says that work on this device is not reaching the server. | The same. |
 | The module traps (a panic compiles to an abort, which a host sees as `RuntimeError: unreachable`) | Nothing: it is gone. | The one wrapper that calls the module catches it, discards the module and builds a fresh one (about 1 ms). The turn fails as a transaction that did not commit: a gesture answers an error, the sender and the puller back off as for a hook that failed (engine.md §7.4). | `sync-replica`, a new operation, with the request's kind and the trap's stack, which holds function indices and no value. |
 | A call panics in a host of the same process (a phone's, §5.4) | Nothing: the stack unwound. `Replica` is immutable, so it is as good as before. | Its one entry catches the panic. The transaction ends with its connection and nothing was adopted, so the instance stays the host's as it was, as after a trap. The turn fails as a transaction that did not commit. It opens its store again, and a second panic in a row stops that store's engine (§5.4). | `sync-replica`, with the request's kind and the panic's file and line. Never its message: C-8 cannot promise what a standard library's message quotes. |
 | A `Lacks` names nothing new | — | As for a trap, but keeps the module. | `sync-replica`, with the request's kind. |
@@ -1705,6 +2049,33 @@ engine.md §11.2's properties that are a client's, and the boundary's own:
   killed before its host saved the guard costs (§6), and no more. Over a first launch, a restored store of two
   replicas and a store that takes its first guard, on both hosts; the first two end as the whole start left
   them. A start tells of the active replica's new id only where it finds the replica under its old one;
+- a store an older or a newer registry keyed holds, once a start over it is done, every record with the search
+  keys and the counts of a store today's registry made; one whose start was cut after any of its turns is keyed for
+  neither, and either build's next start ends in that build's own store. Over more rows, entries and device rows
+  than a turn takes, through the calls and the door, and over a file with the process killed at each statement;
+- two accounts and nobody take turns at one store, and what each made stands after every turn where its person
+  left it, and nowhere once they gave it up. Over a file, with the process killed at each statement of each turn:
+  the store stands between two turns, and the turns left end in the store the whole run leaves;
+  Among the turns are a new id, a new epoch and a sign-in that is cancelled and made again, and the probe's hooks
+  answer in each. A sign-out is run so too: heard, begun, flushed, cancelled, begun again, finished, its session
+  ended and its cleanup cleared, over a file, with the page that holds it killed at each statement. The next page
+  ends the dead one's by its name and finishes its own, or ends what the finished one owes, and the store ends the
+  same wherever the page died;
+- a record whose bytes are no record at all, found by its search key still: a device row and a confirmed row are kept
+  byte for byte and out of every list, through a keying start, a sign-in and an Undo, and an entry stops each call
+  that reads it with nothing written;
+- a store that keeps a session remembers each id it lets go of, and one that keeps none writes none;
+- an answer to a push is taken in turns of 16 results, and a process killed around the commit of any of them (and,
+  once by hand, at each of the run's 852 statements) ends where the whole run ends, with the last push heard or lost
+  on its way: a phone sends to a server that refuses,
+  joins a record, calls its id forked twice and is restored twice, and the store, the notices, the device rows and
+  what the server holds are the same each time;
+- a product hears each result once over what the one before it left, wherever its process died;
+- no first frame of an outcome, no error, event or telemetry of a push and its answers holds a word a person wrote,
+  over answers that take, refuse, conflict and cannot be read (§9.8's canary, ahead of the fuzz);
+- what a product answers of its device rows holds: work in a row is counted, pinned as it stood and never lost under
+  a key both sides hold; a question carries no row of a kind its hook did not name; and an answer of what was not
+  asked writes nothing;
 - a product's function run again is given the same ids, and its act decides the same writes.
 
 ### §9.4 The JS reference as the oracle
@@ -1717,6 +2088,14 @@ Rust server in memory answers the pushes and pulls. The JS reference's client, i
 JSON lines, and the Rust replica, through the door, are given the same steps, ids, draws and answers' bytes.
 After every step their return values, canonical devices, `ended` logs and events are compared by JCS. A
 difference is reported as its seed and its step.
+
+**Run ahead of it for the sender** (step 6's B), by hand and not in CI: engine.md §11.3's simulator, the reference's
+own, stops where a device is about to send, and from that device a session of up to three rounds is made over the
+reference's server, with commits between them. Its answers are changed on the way: refused in part or whole, cut
+short, reversed, for another account, of a new epoch, 400, 401, 409, 413, 500, 503, without an epoch, with odd
+receipts; and the process ends after some results. 9,793 such
+sessions, each through the calls, through the door and over a file, end as the reference's do but one: a process that
+ends before the first result of an answer that holds none has not taken the epoch it named, and takes it from the next.
 
 ### §9.5 Replay fuzz
 
@@ -1876,7 +2255,7 @@ and it is a projection until step 9 of §12 builds the module.
 
 | What | Today's JS engine | The trial | Budget for the replica | Gate |
 |---|---|---|---|---|
-| Compressed size (brotli 11), stripped | 65.7 KB for the whole engine bundle | 117.7 KB for the core as the module ships it, and 2.6 KB of glue | **400 KB**. 358.9 KB measured with step 4's holds whole, over step 5's readers, notices and queue readers; 540 to 570 KB projected for the whole (below). | The built module's size, in CI. Passing 400 KB stops the work for the owner's decision (Q-1). |
+| Compressed size (brotli 11), stripped | 65.7 KB for the whole engine bundle | 117.7 KB for the core as the module ships it, and 2.6 KB of glue | **400 KB**. 560.0 KB measured with step 7b, which is past it; about 650 KB projected for the whole (below). | The built module's size, in CI. The owner has the projection, and decides at step 9 with the built module's figure (Q-1). Nothing stops before it: the phone needs the library whatever the web's answer. |
 | Raw size | 236 KB minified | 332 KB | Within the offline shell's precache budget, of which it will take about a quarter | `offlineShell.js`'s own check. |
 | Load: fetch from cache, compile, start, read the registries, first call | 4.3–5.1 ms to import the bundle; 5.7–5.9 ms at 4× CPU throttle | 5.0–7.7 ms; 16.3–17.5 ms at 4× | **40 ms at 4×**, and never before first paint: the module is fetched beside the store's opening | The Chromium script of Appendix T, in CI, on the built module. |
 | A gesture in the largest scope, from the call to `oncomplete`: a create among 10,000 nodes and 10,766 edges | 29 ms for the reference's commit alone, in memory; 124 ms at 4×; 60 ms in WebKit | 0.5 ms for six keys read and one written durably; 2.8 ms at 4× | **8 ms** median and **30 ms at 4×**; until the swap, never more than the JS engine's in the same run | A browser script on the built module with the product's own function, in Chromium and WebKit, in CI. |
@@ -1908,17 +2287,29 @@ and it is a projection until step 9 of §12 builds the module.
   lines. The first half of step 4's holds brought it to 352.8 KB. Built in the same sitting, the module before it
   is 331.3 KB, so the holds cost 21.5 KB for some 1,500 lines outside tests: 14 KB for each 1,000. Their second
   half, what a commit retires and supersedes, brought it to 358.9 KB: 6.2 KB. Judging a cap by the queue's index, and
-  keys that are copied by sharing, brought it to 362.4 KB: 3.5 KB. The view a phone keeps is not in it.
+  keys that are copied by sharing, brought it to 362.4 KB: 3.5 KB. The view a phone keeps is not in it. Step 5's I1, O1 and K, a sign-in, a
+  sign-out and the keying of a store again, brought it to 391.3 KB. Built in the same sitting, the module before
+  them is 367.0 KB, so they cost 24.3 KB for some 1,460 lines outside tests: 17 KB for each 1,000. Step 5's Q, I2
+  and X, the questions, the journal at a sign-in, the new id and the new epoch, brought it to 424.5 KB: 33.2 KB for
+  some 2,000 lines, 17 KB for each 1,000, spread over them with no one part that stands out. Its O2 and E, a sign-out's
+  phases, the session and telemetry, brought it to 432.4 KB: 7.9 KB for some
+  1,270 lines, 6 KB for each 1,000. That is past the budget. Step 6's A, the sender, brought it to 508.6 KB: 76.2 KB
+  for some 4,800 lines, 16 KB for each 1,000. Its B, what a product adds, brought it to 538.8 KB: 30.2 KB for
+  some 1,230 lines, 24 KB for each 1,000, the dearest rate so far, with step 7 and the journal's part
+  of an answer unwritten. Step 5b, one account change over several stores, brought it to 541.9 KB.
+  Step 7b, the act and the readers, brought it to 560.0 KB: 18 KB.
 - **The projection.** By the plan about 14,700 lines are still to write, 6,700 of step 4 and 8,000 of steps 5
   to 7b. At the replica's rate so far the whole module is about 540 KB, and at the rate of step 4's three
   pieces about 570: past the budget at either. One small piece is thin ground for a rate: the second stood at
   9 KB for each 1,000 before its review, and alone gave 420 KB for the whole before the third was measured.
+  Step 6 passed both figures. What the reference still has that this library lacks, its puller, acts, journal and
+  inverses, is some 1,800 lines, which at the 3.7 lines of Rust for each of its lines and 17 KB for each 1,000 so far
+  is about 110 KB more: some 650 KB for the whole.
 - **The first estimate was too low.** It gave 300–420 KB: the core's 332 KB raw, and for the replica 1.5 times
   its core by lines in Swift (9,023 to 6,020), 2.1 times by minified bytes in the JS bundle (101 KB to 49 KB),
   and 2.6 with a third of the web's own 84 KB, so 500–860 KB more code at the trial's ratio of 0.35. The
   library is 1,048 KB raw now, inside the 830–1,190 KB that estimate gave the whole, with more than half of
-  the replica's lines still to write. The budget stands. The question is the owner's at step 9, with the built
-  module's figure (Q-1), and nothing before it waits: the phone needs the library whatever the web's answer.
+  the replica's lines still to write.
 - **What it replaces:** about 42 KB of today's 65.7 KB, of which 12.8 KB stays as the kit's values (§6.3). So
   the web's sync engine grows about nine times in transfer size.
 - **Levers, unused.** The registry's loader with its checks is 42 % of the trial's compressed size, and CI
@@ -1928,6 +2319,9 @@ and it is a projection until step 9 of §12 builds the module.
   A single reader over a description of a form, in place of each form read and written member by member,
   would touch the two largest parts of the module, `replica::model` (65 KB compressed of the 306.5) and
   `core::declarations` (36 KB): it is a change of the design and no tidying, and waits for step 9's figure.
+  With step 6 the standard library's sort is in the module 75 times, once for each kind of list that is collected into
+  a map or a set or put in order: 296 KB raw and some 39 KB compressed, beside 59 KB for the maps' own code. No rule of
+  the sender is there twice. Filling maps one entry at a time would take most of the sorts out.
   An object's members are put in order twice, by their bytes wherever they are collected into a map, which
   compiles the same sort once for each kind of list they come from (five copies, 20 KB raw), and by JCS in
   `Object::new`. Taking them there as they come would leave one copy, about 5 KB compressed, and changes a
@@ -1946,6 +2340,31 @@ and it is a projection until step 9 of §12 builds the module.
   brings signed-out work into the account's dormant replica (engine.md §7.10) puts every row of the signed-out
   one again, under the other handle; its lever, moving the smaller replica, needs engine.md §7.12's leave.
   Neither is built.
+- **What the sender holds the store for, turn by turn.** The app writes on the same store between two turns, so the
+  longest is what counts. Measured by hand with `sending_costs.rs`, a release build over SQLite on a laptop that was
+  building other things, a bound replica of 5,000 confirmed cards:
+
+  | What | Turns | The longest | All |
+  |---|---|---|---|
+  | A push with 128 unsent entries, and with 6,000 | 1 | 3.5 ms, 3.2 ms | |
+  | An answer that takes 64, the most one push carries, with 6,000 in the queue | 5 | 1.5 ms | 5.6 ms |
+  | The same beside 2,000 entries answered before, that wait for their pull | 5 | 1.4 ms | 5.5 ms |
+  | A push beside those 2,000 | 1 | 24 ms | |
+  | An answer that takes 500, of a store seeded so | 33 | 12 to 15 ms | 160 to 190 ms |
+  | A clock that ran ahead, with 6,000 unsent: every stamp after it is new | 2 | 290 ms | |
+  | A server restored, with 6,000 unsent | 2 | 95 ms | |
+  | A card refused that 5,999 later titles rest on, folded into one notice | 2 | 280 ms | |
+
+  **A person's write asked for in the middle of an answer** waits for one turn. From the tap to its commit it took
+  1.6 ms at worst beside an answer of 64 and 15.7 ms beside one of 500, in a lane that takes requests in the order they
+  were asked. A phone five times slower stays under 16 ms for 64, which no push exceeds, and not for 500. Two threads
+  that only fight for `Engine`'s lock waited up to 53 ms, several turns, since a lock is not fair: so the order is the
+  host's to keep (§3.7 **Sending**).
+
+  Three rows move the whole queue in one turn, since a queue half restamped or half folded is a state the law
+  does not know. They come once in a long absence and are a stated limit: on a phone several times slower a gesture
+  made in that moment may wait a second or more. The lever, unused, is a law that lets them stop midway. A push reads every answered
+  entry for the births a join only guessed, 12 µs each: its lever is a search key for those alone.
 - **Keys named by the thousand cost their logarithm.** That Delete names 5,000 records by their keys, so the
   library's own work over them is held by counts, in `slice.rs`: named keys are a set by their type, what one
   evaluation lacks by name leaves as one selection however many keys it is, and its one answer tells of each
@@ -2047,10 +2466,10 @@ claimed and nothing is skipped in silence.
 | 3c | **The replica's calls and their door.** The five calls over the library's own types (§3.2), and the door as their byte form, with a key as its bytes (§6.1). **These stand:** `Replica::new`, `Replica::tables` and `Replica::layout`; `decide` with `seedDevice`, and `read` with `device` and `view` (§6.2); `mint`, as `IdKind::mint`; `Door::new`, `Door::stores`, `Door::mint`, `Door::decide` and `Door::read` with the door's codec; the one way an entity leaves a store, `Entity::read` (§6.1); the answer of a range of search keys as the list of what its walk met, `Answered::met` (§6.1); the in-memory host and the host of bytes; and the frame of the client-step runner, which takes its host (§9): it seeds each vector's device and reads it back, and runs no step; `Replica::prepare`, which hears what another tab posts and has no frame at the door until a host reads one; the instance with its `open` part, one opaque frame at the door (§7.2); `subscribe`, and `read` with `subscriptions` (§3.7). **These are to come:** a notice's reading, its scope's product with it, and `dismiss`. | `view/{drawn,stored}`; every device of the 663 step vectors seeded and read back through the door; over every device of the corpora the order of a key's bytes is the order of the keys, and each body under the next key of its table is `corrupt` wherever it names its record; over every device of the corpora the door opens each tree and overlay the device names and answers the subscription set as the calls do, before and after. No corpus file runs `subscribe` or `subscriptions` alone, so none is claimed by them. | 3b |
 | 4 | **Commit, holds and Undo.** With the client-step runner's table of steps. Its `commit` is the first request a product makes, so it settles what the door answers an argument that does not parse: until then that is `unreadable` (§7.2), and §8 names a malformed request among the refusals. | 202 of the 663 step vectors; `refs/traversal`, which replaces 3a's bound from both sides on the records a delta refers to; over the corpus, a change of an entry's state alone puts one of its two records and a change of its writing alone the other. | 3c |
 | 5 | **The lifecycle.** Engine start, told whether anybody is present (§3.7), which makes the first instance with its actor (§4), with the store's mark of the registry its keys were made for and the putting again of §6.1; sign-in, sign-out and its phases, the session, re-identify, epoch change, the fork guard. The device row's search key by its kind comes with this step's readers (§3.6), the first to read by it, and this step's questions, the first to carry device rows, read it after. The `notices` read is this step's, whose sign-in vectors are the first to run it, and `dismiss` comes with it. A fault older than the read is mended with it: `device` answers `corrupt` where a notice's bytes do not parse, in either replica, though such a notice hides itself alone (engine.md §7.6). The step is built in pieces (below). | 284. A store keyed for another registry, older or newer, answers today's lists and caps once the start is done, and a start cut short begins again. No question carries a device row of a kind its hook did not name. The replica's state takes its account into itself (`Bound(account)`, `Dormant(account)`), so a state that has an account and a record without one cannot be written apart. | 4 |
-| 5b | **One account change over several stores.** The order of engine.md §7.10 as one pure function in `sync_replica`: from where each store stands, and the order its host names, which is the browser's, the iPhone's or Android's, which store takes which request next. The law's vectors for it, which the reference generates (L-7). | A change cut short after each store goes on from where the stores stand, in each of the three orders. | 5 |
+| 5b | **One account change over several stores.** The order of engine.md §7.10 as one pure function in `sync_replica`: from where each store stands, and the order its host names, which is the browser's, the iPhone's or Android's, which store takes which request next. The law's vectors for it, which the reference generates (L-7). **It stands** (§3.7), with `standing`, `beginSignIn` and `askSignIn`. The door carries those three and not the function, which the web takes with step 12. | A change cut short after each store goes on from where the stores stand, in each of the three orders: `account-changes/order.json` (411 vectors) and `steps.json` (12), and a sign-in, a sign-out with either answer, a cancel and a deletion over three real stores, cut before every turn of every store, in memory in the three orders and in Android's files with the process killed. Work that comes between any two turns goes only where a question counted it. | 5 |
 | 6 | **The sender and recovery.** Numbering, results, the settling of what the cursor already covers, refusal, fold, the write map, restamp, the sender's part of the instance. Content that folds into a dismissed notice shows it again (engine.md D-17): step 5's N dismisses, and the fold that clears the mark is owed here, with the vector of `refusal/fold` that pins it. The decision of an answer's last batch answers the scopes of the entries it acked, an opted command's the scope of each marker: once for an answer, never for an entry. It reads nothing of the socket (§4). | 473. | 5 |
 | 7 | **The puller and the live channel.** Pages, chunks, settling in slices, reset, frames, reconciling, doubts, the puller's part of the instance. `live`, whole, with the socket's two words for `prepare`, opened and closed (§4). `unsubscribe`, which lets one holder go, `reconcile`, and the pull a `subscribe` names; with them what a peer's `scopes(open)` and `bye` make a leader do (engine.md §7.8), which `prepare` then names in `next`. Whether the scopes a push's answer acked are pulled, once engine.md §7.5 has that trigger (after iPhone 1.0), and the pull a scope is owed after its `sub`: both need a host to send a `next`'s `send` before it runs its `run`, which this step states. The forgetting of a scope whose row, cursor or `KnownScope` does not decode (engine.md §2.5): until it stands, a read answers `corrupt` for one, `subscribe` and `subscriptions` for a `KnownScope` among them. A view may answer without an outbox entry that does not decode, which no search key finds: a start decodes what it loads and walks no whole outbox (step 5's S). Whether one should is decided again here, on a phone's figures. | All 663; `refusal/pull-faults`. | 6 |
-| 7b | **The readers.** What a product's function reads through `read` (§3.6): a record by type and id, the records of a type and a scope's `view`, each through the act so far, which is step 4's act with fewer gestures: its request and the gestures returned so far. The records that refer to one, a type's count under its cap, an anchor's place, a spent id, the device rows of a kind, a scope's queued commands and unsent gestures, its first pull, its checkpoint and its freshness; `recordId`. Those the first room reads stand since step 5's readers, without the act, which this step adds to all of them at once. A view a function reads carries each record's `seq`, `rc` and `ru` and whether a queued entry still changes it, which a product's reading of a whole scope asks. **Its gate: `commitAct` takes the ids given.** Step 4 builds the request without them, and one rule reads them: an act that drew an identity in a scope not yet born creates the governing record before that scope's first segment (engine.md §7.1). Step 9's gesture runs a product's function through these. | Over every act of the corpus, the `view` through its first k gestures is the view after the act of those k segments is committed; each reader's answer is what the scope's whole view holds; the rule of the ids given by hand, since the corpus gives an act as data. | 7 |
+| 7b | **The readers.** What a product's function reads through `read` (§3.6): a record by type and id, the records of a type and a scope's `view`, each through the act so far, which is step 4's act with fewer gestures: its request and the gestures returned so far. The records that refer to one, a type's count under its cap, an anchor's place, a spent id, the device rows of a kind, a scope's queued commands and unsent gestures, its first pull, its checkpoint and its freshness; `recordId`. Those the first room reads stand since step 5's readers, without the act, which this step adds to all of them at once. A view a function reads carries each record's `seq`, `rc` and `ru` and whether a queued entry still changes it, which a product's reading of a whole scope asks. **Its gate: `commitAct` takes the ids given.** Step 4 builds the request without them, and one rule reads them: an act that drew an identity in a scope not yet born creates the governing record before that scope's first segment (engine.md §7.1). Step 9's gesture runs a product's function through these. **Stands,** but for a scope's freshness, which the live channel of step 7 brings. With it `commit/acts` is claimed, 412 of the 663. | Over every act of the corpus, the `view` through its first k gestures is the view after the act of those k segments is committed; each reader's answer is what the scope's whole view holds; the rule of the ids given by hand, since the corpus gives an act as data. | 7 |
 | 8 | **The whole replica.** The transcripts' client runner, the products' client files, the differential (§9.4), the replay fuzz (§9.5), the canary (§9.8), the latencies. | All seven transcripts, `roadmap` and `journal` `client.json`, a ledger with nothing pending. The replica implements the engine for its role. | 7 |
 | 9 | **The web's module.** `sync_replica_wasm`, its build, §9.9's checks and the store port with §9.6's proof. The port keeps every record under the bytes Rust composed, as binary keys, and its IndexedDB version rises with the layout and with the registry (§6.1). A product's gesture is first measured here. One gesture of many drops over a long queue asks for the queue's places of a list once for each drop: if the measure asks, they are asked once for all the drops of a gesture, with one stored view of those members, and not before. Many dead rows past an anchor cost as many queued places do (1,000 creates at the top over 500 dead rows: 26 s unoptimised), so the measure looks at both. A reading of names asks the queue one range for each name, 5,001 selections for 5,000 names in one round (step 5's readers): the measure says whether IndexedDB wants one range for each type in their place, as a reader over candidates asks (§3.6). A record met at many search keys crosses the door as one frame that each meeting names (X-16), before a host calls a reader over candidates. `queuedCommands` loads every entry that writes its scope (step 5's U): whether an entry that carries a command earns a key is measured here too. A commit that ends entries takes more loads than the two of any other. A supersede takes three, since the last entries of each state are asked for once its ending is planned, as many as ended and one more. A retire takes four, since a gesture that may retire is read whole before it is judged, which is a load of its own. If the measure asks, the last entries are asked from the first load, one more than the gestures named, and a gesture that touches a listed record is read whole with the other halves: neither before. The module a product loads is built without the proof's two calls, `seedDevice` and `device`, and without the device's corpus form they write and read (§10): no product asks either. The build that §9.9's corpus passes through keeps them, and is the same code beside. | The real size, load, memory and gesture against §10, the first pull with binary keys among them. Q-1 is asked here, with the figure. A tab of an older registry is closed by `versionchange` and never writes keys beside a newer one's. | 3c; its gates need 8 |
 | 10 | **The web's suite off the engine's memory** (§9.7, step 1). In `web/` only, against today's engine. | The suite is green, reads and writes no engine memory and replaces no method. | — |
@@ -2071,17 +2490,26 @@ step 4 has pieces of the same letters.
 | Step 5's | What | Claims |
 |---|---|---|
 | S | Engine start (§3.7): the first replica, the fork guard and its re-identify, the fresh actor, the first instance with who is present, the mark written (§6.1). The replica's state takes its account into itself, and an instance's actor is a type the server's cannot be (§4). **Stands.** | `lineage/start`, 4 of its 6: one waits for step 5's I1 and one for step 6's sender. 100 of the 663 are claimed with it. |
-| The readers | The readers of step 7b that need nothing of steps 5 to 7, which is what the first room of `packages/device`'s kit reads (§3.6): `records`, `view` by `type`, `spent`, `recordId`, `deviceRows` with the device row's search key by its kind (§6.1), `referring`, `room` and `lastPlace`. None takes an act, since the first room writes through none. **Stands.** | None: no vector asks a reader. Each is held, over every device of the corpora, to the scope's whole views and to the raw device. |
+| The readers | The readers of step 7b that need nothing of steps 5 to 7, which is what the first room of `packages/device`'s kit reads (§3.6): `records`, `view` by `type`, `spent`, `recordId`, `deviceRows` with the device row's search key by its kind (§6.1), `referring`, `room` and `lastPlace`. Each takes an act since step 7b. **Stands.** | None: no vector asks a reader. Each is held, over every device of the corpora, to the scope's whole views and to the raw device. |
 | N | `notices` and `dismiss` (§3.6, §6.1), and the mend of `device`: a notice whose bytes do not parse ends no reading (§6.1). **Stands.** | `refusal/fold`, 1 of its 30: its three more that dismiss wait for step 6's sender. One of `lineage/signin` and one of `lineage/signout` read notices too, which I1 and O1 claim. 101 of the 663 are claimed with it. |
 | U | `unsentWrites` and `queuedCommands` (§3.6), with `OutboxEntry::is_unsent`, which step 4's `supersede` reads too. **Stands.** | None: no vector asks either. Each is held, over every device of the corpora, to a walk of the raw device's queue. |
-| I1 | Sign-in: what is due, pins, Add and Discard, the bind, the join, lineage, `pendingSignIn`, the anon replica emptied. | `lineage/signin` 13, `lineage/start` 1, `lineage/binding` 1. |
-| O1 | Sign-out in one step, and `discardUnsent`. | `lineage/signout` 12, `lineage/binding` 2, `commit/throws` 1. |
-| K | A store keyed for another registry: the start compares the mark and puts again (§6.1). | None: properties of its own. |
-| Q | The three questions of a sign-in and a sign-out (§3.6), which read the device rows of a kind by the search key the readers brought. Gym's sign-in asks first: the workout a person began signed out is a device row its hook adopts, and on the web gym is the one product that answers these today. | None: the reference's runner registers no hook, so it is held against the reference with the probe's hooks registered. |
-| I2 | Cancelling a sign-in, `anonCount`, the journal at a sign-in. | `lineage/signin` 4, `undo/journal` 5, `undo/restore` 1. |
-| X | `reidentify` and `epochChange` as requests. | `lineage/binding` 1, `write/references` 1, `write/scoped-predictions` 1. |
-| O2 | A sign-out's phases: the begin, the flush, the cancel, the holder, the cleanup. | `lineage/signout-session`, 12 of its 18: six wait for step 6. |
-| E | The session: heard, ended, a sign-in and a cancel by it, `formerReplicas`, `storeCleared`; `telemetry` (§3.4), and with it `sync-inverse`, the word of an inverse request that an `undo` of step 4's holds settled, which emits nothing until then: it is telemetry and no event. | `lineage/session` 22. |
+| I1 | Sign-in: what is due, pins, Add and Discard, the bind, the join, lineage, `pendingSignIn`, the anon replica emptied. **Stands.** | `lineage/signin` 13, `lineage/start` 1, `lineage/binding` 1. |
+| O1 | Sign-out in one step, and `discardUnsent`. **Stands.** | `lineage/signout` 12, `lineage/binding` 2, `commit/throws` 1. 185 of the 663 are claimed with it. |
+| K | A store keyed for another registry: the start compares the mark and puts again (§6.1). **Stands.** | None: properties of its own. |
+| Q | The three questions of a sign-in and a sign-out (§3.6), which read the device rows of a kind by the search key the readers brought. Gym's sign-in asks first: the workout a person began signed out is a device row its hook adopts, and on the web gym is the one product that answers these today. **Stands.** | None: the reference's runner registers no hook, so it is held against the reference with the probe's hooks registered. |
+| I2 | Cancelling a sign-in, `anonCount`, the journal at a sign-in. **Stands.** | `lineage/signin` 4. The five of `undo/journal` and the one of `undo/restore` that end in a sign-in begin with `commitAct` or `requestInverse`, so step 4's J claims them; until then the journal here is held against the reference (§9.3). |
+| X | `reidentify` and `epochChange` as requests. **Stands.** | `lineage/binding` 1, `write/references` 1, `write/scoped-predictions` 1, and three more of `write/references`, whose commits throw. 195 of the 663 are claimed with it. |
+| O2 | A sign-out's phases: the begin, the flush, the cancel, the holder, the cleanup. **Stands.** | `lineage/signout-session`, 12 of its 18: six wait for step 6. |
+| E | The session: heard, ended, a sign-in and a cancel by it, `formerReplicas`, `storeCleared`; `telemetry` (§3.4), and with it `sync-inverse`, the word of an inverse request that settled. The web engine's `sync-auth-paused` is the shell's word of a read of the account and comes with step 9. **Stands.** | `lineage/session` 22. 229 of the 663 are claimed with it. |
+
+**Step 6 in pieces,** each a pull request, in this order.
+
+| Step 6's | What | Claims |
+|---|---|---|
+| A | The sender (§3.7 **Sending**): the numbering with what is held back, the push that is out, the answer in turns, the settling of what a cursor covers, refusal, fold into a notice that shows again, the write map with its restamps, joins and births, scoped receipts and accepted versions, the recovery of a clock that ran ahead, a new id and a new epoch by the server's word, the pauses and the stops, the hello, the wait, and the phone's engine for all of it. `reidentify` and `epochChange` (step 5's X) go through the same work. **Stands.** | 144 more, 373 of the 663: all of `refusal/fold`, `refusal/base-unknown`, `write/references`, `commit/retire`, `commit/throws`, `hold/*` and `lineage/*`, and what of `refusal/restamp`, `refusal/server-wait`, `refusal/transport`, `refusal/upgrade` and `write/map`, `write/scoped-predictions` and `view/declared` asks no pull, no act and nothing of B. |
+| B | What a product adds to it: a command's predictions in scopes beside its own (`scopedPredict`), and the hooks a product has in an answer (§3.6): `onPushResult`, and the device rows of a joined record. The generated comparison with the reference (§9.4) over both hosts, the process killed between any two statements, and the costs (§10). **Stands.** | 30 more, 403 of the 663: all of `write/push-answers`, and what of `write/scoped-predictions` and the others pulls nothing. |
+
+What of the corpus then still waits for an answer to a push waits for a pull too (step 7) or for an act (step 4's J).
 
 **One count for a cap is owed,** as a piece of its own once step 4's holds and its commit's last piece stand.
 A capped type's count is read two ways today: a commit reads the cursor's count and the queue's entries in a
@@ -2196,7 +2624,11 @@ that brings its vectors. L-9 to L-11 are owed: engine.md does not say them yet, 
 - **L-6 A start with nobody present** (§7.5) says hello, sends what it owes, pulls once and rests, and opens no
   socket. Its vectors come with steps 5 and 7 of §12, which build the start and the puller.
 - **L-7 The order of an account change over several stores is an argument** (§7.10): the browser's, the
-  iPhone's, and Android's, which the law names as its third. Its vectors come with step 5b.
+  iPhone's, and Android's, which the law names as its third. Its vectors came with step 5b. They stand beside the corpus, in
+  `packages/api-contract/sync/account-changes`, since the web's and the iPhone's runners claim every file of the
+  corpus and keep an order as code of their own. One case is written down and left: after a browser's Cancel a store
+  bound to the account before the sign-in stays bound and paused, as the law says, and the next page's `Resume`, by the
+  law's other rule, takes a store out that the seat's account does not cover.
 - **L-8 A rank that a registry does not declare,** in a queued delta, is kept and not drawn, like a field it
   does not declare (§7.6). Its vector comes with L-9's change, beside `view/declared`: a vector in `view/` binds
   every client that runs the corpus. Until then the replica's own test holds it (§6.2).
@@ -2214,11 +2646,18 @@ that brings its vectors. L-9 to L-11 are owed: engine.md does not say them yet, 
 
 ### What only the owner can answer
 
-- **Q-1 The module's size.** Asked at step 9 of §12, with the built module's figure in place of §10's
-  projection, which passes the budget. Nothing before that step depends on the answer. The alternative to accepting it is X-3: the
+- **Q-1 The module's size.** Asked at step 9 of §12 (§10). The alternative to accepting it is X-3: the
   web keeps the JS engine and Rust serves the phones only.
 - **Q-2 Which phone follows the web.** Answered on 2026-12-24: Android, built from nothing on the replica, with
   its host in Rust (android.md). Whether the iPhone moves onto it is open, and nothing here depends on it.
+- **Q-3 Whether a refused gesture can be sent again.** A notice offers a copy of its words and nothing more, also
+  where the fault was the server's and is mended. Proposed: a notice whose code is `invalid` or `too-large` offers
+  *Try again*, a new gesture of its own. The product builds it from the notice's content through its own actions, as if
+  the person had typed it, so today's rules and today's record decide, and a card that was deleted since is made anew or
+  said to be gone. In the turn that commits the new gesture the old notice is dismissed, so nothing is there
+  twice. The replica would need one call, a commit that dismisses a notice, and no new state. Sending the old entries
+  again as they were is no way: their stamps are old, their ids may be taken, and one that is truly malformed would
+  come straight back. Nothing of it is built.
 
 ## Appendix R: what android.md asked
 

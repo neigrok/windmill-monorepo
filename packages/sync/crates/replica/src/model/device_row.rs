@@ -39,6 +39,15 @@ impl DeviceRow {
         }
     }
 
+    // The row a body holds; none where its bytes are no value, which hides that row alone: it stays as it is stored until its product writes under its key. A fault of the key is no row of this build.
+    pub fn legible(body: &Body, registry: &Registry) -> Result<Option<Self>, BodyError> {
+        match Self::read(body, &[], registry) {
+            Ok(row) => Ok(Some(row)),
+            Err(error) if error.key_fault().is_some() => Err(error),
+            Err(_) => Ok(None),
+        }
+    }
+
     // The key a store holds a row under: its replica, its product and the key its product chose, by which a row is deleted without being read.
     pub fn key(handle: &Handle, product: &str, row_key: &str) -> Key {
         let parts = [handle.as_str(), product, row_key].map(KeyPart::text);
@@ -55,6 +64,11 @@ impl DeviceRow {
 
     pub fn row_key(&self) -> &str {
         &self.row_key
+    }
+
+    // The row among another replica's, under the key its product chose.
+    pub fn moved_to(self, handle: Handle) -> Self {
+        Self { handle, ..self }
     }
 
     // The kind the registry declares its key under.

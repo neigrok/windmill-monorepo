@@ -1,5 +1,11 @@
+#[cfg(test)]
+mod acts;
 pub mod asked;
 pub mod connections;
+#[cfg(test)]
+mod cut_changes;
+#[cfg(test)]
+mod cut_sending;
 pub mod engine;
 pub mod entropy;
 pub mod errors;
@@ -13,6 +19,8 @@ pub mod keyed_table;
 mod killing;
 mod lane;
 mod port;
+#[cfg(test)]
+mod sent_gestures;
 pub mod turn;
 pub mod watch;
 

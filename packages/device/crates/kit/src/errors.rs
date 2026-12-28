@@ -139,9 +139,21 @@ impl StoreError {
     pub fn is_of_the_write(&self) -> bool {
         match self {
             StoreError::Call(CallError::Failed(error)) => match error {
-                TurnError::Refused(Refusal::Malformed(_)) | TurnError::Question(_) => true,
+                TurnError::Refused(Refusal::Malformed(_))
+                | TurnError::ActRefused(_)
+                | TurnError::Question(_) => true,
                 TurnError::Refused(
-                    Refusal::StoreNotEmpty { .. } | Refusal::NotWritable | Refusal::ReplicaChanged,
+                    Refusal::StoreNotEmpty { .. }
+                    | Refusal::NotWritable
+                    | Refusal::ReplicaChanged
+                    | Refusal::SignedIn
+                    | Refusal::SignedOut
+                    | Refusal::SignOutOpen
+                    | Refusal::SignOutEnded
+                    | Refusal::NotDormant
+                    | Refusal::DeviceRowsDiffer
+                    | Refusal::Misanswered(_)
+                    | Refusal::UnreadAnswer,
                 )
                 | TurnError::File(_)
                 | TurnError::Corrupt(_)
@@ -177,6 +189,7 @@ impl StoreError {
                 )
                 | CallError::Failed(
                     TurnError::Refused(_)
+                    | TurnError::ActRefused(_)
                     | TurnError::Corrupt(_)
                     | TurnError::NothingNew(_)
                     | TurnError::LacksIds { .. }
@@ -235,7 +248,7 @@ impl StoreError {
     fn told_of_turn(error: &TurnError) -> (&'static str, Option<i32>) {
         match error {
             TurnError::File(fault) => StoreError::told_of_file(fault),
-            TurnError::Refused(_) => ("store.refused", None),
+            TurnError::Refused(_) | TurnError::ActRefused(_) => ("store.refused", None),
             TurnError::Corrupt(_) => ("store.corrupt", None),
             TurnError::NothingNew(_) => ("store.nothing_new", None),
             TurnError::LacksIds { .. } | TurnError::LacksDraws { .. } => ("store.no_random", None),
