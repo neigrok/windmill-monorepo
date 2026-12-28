@@ -7,6 +7,7 @@ pub mod journal;
 pub mod probe;
 pub mod roadmap;
 pub mod roadmap_details;
+mod roadmap_openable;
 mod roadmap_step;
 pub mod shell;
 pub mod turn;

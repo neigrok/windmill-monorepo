@@ -11,6 +11,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import works.windmill.core.AskedRoadmap
+import works.windmill.core.LeadsBack
 import works.windmill.core.OpenedRoadmap as StoredOpening
 import works.windmill.core.OpenedRoadmapState
 import works.windmill.core.RoadmapCounts
@@ -313,6 +314,10 @@ class RoadmapKeeperTest {
             RoadmapRefusal.NoAddress to Refusal.Unfit,
             RoadmapRefusal.LinksFull to Refusal.ChangedElsewhere,
             RoadmapRefusal.ClosesLoop("big") to Refusal.ChangedElsewhere,
+            RoadmapRefusal.RoadmapGone("big") to Refusal.ChangedElsewhere,
+            RoadmapRefusal.LeadsBack("big", LeadsBack.THIS) to Refusal.IsThisRoadmap,
+            RoadmapRefusal.LeadsBack("big", LeadsBack.HOLDS) to Refusal.HoldsThisRoadmap,
+            RoadmapRefusal.LeadsBack("big", LeadsBack.OPENS) to Refusal.OpensThisRoadmap,
             RoadmapRefusal.Overtaken("Big task") to Refusal.Overtaken,
             RoadmapRefusal.StepTaken("big") to Refusal.Other,
             RoadmapRefusal.RoadmapTaken("big") to Refusal.Other,
@@ -323,8 +328,8 @@ class RoadmapKeeperTest {
     @Test
     fun `only a roadmap that can be gone into says how far it is`() {
         fun shown(state: OpenedRoadmapState) =
-            shownOpening(StoredOpening("away", "Second roadmap", state, RoadmapCounts(1u, 2u)))
-        fun expected(state: OpenedState, counts: Counts? = null) = OpenedRoadmap("away", "Second roadmap", counts, state)
+            shownOpening(StoredOpening("away", "Second roadmap", isOwned = false, home = "", hasNamesake = true, state, RoadmapCounts(1u, 2u)))
+        fun expected(state: OpenedState, counts: Counts? = null) = OpenedRoadmap("away", "Second roadmap", counts, state, hasNamesake = true)
 
         val states = mapOf(
             OpenedRoadmapState.HERE to expected(OpenedState.Readable, Counts(1, 2)),

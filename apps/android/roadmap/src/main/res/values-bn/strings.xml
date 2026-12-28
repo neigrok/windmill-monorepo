@@ -387,4 +387,22 @@
     <string name="what_belongs_here">এখানে কী থাকবে?</string>
     <string name="working_toward">আপনি কোন লক্ষ্যের দিকে কাজ করছেন?</string>
     <string name="worn_kinds_stay">যে ধরন কোনো ধাপে ব্যবহৃত, তা সরানো যায় না।</string>
+    <string name="choice_not_saved">আপনার বাছাই সেভ করা যায়নি। আবার চেষ্টা করুন।</string>
+    <string name="choose_roadmap">রোডম্যাপ বেছে নিন</string>
+    <string name="empty_is_not_done">ধাপহীন রোডম্যাপ সম্পন্ন নয়। এর প্রথম ধাপটি যোগ করুন।</string>
+    <string name="holds_this_roadmap">এই রোডম্যাপটি ধারণ করে</string>
+    <string name="home_title_and_counts">%1$s › %2$s · %4$sটির মধ্যে %3$sটি</string>
+    <string name="is_this_roadmap">এই রোডম্যাপ</string>
+    <string name="mark_set_aside">এটি একটি রোডম্যাপ খোলার সময় আপনার সম্পন্ন চিহ্ন সরিয়ে রাখা হয়।</string>
+    <plurals name="mark_set_aside_relocks">
+        <item quantity="one">এটি একটি রোডম্যাপ খোলার সময় আপনার সম্পন্ন চিহ্ন সরিয়ে রাখা হয়, তাই %1$sটি ধাপ আবার লক হয়।</item>
+        <item quantity="other">এটি একটি রোডম্যাপ খোলার সময় আপনার সম্পন্ন চিহ্ন সরিয়ে রাখা হয়, তাই %1$sটি ধাপ আবার লক হয়।</item>
+    </plurals>
+    <string name="never_completes">%1$s রোডম্যাপের সঙ্গে একটি লুপ: এটি কখনো সম্পন্ন হবে না। একদিক আলাদা করুন।</string>
+    <string name="no_other_roadmaps">আপনার এখনো অন্য কোনো রোডম্যাপ নেই।</string>
+    <string name="open_subtree">ভেতরের গাছ খুলুন</string>
+    <string name="opened_not_found">এই রোডম্যাপটি পাওয়া যাচ্ছে না। অন্যটি বেছে নিন, অথবা এটি আলাদা করুন।</string>
+    <string name="opened_roadmap">রোডম্যাপ</string>
+    <string name="opens_this_roadmap">এই রোডম্যাপটি খোলে</string>
+    <string name="stays_and_is_ordinary">%1$s থেকে যায়। এই ধাপটি সাধারণ ধাপ হয়ে যায়।</string>
 </resources>

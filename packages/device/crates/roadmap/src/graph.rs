@@ -111,6 +111,7 @@ mod tests {
 
     use super::*;
     use crate::open::OpenRoadmap;
+    use crate::roadmap_names::RoadmapNames;
 
     fn open(nodes: Value, edges: Value, marks: Value) -> OpenRoadmap {
         let trees = json!([{ "id": "Home", "nodes": nodes, "edges": edges, "marks": marks }]);
@@ -118,7 +119,7 @@ mod tests {
         let names = Names::new(&records, None).unwrap();
         let account = RoadmapRecord::account(&records, &names).unwrap();
 
-        OpenRoadmap::new(account, names.id("Home").unwrap()).unwrap()
+        OpenRoadmap::new(account, &RoadmapNames::default(), names.id("Home").unwrap()).unwrap()
     }
 
     #[test]

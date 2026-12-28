@@ -64,6 +64,7 @@ import works.windmill.roadmap.RoadmapPages
 import works.windmill.roadmap.RoomPage
 import works.windmill.roadmap.board.StateSymbol
 import works.windmill.roadmap.board.StepActs
+import works.windmill.roadmap.board.openWords
 import works.windmill.roadmap.board.stepActs
 import works.windmill.roadmap.colour
 import works.windmill.roadmap.counted
@@ -285,7 +286,7 @@ private fun StepContent(
 
         items(page.links.filter { it.opens != null }) { link -> LinkRow(link, RowPlace.Bare, onTap = { opensLink(link) }) }
         page.step.row.opens?.takeIf { !edit.isGone }?.let { opened ->
-            item("roadmap") { OpenedRoadmapRow(opened, page.step.row.title) }
+            item("roadmap") { OpenedRoadmapRow(opened, page, acts.roadmap.title) }
         }
 
         stepCard(page, writing, acts, opensLink, onDeleteNote)
@@ -322,7 +323,7 @@ internal fun OvertakenLine(now: String) {
 }
 
 @Composable
-private fun QuietLine(words: String) {
+internal fun QuietLine(words: String) {
     Text(
         words,
         Modifier.padding(horizontal = Space.side, vertical = Space.line).semantics { liveRegion = LiveRegionMode.Polite },
@@ -431,16 +432,25 @@ private fun Description(writing: StepWriting) {
     )
 }
 
-// What can be done to the step now, in the thumb's reach: tick it off, and for a moment after take that back.
+// What can be done to the step now, in the thumb's reach: tick it off, and for a moment after take that back. One that stands
+// for a roadmap leads there instead, however far it has come.
 @Composable
 private fun StepFoot(step: PlacedStep, acts: StepActs) {
     val row = step.row
+    val opened = row.opens
+    val style = if (step.state == StepState.UpNext) ButtonStyle.Filled else ButtonStyle.Neutral
 
     when {
         acts.work.mark(row.id) == true -> Foot {
             Button(stringResource(R.string.reset), onClick = { acts.takeBack(row.id) }, Modifier.fillMaxWidth())
         }
-        step.state == StepState.UpNext && row.opens == null -> Foot {
+        opened != null && !opened.leads -> Foot {
+            Button(stringResource(R.string.choose_roadmap), { acts.chooseRoadmap(row.id) }, Modifier.fillMaxWidth(), style = style)
+        }
+        opened != null && acts.leadsInto(opened) -> Foot {
+            Button(stringResource(openWords(opened)), { acts.goInto(opened.id) }, Modifier.fillMaxWidth(), style = style)
+        }
+        step.state == StepState.UpNext && opened == null -> Foot {
             Button(
                 stringResource(R.string.complete),
                 onClick = { acts.complete(row.id) },

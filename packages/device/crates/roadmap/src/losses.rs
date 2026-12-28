@@ -270,26 +270,6 @@ mod tests {
         assert_eq!(answered, 3);
     }
 
-    // Whether a step may be pointed at one of them is asked on its own page.
-    #[test]
-    fn each_roadmap_is_followed_by_those_under_it_as_the_shared_cases_say() {
-        let cases = include_str!("../../../../api-contract/roadmap/domain/replica.json");
-        let cases: Vec<Value> = serde_json::from_str(cases).unwrap();
-
-        let mut answered = 0;
-        for case in cases.iter().filter(|case| case["input"]["operation"] == "openable") {
-            answered += 1;
-            let (account, names, own) = read(&case["input"]["trees"]);
-            let listed = RoadmapList::new(&account, &own).with_subtrees(&account);
-
-            let expected = case["expect"].as_array().unwrap().iter();
-            let expected: Vec<&str> = expected.map(|row| row["id"].as_str().unwrap()).collect();
-            let listed: Vec<&str> = listed.iter().map(|&tree| names.name(tree)).collect();
-            assert_eq!(listed, expected, "{}", case["name"]);
-        }
-        assert_eq!(answered, 2);
-    }
-
     #[test]
     fn a_step_takes_the_roadmap_it_owns_and_leaves_those_that_open_it() {
         let trees = |unread: Value| {

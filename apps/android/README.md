@@ -36,14 +36,14 @@ else stand in `gradle/libs.versions.toml`, and Gradle's own in the wrapper.
 | `./gradlew :design:testDebugUnitTest` | the theme against what Figma says, and what may stand on each colour |
 | `./gradlew :gallery:testDebugUnitTest` | every part against its picture |
 | `./gradlew :journal:testDebugUnitTest` | the journal's page against its pictures, where a tap writes, when what is typed is saved, and how a page is deleted |
-| `./gradlew :roadmap:testDebugUnitTest` | the Board and a step's page against their pictures, how steps are ticked off, found, chosen, made and deleted, what is typed on a page and kept, how a roadmap is named, guided, ordered and exported and its kinds changed, and how much of 5,000 steps is read; the Graph, its gestures and what TalkBack finds on it |
+| `./gradlew :roadmap:testDebugUnitTest` | the Board and a step's page against their pictures, how steps are ticked off, found, chosen, made and deleted, what is typed on a page and kept, how a roadmap is named, guided, ordered and exported and its kinds changed, how a step opens another roadmap and Back leads out of it, and how much of 5,000 steps is read; the Graph, its gestures and what TalkBack finds on it |
 | `./gradlew :shell:testDebugUnitTest` | the way in against its pictures, and how large its own may be |
 | `./gradlew :app:testProbeUnitTest` | the app's own tests on the Mac: Back, the pages after Android has ended the app, the frame against its pictures, and what a report of a failure holds |
 | `node words.mjs` | writes the seven languages beside English; with `--check` it says where they are not the iPhone's |
 | `./gradlew :app:assembleRelease` | the app that ships, unsigned |
 | `./gradlew :app:assembleProbe` | the same with the probe in it, signed with a key of this machine's |
 | `node drive/journal.mjs` | the journal's page opened for the first time, written on, read back and rid of a page at a phone on the cable, over a store of its own |
-| `node drive/roadmap.mjs` | a roadmap made on a phone on the cable, with a step that is looked at on the Graph, whose unsaved note outlives the end of the app, and which is ticked off and there after another. It clears what the app has kept |
+| `node drive/roadmap.mjs` | a roadmap made on a phone on the cable, with a step that is looked at on the Graph, whose unsaved note outlives the end of the app, and which is ticked off and there after another; and a second one whose step opens it, with the way back after Android has ended the app inside. It clears what the app has kept |
 | `node drive/workout.mjs` | a routine made on a phone on the cable and trained: two sets, the end of the app, one set more and the receipt; then the workout in the log and a weigh-in beside it, both there after the end of the app. It clears what the app has kept |
 | `node drive/outside.mjs` | a workout trained from outside the app at a phone on the cable: *Log set* in the shade with the process dead, the notification swiped away and had again, a locked phone, the tile and the launcher's menu. It clears what the app has kept, and sets a PIN that it takes away again |
 | `./check-app.sh release` | the built app's processors, size, pages, symbols, permissions and languages, that all its traffic is encrypted, and that neither the probe nor the gallery is in it |
@@ -72,7 +72,7 @@ three pictures have it, and stripes stand for it in the others.
 workout the rack, the sets it plans, its two sheets, the movement that comes next, the receipt, and what the room shows
 of it while it is hidden.
 `roadmap/pictures` holds the Board, the Graph, several steps chosen, a search, all roadmaps, a new roadmap, a new step, copied steps,
-a step's page, its details and the questions before a deletion, and a roadmap's details, its guide, its kinds and one of
+a step's page, one that opens a roadmap, the roadmaps it may open, its details and the questions before a deletion, and a roadmap's details, its guide, its kinds and one of
 them: by day, by night, at the largest text, on a phone 320 dp wide, on its side and in German. The menus stand in a
 folder of their own.
 

@@ -387,4 +387,22 @@
     <string name="what_belongs_here">What belongs here?</string>
     <string name="working_toward">What are you working toward?</string>
     <string name="worn_kinds_stay">A kind that steps wear can’t be removed.</string>
+    <string name="choice_not_saved">Your choice couldn’t be saved. Try again.</string>
+    <string name="choose_roadmap">Choose roadmap</string>
+    <string name="empty_is_not_done">A roadmap with no steps isn’t done. Add its first.</string>
+    <string name="holds_this_roadmap">Holds this roadmap</string>
+    <string name="home_title_and_counts">%1$s › %2$s · %3$s of %4$s</string>
+    <string name="is_this_roadmap">This roadmap</string>
+    <string name="mark_set_aside">Your Done mark is set aside while it opens a roadmap.</string>
+    <plurals name="mark_set_aside_relocks">
+        <item quantity="one">Your Done mark is set aside while it opens a roadmap, so %1$s step locks again.</item>
+        <item quantity="other">Your Done mark is set aside while it opens a roadmap, so %1$s steps lock again.</item>
+    </plurals>
+    <string name="never_completes">A loop with %1$s: this never completes. Detach one side.</string>
+    <string name="no_other_roadmaps">You have no other roadmaps yet.</string>
+    <string name="open_subtree">Open subtree</string>
+    <string name="opened_not_found">This roadmap can’t be found. Choose another, or detach it.</string>
+    <string name="opened_roadmap">Roadmap</string>
+    <string name="opens_this_roadmap">Opens this roadmap</string>
+    <string name="stays_and_is_ordinary">%1$s stays. This step becomes ordinary.</string>
 </resources>

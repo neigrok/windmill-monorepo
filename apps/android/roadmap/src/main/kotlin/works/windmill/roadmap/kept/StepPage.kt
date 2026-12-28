@@ -19,6 +19,9 @@ data class StepPage(
     val opens: List<PlacedStep> = emptyList(),
     // How many steps its Reset locks again.
     val relocks: Int = 0,
+    // How many steps lock again for as long as its own Done mark is set aside by the roadmap that it opens. None where it has
+    // no such mark.
+    val setAside: Int? = null,
     val beside: Beside = Beside(),
     // What was typed here and not saved.
     val unsaved: StepWords = StepWords(),
@@ -39,6 +42,7 @@ data class StepPage(
         is StepChange.Require -> requires.any { it.row.id == change.step } == change.isLinked
         is StepChange.Open -> opens.any { it.row.id == change.step } == change.isLinked
         is StepChange.Recolour -> step.row.kind.hue == change.hue
+        is StepChange.OpenRoadmap -> step.row.opens?.id == change.roadmap
     }
 }
 
@@ -90,6 +94,8 @@ data class StepWords(
     val description: Typed? = null,
     val note: Typed? = null,
     val line: TypedLine? = null,
+    // Lines that were not saved while the next one was being typed, the first one first.
+    val waiting: List<TypedLine> = emptyList(),
 ) {
     val isEmpty get() = this == StepWords()
 
@@ -99,6 +105,7 @@ data class StepWords(
         description ?: others.description,
         note ?: others.note,
         line ?: others.line,
+        waiting.ifEmpty { others.waiting },
     )
 }
 
@@ -127,6 +134,9 @@ sealed interface StepChange {
 
     // Another follows it, or no more.
     data class Open(val step: String, val isLinked: Boolean) : StepChange
+
+    // It opens this roadmap from now on, or none and is ticked off by itself again.
+    data class OpenRoadmap(val roadmap: String?) : StepChange
 }
 
 // A web address as it would be kept of what was typed. It `isWhole` where nothing else was, as one that was copied is.

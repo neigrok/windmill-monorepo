@@ -236,6 +236,12 @@ product's too (`written_plan`).
   nothing of the store, so the words being typed cost a fraction of a millisecond. **FoundLine** (`found_line.rs`) is the
   part of a description that the words were found in. **ChosenSteps** (`chosen_steps.rs`) are those ticked on a Board, or
   all of its but them.
+- **OpenedRoadmap** (`opened_roadmap.rs`): the roadmap a step stands for, by its pointer or since the step owns it: how far it
+  is, whether it can be found, whether it leads back, and the roadmap it stands in where its title alone says too little
+  (`roadmap_names.rs`). Every surface has it from the one reading, so none is a mark behind. **OpenableRoadmaps**
+  (`openable.rs`) are all that a step may open, as an outline, those that lead back told apart by `product_roadmap`'s
+  `BarredRoadmaps`. `PointStep` asks the same before it writes. Two devices may still close a ring between them: whoever walks
+  the openings goes to each roadmap once, and a ring is never done.
 - **RoadmapGraph** (`graph.rs`): the same moment as a map. It takes the picture of an earlier one of that roadmap while
   nothing but marks has changed, and is refused where the steps go round in a circle or `device_graph` cannot seat them.
 - **StepPage** (`step/page.rs`): one step with all that is said of it: the steps on both of its sides, its links, and what the
@@ -250,7 +256,7 @@ product's too (`written_plan`).
   `stepDrafts:<roadmap>`. It lies there and not with Android's saved state, which has a limit, and not in `phone.db`, which
   another transaction writes: a save lets go of the words in the same gesture that writes them, and a delete can say that
   it takes some along. Each text is kept with the one it was typed over. A long text that changed meanwhile is joined with
-  what is typed; a line has no room for both, so the save is refused and says what stands now. A step's texts and its card
+  what is typed; a line has no room for both, so the save is refused and says what stands now. Lines that failed while the next was typed wait in the same row. A step's texts and its card
   are two scopes, so a save is two gestures, and each lets go of the words it wrote alone.
 - **RoadmapAct** (`acts/act.rs`): what a person does, one file for each: a roadmap made, renamed and deleted; steps made,
   pasted, marked, changed, moved, recolored and deleted, by `progress-actions.json`, `steps-actions.json` and
@@ -274,13 +280,16 @@ product's too (`written_plan`).
   (`words.rs`): what is said of a step, held to its bounds before the store is asked. **LandingNote** (`landing.rs`): the
   phone's own row of what it made and brought back in a roadmap. It lets go of nothing until something pulls.
 
-**The Board of 5,000 steps** is read in some 10 ms after a mark, on an M-series Mac in a release build, and in some 130 ms
-the first time; android.md §11.5 asks 50 ms and 300 ms of a slow phone. The library keeps the last four views it drew
-(`sync_replica_sqlite`), and a Board needs its roadmap's, its overlay's and the list's. **The list reads every roadmap**, so
-with twenty of them it takes some 90 ms and lets the Board's views go, and the Board's next reading takes some 60 ms. A
-screen therefore reads the list when it is opened and not after each mark. A step's page takes some 4 ms of such a
-roadmap, the steps it can be linked to 2 ms, a kept draft under 1 ms, and a save some 15 ms, or 33 ms to the new rows. A window of 50 rows takes microseconds, and a
-query a fraction of a millisecond. The ignored tests of `device_roadmap` and `device_android` tell these times.
+**The Board of 5,000 steps** is read in some 10 ms after a mark, on an M-series Mac in a release build, and in some 130
+ms the first time; android.md §11.5 asks 50 ms and 300 ms of a slow phone. The library keeps the last four views it drew
+(`sync_replica_sqlite`), and a Board needs its roadmap's, its overlay's and the list's. **The list reads every
+roadmap**, so with twenty of them it takes some 70 ms, and the Board's next reading takes some 13 ms, since the list is
+read without the kept views. A screen therefore reads the list when it is opened and not after each mark. A step's page
+takes some 4 ms of such a roadmap, the steps it can be linked to 2 ms, a kept draft under 1 ms, and a save some 15 ms,
+or 33 ms to the new rows. With fifty roadmaps inside, three deep, the first opening takes some 135 ms and a mark some 35
+ms to the Board or the Graph: only the open roadmap is read from the views the store keeps, since four of them cannot
+hold fifty more, and each of the others costs half a millisecond. A window of 50 rows takes microseconds, and a query a
+fraction of a millisecond. The ignored tests of `device_roadmap` and `device_android` tell these times.
 
 ## `device_graph`
 

@@ -28,6 +28,7 @@ use crate::acts::import_steps::ImportSteps;
 use crate::acts::link_steps::LinkSteps;
 use crate::acts::mark_step::{MarkStep, StepMark};
 use crate::acts::move_step::MoveStep;
+use crate::acts::point_step::PointStep;
 use crate::acts::recolor_kind::{RecolorKind, Wearers};
 use crate::acts::rename_roadmap::RenameRoadmap;
 use crate::acts::write_guide::WriteGuide;
@@ -272,6 +273,8 @@ fn refused(refusal: &Refusal) -> Value {
         }
         Refusal::Words(error) => words_refused(error),
         Refusal::KeepsStart
+        | Refusal::GoneRoadmap(_)
+        | Refusal::LeadsBack { .. }
         | Refusal::KindWorn(_)
         | Refusal::Full(Capacity::Steps | Capacity::Edges)
         | Refusal::Overtaken { .. }
@@ -318,7 +321,7 @@ fn expected_segment(registry: &Registry, segment: &Value) -> Segment {
 }
 
 #[test]
-fn a_step_is_marked_as_the_shared_cases_say() {
+fn a_step_is_marked_and_pointed_at_a_roadmap_as_the_shared_cases_say() {
     let registry = CaseRecord::registry();
     let cases = include_str!("../../../../../api-contract/roadmap/domain/progress-actions.json");
     let cases: Vec<Value> = serde_json::from_str(cases).unwrap();
@@ -327,25 +330,31 @@ fn a_step_is_marked_as_the_shared_cases_say() {
     for case in &cases {
         let input = &case["input"];
         let asked = &input["input"];
-        let mark = match input["action"].as_str().unwrap() {
-            "Complete" => StepMark::Complete {
-                out_of_order: asked["outOfOrder"] == true,
-            },
-            "Reset" => StepMark::Reset,
-            // Which roadmap a step opens is set on the step's own page.
-            "SetPointer" | "ClearPointer" => continue,
-            other => panic!("no act is called {other}"),
-        };
+        let action = input["action"].as_str().unwrap();
         answered += 1;
 
         let scene = Scene::new(&registry, input);
         let step = id(&asked["step"]);
-        let act = MarkStep::new(scene.tree, step.clone(), mark);
-        let decision = act.decision(
-            &scene.step(&step),
-            scene.roadmap.mark(&step),
-            scene.roadmap.pointer(&step),
-        );
+        let held = scene.step(&step);
+        let pointer = scene.roadmap.pointer(&step);
+        let marked = |mark: StepMark| {
+            let act = MarkStep::new(scene.tree, step.clone(), mark);
+            act.decision(&held, scene.roadmap.mark(&step), pointer)
+        };
+        let decision = match action {
+            "Complete" => marked(StepMark::Complete {
+                out_of_order: asked["outOfOrder"] == true,
+            }),
+            "Reset" => marked(StepMark::Reset),
+            "SetPointer" => {
+                let opens = TreeId::new(asked["opens"].as_str().unwrap()).unwrap();
+                PointStep::new(scene.tree, step.clone(), Some(opens)).decision(&held, pointer)
+            }
+            "ClearPointer" => {
+                PointStep::new(scene.tree, step.clone(), None).decision(&held, pointer)
+            }
+            other => panic!("no act is called {other}"),
+        };
 
         let answer = decision.map(|decision| written(&registry, decision));
         let answer = answer.map_err(|refusal| refused(&refusal));
@@ -356,7 +365,7 @@ fn a_step_is_marked_as_the_shared_cases_say() {
             case["name"]
         );
     }
-    assert_eq!(answered, 12);
+    assert_eq!(answered, 16);
 }
 
 #[test]

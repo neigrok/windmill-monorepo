@@ -74,6 +74,10 @@ class StepEdit(
     var target by mutableStateOf<LineTarget>(LineTarget.NewSubtask)
         private set
 
+    // Lines that could not be saved while the next one was being typed, the first one first. Each comes back once the field is
+    // free.
+    private var waiting by mutableStateOf<List<TypedLine>>(emptyList())
+
     // What a new link's line comes to, or none while that is no address.
     private var address by mutableStateOf<TypedAddress?>(null)
 
@@ -89,13 +93,13 @@ class StepEdit(
     private var resting: Job? = null
     private var isOver = false
 
-    val words get() = StepWords(name.typed, description.typed, note.typed, line.typed?.let { TypedLine(target, it) })
+    val words get() = StepWords(name.typed, description.typed, note.typed, line.typed?.let { TypedLine(target, it) }, waiting)
 
     // Something to save or to let go of. A line that is only opened to be renamed is, too.
     val isChanged get() = !words.isEmpty || target != LineTarget.NewSubtask
 
-    // Words that stand nowhere else and that took a while to find.
-    val asksBeforeLettingGo get() = description.typed != null || note.typed != null
+    // Words that stand nowhere else and that took a while to find, or that are not all in sight.
+    val asksBeforeLettingGo get() = description.typed != null || note.typed != null || waiting.isNotEmpty()
 
     // What stands by now in the place of the name typed over, where that is something else.
     val nameNow get() = page?.step?.row?.title.takeIf { name.typed != null && it.orEmpty() != name.over }
@@ -132,11 +136,25 @@ class StepEdit(
         unsaved.name?.let(name::write)
         unsaved.description?.let(description::write)
         unsaved.note?.let(note::write)
-        unsaved.line?.let {
-            target = it.target
-            line.write(it.words)
-            if (it.target == LineTarget.NewLink) readAddress(it.words.text)
-        }
+        waiting = unsaved.waiting
+        unsaved.line?.let(::write)
+        bringBack()
+    }
+
+    private fun write(line: TypedLine) {
+        target = line.target
+        this.line.write(line.words)
+        if (line.target == LineTarget.NewLink) readAddress(line.words.text)
+    }
+
+    // The first line that waits, where the field is free for it.
+    private fun bringBack() {
+        val first = waiting.firstOrNull() ?: return
+        if (line.typed != null || target != LineTarget.NewSubtask) return
+
+        waiting = waiting.drop(1)
+        write(first)
+        isUnsaved = true
     }
 
     // Hears the fields for as long as they are shown.
@@ -240,14 +258,20 @@ class StepEdit(
     }
 
     fun dropLine() {
+        freeLine()
+        bringBack()
+        typed()
+    }
+
+    private fun freeLine() {
         target = LineTarget.NewSubtask
         line.write(Typed("", ""))
-        typed()
     }
 
     // Everything that was typed and not saved.
     fun letGo() {
         isUnsaved = false
+        waiting = emptyList()
         name.letGo()
         description.letGo()
         note.letGo()
@@ -257,17 +281,18 @@ class StepEdit(
     }
 
     fun save() {
-        if (isReady) save(overWhatStands(words), left = StepWords())
+        if (isReady) save(overWhatStands(words).copy(waiting = emptyList()), left = StepWords(waiting = waiting))
     }
 
-    // The line alone, for the next one to begin while the rest is still written. It comes back where it could not be saved.
+    // The line alone, for the next one to begin while the rest is still written. It comes back where it could not be saved,
+    // at once or after the one that is being typed by then.
     fun saveLine() {
         val written = overWhatStands(words)
         val line = written.line ?: return
         if (!isLineReady || isSaving) return
 
-        dropLine()
-        save(StepWords(line = line), left = written.copy(line = null))
+        freeLine()
+        save(StepWords(line = line), left = written.copy(line = null), freed = line)
     }
 
     fun saveName() {
@@ -275,7 +300,8 @@ class StepEdit(
         if (written.name != null && name.text.isNotBlank()) save(StepWords(name = written.name), written.copy(name = null))
     }
 
-    private fun save(sent: StepWords, left: StepWords) {
+    // `freed` is a line whose field is the next one's by now.
+    private fun save(sent: StepWords, left: StepWords, freed: TypedLine? = null) {
         if (isSaving) return
         if (sent.isEmpty) {
             dropLine()
@@ -290,7 +316,7 @@ class StepEdit(
             isSaving = false
             when (ended) {
                 is Ended.Made -> saved(sent, left, ended.value)
-                is Ended.Refused, Ended.NotWritten -> notSaved(sent)
+                is Ended.Refused, Ended.NotWritten -> notSaved(freed)
             }
         }
     }
@@ -300,18 +326,16 @@ class StepEdit(
         name.saved(sent.name)
         description.saved(sent.description)
         note.saved(sent.note)
-        if (words.line == sent.line) dropLine()
+        if (words.line == sent.line) freeLine()
+        bringBack()
 
         now?.let(::follow)
         typed()
     }
 
-    private fun notSaved(sent: StepWords) {
-        sent.line?.takeIf { line.typed == null }?.let {
-            target = it.target
-            line.write(it.words)
-            if (it.target == LineTarget.NewLink) readAddress(it.words.text)
-        }
+    private fun notSaved(freed: TypedLine?) {
+        waiting = waiting + listOfNotNull(freed)
+        bringBack()
         typed()
         isUnsaved = true
     }

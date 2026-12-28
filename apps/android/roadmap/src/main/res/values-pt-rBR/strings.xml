@@ -439,4 +439,23 @@
     <string name="what_belongs_here">O que entra aqui?</string>
     <string name="working_toward">Qual é o seu objetivo?</string>
     <string name="worn_kinds_stay">Um tipo usado por etapas não pode ser removido.</string>
+    <string name="choice_not_saved">Não foi possível salvar sua escolha. Tente de novo.</string>
+    <string name="choose_roadmap">Escolher roteiro</string>
+    <string name="empty_is_not_done">Um roteiro sem etapas não está concluído. Adicione a primeira.</string>
+    <string name="holds_this_roadmap">Contém este roteiro</string>
+    <string name="home_title_and_counts">%1$s › %2$s · %3$s de %4$s</string>
+    <string name="is_this_roadmap">Este roteiro</string>
+    <string name="mark_set_aside">Sua marca de concluída fica de lado enquanto a etapa abre um roteiro.</string>
+    <plurals name="mark_set_aside_relocks">
+        <item quantity="one">Sua marca de concluída fica de lado enquanto a etapa abre um roteiro, então %1$s etapa volta a ficar bloqueada.</item>
+        <item quantity="many">Sua marca de concluída fica de lado enquanto a etapa abre um roteiro, então %1$s de etapas voltam a ficar bloqueadas.</item>
+        <item quantity="other">Sua marca de concluída fica de lado enquanto a etapa abre um roteiro, então %1$s etapas voltam a ficar bloqueadas.</item>
+    </plurals>
+    <string name="never_completes">Um ciclo com %1$s: isto nunca se conclui. Desvincule um dos lados.</string>
+    <string name="no_other_roadmaps">Você ainda não tem outros roteiros.</string>
+    <string name="open_subtree">Abrir subárvore</string>
+    <string name="opened_not_found">Este roteiro não foi encontrado. Escolha outro ou desvincule.</string>
+    <string name="opened_roadmap">Roteiro</string>
+    <string name="opens_this_roadmap">Abre este roteiro</string>
+    <string name="stays_and_is_ordinary">%1$s continua existindo. Esta etapa vira uma etapa comum.</string>
 </resources>

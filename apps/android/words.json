@@ -250,6 +250,16 @@
     "why": "Android writes what a button does like a sentence."
   },
   {
+    "android": "Open subtree",
+    "iphone": "Open Subtree",
+    "why": "Android writes what a menu does like a sentence."
+  },
+  {
+    "android": "Choose roadmap",
+    "iphone": "Choose Roadmap",
+    "why": "Android writes what a button does like a sentence."
+  },
+  {
     "android": "Open roadmap",
     "iphone": "Open Roadmap",
     "why": "Android writes what a menu does like a sentence."

@@ -335,4 +335,21 @@
     <string name="what_belongs_here">Apa yang masuk ke sini?</string>
     <string name="working_toward">Apa yang sedang kamu tuju?</string>
     <string name="worn_kinds_stay">Jenis yang dipakai langkah tidak bisa dihapus.</string>
+    <string name="choice_not_saved">Pilihanmu tidak bisa disimpan. Coba lagi.</string>
+    <string name="choose_roadmap">Pilih roadmap</string>
+    <string name="empty_is_not_done">Roadmap tanpa langkah belum selesai. Tambahkan langkah pertamanya.</string>
+    <string name="holds_this_roadmap">Memuat roadmap ini</string>
+    <string name="home_title_and_counts">%1$s › %2$s · %3$s dari %4$s</string>
+    <string name="is_this_roadmap">Roadmap ini</string>
+    <string name="mark_set_aside">Tanda Selesai-mu disisihkan selama langkah ini membuka roadmap.</string>
+    <plurals name="mark_set_aside_relocks">
+        <item quantity="other">Tanda Selesai-mu disisihkan selama langkah ini membuka roadmap, jadi %1$s langkah terkunci lagi.</item>
+    </plurals>
+    <string name="never_completes">Lingkaran dengan %1$s: ini tidak akan pernah selesai. Lepaskan salah satu sisi.</string>
+    <string name="no_other_roadmaps">Kamu belum punya roadmap lain.</string>
+    <string name="open_subtree">Buka sub-pohon</string>
+    <string name="opened_not_found">Roadmap ini tidak ditemukan. Pilih yang lain, atau lepaskan.</string>
+    <string name="opened_roadmap">Roadmap</string>
+    <string name="opens_this_roadmap">Membuka roadmap ini</string>
+    <string name="stays_and_is_ordinary">%1$s tetap ada. Langkah ini menjadi langkah biasa.</string>
 </resources>
