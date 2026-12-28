@@ -300,6 +300,7 @@
     <string name="records">Rekorde</string>
     <string name="reject">Ablehnen</string>
     <string name="rejected_what">Abgelehnt · %1$s</string>
+    <string name="remove">Entfernen</string>
     <string name="remove_a_routine">Eine Routine entfernen</string>
     <string name="remove_from_workout">Aus dem Training entfernen</string>
     <string name="remove_movement">Übung entfernen</string>

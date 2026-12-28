@@ -334,6 +334,7 @@
     <string name="records">Рекорды</string>
     <string name="reject">Отклонить</string>
     <string name="rejected_what">Отклонено · %1$s</string>
+    <string name="remove">Убрать</string>
     <string name="remove_a_routine">Удалить комплекс</string>
     <string name="remove_from_workout">Убрать из тренировки</string>
     <string name="remove_movement">Убрать упражнение</string>

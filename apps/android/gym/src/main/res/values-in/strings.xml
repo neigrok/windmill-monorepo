@@ -283,6 +283,7 @@
     <string name="records">Rekor</string>
     <string name="reject">Tolak</string>
     <string name="rejected_what">Ditolak · %1$s</string>
+    <string name="remove">Hapus</string>
     <string name="remove_a_routine">Hapus rutinitas</string>
     <string name="remove_from_workout">Hapus dari latihan</string>
     <string name="remove_movement">Hapus gerakan</string>

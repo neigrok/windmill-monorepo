@@ -317,6 +317,7 @@
     <string name="records">Recordes</string>
     <string name="reject">Recusar</string>
     <string name="rejected_what">Recusada · %1$s</string>
+    <string name="remove">Remover</string>
     <string name="remove_a_routine">Remover uma rotina</string>
     <string name="remove_from_workout">Remover do treino</string>
     <string name="remove_movement">Remover exercício</string>

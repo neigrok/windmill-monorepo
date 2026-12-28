@@ -117,8 +117,8 @@ class ProposalPicturesTest {
         review("every-kind", tall, everyKind),
         review("out-of-date", day, heavy.copy(author = Author.Agent(null), standing = ProposalStanding.Outdated(OutdatedBy.RoutineChanged))),
         review("removal", day, removal),
-        review("removal-question", day, removal, sameEverywhere = false) { act(hasText("Remove routine")) },
-        review("removal-question-german", german, removal, sameEverywhere = false) { act(hasText("Routine entfernen")) },
+        review("removal-question", day, removal, sameEverywhere = false) { act(hasText("Remove")) },
+        review("removal-question-german", german, removal, sameEverywhere = false) { act(hasText("Entfernen")) },
         review("gone", day),
 
         routines("night", night),

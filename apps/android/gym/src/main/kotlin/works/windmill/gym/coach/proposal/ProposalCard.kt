@@ -33,7 +33,6 @@ import works.windmill.design.acts.ButtonSize
 import works.windmill.design.acts.ButtonState
 import works.windmill.design.theme.Space
 import works.windmill.gym.R
-import works.windmill.gym.coach.OutdatedBy
 import works.windmill.gym.coach.Proposal
 import works.windmill.gym.coach.ProposalStanding
 import works.windmill.gym.coach.ProposalTarget
@@ -63,7 +62,9 @@ internal fun ProposalCard(proposal: Proposal, reader: ProposalReader, isWorkoutO
             }
         }
         is ProposalStanding.Outdated -> Card {
-            OutdatedHead(proposal, standing.by, reader)
+            val title = "${proposal.target.name()} · ${stringResource(R.string.out_of_date)}"
+
+            Head(Subject.Outdated, title, proposal.reason(standing.by, reader.program), isDimmed = true)
             ShortChanges(proposal, reader, isDimmed = true)
         }
         is ProposalStanding.Decided -> when (standing.verdict) {
@@ -122,8 +123,10 @@ internal fun Proposal.applied(): String =
 internal fun Proposal.rejected(): String = stringResource(R.string.rejected_what, inSentence())
 
 @Composable
-private fun Card(what: @Composable () -> Unit) {
-    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+internal fun Card(modifier: Modifier = Modifier, what: @Composable () -> Unit) {
+    val colours = MaterialTheme.colorScheme
+
+    Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = colours.surfaceContainerLow, contentColor = colours.onSurface) {
         Column(Modifier.padding(horizontal = Space.side)) { what() }
     }
 }
@@ -142,13 +145,6 @@ internal fun Head(subject: Subject, title: String, line: String?, isDimmed: Bool
             line?.let { Text(it, color = quiet, style = MaterialTheme.typography.bodyMedium) }
         }
     }
-}
-
-@Composable
-internal fun OutdatedHead(proposal: Proposal, by: OutdatedBy, reader: ProposalReader) {
-    val title = "${proposal.target.name()} · ${stringResource(R.string.out_of_date)}"
-
-    Head(Subject.Outdated, title, proposal.reason(by, reader.program), isDimmed = true)
 }
 
 // The first of them, and the rest behind a line that opens them. Once all are shown, so is how much it leaves alone.

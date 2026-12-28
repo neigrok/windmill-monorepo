@@ -300,6 +300,7 @@
     <string name="records">Records</string>
     <string name="reject">Reject</string>
     <string name="rejected_what">Rejected · %1$s</string>
+    <string name="remove">Remove</string>
     <string name="remove_a_routine">Remove a routine</string>
     <string name="remove_from_workout">Remove from workout</string>
     <string name="remove_movement">Remove movement</string>

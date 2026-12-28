@@ -300,6 +300,7 @@
     <string name="records">রেকর্ড</string>
     <string name="reject">নাকচ করুন</string>
     <string name="rejected_what">নাকচ হয়েছে · %1$s</string>
+    <string name="remove">সরান</string>
     <string name="remove_a_routine">রুটিন সরানো</string>
     <string name="remove_from_workout">ওয়ার্কআউট থেকে সরান</string>
     <string name="remove_movement">ব্যায়াম সরান</string>

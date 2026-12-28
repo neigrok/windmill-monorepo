@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -92,7 +91,7 @@ private fun Decisions(proposal: Proposal, acts: ReviewActs) {
         Row(horizontalArrangement = Arrangement.spacedBy(Space.close)) {
             Button(stringResource(R.string.reject), { acts.onReject(proposal) }, state = reject)
             Button(
-                stringResource(if (proposal.isRemoval) R.string.remove_routine else R.string.apply),
+                stringResource(if (proposal.isRemoval) R.string.remove else R.string.apply),
                 { acts.onApply(proposal) },
                 Modifier.weight(1f),
                 if (proposal.isRemoval) ButtonStyle.Danger else ButtonStyle.Filled,
@@ -109,15 +108,18 @@ private fun WholeProposal(proposal: Proposal, reader: ProposalReader, modifier: 
 
     Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Space.side, vertical = Space.close)) {
         when (val standing = proposal.standing) {
-            ProposalStanding.Waiting -> SectionHead(proposal.heading(changes.size), voice = HeadVoice.Quiet)
-            is ProposalStanding.Outdated -> Told { OutdatedHead(proposal, standing.by, reader) }
+            ProposalStanding.Waiting -> Unit
+            is ProposalStanding.Outdated -> Card {
+                Head(Subject.Outdated, stringResource(R.string.out_of_date), proposal.reason(standing.by, reader.program))
+            }
             is ProposalStanding.Decided -> when (standing.verdict) {
-                Verdict.Apply -> Told { Head(Subject.Applied, proposal.applied(), line = null) }
+                Verdict.Apply -> Card { Head(Subject.Applied, proposal.applied(), line = null) }
                 Verdict.Dismiss -> QuietProposalLine(proposal.rejected())
             }
         }
 
-        Told { ChangeLines(changes, isDimmed) }
+        SectionHead(proposal.heading(changes.size), voice = HeadVoice.Quiet)
+        Card { ChangeLines(changes, isDimmed) }
         if (proposal.unchanged > 0) {
             Text(
                 unchangedWords(proposal.unchanged),
@@ -132,17 +134,6 @@ private fun WholeProposal(proposal: Proposal, reader: ProposalReader, modifier: 
 @Composable
 private fun Proposal.heading(shown: Int): String =
     if (isRemoval) stringResource(R.string.remove_a_routine) else counted(R.plurals.count_of_changes, countOfChanges ?: shown)
-
-@Composable
-private fun Told(what: @Composable () -> Unit) {
-    Surface(
-        Modifier.fillMaxWidth().padding(bottom = Space.close),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-    ) {
-        Column(Modifier.padding(horizontal = Space.side)) { what() }
-    }
-}
 
 // What a person is asked before their routine goes.
 @Composable

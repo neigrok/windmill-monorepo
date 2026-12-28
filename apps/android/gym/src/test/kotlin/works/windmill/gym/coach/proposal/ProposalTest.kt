@@ -133,13 +133,13 @@ class ProposalTest {
         val rig = ProposalRig(emptyList(), tools = listOf(proposal("gone", "Arms", isRemoval = true, author = Author.Agent("Claude"))))
         inRoom(rig) {
             tap("Arms · a removal")
-            tap("Remove routine")
+            tap("Remove")
             assertShows("Remove Arms?")
             assertShows("Claude suggested this. Your past Arms workouts stay in the log.")
             tap("Cancel")
             assertEquals(emptyList<Any>(), rig.talks.decisions)
 
-            tap("Remove routine")
+            tap("Remove")
             tap("Remove routine")
             assertEquals(listOf(ProposalId.OfRoutine("gone") to Verdict.Apply), rig.talks.decisions)
             assertShows("Applied · Arms · routine removed")
@@ -173,7 +173,7 @@ class ProposalTest {
             tap("Review")
             rig.talks.change(heavy.copy(standing = ProposalStanding.Outdated(OutdatedBy.Replaced)))
             waitForIdle()
-            assertShows("Legs · Out of date")
+            assertShows("Out of date")
             assertShows("A newer suggestion replaced this one. Nothing was applied.")
             assertGone("Apply", "Reject", "Review")
 
