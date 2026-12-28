@@ -491,6 +491,23 @@ mod tests {
         }
     }
 
+    // Beside a new store the old guard would pass that one for a restored one.
+    #[test]
+    fn a_store_that_is_set_aside_leaves_neither_a_file_nor_a_guard_in_its_place() {
+        let root = env::temp_dir().join(format!("device_kit_aside_{}", process::id()));
+        let place = DataPlace::new(&root.join("backed_up"), &root.join("left_out"));
+        fs::create_dir_all(root.join("left_out")).unwrap();
+        fs::write(place.made_store("journal").unwrap(), "Original entity").unwrap();
+        fs::write(place.guard("journal"), "its guard").unwrap();
+
+        place.set_aside("journal").unwrap();
+
+        let stays = [place.store("journal"), place.guard("journal")].map(|file| file.exists());
+        let aside = root.join("left_out/set_aside/journal-1/journal.db");
+        assert_eq!((stays, aside.exists()), ([false; 2], true));
+        fs::remove_dir_all(&root).unwrap();
+    }
+
     // The disk fails the next sync of the log where a file of this name lies beside it, as the calls of `failing_calls.c` have it.
     fn fail_next_sync(place: &DataPlace) {
         File::create(place.store("journal").with_extension("db-wal.no-next-sync")).unwrap();
