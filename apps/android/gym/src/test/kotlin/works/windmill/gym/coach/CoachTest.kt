@@ -3,6 +3,7 @@ package works.windmill.gym.coach
 import android.content.ClipboardManager
 import android.content.ComponentName
 import androidx.activity.ComponentActivity
+import androidx.activity.ComponentDialog
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -41,6 +42,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowDialog
 import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
 import works.windmill.gym.Gym
@@ -123,8 +125,10 @@ class CoachTest {
         waitForIdle()
     }
 
+    // A sheet is a window of its own, and Back goes to the window in front.
     private fun AndroidComposeUiTest<ComponentActivity>.goBack() {
-        runOnUiThread { activity!!.onBackPressedDispatcher.onBackPressed() }
+        val over = ShadowDialog.getLatestDialog()?.takeIf { it.isShowing } as ComponentDialog?
+        runOnUiThread { (over?.onBackPressedDispatcher ?: activity!!.onBackPressedDispatcher).onBackPressed() }
         waitForIdle()
     }
 
@@ -280,6 +284,7 @@ class CoachTest {
 
         goBack()
         assertGone("What Coach read")
+        assertShows("Small answer")
     }
 
     @Test
@@ -383,6 +388,7 @@ class CoachTest {
         assertShows("What Coach read")
 
         goBack()
+        assertGone("What Coach read")
         assertShows("Small answer")
     }
 }
