@@ -21,7 +21,9 @@ use sync_replica_sqlite::engine::Engine;
 use sync_replica_sqlite::entropy::SystemEntropy;
 use sync_replica_sqlite::errors::{CallError, Stop, TurnError};
 use sync_replica_sqlite::file::StoreFile;
-use sync_replica_sqlite::function::{LentStore, ReadingFunction, WritePlan, WritingFunction};
+use sync_replica_sqlite::function::{
+    Drafted, LentStore, ReadingFunction, WritePlan, WritingDesk, WritingFunction,
+};
 use sync_replica_sqlite::watch::Settled;
 
 use crate::errors::StoreError;
@@ -149,6 +151,69 @@ impl ReadingFunction for CountDrafts {
     }
 }
 
+// A function and what it answered last: a call that is made again runs it again.
+struct Repeatable<F, A> {
+    function: F,
+    answer: Option<A>,
+}
+
+impl<F, A> Repeatable<F, A> {
+    fn new(function: F) -> Repeatable<F, A> {
+        Repeatable {
+            function,
+            answer: None,
+        }
+    }
+
+    fn into_answer(self) -> A {
+        match self.answer {
+            Some(answer) => answer,
+            None => unreachable!("a call that ended well has run its function"),
+        }
+    }
+}
+
+// What the store and its engine know of a function. It is the same for each of them, so the library holds one way through the two and not one for each function.
+trait Reads {
+    fn read(&mut self, store: &mut LentStore<'_, '_>) -> Result<(), TurnError>;
+}
+
+trait Writes {
+    fn write(&mut self, desk: &mut WritingDesk<'_, '_>) -> Result<Drafted<()>, TurnError>;
+}
+
+impl<F: ReadingFunction + Clone> Reads for Repeatable<F, F::Answer> {
+    fn read(&mut self, store: &mut LentStore<'_, '_>) -> Result<(), TurnError> {
+        self.answer = Some(self.function.clone().run(store)?);
+        Ok(())
+    }
+}
+
+impl<F: WritingFunction + Clone> Writes for Repeatable<F, F::Answer> {
+    fn write(&mut self, desk: &mut WritingDesk<'_, '_>) -> Result<Drafted<()>, TurnError> {
+        let (answer, gesture) = self.function.clone().run(desk)?.into_parts();
+
+        self.answer = Some(answer);
+        Ok(Drafted::new((), gesture.map(|gesture| *gesture)))
+    }
+}
+
+impl ReadingFunction for &mut (dyn Reads + '_) {
+    type Answer = ();
+
+    fn run(self, store: &mut LentStore<'_, '_>) -> Result<(), TurnError> {
+        self.read(store)
+    }
+}
+
+impl WritingFunction for &mut (dyn Writes + '_) {
+    type Answer = ();
+
+    fn run(self, desk: &mut WritingDesk<'_, '_>) -> Result<Drafted<()>, TurnError> {
+        self.write(desk)
+    }
+}
+
 // One product's store on a phone: its engine, started, with the copy of its guard kept.
 pub struct ProductStore {
     opening: Opening,
@@ -213,10 +278,10 @@ impl ProductStore {
         &self,
         function: F,
     ) -> Result<Observed<F::Answer>, StoreError> {
-        self.call(|engine| {
-            let observed = engine.read_through(function.clone())?;
-            Ok(Observed::new(engine, observed))
-        })
+        let mut repeatable = Repeatable::new(function);
+        let observed = self.read_through(&mut repeatable)?;
+
+        Ok(observed.with_answer(repeatable.into_answer()))
     }
 
     // No turn tells of a write whose end is not known, so after one everything shown of the store is to be asked again.
@@ -225,10 +290,29 @@ impl ProductStore {
         plan: WritePlan,
         function: F,
     ) -> Result<Written<F::Answer>, StoreError> {
+        let mut repeatable = Repeatable::new(function);
+        let written = self.write_through(&plan, &mut repeatable)?;
+
+        Ok(written.with_answer(repeatable.into_answer()))
+    }
+
+    fn read_through(&self, reads: &mut dyn Reads) -> Result<Observed<()>, StoreError> {
+        self.call(|engine| {
+            let observed = engine.read_through(&mut *reads)?;
+            Ok(Observed::new(engine, observed))
+        })
+    }
+
+    fn write_through(
+        &self,
+        plan: &WritePlan,
+        writes: &mut dyn Writes,
+    ) -> Result<Written<()>, StoreError> {
         let written = self.call(|engine| {
-            let written = engine.write_through(plan.clone(), function.clone())?;
+            let written = engine.write_through(plan.clone(), &mut *writes)?;
             Ok(Written::new(engine, written))
         })?;
+
         if written.decided().is_some() {
             self.syncing().kick();
         }
@@ -393,7 +477,6 @@ mod tests {
     use sync_replica::queries::view::ViewQuery;
     use sync_replica::views::view::ViewKind;
     use sync_replica_sqlite::errors::FileFault;
-    use sync_replica_sqlite::function::{Drafted, LentStore, WritingDesk};
 
     use super::*;
     use crate::errors::WriteEnd;
@@ -420,9 +503,9 @@ mod tests {
     struct WritePage(&'static str);
 
     impl WritingFunction for WritePage {
-        type Answer = ();
+        type Answer = &'static str;
 
-        fn run(self, desk: &mut WritingDesk<'_, '_>) -> Result<Drafted<()>, TurnError> {
+        fn run(self, desk: &mut WritingDesk<'_, '_>) -> Result<Drafted<&'static str>, TurnError> {
             let day = self.0;
             let page =
                 format!(r#"[{{"op":"write","t":"page","id":"{day}","x":{{"body":"Big task"}}}}]"#);
@@ -431,7 +514,7 @@ mod tests {
 
             let registry = desk.store().registry();
             let gesture = Gesture::decode(registry, Some(&scope), Some(&page), None)?;
-            Ok(Drafted::new((), Some(gesture)))
+            Ok(Drafted::new(day, Some(gesture)))
         }
     }
 
@@ -444,7 +527,7 @@ mod tests {
             &self,
             binding: &Option<Binding>,
             day: &'static str,
-        ) -> Result<Written<()>, StoreError> {
+        ) -> Result<Written<&'static str>, StoreError> {
             let moment = ClockReading::new(5000, 1000, "first boot");
             self.write(WritePlan::new(binding.clone(), moment), WritePage(day))
         }
@@ -494,6 +577,7 @@ mod tests {
 
         // The new engine counts its turns anew, and this is its first.
         let next = store.write_page(&binding, "2026-01-03").unwrap();
+        assert_eq!(next.answer(), &"2026-01-03");
         assert!(next.outdates(&shown));
         assert_eq!(
             store.days().unwrap(),
