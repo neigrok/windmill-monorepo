@@ -18,8 +18,11 @@ impl LandingNote {
     // One for each step a roadmap holds at most. The oldest goes first.
     const NAMES_KEPT: usize = Roadmap::MAX_STEPS;
 
+    // The kind of row the registry declares it under.
+    pub const KIND: &'static str = "landing";
+
     pub fn key(tree: TreeId) -> String {
-        format!("landing:{}", tree.text())
+        format!("{}:{}", LandingNote::KIND, tree.text())
     }
 
     // What of the row can be read: it is the phone's own, and nothing is refused for its sake.
@@ -74,6 +77,15 @@ impl LandingNote {
             self.revived.push(step);
         }
         self
+    }
+
+    // With what another note of the same roadmap tells.
+    pub fn joined(self, came: LandingNote) -> LandingNote {
+        let steps = came.steps.into_iter().filter(|step| !self.steps.contains(step)).collect();
+        let links = came.links.into_iter().filter(|link| !self.links.contains(link)).collect();
+
+        let made = self.with_made(steps, links, came.names);
+        came.revived.into_iter().fold(made, LandingNote::with_revived)
     }
 
     pub fn row(&self) -> Json {

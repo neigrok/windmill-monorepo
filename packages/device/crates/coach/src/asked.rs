@@ -21,11 +21,15 @@ impl ChatDraft {
     }
 
     pub fn row(&self) -> Json {
-        let row = ObjectBuilder::new().str("text", &self.text);
+        self.fields().object()
+    }
+
+    fn fields(&self) -> ObjectBuilder {
+        let fields = ObjectBuilder::new().str("text", &self.text);
 
         match &self.picture {
-            Some(picture) => row.str("picture", picture).object(),
-            None => row.object(),
+            Some(picture) => fields.str("picture", picture),
+            None => fields,
         }
     }
 
@@ -53,6 +57,99 @@ impl ChatDraft {
             text,
             picture: self.picture.or(later.picture),
         }
+    }
+}
+
+// What a phone keeps of one chat: what stands in its field, and what waits for the field to be free. That came from the phone's other seat, as somebody signed in: two texts are never made one, and a picture stays with its own.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct ChatRow {
+    typed: Option<ChatDraft>,
+    waiting: Vec<ChatDraft>,
+}
+
+impl ChatRow {
+    const WAITING: &'static str = "waiting";
+
+    // What of a row can be read, which is nothing of one that holds no text.
+    pub fn from_row(row: &Json) -> ChatRow {
+        let waiting = row.get(ChatRow::WAITING).and_then(Json::as_array).unwrap_or_default();
+        let written = |draft: &ChatDraft| !draft.is_empty();
+
+        ChatRow {
+            typed: ChatDraft::from_row(row).filter(written),
+            waiting: waiting.iter().filter_map(ChatDraft::from_row).filter(written).collect(),
+        }
+    }
+
+    // What stands in the field.
+    pub fn typed(&self) -> Option<&ChatDraft> {
+        self.typed.as_ref()
+    }
+
+    // All of it, what stands in the field first.
+    pub fn drafts(&self) -> impl Iterator<Item = &ChatDraft> {
+        self.typed.iter().chain(&self.waiting)
+    }
+
+    pub fn pictures(&self) -> impl Iterator<Item = &str> {
+        self.drafts().filter_map(ChatDraft::picture)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.typed.is_none() && self.waiting.is_empty()
+    }
+
+    // Whether the field is free and something waits for it. It comes as the field is opened, and never into one that is open, where the next letter would take its place.
+    pub fn is_due(&self) -> bool {
+        self.typed.is_none() && !self.waiting.is_empty()
+    }
+
+    // With this in the field, or with nothing there. What waits goes on waiting.
+    pub fn with_typed(self, typed: Option<&ChatDraft>) -> ChatRow {
+        ChatRow {
+            typed: typed.filter(|draft| !draft.is_empty()).cloned(),
+            ..self
+        }
+    }
+
+    // With the first that waits in the field, where that is free.
+    pub fn brought_forward(mut self) -> ChatRow {
+        if self.is_due() {
+            self.typed = Some(self.waiting.remove(0));
+        }
+        self
+    }
+
+    // What came waits behind what stood here, but for what is here already. Where nothing did it stands as it stood.
+    pub fn joined(mut self, came: ChatRow) -> ChatRow {
+        if self.is_empty() {
+            return came;
+        }
+
+        for draft in came.typed.into_iter().chain(came.waiting) {
+            if !self.drafts().any(|held| *held == draft) {
+                self.waiting.push(draft);
+            }
+        }
+        self
+    }
+
+    // The members of its row. None where nothing is kept.
+    pub fn fields(&self) -> Option<ObjectBuilder> {
+        if self.is_empty() {
+            return None;
+        }
+
+        let fields = match &self.typed {
+            Some(typed) => typed.fields(),
+            None => ObjectBuilder::new().str("text", ""),
+        };
+        if self.waiting.is_empty() {
+            return Some(fields);
+        }
+
+        let waiting: Vec<Json> = self.waiting.iter().map(ChatDraft::row).collect();
+        Some(fields.json(ChatRow::WAITING, Json::Array(waiting.into())))
     }
 }
 
@@ -140,6 +237,52 @@ mod tests {
             joined(draft("", Some("one")), draft("Small task", None)),
             ("Small task".to_owned(), Some("one".to_owned()))
         );
+    }
+
+    #[test]
+    fn what_was_typed_on_the_other_seat_waits_whole_until_the_field_is_opened_free() {
+        let draft = |text: &str, picture: Option<&str>| {
+            ChatDraft::new(text.to_owned(), picture.map(str::to_owned))
+        };
+        let row = |text: &str| ChatRow::from_row(&Json::parse(text.as_bytes()).unwrap());
+        let shown = |row: &ChatRow| {
+            let drafts = row.drafts();
+            let drafts = drafts
+                .map(|draft| format!("{} {}", draft.text(), draft.picture().unwrap_or_default()));
+            drafts.collect::<Vec<String>>()
+        };
+
+        let stood = row(r#"{"text":"Big task?","picture":"photo-one"}"#);
+        let came = row(
+            r#"{"text":"Small task?","picture":"photo-two","waiting":[{"text":"Last task?"}]}"#,
+        );
+        let met = stood.joined(came.clone()).joined(came);
+        assert_eq!(
+            shown(&met),
+            [
+                "Big task? photo-one",
+                "Small task? photo-two",
+                "Last task? "
+            ]
+        );
+        assert!(met.typed() == Some(&draft("Big task?", Some("photo-one"))));
+        assert!(!met.is_due());
+
+        // The next letter in the field takes nothing of what waits.
+        let sent = met.with_typed(None);
+        assert!(sent.is_due());
+        let typed_on = sent.clone().with_typed(Some(&draft("New task?", None)));
+        assert_eq!(
+            shown(&typed_on),
+            ["New task? ", "Small task? photo-two", "Last task? "]
+        );
+        assert!(ChatRow::from_row(&typed_on.fields().unwrap().object()) == typed_on);
+
+        let kept = ChatRow::from_row(&sent.fields().unwrap().object());
+        let opened = kept.brought_forward();
+        assert!(opened.typed() == Some(&draft("Small task?", Some("photo-two"))));
+        let opened = opened.with_typed(None).brought_forward().with_typed(None);
+        assert!(opened.is_empty() && opened.fields().is_none());
     }
 
     #[test]

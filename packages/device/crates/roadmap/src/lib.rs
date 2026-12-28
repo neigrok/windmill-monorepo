@@ -20,6 +20,7 @@ pub mod made_note;
 pub mod open;
 pub mod openable;
 pub mod opened_roadmap;
+pub mod own_rows;
 pub mod read_plan;
 pub mod reading;
 pub mod roadmap_names;

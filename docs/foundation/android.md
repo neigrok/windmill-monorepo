@@ -252,10 +252,11 @@ readers, and says what changed.
 
 ### §5.1 The store
 
-- **D-10 One SQLite file for each product**, `roadmap.db`, `journal.db` and `gym.db`, as engine.md §2.4 has one
-  registry and one store for each. A fourth, `phone.db`, holds what belongs to the phone and to no product: whether
-  the introduction was seen, the appearance, the last room, the signed-out answers about AI, events not yet sent, a
-  purchase not yet handed over. It is a plain keyed table that `sync_replica_sqlite` opens and `account` owns.
+- **D-10 One SQLite file for each product**, `roadmap.db`, `journal.db` and `gym.db`, as engine.md §2.4 has one registry
+  and one store for each. A fourth, `phone.db`, holds what belongs to the phone and to no product: whether the
+  introduction was seen, the appearance, the last room, the signed-out answers about AI, a sign-out that was answered
+  and has not ended, events not yet sent, a purchase not yet handed over. It is a plain keyed table that
+  `sync_replica_sqlite` opens and `account` owns.
 - **The library brings its own SQLite** (`rusqlite` with SQLite compiled in). The system's differs from one Android to
   the next, 3.28 to 3.50 across the versions this app runs on [S4], and one of ours is the same in a test on the Mac.
   Its flags stand once, in `sqlite.toml` beside the crate, which the cargo configuration of `packages/sync` and of
@@ -366,8 +367,12 @@ What Android does, and what the design makes of it:
 - **The app is in front** from its first activity on the screen until its last is left. The driver says so to every
   store, which opens all three; while it is in front it also says when a network is there again, and when there is none.
 - **The live connection** is one socket for each product, open only while the app is in front, carried by OkHttp like
-  every other request. When it opens, closes and is tried again is decided in `sync_replica_sqlite`, since
-  sync-client.md leaves that to the host and the driver decides nothing.
+  every other request. When it opens, closes and is tried again is decided in `device_kit`'s `syncing`, since
+  sync-client.md leaves that to the host and the driver decides nothing. A phone behind has none: what was held is
+  released and pushed as the app is left, and the socket closes then. One that breaks is told to nobody, since phones do
+  that all day; a message that cannot be read is told of by a word alone. What comes faster than a store takes it in
+  waits in OkHttp's own thread, and with it the service; past 256 messages or a megabyte the socket is closed and the
+  scopes are pulled. OkHttp itself bounds no message's length, so one that is too long is refused after it was read.
 - **What a person typed and did not save outlives the process.** A form's words are kept in the activity's saved state
   while they are small. A form that can hold much (a step's text, a chat's draft, a pasted plan, a photo) keeps them
   as the product's own device row, as `stepDrafts` and `chatDrafts` already are in roadmap's registry. The stack of
@@ -588,7 +593,9 @@ starts no second deletion.
     first question, has a default limit of 10,000 requests a day, and its memory of a device across a reinstall is a
     beta [S18]. It is not used. It is added at one door, where an installation is issued, if the ceiling for
     signed-out people is ever reached by installations that ask nothing else.
-  - Nothing goes to a model before the person has turned that feature on (SH-53 to SH-59).
+  - Nothing goes to a model before the person has turned that feature on (SH-53 to SH-59). Where no answer can be read,
+    since none was given, or the file it is kept in was lost or does not open, the feature is off, and the person is
+    asked before the first word is sent.
   - **A door that is shut is not knocked at all day.** A signed-out phone that is answered `503
     anonymous_ai_unavailable`, where an installation is issued or a pass is signed, keeps the day of UTC and the
     build of the app in `phone.db`. While both are the same it asks neither door and gives that refusal itself, so the
@@ -791,8 +798,10 @@ of §11.3, on the release build.
 The library is built small, and what a person waits for over 5,000 steps is built fast: `device_roadmap`,
 `product_roadmap` and `sync_core`, each named in `packages/device/Cargo.toml` with the figure it holds. The slow phone
 has to confirm two figures of that build first: the Board after a mark, and the Graph as it is first seated. Where the
-library passes its budget again, the sorts are the first place to look: some 0.7 MB, one copy for each type that is
-sorted or collected into an ordered map.
+library passes its budget again, there is a reserve, at a price: all of it at `z` but for those three, and SQLite and the
+Graph at `s`, takes 0.58 MB less and 18 to 31 % more of the processor's cycles on the Board, the Graph, a page typed and
+a year of the gym; a push and a pull were not measured. The sorts look larger than they are to be had: some 0.7 MB, but
+one copy for each of 121 types that is sorted or collected into an ordered map, and only 0.1 MB of it a second copy.
 
 SQLite was built fast until 2026-12-28, and never measured small. Small, it takes 0.41 MB less of the library, and a
 push, a pull of 20,000 rows and a year of the gym take 0.98 to 1.03 of the processor's cycles they took, and 1.05 at
@@ -867,7 +876,7 @@ until a store holds a replica every gesture is answered `not-writable`.
 
 | # | Step | What it proves | Needs | Boards |
 |---|---|---|---|---|
-| 25 | **The AI service from this phone.** The ask, AI services, the installation, the pass, one call. | The wire's fixtures; no word leaves before *Turn on*. | 19a | SH-53 to SH-59 |
+| 25 | **The AI service from this phone.** The ask, AI services, the installation, the pass, one call. | The wire's fixtures; no word leaves before *Turn on*, nor once the file with the answer is lost or does not open. | 19a | SH-53 to SH-59 |
 | 26 | **A Coach turn**, for no product. A door that answered `503 anonymous_ai_unavailable` is asked again on the next UTC day or by the next version of the app, and not before (D-21): the note is this step's, and step 25 asks it. | Every turn story: the gate, a lost connection, a refused pass, a kill in each round. | 3 to begin, 8 to end | — |
 | 27 | **Coach in Gym**, with its setup, notes, photos, proposals and the report of an answer. A call whose input holds U+0000, in a key or a value, is recorded without its input, since the commit refuses that character (engine.md §7.1). A withdrawn question goes back to the chat's draft in the withdrawal's own commit (coach-engine.md §5): the `localOnly` device row `chatDrafts` of gym's registry (engine.md A.2), which moves no version of it. Until step 25 Coach is not offered `share_session` and `revoke_share`, since only the account makes and ends a link; that step adds the two. The import of a setup's drafts is not built: only the iPhone's kept answers call it, and in the service Coach makes a routine by `create_routine`, so the 23 cases of `ImportCoachRoutineBatch` in `coach-onboarding-actions.json` are of a retired route. Owed as soon as `rust-client` is joined: the signed-in side of the proposals over a synced store, by a test of that name: an Apply the account refuses leaves the routine as the account has it, and the card says why. What its screens still need from Rust is listed by board below the tables. | Gym's ability vectors; an answer that arrives without moving what is read. | 13, 25, 26 | GY-01 to GY-08, GY-22, GY-38, GY-69 to GY-81, GY-83, GY-89 |
 | 28 | **Coach in Roadmap**, with its review. A kind that an applied proposal recolours is written by plain writes behind one seam, which moves to `roadmap.recolourKind` once `rust-client` is joined into `android-app`. As on the iPhone, there is no Undo of what Coach wrote; what was undone on the web reads *Undone*. | Roadmap's ability vectors; a proposal applied, undone by a newer one, too old. | 17, 25, 26 | RM-019, RM-092 to RM-110, RM-114 |
@@ -937,6 +946,17 @@ Who runs a turn is open too: `GymTurn` and `device_coach`'s `Turn` do no I/O and
 them, and `device_app` keeps the one that runs. The room hears of each write as it does of any other. A person's stop, a
 change of seat and a lost connection go to `Turn` as they happen, whichever screen is open. `SweepPictures` is called at a
 quiet moment and lets go of the pictures nothing names. `share_session` and `revoke_share` come with step 25.
+
+### Step 35: what our pages should say of a failure report
+
+The live privacy page says more of Android than a report holds. Its sentences change with step 35, and the owner approves
+them. By `SentReport` a report holds:
+
+- **no id of the installation.** The page says that Sentry makes one and that a report carries it;
+- **no language, no start time and no memory.** The page names all three for Android and iOS together.
+
+**Open: the connection's address.** The page says that an iPhone's report asks Sentry not to take one from the
+connection. Android's asks nothing of the kind, and what Sentry then keeps is to be looked up in its documentation.
 
 ## §13 What can go wrong
 

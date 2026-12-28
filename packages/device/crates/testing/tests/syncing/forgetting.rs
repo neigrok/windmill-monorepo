@@ -17,10 +17,10 @@ use sync_replica_sqlite::asked::AskedRequest;
 
 use crate::pages::{Folder, Person};
 use crate::pulling::written_elsewhere;
-use crate::three_products::{Services, WholePhone};
+use crate::whole_phone::{Services, WholePhone};
 
 // Each body the store keeps of a table is torn, beside whoever has it open, and says no more what it was.
-fn tear(folder: &Folder, product: &str, table: Table) {
+pub fn tear(folder: &Folder, product: &str, table: Table) {
     let place = DataPlace::new(folder.path(), folder.path());
     let store = Connection::open(place.store(product)).unwrap();
     let tears =
@@ -138,7 +138,7 @@ fn a_step_that_forgets_leaves_out_nothing_of_what_it_ordered() {
     assert_eq!(phone.told(), [Telemetry::Undecodable { table }]);
 }
 
-// The write itself meets the torn row, before any reading does.
+// The write itself meets the torn row, before any reading does. It is made again, and its answer is that of the round that was written.
 #[test]
 fn a_page_that_is_written_over_a_torn_one_is_kept_and_sent() {
     let folder = Folder::new("written_over");
@@ -149,7 +149,7 @@ fn a_page_that_is_written_over_a_torn_one_is_kept_and_sent() {
     phone.run(10_000);
 
     tear(&folder, "journal", Table::ConfirmedRow);
-    phone.saves_page("2025-01-01");
+    assert_eq!(phone.tries_page("2025-01-01").unwrap(), 2);
     assert!(phone.store().has_forgotten());
     assert_eq!(phone.days(), ["2025-01-01"]);
 
@@ -212,7 +212,7 @@ fn a_person_who_only_looks_has_the_torn_room_filled_again_and_one_report_names_t
     for (lane, call, table, word) in torn {
         let services = Services::new();
         let folder = Folder::new(&format!("only_looks_{}", lane.product()));
-        let mut phone = WholePhone::new(&folder, &services);
+        let mut phone = WholePhone::signed_in(&folder, &services);
         phone.comes_to_the_front();
         phone.writes_page("2026-01-01");
         phone.makes_routine("Big day");
@@ -235,7 +235,7 @@ fn a_person_who_only_looks_has_the_torn_room_filled_again_and_one_report_names_t
 fn an_act_that_is_refused_over_a_torn_table_has_the_room_filled_again() {
     let services = Services::new();
     let folder = Folder::new("refused_over_torn");
-    let mut phone = WholePhone::new(&folder, &services);
+    let mut phone = WholePhone::signed_in(&folder, &services);
     phone.comes_to_the_front();
     phone.makes_routine("Big day");
     phone.comes_to_the_front();

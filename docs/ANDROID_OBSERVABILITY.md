@@ -18,6 +18,7 @@ itself; the manifest forbids it.
 | A call into the Rust library that panicked | at once, from the call's answer (D-13); the app goes on | `RustPanic`: the call, and in it the file and line |
 | A call into the Rust library that failed | at once, from the call's answer | a word of ours, as `store.damaged`, with SQLite's code where it gave one |
 | A torn body in a store, which the service gives again | with the store's next step, once for each table; nobody lost anything | `sync.undecodable.` and the table: `confirmed_row`, `staging`, `spent_id`, `cursor_rec` or `known_scope` |
+| A message of the live connection that nobody can read | once for a store and a process, however often it comes again; its socket is closed and the store pulls. A socket that breaks is no failure and is not told | `sync.live_unreadable` |
 | A panic outside those calls, as in a constructor | as any exception of Kotlin | `InternalException`, UniFFI's, without the panic's words |
 | The library, by a signal | at the next start | the signal's, as `SIGABRT` |
 | A freeze that Android ended | at the next start, from Android's own record | Sentry's |
@@ -41,7 +42,14 @@ what arrives. The last two are switched on and nobody has seen them arrive yet.
 
 `SentReport` builds a new report out of the first list, field by field, so a newer version of the library that finds more
 tells no more. `FailureReportsTest` fills the fields of the second list and compares the whole report that leaves. The
-envelope around it adds the release and the number of a trace, which is drawn anew each time the app starts.
+envelope around it holds the report's id and the moment it was sent; the release, the environment and the public key of
+our address at Sentry; the name and version of Sentry's library and of its packages, and the names of its parts that are
+switched on, which differ between phones by the version of Android alone; and a trace: its number and a random fraction
+from 0 to 1, both drawn anew each time the app starts.
+
+No test of Kotlin sees that envelope, so `probe.mjs` reads it on a phone. It fails for a field that is not on its list, an
+id of the person or the installation among them, for a part that is no word of the library's, for a fraction that is no
+such number, and for a trace or a fraction that two starts share.
 
 ## How it is read
 

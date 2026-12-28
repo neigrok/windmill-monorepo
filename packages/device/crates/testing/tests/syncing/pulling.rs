@@ -40,15 +40,17 @@ fn what_one_phone_of_an_account_writes_stands_on_the_other_as_it_looks() {
     second.run(1_000);
     assert_eq!(second.days(), ["2026-01-01"]);
 
-    // One that is in front already looks around every five minutes.
+    // Without its socket it looks around as it comes back.
+    first.hear(Heard::NetworkGone);
     second.writes_page("2026-01-02");
     second.run(1_000);
-    first.run(298_000);
+    first.run(1_000);
     assert_eq!(first.days(), ["2026-01-01"]);
-    first.run(2_000);
+    first.hear(Heard::NetworkBack);
+    first.run(1_000);
     assert_eq!(first.days(), ["2026-01-01", "2026-01-02"]);
 
-    // Where nothing came nobody is told to read again.
+    // Beside its socket it looks around every five minutes. Where nothing came nobody is told to read again.
     let told = first.changes();
     first.run(300_000);
     assert_eq!(first.changes(), told);

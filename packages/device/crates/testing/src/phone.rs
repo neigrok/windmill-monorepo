@@ -2,7 +2,7 @@ use std::{mem, process};
 
 use device_kit::errors::StoreError;
 use device_kit::store::ProductStore;
-use device_kit::syncing::orders::{AskId, Heard, Order};
+use device_kit::syncing::orders::{AskId, Heard, Order, SocketId};
 use sync_core::limits::BACKOFF_CEILING;
 use sync_replica::clock::ClockReading;
 use sync_replica::outcome::Telemetry;
@@ -18,6 +18,13 @@ struct Coming {
     answer: Option<(u16, Vec<u8>)>,
 }
 
+// Word of a socket on its way: whether it opened.
+struct Opening {
+    at: u64,
+    socket: SocketId,
+    is_open: bool,
+}
+
 // One store of a phone with whoever carries its orders out, on a clock a test moves. It decides nothing, as the app's own driver does not.
 pub struct Phone {
     store: ProductStore,
@@ -27,6 +34,7 @@ pub struct Phone {
     wakes: usize,
     changes: usize,
     coming: Vec<Coming>,
+    opening: Vec<Opening>,
     given_up: Vec<AskId>,
     failures: Vec<StoreError>,
     told: Vec<Telemetry>,
@@ -39,7 +47,7 @@ pub struct Phone {
 impl Phone {
     // More steps than this in one instant is a store that never comes to rest.
     const STEPS_AT_ONCE: usize = 1_000;
-    // And more requests than this is one that asks without a rest: a day without a service takes some 1,200.
+    // And more requests than this is one that asks without a rest: three hours in front without a service take some 1,440.
     const REQUESTS: usize = 2_000;
     // The wall clock as the test begins. The clock that counts sleep begins at none.
     const BEGINS_AT: u64 = 1_800_000_000_000;
@@ -53,6 +61,7 @@ impl Phone {
             wakes: 0,
             changes: 0,
             coming: vec![],
+            opening: vec![],
             given_up: vec![],
             failures: vec![],
             told: vec![],
@@ -193,6 +202,18 @@ impl Phone {
                 self.wakes_at = Some(self.now + u64::try_from(after.as_millis()).unwrap());
             }
             Order::Rest => self.wakes_at = None,
+            Order::OpenLive(socket) => {
+                let server_now = self.moment().wall();
+                if let Some(is_open) = self.line.connect(socket, server_now) {
+                    self.opening.push(Opening {
+                        at: self.now + Line::ROUND_TRIP,
+                        socket: socket.id(),
+                        is_open,
+                    });
+                }
+            }
+            Order::SendLive { socket, text } => self.line.say(*socket, text),
+            Order::CloseLive(socket) => self.line.hang_up(*socket),
         }
     }
 
@@ -213,13 +234,24 @@ impl Phone {
         let ends_at = self.now + millis;
 
         loop {
-            let arrives = self.coming.iter().map(|coming| coming.at).min();
-            let next = arrives.into_iter().chain(self.wakes_at).min();
+            self.take_in_messages();
+
+            let arrives = self.coming.iter().map(|coming| coming.at);
+            let opens = self.opening.iter().map(|opening| opening.at);
+            let next = arrives.chain(opens).chain(self.wakes_at).min();
             let Some(next) = next.filter(|next| *next <= ends_at) else {
                 break;
             };
             self.go_on(next.saturating_sub(self.now));
 
+            if let Some(place) = self.opening.iter().position(|opening| opening.at <= self.now) {
+                let opening = self.opening.remove(place);
+                self.hear(match opening.is_open {
+                    true => Heard::LiveOpened(opening.socket),
+                    false => Heard::LiveEnded(opening.socket),
+                });
+                continue;
+            }
             match self.coming.iter().position(|coming| coming.at <= self.now) {
                 Some(place) => {
                     let coming = self.coming.remove(place);
@@ -233,6 +265,25 @@ impl Phone {
             }
         }
         self.go_on(ends_at.saturating_sub(self.now));
+    }
+
+    // What came over its sockets, each word in the order it was said.
+    fn take_in_messages(&mut self) {
+        loop {
+            let brought = self.line.brought();
+            if brought.is_empty() {
+                return;
+            }
+            for (socket, text) in brought {
+                self.hear(match text {
+                    Some(text) => Heard::LiveMessage {
+                        socket,
+                        bytes: text.into_bytes(),
+                    },
+                    None => Heard::LiveEnded(socket),
+                });
+            }
+        }
     }
 
     // Waits for the next answer, and says it to the store, which takes no step yet.
