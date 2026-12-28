@@ -277,15 +277,17 @@ import XCTest
           // Write first, and the finger lands on the canvas during its glide.
           let lands = Double(asked["lands"] ?? "0.25") ?? 0.25
           if kind == "stops" { way = [(lies, lands), (CGPoint(x: 190, y: 240.3), lands + 0.8), (lies, lands + 2.5)] }
+          let before = text().split(separator: "\n").count
+          func told() -> [Substring] { Array(text().split(separator: "\n").dropFirst(before)) }
           if kind == "none" || kind == "warm" { fingers([[(at, 0.0), (at, 0.06)]]) } else { fingers((shows.isEmpty ? [] : [shows]) + [way, kind == "stops" ? [(at, 0.0), (at, 0.06)] : [(at, kind == "indicator" || kind == "on" ? 2.0 : 1.5), (at, kind == "indicator" || kind == "on" ? 2.06 : 1.56)]]) }
-          let said = waits(40) { self.text().contains("WRITE stood") }
-          let places = text().split(separator: "\n").first { $0.hasPrefix("WRITE stood") }?.split(separator: " ").compactMap { Int($0) } ?? []
+          let said = waits(40) { told().contains { $0.hasPrefix("WRITE stood") } }
+          let places = told().first { $0.hasPrefix("WRITE stood") }?.split(separator: " ").compactMap { Int($0) } ?? []
           let top = keyboard.exists ? keyboard.frame.minY : -1, line = places.count == 4 ? CGFloat(places[2]) : -9_999, seen = line > 40 && line + 40 < (top > 0 ? top : app.frame.maxY)
-          let lift = text().split(separator: "\n").last { $0.hasPrefix("LIFT longest") }?.components(separatedBy: " LIFTED ").dropFirst().first ?? ""
-          let isAsked = kind == "none" || kind == "warm" || side.0 == "ends" ? !lift.isEmpty || text().contains("LETS on again") : kind == "throws" ? lift.prefix(400).contains("DR") : !lift.isEmpty
+          let lift = told().last { $0.hasPrefix("LIFT longest") }?.components(separatedBy: " LIFTED ").dropFirst().first ?? ""
+          let isAsked = ["none", "warm"].contains(kind) ? said : side.0 == "ends" ? !lift.isEmpty || text().contains("LETS on again") : kind == "throws" ? lift.prefix(400).contains("DR") : !lift.isEmpty
           if isAsked { times[what, default: 0] += 1; if seen { inSight[what, default: 0] += 1 } } else { unasked[what, default: 0] += 1 }
           print("COUNT write \(round + 1).\(number + 1) \(kind), \(side.0): today's page before the lift \(places.first ?? -9_999), at it \(places.dropFirst().first ?? -9_999), at last \(places.dropFirst(2).first ?? -9_999), keyboard from \(top) of \(app.frame.maxY), \(said ? seen ? "in sight" : "NOT in sight" : "nothing said")\(isAsked ? "" : ", NOT ASKED"), lifted after \(places.last ?? -1)")
-          for line in text().split(separator: "\n") where line.hasPrefix("LIFT") || line.hasPrefix("STALLED") || line.hasPrefix("JUMPED") || line.hasPrefix("HOLD") || line.hasPrefix("LETS") || line.hasPrefix("PATH") || line.hasPrefix("SEEN") || line.hasPrefix("WRITE arrived") || line.hasPrefix("WRITE finger") || line.hasPrefix("WRITE responds") || line.hasPrefix("SCROLLS") || line.hasPrefix("SENT under") || line.hasPrefix("GAP") { print("COUNT \(line)") }
+          for line in told() where line.hasPrefix("LIFT") || line.hasPrefix("STALLED") || line.hasPrefix("JUMPED") || line.hasPrefix("HOLD") || line.hasPrefix("LETS") || line.hasPrefix("PATH") || line.hasPrefix("SEEN") || line.hasPrefix("WRITE arrived") || line.hasPrefix("WRITE finger") || line.hasPrefix("WRITE responds") || line.hasPrefix("SCROLLS") || line.hasPrefix("SENT under") || line.hasPrefix("GAP") { print("COUNT \(line)") }
           let today = app.textViews["journal-editor"], stood = today.exists ? today.frame.minY : -1
           drag(150, in: 0.3); rest(1)
           let moved = today.exists ? today.frame.minY : -1
