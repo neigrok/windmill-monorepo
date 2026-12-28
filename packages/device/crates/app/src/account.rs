@@ -112,15 +112,16 @@ impl Device {
 
     // Who is signed in, or none where a store does not say.
     pub fn signed_in(&self) -> (Option<SignedIn>, Turn) {
-        self.read_stores(CallName::new("account.signed_in"), PhoneStores::signed_in)
+        self.read_stores(CallName::new("account.signed_in"), |stores| {
+            stores.signed_in()
+        })
     }
 
     // Whether the account has all that was made on this phone, or none where a store does not say.
     pub fn is_backed_up(&self) -> (Option<bool>, Turn) {
-        self.read_stores(
-            CallName::new("account.is_backed_up"),
-            PhoneStores::is_backed_up,
-        )
+        self.read_stores(CallName::new("account.is_backed_up"), |stores| {
+            stores.is_backed_up()
+        })
     }
 
     fn read_stores<T>(
