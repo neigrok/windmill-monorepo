@@ -58,13 +58,13 @@ pub(crate) trait Performs<A>: Product {
 }
 
 // Why a call has no answer, and where what it wrote stands.
-struct Unanswered {
+pub(crate) struct Unanswered {
     end: WriteEnd,
     turn: Turn,
 }
 
 impl Unanswered {
-    fn failed(call: CallName, error: &StoreError) -> Unanswered {
+    pub fn failed(call: CallName, error: &StoreError) -> Unanswered {
         let end = error.write_end();
         if !error.is_reported() {
             return Unanswered {
@@ -78,6 +78,10 @@ impl Unanswered {
             end,
             turn: Turn::default().with_report(report),
         }
+    }
+
+    pub fn turn(self) -> Turn {
+        self.turn
     }
 
     fn panicked(report: Report) -> Unanswered {

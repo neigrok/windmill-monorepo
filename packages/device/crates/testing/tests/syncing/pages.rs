@@ -1,9 +1,11 @@
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::{env, fs, process};
 
 use device_kit::errors::StoreError;
+use device_kit::own_rows::NoOwnRows;
 use device_kit::store::{DataPlace, ProductStore};
 use device_kit::syncing::orders::Question;
 use device_testing::line::Line;
@@ -47,7 +49,14 @@ impl Folder {
         let place = DataPlace::new(folder, folder);
         let registry =
             include_str!("../../../../../api-contract/journal/sync/journal.registry.json");
-        ProductStore::new(&place, "journal", registry, Presence::new(true)).unwrap()
+        ProductStore::new(
+            &place,
+            "journal",
+            registry,
+            Presence::new(true),
+            Arc::new(NoOwnRows),
+        )
+        .unwrap()
     }
 
     pub fn phone(&self, service: &Rc<dyn Service>) -> Phone {
@@ -62,10 +71,20 @@ impl Drop for Folder {
 }
 
 #[derive(Clone)]
-struct WritePage {
+pub struct WritePage {
     day: String,
     is_held: bool,
     rounds: Rc<Cell<u32>>,
+}
+
+impl WritePage {
+    pub fn new(day: &str, is_held: bool) -> WritePage {
+        WritePage {
+            day: day.to_owned(),
+            is_held,
+            rounds: Rc::default(),
+        }
+    }
 }
 
 // It answers with the round it ran in, since a call that is made again runs it again.
@@ -117,7 +136,7 @@ impl ReadingFunction for Whole {
 }
 
 #[derive(Clone)]
-struct WhoseItIs;
+pub struct WhoseItIs;
 
 impl ReadingFunction for WhoseItIs {
     type Answer = Option<Binding>;
@@ -183,14 +202,7 @@ impl Person for Phone {
         let (whose, _) = self.store().read(WhoseItIs).unwrap().into_parts();
         let plan = WritePlan::new(whose, self.moment());
         let is_held = false;
-        let written = self.store().write(
-            plan,
-            WritePage {
-                day: day.to_owned(),
-                is_held,
-                rounds: Rc::default(),
-            },
-        )?;
+        let written = self.store().write(plan, WritePage::new(day, is_held))?;
         Ok(*written.answer())
     }
 
@@ -198,16 +210,7 @@ impl Person for Phone {
         let (whose, _) = self.store().read(WhoseItIs).unwrap().into_parts();
         let plan = WritePlan::new(whose, self.moment());
         let is_held = true;
-        self.store()
-            .write(
-                plan,
-                WritePage {
-                    day: day.to_owned(),
-                    is_held,
-                    rounds: Rc::default(),
-                },
-            )
-            .unwrap();
+        self.store().write(plan, WritePage::new(day, is_held)).unwrap();
         self.step();
     }
 

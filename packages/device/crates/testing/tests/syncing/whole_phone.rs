@@ -1,0 +1,456 @@
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::mem;
+use std::path::Path;
+use std::rc::Rc;
+use std::thread;
+use std::time::Duration;
+
+use device_account::account_desk::{FirstHello, Standstill};
+use device_app::account::Progress;
+use device_app::device::{Device, DeviceStart};
+use device_app::gym::TypedRoutine;
+use device_app::journal::TypedPage;
+use device_app::report::Report;
+use device_app::turn::{End, Lane, Turn};
+use device_gym::coach::records::chat::Chat;
+use device_gym::gym::Gym;
+use device_gym::picture::GymPicture;
+use device_journal::journal::Journal;
+use device_kit::acts::Held;
+use device_kit::store::{DataPlace, ProductStore};
+use device_kit::syncing::awaits::Awaits;
+use device_kit::syncing::orders::{AskId, Heard, Order, Request};
+use device_roadmap::acts::mark_step::StepMark;
+use device_roadmap::open::Asked;
+use device_roadmap::read_plan::ReadPlan;
+use device_roadmap::roadmaps::Roadmaps;
+use device_testing::service::{self, Service};
+use product_gym::ids::MovementId;
+use product_gym::plan::{PlanEntry, Targets};
+use product_journal::day::Day;
+use sync_core::id::{AccountId, ProductName};
+use sync_replica::account_change::change::SignOutAnswer;
+use sync_replica::decisions::lifecycle::sign_in::SignInChoice;
+use sync_replica::instance::presence::Presence;
+use sync_replica::sender::server_answer::ServerAnswer;
+use sync_replica_sqlite::asked::AskedRequest;
+
+use crate::pages::Folder;
+
+// The three services one account's phones speak with.
+pub struct Services {
+    journal: Rc<dyn Service>,
+    gym: Rc<dyn Service>,
+    roadmap: Rc<dyn Service>,
+}
+
+impl Services {
+    pub fn new() -> Services {
+        Services {
+            journal: Rc::from(service::journal()),
+            gym: Rc::from(service::gym()),
+            roadmap: Rc::from(service::roadmap()),
+        }
+    }
+
+    pub fn behind(&self, lane: Lane) -> &Rc<dyn Service> {
+        match lane {
+            Lane::Journal => &self.journal,
+            Lane::Gym => &self.gym,
+            Lane::Roadmap => &self.roadmap,
+        }
+    }
+
+    // How many records of each type a service holds.
+    pub fn counts(&self, lane: Lane) -> Vec<String> {
+        let mut counts = BTreeMap::<String, usize>::new();
+        for record in self.behind(lane).records() {
+            let names = record.split(['"', '[']).next().unwrap();
+            let type_name = names.split_whitespace().last().unwrap();
+            *counts.entry(type_name.to_owned()).or_default() += 1;
+        }
+        counts.iter().map(|(name, count)| format!("{name} {count}")).collect()
+    }
+}
+
+// A whole device with whoever carries its orders out, over the phone's own clock.
+pub struct WholePhone<'s> {
+    pub device: Device,
+    services: &'s Services,
+    // The one no request reaches.
+    pub down: Option<Lane>,
+    // The one that takes what it is sent and answers late.
+    pub slow: Option<Lane>,
+    // The requests that somebody waits for.
+    pub out: Vec<(Lane, AskId)>,
+    late_answers: Vec<(Lane, Heard)>,
+    // The accounts whose credential the phone keeps.
+    pub credentials: Vec<AccountId>,
+    // The lanes that wait for less than the look around, so for another try.
+    pub waiting: Vec<Lane>,
+    // The products whose showings outside the app it took down, in that order.
+    pub cleared: Vec<String>,
+    // Whether the services take the credential of the account.
+    pub is_let_in: bool,
+    // What a person saw of the roadmaps and of tonight's page as the stores took their steps, each picture once.
+    pub seen: Vec<String>,
+    // A look may write, and its turn is followed like any other: only a test about what is seen asks for it.
+    is_watched: bool,
+    reports: Vec<Report>,
+}
+
+// Whatever a test did not ask for went well.
+impl Drop for WholePhone<'_> {
+    fn drop(&mut self) {
+        if !thread::panicking() {
+            assert_eq!(self.reports, []);
+        }
+    }
+}
+
+impl<'s> WholePhone<'s> {
+    // One whose stores hold their account already, and have asked nothing for it yet.
+    pub fn signed_in(folder: &Folder, services: &'s Services) -> WholePhone<'s> {
+        let place = DataPlace::new(folder.path(), folder.path());
+        let presence = Presence::new(true);
+        WholePhone::sign_in(Journal::new(&place, presence).unwrap().store());
+        WholePhone::sign_in(Gym::new(&place, presence).unwrap().store());
+        WholePhone::sign_in(Roadmaps::new(&place, presence).unwrap().store());
+
+        WholePhone::new(folder, services)
+    }
+
+    pub fn new(folder: &Folder, services: &'s Services) -> WholePhone<'s> {
+        let place = DataPlace::new(folder.path(), folder.path());
+        let presence = Presence::new(true);
+        let tables = Path::new("/usr/share/zoneinfo");
+        let start = DeviceStart::new(presence, "first boot", "1.0.0", tables);
+        WholePhone {
+            device: Device::new(&place, &start),
+            services,
+            down: None,
+            slow: None,
+            out: vec![],
+            late_answers: vec![],
+            credentials: vec![],
+            waiting: vec![],
+            cleared: vec![],
+            is_let_in: true,
+            seen: vec![],
+            is_watched: false,
+            reports: vec![],
+        }
+    }
+
+    pub fn watched(mut self) -> WholePhone<'s> {
+        self.is_watched = true;
+        self
+    }
+
+    // As a person will do it, over all three stores at once.
+    fn sign_in(store: &ProductStore) {
+        let sign_in = || AskedRequest::SignIn {
+            account: AccountId::new("John Doe").unwrap(),
+            holds_records: Default::default(),
+            answers: Default::default(),
+            asks: false,
+        };
+        store.change_account(sign_in).unwrap();
+    }
+
+    // Signs in, and does all of it that asks nothing of the person.
+    pub fn signs_in(&mut self, account: &str) -> Progress {
+        let account = AccountId::new(account).unwrap();
+        self.credentials.push(account.clone());
+
+        let begun = self.device.begin_sign_in(account, &self.credentials);
+        self.settle(begun)
+    }
+
+    pub fn resumes(&mut self) -> Progress {
+        let resumed = self.device.resume_account(&self.credentials);
+        self.settle(resumed)
+    }
+
+    pub fn answers(&mut self, choice: SignInChoice) -> Progress {
+        let answered = self.device.answer_join_question(choice, &self.credentials);
+        self.settle(answered)
+    }
+
+    pub fn turns_away(&mut self, account: &str) -> Progress {
+        let account = AccountId::new(account).unwrap();
+        let cancelled = self.device.cancel_sign_in(account, &self.credentials);
+        self.settle(cancelled)
+    }
+
+    // Asks to leave, and waits for the services as long as a phone does.
+    pub fn leaves(&mut self, account: &str) -> Progress {
+        let account = AccountId::new(account).unwrap();
+        let begun = self.device.begin_sign_out(account, &self.credentials);
+        self.settle(begun)
+    }
+
+    pub fn answers_to_leave(&mut self, answer: SignOutAnswer) -> Progress {
+        let answered = self.device.answer_sign_out(answer, &self.credentials);
+        self.settle(answered)
+    }
+
+    fn settle(&mut self, (mut progress, mut turn): (Progress, Turn)) -> Progress {
+        let mut has_waited = false;
+        let mut taken = 0;
+        loop {
+            taken += 1;
+            assert!(taken < 100, "it stands still for the same again and again");
+            self.follow(turn);
+            (progress, turn) = match progress {
+                Progress::Stands(Standstill::Greets(hellos)) => {
+                    let account = hellos[0].request().account().clone();
+                    let answers: Vec<_> = hellos.iter().map(|hello| self.greet(hello)).collect();
+                    self.device.hear_first_hellos(&account, &answers, &self.credentials)
+                }
+                Progress::Stands(Standstill::Forgets(account)) => {
+                    self.credentials.retain(|kept| *kept != account);
+                    self.device.go_on_with_account(&self.credentials)
+                }
+                // Whatever a service here answers was heard above, so what is left waits for one that does not.
+                Progress::Stands(Standstill::Sends) if has_waited => {
+                    self.device.stop_sending(&self.credentials)
+                }
+                Progress::Stands(Standstill::Sends) => {
+                    has_waited = true;
+                    self.device.go_on_with_account(&self.credentials)
+                }
+                Progress::Stands(Standstill::Clears(product)) => {
+                    self.cleared.push(product.as_str().to_owned());
+                    self.device.clear_showings(product, &self.credentials)
+                }
+                Progress::Stands(
+                    Standstill::Rests
+                    | Standstill::Asks(_)
+                    | Standstill::AsksToLeave(_)
+                    | Standstill::Waits(_)
+                    | Standstill::Taken(_),
+                )
+                | Progress::Shut(_)
+                | Progress::Failed => return progress,
+            };
+        }
+    }
+
+    fn greet(&self, hello: &FirstHello) -> (ProductName, Option<ServerAnswer>) {
+        let lanes = [Lane::Journal, Lane::Gym, Lane::Roadmap];
+        let lane = lanes.into_iter().find(|lane| lane.product() == hello.product().as_str());
+        let lane = lane.unwrap();
+        if self.down == Some(lane) {
+            return (hello.product().clone(), None);
+        }
+
+        let sent_at = self.device.moment();
+        let (status, body) = self.services.behind(lane).answer(hello.request(), sent_at.wall());
+        let answer = ServerAnswer::new(status, &body, sent_at, self.device.moment());
+        (hello.product().clone(), Some(answer))
+    }
+
+    pub fn comes_to_the_front(&mut self) {
+        for lane in [Lane::Journal, Lane::Gym, Lane::Roadmap] {
+            let turn = self.device.hear(lane, Heard::InFront);
+            self.follow(turn);
+        }
+    }
+
+    // Each room is looked at, and what that brings is done.
+    pub fn looks_around(&mut self) {
+        let journal = self.device.journal_room().1;
+        self.follow(journal);
+        let gym = self.device.gym_picture().1;
+        self.follow(gym);
+        let roadmap = self.device.roadmaps().1;
+        self.follow(roadmap);
+    }
+
+    // What went wrong, as we hear of it.
+    pub fn take_reports(&mut self) -> Vec<Report> {
+        mem::take(&mut self.reports)
+    }
+
+    // Does what a turn orders, and what that brings, until nothing is left to do at once.
+    pub fn follow(&mut self, turn: Turn) {
+        let mut turns = VecDeque::from([turn]);
+        let mut followed = 0;
+        while let Some(turn) = turns.pop_front() {
+            followed += 1;
+            assert!(followed < 1_000, "it never comes to rest");
+            self.reports.extend_from_slice(turn.reports());
+            for ordered in turn.orders() {
+                let lane = ordered.lane();
+                self.waiting.retain(|waiting| *waiting != lane);
+                match ordered.order() {
+                    Order::Send(request) => turns.push_back(self.send(lane, request)),
+                    Order::WakeAfter(after) if *after < Duration::from_secs(290) => {
+                        self.waiting.push(lane);
+                    }
+                    Order::GiveUp(ask) => self.out.retain(|out| *out != (lane, *ask)),
+                    Order::WakeAfter(_) | Order::Rest => {}
+                }
+            }
+            for lane in turn.more() {
+                turns.push_back(self.device.step(*lane));
+                if self.is_watched {
+                    turns.push_back(self.look());
+                }
+            }
+        }
+    }
+
+    fn send(&mut self, lane: Lane, request: &Request) -> Turn {
+        if self.down == Some(lane) {
+            return self.device.hear(lane, Heard::NoAnswer(request.ask()));
+        }
+
+        let sent_at = self.device.moment();
+        let (status, body) = match self.is_let_in {
+            true => self.services.behind(lane).answer(request, sent_at.wall()),
+            false => (401, br#"{"error":"unauthenticated"}"#.to_vec()),
+        };
+        let came_at = self.device.moment();
+        let (heard, turn) =
+            self.device.receive(lane, request.ask(), status, body, sent_at, came_at);
+        assert_eq!(turn, Turn::default());
+        if self.slow == Some(lane) {
+            self.out.push((lane, request.ask()));
+            self.late_answers.push((lane, heard));
+            return Turn::default();
+        }
+        self.device.hear(lane, heard)
+    }
+
+    fn look(&mut self) -> Turn {
+        let (roadmaps, turn) = self.device.roadmaps();
+        let roadmaps = roadmaps.unwrap();
+        let listings = roadmaps.shown().listings().iter();
+        let listed: Vec<String> = listings
+            .map(|listed| match listed.counts() {
+                Some(counts) => format!("{} of {} done", counts.done(), counts.total()),
+                None if listed.is_on_its_way() => String::from("on its way"),
+                None => String::from("no counts"),
+            })
+            .collect();
+
+        let journal = self.device.journal_room().0.unwrap();
+        let tonight = journal.shown().tonight(Day::new("2026-02-01").unwrap());
+        let first_open = format!("first open {}", tonight.is_first_open());
+        let seen = listed.into_iter().chain([first_open]).collect::<Vec<_>>().join(", ");
+        if self.seen.last() != Some(&seen) {
+            self.seen.push(seen);
+        }
+        turn
+    }
+
+    // What the rest of the list of roadmaps waits for, and whether the gym and its log are all here.
+    pub fn still_missing(&self) -> (Option<Awaits>, bool, bool) {
+        let roadmaps = self.device.roadmaps().0.unwrap();
+        let gym = self.device.gym_picture().0.unwrap();
+        let history = self.device.history(&gym, "Europe/Berlin").0.unwrap();
+
+        (
+            roadmaps.shown().awaits(),
+            gym.shown().is_whole(),
+            history.is_whole(),
+        )
+    }
+
+    pub fn gym(&self) -> Held<GymPicture> {
+        self.device.gym_picture().0.unwrap()
+    }
+
+    // What a person sees in each of the three rooms.
+    pub fn shown(&self) -> [Vec<String>; 3] {
+        let journal = self.device.journal_room().0.unwrap();
+        let gym = self.device.gym_picture().0.unwrap();
+        let roadmaps = self.device.roadmaps().0.unwrap();
+
+        let pages = journal.shown().earlier(Day::new("2026-02-01").unwrap());
+        let days = pages.window(0, pages.count()).iter().map(|page| page.day().text());
+        let routines = gym.shown().program().routines().all().iter();
+        // Each phone placed its own first, so nothing but their ids orders the two.
+        let names: BTreeSet<String> =
+            routines.map(|routine| routine.name().as_str().to_owned()).collect();
+        let listings = roadmaps.shown().listings().iter();
+        let titles = listings.map(|listed| listed.title().unwrap().to_owned());
+        [
+            days.collect(),
+            names.into_iter().collect(),
+            titles.collect(),
+        ]
+    }
+
+    pub fn late_answers_come(&mut self) {
+        for (lane, heard) in mem::take(&mut self.late_answers) {
+            let turn = self.device.hear(lane, heard);
+            self.follow(turn);
+        }
+    }
+
+    pub fn writes_page(&mut self, day: &str) {
+        let room = self.device.journal_room().0.unwrap();
+        let typed = TypedPage::new(Day::new(day).unwrap(), "Big task", "");
+        let answer = self.device.save_page(&room, typed);
+        assert_eq!(answer.end(), &End::Done(()));
+        self.follow(answer.turn().clone());
+    }
+
+    // Words to Coach that are typed and not sent.
+    pub fn types_question(&mut self, words: &str) {
+        let field = self.device.gym_question(Chat::New).0.unwrap();
+        let answer = self.device.keep_gym_question(&field, words.to_owned(), None);
+        assert_eq!(answer.end(), &End::Done(()));
+        self.follow(answer.turn().clone());
+    }
+
+    pub fn makes_routine(&mut self, name: &str) {
+        let gym = self.device.gym_picture().0.unwrap();
+        let id = self.device.mint_routine_id(&gym).0.unwrap();
+        let squat = MovementId::new("back-squat").unwrap();
+        let line = PlanEntry::new(squat, Targets::default());
+        let typed = TypedRoutine::new(id, name.to_owned(), vec![line]);
+        let answer = self.device.save_routine(&gym, typed);
+        assert_eq!(answer.end(), &End::Done(()));
+        self.follow(answer.turn().clone());
+    }
+
+    // Routines put in an order by whoever looked at the gym before one of them came.
+    pub fn is_refused_an_order(&mut self, gym: &Held<GymPicture>) {
+        let unknown = self.device.mint_routine_id(gym).0.unwrap();
+        let answer = self.device.reorder_routines(gym, vec![unknown]);
+        assert!(matches!(answer.end(), End::Refused(_)));
+        self.follow(answer.turn().clone());
+    }
+
+    pub fn plants_roadmap(&mut self, plan: &str) {
+        let list = self.device.roadmaps().0.unwrap();
+        let End::Done(id) = self.device.mint_roadmap_id(&list).end().clone() else {
+            panic!("no id was minted");
+        };
+        let answer = self.device.create_roadmap(&list, id, &ReadPlan::new(plan), "");
+        assert!(matches!(answer.end(), End::Done(_)));
+        self.follow(answer.turn().clone());
+
+        // Its steps are written before the next reading, which nobody asked to write anything.
+        let read = self.device.roadmaps().1;
+        self.follow(read);
+    }
+
+    pub fn marks_the_first_step(&mut self) {
+        let tree = self.device.roadmaps().0.unwrap().shown().listings()[0].tree();
+        let Some(Asked::Open(open)) = self.device.open_roadmap(tree).0 else {
+            panic!("the roadmap is not read");
+        };
+        let row = open.shown().rows().iter().find(|row| row.takes_mark()).unwrap();
+        let complete = StepMark::Complete {
+            out_of_order: false,
+        };
+        let answer = self.device.mark_step(&open, row.step().clone(), complete);
+        assert!(matches!(answer.end(), End::Done(_)));
+        self.follow(answer.turn().clone());
+    }
+}

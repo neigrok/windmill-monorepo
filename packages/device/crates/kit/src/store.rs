@@ -5,11 +5,15 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use sync_core::declarations::registry::Registry;
+use sync_core::id::{ProductName, ScopeRef};
 use sync_core::json::Json;
 use sync_replica::clock::ClockReading;
+use sync_replica::errors::FrameFault;
+use sync_replica::hooks::questions::Hook;
 use sync_replica::instance::presence::Presence;
 use sync_replica::model::device_meta::ForkGuard;
 use sync_replica::puller::pull_answer::PullAnswer;
+use sync_replica::queries::device_rows::{DeviceRowsPart, DeviceRowsQuery};
 use sync_replica::replica::Replica;
 use sync_replica::sender::server_answer::ServerAnswer;
 use sync_replica_sqlite::asked::AskedRequest;
@@ -23,6 +27,7 @@ use sync_replica_sqlite::function::{
 use sync_replica_sqlite::watch::Settled;
 
 use crate::errors::StoreError;
+use crate::own_rows::{OwnRows, StoreHooks};
 use crate::syncing::awaits::Awaits;
 use crate::syncing::orders::{AskId, Heard, Stepped};
 use crate::syncing::store_sync::{Now, ReadDue, StoreSync};
@@ -92,6 +97,8 @@ struct Opening {
     store: PathBuf,
     guard: GuardFile,
     registry: Registry,
+    product: ProductName,
+    rows: Arc<dyn OwnRows>,
     presence: Presence,
 }
 
@@ -112,7 +119,35 @@ impl Opening {
             self.guard.write(guard).map_err(|error| StoreError::Guard(error.kind()))?;
         }
 
-        Ok(engine)
+        let hooks = StoreHooks::new(self.product.clone(), self.rows.clone());
+        engine
+            .with_products(Box::new(hooks))
+            .map_err(|fault| StoreError::Start(CallError::Failed(fault.into())))
+    }
+}
+
+// How many texts were typed on this phone and are in no record yet.
+#[derive(Clone)]
+struct CountDrafts {
+    product: ProductName,
+    rows: Arc<dyn OwnRows>,
+}
+
+impl ReadingFunction for CountDrafts {
+    type Answer = usize;
+
+    fn run(self, store: &mut LentStore<'_, '_>) -> Result<usize, TurnError> {
+        let scope = ScopeRef::new(&format!("self/{}", self.product.as_str()));
+        let scope = scope.map_err(|_| FrameFault::shape("scope", "the product's own"))?;
+
+        let mut drafts = 0;
+        for kind in self.rows.kinds(Hook::PendingRows) {
+            let part = DeviceRowsPart::Kind((*kind).into());
+            let rows = store.read(&DeviceRowsQuery::new(store.registry(), &scope, part)?)?;
+            let texts = rows.iter().map(|row| self.rows.drafts(row.row_key(), row.value()));
+            drafts += texts.sum::<usize>();
+        }
+        Ok(drafts)
     }
 }
 
@@ -195,13 +230,20 @@ impl ProductStore {
         product: &str,
         registry: &str,
         presence: Presence,
+        rows: Arc<dyn OwnRows>,
     ) -> Result<ProductStore, StoreError> {
+        let product = ProductName::new(product).map_err(|_| {
+            let fault = FrameFault::shape("product", "the name of a product");
+            StoreError::Start(CallError::Failed(fault.into()))
+        })?;
         let registry = Json::parse(registry.as_bytes()).map_err(StoreError::RegistryText)?;
         let registry = Registry::load(&registry).map_err(StoreError::Registry)?;
         let opening = Opening {
-            store: place.store(product),
-            guard: GuardFile::new(place.guard(product)),
+            store: place.store(product.as_str()),
+            guard: GuardFile::new(place.guard(product.as_str())),
             registry,
+            product,
+            rows,
             presence,
         };
 
@@ -212,6 +254,24 @@ impl ProductStore {
             engine,
             syncing,
         })
+    }
+
+    pub fn product(&self) -> &ProductName {
+        &self.opening.product
+    }
+
+    pub fn registry(&self) -> &Registry {
+        &self.opening.registry
+    }
+
+    // How many texts a person typed that no record holds yet. A question that may cost them names this many, whichever way the account goes.
+    pub fn drafts(&self) -> Result<usize, StoreError> {
+        let count = CountDrafts {
+            product: self.opening.product.clone(),
+            rows: self.opening.rows.clone(),
+        };
+
+        Ok(self.read(count)?.into_parts().0)
     }
 
     pub fn read<F: ReadingFunction + Clone>(
@@ -268,6 +328,45 @@ impl ProductStore {
             syncing.change_account();
             Ok(settled)
         })
+    }
+
+    // A word on the account that changes nobody's hands, so what is out goes on.
+    pub fn ask_account(&self, asked: impl Fn() -> AskedRequest) -> Result<Settled, StoreError> {
+        self.call(|engine| {
+            let _syncing = self.syncing();
+
+            engine.decide(asked())
+        })
+    }
+
+    // What was held for an Undo is held no longer, and goes with the rest.
+    pub fn release_all(&self) -> Result<(), StoreError> {
+        self.call(|engine| {
+            let mut syncing = self.syncing();
+
+            engine.decide(AskedRequest::ReleaseAll)?;
+            syncing.kick();
+            Ok(())
+        })
+    }
+
+    // Whether it holds anything that its service is asked to take and has not answered. One whose credential fails, or whose service refuses this app, asks nothing.
+    pub fn owes(&self, app_version: &str) -> Result<bool, StoreError> {
+        let due = self.read(ReadDue::new(app_version))?;
+
+        Ok(due.into_parts().0.owes())
+    }
+
+    // Leaves nothing in the store's log of what was removed from it.
+    pub fn empty_log(&self) -> Result<(), StoreError> {
+        let emptied = self.engine().clone().empty_log();
+
+        Ok(emptied?)
+    }
+
+    // Whether its service may be asked for anything. A new process may ask, until it is told otherwise.
+    pub fn let_ask(&self, may_ask: bool) {
+        self.syncing().let_ask(may_ask);
     }
 
     // Whether it was written, or told of something, since the last step looked at what there is to send.
@@ -371,7 +470,6 @@ mod tests {
     use std::process::Command;
     use std::{env, process};
 
-    use sync_core::id::ScopeRef;
     use sync_replica::gestures::gesture::Gesture;
     use sync_replica::model::replica_meta::Binding;
     use sync_replica::queries::arguments::{ScopePart, ScopeType};
@@ -382,6 +480,7 @@ mod tests {
 
     use super::*;
     use crate::errors::WriteEnd;
+    use crate::own_rows::NoOwnRows;
 
     // The days a journal holds a page of, and whose journal it is.
     #[derive(Clone)]
@@ -445,7 +544,14 @@ mod tests {
         let root = PathBuf::from(env::var("DEVICE_FAILING_STORE").unwrap());
         let place = DataPlace::new(&root, &root);
         let registry = include_str!("../../../../api-contract/journal/sync/journal.registry.json");
-        let store = ProductStore::new(&place, "journal", registry, Presence::new(true)).unwrap();
+        let store = ProductStore::new(
+            &place,
+            "journal",
+            registry,
+            Presence::new(true),
+            Arc::new(NoOwnRows),
+        )
+        .unwrap();
         let guard = fs::read(place.guard("journal")).unwrap();
 
         let ((_, binding), before) = store.read(Days).unwrap().into_parts();
