@@ -18,6 +18,7 @@ import works.windmill.core.AppEvent
 import works.windmill.core.JoinChoice
 import works.windmill.shell.AddressPage
 import works.windmill.shell.Appearance
+import works.windmill.shell.BrokenStoreQuestion
 import works.windmill.shell.CodePage
 import works.windmill.shell.JoinQuestion
 import works.windmill.shell.Owner
@@ -61,6 +62,7 @@ fun KeptSignIn(signIn: SignInKeeper, pages: Pages) {
 
     // It stands over whatever page is there, so a question that was cut short is asked again.
     (account.progress as? AccountProgress.Asks)?.let { KeptJoinQuestion(signIn, it) }
+    account.stores.asked?.let { BrokenStoreQuestion(it, account.stores::setAside, account.stores::leave) }
 }
 
 // A discard that was not said twice is forgotten with the question.
@@ -164,7 +166,7 @@ fun KeptYou(signIn: SignInKeeper, pages: Pages, appearance: Appearance, onAppear
                 isUnderWay = account.progress == null,
                 onTryAgain = {
                     signIn.choose(AccountScreen.AUTH_PENDING, AccountAction.RETRY)
-                    account.goOnAsBefore()
+                    account.tryAgain()
                 },
                 onSignInAgain = {
                     signIn.choose(AccountScreen.AUTH_PENDING, AccountAction.SIGN_IN)

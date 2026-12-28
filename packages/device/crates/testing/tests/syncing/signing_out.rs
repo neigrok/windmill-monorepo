@@ -4,8 +4,9 @@ use device_account::account_desk::Standstill;
 use device_app::account::Progress;
 use device_app::report::Cause;
 use device_app::store_on_phone::{StoreOnPhone, Tried};
-use device_app::turn::Lane;
+use device_app::turn::{Lane, LaneOrder};
 use device_gym::coach::records::chat::Chat;
+use device_kit::syncing::orders::Order;
 use product_journal::day::Day;
 use product_journal::page::Page;
 use sync_core::id::AccountId;
@@ -215,6 +216,20 @@ fn an_answer_that_comes_after_the_count_changes_nothing_and_brings_nothing_back(
             assert_eq!(routine_count(&phone), 1);
         }
     }
+}
+
+// What was made since is due at once, and a store that set its timer by it would wake over and over.
+#[test]
+fn a_store_sleeps_for_as_long_as_the_question_stands() {
+    let services = Services::new();
+    let folder = Folder::new("sleeps_while_asked");
+    let mut phone = WholePhone::new(&folder, &services);
+    phone.signs_in("John Doe");
+    phone.leaves("John Doe");
+    phone.makes_routine("Big day");
+
+    let turn = phone.device.step(Lane::Gym);
+    assert_eq!(turn.orders(), [LaneOrder::new(Lane::Gym, Order::Rest)]);
 }
 
 // A store lets go only of what its service gives again, so the count stands, and the answer is not asked for a second time.

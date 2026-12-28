@@ -49,7 +49,7 @@ class WindmillApplication : Application() {
         environment = if (BuildConfig.BUILD_TYPE == "release") "production" else "development",
     )
     val events = EventKeeper(phone, network, vault, build, scope)
-    val account = AccountKeeper(phone, network, vault, ::clearOutside, ::readAgain, events::tell, scope)
+    val account = AccountKeeper(phone, network, vault, ::clearOutside, ::readAgain, BrokenStores(phone, ::readAgain, scope), events::tell, scope)
     val signIn = SignInKeeper(AccountDoors(network, events::tell), account, events::tell, scope)
 
     val gym = GymKeeper(StoredGym(phone), LibraryRules, LibraryWorkoutRules(phone), ::libraryWeights, outside, scope, ::wayToKeep)
