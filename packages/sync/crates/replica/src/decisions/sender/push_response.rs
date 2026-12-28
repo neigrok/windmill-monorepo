@@ -3,7 +3,6 @@ use std::collections::BTreeSet;
 use sync_core::declarations::registry::Registry;
 use sync_core::id::{ReplicaId, ScopeRef};
 use sync_core::json::Json;
-use sync_core::limits::SCOPED_RESPONSE_MAX_BYTES;
 
 use crate::clock::ClockReading;
 use crate::decisions::renewal::Renewal;
@@ -13,6 +12,7 @@ use crate::hooks::questions::{AskedHooks, HookAnswer, HookAnswers, Hooks};
 use crate::identity::Minted;
 use crate::instance::sender::{PushOut, Sender, SenderWait};
 use crate::instance::value::Instance;
+use crate::limits::Limits;
 use crate::model::device_meta::DeviceMeta;
 use crate::model::outbox_entry::{EntryState, IntentEvent, OutboxEntry};
 use crate::model::replica_meta::{ReplicaMeta, Replicas};
@@ -105,7 +105,7 @@ impl PushResponse {
         &self,
         registry: &Registry,
         hooks: &Hooks,
-        results_per_turn: usize,
+        limits: &Limits,
         reader: &mut SliceReader<'_>,
         batch: &mut Batch,
     ) -> Result<Decided, Stopped> {
@@ -153,7 +153,7 @@ impl PushResponse {
                     let epoch = self.answer.epoch()?;
                     let restored = meta.server_epoch().is_some_and(|held| held != epoch);
                     match (restored, out.as_ref().and_then(PushOut::through)) {
-                        (_, None) => self.check(work, sender, &results, batch)?,
+                        (_, None) => self.check(work, sender, &results, limits, batch)?,
                         (true, Some(_)) => {
                             self.restart(work, device, sender, &results, reader, batch)?
                         }
@@ -162,7 +162,7 @@ impl PushResponse {
                                 results: &results,
                                 epoch,
                                 through,
-                                most: results_per_turn,
+                                most: limits.results_per_turn(),
                             };
                             self.take(work, sender, &next, reader, batch)?
                         }
@@ -376,7 +376,12 @@ impl PushResponse {
     }
 
     // An answer longer than the law lets one that answers a scoped command be is no answer. One result of it whose receipt does not hold together is told of, and taken as no more than its write.
-    fn report_unread(&self, work: &mut Work<'_>, results: &PushResults) -> Result<(), Stopped> {
+    fn report_unread(
+        &self,
+        work: &mut Work<'_>,
+        results: &PushResults,
+        limits: &Limits,
+    ) -> Result<(), Stopped> {
         let mut unread = false;
         for result in results.results() {
             let (Some(entry), Verdict::Ok(accepted)) =
@@ -385,7 +390,7 @@ impl PushResponse {
                 continue;
             };
 
-            let too_long = self.answer.body_bytes() > SCOPED_RESPONSE_MAX_BYTES.get();
+            let too_long = self.answer.body_bytes() > limits.scoped_response_max_bytes().get();
             if entry.is_scoped() && too_long {
                 return Err(Stopped::from(UnreadAnswer));
             }
@@ -404,9 +409,10 @@ impl PushResponse {
         mut work: Work<'_>,
         sender: Sender,
         results: &PushResults,
+        limits: &Limits,
         batch: &mut Batch,
     ) -> Result<Decided, Stopped> {
-        self.report_unread(&mut work, results)?;
+        self.report_unread(&mut work, results, limits)?;
         let sender = self.heard(&mut work, sender);
 
         let out = sender.out().cloned();
