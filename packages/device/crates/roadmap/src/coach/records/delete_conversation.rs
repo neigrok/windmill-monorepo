@@ -6,6 +6,7 @@ use sync_replica::views::view::ViewKind;
 use sync_replica_sqlite::function::WritingDesk;
 
 use crate::acts::act::{Decision, RoadmapAct};
+use crate::coach::proposals::replaced_words::ReplacedWords;
 use crate::coach::records::coach_reading::CoachReading;
 use crate::coach::records::picture::CoachPicture;
 use crate::coach::records::record_refusal::RecordRefusal;
@@ -19,15 +20,8 @@ pub struct DeleteConversation {
 }
 
 impl DeleteConversation {
-    // The kind of row that keeps the words a proposal replaced.
-    const REPLACED: &'static str = "replaced";
-
     pub fn new(thread: ThreadId) -> DeleteConversation {
         DeleteConversation { thread }
-    }
-
-    pub fn replaced_key(proposal: &ProposalId) -> String {
-        format!("{}:{}", DeleteConversation::REPLACED, proposal.as_str())
     }
 
     pub fn decision(
@@ -64,7 +58,7 @@ impl RoadmapAct for DeleteConversation {
         let messages = held.messages(&self.thread, ViewKind::Stored)?;
         let proposals = held.proposal_ids(&self.thread)?;
 
-        let replaced = proposals.iter().map(DeleteConversation::replaced_key);
+        let replaced = proposals.iter().map(ReplacedWords::key);
         let replaced = reading.held_rows(replaced.map(Box::from).collect())?;
         let replaced: Vec<String> = replaced.into_iter().map(String::from).collect();
         Ok(self.decision(is_drawn, &messages, &proposals, &replaced))

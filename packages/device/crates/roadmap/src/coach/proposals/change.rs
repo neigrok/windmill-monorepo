@@ -183,6 +183,24 @@ impl Change {
         })
     }
 
+    pub fn op(&self) -> ChangeOp {
+        match self {
+            Change::AddStep { .. } => ChangeOp::AddStep,
+            Change::RemoveStep(_) => ChangeOp::RemoveStep,
+            Change::Rename { .. } => ChangeOp::Rename,
+            Change::Describe { .. } => ChangeOp::Describe,
+            Change::SetKind { .. } => ChangeOp::SetKind,
+            Change::Connect(_) => ChangeOp::Connect,
+            Change::Disconnect(_) => ChangeOp::Disconnect,
+            Change::Merge { .. } => ChangeOp::Merge,
+            Change::Split { .. } => ChangeOp::Split,
+            Change::SetProgress { .. } => ChangeOp::SetProgress,
+            Change::AddKind { .. } => ChangeOp::AddKind,
+            Change::RenameKind { .. } => ChangeOp::RenameKind,
+            Change::RecolorKind { .. } => ChangeOp::RecolorKind,
+        }
+    }
+
     // What a refusal of it names.
     pub fn subject(&self) -> &str {
         match self {

@@ -25,6 +25,9 @@ use crate::coach::pages::ReadPages;
 use crate::coach::profile::RoadmapCoach;
 use crate::coach::proposals::fold::ProposalFold;
 use crate::coach::proposals::propose::{ProposeRoadmapChange, ProposedChange};
+use crate::coach::proposals::review::ProposalReview;
+use crate::coach::proposals::review_row::{NamedStep, ReviewRow};
+use crate::coach::proposals::review_rows::ReviewRows;
 use crate::coach::proposals::sent_change::ChangeOp;
 use crate::coach::refusal::CoachRefusal;
 use crate::coach::setting::Setting;
@@ -464,6 +467,100 @@ fn coach_reads_and_writes_as_every_shared_case_says() {
             "update_node 19",
         ]
     );
+}
+
+fn named(step: &NamedStep) -> Value {
+    json!({ "id": step.id().as_str(), "label": step.label(), "added": step.is_added() })
+}
+
+fn every_named(steps: &[NamedStep]) -> Value {
+    steps.iter().map(named).collect()
+}
+
+fn row(row: &ReviewRow) -> Value {
+    let subject = match row.touched().step() {
+        Some(step) => ("step", step.as_str()),
+        None => ("kind", row.touched().kind().unwrap().as_str()),
+    };
+    let kind = row
+        .kind()
+        .map(|(kind, label)| json!({ "id": kind.as_str(), "label": label, "added": false }));
+    let cost = row.cost().map(|cost| {
+        let followers = cost.followers().iter().map(|follower| {
+            let step = follower.step();
+            json!({
+                "id": step.id().as_str(), "label": step.label(),
+                "follows": every_named(follower.follows()),
+            })
+        });
+        json!({ "done": cost.is_done(), "followers": followers.collect::<Value>() })
+    });
+
+    json!({
+        "subject": subject.0, "id": subject.1, "label": row.label(),
+        "ops": row.ops().iter().map(|op| op.name()).collect::<Value>(),
+        "added": row.is_added(), "removed": row.is_removed(), "renamed": row.renamed(),
+        "described": row.described().map(|(from, to)| json!({ "from": from, "to": to })),
+        "linksChanged": row.has_new_links(), "kind": kind,
+        "requires": every_named(row.requires()), "drops": every_named(row.drops()),
+        "status": row.status().map(MarkStatus::name),
+        "merged": every_named(row.merged()), "parts": every_named(row.parts()),
+        "hue": row.hue().map(|(from, to)| json!({ "from": from.map(Hue::name), "to": to.name() })),
+        "cost": cost, "unlocks": row.unlocks(),
+    })
+}
+
+fn reviewed(review: &ProposalReview) -> Value {
+    let steps = review.steps().iter().map(|step| {
+        let follows = step.follows().iter();
+        let follows =
+            follows.map(|(step, mark)| json!({ "id": step.as_str(), "mark": mark.name() }));
+        json!({
+            "id": step.id().as_str(), "label": step.label(), "color": step.color().name(),
+            "ord": step.ord().map(FracKey::as_str), "mark": step.mark().name(),
+            "fields": step.fields(), "done": step.is_done(), "follows": follows.collect::<Value>(),
+        })
+    });
+    let kinds = review.kinds().iter().map(|kind| {
+        json!({
+            "id": kind.id().as_str(), "label": kind.label(), "hue": kind.hue().name(),
+            "mark": kind.mark().name(), "fields": kind.fields(),
+        })
+    });
+
+    json!({
+        "steps": steps.collect::<Value>(), "kinds": kinds.collect::<Value>(),
+        "rows": review.rows().iter().map(row).collect::<Value>(),
+        "after": { "done": review.done(), "total": review.total() },
+    })
+}
+
+#[test]
+fn a_proposal_is_reviewed_as_every_shared_case_says() {
+    let cases = include_str!("../../../../../api-contract/roadmap/domain/proposal-review.json");
+    let cases: Vec<Value> = serde_json::from_str(cases).unwrap();
+
+    for case in &cases {
+        let input = &case["input"];
+        let roadmaps = standing(&input["given"]);
+        let about = tree(&input["treeId"]).unwrap();
+        let changes: Vec<Json> = list(&input["changes"]).iter().map(parsed).collect();
+
+        let mut read = match ProposalReview::new(&roadmaps, about, &changes) {
+            Ok(review) => json!({ "review": reviewed(&review) }),
+            Err(refusal) => refused(&refusal),
+        };
+        let rows = ReviewRows::new(&changes);
+        // One that has not come whole is named by what has.
+        let held = list(&input["given"]["trees"]).iter().find(|held| held["id"] == about.text());
+        let recorded = rows.recorded(held.map(roadmap).as_ref());
+        read["recorded"] = recorded.iter().map(row).collect();
+        let opened = roadmaps.open(&about.text(), Some(about));
+        read["deleted"] = opened.map_or(json!([]), |opened| every_named(&rows.deleted(&opened)));
+
+        assert_eq!(read, case["expect"], "{}", case["name"]);
+    }
+    assert_eq!(cases.len(), 16);
 }
 
 #[test]

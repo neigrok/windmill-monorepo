@@ -5,7 +5,7 @@ use device_coach::product::RoundMark;
 use device_kit::draft::Draft;
 use device_kit::picture_row::PictureRow;
 use product_roadmap::coach::{
-    CoachMessage, CoachThread, CoachWriteFate, MessageState, WriteFateKind,
+    CoachMessage, CoachThread, CoachWriteFate, MessageState, ProposalState, WriteFateKind,
 };
 use product_roadmap::errors::TextError;
 use product_roadmap::ids::{
@@ -18,6 +18,10 @@ use sync_core::json::Json;
 
 use crate::acts::act::Decision;
 use crate::cases::{CaseRecord, Segment};
+use crate::coach::proposals::held_proposal::{ApplyingRow, HeldProposal, HeldProposals};
+use crate::coach::proposals::minted_record::MintedRecord;
+use crate::coach::proposals::propose::MintedProposal;
+use crate::coach::proposals::replaced_words::ReplacedWords;
 use crate::coach::records::chat_drafts::{Chat, ChatDraft};
 use crate::coach::records::coach_record::CoachRecord;
 use crate::coach::records::conversation::Conversation;
@@ -25,6 +29,7 @@ use crate::coach::records::delete_conversation::DeleteConversation;
 use crate::coach::records::end_turn::{EndTurn, EndedBy, RecordedEnd};
 use crate::coach::records::fail_turn::FailTurn;
 use crate::coach::records::forget_turn::ForgetTurn;
+use crate::coach::records::history::{History, HistoryRow};
 use crate::coach::records::interrupt_stale_turn::InterruptStaleTurn;
 use crate::coach::records::keep_round::KeepRound;
 use crate::coach::records::open_turn::{AskedQuestion, TurnIds};
@@ -72,8 +77,7 @@ struct Scene {
     threads: Vec<CoachThread>,
     messages: Vec<CoachMessage>,
     fates: Vec<CoachWriteFate>,
-    // Each with the conversation it was made in.
-    proposals: Vec<(ProposalId, String)>,
+    proposals: Vec<HeldProposal>,
     confirmed: Vec<Value>,
     device: Map<String, Value>,
     replica: ReplicaId,
@@ -89,13 +93,8 @@ impl Scene {
         let of_type = |name: &'static str| {
             drawn.iter().filter(move |drawn| drawn.type_name() == name && drawn.record().is_alive())
         };
-        let proposals = of_type(DrawnRecord::PROPOSAL).map(|drawn| {
-            let made_in = drawn.text(DrawnRecord::PROPOSAL, "threadId").unwrap();
-            let id = CoachRecord::new(drawn).proposal_id().unwrap();
-            (id, made_in.unwrap().to_owned())
-        });
-        let mut proposals: Vec<(ProposalId, String)> = proposals.collect();
-        proposals.sort();
+        let proposals = of_type(DrawnRecord::PROPOSAL);
+        let proposals = proposals.map(|drawn| CoachRecord::new(drawn).proposal().unwrap());
 
         Scene {
             threads: of_type(DrawnRecord::THREAD)
@@ -107,7 +106,7 @@ impl Scene {
             fates: of_type(DrawnRecord::WRITE_FATE)
                 .map(|drawn| CoachRecord::new(drawn).write_fate().unwrap())
                 .collect(),
-            proposals,
+            proposals: proposals.collect(),
             confirmed: scope["confirmed"].as_array().cloned().unwrap_or_default(),
             device: input["device"].as_object().cloned().unwrap_or_default(),
             replica: ReplicaId::new("rp_00000000000000000000000000000001"),
@@ -136,6 +135,20 @@ impl Scene {
             row,
             self.replica.clone(),
         )
+    }
+
+    fn held_proposals(&self) -> HeldProposals {
+        let applying = self.device.keys().filter_map(|key| ApplyingRow::proposal(key));
+
+        HeldProposals::new(self.proposals.clone(), applying.collect())
+    }
+
+    fn can_mint(&self, asked: &Value) -> bool {
+        let is_held = self.proposals.iter().any(|held| asked["proposal"] == held.id().as_str());
+        let message = self.message(&message(&asked["message"]));
+        let of_thread = message.and_then(CoachMessage::thread).map(ThreadId::as_str);
+
+        !is_held && of_thread.is_none_or(|of_thread| asked["thread"] == of_thread)
     }
 
     fn rows(&self, kind: &str) -> Vec<String> {
@@ -212,6 +225,11 @@ fn refused(refusal: &RecordRefusal) -> Value {
             "rule": "coachMessage.refusal", "path": "refusal", "reason": "custom",
             "custom": "notACode",
         } }),
+        RecordRefusal::GoneProposal(_)
+        | RecordRefusal::GoneRoadmap(_)
+        | RecordRefusal::RoadmapUnavailable(_)
+        | RecordRefusal::RoadmapNotReady(_)
+        | RecordRefusal::FullRoadmap(_) => panic!("no case of a turn decides a proposal"),
     }
 }
 
@@ -348,10 +366,11 @@ fn acted(scene: &Scene, input: &Value) -> Option<Result<Came, RecordRefusal>> {
         }
         "DeleteConversation" => {
             let of = thread(&asked["thread"]);
-            let proposals = scene.proposals.iter().filter(|(_, made_in)| made_in == of.as_str());
-            let proposals: Vec<ProposalId> = proposals.map(|(id, _)| id.clone()).collect();
-            let mut replaced: Vec<String> =
-                proposals.iter().map(DeleteConversation::replaced_key).collect();
+            let held = scene.held_proposals();
+            let mut proposals: Vec<ProposalId> =
+                held.of_thread(&of).into_iter().map(|held| held.id().clone()).collect();
+            proposals.sort();
+            let mut replaced: Vec<String> = proposals.iter().map(ReplacedWords::key).collect();
             replaced.retain(|key| scene.device.contains_key(key));
             let messages = scene.of_thread(&of);
             let act = DeleteConversation::new(of.clone());
@@ -384,10 +403,16 @@ fn acted(scene: &Scene, input: &Value) -> Option<Result<Came, RecordRefusal>> {
                 |gone| json!(gone),
             )
         }
-        "MintProposal" => return None,
+        // The phone draws an id that nothing has, and takes the conversation from the message.
+        "MintProposal" if !scene.can_mint(asked) => return None,
+        "MintProposal" => minted(scene, asked),
         other => panic!("no act is called {other}"),
     };
     Some(came)
+}
+
+fn state(state: ProposalState) -> Value {
+    json!(state.name())
 }
 
 fn conversation(scene: &Scene, asked: &Value) -> Value {
@@ -396,44 +421,109 @@ fn conversation(scene: &Scene, asked: &Value) -> Value {
         return Value::Null;
     };
 
-    let read = Conversation::new(held.clone(), scene.of_thread(&id), scene.fates.clone());
+    let messages = scene.of_thread(&id);
+    let read = Conversation::new(
+        held.clone(),
+        messages,
+        scene.fates.clone(),
+        &scene.held_proposals(),
+    );
     let messages: Vec<&str> = read.messages().iter().map(|message| message.id().as_str()).collect();
     let fates: Vec<&str> = read.fates().iter().map(|fate| fate.id().as_str()).collect();
-    json!({ "thread": read.id().as_str(), "messages": messages, "fates": fates, "proposals": [] })
+    let proposals = read.proposals().iter();
+    let proposals =
+        proposals.map(|(made, shown)| json!({ "id": made.id().as_str(), "state": state(*shown) }));
+    json!({
+        "thread": read.id().as_str(), "messages": messages, "fates": fates,
+        "proposals": proposals.collect::<Value>(),
+    })
 }
 
-// What is left for the proposals, each with how many cases it has.
-fn waiting(cases: &str) -> (usize, Vec<String>) {
+fn history(scene: &Scene, asked: &Value) -> Value {
+    let row = |row: &HistoryRow| {
+        let thread = row.thread();
+        let proposal = row.proposal().map(|made| {
+            json!({
+                "id": made.id().as_str(), "changes": made.changes(),
+                "state": state(made.state()), "undone": made.is_undone(),
+            })
+        });
+        json!({
+            "thread": thread.id().as_str(), "treeId": thread.tree().map(TreeId::text),
+            "stepId": thread.step().map(StepId::as_str), "title": thread.title(),
+            "at": row.at().map(EpochMillis::millis),
+            "form": row.is_of_new_step().then_some("newStep"), "proposal": proposal,
+        })
+    };
+
+    let current = asked["current"].as_str().map(|tree| TreeId::new(tree).unwrap());
+    let proposals = scene.held_proposals();
+    let read = History::new(scene.threads.clone(), &scene.messages, &proposals, current);
+    json!({
+        "current": read.current().iter().map(row).collect::<Value>(),
+        "other": read.other().iter().map(row).collect::<Value>(),
+    })
+}
+
+// A proposal as Coach's call leaves it, its changes judged already.
+fn minted(scene: &Scene, asked: &Value) -> Result<Came, RecordRefusal> {
+    let tree = TreeId::new(asked["treeId"].as_str().unwrap()).unwrap();
+    let id = ProposalId::new(asked["proposal"].as_str().unwrap()).unwrap();
+    let named = message(&asked["message"]);
+    let changes = CaseRecord::parsed(&asked["changes"]);
+    let base = CaseRecord::parsed(&asked["base"]);
+
+    let result = json!(id.as_str());
+    let made = MintedProposal::new(changes, base, CaseRecord::parsed(&result));
+    let record = MintedRecord::new(id, tree);
+    let draft = record.draft(
+        &named,
+        scene.message(&named),
+        &made,
+        &scene.held_proposals(),
+    )?;
+    Ok(Came {
+        written: Some((RoadmapScope::Account, draft)),
+        result,
+    })
+}
+
+// How many cases were answered, and what those ask that no act here can be asked.
+fn left_out(cases: &str) -> (usize, Vec<String>) {
     let registry = CaseRecord::registry();
     let cases: Vec<Value> = serde_json::from_str(cases).unwrap();
 
     let mut answered = 0;
-    let mut waiting = Vec::new();
+    let mut left_out = Vec::new();
     for case in &cases {
         let name = case["name"].as_str().unwrap();
         let input = &case["input"];
         let scene = Scene::new(&registry, input);
         if let Some(read) = input["read"].as_str() {
-            match read {
-                "conversation" if scene.proposals.is_empty() => {
-                    let read = conversation(&scene, &input["input"]);
-                    assert_eq!(read, case["expect"]["result"], "{name}");
-                    answered += 1;
+            let asked = &input["input"];
+            let read = match read {
+                "conversation" => conversation(&scene, asked),
+                "history" => history(&scene, asked),
+                "pendingProposal" => {
+                    let tree = TreeId::new(asked["treeId"].as_str().unwrap()).unwrap();
+                    let proposals = scene.held_proposals();
+                    json!(proposals.pending(tree).map(|held| held.id().as_str()))
                 }
-                "conversation" | "history" | "pendingProposal" => waiting.push(read.to_owned()),
                 other => panic!("nothing reads {other}"),
-            }
+            };
+            assert_eq!(read, case["expect"]["result"], "{name}");
+            answered += 1;
             continue;
         }
         let about = &input["input"]["about"]["treeId"];
         if about.as_str().is_some_and(|tree| TreeId::new(tree).is_err()) {
-            waiting.push("about what is no roadmap".to_owned());
+            left_out.push("about what is no roadmap".to_owned());
             continue;
         }
 
         let decision = &case["expect"]["decision"];
         let Some(came) = acted(&scene, input) else {
-            waiting.push(input["action"].as_str().unwrap().to_owned());
+            left_out.push(input["action"].as_str().unwrap().to_owned());
             continue;
         };
         answered += 1;
@@ -452,8 +542,8 @@ fn waiting(cases: &str) -> (usize, Vec<String>) {
         );
     }
 
-    waiting.sort();
-    (answered, waiting)
+    left_out.sort();
+    (answered, left_out)
 }
 
 #[test]
@@ -461,20 +551,18 @@ fn a_turn_keeps_its_records_as_the_shared_cases_say() {
     let cases =
         include_str!("../../../../../../api-contract/roadmap/domain/turn-records-actions.json");
 
-    assert_eq!(waiting(cases), (48, vec!["history".to_owned(); 5]));
+    assert_eq!(left_out(cases), (53, Vec::new()));
 }
 
 #[test]
 fn a_conversation_is_kept_and_read_as_the_shared_cases_say() {
     let cases =
         include_str!("../../../../../../api-contract/roadmap/domain/conversation-actions.json");
-    let (answered, waiting) = waiting(cases);
+    let (answered, left_out) = left_out(cases);
 
     // What names a roadmap here is a roadmap's id by its type, so no question is about anything else.
-    let mut expected = vec!["MintProposal"; 9];
+    let mut expected = vec!["MintProposal"; 2];
     expected.extend(["about what is no roadmap"; 2]);
-    expected.push("conversation");
-    expected.extend(["pendingProposal"; 3]);
-    assert_eq!(waiting, expected);
-    assert_eq!(answered, 39);
+    assert_eq!(left_out, expected);
+    assert_eq!(answered, 50);
 }

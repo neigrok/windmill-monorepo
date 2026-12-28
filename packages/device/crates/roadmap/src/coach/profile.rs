@@ -10,11 +10,12 @@ use sync_core::json::{Json, ObjectBuilder};
 
 use crate::coach::ability::{ReadAbility, WriteAbility};
 use crate::coach::input::CallInput;
+use crate::coach::proposals::propose::ProposeRoadmapChange;
 use crate::coach::proposals::sent_change::SentChange;
 use crate::coach::refusal::CoachRefusal;
 use crate::coach::schema::InputSchema;
 
-// What a conversation lets Coach do: each roadmap the person has can be read, and one of their own that it is about can be written to.
+// What a conversation lets Coach do: each roadmap the person has can be read, one of their own that it is about can be written to, and changes can be proposed to any of their own that it may reach.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CoachScope {
     EveryRoadmap,
@@ -138,8 +139,13 @@ impl RoadmapCoach {
     pub fn profile(&self, seat: SeatKind, scope: CoachScope) -> Result<Profile, CoachWordsFault> {
         let reads = ReadAbility::all().into_iter().filter(|&read| scope.reads(read));
         let mut offered: Vec<&str> = reads.map(ReadAbility::name).collect();
-        if scope == (CoachScope::Roadmap { is_own: true }) {
-            offered.extend(WriteAbility::all().map(WriteAbility::name));
+        match scope {
+            CoachScope::EveryRoadmap => offered.push(ProposeRoadmapChange::NAME),
+            CoachScope::Roadmap { is_own: true } => {
+                offered.extend(WriteAbility::all().map(WriteAbility::name));
+                offered.push(ProposeRoadmapChange::NAME);
+            }
+            CoachScope::Roadmap { is_own: false } => {}
         }
         let tools = self.abilities.iter().filter(|ability| offered.contains(&&*ability.name));
         let tools: Box<[Json]> = tools.map(|ability| ability.tool.clone()).collect();
@@ -310,12 +316,14 @@ mod tests {
         let reads = "get_tree get_nodes find_nodes get_progress get_diagnostics";
         assert_eq!(
             offered(CoachScope::EveryRoadmap),
-            format!("{reads} list_trees")
+            format!("{reads} list_trees propose_roadmap_change!")
         );
         assert_eq!(offered(CoachScope::Roadmap { is_own: false }), reads);
         assert_eq!(
             offered(CoachScope::Roadmap { is_own: true }),
-            format!("{reads} set_progress! update_node! create_node! connect!")
+            format!(
+                "{reads} set_progress! update_node! create_node! connect! propose_roadmap_change!"
+            )
         );
     }
 

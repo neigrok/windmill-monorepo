@@ -87,6 +87,14 @@ pub struct MintedProposal {
 }
 
 impl MintedProposal {
+    pub fn new(changes: Json, base: Json, result: Json) -> MintedProposal {
+        MintedProposal {
+            changes,
+            base,
+            result,
+        }
+    }
+
     pub fn changes(&self) -> &Json {
         &self.changes
     }
@@ -144,10 +152,6 @@ impl ProposedChange<'_, '_> {
         let result = ObjectBuilder::new()
             .str("proposalId", proposal)
             .json("removes", Json::Array(removes.collect()));
-        Ok(MintedProposal {
-            changes,
-            base,
-            result: result.object(),
-        })
+        Ok(MintedProposal::new(changes, base, result.object()))
     }
 }

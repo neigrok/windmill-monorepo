@@ -347,7 +347,7 @@ impl<'r> DrawnRecord<'r> {
         self.name.id().text().ok_or(Unreadable::Id { type_name })
     }
 
-    fn born(&self) -> RecordStamp {
+    pub fn born(&self) -> RecordStamp {
         let born = self.record.lattices().born();
         born.map_or(RecordStamp::Unstamped, |born| {
             DrawnRecord::stamp(born.stamp())

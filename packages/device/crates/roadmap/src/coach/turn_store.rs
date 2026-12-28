@@ -15,10 +15,38 @@ use sync_replica_sqlite::function::{ReadingFunction, WritePlan};
 use crate::acts::act::RoadmapAct;
 use crate::coach::profile::CoachWordsFault;
 use crate::coach::readings::{AnswerRead, AnsweredRead};
+use crate::coach::records::cut_write_short::CutWriteShort;
+use crate::coach::records::end_turn::EndTurn;
+use crate::coach::records::fail_turn::FailTurn;
+use crate::coach::records::finish_write::FinishWrite;
+use crate::coach::records::forget_turn::ForgetTurn;
+use crate::coach::records::keep_round::KeepRound;
+use crate::coach::records::open_turn::OpenTurn;
 use crate::coach::records::record_refusal::RecordRefusal;
+use crate::coach::records::recover_turns::RecoverTurns;
+use crate::coach::records::run_proposal::RunProposal;
+use crate::coach::records::run_write::RunWrite;
+use crate::coach::records::show_text::ShowText;
+use crate::coach::records::withdraw_turn::WithdrawTurn;
 use crate::coach::refusal::RefusalCode;
 use crate::errors::Unreadable;
 use crate::roadmaps::Roadmaps;
+
+// An act that a turn of Coach's may do. What the person alone decides is none of these: a proposal is applied, reviewed and rejected through the roadmaps, and never through a turn.
+pub trait TurnAct: RoadmapAct {}
+
+impl TurnAct for OpenTurn {}
+impl TurnAct for RecoverTurns {}
+impl TurnAct for KeepRound {}
+impl TurnAct for ShowText {}
+impl TurnAct for RunWrite {}
+impl TurnAct for FinishWrite {}
+impl TurnAct for CutWriteShort {}
+impl TurnAct for RunProposal {}
+impl TurnAct for EndTurn {}
+impl TurnAct for FailTurn {}
+impl TurnAct for ForgetTurn {}
+impl TurnAct for WithdrawTurn {}
 
 // When it is, as each write of a turn is stamped and paced.
 pub trait TurnClock: Send + Sync {
@@ -155,7 +183,7 @@ impl TurnStore {
         Ok(held.into_shown())
     }
 
-    pub fn act<A: RoadmapAct>(&self, act: A) -> Result<A::Made, TurnFault>
+    pub fn act<A: TurnAct>(&self, act: A) -> Result<A::Made, TurnFault>
     where
         A::Made: Clone,
     {
@@ -173,7 +201,7 @@ impl TurnStore {
     }
 
     // The same of an act that finds its own work done: it is made once more where the store does not know whether it was.
-    pub fn settle<A: RoadmapAct + Clone>(&self, act: A) -> Result<A::Made, TurnFault>
+    pub fn settle<A: TurnAct + Clone>(&self, act: A) -> Result<A::Made, TurnFault>
     where
         A::Made: Clone,
     {
@@ -191,6 +219,13 @@ impl TurnStore {
             RecordRefusal::GoneThread(_)
             | RecordRefusal::GoneMessage(_)
             | RecordRefusal::Final(_) => ProductFailure::Gone,
+            RecordRefusal::GoneProposal(_)
+            | RecordRefusal::GoneRoadmap(_)
+            | RecordRefusal::RoadmapUnavailable(_)
+            | RecordRefusal::RoadmapNotReady(_)
+            | RecordRefusal::FullRoadmap(_) => {
+                unreachable!("no turn decides a proposal")
+            }
             RecordRefusal::QuestionTooLong { .. }
             | RecordRefusal::BlankQuestion
             | RecordRefusal::TooManyPictures
