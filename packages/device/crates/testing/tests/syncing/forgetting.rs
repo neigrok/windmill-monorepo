@@ -20,7 +20,7 @@ use crate::pulling::written_elsewhere;
 use crate::whole_phone::{Services, WholePhone};
 
 // Each body the store keeps of a table is torn, beside whoever has it open, and says no more what it was.
-fn tear(folder: &Folder, product: &str, table: Table) {
+pub fn tear(folder: &Folder, product: &str, table: Table) {
     let place = DataPlace::new(folder.path(), folder.path());
     let store = Connection::open(place.store(product)).unwrap();
     let tears =

@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::mem;
 use std::path::Path;
 use std::rc::Rc;
+use std::thread;
 use std::time::Duration;
 
 use device_account::account_desk::{FirstHello, Standstill};
@@ -88,6 +89,15 @@ pub struct WholePhone<'s> {
     reports: Vec<Report>,
 }
 
+// Whatever a test did not ask for went well.
+impl Drop for WholePhone<'_> {
+    fn drop(&mut self) {
+        if !thread::panicking() {
+            assert_eq!(self.reports, []);
+        }
+    }
+}
+
 impl<'s> WholePhone<'s> {
     // One whose stores hold their account already, and have asked nothing for it yet.
     pub fn signed_in(folder: &Folder, services: &'s Services) -> WholePhone<'s> {
@@ -117,11 +127,9 @@ impl<'s> WholePhone<'s> {
         }
     }
 
-    pub fn watched(self) -> WholePhone<'s> {
-        WholePhone {
-            is_watched: true,
-            ..self
-        }
+    pub fn watched(mut self) -> WholePhone<'s> {
+        self.is_watched = true;
+        self
     }
 
     // As a person will do it, over all three stores at once.
