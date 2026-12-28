@@ -8,6 +8,7 @@ use device_kit::store::DataPlace;
 use device_kit::syncing::orders::{AskId, Heard, Question};
 use device_testing::line::Fate;
 use device_testing::service::{self, Service};
+use sync_core::codes::ErrorCode;
 
 use crate::pages::{Folder, Person};
 
@@ -15,6 +16,31 @@ use crate::pages::{Folder, Person};
 fn fail_next_sync(folder: &Folder) {
     let place = DataPlace::new(folder.path(), folder.path());
     File::create(place.store("journal").with_extension("db-wal.no-next-sync")).unwrap();
+}
+
+// The service asked for no push for a while, and only the store remembers that. Nobody writes another page meanwhile, which would ask again.
+#[test]
+fn a_page_that_the_service_would_not_take_yet_goes_on_from_a_phone_that_was_started_again() {
+    let folder = Folder::new("started_again");
+    let service: Rc<dyn Service> = Rc::from(service::journal());
+    let mut phone = folder.phone(&service);
+    phone.signs_in("John Doe");
+    phone.run(1_000);
+
+    let refused = Fate::Refused(ErrorCode::Unavailable);
+    phone.line().lay_down(&[refused]);
+    phone.writes_page("2026-01-01");
+    phone.run(100);
+    drop(phone);
+    assert_eq!(service.records(), [""; 0]);
+
+    let mut phone = folder.phone(&service);
+    phone.step();
+    phone.run(60_000);
+    assert_eq!(
+        service.records(),
+        [r#"acct:John Doe/journal page "2026-01-01""#]
+    );
 }
 
 // The hello is out as a commit fails. The store that is opened again knows nothing of it, and asks anew.
