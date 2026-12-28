@@ -3,6 +3,7 @@ package works.windmill.app.outside
 import android.app.Application
 import android.app.Notification
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.pm.ShortcutManager
 import androidx.savedstate.serialization.decodeFromSavedState
 import java.time.Duration
@@ -94,13 +95,16 @@ class OutsideTest {
             )
         }
 
-    // What a tap on Log set brings to the receiver.
-    private val card: WorkoutCard
-        get() {
-            val intent = shadowOf(checkNotNull(notification).actions.first().actionIntent).savedIntent
+    private val logSet: PendingIntent get() = checkNotNull(notification).actions.first().actionIntent
 
-            return decodeFromSavedState(WorkoutCard.serializer(), checkNotNull(intent.getBundleExtra("card")))
+    // What a tap on it brings to the receiver.
+    private val PendingIntent.card: WorkoutCard
+        get() {
+            val written = shadowOf(this).savedIntent.getBundleExtra("card")
+
+            return decodeFromSavedState(WorkoutCard.serializer(), checkNotNull(written))
         }
+    private val card get() = logSet.card
 
     private val both = listOf("Log set", "Open")
 
@@ -108,9 +112,11 @@ class OutsideTest {
     fun `sets are logged by processes that have just begun, each once, and the card walks on to the next movement`() = runBlocking {
         val workout = Process(this).start(squats, rows)
         assertEquals(listOf("80 kg × 5", "Back Squat · Set 1 of 2", both, "Big day"), shown)
-        val first = card
+        val tapped = logSet
+        val first = tapped.card
 
         Process(this).acts.log(first)
+        assertEquals(first, tapped.card)
         assertEquals(listOf("80 kg × 5", "Back Squat · Set 2 of 2\nRest target 1:30", both, "Big day"), shown)
 
         // A second tap on the card as it was, and one that lands on the next card as it comes.

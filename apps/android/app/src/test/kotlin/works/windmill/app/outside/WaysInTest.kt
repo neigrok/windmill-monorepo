@@ -12,6 +12,7 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runEmptyComposeUiTest
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -73,10 +74,15 @@ class WaysInTest {
         waitFor("New routine")
         assertEquals("Gym", app.remembered.firstPage.toString().substringAfter("room=").trim(')'))
 
-        // The activity is made anew over the same intent, which was followed.
+        // Then the person is elsewhere, and the activity is made anew over its first intent.
+        phone.newIntent(Way.WriteTonight.intent(app))
+        waitFor("Write")
         val kept = Bundle()
         phone.pause().stop().saveInstanceState(kept).destroy()
-        assertEquals(null, Way.kept(kept))
+        val again = begin(routines, kept)
+        waitFor("Write")
+        assertEquals(emptyList<Any>(), onAllNodes(hasContentDescription("New routine")).fetchSemanticsNodes())
+        again.close()
 
         val old = Intent(routines).addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)
         val elsewhere = Intent(routines).setComponent(ComponentName(app, MainActivity::class.java))
@@ -90,6 +96,32 @@ class WaysInTest {
         val kept = ways.map { way -> Way.kept(Bundle().also { Way.keep(way, it) }) }
         assertEquals(ways, kept)
         assertEquals(ways, ways.map { Way.asked(it.intent(app)) })
+    }
+
+    @Test
+    fun `the right to notify is asked for in the first workout, and not again once it was declined`() = runEmptyComposeUiTest {
+        val question = "Show this workout on the lock screen?"
+        fun isAsked() = onAllNodes(hasText(question)).fetchSemanticsNodes().isNotEmpty()
+
+        val phone = begin(Way.InGym(GymWay.Routines).intent(app))
+        waitFor("New routine")
+        assertEquals(false, isAsked())
+
+        val first = runBlocking { start() }
+        phone.newIntent(Way.InGym(GymWay.OpenWorkout(first)).intent(app))
+        waitFor(question)
+        waitUntil { !app.notice.asksIn("another workout") }
+        onNode(hasContentDescription("Close")).performClick()
+        waitUntil { !isAsked() }
+
+        val second = runBlocking {
+            checkNotNull(app.gym.gym?.workouts).work.store.finish(first)
+            start()
+        }
+        phone.newIntent(Way.InGym(GymWay.OpenWorkout(second)).intent(app))
+        waitFor("Add movement")
+        assertEquals(false, isAsked())
+        phone.close()
     }
 
     @Test
