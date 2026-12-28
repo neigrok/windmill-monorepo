@@ -322,6 +322,46 @@ mod tests {
     }
 
     #[test]
+    fn a_person_signed_in_is_answered_with_more_thought_and_a_picture_alone_asks_what_it_shows() {
+        let coach = GymCoach::new().unwrap();
+        let effort = |seat| {
+            let request = coach.profile(seat).unwrap().request(vec![]);
+            request.get("effort").and_then(Json::as_str).unwrap().to_owned()
+        };
+
+        assert_eq!(effort(SeatKind::Bound), "medium");
+        assert_eq!(effort(SeatKind::Anon), "low");
+
+        let profile = coach.profile(SeatKind::Bound).unwrap();
+        let asked = coach.said("pictureOnlyQuestion").unwrap();
+        assert!(!asked.is_empty());
+        assert_eq!(profile.first_content().question(""), asked);
+    }
+
+    #[test]
+    fn what_the_catalog_keeps_from_coach_is_no_tool_of_it() {
+        let stated = |agent: &str, declared: bool| {
+            let stated = format!(
+                r#"{{"name":"save_note","description":"Big task","class":"add","seats":"bound","strict":true,"agent":"{agent}","declared":{declared},"input":{{"type":"object","properties":{{}},"required":[],"additionalProperties":false}}}}"#
+            );
+            Described::new(
+                GymAbility::SaveNote,
+                &Json::parse(stated.as_bytes()).unwrap(),
+            )
+            .is_some()
+        };
+
+        assert_eq!(
+            [
+                stated("runs", true),
+                stated("withheld", true),
+                stated("runs", false)
+            ],
+            [true, false, false]
+        );
+    }
+
+    #[test]
     fn a_call_is_refused_for_its_name_then_its_seat_then_its_shape() {
         let coach = GymCoach::new().unwrap();
         let malformed = Json::parse(br#"{"title":7}"#).unwrap();

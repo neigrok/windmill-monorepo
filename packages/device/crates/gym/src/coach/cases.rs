@@ -24,8 +24,9 @@ use sync_replica::views::view::{View, ViewKind, ViewPart, ViewSource};
 use crate::coach::ability::GymAbility;
 use crate::coach::answer::CoachAnswer;
 use crate::coach::profile::GymCoach;
-use crate::coach::refusal::{CoachRefusal, Unanswered};
+use crate::coach::refusal::Unanswered;
 use crate::coach::standing_gym::StandingGym;
+use crate::errors::Unreadable;
 use crate::records::{GymScope, GymView, HeldGym};
 use crate::seeds::SeedList;
 
@@ -268,58 +269,298 @@ fn a_proposal_holds_what_it_was_made_over_until_the_account_takes_it() {
     );
 }
 
-#[test]
-fn a_routine_that_the_person_changed_since_is_told_as_the_call_made_it() {
-    let registry = AbilityCase::registry();
-    let seeds = SeedList::seeds();
-    let case = r#"{
-        "now": 1000,
-        "given": {"records": [
-            {"t": "routine", "id": "routine-1", "seq": 1, "born": "1000:0:r_aaaaaaaaaaaa", "rc": 1000, "ru": 1000,
-             "life": ["alive", "1000:0:r_aaaaaaaaaaaa"],
-             "f": {"name": ["Other day", "1000:0:r_aaaaaaaaaaaa"], "position": [0, "1000:0:r_aaaaaaaaaaaa"],
-                   "entries": [[{"exerciseId": "deadlift"}], "1000:0:r_aaaaaaaaaaaa"], "revision": [2, "1000:0:r_aaaaaaaaaaaa"]}},
-            {"t": "routineCreation", "id": "routine-1", "seq": 1, "rc": 1000, "ru": 1000,
-             "f": {"snapshot": [{"id": "routine-1", "name": "Big day"}, "1000:0:r_aaaaaaaaaaaa"]}}
-        ]},
-        "call": {"input": {"id": "routine-1", "name": "Big day", "position": 0, "entries": [{"exerciseId": "back-squat"}]}}
-    }"#;
-    let case = AbilityCase {
-        registry: &registry,
-        seeds: &seeds,
-        case: &Json::parse(case.as_bytes()).unwrap(),
-    };
+// A call over records written by hand, and what the model reads of it: the result, or the refusal's name.
+struct Told {
+    registry: Registry,
+    seeds: Seeds,
+}
 
-    let answer = case.answer(GymAbility::CreateRoutine).unwrap();
-    assert_eq!(
-        answer.result().unwrap().as_str(),
-        r#"{"id":"routine-1","name":"Big day"}"#
-    );
-    assert!(answer.into_write().is_none());
+impl Told {
+    fn new() -> Told {
+        Told {
+            registry: AbilityCase::registry(),
+            seeds: SeedList::seeds(),
+        }
+    }
+
+    // `at` is when the account took it in, and the stamp of each of its fields.
+    fn row(type_name: &str, id: &str, at: u64, fields: &str) -> Json {
+        let stamp = format!("{at}:0:r_aaaaaaaaaaaa");
+        let fields = Json::parse(fields.as_bytes()).unwrap();
+        let fields = fields.as_object().unwrap().members().iter();
+        let fields = fields.fold(ObjectBuilder::new(), |fields, (name, value)| {
+            let stamped = [value.clone(), Json::String(stamp.as_str().into())];
+            fields.json(name, Json::Array(stamped.into()))
+        });
+
+        let row = ObjectBuilder::new()
+            .str("t", type_name)
+            .str("id", id)
+            .count("seq", at)
+            .count("rc", at)
+            .count("ru", at)
+            .json("f", fields.object());
+        if type_name == GymScope::ROUTINE_CREATION {
+            return row.object();
+        }
+        let life = ["alive", stamp.as_str()].map(|part| Json::String(part.into()));
+        let row = row.json("life", Json::Array(life.into()));
+        // The day itself names a weigh-in, so it is never born.
+        match type_name == GymScope::WEIGH_IN {
+            true => row.object(),
+            false => row.str("born", &stamp).object(),
+        }
+    }
+
+    fn told(&self, records: &[Json], ability: GymAbility, input: &str) -> String {
+        let given = ObjectBuilder::new().json("records", Json::Array(records.into()));
+        let call = ObjectBuilder::new().json("input", Json::parse(input.as_bytes()).unwrap());
+        let case = ObjectBuilder::new()
+            .count("now", 100_000_000)
+            .json("given", given.object())
+            .json("call", call.object())
+            .object();
+        let case = AbilityCase {
+            registry: &self.registry,
+            seeds: &self.seeds,
+            case: &case,
+        };
+
+        match case.answer(ability) {
+            Ok(answer) => answer.result().unwrap().as_str().to_owned(),
+            Err(Unanswered::Refused(refusal)) => refusal.outcome().name().to_owned(),
+            Err(Unanswered::Unreadable(unreadable)) => unreadable.to_string(),
+        }
+    }
 }
 
 #[test]
-fn a_page_that_starts_at_an_id_alone_and_a_day_that_is_none_are_refused() {
-    let registry = AbilityCase::registry();
-    let seeds = SeedList::seeds();
-    let refused = |ability: GymAbility, input: &str| {
-        let case = format!(r#"{{"now":1000,"given":{{"records":[]}},"call":{{"input":{input}}}}}"#);
-        let case = AbilityCase {
-            registry: &registry,
-            seeds: &seeds,
-            case: &Json::parse(case.as_bytes()).unwrap(),
-        };
-        case.answer(ability).unwrap_err()
+fn a_routine_is_told_as_the_call_made_it_and_refused_where_the_call_asks_another_under_its_id() {
+    let told = Told::new();
+    let made =
+        r#"{"name":"Big day","position":1,"entries":[{"exerciseId":"back-squat"}],"revision":1}"#;
+    let made = Told::row(GymScope::ROUTINE, "routine-1", 1000, made);
+    let ask = |position: u32, movement: &str| {
+        let ask = format!(
+            r#"{{"id":"routine-1","name":"Big day","position":{position},"entries":[{{"exerciseId":"{movement}"}}]}}"#
+        );
+        told.told(&[made.clone()], GymAbility::CreateRoutine, &ask)
+    };
+
+    let answer = r#"{"entries":[{"exerciseId":"back-squat","position":1}],"id":"routine-1","name":"Big day","position":1,"revision":1}"#;
+    assert_eq!(ask(1, "back-squat"), answer);
+    assert_eq!(ask(2, "back-squat"), "refused");
+    assert_eq!(ask(1, "front-squat"), "refused");
+
+    let snapshot = r#"{"snapshot":{"id":"routine-1","name":"Small day"}}"#;
+    let creation = Told::row(GymScope::ROUTINE_CREATION, "routine-1", 1000, snapshot);
+    let ask = r#"{"id":"routine-1","name":"Small day","position":0,"entries":[{"exerciseId":"front-squat"}]}"#;
+    assert_eq!(
+        told.told(&[made, creation], GymAbility::CreateRoutine, ask),
+        r#"{"id":"routine-1","name":"Small day"}"#
+    );
+}
+
+#[test]
+fn a_load_lands_to_the_cent_and_a_name_is_counted_in_letters_before_its_bytes() {
+    let told = Told::new();
+    let ask = |name: &str, kg: &str| {
+        let ask = format!(
+            r#"{{"id":"routine-1","name":"{name}","position":0,"entries":[{{"exerciseId":"back-squat","sets":[{{"reps":5,"weightKg":{kg}}}]}}]}}"#
+        );
+        told.told(&[], GymAbility::CreateRoutine, &ask)
     };
 
     assert_eq!(
-        [
-            refused(GymAbility::ListSessions, r#"{"beforeId":"workout-1"}"#),
-            refused(GymAbility::ListBodyweight, r#"{"from":"2026-02-30"}"#),
-        ],
-        [
-            Unanswered::Refused(CoachRefusal::InvalidArguments),
-            Unanswered::Refused(CoachRefusal::Refused),
-        ]
+        ask("Big day", "80.004"),
+        r#"{"entries":[{"exerciseId":"back-squat","position":1,"sets":[{"reps":5,"weightKg":80}]}],"id":"routine-1","name":"Big day","position":0,"revision":1}"#
+    );
+    assert_eq!(ask(&"é".repeat(240), "80"), "refused");
+    assert_eq!(ask(&"é".repeat(241), "80"), "invalid-arguments");
+}
+
+#[test]
+fn the_newest_proposal_the_account_took_in_waits_on_a_routine_and_keeps_the_name_it_was_made_over()
+{
+    let told = Told::new();
+    let routine =
+        r#"{"name":"Other day","position":0,"entries":[{"exerciseId":"back-squat"}],"revision":2}"#;
+    let routine = Told::row(GymScope::ROUTINE, "routine-1", 1000, routine);
+    let proposal = |id: &str, at: u64| {
+        let fields = r#"{"routineId":"routine-1","intent":"remove","proposedName":"","summary":"","changes":[],"door":"ask","connection":"","agent":"","state":"pending","baseName":"Big day","baseRevision":1,"changeCount":1}"#;
+        Told::row(GymScope::ROUTINE_PROPOSAL, id, at, fields)
+    };
+    let records = [
+        routine,
+        proposal("proposal-1", 3000),
+        proposal("proposal-2", 2000),
+    ];
+
+    let head = r#""changeCount":1,"id":"proposal-1","intent":"remove","routineId":"routine-1","source":{"door":"ask"},"state":"pending","summary":"""#;
+    assert_eq!(
+        told.told(&records, GymAbility::ListRoutines, "{}"),
+        format!(
+            r#"{{"routines":[{{"entries":[{{"exerciseId":"back-squat","position":1}}],"id":"routine-1","name":"Other day","pendingProposal":{{{head}}},"position":0,"revision":2}}]}}"#
+        )
+    );
+
+    let ask = r#"{"id":"proposal-1","routineId":"routine-1"}"#;
+    let again = told.told(&records, GymAbility::ProposeRoutineRemoval, ask);
+    assert!(
+        again.contains(r#""baseName":"Big day","baseRevision":1,"#),
+        "{again}"
+    );
+    assert!(
+        again.contains("Nothing has changed. Big day still reads"),
+        "{again}"
+    );
+}
+
+#[test]
+fn a_page_of_the_log_counts_what_it_holds_and_a_blank_name_is_none() {
+    let told = Told::new();
+    let workout = |id: &str, at: u64, more: &str| {
+        let fields = format!(
+            r#"{{"startedAt":{at},"finishedAt":{},"closedBy":"finish"{more}}}"#,
+            at + 1000
+        );
+        Told::row(GymScope::WORKOUT, id, at, &fields)
+    };
+    let log = [
+        workout("workout-1", 10_000_000, r#","displayName":"Big day""#),
+        workout("workout-2", 20_000_000, r#","displayName":"""#),
+    ];
+
+    assert_eq!(
+        told.told(&log, GymAbility::ListSessions, r#"{"limit":1}"#),
+        r#"{"read":{"sessions":1,"sets":0,"weeks":1},"sessions":[{"closedItself":false,"exercises":[],"finishedAt":20001000,"id":"workout-2","movements":[],"record":false,"setCount":0,"startedAt":20000000,"tonnageKg":0,"topE1rm":null,"workingSetCount":0}]}"#
+    );
+    assert_eq!(
+        told.told(
+            &log,
+            GymAbility::ListSessions,
+            r#"{"beforeId":"workout-2"}"#
+        ),
+        "invalid-arguments"
+    );
+}
+
+#[test]
+fn a_review_tells_what_the_plan_asked_for_without_its_rest() {
+    let told = Told::new();
+    let plan = r#""plan":{"routine":"Big day","entries":[{"exerciseId":"back-squat","restSeconds":180,"sets":[{"reps":5,"weightKg":80}]}]}"#;
+    let workout = |id: &str, at: u64| {
+        let fields = format!(
+            r#"{{"startedAt":{at},"finishedAt":{},"closedBy":"finish","routineId":"routine-1",{plan}}}"#,
+            at + 2000
+        );
+        Told::row(GymScope::WORKOUT, id, at, &fields)
+    };
+    let sets = |workout: &str, at: u64| {
+        let fields = format!(
+            r#"{{"sessionId":"{workout}","exerciseId":"back-squat","weightKg":80,"reps":5,"note":"","completedAt":{at}}}"#
+        );
+        [1, 2, 3, 4].map(|set| Told::row(GymScope::SET, &format!("{workout}-{set}"), at, &fields))
+    };
+
+    let mut log = vec![
+        workout("workout-1", 10_000_000),
+        workout("workout-2", 20_000_000),
+    ];
+    log.extend(sets("workout-1", 10_001_000));
+    log.extend(sets("workout-2", 20_001_000));
+    let review = told.told(
+        &log,
+        GymAbility::GetSession,
+        r#"{"sessionId":"workout-2","review":true}"#,
+    );
+    let compared = r#"[{"before":{"reps":5,"sets":4,"weightKg":80},"exerciseId":"back-squat","now":{"reps":5,"sets":4,"weightKg":80},"planned":{"sets":[{"reps":5,"weightKg":80}]}}]"#;
+    assert!(review.contains(compared), "{review}");
+}
+
+#[test]
+fn days_are_taken_from_the_first_asked_for_to_the_last() {
+    let told = Told::new();
+    let kept = ["2026-01-01", "2026-01-02", "2026-01-03", "2026-01-04"].map(|day| {
+        Told::row(
+            GymScope::WEIGH_IN,
+            day,
+            1000,
+            r#"{"kg":80,"recordedAt":1000}"#,
+        )
+    });
+
+    let ask = r#"{"from":"2026-01-02","to":"2026-01-03"}"#;
+    assert_eq!(
+        told.told(&kept, GymAbility::ListBodyweight, ask),
+        r#"{"entries":[{"dateLocal":"2026-01-02","weightKg":80},{"dateLocal":"2026-01-03","weightKg":80}]}"#
+    );
+}
+
+#[test]
+fn a_routine_with_no_line_is_no_day_of_the_program() {
+    let routine = Told::row(
+        GymScope::ROUTINE,
+        "routine-1",
+        1000,
+        r#"{"name":"Big day","position":0,"entries":[]}"#,
+    );
+
+    assert_eq!(
+        Told::new().told(&[routine], GymAbility::ListRoutines, "{}"),
+        r#"{"routines":[]}"#
+    );
+}
+
+#[test]
+fn a_movement_that_is_gone_is_remembered_by_its_sets_in_the_order_of_their_numbers() {
+    let told = Told::new();
+    let set = |id: &str, at: u64, number: u64| {
+        let fields = format!(
+            r#"{{"sessionId":"workout-1","exerciseId":"movement-1","weightKg":80,"reps":5,"note":"","completedAt":{at}}}"#
+        );
+        let row = Told::row(GymScope::SET, id, at, &fields);
+        let members = row.as_object().unwrap().members().iter();
+        let row = members.fold(ObjectBuilder::new(), |row, (name, value)| {
+            row.json(name, value.clone())
+        });
+        let serial = ObjectBuilder::new().count("setNumber", number);
+        row.json("v", serial.object()).object()
+    };
+    let log = [
+        Told::row(
+            GymScope::WORKOUT,
+            "workout-1",
+            1000,
+            r#"{"startedAt":10000000,"finishedAt":10005000,"closedBy":"finish"}"#,
+        ),
+        set("set-00001", 10_001_000, 2),
+        set("set-00002", 10_002_000, 1),
+    ];
+
+    let last = told.told(&log, GymAbility::LastTime, r#"{"exerciseId":"movement-1"}"#);
+    let last = Json::parse(last.as_bytes()).unwrap();
+    let sets = last.get("sets").and_then(Json::as_array).unwrap().iter();
+    let ids: Vec<&str> = sets.map(|set| AbilityCase::text(set, "id")).collect();
+    assert_eq!(ids, ["set-00002", "set-00001"]);
+}
+
+#[test]
+fn a_day_the_calendar_does_not_have_is_refused() {
+    let refused = Told::new().told(&[], GymAbility::ListBodyweight, r#"{"from":"2026-02-30"}"#);
+
+    assert_eq!(refused, "refused");
+}
+
+#[test]
+fn a_plan_nobody_can_read_stops_the_change_to_it() {
+    let workout = r#"{"startedAt":99000000,"plan":{"routine":"Big day","entries":[{"exerciseId":"back-squat","sets":[{"reps":0}]}]}}"#;
+    let records = [Told::row(GymScope::WORKOUT, "workout-1", 1000, workout)];
+    let ask =
+        r#"{"id":"proposal-1","sessionId":"workout-1","entries":[{"exerciseId":"front-squat"}]}"#;
+
+    assert_eq!(
+        Told::new().told(&records, GymAbility::ProposeWorkoutChange, ask),
+        Unreadable::new(GymScope::WORKOUT, "plan").to_string()
     );
 }

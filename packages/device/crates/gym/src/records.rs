@@ -127,10 +127,10 @@ impl GymView {
         }
     }
 
-    // The names of those of one type that it shows.
+    // The names of every record of one type, one that is gone among them.
     pub fn names(&self, type_name: &str) -> BTreeSet<RecordName> {
-        let shown = self.0.records().iter().filter(|shown| shown.is_visible());
-        let names = shown.map(|shown| shown.name()).filter(|name| name.type_name() == type_name);
+        let names = self.0.records().iter().map(|record| record.name());
+        let names = names.filter(|name| name.type_name() == type_name);
 
         names.cloned().collect()
     }

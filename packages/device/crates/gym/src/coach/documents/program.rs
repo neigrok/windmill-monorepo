@@ -1,5 +1,5 @@
 use product_gym::commands::save_note::Saved;
-use product_gym::movement::{Equipment, Movement};
+use product_gym::movement::Movement;
 use product_gym::note::Note;
 use product_gym::plan::PlanEntry;
 use product_gym::reads::program::ProgramDay;
@@ -47,9 +47,7 @@ impl ProgramDocument {
             .str("equipment", movement.equipment().name())
             .json("stepKg", Kilograms::written(movement.step().kg()))
             .bool("custom", movement.is_own());
-        if movement.equipment() == Equipment::Dumbbell
-            && let Some(count) = movement.dumbbells()
-        {
+        if let Some(count) = movement.dumbbells() {
             told = told.count("loadCount", u64::from(count.count()));
         }
         if !movement.aliases().names().is_empty() {

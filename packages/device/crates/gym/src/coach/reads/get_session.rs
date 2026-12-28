@@ -44,9 +44,8 @@ impl<'c> GetSession<'c> {
         let Some(workouts) = reviewed_among else {
             return told.object();
         };
-        let others = workouts.iter().filter(|other| other.id() != noted.id());
-        let others: Vec<LoggedWorkout> = others.map(NotedWorkout::logged).collect();
-        let review = Review::new(&noted.logged(), &others);
+        let workouts: Vec<LoggedWorkout> = workouts.iter().map(NotedWorkout::logged).collect();
+        let review = Review::new(&noted.logged(), &workouts);
         told.json("review", LogDocument::review(&review)).object()
     }
 }

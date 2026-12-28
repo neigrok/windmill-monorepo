@@ -3,17 +3,14 @@ use product_gym::coach::CreatedKind;
 use product_gym::commands::save_note::{SaveNote as NewNote, Saved};
 use product_gym::ids::NoteId;
 use product_gym::intent::Named;
-use product_gym::note::Note;
 use sync_core::id::RecordId;
 use sync_core::json::Json;
-use sync_core::order_key::OrderKey;
 
 use crate::coach::answer::CoachAnswer;
 use crate::coach::documents::program::ProgramDocument;
 use crate::coach::input::CallInput;
 use crate::coach::refusal::{CoachRefusal, Unanswered};
 use crate::coach::standing_gym::StandingGym;
-use crate::errors::Unreadable;
 use crate::records::{GymScope, StoredRecord};
 
 // Something to keep in mind, below every note there is. One that stands under the call's id, or says the same, is the answer.
@@ -40,15 +37,8 @@ impl SaveNote {
             return Ok(CoachAnswer::new(ProgramDocument::saved(&standing)));
         }
 
-        // A note from before places were kept has none, and stands above every one that does.
-        let last = match notes.last().map(Note::order).filter(|order| !order.is_empty()) {
-            Some(order) => {
-                Some(OrderKey::new(order).map_err(|_| Unreadable::new(GymScope::NOTE, "ord"))?)
-            }
-            None => None,
-        };
-        let order = OrderKey::after(last.as_ref());
-        let saved = self.asked.run(&held, &notes, order.as_str())?;
+        // The store gives it its place as it is written, below the last of them.
+        let saved = self.asked.run(&held, &notes, "")?;
 
         let answer = CoachAnswer::new(ProgramDocument::saved(&saved));
         if !saved.is_new() {

@@ -1140,7 +1140,7 @@ mod tests {
             "refused"
         );
         let anew = format!(
-            r#"{{"id":"{id}","name":"Big day","position":0,"entries":[{{"exerciseId":"back-squat"}}]}}"#
+            r#"{{"id":"{id}","name":"Big day","position":0,"entries":[{{"exerciseId":"back-squat","sets":[{{"reps":5,"weightKg":80}}]}}]}}"#
         );
         assert_eq!(phone.ask(GymAbility::CreateRoutine, &anew), "refused");
     }
@@ -1160,6 +1160,35 @@ mod tests {
             phone.ask(GymAbility::ListNotes, "{}"),
             r#"{"notes":[{"body":"First","position":0,"title":"Big note"},{"body":"Second","position":1,"title":"Small note"}]}"#
         );
+    }
+
+    // A note whose deletion waits for its Undo, as another app of the account leaves one.
+    struct DeleteNote(&'static str);
+
+    impl WritingFunction for DeleteNote {
+        type Answer = ();
+
+        fn run(self, desk: &mut WritingDesk<'_, '_>) -> Result<Drafted<()>, TurnError> {
+            let delete = RecordWrite::delete(GymScope::NOTE, RecordId::named(self.0));
+            let gym = GymScope::new()?;
+            let draft = Draft::new().with(delete).held();
+            let gesture = draft.gesture(desk.store().registry(), gym.scope())?;
+            Ok(Drafted::new((), Some(gesture)))
+        }
+    }
+
+    #[test]
+    fn a_note_stands_for_a_call_until_nobody_can_bring_it_back() {
+        let phone = Phone::new("coach_held_note");
+        let first = r#"{"id":"note-0001","title":"Big note","body":"First"}"#;
+        let same = r#"{"id":"note-0002","title":"Big note","body":"First"}"#;
+
+        let saved = phone.ask(GymAbility::SaveNote, first);
+        phone.gym.store.write(phone.plan(), DeleteNote("note-0001")).unwrap();
+
+        assert_eq!(phone.ask(GymAbility::ListNotes, "{}"), r#"{"notes":[]}"#);
+        assert_eq!(phone.ask(GymAbility::SaveNote, first), saved);
+        assert_eq!(phone.ask(GymAbility::SaveNote, same), saved);
     }
 
     #[test]
