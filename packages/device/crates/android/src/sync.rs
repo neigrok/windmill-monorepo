@@ -99,7 +99,7 @@ pub struct RequestOut {
 }
 
 impl RequestOut {
-    fn new(lane: Lane, request: &Request) -> RequestOut {
+    pub fn new(lane: Lane, request: &Request) -> RequestOut {
         RequestOut {
             ask: request.ask().number(),
             path: format!("/{}{}", lane.product(), request.path()),
