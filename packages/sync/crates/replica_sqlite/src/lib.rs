@@ -5,6 +5,8 @@ pub mod connections;
 #[cfg(test)]
 mod cut_changes;
 #[cfg(test)]
+mod cut_pulling;
+#[cfg(test)]
 mod cut_sending;
 pub mod engine;
 pub mod entropy;

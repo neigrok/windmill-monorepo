@@ -1,5 +1,6 @@
 use sync_core::limits::{
-    ByteCount, EFFECT_MAX_BYTES, PUSH_MAX_BYTES, PUSH_MAX_INTENTS, SCOPED_RESPONSE_MAX_BYTES,
+    ByteCount, EFFECT_MAX_BYTES, PULL_MAX_SCOPES, PUSH_MAX_BYTES, PUSH_MAX_INTENTS,
+    SCOPED_RESPONSE_MAX_BYTES,
 };
 
 // The bounds a replica writes and sends within, each its constant unless a corpus vector shrinks it.
@@ -10,11 +11,23 @@ pub struct Limits {
     effect_max_bytes: ByteCount,
     scoped_response_max_bytes: ByteCount,
     results_per_turn: usize,
+    rows_per_turn: usize,
+    settled_per_turn: usize,
 }
 
 impl Limits {
     // How many results of a push one turn takes, so that a write of a person's waits for no more of them.
     const RESULTS: usize = 16;
+
+    // How many rows of a page one turn takes in, or deletes of those a boot replaced, and how many entries it lets go of that a page covers.
+    const ROWS: usize = 64;
+    const SETTLED: usize = 32;
+    // How many scopes one pull asks for: the law allows more, and an answer of so many whole pages would be more than a phone should hold at once.
+    const PULLED: usize = if PULL_MAX_SCOPES < 16 {
+        PULL_MAX_SCOPES
+    } else {
+        16
+    };
 
     pub fn new() -> Self {
         Self {
@@ -23,6 +36,8 @@ impl Limits {
             effect_max_bytes: EFFECT_MAX_BYTES,
             scoped_response_max_bytes: SCOPED_RESPONSE_MAX_BYTES,
             results_per_turn: Self::RESULTS,
+            rows_per_turn: Self::ROWS,
+            settled_per_turn: Self::SETTLED,
         }
     }
 
@@ -61,6 +76,20 @@ impl Limits {
         }
     }
 
+    pub fn with_rows_per_turn(self, rows_per_turn: usize) -> Self {
+        Self {
+            rows_per_turn,
+            ..self
+        }
+    }
+
+    pub fn with_settled_per_turn(self, settled_per_turn: usize) -> Self {
+        Self {
+            settled_per_turn,
+            ..self
+        }
+    }
+
     // The most bytes a push may be, which one intent alone fits or is refused.
     pub fn push_max_bytes(&self) -> ByteCount {
         self.push_max_bytes
@@ -82,6 +111,18 @@ impl Limits {
 
     pub fn results_per_turn(&self) -> usize {
         self.results_per_turn
+    }
+
+    pub fn rows_per_turn(&self) -> usize {
+        self.rows_per_turn
+    }
+
+    pub fn settled_per_turn(&self) -> usize {
+        self.settled_per_turn
+    }
+
+    pub fn pull_max_scopes(&self) -> usize {
+        Self::PULLED
     }
 }
 

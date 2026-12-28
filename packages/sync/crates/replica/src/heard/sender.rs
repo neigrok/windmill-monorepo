@@ -1,5 +1,5 @@
 use crate::clock::ClockReading;
-use crate::instance::sender::SenderWait;
+use crate::instance::request_wait::RequestWait;
 use crate::instance::value::Instance;
 use crate::outcome::{Next, Prepared};
 
@@ -14,7 +14,7 @@ pub enum SenderWord {
     Unanswered {
         moment: ClockReading,
         live: bool,
-        drawn: [u8; SenderWait::DRAWS],
+        drawn: [u8; RequestWait::DRAWS],
     },
 }
 

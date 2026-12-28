@@ -39,9 +39,13 @@ impl KeptView {
         &self.scope == of.scope() && self.part == of.view_part()
     }
 
-    // The view past the decision that came next; none where another replica is the active one, of which it holds nothing, or where so much has moved that the whole is read sooner.
+    // The view past the decision that came next; none where another replica is the active one, of which it holds nothing, or where its scope was replaced or so much of it has moved that the whole is read sooner.
     pub fn after(mut self, registry: &Registry, decided: &Decided) -> Option<Self> {
         if decided.replaces_active_replica() {
+            return None;
+        }
+        let replaced = decided.change().map(StoreChange::scopes).unwrap_or_default();
+        if replaced.contains(&self.scope) {
             return None;
         }
 

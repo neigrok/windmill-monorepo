@@ -16,6 +16,9 @@ use sync_replica::decisions::lifecycle::epoch_change::EpochChange;
 use sync_replica::decisions::lifecycle::reidentify::Reidentify;
 use sync_replica::decisions::lifecycle::sign_in::{SignIn, SignInAnswer};
 use sync_replica::decisions::lifecycle::sign_out::{SignOut, SignOutChoice};
+use sync_replica::decisions::puller::pull::Pull;
+use sync_replica::decisions::puller::pull_response::PullResponse;
+use sync_replica::decisions::puller::reconcile::Reconcile;
 use sync_replica::decisions::sender::hello::Hello;
 use sync_replica::decisions::sender::push::Push;
 use sync_replica::decisions::sender::push_response::PushResponse;
@@ -27,6 +30,7 @@ use sync_replica::instance::value::Instance;
 use sync_replica::model::device_meta::CleanupToken;
 use sync_replica::model::replica_meta::Binding;
 use sync_replica::model::session::SignInAs;
+use sync_replica::puller::pull_answer::PullAnswer;
 use sync_replica::queries::anon_count::AnonCountQuery;
 use sync_replica::queries::binding::BindingQuery;
 use sync_replica::queries::cleanup_owed::CleanupOwedQuery;
@@ -41,6 +45,8 @@ use sync_replica::sender::server_answer::ServerAnswer;
 pub enum AskedRequest {
     // A product opens a tree, or the account's overlay of one.
     Subscribe(OpenScope),
+    // It closes what it opened.
+    Unsubscribe(OpenScope),
     // A gesture, planned under the binding its product read.
     Commit {
         planned: Option<Binding>,
@@ -100,6 +106,18 @@ pub enum AskedRequest {
         live: bool,
         moment: ClockReading,
     },
+    // The body of the next pull, if anything is to be pulled now. One is asked for at a time.
+    Pull {
+        app_version: Box<str>,
+        moment: ClockReading,
+    },
+    // The server answered the pull that is out. It is asked again with the same answer while the turn's `next` says `again`, and what a person writes may go between two turns.
+    PullAnswered {
+        app_version: Box<str>,
+        answer: PullAnswer,
+        live: bool,
+        moment: ClockReading,
+    },
     // The server answered the hello that comes before everything else. The binding is the one its caller read before it asked.
     Greeted {
         app_version: Box<str>,
@@ -109,19 +127,26 @@ pub enum AskedRequest {
     },
 }
 
-// What an engine is told that no turn decides: what wakes its sender, and what lets it sleep.
+// What an engine is told that no turn decides: what wakes its sender and its puller, and what lets either sleep.
 #[derive(Debug)]
 pub enum SaidWord {
     // There may be something to send, or the server may be there again.
     Kick(ClockReading),
     // The push or the hello that was out has no answer, or none that could be read, and nobody waits for one any more.
     Unanswered { moment: ClockReading, live: bool },
+    // Anything may have changed on the server: a person came to the front, the network or the credential is back, or another account is the active one. Every scope is pulled.
+    Woken(ClockReading),
+    // The same as `Unanswered`, of the pull that was out.
+    PullUnanswered { moment: ClockReading, live: bool },
 }
 
 impl AskedRequest {
     pub(crate) fn request(self, instance: Instance) -> Request {
         match self {
-            Self::Subscribe(scope) => Request::Subscribe(Subscribe::new(scope, instance)),
+            Self::Subscribe(scope) => Request::Subscribe(Box::new(Subscribe::new(scope, instance))),
+            Self::Unsubscribe(scope) => {
+                Request::Reconcile(Box::new(Reconcile::unsubscribe(scope, instance)))
+            }
             Self::Commit {
                 planned,
                 gesture,
@@ -187,6 +212,19 @@ impl AskedRequest {
             } => {
                 let answered = PushResponse::new(&app_version, answer, live, instance, moment);
                 Request::PushResponse(Box::new(answered))
+            }
+            Self::Pull {
+                app_version,
+                moment,
+            } => Request::Pull(Box::new(Pull::new(&app_version, instance, moment))),
+            Self::PullAnswered {
+                app_version,
+                answer,
+                live,
+                moment,
+            } => {
+                let answered = PullResponse::new(&app_version, answer, live, instance, moment);
+                Request::PullResponse(Box::new(answered))
             }
             Self::Greeted {
                 app_version,

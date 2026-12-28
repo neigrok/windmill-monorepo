@@ -5,6 +5,7 @@ use sync_core::stamp::Actor;
 use crate::instance::actor::EngineActor;
 use crate::instance::open::Open;
 use crate::instance::presence::Presence;
+use crate::instance::puller::{PullFaults, Puller};
 use crate::instance::sender::Sender;
 
 // The engine instance's value: the law's state that lives in memory and in no store, a named part for each owner. A host holds it whole between two calls, hands it to the next that takes one and adopts the one that call answers.
@@ -14,6 +15,7 @@ pub struct Instance {
     open: Open,
     presence: Presence,
     sender: Sender,
+    puller: Puller,
 }
 
 impl Instance {
@@ -24,6 +26,7 @@ impl Instance {
             open: Open::new(),
             presence: Presence::new(true),
             sender: Sender::default(),
+            puller: Puller::default(),
         }
     }
 
@@ -43,9 +46,23 @@ impl Instance {
         &self.sender
     }
 
-    // The instance under a fresh actor, once its replica has another id: what it stamps from here on is told from what it stamped before.
+    pub fn puller(&self) -> &Puller {
+        &self.puller
+    }
+
+    // The instant its host asks for the next pull at: none before the server said hello, and the look around that nothing called for is made only while a person is there.
+    pub fn pull_due(&self) -> Option<u64> {
+        let looks = self.puller.is_called() || self.presence.present();
+        self.puller.due().filter(|_| looks && !self.sender.holds_requests())
+    }
+
+    // The instance under a fresh actor, once its replica has another id: what it stamps from here on is told from what it stamped before, and every scope is pulled again.
     pub(crate) fn with_actor(self, actor: EngineActor) -> Self {
-        Self { actor, ..self }
+        Self {
+            actor,
+            puller: self.puller.wanting_every().with_faults(PullFaults::default()),
+            ..self
+        }
     }
 
     pub(crate) fn with_open(self, open: Open) -> Self {
@@ -60,41 +77,45 @@ impl Instance {
         Self { sender, ..self }
     }
 
-    // The one form it crosses the door in. It carries no version: no host stores it, so a build reads only what it wrote itself.
+    pub(crate) fn with_puller(self, puller: Puller) -> Self {
+        Self { puller, ..self }
+    }
+
+    // The one form it crosses the door in. A puller that wants nothing yet is left out. It carries no version: no host stores it, so a build reads only what it wrote itself.
     pub fn canonical(&self) -> Canonical {
         let instance = ObjectBuilder::new()
             .str("actor", self.actor.as_str())
             .json("open", self.open.to_json())
             .json("presence", self.presence.to_json())
             .json("sender", self.sender.to_json());
-        Canonical::new(&instance.object())
+        match self.puller == Puller::default() {
+            true => Canonical::new(&instance.object()),
+            false => Canonical::new(&instance.json("puller", self.puller.to_json()).object()),
+        }
     }
 
     // The value its form holds, where this build wrote it. Anything else is no instance, and never a new one: an actor that is the server's among it, which no instance bears.
     pub(crate) fn decode(instance: &Json) -> Option<Self> {
-        let [
-            (first, actor),
-            (second, open),
-            (third, presence),
-            (fourth, sender),
-        ] = instance.as_object()?.members()
-        else {
-            return None;
-        };
-        let names = [first, second, third, fourth].map(|name| &**name);
-        if names != ["actor", "open", "presence", "sender"] {
+        let members = instance.as_object()?;
+        if !members.holds_only(&["actor", "open", "presence", "puller", "sender"]) {
             return None;
         }
 
+        let actor = members.get("actor")?;
         let actor = Actor::new(actor.as_str()?).ok().and_then(EngineActor::new)?;
-        let open = Open::decode(open)?;
-        let presence = Presence::decode(presence)?;
-        let sender = Sender::decode(sender)?;
+        let open = Open::decode(members.get("open")?)?;
+        let presence = Presence::decode(members.get("presence")?)?;
+        let sender = Sender::decode(members.get("sender")?)?;
+        let puller = match members.get("puller") {
+            Some(puller) => Puller::decode(puller)?,
+            None => Puller::default(),
+        };
         Some(Self {
             actor,
             open,
             presence,
             sender,
+            puller,
         })
     }
 }
