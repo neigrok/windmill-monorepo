@@ -100,10 +100,11 @@ pub enum AskedRequest {
         live: bool,
         moment: ClockReading,
     },
-    // The server answered the hello that comes before everything else.
+    // The server answered the hello that comes before everything else. The binding is the one its caller read before it asked.
     Greeted {
         app_version: Box<str>,
         answer: ServerAnswer,
+        asked_under: Binding,
         live: bool,
     },
 }
@@ -190,8 +191,12 @@ impl AskedRequest {
             Self::Greeted {
                 app_version,
                 answer,
+                asked_under,
                 live,
-            } => Request::Hello(Box::new(Hello::new(&app_version, answer, live, instance))),
+            } => {
+                let hello = Hello::new(&app_version, answer, Some(asked_under), live, instance);
+                Request::Hello(Box::new(hello))
+            }
         }
     }
 }

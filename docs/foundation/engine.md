@@ -3371,7 +3371,9 @@ under, and the answer only under the replica id it was sent under as well; a fra
 binding its live socket opened under, and a change of binding, another tab's included, closes that
 socket and ends every doubt (§7.9), so the socket opens again under the new one. An answer or frame
 these rules turn away applies nothing and pauses nothing, and the puller does not back off for it: it
-pulls the answer's scopes again for the replica now active.
+pulls the answer's scopes again for the replica now active. On every platform an answer to a hello that lands under
+another binding than the hello was asked under pauses nothing (§9.1): it says who asked, not who is signed in now. An
+engine MAY still take from it what the server says of itself, its registry and the version a build must have (§9.2).
 
 A sign-in, a sign-out or a re-identify of the active replica runs the puller (§7.5) and ends every
 doubt (§7.9), whether or not its id changed.
