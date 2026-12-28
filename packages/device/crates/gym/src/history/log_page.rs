@@ -88,15 +88,17 @@ impl<'h> LogPage<'h> {
         let oldest_day = shown.last().filter(|_| has_older).map(|past| past.day());
         let is_reached = |day: LocalDay| oldest_day.is_none_or(|oldest| day >= oldest);
 
+        // A best is one of all that was ever lifted, so none is told of while some of that is still to come.
+        let is_whole = history.is_whole();
         let moments = history.moments().said().iter().filter(|moment| match moment.kind() {
-            MomentKind::Best { workout, .. } => shown_ids.contains(workout),
+            MomentKind::Best { workout, .. } => is_whole && shown_ids.contains(workout),
             MomentKind::FullMonth(_) => is_reached(moment.day()),
         });
         let weights = history.weights().iter().filter(|weight| is_reached(weight.day()));
 
         let workouts = shown.iter().map(|past| LogRow::Workout {
             past,
-            is_best: history.moments().is_untold_best(past.id()),
+            is_best: is_whole && history.moments().is_untold_best(past.id()),
         });
         let rows = workouts.chain(moments.map(LogRow::Moment)).chain(weights.map(LogRow::Weight));
         let mut rows: Vec<LogRow<'h>> = rows.collect();
@@ -117,7 +119,7 @@ impl<'h> LogPage<'h> {
             days,
             workout_count,
             has_older,
-            is_whole: history.is_whole(),
+            is_whole,
         }
     }
 
@@ -216,6 +218,45 @@ mod tests {
             ]
         );
         assert_eq!(page.total(), Some(7));
+    }
+
+    #[test]
+    fn no_workout_is_said_to_hold_a_best_before_all_of_the_log_is_here() {
+        // Two bests in one week, of which one is said and the other leaves its workout a mark.
+        let log = SampleLog::new()
+            .with_workout(
+                "2027-02-22T10:00:00Z",
+                60,
+                &[("back-squat", 100.0, 1), ("bench-press", 60.0, 1)],
+            )
+            .with_workout("2027-03-01T10:00:00Z", 60, &[("bench-press", 62.5, 1)])
+            .with_workout("2027-03-03T10:00:00Z", 60, &[("back-squat", 105.0, 1)]);
+        let whole = log.history("2027-03-10T12:00:00Z");
+        let cut_short = log.cut_short().history("2027-03-10T12:00:00Z");
+
+        assert_eq!(
+            told(&LogPage::new(&whole, 1)),
+            [
+                "2027-03-03",
+                "  20270303T100000",
+                "  back-squat 105",
+                "2027-03-01",
+                "  20270301T100000 best",
+                "2027-02-22",
+                "  20270222T100000",
+            ]
+        );
+        assert_eq!(
+            told(&LogPage::new(&cut_short, 1)),
+            [
+                "2027-03-03",
+                "  20270303T100000",
+                "2027-03-01",
+                "  20270301T100000",
+                "2027-02-22",
+                "  20270222T100000",
+            ]
+        );
     }
 
     #[test]

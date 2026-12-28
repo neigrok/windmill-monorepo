@@ -10,6 +10,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import works.windmill.core.Awaits as StoredAwaits
 import works.windmill.core.AskedRoadmap
 import works.windmill.core.LeadsBack
 import works.windmill.core.OpenedRoadmap as StoredOpening
@@ -21,6 +22,7 @@ import works.windmill.core.RoadmapRefusal
 import works.windmill.core.StepPagePart
 import works.windmill.core.TextFault
 import works.windmill.core.TypedStep
+import works.windmill.roadmap.kept.Awaits
 import works.windmill.roadmap.kept.BoardQuery
 import works.windmill.roadmap.kept.Choice
 import works.windmill.roadmap.kept.Counts
@@ -356,6 +358,17 @@ class RoadmapKeeperTest {
             OpenedRoadmapState.GONE to expected(OpenedState.Missing),
         )
         assertEquals(states, OpenedRoadmapState.entries.associateWith(::shown))
+    }
+
+    @Test
+    fun `what a roadmap waits for is shown as the store says it`() {
+        val said = mapOf(
+            StoredAwaits.ANSWERS to Awaits.Answers,
+            StoredAwaits.NETWORK to Awaits.Network,
+            StoredAwaits.SIGN_IN to Awaits.SignIn,
+            StoredAwaits.UPDATE to Awaits.Update,
+        )
+        assertEquals(said, StoredAwaits.entries.associateWith(::shownAwaits))
     }
 
     @Test
