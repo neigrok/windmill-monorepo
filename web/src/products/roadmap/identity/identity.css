@@ -202,12 +202,12 @@
 
 .st-switcher-action[data-switcher-action="rename"]:hover {
   background: var(--color-brand-soft);
-  color: var(--accent-terracotta-600);
+  color: var(--text-link);
 }
 
 .st-switcher-action[data-switcher-action="delete"]:hover {
   background: var(--color-danger-bg);
-  color: var(--accent-brick-500);
+  color: var(--color-danger);
 }
 
 .st-switcher-row:hover .st-switcher-actions,

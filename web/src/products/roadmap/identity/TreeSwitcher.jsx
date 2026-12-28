@@ -663,10 +663,10 @@ const costLine = {
   display: 'flex', gap: 6, padding: '6px 8px', borderRadius: 'var(--radius-mark)', background: 'var(--color-danger-bg)',
   color: 'var(--text-primary)', fontSize: 12, lineHeight: '16px', overflowWrap: 'break-word',
 };
-const costMark = { display: 'flex', flex: 'none', paddingTop: 1, color: 'var(--accent-brick-500)' };
+const costMark = { display: 'flex', flex: 'none', paddingTop: 1, color: 'var(--color-danger)' };
 const confirmDeleteBtn = {
   padding: '2px 8px', border: 'none', borderRadius: 'var(--radius-mark)', cursor: 'pointer',
-  background: 'var(--color-danger-bg)', color: 'var(--accent-brick-500)',
+  background: 'var(--color-danger-bg)', color: 'var(--color-danger)',
   fontFamily: 'inherit', fontSize: '10.5px', fontWeight: 800,
 };
 const confirmKeepBtn = {

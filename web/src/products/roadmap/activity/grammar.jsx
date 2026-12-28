@@ -5,18 +5,18 @@ import { STEP_DETAIL } from '../copy.js';
 import { t } from '../i18n/index.js';
 
 const VERB_STYLE = {
-  started: { icon: 'play', bg: 'var(--accent-gold-500)', fg: '#fff' },
-  completed: { icon: 'check', bg: 'var(--accent-terracotta-500)', fg: '#fff' },
-  unlocked: { icon: 'unlock', bg: 'var(--accent-olive-500)', fg: '#fff' },
-  added: { icon: 'plus', bg: 'var(--color-bark)', fg: '#fff' },
+  started: { icon: 'play', bg: 'var(--kind-gold)', fg: 'var(--text-on-accent)' },
+  completed: { icon: 'check', bg: 'var(--kind-terracotta)', fg: 'var(--text-on-accent)' },
+  unlocked: { icon: 'unlock', bg: 'var(--kind-olive)', fg: 'var(--text-on-accent)' },
+  added: { icon: 'plus', bg: 'var(--color-bark)', fg: 'var(--text-on-accent)' },
   renamed: { icon: 'pencil', bg: 'var(--neutral-400)', fg: '#fff' },
-  removed: { icon: 'minus', bg: 'var(--accent-brick-500)', fg: '#fff' },
+  removed: { icon: 'minus', bg: 'var(--kind-brick)', fg: 'var(--text-on-accent)' },
   // Structural deeds render from the event's own `summary`.
-  linked: { icon: 'link', bg: 'var(--color-bark)', fg: '#fff' },
-  unlinked: { icon: 'unlink', bg: 'var(--accent-brick-500)', fg: '#fff' },
-  rerouted: { icon: 'shuffle', bg: 'var(--accent-gold-500)', fg: '#fff' },
+  linked: { icon: 'link', bg: 'var(--color-bark)', fg: 'var(--text-on-accent)' },
+  unlinked: { icon: 'unlink', bg: 'var(--kind-brick)', fg: 'var(--text-on-accent)' },
+  rerouted: { icon: 'shuffle', bg: 'var(--kind-gold)', fg: 'var(--text-on-accent)' },
   recolored: { icon: 'palette', bg: 'var(--neutral-400)', fg: '#fff' },
-  tidied: { icon: 'sparkles', bg: 'var(--accent-olive-500)', fg: '#fff' },
+  tidied: { icon: 'sparkles', bg: 'var(--kind-olive)', fg: 'var(--text-on-accent)' },
 };
 
 export function relativeTime(at, now) {
