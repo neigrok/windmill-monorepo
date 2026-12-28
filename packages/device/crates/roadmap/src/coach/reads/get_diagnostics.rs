@@ -153,3 +153,78 @@ impl<'c> GetDiagnostics<'c> {
             .object()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use product_roadmap::account::Account;
+    use product_roadmap::ids::AccountId;
+    use product_roadmap::records::{Meta, Pointer, Step, Tree};
+    use product_roadmap::roadmap::Roadmap;
+    use product_roadmap::time::RecordStamp;
+
+    use super::*;
+    use crate::coach::standing::RoadmapCopy;
+    use crate::held::RoadmapDates;
+
+    fn answer(copy: RoadmapCopy, edges: Vec<Edge>, pointers: Vec<Pointer>) -> Json {
+        let tree = TreeId::new("t_0000000000000001").unwrap();
+        let gone = TreeId::new("t_0000000000000002").unwrap();
+        let trees = vec![
+            Tree::new(tree, None),
+            Tree::new(gone, None).with_present(false),
+        ];
+        let step = Step::new(StepId::new("big-task").unwrap(), RecordStamp::Unstamped);
+        let roadmap = Roadmap::new(
+            tree,
+            Some(Meta::new("Original roadmap".to_owned())),
+            vec![step],
+            edges,
+            Vec::new(),
+            Vec::new(),
+            pointers,
+        );
+        let account = Account::new(AccountId::new("John Doe"), trees, vec![roadmap.unwrap()]);
+        let roadmaps =
+            StandingRoadmaps::new(account.unwrap(), BTreeMap::from([(tree, copy)]), true);
+
+        let input = ObjectBuilder::new().str("treeId", &tree.text()).object();
+        let call = GetDiagnostics::new(CallInput::new(&input)).unwrap();
+        call.answer(&roadmaps, Some(tree)).unwrap()
+    }
+
+    #[test]
+    fn a_list_too_long_to_tell_whole_says_how_many_it_left_out() {
+        let step = StepId::new("big-task").unwrap();
+        let missing = (0..52).map(|at| StepId::new(&format!("gone-{at}")).unwrap());
+        let edges = missing.map(|missing| Edge::new(missing, step.clone())).collect();
+
+        let copy = RoadmapCopy::new(None, RoadmapDates::default());
+        let answer = answer(copy, edges, Vec::new());
+
+        let told = answer.get("dangling").and_then(Json::as_array).unwrap();
+        assert_eq!(told.len(), 50);
+        assert_eq!(
+            answer.get("danglingOmitted"),
+            Some(&Json::parse(b"2").unwrap())
+        );
+        assert_eq!(answer.get("cyclesOmitted"), None);
+    }
+
+    #[test]
+    fn what_a_step_of_somebody_elses_roadmap_opens_is_not_told_of() {
+        let gone = TreeId::new("t_0000000000000002").unwrap();
+        let copy = RoadmapCopy::new(None, RoadmapDates::default());
+        let step = StepId::new("big-task").unwrap();
+        let pointer = Pointer::new(step, gone, RecordStamp::Unstamped);
+
+        let own = answer(copy.clone(), Vec::new(), vec![pointer.clone()]);
+        let of_somebody_else = answer(copy.read_only(), Vec::new(), vec![pointer]);
+
+        let opening = Json::parse(br#"[{"node":"big-task","treeId":"t_0000000000000002"}]"#);
+        assert_eq!(own.get("danglingPointers"), Some(&opening.unwrap()));
+        assert_eq!(of_somebody_else.get("danglingPointers"), None);
+        assert_eq!(of_somebody_else.get("treeLoops"), None);
+    }
+}
