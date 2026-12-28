@@ -192,10 +192,10 @@ impl OpenWorkout {
     pub fn read(
         store: &mut LentStore<'_, '_>,
         gym: &HeldGym,
+        log: &HeldLog,
+        workouts: &[NotedWorkout],
         catalogue: &Catalogue,
-        now: EpochMillis,
     ) -> Result<Option<OpenWorkout>, ReadError> {
-        let log = HeldLog::shown(gym, now)?;
         let Some(open) = log.open() else {
             return Ok(None);
         };
@@ -204,7 +204,7 @@ impl OpenWorkout {
         let preferred_rest = RestPreference::shown(gym.drawn())?.rest();
         Ok(Some(OpenWorkout::new(
             &log.drawn().noted(open.workout()),
-            &log.workouts(),
+            workouts,
             walk,
             catalogue,
             preferred_rest,
@@ -383,7 +383,7 @@ mod tests {
                 "SessionReadout" => continue,
                 // How a phone words its numbers, which its screens do.
                 "Readout" => continue,
-                // The log, the records and what Coach is told of them. Their rules stand in the product, held to these cases there.
+                // The log and the records answer theirs beside their own code. What Coach is told of them stands in the product.
                 "TrainingHistory" | "GymVolume" | "GymEstimateScore" | "GymEstimate" => continue,
                 "MovementProgress" | "ProgressRecords" | "ProgressCompleteness" => continue,
                 "StatsProgress" | "Consistency" | "BodyweightReps" => continue,

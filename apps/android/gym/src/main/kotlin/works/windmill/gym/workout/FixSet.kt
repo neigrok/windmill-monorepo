@@ -106,7 +106,7 @@ internal fun FixSet(
 
     if (isOpen && asksToDelete) {
         Dialog(
-            title = stringResource(R.string.delete_set_question, name),
+            title = stringResource(R.string.delete_set_question, "${draft.opened.number}"),
             yes = Answer(stringResource(R.string.delete_set), destroys = true) {
                 asksToDelete = false
                 acts.onDelete()

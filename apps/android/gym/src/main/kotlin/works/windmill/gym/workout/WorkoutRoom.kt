@@ -238,7 +238,7 @@ private fun SheetsOver(workout: Workout, place: WorkoutPlace) {
 }
 
 @Composable
-private fun DiscardQuestion(countOfSets: Int, onNo: () -> Unit, onYes: () -> Unit) {
+internal fun DiscardQuestion(countOfSets: Int, onNo: () -> Unit, onYes: () -> Unit) {
     Dialog(
         title = stringResource(R.string.discard_workout_question),
         yes = Answer(stringResource(R.string.discard), destroys = true, act = onYes),

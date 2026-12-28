@@ -43,6 +43,13 @@ impl Zone {
 
         self.0.to_offset(told).seconds()
     }
+
+    // The first instant of a day. One that the tables do not reach has their last.
+    pub fn start(&self, day: LocalDay) -> EpochMillis {
+        let midnight = self.0.to_timestamp(day.date().at(0, 0, 0, 0));
+
+        EpochMillis::new(midnight.unwrap_or(Timestamp::MAX).as_millisecond())
+    }
 }
 
 #[cfg(test)]
@@ -62,6 +69,24 @@ mod tests {
         let winter_midnight = 1_767_222_000_000;
         assert_eq!(day(winter_midnight - 1), "2025-12-31");
         assert_eq!(day(winter_midnight), "2026-01-01");
+    }
+
+    #[test]
+    fn a_day_starts_at_its_first_instant_even_where_the_clocks_skip_midnight() {
+        let tables = ZoneTables::open(Path::new("/usr/share/zoneinfo")).unwrap();
+        let start = |zone: &str, day: &str| {
+            let zone = tables.zone(zone).unwrap();
+            let start = zone.start(LocalDay::new(day).unwrap());
+
+            let before = EpochMillis::new(start.millis() - 1);
+            assert_eq!(zone.day(start).unwrap().text(), day);
+            assert!(zone.day(before).unwrap().text().as_str() < day);
+            start.millis()
+        };
+
+        assert_eq!(start("Europe/Berlin", "2026-07-01"), 1_782_856_800_000);
+        // Cairo's clocks went from midnight to one o'clock.
+        assert_eq!(start("Africa/Cairo", "2026-04-24"), 1_776_981_600_000);
     }
 
     #[test]

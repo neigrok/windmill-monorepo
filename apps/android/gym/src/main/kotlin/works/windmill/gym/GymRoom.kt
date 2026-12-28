@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ShortNavigationBarDefaults
 import androidx.compose.material3.SnackbarDuration
@@ -44,6 +45,18 @@ import works.windmill.design.pages.PageStack
 import works.windmill.design.theme.ColumnWidth
 import works.windmill.design.theme.Space
 import works.windmill.design.theme.wideWindow
+import works.windmill.gym.log.LogAnswers
+import works.windmill.gym.log.LogBodyweightPage
+import works.windmill.gym.log.LogFormPage
+import works.windmill.gym.log.LogPages
+import works.windmill.gym.log.LogPlace
+import works.windmill.gym.log.LogRecordPage
+import works.windmill.gym.log.LogTab
+import works.windmill.gym.log.LogWorkoutPage
+import works.windmill.gym.log.Logs
+import works.windmill.gym.log.OverTheLog
+import works.windmill.gym.log.WeighInButton
+import works.windmill.gym.log.readLog
 import works.windmill.gym.routines.DeletionQuestion
 import works.windmill.gym.routines.EditorActs
 import works.windmill.gym.routines.MovementForm
@@ -70,8 +83,9 @@ import works.windmill.gym.workout.WorkoutPages
 import works.windmill.gym.workout.WorkoutPlace
 import works.windmill.gym.workout.Workouts
 
-// The program as it stands, and the work on it, which outlives the screen. Without `workouts` none can be started.
-class Gym(val program: Program, val work: ProgramWork, val workouts: Workouts? = null)
+// The program as it stands, and the work on it, which outlives the screen. Without `workouts` none can be started, and
+// without `logs` none that is over can be seen.
+class Gym(val program: Program, val work: ProgramWork, val workouts: Workouts? = null, val logs: Logs? = null)
 
 private enum class GymTab(@StringRes val title: Int, @DrawableRes val symbol: Int, @DrawableRes val filledSymbol: Int) {
     Routines(R.string.routines, Design.drawable.list_alt, Design.drawable.list_alt_filled),
@@ -79,16 +93,20 @@ private enum class GymTab(@StringRes val title: Int, @DrawableRes val symbol: In
     Coach(R.string.coach, Design.drawable.forum, Design.drawable.forum_filled),
 }
 
-private enum class GymPage { Tabs, Routine, Editor, Picker, Form, Rack, Sets, NextMovement, WorkoutForm, Receipt }
+private enum class GymPage {
+    Tabs, LogWorkout, Bodyweight, Record, LogForm, Routine, Editor, Picker, Form, Rack, Sets, NextMovement, WorkoutForm, Receipt
+}
 
-// The three places, and over them a routine, its editor, the movements to choose from and a movement's form, and over all
-// that the workout under way with pages of its own. Until there is a program its place is empty.
+// The three places, and over them the pages of the log or a routine, its editor, the movements to choose from and a
+// movement's form, and over all that the workout under way with pages of its own. Until there is a program its place is empty.
 @Composable
 fun GymRoom(menu: @Composable () -> Unit, gym: Gym? = null) {
     val pages = rememberSaveable(saver = RoutinePages.Saver) { RoutinePages() }
     // Held above both, so the place a person is in stays as the program comes.
     var chosen by rememberSaveable { mutableIntStateOf(GymTab.Routines.ordinal) }
     val workoutPages = rememberSaveable(saver = WorkoutPages.Saver) { WorkoutPages() }
+    val logPages = rememberSaveable(saver = LogPages.Saver) { LogPages() }
+    val logScroll = rememberLazyListState()
 
     if (gym == null) {
         Tabs(chosen, onChoose = { chosen = it }, menu)
@@ -109,9 +127,22 @@ fun GymRoom(menu: @Composable () -> Unit, gym: Gym? = null) {
     val start = workouts?.let { { routine: Routine -> it.work.start(routine.id) } }
     place?.let { WorkoutAnswers(it, snacks, onStarted = pages::closeAll) }
 
+    val isLogInSight = place?.isInFront != true && (chosen == GymTab.Log.ordinal || logPages.isAnyOpen)
+    val log = if (workouts == null || gym.logs == null) {
+        null
+    } else {
+        val read = readLog(gym.logs.log, isLogInSight)
+        LogPlace(read, gym.logs.work, logPages, gym.program, gym.work, workouts.work.store, workouts.open != null, snackbar)
+    }
+    log?.let { LogAnswers(it, snacks) }
+
     PageStack(
         pages = listOfNotNull(
             GymPage.Tabs,
+            GymPage.LogWorkout.takeIf { log?.open?.workout != null },
+            GymPage.Bodyweight.takeIf { log?.open?.isBodyweight == true },
+            GymPage.Record.takeIf { log?.open?.record != null },
+            GymPage.LogForm.takeIf { log?.open?.form != null },
             GymPage.Routine.takeIf { open.routine != null },
             GymPage.Editor.takeIf { open.draft != null },
             GymPage.Picker.takeIf { open.isPicking },
@@ -124,6 +155,7 @@ fun GymRoom(menu: @Composable () -> Unit, gym: Gym? = null) {
                 open.isPicking -> pages.closePicker()
                 open.draft != null -> pages.closeEditor()
                 open.routine != null -> pages.closeAll()
+                logPages.isAnyOpen -> logPages.goBack()
             }
         },
         modifier = if (place?.isInFront == true) Modifier.keepScreenOn() else Modifier,
@@ -134,11 +166,23 @@ fun GymRoom(menu: @Composable () -> Unit, gym: Gym? = null) {
                 onChoose = { chosen = it },
                 menu,
                 onNew = { scope.launch { gym.work.minted(ProgramStore::newRoutineId)?.let(pages::create) } },
-                snackbar = snackbar,
+                // A sheet has it at its own foot.
+                snackbar = if (log?.open?.weighIn != null) ({}) else snackbar,
+                button = { if (it == GymTab.Log) log?.let { log -> WeighInButton(log, logScroll) } },
                 underWay = place?.takeIf { it.isUnderWay }?.let { { UnderWayBar(it.workouts, onOpen = it::show) } },
-            ) {
-                RoutineList(gym.program.routines, onOpen = { pages.openRoutine(it.id) }, onDelete = gym.work::ask, onStart = start)
+            ) { tab ->
+                when (tab) {
+                    GymTab.Routines ->
+                        RoutineList(gym.program.routines, onOpen = { pages.openRoutine(it.id) }, onDelete = gym.work::ask, onStart = start)
+                    GymTab.Log -> log?.let { LogTab(it, logScroll) }
+                    GymTab.Coach -> Unit
+                }
             }
+
+            GymPage.LogWorkout -> log?.let { LogWorkoutPage(it) }
+            GymPage.Bodyweight -> log?.let { LogBodyweightPage(it) }
+            GymPage.Record -> log?.let { LogRecordPage(it) }
+            GymPage.LogForm -> log?.let { LogFormPage(it) }
 
             GymPage.Routine -> whileOpen(open.routine)?.let { id ->
                 val kept = gym.program.routines.find { it.id == id }
@@ -201,6 +245,8 @@ fun GymRoom(menu: @Composable () -> Unit, gym: Gym? = null) {
             GymPage.Receipt -> place?.let { FinishedPage(it) }
         }
     }
+
+    log?.let { OverTheLog(it) }
 }
 
 // The pages of the workout that are open, from the lowest up. A receipt stands alone.
@@ -266,7 +312,7 @@ private fun refusalWords(why: Refusal, store: ProgramStore): String = when (why)
 }
 
 // The three places, named at the foot, or at the side of a wide window. The routines are the first: Back leads to them from
-// the other two, and from them out of the room. What stands in the others comes with steps 13 and 27 of android.md §12.
+// the other two, and from them out of the room. Coach comes with step 27 of android.md §12.
 @Composable
 private fun Tabs(
     chosen: Int,
@@ -274,8 +320,9 @@ private fun Tabs(
     menu: @Composable () -> Unit,
     onNew: (() -> Unit)? = null,
     snackbar: @Composable () -> Unit = {},
+    button: @Composable (GymTab) -> Unit = {},
     underWay: (@Composable () -> Unit)? = null,
-    routines: @Composable () -> Unit = {},
+    content: @Composable (GymTab) -> Unit = {},
 ) {
     val tabs = GymTab.entries.map { Tab(stringResource(it.title), it.symbol, it.filledSymbol) }
     val wide = wideWindow
@@ -306,9 +353,8 @@ private fun Tabs(
                         }
                     },
                     snackbarHost = snackbar,
-                ) { inside ->
-                    Box(Modifier.padding(inside)) { if (tab == GymTab.Routines) routines() }
-                }
+                    floatingActionButton = { button(tab) },
+                ) { inside -> Box(Modifier.padding(inside)) { content(tab) } }
             }
 
             underWay?.let { bar ->

@@ -66,6 +66,7 @@ class StoredGym(private val phone: PhoneDevice) : GymStore {
     private inner class Moment(private val held: HeldGym) : GymMoment {
         override val program = StoredProgram(held)
         override val workout = StoredWorkout(held, writes)
+        override val log = StoredLog(held, program, phone, lane, writes)
 
         override suspend fun newRoutineId() = minted(lane.ask { it.mintRoutineId(held) })
 
@@ -142,10 +143,10 @@ private class StoredProgram(private val held: HeldGym) : Program {
     override val routines = held.routines().map(::shownRoutine)
     override val movements = held.movements(words = "").map(::shownMovement)
 
-    // The log tells them, in step 13 of android.md §12.
-    override val foremost = emptyList<Movement>()
-
     private val byId = movements.associateBy(Movement::id)
+
+    // Only the page to choose a movement asks for them.
+    override val foremost by lazy { held.foremost().mapNotNull { byId[it.id] } }
 
     override fun movement(id: String) = byId[id]
 
@@ -220,4 +221,6 @@ private fun refusal(refusal: GymRefusal, hasLines: Boolean): Refusal = when (ref
     is GymRefusal.WorkoutOpen, is GymRefusal.WorkoutFinished, GymRefusal.WorkoutUndated, is GymRefusal.MovementUnknown,
     GymRefusal.Reps, GymRefusal.NoteTooLong, GymRefusal.SetLoadBound, GymRefusal.SetLoadFloor, GymRefusal.SetsSpent, is GymRefusal.OtherSet,
     GymRefusal.PlanAbsent, is GymRefusal.MovementAbsent, is GymRefusal.MovementLogged, GymRefusal.MovementRepeated -> Refusal.Other
+    // And only a weigh-in by these.
+    GymRefusal.BodyWeight, GymRefusal.WeighInAhead -> Refusal.Other
 }
