@@ -218,6 +218,7 @@ class RoadmapsInsideTest {
             tap("Small roadmap")
             assertEquals("small", opened("map"))
             onNodeWithText("Open roadmap").assertIsDisplayed()
+            onNodeWithText("Details").assertDoesNotExist()
         }
     }
 }
