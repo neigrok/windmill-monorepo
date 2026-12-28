@@ -19,6 +19,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -56,6 +57,7 @@ import works.windmill.gym.routines.SetTarget
 import works.windmill.gym.workout.WorkoutFake
 import works.windmill.gym.workout.WorkoutWork
 import works.windmill.gym.workout.Workouts
+import works.windmill.pictures.waitFor
 
 @RunWith(RobolectricTestRunner::class)
 @OptIn(ExperimentalTestApi::class)
@@ -298,7 +300,7 @@ class CoachTest {
         talks.tell("big", question("q3", "Long question", "2030-06-15T12:00:00", "big-photo", "other-photo"))
 
         inTalk {
-            waitUntil { onAllNodesWithContentDescription("Photo").fetchSemanticsNodes().isNotEmpty() }
+            waitFor(hasContentDescription("Photo"))
             assertShows("Photo unavailable")
 
             tapSymbol("Photo")
@@ -395,7 +397,7 @@ class CoachTest {
         talks = TalksFake(listOf(bigRow), mapOf("big" to bigTalk)).also { it.pictures["big-photo"] = pictureBytes() }
         talks.tell("big", question("q3", "Long question", "2030-06-15T12:00:00", "big-photo"))
         inTalk {
-            waitUntil { onAllNodesWithContentDescription("Photo").fetchSemanticsNodes().isNotEmpty() }
+            waitFor(hasContentDescription("Photo"))
             tapSymbol("Photo")
             onNodeWithContentDescription("Back").assertIsDisplayed()
             runBlocking { talks.delete("big") }
