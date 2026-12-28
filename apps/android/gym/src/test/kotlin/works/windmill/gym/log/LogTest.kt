@@ -3,6 +3,10 @@ package works.windmill.gym.log
 import android.content.ComponentName
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -33,11 +37,13 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import java.time.Instant
 import java.time.LocalDate
+import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -48,6 +54,7 @@ import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
 import works.windmill.gym.Gym
 import works.windmill.gym.GymRoom
+import works.windmill.gym.routines.Numbers
 import works.windmill.gym.routines.ProgramFake
 import works.windmill.gym.routines.ProgramWork
 import works.windmill.gym.workout.Lift
@@ -331,6 +338,32 @@ class LogTest {
         mainClock.advanceTimeBy(1_000)
         onNodeWithText("12 workouts").assertExists()
     }
+
+    @Test
+    fun `a chart too long for the phone opens at its newest end, also when the window before it was short`() =
+        runAndroidComposeUiTest<ComponentActivity> {
+            fun chart(count: Int): Chart {
+                val first = LocalDate.of(2026, 1, 1)
+                val dots = List(count) { ChartDot(first.plusDays(it.toLong()), it / (count - 1f), 80.0) }
+                return Chart(dots, months = emptyList(), gaps = emptyList(), lowKg = 79.0, middleKg = 80.0, highKg = 81.0)
+            }
+            var shown by mutableStateOf(chart(5))
+            setContent {
+                WindmillTheme(Palette.Gym) {
+                    val words = ChartWords("Big chart", shown.dots.map { "${it.day}" }, "Earlier", "Later", "Recent", "All of it")
+                    val numbers = remember { Numbers(Locale.ENGLISH, decimals = 2) }
+                    DatedChart(shown, words, ChartWindow.All, {}, numbers, logDates(store.today)) { from, to -> "$from – $to" }
+                }
+            }
+
+            shown = chart(100)
+            waitForIdle()
+
+            val scrolled = onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange))
+            val range = scrolled.fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange]
+            assertEquals(range.maxValue(), range.value())
+            assertTrue(range.value() > 0)
+        }
 
     @Test
     fun `a movement is renamed from its record`() = inLog {

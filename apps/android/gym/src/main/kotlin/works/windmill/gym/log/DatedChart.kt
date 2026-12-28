@@ -22,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -189,9 +190,9 @@ private fun Plot(
             val density = LocalDensity.current
             val shown = (reading ?: marked)?.let(chart.dots::get)
 
-            // It opens at its newest end, or where the marked dot is in sight.
+            // Each chart opens at its newest end, or where the marked dot is in sight.
             val start = with(density) { marked?.let { (width * chart.dots[it].place - maxWidth / 2).roundToPx() } ?: Int.MAX_VALUE }
-            val scroll = rememberScrollState(start.coerceAtLeast(0))
+            val scroll = key(chart) { rememberScrollState(start.coerceAtLeast(0)) }
 
             Canvas(
                 Modifier
