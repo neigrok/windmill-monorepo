@@ -24,14 +24,16 @@ pub enum RoadmapScope {
 }
 
 impl RoadmapScope {
-    pub fn reference(self) -> Result<ScopeRef, FrameFault> {
-        let name = match self {
+    pub fn name(self) -> String {
+        match self {
             RoadmapScope::Account => "self/roadmap".to_owned(),
             RoadmapScope::Tree(tree) => format!("tree/{}", tree.text()),
             RoadmapScope::Overlay(tree) => format!("self/overlay/{}", tree.text()),
-        };
+        }
+    }
 
-        ScopeRef::new(&name).map_err(|_| FrameFault::shape("scope", "one of roadmap's"))
+    pub fn reference(self) -> Result<ScopeRef, FrameFault> {
+        ScopeRef::new(&self.name()).map_err(|_| FrameFault::shape("scope", "one of roadmap's"))
     }
 }
 
@@ -72,6 +74,10 @@ impl<'r> DrawnRecord<'r> {
     pub const NOTE: &'static str = "stepNote";
     pub const SUBTASK: &'static str = "subtask";
     pub const OWN_LINK: &'static str = "stepLink";
+    pub const THREAD: &'static str = "coachThread";
+    pub const MESSAGE: &'static str = "coachMessage";
+    pub const PROPOSAL: &'static str = "coachProposal";
+    pub const WRITE_FATE: &'static str = "coachWriteFate";
 
     pub fn new(name: &'r RecordName, record: &'r Record) -> DrawnRecord<'r> {
         DrawnRecord {
@@ -116,6 +122,14 @@ impl<'r> DrawnRecord<'r> {
 
     pub fn type_name(&self) -> &str {
         self.name.type_name()
+    }
+
+    pub fn record_id(&self) -> &'r RecordId {
+        self.name.id()
+    }
+
+    pub fn record(&self) -> &'r Record {
+        self.record
     }
 
     pub fn receipt(&self) -> Option<Receipt> {
@@ -441,7 +455,7 @@ impl<'r> DrawnRecord<'r> {
         self.value(field).and_then(Json::as_bool).unwrap_or(false)
     }
 
-    fn text(
+    pub fn text(
         &self,
         type_name: &'static str,
         field: &'static str,
@@ -456,7 +470,7 @@ impl<'r> DrawnRecord<'r> {
     }
 
     // A field that says null says nothing, as one never written does.
-    fn value(&self, field: &str) -> Option<&'r Json> {
+    pub fn value(&self, field: &str) -> Option<&'r Json> {
         self.register(field).map(Register::value).filter(|value| **value != Json::Null)
     }
 

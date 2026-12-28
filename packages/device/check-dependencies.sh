@@ -50,6 +50,8 @@ device_journal -> product_journal
 device_journal -> sync_core
 device_journal -> sync_replica
 device_journal -> sync_replica_sqlite
+device_roadmap -> device_ai
+device_roadmap -> device_coach
 device_roadmap -> device_graph
 device_roadmap -> device_kit
 device_roadmap -> product_roadmap

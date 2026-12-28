@@ -66,6 +66,25 @@ impl StepWords {
         })
     }
 
+    pub fn label(&self) -> Option<&StepLabel> {
+        self.label.as_ref()
+    }
+
+    // The step as these words leave it.
+    pub fn applied(&self, step: Step) -> Step {
+        let label = self.label.as_ref().map(|label| label.as_str().to_owned());
+        let icon = self.icon.as_ref().map(|icon| icon.as_str().to_owned());
+        let description = self.description.as_ref();
+        let description = description.map(|description| description.as_str().to_owned());
+        let links = self.links.as_ref().map(|links| links.links().to_vec());
+
+        let step = label.into_iter().fold(step, Step::with_label);
+        let step = icon.into_iter().fold(step, Step::with_icon);
+        let step = self.color.into_iter().fold(step, Step::with_color);
+        let step = description.into_iter().fold(step, Step::with_description);
+        links.into_iter().fold(step, Step::with_links)
+    }
+
     // Every field of a step that is made, by the names its record gives them.
     pub fn whole(&self) -> Vec<(&'static str, Json)> {
         let text = |text: &str| Json::String(text.into());

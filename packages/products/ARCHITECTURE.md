@@ -91,7 +91,8 @@ Outside its tests it depends only on `sha2`, a pure hash with no I/O.
   else the marks of steps opening no followed roadmap and a complete mark on each step whose roadmap is complete,
   as C++ `EngineReadModels` derives them, beside each loaded subtree's counts), `activity` (`ActivityAsk`, the
   feed's `since` and `limit`, and `ActivityEvent`, a row told by the roadmap as it stands now: a one-deed row in its
-  own sentence, a row of several summed by verb, C++ `ActivityFeed`'s words), `guides`, `legend` (with the hue a roadmap wears most), `search` and
+  own sentence, a row of several summed by verb, C++ `ActivityFeed`'s words), `guides`, `legend` (with the hue a roadmap wears most), `search` (by a `LetterFolding`: the server's folds ASCII
+  letters, Coach's on a device every letter) and
   `diagnostics` (a roadmap's `GraphFaults`, the cycles and broken edges a write can bring in, inside its
   `Diagnostics`, and its pointers'). Their results, caps and orders are those
   roadmap had in C++; each cap is a constant of the type whose rule it bounds. `head`'s

@@ -116,6 +116,8 @@ pub struct Workspaces {
 }
 
 impl Workspaces {
+    // As many as the server takes of one roadmap.
+    pub const MAX_SUBTASKS: usize = 20000;
     const NONE: &Workspace = &Workspace {
         note: String::new(),
         subtasks: Vec::new(),
@@ -164,6 +166,11 @@ impl Workspaces {
 
     pub fn link(&self, id: &ItemId) -> Option<&OwnLink> {
         self.by_step.values().find_map(|workspace| workspace.link(id))
+    }
+
+    // Every one of the roadmap, those of deleted steps too.
+    pub fn subtasks(&self) -> usize {
+        self.by_step.values().map(|workspace| workspace.subtasks.len()).sum()
     }
 
     // The bottom of each list, under which the next one goes.

@@ -314,6 +314,14 @@ product's too (`written_plan`).
   (`words.rs`): what is said of a step, held to its bounds before the store is asked. **LandingNote** (`landing.rs`): the
   phone's own row of what it made and brought back in a roadmap. It lets go of nothing until something pulls.
 
+**Coach** (`coach/`) is what the model may do and read here ([roadmap-coach.md](../../docs/foundation/roadmap-coach.md)).
+
+- **Abilities** (`ability.rs`, `reads/`, `writes/`): each a rule over `StandingRoadmaps`, which holds no store. A read answers
+  a page. A write answers a `CoachWrite`, which only names the room's own act. `StandingReading` reads what one call needs:
+  every roadmap for the list, and else one roadmap with what is around it.
+- **RoadmapCoach** (`profile.rs`): the prompt, the tools, the limits and the first content, read from the contract's files,
+  which are built into the library.
+
 **The Board of 5,000 steps** is read in some 10 ms after a mark, on an M-series Mac in a release build, and in some 130
 ms the first time; android.md §11.5 asks 50 ms and 300 ms of a slow phone. The library keeps the last four views it drew
 (`sync_replica_sqlite`), and a Board needs its roadmap's, its overlay's and the list's. **The list reads every

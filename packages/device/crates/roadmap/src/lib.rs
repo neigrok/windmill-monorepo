@@ -3,6 +3,7 @@ pub mod board;
 #[cfg(test)]
 mod cases;
 pub mod chosen_steps;
+pub mod coach;
 pub mod details;
 pub mod drawn;
 pub mod errors;

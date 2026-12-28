@@ -1,6 +1,5 @@
 use std::collections::BTreeSet;
 
-use device_kit::draft::Draft;
 use product_roadmap::errors::{Capacity, LinksError, TextError};
 use product_roadmap::ids::{KindId, StepId, TreeId};
 use product_roadmap::records::{EdgeKey, Hue, Link, Meta, Step, Tree};
@@ -12,7 +11,6 @@ use product_roadmap::written_plan::plan::PlanStep;
 use serde_json::{Value, json};
 use sync_core::declarations::registry::Registry;
 use sync_core::json::Json;
-use sync_replica::gestures::gesture::{Gesture, SaidChange};
 
 use crate::acts::act::Decision;
 use crate::acts::change_beside::{BesideChange, ChangeBeside};
@@ -32,8 +30,8 @@ use crate::acts::point_step::PointStep;
 use crate::acts::recolor_kind::{RecolorKind, Wearers};
 use crate::acts::rename_roadmap::RenameRoadmap;
 use crate::acts::write_guide::WriteGuide;
-use crate::cases::CaseRecord;
-use crate::drawn::{DrawnRecord, RoadmapScope};
+use crate::cases::{CaseRecord, Segment};
+use crate::drawn::DrawnRecord;
 use crate::errors::{ActError, Refusal, WordsError};
 use crate::held::{Arrival, HeldRecords};
 use crate::held_kind::{HeldKind, KindWords};
@@ -128,24 +126,6 @@ fn written<M>(registry: &Registry, decision: Decision<M>) -> Vec<Segment> {
         segments.push(Segment::new(registry, scope, draft));
     }
     segments
-}
-
-// One scope's part of what an act writes.
-#[derive(Debug, PartialEq)]
-struct Segment {
-    scope: String,
-    gesture: Gesture<SaidChange>,
-}
-
-impl Segment {
-    fn new(registry: &Registry, scope: RoadmapScope, draft: Draft) -> Segment {
-        let scope = scope.reference().unwrap();
-
-        Segment {
-            scope: scope.to_string(),
-            gesture: draft.gesture(registry, &scope).unwrap(),
-        }
-    }
 }
 
 fn words(said: &Value) -> Result<StepWords, WordsError> {
@@ -282,44 +262,6 @@ fn refused(refusal: &Refusal) -> Value {
     }
 }
 
-fn expected(registry: &Registry, decision: &Value) -> Result<Vec<Segment>, Value> {
-    if let Some(refusal) = decision.get("refuse") {
-        return Err(refusal.clone());
-    }
-    let Some(segments) = decision["write"]["segments"].as_array() else {
-        assert!(decision.get("unchanged").is_some());
-        return Ok(Vec::new());
-    };
-
-    Ok(segments.iter().map(|segment| expected_segment(registry, segment)).collect())
-}
-
-fn expected_segment(registry: &Registry, segment: &Value) -> Segment {
-    let gesture = &segment["gesture"];
-    let rows = gesture["local"].as_array().unwrap().iter();
-    let rows = rows.map(|row| {
-        (
-            row["key"].as_str().unwrap().to_owned(),
-            row["value"].clone(),
-        )
-    });
-    let opts = json!({
-        "atomic": gesture["atomic"], "hold": gesture["hold"], "guard": gesture["guards"],
-        "retire": gesture["retire"], "local": rows.collect::<serde_json::Map<String, Value>>(),
-        "supersede": [],
-    });
-    let decoded = Gesture::decode(
-        registry,
-        Some(&parsed(&segment["scope"])),
-        Some(&parsed(&gesture["changes"])),
-        Some(&parsed(&opts)),
-    );
-    Segment {
-        scope: segment["scope"].as_str().unwrap().to_owned(),
-        gesture: decoded.unwrap(),
-    }
-}
-
 #[test]
 fn a_step_is_marked_and_pointed_at_a_roadmap_as_the_shared_cases_say() {
     let registry = CaseRecord::registry();
@@ -360,7 +302,7 @@ fn a_step_is_marked_and_pointed_at_a_roadmap_as_the_shared_cases_say() {
         let answer = answer.map_err(|refusal| refused(&refusal));
         assert_eq!(
             answer,
-            expected(&registry, &case["expect"]["decision"]),
+            Segment::decided(&registry, &case["expect"]["decision"]),
             "{}",
             case["name"]
         );
@@ -475,7 +417,7 @@ fn a_step_is_made_changed_moved_and_deleted_as_the_shared_cases_say() {
         };
         answered += 1;
 
-        let expected = expected(&registry, &case["expect"]["decision"]);
+        let expected = Segment::decided(&registry, &case["expect"]["decision"]);
         assert_eq!(answer, expected, "{name}");
     }
     assert_eq!(answered, 38);
@@ -548,9 +490,9 @@ fn what_a_person_keeps_beside_a_step_is_changed_as_the_shared_cases_say() {
             Some(gesture) => {
                 let scope = format!("self/overlay/{}", scene.tree.text());
                 let segment = json!({ "scope": scope, "gesture": gesture });
-                Ok(vec![expected_segment(&registry, &segment)])
+                Ok(vec![Segment::expected(&registry, &segment)])
             }
-            None => expected(&registry, decision),
+            None => Segment::decided(&registry, decision),
         };
         assert_eq!(answer, expected, "{name}");
     }
@@ -641,7 +583,7 @@ fn a_roadmap_is_made_named_and_deleted_as_the_shared_cases_say() {
 
         assert_eq!(
             answer,
-            expected(&registry, &case["expect"]["decision"]),
+            Segment::decided(&registry, &case["expect"]["decision"]),
             "{name}"
         );
     }
@@ -739,7 +681,7 @@ fn a_kind_is_made_changed_recolored_and_deleted_as_the_shared_cases_say() {
         };
         assert_eq!(
             answer,
-            expected(&registry, &case["expect"]["decision"]),
+            Segment::decided(&registry, &case["expect"]["decision"]),
             "{name}"
         );
     }

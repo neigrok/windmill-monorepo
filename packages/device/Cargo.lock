@@ -347,6 +347,8 @@ dependencies = [
 name = "device_roadmap"
 version = "0.0.0"
 dependencies = [
+ "device_ai",
+ "device_coach",
  "device_graph",
  "device_kit",
  "product_roadmap",
