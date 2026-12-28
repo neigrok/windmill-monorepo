@@ -68,6 +68,7 @@ class RoadmapGraphTest {
         val said = first.said()
         assertEquals(4, said.size)
         assertEquals("Original roadmap, UpNext, Terracotta", said.first())
+        assertEquals("only the start follows none", listOf(first.seats.walk[0]), first.seats.crowned.indices.filter { first.seats.crowned[it] })
 
         val start = first.steps(listOf(first.seats.walk[0])).single().id
         keeper.mark(id, start, isDone = true)

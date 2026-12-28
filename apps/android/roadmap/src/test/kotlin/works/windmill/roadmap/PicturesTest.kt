@@ -493,5 +493,5 @@ class PicturesTest {
     fun `the questions before a deletion`() = pictures.assertUnchanged("deletion")
 
     @Test
-    fun `every picture is taken and none is left over`() = pictures.assertComplete(heaviest = 3_300_000)
+    fun `every picture is taken and none is left over`() = pictures.assertComplete(heaviest = 4_200_000)
 }

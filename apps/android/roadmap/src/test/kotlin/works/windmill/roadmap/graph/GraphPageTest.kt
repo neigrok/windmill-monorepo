@@ -33,6 +33,7 @@ import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import java.time.Instant
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
@@ -194,6 +195,7 @@ class GraphPageTest {
             up()
         }
         assertEquals("the first of it only tells what it is", before + Offset(30f, 40f), place("First task"))
+        assertTrue("every step is still in sight", !shows("Fit"))
 
         val held = place("First task")
         touch { swipe(center, center + Offset(0f, -60f), durationMillis = 60) }
@@ -201,6 +203,8 @@ class GraphPageTest {
 
         repeat(5) { touch { swipe(center, center + Offset(0f, 300f), durationMillis = 60) } }
         assertEquals("its upper edge stops in the middle", 418f, place("First task").y)
+        repeat(5) { touch { swipe(center, center + Offset(150f, 0f), durationMillis = 60) } }
+        assertEquals("and so does its left one", 206f, place("Second task").x)
     }
 
     @Test
@@ -209,7 +213,7 @@ class GraphPageTest {
         onNode(map).performTouchInput { swipe(center, center + Offset(0f, -60f), durationMillis = 60) }
         mainClock.advanceTimeBy(100)
         val running = place("Second task")
-        onNode(map).performTouchInput { click(center) }
+        onNode(map).performTouchInput { click(running) }
         mainClock.advanceTimeBy(1_000)
         val stopped = place("Second task")
         mainClock.advanceTimeBy(1_000)
@@ -322,6 +326,8 @@ class GraphPageTest {
         onGraph {
             assertEquals(listOf("Graph, 0 of 120 done. The Board lists every step."), said(map))
             assertEquals(List(50) { "Task ${it + 1}, Up next, Build" }, steps())
+            val order = onAllNodes(hasClickAction() and hasAnyAncestor(map)).fetchSemanticsNodes()
+            assertEquals(List(50) { it.toFloat() }, order.map { it.config[SemanticsProperties.TraversalIndex] })
 
             val scroll = { by: Float ->
                 onNode(map).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, by) }
@@ -381,37 +387,52 @@ class GraphPageTest {
     @Test
     fun `a crowd of steps looks the same under a finger that moves it and once it is let go`() {
         val crowd = List(900) { at ->
-            FakeStep("$at", hue = Hue.entries[at % 6], after = setOfNotNull("0".takeIf { at > 0 }), seat = (at % 30) * 60f to (at / 30) * 60f)
+            FakeStep(
+                "$at",
+                hue = Hue.entries[at % 6],
+                after = setOfNotNull("${at - 1}".takeIf { at > 0 }),
+                doneAt = Instant.EPOCH,
+                seat = (at % 30) * 60f to (at / 30) * 60f,
+            )
         }
         store = RoadmapFake(listOf(FakeRoadmap("crowd", "Crowd", crowd)))
 
         onGraph {
+            // Nearer, so that the finger brings steps in that were out of sight.
+            touch { doubleClick(center) }
             val pixels = { onNode(map).captureToImage().toPixelMap().buffer.copyOf() }
-            val before = pixels()
-            onNode(map).performTouchInput {
-                down(1, center - Offset(50f, 0f))
-                down(2, center + Offset(50f, 0f))
-                repeat(5) {
-                    updatePointerBy(1, Offset(-31f, 6f))
-                    updatePointerBy(2, Offset(-27f, 6f))
-                    move(delayMillis = 100)
-                }
-            }
-            waitForIdle()
-            val held = pixels()
-            onNode(map).performTouchInput {
-                up(1)
-                up(2)
-            }
-            waitForIdle()
-            val left = pixels()
-
             // Edges are smoothed otherwise in a picture that is stretched.
             val differ = { one: IntArray, other: IntArray ->
-                one.indices.count { at -> listOf(0, 8, 16).any { abs((one[at] shr it and 255) - (other[at] shr it and 255)) > 100 } }
+                one.indices.count { at -> listOf(0, 8, 16).any { abs((one[at] shr it and 255) - (other[at] shr it and 255)) > 60 } }
             }
-            assertTrue("${differ(before, left)} pixels moved", differ(before, left) > 4_000)
-            assertTrue("${differ(held, left)} pixels jump", differ(held, left) < 1_000)
+
+            // The first way stretches the picture that was taken, and the second leads out of it.
+            for ((one, other) in listOf(Offset(-1f, 3f) to Offset(2f, 3f), Offset(-30f, 0f) to Offset(-30f, 0f))) {
+                val before = pixels()
+                onNode(map).performTouchInput {
+                    down(1, center - Offset(50f, 0f))
+                    down(2, center + Offset(50f, 0f))
+                }
+                // Drawn after each move, as on a phone.
+                val held = List(8) {
+                    onNode(map).performTouchInput {
+                        updatePointerBy(1, one)
+                        updatePointerBy(2, other)
+                        move(delayMillis = 100)
+                    }
+                    waitForIdle()
+                    pixels()
+                }.last()
+                onNode(map).performTouchInput {
+                    up(1)
+                    up(2)
+                }
+                waitForIdle()
+                val left = pixels()
+
+                assertTrue("${differ(before, left)} pixels moved", differ(before, left) > 40_000)
+                assertTrue("${differ(held, left)} pixels jump", differ(held, left) < 12_000)
+            }
         }
     }
 }

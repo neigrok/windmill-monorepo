@@ -3,7 +3,16 @@ package works.windmill.roadmap.graph
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.RenderNode
+import android.graphics.Typeface
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Canvas as ComposeCanvas
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.painter.ColorPainter
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.sp
 import java.time.Instant
 import kotlin.math.PI
 import kotlin.math.abs
@@ -24,6 +33,8 @@ import works.windmill.roadmap.kept.FakeStep
 import works.windmill.roadmap.kept.Graph
 import works.windmill.roadmap.kept.GraphCanvas
 import works.windmill.roadmap.kept.Hue
+import works.windmill.roadmap.kept.NameSide
+import works.windmill.roadmap.kept.NamesMoment
 import works.windmill.roadmap.kept.Opening
 import works.windmill.roadmap.kept.RoadmapFake
 
@@ -106,6 +117,51 @@ class MapSketchTest {
         val withAll = pixels { sketch.draw(it, stage, near, chosen = null, beyond = 10f) }
         val other = alone.indices.count { at -> abs((alone[at] ushr 24) - (withAll[at] ushr 24)) > 32 }
         assertTrue("$other pixels are another's", other < 20)
+    }
+
+    @Test
+    fun `where many links are in view they bend as a few do`() {
+        for (links in listOf(1, 600)) {
+            val steps = List(links) { FakeStep("$it", seat = 100f to 0f, after = setOf("start")) }
+            val graph = graph(listOf(FakeStep("start", seat = -100f to 0f, doneAt = Instant.EPOCH)) + steps)
+            val stage = Stage(canvas, graph.framing(canvas), graph.seats.bounds)
+            val drawn = pixels { MapSketch(graph, colours, density = 1f).draw(it, stage, Camera(0.0, 0.0, 1.0), chosen = null) }
+
+            val middle = canvas.middleDown.toInt()
+            val seen = listOf(0, 5).map { below -> Color(drawn[(middle + below) * 400 + 200]) }
+            assertEquals("$links links", listOf(Color.Transparent, Color.Blue), seen)
+        }
+    }
+
+    @Test
+    fun `a name rides along with its step until it is placed anew`() = runBlocking {
+        val steps = NameSide.entries.mapIndexed { at, side ->
+            FakeStep("$at", "Task $at", nameAt = side, seat = (at % 2 * 150f) to (at / 2 * 150f))
+        }
+        val graph = graph(steps)
+        val stage = Stage(canvas, graph.framing(canvas), graph.seats.bounds)
+        val sketch = MapSketch(graph, colours, density = 1f)
+        val pen = Pen(TextStyle(fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.1.sp), Typeface.DEFAULT, Density(1f))
+        val type = MapType(pen, pen, ruler = pen, Density(1f), widest = 160.0)
+        val nameSketch = NameSketch(type, colours, openings = emptyList(), mark = ColorPainter(Color.Black))
+        val names = graph.names(type.measured)
+
+        suspend fun riding(camera: Camera): Riding {
+            val moment = NamesMoment(canvas, camera, selected = null, additions = emptyList())
+            return Riding(names.place(moment, now = 0, last = null), camera, graph)
+        }
+        val before = riding(Camera(75.0, 75.0, 0.8))
+        val now = Camera(60.0, 90.0, 1.0)
+        val (rides, placed) = listOf(before, riding(now)).map { riding ->
+            pixels {
+                CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, ComposeCanvas(it), Size(400f, 800f)) {
+                    nameSketch.draw(this, riding, sketch, stage, now)
+                }
+            }
+        }
+
+        assertTrue(placed.count { it != 0 } > 400)
+        assertEquals(0, placed.indices.count { abs((placed[it] ushr 24) - (rides[it] ushr 24)) > 32 })
     }
 
     @Test
