@@ -37,6 +37,8 @@ struct Process {
 
 impl Process {
     fn run(&self, folder: &Folder, services: &Services) -> Ended {
+        assert!(self.steps <= 100, "no process before this one came to rest");
+
         let place = DataPlace::new(folder.path(), folder.path());
         let presence = Presence::new(true);
         let roadmap = Roadmaps::new(&place, presence).unwrap();
