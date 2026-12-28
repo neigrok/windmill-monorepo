@@ -27,11 +27,15 @@ import works.windmill.app.syncing.PlainNetwork
 import works.windmill.app.syncing.ServicesOnLoopback
 import works.windmill.core.AccountProgress
 import works.windmill.core.AccountWaiting
+import works.windmill.core.AppEvent
+import works.windmill.core.ClientOperation
 import works.windmill.core.CountedWork
 import works.windmill.core.Heard
 import works.windmill.core.JoinChoice
 import works.windmill.core.LaneName
 import works.windmill.core.LeaveAnswer
+import works.windmill.core.RestoreOutcome
+import works.windmill.core.SignInOutcome
 import works.windmill.core.UnsentCount
 import works.windmill.system.Credential
 import works.windmill.system.Network
@@ -70,14 +74,16 @@ class AccountKeeperTest {
     private inner class App(network: Network, private val scope: CoroutineScope) {
         private val phone = phoneDevice(folder.root)
         val cleared = mutableListOf<LaneName>()
+        val told = mutableListOf<AppEvent>()
         val vault = SessionVault(File(folder.root, "sessions"), NoSeal) { throw AssertionError(it.word) }
-        val account = AccountKeeper(phone, network, vault, cleared::add, { }, scope)
+        val account = AccountKeeper(phone, network, vault, cleared::add, { }, told::add, scope)
         val driver = Driver(phone, network, vault::holding, { }, scope)
 
         suspend fun starts() {
             account.resume()
             driver.start()
             driver.hear(Heard.InFront)
+            until { told.isNotEmpty() }
         }
 
         suspend fun signsIn(account: String): AccountProgress {
@@ -269,11 +275,50 @@ class AccountKeeperTest {
         app.starts()
         app.rests()
 
+        val told = mutableListOf<AppEvent>()
         val shut = SessionVault(File(folder.root, "nowhere/sessions"), NoSeal) { }
-        val account = AccountKeeper(phoneDevice(folder.newFolder()), server, shut, { }, { }, this)
+        val account = AccountKeeper(phoneDevice(folder.newFolder()), server, shut, { }, { }, told::add, this)
         assertFalse(account.signIn(session("John Doe")))
         until { server.ended == listOf<String?>("session of John Doe") }
         assertEquals(null, account.progress)
+        val failed = listOf(AppEvent.ClientError(ClientOperation.KEEP_SESSION), AppEvent.AuthSignedIn(SignInOutcome.FAILED))
+        assertEquals(failed, told)
+    }
+
+    @Test
+    fun `each moment of an account is told once, as it came out`() = played { services, server ->
+        val app = App(server, this)
+        app.starts()
+        app.signsIn("John Doe")
+        app.writes("Big task")
+        until { services.pages() == 1 }
+        app.leaves("John Doe")
+        app.rests()
+        app.account.answer(LeaveAnswer.KEEP)
+        app.rests()
+
+        app.writes("Small task")
+        app.signsIn("John Doe")
+        app.account.turnAway("John Doe")
+        app.rests()
+        app.signsIn("John Doe")
+        app.account.answer(JoinChoice.ADD)
+        app.rests()
+
+        val moments = listOf(
+            AppEvent.AuthRestore(RestoreOutcome.ANONYMOUS),
+            AppEvent.AuthSignedIn(SignInOutcome.OK),
+            AppEvent.AuthSignedIn(SignInOutcome.CANCELLED),
+            AppEvent.RoomAdoptionAnswered(LaneName.JOURNAL, isAdded = true),
+            AppEvent.AuthSignedIn(SignInOutcome.OK),
+        )
+        until { app.told.size >= moments.size }
+        assertEquals(moments, app.told)
+
+        val next = App(server, this)
+        next.starts()
+        until { next.told.isNotEmpty() }
+        assertEquals(listOf<AppEvent>(AppEvent.AuthRestore(RestoreOutcome.SIGNED_IN)), next.told)
     }
 
     private companion object {
