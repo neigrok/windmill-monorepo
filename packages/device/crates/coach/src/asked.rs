@@ -120,8 +120,12 @@ impl ChatRow {
         self
     }
 
-    // What came waits behind what stood here, but for what is here already.
+    // What came waits behind what stood here, but for what is here already. Where nothing did it stands as it stood.
     pub fn joined(mut self, came: ChatRow) -> ChatRow {
+        if self.is_empty() {
+            return came;
+        }
+
         for draft in came.typed.into_iter().chain(came.waiting) {
             if !self.drafts().any(|held| *held == draft) {
                 self.waiting.push(draft);
