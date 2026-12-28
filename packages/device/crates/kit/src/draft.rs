@@ -174,13 +174,13 @@ impl RecordWrite {
 }
 
 // What one act writes, all of it or nothing.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Draft {
     changes: Vec<Json>,
     // Each once and in order, by its record's type, its id and its field.
     guards: BTreeSet<(Box<str>, RecordId, Box<str>)>,
     retired: Vec<Json>,
-    device_rows: ObjectBuilder,
+    device_rows: BTreeMap<Box<str>, Json>,
     superseded: Vec<GestureId>,
     is_held: bool,
     command: Option<Json>,
@@ -238,11 +238,9 @@ impl Draft {
     }
 
     // A row of the product's that stays on this phone, or its end.
-    pub fn with_device_row(self, key: &str, value: Option<Json>) -> Draft {
-        Draft {
-            device_rows: self.device_rows.json(key, value.unwrap_or(Json::Null)),
-            ..self
-        }
+    pub fn with_device_row(mut self, key: &str, value: Option<Json>) -> Draft {
+        self.device_rows.insert(key.into(), value.unwrap_or(Json::Null));
+        self
     }
 
     // It waits on the phone until its Undo is gone.
@@ -305,7 +303,7 @@ impl Draft {
             .bool("hold", self.is_held)
             .json("guard", Json::Array(guards.collect()))
             .json("retire", Json::Array(self.retired.into()))
-            .json("local", self.device_rows.object())
+            .json("local", Json::Object(Object::new(self.device_rows)))
             .json("supersede", Json::Array(superseded));
         let opts = match self.command {
             Some(command) => {

@@ -8,6 +8,7 @@ use device_testing::line::Fate;
 use device_testing::phone::Phone;
 use device_testing::service::{self, Service};
 use rusqlite::Connection;
+use sync_core::id::AccountId;
 use sync_replica::decisions::lifecycle::sign_out::SignOutChoice;
 use sync_replica::outcome::Telemetry;
 use sync_replica::store::key::Table;
@@ -89,6 +90,49 @@ fn a_cursor_that_is_torn_while_a_push_and_a_pull_are_out_costs_no_page() {
     assert_eq!(phone.days(), days);
     assert_eq!(service.records().len(), days.len());
     assert_eq!(phone.take_failures(), []);
+    let table = Table::CursorRec.name();
+    assert_eq!(phone.told(), [Telemetry::Undecodable { table }]);
+}
+
+// Nothing is to be sent, so the answer to the pull is what meets it. It did not fail, and is not waited for.
+#[test]
+fn a_cursor_that_is_torn_while_a_pull_alone_is_out_is_no_failure() {
+    let folder = Folder::new("torn_under_a_pull");
+    let service: Rc<dyn Service> = Rc::from(service::journal());
+    let days = written_elsewhere(&service);
+    let mut phone = folder.phone(&service);
+    phone.signs_in("John Doe");
+    phone.run(10_000);
+
+    phone.hear(Heard::InFront);
+    assert!(phone.is_asking());
+    tear(&folder, "journal", Table::CursorRec);
+    phone.run(1_000);
+
+    assert_eq!(phone.days(), days);
+    assert_eq!(phone.take_failures(), []);
+    let table = Table::CursorRec.name();
+    assert_eq!(phone.told(), [Telemetry::Undecodable { table }]);
+}
+
+// The step that gave a request up goes on to meet the torn cursor, and still says that nobody waits for that request.
+#[test]
+fn a_step_that_forgets_leaves_out_nothing_of_what_it_ordered() {
+    let folder = Folder::new("forgets_no_order");
+    let service: Rc<dyn Service> = Rc::from(service::journal());
+    let mut phone = folder.phone(&service);
+    phone.signs_in("John Doe");
+    phone.run(10_000);
+
+    phone.line().lay_down_for_pulls(&[Fate::Silent, Fate::Answered]);
+    phone.hear(Heard::InFront);
+    let pull = phone.line().sent().last().unwrap().ask();
+    tear(&folder, "journal", Table::CursorRec);
+    let again = || AskedRequest::BeginSignIn(AccountId::new("John Doe").unwrap());
+    phone.store().change_account(again).unwrap();
+    phone.step();
+
+    assert_eq!(phone.given_up(), [pull]);
     let table = Table::CursorRec.name();
     assert_eq!(phone.told(), [Telemetry::Undecodable { table }]);
 }
@@ -183,4 +227,26 @@ fn a_person_who_only_looks_has_the_torn_room_filled_again_and_one_report_names_t
             [Report::new(CallName::new(call), Cause::word(word))]
         );
     }
+}
+
+// An act that wrote nothing has no step of its own to follow it, and what it forgot is to be asked for all the same.
+#[test]
+fn an_act_that_is_refused_over_a_torn_table_has_the_room_filled_again() {
+    let services = Services::new();
+    let folder = Folder::new("refused_over_torn");
+    let mut phone = WholePhone::new(&folder, &services);
+    phone.comes_to_the_front();
+    phone.makes_routine("Big day");
+    phone.comes_to_the_front();
+    let shown = phone.shown();
+
+    let gym = phone.gym();
+    tear(&folder, "gym", Table::ConfirmedRow);
+    phone.is_refused_an_order(&gym);
+    assert_eq!(phone.shown(), shown);
+    let forgot = Cause::word("sync.undecodable.confirmed_row");
+    assert_eq!(
+        phone.take_reports(),
+        [Report::new(CallName::new("gym.sync"), forgot)]
+    );
 }

@@ -10,7 +10,9 @@ use device_app::journal::TypedPage;
 use device_app::report::Report;
 use device_app::turn::{End, Lane, Turn};
 use device_gym::gym::Gym;
+use device_gym::picture::GymPicture;
 use device_journal::journal::Journal;
+use device_kit::acts::Held;
 use device_kit::store::{DataPlace, ProductStore};
 use device_kit::syncing::awaits::Awaits;
 use device_kit::syncing::orders::{Heard, Order, Request};
@@ -223,6 +225,10 @@ impl<'s> WholePhone<'s> {
         )
     }
 
+    pub fn gym(&self) -> Held<GymPicture> {
+        self.device.gym_picture().0.unwrap()
+    }
+
     // What a person sees in each of the three rooms.
     pub fn shown(&self) -> [Vec<String>; 3] {
         let journal = self.device.journal_room().0.unwrap();
@@ -260,6 +266,14 @@ impl<'s> WholePhone<'s> {
         let typed = TypedRoutine::new(id, name.to_owned(), vec![line]);
         let answer = self.device.save_routine(&gym, typed);
         assert_eq!(answer.end(), &End::Done(()));
+        self.follow(answer.turn().clone());
+    }
+
+    // Routines put in an order by whoever looked at the gym before one of them came.
+    pub fn is_refused_an_order(&mut self, gym: &Held<GymPicture>) {
+        let unknown = self.device.mint_routine_id(gym).0.unwrap();
+        let answer = self.device.reorder_routines(gym, vec![unknown]);
+        assert!(matches!(answer.end(), End::Refused(_)));
         self.follow(answer.turn().clone());
     }
 
