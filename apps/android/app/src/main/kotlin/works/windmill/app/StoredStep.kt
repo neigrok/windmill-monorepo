@@ -81,7 +81,15 @@ internal class StoredOpenable(private val held: HeldOpenable, private val lane: 
     override suspend fun rows(words: String, unfolded: Set<String>) = lane.ask {
         held.rows(wellFormed(words), unfolded.toList()).map { row ->
             val counts = row.counts?.let(::shownCounts)
-            OpenableRow(row.id, row.title?.ifBlank { null }, counts, row.depth.toInt(), row.holdsOthers, row.leadsBack?.let(::shownLeadsBack))
+            OpenableRow(
+                row.id,
+                row.title?.ifBlank { null },
+                counts,
+                row.depth.toInt(),
+                row.holdsOthers,
+                row.leadsBack?.let(::shownLeadsBack),
+                row.isOnItsWay,
+            )
         }
     }
 

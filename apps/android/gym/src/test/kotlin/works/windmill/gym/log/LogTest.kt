@@ -68,11 +68,11 @@ import works.windmill.gym.workout.Workouts
 class LogTest {
     private val program = ProgramFake(emptyList())
     private val rack = WorkoutFake(program)
-    private val store = LogFake(program)
+    private var store = LogFake(program)
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private val programWork = ProgramWork(program, scope)
     private val workoutWork = WorkoutWork(rack, scope)
-    private val work = LogWork(store, scope)
+    private val work by lazy { LogWork(store, scope) }
     private val felt = mutableListOf<HapticFeedbackType>()
 
     @Before
@@ -364,6 +364,37 @@ class LogTest {
             assertEquals(range.maxValue(), range.value())
             assertTrue(range.value() > 0)
         }
+
+    @Test
+    fun `a log with nothing in it is called empty only once all of it is here`() {
+        store = LogFake(program, isEmpty = true, isWhole = false)
+        inLog {
+            assertSays("Your full training history needs a connection to finish syncing.")
+            onNodeWithText("No workouts yet").assertDoesNotExist()
+
+            store.complete()
+            assertSays("No workouts yet")
+            onNodeWithText("Your full training history needs a connection to finish syncing.").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun `nobody is told how much there is, or what was the best, before all of the log is here`() {
+        store = LogFake(program, isWhole = false)
+        inLog {
+            assertSays("Your full training history needs a connection to finish syncing.")
+            tap("Lower B")
+            tap("Back Squat")
+            assertSays("Still syncing")
+            onNodeWithText("Your full training record needs a connection to finish syncing.").assertIsDisplayed()
+            goBack()
+            goBack()
+
+            store.complete()
+            onNode(hasScrollToIndexAction()).performScrollToNode(hasText("45 workouts"))
+            assertSays("45 workouts")
+        }
+    }
 
     @Test
     fun `a movement is renamed from its record`() = inLog {

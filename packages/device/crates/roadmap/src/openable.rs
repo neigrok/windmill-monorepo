@@ -16,6 +16,7 @@ pub struct OpenableRoadmap {
     counts: Option<Counts>,
     above: Vec<TreeId>,
     leads_back: Option<LeadsBack>,
+    is_on_its_way: bool,
 }
 
 impl OpenableRoadmap {
@@ -31,7 +32,13 @@ impl OpenableRoadmap {
             counts: account.counts(tree),
             above,
             leads_back,
+            is_on_its_way: account.roadmap(tree).is_none(),
         }
+    }
+
+    // What is in it is not here yet.
+    pub fn is_on_its_way(&self) -> bool {
+        self.is_on_its_way
     }
 
     pub fn tree(&self) -> TreeId {

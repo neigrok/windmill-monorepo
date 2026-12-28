@@ -1,7 +1,9 @@
 use std::rc::Rc;
 
+use device_kit::syncing::awaits::Awaits;
 use device_kit::syncing::orders::Heard;
 use device_testing::line::Fate;
+use device_testing::phone::Phone;
 use device_testing::service::{self, Service};
 
 use sync_core::codes::ErrorCode;
@@ -115,12 +117,16 @@ fn a_session_that_ended_stops_every_request_and_a_new_one_sends_what_waited() {
         ["/v1/sync/hello John Doe", "/v1/sync/push John Doe 1"]
     );
     assert_eq!(phone.waits(), None);
+    phone.hear(Heard::NetworkGone);
+    assert_eq!(phone.store().awaits("1.0.0").unwrap(), Awaits::SignIn);
 
+    phone.hear(Heard::NetworkBack);
     let account = AccountId::new("John Doe").unwrap();
     let again = || AskedRequest::BeginSignIn(account.clone());
     phone.store().change_account(again).unwrap();
     phone.step();
     phone.run(1_000);
+    assert_eq!(phone.store().awaits("1.0.0").unwrap(), Awaits::Answers);
     assert_eq!(
         service.records(),
         [
@@ -146,6 +152,42 @@ fn a_build_the_service_refuses_asks_it_nothing_more() {
     assert_eq!(phone.requests(), ["/v1/sync/hello John Doe"]);
     assert_eq!(phone.waits(), None);
     assert_eq!(phone.days(), ["2026-01-01"]);
+
+    let awaits = ["1.0.0", "1.1.0"].map(|version| phone.store().awaits(version).unwrap());
+    assert_eq!(awaits, [Awaits::Update, Awaits::Answers]);
+}
+
+// A room that is not all here says what it waits for, so it is read again when that is another thing than before, and not each time the phone repeats itself.
+#[test]
+fn whoever_shows_the_store_reads_it_again_when_the_rest_waits_for_something_else() {
+    let folder = Folder::new("awaits");
+    let service: Rc<dyn Service> = Rc::from(service::journal());
+    let mut phone = folder.phone(&service);
+    phone.signs_in("John Doe");
+    phone.run(1_000);
+
+    let told = |phone: &mut Phone, heard: Heard| {
+        let before = phone.changes();
+        phone.hear(heard);
+        (
+            phone.store().awaits("1.0.0").unwrap(),
+            phone.changes() - before,
+        )
+    };
+    assert_eq!(told(&mut phone, Heard::NetworkGone), (Awaits::Network, 1));
+    assert_eq!(told(&mut phone, Heard::NetworkGone), (Awaits::Network, 0));
+    assert_eq!(told(&mut phone, Heard::NetworkBack), (Awaits::Answers, 1));
+
+    phone.line().lay_down_for_pulls(&[Fate::Refused(ErrorCode::Unauthenticated)]);
+    phone.run(1_000);
+    let before = phone.changes();
+    phone.hear(Heard::NetworkBack);
+    phone.run(1_000);
+    let after = (
+        phone.store().awaits("1.0.0").unwrap(),
+        phone.changes() - before,
+    );
+    assert_eq!(after, (Awaits::SignIn, 1));
 }
 
 #[test]

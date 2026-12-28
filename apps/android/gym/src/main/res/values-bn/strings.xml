@@ -291,4 +291,7 @@
     <string name="workout_time">ওয়ার্কআউটের সময়</string>
     <string name="workout_unavailable">ওয়ার্কআউট পাওয়া যাচ্ছে না</string>
     <string name="yesterday_in_a_row">গতকাল</string>
+    <string name="history_needs_a_connection">আপনার পুরো ট্রেনিংয়ের ইতিহাস সিঙ্ক শেষ করতে ইন্টারনেট সংযোগ লাগবে।</string>
+    <string name="record_needs_a_connection">আপনার পুরো ট্রেনিং রেকর্ড সিঙ্ক শেষ করতে ইন্টারনেট সংযোগ লাগবে।</string>
+    <string name="record_still_syncing">এখনো সিঙ্ক হচ্ছে</string>
 </resources>

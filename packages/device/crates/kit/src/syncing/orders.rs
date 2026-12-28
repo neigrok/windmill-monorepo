@@ -117,6 +117,8 @@ pub enum Heard {
     // The app left the front.
     Behind,
     NetworkBack,
+    // The phone has no network any more.
+    NetworkGone,
 }
 
 // What came of one step of a store.

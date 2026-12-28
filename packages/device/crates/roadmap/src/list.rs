@@ -1,6 +1,7 @@
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
+use device_kit::syncing::awaits::Awaits;
 use product_roadmap::account::{Account, Counts, Standing};
 use product_roadmap::ids::TreeId;
 use product_roadmap::reads::legend::Legend;
@@ -18,6 +19,7 @@ pub struct Listing {
     counts: Option<Counts>,
     updated_at: Option<EpochMillis>,
     hue: Option<Hue>,
+    is_on_its_way: bool,
 }
 
 impl Listing {
@@ -32,6 +34,7 @@ impl Listing {
             counts: account.counts(tree),
             updated_at: dates.updated_at(),
             hue: account.roadmap(tree).and_then(Listing::worn_hue),
+            is_on_its_way: account.roadmap(tree).is_none(),
         })
     }
 
@@ -55,6 +58,11 @@ impl Listing {
         self.hue
     }
 
+    // It was made on another phone, and what is in it is not here yet.
+    pub fn is_on_its_way(&self) -> bool {
+        self.is_on_its_way
+    }
+
     // The hue most of its steps wear, and of hues that tie the one of the step with the smallest id, as the server's list has it.
     fn worn_hue(roadmap: &Roadmap) -> Option<Hue> {
         let legend = Legend::new(roadmap);
@@ -70,6 +78,8 @@ impl Listing {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RoadmapList {
     listings: Vec<Listing>,
+    // What the rest of the list waits for. None where all of it is here.
+    awaits: Option<Awaits>,
 }
 
 impl RoadmapList {
@@ -90,7 +100,16 @@ impl RoadmapList {
             roots.into_iter().filter_map(|(tree, dates)| Listing::new(account, tree, dates));
         RoadmapList {
             listings: listings.collect(),
+            awaits: None,
         }
+    }
+
+    pub fn with_awaits(self, awaits: Option<Awaits>) -> RoadmapList {
+        RoadmapList { awaits, ..self }
+    }
+
+    pub fn awaits(&self) -> Option<Awaits> {
+        self.awaits
     }
 
     pub fn listings(&self) -> &[Listing] {

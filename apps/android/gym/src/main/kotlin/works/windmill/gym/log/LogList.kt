@@ -122,11 +122,19 @@ private val LogDay.items: List<LogItem>
 // Every workout and weigh-in by its day, with the bests and full months in between. A tap opens one, a finger held on it
 // opens its menu, and a swipe to the left asks whether it may go.
 @Composable
-internal fun LogList(page: LogPage, today: LocalDate, isTraining: Boolean, scroll: LazyListState, numbers: Numbers, acts: LogActs) {
+internal fun LogList(
+    page: LogPage,
+    today: LocalDate,
+    isWhole: Boolean,
+    isTraining: Boolean,
+    scroll: LazyListState,
+    numbers: Numbers,
+    acts: LogActs,
+) {
     val items = remember(page) { page.items }
     val dates = logDates(today)
 
-    if (items.isEmpty()) {
+    if (items.isEmpty() && isWhole) {
         Box(Modifier.fillMaxSize(), Alignment.Center) {
             val title = if (isTraining) R.string.no_finished_workouts_yet else R.string.no_workouts_yet
             StatePage(Design.drawable.calendar_month, stringResource(title))
@@ -145,6 +153,7 @@ internal fun LogList(page: LogPage, today: LocalDate, isTraining: Boolean, scrol
         contentPadding = PaddingValues(start = Space.side, end = Space.side, bottom = UnderButton),
         verticalArrangement = Arrangement.spacedBy(RowGap),
     ) {
+        if (!isWhole) item("still syncing") { QuietLine(stringResource(R.string.history_needs_a_connection)) }
         itemsIndexed(items, key = { _, item -> item.key }, contentType = { _, item -> item::class }) { _, item ->
             Box(Modifier.animateItem()) {
                 when (item) {

@@ -351,10 +351,21 @@ class RoadmapKeeperTest {
         val states = mapOf(
             OpenedRoadmapState.HERE to expected(OpenedState.Readable, Counts(1, 2)),
             OpenedRoadmapState.LOOPS_BACK to expected(OpenedState.LoopsBack),
-            OpenedRoadmapState.ON_ITS_WAY to expected(OpenedState.Unread),
+            OpenedRoadmapState.ON_ITS_WAY to expected(OpenedState.OnItsWay),
             OpenedRoadmapState.NOT_KNOWN to expected(OpenedState.Missing),
             OpenedRoadmapState.GONE to expected(OpenedState.Missing),
         )
         assertEquals(states, OpenedRoadmapState.entries.associateWith(::shown))
+    }
+
+    @Test
+    fun `whoever is not signed in waits for nothing, and a room with nothing in it is empty`() = runBlocking {
+        val keeper = keeper(phone.shelf())
+        assertEquals(emptyList<Listing>() to null, keeper.roadmaps.listed to keeper.roadmaps.awaits)
+        assertEquals(Opening.Gone, keeper.roadmaps.open("t_0000000000000001"))
+
+        val id = keeper.plant("Original roadmap", "")
+        assertEquals(listOf(id to false), keeper.roadmaps.listed.map { it.id to it.isOnItsWay })
+        assertNull(keeper.roadmaps.awaits)
     }
 }

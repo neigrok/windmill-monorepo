@@ -159,7 +159,7 @@ private fun RoadmapRow(listing: Listing, place: RowPlace, isOpen: Boolean, acts:
             fromEnd = Swipe(stringResource(R.string.delete), Design.drawable.delete, destroys = true, act = askToDelete),
         ) {
             ListRow(
-                RowWords(roadmapTitle(listing.title), second = listing.counts?.let { progress(it) }, shortened = true),
+                RowWords(roadmapTitle(listing.title, listing.isOnItsWay), second = listing.counts?.let { progress(it) }, shortened = true),
                 Modifier.heightIn(min = 72.dp).semantics {
                     selected = isOpen
                     customActions = listOf(CustomAccessibilityAction(delete) { askToDelete(); true })

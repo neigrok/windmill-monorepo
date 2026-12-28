@@ -3,6 +3,7 @@ use std::slice;
 use std::sync::Arc;
 
 use device_kit::acts::Held;
+use device_kit::syncing::awaits::Awaits;
 use product_roadmap::account::{Account, OpeningKind};
 use product_roadmap::ids::{AccountId, KindId, StepId, TreeId};
 use product_roadmap::reads::neighbourhood::{Neighbourhood, Reach, Records, Wave};
@@ -29,7 +30,7 @@ use sync_replica_sqlite::function::{LentStore, ReadingFunction};
 
 use crate::drawn::{DrawnRecord, Receipt, RoadmapScope};
 use crate::errors::{ReadingError, Unreadable};
-use crate::held::{Arrival, HeldRecords, RoadmapDates};
+use crate::held::{Arrival, HeldRecords, Outstanding, RoadmapDates};
 use crate::held_kind::HeldKind;
 use crate::held_step::HeldStep;
 use crate::landing::LandingNote;
@@ -43,7 +44,15 @@ use crate::step::draft::StepDrafts;
 use crate::step::workspace::Workspaces;
 
 // The person's own list of roadmaps, as the store holds it now.
-pub struct ReadList;
+pub struct ReadList {
+    awaits: Awaits,
+}
+
+impl ReadList {
+    pub fn new(awaits: Awaits) -> ReadList {
+        ReadList { awaits }
+    }
+}
 
 impl ReadingFunction for ReadList {
     type Answer = Result<Held<RoadmapList>, Unreadable>;
@@ -51,7 +60,9 @@ impl ReadingFunction for ReadList {
     fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
         let list = RoadmapReading::new(store).and_then(|mut reading| {
             let (account, own) = reading.whole()?;
-            Ok(Held::new(reading.binding, RoadmapList::new(&account, &own)))
+            let outstanding = reading.outstanding(self.awaits)?;
+            let list = RoadmapList::new(&account, &own).with_awaits(outstanding.unlisted());
+            Ok(Held::new(reading.binding, list))
         });
         ReadingError::answered(list)
     }
@@ -189,11 +200,12 @@ impl ReadingFunction for ReadUnfinished {
 // One roadmap, with every roadmap its steps open and every one it stands under.
 pub struct ReadRoadmap {
     tree: TreeId,
+    awaits: Awaits,
 }
 
 impl ReadRoadmap {
-    pub fn new(tree: TreeId) -> ReadRoadmap {
-        ReadRoadmap { tree }
+    pub fn new(tree: TreeId, awaits: Awaits) -> ReadRoadmap {
+        ReadRoadmap { tree, awaits }
     }
 }
 
@@ -206,6 +218,7 @@ impl ReadingFunction for ReadRoadmap {
             let names = reading.names(&account, self.tree)?;
             let workspaces = reading.workspaces(self.tree)?;
             let drafts = reading.drafts(self.tree)?;
+            let outstanding = reading.outstanding(self.awaits)?;
 
             Ok(Asked::new(
                 reading.binding,
@@ -214,6 +227,7 @@ impl ReadingFunction for ReadRoadmap {
                 self.tree,
                 workspaces,
                 drafts,
+                outstanding,
             ))
         });
         ReadingError::answered(asked)
@@ -603,6 +617,13 @@ impl<'s, 'l, 't> RoadmapReading<'s, 'l, 't> {
 
     pub fn is_whole(&mut self, scope: RoadmapScope) -> Result<bool, ReadingError> {
         Ok(self.store.is_whole(&scope.reference()?)?)
+    }
+
+    fn outstanding(&mut self, awaits: Awaits) -> Result<Outstanding, ReadingError> {
+        Ok(Outstanding::new(
+            self.is_whole(RoadmapScope::Account)?,
+            awaits,
+        ))
     }
 
     fn arrival(&mut self, tree: TreeId) -> Result<Arrival, ReadingError> {

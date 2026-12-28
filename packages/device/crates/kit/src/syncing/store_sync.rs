@@ -18,6 +18,7 @@ use sync_replica_sqlite::function::{LentStore, ReadingFunction};
 use sync_replica_sqlite::watch::Settled;
 
 use crate::errors::StoreError;
+use crate::syncing::awaits::Awaits;
 use crate::syncing::exchange::Exchange;
 use crate::syncing::orders::{AskId, Heard, Order, Question, Request, Stepped};
 
@@ -47,6 +48,10 @@ pub(crate) struct StoreSync {
     is_kicked: bool,
     // Anything may have changed at the service since it was last asked.
     is_woken: bool,
+    // As the phone last said.
+    has_network: bool,
+    // What a missing part of the store waits for, as whoever shows that was last told.
+    awaits: Awaits,
     // The credential was replaced, or let go, since what is out was sent with it.
     is_account_changed: bool,
     next: Option<ServerAsk>,
@@ -66,6 +71,8 @@ impl StoreSync {
             is_leaving: false,
             is_kicked: true,
             is_woken: false,
+            has_network: true,
+            awaits: Awaits::Answers,
             is_account_changed: false,
             next: None,
             pulls_at: None,
@@ -86,6 +93,10 @@ impl StoreSync {
 
     pub fn is_kicked(&self) -> bool {
         self.is_kicked
+    }
+
+    pub fn has_network(&self) -> bool {
+        self.has_network
     }
 
     pub fn is_sending(&self, ask: AskId) -> bool {
@@ -113,7 +124,11 @@ impl StoreSync {
                 self.is_behind = true;
                 self.is_leaving = true;
             }
-            Heard::NetworkBack => self.wake(),
+            Heard::NetworkBack => {
+                self.has_network = true;
+                self.wake();
+            }
+            Heard::NetworkGone => self.has_network = false,
         }
     }
 
@@ -135,6 +150,10 @@ impl StoreSync {
         }
 
         let due = now.due()?;
+        let awaits = Awaits::new(due.silence(), self.has_network);
+        if awaits != mem::replace(&mut self.awaits, awaits) {
+            stepped = stepped.with_change();
+        }
         for order in self.outlived(now.moment).into_iter().flatten() {
             stepped = stepped.with_order(order);
         }
@@ -195,6 +214,8 @@ impl StoreSync {
             engine: Arc::downgrade(engine),
             last_ask: self.last_ask,
             is_behind: self.is_behind,
+            has_network: self.has_network,
+            awaits: self.awaits,
             ..StoreSync::new(self.schema)
         };
         given_up.into_iter().flatten().fold(Stepped::default(), Stepped::with_order)
@@ -400,7 +421,13 @@ impl StoreSync {
     }
 }
 
-struct ReadDue(DueQuery);
+pub(crate) struct ReadDue(DueQuery);
+
+impl ReadDue {
+    pub fn new(app_version: &str) -> ReadDue {
+        ReadDue(DueQuery::new(app_version))
+    }
+}
 
 impl ReadingFunction for ReadDue {
     type Answer = Due;
@@ -427,7 +454,7 @@ impl<'e> Now<'e> {
     }
 
     fn due(&self) -> Result<Due, CallError<TurnError>> {
-        let due = self.engine.read_through(ReadDue(DueQuery::new(self.app_version)))?;
+        let due = self.engine.read_through(ReadDue::new(self.app_version))?;
         Ok(due.into_parts().0)
     }
 

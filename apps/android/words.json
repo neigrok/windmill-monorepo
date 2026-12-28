@@ -340,6 +340,34 @@
     }
   },
   {
+    "android": "This roadmap isn’t on this phone.",
+    "iphone": "This roadmap isn’t on this iPhone.",
+    "why": "The iPhone’s sentence names an iPhone.",
+    "words": {
+      "bn": "এই রোডম্যাপটি এই ফোনে নেই।",
+      "de": "Diese Roadmap ist nicht auf diesem Smartphone.",
+      "es": "Esta hoja de ruta no está en este teléfono.",
+      "fr": "Ce parcours n’est pas sur ce téléphone.",
+      "id": "Roadmap ini tidak ada di ponsel ini.",
+      "pt-BR": "Este roteiro não está neste celular.",
+      "ru": "Этой карты нет на этом телефоне."
+    }
+  },
+  {
+    "android": "This roadmap isn’t on this device.",
+    "iphone": "This roadmap isn’t on this iPhone.",
+    "why": "The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "এই রোডম্যাপটি এই ডিভাইসে নেই।",
+      "de": "Diese Roadmap ist nicht auf diesem Gerät.",
+      "es": "Esta hoja de ruta no está en este dispositivo.",
+      "fr": "Ce parcours n’est pas sur cet appareil.",
+      "id": "Roadmap ini tidak ada di perangkat ini.",
+      "pt-BR": "Este roteiro não está neste dispositivo.",
+      "ru": "Этой карты нет на этом устройстве."
+    }
+  },
+  {
     "android": "No roadmaps match “%@”",
     "iphone": "No steps match “%@”",
     "why": "The iPhone’s system says this under its own search. Android’s says nothing.",

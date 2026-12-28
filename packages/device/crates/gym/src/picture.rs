@@ -38,13 +38,14 @@ impl GymPicture {
         let (workout, logbook) = match HeldLog::shown(&gym, now) {
             Ok(log) => {
                 let workouts: Arc<[NotedWorkout]> = log.workouts().into();
+                let is_whole = store.is_whole(GymScope::new()?.scope())?;
                 // Until the whole log is here nobody can say which time was the last.
-                let beside = match store.is_whole(GymScope::new()?.scope())? {
+                let beside = match is_whole {
                     true => &workouts[..],
                     false => &[],
                 };
                 let open = OpenWorkout::read(store, &gym, &log, beside, &catalogue);
-                let logbook = Logbook::shown(gym.drawn(), workouts, now);
+                let logbook = Logbook::shown(gym.drawn(), workouts, now, is_whole);
                 (ReadError::answered(open)?, logbook)
             }
             Err(unreadable) => (Err(unreadable), Err(unreadable)),

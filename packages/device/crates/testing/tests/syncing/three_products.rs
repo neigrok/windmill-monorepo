@@ -10,6 +10,7 @@ use device_app::turn::{End, Lane, Turn};
 use device_gym::gym::Gym;
 use device_journal::journal::Journal;
 use device_kit::store::{DataPlace, ProductStore};
+use device_kit::syncing::awaits::Awaits;
 use device_kit::syncing::orders::{Heard, Order, Request};
 use device_roadmap::acts::mark_step::StepMark;
 use device_roadmap::open::Asked;
@@ -83,6 +84,12 @@ impl<'s> WholePhone<'s> {
         WholePhone::sign_in(Gym::new(&place, presence).unwrap().store());
         WholePhone::sign_in(Roadmaps::new(&place, presence).unwrap().store());
 
+        WholePhone::signed_out(folder, services)
+    }
+
+    fn signed_out(folder: &Folder, services: &'s Services) -> WholePhone<'s> {
+        let place = DataPlace::new(folder.path(), folder.path());
+        let presence = Presence::new(true);
         let tables = Path::new("/usr/share/zoneinfo");
         let start = DeviceStart::new(presence, "first boot", "1.0.0", tables);
         WholePhone {
@@ -169,7 +176,8 @@ impl<'s> WholePhone<'s> {
         let listed: Vec<String> = listings
             .map(|listed| match listed.counts() {
                 Some(counts) => format!("{} of {} done", counts.done(), counts.total()),
-                None => String::from("on its way"),
+                None if listed.is_on_its_way() => String::from("on its way"),
+                None => String::from("no counts"),
             })
             .collect();
 
@@ -181,6 +189,15 @@ impl<'s> WholePhone<'s> {
             self.seen.push(seen);
         }
         turn
+    }
+
+    // What the rest of the list of roadmaps waits for, and whether the log holds all that was ever logged.
+    fn still_missing(&self) -> (Option<Awaits>, bool) {
+        let roadmaps = self.device.roadmaps().0.unwrap();
+        let gym = self.device.gym_picture().0.unwrap();
+        let history = self.device.history(&gym, "Europe/Berlin").0.unwrap();
+
+        (roadmaps.shown().awaits(), history.is_whole())
     }
 
     // What a person sees in each of the three rooms.
@@ -320,4 +337,29 @@ fn a_room_that_is_still_filling_says_so_and_shows_no_count_of_half_a_roadmap() {
             "1 of 101 done, first open true",
         ]
     );
+}
+
+// Only a room that was read whole may say that there is nothing in it. That of somebody who is not signed in is whole from the start.
+#[test]
+fn an_empty_room_is_told_from_one_whose_records_are_still_to_come() {
+    let services = Services::new();
+    let alone = Folder::new("empty_signed_out");
+    let alone = WholePhone::signed_out(&alone, &services);
+    assert_eq!(alone.still_missing(), (None, true));
+
+    let folder = Folder::new("empty_signed_in");
+    let mut phone = WholePhone::new(&folder, &services);
+    assert_eq!(phone.still_missing(), (Some(Awaits::Answers), false));
+
+    for lane in [Lane::Gym, Lane::Roadmap] {
+        phone.device.hear(lane, Heard::NetworkGone);
+    }
+    assert_eq!(phone.still_missing(), (Some(Awaits::Network), false));
+
+    for lane in [Lane::Gym, Lane::Roadmap] {
+        let turn = phone.device.hear(lane, Heard::NetworkBack);
+        phone.follow(turn);
+    }
+    assert_eq!(phone.still_missing(), (None, true));
+    assert_eq!(phone.shown(), [vec![], vec![], Vec::<String>::new()]);
 }

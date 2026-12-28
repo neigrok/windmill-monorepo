@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
-use device_kit::acts::{Acted, Held, Outcome, Unwritten};
+use device_kit::acts::{Acted, Outcome, Unwritten};
 use device_kit::errors::{StoreError, WriteEnd};
 use device_kit::store::{DataPlace, ProductStore};
 use device_kit::syncing::orders::{AskId, Heard, Order, Stepped};
@@ -21,18 +21,14 @@ pub(crate) trait Opened: Sized {
     fn open(place: &DataPlace, presence: Presence) -> Result<Self, StoreError>;
 }
 
-// A product as the app calls it: a store of its own, what it shows, and the acts on that.
+// A product as the app calls it: a store of its own, and the acts on what that shows.
 pub(crate) trait Product: Opened {
-    type Shown;
     type Refused: Clone;
     type Unreadable: Clone;
 
     const LANE: Lane;
     // Which record is not readable, or why, would say something of it: that one is not is all that is told.
     const UNREADABLE: &'static str;
-
-    // What it shows at a moment, or none where a stored record is nothing this build knows.
-    fn read(&self, moment: &ClockReading) -> Result<Option<Held<Self::Shown>>, StoreError>;
 }
 
 // A product whose store asks its service by itself, a step at a time.
@@ -148,13 +144,8 @@ impl<P: Opened> Door<P> {
 }
 
 impl<P: Product> Door<P> {
-    // What the store shows at a moment, or none where it could not be read.
-    pub fn read(&self, call: CallName, moment: &ClockReading) -> (Option<Held<P::Shown>>, Turn) {
-        self.look(call, |product| product.read(moment))
-    }
-
-    // One more of its readings, which too has none where a stored record is nothing this build knows.
-    pub fn look<A>(
+    // What the store shows, or none where it could not be read or holds a record that is nothing this build knows.
+    pub fn read<A>(
         &self,
         call: CallName,
         question: impl FnOnce(&P) -> Result<Option<A>, StoreError>,
@@ -342,16 +333,11 @@ mod tests {
     }
 
     impl Product for FailingDisk {
-        type Shown = ();
         type Refused = ();
         type Unreadable = ();
 
         const LANE: Lane = Lane::Gym;
         const UNREADABLE: &'static str = "gym.unreadable";
-
-        fn read(&self, _: &ClockReading) -> Result<Option<Held<()>>, StoreError> {
-            Ok(None)
-        }
     }
 
     impl Performs<()> for FailingDisk {
@@ -380,7 +366,7 @@ mod tests {
         let nowhere = Path::new("/nowhere");
         let door = Door::<FailingDisk>::new(&DataPlace::new(nowhere, nowhere), Presence::new(true));
         let moment = ClockReading::new(5000, 1000, "first boot");
-        let plan = WritePlan::new(None, moment.clone());
+        let plan = WritePlan::new(None, moment);
 
         let call = CallName::new("gym.save_routine");
         let turn = told(call, "store.failed", Some(10)).followed_by(Turn::written(Lane::Gym));
@@ -406,7 +392,7 @@ mod tests {
         // A record that cannot be read is told by the product's own word alone.
         let call = CallName::new("gym.picture");
         let unread = (None, told(call, "gym.unreadable", None));
-        assert_eq!(door.read(call, &moment), unread);
+        assert_eq!(door.read(call, |_| Ok(None::<()>)), unread);
     }
     #[test]
     fn what_came_of_a_step_is_told_whole_and_in_words_that_say_nothing_of_a_person() {

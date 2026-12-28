@@ -3,6 +3,7 @@ use std::slice;
 use std::sync::Arc;
 
 use device_kit::acts::Held;
+use device_kit::syncing::awaits::Awaits;
 use product_roadmap::account::{Account, Counts, Opening, Standing};
 use product_roadmap::errors::Capacity;
 use product_roadmap::ids::{KindId, StepId, TreeId};
@@ -19,6 +20,7 @@ use crate::board::{Board, BoardQuery, BoardRow, Needs, Unlocks};
 use crate::details::RoadmapDetails;
 use crate::export::ExportedRoadmap;
 use crate::graph::{RoadmapGraph, Unseated};
+use crate::held::Outstanding;
 use crate::opened_roadmap::OpenedRoadmap;
 use crate::read_plan::PastedSteps;
 use crate::roadmap_names::RoadmapNames;
@@ -27,10 +29,10 @@ use crate::step::draft::StepDrafts;
 use crate::step::page::StepPage;
 use crate::step::workspace::Workspaces;
 
-// What came of asking for a roadmap: there is none that stands, it is still on its way, or here it is.
+// What came of asking for a roadmap: there is none that stands, it is still on its way and waits for something, or here it is.
 pub enum Asked {
     Missing,
-    Unread,
+    OnItsWay(Awaits),
     Open(Box<Held<OpenRoadmap>>),
 }
 
@@ -42,17 +44,20 @@ impl Asked {
         tree: TreeId,
         workspaces: Workspaces,
         drafts: StepDrafts,
+        outstanding: Outstanding,
     ) -> Asked {
         match account.standing(tree) {
             Standing::Hidden => Asked::Missing,
-            Standing::Unknown if account.tree(tree).is_none() => Asked::Missing,
-            Standing::Unknown => Asked::Unread,
+            Standing::Unknown if account.tree(tree).is_none() => {
+                outstanding.unlisted().map_or(Asked::Missing, Asked::OnItsWay)
+            }
+            Standing::Unknown => Asked::OnItsWay(outstanding.unread()),
             Standing::Stands { .. } => match OpenRoadmap::new(account, &names, tree) {
                 Some(open) => {
                     let open = open.with_beside(workspaces, drafts);
                     Asked::Open(Box::new(Held::new(binding, open)))
                 }
-                None => Asked::Unread,
+                None => Asked::OnItsWay(outstanding.unread()),
             },
         }
     }
@@ -718,7 +723,7 @@ mod tests {
             { "id": "Coming", "read": "unread" },
             { "id": "Below", "parent": { "tree": "Coming", "step": "big" }, "nodes": [] },
         ]);
-        let said = |name: &str| {
+        let said = |name: &str, is_list_whole: bool| {
             let (account, names) = account(trees.clone());
             let id = names.id(name).unwrap();
             match Asked::new(
@@ -728,17 +733,24 @@ mod tests {
                 id,
                 Workspaces::default(),
                 StepDrafts::default(),
+                Outstanding::new(is_list_whole, Awaits::Network),
             ) {
                 Asked::Missing => "missing",
-                Asked::Unread => "unread",
+                Asked::OnItsWay(Awaits::Network) => "on its way",
+                Asked::OnItsWay(Awaits::Answers | Awaits::SignIn | Awaits::Update) => "misled",
                 Asked::Open(_) => "open",
             }
         };
 
         let asked = ["Here", "Deleted", "Gone", "Coming", "Below"];
         assert_eq!(
-            asked.map(said),
-            ["open", "missing", "missing", "unread", "unread"]
+            asked.map(|name| said(name, true)),
+            ["open", "missing", "missing", "on its way", "on its way"]
+        );
+        // One that is not known may be in the part of the list that is still to come.
+        assert_eq!(
+            asked.map(|name| said(name, false)),
+            ["open", "missing", "on its way", "on its way", "on its way"]
         );
     }
 }

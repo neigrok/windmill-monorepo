@@ -22,8 +22,9 @@ use sync_replica_sqlite::function::{
 use sync_replica_sqlite::watch::Settled;
 
 use crate::errors::StoreError;
+use crate::syncing::awaits::Awaits;
 use crate::syncing::orders::{AskId, Heard, Stepped};
-use crate::syncing::store_sync::{Now, StoreSync};
+use crate::syncing::store_sync::{Now, ReadDue, StoreSync};
 use crate::watch::{Observed, Written};
 
 // The two folders of the app a phone gives it: the one its backup copies, and the one no backup holds.
@@ -216,6 +217,13 @@ impl ProductStore {
     // Whether it was written, or told of something, since the last step looked at what there is to send.
     pub fn is_kicked(&self) -> bool {
         self.syncing().is_kicked()
+    }
+
+    // What the rest of it waits for, where not all of it is here.
+    pub fn awaits(&self, app_version: &str) -> Result<Awaits, StoreError> {
+        let due = self.read(ReadDue::new(app_version))?.into_parts().0;
+
+        Ok(Awaits::new(due.silence(), self.syncing().has_network()))
     }
 
     // Reads an answer to one of the requests that are out. That of a pull may take a while, and no step waits for it. Nothing is read of one that nobody waits for.

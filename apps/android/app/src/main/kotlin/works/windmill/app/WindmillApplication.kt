@@ -39,7 +39,11 @@ class WindmillApplication : Application() {
         remembered.read()
         driver.start()
 
-        val network = NetworkWatch(this) { driver.hear(Heard.NetworkBack) }
+        val network = NetworkWatch(
+            this,
+            onBack = { driver.hear(Heard.NetworkBack) },
+            onGone = { driver.hear(Heard.NetworkGone) },
+        )
         registerActivityLifecycleCallbacks(
             FrontWatch(
                 onFront = {

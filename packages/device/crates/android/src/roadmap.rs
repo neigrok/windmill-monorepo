@@ -30,6 +30,7 @@ use product_roadmap::values::{
 
 use crate::device::Device;
 use crate::roadmap_openable::LeadsBackOut;
+use crate::sync::AwaitsOut;
 use crate::turn::{FailureOut, TurnOut};
 
 // What a roadmap may hold, for a form to say before it is handed back. Texts are counted in code points.
@@ -117,7 +118,9 @@ impl Device {
                     roadmap: Arc::new(HeldRoadmap(*open)),
                 },
                 Some(Asked::Missing) => AskedRoadmapOut::Missing,
-                Some(Asked::Unread) => AskedRoadmapOut::OnItsWay,
+                Some(Asked::OnItsWay(awaits)) => AskedRoadmapOut::OnItsWay {
+                    awaits: AwaitsOut::from(awaits),
+                },
                 None => AskedRoadmapOut::NotRead,
             },
             turn: TurnOut::from(&turn),
@@ -297,8 +300,9 @@ pub enum AskedRoadmapOut {
     Open { roadmap: Arc<HeldRoadmap> },
     // It was deleted, or never was.
     Missing,
-    // The phone knows of it and has not received it.
-    OnItsWay,
+    // Not all of it is here, or the phone has yet to hear of all there are.
+    OnItsWay { awaits: AwaitsOut },
+    // What the phone holds of it could not be read.
     NotRead,
 }
 
@@ -310,6 +314,13 @@ pub struct HeldRoadmaps(Held<RoadmapList>);
 impl HeldRoadmaps {
     pub fn count(&self) -> Result<u32, FailureOut> {
         FailureOut::or_read("roadmap.count", || self.0.shown().listings().len() as u32)
+    }
+
+    // What the rest of the list waits for. None where every roadmap is listed.
+    pub fn awaits(&self) -> Result<Option<AwaitsOut>, FailureOut> {
+        FailureOut::or_read("roadmap.awaits", || {
+            self.0.shown().awaits().map(AwaitsOut::from)
+        })
     }
 
     // Those whose title holds the words: all of them where there are none.
@@ -324,7 +335,8 @@ impl HeldRoadmaps {
 #[uniffi(name = "ListedRoadmap")]
 pub struct ListedRoadmapOut {
     pub id: String,
-    // None of these of one still on its way.
+    pub is_on_its_way: bool,
+    // None of these of one that is.
     pub title: Option<String>,
     pub counts: Option<RoadmapCountsOut>,
     pub hue: Option<RoadmapHue>,
@@ -336,6 +348,7 @@ impl From<&Listing> for ListedRoadmapOut {
     fn from(listing: &Listing) -> Self {
         ListedRoadmapOut {
             id: listing.tree().text(),
+            is_on_its_way: listing.is_on_its_way(),
             title: listing.title().map(str::to_owned),
             counts: listing.counts().map(RoadmapCountsOut::from),
             hue: listing.hue().map(RoadmapHue::from),
@@ -1612,7 +1625,9 @@ mod tests {
             println!("opened in {:?}", started.elapsed());
             match read.roadmap {
                 AskedRoadmapOut::Open { roadmap } => roadmap,
-                AskedRoadmapOut::Missing | AskedRoadmapOut::OnItsWay | AskedRoadmapOut::NotRead => {
+                AskedRoadmapOut::Missing
+                | AskedRoadmapOut::OnItsWay { .. }
+                | AskedRoadmapOut::NotRead => {
                     panic!("it is not open")
                 }
             }

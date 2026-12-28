@@ -71,6 +71,7 @@ pub struct LogPage<'h> {
     days: Vec<LogDay<'h>>,
     workout_count: usize,
     has_older: bool,
+    is_whole: bool,
 }
 
 impl<'h> LogPage<'h> {
@@ -116,6 +117,7 @@ impl<'h> LogPage<'h> {
             days,
             workout_count,
             has_older,
+            is_whole: history.is_whole(),
         }
     }
 
@@ -128,9 +130,11 @@ impl<'h> LogPage<'h> {
         self.has_older
     }
 
-    // How many workouts there are, said at the end of a log that has more than one.
+    // How many workouts there are, said at the end of a log that has more than one and is all here.
     pub fn total(&self) -> Option<usize> {
-        Some(self.workout_count).filter(|count| !self.has_older && *count > 1)
+        let is_at_the_end = self.is_whole && !self.has_older;
+
+        Some(self.workout_count).filter(|count| is_at_the_end && *count > 1)
     }
 }
 
@@ -236,6 +240,11 @@ mod tests {
         let last_lines = ["2027-01-01", "  80 kg timed", "  20270101T100000"];
         assert!(told(&both).ends_with(&last_lines.map(str::to_owned)));
         assert_eq!((both.has_older(), both.total()), (false, Some(31)));
+
+        // Until the rest has come nobody can say how many there are.
+        let cut_short = log.cut_short().history("2027-02-01T10:00:00Z");
+        let page = LogPage::new(&cut_short, 2);
+        assert_eq!((page.has_older(), page.total()), (false, None));
 
         let alone = SampleLog::new().with_workout("2027-01-01T10:00:00Z", 60, &[]);
         let alone = alone.history("2027-02-01T10:00:00Z");

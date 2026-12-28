@@ -46,6 +46,7 @@ import works.windmill.roadmap.StepList
 import works.windmill.roadmap.board.openedLine
 import works.windmill.roadmap.colour
 import works.windmill.roadmap.kept.OpenRoadmap
+import works.windmill.roadmap.kept.OpenedState
 import works.windmill.roadmap.kept.PlacedStep
 import works.windmill.roadmap.kept.RoadmapWork
 import works.windmill.roadmap.kept.StepChange
@@ -53,6 +54,7 @@ import works.windmill.roadmap.kept.StepEdit
 import works.windmill.roadmap.kept.StepPage
 import works.windmill.roadmap.kindName
 import works.windmill.roadmap.number
+import works.windmill.roadmap.roadmapTitle
 import works.windmill.roadmap.stepTitle
 
 // What a step is, apart from its texts: its name, its kind, the steps on both of its sides and its links. What is picked is
@@ -190,6 +192,7 @@ private fun RoadmapRow(page: StepPage, onTap: () -> Unit) {
     val name = when {
         opened == null -> stringResource(R.string.none)
         opened.isOwned -> stepTitle(page.step.row.title)
+        opened.state == OpenedState.OnItsWay -> roadmapTitle(opened.title, isOnItsWay = true)
         else -> opened.title ?: openedLine(opened)
     }
 

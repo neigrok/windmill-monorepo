@@ -101,6 +101,10 @@ request at a time: what is sent, a hello or a push, and what is pulled. Neither 
 - **When to pull is the replica's**, as `next.pull` says after each turn. Woken, by an app that comes to the front, a
   network that is back or an account that changed, it pulls at once; in front with nothing to call it, every five
   minutes until the live connection stands; behind, never.
+- **What is not here says why** (`Awaits`, `awaits.rs`): a pull may still bring it, there is no network, the person is not
+  signed in any more, or the service has no more answers for this version of the app. The network is the host's word
+  (`NetworkGone`, `NetworkBack`); the rest is the replica's. A step tells of a change when the reason changes, so a room
+  that shows it is read again. Known: with a network and a service that does not answer, it is still *may come*.
 - No screen says that it opens a roadmap (`Subscribe`): the replica follows every roadmap of the person's own by itself,
   and no other can be opened here yet. The door for a roadmap somebody shares has to say it.
 - **An answer to a request that is not out is let go of.** One that is out is given up once its time is over, once its

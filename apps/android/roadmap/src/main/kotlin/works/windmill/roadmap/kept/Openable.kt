@@ -9,7 +9,7 @@ interface Openable {
     suspend fun above(roadmap: String): List<String>
 }
 
-// `depth` is how many it stands under. One that has not been read has neither a title nor counts.
+// `depth` is how many it stands under. One that is still on its way has no counts, and may have no title.
 data class OpenableRow(
     val id: String,
     val title: String?,
@@ -18,6 +18,7 @@ data class OpenableRow(
     val holdsOthers: Boolean = false,
     // Why no step of this roadmap may open it.
     val leadsBack: LeadsBack? = null,
+    val isOnItsWay: Boolean = false,
 )
 
 // How a roadmap leads back to the one it would be opened from: it is that one, that one stands under it, or the steps of it

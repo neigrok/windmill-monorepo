@@ -7,7 +7,6 @@ use device_kit::errors::StoreError;
 use device_kit::store::{DataPlace, ProductStore};
 use product_journal::day::Day;
 use product_journal::errors::Violation;
-use sync_replica::clock::ClockReading;
 use sync_replica::instance::presence::Presence;
 use sync_replica_sqlite::function::WritePlan;
 
@@ -25,18 +24,11 @@ impl Opened for Journal {
 }
 
 impl Product for Journal {
-    type Shown = Room;
     type Refused = Violation;
     type Unreadable = Violation;
 
     const LANE: Lane = Lane::Journal;
     const UNREADABLE: &'static str = "journal.unreadable";
-
-    fn read(&self, _: &ClockReading) -> Result<Option<Held<Room>>, StoreError> {
-        let observed = self.room()?;
-
-        Ok(observed.into_parts().0.ok())
-    }
 }
 
 impl Synced for Journal {
@@ -89,7 +81,9 @@ impl<'w> TypedPage<'w> {
 impl Device {
     // The journal as it stands, or none where it could not be read.
     pub fn journal_room(&self) -> (Option<Held<Room>>, Turn) {
-        self.journal.read(CallName::new("journal.room"), &self.clock.now())
+        self.journal.read(CallName::new("journal.room"), |journal| {
+            Ok(journal.room()?.into_parts().0.ok())
+        })
     }
 
     // A page is saved to the journal its room was read from, and to no other.

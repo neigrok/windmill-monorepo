@@ -158,7 +158,11 @@ private fun attachRefusal(why: Refusal) = if (why == Refusal.Other) stringResour
 // A tap needs no question, since what is let go of stays where it is.
 @Composable
 private fun NoneRow(current: OpenedRoadmap, onTap: () -> Unit) {
-    val stays = if (current.state == OpenedState.Missing) null else stringResource(R.string.stays_and_is_ordinary, roadmapTitle(current.title))
+    val stays = when (current.state) {
+        OpenedState.Readable, OpenedState.LoopsBack -> stringResource(R.string.stays_and_is_ordinary, roadmapTitle(current.title))
+        OpenedState.OnItsWay -> current.title?.let { stringResource(R.string.stays_and_is_ordinary, it) }
+        OpenedState.Missing -> null
+    }
 
     ListRow(
         RowWords(stringResource(R.string.none), second = stays),
@@ -188,7 +192,7 @@ private fun RoadmapChoiceRow(
     }
 
     ListRow(
-        RowWords(roadmapTitle(row.title), second = leadsBack ?: row.counts?.let { progress(it) }),
+        RowWords(roadmapTitle(row.title, row.isOnItsWay), second = leadsBack ?: row.counts?.let { progress(it) }),
         modifier.padding(start = Space.side * row.depth.coerceAtMost(DEEPEST_INDENT)).semantics {
             role = Role.RadioButton
             selected = isChosen

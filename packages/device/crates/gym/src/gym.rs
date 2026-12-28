@@ -599,6 +599,7 @@ mod tests {
         phone.gym.store().change_account(sign_in).unwrap();
 
         assert!(phone.open_workout().unwrap().movements()[0].last_time().is_none());
+        assert!(!phone.held().shown().logbook().unwrap().is_whole());
     }
 
     #[test]

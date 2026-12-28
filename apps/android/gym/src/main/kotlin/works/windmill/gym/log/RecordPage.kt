@@ -42,7 +42,14 @@ import works.windmill.gym.workout.words
 internal class RecordActs(val onWindow: (ChartWindow) -> Unit, val onEdit: (() -> Unit)?, val onBack: () -> Unit)
 
 // A movement as the log knows it. `isKnown` is false for one that the gym no longer has. `marked` is the workout that led here.
-internal class RecordShown(val movement: Movement, val isKnown: Boolean, val window: ChartWindow, val marked: String?)
+// Its best is told only where the log `isWhole`.
+internal class RecordShown(
+    val movement: Movement,
+    val isKnown: Boolean,
+    val isWhole: Boolean,
+    val window: ChartWindow,
+    val marked: String?,
+)
 
 // What a movement came to: its best estimate, how that went over time, and the sets that were best before.
 @Composable
@@ -68,6 +75,16 @@ internal fun RecordPage(
         },
         snackbar = snackbar,
     ) { inside ->
+        if (!shown.isWhole) {
+            Box(Modifier.fillMaxSize().padding(inside), Alignment.Center) {
+                StatePage(
+                    Design.drawable.sync,
+                    stringResource(R.string.record_still_syncing),
+                    words = stringResource(R.string.record_needs_a_connection),
+                )
+            }
+            return@PageColumn
+        }
         if (record.headline == null && record.strength == null) {
             Box(Modifier.fillMaxSize().padding(inside), Alignment.Center) {
                 StatePage(
