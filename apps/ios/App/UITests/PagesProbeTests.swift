@@ -23,7 +23,7 @@ import XCTest
     if asked["motion"] != "off" { app.launchArguments += ["-year-moves", "yes"] }
     if asked["stalls"] != nil { app.launchArguments += ["-year-stalls", "yes"] }
     if asked["still"] != nil { app.launchArguments += ["-year-still", "yes"] }
-    if asked["sides"] != nil { app.launchArguments += ["-year-watch", "yes"] }
+    if asked["sides"] != nil { app.launchArguments += ["-year-watch", "yes"]; if asked["words"] != nil { app.launchArguments += ["-year-words", "yes"] } }
     if asked["who"] != nil { app.launchArguments += ["-year-who", "yes"] }
     if asked["pool"] != nil { app.launchEnvironment["LIBDISPATCH_COOPERATIVE_POOL_STRICT"] = "1" }
     if let faults { app.launchEnvironment["WM_PROBE"] = faults }
@@ -241,12 +241,13 @@ import XCTest
           XCTAssertTrue(write.waitForExistence(timeout: 30))
           if !["beyond", "stops", "warm"].contains(kind) { for _ in 0..<2 { drag(420, in: 0.2); rest(1.5) } }
           // The launch's first keyboard is loaded by a Write before.
-          if ["stops", "warm"].contains(kind) { write.tap(); rest(2.5); app.buttons["done-writing"].tap(); rest(2); for _ in 0..<2 { drag(420, in: 0.2); rest(1.5) } }
+          if ["stops", "warm"].contains(kind) { write.tap(); rest(2.5); app.buttons["done-writing"].tap(); XCTAssertTrue(waits(30) { self.text().contains("WRITE stood") }); rest(1); for _ in 0..<2 { drag(420, in: 0.2); rest(1.5) } }
           // A page's words that show, away from its date and its last line.
+          if ["chosen", "selects"].contains(kind) { rest(3) }
           let bodies = ["chosen", "selects"].contains(kind) ? pagesShown() : []
           let page = bodies.max { $0.height < $1.height } ?? .zero, words = CGPoint(x: page.minX + 90, y: page.midY)
           if ["chosen", "selects"].contains(kind), page == .zero { XCTFail("no page's words show"); app.terminate(); continue }
-          if kind == "chosen" { finger([(words, 0.0), (CGPoint(x: words.x, y: words.y + 0.2), 1.2)]); rest(1.5) }
+          if kind == "chosen" { finger([(words, 0.0), (CGPoint(x: words.x, y: words.y + 0.2), 1.2)]); rest(1.5); print("COUNT WORDS pressed at \(words) on \(page): Copy is offered \(app.menuItems["Copy"].exists || app.buttons["Copy"].exists)") }
           let at = CGPoint(x: write.frame.midX, y: write.frame.midY), from = CGPoint(x: 190, y: 180), lies = CGPoint(x: 190, y: 240)
           var way = kind == "moved" ? [(from, 0.0)] + steps(from: from, to: lies, at: 0, in: 0.3) : [(lies, 0.0)]
           let after = (asked["lifts"] ?? "1.45").split(separator: ",").compactMap { Double($0) }, lifts = 1.5 + after[round % after.count]
@@ -287,9 +288,13 @@ import XCTest
           let isAsked = ["none", "warm"].contains(kind) ? said : side.0 == "ends" ? !lift.isEmpty || text().contains("LETS on again") : kind == "throws" ? lift.prefix(400).contains("DR") : !lift.isEmpty
           if isAsked { times[what, default: 0] += 1; if seen { inSight[what, default: 0] += 1 } } else { unasked[what, default: 0] += 1 }
           print("COUNT write \(round + 1).\(number + 1) \(kind), \(side.0): today's page before the lift \(places.first ?? -9_999), at it \(places.dropFirst().first ?? -9_999), at last \(places.dropFirst(2).first ?? -9_999), keyboard from \(top) of \(app.frame.maxY), \(said ? seen ? "in sight" : "NOT in sight" : "nothing said")\(isAsked ? "" : ", NOT ASKED"), lifted after \(places.last ?? -1)")
-          for line in told() where line.hasPrefix("LIFT") || line.hasPrefix("STALLED") || line.hasPrefix("JUMPED") || line.hasPrefix("HOLD") || line.hasPrefix("LETS") || line.hasPrefix("PATH") || line.hasPrefix("SEEN") || line.hasPrefix("WRITE arrived") || line.hasPrefix("WRITE finger") || line.hasPrefix("WRITE responds") || line.hasPrefix("SCROLLS") || line.hasPrefix("SENT under") || line.hasPrefix("GAP") { print("COUNT \(line)") }
+          for line in told() where line.hasPrefix("LIFT") || line.hasPrefix("STALLED") || line.hasPrefix("JUMPED") || line.hasPrefix("HOLD") || line.hasPrefix("LETS") || line.hasPrefix("PATH") || line.hasPrefix("SEEN") || line.hasPrefix("WORDS") || line.hasPrefix("WRITE arrived") || line.hasPrefix("WRITE finger") || line.hasPrefix("WRITE responds") || line.hasPrefix("SCROLLS") || line.hasPrefix("SENT under") || line.hasPrefix("GAP") { print("COUNT \(line)") }
+          if app.buttons["Delete Page"].exists { drag(150, in: 0.3); rest(2); print("COUNT a page's menu stood open and was closed first, open still: \(app.buttons["Delete Page"].exists)") }
           let today = app.textViews["journal-editor"], stood = today.exists ? today.frame.minY : -1
-          drag(150, in: 0.3); rest(1)
+          let since = text().split(separator: "\n").count, stops = keyboard.exists ? keyboard.frame.minY : -1
+          drag(150, in: 0.3); rest(1.5)
+          for line in text().split(separator: "\n").dropFirst(since) where line.hasPrefix("WORDS") { print("COUNT NEXT \(line)") }
+          print("COUNT the keyboard stood at \(stops) before the new finger and at \(keyboard.exists ? keyboard.frame.minY : -1) after it")
           let moved = today.exists ? today.frame.minY : -1
           print("COUNT then a finger scrolls today's page from \(Int(stood)) to \(Int(moved))")
           if side.0 == "ends" { XCTAssertNotEqual(stood, moved, "\(what): the next finger scrolls") }

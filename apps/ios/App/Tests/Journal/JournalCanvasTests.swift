@@ -1288,14 +1288,16 @@ import WindmillPlatform
   }
 
   // With motion reduced, Write asked for right after the clock, while the canvas still stands at its end: it stays there, and the clock's
-  // way is over.
+  // way is over. The ground is laid out before the clock's first step.
   @Test func aCutStopsTheClockBeforeItSetsOut() async throws {
     let (canvas, _) = try await echoes(over: Array(repeating: 10, count: 90), of: 40, then: 10)
-    let scroll = try canvas.scroll(), stand = try #require(canvas.ground?.canvas), stands = scroll.contentOffset.y
+    let scroll = try canvas.scroll(), ground = try #require(canvas.ground), stands = scroll.contentOffset.y
     defer { canvas.close(); canvas.app.journal.echoes.suspend() }
 
     scroll.setContentOffset(CGPoint(x: 0, y: -scroll.adjustedContentInset.top), animated: true)
-    stand.setOut(for: .today, to: .bottom, glides: false)
+    ground.canvas.setOut(for: .today, to: .bottom, glides: false)
+    ground.setNeedsLayout()
+    ground.layoutIfNeeded()
     try await canvas.rest()
     #expect(scroll.contentOffset.y == stands, "It stands \(stands - scroll.contentOffset.y) points above its end")
   }

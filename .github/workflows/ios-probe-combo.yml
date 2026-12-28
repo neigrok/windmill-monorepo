@@ -155,10 +155,10 @@ jobs:
           one="WindmillTests/JournalCanvasTests/aWayEndsAFingersHold()" turns=WindmillUITests/PagesProbeTests/testWriteUnderAFingerByTurns
           walk ended-hold 600 "days=3" "$one"
           for red in held off phase; do walk "ended-$red" 600 "wrong=$red" "$one"; done
-          for finger in lies throws moved indicator; do walk ended-$finger 2700 "rounds=5 beside=3 sides=1.0,reverted,ends fingers=$finger" $turns; done
-          walk ended-words 1200 "rounds=2 sides=1.0,ends fingers=chosen,selects" $turns
-          walk ended-none 1800 "rounds=3 sides=1.0,ends fingers=warm,beyond" $turns
-          walk ended-stops 900 "rounds=2 sides=1.0,ends fingers=stops lands=0.2" $turns
+          for finger in lies throws moved indicator; do walk ended-$finger 2700 "rounds=7 beside=5 stalls=yes sides=1.0,reverted,ends fingers=$finger" $turns; done
+          walk ended-words 1200 "rounds=2 words=yes sides=1.0,ends fingers=chosen,selects" $turns
+          walk ended-none 1800 "rounds=3 words=yes sides=1.0,ends fingers=none,beyond" $turns
+          walk ended-stops 1200 "rounds=3 words=yes sides=1.0,ends fingers=stops lands=0.2" $turns
           grep -a "COUNT write, in sight" "$OUT"/ended-*.log || true
 
       - name: Every plain round is green, and none was cut off

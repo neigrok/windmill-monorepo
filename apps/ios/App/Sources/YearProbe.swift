@@ -201,6 +201,7 @@ import UIKit
 
   static func quiet(_ phase: Int) {
     say("QUIET \(phase == 1 ? "opening" : "tap") last hold ended \(Int(last)) longest \(Int(longest)) held \(Int(held)) now \(Int(now())), \(memory())")
+    if phase == 1, value("words") != nil { keyboards() }
     if phase == 1, value("watch") != nil, let window { watch.cancelsTouchesInView = false; watch.delaysTouchesEnded = false; window.addGestureRecognizer(watch) }
     if phase == 1 { say("BUSY \(Int(busy)) by now"); todays(); say("ASKED at the opening: \(Asked.take())"); switches(); if value("film") == "short" { film.shortWays() }; if value("film") == "rolls" { film.cutsOverWhatRolls() }; if value("film") == "stops" { film.stopsWhatRolls() } }
     guard phase == 1, let window else { return }
@@ -389,14 +390,25 @@ import UIKit
   }
   static func lets(_ scroll: UIScrollView, _ before: Bool) { say((before ? "LETS before: " : "LETS on again: ") + hold(scroll)) }
   static let watch = Fingers()
+  static func keyboards() {
+    for (name, word) in [(UIResponder.keyboardWillShowNotification, "comes up"), (UIResponder.keyboardDidShowNotification, "is open"), (UIResponder.keyboardWillHideNotification, "goes"), (UIResponder.keyboardDidHideNotification, "is gone")] {
+      NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { _ in MainActor.assumeIsolated { say("WORDS the keyboard \(word), \(watch.down) fingers down, \(Int(now() - watch.liftedAt)) ms after the last lift") } }
+    }
+  }
   final class Fingers: UIGestureRecognizer {
     var down = 0, liftedAt = 0.0
-    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) { down += touches.count }
-    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { lifts(touches.count) }
-    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { lifts(touches.count) }
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) { down += touches.count; tells("comes", touches) }
+    func tells(_ what: String, _ touches: Set<UITouch>) {
+      guard YearProbe.value("words") != nil, let window = YearProbe.window, let scroll = YearProbe.all(in: window, { $0.accessibilityIdentifier == "journal-editor" }).first.flatMap({ page in sequence(first: page as UIView, next: \.superview).first { $0 !== page && $0 is UIScrollView } }) as? UIScrollView else { return }
+      let fingers = down
+      YearProbe.say("WORDS a finger \(what), \(fingers) down: " + YearProbe.hold(scroll) + ", touch " + touches.map { "\(UInt(bitPattern: ObjectIdentifier($0).hashValue) % 100_000) at \(Int($0.location(in: nil).x)) \(Int($0.location(in: nil).y)) at \(Int($0.timestamp * 1_000) % 1_000_000) ms, tap \($0.tapCount), kind \($0.type.rawValue)" }.joined(separator: " and "))
+      for later in [50, 150, 300, 500, 700, 1_000] { DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(later)) { YearProbe.say("WORDS \(later) ms after a finger \(what): " + YearProbe.hold(scroll)) } }
+    }
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { lifts(touches) }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { lifts(touches) }
     override func canBePrevented(by other: UIGestureRecognizer) -> Bool { false }
     override func canPrevent(_ other: UIGestureRecognizer) -> Bool { false }
-    func lifts(_ count: Int) { down = max(0, down - count); if down == 0 { liftedAt = YearProbe.now() } }
+    func lifts(_ touches: Set<UITouch>) { down = max(0, down - touches.count); tells("lifts", touches); if down == 0 { liftedAt = YearProbe.now() } }
   }
   static func hold(_ scroll: UIScrollView) -> String {
     var above: [UIView] = [], view = scroll.superview, said = "", count: [String: Int] = [:]
