@@ -1,8 +1,8 @@
 use sync_core::json::{Object, ObjectBuilder};
 
-use crate::lineage::counted::Counted;
 use crate::lineage::kept_notices::KeptNotices;
 use crate::lineage::pending_work::PendingWork;
+use crate::model::counted::Counted;
 use crate::model::outbox_entry::{EntryState, OutboxEntry};
 
 // What a sign-out asks of the account that leaves: the work the server may not hold, which is kept here for the account's return or discarded. An entry it accepted is not of it, and one it was sent may have landed.
