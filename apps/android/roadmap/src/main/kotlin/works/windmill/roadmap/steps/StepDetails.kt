@@ -43,6 +43,7 @@ import works.windmill.roadmap.AboutPage
 import works.windmill.roadmap.R
 import works.windmill.roadmap.RoadmapPages
 import works.windmill.roadmap.StepList
+import works.windmill.roadmap.board.openedLine
 import works.windmill.roadmap.colour
 import works.windmill.roadmap.kept.OpenRoadmap
 import works.windmill.roadmap.kept.PlacedStep
@@ -89,6 +90,7 @@ fun StepDetails(step: String, roadmap: OpenRoadmap, work: RoadmapWork, pages: Ro
                 DoorRow(R.string.requires, under = names(page.requires)) { pages.openList(StepList.Requires) }
                 DoorRow(R.string.opens, under = names(page.opens)) { pages.openList(StepList.Opens) }
             }
+            RoadmapRow(page) { pages.openList(StepList.Roadmap) }
             DoorRow(R.string.links, atEnd = number(page.links.size + page.beside.links.size)) { pages.openList(StepList.Links) }
         }
     }
@@ -179,6 +181,24 @@ private fun KindRow(page: StepPage, roadmap: OpenRoadmap, onKinds: () -> Unit, o
             )
         }
     }
+}
+
+// One that the step owns stays its own.
+@Composable
+private fun RoadmapRow(page: StepPage, onTap: () -> Unit) {
+    val opened = page.step.row.opens
+    val name = when {
+        opened == null -> stringResource(R.string.none)
+        opened.isOwned -> stepTitle(page.step.row.title)
+        else -> opened.title ?: openedLine(opened)
+    }
+
+    if (opened?.isOwned == true) {
+        ListRow(RowWords(stringResource(R.string.opened_roadmap), second = name), voice = RowVoice.Body, place = RowPlace.Bare)
+        return
+    }
+
+    DoorRow(R.string.opened_roadmap, under = name, onTap = onTap)
 }
 
 // Names go under the title, since one long one would leave it no room beside them.

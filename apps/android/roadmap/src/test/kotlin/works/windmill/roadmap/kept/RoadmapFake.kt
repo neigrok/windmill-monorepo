@@ -18,12 +18,22 @@ data class FakeStep(
     val addedAt: Instant? = null,
     val links: List<StepLink> = emptyList(),
     val beside: Beside = Beside(),
+    // How many steps its own Done mark would unlock, which the roadmap that it opens sets aside.
+    val setAside: Int? = null,
     // Where it stands on the Graph, across and down, and where its name does.
     val seat: Pair<Float, Float>? = null,
     val nameAt: NameSide = NameSide.Below,
 )
 
-data class FakeRoadmap(val id: String, val title: String?, val steps: List<FakeStep>, val isRead: Boolean = true, val about: RoadmapAbout = RoadmapAbout())
+data class FakeRoadmap(
+    val id: String,
+    val title: String?,
+    val steps: List<FakeStep>,
+    val isRead: Boolean = true,
+    val about: RoadmapAbout = RoadmapAbout(),
+    // The roadmap that it stands in, which stands before it among all of them.
+    val under: String? = null,
+)
 
 data class FakePlan(
     override val title: String?,
@@ -184,7 +194,13 @@ class RoadmapFake(roadmaps: List<FakeRoadmap>, setAside: Int = 0) : RoadmapStore
             is StepChange.DeleteLink -> copy(links = links - change.link)
             is StepChange.Require -> copy(after = if (change.isLinked) after + change.step else after - change.step)
             is StepChange.Open -> this
+            is StepChange.OpenRoadmap -> copy(opens = change.roadmap?.let(::opened))
         }
+    }
+
+    private fun opened(roadmap: String): OpenedRoadmap {
+        val listing = moment.listed.single { it.id == roadmap }
+        return OpenedRoadmap(roadmap, listing.title, listing.counts)
     }
 
     // Only what begins as an address does is one.
@@ -342,6 +358,7 @@ class RoadmapFake(roadmaps: List<FakeRoadmap>, setAside: Int = 0) : RoadmapStore
                 requires = requires.sortedBy { it.state == StepState.Done },
                 opens = followers[id].orEmpty().map(::placed),
                 relocks = if (step.doneAt == null) 0 else followers[id].orEmpty().count { it.doneAt == null && toGo.getValue(it.id) == 0 },
+                setAside = step.setAside,
                 beside = step.beside,
                 unsaved = drafts[id] ?: StepWords(),
             )
@@ -399,6 +416,8 @@ class RoadmapFake(roadmaps: List<FakeRoadmap>, setAside: Int = 0) : RoadmapStore
             return FakeGraph(shape, rows, states, sides, if (last?.shape == shape) last.seats else fakeSeats(roadmap.steps))
         }
 
+        override suspend fun openable(): Openable = FakeOpenable(moment.roadmaps, roadmap.id)
+
         override suspend fun landing(after: String?): Landing {
             val step = after?.let(byId::get) ?: return Landing(StepState.UpNext, Hue.Terracotta)
             if (step.doneAt != null) return Landing(StepState.UpNext, step.hue)
@@ -428,6 +447,37 @@ class RoadmapFake(roadmaps: List<FakeRoadmap>, setAside: Int = 0) : RoadmapStore
                 return FakeChosen(steps, isEverything = steps.size == all.size, steps.map { it.hue }.distinct().map(::kind))
             }
         }
+    }
+}
+
+private class FakeOpenable(private val roadmaps: List<FakeRoadmap>, private val from: String) : Openable {
+    private val byId = roadmaps.associateBy { it.id }
+
+    override suspend fun above(roadmap: String): List<String> {
+        val under = byId[roadmap]?.under ?: return emptyList()
+        return above(under) + under
+    }
+
+    override suspend fun rows(words: String, unfolded: Set<String>): List<OpenableRow> {
+        val named = roadmaps.filter { it.title.orEmpty().contains(words, ignoreCase = true) }.map { it.id }
+        val found = named.flatMap { above(it) + it }.toSet()
+        val shown = if (words.isEmpty()) roadmaps.filter { unfolded.containsAll(above(it.id)) } else roadmaps.filter { it.id in found }
+
+        return shown.map { roadmap ->
+            val counts = Counts(roadmap.steps.count { it.doneAt != null }, roadmap.steps.size)
+            val leadsBack = when {
+                roadmap.id == from -> LeadsBack.This
+                roadmap.id in above(from) -> LeadsBack.Holds
+                from in reached(roadmap.id, emptySet()) -> LeadsBack.Opens
+                else -> null
+            }
+            OpenableRow(roadmap.id, roadmap.title, counts, above(roadmap.id).size, roadmaps.any { it.under == roadmap.id }, leadsBack)
+        }
+    }
+
+    private fun reached(roadmap: String, before: Set<String>): Set<String> {
+        if (roadmap in before) return before
+        return byId[roadmap]?.steps.orEmpty().mapNotNull { it.opens?.id }.fold(before + roadmap) { all, next -> reached(next, all) }
     }
 }
 

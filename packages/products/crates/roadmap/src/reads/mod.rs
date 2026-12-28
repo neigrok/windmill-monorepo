@@ -4,6 +4,7 @@ pub mod effects;
 pub mod graph;
 pub mod guides;
 pub mod head;
+pub mod leads_back;
 pub mod legend;
 pub mod neighbourhood;
 pub mod progress;

@@ -491,4 +491,24 @@
     <string name="what_belongs_here">Что сюда входит?</string>
     <string name="working_toward">К чему ты стремишься?</string>
     <string name="worn_kinds_stay">Тип, который используют шаги, удалить нельзя.</string>
+    <string name="choice_not_saved">Не удалось сохранить твой выбор. Попробуй ещё раз.</string>
+    <string name="choose_roadmap">Выбрать карту</string>
+    <string name="empty_is_not_done">Карта без шагов не может быть завершена. Добавь первый шаг.</string>
+    <string name="holds_this_roadmap">Содержит эту карту</string>
+    <string name="home_title_and_counts">%1$s › %2$s · %3$s из %4$s</string>
+    <string name="is_this_roadmap">Эта карта</string>
+    <string name="mark_set_aside">Пока шаг открывает карту, твоя отметка «Готово» отложена.</string>
+    <plurals name="mark_set_aside_relocks">
+        <item quantity="one">Пока шаг открывает карту, твоя отметка «Готово» отложена, поэтому %1$s шаг снова заблокирован.</item>
+        <item quantity="few">Пока шаг открывает карту, твоя отметка «Готово» отложена, поэтому %1$s шага снова заблокированы.</item>
+        <item quantity="many">Пока шаг открывает карту, твоя отметка «Готово» отложена, поэтому %1$s шагов снова заблокированы.</item>
+        <item quantity="other">Пока шаг открывает карту, твоя отметка «Готово» отложена, поэтому %1$s шага снова заблокированы.</item>
+    </plurals>
+    <string name="never_completes">Цикл с картой «%1$s»: это никогда не завершится. Отвяжи одну из сторон.</string>
+    <string name="no_other_roadmaps">Других карт у тебя пока нет.</string>
+    <string name="open_subtree">Открыть поддерево</string>
+    <string name="opened_not_found">Карта не найдена. Выбери другую или отвяжи её.</string>
+    <string name="opened_roadmap">Карта</string>
+    <string name="opens_this_roadmap">Открывает эту карту</string>
+    <string name="stays_and_is_ordinary">Карта «%1$s» остаётся. Этот шаг станет обычным.</string>
 </resources>

@@ -2,15 +2,16 @@ use std::cmp::Reverse;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use product_roadmap::account::{Account, Counts, Opening, OpeningKind, OpeningStatus};
+use product_roadmap::account::Counts;
 use product_roadmap::folders::FolderName;
-use product_roadmap::ids::{StepId, TreeId};
+use product_roadmap::ids::StepId;
 use product_roadmap::reads::graph::StepState;
 use product_roadmap::records::{Hue, Step};
 use product_roadmap::time::EpochMillis;
 
 use crate::chosen_steps::ChosenSteps;
 use crate::found_line::FoundLine;
+use crate::opened_roadmap::OpenedRoadmap;
 
 // Why a step is locked: the first step it still follows, how many more, and how many stand before it however far back.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -76,57 +77,6 @@ impl Unlocks {
 
     pub fn extra(&self) -> usize {
         self.steps.len() - 1
-    }
-}
-
-// The roadmap a step opens, and how far it is done where the phone has read it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct OpenedRoadmap {
-    tree: TreeId,
-    status: OpeningStatus,
-    title: Option<String>,
-    counts: Option<Counts>,
-    loops_back: bool,
-}
-
-impl OpenedRoadmap {
-    // What a step of a roadmap opens, as the account holds it.
-    pub fn new(account: &Account, tree: TreeId, opening: &Opening) -> OpenedRoadmap {
-        let opened = opening.tree();
-        let title = match opening.kind() {
-            OpeningKind::Pointer => account.title(opened).map(str::to_owned),
-            OpeningKind::Subtree => None,
-        };
-
-        OpenedRoadmap {
-            tree: opened,
-            status: opening.status(),
-            title,
-            counts: account.counts(opened),
-            loops_back: account.shares_a_loop(tree, opened) && !account.is_complete(opened),
-        }
-    }
-
-    pub fn tree(&self) -> TreeId {
-        self.tree
-    }
-
-    pub fn status(&self) -> OpeningStatus {
-        self.status
-    }
-
-    // None of one the step owns, which is named as the step is, and of one the phone has not read.
-    pub fn title(&self) -> Option<&str> {
-        self.title.as_deref()
-    }
-
-    pub fn counts(&self) -> Option<Counts> {
-        self.counts
-    }
-
-    // It leads back to the roadmap the step stands in, so neither is ever done.
-    pub fn loops_back(&self) -> bool {
-        self.loops_back
     }
 }
 

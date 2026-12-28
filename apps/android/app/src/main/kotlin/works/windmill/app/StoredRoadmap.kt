@@ -18,6 +18,7 @@ import works.windmill.core.HeldRoadmap
 import works.windmill.core.HeldRoadmaps
 import works.windmill.core.KindWearers
 import works.windmill.core.LandingStep
+import works.windmill.core.LeadsBack
 import works.windmill.core.LinkChange
 import works.windmill.core.LinkedSide as StoredSide
 import works.windmill.core.ListedRoadmap
@@ -64,6 +65,7 @@ import works.windmill.roadmap.kept.Listing
 import works.windmill.roadmap.kept.NewRoadmap
 import works.windmill.roadmap.kept.NewStep
 import works.windmill.roadmap.kept.OpenRoadmap
+import works.windmill.roadmap.kept.Openable
 import works.windmill.roadmap.kept.OpenedRoadmap
 import works.windmill.roadmap.kept.OpenedState
 import works.windmill.roadmap.kept.Openers
@@ -220,6 +222,7 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
             is StepChange.DeleteLink -> device.changeLinks(held, step, LinkChange.Drop(change.link.url, change.link.title))
             is StepChange.Require -> device.linkSteps(held, from = change.step, to = step, change.isLinked)
             is StepChange.Open -> device.linkSteps(held, from = step, to = change.step, change.isLinked)
+            is StepChange.OpenRoadmap -> device.pointStep(held, step, change.roadmap)
         }
 
         override suspend fun deletionOfStep(step: String): Ended<Deletion> = losses(listOf(step)) { losses ->
@@ -363,6 +366,13 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
             return graph
         }
 
+        override suspend fun openable(): Openable? {
+            val read = lane.ask { it.openableRoadmaps(held) }
+            phone.tell(read.turn)
+
+            return read.roadmaps?.let { StoredOpenable(it, lane) }
+        }
+
         override suspend fun landing(after: String?): Landing {
             val landing = lane.ask { held.landing(listOfNotNull(after)) }
             return Landing(shownState(landing.column), shownHue(landing.hue), landing.waits.size, landing.waits.singleOrNull()?.ifBlank { null })
@@ -448,7 +458,7 @@ private fun storedQuery(query: BoardQuery) = StoredQuery(
 
 private fun shownListing(held: ListedRoadmap) = Listing(held.id, held.title?.ifBlank { null }, held.counts?.let(::shownCounts))
 
-private fun shownCounts(held: RoadmapCounts) = Counts(held.done.toInt(), held.total.toInt())
+internal fun shownCounts(held: RoadmapCounts) = Counts(held.done.toInt(), held.total.toInt())
 
 private fun shownAbout(held: StoredDetails) = RoadmapAbout(
     isOwned = held.isOwnedByStep,
@@ -490,7 +500,15 @@ internal fun shownOpening(held: StoredOpening): OpenedRoadmap {
     }
     val counts = held.counts?.takeIf { state == OpenedState.Readable }
 
-    return OpenedRoadmap(held.id, held.title?.ifBlank { null }, counts?.let(::shownCounts), state)
+    return OpenedRoadmap(
+        held.id,
+        held.title?.ifBlank { null },
+        counts?.let(::shownCounts),
+        state,
+        held.isOwned,
+        held.home?.ifBlank { null },
+        held.hasNamesake,
+    )
 }
 
 // None where no step opens it, and where it cannot be told while a roadmap is still on its way.
@@ -530,9 +548,15 @@ private fun storedHue(hue: Hue): RoadmapHue = when (hue) {
 internal fun shownRefusal(refusal: RoadmapRefusal): Refusal = when (refusal) {
     is RoadmapRefusal.Full -> Refusal.Full
     RoadmapRefusal.KeepsStart -> Refusal.KeepsOneStart
-    is RoadmapRefusal.StepGone, is RoadmapRefusal.KindGone, is RoadmapRefusal.KindWorn, is RoadmapRefusal.OpensRoadmap, RoadmapRefusal.OwnedByStep, is RoadmapRefusal.HueWorn,
-    is RoadmapRefusal.ClosesLoop, RoadmapRefusal.LinksFull,
+    is RoadmapRefusal.StepGone, is RoadmapRefusal.KindGone, is RoadmapRefusal.KindWorn, is RoadmapRefusal.OpensRoadmap,
+    RoadmapRefusal.OwnedByStep, is RoadmapRefusal.HueWorn,
+    is RoadmapRefusal.ClosesLoop, RoadmapRefusal.LinksFull, is RoadmapRefusal.RoadmapGone,
     -> Refusal.ChangedElsewhere
+    is RoadmapRefusal.LeadsBack -> when (refusal.reason) {
+        LeadsBack.THIS -> Refusal.IsThisRoadmap
+        LeadsBack.HOLDS -> Refusal.HoldsThisRoadmap
+        LeadsBack.OPENS -> Refusal.OpensThisRoadmap
+    }
     is RoadmapRefusal.Overtaken -> Refusal.Overtaken
     RoadmapRefusal.Loop, is RoadmapRefusal.Name, is RoadmapRefusal.Guide, is RoadmapRefusal.KindText, is RoadmapRefusal.StepName,
     is RoadmapRefusal.StepDescription, is RoadmapRefusal.StepIcon, is RoadmapRefusal.StepLinks,

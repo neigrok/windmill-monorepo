@@ -9,7 +9,7 @@ use device_roadmap::step::draft::{DraftLine, LineTarget, Saving, StepDraft, Type
 use device_roadmap::step::note_text::{Emphasis, NoteBlock, NoteRun};
 use device_roadmap::step::page::StepPage;
 use device_roadmap::step::workspace::{ItemId, OwnLink, Subtask};
-use product_roadmap::ids::StepId;
+use product_roadmap::ids::{StepId, TreeId};
 use product_roadmap::records::{EdgeKey, Link};
 use product_roadmap::typed_address::TypedAddress;
 use product_roadmap::values::{Links, StepNoteText};
@@ -82,6 +82,21 @@ impl Device {
             let step = StepId::new(&step).ok()?;
 
             Some(self.0.change_links(roadmap.held(), step, LinkChange::from(change)))
+        })
+    }
+
+    // Lets the step open another roadmap, or none where no id is given.
+    pub fn point_step(
+        &self,
+        roadmap: Arc<HeldRoadmap>,
+        step: String,
+        opens: Option<String>,
+    ) -> RoadmapAnswerOut {
+        RoadmapAnswerOut::or_mistaken("roadmap.point_step", || {
+            let step = StepId::new(&step).ok()?;
+            let opens = opens.map(|opens| TreeId::new(&opens)).transpose().ok()?;
+
+            Some(self.0.point_step(roadmap.held(), step, opens))
         })
     }
 
@@ -166,6 +181,8 @@ pub struct StepPageOut {
     pub opens: Vec<BoardStepOut>,
     // How many steps its Reset locks again.
     pub relocks: u32,
+    // How many steps wait again since the step goes by the roadmap it opens and not by the person's own Done mark. None where no such mark is set aside.
+    pub set_aside: Option<u32>,
     // Of the person alone: empty where there is no note.
     pub note: String,
     // The same note as it reads, without its marks.
@@ -193,6 +210,7 @@ impl From<&StepPage> for StepPageOut {
             requires: linked(page.requires()),
             opens: linked(page.opens()),
             relocks: page.relocks() as u32,
+            set_aside: page.set_aside().map(|steps| steps as u32),
             note: workspace.note().to_owned(),
             note_blocks: blocks.iter().map(NoteBlockOut::from).collect(),
             subtasks: workspace.subtasks().iter().map(SubtaskOut::from).collect(),
@@ -385,6 +403,21 @@ pub struct DraftLineIo {
     pub words: TypedWordsIo,
 }
 
+impl From<&DraftLine> for DraftLineIo {
+    fn from(line: &DraftLine) -> Self {
+        DraftLineIo {
+            target: LineTargetIo::from(line.target()),
+            words: TypedWordsIo::from(line.words()),
+        }
+    }
+}
+
+impl From<DraftLineIo> for DraftLine {
+    fn from(line: DraftLineIo) -> Self {
+        DraftLine::new(LineTarget::from(line.target), Typed::from(line.words))
+    }
+}
+
 // The parts of a step's page that were typed in and not saved, each none where it was left alone.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 #[uniffi(name = "StepPageDraft")]
@@ -393,6 +426,8 @@ pub struct StepDraftIo {
     pub description: Option<TypedWordsIo>,
     pub note: Option<TypedWordsIo>,
     pub line: Option<DraftLineIo>,
+    // Lines that were not saved while another one was being typed, the first one first.
+    pub waiting: Vec<DraftLineIo>,
 }
 
 impl From<&StepDraft> for StepDraftIo {
@@ -401,23 +436,20 @@ impl From<&StepDraft> for StepDraftIo {
             name: draft.name().map(TypedWordsIo::from),
             description: draft.description().map(TypedWordsIo::from),
             note: draft.note().map(TypedWordsIo::from),
-            line: draft.line().map(|line| DraftLineIo {
-                target: LineTargetIo::from(line.target()),
-                words: TypedWordsIo::from(line.words()),
-            }),
+            line: draft.line().map(DraftLineIo::from),
+            waiting: draft.waiting().iter().map(DraftLineIo::from).collect(),
         }
     }
 }
 
 impl From<StepDraftIo> for StepDraft {
     fn from(draft: StepDraftIo) -> Self {
-        let line = draft.line.map(|line| DraftLine::new(line.target.into(), line.words.into()));
-
         StepDraft::default()
             .with_name(draft.name.map(Typed::from))
             .with_description(draft.description.map(Typed::from))
             .with_note(draft.note.map(Typed::from))
-            .with_line(line)
+            .with_line(draft.line.map(DraftLine::from))
+            .with_waiting(draft.waiting.into_iter().map(DraftLine::from).collect())
     }
 }
 
@@ -571,7 +603,8 @@ mod tests {
                 .with_name(Some(words("Big task")))
                 .with_description(Some(words("Its words")))
                 .with_note(Some(words("A note")))
-                .with_line(Some(DraftLine::new(target, words("Small task"))));
+                .with_line(Some(DraftLine::new(target.clone(), words("Small task"))))
+                .with_waiting(vec![DraftLine::new(target, words("Last task"))]);
             assert_eq!(StepDraft::from(StepDraftIo::from(&draft)), draft);
         }
     }

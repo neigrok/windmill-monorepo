@@ -439,4 +439,23 @@
     <string name="what_belongs_here">Qu’est-ce qui va ici ?</string>
     <string name="working_toward">Quel est ton objectif ?</string>
     <string name="worn_kinds_stay">Un type porté par des étapes ne peut pas être retiré.</string>
+    <string name="choice_not_saved">Ton choix n’a pas pu être enregistré. Réessaie.</string>
+    <string name="choose_roadmap">Choisir un parcours</string>
+    <string name="empty_is_not_done">Un parcours sans étape n’est pas terminé. Ajoute sa première étape.</string>
+    <string name="holds_this_roadmap">Contient ce parcours</string>
+    <string name="home_title_and_counts">%1$s › %2$s · %3$s sur %4$s</string>
+    <string name="is_this_roadmap">Ce parcours</string>
+    <string name="mark_set_aside">Ta marque Terminé est mise de côté tant qu’elle ouvre un parcours.</string>
+    <plurals name="mark_set_aside_relocks">
+        <item quantity="one">Ta marque Terminé est mise de côté tant qu’elle ouvre un parcours, donc %1$s étape se verrouille de nouveau.</item>
+        <item quantity="many">Ta marque Terminé est mise de côté tant qu’elle ouvre un parcours, donc %1$s d’étapes se verrouillent de nouveau.</item>
+        <item quantity="other">Ta marque Terminé est mise de côté tant qu’elle ouvre un parcours, donc %1$s étapes se verrouillent de nouveau.</item>
+    </plurals>
+    <string name="never_completes">Une boucle avec %1$s : elle ne se termine jamais. Détache l’un des deux côtés.</string>
+    <string name="no_other_roadmaps">Tu n’as pas encore d’autre parcours.</string>
+    <string name="open_subtree">Ouvrir le sous-arbre</string>
+    <string name="opened_not_found">Ce parcours est introuvable. Choisis-en un autre, ou détache-le.</string>
+    <string name="opened_roadmap">Parcours</string>
+    <string name="opens_this_roadmap">Ouvre ce parcours</string>
+    <string name="stays_and_is_ordinary">%1$s reste. Cette étape redevient ordinaire.</string>
 </resources>

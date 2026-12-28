@@ -97,6 +97,16 @@ impl DraftLine {
     pub fn words(&self) -> &Typed {
         &self.words
     }
+
+    fn from_row(row: &Json) -> Option<DraftLine> {
+        let target = LineTarget::from_row(row)?;
+
+        Some(DraftLine::new(target, Typed::from_row(row)?))
+    }
+
+    fn row(&self) -> Json {
+        self.target.onto_row(self.words.row()).object()
+    }
 }
 
 // The parts of a step's page a person has typed in and not saved. One they left alone is none, and shows what stands.
@@ -106,6 +116,8 @@ pub struct StepDraft {
     description: Option<Typed>,
     note: Option<Typed>,
     line: Option<DraftLine>,
+    // Those that could not be saved while the next was being written already, the first of them first.
+    waiting: Vec<DraftLine>,
 }
 
 impl StepDraft {
@@ -128,6 +140,10 @@ impl StepDraft {
         StepDraft { line, ..self }
     }
 
+    pub fn with_waiting(self, waiting: Vec<DraftLine>) -> StepDraft {
+        StepDraft { waiting, ..self }
+    }
+
     pub fn name(&self) -> Option<&Typed> {
         self.name.as_ref()
     }
@@ -144,22 +160,24 @@ impl StepDraft {
         self.line.as_ref()
     }
 
+    pub fn waiting(&self) -> &[DraftLine] {
+        &self.waiting
+    }
+
     pub fn is_empty(&self) -> bool {
         *self == StepDraft::default()
     }
 
     fn from_row(row: &Json) -> StepDraft {
         let typed = |member: &str| row.get(member).and_then(Typed::from_row);
-        let line = row.get("line").and_then(|line| {
-            let target = LineTarget::from_row(line)?;
-            Some(DraftLine::new(target, Typed::from_row(line)?))
-        });
+        let waiting = row.get("waiting").and_then(Json::as_array).unwrap_or_default();
 
         StepDraft {
             name: typed("name"),
             description: typed("description"),
             note: typed("note"),
-            line,
+            line: row.get("line").and_then(DraftLine::from_row),
+            waiting: waiting.iter().filter_map(DraftLine::from_row).collect(),
         }
     }
 
@@ -174,13 +192,16 @@ impl StepDraft {
             row.json(member, typed.row().object())
         });
 
-        match &self.line {
-            Some(line) => {
-                let written = line.target.onto_row(line.words.row());
-                row.json("line", written.object()).object()
-            }
-            None => row.object(),
+        let row = match &self.line {
+            Some(line) => row.json("line", line.row()),
+            None => row,
+        };
+        if self.waiting.is_empty() {
+            return row.object();
         }
+
+        let waiting: Vec<Json> = self.waiting.iter().map(DraftLine::row).collect();
+        row.json("waiting", Json::Array(waiting.into())).object()
     }
 }
 
@@ -294,7 +315,11 @@ mod tests {
                 .with_name(Some(typed("Big task")))
                 .with_description(Some(typed("New \"words\"\n")))
                 .with_note(Some(typed("")))
-                .with_line(Some(DraftLine::new(target, typed("Small task"))));
+                .with_line(Some(DraftLine::new(target.clone(), typed("Small task"))))
+                .with_waiting(vec![
+                    DraftLine::new(target, typed("First task")),
+                    DraftLine::new(LineTarget::NewSubtask, typed("Second task")),
+                ]);
             drafts = drafts.with_draft(StepId::new(&format!("step-{place}")).unwrap(), draft);
         }
 

@@ -67,6 +67,9 @@ interface OpenRoadmap {
     // The steps that can be linked to one, the `leading` ones first. None of a step that is not there.
     suspend fun choices(step: String, side: LinkedSide, words: String, leading: List<String>): StepChoices?
 
+    // The roadmaps that one of its steps may open, and those that lead back here. None where they cannot be read.
+    suspend fun openable(): Openable?
+
     // Where a new step would stand, made after this one or on its own.
     suspend fun landing(after: String?): Landing
 }
@@ -141,13 +144,20 @@ data class Excerpt(val words: String, val found: IntRange)
 data class Unlocks(val title: String?, val more: Int)
 
 // The roadmap that a step stands for. One that the step only points at has a title to be told by, and one that it owns is
-// named as the step is. Only a Readable one has counts, and can be gone into.
+// named as the step is. Only a Readable one has counts.
 data class OpenedRoadmap(
     val id: String,
     val title: String? = null,
     val counts: Counts? = null,
     val state: OpenedState = OpenedState.Readable,
-)
+    // Made under the step, whose roadmap it stands in and with which it goes.
+    val isOwned: Boolean = false,
+    // The title of the roadmap that it stands in, where that is another one, and whether its own says too little without.
+    val home: String? = null,
+    val hasNamesake: Boolean = false,
+) {
+    val leads get() = state != OpenedState.Missing
+}
 
 enum class OpenedState { Readable, LoopsBack, Missing, Unread }
 

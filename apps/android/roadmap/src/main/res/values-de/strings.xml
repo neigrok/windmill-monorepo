@@ -387,4 +387,22 @@
     <string name="what_belongs_here">Was gehört hierher?</string>
     <string name="working_toward">Worauf arbeitest du hin?</string>
     <string name="worn_kinds_stay">Eine Kategorie, die noch Schritte hat, lässt sich nicht entfernen.</string>
+    <string name="choice_not_saved">Deine Auswahl ließ sich nicht speichern. Versuch es noch einmal.</string>
+    <string name="choose_roadmap">Roadmap wählen</string>
+    <string name="empty_is_not_done">Eine Roadmap ohne Schritte ist nicht erledigt. Füge ihren ersten hinzu.</string>
+    <string name="holds_this_roadmap">Enthält diese Roadmap</string>
+    <string name="home_title_and_counts">%1$s › %2$s · %3$s von %4$s</string>
+    <string name="is_this_roadmap">Diese Roadmap</string>
+    <string name="mark_set_aside">Deine Erledigt-Markierung ruht, solange der Schritt eine Roadmap öffnet.</string>
+    <plurals name="mark_set_aside_relocks">
+        <item quantity="one">Deine Erledigt-Markierung ruht, solange der Schritt eine Roadmap öffnet, daher ist %1$s Schritt wieder gesperrt.</item>
+        <item quantity="other">Deine Erledigt-Markierung ruht, solange der Schritt eine Roadmap öffnet, daher sind %1$s Schritte wieder gesperrt.</item>
+    </plurals>
+    <string name="never_completes">Eine Schleife mit %1$s: Das wird nie abgeschlossen. Löse eine Seite.</string>
+    <string name="no_other_roadmaps">Du hast noch keine anderen Roadmaps.</string>
+    <string name="open_subtree">Unterbaum öffnen</string>
+    <string name="opened_not_found">Diese Roadmap wurde nicht gefunden. Wähle eine andere oder löse sie.</string>
+    <string name="opened_roadmap">Roadmap</string>
+    <string name="opens_this_roadmap">Öffnet diese Roadmap</string>
+    <string name="stays_and_is_ordinary">%1$s bleibt. Dieser Schritt wird ein normaler Schritt.</string>
 </resources>

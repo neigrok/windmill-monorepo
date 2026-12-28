@@ -53,7 +53,9 @@ import works.windmill.roadmap.kept.StepChange
 import works.windmill.roadmap.kept.StepLink
 import works.windmill.roadmap.kept.StepPage
 import works.windmill.roadmap.kept.Subtask
+import works.windmill.roadmap.counted
 import works.windmill.roadmap.progress
+import works.windmill.roadmap.roadmapTitle
 import works.windmill.roadmap.stepTitle
 
 private const val NOTE_LINES = 4
@@ -297,12 +299,18 @@ private fun LineRow(writing: StepWriting, place: RowPlace) {
     }
 }
 
-// The roadmap that the step stands for, and how far it has come.
+// The roadmap that the step stands for, how far it has come, and what keeps it from ever being done. The foot leads there.
 @Composable
-internal fun OpenedRoadmapRow(opened: OpenedRoadmap, step: String?) {
-    val title = opened.title ?: stepTitle(step)
+internal fun OpenedRoadmapRow(opened: OpenedRoadmap, page: StepPage, roadmap: String?) {
+    val name = opened.title ?: stepTitle(page.step.row.title)
+    val title = opened.home?.let { "$it › $name" } ?: name
+    val notes = listOfNotNull(inTheWay(opened, roadmap), page.setAside?.let { markSetAside(it) })
     val counts = opened.counts?.takeIf { opened.state == OpenedState.Readable }
-    val words = if (counts == null) RowWords(title, second = openedLine(opened)) else RowWords(title, meta = progress(counts))
+    val words = when {
+        counts != null -> RowWords(title, meta = progress(counts))
+        opened.leads -> RowWords(title, second = openedLine(opened))
+        else -> RowWords(openedLine(opened))
+    }
 
     Column {
         ListRow(
@@ -312,8 +320,21 @@ internal fun OpenedRoadmapRow(opened: OpenedRoadmap, step: String?) {
             lead = { Icon(painterResource(Design.drawable.stacks), contentDescription = null) },
         )
         if (counts != null && counts.total > 0) DoneBar(counts.done.toFloat() / counts.total)
+        if (notes.isNotEmpty()) QuietLine(notes.joinToString(" "))
     }
 }
+
+@Composable
+private fun inTheWay(opened: OpenedRoadmap, roadmap: String?): String? = when (opened.state) {
+    OpenedState.Readable -> if (opened.counts?.total == 0) stringResource(R.string.empty_is_not_done) else null
+    OpenedState.LoopsBack -> stringResource(R.string.never_completes, roadmapTitle(roadmap))
+    OpenedState.Missing -> stringResource(R.string.opened_not_found)
+    OpenedState.Unread -> null
+}
+
+@Composable
+private fun markSetAside(relocks: Int): String =
+    if (relocks == 0) stringResource(R.string.mark_set_aside) else counted(R.plurals.mark_set_aside_relocks, relocks)
 
 // The row over it says the same in words, so TalkBack passes it.
 @Composable

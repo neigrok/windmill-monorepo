@@ -167,6 +167,30 @@ class PicturesTest {
             seat = (far * cos(turn)).toFloat() to (far * sin(turn)).toFloat(),
         )
     })
+    // The house with its garden, in which one step leads back to the house and another opens a roadmap that has no steps.
+    private val nested = listOf(
+        house.copy(
+            steps = house.steps.sortedBy { it.id != "garden" }.map { step ->
+                if (step.id != "garden") return@map step
+                step.copy(setAside = 2, opens = OpenedRoadmap("garden", "Plan the garden", Counts(2, 5), home = "Life in the country", hasNamesake = true))
+            },
+        ),
+        FakeRoadmap("life", "Life in the country", listOf(FakeStep("a"), FakeStep("b"))),
+        FakeRoadmap(
+            "garden",
+            "Plan the garden",
+            listOf(
+                FakeStep("soil", "Turn the soil", hue = Hue.Olive, doneAt = Instant.parse("2030-01-30T08:00:00Z")),
+                FakeStep("trees", "Plant two trees", hue = Hue.Olive, doneAt = Instant.parse("2030-01-30T08:00:00Z")),
+                FakeStep("path", "Lay a path", hue = Hue.Sky),
+                FakeStep("herbs", "Grow herbs", hue = Hue.Olive, opens = OpenedRoadmap("herbs", "Herbs", Counts(0, 0))),
+                FakeStep("shed", "Build the shed", opens = OpenedRoadmap("house", "Build a small house", state = OpenedState.LoopsBack)),
+            ),
+            under = "life",
+        ),
+        FakeRoadmap("herbs", "Herbs", emptyList(), under = "garden"),
+        spanish,
+    )
     private val unnamed = FakeRoadmap("unnamed", null, emptyList())
     private val roadmaps = listOf(house, garden, spanish, unnamed)
     private val onSail = listOf(sail)
@@ -278,6 +302,8 @@ class PicturesTest {
             overlaid("menu", "title-night", night) { tap(house.title) } +
             overlaid("menu", "title-german", german) { tap(house.title) } +
             overlaid("menu", "title-text-200", largeText) { tap(house.title) } +
+            overlaid("menu", "title-inside", day, nested) { goInside(); tap("Plan the garden") } +
+            overlaid("menu", "title-inside-side", onItsSide, nested) { goInside(); tap("Plan the garden") } +
             overlaid("menu", "roadmap", day) { openList(); hold(garden.title) } +
             overlaid("menu", "recolor", day) { choose(); tap("Recolor") } +
             overlaid("menu", "recolor-night", night) { choose(); tap("Recolor") } +
@@ -331,6 +357,17 @@ class PicturesTest {
             overlaid("step", "let-go", day, listOf(furnished)) { letGoOfDescription() } +
             picture("step", "history", day, listOf(furnished)) { openDone(); tap("Find a plot"); openStepMenu(); tap("History") } +
 
+            everywhere("opens", nested) { tap("Plan the garden") } +
+            picture("opens", "missing", day, nested) { tap("Compare the heating") } +
+            picture("opens", "ring", day, nested) { goInside(); tap("Build the shed") } +
+            picture("opens", "empty", night, nested) { goInside(); tap("Grow herbs") } +
+            picture("opens", "board", day, nested) { goInside() } +
+            everywhere("attach", nested) { attach("Plan the garden") } +
+            picture("attach", "ordinary", day, nested) { attach(permit) } +
+            picture("attach", "found", day, nested) { attach(permit); type("herbs") } +
+            picture("attach", "none-other", day, listOf(house)) { attach(permit) } +
+            picture("attach", "refused", day, nested) { attach(permit); refuse(Refusal.Other) { tap(spanish.title) } } +
+
             overlaidEverywhere("step-details", listOf(furnished)) { openDetails() } +
             overlaid("step-details", "kind", onItsSide, listOf(furnished)) { openDetails(); tap("Kind") } +
             picture("step-details", "requires", day, listOf(furnished)) { openRequires() } +
@@ -353,6 +390,17 @@ class PicturesTest {
             overlaid("deletion", "steps", day) { choose(); tap("Delete 2 steps") } +
             overlaid("deletion", "roadmap", night) { openList(); hold(garden.title); tap("Delete roadmap") },
     )
+
+    private fun ComposeUiTest.goInside() {
+        tap("Plan the garden")
+        tap("Open roadmap")
+    }
+
+    private fun ComposeUiTest.attach(step: String) {
+        hold(step)
+        tap("Edit")
+        tap("Roadmap")
+    }
 
     private fun step(id: String, title: String, hue: Hue, seat: Pair<Float, Float>, nameAt: NameSide, vararg after: String) =
         FakeStep(id, title, hue = hue, after = after.toSet(), seat = seat, nameAt = nameAt)
@@ -647,6 +695,12 @@ class PicturesTest {
     fun `a step`() = pictures.assertUnchanged("step")
 
     @Test
+    fun `a step that opens a roadmap`() = pictures.assertUnchanged("opens")
+
+    @Test
+    fun `the roadmaps that a step may open`() = pictures.assertUnchanged("attach")
+
+    @Test
     fun `a step's details`() = pictures.assertUnchanged("step-details")
 
     @Test
@@ -668,5 +722,5 @@ class PicturesTest {
     fun `the questions before a deletion`() = pictures.assertUnchanged("deletion")
 
     @Test
-    fun `every picture is taken and none is left over`() = pictures.assertComplete(heaviest = 5_800_000)
+    fun `every picture is taken and none is left over`() = pictures.assertComplete(heaviest = 6_600_000)
 }

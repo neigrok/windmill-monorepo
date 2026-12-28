@@ -3,7 +3,7 @@ use std::slice;
 use std::sync::Arc;
 
 use device_kit::acts::Held;
-use product_roadmap::account::Account;
+use product_roadmap::account::{Account, OpeningKind};
 use product_roadmap::ids::{AccountId, KindId, StepId, TreeId};
 use product_roadmap::reads::neighbourhood::{Neighbourhood, Reach, Records, Wave};
 use product_roadmap::records::{Life, Mark, Meta, Pointer, Step, Tree};
@@ -35,6 +35,8 @@ use crate::list::RoadmapList;
 use crate::losses::{Openers, OwnedRoadmap, RoadmapLosses, StepLosses};
 use crate::made_note::MadeNote;
 use crate::open::Asked;
+use crate::openable::OpenableRoadmaps;
+use crate::roadmap_names::RoadmapNames;
 use crate::step::draft::StepDrafts;
 use crate::step::workspace::Workspaces;
 
@@ -96,7 +98,7 @@ impl ReadingFunction for ReadStepLosses {
 
     fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
         let losses = RoadmapReading::new(store).and_then(|mut reading| {
-            let account = reading.around(self.tree)?;
+            let account = reading.around(self.tree, &BTreeSet::new())?;
             let beside = reading.workspaces(self.tree)?.beside(&self.steps);
             let drafts = reading.drafts(self.tree)?;
             let loses_words = self.steps.iter().any(|step| drafts.draft(step).is_some());
@@ -114,6 +116,29 @@ impl ReadingFunction for ReadStepLosses {
                 .with_loses_words(loses_words))
         });
         ReadingError::answered(losses)
+    }
+}
+
+// The roadmaps that a step of one may open, which every roadmap of the person's is read for.
+pub struct ReadOpenable {
+    tree: TreeId,
+}
+
+impl ReadOpenable {
+    pub fn new(tree: TreeId) -> ReadOpenable {
+        ReadOpenable { tree }
+    }
+}
+
+impl ReadingFunction for ReadOpenable {
+    type Answer = Result<OpenableRoadmaps, Unreadable>;
+
+    fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
+        let openable = RoadmapReading::new(store).and_then(|mut reading| {
+            let (account, own) = reading.whole()?;
+            Ok(OpenableRoadmaps::new(&account, &own, self.tree))
+        });
+        ReadingError::answered(openable)
     }
 }
 
@@ -175,13 +200,15 @@ impl ReadingFunction for ReadRoadmap {
 
     fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
         let asked = RoadmapReading::new(store).and_then(|mut reading| {
-            let account = reading.around(self.tree)?;
+            let account = reading.around(self.tree, &BTreeSet::new())?;
+            let names = reading.names(&account, self.tree)?;
             let workspaces = reading.workspaces(self.tree)?;
             let drafts = reading.drafts(self.tree)?;
 
             Ok(Asked::new(
                 reading.binding,
                 account,
+                names,
                 self.tree,
                 workspaces,
                 drafts,
@@ -189,6 +216,13 @@ impl ReadingFunction for ReadRoadmap {
         });
         ReadingError::answered(asked)
     }
+}
+
+// Whether what a roadmap draws is kept for the next question. The store keeps the views of two roadmaps: the open one and the one behind it. Whatever is read beside them is read anew, and leaves them there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Drawing {
+    Kept,
+    Once,
 }
 
 // Roadmap's questions of the store in one turn. A phone nobody signed in to holds nothing a server received, so nothing is asked of that.
@@ -221,7 +255,7 @@ impl<'s, 'l, 't> RoadmapReading<'s, 'l, 't> {
         let mut roadmaps = Vec::new();
         let mut own = BTreeMap::new();
         for tree in trees.iter().filter(|tree| tree.present()) {
-            let (roadmap, dates) = self.roadmap(tree.id())?;
+            let (roadmap, dates) = self.roadmap(tree.id(), Drawing::Once)?;
             roadmaps.extend(roadmap);
             own.insert(tree.id(), dates);
         }
@@ -230,8 +264,14 @@ impl<'s, 'l, 't> RoadmapReading<'s, 'l, 't> {
         Ok((account.map_err(Unreadable::from)?, own))
     }
 
-    pub fn around(&mut self, tree: TreeId) -> Result<Account, ReadingError> {
-        let mut around = Neighbourhood::new(RoadmapReading::owner(), tree, Reach::Tree);
+    // A roadmap, all it opens in turn and all that stands above, and the same of those it is about to open.
+    pub fn around(
+        &mut self,
+        tree: TreeId,
+        opening: &BTreeSet<TreeId>,
+    ) -> Result<Account, ReadingError> {
+        let around = Neighbourhood::new(RoadmapReading::owner(), tree, Reach::Tree);
+        let mut around = around.with_opening(opening);
 
         loop {
             around = match around.wave() {
@@ -241,8 +281,13 @@ impl<'s, 'l, 't> RoadmapReading<'s, 'l, 't> {
                 }
                 Wave::Roadmaps(asked) => {
                     let mut roadmaps = Vec::new();
-                    for &tree in &asked {
-                        roadmaps.extend(self.roadmap(tree)?.0);
+                    for &near in &asked {
+                        let drawing = if near == tree {
+                            Drawing::Kept
+                        } else {
+                            Drawing::Once
+                        };
+                        roadmaps.extend(self.roadmap(near, drawing)?.0);
                     }
                     around.with_roadmaps(&asked, roadmaps)
                 }
@@ -251,6 +296,39 @@ impl<'s, 'l, 't> RoadmapReading<'s, 'l, 't> {
                 Wave::Done => return Ok(around.into_account().map_err(Unreadable::from)?),
             };
         }
+    }
+
+    // The titles that several roadmaps go by, which nothing but the name of a subtree that a step elsewhere opens asks for. Of each roadmap only what names it is read.
+    pub fn names(&mut self, account: &Account, tree: TreeId) -> Result<RoadmapNames, ReadingError> {
+        let openings = account.openings(tree);
+        let opens_subtree = openings.into_iter().any(|opening| match opening.kind() {
+            OpeningKind::Pointer => {
+                account.tree(opening.tree()).is_some_and(|opened| opened.parent().is_some())
+            }
+            OpeningKind::Subtree => false,
+        });
+        if !opens_subtree {
+            return Ok(RoadmapNames::default());
+        }
+
+        let trees = self.every_tree()?;
+        let mut owners: BTreeMap<TreeId, Vec<StepId>> = BTreeMap::new();
+        for parent in trees.iter().filter_map(Tree::parent) {
+            owners.entry(parent.tree()).or_default().push(parent.step().clone());
+        }
+        let mut roadmaps = Vec::new();
+        for tree in trees.iter().filter(|tree| tree.present()).map(Tree::id) {
+            let meta = self.meta(tree)?;
+            let steps = match owners.get(&tree) {
+                Some(owners) => self.named_steps(tree, owners)?,
+                None => Vec::new(),
+            };
+            let named = Roadmap::new(tree, meta, steps, vec![], vec![], vec![], vec![]);
+            roadmaps.push(named.map_err(Unreadable::from)?);
+        }
+
+        let named = Account::new(RoadmapReading::owner(), trees, roadmaps);
+        Ok(RoadmapNames::new(&named.map_err(Unreadable::from)?))
     }
 
     // One step as an act finds it, which asks for nothing else of its roadmap.
@@ -312,7 +390,7 @@ impl<'s, 'l, 't> RoadmapReading<'s, 'l, 't> {
     // The steps of a roadmap and the links between them, without what its owner set over them.
     pub fn steps(&mut self, tree: TreeId) -> Result<Roadmap, ReadingError> {
         let steps = ScopePart::Whole(RoadmapScope::Tree(tree).reference()?);
-        let (steps, received) = self.scope(steps)?;
+        let (steps, received) = self.scope(steps, Drawing::Kept)?;
         let held = HeldRecords {
             listed: None,
             steps: RoadmapReading::drawn(&steps, received.as_ref()),
@@ -359,7 +437,11 @@ impl<'s, 'l, 't> RoadmapReading<'s, 'l, 't> {
     }
 
     // Whether words nobody saved go with these roadmaps and those under them.
-    fn loses_words(&mut self, account: &Account, ending: &[TreeId]) -> Result<bool, ReadingError> {
+    pub fn loses_words(
+        &mut self,
+        account: &Account,
+        ending: &[TreeId],
+    ) -> Result<bool, ReadingError> {
         let death = RoadmapDeath::new(account.branches(), account.roadmaps());
         for tree in death.ended(ending) {
             if !self.drafts(tree)?.is_empty() {
@@ -464,16 +546,20 @@ impl<'s, 'l, 't> RoadmapReading<'s, 'l, 't> {
     }
 
     // The roadmap with its dates, and without the roadmap while it is still on its way.
-    fn roadmap(&mut self, tree: TreeId) -> Result<(Option<Roadmap>, RoadmapDates), ReadingError> {
+    fn roadmap(
+        &mut self,
+        tree: TreeId,
+        drawing: Drawing,
+    ) -> Result<(Option<Roadmap>, RoadmapDates), ReadingError> {
         let own_name = ScopeNames::new(
             RoadmapScope::Account.reference()?,
             BTreeSet::from([RoadmapReading::tree_name(tree)]),
         );
-        let (listed, listed_receipts) = self.scope(ScopePart::Named(own_name))?;
+        let (listed, listed_receipts) = self.scope(ScopePart::Named(own_name), Drawing::Once)?;
         let steps = ScopePart::Whole(RoadmapScope::Tree(tree).reference()?);
-        let (steps, step_receipts) = self.scope(steps)?;
+        let (steps, step_receipts) = self.scope(steps, drawing)?;
         let overlay = ScopePart::Whole(RoadmapScope::Overlay(tree).reference()?);
-        let (overlay, overlay_receipts) = self.scope(overlay)?;
+        let (overlay, overlay_receipts) = self.scope(overlay, drawing)?;
 
         let listed = RoadmapReading::drawn(&listed, listed_receipts.as_ref());
         let held = HeldRecords {
@@ -507,14 +593,12 @@ impl<'s, 'l, 't> RoadmapReading<'s, 'l, 't> {
     fn scope(
         &mut self,
         part: ScopePart,
+        drawing: Drawing,
     ) -> Result<(Arc<View>, Option<NamedRecords>), ReadingError> {
         let scope = part.scope().clone();
-        let view = match part {
-            // The store keeps few of what it drew, and one record is read as fast anew.
-            ScopePart::Named(_) => {
-                Arc::new(self.store.read(&ViewQuery::new(part, ViewKind::Drawn))?)
-            }
-            ScopePart::Whole(_) | ScopePart::OneType(_) => self.store.drawn(part)?,
+        let view = match drawing {
+            Drawing::Kept => self.store.drawn(part)?,
+            Drawing::Once => Arc::new(self.store.read(&ViewQuery::new(part, ViewKind::Drawn))?),
         };
         if !self.is_signed_in {
             return Ok((view, None));

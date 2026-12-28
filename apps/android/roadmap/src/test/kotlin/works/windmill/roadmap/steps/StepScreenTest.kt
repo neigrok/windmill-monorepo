@@ -23,6 +23,7 @@ import androidx.lifecycle.LifecycleRegistry
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -166,6 +167,42 @@ class StepScreenTest {
         assertEquals("First task", step("one").title)
         assertEquals(StepWords(name = Typed("My task", "First task")), store.drafts.getValue("one"))
     }
+
+    @Test
+    fun `lines that could not be saved while the next was typed all wait, after the end of the app too, and come back in turn`() =
+        inRoom { restoration ->
+            val next = { words: String ->
+                onNode(hasSetTextAction() and hasText(words)).performImeAction()
+                waitForIdle()
+            }
+            tap("First task")
+            store.writes = false
+
+            for ((sent, then) in listOf("Buy nails" to "Buy screws", "Buy screws" to "Buy paint")) {
+                if (sent == "Buy nails") type(sent, "New subtask")
+                val answer = CompletableDeferred<Unit>()
+                store.held = answer
+                next(sent)
+                type(then, "New subtask")
+                answer.complete(Unit)
+                waitForIdle()
+            }
+            onNodeWithText("Couldn’t save. Your words are still here.").assertIsDisplayed()
+            wait(seconds = 2)
+
+            val kept = store.drafts.getValue("one")
+            assertEquals("Buy paint" to listOf("Buy nails", "Buy screws"), kept.line?.words?.text to kept.waiting.map { it.words.text })
+
+            store.writes = true
+            store.held = null
+            runOnUiThread { work = newWork() }
+            restoration.emulateSaveAndRestore()
+            waitForIdle()
+            for (words in listOf("Buy paint", "Buy nails", "Buy screws")) next(words)
+
+            assertEquals(listOf("Buy paint", "Buy nails", "Buy screws"), step("one").beside.subtasks.map { it.label })
+            assertEquals(emptyMap<String, StepWords>(), store.drafts)
+        }
 
     @Test
     fun `a step deleted here takes its unsaved words along`() = inRoom {

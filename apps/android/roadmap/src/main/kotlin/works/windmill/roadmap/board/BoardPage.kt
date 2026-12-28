@@ -62,6 +62,7 @@ import works.windmill.roadmap.kept.Choice
 import works.windmill.roadmap.kept.Chosen
 import works.windmill.roadmap.kept.Hue
 import works.windmill.roadmap.kept.Kind
+import works.windmill.roadmap.kept.Listing
 import works.windmill.roadmap.kept.OpenRoadmap
 import works.windmill.roadmap.kept.Opening
 import works.windmill.roadmap.kept.StepState
@@ -69,6 +70,7 @@ import works.windmill.roadmap.kindName
 import works.windmill.roadmap.number
 import works.windmill.roadmap.progress
 import works.windmill.roadmap.roadmapTitle
+import works.windmill.roadmap.whileOpen
 
 // Past this many steps the foot has a search. The title's menu always has it.
 private const val FIND_IS_NEEDED = 30
@@ -77,6 +79,8 @@ private const val FIND_IS_NEEDED = 30
 class BoardFrame(
     val menu: @Composable () -> Unit,
     val snackbar: @Composable () -> Unit,
+    // The roadmaps that lead to this one, the outermost first.
+    val above: (roadmap: String) -> List<Listing>,
     val onList: () -> Unit,
     val onPaste: (roadmap: String) -> Unit,
 )
@@ -85,9 +89,10 @@ class BoardFrame(
 // person does there, who may look for a step or choose several.
 @Composable
 fun BoardPage(id: String, depth: Int, reading: BoardReading, room: Roadmap, pages: RoadmapPages, frame: BoardFrame) {
-    val isOnTop = pages.open.roadmaps.lastOrNull().let { it == null || it == id }
-    val finding = pages.open.finding.takeIf { isOnTop }
-    val choice = pages.open.choice.takeIf { isOnTop }
+    val open = whileOpen(pages.at(id)) ?: return
+    val isOnTop = open == pages.open
+    val finding = open.finding
+    val choice = open.choice
     val lead = @Composable { if (depth > 0) BackButton(pages::goOut) else frame.menu() }
 
     // Each search begins at its top, and the Board is where it was once the search is closed.
@@ -111,9 +116,9 @@ fun BoardPage(id: String, depth: Int, reading: BoardReading, room: Roadmap, page
     }
 
     val acts = stepActs(opened, pages, room.work, room.doors)
-    if (pages.open.isGraph && opened.counts.total > 0) {
-        val bar = @Composable { BoardBar(opened, room, pages, frame, acts, lead) }
-        GraphPage(reading.map.drawn, acts, room.doors, pages, bar, onPaste = { frame.onPaste(id) }, frame.snackbar)
+    if (open.isGraph && opened.counts.total > 0) {
+        val bar = @Composable { BoardBar(opened, open.isGraph, room, pages, frame, acts, lead) }
+        GraphPage(reading.map.drawn, open, acts, room.doors, pages, bar, onPaste = { frame.onPaste(id) }, frame.snackbar)
         return
     }
 
@@ -123,8 +128,8 @@ fun BoardPage(id: String, depth: Int, reading: BoardReading, room: Roadmap, page
     }
 
     // The first Back puts the keyboard away by itself.
-    BackHandler(enabled = finding != null, onBack = pages::closeFinding)
-    BackHandler(enabled = choice != null, onBack = pages::closeChoice)
+    BackHandler(enabled = isOnTop && finding != null, onBack = pages::closeFinding)
+    BackHandler(enabled = isOnTop && choice != null, onBack = pages::closeChoice)
     ShowMade(drawn, layout, scroll, room, pages)
 
     RoomPage(
@@ -132,7 +137,7 @@ fun BoardPage(id: String, depth: Int, reading: BoardReading, room: Roadmap, page
             if (choice != null && chosen != null) {
                 ChoiceBar(chosen, onClose = pages::closeChoice, onAll = { pages.choose(Choice(isAllBut = !chosen.isEverything)) })
             } else {
-                BoardBar(opened, room, pages, frame, acts, lead)
+                BoardBar(opened, open.isGraph, room, pages, frame, acts, lead)
             }
         },
         foot = {
@@ -192,6 +197,7 @@ private fun ShowMade(drawn: DrawnBoard, layout: BoardLayout, scroll: LazyListSta
 @Composable
 private fun BoardBar(
     roadmap: OpenRoadmap,
+    isGraph: Boolean,
     room: Roadmap,
     pages: RoadmapPages,
     frame: BoardFrame,
@@ -203,7 +209,7 @@ private fun BoardBar(
 
     Box {
         TopBar(roadmapTitle(roadmap.title), line = progress(roadmap.counts), onTitle = { isMenuOpen = true }, lead = lead) {
-            if (pages.open.isGraph && hasSteps) {
+            if (isGraph && hasSteps) {
                 IconButton(Design.drawable.format_list_bulleted, stringResource(R.string.show_board), acts::showBoard)
             } else {
                 IconButton(Design.drawable.graph_3, stringResource(R.string.graph), onClick = { pages.showGraph() }, enabled = hasSteps)
@@ -211,7 +217,7 @@ private fun BoardBar(
         }
 
         Box(Modifier.align(Alignment.BottomStart).padding(start = 52.dp)) {
-            TitleMenu(isMenuOpen, onDismiss = { isMenuOpen = false }, roadmap.id, room, pages, frame.onList) {
+            TitleMenu(isMenuOpen, onDismiss = { isMenuOpen = false }, roadmap.id, room, pages, frame) {
                 MenuDivider()
                 MenuItem(
                     stringResource(R.string.find_a_step),
@@ -248,8 +254,8 @@ private fun BoardBar(
     }
 }
 
-// The other roadmaps, the last two at once and all of them a tap further, and what a sync has set aside, which takes the
-// place of the second.
+// The way here, where another roadmap leads to this one. Else the other roadmaps, the last two at once and all of them a tap
+// further, and what a sync has set aside, which takes the place of the second.
 @Composable
 private fun TitleMenu(
     isOpen: Boolean,
@@ -257,41 +263,57 @@ private fun TitleMenu(
     current: String,
     room: Roadmap,
     pages: RoadmapPages,
-    onList: () -> Unit,
+    frame: BoardFrame,
     ofThisRoadmap: @Composable () -> Unit,
 ) {
+    val above = frame.above(current)
     val onSetAside = room.doors.onSetAside.takeIf { room.roadmaps.setAside > 0 }
     val near = room.roadmaps.listed.take(3).filter { it.id != current }.take(if (onSetAside == null) 2 else 1)
 
     Menu(isOpen, onDismiss) {
-        for (roadmap in near) {
+        if (above.isEmpty()) {
+            for (roadmap in near) {
+                MenuItem(
+                    roadmapTitle(roadmap.title),
+                    onClick = {
+                        onDismiss()
+                        pages.show(roadmap.id)
+                        room.work.remember(roadmap.id)
+                    },
+                )
+            }
             MenuItem(
-                roadmapTitle(roadmap.title),
+                stringResource(R.string.all_roadmaps_and_more),
                 onClick = {
                     onDismiss()
-                    pages.show(roadmap.id)
-                    room.work.remember(roadmap.id)
+                    frame.onList()
                 },
             )
-        }
-        MenuItem(
-            stringResource(R.string.all_roadmaps_and_more),
-            onClick = {
-                onDismiss()
-                onList()
-            },
-        )
 
-        if (onSetAside != null) {
-            MenuDivider()
-            MenuItem(
-                counted(R.plurals.set_aside, room.roadmaps.setAside),
-                onClick = {
-                    onDismiss()
-                    onSetAside()
-                },
-                symbol = Design.drawable.inbox,
-            )
+            if (onSetAside != null) {
+                MenuDivider()
+                MenuItem(
+                    counted(R.plurals.set_aside, room.roadmaps.setAside),
+                    onClick = {
+                        onDismiss()
+                        onSetAside()
+                    },
+                    symbol = Design.drawable.inbox,
+                )
+            }
+        } else {
+            for (roadmap in above) {
+                MenuItem(
+                    roadmapTitle(roadmap.title),
+                    onClick = {
+                        onDismiss()
+                        room.work.settle()
+                        pages.goOutTo(roadmap.id)
+                    },
+                    symbol = Design.drawable.stacks,
+                    line = roadmap.counts?.let { progress(it) },
+                )
+            }
         }
 
         ofThisRoadmap()
@@ -388,7 +410,7 @@ private fun UnreadBoard(
             Box {
                 TopBar(listing?.let { roadmapTitle(it.title) }, onTitle = { isMenuOpen = true }, lead = lead)
                 Box(Modifier.align(Alignment.BottomStart).padding(start = 52.dp)) {
-                    TitleMenu(isMenuOpen, onDismiss = { isMenuOpen = false }, id, room, pages, frame.onList) {}
+                    TitleMenu(isMenuOpen, onDismiss = { isMenuOpen = false }, id, room, pages, frame) {}
                 }
             }
         },

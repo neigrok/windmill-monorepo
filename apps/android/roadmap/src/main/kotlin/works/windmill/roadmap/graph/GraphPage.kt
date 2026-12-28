@@ -45,6 +45,7 @@ import works.windmill.design.state.StateSymbol
 import works.windmill.design.theme.ColumnWidth
 import works.windmill.roadmap.R
 import works.windmill.roadmap.RoadmapDoors
+import works.windmill.roadmap.OpenPages
 import works.windmill.roadmap.RoadmapPages
 import works.windmill.roadmap.RoomPage
 import works.windmill.roadmap.board.StepActs
@@ -73,6 +74,7 @@ internal class MapUse(val onStep: (StepRow) -> Unit, val onBoard: () -> Unit)
 @Composable
 internal fun GraphPage(
     drawn: DrawnGraph?,
+    open: OpenPages,
     acts: StepActs,
     doors: RoadmapDoors,
     pages: RoadmapPages,
@@ -90,8 +92,8 @@ internal fun GraphPage(
 
     val scope = rememberCoroutineScope()
     val id = drawn.roadmap.id
-    val view = remember(id) { MapView(pages.open.cameras[id], scope) }
-    val chosen = remember(graph, pages.open.selected) { pages.open.selected?.let(graph::place) }
+    val view = remember(id) { MapView(open.cameras[id], scope) }
+    val chosen = remember(graph, open.selected) { open.selected?.let(graph::place) }
     val row = remember(graph, chosen) { chosen?.let { graph.steps(listOf(it)).single() } }
     val pick = { step: StepRow ->
         pages.select(step.id)
@@ -99,9 +101,9 @@ internal fun GraphPage(
         Unit
     }
 
-    BackHandler(enabled = chosen != null) { pages.select(null) }
+    BackHandler(enabled = chosen != null && open == pages.open) { pages.select(null) }
     LaunchedEffect(view) { view.watch { pages.leaveAt(id, it) } }
-    Seek(graph, view, acts, pages)
+    Seek(graph, view, open.sought, acts, pages)
 
     Scaffold(
         topBar = { OnColumn(bar) },
@@ -137,8 +139,8 @@ private fun OnColumn(content: @Composable () -> Unit) {
 
 // Brings a step into the middle that was asked for on the Board, or has just been made.
 @Composable
-private fun Seek(graph: Graph, view: MapView, acts: StepActs, pages: RoadmapPages) {
-    val sought = pages.open.sought ?: return
+private fun Seek(graph: Graph, view: MapView, sought: String?, acts: StepActs, pages: RoadmapPages) {
+    if (sought == null) return
 
     LaunchedEffect(graph, sought, view.stage == null) {
         val step = graph.place(sought) ?: return@LaunchedEffect

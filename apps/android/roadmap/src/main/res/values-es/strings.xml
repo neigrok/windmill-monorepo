@@ -439,4 +439,23 @@
     <string name="what_belongs_here">¿Qué va aquí?</string>
     <string name="working_toward">¿Qué quieres conseguir?</string>
     <string name="worn_kinds_stay">No se puede quitar un tipo que usan los pasos.</string>
+    <string name="choice_not_saved">No se pudo guardar tu elección. Vuelve a intentarlo.</string>
+    <string name="choose_roadmap">Elegir hoja de ruta</string>
+    <string name="empty_is_not_done">Una hoja de ruta sin pasos no está hecha. Añade el primero.</string>
+    <string name="holds_this_roadmap">Contiene esta hoja de ruta</string>
+    <string name="home_title_and_counts">%1$s › %2$s · %3$s de %4$s</string>
+    <string name="is_this_roadmap">Esta hoja de ruta</string>
+    <string name="mark_set_aside">Tu marca de Hecho queda en espera mientras abre una hoja de ruta.</string>
+    <plurals name="mark_set_aside_relocks">
+        <item quantity="one">Tu marca de Hecho queda en espera mientras abre una hoja de ruta, así que %1$s paso vuelve a bloquearse.</item>
+        <item quantity="many">Tu marca de Hecho queda en espera mientras abre una hoja de ruta, así que %1$s de pasos vuelven a bloquearse.</item>
+        <item quantity="other">Tu marca de Hecho queda en espera mientras abre una hoja de ruta, así que %1$s pasos vuelven a bloquearse.</item>
+    </plurals>
+    <string name="never_completes">Un ciclo con %1$s: esto nunca se completa. Separa uno de los lados.</string>
+    <string name="no_other_roadmaps">Aún no tienes otras hojas de ruta.</string>
+    <string name="open_subtree">Abrir subárbol</string>
+    <string name="opened_not_found">No se encuentra esta hoja de ruta. Elige otra o sepárala.</string>
+    <string name="opened_roadmap">Hoja de ruta</string>
+    <string name="opens_this_roadmap">Abre esta hoja de ruta</string>
+    <string name="stays_and_is_ordinary">%1$s se queda. Este paso pasa a ser normal.</string>
 </resources>

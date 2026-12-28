@@ -7,7 +7,6 @@ import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.ComponentActivity
-import androidx.activity.ComponentDialog
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -42,12 +41,12 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.shadows.ShadowDialog
 import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
 import works.windmill.roadmap.Roadmap
 import works.windmill.roadmap.RoadmapRoom
 import works.windmill.roadmap.does
+import works.windmill.roadmap.closeSheet
 import works.windmill.roadmap.goBack
 import works.windmill.roadmap.kept.FakeRoadmap
 import works.windmill.roadmap.kept.FakeStep
@@ -105,12 +104,6 @@ class RoadmapDetailsTest {
             tap("Roadmap details")
             steps(restoration)
         }
-
-    // A sheet is a window of its own, which hears Back itself.
-    private fun AndroidComposeUiTest<ComponentActivity>.closeSheet() {
-        runOnUiThread { (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed() }
-        wait(seconds = 1)
-    }
 
     // The file is written off the main thread.
     private fun AndroidComposeUiTest<ComponentActivity>.untilWritten() {

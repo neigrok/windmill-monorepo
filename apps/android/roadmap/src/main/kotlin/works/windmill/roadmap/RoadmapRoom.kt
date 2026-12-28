@@ -39,9 +39,9 @@ import works.windmill.roadmap.details.GuidePage
 import works.windmill.roadmap.details.KindPage
 import works.windmill.roadmap.details.KindsPage
 import works.windmill.roadmap.details.RoadmapDetails
-import works.windmill.roadmap.kept.BoardQuery
 import works.windmill.roadmap.kept.Deletion
 import works.windmill.roadmap.kept.LinkedSide
+import works.windmill.roadmap.kept.Listing
 import works.windmill.roadmap.kept.OpenRoadmap
 import works.windmill.roadmap.kept.Opening
 import works.windmill.roadmap.kept.RoadmapAbout
@@ -53,6 +53,7 @@ import works.windmill.roadmap.lists.NewRoadmapPage
 import works.windmill.roadmap.lists.RoadmapDraft
 import works.windmill.roadmap.lists.RoadmapListPage
 import works.windmill.roadmap.lists.copiedText
+import works.windmill.roadmap.steps.AttachRoadmap
 import works.windmill.roadmap.steps.LinkedSteps
 import works.windmill.roadmap.steps.NewStepSheet
 import works.windmill.roadmap.steps.PasteStepsSheet
@@ -70,11 +71,11 @@ private sealed interface RoomPlace {
 
     data class Group(val roadmap: String, val group: BoardGroup) : RoomPlace
 
-    data class Step(val step: String) : RoomPlace
+    data class Step(val roadmap: String, val step: String) : RoomPlace
 
-    data class History(val step: String) : RoomPlace
+    data class History(val roadmap: String, val step: String) : RoomPlace
 
-    data class Beside(val step: String, val list: StepList) : RoomPlace
+    data class Beside(val roadmap: String, val step: String, val list: StepList) : RoomPlace
 
     data object Guide : RoomPlace
 
@@ -101,10 +102,11 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
 
     val work = roadmap.work
     val open = pages.open
-    val stack = open.roadmaps.ifEmpty { listOfNotNull(roadmap.roadmaps.first) }
+    val stack = open.way.mapNotNull { of -> (of.shown ?: roadmap.roadmaps.first)?.let { it to of } }.toMap()
     val readings = readings(stack, roadmap, pages)
 
-    val shown = (stack.lastOrNull()?.let(readings::get)?.opening as? Opening.Read)?.roadmap
+    val opened = { id: String -> (readings[id]?.opening as? Opening.Read)?.roadmap }
+    val shown = stack.keys.lastOrNull()?.let(opened)
 
     val about = about(shown.takeIf { open.about != null })
 
@@ -134,6 +136,9 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
     val frame = BoardFrame(
         menu,
         snackbar,
+        above = { id ->
+            stack.keys.takeWhile { it != id }.map { above -> Listing(above, opened(above)?.title, opened(above)?.counts) }
+        },
         onList = pages::openList,
         onPaste = { into ->
             scope.launch {
@@ -147,11 +152,13 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
     PageStack(
         pages = buildList {
             if (stack.isEmpty()) add(RoomPlace.NoRoadmap)
-            stack.forEachIndexed { depth, id -> add(RoomPlace.Board(id, depth)) }
-            open.group?.let { add(RoomPlace.Group(stack.last(), it)) }
-            for (step in open.trail) add(RoomPlace.Step(step))
-            if (open.isHistoryOpen) add(RoomPlace.History(open.trail.last()))
-            open.details?.run { list?.let { add(RoomPlace.Beside(step, it)) } }
+            stack.entries.forEachIndexed { depth, (id, of) ->
+                add(RoomPlace.Board(id, depth))
+                of.group?.let { add(RoomPlace.Group(id, it)) }
+                for (step in of.trail) add(RoomPlace.Step(id, step))
+                if (of.isHistoryOpen) add(RoomPlace.History(id, of.trail.last()))
+                of.details?.run { list?.let { add(RoomPlace.Beside(id, step, it)) } }
+            }
             when (open.about?.page) {
                 AboutPage.Guide -> add(RoomPlace.Guide)
                 AboutPage.Kinds -> add(RoomPlace.Kinds)
@@ -188,15 +195,16 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
                 GroupPage(place.group, reading, roadmap, pages, snackbar)
             }
 
-            is RoomPlace.Step -> whileOpen(shown)?.let { StepScreen(place.step, it, roadmap, pages, snackbar) }
+            is RoomPlace.Step -> whileOpen(opened(place.roadmap))?.let { StepScreen(place.step, it, roadmap, pages, snackbar) }
 
-            is RoomPlace.History -> whileOpen(shown)?.let { StepHistory(place.step, it, roadmap.clock, pages::closeHistory) }
+            is RoomPlace.History -> whileOpen(opened(place.roadmap))?.let { StepHistory(place.step, it, roadmap.clock, pages::closeHistory) }
 
-            is RoomPlace.Beside -> whileOpen(shown)?.let { opened ->
+            is RoomPlace.Beside -> whileOpen(opened(place.roadmap))?.let { opened ->
                 when (place.list) {
                     StepList.Requires -> LinkedSteps(place.step, LinkedSide.Requires, opened, work, pages::closeStepList, snackbar)
                     StepList.Opens -> LinkedSteps(place.step, LinkedSide.Opens, opened, work, pages::closeStepList, snackbar)
                     StepList.Links -> StepLinks(place.step, opened, work, pages::closeStepList, snackbar)
+                    StepList.Roadmap -> AttachRoadmap(place.step, opened, work, pages::closeStepList, snackbar)
                 }
             }
 
@@ -213,7 +221,7 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
 
                 RoadmapListPage(
                     roadmap.roadmaps,
-                    open = stack.lastOrNull(),
+                    open = stack.keys.firstOrNull(),
                     open.listWords,
                     ListActs(
                         onOpen = {
@@ -258,23 +266,20 @@ private fun AboutOpen(shown: OpenRoadmap?, about: RoadmapAbout?, page: @Composab
     page(opened, now)
 }
 
-// Reads each roadmap on the stack, so that the one beneath is there when Back shows it. Only the one on top has a search, a
-// choice or a group open.
+// Reads each roadmap on the way here, so that the one beneath is there when Back shows it, as it was left.
 @Composable
-private fun readings(stack: List<String>, roadmap: Roadmap, pages: RoadmapPages): MutableMap<String, BoardReading> {
+private fun readings(stack: Map<String, OpenPages>, roadmap: Roadmap, pages: RoadmapPages): MutableMap<String, BoardReading> {
     val readings = remember { mutableMapOf<String, BoardReading>() }
 
-    LaunchedEffect(stack) {
-        stack.firstOrNull()?.let(pages::stay)
-        readings.keys.retainAll(stack.toSet())
+    LaunchedEffect(stack.keys) {
+        stack.keys.firstOrNull()?.let(pages::stay)
+        readings.keys.retainAll(stack.keys)
     }
 
-    for (id in stack) {
+    for ((id, of) in stack) {
         key(id) {
             val reading = readings.getOrPut(id, ::BoardReading)
-            val query = if (id == stack.last()) pages.query else BoardQuery(pages.open.order)
-
-            reading.Following(roadmap.roadmaps, id, query, pages.open.isGraph)
+            reading.Following(roadmap.roadmaps, id, of.query, of.isGraph)
             LaunchedEffect(reading.opening) { if (reading.opening == Opening.Gone) pages.forget(id) }
         }
     }
@@ -319,7 +324,7 @@ private fun StepSheets(opened: OpenRoadmap, work: RoadmapWork, pages: RoadmapPag
 
 // What a page shows. One that has just been closed is still seen for a moment, and shows what it showed last.
 @Composable
-private fun <T : Any> whileOpen(shown: T?): T? {
+internal fun <T : Any> whileOpen(shown: T?): T? {
     val last = remember { arrayOfNulls<Any>(1) }
     if (shown != null) last[0] = shown
 

@@ -31,11 +31,11 @@ data class Finding(val words: String = "", val kind: Hue? = null) {
     val looksForNothing get() = words.isBlank() && kind == null
 }
 
-// A step's Details, and the list of its that stands over them.
+// A step's Details, and the list of its that stands over them, or the list alone where its page leads there itself.
 @Serializable
-data class OpenDetails(val step: String, val list: StepList? = null)
+data class OpenDetails(val step: String, val list: StepList? = null, val isListAlone: Boolean = false)
 
-enum class StepList { Requires, Opens, Links }
+enum class StepList { Requires, Opens, Links, Roadmap }
 
 // A roadmap's Details, and the page of theirs that stands over them. The kinds can be opened from a step's Details too.
 @Serializable
@@ -50,11 +50,13 @@ data class OpenAbout(
 
 enum class AboutPage { Guide, Kinds }
 
-// What a person has open in the room, and all that was typed there. Android keeps it for an app it has ended, by these
-// names. The last of `roadmaps` is seen, and each of the others holds the step that the next was gone into by.
+// What a person has open of one roadmap, and all that was typed there. Beneath it lies the roadmap that one of whose steps
+// led here, just as it was left. Android keeps it for an app it has ended, by these names.
 @Serializable
 data class OpenPages(
-    val roadmaps: List<String> = emptyList(),
+    // None until a person has chosen one, or done something with the one that is shown.
+    val shown: String? = null,
+    val beneath: OpenPages? = null,
     val group: BoardGroup? = null,
     val order: BoardOrder = BoardOrder.Nearest,
     val isGraph: Boolean = false,
@@ -66,7 +68,7 @@ data class OpenPages(
     val finding: Finding? = null,
     val choice: Choice? = null,
     val revealed: String? = null,
-    // The pages of steps over the last roadmap, each opened from the one before it.
+    // The pages of steps over the roadmap, each opened from the one before it.
     val trail: List<String> = emptyList(),
     val isHistoryOpen: Boolean = false,
     val details: OpenDetails? = null,
@@ -77,8 +79,27 @@ data class OpenPages(
     val roadmap: RoadmapDraft? = null,
     val about: OpenAbout? = null,
 ) {
-    // Other roadmaps, looked at in the same way. That lasts as long as the visit.
-    fun visiting(roadmaps: List<String>) = OpenPages(roadmaps, order = order, isGraph = isGraph, cameras = cameras)
+    // From the outermost roadmap to the one that is seen.
+    val way: List<OpenPages> get() = generateSequence(this, OpenPages::beneath).toList().reversed()
+
+    // A roadmap that leads here is not gone into again, since Back goes there.
+    fun leadsHere(roadmap: String) = way.any { it.shown == roadmap }
+
+    val query: BoardQuery
+        get() = BoardQuery(
+            order = order,
+            kinds = setOfNotNull(finding?.kind),
+            words = finding?.words.orEmpty().trim(),
+            isDoneUnfolded = group == BoardGroup.Done || choice != null || finding != null,
+            revealed = revealed,
+        )
+
+    // Another roadmap, looked at in the same way. That lasts as long as the visit.
+    fun visiting(roadmap: String?, beneath: OpenPages?) =
+        OpenPages(roadmap, beneath, order = order, isGraph = isGraph, cameras = cameras)
+
+    // The one beneath as it was left, but for what all of them share.
+    fun left(): OpenPages = beneath?.copy(order = order, cameras = cameras) ?: visiting(roadmap = null, beneath = null)
 
     // Android ends an app that asks it to keep too much. A long text stays with the work alone, which outlives a turn.
     fun withoutLongTexts() = copy(
@@ -92,39 +113,41 @@ class RoadmapPages(kept: OpenPages = OpenPages()) {
     var open by mutableStateOf(kept)
         private set
 
-    val query: BoardQuery
-        get() = BoardQuery(
-            order = open.order,
-            kinds = setOfNotNull(open.finding?.kind),
-            words = open.finding?.words.orEmpty().trim(),
-            isDoneUnfolded = open.group == BoardGroup.Done || open.choice != null || open.finding != null,
-            revealed = open.revealed,
-        )
+    // What is open of one of the roadmaps on the way here.
+    fun at(roadmap: String): OpenPages? = open.way.find { it.shown == roadmap || it.shown == null }
 
     // Another roadmap in the place of what was open.
     fun show(roadmap: String) {
-        open = open.visiting(listOf(roadmap))
+        open = open.visiting(roadmap, beneath = null)
     }
 
     // Holds on to the roadmap that is shown without having been chosen, so that no other takes its place meanwhile.
     fun stay(roadmap: String) {
-        if (open.roadmaps.isEmpty()) open = open.copy(roadmaps = listOf(roadmap))
+        if (open.shown == null) open = open.copy(shown = roadmap)
     }
 
     fun goInto(roadmap: String) {
-        open = open.visiting(open.roadmaps + roadmap)
+        open = open.visiting(roadmap, beneath = open)
     }
 
     fun goOut() {
-        open = open.visiting(open.roadmaps.dropLast(1))
+        open = open.left()
+    }
+
+    // Out to one of those that lead here.
+    fun goOutTo(roadmap: String) {
+        if (!open.leadsHere(roadmap)) return
+
+        while (open.shown != roadmap) goOut()
     }
 
     // One that is not there any more is not gone back to either.
     fun forget(roadmap: String) {
-        if (roadmap !in open.roadmaps) return
+        if (!open.leadsHere(roadmap)) return
 
-        val left = open.roadmaps.takeWhile { it != roadmap }
-        open = open.visiting(left).copy(isListOpen = open.isListOpen, listWords = open.listWords, roadmap = open.roadmap)
+        val seen = open
+        goOutTo(roadmap)
+        open = open.left().copy(isListOpen = seen.isListOpen, listWords = seen.listWords, roadmap = seen.roadmap)
     }
 
     // With a step it opens on that one, over whose page it may have been asked for.
@@ -222,8 +245,13 @@ class RoadmapPages(kept: OpenPages = OpenPages()) {
         open = open.copy(details = open.details?.copy(list = list))
     }
 
+    // From the step's own page, which is gone back to.
+    fun openListAlone(step: String, list: StepList) {
+        open = open.copy(details = OpenDetails(step, list, isListAlone = true))
+    }
+
     fun closeStepList() {
-        open = open.copy(details = open.details?.copy(list = null))
+        open = open.copy(details = open.details?.takeIf { !it.isListAlone }?.copy(list = null))
     }
 
     fun closeDetails() {
