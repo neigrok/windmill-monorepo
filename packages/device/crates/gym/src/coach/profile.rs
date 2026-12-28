@@ -2,6 +2,7 @@ use std::error::Error;
 use std::fmt;
 
 use device_coach::profile::{Profile, ProfileFault};
+use device_coach::schema::InputSchema;
 use device_coach::told::SeatKind;
 use product_gym::coach::{CallOutcome, Message};
 use product_gym::ids::WorkoutId;
@@ -9,7 +10,6 @@ use sync_core::json::{Json, ObjectBuilder};
 
 use crate::coach::ability::GymAbility;
 use crate::coach::refusal::CoachRefusal;
-use crate::coach::schema::InputSchema;
 
 // An ability as the catalog states it to the model.
 struct Described {

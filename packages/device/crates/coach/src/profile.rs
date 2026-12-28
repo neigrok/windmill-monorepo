@@ -3,6 +3,8 @@ use std::fmt;
 
 use sync_core::json::{Json, ObjectBuilder};
 
+use crate::call::AbilityRefusal;
+
 // What a product's Coach is: its prompt, its abilities, its limits and its sentences. Plain data, which the product ships.
 pub struct Profile {
     name: Box<str>,
@@ -140,10 +142,23 @@ impl Profile {
         }
     }
 
-    pub fn refusal(&self, code: &str) -> Json {
-        let code = self.refusal_code(code);
+    // What the model reads of a refusal. One whose code is none of the profile's says nothing more.
+    pub fn refusal(&self, refusal: &AbilityRefusal) -> Json {
+        let code = self.refusal_code(refusal.code());
         let sentence = self.refusals.get(code).map_or(code, |sentence| sentence);
-        ObjectBuilder::new().str("code", code).str("message", sentence).object()
+        let told = ObjectBuilder::new().str("code", code).str("message", sentence);
+        if code != refusal.code() {
+            return told.object();
+        }
+
+        let told = match refusal.about() {
+            Some(about) => told.str("id", about),
+            None => told,
+        };
+        match refusal.at() {
+            Some(at) => told.count("at", u64::try_from(at).unwrap_or(u64::MAX)).object(),
+            None => told.object(),
+        }
     }
 
     // Everything of a request but its messages, which are the turn's.

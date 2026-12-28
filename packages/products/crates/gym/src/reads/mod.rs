@@ -1,3 +1,4 @@
+pub mod conversation;
 pub mod estimate;
 pub mod history;
 pub mod last_time;

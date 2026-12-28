@@ -378,6 +378,8 @@ state rules (§8).
 
 Every ability call passes these, in order, before it runs. A refused call returns to the model as
 an error result holding its code and the profile's sentence for that code, and the model continues.
+Where a product's own rule names what a refusal is about, Android's engine adds it as `id`, and the
+place of the change at fault as `at`; the iPhone's and the web's send the code and the sentence.
 
 | Rule | | Code | Asked of |
 |---|---|---|---|

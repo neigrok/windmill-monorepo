@@ -6,11 +6,16 @@ use std::{env, fs, process, vec};
 
 use device_ai::consent::AiConsent;
 use device_ai::ids::{CallId, CallIds};
+use device_ai::service::{AnswerEnd, Ask, Said, ServiceEvent, ServiceHeard, Stop};
 use device_ai::words::{WordedJson, Words};
+use device_coach::asked::ChatDraft;
 use device_coach::call::{AbilityCall, AbilityResult};
 use device_coach::product::{Abilities as _, ProductFailure, Ran, RoundMark, TurnRecords as _};
-use device_coach::turn::{Connection, TurnPorts};
+use device_coach::profile::Profile;
+use device_coach::told::SeatKind;
+use device_coach::turn::{Connection, Heard, Next, Turn, TurnPorts};
 use device_kit::acts::Outcome;
+use device_kit::clock::Clock;
 use device_kit::draft::Draft;
 use device_kit::picture_row::PictureRow;
 use device_kit::store::DataPlace;
@@ -18,15 +23,14 @@ use device_roadmap::acts::act::RoadmapAct;
 use device_roadmap::acts::create_step::CreateStep;
 use device_roadmap::coach::profile::RoadmapCoach;
 use device_roadmap::coach::proposals::readings::{OpenProposal, ReadPendingProposal, ReadProposal};
-use device_roadmap::coach::records::chat_drafts::{Chat, ChatDraft, ChatDrafts};
+use device_roadmap::coach::records::chat_drafts::{Chat, ChatDrafts};
 use device_roadmap::coach::records::coach_reading::CoachReading;
 use device_roadmap::coach::records::coach_record::CoachRecord;
 use device_roadmap::coach::records::delete_conversation::DeleteConversation;
 use device_roadmap::coach::records::keep_chat_draft::KeepChatDraft;
-use device_roadmap::coach::records::picture::CoachPicture;
+use device_roadmap::coach::records::picture::MessagePictures;
 use device_roadmap::coach::records::running_mark::RunningMark;
 use device_roadmap::coach::roadmap_turn::{RoadmapTurn, TurnSubject};
-use device_roadmap::coach::turn_store::TurnClock;
 use device_roadmap::drawn::{DrawnRecord, RoadmapScope};
 use device_roadmap::errors::{ReadingError, Unreadable};
 use device_roadmap::reading::RoadmapReading;
@@ -78,8 +82,50 @@ pub fn words(text: &str) -> Words {
 pub fn told(ran: Result<Ran, ProductFailure>) -> String {
     match ran.unwrap() {
         Ran::Answered(AbilityResult::Done(words)) => words.as_str().to_owned(),
-        Ran::Answered(AbilityResult::Refused(code)) => format!("refused: {code}"),
+        Ran::Answered(AbilityResult::Refused(refusal)) => format!("refused: {}", refusal.code()),
         Ran::Elsewhere => "elsewhere".to_owned(),
+    }
+}
+
+// What the model reads of the calls it made in its first answer: a whole turn, whose service answers a second time with nothing.
+pub fn read_by_model(turn: &mut RoadmapTurn, profile: Profile, calls: &str) -> Vec<String> {
+    let answers = |stop: Stop, message: &str| {
+        let end = AnswerEnd::new(stop, WordedJson::new(parsed(message)));
+        ServiceHeard::Event(ServiceEvent::new(1, Said::Ended(end)))
+    };
+    let asked = format!(r#"{{"role":"assistant","parts":[{calls}]}}"#);
+    let mut machine = Turn::new(Arc::new(profile), SeatKind::Bound, ports(), 0);
+
+    loop {
+        let heard = match machine.next(0) {
+            Next::Step(_) => {
+                machine.step(turn, 0);
+                continue;
+            }
+            Next::Ask { number, ask, .. } => {
+                let heard = match ask {
+                    Ask::Pass { .. } => ServiceHeard::PassReady,
+                    Ask::Picture(_) => ServiceHeard::PictureKept,
+                    Ask::Answer { .. } => unreachable!("every answer came whole"),
+                    Ask::Words(leaving) if leaving.call() == &call_id("A") => {
+                        answers(Stop::ToolCalls, &asked)
+                    }
+                    Ask::Words(leaving) => {
+                        let body = parsed(leaving.body().as_str());
+                        let messages = body.get("messages").and_then(Json::as_array).unwrap();
+                        let results = messages.last().and_then(|said| said.get("results"));
+                        let results = results.and_then(Json::as_array).unwrap().iter();
+                        let read = results.map(|result| result.get("content").unwrap());
+                        return read.map(|read| read.as_str().unwrap().to_owned()).collect();
+                    }
+                };
+                Heard::Service { number, heard }
+            }
+            Next::Wait { .. } | Next::Elsewhere | Next::Over(_) => {
+                unreachable!("nothing holds this turn up")
+            }
+        };
+        machine.hear(heard, 0);
     }
 }
 
@@ -144,7 +190,7 @@ impl WoundClock {
     }
 }
 
-impl TurnClock for WoundClock {
+impl Clock for WoundClock {
     fn now(&self) -> ClockReading {
         let reading = self.readings.fetch_add(1, Ordering::SeqCst);
         let meddling = self.meddling.lock().unwrap().remove(&reading);
@@ -418,7 +464,7 @@ impl HeldPhone {
         let is_sent = |message: &&CoachMessage| {
             message.role() == Some(MessageRole::Person)
                 && message.text() == Some(words)
-                && CoachPicture::listed(message).iter().any(|it| it.id() == Phone::PICTURE)
+                && MessagePictures::new(&[message]).ids().contains(Phone::PICTURE)
         };
         usize::from(self.draft().as_ref().is_some_and(is_asked))
             + self.messages.iter().filter(is_sent).count()

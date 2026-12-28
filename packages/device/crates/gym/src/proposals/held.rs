@@ -130,6 +130,11 @@ impl HeldProposals {
         let stored = self.gym.stored();
         let proposals =
             stored.records(GymScope::WORKOUT_PROPOSAL, StoredRecord::workout_proposal)?;
+        // The whole log is read for them alone.
+        if proposals.is_empty() {
+            return Ok(Vec::new());
+        }
+
         let log = HeldLog::shown(&self.gym, self.now)?;
 
         proposals.into_iter().map(|proposed| self.workout_proposal(proposed, &log)).collect()

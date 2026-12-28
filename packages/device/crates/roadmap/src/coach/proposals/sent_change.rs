@@ -110,6 +110,15 @@ impl<'c> SentChange<'c> {
         SentChange(change)
     }
 
+    // Whether a name is of a step or a kind that a proposal is only making: `new:`, and 1 to 32 lowercase letters, digits and dashes, the first no dash.
+    pub fn names_a_new_one(name: &str) -> bool {
+        let is_plain = |byte: u8| byte.is_ascii_lowercase() || byte.is_ascii_digit();
+        let name = name.strip_prefix("new:").unwrap_or_default().as_bytes();
+        let starts_plain = name.first().is_some_and(|&first| is_plain(first));
+
+        starts_plain && name.len() <= 32 && name.iter().all(|&byte| is_plain(byte) || byte == b'-')
+    }
+
     pub fn op(self) -> Option<ChangeOp> {
         let name = self.text("op")?;
 
@@ -265,5 +274,21 @@ impl<'c> SentChange<'c> {
 
         let is_over = links.len() > Links::MAX_LINKS;
         sent.with_links(&links).refusal().or(is_over.then_some(RefusalCode::OverLimit))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_one_is_named_by_its_mark_and_a_short_plain_name() {
+        let longest = format!("new:{}", "a".repeat(32));
+        let names = ["new:a", "new:0-a-", &longest];
+        assert_eq!(names.map(SentChange::names_a_new_one), [true; 3]);
+
+        let too_long = format!("new:{}", "a".repeat(33));
+        let others = ["", "a", "new:", "new:-a", "new:A", "new:a_b", &too_long];
+        assert_eq!(others.map(SentChange::names_a_new_one), [false; 7]);
     }
 }

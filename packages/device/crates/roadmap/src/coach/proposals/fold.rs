@@ -11,8 +11,8 @@ use sync_core::json::{Json, ObjectBuilder};
 use crate::coach::proposals::base::{BaseRegister, StampBook};
 use crate::coach::proposals::change::{Change, NewStep};
 use crate::coach::proposals::change_writes::{ChangeWrites, RecordChange};
+use crate::coach::proposals::sent_change::SentChange;
 use crate::coach::refusal::{CoachRefusal, RefusalCode};
-use crate::coach::schema::TextForm;
 use crate::coach::stamps::StampedRecord;
 use crate::coach::standing::{RoadmapCopy, StandingRoadmaps};
 use crate::coach::turn_reads::TurnReads;
@@ -234,7 +234,7 @@ impl<'s> ProposalFold<'s> {
         }
 
         // What reads as the name of a new one is that alone, whatever the roadmap holds under it.
-        let is_known = |name: &str| !TextForm::NewStep.holds(name) || self.is_given(name);
+        let is_known = |name: &str| !SentChange::names_a_new_one(name) || self.is_given(name);
         let shows = |step: &StepId| is_known(step.as_str()) && roadmap.has_step(step);
         if let Some(unknown) = steps.iter().find(|step| !shows(step)) {
             return Err(CoachRefusal::naming(
