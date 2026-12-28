@@ -12,6 +12,7 @@ use crate::step::draft::{Saving, StepDrafts};
 use crate::words::StepWords;
 
 // Saves what was typed of the step itself: its name and its description. A step deleted meanwhile comes back, for its words are here.
+#[derive(Clone)]
 pub struct SaveStep {
     tree: TreeId,
     step: StepId,

@@ -175,6 +175,7 @@ impl ConversationList {
 }
 
 // Every conversation as the phone draws it at a moment, with whose they are.
+#[derive(Clone)]
 pub struct ReadConversations<'s> {
     seeds: &'s Seeds,
     now: EpochMillis,

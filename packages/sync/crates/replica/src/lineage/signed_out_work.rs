@@ -26,6 +26,10 @@ impl RecordCount {
         Self(count)
     }
 
+    pub fn by_type(&self) -> &BTreeMap<Box<str>, u64> {
+        &self.0
+    }
+
     pub fn to_json(&self) -> Json {
         let count = self.0.iter().fold(ObjectBuilder::new(), |count, (type_name, records)| {
             count.count(type_name, *records)
@@ -69,6 +73,10 @@ impl SignedOutWork {
 
     pub fn product(&self) -> &ProductName {
         &self.product
+    }
+
+    pub fn count(&self) -> &RecordCount {
+        &self.count
     }
 
     pub fn counted(&self) -> &Counted {

@@ -64,6 +64,10 @@ impl AnsweredSignOut {
         kept.json("counted", Json::Array(counted.collect())).object()
     }
 
+    pub fn account(&self) -> &AccountId {
+        &self.account
+    }
+
     // What the question counted in each store it was put for, which a Discard there hands back.
     pub fn counted(&self) -> &[(StoreName, Counted)] {
         &self.counted

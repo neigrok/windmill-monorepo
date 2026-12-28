@@ -16,6 +16,7 @@ use crate::reading::RoadmapReading;
 use crate::step::draft::StepDrafts;
 
 // A roadmap's end, with every subtree under it, which waits on the phone until its Undo is gone.
+#[derive(Clone)]
 pub struct DeleteRoadmap {
     tree: TreeId,
 }

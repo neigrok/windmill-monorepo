@@ -15,6 +15,7 @@ use crate::errors::ActError;
 use crate::reading::RoadmapReading;
 
 // What became of a write after its turn ended, so its receipt says so on every device. A receipt keeps the first fate it has.
+#[derive(Clone)]
 pub struct RecordWriteFate {
     message: MessageId,
     receipt: u64,

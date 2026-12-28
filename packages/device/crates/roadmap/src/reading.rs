@@ -44,6 +44,7 @@ use crate::step::draft::StepDrafts;
 use crate::step::workspace::Workspaces;
 
 // The person's own list of roadmaps, as the store holds it now.
+#[derive(Clone)]
 pub struct ReadList {
     awaits: Awaits,
 }
@@ -69,6 +70,7 @@ impl ReadingFunction for ReadList {
 }
 
 // What a roadmap's delete would take from others, which every roadmap of the person's is read for.
+#[derive(Clone)]
 pub struct ReadRoadmapLosses {
     tree: TreeId,
 }
@@ -95,6 +97,7 @@ impl ReadingFunction for ReadRoadmapLosses {
 }
 
 // What goes with the steps of a roadmap that are to be deleted. Every roadmap is read only where one goes with them.
+#[derive(Clone)]
 pub struct ReadStepLosses {
     tree: TreeId,
     steps: Vec<StepId>,
@@ -133,6 +136,7 @@ impl ReadingFunction for ReadStepLosses {
 }
 
 // The roadmaps that a step of one may open, which every roadmap of the person's is read for.
+#[derive(Clone)]
 pub struct ReadOpenable {
     tree: TreeId,
 }
@@ -183,6 +187,7 @@ impl UnfinishedNote {
 }
 
 // Every such note, and whose store it is.
+#[derive(Clone)]
 pub struct ReadUnfinished;
 
 impl ReadingFunction for ReadUnfinished {
@@ -198,6 +203,7 @@ impl ReadingFunction for ReadUnfinished {
 }
 
 // One roadmap, with every roadmap its steps open and every one it stands under.
+#[derive(Clone)]
 pub struct ReadRoadmap {
     tree: TreeId,
     awaits: Awaits,

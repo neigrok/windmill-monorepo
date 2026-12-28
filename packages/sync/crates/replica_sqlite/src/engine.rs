@@ -416,7 +416,7 @@ mod tests {
     fn stored(path: &Path) -> String {
         let replica = Replica::new(load_probe_registry().unwrap());
         let mut reader = StoreFile::new(path).open_reader().unwrap();
-        let device = reader.read(&replica, &Query::Device(DeviceQuery));
+        let device = reader.read(&replica, &Query::Device(DeviceQuery::Stored));
         device.unwrap().canonical().into_string()
     }
 
@@ -890,6 +890,41 @@ mod tests {
         assert_eq!(by_a_reading.decide(subscribe()).unwrap_err(), stopped);
     }
 
+    // What is known of the tree is torn, which the server tells again: no call is lost to it, and none after it is stopped.
+    #[test]
+    fn a_row_the_server_gives_again_stops_no_call_once_the_engine_forgot_its_scope() {
+        let folder = ScratchFolder::new("forgotten").unwrap();
+        let path = folder.new_store();
+        let engine = engine(seeded_store(&path), Box::new(SystemEntropy));
+        let beside = Connection::open(&path).unwrap();
+        let known = "UPDATE body SET value = CAST('Dear diary' AS BLOB) WHERE place >= x'06' AND place < x'07'";
+        assert_eq!(beside.execute(known, []).unwrap(), 1);
+
+        let met = engine.read(AskedQuery::Subscriptions).unwrap_err();
+        assert_eq!(engine.decide(subscribe()).unwrap_err(), met);
+        assert_eq!(
+            met.to_string(),
+            "1 scopes are to be forgotten, for what does not decode of: KnownScope"
+        );
+        let CallError::Failed(TurnError::Forgets(unread)) = met else {
+            panic!("the reading ended otherwise: {met}");
+        };
+        let moment = ClockReading::new(5000, 1000, "first boot");
+        let forgotten = engine.decide(AskedRequest::Forget { unread, moment }).unwrap();
+
+        let told =
+            forgotten.decided().telemetry().iter().map(|word| word.canonical().into_string());
+        assert_eq!(
+            told.collect::<Vec<String>>(),
+            [r#"{"event":"sync-undecodable","table":"KnownScope"}"#]
+        );
+        assert!(engine.decide(subscribe()).is_ok());
+        assert_eq!(
+            engine.read(AskedQuery::Subscriptions).unwrap().answer().canonical().as_str(),
+            r#"["self/probe","tree/b_00000001","self/overlay/b_00000001"]"#
+        );
+    }
+
     // Each gesture creates two runs, whose type has no cap, and opens the tree once more, from two threads at a time, while a third reads.
     #[test]
     fn turns_of_two_threads_come_one_by_one_and_a_reading_beside_them_meets_each_whole() {
@@ -1035,6 +1070,15 @@ mod tests {
             john_leaves(None),
             format!(r#"{{"complete":false,{entry},"ready":1,"sent":0,"unsent":1}}"#)
         );
+        let asked = engine.decide(AskedRequest::SignOut {
+            choice: None,
+            cleanup: None,
+        });
+        let asked = asked.unwrap();
+        let Some(DecidedAnswer::SignedOut(asked)) = asked.decided().answer() else {
+            panic!("it does not say what a sign-out would ask");
+        };
+        assert_eq!((asked.work().queued(), asked.work().refused()), (1, 0));
         assert_eq!(owed(), "null");
         assert_eq!(
             john_leaves(Some(SignOutChoice::Keep)),
@@ -1072,6 +1116,19 @@ mod tests {
         assert_eq!(drawn(), [false, true]);
 
         let probe = ProductName::new("probe").unwrap();
+        let asked = engine.decide(AskedRequest::AskSignIn {
+            holds_records: BTreeSet::from([probe.clone()]),
+        });
+        let asked = asked.unwrap();
+        let Some(DecidedAnswer::SignedIn(asked)) = asked.decided().answer() else {
+            panic!("it does not say what a sign-in would ask");
+        };
+        let counts = asked.due().iter().map(|work| work.count().by_type().clone());
+        assert_eq!(
+            counts.collect::<Vec<_>>(),
+            [BTreeMap::from([("card".into(), 1)])]
+        );
+
         let add = SignInAnswer::new(SignInChoice::Add, None);
         assert_eq!(
             jane_comes(BTreeMap::from([(probe, add)])),

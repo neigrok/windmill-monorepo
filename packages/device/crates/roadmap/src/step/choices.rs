@@ -28,7 +28,7 @@ impl StepChoices {
         looping: Vec<Arc<BoardRow>>,
     ) -> StepChoices {
         let mut rows = rows;
-        rows.sort_by_key(|row| row.reach());
+        BoardRow::put_nearest_first(&mut rows);
 
         StepChoices {
             rows,
@@ -39,8 +39,9 @@ impl StepChoices {
 
     // The ones that lead, which stay where they were when the list was opened, whatever is ticked since.
     pub fn with_leading(self, leading: &[StepId]) -> StepChoices {
-        let mut rows = self.rows;
-        rows.sort_by_key(|row| !leading.contains(row.step()));
+        let leads = |row: &Arc<BoardRow>| leading.contains(row.step());
+        let (mut rows, others): (Vec<_>, Vec<_>) = self.rows.into_iter().partition(leads);
+        rows.extend(others);
 
         StepChoices { rows, ..self }
     }

@@ -71,6 +71,7 @@ impl Drop for Folder {
     }
 }
 
+#[derive(Clone)]
 struct Planted(Draft);
 
 impl CoachAct for Planted {

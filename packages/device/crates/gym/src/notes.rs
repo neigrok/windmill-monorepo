@@ -64,6 +64,7 @@ impl Notes {
 }
 
 // The notes as the phone draws them, with whose they are.
+#[derive(Clone)]
 pub struct ReadNotes;
 
 impl ReadingFunction for ReadNotes {

@@ -13,6 +13,7 @@ use crate::errors::ActError;
 use crate::reading::RoadmapReading;
 
 // Says of each proposal that this phone applied that it is, once all of it is written. One of a roadmap with parts still to come keeps its row until then. It makes known which it settled.
+#[derive(Clone)]
 pub struct SettleApplying;
 
 impl SettleApplying {

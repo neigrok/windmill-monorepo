@@ -281,6 +281,7 @@ fn a_product_is_shown_its_replicas_notices_as_they_were_written_in_two_rounds_an
             Reading::Lacks(lacks) => lacks,
             Reading::Refused(refusal) => panic!("{refusal}"),
             Reading::ActRefused(refusal) => panic!("{refusal:?}"),
+            Reading::Forgets(unread) => panic!("{}", unread.canonical().as_str()),
             Reading::Corrupt(error) => panic!("{error}"),
         };
         let asked = lacks.rows().iter().map(|selection| match selection.key_set() {

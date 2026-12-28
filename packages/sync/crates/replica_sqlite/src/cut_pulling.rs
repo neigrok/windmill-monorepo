@@ -14,6 +14,7 @@ use sync_core::seq::Seq;
 use sync_core::stamp::Actor;
 use sync_replica::call::{Call, Heard, Query, Request};
 use sync_replica::clock::ClockReading;
+use sync_replica::decisions::puller::forget::Forget;
 use sync_replica::decisions::puller::frame::Frame;
 use sync_replica::decisions::puller::pull::Pull;
 use sync_replica::decisions::puller::pull_response::PullResponse;
@@ -27,6 +28,7 @@ use sync_replica::outcome::Decided;
 use sync_replica::puller::pull_answer::PullAnswer;
 use sync_replica::queries::arguments::ScopePart;
 use sync_replica::queries::device::DeviceQuery;
+use sync_replica::queries::pulled::PulledQuery;
 use sync_replica::queries::view::ViewQuery;
 use sync_replica::replica::Replica;
 use sync_replica::rounds::Rounds;
@@ -34,12 +36,13 @@ use sync_replica::views::view::ViewKind;
 
 use crate::connections::Writer;
 use crate::entropy::Entropy;
+use crate::errors::TurnError;
 use crate::file::StoreFile;
 use crate::killing::{DoomedWrite, KilledWrites};
 
 // What the server holds reaches the phone though it dies anywhere: over a scope half read, over one that begins anew because the server was restored, and beneath what the person has not sent.
 
-// A server of one scope of cards, which is restored to an older time as soon as it is asked from past its fourth seq, and writes a seventh card once a device holds its six.
+// A server of one scope of cards, which is restored to an older time as soon as it is asked from past its fourth seq or from nothing, and writes a seventh card once a device holds its six.
 #[derive(Clone, Copy, Debug, Default)]
 struct PretendServer {
     restored: bool,
@@ -74,7 +77,7 @@ impl PretendServer {
         let asked = asked.get("cursor").unwrap().as_str();
         let asked = asked.map(|cursor| Cursor::decode(cursor).unwrap());
         let seq = |seq: u64| Seq::new(seq).unwrap();
-        self.restored |= asked.as_ref().is_some_and(|cursor| cursor.seq() > seq(4));
+        self.restored |= asked.as_ref().is_none_or(|cursor| cursor.seq() > seq(4));
 
         let page = match asked {
             Some(cursor) if self.restored && cursor.epoch() == "ep-0" => {
@@ -156,6 +159,8 @@ struct Phone {
     entropy: CountedBytes,
     instance: Instance,
     server: PretendServer,
+    // How often it let go of a scope.
+    forgot: usize,
 }
 
 impl Phone {
@@ -176,6 +181,7 @@ impl Phone {
                 next: AtomicU8::new(0),
             },
             server,
+            forgot: 0,
         }
     }
 
@@ -216,20 +222,36 @@ impl Phone {
     }
 
     fn decide(&mut self, request: Request) -> Decided {
+        self.turn(request).unwrap()
+    }
+
+    fn turn(&mut self, request: Request) -> Result<Decided, TurnError> {
         let turn = self.writer.turn(&self.replica).unwrap();
         let mut rounds = Rounds::new("pulling");
-        let decided = turn.decide(Call::new(request), &self.entropy, &mut rounds).unwrap();
+        let decided = turn.decide(Call::new(request), &self.entropy, &mut rounds)?;
         if let Some(instance) = decided.instance() {
             self.instance = instance.clone();
         }
-        decided
+        Ok(decided)
     }
 
     // One pull with the turns its answer takes, or the message that comes once there is nothing to pull. It answers whether there was either. Each turn is told of, with the server as it was before it was asked and as it is by then.
     fn go_on(&mut self, stood: &mut Vec<[PretendServer; 2]>) -> bool {
         let now = ClockReading::new(5000, 1000, "first boot");
-        let pull = Pull::new("1.0", self.instance.clone(), now.clone());
-        let decided = self.decide(Request::Pull(Box::new(pull)));
+        let decided = loop {
+            let pull = Pull::new("1.0", self.instance.clone(), now.clone());
+            match self.turn(Request::Pull(Box::new(pull))) {
+                Ok(decided) => break decided,
+                // A turn of its own lets go of the scope, and the call is made again.
+                Err(TurnError::Forgets(unread)) => {
+                    let forget = Forget::new(unread, self.instance.clone(), now.clone());
+                    self.decide(Request::Forget(Box::new(forget)));
+                    self.forgot += 1;
+                    stood.push([self.server, self.server]);
+                }
+                Err(error) => panic!("{error}"),
+            }
+        };
         let body = Json::parse(decided.answer().unwrap().canonical().as_str().as_bytes()).unwrap();
         let unheard = self.server;
         if body == Json::Null && !self.server.told {
@@ -266,12 +288,15 @@ fn drawn(store: &Path) -> String {
     let replica = Replica::new(load_probe_registry().unwrap());
     let mut reader = StoreFile::new(store).open_reader().unwrap();
     let whole = ScopePart::Whole(ScopeRef::new("self/probe").unwrap());
-    let view = reader
-        .read(
-            &replica,
-            &Query::View(ViewQuery::new(whole, ViewKind::Drawn)),
-        )
-        .unwrap();
+    let view = reader.read(
+        &replica,
+        &Query::View(ViewQuery::new(whole, ViewKind::Drawn)),
+    );
+    let view = match view {
+        Ok(view) => view,
+        Err(TurnError::Forgets(_)) => return "the cards are to be read anew".to_string(),
+        Err(error) => panic!("{error}"),
+    };
 
     let view = Json::parse(view.canonical().as_str().as_bytes()).unwrap();
     let cards = view.get("records").unwrap().as_array().unwrap().iter();
@@ -282,11 +307,30 @@ fn drawn(store: &Path) -> String {
     titles.collect::<Vec<String>>().join(", ")
 }
 
+// Whether the cards say of themselves that they are all here.
+fn is_here(store: &Path) -> String {
+    let replica = Replica::new(load_probe_registry().unwrap());
+    let mut reader = StoreFile::new(store).open_reader().unwrap();
+    let instance = Instance::new(EngineActor::new(Actor::new("r_bbbbbbbbbbbb").unwrap()).unwrap());
+    let pulled = PulledQuery::new(ScopeRef::new("self/probe").unwrap(), instance);
+    match reader.read(&replica, &Query::Pulled(pulled)) {
+        Ok(pulled) => {
+            let pulled = Json::parse(pulled.canonical().as_str().as_bytes()).unwrap();
+            format!(
+                "here: {}",
+                pulled.get("firstPullComplete") == Some(&Json::Bool(true))
+            )
+        }
+        Err(TurnError::Forgets(_)) => "damaged".to_string(),
+        Err(error) => panic!("{error}"),
+    }
+}
+
 // What John sees, what waits in his queue, where the scope stands, and how many bodies the file holds, those no view reads too.
 fn ended(store: &Path) -> String {
     let replica = Replica::new(load_probe_registry().unwrap());
     let mut reader = StoreFile::new(store).open_reader().unwrap();
-    let device = reader.read(&replica, &Query::Device(DeviceQuery)).unwrap().canonical();
+    let device = reader.read(&replica, &Query::Device(DeviceQuery::Stored)).unwrap().canonical();
     let device = Json::parse(device.as_str().as_bytes()).unwrap();
     let johns = &device.get("replicas").unwrap().as_array().unwrap()[0];
 
@@ -379,4 +423,67 @@ fn a_phone_that_died_anywhere_while_it_pulled_ends_as_one_that_did_not() {
             "Johns 3, Johns 4, Kept 3, Kept 4, Kept 5, Kept 6, Kept 7",
         ]
     );
+}
+
+// The bytes of the phone's cursor are torn. It lets go of the scope, asks for the cards from nothing, and dies anywhere on that way too: John's titles are all there at the end, each to be sent to the server that does not hold it.
+#[test]
+fn a_phone_that_died_anywhere_while_it_let_go_of_an_unread_scope_ends_with_every_card() {
+    let folder = ScratchFolder::new("cut_forgetting").unwrap();
+    let seeded = folder.new_store();
+    Phone::new(&seeded, 0, PretendServer::default()).seed();
+    let torn = "UPDATE body SET value = CAST('{\"torn' AS BLOB) WHERE instr(value, 'booted') > 0";
+    assert_eq!(
+        Connection::open(&seeded).unwrap().execute(torn, []).unwrap(),
+        1
+    );
+
+    let whole = folder.new_store();
+    fs::copy(&seeded, &whole).unwrap();
+    let mut phone = Phone::new(&whole, 0, PretendServer::default());
+    let mut stood = vec![[PretendServer::default(); 2]];
+    let statements = KilledWrites::watch_statements(phone.writer.connection());
+    while phone.go_on(&mut stood) {}
+    assert_eq!(phone.forgot, 1);
+    drop(phone);
+    let end = ended(&whole);
+    assert_eq!(
+        end,
+        "drawn: Johns 3, Johns 4, Kept 3, Johns 1, Johns 2, Kept 6, Kept 7; queued: g1 ready, g2 ready, g3 ready, g4 ready; at: ep-1 7; bodies: 19"
+    );
+
+    let waiting = "cut_pulling::a_phone_that_waits_to_be_killed_while_it_pulls";
+    let killed = KilledWrites::around_commits(statements, waiting, &seeded, &folder);
+    let mut seen = Vec::new();
+    let mut ends = Vec::new();
+    for (killed_at, (store, _)) in killed.stores().iter().enumerate() {
+        for server in stood[killed.commits(killed_at)] {
+            let left = folder.new_store();
+            fs::copy(store, &left).unwrap();
+            let log = left.with_extension("db-wal");
+            fs::copy(store.with_extension("db-wal"), log).unwrap();
+            seen.push(drawn(&left) + "; " + &is_here(&left));
+
+            let mut next = Phone::new(&left, 1, server);
+            while next.go_on(&mut Vec::new()) {}
+            drop(next);
+            ends.push(ended(&left));
+        }
+    }
+
+    // Between the forgetting and the first page John's titles stand alone, and the scope says that its cards are not here.
+    seen.dedup();
+    assert_eq!(
+        seen,
+        [
+            "the cards are to be read anew; damaged",
+            "Johns 3, Johns 4, Johns 1, Johns 2; here: false",
+            "Johns 3, Johns 4, Kept 3, Johns 1, Johns 2; here: false",
+            "Johns 3, Johns 4, Kept 3, Johns 1, Johns 2, Kept 6; here: true",
+            "Johns 3, Johns 4, Kept 3, Johns 1, Johns 2, Kept 6, Kept 7; here: true",
+        ]
+    );
+
+    ends.sort();
+    ends.dedup();
+    assert_eq!(ends, [end]);
 }

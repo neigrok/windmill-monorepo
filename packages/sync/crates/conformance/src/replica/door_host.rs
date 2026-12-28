@@ -432,6 +432,13 @@ impl DoorOutcome {
                     Canonical::parse(refused).map_err(|_| unread)?,
                 ))
             }
+            "forgets" => {
+                let unread = HostError::OutcomeUnread { place: "args" };
+                let args = self.frame("args", self.members.get("args"))?;
+                Err(HostError::Forgets(
+                    Canonical::parse(args).map_err(|_| unread)?,
+                ))
+            }
             "corrupt" => Err(HostError::DoorCorrupt {
                 table: self.text("table")?.into(),
             }),

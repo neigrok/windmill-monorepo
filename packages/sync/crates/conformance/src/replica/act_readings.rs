@@ -4,6 +4,7 @@ use sync_core::id::{GestureId, RecordId, ScopeRef};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object, ObjectBuilder};
 use sync_replica::clock::ClockReading;
+use sync_replica::model::device::Device;
 use sync_replica::views::view::ViewKind;
 
 use crate::corpus::Corpus;
@@ -49,6 +50,12 @@ impl ActsRead {
                 let Some(readings) = ActReadings::new(vector.input()) else {
                     continue;
                 };
+                // Over a body its type does not read no act is committed, so there is nothing to hold a reading to.
+                let device = Device::decode(&readings.device, registry);
+                if device.is_ok_and(|device| device.first_unread().is_some()) {
+                    continue;
+                }
+
                 let place = format!("{} · {}", path.as_str(), vector.name().as_str());
                 let read = readings.prove(hosts, registry, &place);
                 total = total.with(read.map_err(|error| CorpusError::HostFailed {

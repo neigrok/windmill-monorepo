@@ -336,6 +336,7 @@ impl<'l> PlanKeeping<'l> {
 }
 
 // The receipt of a workout as the phone draws it at a moment.
+#[derive(Clone)]
 pub struct ReadReceipt<'s> {
     seeds: &'s Seeds,
     id: WorkoutId,
