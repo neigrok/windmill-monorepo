@@ -1,16 +1,56 @@
 use std::rc::Rc;
 
 use device_kit::errors::StoreError;
-use device_kit::syncing::orders::{Heard, Question};
+use device_kit::syncing::orders::{Heard, Question, Request, Socket};
 use device_testing::line::{Fate, SocketFate};
 use device_testing::phone::Phone;
-use device_testing::service::{self, Service};
+use device_testing::service::{self, LiveService, Service};
 use sync_core::codes::ErrorCode;
 use sync_core::id::AccountId;
 use sync_replica::decisions::lifecycle::sign_out::SignOutChoice;
 use sync_replica_sqlite::asked::AskedRequest;
 
 use crate::pages::{Folder, Person};
+
+// The journal's service of another day, which tells its phones what this build cannot read.
+struct NewerService(Box<dyn Service>);
+
+impl Service for NewerService {
+    fn answer(&self, request: &Request, server_now: u64) -> (u16, Vec<u8>) {
+        self.0.answer(request, server_now)
+    }
+
+    fn live(&self) -> Option<&dyn LiveService> {
+        Some(self)
+    }
+
+    fn records(&self) -> Vec<String> {
+        self.0.records()
+    }
+}
+
+impl LiveService for NewerService {
+    fn open(&self, socket: &Socket, server_now: u64) -> Option<u64> {
+        self.0.live().unwrap().open(socket, server_now)
+    }
+
+    fn hear(&self, socket: u64, text: &str) {
+        self.0.live().unwrap().hear(socket, text);
+    }
+
+    fn says(&self, socket: u64) -> Option<Vec<String>> {
+        let said = self.0.live().unwrap().says(socket)?;
+        Some(said.into_iter().chain([String::from("Dear diary")]).collect())
+    }
+
+    fn hang_up(&self, socket: u64) {
+        self.0.live().unwrap().hang_up(socket);
+    }
+
+    fn sockets(&self) -> Vec<u64> {
+        self.0.live().unwrap().sockets()
+    }
+}
 
 // Signed in, with what it pulled at first and its socket open.
 fn listening(folder: &Folder, service: &Rc<dyn Service>, account: &str) -> Phone {
@@ -321,6 +361,23 @@ fn a_message_that_nobody_can_read_ends_its_socket_and_is_told_of() {
 
     phone.run(1_200);
     assert_eq!(phone.line().open_sockets().len(), 1);
+}
+
+#[test]
+fn a_service_that_says_what_nobody_can_read_for_an_hour_is_told_of_once() {
+    let folder = Folder::new("unreadable_for_an_hour");
+    let service: Rc<dyn Service> = Rc::new(NewerService(service::journal()));
+    let mut phone = folder.phone(&service);
+    phone.signs_in("John Doe");
+    phone.run(3_600_000);
+
+    let tries = opened(&phone.line().take_said());
+    assert!(tries > 100, "{tries}");
+    assert_eq!(phone.take_failures(), [StoreError::LiveMessage]);
+
+    phone.writes_page("2026-01-01");
+    phone.run(1_000);
+    assert_eq!(service.records().len(), 1);
 }
 
 #[test]

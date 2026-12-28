@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::mem;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
@@ -72,6 +73,8 @@ pub(crate) struct StoreSync {
     // The replica would have a socket kept.
     wants_live: bool,
     live: LiveSocket,
+    // What was told of its messages that could not be taken in, by the words a report names it by.
+    live_told: BTreeSet<(&'static str, Option<i32>)>,
 }
 
 impl StoreSync {
@@ -96,6 +99,7 @@ impl StoreSync {
             pulling: Exchange::Idle,
             wants_live: false,
             live: LiveSocket::new(),
+            live_told: BTreeSet::new(),
         }
     }
 
@@ -297,6 +301,7 @@ impl StoreSync {
             has_network: self.has_network,
             awaits: self.awaits,
             owed,
+            live_told: mem::take(&mut self.live_told),
             ..StoreSync::new(self.schema)
         };
     }
@@ -431,7 +436,7 @@ impl StoreSync {
         }
     }
 
-    // One turn over a message of the socket. One that nobody can read is no word of the service's, so the socket has broken.
+    // One turn over a message of the socket. One that nobody can read is no word of the service's, so the socket has broken. The next one may well bring the same again, which is told once in the life of a process.
     fn framed(
         &mut self,
         framed: Result<Settled, CallError<TurnError>>,
@@ -452,7 +457,10 @@ impl StoreSync {
                 };
 
                 let stepped = self.live.break_off().into_iter().fold(stepped, Stepped::with_order);
-                Ok(stepped.with_failure(failure).with_more())
+                match self.live_told.insert(failure.told()) {
+                    true => Ok(stepped.with_failure(failure).with_more()),
+                    false => Ok(stepped.with_more()),
+                }
             }
             Err(error) => Err(error),
         }
