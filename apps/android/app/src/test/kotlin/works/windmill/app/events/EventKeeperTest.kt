@@ -45,7 +45,7 @@ class EventKeeperTest {
         override fun open(closed: ByteArray) = closed
     }
 
-    private val vault by lazy { SessionVault(File(folder.root, "sessions"), NoSeal) { throw AssertionError(it.word) } }
+    private val vault by lazy { SessionVault({ File(folder.root, "sessions") }, NoSeal) { throw AssertionError(it.word) } }
     private val build = AppBuild(version = "1.0.0", build = "7", release = "android-1.0.0-7", environment = "test")
 
     // As a process does it that starts anew, and ends once it has posted.

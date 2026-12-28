@@ -33,7 +33,7 @@ class PlainNetwork(private val origin: String, private var lostAnswers: Int) : N
         }
 
         val body = if (connection.responseCode < 400) connection.inputStream else connection.errorStream
-        return ServiceAnswer(connection.responseCode, body.readBytes())
+        return ServiceAnswer(connection.responseCode, body?.readBytes() ?: ByteArray(0))
     }
 }
 

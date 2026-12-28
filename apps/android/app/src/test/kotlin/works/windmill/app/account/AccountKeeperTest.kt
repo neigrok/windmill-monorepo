@@ -75,7 +75,7 @@ class AccountKeeperTest {
         private val phone = phoneDevice(folder.root)
         val cleared = mutableListOf<LaneName>()
         val told = mutableListOf<AppEvent>()
-        val vault = SessionVault(File(folder.root, "sessions"), NoSeal) { throw AssertionError(it.word) }
+        val vault = SessionVault({ File(folder.root, "sessions") }, NoSeal) { throw AssertionError(it.word) }
         val account = AccountKeeper(phone, network, vault, cleared::add, { }, told::add, scope)
         val driver = Driver(phone, network, vault::holding, { }, scope)
 
@@ -154,7 +154,8 @@ class AccountKeeperTest {
             app.rests()
 
             app.writes("Small task")
-            val asked = CountedWork(LaneName.JOURNAL, records = mapOf("page" to 1uL), drafts = 0uL)
+            val firstPage = mapOf("journalState" to 1uL, "page" to 1uL)
+            val asked = CountedWork(LaneName.JOURNAL, records = firstPage, drafts = 0uL)
             val asks = app.signsIn("John Doe") as AccountProgress.Asks
             assertEquals(listOf(asked), asks.asked)
             app.account.answer(JoinChoice.DISCARD)
@@ -214,7 +215,7 @@ class AccountKeeperTest {
 
             app.account.answer(LeaveAnswer.DISCARD)
             val asksAgain = app.rests() as AccountProgress.AsksToLeave
-            assertEquals(listOf(0uL, 1uL, 0uL), asksAgain.unsent.map(UnsentCount::changes))
+            assertEquals(listOf(0uL, 2uL, 0uL), asksAgain.unsent.map(UnsentCount::changes))
             assertTrue(sheet.isActive)
 
             sheet.cancel()
@@ -276,7 +277,7 @@ class AccountKeeperTest {
         app.rests()
 
         val told = mutableListOf<AppEvent>()
-        val shut = SessionVault(File(folder.root, "nowhere/sessions"), NoSeal) { }
+        val shut = SessionVault({ File(folder.root, "nowhere/sessions") }, NoSeal) { }
         val account = AccountKeeper(phoneDevice(folder.newFolder()), server, shut, { }, { }, told::add, this)
         assertFalse(account.signIn(session("John Doe")))
         until { server.ended == listOf<String?>("session of John Doe") }
