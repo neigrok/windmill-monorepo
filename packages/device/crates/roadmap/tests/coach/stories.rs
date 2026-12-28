@@ -95,7 +95,8 @@ fn a_write_in_two_commits_says_what_stands_where_a_person_changed_the_step_betwe
     assert_eq!(asked.turn.end(&end), Ok(end));
     let receipts = asked.phone.held().receipts();
     assert!(receipts.contains(r#""missing":["subtasks"]"#));
-    assert!(!receipts.contains("Buy it"));
+    // A surface that does not know what is missing reads of no subtask that is not there.
+    assert!(!receipts.contains("items"));
     assert_eq!(asked.turn.take_faults(), []);
 }
 
@@ -480,6 +481,62 @@ fn half_a_write_to_a_roadmap_that_was_deleted_ends_without_an_error() {
     let held = asked.phone.held();
     assert!(held.receipts().contains(r#""missing":["subtasks"]"#));
     assert!(held.marks.is_empty());
+}
+
+// The answer stands beneath the delete, so the turn ends as it would and tells the same.
+#[test]
+fn half_a_write_of_a_conversation_whose_delete_is_taken_back_is_told_as_it_stands() {
+    let whole = r#""items":["Buy it","Try it"]"#;
+    let short = r#""missing":["subtasks"]"#;
+    for (name, is_changed, told) in [("back_whole", false, whole), ("back_short", true, short)] {
+        let mut asked = half_written(name);
+        if is_changed {
+            let step = StepId::new("first").unwrap();
+            let words = StepWords::default().with_label("My own words").unwrap();
+            asked.phone.act(19_000, ChangeStep::new(Phone::tree(), step, words));
+        }
+        asked.phone.delete_conversation(20_000);
+
+        let end = TurnEnd::new(EndState::Completed, words("One"), false, None);
+        assert_eq!(asked.turn.end(&end), Ok(end));
+        assert_eq!(asked.turn.take_faults(), []);
+        asked.phone.take_back(21_000);
+
+        let held = asked.phone.held();
+        assert_eq!(held.conversations, 1);
+        assert_eq!(held.told(), r#"completed "One""#);
+        assert!(held.receipts().contains(told));
+        assert_eq!(held.receipts().contains("items"), !is_changed);
+        assert_eq!(held.subtasks.len(), if is_changed { 0 } else { 2 });
+        assert!(held.marks.is_empty());
+    }
+}
+
+#[test]
+fn half_a_write_of_a_conversation_that_is_deleted_for_good_is_finished_once_and_leaves_nothing() {
+    let asked = half_written("half_delete_landed");
+    let message = asked.turn.message().unwrap().clone();
+    let answers = asked.phone.held().messages;
+    asked.phone.delete_conversation(20_000);
+    // The server ends the messages of a conversation with it.
+    let ended = answers.iter().map(|answer| {
+        let id = answer.id().as_str();
+        format!(r#"{{"op":"delete","t":"coachMessage","id":"{id}"}}"#)
+    });
+    let ended = ended.collect::<Vec<String>>().join(",");
+    asked.phone.write(30_000, "self/roadmap", &format!("[{ended}]"));
+
+    for at in [40_000, 50_000] {
+        let clock = WoundClock::new(at);
+        let mut left = asked.phone.turn(&clock, TurnSubject::Left(message.clone()));
+        assert_eq!(left.recover(), Ok(None));
+        assert_eq!(left.take_faults(), []);
+
+        let held = asked.phone.held();
+        assert_eq!((held.conversations, held.messages.len()), (0, 0));
+        assert_eq!(held.subtasks, ["Buy it", "Try it"]);
+        assert!(held.marks.is_empty());
+    }
 }
 
 #[test]

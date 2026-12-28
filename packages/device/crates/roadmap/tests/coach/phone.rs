@@ -20,6 +20,7 @@ use device_roadmap::coach::profile::RoadmapCoach;
 use device_roadmap::coach::records::chat_drafts::{Chat, ChatDraft, ChatDrafts};
 use device_roadmap::coach::records::coach_reading::CoachReading;
 use device_roadmap::coach::records::coach_record::CoachRecord;
+use device_roadmap::coach::records::delete_conversation::DeleteConversation;
 use device_roadmap::coach::records::keep_chat_draft::KeepChatDraft;
 use device_roadmap::coach::records::picture::CoachPicture;
 use device_roadmap::coach::records::running_mark::RunningMark;
@@ -33,6 +34,7 @@ use device_roadmap::words::StepWords;
 use product_roadmap::coach::{CoachMessage, MessageRole, Payload};
 use product_roadmap::ids::{StepId, TreeId};
 use product_roadmap::records::{Life as _, Step};
+use sync_core::id::GestureId;
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_replica::clock::ClockReading;
@@ -43,6 +45,7 @@ use sync_replica::model::replica_meta::Binding;
 use sync_replica::queries::arguments::{ScopePart, ScopeType};
 use sync_replica::queries::binding::BindingQuery;
 use sync_replica::queries::device_rows::{DeviceRowsPart, DeviceRowsQuery};
+use sync_replica::queries::undo_offers::UndoOffersQuery;
 use sync_replica::queries::view::ViewQuery;
 use sync_replica::views::view::ViewKind;
 use sync_replica_sqlite::errors::TurnError;
@@ -251,6 +254,22 @@ impl Phone {
         assert!(written.decided().is_some());
     }
 
+    // Deletes the one conversation, which can be undone for a while.
+    pub fn delete_conversation(&self, at: u64) {
+        let messages = self.held().messages;
+        let thread = messages[0].thread().unwrap().clone();
+
+        assert_eq!(self.act(at, DeleteConversation::new(thread)), Ok(()));
+    }
+
+    // Takes back the last delete while it waits. The library lends no undo yet, so a gesture of nothing takes its place, which leaves the records as an undo does.
+    pub fn take_back(&self, at: u64) {
+        let offers = self.roadmaps.store().read(ReadOffers).unwrap().into_parts().0;
+        let written = self.roadmaps.store().write(self.plan(at), TakeBack(offers)).unwrap();
+
+        assert!(written.decided().is_some());
+    }
+
     pub fn make(&self) {
         let listed = format!(r#"[{{"op":"create","t":"tree","id":"{}"}}]"#, Phone::TREE);
         self.write(1000, "self/roadmap", &listed);
@@ -302,6 +321,7 @@ impl Phone {
 // All that a test asks about of the one roadmap and its Coach.
 pub struct HeldPhone {
     pub drafts: ChatDrafts,
+    pub conversations: usize,
     pub messages: Vec<CoachMessage>,
     pub marks: Vec<String>,
     pictures: Vec<String>,
@@ -399,6 +419,7 @@ impl ReadingFunction for ReadHeld {
 
             Ok(HeldPhone {
                 drafts,
+                conversations: alive(DrawnRecord::THREAD, &mut roadmaps)?,
                 messages: every_message(&mut roadmaps)?,
                 marks,
                 pictures,
@@ -409,6 +430,16 @@ impl ReadingFunction for ReadHeld {
         });
         ReadingError::answered(held)
     }
+}
+
+fn alive(type_name: &str, reading: &mut RoadmapReading<'_, '_, '_>) -> Result<usize, ReadingError> {
+    let scope = RoadmapScope::Account.reference()?;
+    let records = ScopeType::new(reading.store().registry(), scope, type_name)?;
+    let every = ViewQuery::new(ScopePart::OneType(records), ViewKind::Drawn);
+    let view = reading.store().read(&every)?;
+
+    let drawn = RoadmapReading::drawn(&view, None).into_iter();
+    Ok(drawn.filter(|drawn| drawn.record().is_alive()).count())
 }
 
 fn every_message(
@@ -444,6 +475,37 @@ impl ReadingFunction for AskBinding {
 
     fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
         store.read(&BindingQuery)
+    }
+}
+
+struct ReadOffers;
+
+impl ReadingFunction for ReadOffers {
+    type Answer = Vec<GestureId>;
+
+    fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
+        let account = RoadmapScope::Account.reference()?;
+        let offers = store.read(&UndoOffersQuery::new(account))?;
+
+        Ok(offers.offers().iter().map(|offer| offer.gesture().clone()).collect())
+    }
+}
+
+struct TakeBack(Vec<GestureId>);
+
+impl WritingFunction for TakeBack {
+    type Answer = ();
+
+    fn run(self, desk: &mut WritingDesk<'_, '_>) -> Result<Drafted<()>, TurnError> {
+        assert_eq!(self.0.len(), 1);
+        let scope = RoadmapScope::Account.reference()?;
+        let draft =
+            Draft::new().superseding(&self.0).with_device_row("runningTurn:nobodys-turn", None);
+
+        Ok(Drafted::new(
+            (),
+            Some(draft.gesture(desk.store().registry(), &scope)?),
+        ))
     }
 }
 

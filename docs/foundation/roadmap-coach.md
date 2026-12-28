@@ -837,6 +837,10 @@ didn’t answer. Try again in a moment.*, then the web's sentence once that noti
 for at most 2,000 output tokens and at least 1,024. A message, a question and a picture keep gym's
 bounds.
 
+The prompt states the 12 and the 20, and no other shared file holds these numbers, nor the profile's model and effort. Each
+client states them, and a change is made in all three: `web/src/products/roadmap/coach/profile.js` with `CoachTurnBounds` in `domain/conversation.js`,
+`apps/ios/App/Sources/Roadmap/Coach/CoachProfile.swift`, and `packages/device/crates/roadmap/src/coach/profile.rs`.
+
 **The words.** The prompt, the words of the first content and the sentence the model reads beside
 each refusal code are files under `packages/api-contract/roadmap/coach/`, written with the owner and
 shipped in each app, as gym's are. A person can read them there; they hold no secret.
@@ -882,7 +886,9 @@ A Coach message's `calls` and `receipts` are facts, written once with the turn's
   fields?, items?, prerequisites?}`, `label` the step's label after the write, the person's own roadmap data in their own
   records, and `change` one of `completed`, `reset`, `changed` (with the `fields` changed, of `label`, `description` and
   `links`, and the `items` added to its checklist), `created` (with the labels of the steps it follows) and `linked` (with the
-  label of the step now followed). A turn asked from the New step form records its fills as one receipt, `drafted`, its
+  label of the step now followed). `items` names only subtasks that stand. `missing` lists by their field names the parts of
+  a `changed` write that were asked for and do not stand (§6, Android): a surface that does not know the key passes over it,
+  and so says too little of the write and never something untrue. A turn asked from the New step form records its fills as one receipt, `drafted`, its
   `nodeId` the draft's step, its `label` empty, since the draft is no record, and its `fields` the fields its `draft_step`
   calls changed, in the form's order (§6.2); its line names them by the form's rows. A receipt's line is made from these and the app's words, never from the model's text, as
   `packages/api-contract/roadmap/coach/receipts.json` holds it on every surface: at most eight words, a name cut a word at a
