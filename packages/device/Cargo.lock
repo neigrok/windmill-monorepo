@@ -246,6 +246,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "device_ai"
+version = "0.0.0"
+dependencies = [
+ "sync_core",
+]
+
+[[package]]
 name = "device_android"
 version = "0.0.0"
 dependencies = [
@@ -278,6 +285,17 @@ dependencies = [
  "product_gym",
  "product_journal",
  "product_roadmap",
+ "sync_replica",
+ "sync_replica_sqlite",
+]
+
+[[package]]
+name = "device_coach"
+version = "0.0.0"
+dependencies = [
+ "device_ai",
+ "device_kit",
+ "sync_core",
  "sync_replica",
  "sync_replica_sqlite",
 ]

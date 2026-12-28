@@ -576,6 +576,11 @@ starts no second deletion.
     beta [S18]. It is not used. It is added at one door, where an installation is issued, if the ceiling for
     signed-out people is ever reached by installations that ask nothing else.
   - Nothing goes to a model before the person has turned that feature on (SH-53 to SH-59).
+  - **A door that is shut is not knocked at all day.** A signed-out phone that is answered `503
+    anonymous_ai_unavailable`, where an installation is issued or a pass is signed, keeps the day of UTC and the
+    build of the app in `phone.db`. While both are the same it asks neither door and gives that refusal itself, so the
+    question goes back to its field. Any other day opens it, an earlier one too, so a clock set wrong and then right
+    costs one question at each change and never a wait. An account's phone does not read the note.
   - **An answer can be reported in the app** (RM-114, GY-89). Google Play requires it of every app that makes content
     with AI, without leaving the app, and expects the reports to be used [S19]. The report goes to `POST /v1/feedback`
     and carries the question, the whole answer and what the person adds, which is what the dialog says it sends. That
@@ -827,8 +832,8 @@ until a store holds a replica every gesture is answered `not-writable`.
 | # | Step | What it proves | Needs | Boards |
 |---|---|---|---|---|
 | 25 | **The AI service from this phone.** The ask, AI services, the installation, the pass, one call. | The wire's fixtures; no word leaves before *Turn on*. | 19a | SH-53 to SH-59 |
-| 26 | **A Coach turn**, for no product. A door that answered `503 anonymous_ai_unavailable` is asked again on the next UTC day or by the next version of the app, and not before. | Every turn story: the gate, a lost connection, a refused pass, a kill in each round. | 3 to begin, 8 to end | — |
-| 27 | **Coach in Gym**, with its setup, notes, photos, proposals and the report of an answer. It uses `contextLeads`, or removes them (Appendix A). A call whose input holds U+0000, in a key or a value, is recorded without its input, since the commit refuses that character (engine.md §7.1). | Gym's ability vectors; an answer that arrives without moving what is read. | 13, 25, 26 | GY-01 to GY-08, GY-22, GY-38, GY-69 to GY-81, GY-83, GY-89 |
+| 26 | **A Coach turn**, for no product. A door that answered `503 anonymous_ai_unavailable` is asked again on the next UTC day or by the next version of the app, and not before (D-21): the note is this step's, and step 25 asks it. | Every turn story: the gate, a lost connection, a refused pass, a kill in each round. | 3 to begin, 8 to end | — |
+| 27 | **Coach in Gym**, with its setup, notes, photos, proposals and the report of an answer. It uses `contextLeads`, or removes them (Appendix A). A call whose input holds U+0000, in a key or a value, is recorded without its input, since the commit refuses that character (engine.md §7.1). **First** it declares in gym's registry a `localOnly` device row for a chat's draft, as roadmap's `chatDrafts` is: a withdrawn question goes back to it in the withdrawal's own commit (coach-engine.md §5), and gym has no such row. Before that it finds out whether a `localOnly` row moves the registry's version, since the web, the iPhone and the services read the same file. | Gym's ability vectors; an answer that arrives without moving what is read. | 13, 25, 26 | GY-01 to GY-08, GY-22, GY-38, GY-69 to GY-81, GY-83, GY-89 |
 | 28 | **Coach in Roadmap**, with its review. | Roadmap's ability vectors; a proposal applied, undone by a newer one, too old. | 17, 25, 26 | RM-019, RM-092 to RM-110, RM-114 |
 | 29 | **Echoes.** | An echo opened on its day and back. | 9, 25 | JO-15 to JO-18 |
 | 30 | **Talk.** | Talk's stories; a take cut by a call, by leaving, by a dead connection. | 9, 25 | JO-20 to JO-34 |

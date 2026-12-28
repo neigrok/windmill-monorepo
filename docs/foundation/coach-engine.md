@@ -80,6 +80,8 @@ web/src/platform/agent/     the engine, in JavaScript
 web/src/platform/ai/        the AI client, in JavaScript
 apps/ios/                   the engine, in Swift: a module `Agent`;
                             the AI client in `WindmillPlatform`
+packages/device/crates/     Android's, in Rust: the engine in `coach`, one call to the
+                            service in `ai`
 ```
 
 - The engine is in the layer the [domain kit](domain-kit.md) §2.2 calls *agent*: it depends on the
@@ -277,11 +279,34 @@ outcome whose records are withdrawn. Once the text transport is invoked, a conne
 prove the request was unsent: the record stays and the same call is asked for again. No working
 conversation is persisted for this retry.
 
+**A withdrawal is one commit.** The records and the mark go in the same write that puts the question
+and its picture back where the product keeps what a person typed and did not send. A product that
+returned them after the commit, from memory, would lose them to a process that ends in between. On
+Android the engine's `withdraw` hands the product the question and takes as its answer the device row
+it now stands in.
+
 **Coach turned off.** Nothing new is shared once Coach is off (R-7). The runtime's may-share port
 reads Coach's answer, and the engine asks it before uploading a picture and before each round takes its
 `callId`. When it reads false the turn ends `interrupted` with what arrived; a round already sent is
 read to its end. Off before the first round withdraws the turn, as no connection does, so the question
 returns to the composer. Recovery asks nothing: it only reads back a round already sent.
+
+**What Android asks before each sending.** Between a round's `callId` and its `PUT` a pass may have to be
+fetched, and a `PUT` may be sent more than once. On Android Coach's answer and Stop are therefore asked
+once more as each request leaves that carries a person's words, their picture or an ability's result:
+the first, one sent again after a loss or a refusal that passes, and one under a renewed pass.
+
+- Off, and nothing can have been admitted: the turn ends `interrupted`, withdrawn if it was round 1.
+- Off, and an earlier sending may have been admitted: the request is not repeated. The round is asked
+  for by `GET /v1/calls/{callId}/result`, which carries no words, for the rest of `ASK_AGAIN_FOR`. A
+  `call_unknown` then means that the words never arrived: the turn ends `interrupted`, its question on
+  the record, and nothing is reported.
+- An answer that arrives after Off is kept and shown as any other, and the abilities it calls run on
+  the phone. Their results stay there: the turn ends `interrupted` before the next round.
+- Stop, and nothing was sent yet: the turn ends `stopped` with nothing sent.
+
+This is stricter than the web and the iPhone, which ask before the `callId` alone, and no shared story
+tells the two apart.
 
 **Stop.** Stop takes effect before the next round or the next ability call. The round in flight is
 read to its end and paid for, as the service reads every call to its end

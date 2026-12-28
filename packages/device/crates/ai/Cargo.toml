@@ -1,0 +1,11 @@
+[package]
+name = "device_ai"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+sync_core = { path = "../../../sync/crates/core" }
+
+[lints]
+workspace = true
