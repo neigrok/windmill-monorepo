@@ -8,6 +8,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
@@ -15,6 +16,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
@@ -144,18 +146,23 @@ class AccountKeeper(
         }
     }
 
-    // What a person says last takes the place of whatever was still under way: the library reads anew where that stands.
+    // What is said last takes the place of whatever was still under way: the library reads anew where that stands. Each word begins at once and reaches the library, in its order, though another follows in the same moment.
     private fun carry(isKnown: CompletableDeferred<Unit>? = null, said: (Device, List<String>) -> AccountTurn) {
         val before = carrying
         progress = null
-        carrying = scope.launch {
-            before?.cancelAndJoin()
-
+        carrying = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
-                var reached = say(said)
+                var reached = withContext(NonCancellable) {
+                    before?.cancelAndJoin()
+                    say(said)
+                }
                 isKnown?.complete(Unit)
+
                 val waiting = Patience()
-                while (true) reached = onward(reached, waiting) ?: break
+                while (true) {
+                    ensureActive()
+                    reached = onward(reached, waiting) ?: break
+                }
                 progress = reached
                 told(reached)
 

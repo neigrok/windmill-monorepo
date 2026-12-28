@@ -138,7 +138,7 @@ fn a_step_that_forgets_leaves_out_nothing_of_what_it_ordered() {
     assert_eq!(phone.told(), [Telemetry::Undecodable { table }]);
 }
 
-// The write itself meets the torn row, before any reading does.
+// The write itself meets the torn row, before any reading does. It is made again, and its answer is that of the round that was written.
 #[test]
 fn a_page_that_is_written_over_a_torn_one_is_kept_and_sent() {
     let folder = Folder::new("written_over");
@@ -149,7 +149,7 @@ fn a_page_that_is_written_over_a_torn_one_is_kept_and_sent() {
     phone.run(10_000);
 
     tear(&folder, "journal", Table::ConfirmedRow);
-    phone.saves_page("2025-01-01");
+    assert_eq!(phone.tries_page("2025-01-01").unwrap(), 2);
     assert!(phone.store().has_forgotten());
     assert_eq!(phone.days(), ["2025-01-01"]);
 

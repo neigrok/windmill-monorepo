@@ -2,6 +2,7 @@ package works.windmill.app.account
 
 import java.io.File
 import java.time.LocalDate
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -19,6 +20,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.junit.rules.Timeout
 import works.windmill.app.StoredJournal
 import works.windmill.app.WriteEnd
 import works.windmill.app.phoneDevice
@@ -48,6 +50,9 @@ import works.windmill.system.SessionVault
 class AccountKeeperTest {
     @get:Rule
     val folder = TemporaryFolder()
+
+    @get:Rule
+    val limit: Timeout = Timeout.builder().withTimeout(2, TimeUnit.MINUTES).withLookingForStuckThread(true).build()
 
     // The products' services, and the server that ends sessions beside them.
     private class Server(origin: String) : Network {
@@ -238,6 +243,30 @@ class AccountKeeperTest {
         sheet.cancel()
         until { app.vault.sessions()?.isEmpty() == true }
         assertEquals(AccountProgress.Rests, app.rests())
+    }
+
+    @Test
+    fun `a start knows where the account stands though another word follows in the same moment`() = played { _, server ->
+        val app = App(server, this)
+        val resumed = launch(start = CoroutineStart.UNDISPATCHED) { app.account.resume() }
+        app.account.goOnAsBefore()
+
+        withTimeout(30_000) { resumed.join() }
+        assertEquals(AccountProgress.Rests, app.rests())
+    }
+
+    @Test
+    fun `an answer reaches the stores though another word follows in the same moment`() = played { _, server ->
+        val app = App(server, this)
+        app.starts()
+        app.signsIn("John Doe")
+        app.leaves("John Doe")
+        app.rests()
+
+        app.account.answer(LeaveAnswer.KEEP)
+        app.account.goOnAsBefore()
+        assertEquals(AccountProgress.Rests, app.rests())
+        assertEquals(emptyList<Session>(), app.vault.sessions())
     }
 
     @Test

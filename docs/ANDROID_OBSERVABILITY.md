@@ -42,7 +42,14 @@ what arrives. The last two are switched on and nobody has seen them arrive yet.
 
 `SentReport` builds a new report out of the first list, field by field, so a newer version of the library that finds more
 tells no more. `FailureReportsTest` fills the fields of the second list and compares the whole report that leaves. The
-envelope around it adds the release and the number of a trace, which is drawn anew each time the app starts.
+envelope around it holds the report's id and the moment it was sent; the release, the environment and the public key of
+our address at Sentry; the name and version of Sentry's library and of its packages, and the names of its parts that are
+switched on, which differ between phones by the version of Android alone; and a trace: its number and a random fraction
+from 0 to 1, both drawn anew each time the app starts.
+
+No test of Kotlin sees that envelope, so `probe.mjs` reads it on a phone. It fails for a field that is not on its list, an
+id of the person or the installation among them, for a part that is no word of the library's, for a fraction that is no
+such number, and for a trace or a fraction that two starts share.
 
 ## How it is read
 
