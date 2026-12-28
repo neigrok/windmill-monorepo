@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::sync::Arc;
 
 use product_gym::errors::{RecordRef, ValueError};
@@ -19,9 +20,13 @@ use sync_core::record::Record;
 use sync_replica::gestures::gesture::{Gesture, SaidChange};
 
 use device_kit::draft::Draft;
+use device_kit::zone::ZoneTables;
 
 use crate::catalogue::{Catalogue, FormerNames};
 use crate::errors::{Refused, TargetPlace, Unreadable};
+use crate::history::logbook::Logbook;
+use crate::history::past::History;
+use crate::history::weigh_ins::WeighIns;
 use crate::movement_edit::HeldMovements;
 use crate::records::{GymScope, PlanLines, StoredRecord};
 use crate::rest::RestPreference;
@@ -176,7 +181,11 @@ impl<'f> Case<'f> {
             ("x", row.get("x").cloned()),
             ("v", serials),
             ("life", row.get("life").cloned()),
-            ("born", row.get("born").cloned()),
+            // A few of the cases wrote the birth of a record that its key alone makes.
+            (
+                "born",
+                row.get("born").filter(|_| declared.identity().is_born()).cloned(),
+            ),
         ];
         let parts = parts.into_iter().filter_map(|(part, value)| Some((part, value?)));
         let record = parts.fold(ObjectBuilder::new(), |record, (part, value)| {
@@ -246,6 +255,21 @@ impl<'f> Case<'f> {
 
     pub fn held_log(&self) -> HeldLog {
         HeldLog::new(self.log("drawn"), Some(self.log("stored")), self.now())
+    }
+
+    pub fn weigh_ins(&self) -> WeighIns {
+        let kept = self.records("drawn", GymScope::WEIGH_IN, StoredRecord::weigh_in);
+        WeighIns::new(kept.unwrap().into_iter().flatten().collect())
+    }
+
+    // The log as its screens read it at a moment. Every case with one is at UTC.
+    pub fn history(&self, now: EpochMillis) -> History {
+        let workouts = self.held_log().workouts();
+        let logbook = Logbook::new(workouts.into(), self.weigh_ins(), now);
+
+        let tables = ZoneTables::open(Path::new("/usr/share/zoneinfo")).unwrap();
+        let zone = tables.zone("Etc/UTC").unwrap();
+        History::new(&logbook, &self.catalogue("drawn").unwrap(), zone).unwrap()
     }
 
     pub fn rest(&self) -> RestPreference {
@@ -423,6 +447,8 @@ impl<'f> Case<'f> {
             | Refused::SetReps
             | Refused::SetNote
             | Refused::OtherSet(_)
+            | Refused::BodyWeight
+            | Refused::WeighInAhead
             | Refused::NotInWorkout(_) => panic!("no case refuses {refused:?}"),
         };
         Json::parse(form.as_bytes()).unwrap()
@@ -477,6 +503,8 @@ impl<'f> Case<'f> {
             | Refused::SetLoadFloor
             | Refused::SetNumberSpent
             | Refused::OtherSet(_)
+            | Refused::BodyWeight
+            | Refused::WeighInAhead
             | Refused::PlanAbsent
             | Refused::PlanEdit(_)
             | Refused::NotInWorkout(_) => panic!("no case refuses {refused:?}"),

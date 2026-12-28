@@ -550,5 +550,61 @@
       "pt-BR": "Não deu para salvar o arquivo.",
       "ru": "Не получилось сохранить файл."
     }
+  },
+  {
+    "android": "Delete set %1$@?",
+    "iphone": "Delete set",
+    "why": "The iPhone deletes a set without asking. Here nothing brings it back, so it asks first.",
+    "words": {
+      "bn": "সেট %1$@ মুছবেন?",
+      "de": "Satz %1$@ löschen?",
+      "es": "¿Eliminar la serie %1$@?",
+      "fr": "Supprimer la série %1$@ ?",
+      "id": "Hapus set %1$@?",
+      "pt-BR": "Excluir a série %1$@?",
+      "ru": "Удалить подход %1$@?"
+    }
+  },
+  {
+    "android": "Delete weigh-in?",
+    "iphone": "Delete weigh-in",
+    "why": "The iPhone deletes a weigh-in without asking. Here nothing brings it back, so it asks first.",
+    "words": {
+      "bn": "ওজন এন্ট্রি মুছবেন?",
+      "de": "Gewichtseintrag löschen?",
+      "es": "¿Eliminar pesaje?",
+      "fr": "Supprimer la pesée ?",
+      "id": "Hapus catatan berat?",
+      "pt-BR": "Excluir pesagem?",
+      "ru": "Удалить взвешивание?"
+    }
+  },
+  {
+    "android": "%1$@, %2$@. You can’t undo this.",
+    "iphone": "This deletes the workout. You can’t undo this.",
+    "why": "It names the one set or weigh-in that is asked about. A date may end in a full stop, so some languages go on without one.",
+    "words": {
+      "bn": "%1$@, %2$@। এটি আর ফেরানো যাবে না।",
+      "de": "%1$@, %2$@ – das lässt sich nicht rückgängig machen.",
+      "es": "%1$@, %2$@. No se puede deshacer.",
+      "fr": "%1$@, %2$@ : c’est irréversible.",
+      "id": "%1$@, %2$@. Ini tidak bisa diurungkan.",
+      "pt-BR": "%1$@, %2$@: não dá para desfazer.",
+      "ru": "%1$@, %2$@ — это нельзя отменить."
+    }
+  },
+  {
+    "android": "Between %1$@ and %2$@ kg",
+    "iphone": "Between 20 and 400 kg",
+    "why": "The library says how little and how much a person can weigh.",
+    "words": {
+      "bn": "%1$@ থেকে %2$@ kg-এর মধ্যে",
+      "de": "Zwischen %1$@ und %2$@ kg",
+      "es": "Entre %1$@ y %2$@ kg",
+      "fr": "Entre %1$@ et %2$@ kg",
+      "id": "Antara %1$@ dan %2$@ kg",
+      "pt-BR": "Entre %1$@ e %2$@ kg",
+      "ru": "От %1$@ до %2$@ кг"
+    }
   }
 ]

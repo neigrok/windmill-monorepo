@@ -1,6 +1,7 @@
 package works.windmill.app
 
 import java.io.File
+import java.time.LocalDate
 import works.windmill.core.DeviceStart
 import works.windmill.gym.routines.Movement
 import works.windmill.gym.routines.MovementChange
@@ -36,6 +37,7 @@ class UnsteadyGym(private val store: GymStore) : GymStore by store {
 
     inner class Moment(private val moment: GymMoment) : GymMoment by moment {
         override val workout = InWorkout(moment.workout)
+        override val log = InLog(moment.log)
 
         override suspend fun save(save: RoutineSave) = ended { moment.save(save) }
 
@@ -74,6 +76,12 @@ class UnsteadyGym(private val store: GymStore) : GymStore by store {
         override suspend fun discard(workout: String) = ended { moment.discard(workout) }
 
         override suspend fun saveToRoutine(workout: String) = ended { moment.saveToRoutine(workout) }
+    }
+
+    inner class InLog(private val moment: LogMoment) : LogMoment by moment {
+        override suspend fun weigh(day: LocalDate, kg: Double) = ended { moment.weigh(day, kg) }
+
+        override suspend fun deleteWeighIn(day: LocalDate) = ended { moment.deleteWeighIn(day) }
     }
 
     private suspend fun <Why> ended(write: suspend () -> GymEnd<Why>): GymEnd<Why> {

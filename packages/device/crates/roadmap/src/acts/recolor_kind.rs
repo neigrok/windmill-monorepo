@@ -18,8 +18,7 @@ pub enum Wearers {
     Hue(Hue),
 }
 
-// Another hue for all that wear one, in one gesture. The library does not take `roadmap.recolourKind` yet, which would also
-// reach the steps that this phone has not received.
+// Another hue for all that wear one, in one gesture. The library does not take `roadmap.recolourKind` yet, which would also reach the steps that this phone has not received.
 pub struct RecolorKind {
     tree: TreeId,
     wearers: Wearers,

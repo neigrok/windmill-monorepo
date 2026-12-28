@@ -264,10 +264,10 @@ pub enum ReceiptStateOut {
 }
 
 // An instant as Kotlin counts it.
-struct EpochOut;
+pub(crate) struct EpochOut;
 
 impl EpochOut {
-    fn millis(at: EpochMillis) -> i64 {
+    pub(crate) fn millis(at: EpochMillis) -> i64 {
         i64::try_from(at.millis()).unwrap_or(i64::MAX)
     }
 }

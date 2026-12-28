@@ -97,6 +97,7 @@ mod tests {
 
     use device_kit::acts::{Outcome, Undrafted};
     use device_kit::draft::{Draft, RecordWrite};
+    use device_kit::zone::ZoneTables;
     use product_gym::errors::RecordRef;
     use product_gym::movement::{Equipment, LoadCount, Loading, Pattern};
     use product_gym::plan::{PlanEntry, SetTarget, Targets};
@@ -113,6 +114,11 @@ mod tests {
     use sync_replica_sqlite::function::{Drafted, WritingDesk, WritingFunction};
 
     use super::*;
+    use crate::history::chart::ChartWindow;
+    use crate::history::log_page::LogPage;
+    use crate::history::past::History;
+    use crate::history::record::MovementRecord;
+    use crate::history::weigh_ins::WeighInSave;
     use crate::movement_edit::{MovementEdit, NewMovement};
     use crate::routine_save::{RoutineSave, StagedMovement};
     use crate::routines::Program;
@@ -906,10 +912,16 @@ mod tests {
 
     #[test]
     #[ignore = "it measures, and only a release build tells anything"]
-    fn the_time_a_set_takes_after_three_hundred_workouts_is_told() {
+    fn the_time_a_gym_takes_after_a_year_of_three_hundred_workouts_is_told() {
         let mut phone = Phone::new("measured");
+        let tables = ZoneTables::open(Path::new("/usr/share/zoneinfo")).unwrap();
+        let berlin = tables.zone("Europe/Berlin").unwrap();
         for _ in 0..300 {
-            phone.now += 3_600_000;
+            phone.now += 29 * 3_600_000;
+            let day = berlin.day(History::instant(EpochMillis::new(phone.now))).unwrap();
+            let weigh_in = WeighInSave::new(day, 80.0, day).unwrap();
+            assert_eq!(phone.act(GymAct::SaveWeighIn(weigh_in)), Outcome::Done(()));
+
             let past = phone.start(None);
             let added = phone
                 .gym
@@ -947,6 +959,36 @@ mod tests {
             let open = phone.open_workout().unwrap();
             println!("logged {logged:?}, on the screen {:?}", started.elapsed());
             assert_eq!(open.movements()[0].last_time().unwrap().sets().len(), 20);
+        }
+
+        for _ in 0..5 {
+            let held = phone.held();
+            let zone = tables.zone("Europe/Berlin").unwrap();
+
+            let started = Instant::now();
+            let logbook = held.shown().logbook().unwrap();
+            let catalogue = held.shown().program().catalogue();
+            let history = History::new(logbook, catalogue, zone).unwrap();
+            let opened = started.elapsed();
+
+            let started = Instant::now();
+            assert!(LogPage::new(&history, 1).has_older());
+            let page = started.elapsed();
+
+            let started = Instant::now();
+            let squat = movement("back-squat");
+            let record = MovementRecord::new(&history, &squat, ChartWindow::All);
+            assert!(record.strength().is_some());
+            let record = started.elapsed();
+
+            let today = history.today();
+            let weigh_in = WeighInSave::new(today, 81.0, today).unwrap();
+            let started = Instant::now();
+            assert_eq!(phone.act(GymAct::SaveWeighIn(weigh_in)), Outcome::Done(()));
+            println!(
+                "log {opened:?}, a page {page:?}, a record {record:?}, a weigh-in {:?}",
+                started.elapsed()
+            );
         }
     }
 }

@@ -193,6 +193,18 @@ impl HeldGym {
         })
     }
 
+    // The few that a person most likely looks for, by their latest workouts. None where the log cannot be read.
+    pub fn foremost(&self) -> Result<Vec<MovementOut>, FailureOut> {
+        FailureOut::or_read("gym.foremost", || {
+            let Ok(logbook) = self.0.shown().logbook() else {
+                return Vec::new();
+            };
+            let foremost = logbook.foremost(self.0.shown().program().catalogue()).into_iter();
+
+            foremost.map(MovementOut::from).collect()
+        })
+    }
+
     // None where the gym has no such movement, or no longer has it.
     pub fn movement(&self, id: String) -> Result<Option<MovementOut>, FailureOut> {
         FailureOut::or_read("gym.movement", || {
@@ -544,6 +556,10 @@ pub enum GymRefusalOut {
     // Below zero on a movement that nothing assists.
     SetLoadFloor,
     SetsSpent,
+    // Lighter or heavier than a person can be.
+    BodyWeight,
+    // Of a day that has not come yet.
+    WeighInAhead,
     // Another set of the movement waits by now than the one that was logged.
     OtherSet { id: String },
     // The workout follows no plan, so there is none to change.
@@ -634,6 +650,8 @@ impl From<&Refused> for GymEndOut {
             Refused::SetLoadBound => GymRefusalOut::SetLoadBound,
             Refused::SetLoadFloor => GymRefusalOut::SetLoadFloor,
             Refused::SetNumberSpent => GymRefusalOut::SetsSpent,
+            Refused::BodyWeight => GymRefusalOut::BodyWeight,
+            Refused::WeighInAhead => GymRefusalOut::WeighInAhead,
             Refused::PlanAbsent => GymRefusalOut::PlanAbsent,
             Refused::OtherSet(id) => GymRefusalOut::OtherSet {
                 id: id.as_str().to_owned(),

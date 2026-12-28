@@ -3,8 +3,11 @@ package works.windmill.app
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import java.time.LocalDate
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import works.windmill.gym.log.History
+import works.windmill.gym.log.Log
 import works.windmill.gym.routines.Movement
 import works.windmill.gym.routines.MovementChange
 import works.windmill.gym.routines.PlanLine
@@ -27,10 +30,11 @@ interface GymStore {
     suspend fun receipt(workout: String): AskedReceipt
 }
 
-// The gym as it stood when it was read, its program and its workout at one moment. After a write another one is read.
+// The gym as it stood when it was read, its program, its workout and its log at one moment. After a write another one is read.
 interface GymMoment {
     val program: Program
     val workout: WorkoutMoment
+    val log: LogMoment
 
     suspend fun newRoutineId(): String?
 
@@ -75,6 +79,13 @@ interface WorkoutMoment {
     suspend fun saveToRoutine(workout: String): GymEnd<WorkoutRefusal>
 }
 
+// The workouts that are over in it, and the weigh-ins. A set of one of those is put right by the same acts as an open one's.
+interface LogMoment : Log {
+    suspend fun weigh(day: LocalDate, kg: Double): GymEnd<WorkoutRefusal>
+
+    suspend fun deleteWeighIn(day: LocalDate): GymEnd<WorkoutRefusal>
+}
+
 sealed interface AskedReceipt {
     data class Told(val receipt: Receipt) : AskedReceipt
 
@@ -97,7 +108,7 @@ sealed interface GymEnd<out Why> {
     data object NotKnown : GymEnd<Nothing>
 }
 
-// The newest moment of the gym that was read. The program and the workout both stand on it, so no screen shows two.
+// The newest moment of the gym that was read. The program, the workout and the log all stand on it, so no screen shows two.
 class NewestGym(private val store: GymStore) {
     var moment by mutableStateOf<GymMoment?>(null)
         private set
@@ -110,6 +121,7 @@ class NewestGym(private val store: GymStore) {
 
     val isWorkoutRead get() = !isBehind && moment?.workout?.isRead == true
     val workout get() = if (isWorkoutRead) moment?.workout?.open else null
+    val log: Log get() = moment?.log?.takeIf { !isBehind } ?: UnreadLog
 
     suspend fun read(): Boolean {
         val read = store.read() ?: return false
@@ -145,4 +157,9 @@ class NewestGym(private val store: GymStore) {
             }
         }
     }
+}
+
+// What was written last is not in the log that was read, so there is none to show.
+private object UnreadLog : Log {
+    override suspend fun read(): History? = null
 }

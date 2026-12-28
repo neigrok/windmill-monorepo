@@ -227,6 +227,13 @@ impl Span {
         self.finished_at
     }
 
+    // As a person is told it: the shortest workout took one.
+    pub fn whole_minutes(&self) -> u32 {
+        let minutes = self.finished_at.since(self.started_at).as_secs() / 60;
+
+        u32::try_from(minutes).unwrap_or(u32::MAX).max(1)
+    }
+
     // A workout of no length still takes up its first millisecond.
     pub fn crosses(&self, other: &Span) -> bool {
         let end = self.finished_at.max(self.started_at.after(Span::SHORTEST));

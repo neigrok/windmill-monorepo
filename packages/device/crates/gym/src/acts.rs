@@ -1,4 +1,5 @@
 use device_kit::acts::Undrafted;
+use device_kit::day::LocalDay;
 use device_kit::draft::Draft;
 use product_gym::ids::{RoutineId, WorkoutId};
 use product_gym::movement::Seeds;
@@ -10,6 +11,7 @@ use sync_replica_sqlite::errors::TurnError;
 use sync_replica_sqlite::function::{Drafted, WritingDesk, WritingFunction};
 
 use crate::errors::{DraftError, ReadError, Refused, Unreadable};
+use crate::history::weigh_ins::{WeighInSave, WeighIns};
 use crate::movement_edit::{HeldMovements, MovementEdit, NewMovement};
 use crate::records::GymScope;
 use crate::rest::RestPreference;
@@ -29,6 +31,8 @@ pub enum GymAct {
     // After a routine, or with nothing planned. One workout is open at a time.
     StartWorkout(Option<RoutineId>),
     InWorkout(WorkoutId, WorkoutAct),
+    SaveWeighIn(WeighInSave),
+    DeleteWeighIn(LocalDay),
     // How long to rest where a movement has no rest of its own, none for not at all.
     SetRest(Option<RestSeconds>),
 }
@@ -61,6 +65,8 @@ impl GymAct {
             }
             GymAct::StartWorkout(routine) => Ok(Some(WorkoutAct::start(routine.as_ref(), desk)?)),
             GymAct::InWorkout(workout, act) => act.draft(workout, desk, seeds),
+            GymAct::SaveWeighIn(save) => Ok(Some(save.draft(WorkoutAct::now(desk)))),
+            GymAct::DeleteWeighIn(day) => Ok(WeighIns::read(desk.store())?.deletion(*day)),
             GymAct::SetRest(rest) => {
                 let held = RestPreference::read(desk.store())?;
                 Ok(RestPreference::new(*rest, held.has_sound()).draft(&held))
