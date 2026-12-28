@@ -1,4 +1,4 @@
-use crate::instance::open::{OpenScope, TabId};
+use crate::instance::open::{Open, OpenScope, TabId};
 use crate::instance::value::Instance;
 use crate::outcome::{Next, Outbound, Prepared};
 
@@ -25,13 +25,23 @@ impl PeerPost {
             }
             Self::Scopes { tab, scopes } => {
                 let open = instance.open().clone().with_peer(tab, scopes);
-                Prepared::new(instance.with_open(open), Next::new())
+                Self::reconciled(instance, open)
             }
             Self::Bye { tab } => {
                 let open = instance.open().clone().without_peer(tab);
-                Prepared::new(instance.with_open(open), Next::new())
+                Self::reconciled(instance, open)
             }
         }
+    }
+
+    // What another tab holds open may bring a scope into the set or take one out: the next run of the puller sees, and brings the socket into step.
+    fn reconciled(instance: Instance, open: Open) -> Prepared {
+        let puller = instance.puller().clone();
+        let puller = match *instance.open() == open {
+            true => puller,
+            false => puller.joining(),
+        };
+        Prepared::new(instance.with_open(open).with_puller(puller), Next::new())
     }
 }
 
@@ -42,7 +52,6 @@ mod tests {
 
     use super::*;
     use crate::instance::actor::EngineActor;
-    use crate::instance::open::Open;
 
     fn tree(id: &str) -> OpenScope {
         OpenScope::Tree(TreeId::new(id).unwrap())
@@ -99,7 +108,16 @@ mod tests {
             ["tree/b_00000001", "tree/b_00000002", "tree/b_00000003"]
         );
         assert_eq!(scopes(&closed_one), ["tree/b_00000001", "tree/b_00000003"]);
-        assert_eq!(left, Prepared::new(held, Next::new()));
-        assert_eq!(heard.next(), &Next::new());
+        assert_eq!(left.instance().open(), held.open());
+        assert_eq!((heard.next(), left.next()), (&Next::new(), &Next::new()));
+
+        // A tab that was not known to hold anything moves nothing by leaving.
+        let stranger = PeerPost::Bye {
+            tab: TabId::new("second tab"),
+        };
+        assert_eq!(
+            stranger.prepare(held.clone()),
+            Prepared::new(held, Next::new())
+        );
     }
 }

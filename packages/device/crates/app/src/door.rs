@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use device_kit::acts::{Acted, Held, Outcome, Unwritten};
 use device_kit::errors::{StoreError, WriteEnd};
 use device_kit::store::{DataPlace, ProductStore};
-use device_kit::syncing::orders::{Heard, Order, Stepped};
+use device_kit::syncing::orders::{AskId, Heard, Order, Stepped};
 use sync_core::limits::BACKOFF_CEILING;
 use sync_replica::clock::ClockReading;
 use sync_replica::instance::presence::Presence;
@@ -252,15 +252,26 @@ impl<P: Product> Door<P> {
 }
 
 impl<P: Synced> Door<P> {
-    // One step the store takes by itself, after what it is told where anything is. One that did not answer is asked again after the longest wait between two tries, and before that by whatever is heard of or written next.
-    pub fn step(
+    // An answer may be anything. One that stops its reading is none.
+    pub fn receive(
         &self,
-        heard: impl FnOnce() -> Option<Heard>,
-        app_version: &str,
-        moment: &ClockReading,
-    ) -> Turn {
+        ask: AskId,
+        status: u16,
+        body: Vec<u8>,
+        sent_at: ClockReading,
+        came_at: ClockReading,
+    ) -> (Heard, Turn) {
+        let read = |product: &P| Ok(product.store().receive(ask, status, body, sent_at, came_at));
+        match self.ask(P::SYNCING, read) {
+            (Some(heard), turn) => (heard, turn),
+            (None, turn) => (Heard::NoAnswer(ask), turn),
+        }
+    }
+
+    // One step the store takes by itself, after what it is told where anything is. One that did not answer is asked again after the longest wait between two tries, and before that by whatever is heard of or written next.
+    pub fn step(&self, heard: Option<Heard>, app_version: &str, moment: &ClockReading) -> Turn {
         let stepped = self.call(P::SYNCING, |product| {
-            if let Some(heard) = heard() {
+            if let Some(heard) = heard {
                 product.store().hear(heard);
             }
             product.store().step(app_version, moment)
@@ -298,6 +309,7 @@ impl<P: Synced> Door<P> {
         let words = stepped.told().iter().filter_map(|told| match told {
             Telemetry::PushMalformed => Some("sync.push_malformed"),
             Telemetry::OrphanOriginGone => Some("sync.orphan_origin_gone"),
+            Telemetry::DigestMismatch { .. } => Some("sync.digest_mismatch"),
             Telemetry::InverseSettled { .. } | Telemetry::StoreCleared => None,
         });
         let told = words.map(|word| {
@@ -430,7 +442,7 @@ mod tests {
         let door = Door::<FailingDisk>::new(&DataPlace::new(nowhere, nowhere), Presence::new(true));
         let moment = ClockReading::new(5000, 1000, "first boot");
 
-        let turn = door.step(|| None, "1.0.0", &moment);
+        let turn = door.step(None, "1.0.0", &moment);
         let waits = LaneOrder::new(Lane::Gym, Order::WakeAfter(BACKOFF_CEILING));
         assert_eq!(turn.orders(), [waits]);
         assert_eq!(turn.reports().len(), 1);

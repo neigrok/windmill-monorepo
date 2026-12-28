@@ -444,7 +444,7 @@ fn a_start_makes_an_instance_that_says_who_is_present_and_names_the_guard_to_kee
 
     assert_eq!(
         launched.instance().unwrap().canonical().as_str(),
-        r#"{"actor":"r_cccccccccccc","open":{"held":[],"peers":[]},"presence":{"present":false},"sender":{"awaitsHello":true,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#
+        r#"{"actor":"r_cccccccccccc","open":{"held":[],"peers":[]},"presence":{"present":false},"puller":{"asleep":false,"awaiting":[],"every":true,"faults":{"runs":[]},"joined":false,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0},"wanted":[]},"sender":{"awaitsHello":true,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#
     );
     assert_eq!(
         launched.next().keep_guard(),
@@ -463,7 +463,7 @@ fn a_start_makes_an_instance_that_says_who_is_present_and_names_the_guard_to_kee
 
     assert_eq!(
         reopened.instance().unwrap().canonical().as_str(),
-        r#"{"actor":"r_dddddddddddd","open":{"held":[],"peers":[]},"presence":{"present":true},"sender":{"awaitsHello":true,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#
+        r#"{"actor":"r_dddddddddddd","open":{"held":[],"peers":[]},"presence":{"present":true},"puller":{"asleep":false,"awaiting":[],"every":true,"faults":{"runs":[]},"joined":false,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0},"wanted":[]},"sender":{"awaitsHello":true,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#
     );
     assert_eq!(reopened.next().keep_guard(), None);
     assert_eq!(device, launched_device);

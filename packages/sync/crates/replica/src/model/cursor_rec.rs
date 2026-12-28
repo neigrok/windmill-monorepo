@@ -6,6 +6,7 @@ use sync_core::digest::Digest;
 use sync_core::id::ScopeRef;
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, ObjectBuilder};
+use sync_core::number::Number;
 
 use crate::errors::BodyError;
 use crate::model::confirmed_row::ConfirmedRow;
@@ -103,6 +104,17 @@ pub struct CursorRec {
     digest_stop: Option<Box<str>>,
     current: Tally,
     staging: Option<Tally>,
+    // The row sets no view reads any more, whose rows are still to be deleted: a boot's own rows took the place of one, or a boot that was dropped had staged another.
+    leaving: Vec<u64>,
+}
+
+// What the check of a scope's digest came to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DigestCheck {
+    Matched,
+    Mismatched,
+    // The checks of the scope stopped, for this version of the app.
+    Stopped,
 }
 
 impl CursorRec {
@@ -115,7 +127,7 @@ impl CursorRec {
         "mismatchReset",
         "digestStop",
     ];
-    const BODY: [&str; 9] = [
+    const BODY: [&str; 10] = [
         "cursor",
         "digest",
         "booted",
@@ -125,6 +137,7 @@ impl CursorRec {
         "rowSet",
         "counts",
         "staging",
+        "leaving",
     ];
 
     pub fn key(handle: &Handle, scope: &ScopeRef) -> Key {
@@ -171,7 +184,28 @@ impl CursorRec {
             digest_stop: members.optional_text("digestStop")?.map(Box::from),
             current,
             staging,
+            leaving: Vec::new(),
         })
+    }
+
+    // The record of a scope no page of which has come yet.
+    pub fn unpulled(handle: Handle, scope: ScopeRef) -> Self {
+        Self {
+            handle,
+            scope,
+            cursor: None,
+            booted: false,
+            behind: false,
+            mismatch_reset: false,
+            digest_stop: None,
+            current: Tally::new(0),
+            staging: None,
+            leaving: Vec::new(),
+        }
+    }
+
+    pub fn cursor(&self) -> Option<&Cursor> {
+        self.cursor.as_ref()
     }
 
     pub fn handle(&self) -> &Handle {
@@ -209,6 +243,148 @@ impl CursorRec {
         ))
     }
 
+    // The next row set whose rows are to be deleted.
+    pub fn leaving_set(&self) -> Option<RowSet> {
+        let generation = self.leaving.first()?;
+        Some(RowSet::new(
+            self.handle.clone(),
+            self.scope.clone(),
+            *generation,
+        ))
+    }
+
+    // Whether a row under this key is of a set no view reads any more.
+    pub fn leaves(&self, row: &Key) -> bool {
+        let mut leaving = self.leaving.iter().map(|generation| {
+            RowSet::new(self.handle.clone(), self.scope.clone(), *generation).parts()
+        });
+        leaving.any(|set| row.parts().starts_with(&set))
+    }
+
+    // The record once the last row of the set it lets go of first is deleted.
+    pub fn swept(mut self) -> Self {
+        self.leaving.drain(..1.min(self.leaving.len()));
+        self
+    }
+
+    // The record with a staging that holds no row yet, for a boot that begins beside the rows a view reads. What a boot before it had staged goes.
+    pub fn staged_afresh(self) -> Self {
+        let dropped = self.staging.as_ref().map(Tally::generation);
+        let generations = self.leaving.iter().copied().chain(dropped);
+        let last = generations.fold(self.current.generation, u64::max);
+        let leaving = self.leaving.iter().copied().chain(dropped).collect();
+        Self {
+            staging: Some(Tally::new(last + 1)),
+            leaving,
+            ..self
+        }
+    }
+
+    // The record once a row of one of its two row sets is written over the one it replaces, or removed. A chunk of a page wrote it, so the rows may be past the cursor until the page's last one says.
+    pub fn received(
+        self,
+        staged: bool,
+        replaced: Option<&ConfirmedRow>,
+        written: Option<&ConfirmedRow>,
+    ) -> Self {
+        match (staged, self.staging) {
+            (true, Some(staging)) => Self {
+                staging: Some(staging.confirmed(replaced, written)),
+                ..self
+            },
+            (true | false, staging) => Self {
+                current: self.current.confirmed(replaced, written),
+                staging,
+                ..self
+            },
+        }
+    }
+
+    pub fn left_behind(self) -> Self {
+        Self {
+            behind: true,
+            ..self
+        }
+    }
+
+    // The record at a page's end: its cursor moves, and a boot whose scan the page ends puts what it staged in place of the rows a view read.
+    pub fn moved(self, cursor: Cursor, more: bool) -> Self {
+        let booting = self.cursor.as_ref().is_none_or(|from| match from.mode() {
+            CursorMode::Boot { .. } => true,
+            CursorMode::Live => false,
+        });
+        let ends_boot = booting && matches!(cursor.mode(), CursorMode::Live);
+        let booted = self.booted || ends_boot;
+        let moved = Self {
+            cursor: Some(cursor),
+            behind: more,
+            booted,
+            ..self
+        };
+        if !ends_boot {
+            return moved;
+        }
+
+        match moved.staging {
+            Some(staging) => {
+                let mut leaving = moved.leaving;
+                leaving.push(moved.current.generation);
+                Self {
+                    current: staging,
+                    staging: None,
+                    leaving,
+                    ..moved
+                }
+            }
+            None => moved,
+        }
+    }
+
+    // The seq the rows stand at whole, after which the server's next change of the scope may be applied as it comes: none while a pull or a boot has brought a part.
+    pub fn stands_whole(&self) -> Option<u64> {
+        let cursor = self.cursor.as_ref().filter(|_| !self.behind)?;
+        let is_live = matches!(cursor.mode(), CursorMode::Live) && cursor.key().is_none();
+        is_live.then(|| cursor.seq().get())
+    }
+
+    // Whether the rows stand where the server's digest of the scope at a seq is of the same ones: at its head, with no boot under way.
+    pub fn stands_at(&self, seq: u64) -> bool {
+        let live = self.cursor.as_ref().is_some_and(|cursor| {
+            matches!(cursor.mode(), CursorMode::Live)
+                && cursor.key().is_none()
+                && cursor.seq().get() == seq
+        });
+        live && self.staging.is_none()
+    }
+
+    // The record once its digest is held against the server's. The first mismatch reads the scope anew from its start; one that follows with no match between them stops the checks for this version of the app.
+    pub fn checked(self, digest: Digest, app_version: &str) -> (Self, DigestCheck) {
+        if self.digest_stop.as_deref() == Some(app_version) {
+            return (self, DigestCheck::Stopped);
+        }
+
+        let checked = Self {
+            digest_stop: None,
+            mismatch_reset: false,
+            ..self
+        };
+        if checked.current.digest == digest {
+            return (checked, DigestCheck::Matched);
+        }
+        let mismatched = match self.mismatch_reset {
+            true => Self {
+                digest_stop: Some(app_version.into()),
+                ..checked
+            },
+            false => Self {
+                cursor: None,
+                mismatch_reset: true,
+                ..checked
+            },
+        };
+        (mismatched, DigestCheck::Mismatched)
+    }
+
     // The seq up to which its replica received the scope whole: its cursor's, one less while the cursor stands within that seq; none while a boot runs or before the first pull.
     pub fn clean_seq(&self) -> Option<u64> {
         let cursor = self.cursor.as_ref()?;
@@ -236,11 +412,14 @@ impl CursorRec {
         stands.then(|| cursor.seq().get())
     }
 
-    // The record once its server is in another epoch, which knows none of its places: the scope is read anew from its start, and what a boot had staged is of the epoch before.
+    // The record once the server knows none of its places, as after a restore of it: the scope is read anew from its start, and what a boot had staged goes.
     pub fn rewound(self) -> Self {
+        let dropped = self.staging.as_ref().map(Tally::generation);
+        let leaving = self.leaving.iter().copied().chain(dropped).collect();
         Self {
             cursor: None,
             staging: None,
+            leaving,
             ..self
         }
     }
@@ -348,13 +527,22 @@ impl Entity for CursorRec {
             None => None,
         };
 
-        Self::read_members(
-            body.key().handle()?,
-            body.key().scope(1)?,
-            &members,
-            current,
-            staging,
-        )
+        let leaving = match members.get("leaving") {
+            Some(leaving) => {
+                let sets = leaving.as_array().map(<[Json]>::iter);
+                let sets = sets.map(|sets| sets.map(|set| set.as_number()?.safe_count()));
+                let sets = sets.and_then(|sets| sets.collect::<Option<Vec<u64>>>());
+                sets.ok_or_else(|| members.not_a("leaving", "row sets"))?
+            }
+            None => Vec::new(),
+        };
+
+        let handle = body.key().handle()?;
+        let scope = body.key().scope(1)?;
+        Ok(Self {
+            leaving,
+            ..Self::read_members(handle, scope, &members, current, staging)?
+        })
     }
 }
 
@@ -378,6 +566,11 @@ impl Stored for CursorRec {
                 .str("digest", &staging.digest.to_string())
                 .json("counts", counts(staging));
             record = record.json("staging", staging.object());
+        }
+        if !self.leaving.is_empty() {
+            let leaving =
+                self.leaving.iter().map(|generation| Json::Number(Number::count(*generation)));
+            record = record.json("leaving", Json::Array(leaving.collect()));
         }
 
         let body = Body::new(

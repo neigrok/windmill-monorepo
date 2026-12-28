@@ -3,7 +3,7 @@ use sync_core::json::Json;
 
 use crate::errors::{FrameFault, Stopped};
 use crate::given::Given;
-use crate::instance::sender::SenderWait;
+use crate::instance::request_wait::RequestWait;
 use crate::instance::value::Instance;
 use crate::model::device_meta::DeviceMeta;
 use crate::model::replica_meta::{Binding, ReplicaMeta, Replicas};
@@ -121,8 +121,8 @@ impl Hello {
             }
             (_, true) => sender,
             (_, false) => {
-                let drawn = self.draws.first_chunk::<{ SenderWait::DRAWS }>();
-                let drawn = drawn.ok_or(Stopped::LackingDraws(SenderWait::DRAWS))?;
+                let drawn = self.draws.first_chunk::<{ RequestWait::DRAWS }>();
+                let drawn = drawn.ok_or(Stopped::LackingDraws(RequestWait::DRAWS))?;
                 let wait = sender.wait().backoff(mono, self.live, *drawn);
                 sender.with_wait(wait)
             }
@@ -131,7 +131,13 @@ impl Hello {
             true => Next::new(),
             false => Next::new().with_ask(sender.ask()),
         };
-        let instance = self.instance.clone().with_sender(sender);
+        let puller = self.instance.puller().clone();
+        let puller = if self.answer.status() == 200 {
+            puller.served(mono)
+        } else {
+            puller
+        };
+        let instance = self.instance.clone().with_sender(sender).with_puller(puller);
         Ok(answered(Greeting::Heard).with_next(next).with_instance(instance))
     }
 }

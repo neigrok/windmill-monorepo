@@ -1,7 +1,7 @@
 use std::collections::VecDeque;
 use std::rc::Rc;
 
-use device_kit::syncing::orders::Request;
+use device_kit::syncing::orders::{Question, Request};
 use sync_core::clock::EpochMs;
 use sync_core::codes::ErrorCode;
 use sync_server::envelope::Answer;
@@ -45,10 +45,11 @@ pub enum Reply {
     Never,
 }
 
-// The way from a phone to one service. Each request takes the next fate that was laid down for it, and the last one goes on for every request after.
+// The way from a phone to one service. Each request takes the next fate that was laid down for its kind, a pull or what is sent, and the last one goes on for every request after.
 pub struct Line {
     service: Rc<dyn Service>,
     fates: VecDeque<Fate>,
+    pull_fates: VecDeque<Fate>,
     sent: Vec<Request>,
 }
 
@@ -60,12 +61,22 @@ impl Line {
         Line {
             service,
             fates: VecDeque::from([Fate::Answered]),
+            pull_fates: VecDeque::from([Fate::Answered]),
             sent: vec![],
         }
     }
 
+    // Another service stands at its end from now on.
+    pub fn reach(&mut self, service: &Rc<dyn Service>) {
+        self.service = service.clone();
+    }
+
     pub fn lay_down(&mut self, fates: &[Fate]) {
         self.fates = fates.iter().copied().collect();
+    }
+
+    pub fn lay_down_for_pulls(&mut self, fates: &[Fate]) {
+        self.pull_fates = fates.iter().copied().collect();
     }
 
     // Every request that was made, in order.
@@ -77,9 +88,13 @@ impl Line {
         self.sent.push(request.clone());
         let after = Line::ROUND_TRIP;
 
-        let fate = match self.fates.len() {
-            1 => self.fates.front().copied(),
-            _ => self.fates.pop_front(),
+        let fates = match request.question() {
+            Question::Hello | Question::Push(_) => &mut self.fates,
+            Question::Pull(_) => &mut self.pull_fates,
+        };
+        let fate = match fates.len() {
+            1 => fates.front().copied(),
+            _ => fates.pop_front(),
         };
         let answered = |after: u64| {
             let (status, body) = self.service.answer(request, server_now);

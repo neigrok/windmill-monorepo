@@ -156,8 +156,9 @@ impl StepHost for SqliteHost<'_> {
     fn request(&mut self, call: &StepCall) -> Result<Canonical, HostError> {
         let mut keyed_through = None;
         let mut turns = 0;
+        let mut call = call.clone();
         let decided = loop {
-            let given = self.given(call).with_keyed_through(keyed_through);
+            let given = self.given(&call).with_keyed_through(keyed_through);
             let given = given.with_body(call.body().map(<[u8]>::to_vec));
             let request = Request::decode(self.replica.registry(), call.name(), call.args(), given);
             let request = Call::new(request.map_err(HostError::Arguments)?);
@@ -182,6 +183,9 @@ impl StepHost for SqliteHost<'_> {
             let again = decided.next().again() && call.goes_on_after(turns);
             if keyed_through.is_none() && !again {
                 break decided;
+            }
+            if again {
+                call = call.next_turn();
             }
         };
 

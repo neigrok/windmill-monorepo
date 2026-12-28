@@ -7,11 +7,10 @@ use std::{env, fs, process, thread};
 use device_gym::gym::Gym;
 use device_journal::journal::Journal;
 use device_kit::store::{DataPlace, ProductStore};
-use device_kit::syncing::orders::{AskId, Question, Request};
+use device_kit::syncing::orders::{AskId, Request};
 use device_roadmap::roadmaps::Roadmaps;
 use device_testing::service::{self, Service};
 use sync_core::id::AccountId;
-use sync_core::jcs::Canonical;
 use sync_replica::instance::presence::Presence;
 use sync_replica_sqlite::asked::AskedRequest;
 
@@ -88,15 +87,11 @@ fn serve(services: &[(&str, Box<dyn Service>)], stream: TcpStream) -> io::Result
     let (status, answer) = match door {
         "records" => (200, service.records().join("\n").into_bytes()),
         door => {
-            let question = match body.is_empty() {
-                true => Question::Hello,
-                false => Question::Push(Canonical::parse(&body).unwrap()),
-            };
+            let question = service::question(&format!("/{door}"), &body);
             let account = header("Authorization").unwrap().strip_prefix("Bearer session of ");
             let account = AccountId::new(account.unwrap()).unwrap();
             let schema = header("Sync-Schema").unwrap().parse().unwrap();
             let request = Request::new(AskId::new(1), question, account, schema);
-            assert_eq!(request.path(), format!("/{door}"));
 
             let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
             service.answer(&request, u64::try_from(now.as_millis()).unwrap())

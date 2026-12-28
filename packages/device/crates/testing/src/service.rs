@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use device_kit::syncing::orders::Request;
+use device_kit::syncing::orders::{Question, Request};
 use gym_service::binding::{GymBinding, GymElsewhere};
 use gym_service::commands::dispatch::GymCommands;
 use gym_service::desk::GymDesk;
@@ -11,6 +11,8 @@ use journal_service::binding::JournalBinding;
 use journal_service::rules::JournalRules;
 use roadmap_service::binding::RoadmapBinding;
 use sync_core::clock::{EpochMs, ServerClock};
+use sync_core::jcs::Canonical;
+use sync_core::limits::ByteCount;
 use sync_memory::clock::{MemoryClock, MemoryEntropy};
 use sync_memory::credentials::MemoryCredentials;
 use sync_memory::gates::MemoryKeyHash;
@@ -19,6 +21,7 @@ use sync_memory::session_replicas::MemorySessionReplicas;
 use sync_memory::store::{MemoryProductStorage, MemoryStore, finished};
 use sync_memory::tables::{AccountTable, Tables};
 use sync_server::actions::hello::Hello;
+use sync_server::actions::pull::{Pull, PullLimits};
 use sync_server::actions::push::{Push, PushLimits};
 use sync_server::admission::gates::Gates;
 use sync_server::engine::{Engine, EngineClock, ServedStore};
@@ -42,6 +45,16 @@ pub trait Service {
     fn records(&self) -> Vec<String>;
 }
 
+// What was asked at a door, as whoever hears it over a line makes it out.
+pub fn question(door: &str, body: &[u8]) -> Question {
+    match door {
+        "/v1/sync/hello" => Question::Hello,
+        "/v1/sync/push" => Question::Push(Canonical::parse(body).unwrap()),
+        "/v1/sync/pull" => Question::Pull(Canonical::parse(body).unwrap()),
+        door => panic!("no door stands at {door}"),
+    }
+}
+
 struct Served<R, C, I, E> {
     engine: Engine<MemoryStore<()>, R, C, I, E, NoTables, InlineRuntime>,
     wall: Arc<MemoryClock>,
@@ -49,8 +62,8 @@ struct Served<R, C, I, E> {
 }
 
 impl<R, C, I, E> Served<R, C, I, E> {
-    fn new(binding: Binding<R, C, I, E, NoTables>) -> Served<R, C, I, E> {
-        let epoch = Epoch::new("ep-1").unwrap();
+    fn new(epoch: &str, binding: Binding<R, C, I, E, NoTables>) -> Served<R, C, I, E> {
+        let epoch = Epoch::new(epoch).unwrap();
         let tables = Tables::new(epoch.clone(), AccountTable::default(), ());
         let store = MemoryStore::new(Arc::clone(binding.registry()), tables).unwrap();
         let wall = Arc::new(MemoryClock::new(EpochMs::ZERO));
@@ -104,6 +117,11 @@ where
                 let push = Push::new(&self.engine, &credentials, &self.session_replicas, limits);
                 finished(push.run(&received, server_now))
             }
+            "/v1/sync/pull" => {
+                let limits = PullLimits::new().with_page_bytes(ByteCount::new(16_384));
+                let pull = Pull::new(self.engine.store(), &credentials, &self.engine, limits);
+                finished(pull.run(&received, server_now))
+            }
             path => panic!("no door stands at {path}"),
         };
 
@@ -129,6 +147,11 @@ where
 }
 
 pub fn journal() -> Box<dyn Service> {
+    journal_in("ep-1")
+}
+
+// The journal's in an epoch of its own, as one that was restored is.
+pub fn journal_in(epoch: &str) -> Box<dyn Service> {
     let journal = JournalBinding::new().unwrap();
     let registry = journal.registry().clone();
     let declarations = TypeTable::new(JournalBinding::PRODUCT, registry.clone()).unwrap();
@@ -142,7 +165,7 @@ pub fn journal() -> Box<dyn Service> {
         NoTables,
         JournalBinding::revisions_kept(),
     );
-    Box::new(Served::new(binding.unwrap()))
+    Box::new(Served::new(epoch, binding.unwrap()))
 }
 
 pub fn gym() -> Box<dyn Service> {
@@ -168,11 +191,11 @@ pub fn gym() -> Box<dyn Service> {
         NoTables,
         GymBinding::REVISIONS_KEPT,
     );
-    Box::new(Served::new(binding.unwrap()))
+    Box::new(Served::new("ep-1", binding.unwrap()))
 }
 
 pub fn roadmap() -> Box<dyn Service> {
     let roadmap = RoadmapBinding::new().unwrap();
 
-    Box::new(Served::new(roadmap.into_binding(NoTables).unwrap()))
+    Box::new(Served::new("ep-1", roadmap.into_binding(NoTables).unwrap()))
 }

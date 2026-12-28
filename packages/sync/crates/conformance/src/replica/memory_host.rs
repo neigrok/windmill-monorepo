@@ -4,7 +4,7 @@ use std::sync::Arc;
 use sync_core::id::{GestureId, ReplicaId};
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
-use sync_replica::call::{Call, Query, Request};
+use sync_replica::call::{Call, Heard, Query, Request};
 use sync_replica::decisions::commit_act::CommitAct;
 use sync_replica::decisions::seed_device::SeedDevice;
 use sync_replica::errors::AnswerError;
@@ -15,7 +15,7 @@ use sync_replica::instance::value::Instance;
 use sync_replica::model::device::Device;
 use sync_replica::model::device_meta::ForkGuard;
 use sync_replica::outcome::{
-    Answer, Decided, DecidedAnswer, Decision, Event, Reading, StoreChange, Telemetry,
+    Answer, Decided, DecidedAnswer, Decision, Event, Next, Reading, StoreChange, Telemetry,
 };
 use sync_replica::queries::device::DeviceQuery;
 use sync_replica::queries::typed_query::TypedQuery;
@@ -144,6 +144,13 @@ impl<'r> MemoryHost<'r> {
         Ok(decided)
     }
 
+    // What a tab makes of something heard from outside the store, whose instance it adopts.
+    pub fn hear(&mut self, heard: &Heard) -> Next {
+        let prepared = self.replica.prepare(heard, self.instance());
+        self.tabs.insert(*prepared.instance().actor(), prepared.instance().clone());
+        prepared.next().clone()
+    }
+
     // One query inside one read transaction, by the same loop: a read lacks as a decision does, and writes nothing.
     pub fn read(&self, query: &Query) -> Result<Answer, HostError> {
         self.read_over(None, query)
@@ -270,7 +277,7 @@ impl StepHost for MemoryHost<'_> {
         // An answer of the server's may take more turns than one, each with the instance the one before answered.
         let mut turns = 1;
         while decided.next().again() && call.goes_on_after(turns) {
-            decided = self.decide_step(call, None)?;
+            decided = self.decide_step(&call.next_turn(), None)?;
             turns += 1;
         }
 
