@@ -1,5 +1,8 @@
+use device_ai::ids::PictureId;
 use device_coach::asked::ChatDraft;
-use device_kit::picture_row::PictureBytes;
+use device_kit::acts::Held;
+use device_kit::picture_row::{PictureBytes, PictureFiles};
+use sync_replica::queries::binding::BindingQuery;
 use sync_replica_sqlite::errors::TurnError;
 use sync_replica_sqlite::function::{LentStore, ReadingFunction};
 
@@ -29,7 +32,57 @@ impl TypedQuestion {
     }
 }
 
-// None where nothing is typed.
+// The field a person types to Coach in, as a chat keeps it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ChatField {
+    chat: Chat,
+    // None where nothing is typed.
+    typed: Option<TypedQuestion>,
+}
+
+impl ChatField {
+    pub fn new(chat: Chat, typed: Option<TypedQuestion>) -> ChatField {
+        ChatField { chat, typed }
+    }
+
+    pub fn chat(&self) -> &Chat {
+        &self.chat
+    }
+
+    pub fn typed(&self) -> Option<&TypedQuestion> {
+        self.typed.as_ref()
+    }
+}
+
+// A picture as a person just chose it, with the smaller copy that a model reads. It is theirs, so it is never printed.
+pub struct ChosenPicture {
+    id: PictureId,
+    files: PictureFiles,
+}
+
+impl ChosenPicture {
+    // None under an id that the AI service would refuse, and none of a copy that holds nothing.
+    pub fn new(
+        id: &str,
+        media_type: &str,
+        original: Vec<u8>,
+        model: Vec<u8>,
+    ) -> Option<ChosenPicture> {
+        let id = PictureId::new(id)?;
+        let files = PictureFiles::new(media_type, original, model);
+
+        files.is_whole().then_some(ChosenPicture { id, files })
+    }
+
+    pub fn id(&self) -> &str {
+        self.id.as_str()
+    }
+
+    pub fn into_files(self) -> PictureFiles {
+        self.files
+    }
+}
+
 #[derive(Clone)]
 pub struct ReadTyped {
     chat: Chat,
@@ -55,10 +108,13 @@ impl ReadTyped {
 }
 
 impl ReadingFunction for ReadTyped {
-    type Answer = Result<Option<TypedQuestion>, Unreadable>;
+    type Answer = Result<Held<ChatField>, Unreadable>;
 
     fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
-        ReadError::answered(self.typed(store))
+        let binding = store.read(&BindingQuery)?;
+        let typed = self.typed(store);
+
+        ReadError::answered(typed.map(|typed| Held::new(binding, ChatField::new(self.chat, typed))))
     }
 }
 

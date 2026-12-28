@@ -45,7 +45,7 @@ impl Op {
 }
 
 // What a product writes to one record. A field it does not name stays as it is.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct RecordWrite {
     op: Op,
     type_name: &'static str,

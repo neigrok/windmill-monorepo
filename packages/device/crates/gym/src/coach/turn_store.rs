@@ -172,6 +172,7 @@ impl TurnStore {
             RecordRefusal::GoneThread(_)
             | RecordRefusal::GoneMessage(_)
             | RecordRefusal::Final(_) => ProductFailure::Gone,
+            RecordRefusal::LogArriving => ProductFailure::Refused(refusal.name()),
             RecordRefusal::Unreadable(_)
             | RecordRefusal::QuestionTooLong { .. }
             | RecordRefusal::BlankQuestion

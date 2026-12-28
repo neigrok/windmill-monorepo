@@ -1,8 +1,11 @@
 pub mod device;
 pub mod graph;
 pub mod gym;
+pub mod gym_coach;
+pub mod gym_proposals;
 pub mod history;
 pub mod journal;
+pub mod notes;
 #[cfg(feature = "probe")]
 pub mod probe;
 pub mod roadmap;
@@ -11,6 +14,8 @@ mod roadmap_openable;
 mod roadmap_step;
 pub mod shell;
 pub mod sync;
+#[cfg(test)]
+mod testing;
 pub mod turn;
 pub mod workout;
 

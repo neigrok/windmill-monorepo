@@ -1,3 +1,4 @@
+use std::convert::Infallible;
 use std::sync::Arc;
 
 use device_app::entry::Entry;
@@ -17,6 +18,7 @@ use product_gym::routine::Routine;
 use product_gym::values::{HeldLoad, Load, Name, RestSeconds, TargetReps};
 
 use crate::device::Device;
+use crate::gym_proposals::{OutdatedBy, ProposalVerdict};
 use crate::turn::{FailureOut, TurnOut};
 use crate::workout::WorkoutStateOut;
 
@@ -227,7 +229,7 @@ impl HeldGym {
     }
 }
 
-#[derive(uniffi::Record)]
+#[derive(Debug, PartialEq, uniffi::Record)]
 #[uniffi(name = "HeldRoutine")]
 pub struct RoutineOut {
     pub id: String,
@@ -511,6 +513,8 @@ pub enum RecordOut {
     Movement { id: String },
     Workout { id: String },
     Set { id: String },
+    Note { id: String },
+    Proposal { id: String },
 }
 
 impl From<&RecordRef> for RecordOut {
@@ -528,12 +532,16 @@ impl From<&RecordRef> for RecordOut {
             RecordRef::Set(id) => RecordOut::Set {
                 id: id.as_str().to_owned(),
             },
-            RecordRef::Note(_)
-            | RecordRef::RoutineProposal(_)
-            | RecordRef::WorkoutProposal(_)
-            | RecordRef::LogShare(_) => {
-                unreachable!("no act here is over a note, a proposal or a shared log")
-            }
+            RecordRef::Note(id) => RecordOut::Note {
+                id: id.as_str().to_owned(),
+            },
+            RecordRef::RoutineProposal(id) => RecordOut::Proposal {
+                id: id.as_str().to_owned(),
+            },
+            RecordRef::WorkoutProposal(id) => RecordOut::Proposal {
+                id: id.as_str().to_owned(),
+            },
+            RecordRef::LogShare(_) => unreachable!("no act here is over a shared log"),
         }
     }
 }
@@ -582,6 +590,15 @@ pub enum GymRefusalOut {
     MovementLogged { id: String },
     // The workout has the movement already.
     MovementRepeated,
+    // Nothing is written on a note's first line, which names it.
+    NoteBlank,
+    CoachNoteTooLong,
+    // As many notes as Coach reads are there already.
+    NotesFull,
+    // The person said the other thing to it before.
+    ProposalSettled { verdict: ProposalVerdict },
+    // What it would change was changed since, and nothing of it is applied.
+    ProposalOutdated { why: OutdatedBy },
 }
 
 #[derive(Debug, PartialEq, uniffi::Enum)]
@@ -672,24 +689,44 @@ impl From<&Refused> for GymEndOut {
                 id: id.as_str().to_owned(),
             },
             Refused::PlanEdit(refusal) => GymRefusalOut::from(refusal),
-            Refused::NoteTitle
-            | Refused::NoteBody
-            | Refused::NotesFull
-            | Refused::ProposalSettled(_)
-            | Refused::ProposalOutdated(_) => {
-                unreachable!("no screen writes a note or decides on a proposal yet")
-            }
+            // A title that is cut from the text is never too long.
+            Refused::NoteTitle => GymRefusalOut::NoteBlank,
+            Refused::NoteBody => GymRefusalOut::CoachNoteTooLong,
+            Refused::NotesFull => GymRefusalOut::NotesFull,
+            Refused::ProposalSettled(verdict) => GymRefusalOut::ProposalSettled {
+                verdict: ProposalVerdict::from(*verdict),
+            },
+            Refused::ProposalOutdated(outdated) => GymRefusalOut::ProposalOutdated {
+                why: OutdatedBy::from(*outdated),
+            },
         };
 
         GymEndOut::Refused { refusal }
     }
 }
 
-impl From<&End<Refused>> for GymEndOut {
-    fn from(end: &End<Refused>) -> Self {
+// Why an act was refused, as Kotlin is told of it.
+pub(crate) trait RefusedAct {
+    fn told(&self) -> GymEndOut;
+}
+
+impl RefusedAct for Refused {
+    fn told(&self) -> GymEndOut {
+        GymEndOut::from(self)
+    }
+}
+
+impl RefusedAct for Infallible {
+    fn told(&self) -> GymEndOut {
+        match *self {}
+    }
+}
+
+impl<R: RefusedAct> From<&End<R>> for GymEndOut {
+    fn from(end: &End<R>) -> Self {
         match end {
             End::Done(()) => GymEndOut::Done,
-            End::Refused(refused) => GymEndOut::from(refused),
+            End::Refused(refused) => refused.told(),
             End::NotWritten => GymEndOut::NotWritten,
             End::NotKnown => GymEndOut::NotKnown,
         }
@@ -705,9 +742,9 @@ pub struct GymAnswerOut {
 
 impl GymAnswerOut {
     // The app hands back ids it was given and numbers its form has judged, so one that cannot be is a mistake of its own.
-    pub(crate) fn or_mistaken(
+    pub(crate) fn or_mistaken<R: RefusedAct>(
         call: &'static str,
-        act: impl FnOnce() -> Option<Answer<Refused>>,
+        act: impl FnOnce() -> Option<Answer<R>>,
     ) -> GymAnswerOut {
         let answered = Entry::new().run(CallName::new(call), || {
             act().map(|answer| GymAnswerOut::from(&answer))
@@ -725,8 +762,8 @@ impl GymAnswerOut {
     }
 }
 
-impl From<&Answer<Refused>> for GymAnswerOut {
-    fn from(answer: &Answer<Refused>) -> Self {
+impl<R: RefusedAct> From<&Answer<R>> for GymAnswerOut {
+    fn from(answer: &Answer<R>) -> Self {
         GymAnswerOut {
             end: GymEndOut::from(answer.end()),
             turn: TurnOut::from(answer.turn()),

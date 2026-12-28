@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -237,16 +238,21 @@ impl ProductStore {
         self.call(|engine| self.syncing().step(&Now::new(engine, app_version, moment)))
     }
 
-    // A call that wrote nothing is made again once what kept it from its end is out of the way. One that met a body it cannot read, which the service gives again, has its scope let go of first: each time names scopes the last did not. A commit whose end is not known stops its engine, and only the file, opened again, tells what stands: the call that made it is told so, and the first call after it opens the file.
+    // A call that wrote nothing is made again once what kept it from its end is out of the way. One that met a body it cannot read, which the service gives again, has its scopes let go of first, each of them once: one that is no better for it fails the call. A commit whose end is not known stops its engine, and only the file, opened again, tells what stands: the call that made it is told so, and the first call after it opens the file.
     fn call<Answered>(
         &self,
         mut work: impl FnMut(&Arc<Engine>) -> Result<Answered, CallError<TurnError>>,
     ) -> Result<Answered, StoreError> {
+        let mut let_go = BTreeSet::new();
+
         loop {
             let engine = self.engine().clone();
 
             match work(&engine) {
-                Err(CallError::Failed(TurnError::Forgets(unread))) => {
+                Err(CallError::Failed(TurnError::Forgets(unread)))
+                    if !unread.scopes().is_subset(&let_go) =>
+                {
+                    let_go.extend(unread.scopes().iter().cloned());
                     self.syncing().forget(&engine, unread).map_err(StoreError::Call)?;
                 }
                 Err(CallError::Stopped(Stop::Unsettled(_))) => self.reopen(&engine)?,

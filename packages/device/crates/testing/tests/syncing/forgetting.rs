@@ -2,6 +2,7 @@ use std::rc::Rc;
 
 use device_app::report::{CallName, Cause, Report};
 use device_app::turn::Lane;
+use device_kit::errors::WriteEnd;
 use device_kit::store::DataPlace;
 use device_kit::syncing::orders::Heard;
 use device_testing::line::Fate;
@@ -249,4 +250,38 @@ fn an_act_that_is_refused_over_a_torn_table_has_the_room_filled_again() {
         phone.take_reports(),
         [Report::new(CallName::new("gym.sync"), forgot)]
     );
+}
+
+// What was made is written whole or the person is told, whatever the disk does to the forgetting: it is tried once a call.
+#[test]
+fn a_write_over_a_torn_table_that_is_not_let_go_of_is_refused_and_saved_once_the_disk_is_well() {
+    for (disk, met) in [
+        ("ABORT, 'ill'", "store.failed"),
+        ("IGNORE", "store.undecodable"),
+    ] {
+        let folder = Folder::new("not_let_go");
+        let service: Rc<dyn Service> = Rc::from(service::journal());
+        let mut days = written_elsewhere(&service);
+        let mut phone = phone_with_unsent_page(&folder, &service);
+
+        tear(&folder, "journal", Table::ConfirmedRow);
+        let place = DataPlace::new(folder.path(), folder.path());
+        let store = Connection::open(place.store("journal")).unwrap();
+        let ill =
+            format!("CREATE TRIGGER ill BEFORE DELETE ON body BEGIN SELECT RAISE({disk}); END");
+        store.execute_batch(&ill).unwrap();
+        let refused = phone.tries_page("2025-01-01").unwrap_err();
+        assert_eq!(refused.told().0, met);
+        assert_eq!(refused.write_end(), WriteEnd::NotWritten);
+
+        store.execute_batch("DROP TRIGGER ill").unwrap();
+        phone.saves_page("2025-01-01");
+        assert_eq!(phone.days(), ["2025-01-01", "2026-01-01"]);
+
+        phone.step();
+        phone.run(60_000);
+        days.push(String::from("2026-01-01"));
+        assert_eq!(phone.days(), days);
+        assert_eq!(service.records().len(), days.len());
+    }
 }

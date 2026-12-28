@@ -40,7 +40,8 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
   store that is shut shuts no other**, and nothing is done to its file. Whatever a product shows and whatever is done to it
   passes here, so what a person and we are told of an act that ended one way or another stands once.
 - **Product** (`door.rs`): what a product has to be for that: how it opens, what it shows and its own words for a report.
-  `Performs` is one act of it and what that act makes, so roadmap's many acts and the gym's one enum pass the same door.
+  `Performs` is one act of it, what that act makes and what may refuse it, so roadmap's many acts, the gym's one enum and
+  Coach's acts, which no rule refuses, pass the same door.
 - **Synced** (`door.rs`): a product whose store asks its service by itself. A step of it that fails, or panics, orders to be
   woken after the longest wait between two tries, so no lane ever stops for good. An answer nobody can read is reported by
   nobody: a hotel's sign-in page is one.
@@ -55,6 +56,13 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
 - **The log's calls** (`history.rs`): the `History` of a held gym in the zone the phone is in, and a day's weigh-in saved or
   deleted. It is made of what the picture already holds, so it stands on the same moment as the rack and asks the store
   nothing, and only when somebody opens the log. A set of a finished workout is fixed and deleted by the workout's own acts.
+- **Coach's calls in the gym** (`gym_coach.rs`): the readings of its room, what is typed there, a conversation deleted, its
+  first words answered and a proposal decided. None of them starts a turn. The first reading in a process that shows a
+  conversation, the list or a field also runs `RecoverTurn`, so no screen can forget it: it lets go of the round that an
+  earlier process left, tells only what went wrong, and is tried again by the next reading until it is done. What is typed is
+  kept over the `ChatField` it was typed in, so it goes to nobody but the person whose field that was.
+- **The notes' calls** (`notes.rs`): the notes, and one saved, moved or deleted. A `TypedNote` is one text, which the
+  products' `NoteText` takes apart, and says whether it is new, as a `TypedRoutine` does.
 - **The roadmaps' calls** (`roadmap.rs`): the list, one roadmap, what a delete takes with it, and the acts. The ids of a new
   roadmap and a new step are handed out before the act that uses them, so what is asked twice under one id is made once,
   and the second time refused as taken. The roadmap last open is kept in `phone.db`, and is no roadmap's own. Both readings
@@ -80,7 +88,9 @@ file that is damaged stay stopped until the process ends.
 
 **A torn body the service gives again costs nobody anything.** A call that meets one is answered `Forgets` and has written
 nothing. `ProductStore::call`, which every reading, every write, every change of account and every step goes through, has
-its scope let go of in a turn of its own and makes the call again, so a function a product hands to its store is `Clone`.
+its scope let go of in a turn of its own and makes the call again. A scope is let go of once a call: one that is torn all
+the same, or a disk that does not take the turn, fails the call, and a person hears that nothing was saved. A function a
+product hands to its store is `Clone` for this, and one that carries a chosen picture shares its bytes (`PictureFiles`).
 What was forgotten waits in `StoreSync` for the next step, which tells it: whoever shows the store reads it again, one
 report names the table and nothing else, and the scope is pulled anew. What a person made and has not sent stays. A call
 of theirs that forgot has a step follow it (`Product::has_forgotten`).
@@ -355,14 +365,22 @@ What the model may read and write of the gym, and the turn that keeps it.
   (`turn_store.rs`) holds each write to the person whose turn it is, and keeps what went wrong as a `TurnFault`, which holds no
   word of theirs or of the model's. A write whose end is not known is asked again only where the act finds its own work. It runs
   a `CoachAct` alone, and to apply a proposal is none: that is the person's.
+- **A question waits for the whole log.** Until the first pull of the gym has ended, `OpenTurn` refuses with `log-arriving`:
+  nothing is written or sent, the question stays in its field, and the turn ends unrecorded with that code. No call asks
+  again: the store never lets go of a log that came whole while a turn runs. A pull that begins anew is staged beside it, and
+  a sign-in or a restored service, after which the phone's replica is another, ends the turn. Roadmap's Coach asks the store
+  the same (`LentStore::is_whole`), but as a call reads: a roadmap comes in a scope of its own, so a question about one that
+  is here need not wait for the others.
 
 - **The room's reads** (`room/`): each is one reading of the store, a pure function over plain values, and answers codes that
   a screen words. `RoomRecords` is the gym beside a conversation, in which what a call read or made is looked up as it stands
   now. `RoomConversation` is one conversation in windows: an `AnswerStanding` for each answer, what it made that is still
   there, and by `AnswerReading` its line and its steps. `ConversationList` is all of them, the last one spoken in first, each
-  with what it `ComesTo`. `TypedQuestion` is what is typed in a chat, with its picture. `SetupPicture` tells a gym nobody has
+  with what it `ComesTo`. `ChatField` is a chat's field and the `TypedQuestion` in it, with its picture. `SetupPicture` tells a gym nobody has
   used; that the person answered Coach's first words there is a row of `PhoneFile`. A turn that an earlier process left still
-  bears the phone's mark, so the room runs `RecoverTurn` at its start, before it reads.
+  bears the phone's mark: the readings pass over what it left, and `device_app` runs `RecoverTurn` with the first of them.
+  A conversation, the list of them, the proposals and the notes each say whether all is here (`is_whole`); until it is, no
+  screen may say that there is none or that one is gone. The setup waits for more, that no later write is known to be missing.
 
 On an M-series Mac in a release build, with 200 conversations of 2,390 messages, one of 400 messages is read in some 47 ms
 the first time and 1.3 ms after a write, the list in 0.9 ms, and a window of twenty in 0.6 ms at most. No phone was measured.
@@ -509,8 +527,8 @@ The texts of UniFFI's own exceptions are then about the wire, and quote nobody. 
 neither may hold anything that can fail: a conversion of ours for an argument, and what an object does as it is let go.
 
 `FailedCall` is that failure, with the same `Report` a turn holds: a picture's parts throw it, which `FailureOut::or_read`
-hands over. Two kinds of call go round the entry: `max_page_bytes`, which is a
-constant, and the probe's that only hand values over.
+hands over. Two kinds of call go round the entry: `max_page_bytes` and `max_question_bytes`, which are
+constants, and the probe's that only hand values over.
 
 **Whoever holds an object in Kotlin lets go of it last.** The generated Kotlin does not guard one that was let go of:
 handing it over after its `destroy()` is a crash of the process and no exception, so `destroy()` stands in a `finally`
@@ -518,7 +536,9 @@ behind the last call that takes it.
 
 A picture is an object that never changes: `HeldJournal` is the journal as it stood at one moment, and `HeldPages` its
 earlier pages, read in windows. `HeldGym` is the gym's routines and movements and the workout under way; a receipt is a value,
-for nothing is done over one. `HeldRoadmaps` is the list, `HeldRoadmap` one roadmap whose steps stay in Rust, and
+for nothing is done over one. Of Coach's room `HeldGymConversation`, `HeldGymConversations` and `HeldGymProposals` are read in
+windows, and `HeldGymQuestion`, `HeldGymSetup` and `HeldNotes` whole. Their types bear the gym's name, for roadmap has a Coach
+too; what one says is a code, and the app words it. `HeldRoadmaps` is the list, `HeldRoadmap` one roadmap whose steps stay in Rust, and
 `HeldBoard` what a query sees of it, of which a screen takes the rows in view, as it does of `HeldChoices`, the steps that
 one can be linked to. `HeldGraph` is it as a map: its seats are long and read whole, so they go over as
 bytes, the least first, and once for as long as `is_seated_as` holds. Names go over once they are placed, and only those in view. `HeldPlan` and `HeldPaste` are texts read
@@ -542,7 +562,7 @@ the load changes (`load_steps`).
 
 | Crate | May depend on |
 |---|---|
-| `device_app` | `device_account`, `device_graph`, `device_gym`, `device_journal`, `device_kit`, `device_roadmap`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_gym`, `product_journal`, `product_roadmap` |
+| `device_app` | `device_account`, `device_coach`, `device_graph`, `device_gym`, `device_journal`, `device_kit`, `device_roadmap`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_gym`, `product_journal`, `product_roadmap` |
 | `device_account` | `device_kit`, `sync_replica_sqlite` |
 | `device_ai` | `sync_core` |
 | `device_coach` | `device_ai`, `sync_core`; its tests, `device_kit`, `sync_replica`, `sync_replica_sqlite` |
@@ -551,7 +571,7 @@ the load changes (`load_steps`).
 | `device_gym` | `device_ai`, `device_coach`, `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_gym` |
 | `device_journal` | `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_journal` |
 | `device_roadmap` | `device_ai`, `device_coach`, `device_graph`, `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_roadmap`; its tests, `product_vectors` |
-| `device_android` | `device_account`, `device_app`, `device_graph`, `device_gym`, `device_journal`, `device_kit`, `device_roadmap`, `product_gym`, `product_journal`, `product_roadmap`, `sync_replica`; `uniffi`, pinned to one version; and by the feature `probe` alone `product_vectors` and `sync_core` |
+| `device_android` | `device_account`, `device_app`, `device_graph`, `device_gym`, `device_journal`, `device_kit`, `device_roadmap`, `product_gym`, `product_journal`, `product_roadmap`, `sync_replica`; `uniffi`, pinned to one version; and by the feature `probe` alone `product_vectors` and `sync_core`; its tests, `sync_core` and `sync_replica_sqlite` |
 
 | `device_testing` | anything here but `device_android`, and the services with what they stand on; no crate but its own tests may name it |
 

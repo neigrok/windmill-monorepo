@@ -142,6 +142,11 @@ impl RoomConversation {
         self.thread.as_ref()
     }
 
+    // Whether all of the gym is here. Until it is, a conversation without a thread is not known to be gone, nor is a proposal that is not found.
+    pub fn is_whole(&self) -> bool {
+        self.records.is_whole()
+    }
+
     pub fn count(&self) -> usize {
         self.messages.len()
     }

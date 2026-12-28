@@ -36,7 +36,7 @@ impl GymPicture {
         let gym = HeldGym::read(store)?;
         let former_names = FormerNames::read(store)?;
         let catalogue = Catalogue::shown(gym.drawn(), seeds, &former_names)?;
-        let is_whole = store.is_whole(GymScope::new()?.scope())?;
+        let is_whole = GymScope::new()?.is_whole(store)?;
         let (workout, logbook) = match HeldLog::shown(&gym, now) {
             Ok(log) => {
                 let workouts: Arc<[NotedWorkout]> = log.workouts().into();

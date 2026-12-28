@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::{env, fs, process};
 
+use device_kit::errors::StoreError;
 use device_kit::store::{DataPlace, ProductStore};
 use device_kit::syncing::orders::Question;
 use device_testing::line::Line;
@@ -130,6 +131,8 @@ pub trait Person {
     // A page the store takes no step for yet.
     fn saves_page(&self, day: &str);
 
+    fn tries_page(&self, day: &str) -> Result<(), StoreError>;
+
     // A page that waits a few seconds before it goes, as an act that offers an Undo does.
     fn writes_held_page(&mut self, day: &str);
 
@@ -167,18 +170,21 @@ impl Person for Phone {
     }
 
     fn saves_page(&self, day: &str) {
+        self.tries_page(day).unwrap();
+    }
+
+    fn tries_page(&self, day: &str) -> Result<(), StoreError> {
         let (whose, _) = self.store().read(WhoseItIs).unwrap().into_parts();
         let plan = WritePlan::new(whose, self.moment());
         let is_held = false;
-        self.store()
-            .write(
-                plan,
-                WritePage {
-                    day: day.to_owned(),
-                    is_held,
-                },
-            )
-            .unwrap();
+        self.store().write(
+            plan,
+            WritePage {
+                day: day.to_owned(),
+                is_held,
+            },
+        )?;
+        Ok(())
     }
 
     fn writes_held_page(&mut self, day: &str) {

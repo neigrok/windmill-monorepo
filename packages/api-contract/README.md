@@ -269,6 +269,25 @@ Read as a test — each from this file in the repo, never a bundled copy — by:
 - `web/test/products/gym/logger/ladder.test.js` → `web/src/products/gym/logger/ladder.js`
 - `apps/ios/Domain/Tests/GymDomainTests/UnitsTests.swift` → `apps/ios/Domain/Sources/GymDomain/Units.swift`
 
+## `gym-note-text.json`
+
+A gym note is written as one text and kept as a title and a body, and it goes to every device, so every client that shows
+it as one text takes it apart alike. A `typed` case says what is kept of what a person typed, composed and trimmed, and how
+it reads back; a case of a `title` and a `body` says how a kept note reads.
+
+- A first line of up to 60 code points is the title, and the rest the body. A line is measured without the blanks around it.
+- A longer first line stays in the body whole. Its title is cut at the last space within 60 code points, or at 59 where no
+  space falls among them, and ends in "…".
+- A body that begins with the line its title was cut from reads as the body alone.
+- A line ends at a line feed. One right after a carriage return ends none.
+
+The expectations are what `Note.text` of the iPhone answers (`apps/ios/App/Sources/Gym/Coach/CoachScreens.swift`), as its
+code was run on 2026-12-28. The iPhone does not read this file yet: that waits until Apple has reviewed 1.0, and until then a
+change there is made here by hand. It stands outside `gym/`, whose files the iPhone's and the web's tests list one by one.
+The web edits a title and a body apart.
+
+Read as a test by `packages/products/crates/vectors` → `packages/products/crates/gym/src/note.rs`.
+
 ## `gym-history.md`
 
 What a shared log answers and the links to it: filtered workout history, complete scope totals and progress, local

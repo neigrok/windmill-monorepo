@@ -17,6 +17,7 @@ use crate::proposals::held::HeldProposals;
 use crate::proposals::lines::{ChangeBlock, ProposedLines, Sides};
 use crate::proposals::routine::StandingRoutineProposal;
 use crate::proposals::workout::StandingWorkoutProposal;
+use crate::records::GymScope;
 
 // What a proposal would change.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -148,10 +149,13 @@ impl ProposalCard {
 
 // Every proposal the phone holds, the newest first.
 #[derive(Clone, Debug, PartialEq)]
-pub struct ProposalBoard(Vec<ProposalCard>);
+pub struct ProposalBoard {
+    cards: Vec<ProposalCard>,
+    is_whole: bool,
+}
 
 impl ProposalBoard {
-    pub fn shown(held: &HeldProposals) -> Result<ProposalBoard, Unreadable> {
+    pub fn shown(held: &HeldProposals, is_whole: bool) -> Result<ProposalBoard, Unreadable> {
         let routines = held.routine_proposals()?;
         let workouts = held.workout_proposals()?;
         let routines = routines.iter().map(ProposalCard::of_routine);
@@ -160,22 +164,28 @@ impl ProposalBoard {
         let dated = routines.chain(workouts).map(|card| (held.born(card.name()), card));
         let mut dated: Vec<(Option<Stamp>, ProposalCard)> = dated.collect();
         dated.sort_by_key(|(born, _)| std::cmp::Reverse(*born));
-        Ok(ProposalBoard(
-            dated.into_iter().map(|(_, card)| card).collect(),
-        ))
+        Ok(ProposalBoard {
+            cards: dated.into_iter().map(|(_, card)| card).collect(),
+            is_whole,
+        })
+    }
+
+    // Whether every proposal is here. Until it is, one that is not found is not known to be gone.
+    pub fn is_whole(&self) -> bool {
+        self.is_whole
     }
 
     pub fn all(&self) -> &[ProposalCard] {
-        &self.0
+        &self.cards
     }
 
     pub fn find(&self, name: &ProposalName) -> Option<&ProposalCard> {
-        self.0.iter().find(|card| card.name() == name)
+        self.cards.iter().find(|card| card.name() == name)
     }
 
     // The newest that waits on a routine, which its row in the list tells of.
     pub fn waiting_on(&self, routine: &RoutineId) -> Option<&ProposalCard> {
-        self.0.iter().find(|card| {
+        self.cards.iter().find(|card| {
             let is_over = match card.target() {
                 ProposalTarget::Routine { id, .. } => id == routine,
                 ProposalTarget::Workout(_) => false,
@@ -196,6 +206,13 @@ impl<'s> ReadProposals<'s> {
     pub fn new(seeds: &'s Seeds, now: EpochMillis) -> ReadProposals<'s> {
         ReadProposals { seeds, now }
     }
+
+    fn board(&self, store: &mut LentStore<'_, '_>) -> Result<ProposalBoard, ReadError> {
+        let held = HeldProposals::read(store, self.seeds, self.now)?;
+        let is_whole = GymScope::new()?.is_whole(store)?;
+
+        Ok(ProposalBoard::shown(&held, is_whole)?)
+    }
 }
 
 impl ReadingFunction for ReadProposals<'_> {
@@ -203,8 +220,7 @@ impl ReadingFunction for ReadProposals<'_> {
 
     fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
         let binding = store.read(&BindingQuery)?;
-        let held = HeldProposals::read(store, self.seeds, self.now);
-        let board = held.and_then(|held| Ok(ProposalBoard::shown(&held)?));
+        let board = self.board(store);
 
         ReadError::answered(board.map(|board| Held::new(binding, board)))
     }

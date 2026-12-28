@@ -1,5 +1,6 @@
 mod a_day_without_a_service;
 mod account_changes;
+mod arriving;
 mod forgetting;
 mod kills;
 mod pages;
