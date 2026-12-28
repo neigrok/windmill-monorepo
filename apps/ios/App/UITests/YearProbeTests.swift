@@ -57,7 +57,7 @@ import XCTest
     log = NSTemporaryDirectory() + "year-\(UUID().uuidString).log"
     app = XCUIApplication()
     app.launchArguments = ["-model-server", "-server", "https://journal.invalid", "-board", "probe-year-\(days)-\(parts)", "-onboarding-appearance", "light", "-AppleLocale", "en_US", "-AppleLanguages", "(en)",
-                           "-year-days", days, "-year-parts", parts, "-year-log", log] + ["bare", "before", "counts", "late", "costs"].filter { ProcessInfo.processInfo.environment["WM_PROBE"]?.contains("\($0)=yes") == true }.flatMap { ["-year-" + $0, "yes"] } + (restores ? ["-restore-board"] : []) + more
+                           "-year-days", days, "-year-parts", parts, "-year-log", log] + ["bare", "before", "counts", "late", "costs", "aloud"].filter { ProcessInfo.processInfo.environment["WM_PROBE"]?.contains("\($0)=yes") == true }.flatMap { ["-year-" + $0, "yes"] } + (restores ? ["-restore-board"] : []) + more
     app.launch()
   }
 

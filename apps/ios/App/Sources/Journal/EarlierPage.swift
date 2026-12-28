@@ -66,7 +66,7 @@ struct PageViews: View {
   let echoFocus: AccessibilityFocusState<String?>.Binding
 
   var body: some View {
-    let drawn = near.days.union([destination.flatMap { LocalDay($0.day) }, selection.heldDay].compactMap { $0 })
+    let drawn = near.days.union([YearProbe.wrong.contains("wrong=undrawn") ? nil : destination.flatMap { LocalDay($0.day) }, selection.heldDay].compactMap { $0 })
     let views = YearProbe.begins(), pages = model.earlierPages.map { (page: $0, isDrawn: drawn.contains($0.day)) }, _: Void = YearProbe.ends("views", views)
     ForEach(readAloud && !YearProbe.wrong.contains("wrong=aloud") ? pages : pages.filter(\.isDrawn), id: \.page.day) { page, isDrawn in
       Group {
@@ -118,7 +118,7 @@ struct EarlierPage: View {
   func letGoOfOtherWords() { selection.clear(besides: page.day.text) }
 
   var words: some View {
-    let text = page.document.body, lights = echoesVisible && !model.echoes.hops.isEmpty
+    let text = page.document.body, lights = echoesVisible && !model.echoes.hops.isEmpty && !YearProbe.wrong.contains("wrong=dark")
     return JournalBodyText(text: text, focused: .constant(false), font: bodyFont, editable: false,
                            didTapWords: {
                              withAnimation(.easeOut(duration: 0.2)) { model.canvasTapped() }

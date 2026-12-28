@@ -253,6 +253,7 @@ struct JournalBodyTextOf10: UIViewRepresentable {
       view.textStorage.removeAttribute(.backgroundColor, range: NSRange(location: 0, length: view.textStorage.length))
       if let range, range.location >= 0, NSMaxRange(range) <= view.textStorage.length {
         view.textStorage.addAttribute(.backgroundColor, value: JournalPalette.uiHighlight, range: range)
+        YearProbe.lit(view, range)
         highlightedRange = range
         #if DEBUG && targetEnvironment(simulator)
         (view as? JournalLayoutTextViewOf10)?.echoTarget = range

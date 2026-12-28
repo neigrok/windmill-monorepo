@@ -360,13 +360,15 @@ nonisolated final class PageHeights: Sendable {
     way = nil
   }
 
-  // Whether the way has brought the canvas where it leads, and with that the way is over. A cut is made here. A glide is SwiftUI's, which
+  // Whether the way has brought the canvas where it leads, and with that the way is over. A cut is made here, also where the canvas
+  // stands there but still rolls: as the keyboard comes, UIKit scrolls it there beside a finger's throw, whose next step takes it back to its
+  // own path (iOS 18.6 and 27.2). A glide is SwiftUI's, which
   // takes its last step to where the way ended a frame before, and the pages measured since have moved that on: a canvas at rest at an
   // end the way has had goes on to the one it has now.
   private func arrives(in scroll: UIScrollView) -> Bool {
     guard !YearProbe.wrong.contains("wrong=arrives"), let way, let end = end(of: way, in: scroll) else { return false }
     let stands = scroll.contentOffset.y
-    guard abs(end - stands) >= 1 else { if !YearProbe.wrong.contains("wrong=goes") { self.way = nil }; return true }
+    guard abs(end - stands) >= 1 || !way.glides && rolls && !YearProbe.wrong.contains("wrong=over") else { if !YearProbe.wrong.contains("wrong=goes") { self.way = nil }; return true }
 
     if way.ends.last != end { self.way?.ends.append(end) }
     guard !way.glides && !YearProbe.wrong.contains("wrong=cut") || !YearProbe.wrong.contains("wrong=last") && phase == .idle && way.ends.contains(where: { abs($0 - stands) < 1 }) else { return false }
@@ -375,9 +377,12 @@ nonisolated final class PageHeights: Sendable {
     return true
   }
 
-  var isOnItsWay: Bool {
-    guard let scroll = ground?.scroll else { return YearProbe.wrong.contains("wrong=gone") && way != nil }
-    return way != nil || !isHeld && (scroll.isDecelerating || scroll.isScrollAnimating)
+  var isOnItsWay: Bool { (ground?.scroll != nil || YearProbe.wrong.contains("wrong=gone")) && (way != nil || rolls) }
+
+  // A finger's throw or a way of the system's own takes the canvas on.
+  private var rolls: Bool {
+    guard let scroll = ground?.scroll, !isHeld else { return false }
+    return scroll.isDecelerating || scroll.isScrollAnimating
   }
 
   // Where the canvas stands as the way ends, with its pages placed as they are now. A place beyond the canvas's end is its end.
@@ -392,7 +397,8 @@ nonisolated final class PageHeights: Sendable {
   // The canvas has rolled, and the pages it comes to are mounted at once: iOS 18 draws a page that comes near only as the ground is laid
   // out a frame too late, and the screen stands empty for that frame. A canvas that leaves its end has a page being read from here on,
   // which one that comes in within the same frame leaves in place. Once the journal's pages have changed, SwiftUI may tell of a place
-  // the reader is not taken to, where the page being read is not mounted. The ground sees to those, since it holds the reader first.
+  // the reader is not taken to, where the page being read is not mounted. The ground sees to those, since it holds the reader first
+  // (`aPhoneThatOpensAndClosesKeepsTheReadersPlace`, `smallerTextLeavesTheReaderInPlace`).
   func scrolled(to shown: CGRect) {
     let costs = YearProbe.begins(); defer { YearProbe.ends("scrolled", costs) }
     YearProbe.step("told"); YearProbe.film.told = Double(shown.minY); YearProbe.film.toldShows = shown
@@ -436,7 +442,7 @@ nonisolated final class PageHeights: Sendable {
       let wasTakenToItsEnd = (isAtEnd(scroll) || stoodAt > end(of: scroll) && !YearProbe.wrong.contains("wrong=short")) && !YearProbe.wrong.contains("wrong=taken")
       let place = (wasTakenToItsEnd ? stoodAt : scroll.contentOffset.y) + stands - stood, stays = YearProbe.wrong.contains("wrong=beyond") ? place : reachable(place, in: scroll)
       if let end = way?.ends.last, !YearProbe.wrong.contains("wrong=along") { way?.ends.append(end + stays - scroll.contentOffset.y) }
-      if stays != scroll.contentOffset.y { scroll.contentOffset.y = stays }
+      if stays != scroll.contentOffset.y, way != nil || !YearProbe.wrong.contains("wrong=adrift") { scroll.contentOffset.y = stays }
     }
   }
 

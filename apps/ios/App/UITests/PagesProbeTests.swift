@@ -16,7 +16,7 @@ import XCTest
     app = XCUIApplication()
     app.launchArguments = ["-model-server", "-server", "https://journal.invalid", "-board", "probe-pages-\(days)-\(asked["parts"] ?? "uneven")-\(name.filter(\.isLetter).suffix(24))", "-onboarding-appearance", "light", "-AppleLocale", "en_US", "-AppleLanguages", "(en)",
                            "-year-days", days, "-year-parts", asked["parts"] ?? "uneven", "-year-film", film, "-year-log", log] + (restores ? ["-restore-board"] : [])
-      + (before || asked["before"] != nil ? ["-year-before", "yes"] : []) + (commits ? ["-year-commits", "yes"] : []) + (echoes ? ["-year-echo", "yes"] : [])
+      + (before || asked["before"] != nil ? ["-year-before", "yes"] : []) + (commits || asked["commits"] != nil ? ["-year-commits", "yes"] : []) + (echoes ? ["-year-echo", "yes"] : [])
       + ["oldkeys", "late", "counts", "allatonce", "aloud", "keep", "blank", "signs"].flatMap { asked[$0] == nil ? [] : ["-year-\($0)", "yes"] }
     if let switches = asked["switches"] { app.launchArguments += ["-year-switches", switches] }
     if let rolls = asked["rolls"] { app.launchArguments += ["-year-rolls", rolls] }
@@ -106,10 +106,10 @@ import XCTest
     let days = asked["days"] ?? "90", rounds = Int(asked["rounds"] ?? "") ?? 4
     opened(days, film: "none", restores: false)
     XCTAssertTrue(waits(400) { self.text().contains("QUIET opening") }); app.terminate()
-    for round in 1...rounds {
+    for round in 1...(rounds + 1) {
       for before in round.isMultiple(of: 2) ? [false, true] : [true, false] {
         for film in ["held", "glides"] {
-          opened(days, film: film, restores: true, before: before)
+          opened(days, film: film, restores: true, before: before, commits: round > rounds)
           XCTAssertTrue(waits(240) { self.text().contains("QUIET opening") })
           for turn in 0..<4 {
             let was = walks
@@ -146,8 +146,8 @@ import XCTest
   // A cut asked for while the canvas rolls, after a fling, by the clock or by a key, and while a finger holds it.
   func testACutOverWhatRolls() {
     let rolls = asked["rolls"] ?? "fling"
-    opened(asked["days"] ?? "365", film: "rolls", restores: false)
-    for turn in 0..<6 {
+    opened(asked["days"] ?? "365", film: asked["stops"] == nil ? "rolls" : "stops", restores: false)
+    for turn in 0..<(asked["stops"] == nil ? 6 : 10) {
       guard waits(240, { self.text().contains("ROLLS ready \(turn)") }) else { XCTFail("not ready \(turn)"); break }
       switch rolls {
       case "clock": app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 60, dy: 20)).tap()
@@ -158,7 +158,7 @@ import XCTest
       }
     }
     XCTAssertTrue(waits(60) { self.text().contains("ROLLS END") })
-    for line in text().split(separator: "\n") where line.hasPrefix("ROLLS") && !line.contains("ready") { print("COUNT \(rolls) \(line)") }
+    for line in text().split(separator: "\n") where line.hasPrefix("STOPS") || line.hasPrefix("ROLLS") && !line.contains("ready") { print("COUNT \(rolls) \(line)") }
     app.terminate()
   }
 
@@ -214,14 +214,14 @@ import XCTest
   // and ours that lets the way wait. A finger that lies still, one that moved before it lay still, and one that throws as it lifts.
   func testWriteUnderAFingerByTurns() {
     let rounds = Int(asked["rounds"] ?? "") ?? 5, days = asked["days"] ?? "90", kinds = (asked["fingers"] ?? "lies,moved,throws").split(separator: ",").map(String.init)
-    let sides = [("1.0", nil), ("refuses", "wrong=refused wrong=phase"), ("refuses, tracking", "wrong=refused"), ("waits", nil), ("state", "cure=state"), ("pan", "cure=pan")].filter { asked["sides"]?.contains($0.0) != false } as [(String, String?)]
-    var filled = false, inSight: [String: Int] = [:], times: [String: Int] = [:]
-    for round in 0..<rounds {
+    let sides = [("1.0", nil), ("refuses", "wrong=refused wrong=phase"), ("refuses, tracking", "wrong=refused"), ("waits", nil), ("reverted", "wrong=over"), ("put", "meets=end"), ("lost", "meets=end wrong=over")].filter { asked["sides"]?.contains($0.0) != false } as [(String, String?)]
+    var filled = false, inSight: [String: Int] = [:], times: [String: Int] = [:], unasked: [String: Int] = [:]
+    for round in 0..<(rounds * 2) {
       for (turn, kind) in kinds.enumerated() {
-        let first = (round * kinds.count + turn) % sides.count
+        let first = (round * kinds.count + turn + (asked["order"] == "new" ? 1 : 0)) % sides.count
         for (number, side) in (sides[first...] + sides[..<first]).enumerated() {
-          if asked["stalls"] != nil, side.0 == "1.0", kind != "throws" || round > 0 { continue }
-          times["\(kind), \(side.0)", default: 0] += 1
+          let what = "\(kind), \(side.0)"
+          guard times[what, default: 0] < rounds else { continue }
           faults = side.1
           opened(days, film: "none", restores: filled, before: side.0 == "1.0")
           filled = true
@@ -231,7 +231,8 @@ import XCTest
           for _ in 0..<2 { drag(420, in: 0.2); rest(1.5) }
           let at = CGPoint(x: write.frame.midX, y: write.frame.midY), from = CGPoint(x: 190, y: 180), lies = CGPoint(x: 190, y: 240)
           var way = kind == "moved" ? [(from, 0.0)] + steps(from: from, to: lies, at: 0, in: 0.3) : [(lies, 0.0)]
-          while way.last!.1 < 2.95 { way.append((CGPoint(x: 190, y: 240 + (way.count % 2 == 0 ? 0.2 : 0)), way.last!.1 + 0.05)) }
+          let after = (asked["lifts"] ?? "1.45").split(separator: ",").compactMap { Double($0) }, lifts = 1.5 + after[round % after.count]
+          while way.last!.1 < lifts { way.append((CGPoint(x: 190, y: 240 + (way.count % 2 == 0 ? 0.2 : 0)), way.last!.1 + 0.05)) }
           var shows: [(CGPoint, Double)] = []
           if kind == "indicator" {
             guard let bar = text().split(separator: "\n").last(where: { $0.hasPrefix("INDICATOR") })?.split(separator: " ").compactMap({ Double($0) }), bar.count == 3 else { XCTFail("no indicator"); continue }
@@ -244,14 +245,16 @@ import XCTest
           let said = waits(40) { self.text().contains("WRITE stood") }
           let places = text().split(separator: "\n").first { $0.hasPrefix("WRITE stood") }?.split(separator: " ").compactMap { Int($0) } ?? []
           let top = keyboard.exists ? keyboard.frame.minY : -1, line = places.count == 4 ? CGFloat(places[2]) : -9_999, seen = line > 40 && line + 40 < (top > 0 ? top : app.frame.maxY)
-          if seen { inSight["\(kind), \(side.0)", default: 0] += 1 }
-          print("COUNT write \(round + 1).\(number + 1) \(kind), \(side.0): today's page before the lift \(places.first ?? -9_999), at it \(places.dropFirst().first ?? -9_999), at last \(places.dropFirst(2).first ?? -9_999), keyboard from \(top) of \(app.frame.maxY), \(said ? seen ? "in sight" : "NOT in sight" : "nothing said"), lifted after \(places.last ?? -1)")
-          for line in text().split(separator: "\n") where line.hasPrefix("LIFT") || line.hasPrefix("STALLED") { print("COUNT \(line)") }
+          let lift = text().split(separator: "\n").last { $0.hasPrefix("LIFT longest") }?.components(separatedBy: " LIFTED ").dropFirst().first ?? ""
+          let isAsked = kind == "throws" ? lift.prefix(400).contains("DR") : !lift.isEmpty
+          if isAsked { times[what, default: 0] += 1; if seen { inSight[what, default: 0] += 1 } } else { unasked[what, default: 0] += 1 }
+          print("COUNT write \(round + 1).\(number + 1) \(kind), \(side.0): today's page before the lift \(places.first ?? -9_999), at it \(places.dropFirst().first ?? -9_999), at last \(places.dropFirst(2).first ?? -9_999), keyboard from \(top) of \(app.frame.maxY), \(said ? seen ? "in sight" : "NOT in sight" : "nothing said")\(isAsked ? "" : ", NOT ASKED"), lifted after \(places.last ?? -1)")
+          for line in text().split(separator: "\n") where line.hasPrefix("LIFT") || line.hasPrefix("STALLED") || line.hasPrefix("JUMPED") || line.hasPrefix("SCROLLS") || line.hasPrefix("SENT under") || line.hasPrefix("GAP") { print("COUNT \(line)") }
           app.terminate()
         }
       }
     }
-    for kind in Set(kinds).sorted() { for side in sides { print("COUNT write, in sight: \(kind), \(side.0) \(inSight["\(kind), \(side.0)"] ?? 0) of \(times["\(kind), \(side.0)"] ?? 0)") } }
+    for kind in Set(kinds).sorted() { for side in sides { print("COUNT write, in sight: \(kind), \(side.0) \(inSight["\(kind), \(side.0)"] ?? 0) of \(times["\(kind), \(side.0)"] ?? 0) asked, \(unasked["\(kind), \(side.0)"] ?? 0) not asked") } }
   }
 
   // Home by Write from two screens up, and from the beginning.
@@ -346,11 +349,11 @@ import XCTest
       XCTAssertTrue(count.waitForExistence(timeout: 60)); count.tap()
       XCTAssertTrue(open.waitForExistence(timeout: 30)); rest(2); open.tap()
       XCTAssertTrue(back.waitForExistence(timeout: 30)); rest(4)
-      print("COUNT echo \(days) \(before ? "1.0" : "new") light \(app.descendants(matching: .any)["echo-light"].exists), the first page at \(app.textViews["journal-body-\(said[2])"].frame)")
+      print("COUNT echo \(days) \(before ? "1.0" : "new") the first page at \(app.textViews["journal-body-\(said[2])"].frame)")
       back.tap(); rest(5)
       print("COUNT echo \(days) \(before ? "1.0" : "new") back: today's page at \(app.textViews["journal-editor"].frame)")
       logRead()
-      for line in text().split(separator: "\n") where ["WALK", "LONG"].contains(where: line.hasPrefix) { print("COUNT echo \(days) \(before ? "1.0" : "new") \(line)") }
+      for line in text().split(separator: "\n") where ["WALK", "LONG", "LIT"].contains(where: line.hasPrefix) { print("COUNT echo \(days) \(before ? "1.0" : "new") \(line)") }
       app.terminate()
     }
   }

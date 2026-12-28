@@ -39,7 +39,8 @@ import WindmillPlatform
     @objc func take() { pictures.append(look()) }
   }
 
-  // The earlier pages of the canvas by themselves, with the echo counts that the whole room shows only while its server answers.
+  // The earlier pages of the canvas by themselves, with the echo counts and the lit passage that the whole room shows only while its
+  // server answers.
   struct EchoedPages: View {
     let journal: JournalModel
     @State private var canvas = CanvasStand()
@@ -47,7 +48,7 @@ import WindmillPlatform
 
     var body: some View {
       ScrollView {
-        EarlierPages(model: journal, canvas: canvas, echoesVisible: true, led: nil, destination: nil, still: true, readAloud: false,
+        EarlierPages(model: journal, canvas: canvas, echoesVisible: true, led: nil, destination: journal.echoes.destination, still: true, readAloud: false,
                      selection: PageSelection(), echoDetent: .constant(.medium), echoFocus: $echoFocus)
           .padding(.top, JournalScreen.canvasTop).background { CanvasGround(canvas: canvas) }
       }.onScrollGeometryChange(for: CGRect.self) { $0.visibleRect } action: { canvas.scrolled(to: $1) }
@@ -677,7 +678,15 @@ import WindmillPlatform
   // The canvas alone over pages of 160 points, in a scroll view as tall as a phone.
   private final class HeldScrollView: UIScrollView {
     var isUnderAFinger = false
+    // Where a throw's next step takes the canvas: on along its own path, wherever UIKit's animated scroll has put the canvas beside it.
+    var throwsTo: CGFloat?
     override var isTracking: Bool { isUnderAFinger }
+    override var isDecelerating: Bool { throwsTo != nil }
+    override func setContentOffset(_ offset: CGPoint, animated: Bool) {
+      throwsTo = nil
+      super.setContentOffset(offset, animated: animated)
+    }
+    func rollOn() { if let throwsTo { contentOffset.y = throwsTo } }
   }
 
   private func stand(over pages: Int) throws -> (canvas: CanvasStand, ground: CanvasGround.Ground, scroll: HeldScrollView, days: [LocalDay]) {
@@ -821,6 +830,22 @@ import WindmillPlatform
     #expect(heights.landed.count == 1 && measured.take() == [], "The heights at the last width came in")
     _ = heights.heights(of: rooms, drawn: Set(rooms.map(\.day)), in: 390)
     #expect(measured.take() == bodies, "Those at the width before did not")
+  }
+
+  // A finger throws the canvas while UIKit scrolls it to the caret, as the keyboard comes: for a frame it stands where a cut leads, and the
+  // throw's next step would take it back to its own path (iOS 18.6 and 27.2). The cut is made all the same, and that ends the throw.
+  @Test func aCutStopsAThrowWhereItLeads() throws {
+    let (canvas, ground, scroll, days) = try stand(over: 100)
+    scroll.throwsTo = 9_000
+    stand(scroll, canvas, at: days[20])
+    canvas.setOut(for: .page(days[20]), to: .top, glides: false)
+    for _ in 1...3 {
+      ground.setNeedsLayout()
+      ground.layoutIfNeeded()
+      scroll.rollOn()
+      #expect(scroll.contentOffset.y == JournalScreen.canvasTop + 4_000)
+    }
+    #expect(!canvas.isOnItsWay, "The way is over")
   }
 
   // Whoever waits for the canvas to end its way waits until it stands where the way leads. A way that a finger takes ends there, one that
@@ -1089,14 +1114,14 @@ import WindmillPlatform
   }
 
   // A way to a page near the screen is a glide: an echo's, the trail's way home, and Write's from the page above today's. One to a page
-  // far from it is a cut, whose one step is the whole way.
+  // far from it is a cut: from the first moment its passage shows, it stands still, though the heights that come in then move the canvas.
+  // Its page is mounted only then.
   @Test func aWayNearbyIsAGlideAndOneFarAwayACut() async throws {
     YearProbe.hostsBefore = YearProbe.wrong.contains("room=before")
     defer { YearProbe.hostsBefore = false }
     let (canvas, matches) = try await echoes(over: Array(repeating: 10, count: 40), of: 37, then: 10)
     let journal = canvas.app.journal, scroll = try canvas.scroll()
     defer { canvas.close(); journal.echoes.suspend() }
-    try await until("The heights are in, which would move the canvas once more") { journal.pageHeights.landed.count > 0 }
     // How much of the way each step takes.
     func steps(_ setOut: () throws -> Void) async throws -> [CGFloat] {
       try setOut()
@@ -1141,8 +1166,37 @@ import WindmillPlatform
 
     #expect([echo, home, write].allSatisfy { $0.count > 4 }, "The ways took \(echo.count), \(home.count) and \(write.count) steps")
 
-    let far = try await steps { journal.echoes.walk(from: matches[0].day, to: matches[1]) }
-    #expect(far.contains { $0 > 0.99 }, "The longest step took \(far.max() ?? 0) of the way")
+    journal.echoes.walk(from: matches[0].day, to: matches[1])
+    var stood: [CGFloat] = []
+    for _ in 0..<100 {
+      try await Task.sleep(for: .milliseconds(10))
+      if let line = try? canvas.place(of: matches[1].text) { stood.append(line.midY) }
+    }
+    let first = try #require(stood.first, "The passage shows")
+    #expect(stood.allSatisfy { abs($0 - first) < 1 }, "The passage came at \(first) and stood between \(stood.min() ?? 0) and \(stood.max() ?? 0)")
+  }
+
+  // The page an echo leads to is drawn wherever it stands, and its passage is lit.
+  @Test func thePassageAnEchoLeadsToIsLitFarFromTheScreen() async throws {
+    let passage = "The long walk home helped me notice the evening."
+    let (app, _) = try journal((1...40).map { $0 == 3 ? "It rained. " + passage : "Earlier page \($0)." })
+    app.account = "account-a"
+    app.journal.type("The evening came slowly on the way home.")
+    let (match, today) = try await echo(of: passage, in: app)
+    let canvas = try Canvas(app, echoed: true)
+    defer { canvas.close(); app.journal.echoes.suspend() }
+    for _ in 0..<4 { try await canvas.settle() }
+    #expect(!canvas.earlier.contains { $0.text.contains(passage) })
+
+    #expect(app.journal.echoes.walk(from: today, to: match))
+    try await canvas.settle()
+
+    let page = try #require(canvas.earlier.first { $0.text.contains(passage) })
+    var lit: [String] = []
+    page.textStorage.enumerateAttribute(.backgroundColor, in: NSRange(location: 0, length: page.textStorage.length)) { colour, range, _ in
+      if colour != nil { lit.append((page.text as NSString).substring(with: range)) }
+    }
+    #expect(lit == [passage])
   }
 
   // A finger on the canvas has it: the way to a page far from the screen waits until the finger is lifted, and then leads to the passage.
@@ -1235,6 +1289,19 @@ import WindmillPlatform
 
     let line = try canvas.place(of: matches[0].text), middle = try canvas.middle()
     #expect(abs(line.midY - middle) < line.height, "The passage stands at \(line.midY), the middle of the screen at \(middle)")
+  }
+
+  // With motion reduced, Write asked for right after the clock, while the canvas still stands at its end: it stays there, and the clock's
+  // way is over.
+  @Test func aCutStopsTheClockBeforeItSetsOut() async throws {
+    let (canvas, _) = try await echoes(over: Array(repeating: 10, count: 90), of: 40, then: 10)
+    let scroll = try canvas.scroll(), stand = try #require(canvas.ground?.canvas), stands = scroll.contentOffset.y
+    defer { canvas.close(); canvas.app.journal.echoes.suspend() }
+
+    scroll.setContentOffset(CGPoint(x: 0, y: -scroll.adjustedContentInset.top), animated: true)
+    stand.setOut(for: .today, to: .bottom, glides: false)
+    try await canvas.rest()
+    #expect(scroll.contentOffset.y == stands, "It stands \(stands - scroll.contentOffset.y) points above its end")
   }
 
   // Another device's page comes in, or one goes, as an echo leads somewhere: in the turn in which it is opened, and in the one
@@ -1376,28 +1443,24 @@ import WindmillPlatform
   }
 
   // The pages are lists, far taller than their length tells, and their words are still being measured as the room opens at its end. The
-  // reader stays there, or where a finger or an echo takes the canvas meanwhile, and nothing moves as the heights come in: the page being
-  // read stands in its place, and is the very one that stood there.
-  @Test(arguments: ["the end", "a page far above", "an echo's passage"]) func heightsThatComeInLeaveTheReaderInPlace(_ place: String) async throws {
+  // reader stays there, or where the canvas is taken meanwhile, and nothing moves as the heights come in: the page being read stands in
+  // its place, and is the very one that stood there.
+  @Test(arguments: ["the end", "a page far above"]) func heightsThatComeInLeaveTheReaderInPlace(_ place: String) async throws {
     let (app, _) = try journal((1...100).map { "Earlier page \($0)." + String(repeating: "\nMilk", count: $0 * 7 % 12) })
     let measured = WordsMeasured(heldBack: true), heights = PageHeights { measured.height(of: $0, in: $1) }
     app.account = "account-a"
     if !YearProbe.wrong.contains("hold=old") { app.journal.type("The evening came slowly on the way home.") }
     app.journal.pageHeights = heights
     let canvas = try Canvas(app)
-    defer { measured.letIn(); canvas.close(); app.journal.echoes.suspend() }
+    defer { measured.letIn(); canvas.close() }
     for _ in 0..<4 { try await canvas.settle() }
     let opened = try canvas.fromTheEnd()
     #expect(abs(opened) < 1, "The room opens \(opened) points above its end")
 
-    if place == "a page far above" {
-      try await canvas.roll(by: -(try canvas.scroll().contentOffset.y * 0.6).rounded())
+    let scroll = try canvas.scroll()
+    if place != "the end" {
+      try await canvas.roll(by: -(scroll.contentOffset.y * 0.6).rounded())
       for _ in 0..<2 { try await canvas.settle() }
-    } else if place == "an echo's passage" {
-      let (match, today) = try await echo(of: "Earlier page 40.", in: app)
-      #expect(app.journal.echoes.walk(from: today, to: match))
-      try await canvas.rest()
-      #expect(try canvas.fromTheEnd() > 844, "The echo has led far up")
     }
     let read = try #require(canvas.pages.last { canvas.top(of: $0) < 600 }), stood = canvas.top(of: read)
     #expect(heights.landed.count == 0, "The words are still being measured")

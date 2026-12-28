@@ -77,7 +77,7 @@ import UIKit
   static var readsFromTheScreensEdge = false
   // Write's way to the keyboard: tapped (writable, held), arrived (the last asked, writable, held), focused (from, to), responds (took, in a
   // window, the key one, where the editor stands), ended (focused).
-  static var tapped = 0.0, callers = ""
+  static var jumpedFrom = CGFloat(0), tapped = 0.0, callers = ""
   static func write(_ step: String, _ says: Any...) { if step == "tapped" { tapped = now(); follows() }; say("WRITE " + step + says.map { " " + String(describing: $0) }.joined()) }
   nonisolated static let moves = value("moves") != nil
   nonisolated static let log = value("log")
@@ -201,7 +201,7 @@ import UIKit
 
   static func quiet(_ phase: Int) {
     say("QUIET \(phase == 1 ? "opening" : "tap") last hold ended \(Int(last)) longest \(Int(longest)) held \(Int(held)) now \(Int(now())), \(memory())")
-    if phase == 1 { say("BUSY \(Int(busy)) by now"); todays(); say("ASKED at the opening: \(Asked.take())"); switches(); if value("film") == "short" { film.shortWays() }; if value("film") == "rolls" { film.cutsOverWhatRolls() } }
+    if phase == 1 { say("BUSY \(Int(busy)) by now"); todays(); say("ASKED at the opening: \(Asked.take())"); switches(); if value("film") == "short" { film.shortWays() }; if value("film") == "rolls" { film.cutsOverWhatRolls() }; if value("film") == "stops" { film.stopsWhatRolls() } }
     guard phase == 1, let window else { return }
     let drawn = layers(in: window.layer).filter { $0.contents != nil }, scale = window.screen.scale
     let pixels = drawn.reduce(0.0) { $0 + $1.bounds.width * $1.bounds.height * $1.contentsScale * $1.contentsScale }
@@ -263,18 +263,60 @@ import UIKit
     }
   }
   nonisolated final class TappedAt: @unchecked Sendable { var value = 0.0 }
-  nonisolated static let tappedAt = TappedAt()
+  nonisolated static let tappedAt = TappedAt(), overslept = TappedAt()
+  nonisolated static func sleeps() {
+    Thread.detachNewThread {
+      while true {
+        let from = now()
+        Thread.sleep(forTimeInterval: 0.05)
+        overslept.value = max(overslept.value, now() - from - 50)
+      }
+    }
+  }
+  static func computed() -> (main: Double, all: Double, ours: Double) {
+    (Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1e6, Double(clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID)) / 1e6, spent.values.reduce(0) { $0 + $1.ms })
+  }
+  static var tellsWhoScrolls: @MainActor () -> Void = {
+    typealias Rect = @convention(c) (UIScrollView, Selector, CGRect, Bool) -> Void
+    typealias Offset = @convention(c) (UIScrollView, Selector, CGPoint, Bool) -> Void
+    @MainActor func says(_ what: String, _ to: CGFloat, _ animated: Bool, _ scroll: UIScrollView) {
+      guard tapped > 0, animated, !(scroll is UITextView) else { return }
+      let by = Thread.callStackSymbols.dropFirst(3).map { $0.split(separator: " ", omittingEmptySubsequences: true).dropFirst(1).filter { !$0.hasPrefix("0x") }.prefix(9).joined(separator: " ") }.prefix(30).joined(separator: " < ")
+      say("SCROLLS at \(Int(now() - tapped)) \(what) \(Int(to)), animated, from \(Int(scroll.contentOffset.y))\(how(scroll)) by \(by)")
+    }
+    let rect = #selector(UIScrollView.scrollRectToVisible(_:animated:)), offset = #selector(UIScrollView.setContentOffset(_:animated:))
+    guard let first = class_getInstanceMethod(UIScrollView.self, rect), let second = class_getInstanceMethod(UIScrollView.self, offset) else { return }
+    let one = unsafeBitCast(method_getImplementation(first), to: Rect.self), two = unsafeBitCast(method_getImplementation(second), to: Offset.self)
+    let shows: @convention(block) @MainActor (UIScrollView, CGRect, Bool) -> Void = { says("to show", $1.maxY, $2, $0); one($0, rect, $1, $2) }
+    let goes: @convention(block) @MainActor (UIScrollView, CGPoint, Bool) -> Void = { says("to", $1.y, $2, $0); two($0, offset, $1, $2) }
+    method_setImplementation(first, imp_implementationWithBlock(shows)); method_setImplementation(second, imp_implementationWithBlock(goes))
+  }
   static func follows() {
+    if value("who") != nil { tellsWhoScrolls(); tellsWhoScrolls = {} }
     tappedAt.value = now()
-    if value("stalls") != nil { watches() }
+    if value("stalls") != nil { watches(); sleeps() }
     Task {
       guard let window, let scroll = all(in: window, { $0 is UIScrollView && !($0 is UITextView) }).compactMap({ $0 as? UIScrollView }).max(by: { $0.contentSize.height < $1.contentSize.height }) else { return say("WRITE stood no canvas") }
       var page: UIView?, tracked = false, held = CGFloat(-1), lifted: CGFloat?, liftedAt = 0.0, last = CGFloat(-1), frame = 0, longest = (ms: 0.0, at: 0.0)
       let from = tappedAt.value
-      var before = now()
+      var before = now(), had = computed(), gap = "", sent: [(at: Int, y: CGFloat)] = [], over = false
       await Ticks.run {
-        let at = now()
-        if at - before > longest.ms { longest = (at - before, before - from) }
+        let at = now(), has = computed()
+        if at - before > longest.ms {
+          longest = (at - before, before - from)
+          gap = "GAP \(Int(at - before)) ms at \(Int(before - from)): the main thread computed \(Int(has.main - had.main)) ms, of these our canvas \(Int(has.ours - had.ours)), the whole app \(Int(has.all - had.all)), a sleeping thread woke \(Int(overslept.value)) ms late"
+        }
+        (had, overslept.value) = (has, 0)
+        if lifted == nil, at - from < 6_000 {
+          afterThisCommit {
+            if scroll.isTracking { sent.append((Int(now() - from), scroll.contentOffset.y)) }
+          }
+        } else if !over {
+          over = true
+          let steps = zip(sent, sent.dropFirst()).map { $1.y - $0.y }, wide = steps.filter { abs($0) > 400 }
+          let returns = zip(wide, wide.dropFirst()).filter { $0 * $1 < 0 }.count
+          say("SENT under the finger \(sent.count) commits, \(wide.count) of them more than 400 points on, \(returns) back again: " + zip(sent.dropFirst(), steps).filter { abs($1) > 400 }.map { "\($0.0.at):\(Int($0.0.y))" }.joined(separator: " "))
+        }
         (before, frame) = (at, frame + 1)
         if page?.window == nil, frame % 10 == 1 { page = all(in: window, { $0.accessibilityIdentifier == "journal-editor" }).first }
         last = page?.window == nil ? -1 : page!.convert(page!.bounds, to: nil).minY
@@ -285,6 +327,7 @@ import UIKit
         }
         return at - from < min(20_000, max(7_000, liftedAt + 4_000)) || scroll.isTracking && at - from < 20_000
       }
+      say(gap)
       say("LIFT longest gap \(Int(longest.ms)) ms at \(Int(longest.at)), at last \(Int(scroll.contentOffset.y)) of \(Int(scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)): " + lift.joined(separator: " "))
       say("WRITE stood \(Int(held)) \(lifted.map { Int($0) } ?? -1) \(Int(last)) lifted after \(Int(liftedAt))")
     }
@@ -297,7 +340,23 @@ import UIKit
   }
   static var lift: [String] = []
   static func how(_ scroll: UIScrollView) -> String { (scroll.isTracking ? "T" : "") + (scroll.isDragging ? "D" : "") + (scroll.isDecelerating ? "R" : "") + "p" + String(scroll.panGestureRecognizer.state.rawValue) }
-  static func goes(_ scroll: UIScrollView) { lift.append("GOES" + how(scroll)) }
+  static func lit(_ view: UITextView, _ range: NSRange) {
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+      guard let window = view.window, NSMaxRange(range) <= view.textStorage.length,
+            view.textStorage.attribute(.backgroundColor, at: range.location, effectiveRange: nil) != nil,
+            let start = view.position(from: view.beginningOfDocument, offset: range.location), let end = view.position(from: start, offset: range.length),
+            let words = view.textRange(from: start, to: end) else { return say("LIT nothing") }
+      let line = view.convert(view.firstRect(for: words), to: window)
+      say("LIT \(range.length) characters at \(Int(line.midY)) of \(Int(window.bounds.height))")
+    }
+  }
+
+  static func goes(_ scroll: UIScrollView) {
+    lift.append("GOES" + how(scroll))
+    guard wrong.contains("meets=end") else { return }
+    scroll.contentOffset.y = scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom
+    lift.append("PUT:\(Int(scroll.contentOffset.y))" + how(scroll))
+  }
   static func cuts(_ scroll: UIScrollView, _ glides: Bool) { lift.append((glides ? "CUT-glide" : "CUT") + how(scroll)) }
   static func all(in view: UIView, _ met: (UIView) -> Bool) -> [UIView] { (met(view) ? [view] : []) + view.subviews.flatMap { all(in: $0, met) } }
   static var window: UIWindow? { UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first }
@@ -370,6 +429,41 @@ import UIKit
         try? await Task.sleep(for: .seconds(4))
         let words = YearProbe.all(in: scroll) { $0.accessibilityIdentifier == "journal-body-" + page.text }.first
         YearProbe.say("ROLLS \(turn) \(how) from \(Int(from)), at \(Int(soon)) after 400 ms and \(Int(scroll.contentOffset.y)) at last, its page at \(words.map { String(Int($0.convert($0.bounds, to: window).minY)) } ?? "none")")
+      }
+      YearProbe.say("ROLLS END")
+    }
+  }
+
+  func stopsWhatRolls() {
+    let ways = ["nothing", "set to its end", "cut where it stands", "set to its end and cut there", "cut to its end"]
+    func how(_ scroll: UIScrollView) -> String { YearProbe.how(scroll) + (scroll.isScrollAnimating ? "A" : "") }
+    Task {
+      for turn in 0..<10 {
+        YearProbe.bring?(nil, .bottom, nil); try? await Task.sleep(for: .seconds(2))
+        guard let scroll else { return YearProbe.say("ROLLS END, no canvas") }
+        let first = scroll.contentOffset.y, what = ways[turn % ways.count]
+        YearProbe.say("ROLLS ready \(turn)")
+
+        var was = first, met = 0, frames = 0
+        await Ticks.run {
+          let at = scroll.contentOffset.y
+          met = at != was && !scroll.isTracking ? met + 1 : 0
+          was = at; frames += 1
+          return met < 8 && frames < 1_800
+        }
+        let from = "\(Int(scroll.contentOffset.y))" + how(scroll)
+        switch what {
+        case "set to its end": scroll.contentOffset.y = first
+        case "cut where it stands": scroll.setContentOffset(scroll.contentOffset, animated: false)
+        case "set to its end and cut there": scroll.contentOffset.y = first; scroll.setContentOffset(scroll.contentOffset, animated: false)
+        case "cut to its end": scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: first), animated: false)
+        default: break
+        }
+        let after = "\(Int(scroll.contentOffset.y))" + how(scroll)
+        var path: [String] = []
+        await Ticks.run { path.append("\(Int(scroll.contentOffset.y))" + how(scroll)); return path.count < 12 }
+        try? await Task.sleep(for: .seconds(4))
+        YearProbe.say("STOPS \(turn) \(what): its end \(Int(first)), rolled to \(from), then \(after), frames \(path.joined(separator: " ")), at last \(Int(scroll.contentOffset.y))\(how(scroll))")
       }
       YearProbe.say("ROLLS END")
     }
@@ -495,6 +589,14 @@ import UIKit
       moves = scroll?.observe(\.contentOffset) { [weak self] scroll, _ in
         MainActor.assumeIsolated {
           YearProbe.step("moved to \(Int(scroll.contentOffset.y))")
+          if YearProbe.tapped > 0, abs(scroll.contentOffset.y - YearProbe.jumpedFrom) > 400 {
+            YearProbe.lift.append("JUMP:\(Int(scroll.contentOffset.y))" + YearProbe.how(scroll))
+            if YearProbe.value("who") != nil {
+              let by = Thread.callStackSymbols.dropFirst(4).map { $0.split(separator: " ", omittingEmptySubsequences: true).dropFirst(1).filter { !$0.hasPrefix("0x") }.prefix(9).joined(separator: " ") }.prefix(45).joined(separator: " < ")
+              YearProbe.say("JUMPED at \(Int(YearProbe.now() - YearProbe.tapped)) from \(Int(YearProbe.jumpedFrom)) to \(Int(scroll.contentOffset.y))" + YearProbe.how(scroll) + (scroll.isScrollAnimating ? "A" : "") + " by \(by)")
+            }
+          }
+          YearProbe.jumpedFrom = scroll.contentOffset.y
           if YearProbe.tapped > 0, YearProbe.value("who") != nil {
             let by = Thread.callStackSymbols.dropFirst(4).filter { !$0.contains("Foundation") && !$0.contains("libswift") }.prefix(40)
               .map { $0.split(separator: " ", omittingEmptySubsequences: true).dropFirst(3).prefix(8).joined(separator: " ") }.prefix(16).joined(separator: " < ")
