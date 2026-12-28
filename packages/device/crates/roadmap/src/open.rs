@@ -3,6 +3,7 @@ use std::slice;
 use std::sync::Arc;
 
 use device_kit::acts::Held;
+use device_kit::syncing::awaits::Awaits;
 use product_roadmap::account::{Account, Counts, Opening, Standing};
 use product_roadmap::errors::Capacity;
 use product_roadmap::ids::{KindId, StepId, TreeId};
@@ -19,6 +20,7 @@ use crate::board::{Board, BoardQuery, BoardRow, Needs, Unlocks};
 use crate::details::RoadmapDetails;
 use crate::export::ExportedRoadmap;
 use crate::graph::{RoadmapGraph, Unseated};
+use crate::held::Outstanding;
 use crate::opened_roadmap::OpenedRoadmap;
 use crate::read_plan::PastedSteps;
 use crate::roadmap_names::RoadmapNames;
@@ -27,10 +29,10 @@ use crate::step::draft::StepDrafts;
 use crate::step::page::StepPage;
 use crate::step::workspace::Workspaces;
 
-// What came of asking for a roadmap: there is none that stands, it is still on its way, or here it is.
+// What came of asking for a roadmap: there is none that stands, it is still on its way and waits for something, or here it is.
 pub enum Asked {
     Missing,
-    Unread,
+    OnItsWay(Awaits),
     Open(Box<Held<OpenRoadmap>>),
 }
 
@@ -42,18 +44,23 @@ impl Asked {
         tree: TreeId,
         workspaces: Workspaces,
         drafts: StepDrafts,
+        outstanding: Outstanding,
     ) -> Asked {
         match account.standing(tree) {
             Standing::Hidden => Asked::Missing,
-            Standing::Unknown if account.tree(tree).is_none() => Asked::Missing,
-            Standing::Unknown => Asked::Unread,
-            Standing::Stands { .. } => match OpenRoadmap::new(account, &names, tree) {
-                Some(open) => {
-                    let open = open.with_beside(workspaces, drafts);
-                    Asked::Open(Box::new(Held::new(binding, open)))
+            Standing::Unknown if account.tree(tree).is_none() => {
+                outstanding.unlisted().map_or(Asked::Missing, Asked::OnItsWay)
+            }
+            Standing::Unknown => Asked::OnItsWay(outstanding.unread()),
+            Standing::Stands { .. } => {
+                match OpenRoadmap::new(account, &names, tree, outstanding.unlisted().is_none()) {
+                    Some(open) => {
+                        let open = open.with_beside(workspaces, drafts);
+                        Asked::Open(Box::new(Held::new(binding, open)))
+                    }
+                    None => Asked::OnItsWay(outstanding.unread()),
                 }
-                None => Asked::Unread,
-            },
+            }
         }
     }
 }
@@ -144,11 +151,16 @@ pub struct OpenRoadmap {
 }
 
 impl OpenRoadmap {
-    // None of a roadmap that does not stand or was not read.
-    pub fn new(account: Account, names: &RoadmapNames, tree: TreeId) -> Option<OpenRoadmap> {
+    // None of a roadmap that does not stand or was not read. Until the person's list is whole, one that a step opens may still come.
+    pub fn new(
+        account: Account,
+        names: &RoadmapNames,
+        tree: TreeId,
+        is_list_whole: bool,
+    ) -> Option<OpenRoadmap> {
         let roadmap = account.roadmap(tree)?;
         let counts = account.counts(tree)?;
-        let rows = OpenRoadmap::board_rows(&account, names, roadmap)?;
+        let rows = OpenRoadmap::board_rows(&account, names, roadmap, is_list_whole)?;
 
         Some(OpenRoadmap {
             account,
@@ -358,6 +370,7 @@ impl OpenRoadmap {
         account: &Account,
         names: &RoadmapNames,
         roadmap: &Roadmap,
+        is_list_whole: bool,
     ) -> Option<Vec<Arc<BoardRow>>> {
         let tree = roadmap.tree();
         let progress = Progress::new(account, tree)?;
@@ -386,7 +399,8 @@ impl OpenRoadmap {
             };
 
             let opening = openings.get(step.id());
-            let opens = opening.map(|opening| OpenedRoadmap::new(account, names, tree, opening));
+            let opens = opening
+                .map(|opening| OpenedRoadmap::new(account, names, tree, opening, is_list_whole));
 
             let row = BoardRow::new(step, state)
                 .with_completed_at(dates.get(step.id()).copied().flatten())
@@ -403,6 +417,7 @@ impl OpenRoadmap {
 
 #[cfg(test)]
 mod tests {
+    use product_roadmap::account::OpeningStatus;
     use product_roadmap::records::Hue;
     use product_vectors::roadmap::records::{Names, RoadmapRecord};
     use serde_json::{Value, json};
@@ -511,9 +526,13 @@ mod tests {
             let names = Names::new(&records, None).unwrap();
             let account = RoadmapRecord::account(&records, &names).unwrap();
 
-            let open =
-                OpenRoadmap::new(account, &RoadmapNames::default(), names.id(named).unwrap())
-                    .unwrap();
+            let open = OpenRoadmap::new(
+                account,
+                &RoadmapNames::default(),
+                names.id(named).unwrap(),
+                true,
+            )
+            .unwrap();
             assert_eq!(
                 answer(&open, &input["query"]),
                 case["expect"],
@@ -545,7 +564,7 @@ mod tests {
         let opened = |other: &str, tree: &str| {
             let (account, names) = account(trees(other));
             let shared = RoadmapNames::new(&account);
-            let open = OpenRoadmap::new(account, &shared, names.id(tree).unwrap()).unwrap();
+            let open = OpenRoadmap::new(account, &shared, names.id(tree).unwrap(), true).unwrap();
             let opened = open.rows()[0].opens().unwrap();
             let words = |words: Option<&str>| words.map(str::to_owned);
             (
@@ -582,8 +601,13 @@ mod tests {
               "pointers": [{ "node": "home", "opens": "Home" }] },
         ]));
 
-        let open =
-            OpenRoadmap::new(account, &RoadmapNames::default(), names.id("Home").unwrap()).unwrap();
+        let open = OpenRoadmap::new(
+            account,
+            &RoadmapNames::default(),
+            names.id("Home").unwrap(),
+            true,
+        )
+        .unwrap();
         let opens = open.rows().iter().filter_map(|row| {
             let opened = row.opens()?;
             let step = row.step().as_str();
@@ -625,8 +649,13 @@ mod tests {
             json!([{ "id": "done", "label": "Done task" }, { "id": "big", "label": "Big task" }]);
         let marks = json!([{ "node": "done", "status": "complete" }]);
         let (account, names) = account(json!([{ "id": "Home", "nodes": steps, "marks": marks }]));
-        let open =
-            OpenRoadmap::new(account, &RoadmapNames::default(), names.id("Home").unwrap()).unwrap();
+        let open = OpenRoadmap::new(
+            account,
+            &RoadmapNames::default(),
+            names.id("Home").unwrap(),
+            true,
+        )
+        .unwrap();
         let landing = |follows: &[&str]| {
             let follows: Vec<StepId> = follows.iter().map(|id| StepId::new(id).unwrap()).collect();
             let landing = open.landing(&follows);
@@ -648,9 +677,13 @@ mod tests {
             let steps = json!([{ "id": "big" }, { "id": "small" }]);
             let (account, names) =
                 account(json!([{ "id": "Home", "nodes": steps, "edges": links }]));
-            let open =
-                OpenRoadmap::new(account, &RoadmapNames::default(), names.id("Home").unwrap())
-                    .unwrap();
+            let open = OpenRoadmap::new(
+                account,
+                &RoadmapNames::default(),
+                names.id("Home").unwrap(),
+                true,
+            )
+            .unwrap();
             let kept = open.rows().iter().filter(|row| row.is_kept());
             kept.map(|row| row.step().as_str().to_owned()).collect()
         };
@@ -679,6 +712,7 @@ mod tests {
             account,
             &RoadmapNames::default(),
             names.id("Original").unwrap(),
+            true,
         )
         .unwrap();
         let step = |id: &str| StepId::new(id).unwrap();
@@ -718,7 +752,7 @@ mod tests {
             { "id": "Coming", "read": "unread" },
             { "id": "Below", "parent": { "tree": "Coming", "step": "big" }, "nodes": [] },
         ]);
-        let said = |name: &str| {
+        let said = |name: &str, is_list_whole: bool| {
             let (account, names) = account(trees.clone());
             let id = names.id(name).unwrap();
             match Asked::new(
@@ -728,17 +762,57 @@ mod tests {
                 id,
                 Workspaces::default(),
                 StepDrafts::default(),
+                Outstanding::new(is_list_whole, Awaits::Network),
             ) {
                 Asked::Missing => "missing",
-                Asked::Unread => "unread",
+                Asked::OnItsWay(Awaits::Network) => "on its way",
+                Asked::OnItsWay(Awaits::Answers | Awaits::SignIn | Awaits::Update) => "misled",
                 Asked::Open(_) => "open",
             }
         };
 
         let asked = ["Here", "Deleted", "Gone", "Coming", "Below"];
         assert_eq!(
-            asked.map(said),
-            ["open", "missing", "missing", "unread", "unread"]
+            asked.map(|name| said(name, true)),
+            ["open", "missing", "missing", "on its way", "on its way"]
+        );
+        // One that is not known may be in the part of the list that is still to come.
+        assert_eq!(
+            asked.map(|name| said(name, false)),
+            ["open", "missing", "on its way", "on its way", "on its way"]
+        );
+    }
+
+    #[test]
+    fn a_step_whose_roadmap_the_phone_does_not_know_waits_for_the_rest_of_the_list() {
+        let trees = json!([
+            {
+                "id": "Original",
+                "nodes": [{ "id": "deleted" }, { "id": "unknown" }],
+                "pointers": [
+                    { "node": "deleted", "opens": "Deleted" },
+                    { "node": "unknown", "opens": "Unknown" },
+                ],
+            },
+            { "id": "Deleted", "present": false },
+        ]);
+        let opened = |is_list_whole: bool| {
+            let (account, names) = account(trees.clone());
+            let tree = names.id("Original").unwrap();
+            let open = OpenRoadmap::new(account, &RoadmapNames::default(), tree, is_list_whole);
+            let open = open.unwrap();
+            ["deleted", "unknown"].map(|step| {
+                open.row(&StepId::new(step).unwrap()).unwrap().opens().unwrap().status()
+            })
+        };
+
+        assert_eq!(
+            opened(true),
+            [OpeningStatus::Dangling, OpeningStatus::Unknown]
+        );
+        assert_eq!(
+            opened(false),
+            [OpeningStatus::Dangling, OpeningStatus::Unread]
         );
     }
 }

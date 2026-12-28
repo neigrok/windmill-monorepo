@@ -63,7 +63,7 @@ class BoardReading {
 
         newest = when (opened) {
             is Opening.Read -> DrawnBoard(opened.roadmap, query, opened.roadmap.board(query), roadmaps)
-            Opening.Unread, Opening.Gone -> null
+            is Opening.OnItsWay, Opening.Unread, Opening.Gone -> null
         }
     }
 

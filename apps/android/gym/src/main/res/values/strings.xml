@@ -291,4 +291,7 @@
     <string name="workout_time">Workout time</string>
     <string name="workout_unavailable">Workout unavailable</string>
     <string name="yesterday_in_a_row">yesterday</string>
+    <string name="history_needs_a_connection">Your full training history needs a connection to finish syncing.</string>
+    <string name="record_needs_a_connection">Your full training record needs a connection to finish syncing.</string>
+    <string name="record_still_syncing">Still syncing</string>
 </resources>

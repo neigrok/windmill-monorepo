@@ -112,6 +112,7 @@ internal fun LogTab(place: LogPlace, scroll: LazyListState) {
             LogList(
                 remember(history, place.open.pages) { history.page(place.open.pages) },
                 history.today,
+                history.isWhole,
                 place.isTraining,
                 scroll,
                 weights,
@@ -233,7 +234,7 @@ internal fun LogRecordPage(place: LogPlace) {
     val known = place.program.movement(open.movement)
 
     RecordPage(
-        RecordShown(place.movement(open.movement), known != null, window, open.marked),
+        RecordShown(place.movement(open.movement), known != null, history.isWhole, window, open.marked),
         record,
         history.today,
         place.numbers,
@@ -257,6 +258,7 @@ internal fun LogBodyweightPage(place: LogPlace) {
         remember(history, window) { history.bodyweight(window) },
         window,
         history.today,
+        history.isWhole,
         weights,
         BodyweightActs(
             onWindow = pages::turnBodyweight,

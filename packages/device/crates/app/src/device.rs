@@ -54,7 +54,7 @@ pub struct Device {
     pub(crate) phone: Door<PhoneFile>,
     pub(crate) clock: PhoneClock,
     pub(crate) entry: Entry,
-    app_version: String,
+    pub(crate) app_version: String,
     // Or why there are none, which `today` tells each time it is asked.
     zone_tables: Result<ZoneTables, Cause>,
 }

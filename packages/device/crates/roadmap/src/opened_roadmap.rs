@@ -18,12 +18,13 @@ pub struct OpenedRoadmap {
 }
 
 impl OpenedRoadmap {
-    // What a step of a roadmap opens, as the account holds it.
+    // What a step of a roadmap opens, as the account holds it. One the phone does not know may be in the part of the list still to come.
     pub fn new(
         account: &Account,
         names: &RoadmapNames,
         tree: TreeId,
         opening: &Opening,
+        is_list_whole: bool,
     ) -> OpenedRoadmap {
         let opened = opening.tree();
         let (title, home) = match opening.kind() {
@@ -35,10 +36,18 @@ impl OpenedRoadmap {
             OpeningKind::Subtree => (None, None),
         };
 
+        let status = match opening.status() {
+            OpeningStatus::Unknown if !is_list_whole => OpeningStatus::Unread,
+            OpeningStatus::Loaded
+            | OpeningStatus::Unread
+            | OpeningStatus::Unknown
+            | OpeningStatus::Dangling => opening.status(),
+        };
+
         OpenedRoadmap {
             tree: opened,
             kind: opening.kind(),
-            status: opening.status(),
+            status,
             title: title.map(str::to_owned),
             home: home.map(str::to_owned),
             has_namesake: title.is_some_and(|title| names.is_shared(title)),

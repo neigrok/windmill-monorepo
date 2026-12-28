@@ -63,8 +63,8 @@ class GymRoomTest {
     private val squats = PlanLine("back-squat", List(3) { SetTarget(5, 100.0) }, restSeconds = 120)
     private val legs = Routine("legs", "Legs", listOf(squats, PlanLine("leg-curl"), PlanLine("chin-up")))
     private val arms = Routine("arms", "Arms", listOf(PlanLine("dumbbell-press")))
-    private val store = ProgramFake(listOf(legs, arms))
-    private val work = ProgramWork(store, CoroutineScope(Dispatchers.Main + SupervisorJob()))
+    private var store = ProgramFake(listOf(legs, arms))
+    private val work by lazy { ProgramWork(store, CoroutineScope(Dispatchers.Main + SupervisorJob())) }
     private var isRead by mutableStateOf(true)
 
     @Before
@@ -121,6 +121,26 @@ class GymRoomTest {
 
             goBack()
             onNodeWithText("Legs").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun `no routine and no movement is said to be missing before all of them are here`() {
+        store = ProgramFake(emptyList(), isWhole = false)
+        inRoom {
+            onNodeWithText("No routines yet").assertDoesNotExist()
+            tapSymbol("New routine")
+            tap("Add movement")
+            onNode(hasSetTextAction()).performTextInput("Sled push")
+            waitForIdle()
+            onNodeWithText("No movement by that name.").assertDoesNotExist()
+
+            store.complete()
+            waitForIdle()
+            onNodeWithText("No movement by that name.").assertIsDisplayed()
+            goBack()
+            goBack()
+            onNodeWithText("No routines yet").assertIsDisplayed()
         }
     }
 

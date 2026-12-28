@@ -319,4 +319,7 @@
     <string name="workout_time">Время тренировки</string>
     <string name="workout_unavailable">Тренировка недоступна</string>
     <string name="yesterday_in_a_row">вчера</string>
+    <string name="history_needs_a_connection">Чтобы вся история тренировок синхронизировалась до конца, нужна связь.</string>
+    <string name="record_needs_a_connection">Чтобы все данные о тренировках синхронизировались до конца, нужна связь.</string>
+    <string name="record_still_syncing">Ещё синхронизируется</string>
 </resources>

@@ -93,6 +93,11 @@ impl HeldHistory {
         FailureOut::or_read("gym.today", || self.0.today().text())
     }
 
+    // Whether all that was ever logged is here.
+    pub fn is_whole(&self) -> Result<bool, FailureOut> {
+        FailureOut::or_read("gym.history_is_whole", || self.0.is_whole())
+    }
+
     // So many pages of the log, from its newest workout on.
     pub fn log(&self, pages: u32) -> Result<LogPageOut, FailureOut> {
         FailureOut::or_read("gym.log", || {

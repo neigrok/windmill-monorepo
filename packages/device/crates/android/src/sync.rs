@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use device_app::turn::{Lane, LaneOrder};
+use device_kit::syncing::awaits::Awaits;
 use device_kit::syncing::orders::{AskId, Heard, Order, Request};
 use sync_replica::clock::ClockReading;
 
@@ -30,6 +31,30 @@ impl From<LaneIo> for Lane {
             LaneIo::Journal => Lane::Journal,
             LaneIo::Gym => Lane::Gym,
             LaneIo::Roadmap => Lane::Roadmap,
+        }
+    }
+}
+
+// What the rest of a store waits for, where not all that its service holds of it is here.
+#[derive(Clone, Copy, Debug, PartialEq, uniffi::Enum)]
+#[uniffi(name = "Awaits")]
+pub enum AwaitsOut {
+    // It comes by itself.
+    Answers,
+    Network,
+    // The session of its account has ended.
+    SignIn,
+    // The service has no more answers for this version of the app.
+    Update,
+}
+
+impl From<Awaits> for AwaitsOut {
+    fn from(awaits: Awaits) -> Self {
+        match awaits {
+            Awaits::Answers => AwaitsOut::Answers,
+            Awaits::Network => AwaitsOut::Network,
+            Awaits::SignIn => AwaitsOut::SignIn,
+            Awaits::Update => AwaitsOut::Update,
         }
     }
 }
@@ -141,6 +166,7 @@ pub enum HeardIn {
     InFront,
     Behind,
     NetworkBack,
+    NetworkGone,
 }
 
 impl From<HeardIn> for Heard {
@@ -152,6 +178,7 @@ impl From<HeardIn> for Heard {
             HeardIn::InFront => Heard::InFront,
             HeardIn::Behind => Heard::Behind,
             HeardIn::NetworkBack => Heard::NetworkBack,
+            HeardIn::NetworkGone => Heard::NetworkGone,
         }
     }
 }

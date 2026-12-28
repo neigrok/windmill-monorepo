@@ -177,6 +177,11 @@ impl HeldGym {
         })
     }
 
+    // Whether all the person keeps in the gym is here. Until it is, nobody can say that they have no routine.
+    pub fn is_whole(&self) -> Result<bool, FailureOut> {
+        FailureOut::or_read("gym.is_whole", || self.0.shown().is_whole())
+    }
+
     // In the order the person put them.
     pub fn routines(&self) -> Result<Vec<RoutineOut>, FailureOut> {
         FailureOut::or_read("gym.routines", || {

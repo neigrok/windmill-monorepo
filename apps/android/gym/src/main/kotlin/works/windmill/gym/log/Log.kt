@@ -21,6 +21,9 @@ interface Log {
 interface History {
     val today: LocalDate
 
+    // Whether all that was ever logged is here. Until then nobody can say how much there is, or what was the best of it.
+    val isWhole: Boolean
+
     // So many pages of it, from its newest workout on.
     fun page(count: Int): LogPage
 

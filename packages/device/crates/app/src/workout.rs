@@ -28,7 +28,7 @@ impl Device {
     pub fn receipt(&self, workout: &WorkoutId) -> (Option<Option<WorkoutReceipt>>, Turn) {
         let now = self.now();
 
-        self.gym.look(CallName::new("gym.receipt"), |gym| {
+        self.gym.read(CallName::new("gym.receipt"), |gym| {
             Ok(gym.receipt(workout, now)?.into_parts().0.ok())
         })
     }

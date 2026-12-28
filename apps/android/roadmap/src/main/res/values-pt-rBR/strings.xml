@@ -253,6 +253,7 @@
     <string name="open_menu">Abrir o menu</string>
     <string name="name_this_step">Dê um nome a esta etapa</string>
     <string name="name_your_roadmap">Dê um nome ao seu roteiro</string>
+    <string name="needs_a_connection">Precisa de conexão</string>
     <string name="new_roadmap">Novo roteiro</string>
     <string name="new_step">Nova etapa</string>
     <string name="new_step_named">Nova etapa “%1$s”</string>
@@ -263,7 +264,6 @@
     <string name="no_steps_yet">Nenhuma etapa ainda</string>
     <string name="no_text_to_paste">Nenhum texto para colar</string>
     <string name="not_found">Não encontrado</string>
-    <string name="not_loaded">Não foi possível carregar</string>
     <string name="not_saved">Não foi possível salvar. Tente de novo.</string>
     <string name="its_note">nota</string>
     <string name="of_total">%1$s de %2$s</string>
@@ -281,6 +281,8 @@
     <string name="roadmap_details">Detalhes do roteiro</string>
     <string name="roadmap_goes_with_them">O roteiro %1$s também é excluído.</string>
     <string name="roadmap_not_loaded">Não foi possível carregar este roteiro</string>
+    <string name="roadmap_not_on_device">Este roteiro não está neste dispositivo.</string>
+    <string name="roadmap_not_on_phone">Este roteiro não está neste celular.</string>
     <plurals name="roadmaps_go_with_them">
         <item quantity="one">Também exclui %1$s roteiro.</item>
         <item quantity="many">Também exclui %1$s de roteiros.</item>
@@ -305,6 +307,7 @@
     <string name="start_from">Começar a partir de</string>
     <string name="steps">Etapas</string>
     <string name="steps_cannot_be_added">Estas etapas não podem ser adicionadas.</string>
+    <string name="still_syncing">Ainda sincronizando</string>
     <string name="subtree">subárvore</string>
     <string name="terracotta">Terracota</string>
     <string name="board_lists_every_step">O Quadro lista todas as etapas.</string>
