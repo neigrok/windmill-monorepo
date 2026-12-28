@@ -370,6 +370,7 @@ name = "device_testing"
 version = "0.0.0"
 dependencies = [
  "device_app",
+ "device_coach",
  "device_gym",
  "device_journal",
  "device_kit",

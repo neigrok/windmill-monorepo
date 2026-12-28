@@ -137,6 +137,7 @@ class StoredCoach(private val phone: PhoneDevice) : CoachStore {
     }
 
     private inner class ReadConversations(private val held: HeldGymConversations) : ConversationsMoment {
+        override val isWhole = held.isWhole()
         override val count = held.count().toInt()
         override val hasUnsent = held.hasUnsent()
 
@@ -170,6 +171,7 @@ class StoredCoach(private val phone: PhoneDevice) : CoachStore {
     }
 
     private inner class ReadProposals(private val held: HeldGymProposals) : ProposalsMoment {
+        override val isWhole = held.isWhole()
         override val count = held.count().toInt()
 
         override fun window(first: Int, size: Int) = held.window(first.toUInt(), size.toUInt()).map(::shownProposal)
@@ -189,6 +191,7 @@ class StoredCoach(private val phone: PhoneDevice) : CoachStore {
     }
 
     private inner class ReadNotes(private val held: HeldNotes) : NotesMoment {
+        override val isWhole = held.isWhole()
         override val all = held.all().map(::shownNote)
         override val most = held.most().toInt()
         override val hasRoom = held.hasRoom()
@@ -211,6 +214,7 @@ class StoredCoach(private val phone: PhoneDevice) : CoachStore {
 }
 
 internal class StoredConversation(private val held: HeldGymConversation, private val lane: PhoneDevice.Lane) : Conversation {
+    override val isWhole = held.isWhole()
     override val title = held.title()
     override val count = held.count().toInt()
 

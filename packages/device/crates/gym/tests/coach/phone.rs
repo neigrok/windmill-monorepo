@@ -41,6 +41,7 @@ use product_gym::plan::{PlanEntry, SetTarget, Targets};
 use product_gym::proposal::RoutineProposal;
 use product_gym::routine::Routine;
 use product_gym::values::{HeldLoad, Name, TargetReps};
+use sync_core::id::AccountId;
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_replica::clock::ClockReading;
@@ -48,6 +49,7 @@ use sync_replica::gestures::gesture::Gesture;
 use sync_replica::instance::presence::Presence;
 use sync_replica::model::replica_meta::Binding;
 use sync_replica::queries::binding::BindingQuery;
+use sync_replica_sqlite::asked::AskedRequest;
 use sync_replica_sqlite::errors::TurnError;
 use sync_replica_sqlite::function::{
     Drafted, LentStore, ReadingFunction, WritePlan, WritingDesk, WritingFunction,
@@ -248,6 +250,18 @@ impl Phone {
 
     pub fn binding(&self) -> Option<Binding> {
         self.gym.store().read(AskBinding).unwrap().into_parts().0
+    }
+
+    // Nothing of the account's has come yet.
+    pub fn sign_in(&self) {
+        let sign_in = || AskedRequest::SignIn {
+            account: AccountId::new("John Doe").unwrap(),
+            holds_records: Default::default(),
+            answers: Default::default(),
+            asks: false,
+        };
+
+        self.gym.store().change_account(sign_in).unwrap();
     }
 
     pub fn plan(&self, at: u64) -> WritePlan {

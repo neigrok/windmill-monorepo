@@ -137,7 +137,7 @@ impl Device {
 #[derive(uniffi::Record)]
 #[uniffi(name = "GymConversationRead")]
 pub struct GymConversationReadOut {
-    // None where it could not be read. One that is gone is read, and has no title.
+    // None where it could not be read. One that is not here is read, and has no title.
     pub conversation: Option<Arc<HeldGymConversation>>,
     pub turn: TurnOut,
 }
@@ -148,7 +148,12 @@ pub struct HeldGymConversation(Held<RoomConversation>);
 
 #[uniffi::export]
 impl HeldGymConversation {
-    // None where the conversation is gone.
+    // Whether all of the gym is here. Until it is, nobody can say that the conversation, or a proposal made in it, is gone.
+    pub fn is_whole(&self) -> Result<bool, FailureOut> {
+        FailureOut::or_read("gym.conversation_is_whole", || self.0.shown().is_whole())
+    }
+
+    // None where the conversation is not here.
     pub fn title(&self) -> Result<Option<String>, FailureOut> {
         FailureOut::or_read("gym.conversation_title", || {
             self.0.shown().thread().map(|thread| thread.title().to_owned())
@@ -461,6 +466,11 @@ pub struct HeldGymConversations(Held<ConversationList>);
 
 #[uniffi::export]
 impl HeldGymConversations {
+    // Whether every conversation is here. Until it is, nobody can say that there is none.
+    pub fn is_whole(&self) -> Result<bool, FailureOut> {
+        FailureOut::or_read("gym.conversations_are_whole", || self.0.shown().is_whole())
+    }
+
     pub fn count(&self) -> Result<u32, FailureOut> {
         FailureOut::or_read("gym.conversation_count", || self.0.shown().count() as u32)
     }
@@ -733,6 +743,30 @@ mod tests {
         let gone = talk("gone-talk");
         assert_eq!(gone.title().unwrap(), None);
         assert_eq!(gone.window(0, 5).unwrap(), Some(vec![]));
+    }
+
+    #[test]
+    fn each_list_of_coachs_room_says_whether_all_of_it_is_here() {
+        let folder = Folder::new("arriving");
+        let told = || {
+            let device = folder.device();
+            let talk = device.gym_conversation("big-talk".to_owned()).conversation.unwrap();
+            let talks = device.gym_conversations().conversations.unwrap();
+            let proposals = device.gym_proposals().proposals.unwrap();
+            let notes = device.notes().notes.unwrap();
+
+            [
+                talk.is_whole().unwrap(),
+                talks.is_whole().unwrap(),
+                proposals.is_whole().unwrap(),
+                notes.is_whole().unwrap(),
+                device.gym_setup().setup.unwrap().is_offered().unwrap(),
+            ]
+        };
+        assert_eq!(told(), [true; 5]);
+
+        folder.sign_in();
+        assert_eq!(told(), [false; 5]);
     }
 
     #[test]

@@ -94,6 +94,11 @@ impl ConversationList {
         }
     }
 
+    // Whether every conversation is here. Until it is, a list without any is not known to have none.
+    pub fn is_whole(&self) -> bool {
+        self.records.is_whole()
+    }
+
     pub fn count(&self) -> usize {
         self.threads.len()
     }

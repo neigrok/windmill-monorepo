@@ -18,6 +18,7 @@ sync_server = { path = "../../../sync/crates/server" }
 
 [dev-dependencies]
 device_app = { path = "../app" }
+device_coach = { path = "../coach" }
 device_gym = { path = "../gym" }
 device_journal = { path = "../journal" }
 device_roadmap = { path = "../roadmap" }

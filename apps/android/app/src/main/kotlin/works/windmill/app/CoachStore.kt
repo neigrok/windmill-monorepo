@@ -67,6 +67,9 @@ interface ProposalsMoment : Proposals {
 }
 
 interface NotesMoment {
+    // Whether every note is here. Until it is, nobody can say that there is none.
+    val isWhole: Boolean
+
     // In the order they weigh with Coach.
     val all: List<Note>
     val most: Int

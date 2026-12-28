@@ -141,6 +141,8 @@ class StoredCoachTest {
         assertNull(gone.steps("gone-message"))
 
         val proposals = checkNotNull(coach.proposals())
+        val whole = listOf(conversations.isWhole, gone.isWhole, proposals.isWhole, coach.notes()?.isWhole)
+        assertEquals(listOf<Boolean?>(true, true, true, true), whole)
         assertEquals(listOf(0, emptyList<Proposal>()), proposals.run { listOf(count, window(0, 5)) })
         val name = ProposalId.OfWorkout("gone-proposal")
         assertNull(proposals.find(name))
@@ -151,6 +153,8 @@ class StoredCoachTest {
     @Test
     fun `a window of a conversation is asked of the library by where it begins and how long it is`() = runBlocking {
         val held = object : HeldGymConversation(NoHandle) {
+            override fun isWhole() = false
+
             override fun title() = "Big talk"
 
             override fun count() = 3u
@@ -164,7 +168,7 @@ class StoredCoachTest {
         }
         val conversation = StoredConversation(held, phoneDevice(phone.root).lane(LaneName.GYM))
 
-        assertEquals(listOf("Big talk", 3, 2), conversation.run { listOf(title, count, place("big-message")) })
+        assertEquals(listOf(false, "Big talk", 3, 2), conversation.run { listOf(isWhole, title, count, place("big-message")) })
         val question = Message.Question("message 1 of 5", "Big task?", Instant.ofEpochSecond(1), listOf("big-picture"))
         assertEquals(listOf(question), conversation.window(1, 5))
         assertEquals(listOf(ReadStep(Ability.ListNotes, StepDetail.Notes(2))), conversation.steps("big-message"))

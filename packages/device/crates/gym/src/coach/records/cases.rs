@@ -132,7 +132,7 @@ impl Case<'_> {
             // The phone says once what the contract tells apart: where the NUL would have stood, and what is wrong with an id it made.
             RecordRefusal::QuestionNul => return self.refusal_at(&["title", "text"]),
             RecordRefusal::PictureId => return self.refusal_at(&["pictures.0.id"]),
-            RecordRefusal::CallsFull | RecordRefusal::TurnWrote => {
+            RecordRefusal::CallsFull | RecordRefusal::LogArriving | RecordRefusal::TurnWrote => {
                 panic!("no case refuses {refusal:?}")
             }
         };

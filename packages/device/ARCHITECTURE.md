@@ -352,6 +352,11 @@ What the model may read and write of the gym, and the turn that keeps it.
   (`turn_store.rs`) holds each write to the person whose turn it is, and keeps what went wrong as a `TurnFault`, which holds no
   word of theirs or of the model's. A write whose end is not known is asked again only where the act finds its own work. It runs
   a `CoachAct` alone, and to apply a proposal is none: that is the person's.
+- **A question waits for the whole log.** Until the first pull of the gym has ended, `OpenTurn` refuses with `log-arriving`:
+  nothing is written or sent, the question stays in its field, and the turn ends unrecorded with that code. No call asks
+  again: the store never lets go of a log that came whole while a turn runs, for a pull that begins anew is staged beside
+  it, and a sign-in ends the turn. Roadmap's Coach asks the store the same (`LentStore::is_whole`), but as a call reads: a
+  roadmap comes in a scope of its own, so a question about one that is here need not wait for the others.
 
 - **The room's reads** (`room/`): each is one reading of the store, a pure function over plain values, and answers codes that
   a screen words. `RoomRecords` is the gym beside a conversation, in which what a call read or made is looked up as it stands
@@ -360,6 +365,8 @@ What the model may read and write of the gym, and the turn that keeps it.
   with what it `ComesTo`. `ChatField` is a chat's field and the `TypedQuestion` in it, with its picture. `SetupPicture` tells a gym nobody has
   used; that the person answered Coach's first words there is a row of `PhoneFile`. A turn that an earlier process left still
   bears the phone's mark: the readings pass over what it left, and `device_app` runs `RecoverTurn` with the first of them.
+  A conversation, the list of them, the proposals and the notes each say whether all is here (`is_whole`); until it is, no
+  screen may say that there is none or that one is gone. The setup waits for more, that no later write is known to be missing.
 
 On an M-series Mac in a release build, with 200 conversations of 2,390 messages, one of 400 messages is read in some 47 ms
 the first time and 1.3 ms after a write, the list in 0.9 ms, and a window of twenty in 0.6 ms at most. No phone was measured.
