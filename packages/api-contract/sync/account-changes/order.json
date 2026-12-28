@@ -10145,6 +10145,66 @@
     }
   },
   {
+    "name": "browser: a deletion of another account than the one signed in, as it begins",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": "B",
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-b",
+              "account": "B",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": "B",
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-b",
+              "account": "B",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": "B",
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-b",
+              "account": "B",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "close",
+        "account": "A"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "done"
+      }
+    }
+  },
+  {
     "name": "browser: a deletion of an account while another one's sign-in is pending, as it begins",
     "input": {
       "remembers": "stores",
@@ -21310,6 +21370,50 @@
     }
   },
   {
+    "name": "iphone: a deletion of another account than the one signed in, as it begins",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": "B",
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": "B",
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": "B",
+            "authPaused": false,
+            "dormant": []
+          }
+        }
+      ],
+      "credentials": [
+        "B"
+      ],
+      "change": {
+        "change": "close",
+        "account": "A"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "done"
+      }
+    }
+  },
+  {
     "name": "iphone: a deletion of an account while another one's sign-in is pending, as it begins",
     "input": {
       "remembers": "seat",
@@ -30358,6 +30462,50 @@
       "step": {
         "step": "forgetCredential",
         "account": "B"
+      }
+    }
+  },
+  {
+    "name": "android: a deletion of another account than the one signed in, as it begins",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": "B",
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": "B",
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": "B",
+            "authPaused": false,
+            "dormant": []
+          }
+        }
+      ],
+      "credentials": [
+        "B"
+      ],
+      "change": {
+        "change": "close",
+        "account": "A"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "done"
       }
     }
   },

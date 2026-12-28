@@ -202,6 +202,7 @@ function changes(host) {
     ['a sign-in one store no longer holds the session of', on({ ...working('A'), [stores[1]]: signedOut(stores[1], undefined, held('A', 'owed')) }, ['A']), { change: 'signIn', ...as('A') }],
     ['a seat that never heard of a session, beside a bound store', on({ ...bound('A'), [stores[0]]: signedOut(stores[0]) }), { change: 'resume' }],
     ['a credential no store holds the account of', on(working('A'), ['B']), { change: 'resume' }],
+    ['a deletion of another account than the one signed in', on(bound('B'), ['B']), { change: 'close', account: 'A' }],
     ['a deletion of an account while another one\'s sign-in is pending', (() => {
       const pending = on(working('B'), ['B']);
       if (!isBrowser) pending.run(stores[0], { op: 'beginSignIn', account: 'B' });
@@ -270,6 +271,11 @@ function storeSteps() {
         { op: 'commit', scope: 'self/probe', changes: [{ op: 'create', t: 'card', id: 'card0003', f: { title: 'Offline' } }], deviceNow: 5500 },
         { op: 'signIn', account: 'A', holdsRecords: {}, deviceNow: 6000 },
         { op: 'signOut', choice: 'keep', deviceNow: 7000 }, { op: 'standing' },
+      ],
+    }),
+    stepsVector('a store whose sign-out is open is asked no question of a sign-in', {
+      device: { ...signedOut('roadmap', 'New work'), meta: { signOut: { holder: 'tab', phase: 'decision' } } }, steps: [
+        { op: 'askSignIn', holdsRecords: { probe: true }, deviceNow: 5000 }, { op: 'standing' },
       ],
     }),
     stepsVector('a browser\'s store says its session and its open sign-out too', {

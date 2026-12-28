@@ -2007,6 +2007,164 @@
     }
   },
   {
+    "name": "a store whose sign-out is open is asked no question of a sign-in",
+    "input": {
+      "device": {
+        "active": "rp_000000000000000000000000000000a1",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_000000000000000000000000000000a1",
+              "state": "anon",
+              "nextN": 1,
+              "hlc": {
+                "ms": 3000,
+                "counter": 0
+              },
+              "hlcHigh": "3000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false
+            },
+            "outbox": [
+              {
+                "localId": "g1/0",
+                "gestureId": "g1",
+                "lineage": "anon",
+                "scope": "self/probe",
+                "state": "ready",
+                "commitOrder": 1,
+                "releaseAt": 0,
+                "stamp": "3000:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/probe",
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "card0001",
+                      "born": "3000:0:r_aaaaaaaaaaaa",
+                      "life": [
+                        "alive",
+                        "3000:0:r_aaaaaaaaaaaa"
+                      ],
+                      "f": {
+                        "title": [
+                          "New work",
+                          "3000:0:r_aaaaaaaaaaaa"
+                        ]
+                      }
+                    }
+                  ],
+                  "gestureId": "g1"
+                }
+              }
+            ]
+          }
+        ],
+        "meta": {
+          "signOut": {
+            "holder": "tab",
+            "phase": "decision"
+          }
+        }
+      },
+      "steps": [
+        {
+          "op": "askSignIn",
+          "holdsRecords": {
+            "probe": true
+          },
+          "deviceNow": 5000
+        },
+        {
+          "op": "standing"
+        }
+      ]
+    },
+    "expect": {
+      "returns": [
+        {
+          "throws": true
+        },
+        {
+          "account": null,
+          "authPaused": false,
+          "dormant": [],
+          "signOut": {
+            "holder": "tab",
+            "phase": "decision"
+          }
+        }
+      ],
+      "device": {
+        "meta": {
+          "signOut": {
+            "holder": "tab",
+            "phase": "decision"
+          }
+        },
+        "active": "rp_000000000000000000000000000000a1",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_000000000000000000000000000000a1",
+              "state": "anon",
+              "nextN": 1,
+              "hlc": {
+                "ms": 3000,
+                "counter": 0
+              },
+              "hlcHigh": "3000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false
+            },
+            "outbox": [
+              {
+                "localId": "g1/0",
+                "gestureId": "g1",
+                "lineage": "anon",
+                "scope": "self/probe",
+                "state": "ready",
+                "commitOrder": 1,
+                "releaseAt": 0,
+                "stamp": "3000:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/probe",
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "card0001",
+                      "born": "3000:0:r_aaaaaaaaaaaa",
+                      "life": [
+                        "alive",
+                        "3000:0:r_aaaaaaaaaaaa"
+                      ],
+                      "f": {
+                        "title": [
+                          "New work",
+                          "3000:0:r_aaaaaaaaaaaa"
+                        ]
+                      }
+                    }
+                  ],
+                  "gestureId": "g1"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "ended": []
+    }
+  },
+  {
     "name": "a browser's store says its session and its open sign-out too",
     "input": {
       "device": {
