@@ -100,7 +100,8 @@ own, `/apex/com.android.tzdata/etc/tz/tzdata`, and the two can differ: they do o
 app names the file, and a Mac's folder of zones serves the tests.
 
 `PhoneClock` (`clock.rs`) reads the two clocks that a write is stamped by: the one a person may set, and the one that goes
-on while the phone sleeps, beside the phone's count of its own starts, which it begins anew with.
+on while the phone sleeps, beside the phone's count of its own starts, which it begins anew with. It is a `Clock`, which a
+turn of Coach's asks anew at each of its writes, and a test winds.
 
 ## `device_account`
 
@@ -141,6 +142,8 @@ The Coach engine of [coach-engine.md](../../docs/foundation/coach-engine.md) §5
 - **TurnRecords and Abilities** (`product.rs`): what a product implements. `TurnRecords` keeps the records, the mark and
   the text; `withdraw` is given the question and answers with the `DraftRow` it went back to. `Abilities` answers the
   gate's rules that only a product can, and runs a call: at once, or `Elsewhere`, with the result heard later.
+- **ChatDraft and SentPicture** (`asked.rs`): what a person typed and has not sent, as a phone's row keeps it, and a picture as
+  a message names it. Gym's turn uses them; Roadmap's still has its own.
 - **Profile, Gate, Conversation**: the product's plain data, checked once; what a turn's calls have used up; and what the
   service is told, which lives in memory alone.
 - **TurnOver, Access, Told**: how a turn ended and what is left of it, what a person can do about it, and what it tells
@@ -277,7 +280,7 @@ What Coach or a connected agent asked to change, and what a person said to it. A
 
 ### `coach/`
 
-What the model may read and write of the gym. No turn runs over it yet.
+What the model may read and write of the gym, and the turn that keeps it.
 
 - **GymAbility** (`ability.rs`): the sixteen that this phone runs, one file for each under `reads/` and `writes/`; the two
   proposals over a routine are one. Each is read from its call, a `CallInput` that holds the bounds a strict schema cannot
@@ -287,6 +290,15 @@ What the model may read and write of the gym. No turn runs over it yet.
 - **GymCoach** (`profile.rs`): the prompt, the tools, the limits and the first content, read from the contract's files, which
   are built into the library. `admit` holds a call to its name, its seat and its schema, in that order.
 - **`documents/`**: the workouts, the program and the proposals in the words of the catalog.
+- **Records** (`records/`): an act a file, over `coach_reading.rs`. Each is a `CoachAct`, whose rule is over plain values and
+  answers a `Decision`: what it makes known, a refusal among that, and the `Draft`. `TurnMark` is the phone's two rows of the
+  turn it runs. `RunCall` commits what a call makes with the call itself on Coach's message, so the message tells of what
+  stands and of nothing else, and a call that runs again finds it. Its id is seeded from the message and the call's place; where
+  something else has that id already, the call is refused and nothing is written over.
+- **GymTurn** (`gym_turn.rs`): both traits of `device_coach` over the phone's store, for one turn. **TurnStore**
+  (`turn_store.rs`) holds each write to the person whose turn it is, and keeps what went wrong as a `TurnFault`, which holds no
+  word of theirs or of the model's. A write whose end is not known is asked again only where the act finds its own work. It runs
+  a `CoachAct` alone, and to apply a proposal is none: that is the person's.
 
 They answer sixteen of the files of `abilities-3` to the byte. A test names the other eight: the two shares are the
 account's to run, and the catalog withholds the other six from Coach.
@@ -454,7 +466,7 @@ the load changes (`load_steps`).
 | `device_coach` | `device_ai`, `sync_core`; its tests, `device_kit`, `sync_replica`, `sync_replica_sqlite` |
 | `device_graph` | nothing |
 | `device_kit` | `sync_replica_sqlite`, `sync_replica`, `sync_core`; `jiff`, without the zones it can bundle; `rustix`, for the clock that counts sleep |
-| `device_gym` | `device_coach`, `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_gym` |
+| `device_gym` | `device_ai`, `device_coach`, `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_gym` |
 | `device_journal` | `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_journal` |
 | `device_roadmap` | `device_graph`, `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_roadmap`; its tests, `product_vectors` |
 | `device_android` | `device_account`, `device_app`, `device_graph`, `device_gym`, `device_journal`, `device_kit`, `device_roadmap`, `product_gym`, `product_journal`, `product_roadmap`, `sync_replica`; `uniffi`, pinned to one version; and by the feature `probe` alone `product_vectors` and `sync_core` |

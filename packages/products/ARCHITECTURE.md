@@ -255,7 +255,9 @@ composed before it is kept, as every client composes it, and by which names are 
   totals and facets, and the receipt of what a read covered. `Standing` holds the bests of every movement up to a
   point in the log and takes the next workout, so a page of the log is one walk whatever its length. `Prefill` is what the
   next set of a movement starts from, and `PlanChanges` what a workout changed in its plan and whether its routine may
-  take it; a phone reads both.
+  take it; a phone reads both. `Conversation` is what a question carries of what was said before it.
+- **A turn's calls** (`coach_calls.rs`): `TurnCalls` is what Coach did in one turn. It gives a call its place, which its
+  record's id is seeded from, records a call within the room of its message, and makes the receipt of them all.
 
 ## `product_journal`
 
