@@ -297,6 +297,7 @@ import UIKit
   // What covers the canvas's foot, where the keyboard's upper edge is and where the canvas stands, each time one of them is another, for
   // fifteen seconds from the moment an echo's sheet opens.
   static var covered = { "" }
+  static func asksForEcho() { say("COVERED the echo is asked for at \(Int(now())): \(covered())") }
   static func covers() {
     guard let window, let scroll = all(in: window, { $0 is UIScrollView && !($0 is UITextView) }).compactMap({ $0 as? UIScrollView }).max(by: { $0.contentSize.height < $1.contentSize.height }) else { return }
     let from = now(), guide = window.keyboardLayoutGuide

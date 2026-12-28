@@ -211,7 +211,7 @@ extension JournalEchoMatch {
     introducing = nil; arrivalDay = nil
     hops = trigger == access.today ? [trigger, match.day] : [access.today, trigger, match.day]
     destination = JournalEchoDestination(day: match.day, text: match.text, occurrenceHint: match.occurrenceHint)
-    YearProbe.say("COVERED the echo is asked for at \(Int(YearProbe.now())): \(YearProbe.covered())")
+    YearProbe.asksForEcho()
     telemetry.event("journal_echo_opened")
     let id = UUID(), mine = generation, service = service
     signals[id] = Task { [weak self] in
