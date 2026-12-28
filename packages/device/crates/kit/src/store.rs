@@ -21,7 +21,7 @@ use sync_replica_sqlite::engine::Engine;
 use sync_replica_sqlite::entropy::SystemEntropy;
 use sync_replica_sqlite::errors::{CallError, Stop, TurnError};
 use sync_replica_sqlite::file::StoreFile;
-use sync_replica_sqlite::function::{ReadingFunction, WritePlan, WritingFunction};
+use sync_replica_sqlite::function::{LentStore, ReadingFunction, WritePlan, WritingFunction};
 use sync_replica_sqlite::watch::Settled;
 
 use crate::errors::StoreError;
