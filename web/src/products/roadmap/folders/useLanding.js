@@ -1,12 +1,18 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 const BEAT_MS = 750;
+// The controls a landing rests the focus on.
+export const NEW_FOLDER = '.st-roadmaps-new';
+export const headOf = (folder) => `[data-folder="${CSS.escape(folder)}"] .st-folder-fold`;
+export const moreOf = (folder) => `[data-folder="${CSS.escape(folder)}"] .st-folder-more`;
+export const moveOf = (roadmap) => `[data-roadmap="${CSS.escape(roadmap)}"] .st-roadmaps-move`;
+
 const NOTHING = Object.freeze({ mark: null, folder: null, roadmaps: Object.freeze([]), focus: Object.freeze([]) });
 
 // What an act on the folders has just changed in the list: the folder it made, brought into view and flashed, the roadmaps
 // it moved, marked `arrived` or `flashed` where they stand now, and where focus goes, as the row that held it is drawn
-// again in another folder: the first of `focus`, selectors, that takes it once the page has lost it. It stands for one
-// beat, on a timer, since a person who asked for less motion sees no animation end.
+// again in another folder: the first of `focus`, selectors, that takes it once the page has lost it, as a dialog closing
+// after its act does. It stands for one beat, on a timer, since a person who asked for less motion sees no animation end.
 export function useLanding(groups) {
   const [landing, setLanding] = useState(NOTHING);
   const wanted = useRef(NOTHING.focus);
@@ -38,7 +44,7 @@ export function useLanding(groups) {
         return;
       }
     }
-  }, [landing, groups]);
+  });
 
   return { landing, land };
 }

@@ -323,6 +323,7 @@
   "roadmap.deleteConfirm.question": "{step} ডিলিট করবে?",
   "roadmap.deletion.held": "রোডম্যাপ ডিলিট হয়ে গেছে",
   "roadmap.deletion.undone": "ডিলিট আনডু হয়েছে",
+  "roadmap.deletion.late": "আর আনডু করা যাবে না। একেবারে ডিলিট হয়ে গেছে।",
   "roadmap.demo.bylinePhone": "স্যাম্পল",
   "roadmap.demo.bylineWide": "Windmill স্যাম্পল",
   "roadmap.demo.coachButton": "হয়ে গেছে",
@@ -917,5 +918,7 @@
   "roadmap.folder.rowNone": "নেই",
   "roadmap.folder.guideName": "{folder} · ফোল্ডার",
   "roadmap.folder.guideAudience": "এখানকার সব রোডম্যাপে এটাই আগে পড়া হয়। শুধু তুমি আর তোমার এজেন্ট এটা পড়ে।",
-  "roadmap.folder.guideDevice": "এখানকার সব রোডম্যাপে এটাই আগে পড়া হয়। লগ ইন না করা পর্যন্ত শুধু এই ডিভাইসে।"
+  "roadmap.folder.guideDevice": "এখানকার সব রোডম্যাপে এটাই আগে পড়া হয়। লগ ইন না করা পর্যন্ত শুধু এই ডিভাইসে।",
+  "roadmap.folder.in": "{folder} ফোল্ডারে",
+  "roadmap.folder.ungroupLate": "আর আনডু করা যাবে না। {folder} ফোল্ডারটা আর নেই।"
 }

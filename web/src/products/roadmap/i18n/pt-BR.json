@@ -323,6 +323,7 @@
   "roadmap.deleteConfirm.question": "Apagar {step}?",
   "roadmap.deletion.held": "Roadmap apagado",
   "roadmap.deletion.undone": "Voltou tudo",
+  "roadmap.deletion.late": "Não dá mais pra desfazer. Foi apagado de vez.",
   "roadmap.demo.bylinePhone": "Exemplo",
   "roadmap.demo.bylineWide": "Exemplo do Windmill",
   "roadmap.demo.coachButton": "Marcar como feito",
@@ -917,5 +918,7 @@
   "roadmap.folder.rowNone": "Nenhuma",
   "roadmap.folder.guideName": "{folder} · pasta",
   "roadmap.folder.guideAudience": "É lido primeiro em todos os roadmaps daqui. Só você e seus agentes leem.",
-  "roadmap.folder.guideDevice": "É lido primeiro em todos os roadmaps daqui. Só nesse aparelho até você entrar."
+  "roadmap.folder.guideDevice": "É lido primeiro em todos os roadmaps daqui. Só nesse aparelho até você entrar.",
+  "roadmap.folder.in": "Em {folder}",
+  "roadmap.folder.ungroupLate": "Não dá mais pra desfazer. A pasta {folder} não existe mais."
 }

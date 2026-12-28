@@ -323,6 +323,7 @@
   "roadmap.deleteConfirm.question": "{step} löschen?",
   "roadmap.deletion.held": "Roadmap gelöscht",
   "roadmap.deletion.undone": "Roadmap ist wieder da",
+  "roadmap.deletion.late": "Zu spät, um es rückgängig zu machen. Das ist endgültig weg.",
   "roadmap.demo.bylinePhone": "Beispiel",
   "roadmap.demo.bylineWide": "Windmill-Beispiel",
   "roadmap.demo.coachButton": "Abhaken",
@@ -917,5 +918,7 @@
   "roadmap.folder.rowNone": "Keiner",
   "roadmap.folder.guideName": "{folder} · Ordner",
   "roadmap.folder.guideAudience": "Wird in jeder Roadmap hier zuerst gelesen. Nur du und deine Agenten lesen ihn.",
-  "roadmap.folder.guideDevice": "Wird in jeder Roadmap hier zuerst gelesen. Nur auf diesem Gerät, bis du dich anmeldest."
+  "roadmap.folder.guideDevice": "Wird in jeder Roadmap hier zuerst gelesen. Nur auf diesem Gerät, bis du dich anmeldest.",
+  "roadmap.folder.in": "In {folder}",
+  "roadmap.folder.ungroupLate": "Zu spät, um es rückgängig zu machen. {folder} bleibt aufgelöst."
 }

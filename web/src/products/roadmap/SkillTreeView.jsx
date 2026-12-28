@@ -14,10 +14,9 @@ import { useActivity } from './activity/useActivity.js';
 import { BoardQuery } from './board/Board.js';
 import { BoardToast } from './board/BoardToast.jsx';
 import BoardView from './board/BoardView.jsx';
-import { HeldDeletion } from './identity/HeldDeletion.js';
+import { HeldDeletion } from './identity/heldActs.js';
 import { RoadmapIdentity, RoadmapIdentityFallback } from './identity/RoadmapIdentity.jsx';
-import { RoomFolders } from './folders/RoomFolders.jsx';
-import { useRoomFolders } from './folders/useRoomFolders.js';
+import { RoomFolders, useRoomFolders } from './folders/RoomFolders.jsx';
 import { GuideEntry } from './guide/GuideEntry.jsx';
 import { GuideNote } from './guide/GuideNote.jsx';
 import { useRoomGuide } from './guide/useGuide.js';
@@ -223,11 +222,11 @@ export function SkillTreeView({ treeId, demo = false }) {
     showToast(forkedToast({ count: tree.nodes.length }), { surface: decidedView === 'board' ? 'board' : 'graph', act: 'fork' });
   }, [decidedView]);
   // An Undo of this roadmap's deletion returns here, which says so once its view stands, and once (flow 51).
-  const [undoneDeletion] = useState(() => HeldDeletion.of(readNavigation().state));
+  const [undoneDeletion] = useState(() => HeldDeletion.undoneIn(readNavigation().state));
   useEffect(() => {
-    if (decidedView === null || !undoneDeletion?.undone || undoneDeletion.treeId !== treeId) return;
+    if (decidedView === null || undoneDeletion !== treeId) return;
     showToast(t('roadmap.deletion.undone'), { surface: decidedView === 'board' ? 'board' : 'graph', act: 'notice' });
-    updateNavigationState(HeldDeletion.without);
+    updateNavigationState(HeldDeletion.said);
   }, [decidedView]);
 
   // The Board's query, its acts and what a held delete projects.

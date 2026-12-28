@@ -477,15 +477,15 @@ test('a roadmap’s deletion is held nine seconds: hidden from the person’s li
     const lists = [];
     await page.followRoadmaps({ signal: new AbortController().signal, onList: (list) => lists.push(list.map((row) => row.title)), onUnread: () => assert.fail('the copy stood') });
     const held = await page.writes.deleteRoadmap(tree);
-    assert.deepEqual({ treeId: held.treeId, holding: held.remainingAt(a.world.now), listed: page.list().map((row) => row.title) },
-      { treeId: tree, holding: CONSTANTS.HOLD_MS, listed: ['Learn to knot'] });
+    assert.deepEqual({ treeId: held.treeId, offered: [...page.undoOffers()], listed: page.list().map((row) => row.title) },
+      { treeId: tree, offered: [held.actId], listed: ['Learn to knot'] });
     assert.equal(await page.writes.undeleteRoadmap(held), true);
     await until(() => page.list().length === 2, 1000);
     const again = await page.writes.deleteRoadmap(tree);
     await a.advance(CONSTANTS.HOLD_MS);
     await a.sync();
-    assert.deepEqual({ undone: await page.writes.undeleteRoadmap(again), listed: page.list().map((row) => row.title), first: lists[0].sort() },
-      { undone: false, listed: ['Learn to knot'], first: ['Learn to knot', 'Learn to sail'] });
+    assert.deepEqual({ offered: [...page.undoOffers()], undone: await page.writes.undeleteRoadmap(again), listed: page.list().map((row) => row.title), first: lists[0].sort() },
+      { offered: [], undone: false, listed: ['Learn to knot'], first: ['Learn to knot', 'Learn to sail'] });
     page.close();
   } finally {
     a.close();

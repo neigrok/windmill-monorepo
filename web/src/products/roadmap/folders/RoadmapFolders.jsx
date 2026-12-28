@@ -14,12 +14,21 @@ import { FolderSection } from './FolderSection.jsx';
 import { FoldedFolders } from './FoldedFolders.js';
 import { RoadmapRow } from './RoadmapRow.jsx';
 import { folderInView } from './folderVisit.js';
+import { NEW_FOLDER, headOf, moreOf, moveOf } from './useLanding.js';
 import './folders.css';
 
-const headOf = (folder) => `[data-folder="${CSS.escape(folder)}"] .st-folder-fold`;
-const moreOf = (folder) => `[data-folder="${CSS.escape(folder)}"] .st-folder-more`;
-const moveOf = (roadmap) => `[data-roadmap="${CSS.escape(roadmap)}"] .st-roadmaps-move`;
-const NEW_FOLDER = '.st-roadmaps-new';
+// The folder something stands open for, as the list reads it now: it follows a twin to the folder the two are read as, and
+// stays as it last was, `gone`, where the list holds it no more.
+function useOpenedFolder(folders, acts) {
+  const [opened, open] = useState(null);
+  const standing = opened && (folders.find(({ id }) => id === opened.id) ?? folders.find(({ id }) => id === acts.holderOf(opened.name)?.id) ?? null);
+
+  useEffect(() => {
+    if (standing !== null) open(standing);
+  }, [standing]);
+
+  return { folder: standing ?? opened, gone: opened !== null && standing === null, open };
+}
 
 // The person's roadmaps by folder, folders by name and then those in none, under a No folder label where a folder stands
 // (`groups`, as `ReplicaReading.groupedList` reads them), and what is done to one from here: folding it, which this device
@@ -29,19 +38,24 @@ export function RoadmapFolders({ groups, acts, phone, landing, land, onNewFolder
   const { folders, loose } = groups;
   const [store] = useState(() => new FoldedFolders());
   const [folded, setFolded] = useState(() => store.load());
-  const [renaming, setRenaming] = useState(null);
-  const [asking, setAsking] = useState(null);
-  const [guiding, setGuiding] = useState(null);
-  const guideEntry = useRef(null);
-  const asked = folders.find((folder) => folder.id === asking) ?? null;
-  const guided = folders.find((folder) => folder.id === guiding?.folder) ?? null;
-  const renamed = folders.find((folder) => folder.id === renaming) ?? null;
+  const renaming = useOpenedFolder(folders, acts);
+  const asking = useOpenedFolder(folders, acts);
+  const guiding = useOpenedFolder(folders, acts);
+  const guideByKey = useRef(false);
+  const nothingToAsk = asking.gone || asking.folder?.roadmaps.length === 0;
 
   // The folder a guide's name led here for.
   useEffect(() => {
     const folder = folderInView(readNavigation().state);
     if (folder !== null) land({ folder, focus: [headOf(folder)] });
   }, []);
+
+  // The question goes with its folder, and where nothing is left in it to lose.
+  useEffect(() => {
+    if (!nothingToAsk) return;
+    asking.open(null);
+    land({ focus: [moreOf(asking.folder.id), NEW_FOLDER] });
+  }, [nothingToAsk]);
 
   const fold = (folder) => {
     const next = new Set(folded);
@@ -58,15 +72,15 @@ export function RoadmapFolders({ groups, acts, phone, landing, land, onNewFolder
   };
 
   const closeField = (folder, { refocus, kept }) => {
-    flushSync(() => setRenaming(null));
+    flushSync(() => renaming.open(null));
     if (kept) land({ folder: folder.id });
     if (refocus) document.querySelector(headOf(folder.id))?.focus({ preventScroll: true });
   };
 
   const guide = (folder) => {
     track('roadmap_folder', { step: 'guide_open', door: 'page' });
-    guideEntry.current = document.querySelector(moreOf(folder.id));
-    flushSync(() => setGuiding({ folder: folder.id, keyboard: document.activeElement?.matches(':focus-visible') ?? false }));
+    guideByKey.current = document.activeElement?.matches(':focus-visible') ?? false;
+    flushSync(() => guiding.open(folder));
   };
 
   const ungroup = async (folder) => {
@@ -77,11 +91,7 @@ export function RoadmapFolders({ groups, acts, phone, landing, land, onNewFolder
     if (await acts.delete(folder, openers)) land({ focus: [NEW_FOLDER] });
   };
 
-  const ask = (folder) => {
-    if (folder.roadmaps.length === 0) return remove(folder);
-    acts.asked(folder);
-    setAsking(folder.id);
-  };
+  const ask = (folder) => (folder.roadmaps.length === 0 ? remove(folder) : asking.open(folder));
 
   const move = async (roadmap, to) => {
     if (await acts.move({ roadmap: roadmap.id, to, door: 'row' })) {
@@ -89,7 +99,7 @@ export function RoadmapFolders({ groups, acts, phone, landing, land, onNewFolder
     }
   };
 
-  const nameProps = (folder) => ({ folder, named: (name) => acts.named(name), onTaken: () => track('roadmap_folder', { step: 'rename_taken', door: 'page' }) });
+  const nameProps = (folder) => ({ folder, holderOf: (name, own) => acts.holderOf(name, own), onTaken: () => track('roadmap_folder', { step: 'rename_taken', door: 'page' }) });
   const rowsOf = (roadmaps, folder) => roadmaps.map((roadmap) => (
     <RoadmapRow key={roadmap.id} roadmap={roadmap} folder={folder} folders={folders} phone={phone}
       mark={landing.roadmaps.includes(roadmap.id) ? landing.mark : null}
@@ -100,12 +110,12 @@ export function RoadmapFolders({ groups, acts, phone, landing, land, onNewFolder
     <div className="st-folders">
       {folders.map((folder) => (
         <FolderSection key={folder.id} folder={folder} folded={folded.has(folder.id)} flashed={landing.folder === folder.id}
-          onFold={() => fold(folder)} onRename={phone ? null : () => setRenaming(folder.id)}
-          field={!phone && renaming === folder.id && (
+          onFold={() => fold(folder)} onRename={phone ? null : () => renaming.open(folder)}
+          field={!phone && renaming.folder?.id === folder.id && (
             <FolderNameField {...nameProps(folder)} onSave={(name) => rename(folder, name)} onClose={(how) => closeField(folder, how)} />
           )}
           menu={<FolderMenu folder={folder} phone={phone} onOpen={() => track('roadmap_folder', { step: 'menu', door: 'page' })}
-            onRename={() => setRenaming(folder.id)} onGuide={() => guide(folder)} onUngroup={() => ungroup(folder)} onDelete={() => ask(folder)} />}>
+            onRename={() => renaming.open(folder)} onGuide={() => guide(folder)} onUngroup={() => ungroup(folder)} onDelete={() => ask(folder)} />}>
           {rowsOf(folder.roadmaps, folder.id)}
         </FolderSection>
       ))}
@@ -118,27 +128,24 @@ export function RoadmapFolders({ groups, acts, phone, landing, land, onNewFolder
         </section>
       )}
 
-      {phone && renamed && (
-        <FolderNameForm phone {...nameProps(renamed)} title={t('roadmap.folder.rename')} action={t('roadmap.common.save')}
-          onSave={(name) => acts.rename(renamed.id, name)} onClose={() => setRenaming(null)} />
+      {phone && renaming.folder && (
+        <FolderNameForm phone {...nameProps(renaming.folder)} opener={moreOf(renaming.folder.id)} title={t('roadmap.folder.rename')} action={t('roadmap.common.save')}
+          onSave={(name) => acts.rename(renaming.folder.id, name)} onClose={() => renaming.open(null)} />
       )}
-      {asked && <FolderQuestion folder={asked} acts={acts} phone={phone} onClose={() => setAsking(null)} onDelete={(openers) => remove(asked, openers)} />}
-      {guided && <FolderGuide folder={guided} acts={acts} entry={guideEntry} keyboard={guiding.keyboard} phone={phone} onClose={() => setGuiding(null)} />}
+      {asking.folder && !nothingToAsk && (
+        <DeleteFolder folder={asking.folder} acts={acts} phone={phone}
+          onKeep={(openers) => {
+            acts.kept(asking.folder, openers);
+            asking.open(null);
+          }}
+          onDelete={(openers) => {
+            asking.open(null);
+            remove(asking.folder, openers);
+          }} />
+      )}
+      {guiding.folder && (
+        <FolderGuide folder={guiding.folder} gone={guiding.gone} acts={acts} keyboard={guideByKey.current} phone={phone} onClose={() => guiding.open(null)} />
+      )}
     </div>
-  );
-}
-
-function FolderQuestion({ folder, acts, phone, onClose, onDelete }) {
-  const taking = acts.taking(folder);
-  return (
-    <DeleteFolder folder={folder} taking={taking} phone={phone}
-      onKeep={() => {
-        acts.kept(folder, taking.openers);
-        onClose();
-      }}
-      onDelete={() => {
-        onClose();
-        onDelete(taking.openers);
-      }} />
   );
 }

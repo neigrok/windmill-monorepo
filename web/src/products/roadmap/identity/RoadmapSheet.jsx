@@ -5,14 +5,14 @@ import { track } from '../../../telemetry/beacon.js';
 import { hueOf } from '../theme.js';
 import { roadmapMatch, SEARCH_THRESHOLD } from './roadmapSearch.js';
 import { Sheet } from '../board/BoardControls.jsx';
-import { FolderEntry } from '../folders/FolderEntry.jsx';
 import { FolderLabel, roadmapGroups } from '../folders/RoadmapGroups.jsx';
+import { FolderEntry } from '../folders/RoomFolders.jsx';
 import { useComposerViewport } from '../step/composerFocus.js';
 import { COMPACT_COUNT_THRESHOLD, LABELS, ROADMAP_SHEET, exactProgress, progressFigure, progressLabel, roadmapMatches, roadmapsHeading } from '../copy.js';
 import './identity.css';
 
 // The phone's roadmap sheet, under an owner's title: the roadmap's name and progress, its guide, its Folder (`filing`,
-// `useRoomFolders`' row, whose places open as a sheet in this one's place), Your roadmaps under their folders where there
+// `folders/RoomFolders.jsx`' row, whose places open as a sheet in this one's place), Your roadmaps under their folders where there
 // are any (searched above eight, flat), New roadmap and Planted in public. The room's verbs are the head's ⋯.
 export function RoadmapSheet({ sheet, band, guide = null, guideOpen = false, filing = null, onClose }) {
   const { current, listTrees } = sheet;

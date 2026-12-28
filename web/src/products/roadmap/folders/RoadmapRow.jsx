@@ -4,7 +4,7 @@ import { Tooltip } from '../../../design-system';
 import { track } from '../../../telemetry/beacon.js';
 import { t } from '../i18n/index.js';
 import { AdaptiveMenu } from './AdaptiveMenu.jsx';
-import { moveSections } from './moveSections.js';
+import { moveSections } from './FolderMenu.jsx';
 import './folders.css';
 
 // One of the person's roadmaps, a row that leads into it with Move to folder at its end: under a pointer or the

@@ -323,6 +323,7 @@
   "roadmap.deleteConfirm.question": "Supprimer {step} ?",
   "roadmap.deletion.held": "Roadmap supprimée",
   "roadmap.deletion.undone": "Elle est revenue",
+  "roadmap.deletion.late": "Trop tard pour annuler. C’est parti pour de bon.",
   "roadmap.demo.bylinePhone": "Exemple",
   "roadmap.demo.bylineWide": "Exemple Windmill",
   "roadmap.demo.coachButton": "C’est fait",
@@ -917,5 +918,7 @@
   "roadmap.folder.rowNone": "Aucun",
   "roadmap.folder.guideName": "{folder} · dossier",
   "roadmap.folder.guideAudience": "On le lit en premier dans toutes les roadmaps d’ici. Y a que toi et tes IA qui le lisez.",
-  "roadmap.folder.guideDevice": "On le lit en premier dans toutes les roadmaps d’ici. Juste sur cet appareil, tant que tu te connectes pas."
+  "roadmap.folder.guideDevice": "On le lit en premier dans toutes les roadmaps d’ici. Juste sur cet appareil, tant que tu te connectes pas.",
+  "roadmap.folder.in": "Dans {folder}",
+  "roadmap.folder.ungroupLate": "Trop tard pour annuler. {folder} reste défait."
 }

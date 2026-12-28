@@ -28,7 +28,7 @@ hostTest('the head’s ⋯ says the roadmap’s folder and moves it to another, 
     await landed(page, place, 'Work');
     await page.locator('.st-board-toast-message', { hasText: 'Moved to Work' }).waitFor();
     await headMore(page).click();
-    assert.equal(await page.getByRole('menuitem', { name: /^Move to folder/ }).textContent(), 'Move to folderWork');
+    assert.equal(await page.getByRole('menuitem', { name: /^Move to folder/ }).textContent(), 'Move to folderIn Work');
     await page.keyboard.press('Escape');
 
     await page.getByRole('button', { name: 'Undo', exact: true }).click();

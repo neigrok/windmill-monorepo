@@ -281,7 +281,8 @@ export class ReplicaReading {
   // door open. Where the copy does not stand within the bound the list is unread (`onUnread`, with why, as `UNSHOWN` names
   // it), and the reading lists it once the copy stands, however late; a copy that could not open leaves it unread. As it
   // lists them it settles the folders two devices made under one name, silently (`ReplicaFolders.settleTwins`).
-  async followRoadmaps({ signal, onList, onUnread }) {
+  // `onOffers` hears that the acts still offered an Undo may have changed, from the moment the copy stands.
+  async followRoadmaps({ signal, onList, onUnread, onOffers = () => {} }) {
     const first = await standingEngine(this.session, signal, this.timers);
     if (signal.aborted || this.closed) return;
     if (!first.engine) onUnread(first.unshown);
@@ -290,6 +291,8 @@ export class ReplicaReading {
     this.engine = engine;
     this.unwatch = engine.observeEngine(this.changed);
     this.openWrites(false);
+    this.listeners.add(onOffers);
+    onOffers();
     await this.whenRead(signal, (roadmaps) => roadmaps.everyRoadmapRead);
     if (signal.aborted || this.closed) return;
     const show = () => {
@@ -332,10 +335,17 @@ export class ReplicaReading {
   // How many roadmaps stand under one of the person's, at any depth, as a folder's delete counts them.
   subtreesUnder(id) { return this.engine ? this.roadmap().subtreesUnder(id) : 0; }
 
-  // The person's folder that holds a name, `{ id, name }`, as the domain compares names; null where none does.
-  folderNamed(name) {
-    const folder = this.engine ? this.roadmap().account.folders.named(name) : null;
+  // The other folder of the person's that holds a name, for the folder `own` or for a new one (null), as the domain compares
+  // names (`Folders.takenBy`): `{ id, name }`, null where the name is free to it.
+  folderHolding(name, own) {
+    const folder = this.engine ? this.roadmap().account.folders.takenBy(name, own) : null;
     return folder && { id: folder.id, name: folder.name };
+  }
+
+  // The ids of the acts on the person's list the engine still holds, so an Undo takes each back; null before the engine
+  // stands.
+  undoOffers() {
+    return this.engine ? new Set(this.observe(RoadmapScopes.account).undoOffers.map(({ id }) => id)) : null;
   }
 
   // An address of one of the person's roadmaps, a root or a subtree, as the tree picker reads one and a way back names it:

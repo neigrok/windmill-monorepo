@@ -29,12 +29,15 @@ const transport = new HttpTransport({ schema: registry.version, base: '/roadmap'
   socket: () => ({ readyState: 0, send() {}, close() { this.readyState = 3; } }), fetch: () => new Promise(() => {}) });
 const replicas = new SyncReplicas([new SyncSession({ product: 'roadmap', registry, storeName: new StoreName('roadmap'), base: '/roadmap' })]);
 const engine = await replicas.seat.open({ transport, appVersion: '1', telemetry: { event() {}, failure() {} } });
-for (const [tree, title] of [['t_5a11000000000001', 'Learn to sail'], ['t_5a11000000000002', 'Learn to row']]) {
+const seeds = sessionStorage.getItem('seeded') ? [] : [['t_5a11000000000001', 'Learn to sail'], ['t_5a11000000000002', 'Learn to row']];
+sessionStorage.setItem('seeded', 'yes');
+for (const [tree, title] of seeds) {
   await engine.commit('self/roadmap', [{ op: 'create', t: 'tree', id: tree }]);
   await engine.commit('tree/' + tree, [{ op: 'write', t: 'meta', id: 'meta', f: { title } }], { atomic: true });
   await new Promise((settle) => setTimeout(settle, 20));
 }
 replicas.seat.publish({ signedIn: false });
+window.engine = engine;
 createRoot(document.getElementById('root')).render(React.createElement(SyncReplicasContext.Provider, { value: replicas }, React.createElement(YourRoadmaps)));
 `;
 
@@ -182,6 +185,98 @@ test('on a phone a taken name is refused as it is typed, a fold outlives the pag
       await page.locator('.st-board-toast-message', { hasText: 'Water ungrouped' }).waitFor();
       await page.getByRole('button', { name: 'Undo', exact: true }).click();
       await reads(page, ['Water, 1 roadmap', 'Learn to row', 'No folder 1', 'Learn to sail']);
+    });
+  } finally { await page.close(); }
+});
+
+test('a move within a delete’s hold leaves the delete its Undo, which brings the folder back', async () => {
+  const page = await opened();
+  try {
+    await withBrowserErrors(page, async () => {
+      await page.getByRole('button', { name: 'New folder' }).click();
+      await page.getByRole('dialog', { name: 'New folder' }).getByRole('textbox').fill('Land');
+      await page.keyboard.press('Enter');
+      await page.getByRole('button', { name: 'Move Learn to sail to a folder' }).click();
+      await page.getByRole('menuitem', { name: 'New folder' }).click();
+      await page.getByRole('dialog', { name: 'New folder' }).getByRole('textbox').fill('Water');
+      await page.keyboard.press('Enter');
+      await reads(page, ['Land, 0 roadmaps', 'Empty. Move a roadmap here with  on its row.', 'Water, 1 roadmap', 'Learn to sail', 'No folder 1', 'Learn to row']);
+      assert.equal(await focused(page), 'Move Learn to sail to a folder');
+
+      await page.locator('.st-folder-more').nth(1).click();
+      await page.getByRole('menuitem', { name: /^Delete folder/ }).click();
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Delete 1 roadmap' }).click();
+      const toast = page.locator('.st-board-toast-message');
+      await toast.filter({ hasText: 'Water and its roadmap deleted' }).waitFor();
+      await page.getByRole('button', { name: 'Move Learn to row to a folder' }).click();
+      await page.getByRole('menuitemradio', { name: 'Land' }).click();
+      await reads(page, ['Land, 1 roadmap', 'Learn to row']);
+      assert.equal(await toast.textContent(), 'Water and its roadmap deleted');
+
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      await reads(page, ['Land, 1 roadmap', 'Learn to row', 'Water, 1 roadmap', 'Learn to sail']);
+    });
+  } finally { await page.close(); }
+});
+
+test('a page loaded again within a delete’s hold, which the engine ends then, offers no Undo', async () => {
+  const page = await opened();
+  try {
+    await withBrowserErrors(page, async () => {
+      await page.getByRole('button', { name: 'Move Learn to sail to a folder' }).click();
+      await page.getByRole('menuitem', { name: 'New folder' }).click();
+      await page.getByRole('dialog', { name: 'New folder' }).getByRole('textbox').fill('Water');
+      await page.keyboard.press('Enter');
+      await page.locator('.st-folder-more').click();
+      await page.getByRole('menuitem', { name: /^Delete folder/ }).click();
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Delete 1 roadmap' }).click();
+      await page.locator('.st-board-toast-message', { hasText: 'Water and its roadmap deleted' }).waitFor();
+
+      await page.reload();
+      await reads(page, ['Learn to row']);
+      await page.waitForTimeout(500);
+      assert.deepEqual({ toasts: await page.locator('.st-board-toast').count(), kept: await page.evaluate(() => JSON.stringify(history.state).includes('Water')) },
+        { toasts: 0, kept: false });
+    });
+  } finally { await page.close(); }
+});
+
+test('a guide whose folder goes while it is written keeps its draft to copy, and a delete’s question closes with its folder', async () => {
+  const page = await opened();
+  const gone = (name) => page.evaluate((folder) => {
+    const { id } = window.engine.observe('self/roadmap').getSnapshot().drawn.find((record) => record.t === 'folder' && record.f.name[0] === folder);
+    return window.engine.commit('self/roadmap', [{ op: 'delete', t: 'folder', id }]);
+  }, name);
+  try {
+    await withBrowserErrors(page, async () => {
+      await page.getByRole('button', { name: 'Move Learn to sail to a folder' }).click();
+      await page.getByRole('menuitem', { name: 'New folder' }).click();
+      await page.getByRole('dialog', { name: 'New folder' }).getByRole('textbox').fill('Water');
+      await page.keyboard.press('Enter');
+      await page.locator('.st-folder-more').click();
+      await page.getByRole('menuitem', { name: 'Add guide' }).click();
+      await page.getByRole('textbox').fill('Sail on Saturdays.');
+      await gone('Water');
+      await reads(page, ['Learn to sail', 'Learn to row']);
+      const note = page.locator('.st-guide-paper');
+      await note.getByRole('alert').getByText('That folder isn’t there any more. Copy your draft to keep it.').waitFor();
+      assert.deepEqual({ draft: await note.getByRole('textbox').inputValue(), act: await note.locator('.st-guide-actions button').allTextContents() },
+        { draft: 'Sail on Saturdays.', act: ['Cancel', 'Copy draft'] });
+      await note.getByRole('button', { name: 'Cancel' }).click();
+      await page.getByRole('button', { name: 'Discard' }).click();
+      await note.waitFor({ state: 'detached' });
+
+      await page.getByRole('button', { name: 'Move Learn to row to a folder' }).click();
+      await page.getByRole('menuitem', { name: 'New folder' }).click();
+      await page.getByRole('dialog', { name: 'New folder' }).getByRole('textbox').fill('Land');
+      await page.keyboard.press('Enter');
+      await page.locator('.st-folder-more').click();
+      await page.getByRole('menuitem', { name: /^Delete folder/ }).click();
+      await page.getByRole('alertdialog', { name: 'Delete Land and its roadmap?' }).waitFor();
+      await gone('Land');
+      await page.getByRole('alertdialog').waitFor({ state: 'detached' });
+      await reads(page, ['Learn to row', 'Learn to sail']);
+      assert.equal(await focused(page), 'New folder');
     });
   } finally { await page.close(); }
 });

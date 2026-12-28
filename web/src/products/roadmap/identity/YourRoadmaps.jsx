@@ -4,44 +4,63 @@
 // (`roadmap_load`). A deletion of the open roadmap lands here with its Undo standing for the rest of its nine-second hold,
 // with no countdown and a polite word that moves no focus; Undo returns the person to the roadmap, which says the deletion
 // was undone. A folder's delete or ungroup stands the same way, and again where the page is come back to within its hold.
+// Of several held at once the newest shows, and the one before it once that one is undone or permanent (`heldActs.js`).
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { FolderPlus } from 'lucide-react';
 import { useSyncSession } from '../../../platform/sync/react.js';
-import { readNavigation, requestNavigation } from '../../../shell/navigation.js';
+import { requestNavigation } from '../../../shell/navigation.js';
 import { track } from '../../../telemetry/beacon.js';
 import { countBucket } from '../../../telemetry/countBucket.js';
 import { BoardToast } from '../board/BoardToast.jsx';
-import { LABELS } from '../copy.js';
 import { FolderActs } from '../folders/FolderActs.js';
 import { FolderNameForm } from '../folders/FolderNameForm.jsx';
-import { HeldFolder } from '../folders/HeldFolder.js';
 import { RoadmapFolders } from '../folders/RoadmapFolders.jsx';
-import { useLanding } from '../folders/useLanding.js';
+import { NEW_FOLDER, headOf, moveOf, useLanding } from '../folders/useLanding.js';
 import { t } from '../i18n/index.js';
 import { ReplicaReading } from '../room/ReplicaReading.js';
 import { useRoadmapToast } from '../room/useRoadmapToast.js';
 import { useWindowBand } from '../room/useViewMode.js';
-import { HeldDeletion } from './HeldDeletion.js';
+import { HeldDeletion, heldActs } from './heldActs.js';
+import { useHeldUndo } from './useHeldUndo.js';
 import './identity.css';
 
 export function YourRoadmaps() {
   const session = useSyncSession('roadmap');
   const phone = useWindowBand() === 'phone';
   const [groups, setGroups] = useState(null);
-  const [held] = useState(() => HeldDeletion.of(readNavigation().state));
   const [naming, setNaming] = useState(null); // the new folder being named: `{ roadmap }`, the one it is made for or null
   const readingRef = useRef(null);
-  const { toast, showToast, toastShown, runToastAction } = useRoadmapToast();
-  const [acts] = useState(() => new FolderActs({ reading: () => readingRef.current, say: showToast }));
+  const { toast, showToast, toastShown, endToastIf, runToastAction } = useRoadmapToast();
   const { landing, land } = useLanding(groups);
+  const say = useCallback((words, options) => showToast(words, { ...options, waits: true }), [showToast]);
+  const [acts] = useState(() => new FolderActs({ reading: () => readingRef.current, say, hold: (held) => {
+    heldActs.keep(held);
+    offerUndo();
+  } }));
+
+  // A held act as `useHeldUndo` offers it.
+  const undoOf = (held) => (held instanceof HeldDeletion ? {
+    shown: () => track('roadmap_deletion', { step: 'held' }), act: 'delete', words: t('roadmap.deletion.held'), late: t('roadmap.deletion.late'),
+    run: async () => {
+      let back = false;
+      await requestNavigation({ key: `roadmap:undelete:${held.treeId}`, run: async (transaction) => {
+        back = await readingRef.current.writes.undeleteRoadmap(held);
+        track('roadmap_deletion', { step: 'undo', outcome: back ? 'cancelled' : 'released' });
+        if (back) held.returnTo(transaction);
+      } });
+      return back;
+    },
+  } : { ...acts.undoOf(held), back: () => land({ focus: [headOf(held.folder)] }) });
+
+  const offerUndo = useHeldUndo({ readingRef, undoOf, showToast, endToastIf, say });
 
   useEffect(() => {
     const wanted = new AbortController();
     const reading = new ReplicaReading({ treeId: null, session });
     readingRef.current = reading;
     let first = true;
-    reading.followRoadmaps({ signal: wanted.signal, onUnread: (outcome) => reading.unshown(outcome), onList: (list) => {
+    reading.followRoadmaps({ signal: wanted.signal, onUnread: (outcome) => reading.unshown(outcome), onOffers: offerUndo, onList: (list) => {
       const grouped = reading.groupedList();
       setGroups(grouped);
       if (!first) return;
@@ -53,34 +72,12 @@ export function YourRoadmaps() {
       reading.close();
       readingRef.current = null;
     };
-  }, [session]);
-
-  // The deletion's Undo, for what is left of its hold. Once the hold has ended the deletion is permanent, and an Undo
-  // that comes too late takes nothing back.
-  useEffect(() => {
-    const holding = held?.undone === false ? held.remainingAt(Date.now()) : 0;
-    if (holding === 0) return;
-    showToast(t('roadmap.deletion.held'), { act: 'delete', holdMs: holding, action: { label: LABELS.undo, run: () => requestNavigation({
-      key: `roadmap:undelete:${held.treeId}`,
-      run: async (transaction) => {
-        const back = await readingRef.current?.writes?.undeleteRoadmap(held) ?? false;
-        track('roadmap_deletion', { step: 'undo', outcome: back ? 'cancelled' : 'released' });
-        if (back) held.returnTo(transaction);
-      },
-    }) } });
-    track('roadmap_deletion', { step: 'held' });
-  }, [held, showToast]);
-
-  // A folder's hold this page was left with, later than any roadmap's deletion it was reached by.
-  useEffect(() => {
-    const folder = HeldFolder.standing(Date.now());
-    if (folder) acts.sayHeld(folder);
-  }, [acts]);
+  }, [session, offerUndo]);
 
   const create = async (name) => {
     const { roadmap } = naming;
     const { folder, reason } = await acts.create({ name, roadmap, door: 'row' });
-    if (reason === null) land({ folder, mark: 'arrived', roadmaps: roadmap === null ? [] : [roadmap] });
+    if (reason === null) land({ folder, mark: 'arrived', roadmaps: roadmap === null ? [] : [roadmap], focus: roadmap === null ? [] : [moveOf(roadmap), headOf(folder)] });
     return reason;
   };
 
@@ -105,7 +102,8 @@ export function YourRoadmaps() {
         <BoardToast toast={toast} onToastShown={toastShown} onToastUndo={() => runToastAction(toast)} />
       </div>
       {naming && (
-        <FolderNameForm phone={phone} title={t('roadmap.folder.new')} action={t('roadmap.folder.create')} named={(name) => acts.named(name)}
+        <FolderNameForm phone={phone} title={t('roadmap.folder.new')} action={t('roadmap.folder.create')}
+          opener={naming.roadmap === null ? NEW_FOLDER : moveOf(naming.roadmap)} holderOf={(name) => acts.holderOf(name)}
           onSave={create} onClose={() => setNaming(null)} />
       )}
     </div>

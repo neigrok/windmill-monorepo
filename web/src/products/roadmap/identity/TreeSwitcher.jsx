@@ -14,7 +14,7 @@ import { FolderLabel, roadmapGroups } from '../folders/RoadmapGroups.jsx';
 import { t } from '../i18n/index.js';
 import { OpeningGlyph } from '../OpeningMarks.jsx';
 import { deleteCost } from '../model/deleteCost.js';
-import { HeldDeletion } from './HeldDeletion.js';
+import { HeldDeletion, YOUR_ROADMAPS, heldActs } from './heldActs.js';
 import { roadmapMatch, SEARCH_THRESHOLD } from './roadmapSearch.js';
 import './identity.css';
 
@@ -313,7 +313,8 @@ export function TreeSwitcher({ current, listTrees, openersOf = () => null, onNew
       // A deletion held on the device's copy lands on the person's roadmaps with its Undo standing; any other on the newest
       // remaining, or hands bare #/app to the resolver.
       if (deleted instanceof HeldDeletion) {
-        deleted.landOn(transaction);
+        heldActs.keep(deleted);
+        transaction.navigate(YOUR_ROADMAPS);
         return;
       }
       transaction.navigate(remaining.length ? `#/app/${remaining[0].id}` : '#/app');

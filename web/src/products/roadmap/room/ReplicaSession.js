@@ -21,7 +21,7 @@ import { ChangeKind, CreateKind, DeleteKind, RecolourKind } from '../domain/kind
 import { ClearPointer, Complete, Reset, SetPointer } from '../domain/progress.js';
 import { RoadmapChecks, RoadmapRefusals, RoadmapScopes } from '../domain/roadmapRules.js';
 import { DeleteRoadmap, Folder, SetVisibility, WriteRoadmap } from '../domain/roadmaps.js';
-import { HeldDeletion } from '../identity/HeldDeletion.js';
+import { HeldDeletion } from '../identity/heldActs.js';
 import { ChangePrerequisites, ChangeStep, CreateStep, DeleteStep, ImportSteps, MoveStep, RoadmapStep } from '../domain/steps.js';
 import { AddStepLink, AddSubtask, ChangeSubtask, DeleteStepLink, DeleteSubtask, StepNote, StepNoteValue, Subtask } from '../domain/workspace.js';
 import { ReplicaFolders } from './ReplicaFolders.js';
@@ -305,7 +305,7 @@ export class ReplicaSession {
   async deleteRoadmap(id) {
     const { receipt, complete } = await this.write([new DeleteRoadmap(id)], 'deleteRoadmap');
     if (!complete) throw new BoundaryFailure('The roadmap was not deleted');
-    return receipt ? new HeldDeletion({ treeId: id, actId: receipt.gestureId, releaseAt: receipt.releaseAt }) : null;
+    return receipt ? new HeldDeletion({ treeId: id, actId: receipt.gestureId }) : null;
   }
 
   // Answers whether the deletion was taken back: only while every entry of it is still held.

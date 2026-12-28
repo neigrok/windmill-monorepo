@@ -9,7 +9,7 @@ import { DEMO_TREE_ID } from './demo/demoStage.js';
 import { roadmapLandingHead } from './marketing/landingHead.js';
 import { frontPicture } from './marketing/frontPicture.js';
 import { t } from './i18n/entry/index.js';
-import { YOUR_ROADMAPS } from './identity/HeldDeletion.js';
+import { YOUR_ROADMAPS } from './identity/heldActs.js';
 import { roomHashOf } from './coach/coachAddress.js';
 import { mergeDeviceRow, renameDeviceKey } from './domain/records.js';
 import { ROADMAP_RAILS } from './rails.js';

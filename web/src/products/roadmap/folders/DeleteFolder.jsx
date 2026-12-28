@@ -1,28 +1,26 @@
-import React, { useEffect, useId, useRef } from 'react';
-import { createPortal } from 'react-dom';
+import React, { useEffect, useRef } from 'react';
 import { Circle, Link, Trash2 } from 'lucide-react';
-import { Button, Dialog } from '../../../design-system';
-import { Sheet } from '../board/BoardControls.jsx';
+import { Button } from '../../../design-system';
 import { formatCount } from '../copy.js';
 import { t } from '../i18n/index.js';
+import { AdaptiveDialog } from './AdaptiveDialog.jsx';
+import { moreOf } from './useLanding.js';
 import './folders.css';
 
 const NAMED = 6;
 
 // The question before a folder goes with its roadmaps: which go, with how many roadmaps inside each, the steps elsewhere
-// that go with them, and how long an Undo stands. Keep takes the focus, and Escape or the scrim keeps too. `taking` is
-// what the device's copy reads of it (`FolderActs.taking`). A dialog from 744px, a sheet on a phone with its answers
+// that go with them (`FolderActs.taking`), and how long an Undo stands. It is asked of what the folder holds, and again
+// where that changes while it stands. Keep takes the focus, and Escape or the scrim keeps too. On a phone its answers are
 // pinned under a list that scrolls.
-export function DeleteFolder({ folder, taking, phone, onKeep, onDelete }) {
-  const answers = useRef(null);
-  const titleId = useId();
+export function DeleteFolder({ folder, acts, phone, onKeep, onDelete }) {
+  const keep = useRef(null);
+  const taking = acts.taking(folder);
   const count = folder.roadmaps.length;
   const shown = formatCount(count);
-  const title = t('roadmap.folder.askTitle', { folder: folder.name, count, shown });
+  const holds = folder.roadmaps.map(({ id }) => id).sort().join(' ');
 
-  useEffect(() => {
-    answers.current.querySelector('[data-answer="keep"] button').focus();
-  }, []);
+  useEffect(() => acts.asked(folder), [holds]);
 
   const going = (
     <div className="st-folder-going">
@@ -41,28 +39,26 @@ export function DeleteFolder({ folder, taking, phone, onKeep, onDelete }) {
       <p>{t('roadmap.folder.askUndo')}</p>
     </div>
   );
-  const buttons = (
-    <div ref={answers} className="st-folder-answers">
-      <span data-answer="keep"><Button variant="secondary" size={phone ? 'lg' : 'md'} full={phone} onClick={onKeep}>{t('roadmap.switcher.keep')}</Button></span>
-      <span data-answer="delete"><Button variant="danger" size={phone ? 'lg' : 'md'} full={phone} onClick={onDelete}>{t('roadmap.folder.askDelete', { count, shown })}</Button></span>
+  const actions = (
+    <div className="st-folder-answers">
+      <span ref={keep}>
+        <Button variant="secondary" size={phone ? 'lg' : 'md'} full={phone} onClick={() => onKeep(taking.openers)}>{t('roadmap.switcher.keep')}</Button>
+      </span>
+      <span data-answer="delete">
+        <Button variant="danger" size={phone ? 'lg' : 'md'} full={phone} onClick={() => onDelete(taking.openers)}>{t('roadmap.folder.askDelete', { count, shown })}</Button>
+      </span>
     </div>
   );
-  const heading = <><Trash2 className="st-folder-going-glyph" size={22} strokeWidth={1.67} absoluteStrokeWidth aria-hidden /><span>{title}</span></>;
+  const title = <>
+    <Trash2 className="st-folder-going-glyph" size={22} strokeWidth={1.67} absoluteStrokeWidth aria-hidden />
+    <span>{t('roadmap.folder.askTitle', { folder: folder.name, count, shown })}</span>
+  </>;
 
-  if (phone) {
-    return (
-      <Sheet host={document.body} variant="menu" className="st-folder-sheet st-folder-delete-sheet" title={<span className="st-folder-going-title">{heading}</span>} onClose={onKeep}>
-        {going}
-        {buttons}
-      </Sheet>
-    );
-  }
-  return createPortal(
-    <Dialog open role="alertdialog" width={480} onClose={onKeep} labelledBy={titleId} footer={buttons}
-      header={<h2 id={titleId} className="st-folder-going-title">{heading}</h2>}>
+  return (
+    <AdaptiveDialog phone={phone} role="alertdialog" title={title} titleClass="st-folder-going-title" sheetClass="st-folder-delete-sheet" width={480}
+      first={keep} opener={moreOf(folder.id)} asked={holds} actions={actions} onClose={() => onKeep(taking.openers)}>
       {going}
-    </Dialog>,
-    document.body,
+    </AdaptiveDialog>
   );
 }
 

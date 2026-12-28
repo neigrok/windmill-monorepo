@@ -778,31 +778,43 @@ and every roadmap of theirs that is alive, as a step that opens the tree may sta
 **A held deletion on the device's copy.** The confirmed delete is the domain's
 `DeleteRoadmap` (`ReplicaSession.deleteRoadmap`), held nine seconds and permanent once the hold ends (R-7): the roadmap
 and its branch leave every list at once, and no request is made. The deletion answers itself as a `HeldDeletion`
-(`identity/HeldDeletion.js`). A row that is not the open roadmap leaves the menu. The open roadmap's lands the person on
-their roadmaps (`#/app/roadmaps`, `identity/YourRoadmaps.jsx`, flow 51), the deletion in that history entry: the page
+(`identity/heldActs.js`). A row that is not the open roadmap leaves the menu. The open roadmap's lands the person on
+their roadmaps (`#/app/roadmaps`, `identity/YourRoadmaps.jsx`, flow 51), the deletion kept in `heldActs`: the page
 lists the person's roots as the replica keeps them (`ReplicaReading.followRoadmaps`, once the device can say what each
 is, however late its copy opens; the title alone until then), one row each leading into it (a chevron from 744px), and while the
-hold stands says *Roadmap deleted* with Undo in the room's toast, for what is left of the hold, with no countdown, its
-280 ms fade and a polite word that moves no focus. Undo is the engine's `cancelHeld` (`undeleteRoadmap`), true only
+hold stands says *Roadmap deleted* with Undo in the room's toast, with no countdown, its 280 ms fade and a polite word
+that moves no focus. Undo is the engine's `cancelHeld` (`undeleteRoadmap`), true only
 while every entry of the deletion is still held; it returns the person to the roadmap, whose room says *Deletion undone*
-once its view stands. A page reached after the hold, or reloaded, offers no Undo.
+once its view stands.
+
+**The Undo of a held act.** A roadmap's deletion and a folder's Delete and Ungroup are offered one way (`useHeldUndo`). The
+engine alone says which stand: `ReplicaReading.undoOffers` reads the act ids its observation of the person's list still
+holds, and the toast stands exactly while its act is among them, on no timer of its own. The engine ends a hold after nine
+seconds, and sooner as the last tab goes out of sight or the first one starts, so a page hidden or loaded again offers
+nothing it could not take back. Of several held at once the newest shows, and the one before it once that one is undone or
+permanent; every other toast of the page waits (`waits`) until none is held. An Undo that comes too late says the act is
+permanent. `heldActs` keeps them for this document alone, across the rooms it opens and never in the history, so no
+folder's name stays there, and a sign-out forgets them.
 
 **Folders.** Your roadmaps groups the person's roots by folder (Figma F.01–F.07): folders by name, roadmaps in each in the
 list's order, then those in none under *No folder*, a label that stands only beside a folder. `RoadmapFolders` draws
 `ReplicaReading.groupedList`; a head folds its rows, which this browser keeps (`FoldedFolders`, forgotten with the room's
 copy). A folder has a name and a guide: New folder asks the name alone, a name another folder holds is refused as it is typed
-(`folderNamed`), Rename stands in the head's place from 744px and in a sheet on a phone, and the guide is reached from the ⋯.
-Ungroup and Delete are held nine seconds by the domain and kept in the history entry as a `HeldFolder`, so their Undo
-outlives leaving the page and coming back; an empty folder goes with no question, and a full one's question names its
-roadmaps and the steps elsewhere that go with them. `useLanding` brings what an act changed into view, marks it and rests the
+(`Folders.takenBy`), Rename stands in the head's place from 744px and in a sheet on a phone, and the guide is reached from the ⋯.
+Ungroup and Delete are held nine seconds by the domain, and their Undo outlives leaving the page and coming back within the
+hold; an empty folder goes with no question, and a full one's question names its roadmaps and the steps elsewhere that go
+with them. What stands open for a folder follows it (`useOpenedFolder`): to the folder a twin is read as; a guide whose
+folder goes keeps its draft to copy; the question is asked again where the folder holds other roadmaps now, and closes where
+it is gone or empty. `AdaptiveDialog` draws the question and the name form, a dialog from 744px and a sheet on a phone, and
+owns their focus. `useLanding` brings what an act changed into view, marks it and rests the
 focus on it.
 
 A roadmap moves by one picker, `moveSections`: a row's Move to folder, a page of the head's ⋯ from 744px and a phone's
 Folder row in the Roadmap sheet, which closes for it. The picker's New folder makes the folder and files the roadmap in one
-save. Only an open root of the person's has it (`useRoomFolders`). `FolderActs` is where every surface's act is written, told
+save. Only an open root of the person's has it (`RoomFolders.jsx`). `FolderActs` is where every surface's act is written, told
 as `roadmap_folder` and said in the toast, with the Undo a move, an ungroup and a delete have; the Undo of a roadmap filed in a new folder
 moves it back and keeps the folder. The title menu and the Roadmap sheet list the same groups, the open roadmap's first
-(`roadmapGroups`), and a search lists them flat, each row saying its folder.
+(`roadmapGroups`), and a search lists them flat in the list's own order, each row saying its folder.
 
 **Export** builds one Markdown file through `buildRoadmapExport` in `exportArchive.js`, in the plan grammar's second
 edition (`<!-- windmill:roadmap 2 -->`, `packages/api-contract/roadmap/plan/README.md`): its title is metadata, its guide a

@@ -5,13 +5,13 @@ import './folders.css';
 // A folder's name rewritten where it stands, from 744px. Enter or a press elsewhere saves it, Escape keeps the old one, and
 // so does an empty one, which the head flashes for (`onClose({ kept: true })`). A name another folder holds is refused
 // under the field: Enter waits until it differs, and a press elsewhere keeps the old one.
-export function FolderNameField({ folder, named, onSave, onTaken, onClose }) {
+export function FolderNameField({ folder, holderOf, onSave, onTaken, onClose }) {
   const [name, setName] = useState(folder.name);
   const field = useRef(null);
   const closed = useRef(false);
   const refusalId = useId();
-  const holder = named(name);
-  const taken = holder !== null && holder.id !== folder.id;
+  const holder = holderOf(name, folder.id);
+  const taken = holder !== null;
 
   useEffect(() => {
     field.current.focus();

@@ -323,6 +323,7 @@
   "roadmap.deleteConfirm.question": "Delete {step}?",
   "roadmap.deletion.held": "Roadmap deleted",
   "roadmap.deletion.undone": "Deletion undone",
+  "roadmap.deletion.late": "Too late to undo. It’s gone for good.",
   "roadmap.demo.bylinePhone": "Sample",
   "roadmap.demo.bylineWide": "Windmill sample",
   "roadmap.demo.coachButton": "Mark it done",
@@ -917,5 +918,7 @@
   "roadmap.folder.rowNone": "None",
   "roadmap.folder.guideName": "{folder} · folder",
   "roadmap.folder.guideAudience": "Read first in every roadmap here. Only you and your agents read it.",
-  "roadmap.folder.guideDevice": "Read first in every roadmap here. Only on this device until you sign in."
+  "roadmap.folder.guideDevice": "Read first in every roadmap here. Only on this device until you sign in.",
+  "roadmap.folder.in": "In {folder}",
+  "roadmap.folder.ungroupLate": "Too late to undo. {folder} stays ungrouped."
 }

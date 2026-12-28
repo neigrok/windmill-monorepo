@@ -323,6 +323,7 @@
   "roadmap.deleteConfirm.question": "¿Borrar {step}?",
   "roadmap.deletion.held": "Roadmap borrado",
   "roadmap.deletion.undone": "Volvió lo que borraste",
+  "roadmap.deletion.late": "Ya no se puede deshacer. Se borró para siempre.",
   "roadmap.demo.bylinePhone": "Ejemplo",
   "roadmap.demo.bylineWide": "Ejemplo de Windmill",
   "roadmap.demo.coachButton": "Marcar como hecho",
@@ -917,5 +918,7 @@
   "roadmap.folder.rowNone": "Ninguna",
   "roadmap.folder.guideName": "{folder} · carpeta",
   "roadmap.folder.guideAudience": "Se lee primero en todos los roadmaps de aquí. Solo la leen tú y tus agentes.",
-  "roadmap.folder.guideDevice": "Se lee primero en todos los roadmaps de aquí. Solo en este dispositivo hasta que entres con tu cuenta."
+  "roadmap.folder.guideDevice": "Se lee primero en todos los roadmaps de aquí. Solo en este dispositivo hasta que entres con tu cuenta.",
+  "roadmap.folder.in": "En {folder}",
+  "roadmap.folder.ungroupLate": "Ya no se puede deshacer. {folder} ya no es una carpeta."
 }

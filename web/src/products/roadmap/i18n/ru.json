@@ -323,6 +323,7 @@
   "roadmap.deleteConfirm.question": "Удалить «{step}»?",
   "roadmap.deletion.held": "Роадмап удалён",
   "roadmap.deletion.undone": "Удаление отменено",
+  "roadmap.deletion.late": "Уже не отменить. Это удалено навсегда.",
   "roadmap.demo.bylinePhone": "Пример",
   "roadmap.demo.bylineWide": "Пример Windmill",
   "roadmap.demo.coachButton": "Сделано",
@@ -917,5 +918,7 @@
   "roadmap.folder.rowNone": "Нет",
   "roadmap.folder.guideName": "{folder} · папка",
   "roadmap.folder.guideAudience": "Во всех роадмапах здесь её читают первой. Читаете только ты и твои ИИ.",
-  "roadmap.folder.guideDevice": "Во всех роадмапах здесь её читают первой. Пока не войдёшь, она только на этом устройстве."
+  "roadmap.folder.guideDevice": "Во всех роадмапах здесь её читают первой. Пока не войдёшь, она только на этом устройстве.",
+  "roadmap.folder.in": "В папке «{folder}»",
+  "roadmap.folder.ungroupLate": "Уже не отменить. Папки «{folder}» больше нет."
 }

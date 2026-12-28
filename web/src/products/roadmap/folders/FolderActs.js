@@ -10,7 +10,6 @@ import { guideLengthBucket } from '../guide/GuideDraft.js';
 import { t } from '../i18n/index.js';
 import { deleteCost } from '../model/deleteCost.js';
 import { reportUnexpectedFailure } from '../reportFailure.js';
-import { HeldFolder } from './HeldFolder.js';
 
 // Why an act was not taken, in words; a taken name is said beside the name, with the folder that holds it.
 export const FOLDER_REASONS = {
@@ -29,15 +28,17 @@ function reasonOf(refusal) {
 const NOT_WRITTEN = Object.freeze({ complete: false, result: null, refusal: null });
 
 export class FolderActs {
-  // `reading` answers the `ReplicaReading` the acts read and write through, as it stands, and `say` shows a toast.
-  constructor({ reading, say }) {
+  // `reading` answers the `ReplicaReading` the acts read and write through, as it stands, `say` shows a toast, and `hold`
+  // takes a delete or an ungroup to offer its Undo (`undoOf`), on the page that can ask for one.
+  constructor({ reading, say, hold = null }) {
     this.reading = reading;
     this.say = say;
+    this.hold = hold;
   }
 
-  // The folder that holds a name, however its letters are cased, or null.
-  named(name) {
-    return this.reading()?.folderNamed(name) ?? null;
+  // The other folder that holds a name, for the folder `own` or for a new one, or null.
+  holderOf(name, own = null) {
+    return this.reading()?.folderHolding(name, own) ?? null;
   }
 
   // A new folder, `roadmap` filed in it in the same save where a picker, standing at `door`, made it. It answers the folder
@@ -75,7 +76,7 @@ export class FolderActs {
 
     const reason = refusal === null ? 'device' : 'refused';
     track('roadmap_guide', { step: 'save', outcome: 'failed', length, reason, scope: 'folder' });
-    return reason;
+    return refusal?.kind === 'gone' ? 'folder-gone' : reason;
   }
 
   // A roadmap moved into a folder, `{ id, name }`, or into none (null), with an Undo that moves it back; answers whether it
@@ -121,13 +122,15 @@ export class FolderActs {
     return this.#hold({ folder, act: 'delete', openers });
   }
 
-  // A hold's toast with its Undo, for what is left of the hold.
-  sayHeld(held) {
+  // A held act as its toast offers it: its words, what is said where its Undo came too late, and the Undo (`run`), which
+  // answers whether the act was taken back.
+  undoOf(held) {
     const { act, name, roadmaps: count } = held;
-    const words = act === 'ungroup' ? t('roadmap.folder.ungrouped', { folder: name })
-      : count === 0 ? t('roadmap.folder.emptyDeleted') : t('roadmap.folder.deleted', { folder: name, count, shown: formatCount(count) });
-    this.say(words, { act: act === 'delete' ? 'delete' : 'notice', holdMs: held.remainingAt(Date.now()),
-      action: { label: LABELS.undo, run: () => this.#restore(held) } });
+    const run = () => this.#restore(held);
+    if (act === 'ungroup') return { act: 'notice', words: t('roadmap.folder.ungrouped', { folder: name }), late: t('roadmap.folder.ungroupLate', { folder: name }), run };
+
+    const words = count === 0 ? t('roadmap.folder.emptyDeleted') : t('roadmap.folder.deleted', { folder: name, count, shown: formatCount(count) });
+    return { act: 'delete', words, late: t('roadmap.deletion.late'), run };
   }
 
   async #hold({ folder: { id, name, roadmaps }, act, openers }) {
@@ -136,11 +139,9 @@ export class FolderActs {
     if (written === NOT_WRITTEN) return this.#refused(null);
     if (written === null) return false;
 
-    const held = new HeldFolder({ folder: id, name, act, roadmaps: roadmaps.length, openers, actId: written.actId, releaseAt: written.releaseAt });
-    if (act === 'delete') track('roadmap_folder', { step: 'delete', roadmaps: countBucket(held.roadmaps), openers, place });
-    else track('roadmap_folder', { step: 'ungroup', roadmaps: countBucket(held.roadmaps), place });
-    held.keep();
-    this.sayHeld(held);
+    if (act === 'delete') track('roadmap_folder', { step: 'delete', roadmaps: countBucket(roadmaps.length), openers, place });
+    else track('roadmap_folder', { step: 'ungroup', roadmaps: countBucket(roadmaps.length), place });
+    this.hold({ folder: id, name, act, roadmaps: roadmaps.length, openers, actId: written.actId });
     return true;
   }
 
@@ -149,9 +150,11 @@ export class FolderActs {
     const { act, openers } = held;
     const back = await this.#written({ operation: act === 'delete' ? 'roadmap-folder-delete' : 'roadmap-folder-ungroup', write: (folders) => folders.restore(held) });
     if (back === NOT_WRITTEN) return this.#refused(null);
-    if (!back) return false;
+    if (!back) {
+      track('roadmap_folder', { step: 'undo_late', roadmaps: countBucket(held.roadmaps), place });
+      return false;
+    }
 
-    HeldFolder.clear();
     if (act === 'ungroup') track('roadmap_folder', { step: 'ungroup_undo', roadmaps: countBucket(held.roadmaps), place });
     else {
       track('roadmap_folder', { step: 'undo', roadmaps: countBucket(held.roadmaps), openers, place });

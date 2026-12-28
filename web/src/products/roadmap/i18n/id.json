@@ -323,6 +323,7 @@
   "roadmap.deleteConfirm.question": "Hapus {step}?",
   "roadmap.deletion.held": "Roadmap udah dihapus",
   "roadmap.deletion.undone": "Hapusnya udah di-undo",
+  "roadmap.deletion.late": "Udah telat buat undo. Udah hilang selamanya.",
   "roadmap.demo.bylinePhone": "Contoh",
   "roadmap.demo.bylineWide": "Contoh dari Windmill",
   "roadmap.demo.coachButton": "Tandai selesai",
@@ -917,5 +918,7 @@
   "roadmap.folder.rowNone": "Nggak ada",
   "roadmap.folder.guideName": "{folder} · folder",
   "roadmap.folder.guideAudience": "Dibaca duluan di semua roadmap di sini. Cuma kamu dan AI-mu yang baca.",
-  "roadmap.folder.guideDevice": "Dibaca duluan di semua roadmap di sini. Cuma ada di perangkat ini sampai kamu login."
+  "roadmap.folder.guideDevice": "Dibaca duluan di semua roadmap di sini. Cuma ada di perangkat ini sampai kamu login.",
+  "roadmap.folder.in": "Di {folder}",
+  "roadmap.folder.ungroupLate": "Udah telat buat undo. {folder} tetap bubar."
 }

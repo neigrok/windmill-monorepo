@@ -19,6 +19,7 @@ const COULD_NOT_SAVE = { fact: t('roadmap.guide.saveFailed'), wayOut: t('roadmap
 const RECOVERY_LINES = {
   refused: { fact: t('roadmap.guide.saveRefused'), wayOut: t('roadmap.guide.saveRefusedWayOut'), act: 'copy', label: t('roadmap.guide.copyDraft') },
   'not-owner': { fact: t('roadmap.guide.saveNotOwner'), wayOut: t('roadmap.guide.saveRefusedWayOut'), act: 'copy', label: t('roadmap.guide.copyDraft'), tone: 'neutral' },
+  'folder-gone': { fact: t('roadmap.folder.folderGone'), wayOut: t('roadmap.guide.saveRefusedWayOut'), act: 'copy', label: t('roadmap.guide.copyDraft') },
   device: COULD_NOT_SAVE,
   'copy-failed': { fact: t('roadmap.guide.copyFailed'), wayOut: t('roadmap.guide.copyFailedWayOut'), act: 'copy', label: t('roadmap.guide.copyDraft') },
   copied: { fact: t('roadmap.guide.draftCopied'), wayOut: t('roadmap.guide.draftCopiedNote'), act: 'done', label: t('roadmap.guide.done'), tone: 'copied' },
@@ -249,6 +250,13 @@ export function GuideNote({ guide, band }) {
       document.removeEventListener('pointerdown', pointer, true);
     };
   }, []);
+
+  // The folder went while its guide was written: the line says so at once over a draft worth keeping, and goes where the
+  // folder comes back.
+  useEffect(() => {
+    if (guide.gone && draft?.changed) setLine((before) => ({ says: 'folder-gone', nth: (before?.nth ?? 0) + 1 }));
+    if (!guide.gone) setLine((before) => (before?.says === 'folder-gone' ? null : before));
+  }, [guide.gone]);
 
   useLayoutEffect(() => coverBeneath(layer.current), []);
   useCoveredLayer(paper, discarding);

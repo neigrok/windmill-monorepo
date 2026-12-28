@@ -386,6 +386,15 @@ button.st-folder-fold {
   outline: none;
 }
 
+/* The name form's title from 744px, as the design system's dialogs draw theirs; a sheet's own heading draws it on a phone. */
+h2.st-folder-dialog-title {
+  margin: 0 0 12px;
+  padding-right: 28px;
+  font-family: var(--font-text);
+  font-size: var(--text-xl);
+  font-weight: 700;
+}
+
 /* The question before a folder goes with its roadmaps. */
 .st-folder-going-title {
   display: flex;
