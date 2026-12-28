@@ -5,26 +5,22 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 // What a person asks of the store, from the tap to its answer. It outlives the screen, and lives on the main thread.
 class CoachWork(private val store: TalkStore, private val scope: CoroutineScope) {
-    // The conversation that is being deleted.
-    var underWay by mutableStateOf<String?>(null)
-        private set
+    // One after another: what is asked for while another is under way waits for its turn.
+    private val turns = Mutex()
 
-    // The last answer, until a screen has taken it.
-    var answer by mutableStateOf<Answer?>(null)
+    // The last conversation that is still there after all, until a screen has said so.
+    var notDeleted by mutableStateOf<String?>(null)
         private set
 
     fun delete(conversation: String) {
-        if (underWay != null) return
-
-        answer = null
-        underWay = conversation
         scope.launch {
-            val isGone = store.delete(conversation)
-            underWay = null
-            answer = Answer(conversation, isGone)
+            val isGone = turns.withLock { store.delete(conversation) }
+            if (!isGone) notDeleted = conversation
         }
     }
 
@@ -32,9 +28,7 @@ class CoachWork(private val store: TalkStore, private val scope: CoroutineScope)
         scope.launch { store.readAgain() }
     }
 
-    fun take(taken: Answer) {
-        if (answer == taken) answer = null
+    fun forget(conversation: String) {
+        if (notDeleted == conversation) notDeleted = null
     }
-
-    data class Answer(val conversation: String, val isGone: Boolean)
 }

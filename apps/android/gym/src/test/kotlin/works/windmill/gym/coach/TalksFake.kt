@@ -9,6 +9,8 @@ import java.io.ByteArrayOutputStream
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 class TalkFake(
     override val title: String?,
@@ -37,6 +39,9 @@ class TalksFake(rows: List<ConversationRow> = emptyList(), talks: Map<String, Ta
         private set
 
     var deletes = true
+
+    // A deletion waits here for as long as it is held.
+    val slowly = Mutex()
     var reads = true
         set(value) {
             field = value
@@ -56,6 +61,7 @@ class TalksFake(rows: List<ConversationRow> = emptyList(), talks: Map<String, Ta
     }
 
     override suspend fun delete(conversation: String): Boolean {
+        slowly.withLock {}
         if (!deletes) return false
 
         rows = rows.filter { it.id != conversation }

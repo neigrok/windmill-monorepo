@@ -44,6 +44,18 @@ class CoachPages(kept: OpenCoach = OpenCoach()) {
         open = OpenCoach(id, isOverWorkout = open.isOverWorkout)
     }
 
+    // The conversation in sight is no longer there. What was read of it closes with it, and what lies over it stays.
+    fun dropConversation() {
+        open = open.copy(
+            conversation = null,
+            messages = MESSAGES_AT_ONCE,
+            steps = null,
+            selecting = null,
+            photo = null,
+            deleting = open.deleting?.takeIf { it != open.conversation },
+        )
+    }
+
     fun showOlder() {
         open = open.copy(messages = open.messages + MESSAGES_AT_ONCE)
     }

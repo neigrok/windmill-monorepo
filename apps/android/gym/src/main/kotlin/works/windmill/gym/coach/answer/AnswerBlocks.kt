@@ -13,7 +13,8 @@ sealed interface AnswerBlock {
 
     data class Code(val text: String) : AnswerBlock
 
-    data class Table(val head: List<AnswerText>, val rows: List<List<AnswerText>>) : AnswerBlock
+    // Its last row may still be on its way.
+    data class Table(val head: List<AnswerText>, val rows: List<List<AnswerText>>, val isLastOpen: Boolean = false) : AnswerBlock
 
     data object Divider : AnswerBlock
 }
@@ -87,7 +88,7 @@ internal class AnswerBlocks(text: String, private val growing: Boolean) {
                     marked(words, isGrowing) ?: AnswerText("")
                 }
             }
-            blocks += AnswerBlock.Table(drawn.first(), drawn.drop(1))
+            blocks += AnswerBlock.Table(drawn.first(), drawn.drop(1), isLastOpen = growing && isLast && drawn.size > 1)
             return end
         }
 
