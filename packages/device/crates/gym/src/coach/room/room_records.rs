@@ -65,6 +65,7 @@ pub struct RoomRecords {
     drawn: GymView,
     catalogue: Catalogue,
     proposals: ProposalBoard,
+    is_whole: bool,
 }
 
 impl RoomRecords {
@@ -76,12 +77,18 @@ impl RoomRecords {
         let drawn = GymView::drawn(store)?;
         let former_names = FormerNames::read(store)?;
         let held = HeldProposals::read(store, seeds, now)?;
+        let is_whole = GymScope::new()?.is_whole(store)?;
 
         Ok(RoomRecords {
             catalogue: Catalogue::shown(&drawn, seeds, &former_names)?,
-            proposals: ProposalBoard::shown(&held)?,
+            proposals: ProposalBoard::shown(&held, is_whole)?,
             drawn,
+            is_whole,
         })
+    }
+
+    pub fn is_whole(&self) -> bool {
+        self.is_whole
     }
 
     pub fn threads(&self) -> Result<Vec<Thread>, Unreadable> {

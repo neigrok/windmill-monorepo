@@ -29,10 +29,15 @@ class JournalKeeperTest {
         var opens = true
         var writes = true
         var end = WriteEnd.Written
+        var reads = 0
+            private set
 
         override suspend fun today() = today
 
-        override suspend fun read() = if (opens) Moment(pages.toSortedMap()) else null
+        override suspend fun read(): JournalMoment? {
+            reads++
+            return if (opens) Moment(pages.toSortedMap()) else null
+        }
 
         inner class Moment(private val held: Map<LocalDate, String>) : JournalMoment {
             override fun tonight(today: LocalDate) = Tonight(DayPage(today, words(today)), offersHint = false, isFirstOpen = false)
@@ -72,6 +77,42 @@ class JournalKeeperTest {
     }
 
     private val JournalKeeper.Open.earlierWords get() = List(earlier.count) { earlier.page(it).words }
+
+    @Test
+    fun `a page that another phone wrote on is shown, and words being typed are kept until they are saved`() = runTest {
+        val today = store.today
+        store.pages[today] = "Big task"
+        val keeper = keeper()
+        val writing = checkNotNull(keeper.open).writing
+
+        store.pages[today] = "Big task, done"
+        store.pages[today.minusDays(1)] = "Small task"
+        keeper.readAgain()
+        assertEquals("Big task, done", writing.words)
+        assertEquals(listOf("Small task"), keeper.open?.earlierWords)
+
+        writing.typed("Big task, done well", composing = false)
+        store.pages[today] = "Another task"
+        keeper.readAgain()
+        assertEquals("Big task, done well", writing.words)
+
+        store.today = today.plusDays(1)
+        writing.save()
+        runCurrent()
+        store.pages[today] = "Third task"
+        keeper.readAgain()
+        assertEquals(DayPage(today, "Third task"), writing.given)
+    }
+
+    @Test
+    fun `a journal nobody has come to is not read as its store changes`() = runTest {
+        val keeper = JournalKeeper(store, backgroundScope) { 100 }
+
+        keeper.readAgain()
+
+        assertNull(keeper.open)
+        assertEquals(0, store.reads)
+    }
 
     @Test
     fun `a journal that could not be read is opened when a person asks again`() = runTest {

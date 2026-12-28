@@ -119,6 +119,18 @@ impl Replica {
                 &mut reader,
                 &mut batch,
             ),
+            Request::Pull(pull) => {
+                pull.decide(&self.registry, &self.limits, &mut reader, &mut batch)
+            }
+            Request::PullResponse(response) => {
+                response.decide(&self.registry, &self.limits, &mut reader, &mut batch)
+            }
+            Request::Frame(frame) => {
+                frame.decide(&self.registry, &self.limits, &mut reader, &mut batch)
+            }
+            Request::Reconcile(reconcile) => {
+                reconcile.decide(&self.registry, &mut reader, &mut batch)
+            }
             Request::Hello(hello) => hello.decide(&self.registry, &mut reader, &mut batch),
         };
 
@@ -136,7 +148,7 @@ impl Replica {
                 | Stopped::Asking(_),
             ) if !rows.is_empty() => Decision::Lacks(Lacks::new(rows), loaded),
             Ok(decided) => {
-                let decided = decided.with_writes(batch.into_writes(loaded));
+                let decided = decided.with_standing().with_writes(batch.into_writes(loaded));
                 Decision::Decided(Box::new(decided))
             }
             Err(Stopped::Refused(refusal)) => Decision::Refused(refusal),
@@ -159,10 +171,14 @@ impl Replica {
 
     // What the instance makes of something heard from outside the store. It reads no store and writes none, so a host runs it in the instance's queue, outside every transaction.
     pub fn prepare(&self, heard: &Heard, instance: Instance) -> Prepared {
-        match heard {
+        let prepared = match heard {
             Heard::Peer(post) => post.prepare(instance),
             Heard::Sender(word) => word.prepare(instance),
-        }
+            Heard::Puller(word) => word.prepare(instance),
+            Heard::Live(word) => word.prepare(instance),
+            Heard::Presence(word) => word.prepare(instance),
+        };
+        prepared.with_standing()
     }
 
     // One evaluation of a query over a slice it borrows. A read writes nothing, so it spends nothing.

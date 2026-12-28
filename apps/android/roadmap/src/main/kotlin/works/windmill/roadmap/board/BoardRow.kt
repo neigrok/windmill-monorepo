@@ -291,7 +291,7 @@ internal fun StateSymbol(state: StepState, colour: Color, modifier: Modifier = M
 private fun secondLine(row: StepRow, state: StepState): String? {
     row.found?.let { return it.words }
     if (state != StepState.UpNext) return null
-    row.opens?.let { return openedLine(it) }
+    row.opens?.let { opened -> return openedLine(opened).ifEmpty { null } }
 
     val unlocks = row.unlocks ?: return null
     val first = stepTitle(unlocks.title)
@@ -314,7 +314,7 @@ internal fun openedLine(opened: OpenedRoadmap): String = when (opened.state) {
     }
     OpenedState.LoopsBack -> stringResource(R.string.loops_back)
     OpenedState.Missing -> stringResource(R.string.not_found)
-    OpenedState.Unread -> stringResource(R.string.not_loaded)
+    OpenedState.OnItsWay -> opened.title.orEmpty()
 }
 
 @Composable

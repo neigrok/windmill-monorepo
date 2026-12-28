@@ -39,7 +39,8 @@ fn what_was_written_signed_out_goes_once_after_a_hello_as_the_account_that_signs
             r#"acct:John Doe/journal page "2026-01-02""#,
         ]
     );
-    assert_eq!(phone.waits(), None);
+    let looks_again = phone.waits().unwrap();
+    assert!((299_000..300_000).contains(&looks_again), "{looks_again}");
 }
 
 // Whatever the line does to a request, its entries go again under the numbers they had, and the service holds each page once.
@@ -64,7 +65,7 @@ fn a_push_that_the_line_or_the_service_fails_goes_again_as_it_was() {
 
         phone.line().lay_down(&[fate, Fate::Answered]);
         phone.writes_page("2026-01-01");
-        phone.run(120_000);
+        phone.run(600_000);
 
         assert_eq!(
             phone.requests(),
@@ -80,7 +81,6 @@ fn a_push_that_the_line_or_the_service_fails_goes_again_as_it_was() {
             [r#"acct:John Doe/journal page "2026-01-01""#],
             "{fate:?}"
         );
-        assert_eq!(phone.waits(), None, "{fate:?}");
         assert_eq!(phone.take_failures(), [], "{fate:?}");
     }
 }
@@ -123,6 +123,7 @@ fn a_page_whose_phone_shares_its_id_with_another_goes_again_under_a_new_one() {
     let folder = Folder::new("forked");
     let service: Rc<dyn Service> = Rc::from(service::journal());
     let mut phone = folder.phone(&service);
+    phone.line().lay_down_for_pulls(&[Fate::Silent]);
     phone.signs_in("John Doe");
     phone.run(1_000);
     assert_eq!(phone.changes(), 0);

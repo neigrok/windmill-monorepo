@@ -41,7 +41,6 @@ import works.windmill.design.rows.RowActs
 import works.windmill.design.rows.RowPlace
 import works.windmill.design.rows.RowVoice
 import works.windmill.design.rows.RowWords
-import works.windmill.design.state.StatePage
 import works.windmill.design.theme.Space
 import works.windmill.roadmap.R
 import works.windmill.roadmap.RoomPage
@@ -55,6 +54,7 @@ import works.windmill.roadmap.kept.OpenedState
 import works.windmill.roadmap.kept.Refusal
 import works.windmill.roadmap.kept.RoadmapWork
 import works.windmill.roadmap.kept.StepChange
+import works.windmill.roadmap.lists.NoneFound
 import works.windmill.roadmap.progress
 import works.windmill.roadmap.refusalWords
 import works.windmill.roadmap.roadmapTitle
@@ -66,9 +66,16 @@ private const val DEEPEST_INDENT = 4
 private class Offered(val roadmaps: Openable, val current: OpenedRoadmap?)
 
 // The person's roadmaps, for this step to open one of them or none again. A tap chooses at once and goes back. Those that
-// lead back here say how, and cannot be chosen.
+// lead back here say how, and cannot be chosen. While others `areComing`, none is said to be missing.
 @Composable
-fun AttachRoadmap(step: String, roadmap: OpenRoadmap, work: RoadmapWork, onBack: () -> Unit, snackbar: @Composable () -> Unit) {
+fun AttachRoadmap(
+    step: String,
+    roadmap: OpenRoadmap,
+    areComing: Boolean,
+    work: RoadmapWork,
+    onBack: () -> Unit,
+    snackbar: @Composable () -> Unit,
+) {
     val scope = rememberCoroutineScope()
     val scroll = rememberLazyListState()
     val typed = rememberTextFieldState()
@@ -119,7 +126,7 @@ fun AttachRoadmap(step: String, roadmap: OpenRoadmap, work: RoadmapWork, onBack:
         val shown = rows
         val current = offered?.current
         if (shown != null && shown.isEmpty() && words.isNotEmpty()) {
-            Middle(inside) { StatePage(Design.drawable.search, stringResource(R.string.no_roadmaps_match, words)) }
+            Middle(inside) { NoneFound(words, areComing) }
             return@RoomPage
         }
 
@@ -145,7 +152,7 @@ fun AttachRoadmap(step: String, roadmap: OpenRoadmap, work: RoadmapWork, onBack:
                     Modifier.animateItem(),
                 )
             }
-            if (words.isEmpty() && shown.all { it.leadsBack == LeadsBack.This }) {
+            if (words.isEmpty() && !areComing && shown.all { it.leadsBack == LeadsBack.This }) {
                 item("no others") { QuietLine(stringResource(R.string.no_other_roadmaps)) }
             }
         }
@@ -158,7 +165,11 @@ private fun attachRefusal(why: Refusal) = if (why == Refusal.Other) stringResour
 // A tap needs no question, since what is let go of stays where it is.
 @Composable
 private fun NoneRow(current: OpenedRoadmap, onTap: () -> Unit) {
-    val stays = if (current.state == OpenedState.Missing) null else stringResource(R.string.stays_and_is_ordinary, roadmapTitle(current.title))
+    val stays = when (current.state) {
+        OpenedState.Readable, OpenedState.LoopsBack -> stringResource(R.string.stays_and_is_ordinary, roadmapTitle(current.title))
+        OpenedState.OnItsWay -> current.title?.let { stringResource(R.string.stays_and_is_ordinary, it) }
+        OpenedState.Missing -> null
+    }
 
     ListRow(
         RowWords(stringResource(R.string.none), second = stays),
@@ -188,7 +199,7 @@ private fun RoadmapChoiceRow(
     }
 
     ListRow(
-        RowWords(roadmapTitle(row.title), second = leadsBack ?: row.counts?.let { progress(it) }),
+        RowWords(roadmapTitle(row.title, row.isOnItsWay), second = leadsBack ?: row.counts?.let { progress(it) }),
         modifier.padding(start = Space.side * row.depth.coerceAtMost(DEEPEST_INDENT)).semantics {
             role = Role.RadioButton
             selected = isChosen

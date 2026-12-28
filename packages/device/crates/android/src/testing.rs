@@ -7,8 +7,10 @@ use device_gym::gym::Gym;
 use device_kit::acts::Outcome;
 use device_kit::draft::Draft;
 use device_kit::store::DataPlace;
+use sync_core::id::AccountId;
 use sync_replica::clock::ClockReading;
 use sync_replica::instance::presence::Presence;
+use sync_replica_sqlite::asked::AskedRequest;
 use sync_replica_sqlite::function::{WritePlan, WritingDesk};
 
 use crate::device::{Device, DeviceStartIn};
@@ -36,9 +38,25 @@ impl Folder {
         })
     }
 
+    fn gym(&self) -> Gym {
+        Gym::new(&DataPlace::new(&self.0, &self.0), Presence::new(true)).unwrap()
+    }
+
+    // The gym's store alone, to which nothing of the account's has come yet.
+    pub fn sign_in(&self) {
+        let sign_in = || AskedRequest::SignIn {
+            account: AccountId::new("John Doe").unwrap(),
+            holds_records: Default::default(),
+            answers: Default::default(),
+            asks: false,
+        };
+
+        self.gym().store().change_account(sign_in).unwrap();
+    }
+
     // Records of the gym's that no call here makes.
     pub fn plant(&self, draft: Draft) {
-        let gym = Gym::new(&DataPlace::new(&self.0, &self.0), Presence::new(true)).unwrap();
+        let gym = self.gym();
         let binding = gym.notes().unwrap().into_parts().0.unwrap().binding().cloned();
         let plan = WritePlan::new(binding, ClockReading::new(9000, 1000, "first boot"));
 

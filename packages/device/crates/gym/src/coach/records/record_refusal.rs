@@ -21,6 +21,8 @@ pub enum RecordRefusal {
     ReceiptTooLong { bytes: usize },
     // The turn's calls leave no room for even the name of another.
     CallsFull,
+    // Not all of the log is here yet, and Coach answers from the whole of it.
+    LogArriving,
     // The turn made something that stands, so it did happen.
     TurnWrote,
 }
@@ -40,6 +42,7 @@ impl RecordRefusal {
             RecordRefusal::PictureMediaType => "picture-media-type",
             RecordRefusal::ReceiptTooLong { .. } => "receipt-too-long",
             RecordRefusal::CallsFull => "calls-full",
+            RecordRefusal::LogArriving => "log-arriving",
             RecordRefusal::TurnWrote => "turn-wrote",
         }
     }

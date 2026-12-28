@@ -134,6 +134,10 @@ impl CoachAct for OpenTurn {
         let now = EpochMillis::new(desk.head().now());
 
         let mut reading = CoachReading::new(desk.store())?;
+        if !reading.is_whole()? {
+            return Ok(Decision::unchanged(Err(RecordRefusal::LogArriving)));
+        }
+
         let messages = match self.chat.thread() {
             Some(thread) if reading.thread(thread)?.is_none() => {
                 let refusal = RecordRefusal::GoneThread(thread.clone());

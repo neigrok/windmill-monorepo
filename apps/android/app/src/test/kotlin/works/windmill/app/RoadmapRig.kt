@@ -40,7 +40,7 @@ internal class Unsteady(private val shelf: RoadmapShelf) : RoadmapShelf by shelf
 
         return when (val asked = if (opens) shelf.open(roadmap) else Asked.Unread) {
             is Asked.Read -> Asked.Read(Moment(asked.moment))
-            Asked.Unread, Asked.Gone -> asked
+            is Asked.OnItsWay, Asked.Unread, Asked.Gone -> asked
         }
     }
 

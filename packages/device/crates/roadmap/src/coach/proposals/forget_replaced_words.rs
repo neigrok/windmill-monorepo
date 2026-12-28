@@ -44,7 +44,7 @@ impl RoadmapAct for ForgetReplacedWords {
                 shown.insert(ReplacedWords::key(&proposal));
             }
         }
-        Ok(self.decision(kept, &shown, coach.has_caught_up()))
+        Ok(self.decision(kept, &shown, coach.has_caught_up()?))
     }
 }
 

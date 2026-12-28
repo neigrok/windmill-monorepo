@@ -179,6 +179,7 @@
     <string name="open_menu">Buka menu</string>
     <string name="name_this_step">Beri nama langkah ini</string>
     <string name="name_your_roadmap">Beri nama roadmap kamu</string>
+    <string name="needs_a_connection">Perlu koneksi</string>
     <string name="new_roadmap">Roadmap baru</string>
     <string name="new_step">Langkah baru</string>
     <string name="new_step_named">Langkah baru “%1$s”</string>
@@ -189,7 +190,6 @@
     <string name="no_steps_yet">Belum ada langkah</string>
     <string name="no_text_to_paste">Papan klip kosong</string>
     <string name="not_found">Tidak ditemukan</string>
-    <string name="not_loaded">Tidak bisa dimuat</string>
     <string name="not_saved">Tidak bisa disimpan. Coba lagi.</string>
     <string name="its_note">catatan</string>
     <string name="of_total">%1$s dari %2$s</string>
@@ -207,6 +207,8 @@
     <string name="roadmap_details">Detail roadmap</string>
     <string name="roadmap_goes_with_them">Roadmap %1$s ikut terhapus.</string>
     <string name="roadmap_not_loaded">Roadmap ini tidak bisa dimuat</string>
+    <string name="roadmap_not_on_device">Roadmap ini tidak ada di perangkat ini.</string>
+    <string name="roadmap_not_on_phone">Roadmap ini tidak ada di ponsel ini.</string>
     <plurals name="roadmaps_go_with_them">
         <item quantity="other">%1$s roadmap ikut terhapus.</item>
     </plurals>
@@ -225,6 +227,7 @@
     <string name="start_from">Mulai dari</string>
     <string name="steps">Langkah</string>
     <string name="steps_cannot_be_added">Langkah-langkah ini tidak bisa ditambahkan.</string>
+    <string name="still_syncing">Masih menyinkronkan</string>
     <string name="subtree">sub-pohon</string>
     <string name="terracotta">Terakota</string>
     <string name="board_lists_every_step">Papan mencantumkan setiap langkah.</string>

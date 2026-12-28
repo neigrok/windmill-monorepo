@@ -1,8 +1,12 @@
 package works.windmill.app
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -82,6 +86,54 @@ class GymKeeperTest {
         assertTrue(again.delete(routine))
         assertEquals(emptyList<Routine>(), again.program.routines)
         assertEquals(Kept.Refused(Refusal.Gone), again.save(edit))
+    }
+
+    @Test
+    fun `a routine that came to the store from elsewhere is shown once it is read again`() = runBlocking {
+        val store = store()
+        val keeper = keeper(store)
+        val elsewhere = keeper(store)
+        val routine = checkNotNull(elsewhere.newRoutineId())
+        assertEquals(Kept.Made, elsewhere.save(RoutineSave(null, routine, "Big day", listOf(squats), emptyList())))
+        assertEquals(emptyList<Routine>(), keeper.program.routines)
+
+        keeper.readAgain()
+
+        assertEquals(listOf(Routine(routine, "Big day", listOf(squats))), keeper.program.routines)
+    }
+
+    @Test
+    fun `a gym that was read before a write is not shown after it`() = runBlocking {
+        val store = store()
+        val isRead = CompletableDeferred<Unit>()
+        val goesOn = CompletableDeferred<Unit>()
+        var waits = false
+        val slow = object : GymStore by store {
+            override suspend fun read(): GymMoment? {
+                val isSlow = waits
+                waits = false
+                val read = store.read()
+                if (isSlow) {
+                    isRead.complete(Unit)
+                    goesOn.await()
+                }
+                return read
+            }
+        }
+        val keeper = keeper(slow)
+        val routine = checkNotNull(keeper.newRoutineId())
+
+        waits = true
+        val again = launch { keeper.readAgain() }
+        isRead.await()
+        val saved = async { keeper.save(RoutineSave(null, routine, "Big day", listOf(squats), emptyList())) }
+        // One that does not wait for the reading has ended by then.
+        withTimeoutOrNull(1_000) { saved.join() }
+        goesOn.complete(Unit)
+
+        assertEquals(Kept.Made, saved.await())
+        again.join()
+        assertEquals(listOf("Big day"), keeper.program.routines.map { it.name })
     }
 
     @Test

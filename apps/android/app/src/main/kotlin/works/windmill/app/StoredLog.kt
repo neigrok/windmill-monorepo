@@ -83,6 +83,7 @@ fun libraryWeights(): WeightLimits {
 
 private class StoredHistory(private val held: HeldHistory, private val program: Program) : History {
     override val today: LocalDate = LocalDate.parse(held.today())
+    override val isWhole = held.isWhole()
 
     override fun page(count: Int): LogPage = shownPage(held.log(count.toUInt()))
 

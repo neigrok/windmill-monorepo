@@ -137,6 +137,7 @@ class StoredCoach(private val phone: PhoneDevice) : CoachStore {
     }
 
     private inner class ReadConversations(private val held: HeldGymConversations) : ConversationsMoment {
+        override val isWhole = held.isWhole()
         override val count = held.count().toInt()
         override val hasUnsent = held.hasUnsent()
 
@@ -170,6 +171,7 @@ class StoredCoach(private val phone: PhoneDevice) : CoachStore {
     }
 
     private inner class ReadProposals(private val held: HeldGymProposals) : ProposalsMoment {
+        override val isWhole = held.isWhole()
         override val count = held.count().toInt()
 
         override fun window(first: Int, size: Int) = held.window(first.toUInt(), size.toUInt()).map(::shownProposal)
@@ -178,17 +180,12 @@ class StoredCoach(private val phone: PhoneDevice) : CoachStore {
 
         override fun waitingOn(routine: String) = held.waitingOn(routine)?.let(::shownProposal)
 
-        override suspend fun decide(proposal: ProposalId, verdict: Verdict): GymEnd<DecisionRefusal> {
-            val stored = when (verdict) {
-                Verdict.Apply -> GymVerdict.APPLY
-                Verdict.Dismiss -> GymVerdict.DISMISS
-            }
-
-            return writes.write({ it.decideGymProposal(held, storedName(proposal), stored) }, ::decisionRefusal)
-        }
+        override suspend fun decide(proposal: ProposalId, verdict: Verdict) =
+            writes.write({ it.decideGymProposal(held, storedName(proposal), storedVerdict(verdict)) }, ::decisionRefusal)
     }
 
     private inner class ReadNotes(private val held: HeldNotes) : NotesMoment {
+        override val isWhole = held.isWhole()
         override val all = held.all().map(::shownNote)
         override val most = held.most().toInt()
         override val hasRoom = held.hasRoom()
@@ -211,6 +208,7 @@ class StoredCoach(private val phone: PhoneDevice) : CoachStore {
 }
 
 internal class StoredConversation(private val held: HeldGymConversation, private val lane: PhoneDevice.Lane) : Conversation {
+    override val isWhole = held.isWhole()
     override val title = held.title()
     override val count = held.count().toInt()
 
@@ -336,6 +334,11 @@ internal fun shownProposal(held: GymProposal) = Proposal(
 private fun storedName(proposal: ProposalId): GymProposalName = when (proposal) {
     is ProposalId.OfRoutine -> GymProposalName.Routine(proposal.id)
     is ProposalId.OfWorkout -> GymProposalName.Workout(proposal.id)
+}
+
+internal fun storedVerdict(verdict: Verdict): GymVerdict = when (verdict) {
+    Verdict.Apply -> GymVerdict.APPLY
+    Verdict.Dismiss -> GymVerdict.DISMISS
 }
 
 private fun shownVerdict(held: GymVerdict): Verdict = when (held) {

@@ -290,6 +290,7 @@
     <string name="open_menu">Открыть меню</string>
     <string name="name_this_step">Назови этот шаг</string>
     <string name="name_your_roadmap">Назови свою карту</string>
+    <string name="needs_a_connection">Нужна связь</string>
     <string name="new_roadmap">Новая карта</string>
     <string name="new_step">Новый шаг</string>
     <string name="new_step_named">Новый шаг «%1$s»</string>
@@ -300,7 +301,6 @@
     <string name="no_steps_yet">Шагов пока нет</string>
     <string name="no_text_to_paste">Нечего вставить</string>
     <string name="not_found">Не найдена</string>
-    <string name="not_loaded">Не удалось загрузить</string>
     <string name="not_saved">Не удалось сохранить. Попробуй ещё раз.</string>
     <string name="its_note">заметка</string>
     <string name="of_total">%1$s из %2$s</string>
@@ -318,6 +318,8 @@
     <string name="roadmap_details">Сведения о карте</string>
     <string name="roadmap_goes_with_them">Карта «%1$s» удалится вместе с ними.</string>
     <string name="roadmap_not_loaded">Не удалось загрузить карту</string>
+    <string name="roadmap_not_on_device">Этой карты нет на этом устройстве.</string>
+    <string name="roadmap_not_on_phone">Этой карты нет на этом телефоне.</string>
     <plurals name="roadmaps_go_with_them">
         <item quantity="one">Вместе с ними удалится %1$s карта.</item>
         <item quantity="few">Вместе с ними удалятся %1$s карты.</item>
@@ -345,6 +347,7 @@
     <string name="start_from">Начать с</string>
     <string name="steps">Шаги</string>
     <string name="steps_cannot_be_added">Эти шаги нельзя добавить.</string>
+    <string name="still_syncing">Ещё синхронизируется</string>
     <string name="subtree">поддерево</string>
     <string name="terracotta">Терракотовый</string>
     <string name="board_lists_every_step">Доска показывает все шаги списком.</string>

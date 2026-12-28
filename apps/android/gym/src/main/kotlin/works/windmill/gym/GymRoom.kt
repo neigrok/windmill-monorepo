@@ -198,7 +198,7 @@ fun GymRoom(
             ) { tab ->
                 when (tab) {
                     GymTab.Routines ->
-                        RoutineList(gym.program.routines, onOpen = { pages.openRoutine(it.id) }, onDelete = gym.work::ask, onStart = start)
+                        RoutineList(gym.program, onOpen = { pages.openRoutine(it.id) }, onDelete = gym.work::ask, onStart = start)
                     GymTab.Log -> log?.let { LogTab(it, logScroll) }
                     GymTab.Coach -> Unit
                 }

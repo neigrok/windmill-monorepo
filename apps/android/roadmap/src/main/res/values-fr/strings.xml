@@ -253,6 +253,7 @@
     <string name="open_menu">Ouvrir le menu</string>
     <string name="name_this_step">Nomme cette étape</string>
     <string name="name_your_roadmap">Nomme ton parcours</string>
+    <string name="needs_a_connection">Nécessite une connexion</string>
     <string name="new_roadmap">Nouveau parcours</string>
     <string name="new_step">Nouvelle étape</string>
     <string name="new_step_named">Nouvelle étape « %1$s »</string>
@@ -263,7 +264,6 @@
     <string name="no_steps_yet">Aucune étape pour l’instant</string>
     <string name="no_text_to_paste">Aucun texte à coller</string>
     <string name="not_found">Introuvable</string>
-    <string name="not_loaded">Chargement impossible</string>
     <string name="not_saved">Ça n’a pas pu être enregistré. Réessaie.</string>
     <string name="its_note">note</string>
     <string name="of_total">%1$s sur %2$s</string>
@@ -281,6 +281,8 @@
     <string name="roadmap_details">Détails du parcours</string>
     <string name="roadmap_goes_with_them">Le parcours %1$s est aussi supprimé.</string>
     <string name="roadmap_not_loaded">Impossible de charger ce parcours</string>
+    <string name="roadmap_not_on_device">Ce parcours n’est pas sur cet appareil.</string>
+    <string name="roadmap_not_on_phone">Ce parcours n’est pas sur ce téléphone.</string>
     <plurals name="roadmaps_go_with_them">
         <item quantity="one">Supprime aussi %1$s parcours.</item>
         <item quantity="many">Supprime aussi %1$s de parcours.</item>
@@ -305,6 +307,7 @@
     <string name="start_from">Partir de</string>
     <string name="steps">Étapes</string>
     <string name="steps_cannot_be_added">Ces étapes ne peuvent pas être ajoutées.</string>
+    <string name="still_syncing">Synchronisation en cours</string>
     <string name="subtree">sous-arbre</string>
     <string name="terracotta">Terre cuite</string>
     <string name="board_lists_every_step">Le tableau liste chaque étape.</string>

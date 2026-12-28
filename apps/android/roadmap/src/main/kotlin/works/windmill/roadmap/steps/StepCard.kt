@@ -308,6 +308,7 @@ internal fun OpenedRoadmapRow(opened: OpenedRoadmap, page: StepPage, roadmap: St
     val counts = opened.counts?.takeIf { opened.state == OpenedState.Readable }
     val words = when {
         counts != null -> RowWords(title, meta = progress(counts))
+        opened.state == OpenedState.OnItsWay -> RowWords(title)
         opened.leads -> RowWords(title, second = openedLine(opened))
         else -> RowWords(openedLine(opened))
     }
@@ -329,7 +330,7 @@ private fun inTheWay(opened: OpenedRoadmap, roadmap: String?): String? = when (o
     OpenedState.Readable -> if (opened.counts?.total == 0) stringResource(R.string.empty_is_not_done) else null
     OpenedState.LoopsBack -> stringResource(R.string.never_completes, roadmapTitle(roadmap))
     OpenedState.Missing -> stringResource(R.string.opened_not_found)
-    OpenedState.Unread -> null
+    OpenedState.OnItsWay -> null
 }
 
 @Composable

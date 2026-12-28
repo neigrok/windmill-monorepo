@@ -23,8 +23,8 @@ import works.windmill.gym.workout.WorkoutRules
 import works.windmill.gym.workout.WorkoutWork
 import works.windmill.gym.workout.Workouts
 
-// The gym while the app lives: read as a person comes to it and after each write. It outlives every screen, so what was
-// being saved as the last one went is saved.
+// The gym while the app lives: read as a person comes to it, after each write and as the store changes by itself. It
+// outlives every screen, so what was being saved as the last one went is saved.
 class GymKeeper(
     store: GymStore,
     rules: ProgramRules,
@@ -54,6 +54,11 @@ class GymKeeper(
     // A person has come to the gym, or asks for it once more.
     fun look() {
         scope.launch { isShut = !newest.read() && newest.moment == null }
+    }
+
+    // The store has changed by itself, which matters once anybody has come to the gym.
+    suspend fun readAgain() {
+        if (newest.moment != null) newest.readAgain()
     }
 
     // Whether there is a gym to show then.
