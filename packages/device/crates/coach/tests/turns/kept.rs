@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::Path;
+use std::rc::Rc;
 
 use device_ai::ids::CallId;
 use device_ai::words::Words;
@@ -130,7 +131,7 @@ impl ReadingFunction for Read {
 }
 
 #[derive(Clone)]
-struct Write(Draft);
+struct Write(Rc<Draft>);
 
 impl WritingFunction for Write {
     type Answer = ();
@@ -176,7 +177,7 @@ impl<'l> KeptProduct<'l> {
     fn write(&self, draft: Draft) -> Result<(), ProductFailure> {
         let moment = ClockReading::new(5_000, 1_000, "first boot");
         let plan = WritePlan::new(self.held().binding, moment);
-        let written = self.store.write(plan, Write(draft));
+        let written = self.store.write(plan, Write(Rc::new(draft)));
 
         written.map_err(|_| ProductFailure::Fault)?;
         self.life.passes("a commit is made");
