@@ -7,10 +7,16 @@ use crate::decisions::holds::release::Release;
 use crate::decisions::holds::release_all::ReleaseAll;
 use crate::decisions::holds::release_due::ReleaseDue;
 use crate::decisions::holds::undo::Undo;
+use crate::decisions::lifecycle::begin_sign_out::BeginSignOut;
 use crate::decisions::lifecycle::cancel_sign_in::CancelSignIn;
+use crate::decisions::lifecycle::cancel_sign_out::CancelSignOut;
+use crate::decisions::lifecycle::clear_cleanup::ClearCleanup;
 use crate::decisions::lifecycle::discard_unsent::DiscardUnsent;
+use crate::decisions::lifecycle::end_session::EndSession;
 use crate::decisions::lifecycle::engine_start::EngineStart;
 use crate::decisions::lifecycle::epoch_change::EpochChange;
+use crate::decisions::lifecycle::flush_sign_out::FlushSignOut;
+use crate::decisions::lifecycle::hear_session::HearSession;
 use crate::decisions::lifecycle::reidentify::Reidentify;
 use crate::decisions::lifecycle::sign_in::SignIn;
 use crate::decisions::lifecycle::sign_out::SignOut;
@@ -26,6 +32,7 @@ use crate::outcome::Answer;
 use crate::queries::anon_count::AnonCountQuery;
 use crate::queries::basis::Basis;
 use crate::queries::binding::BindingQuery;
+use crate::queries::cleanup_owed::CleanupOwedQuery;
 use crate::queries::device::DeviceQuery;
 use crate::queries::device_rows::DeviceRowsQuery;
 use crate::queries::head::HeadQuery;
@@ -58,7 +65,13 @@ pub enum Request {
     Undo(Undo),
     SignIn(SignIn),
     SignOut(SignOut),
+    BeginSignOut(BeginSignOut),
+    FlushSignOut(FlushSignOut),
+    CancelSignOut(CancelSignOut),
+    ClearCleanup(ClearCleanup),
     CancelSignIn(CancelSignIn),
+    HearSession(HearSession),
+    EndSession(EndSession),
     DiscardUnsent(DiscardUnsent),
     Reidentify(Box<Reidentify>),
     EpochChange(Box<EpochChange>),
@@ -78,7 +91,13 @@ impl Request {
             Self::Undo(_) => Undo::NAME,
             Self::SignIn(_) => SignIn::NAME,
             Self::SignOut(_) => SignOut::NAME,
+            Self::BeginSignOut(_) => BeginSignOut::NAME,
+            Self::FlushSignOut(_) => FlushSignOut::NAME,
+            Self::CancelSignOut(_) => CancelSignOut::NAME,
+            Self::ClearCleanup(_) => ClearCleanup::NAME,
             Self::CancelSignIn(_) => CancelSignIn::NAME,
+            Self::HearSession(_) => HearSession::NAME,
+            Self::EndSession(_) => EndSession::NAME,
             Self::DiscardUnsent(_) => DiscardUnsent::NAME,
             Self::Reidentify(_) => Reidentify::NAME,
             Self::EpochChange(_) => EpochChange::NAME,
@@ -107,7 +126,13 @@ impl Request {
             Undo::NAME => Self::Undo(Undo::decode(args)?),
             SignIn::NAME => Self::SignIn(SignIn::decode(args, &mut given)?),
             SignOut::NAME => Self::SignOut(SignOut::decode(args, &mut given)?),
+            BeginSignOut::NAME => Self::BeginSignOut(BeginSignOut::decode(args, &mut given)?),
+            FlushSignOut::NAME => Self::FlushSignOut(FlushSignOut::decode(args, &mut given)?),
+            CancelSignOut::NAME => Self::CancelSignOut(CancelSignOut::decode(args)?),
+            ClearCleanup::NAME => Self::ClearCleanup(ClearCleanup::decode(args)?),
             CancelSignIn::NAME => Self::CancelSignIn(CancelSignIn::decode(args)?),
+            HearSession::NAME => Self::HearSession(HearSession::decode(args)?),
+            EndSession::NAME => Self::EndSession(EndSession::decode(args)?),
             DiscardUnsent::NAME => Self::DiscardUnsent(DiscardUnsent::decode(args)?),
             Reidentify::NAME => Self::Reidentify(Box::new(Reidentify::decode(args, &mut given)?)),
             EpochChange::NAME => {
@@ -156,7 +181,13 @@ impl Call {
             | Request::ReleaseAll(_)
             | Request::ReleaseDue(_)
             | Request::Undo(_)
+            | Request::BeginSignOut(_)
+            | Request::FlushSignOut(_)
+            | Request::CancelSignOut(_)
+            | Request::ClearCleanup(_)
             | Request::CancelSignIn(_)
+            | Request::HearSession(_)
+            | Request::EndSession(_)
             | Request::DiscardUnsent(_)) => request,
         };
         Self::new(request)
@@ -176,7 +207,13 @@ impl Call {
             | Request::ReleaseAll(_)
             | Request::ReleaseDue(_)
             | Request::Undo(_)
+            | Request::BeginSignOut(_)
+            | Request::FlushSignOut(_)
+            | Request::CancelSignOut(_)
+            | Request::ClearCleanup(_)
             | Request::CancelSignIn(_)
+            | Request::HearSession(_)
+            | Request::EndSession(_)
             | Request::DiscardUnsent(_)
             | Request::Reidentify(_)
             | Request::EpochChange(_)) => request,
@@ -198,7 +235,13 @@ impl Call {
             | Request::Undo(_)
             | Request::SignIn(_)
             | Request::SignOut(_)
+            | Request::BeginSignOut(_)
+            | Request::FlushSignOut(_)
+            | Request::CancelSignOut(_)
+            | Request::ClearCleanup(_)
             | Request::CancelSignIn(_)
+            | Request::HearSession(_)
+            | Request::EndSession(_)
             | Request::DiscardUnsent(_)
             | Request::Reidentify(_)
             | Request::EpochChange(_)) => request,
@@ -227,6 +270,7 @@ pub enum Query {
     QueuedCommands(QueuedCommandsQuery),
     UndoOffers(UndoOffersQuery),
     AnonCount(AnonCountQuery),
+    CleanupOwed(CleanupOwedQuery),
 }
 
 impl Query {
@@ -259,6 +303,7 @@ impl Query {
             QueuedCommandsQuery::NAME => Self::QueuedCommands(QueuedCommandsQuery::decode(args)?),
             UndoOffersQuery::NAME => Self::UndoOffers(UndoOffersQuery::decode(args)?),
             AnonCountQuery::NAME => Self::AnonCount(AnonCountQuery::decode(args)?),
+            CleanupOwedQuery::NAME => Self::CleanupOwed(CleanupOwedQuery::decode(args)?),
             _ => return Err(FrameFault::shape("query", "a query of the closed list")),
         };
         given.finish()?;
@@ -289,6 +334,7 @@ impl TypedQuery for Query {
             Self::QueuedCommands(_) => QueuedCommandsQuery::NAME,
             Self::UndoOffers(_) => UndoOffersQuery::NAME,
             Self::AnonCount(_) => AnonCountQuery::NAME,
+            Self::CleanupOwed(_) => CleanupOwedQuery::NAME,
         }
     }
 
@@ -311,6 +357,7 @@ impl TypedQuery for Query {
             Self::QueuedCommands(query) => query.basis(),
             Self::UndoOffers(query) => query.basis(),
             Self::AnonCount(query) => query.basis(),
+            Self::CleanupOwed(query) => query.basis(),
         }
     }
 
@@ -341,6 +388,7 @@ impl TypedQuery for Query {
             }
             Self::UndoOffers(query) => query.answer(registry, reader).map(Answer::UndoOffers),
             Self::AnonCount(query) => query.answer(registry, reader).map(Answer::AnonCount),
+            Self::CleanupOwed(query) => query.answer(registry, reader).map(Answer::CleanupOwed),
         }
     }
 }

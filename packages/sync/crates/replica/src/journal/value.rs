@@ -131,6 +131,18 @@ impl Journal {
         }
     }
 
+    // The requests that wait for an answer still, by their ids.
+    pub fn waiting(&self) -> BTreeSet<GestureId> {
+        let waiting = self.requests.iter().filter(|request| !request.is_settled());
+        waiting.map(|request| request.request_id().clone()).collect()
+    }
+
+    // The requests settled now of those named, which a decision names by what waited before it.
+    pub fn settled_among(&self, waited: &BTreeSet<GestureId>) -> Vec<&InverseRequest> {
+        let settled = self.requests.iter().filter(|request| request.is_settled());
+        settled.filter(|request| waited.contains(request.request_id())).collect()
+    }
+
     // The journal without what it keeps no longer.
     fn without_collected(mut self) -> Self {
         let collected = self.collected();

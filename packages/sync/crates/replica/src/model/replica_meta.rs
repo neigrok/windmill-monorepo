@@ -367,11 +367,23 @@ impl ReplicaMeta {
     }
 
     // The record without what paused its sender: a credential that is gone holds back nobody else.
+    pub fn paused(self) -> Self {
+        Self {
+            auth_paused: true,
+            ..self
+        }
+    }
+
     pub fn unpaused(self) -> Self {
         Self {
             auth_paused: false,
             ..self
         }
+    }
+
+    // Whether its replica pushes and pulls nothing until a credential of its account is back.
+    pub fn is_paused(&self) -> bool {
+        self.auth_paused
     }
 
     // The record once its replica has seen stamps: its clock and the highest stamp it knows rise to the greatest of them, and never fall.

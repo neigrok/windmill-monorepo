@@ -19,7 +19,7 @@ use sync_replica::given::Given;
 use sync_replica::instance::actor::EngineActor;
 use sync_replica::instance::value::Instance;
 use sync_replica::model::device_meta::ForkGuard;
-use sync_replica::outcome::{Decided, DecidedAnswer, Event, StoreChange};
+use sync_replica::outcome::{Decided, DecidedAnswer, Event, StoreChange, Telemetry};
 use sync_replica::queries::arguments::ScopePart;
 use sync_replica::queries::device::DeviceQuery;
 use sync_replica::queries::kept_view::KeptView;
@@ -41,6 +41,8 @@ pub struct SqliteHost<'r> {
     tabs: BTreeMap<EngineActor, Instance>,
     // What its decisions told whoever observes the engine, in order.
     events: Vec<Canonical>,
+    // What they reported to whoever runs the service, in order.
+    telemetry: Vec<Canonical>,
     // What they moved in what the active replica shows, in order.
     changes: Vec<Canonical>,
     // What is drawn of each scope, kept from decision to decision.
@@ -61,6 +63,7 @@ impl<'r> SqliteHost<'r> {
             reader: RefCell::new(reader),
             tabs: BTreeMap::new(),
             events: Vec::new(),
+            telemetry: Vec::new(),
             changes: Vec::new(),
             kept_views: Vec::new(),
             most_rounds: BTreeMap::new(),
@@ -161,6 +164,7 @@ impl StepHost for SqliteHost<'_> {
             self.tabs.insert(*instance.actor(), instance.clone());
         }
         self.events.extend(decided.events().iter().map(Event::canonical));
+        self.telemetry.extend(decided.telemetry().iter().map(Telemetry::canonical));
         self.changes.extend(decided.change().map(StoreChange::canonical));
         self.prove_kept_views(&decided);
         let most = self.most_rounds.entry(call.name()).or_default();
@@ -185,6 +189,10 @@ impl StepHost for SqliteHost<'_> {
 
     fn events(&self) -> &[Canonical] {
         &self.events
+    }
+
+    fn telemetry(&self) -> &[Canonical] {
+        &self.telemetry
     }
 
     fn changes(&self) -> &[Canonical] {

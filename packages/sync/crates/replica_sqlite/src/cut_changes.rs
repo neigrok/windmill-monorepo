@@ -189,6 +189,84 @@ impl Turn {
         },
     ];
 
+    // A page hears John's session and he leaves from it, turns back, and leaves from it again. His work stays, the page ends the session at the server and clears its own copies.
+    const LEAVING: [Self; 9] = [
+        Self {
+            name: "hearSession",
+            minted: "",
+            args: r#"{"read":{"id":"first session","account":"John Doe","pushedReplica":null}}"#,
+        },
+        Self {
+            name: "beginSignOut",
+            minted: "",
+            args: r#"{"holder":"first tab"}"#,
+        },
+        Self {
+            name: "flushSignOut",
+            minted: "",
+            args: "{}",
+        },
+        Self {
+            name: "cancelSignOut",
+            minted: "",
+            args: r#"{"holder":"first tab"}"#,
+        },
+        Self {
+            name: "beginSignOut",
+            minted: "",
+            args: r#"{"holder":"first tab"}"#,
+        },
+        Self {
+            name: "flushSignOut",
+            minted: "",
+            args: "{}",
+        },
+        Self {
+            name: "signOut",
+            minted: "rp_000000000000000000000000000000a1",
+            args: r#"{"holder":"first tab","choice":"keep","cleanup":"cleanup-1","knownSession":"first session"}"#,
+        },
+        Self {
+            name: "endSession",
+            minted: "",
+            args: r#"{"session":"first session"}"#,
+        },
+        Self {
+            name: "clearCleanup",
+            minted: "",
+            args: r#"{"token":"cleanup-1"}"#,
+        },
+    ];
+
+    // What the next page does where the first is gone and John is signed in still: it ends the sign-out of the page that died, and he leaves from this one.
+    const LEAVING_FROM_THE_NEXT_PAGE: [Self; 5] = [
+        Self {
+            name: "hearSession",
+            minted: "",
+            args: r#"{"read":{"id":"first session","account":"John Doe","pushedReplica":null}}"#,
+        },
+        Self {
+            name: "cancelSignOut",
+            minted: "",
+            args: r#"{"holder":"first tab"}"#,
+        },
+        Self {
+            name: "beginSignOut",
+            minted: "",
+            args: r#"{"holder":"next tab"}"#,
+        },
+        Self {
+            name: "flushSignOut",
+            minted: "",
+            args: "{}",
+        },
+        Self {
+            name: "signOut",
+            minted: "rp_000000000000000000000000000000a1",
+            args: r#"{"holder":"next tab","choice":"keep","cleanup":"cleanup-1","knownSession":"first session"}"#,
+        },
+    ];
+
     fn run(&self, writer: &mut Writer, replica: &Replica) {
         let given = match self.name {
             "commit" => {
@@ -207,7 +285,18 @@ impl Turn {
                 let given = Given::new(Some(Instance::new(actor)), None, None, None);
                 given.with_minted(Some(vec![minted]), Some(vec![renewed]), None)
             }
-            "cancelSignIn" => Given::new(None, None, None, None),
+            // A flush is asked for as its deadline comes.
+            "beginSignOut" => {
+                let now = ClockReading::new(5000, 1000, "first boot");
+                Given::new(None, Some(now), None, None)
+            }
+            "flushSignOut" => {
+                let now = ClockReading::new(10_000, 6000, "first boot");
+                Given::new(None, Some(now), None, None)
+            }
+            "cancelSignIn" | "cancelSignOut" | "hearSession" | "endSession" | "clearCleanup" => {
+                Given::new(None, None, None, None)
+            }
             _ => {
                 let minted = ReplicaId::new(self.minted).unwrap();
                 Given::new(None, None, None, None).with_minted(Some(vec![minted]), None, None)
@@ -321,6 +410,100 @@ fn a_change_of_account_killed_anywhere_left_the_store_between_two_turns_and_goes
         }
         assert!(
             bodies(store) == stood[Turn::ALL.len()],
+            "killed at {killed_at}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "it stops while an account leaves until it is killed: the test below runs it, in processes of its own"]
+fn a_sign_out_that_waits_to_be_killed() {
+    let doomed = DoomedWrite::new();
+    let replica = probe();
+    let mut writer = StoreFile::new(doomed.store()).open_writer().unwrap();
+
+    doomed.count(writer.connection());
+    for turn in &Turn::LEAVING {
+        turn.run(&mut writer, &replica);
+    }
+    DoomedWrite::wait();
+}
+
+// The page that holds a sign-out dies as each statement of it is about to run. The store stands between two of its steps, with John signed in or gone, and the next page takes it from there: it ends the dead page's sign-out by its name and finishes its own, or ends what a finished one owes. Whatever the page died in, the store ends the same.
+#[test]
+fn a_sign_out_whose_page_died_anywhere_is_ended_by_the_next_page_and_loses_nothing() {
+    let folder = ScratchFolder::new("cut_sign_out").unwrap();
+    let replica = probe();
+    let seeded = folder.new_store();
+    let held = two_accounts().replacen(r#""state":"ready""#, r#""state":"held""#, 1);
+    seed(&replica, &seeded, &held);
+
+    let whole = folder.new_store();
+    fs::copy(&seeded, &whole).unwrap();
+    let mut writer = StoreFile::new(&whole).open_writer().unwrap();
+    let statements = KilledWrites::watch_statements(writer.connection());
+    let mut stood = vec![bodies(&whole)];
+    for turn in &Turn::LEAVING {
+        turn.run(&mut writer, &replica);
+        stood.push(bodies(&whole));
+    }
+    drop(writer);
+
+    // What the store says of itself after each step, and that each entry the server did not take is in it.
+    let said = stood.iter().map(|stood| {
+        let texts: Vec<&str> =
+            stood.iter().map(|(_, body, _)| str::from_utf8(body).unwrap()).collect();
+        for made in ["Johns task", "Sent task", "Janes task"] {
+            assert!(texts.iter().any(|text| text.contains(made)), "{made}");
+        }
+        let said = [
+            r#""phase":"flush""#,
+            r#""phase":"decision""#,
+            r#""state":"owed""#,
+            r#""state":"ended""#,
+            "cleanup-1",
+        ];
+        let said = said.into_iter().filter(|said| texts.iter().any(|text| text.contains(said)));
+        said.collect::<Vec<&str>>().join(" ")
+    });
+    assert_eq!(
+        said.collect::<Vec<String>>(),
+        [
+            "",
+            "",
+            r#""phase":"flush""#,
+            r#""phase":"decision""#,
+            "",
+            r#""phase":"flush""#,
+            r#""phase":"decision""#,
+            r#""state":"owed" cleanup-1"#,
+            r#""state":"ended" cleanup-1"#,
+            r#""state":"ended""#,
+        ]
+    );
+
+    let waiting = "cut_changes::a_sign_out_that_waits_to_be_killed";
+    let killed = KilledWrites::new(statements, waiting, &seeded, &folder);
+    let committed = |killed_at: usize| {
+        let ran = killed.statements()[..killed_at].iter();
+        ran.filter(|statement| *statement == "COMMIT").count()
+    };
+    let finished = 7;
+    for (killed_at, (store, _)) in killed.stores().iter().enumerate() {
+        let turns = committed(killed_at);
+        assert!(bodies(store) == stood[turns], "killed at {killed_at}");
+
+        let mut writer = StoreFile::new(store).open_writer().unwrap();
+        if turns < finished {
+            for turn in &Turn::LEAVING_FROM_THE_NEXT_PAGE {
+                turn.run(&mut writer, &replica);
+            }
+        }
+        for turn in &Turn::LEAVING[turns.max(finished)..] {
+            turn.run(&mut writer, &replica);
+        }
+        assert!(
+            bodies(store) == stood[Turn::LEAVING.len()],
             "killed at {killed_at}"
         );
     }

@@ -7,6 +7,7 @@ use crate::given::Given;
 use crate::identity::{IdKind, Minted};
 use crate::instance::actor::EngineActor;
 use crate::instance::value::Instance;
+use crate::model::device_meta::DeviceMeta;
 use crate::model::outbox_entry::EntryState;
 use crate::model::replica_meta::Replicas;
 use crate::outcome::{Decided, Event, StoreChange};
@@ -81,7 +82,9 @@ impl Reidentify {
         reader: &mut SliceReader<'_>,
         batch: &mut Batch,
     ) -> Result<Decided, Stopped> {
-        let Some(replicas) = Replicas::read(reader, registry)? else {
+        let device = DeviceMeta::find(reader, registry)?;
+        let replicas = Replicas::read(reader, registry)?;
+        let (Some(device), Some(replicas)) = (device, replicas) else {
             return Err(Stopped::Lacking);
         };
         let active = replicas.active().ok_or(Stopped::Refused(Refusal::NotWritable))?;
@@ -98,6 +101,7 @@ impl Reidentify {
         };
 
         batch.put(&active.clone().reidentified(replica));
+        batch.put(&device.letting_go(&[*active.replica()]));
         let mut change = StoreChange::new();
         for entry in sent.entries() {
             batch.put(&entry.clone().reidentified());

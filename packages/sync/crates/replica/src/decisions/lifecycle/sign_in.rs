@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use sync_core::declarations::products::ProductDecl;
 use sync_core::declarations::registry::Registry;
-use sync_core::id::{AccountId, ProductName, ReplicaId};
+use sync_core::id::{ProductName, ReplicaId};
 use sync_core::json::Json;
 use sync_core::stamp::Stamp;
 
@@ -19,7 +19,8 @@ use crate::model::device_meta::DeviceMeta;
 use crate::model::device_row::DeviceRow;
 use crate::model::outbox_entry::{EndedEntry, EntryState, IntentEvent, LocalId, OutboxEntry};
 use crate::model::replica_meta::{ReplicaMeta, ReplicaState, Replicas};
-use crate::outcome::{Decided, DecidedAnswer, Event, SignedIn, StoreChange};
+use crate::model::session::SignInAs;
+use crate::outcome::{Decided, DecidedAnswer, Event, SignedIn, StoreChange, Telemetry};
 use crate::queue::ending::Ending;
 use crate::queue::value::Queue;
 use crate::store::batch::Batch;
@@ -64,12 +65,14 @@ impl SignInAnswer {
     }
 }
 
-// A person signs in to a store nobody is signed in to, after a hello that said in which products the account holds records. Work made signed out joins the account, and in such a product only by the person's word: until every such question is answered nothing changes hands.
+// A person signs in to a store nobody is signed in to, by the account whose credential their host holds or by their browser's session, after a hello that said in which products the account holds records. Work made signed out joins the account, and in such a product only by the person's word: until every such question is answered nothing changes hands.
 #[derive(Clone, Debug)]
 pub struct SignIn {
-    account: AccountId,
+    signing_in: SignInAs,
     holds_records: BTreeSet<ProductName>,
     answers: BTreeMap<ProductName, SignInAnswer>,
+    // Whether work the answers do not cover is asked about: where it is not, all the work joins the account.
+    asks: bool,
     replica_id: Option<ReplicaId>,
     hook_answers: HookAnswers,
 }
@@ -78,17 +81,26 @@ impl SignIn {
     pub const NAME: &'static str = "signIn";
 
     pub fn new(
-        account: AccountId,
+        signing_in: SignInAs,
         holds_records: BTreeSet<ProductName>,
         answers: BTreeMap<ProductName, SignInAnswer>,
         replica_id: Option<ReplicaId>,
     ) -> Self {
         Self {
-            account,
+            signing_in,
             holds_records,
             answers,
+            asks: true,
             replica_id,
             hook_answers: HookAnswers::default(),
+        }
+    }
+
+    // The same sign-in once the person has answered all they will: work that came since joins the account whole.
+    pub fn asking_nothing_more(self) -> Self {
+        Self {
+            asks: false,
+            ..self
         }
     }
 
@@ -121,15 +133,33 @@ impl SignIn {
 
     // The arguments of the corpus's step. A product the registry does not declare may be one the server knows of and this build does not: that the account holds records of it asks nothing here.
     pub fn decode(args: &Json, given: &mut Given) -> Result<Self, FrameFault> {
-        let names = ["account", "counted", "decisions", "holdsRecords"];
+        let names = [
+            "account",
+            "asks",
+            "counted",
+            "decisions",
+            "holdsRecords",
+            "session",
+        ];
         let members = args.as_object().filter(|args| args.holds_only(&names));
-        let no_members =
-            "an account, the products it holds records in, answers, their pins, and nothing else";
+        let no_members = "an account or a session, the products it holds records in, answers, their pins, and nothing else";
         let members = members.ok_or(FrameFault::shape("args", no_members))?;
 
-        let account = members.get("account").and_then(Json::as_str);
-        let account = account.and_then(|account| AccountId::new(account).ok());
-        let account = account.ok_or(FrameFault::shape("args.account", "an account id"))?;
+        let signing_in = SignInAs::decode(members.get("account"), members.get("session"));
+        let signing_in = signing_in.ok_or(FrameFault::shape(
+            "args.account",
+            "an account id, or a session's in its place",
+        ))?;
+
+        // Only a browser's sign-in ends its asking: any other is resumed by the next start until the person has answered.
+        let asks = match (&signing_in, members.get("asks").map(Json::as_bool)) {
+            (SignInAs::Account(_) | SignInAs::Session(_), None) => true,
+            (SignInAs::Session(_), Some(Some(asks))) => asks,
+            (SignInAs::Session(_), Some(None)) | (SignInAs::Account(_), Some(_)) => {
+                let of_a_session = "true or false, of a sign-in by its session";
+                return Err(FrameFault::shape("args.asks", of_a_session));
+            }
+        };
 
         // An object by product; an absent one names none.
         let by_product = |member: &'static str, place: &'static str| match members.get(member) {
@@ -188,7 +218,11 @@ impl SignIn {
             }
         };
 
-        let sign_in = Self::new(account, holds_records, answers, replica_id);
+        let sign_in = Self::new(signing_in, holds_records, answers, replica_id);
+        let sign_in = match asks {
+            true => sign_in,
+            false => sign_in.asking_nothing_more(),
+        };
         Ok(sign_in.with_hook_answers(given.take_hook_answers()))
     }
 
@@ -206,17 +240,38 @@ impl SignIn {
             return Err(Stopped::Lacking);
         };
 
-        // No sign-in passes an open sign-out, and none binds a store an account is signed in to: that account leaves first, or two would hold the store.
+        // Whose sign-in it is: a session is its account's while the store holds it, and binds nothing after.
+        let account = match &self.signing_in {
+            SignInAs::Account(account) => account.clone(),
+            SignInAs::Session(session) => match device.held_session(session) {
+                Some(held) => held.account().clone(),
+                None => {
+                    return Ok(Decided::new().with_answer(DecidedAnswer::SignInSuperseded));
+                }
+            },
+        };
+
+        // No sign-in passes an open sign-out, and none binds a store an account is signed in to: that account leaves first, or two would hold the store. A page reads its session again and again, so one the store is bound for already is complete.
         if device.sign_out().is_some() {
             return Err(Stopped::Refused(Refusal::SignOutOpen));
         }
         let active = replicas.active().ok_or(Stopped::Refused(Refusal::NotWritable))?;
         let anon = match active.state() {
             ReplicaState::Anon => active,
-            ReplicaState::Bound(_) => return Err(Stopped::Refused(Refusal::SignedIn)),
+            ReplicaState::Bound(bound) => {
+                return match &self.signing_in {
+                    SignInAs::Session(_) if *bound == account => {
+                        let complete = DecidedAnswer::SignedIn(SignedIn::complete(Vec::new()));
+                        Ok(Decided::new().with_answer(complete))
+                    }
+                    SignInAs::Session(_) | SignInAs::Account(_) => {
+                        Err(Stopped::Refused(Refusal::SignedIn))
+                    }
+                };
+            }
             ReplicaState::Dormant(_) => unreachable!("a dormant replica is never the active one"),
         };
-        let dormant = replicas.dormant_of(&self.account);
+        let dormant = replicas.dormant_of(&account);
 
         // The queue of nobody's replica, and that of the account's own where it left one here.
         let queued = [KeySet::replica(Table::OutboxEntry, anon.handle())];
@@ -251,15 +306,25 @@ impl SignIn {
             .iter()
             .map(|asked| self.answers.get(asked.product()).filter(|answer| answer.answers(asked)))
             .collect();
-        let Some(answers) = answers.into_iter().collect::<Option<Vec<&SignInAnswer>>>() else {
-            // The sign-in waits: the store remembers whose it is, and changes nothing else but the holds.
-            for entry in &work {
-                batch.put(entry);
-            }
-            batch.put(&device.with_pending_sign_in(Some(self.account.clone())));
+        let answers = answers.into_iter().collect::<Option<Vec<&SignInAnswer>>>();
+        let (due, answers) = match (answers, self.asks) {
+            (Some(answers), true | false) => (due, answers),
+            // Not every question is answered and none is asked again, so the work joins the account whole.
+            (None, false) => (Vec::new(), Vec::new()),
+            // The sign-in waits, and changes nothing but the holds. The store remembers whose it is for the next start, but for a session's, which the next read of the account asks for again.
+            (None, true) => {
+                for entry in &work {
+                    batch.put(entry);
+                }
+                let waiting = match &self.signing_in {
+                    SignInAs::Account(_) => Some(account),
+                    SignInAs::Session(_) => None,
+                };
+                batch.put(&device.with_pending_sign_in(waiting));
 
-            let answer = DecidedAnswer::SignedIn(SignedIn::waiting(due));
-            return Ok(Decided::new().with_change(released).with_answer(answer));
+                let answer = DecidedAnswer::SignedIn(SignedIn::waiting(due));
+                return Ok(Decided::new().with_change(released).with_answer(answer));
+            }
         };
 
         // The work of each product discarded ends, in the order of the questions, and the rest is the account's.
@@ -284,7 +349,7 @@ impl SignIn {
         let added =
             work.iter().filter(|entry| !discarded.iter().any(|product| is_of(entry, product)));
         let added: Vec<OutboxEntry> =
-            added.map(|entry| entry.clone().owned_by(self.account.clone())).collect();
+            added.map(|entry| entry.clone().owned_by(account.clone())).collect();
 
         // Work is left to add in the entries, or in a device row of a product that was not discarded.
         let pending_left = pending.products().any(|product| !discarded.contains(&product));
@@ -306,6 +371,7 @@ impl SignIn {
             false => None,
         };
         let journaled = journal.as_ref().map(Journal::keys).unwrap_or_default();
+        let waited = journal.as_ref().map(Journal::waiting).unwrap_or_default();
         let journal = journal.map(|journal| {
             discarded.iter().fold(journal, |journal, product| {
                 let ended = ending.iter().filter(|entry| is_of(entry, product));
@@ -313,11 +379,13 @@ impl SignIn {
                 journal.without_product(registry, product, &ended)
             })
         });
+        let settled = journal.as_ref().map(|journal| journal.settled_among(&waited));
+        let mut telemetry = Telemetry::settled(&settled.unwrap_or_default());
 
         // The work joins what the account left here, behind it, with what else nobody's replica kept.
         let left = left.entries().iter();
         let left: Vec<OutboxEntry> =
-            left.map(|entry| entry.clone().owned_by(self.account.clone())).collect();
+            left.map(|entry| entry.clone().owned_by(account.clone())).collect();
         let (added, journal, adoption) = match (joins_own, journal) {
             (true, Some(journal)) => {
                 let added = AddedWork::new(anon.handle(), added, journal, &pending, &discarded);
@@ -338,7 +406,7 @@ impl SignIn {
         let named_rows: Vec<Selection> = named_rows.cloned().map(Selection::new).collect();
         let named_rows = reader.select_all(&named_rows).ok_or(Stopped::Lacking)?;
         let named_rows = named_rows.into_iter().flatten();
-        let named_rows = named_rows.map(|row| DeviceRow::read(row, &[], registry));
+        let named_rows = named_rows.filter_map(|row| DeviceRow::legible(row, registry).transpose());
         let named_rows = named_rows.collect::<Result<Vec<DeviceRow>, BodyError>>()?;
 
         // Nobody's replica gives up what is discarded, or goes whole once its work is another's. One left beside the account's keeps no tree a person opened signed out: nothing reconciles it while it lies there, and whoever is at the device next would read it.
@@ -381,8 +449,25 @@ impl SignIn {
         if let Some(adoption) = &adoption {
             adoption.offload(batch);
         }
-        batch.put(&taken.clone().signed_in(self.account.clone()).observing(&stamps));
-        batch.put(&device.with_pending_sign_in(None));
+        batch.put(&taken.clone().signed_in(account.clone()).observing(&stamps));
+
+        // The store's own record: nothing waits, and nobody's replica, where it went, is one it let go. A session that last pushed for a replica the store never held finds a store its browser cleared.
+        let kept = replicas.metas().iter().filter(|meta| !joins_own || *meta != anon);
+        let held: Vec<&ReplicaId> = kept.chain([&taken]).map(ReplicaMeta::replica).collect();
+        let is_cleared = match &self.signing_in {
+            SignInAs::Session(_) => device.finds_itself_cleared(&account, &held),
+            SignInAs::Account(_) => false,
+        };
+        let let_go: Vec<ReplicaId> = joins_own.then_some(*anon.replica()).into_iter().collect();
+        let device = device.with_pending_sign_in(None);
+        let device = match is_cleared {
+            true => {
+                telemetry.push(Telemetry::StoreCleared);
+                device.with_store_cleared(account)
+            }
+            false => device,
+        };
+        batch.put(&device.letting_go(&let_go));
 
         // Nobody's replica bound in place is the active one still, and shows what it showed but for what was discarded. Another that became active is told of as an event, for it shows other records under every name.
         let ended_change = StoreChange::new().with_ended(&ended);
@@ -411,6 +496,6 @@ impl SignIn {
 
         let answer = DecidedAnswer::SignedIn(SignedIn::complete(due));
         let decided = Decided::new().with_change(change).with_answer(answer).with_events(events);
-        Ok(decided)
+        Ok(decided.with_telemetry(telemetry))
     }
 }

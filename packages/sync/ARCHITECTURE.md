@@ -648,8 +648,8 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     the checks let through, a slice at a time, in the caller's transaction.
 - **`sync_replica`** is the client half ([sync-client.md](../../docs/foundation/sync-client.md)): what a device
   keeps (engine.md §2.5), the port it keeps it through, and so far four of the calls a host makes: `decide` with
-  seven requests (the proof's seed, `subscribe`, `commit`, and the four of a hold, `release`, `releaseAll`,
-  `releaseDue` and `undo`), `read` with six queries, `prepare` with what another tab posts, and `mint`, with the
+  the requests `Request` lists (the proof's seed, a gesture's, a hold's, a notice's and a replica's life), `read` with
+  the queries `Query` lists, `prepare` with what another tab posts, and `mint`, with the
   door that carries all but `prepare` as bytes. It depends on `sync_core` alone.
   - Its folders stand in one direction, which `check-dependencies.sh` holds (`REPLICA_MODULE_EDGES`): `store`, and
     over it `model`, what is at rest; `instance`, which names nothing of the crate but may name `model`, and never a
@@ -744,7 +744,12 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     `UnsentWork`, what a sign-out asks; `PendingWork`, the device rows a product says hold work, by the hash of each;
     `Counted`, the names a question counts and an answer pins; `KeptNotices`, every notice of a replica, those that do
     not decode with them; and `Adoption`, what an account's replica takes of nobody's `AddedWork`, its entries with it.
-    `cancel_sign_in` ends the wait of an account's sign-in. `reidentify` gives the active replica a new id and sends
+    `cancel_sign_in` ends the wait of an account's sign-in, or owes the end of the session it was by. A sign-in and its
+    cancel are by an account or by a session (`SignInAs`). `begin_sign_out`, `flush_sign_out` and `cancel_sign_out` hold
+    the phases of a sign-out that a store of several instances keeps (`OpenSignOut`), which `SignOut` finishes for the
+    `HolderName` that began it, and `clear_cleanup` ends what a finish left its host to clear (`CleanupOwed`).
+    `hear_session` and `end_session` hold what a browser's store knows of its `Session`. `DeviceMeta` holds the rules
+    of all of them, as methods over its own record: which ids a store lets go of, and when it finds itself cleared. `reidentify` gives the active replica a new id and sends
     again what it had sent, and `epoch_change` does so for a server that was restored, with every entry no answer of
     its epoch covers, every cursor at its start and the journal without what another epoch proved.
     `dismiss` holds `Dismiss`, the ids of notices, each once: it reads the replicas' metas and then every notice it

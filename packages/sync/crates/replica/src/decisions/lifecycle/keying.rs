@@ -111,8 +111,12 @@ impl Keying {
                     }
                 }
                 Table::DeviceRow => {
+                    // One whose bytes are no value is kept as it is stored, and stands in no list: a person's other rows open without it.
                     for body in bodies {
-                        batch.put_again(&DeviceRow::read(body, &[], registry)?);
+                        match DeviceRow::read(body, &[], registry) {
+                            Ok(row) => batch.put_again(&row),
+                            Err(error) => batch.put_again(&Unread::kept(body, error)?),
+                        }
                     }
                 }
                 Table::DeviceMeta

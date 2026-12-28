@@ -269,6 +269,8 @@ pub enum Refusal {
     SignedOut,
     // An account change while a sign-out of the store is open: it ends first, by its finish or its cancel.
     SignOutOpen,
+    // The finish of a sign-out by the instance that began it, once a cancel ended it.
+    SignOutEnded,
     // Unsent work is given up of a replica that lies dormant alone: this one is in use.
     NotDormant,
     // A sign-in brings together two device rows that differ under one key, and one holds work: no hook of its product merges them, so neither side gives way and nothing changes hands.
@@ -289,6 +291,7 @@ impl Refusal {
             Self::SignedIn => "signed-in",
             Self::SignedOut => "signed-out",
             Self::SignOutOpen => "sign-out-open",
+            Self::SignOutEnded => "sign-out-ended",
             Self::NotDormant => "not-dormant",
             Self::DeviceRowsDiffer => "device-rows-differ",
             Self::Misanswered(_) => "misanswered",
@@ -319,6 +322,9 @@ impl fmt::Display for Refusal {
             }
             Self::SignOutOpen => formatter.write_str(
                 "an account change waits for the sign-out that is open in this store, which ends by its finish or its cancel",
+            ),
+            Self::SignOutEnded => formatter.write_str(
+                "the sign-out this one finishes was cancelled, and its account is signed in still",
             ),
             Self::NotDormant => formatter.write_str(
                 "unsent work is given up of a replica that lies dormant, and the one named is in use",

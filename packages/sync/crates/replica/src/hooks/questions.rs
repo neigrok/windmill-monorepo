@@ -7,7 +7,6 @@ use sync_core::json::{Json, Object, ObjectBuilder};
 
 use crate::errors::{BodyError, FrameFault, Refusal, Stopped};
 use crate::model::device_row::DeviceRow;
-use crate::store::entity::Entity;
 use crate::store::key::Handle;
 use crate::store::selection::{KeySet, Selection};
 use crate::store::slice::SliceReader;
@@ -160,7 +159,10 @@ impl Hooks {
         let mut rows: BTreeMap<ProductName, RowValues> = BTreeMap::new();
         for ((product, kind), bodies) in registered.into_iter().zip(met) {
             for body in bodies {
-                let row = DeviceRow::read(body, &[], registry)?;
+                // A row whose bytes are no value has nothing to hand its product.
+                let Some(row) = DeviceRow::legible(body, registry)? else {
+                    continue;
+                };
                 if row.kind() == Some(kind) {
                     let asked = rows.entry(product.clone()).or_default();
                     asked.0.insert(row.row_key().into(), row.value().clone());

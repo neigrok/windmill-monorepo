@@ -85,6 +85,14 @@ impl Replica {
             Request::SignOut(sign_out) => {
                 sign_out.decide(&self.registry, &self.hooks, &mut reader, &mut batch)
             }
+            Request::BeginSignOut(begin) => begin.decide(&self.registry, &mut reader, &mut batch),
+            Request::FlushSignOut(flush) => flush.decide(&self.registry, &mut reader, &mut batch),
+            Request::CancelSignOut(cancel) => {
+                cancel.decide(&self.registry, &mut reader, &mut batch)
+            }
+            Request::ClearCleanup(clear) => clear.decide(&self.registry, &mut reader, &mut batch),
+            Request::HearSession(hear) => hear.decide(&self.registry, &mut reader, &mut batch),
+            Request::EndSession(end) => end.decide(&self.registry, &mut reader, &mut batch),
             Request::CancelSignIn(cancel) => cancel.decide(&self.registry, &mut reader, &mut batch),
             Request::DiscardUnsent(discard) => {
                 discard.decide(&self.registry, &mut reader, &mut batch)

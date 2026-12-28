@@ -4,7 +4,9 @@ use sync_core::id::{AccountId, ProductName, ReplicaId};
 use sync_replica::call::{Query, Request};
 use sync_replica::clock::ClockReading;
 use sync_replica::decisions::commit::Commit;
+use sync_replica::decisions::holds::release_all::ReleaseAll;
 use sync_replica::decisions::lifecycle::cancel_sign_in::CancelSignIn;
+use sync_replica::decisions::lifecycle::clear_cleanup::ClearCleanup;
 use sync_replica::decisions::lifecycle::discard_unsent::DiscardUnsent;
 use sync_replica::decisions::lifecycle::epoch_change::EpochChange;
 use sync_replica::decisions::lifecycle::reidentify::Reidentify;
@@ -14,9 +16,12 @@ use sync_replica::decisions::subscribe::Subscribe;
 use sync_replica::gestures::gesture::{Gesture, SaidChange};
 use sync_replica::instance::open::OpenScope;
 use sync_replica::instance::value::Instance;
+use sync_replica::model::device_meta::CleanupToken;
 use sync_replica::model::replica_meta::Binding;
+use sync_replica::model::session::SignInAs;
 use sync_replica::queries::anon_count::AnonCountQuery;
 use sync_replica::queries::binding::BindingQuery;
+use sync_replica::queries::cleanup_owed::CleanupOwedQuery;
 use sync_replica::queries::head::HeadQuery;
 use sync_replica::queries::subscriptions::SubscriptionsQuery;
 use sync_replica::queries::view::ViewQuery;
@@ -41,7 +46,15 @@ pub enum AskedRequest {
     // The person turns away from a sign-in that waits as an account, whose credential the caller then deletes.
     CancelSignIn(AccountId),
     // The account signed in leaves, once what could be sent was: with what the person chose of the rest, or without a choice to be told what the rest is.
-    SignOut(Option<SignOutChoice>),
+    SignOut {
+        choice: Option<SignOutChoice>,
+        // The name of what the finish leaves the caller to clear, which `ClearCleanup` ends.
+        cleanup: Option<CleanupToken>,
+    },
+    // The caller cleared what the sign-out it named so left it.
+    ClearCleanup(CleanupToken),
+    // The app is left, or its account is about to be: every hold ends, so what it held is sent with the rest.
+    ReleaseAll,
     // A person gives up what an account that signed out left here.
     DiscardUnsent(ReplicaId),
     // The server says the replica's id is another device's too.
@@ -66,9 +79,24 @@ impl AskedRequest {
                 account,
                 holds_records,
                 answers,
-            } => Request::SignIn(SignIn::new(account, holds_records, answers, None)),
-            Self::SignOut(choice) => Request::SignOut(SignOut::new(choice, None)),
-            Self::CancelSignIn(account) => Request::CancelSignIn(CancelSignIn::new(account)),
+            } => Request::SignIn(SignIn::new(
+                SignInAs::Account(account),
+                holds_records,
+                answers,
+                None,
+            )),
+            Self::SignOut { choice, cleanup } => {
+                let sign_out = SignOut::new(choice, None);
+                Request::SignOut(match cleanup {
+                    Some(token) => sign_out.owing_cleanup(token),
+                    None => sign_out,
+                })
+            }
+            Self::ClearCleanup(token) => Request::ClearCleanup(ClearCleanup::new(token)),
+            Self::ReleaseAll => Request::ReleaseAll(ReleaseAll),
+            Self::CancelSignIn(account) => {
+                Request::CancelSignIn(CancelSignIn::new(SignInAs::Account(account)))
+            }
             Self::Reidentify => {
                 Request::Reidentify(Box::new(Reidentify::new(instance, None, None)))
             }
@@ -91,6 +119,8 @@ pub enum AskedQuery {
     AnonCount(AnonCountQuery),
     // What a write is planned under.
     Binding,
+    // What a finished sign-out left the caller to clear, which it asks as it starts.
+    CleanupOwed,
     // The gate of a write planned under a binding.
     Head {
         planned: Option<Binding>,
@@ -105,6 +135,7 @@ impl AskedQuery {
             Self::Subscriptions => Query::Subscriptions(SubscriptionsQuery::new(instance)),
             Self::AnonCount(count) => Query::AnonCount(count),
             Self::Binding => Query::Binding(BindingQuery),
+            Self::CleanupOwed => Query::CleanupOwed(CleanupOwedQuery),
             Self::Head { planned, moment } => {
                 Query::Head(HeadQuery::new(planned, moment, instance))
             }

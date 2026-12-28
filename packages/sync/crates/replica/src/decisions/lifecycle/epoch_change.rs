@@ -11,6 +11,7 @@ use crate::instance::actor::EngineActor;
 use crate::instance::value::Instance;
 use crate::journal::value::Journal;
 use crate::model::cursor_rec::CursorRec;
+use crate::model::device_meta::DeviceMeta;
 use crate::model::replica_meta::Replicas;
 use crate::outcome::{Decided, Event, StoreChange};
 use crate::queue::ending::Ending;
@@ -91,7 +92,9 @@ impl EpochChange {
         reader: &mut SliceReader<'_>,
         batch: &mut Batch,
     ) -> Result<Decided, Stopped> {
-        let Some(replicas) = Replicas::read(reader, registry)? else {
+        let device = DeviceMeta::find(reader, registry)?;
+        let replicas = Replicas::read(reader, registry)?;
+        let (Some(device), Some(replicas)) = (device, replicas) else {
             return Err(Stopped::Lacking);
         };
         let active = replicas.active().ok_or(Stopped::Refused(Refusal::NotWritable))?;
@@ -144,6 +147,7 @@ impl EpochChange {
         let journal = journal.in_epoch(active.server_epoch(), &self.epoch, &still_queued);
         journal.offload(batch);
         batch.put(&active.clone().in_epoch(&self.epoch).reidentified(replica));
+        batch.put(&device.letting_go(&[*active.replica()]));
 
         let changed = Event::ActiveReplicaChanged {
             previous: *active.replica(),

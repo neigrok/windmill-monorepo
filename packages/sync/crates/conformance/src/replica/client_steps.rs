@@ -13,10 +13,16 @@ use sync_replica::decisions::holds::release::Release;
 use sync_replica::decisions::holds::release_all::ReleaseAll;
 use sync_replica::decisions::holds::release_due::ReleaseDue;
 use sync_replica::decisions::holds::undo::Undo;
+use sync_replica::decisions::lifecycle::begin_sign_out::BeginSignOut;
 use sync_replica::decisions::lifecycle::cancel_sign_in::CancelSignIn;
+use sync_replica::decisions::lifecycle::cancel_sign_out::CancelSignOut;
+use sync_replica::decisions::lifecycle::clear_cleanup::ClearCleanup;
 use sync_replica::decisions::lifecycle::discard_unsent::DiscardUnsent;
+use sync_replica::decisions::lifecycle::end_session::EndSession;
 use sync_replica::decisions::lifecycle::engine_start::EngineStart;
 use sync_replica::decisions::lifecycle::epoch_change::EpochChange;
+use sync_replica::decisions::lifecycle::flush_sign_out::FlushSignOut;
+use sync_replica::decisions::lifecycle::hear_session::HearSession;
 use sync_replica::decisions::lifecycle::reidentify::Reidentify;
 use sync_replica::decisions::lifecycle::sign_in::SignIn;
 use sync_replica::decisions::lifecycle::sign_out::SignOut;
@@ -361,9 +367,45 @@ impl StepCall {
         Self::new(DiscardUnsent::NAME, Self::said(step))
     }
 
-    // The corpus's `cancelSignIn` step: the sign-in that waits as an account is turned away from.
+    // The corpus's `cancelSignIn` step: the sign-in that waits as an account, or by a session, is turned away from.
     pub fn cancel_sign_in(step: &Json) -> Self {
         Self::new(CancelSignIn::NAME, Self::said(step))
+    }
+
+    // The corpus's `beginSignOut` step, at the clocks' one reading.
+    pub fn begin_sign_out(step: &Json, moment: ClockReading) -> Self {
+        Self {
+            moment: Some(moment),
+            ..Self::new(BeginSignOut::NAME, Self::said(step))
+        }
+    }
+
+    // The corpus's `flushSignOut` step, which says how far the open sign-out has come.
+    pub fn flush_sign_out(moment: ClockReading) -> Self {
+        Self {
+            moment: Some(moment),
+            ..Self::new(FlushSignOut::NAME, ObjectBuilder::new().object())
+        }
+    }
+
+    // The corpus's `cancelSignOut` step: the open sign-out ends, or that of the holder it names.
+    pub fn cancel_sign_out(step: &Json) -> Self {
+        Self::new(CancelSignOut::NAME, Self::said(step))
+    }
+
+    // The corpus's `clearCleanup` step: the host did what a finished sign-out left it.
+    pub fn clear_cleanup(step: &Json) -> Self {
+        Self::new(ClearCleanup::NAME, Self::said(step))
+    }
+
+    // The corpus's `hearSession` step: what a browser's page read of the account.
+    pub fn hear_session(step: &Json) -> Self {
+        Self::new(HearSession::NAME, Self::said(step))
+    }
+
+    // The corpus's `endSession` step: the server answered the end of a session.
+    pub fn end_session(step: &Json) -> Self {
+        Self::new(EndSession::NAME, Self::said(step))
     }
 
     // The corpus's `reidentify` step, asked by a tab, with the replica id and the actor minted for it so far.
@@ -499,6 +541,9 @@ pub trait StepHost {
     // What the requests it decided told whoever observes the engine, in order, each as the corpus names it.
     fn events(&self) -> &[Canonical];
 
+    // What the requests it decided reported to whoever runs the service, in order, each word as the library names it.
+    fn telemetry(&self) -> &[Canonical];
+
     // What the requests it decided moved in what the active replica's views show, in order: one change for each that moved anything.
     fn changes(&self) -> &[Canonical];
 }
@@ -534,7 +579,7 @@ impl Stepped {
     }
 }
 
-// The client-step runner, as far as it is built: it gives each vector a host of its own, seeds its device, and runs the steps that commit a gesture, open a scope, start the engine, end a hold, take a held gesture back, sign an account in or out, give up what one left, read the binding, read a view, read a product's notices and dismiss one. It holds each step's change to what the step moved in what the active replica shows.
+// The client-step runner, as far as it is built: it gives each vector a host of its own, seeds its device, and runs the steps that commit a gesture, open a scope, start the engine, end a hold, take a held gesture back, sign an account in or out by its phases, hear of a browser's session, give up what one left, read the binding, read a view, read a product's notices and dismiss one. It holds each step's change to what the step moved in what the active replica shows.
 pub struct StepRunner<'h> {
     hosts: &'h dyn StepHosts,
 }
@@ -937,8 +982,9 @@ impl<'h> StepRunner<'h> {
                     parsed(host.query(&StepCall::anon_count(step)).map_err(failed)?)?
                 }
                 Some(
-                    op @ ("signIn" | "signOut" | "cancelSignIn" | "discardUnsent" | "reidentify"
-                    | "epochChange"),
+                    op @ ("signIn" | "signOut" | "beginSignOut" | "flushSignOut" | "cancelSignOut"
+                    | "clearCleanup" | "cancelSignIn" | "hearSession" | "endSession"
+                    | "discardUnsent" | "reidentify" | "epochChange"),
                 ) => {
                     let mut given_ids: Vec<ReplicaId> = Vec::new();
                     let mut given_actors: Vec<EngineActor> = Vec::new();
@@ -947,6 +993,12 @@ impl<'h> StepRunner<'h> {
                             "signIn" => StepCall::sign_in(step, &given_ids),
                             "signOut" => StepCall::sign_out(step, &given_ids),
                             "cancelSignIn" => StepCall::cancel_sign_in(step),
+                            "beginSignOut" => StepCall::begin_sign_out(step, moment.clone()),
+                            "flushSignOut" => StepCall::flush_sign_out(moment.clone()),
+                            "cancelSignOut" => StepCall::cancel_sign_out(step),
+                            "clearCleanup" => StepCall::clear_cleanup(step),
+                            "hearSession" => StepCall::hear_session(step),
+                            "endSession" => StepCall::end_session(step),
                             "reidentify" => StepCall::reidentify(tab, &given_ids, &given_actors),
                             "epochChange" => {
                                 StepCall::epoch_change(step, tab, &given_ids, &given_actors)
@@ -1076,6 +1128,14 @@ impl<'h> StepRunner<'h> {
         let answer = match events.as_slice() {
             [] => answer,
             [_, ..] => answer.json("events", Json::Array(events.into())),
+        };
+
+        // What they reported is named the same way.
+        let telemetry = host.telemetry().iter().cloned().map(parsed);
+        let telemetry = telemetry.collect::<Result<Vec<Json>, CorpusError>>()?;
+        let answer = match telemetry.as_slice() {
+            [] => answer,
+            [_, ..] => answer.json("telemetry", Json::Array(telemetry.into())),
         };
 
         Ok(Stepped {

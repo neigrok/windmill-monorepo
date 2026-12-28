@@ -28,6 +28,14 @@
     "undo of a held create keeps a later guard on its record: the guard names no stamp, since it reads stored, and the entry is sent with it",
     "a keyed put that carries the life a held put wrote is held back, and the undo folds it silently"
   ],
+  "lineage/signout-session.json": [
+    "a sign-out begun offline opens at its decision: nothing flushes",
+    "the sender goes on numbering while the flush lasts, and stops at its deadline",
+    "the flush ends once nothing is ready or sent, and the sender stops for whatever comes after",
+    "the question ends the flush and counts what is left",
+    "Cancel ends the sign-out with A signed in: the sender resumes, and the released holds stay released",
+    "an open sign-out stands through an engine start, its deadline with it, until its holder is found gone"
+  ],
   "lineage/start.json": [
     "a missing backup-excluded copy re-identifies every replica under a new forkGuard"
   ],

@@ -12,6 +12,7 @@ use crate::model::device_row::DeviceRow;
 use crate::model::notice::Notice;
 use crate::model::outbox_entry::OutboxEntry;
 use crate::model::undo::WrittenRecords;
+use crate::model::unread::Unread;
 use crate::store::batch::Batch;
 use crate::store::entity::Entity;
 use crate::store::key::{Handle, Key, Table};
@@ -52,13 +53,15 @@ pub struct Adoption {
     entries: Vec<OutboxEntry>,
     notices: KeptNotices,
     rows: Vec<DeviceRow>,
+    // Rows whose bytes are no value, which move as they are stored.
+    unread_rows: Vec<Unread>,
     // The account's own rows that its product merged into others.
     merged_away: BTreeSet<Key>,
     journal: Journal,
 }
 
 impl Adoption {
-    // What one replica gives another, as the other holds it. Rows that meet are their product's to merge, those of the kinds its hook reads. Of any other the account's stands under a key both hold, but never over work: where that differs nothing is adopted.
+    // What one replica gives another, as the other holds it. Rows that meet are their product's to merge, those of the kinds its hook reads. Of any other the account's stands under a key both hold, but never over work: where that differs nothing is adopted. A row whose bytes are no value gives way to one that has a value, and moves as it is where nothing stands under its key.
     pub(crate) fn read(
         reader: &mut SliceReader<'_>,
         registry: &Registry,
@@ -97,10 +100,24 @@ impl Adoption {
             None => 0,
         };
 
-        let rows = rows.iter().map(|row| DeviceRow::read(row, &[], registry));
-        let rows = rows.collect::<Result<Vec<DeviceRow>, BodyError>>()?.into_iter();
-        let rows = rows
-            .filter(|row| !discarded.iter().any(|product| product.as_str() == row.product()))
+        let discards = |product: &str| discarded.iter().any(|named| named.as_str() == product);
+        let mut legible = Vec::new();
+        let mut unread = Vec::new();
+        for body in rows {
+            match DeviceRow::read(body, &[], registry) {
+                Ok(row) => legible.push(row),
+                Err(error) => {
+                    let row = Unread::kept(body, error)?;
+                    let product = row.key().text(1, "a product").map_err(BodyError::from)?;
+                    if !discards(product) {
+                        unread.push(row.moved_to(to));
+                    }
+                }
+            }
+        }
+        let rows = legible
+            .into_iter()
+            .filter(|row| !discards(row.product()))
             .filter(|row| !hooks.hooks().reads(Hook::AdoptedRows, row));
 
         // Each row its product does not merge under the key it would take there, all asked before any is judged, so one load brings what stands under them.
@@ -110,16 +127,35 @@ impl Adoption {
                 (row.moved_to(to.clone()), held)
             })
             .collect();
+        let unread: Vec<(Unread, Found<'_>)> = unread
+            .into_iter()
+            .map(|row| {
+                let held = reader.find(row.key());
+                (row, held)
+            })
+            .collect();
         let mut taken = Vec::new();
         for (row, held) in rows {
             match held {
                 Found::Absent => taken.push(row),
                 Found::Body(held) => {
+                    let Some(held) = DeviceRow::legible(held, registry)? else {
+                        taken.push(row);
+                        continue;
+                    };
                     let is_work = pending.holds(row.product(), row.row_key());
-                    if is_work && DeviceRow::read(held, &[], registry)?.value() != row.value() {
+                    if is_work && held.value() != row.value() {
                         return Err(Stopped::Refused(Refusal::DeviceRowsDiffer));
                     }
                 }
+                Found::Lacking => return Err(Stopped::Lacking),
+            }
+        }
+        let mut unread_rows = Vec::new();
+        for (row, held) in unread {
+            match held {
+                Found::Absent => unread_rows.push(row),
+                Found::Body(_) => {}
                 Found::Lacking => return Err(Stopped::Lacking),
             }
         }
@@ -157,6 +193,7 @@ impl Adoption {
             entries: entries.collect(),
             notices: notices.moved_to(to, position),
             rows: taken,
+            unread_rows,
             merged_away,
             journal: journal.giving_up(&wrote).moved_to(to),
         })
@@ -169,6 +206,11 @@ impl Adoption {
 
     pub(crate) fn offload(&self, batch: &mut Batch) {
         self.notices.offload(batch);
+
+        // A row its product merged into the same key is put after, and stands in its place.
+        for row in &self.unread_rows {
+            batch.put(row);
+        }
         for row in &self.rows {
             batch.put(row);
         }

@@ -205,7 +205,9 @@ impl EngineStart {
             Some(guard) => device.with_fork_guard(guard.clone()),
             None => device,
         };
-        batch.put(&device);
+        let let_go: Vec<ReplicaId> =
+            replicas.metas().iter().filter(|_| forked).map(|meta| *meta.replica()).collect();
+        batch.put(&device.letting_go(&let_go));
 
         // A first launch makes nobody's replica, which writes at once. Nobody is told: no replica was active before it.
         if let Some(replica) = first_replica {
