@@ -227,15 +227,17 @@ internal fun workoutRefusal(refusal: GymRefusal): WorkoutRefusal = when (refusal
         is GymRecord.Workout -> WorkoutRefusal.NoLongerOpen
         is GymRecord.Set -> WorkoutRefusal.SetGone
         is GymRecord.Routine -> WorkoutRefusal.RoutineGone
-        is GymRecord.Movement -> WorkoutRefusal.Other
+        is GymRecord.Movement, is GymRecord.Note, is GymRecord.Proposal -> WorkoutRefusal.Other
     }
     is GymRefusal.Stale -> when (refusal.record) {
         is GymRecord.Workout -> WorkoutRefusal.PlanChanged
         is GymRecord.Set -> WorkoutRefusal.SetChanged
         is GymRecord.Routine -> WorkoutRefusal.RoutineChanged
-        is GymRecord.Movement -> WorkoutRefusal.Other
+        is GymRecord.Movement, is GymRecord.Note, is GymRecord.Proposal -> WorkoutRefusal.Other
     }
     // No act of these screens can meet them, or a person can do nothing about them.
     GymRefusal.WorkoutUndated, is GymRefusal.MovementUnknown, GymRefusal.SetsSpent, GymRefusal.PlanAbsent,
-    GymRefusal.OtherRoutines, is GymRefusal.Taken, GymRefusal.BodyWeight, GymRefusal.WeighInAhead -> WorkoutRefusal.Other
+    GymRefusal.OtherRoutines, is GymRefusal.Taken, GymRefusal.BodyWeight, GymRefusal.WeighInAhead,
+    GymRefusal.NoteBlank, GymRefusal.CoachNoteTooLong, GymRefusal.NotesFull, is GymRefusal.ProposalSettled,
+    is GymRefusal.ProposalOutdated -> WorkoutRefusal.Other
 }
