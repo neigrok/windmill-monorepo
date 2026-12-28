@@ -33,6 +33,8 @@ import works.windmill.design.rows.RowPlace
 import works.windmill.design.state.LoadingPage
 import works.windmill.design.theme.Space
 import works.windmill.gym.R
+import works.windmill.gym.coach.notes.DeleteNoteQuestion
+import works.windmill.gym.coach.notes.told
 import works.windmill.gym.coach.proposal.ProposalActs
 import works.windmill.gym.coach.proposal.ProposalPage
 import works.windmill.gym.coach.proposal.ProposalReader
@@ -79,6 +81,7 @@ private val CoachPlace.dates: LogDates
 
 @Composable
 internal fun RowScope.CoachBarActs(place: CoachPlace) {
+    IconButton(Design.drawable.sticky_note_2, stringResource(R.string.notes), place.pages::openNotes)
     IconButton(Design.drawable.history, stringResource(R.string.conversation_history), place.pages::openHistory)
 }
 
@@ -143,6 +146,7 @@ private fun Talk(conversation: Conversation, place: CoachPlace) {
                     ),
                 ),
                 onRoutine = place.onRoutine,
+                onNote = { pages.write(NoteDraft.over(it)) },
             ),
         )
     }
@@ -251,7 +255,7 @@ internal fun CoachReviewPage(place: CoachPlace) {
     val read = read(place.talks, id, place.open.review != null) { proposals() }
     val decided = when (val act = work.underWay) {
         is CoachWork.Act.Decide -> act.verdict
-        is CoachWork.Act.Delete, null -> null
+        is CoachWork.Act.Delete, is CoachWork.Act.OfNote, null -> null
     }
 
     ProposalPage(
@@ -299,19 +303,27 @@ internal fun OverCoach(place: CoachPlace) {
         )
     }
 
+    DeleteNoteQuestion(place)
+
     val answer = work.answer
     val told = when (answer) {
         is CoachWork.Answer.Deleted -> notDeleted.takeIf { !answer.isGone }
         is CoachWork.Answer.Decided -> answer.told(isReviewed = place.open.review == answer.act.proposal.id)
+        is CoachWork.Answer.OfNote -> answer.told()
+        CoachWork.Answer.NoNoteBegun -> stringResource(R.string.gym_not_saved)
         null -> null
     }
 
     LaunchedEffect(answer) {
         if (answer == null) return@LaunchedEffect
 
-        // Its review is over, and the page that it was opened from says what became of it.
-        val decided = answer as? CoachWork.Answer.Decided
-        if (decided?.decision == Decision.Done && place.open.review == decided.act.proposal.id) pages.closeReview()
+        // What is done closes its page, and the one that it was opened from says what became of it.
+        when (answer) {
+            is CoachWork.Answer.Decided ->
+                if (answer.outcome == Ended.Done && place.open.review == answer.act.proposal.id) pages.closeReview()
+            is CoachWork.Answer.OfNote -> if (answer.outcome == Ended.Done && place.open.note?.id == answer.act.id) pages.closeNote()
+            is CoachWork.Answer.Deleted, CoachWork.Answer.NoNoteBegun -> Unit
+        }
 
         told?.let { place.snacks.showSnackbar(it, duration = SnackbarDuration.Long) }
         work.take(answer)
@@ -320,11 +332,11 @@ internal fun OverCoach(place: CoachPlace) {
 
 // What a person must be told of a decision. In a conversation the card says itself that it is done.
 @Composable
-private fun CoachWork.Answer.Decided.told(isReviewed: Boolean): String? = when (decision) {
-    Decision.Done -> when (act.verdict) {
+private fun CoachWork.Answer.Decided.told(isReviewed: Boolean): String? = when (outcome) {
+    Ended.Done -> when (act.verdict) {
         Verdict.Apply -> act.proposal.applied()
         Verdict.Dismiss -> act.proposal.rejected().takeIf { isReviewed }
     }
-    Decision.NotWritten -> stringResource(R.string.gym_not_saved)
-    is Decision.Refused -> act.proposal.words(decision.why)
+    Ended.NotWritten -> stringResource(R.string.gym_not_saved)
+    is Ended.Refused -> act.proposal.words(outcome.why)
 }

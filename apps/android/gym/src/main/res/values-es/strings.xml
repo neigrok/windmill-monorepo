@@ -3,9 +3,11 @@
     <string name="a_connected_tool">Una herramienta conectada</string>
     <string name="a_removal">una eliminación</string>
     <string name="add">Añadir</string>
+    <string name="add_a_note">Añadir una nota</string>
     <string name="add_movement">Añadir ejercicio</string>
     <string name="add_set">Añadir serie</string>
     <string name="added_to_plan">Añadido</string>
+    <string name="agents_read_notes">Cualquier agente que conectes a Gimnasio también puede leerlas.</string>
     <string name="all_movements">Todos los ejercicios</string>
     <string name="all_there_is">Todo</string>
     <string name="already_added">Ya añadido</string>
@@ -104,6 +106,8 @@
     </plurals>
     <string name="default_in_a_row">predeterminado</string>
     <string name="default_rest">Predeterminado</string>
+    <string name="delete_coach_note">Eliminar nota</string>
+    <string name="delete_coach_note_question">¿Eliminar esta nota?</string>
     <string name="delete_conversation">Eliminar conversación</string>
     <string name="delete_conversation_question">¿Eliminar esta conversación?</string>
     <string name="delete_routine">Eliminar rutina</string>
@@ -258,7 +262,11 @@
     <string name="not_in_plan">fuera del plan</string>
     <string name="not_started">Sin empezar</string>
     <string name="note">Nota</string>
+    <string name="note_is_gone">Esa nota ya no está aquí.</string>
+    <string name="note_on_goal">Para qué estoy entrenando</string>
+    <string name="note_on_manner">Cómo quiero que me hablen</string>
     <string name="note_too_long">Esta nota es demasiado larga. Acórtala para guardarla.</string>
+    <string name="notes">Notas</string>
     <string name="nothing_logged">No se registró nada</string>
     <string name="nothing_logged_yet">Aún no hay nada registrado</string>
     <string name="notification_off">Notificación desactivada</string>
@@ -405,6 +413,7 @@
     <string name="target">Objetivo</string>
     <string name="target_at_load">%1$s × %2$s con %3$s</string>
     <string name="targets">Objetivos</string>
+    <string name="ten_notes_of_ten">10 de 10 notas. Elimina una para añadir otra.</string>
     <string name="the_log">El registro</string>
     <string name="the_six">Los seis</string>
     <string name="this_workout">Este entrenamiento</string>

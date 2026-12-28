@@ -49,9 +49,9 @@ import works.windmill.design.bars.fade
 import works.windmill.design.theme.Space
 import works.windmill.gym.R
 import works.windmill.gym.coach.answer.AnswerBlock
+import works.windmill.gym.coach.answer.AnswerBlockView
 import works.windmill.gym.coach.proposal.ProposalActs
 import works.windmill.gym.coach.proposal.ProposalReader
-import works.windmill.gym.coach.answer.AnswerBlockView
 import works.windmill.gym.log.LogDates
 
 // A reader who is this near the oldest part has more of them read, so that nobody waits for them.
@@ -82,6 +82,7 @@ internal class TranscriptActs(
 
     // One that is none has no button. What was made opens where the room has a page for it.
     val onRoutine: ((String) -> Unit)? = null,
+    val onNote: ((Note) -> Unit)? = null,
     val onReport: ((Message.Answer) -> Unit)? = null,
     val onSignIn: (() -> Unit)? = null,
 )

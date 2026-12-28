@@ -23,6 +23,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import works.windmill.gym.coach.Author
+import works.windmill.gym.coach.CoachRig
 import works.windmill.gym.coach.DecisionRefusal
 import works.windmill.gym.coach.OutdatedBy
 import works.windmill.gym.coach.Proposal
@@ -45,14 +46,14 @@ class ProposalTest {
         RuntimeEnvironment.setQualifiers("en-w412dp-h915dp-mdpi")
     }
 
-    private fun inRoom(rig: ProposalRig, steps: AndroidComposeUiTest<ComponentActivity>.() -> Unit) =
+    private fun inRoom(rig: CoachRig, steps: AndroidComposeUiTest<ComponentActivity>.() -> Unit) =
         runAndroidComposeUiTest<ComponentActivity> {
             setContent { rig.Room() }
             waitForIdle()
             steps()
         }
 
-    private fun inTalk(rig: ProposalRig, steps: AndroidComposeUiTest<ComponentActivity>.() -> Unit) = inRoom(rig) {
+    private fun inTalk(rig: CoachRig, steps: AndroidComposeUiTest<ComponentActivity>.() -> Unit) = inRoom(rig) {
         tap("Coach")
         onAllNodesWithContentDescription("History").onLast().performClick()
         waitForIdle()
@@ -88,7 +89,7 @@ class ProposalTest {
     }
 
     @Test
-    fun `a card tells the first changes and offers no way to apply them unseen`() = inTalk(ProposalRig(listOf(heavy))) {
+    fun `a card tells the first changes and offers no way to apply them unseen`() = inTalk(CoachRig(listOf(heavy))) {
         val expected = listOf(
             "Legs 3 suggested changes",
             "Changed, Back Squat", "Sets, 3 to 4", "Reps, 5", "Load, 100 kg to 102.5 kg",
@@ -104,7 +105,7 @@ class ProposalTest {
 
     @Test
     fun `a proposal is applied from its review alone, and its card says so`() {
-        val rig = ProposalRig(listOf(heavy))
+        val rig = CoachRig(listOf(heavy))
         inTalk(rig) {
             tap("Review")
             assertShows("From Coach")
@@ -120,7 +121,7 @@ class ProposalTest {
 
     @Test
     fun `a rejected proposal folds to one line`() {
-        val rig = ProposalRig(listOf(heavy))
+        val rig = CoachRig(listOf(heavy))
         inTalk(rig) {
             tap("Reject")
             assertEquals(listOf(heavyId to Verdict.Dismiss), rig.talks.decisions)
@@ -130,7 +131,7 @@ class ProposalTest {
 
     @Test
     fun `a routine goes only after a question, which one can say no to`() {
-        val rig = ProposalRig(emptyList(), tools = listOf(proposal("gone", "Arms", isRemoval = true, author = Author.Agent("Claude"))))
+        val rig = CoachRig(emptyList(), tools = listOf(proposal("gone", "Arms", isRemoval = true, author = Author.Agent("Claude"))))
         inRoom(rig) {
             tap("Arms · a removal")
             tap("Remove")
@@ -148,7 +149,7 @@ class ProposalTest {
 
     @Test
     fun `what is not applied stays in review, with why`() {
-        val rig = ProposalRig(listOf(heavy))
+        val rig = CoachRig(listOf(heavy))
         inTalk(rig) {
             tap("Review")
             rig.talks.writes = false
@@ -157,7 +158,7 @@ class ProposalTest {
             assertShows("From Coach")
         }
 
-        val late = ProposalRig(listOf(heavy))
+        val late = CoachRig(listOf(heavy))
         inTalk(late) {
             tap("Review")
             late.talks.refuses = DecisionRefusal.Outdated(OutdatedBy.RoutineChanged)
@@ -168,7 +169,7 @@ class ProposalTest {
 
     @Test
     fun `what goes out of date while it is reviewed can no longer be decided`() {
-        val rig = ProposalRig(listOf(heavy))
+        val rig = CoachRig(listOf(heavy))
         inTalk(rig) {
             tap("Review")
             rig.talks.change(heavy.copy(standing = ProposalStanding.Outdated(OutdatedBy.Replaced)))
@@ -185,7 +186,7 @@ class ProposalTest {
 
     @Test
     fun `a proposal that is gone is said to be only where all of them are here`() {
-        val rig = ProposalRig(listOf(heavy))
+        val rig = CoachRig(listOf(heavy))
         inTalk(rig) {
             tap("Review")
             rig.talks.propose(emptyList())
@@ -198,7 +199,7 @@ class ProposalTest {
     fun `over the routines stands what waits, and of the rest only a tool's newest that is out of date`() {
         val outdated = ProposalStanding.Outdated(OutdatedBy.RoutineChanged)
         val tool = Author.Agent("Claude")
-        val rig = ProposalRig(
+        val rig = CoachRig(
             emptyList(),
             tools = listOf(
                 proposal("waits", author = tool),
@@ -222,6 +223,6 @@ class ProposalTest {
     @Test
     fun `one out of date of Coach's has its card and no row`() {
         val late: Proposal = proposal("late", standing = ProposalStanding.Outdated(OutdatedBy.RoutineChanged))
-        inRoom(ProposalRig(listOf(late))) { assertGone("Legs · 1 change") }
+        inRoom(CoachRig(listOf(late))) { assertGone("Legs · 1 change") }
     }
 }

@@ -22,6 +22,8 @@ interface Talks {
 
     suspend fun proposals(): Proposals?
 
+    suspend fun notes(): Notes?
+
     // A picture of a message.
     suspend fun sentPicture(id: String): SentPicture
 }
@@ -32,19 +34,33 @@ interface TalkStore {
     suspend fun delete(conversation: String): Boolean
 
     // Whether what a proposal asks for is done, or that it shall not be. Neither is taken back.
-    suspend fun decide(proposal: ProposalId, verdict: Verdict): Decision
+    suspend fun decide(proposal: ProposalId, verdict: Verdict): Ended<DecisionRefusal>
+
+    // An id for a new note, or none where it cannot be made.
+    suspend fun newNoteId(): String?
+
+    suspend fun keep(note: NoteDraft): Ended<NoteRefusal>
+
+    // Below another note, or to the top where none is named.
+    suspend fun move(note: String, below: String?): Ended<NoteRefusal>
+
+    suspend fun deleteNote(note: String): Ended<NoteRefusal>
+
+    // How long a note's text is by the measure of a save.
+    fun length(note: String): NoteLength
 
     // Reads once more what could not be read.
     suspend fun readAgain()
 }
 
-sealed interface Decision {
-    data object Done : Decision
+// What became of something that was asked.
+sealed interface Ended<out R> {
+    data object Done : Ended<Nothing>
 
     // Nothing is written, and asking again may help.
-    data object NotWritten : Decision
+    data object NotWritten : Ended<Nothing>
 
-    data class Refused(val why: DecisionRefusal) : Decision
+    data class Refused<R>(val why: R) : Ended<R>
 }
 
 internal sealed interface Read<out T> {

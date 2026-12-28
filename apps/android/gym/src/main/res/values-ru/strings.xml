@@ -3,9 +3,11 @@
     <string name="a_connected_tool">Подключённый инструмент</string>
     <string name="a_removal">удаление</string>
     <string name="add">Добавить</string>
+    <string name="add_a_note">Добавить заметку</string>
     <string name="add_movement">Добавить упражнение</string>
     <string name="add_set">Добавить подход</string>
     <string name="added_to_plan">Добавлено</string>
+    <string name="agents_read_notes">Их также может читать любой агент, которого ты подключишь к Тренировкам.</string>
     <string name="all_movements">Все упражнения</string>
     <string name="all_there_is">Всё</string>
     <string name="already_added">Уже добавлено</string>
@@ -114,6 +116,8 @@
     </plurals>
     <string name="default_in_a_row">по умолчанию</string>
     <string name="default_rest">По умолчанию</string>
+    <string name="delete_coach_note">Удалить заметку</string>
+    <string name="delete_coach_note_question">Удалить эту заметку?</string>
     <string name="delete_conversation">Удалить разговор</string>
     <string name="delete_conversation_question">Удалить этот разговор?</string>
     <string name="delete_routine">Удалить комплекс</string>
@@ -274,7 +278,11 @@
     <string name="not_in_plan">не в плане</string>
     <string name="not_started">Не начато</string>
     <string name="note">Заметка</string>
+    <string name="note_is_gone">Этой заметки здесь больше нет.</string>
+    <string name="note_on_goal">Ради чего я тренируюсь</string>
+    <string name="note_on_manner">Как со мной разговаривать</string>
     <string name="note_too_long">Заметка слишком длинная. Сократи её, чтобы сохранить.</string>
+    <string name="notes">Заметки</string>
     <string name="nothing_logged">Ничего не записано</string>
     <string name="nothing_logged_yet">Пока ничего не записано</string>
     <string name="notification_off">Уведомление выключено</string>
@@ -427,6 +435,7 @@
     <string name="target">Цель</string>
     <string name="target_at_load">%1$s × %2$s с весом %3$s</string>
     <string name="targets">Цели</string>
+    <string name="ten_notes_of_ten">10 из 10 заметок. Удали одну, чтобы добавить новую.</string>
     <string name="the_log">Журнал</string>
     <string name="the_six">Шесть основных</string>
     <string name="this_workout">Эта тренировка</string>

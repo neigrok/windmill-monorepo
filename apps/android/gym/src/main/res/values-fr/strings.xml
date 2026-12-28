@@ -3,9 +3,11 @@
     <string name="a_connected_tool">Un outil connecté</string>
     <string name="a_removal">une suppression</string>
     <string name="add">Ajouter</string>
+    <string name="add_a_note">Ajouter une note</string>
     <string name="add_movement">Ajouter un exercice</string>
     <string name="add_set">Ajouter une série</string>
     <string name="added_to_plan">Ajouté</string>
+    <string name="agents_read_notes">Tout agent que tu connectes à Entraînement peut les lire aussi.</string>
     <string name="all_movements">Tous les exercices</string>
     <string name="all_there_is">Tout</string>
     <string name="already_added">Déjà ajouté</string>
@@ -104,6 +106,8 @@
     </plurals>
     <string name="default_in_a_row">par défaut</string>
     <string name="default_rest">Par défaut</string>
+    <string name="delete_coach_note">Supprimer la note</string>
+    <string name="delete_coach_note_question">Supprimer cette note ?</string>
     <string name="delete_conversation">Supprimer la conversation</string>
     <string name="delete_conversation_question">Supprimer cette conversation ?</string>
     <string name="delete_routine">Supprimer la routine</string>
@@ -258,7 +262,11 @@
     <string name="not_in_plan">pas dans le plan</string>
     <string name="not_started">Pas commencé</string>
     <string name="note">Note</string>
+    <string name="note_is_gone">Cette note n’est plus là.</string>
+    <string name="note_on_goal">Ce pour quoi je m’entraîne</string>
+    <string name="note_on_manner">Comment je veux qu’on me parle</string>
     <string name="note_too_long">Cette note est trop longue. Raccourcis-la pour l’enregistrer.</string>
+    <string name="notes">Notes</string>
     <string name="nothing_logged">Rien n’a été noté</string>
     <string name="nothing_logged_yet">Rien de noté pour l’instant</string>
     <string name="notification_off">Notification désactivée</string>
@@ -405,6 +413,7 @@
     <string name="target">Objectif</string>
     <string name="target_at_load">%1$s × %2$s à %3$s</string>
     <string name="targets">Objectifs</string>
+    <string name="ten_notes_of_ten">10 notes sur 10. Supprimes-en une pour en ajouter une autre.</string>
     <string name="the_log">Le carnet</string>
     <string name="the_six">Les six</string>
     <string name="this_workout">Cette séance</string>

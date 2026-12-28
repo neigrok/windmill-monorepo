@@ -3,9 +3,11 @@
     <string name="a_connected_tool">A connected tool</string>
     <string name="a_removal">a removal</string>
     <string name="add">Add</string>
+    <string name="add_a_note">Add a note</string>
     <string name="add_movement">Add movement</string>
     <string name="add_set">Add set</string>
     <string name="added_to_plan">Added</string>
+    <string name="agents_read_notes">Any agent you connect to Gym can read these too.</string>
     <string name="all_movements">All movements</string>
     <string name="all_there_is">All</string>
     <string name="already_added">Already added</string>
@@ -94,6 +96,8 @@
     </plurals>
     <string name="default_in_a_row">default</string>
     <string name="default_rest">Default</string>
+    <string name="delete_coach_note">Delete note</string>
+    <string name="delete_coach_note_question">Delete this note?</string>
     <string name="delete_conversation">Delete conversation</string>
     <string name="delete_conversation_question">Delete this conversation?</string>
     <string name="delete_routine">Delete routine</string>
@@ -242,7 +246,11 @@
     <string name="not_in_plan">not in plan</string>
     <string name="not_started">Not started</string>
     <string name="note">Note</string>
+    <string name="note_is_gone">That note is no longer here.</string>
+    <string name="note_on_goal">What I am training for</string>
+    <string name="note_on_manner">How I want to be talked to</string>
     <string name="note_too_long">This note is too long. Shorten it to save.</string>
+    <string name="notes">Notes</string>
     <string name="nothing_logged">Nothing logged</string>
     <string name="nothing_logged_yet">Nothing logged yet</string>
     <string name="notification_off">Notification off</string>
@@ -383,6 +391,7 @@
     <string name="target">Target</string>
     <string name="target_at_load">%1$s × %2$s at %3$s</string>
     <string name="targets">Targets</string>
+    <string name="ten_notes_of_ten">10 of 10 notes. Delete one to add another.</string>
     <string name="the_log">The log</string>
     <string name="the_six">The six</string>
     <string name="this_workout">This workout</string>

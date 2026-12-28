@@ -24,6 +24,22 @@ class CoachWork(private val store: TalkStore, private val scope: CoroutineScope)
         Answer.Decided(act, store.decide(act.proposal.id, act.verdict))
     }
 
+    fun keep(note: NoteDraft) = ask(Act.KeepNote(note)) { act -> Answer.OfNote(act, store.keep(act.note)) }
+
+    fun move(note: String, below: String?) = ask(Act.MoveNote(note, below)) { act -> Answer.OfNote(act, store.move(act.id, act.below)) }
+
+    fun deleteNote(note: String) = ask(Act.DeleteNote(note)) { act -> Answer.OfNote(act, store.deleteNote(act.id)) }
+
+    fun length(note: String): NoteLength = store.length(note)
+
+    // Opens a new note once it has an id. Without one nothing new can begin, and the answer says so.
+    fun begin(hint: NoteHint?, onBegun: (NoteDraft) -> Unit) {
+        scope.launch {
+            val id = store.newNoteId()
+            if (id == null) answer = Answer.NoNoteBegun else onBegun(NoteDraft.new(id, hint))
+        }
+    }
+
     private fun <A : Act> ask(act: A, answered: suspend (A) -> Answer) {
         if (underWay != null) return
 
@@ -48,11 +64,27 @@ class CoachWork(private val store: TalkStore, private val scope: CoroutineScope)
         data class Delete(val conversation: String) : Act
 
         data class Decide(val proposal: Proposal, val verdict: Verdict) : Act
+
+        sealed interface OfNote : Act {
+            val id: String
+        }
+
+        data class KeepNote(val note: NoteDraft) : OfNote {
+            override val id get() = note.id
+        }
+
+        data class MoveNote(override val id: String, val below: String?) : OfNote
+
+        data class DeleteNote(override val id: String) : OfNote
     }
 
     sealed interface Answer {
         data class Deleted(val conversation: String, val isGone: Boolean) : Answer
 
-        data class Decided(val act: Act.Decide, val decision: Decision) : Answer
+        data class Decided(val act: Act.Decide, val outcome: Ended<DecisionRefusal>) : Answer
+
+        data class OfNote(val act: Act.OfNote, val outcome: Ended<NoteRefusal>) : Answer
+
+        data object NoNoteBegun : Answer
     }
 }

@@ -15,6 +15,7 @@ import works.windmill.gym.coach.Author
 import works.windmill.gym.coach.Change
 import works.windmill.gym.coach.ChangeKind
 import works.windmill.gym.coach.ChangedValue
+import works.windmill.gym.coach.CoachRig
 import works.windmill.gym.coach.OutdatedBy
 import works.windmill.gym.coach.Proposal
 import works.windmill.gym.coach.ProposalId
@@ -103,7 +104,7 @@ class ProposalPicturesTest {
         card("rejected", day, heavy.copy(standing = ProposalStanding.Decided(Verdict.Dismiss))),
         card("out-of-date", day, heavy.copy(standing = ProposalStanding.Outdated(OutdatedBy.RoutineChanged))),
         card("removal", day, removal),
-        picture("proposal-card", "two-over-the-workout", night, ProposalRig(listOf(ofWorkout, heavy.copy(changes = listOf(moved))), isTraining = true)) {
+        picture("proposal-card", "two-over-the-workout", night, CoachRig(listOf(ofWorkout, heavy.copy(changes = listOf(moved))), isTraining = true)) {
             act(hasContentDescription("Coach"))
             openTalk()
         },
@@ -127,7 +128,7 @@ class ProposalPicturesTest {
     private val pictures = Pictures(all)
 
     private fun card(name: String, phone: Phone, of: Proposal = heavy, lead: ComposeUiTest.() -> Unit = {}) =
-        picture("proposal-card", name, phone, ProposalRig(listOf(of))) {
+        picture("proposal-card", name, phone, CoachRig(listOf(of))) {
             act(hasText("Coach"))
             openTalk()
             lead()
@@ -141,7 +142,7 @@ class ProposalPicturesTest {
         lead: ComposeUiTest.() -> Unit = {},
     ): Picture {
         val waiting = of.copy(standing = ProposalStanding.Waiting)
-        val rig = ProposalRig(emptyList(), tools = listOf(waiting))
+        val rig = CoachRig(emptyList(), tools = listOf(waiting))
 
         return picture("proposal", name, phone, rig, sameEverywhere) {
             act(hasText(" · ", substring = true))
@@ -154,14 +155,14 @@ class ProposalPicturesTest {
     private fun routines(name: String, phone: Phone): Picture {
         val late = proposal("late", "Arms", author = Author.Agent("Claude"), standing = ProposalStanding.Outdated(OutdatedBy.RoutineChanged))
 
-        return picture("proposal", "rows-$name", phone, ProposalRig(emptyList(), tools = listOf(heavy, late))) {}
+        return picture("proposal", "rows-$name", phone, CoachRig(emptyList(), tools = listOf(heavy, late))) {}
     }
 
     private fun picture(
         folder: String,
         name: String,
         phone: Phone,
-        rig: ProposalRig,
+        rig: CoachRig,
         sameEverywhere: Boolean = true,
         lead: ComposeUiTest.() -> Unit,
     ) = Picture(folder, name, phone, sameEverywhere = sameEverywhere, lead = lead) { rig.Room() }

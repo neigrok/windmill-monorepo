@@ -58,6 +58,16 @@ class TalksFake(rows: List<ConversationRow> = emptyList(), talks: Map<String, Ta
             show()
         }
 
+    // In their order.
+    var notes = emptyList<Note>()
+        private set
+    var refusesNote: NoteRefusal? = null
+
+    fun write(all: List<Note>) {
+        notes = all
+        show()
+    }
+
     // The newest first, and what the next decision is answered with where it is not done.
     var proposals = emptyList<Proposal>()
         private set
@@ -86,13 +96,13 @@ class TalksFake(rows: List<ConversationRow> = emptyList(), talks: Map<String, Ta
         return true
     }
 
-    override suspend fun decide(proposal: ProposalId, verdict: Verdict): Decision {
+    override suspend fun decide(proposal: ProposalId, verdict: Verdict): Ended<DecisionRefusal> {
         decisions += proposal to verdict
-        refuses?.let { return Decision.Refused(it) }
-        if (!writes) return Decision.NotWritten
+        refuses?.let { return Ended.Refused(it) }
+        if (!writes) return Ended.NotWritten
 
         change(proposals.first { it.id == proposal }.copy(standing = ProposalStanding.Decided(verdict)))
-        return Decision.Done
+        return Ended.Done
     }
 
     fun propose(all: List<Proposal>) {
@@ -106,6 +116,38 @@ class TalksFake(rows: List<ConversationRow> = emptyList(), talks: Map<String, Ta
         kept = kept.mapValues { (_, talk) -> talk.with(proposal) }
         show()
     }
+
+    override suspend fun newNoteId() = "new-${notes.size}"
+
+    override suspend fun keep(note: NoteDraft): Ended<NoteRefusal> {
+        refusesNote?.let { return Ended.Refused(it) }
+        if (!writes) return Ended.NotWritten
+
+        val kept = note(note.id, note.text)
+        notes = if (note.isNew) notes + kept else notes.map { if (it.id == note.id) kept else it }
+        show()
+        return Ended.Done
+    }
+
+    override suspend fun move(note: String, below: String?): Ended<NoteRefusal> {
+        if (!writes) return Ended.NotWritten.also { show() }
+
+        val others = notes.filter { it.id != note }
+        val at = others.indexOfFirst { it.id == below } + 1
+        notes = others.take(at) + notes.filter { it.id == note } + others.drop(at)
+        show()
+        return Ended.Done
+    }
+
+    override suspend fun deleteNote(note: String): Ended<NoteRefusal> {
+        if (!writes) return Ended.NotWritten
+
+        notes = notes.filter { it.id != note }
+        show()
+        return Ended.Done
+    }
+
+    override fun length(note: String) = NoteLength(note.length, most = 100, fits = note.length <= 100)
 
     override suspend fun readAgain() {
         reads = true
@@ -132,6 +174,10 @@ class TalksFake(rows: List<ConversationRow> = emptyList(), talks: Map<String, Ta
 
         override suspend fun proposals(): Proposals? = ProposalsFake(proposed, isWhole).takeIf { reads }
 
+        private val written = this@TalksFake.notes
+
+        override suspend fun notes(): Notes? = NotesFake(written, isWhole).takeIf { reads }
+
         override suspend fun sentPicture(id: String): SentPicture = pictures[id]?.let(SentPicture::Here) ?: SentPicture.Elsewhere
     }
 }
@@ -145,6 +191,14 @@ private class ProposalsFake(private val all: List<Proposal>, override val isWhol
 
     override fun waitingOn(routine: String): Proposal? = null
 }
+
+private class NotesFake(override val all: List<Note>, override val isWhole: Boolean) : Notes {
+    override val most = 10
+    override val hasRoom = all.size < most
+}
+
+// The first line names it, as in the app.
+fun note(id: String, text: String) = Note(id, text.lineSequence().first(), text.substringAfter("\n", ""), text)
 
 private class RowsFake(private val rows: List<ConversationRow>, override val isWhole: Boolean) : Conversations {
     override val count = rows.size

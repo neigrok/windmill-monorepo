@@ -3,9 +3,11 @@
     <string name="a_connected_tool">Uma ferramenta conectada</string>
     <string name="a_removal">uma remoção</string>
     <string name="add">Adicionar</string>
+    <string name="add_a_note">Adicionar uma nota</string>
     <string name="add_movement">Adicionar exercício</string>
     <string name="add_set">Adicionar série</string>
     <string name="added_to_plan">Adicionado</string>
+    <string name="agents_read_notes">Qualquer agente que você conectar ao Treino também pode ler.</string>
     <string name="all_movements">Todos os exercícios</string>
     <string name="all_there_is">Tudo</string>
     <string name="already_added">Já adicionado</string>
@@ -104,6 +106,8 @@
     </plurals>
     <string name="default_in_a_row">padrão</string>
     <string name="default_rest">Padrão</string>
+    <string name="delete_coach_note">Excluir nota</string>
+    <string name="delete_coach_note_question">Excluir esta nota?</string>
     <string name="delete_conversation">Excluir conversa</string>
     <string name="delete_conversation_question">Excluir esta conversa?</string>
     <string name="delete_routine">Excluir rotina</string>
@@ -258,7 +262,11 @@
     <string name="not_in_plan">fora do plano</string>
     <string name="not_started">Não começou</string>
     <string name="note">Nota</string>
+    <string name="note_is_gone">Essa nota não está mais aqui.</string>
+    <string name="note_on_goal">Para que estou treinando</string>
+    <string name="note_on_manner">Como prefiro que falem comigo</string>
     <string name="note_too_long">Esta nota está longa demais. Encurte para salvar.</string>
+    <string name="notes">Notas</string>
     <string name="nothing_logged">Nada registrado</string>
     <string name="nothing_logged_yet">Nada registrado ainda</string>
     <string name="notification_off">Notificação desligada</string>
@@ -405,6 +413,7 @@
     <string name="target">Meta</string>
     <string name="target_at_load">%1$s × %2$s com %3$s</string>
     <string name="targets">Metas</string>
+    <string name="ten_notes_of_ten">10 de 10 notas. Exclua uma para adicionar outra.</string>
     <string name="the_log">Registro</string>
     <string name="the_six">Os seis</string>
     <string name="this_workout">Este treino</string>

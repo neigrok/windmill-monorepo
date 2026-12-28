@@ -56,6 +56,8 @@ import works.windmill.gym.coach.CoachPlace
 import works.windmill.gym.coach.CoachReviewPage
 import works.windmill.gym.coach.CoachTab
 import works.windmill.gym.coach.OverCoach
+import works.windmill.gym.coach.notes.CoachNotePage
+import works.windmill.gym.coach.notes.CoachNotesPage
 import works.windmill.gym.coach.proposal.ProposalReader
 import works.windmill.gym.coach.proposalRows
 import works.windmill.gym.log.LogAnswers
@@ -120,7 +122,7 @@ private enum class GymTab(@StringRes val title: Int, @DrawableRes val symbol: In
 
 private enum class GymPage {
     Tabs, LogWorkout, Bodyweight, Record, LogForm, Routine, Editor, Picker, Form, Rack, Sets, NextMovement, WorkoutForm, Receipt,
-    CoachOverWorkout, CoachHistory, CoachReview, CoachPhoto,
+    CoachOverWorkout, CoachHistory, CoachReview, CoachNotes, CoachNote, CoachPhoto,
 }
 
 // The places, and over them the pages of the log or a routine, its editor, the movements to choose from and a
@@ -238,6 +240,8 @@ fun GymRoom(
             GymPage.CoachOverWorkout.takeIf { coach != null && isOverWorkout },
             GymPage.CoachHistory.takeIf { coach?.open?.isHistory == true },
             GymPage.CoachReview.takeIf { coach?.open?.review != null },
+            GymPage.CoachNotes.takeIf { coach?.open?.isNotes == true },
+            GymPage.CoachNote.takeIf { coach?.open?.note != null },
             GymPage.CoachPhoto.takeIf { coach?.open?.photo != null },
         ),
         onBack = {
@@ -350,6 +354,8 @@ fun GymRoom(
             }
             GymPage.CoachHistory -> coach?.let { CoachHistoryPage(it) }
             GymPage.CoachReview -> coach?.let { CoachReviewPage(it) }
+            GymPage.CoachNotes -> coach?.let { CoachNotesPage(it) }
+            GymPage.CoachNote -> coach?.let { CoachNotePage(it) }
             GymPage.CoachPhoto -> coach?.let { CoachPhotoPage(it) }
         }
     }

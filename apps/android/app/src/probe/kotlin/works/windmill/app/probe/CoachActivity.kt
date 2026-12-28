@@ -31,8 +31,10 @@ import works.windmill.gym.coach.ComesTo
 import works.windmill.gym.coach.Conversation
 import works.windmill.gym.coach.ConversationRow
 import works.windmill.gym.coach.Conversations
-import works.windmill.gym.coach.Decision
 import works.windmill.gym.coach.Message
+import works.windmill.gym.coach.NoteDraft
+import works.windmill.gym.coach.NoteLength
+import works.windmill.gym.coach.Ended
 import works.windmill.gym.coach.ProposalId
 import works.windmill.gym.coach.ReadLine
 import works.windmill.gym.coach.ReadStep
@@ -107,7 +109,17 @@ class CoachActivity : ComponentActivity() {
 
         override suspend fun delete(conversation: String) = false
 
-        override suspend fun decide(proposal: ProposalId, verdict: Verdict) = Decision.NotWritten
+        override suspend fun decide(proposal: ProposalId, verdict: Verdict) = Ended.NotWritten
+
+        override suspend fun newNoteId() = null
+
+        override suspend fun keep(note: NoteDraft) = Ended.NotWritten
+
+        override suspend fun move(note: String, below: String?) = Ended.NotWritten
+
+        override suspend fun deleteNote(note: String) = Ended.NotWritten
+
+        override fun length(note: String) = NoteLength(note.length, most = 500, fits = true)
 
         override suspend fun readAgain() = Unit
     }
@@ -141,6 +153,8 @@ class CoachActivity : ComponentActivity() {
         }
 
         override suspend fun proposals() = null
+
+        override suspend fun notes() = null
 
         override suspend fun sentPicture(id: String) = SentPicture.Elsewhere
     }

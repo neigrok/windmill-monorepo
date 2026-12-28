@@ -64,7 +64,7 @@ internal fun TalkPart(item: TalkItem, talks: Talks, dates: LogDates, acts: Trans
         is TalkItem.Foot -> AnswerFoot(item.answer, acts)
         is TalkItem.NeedsAccount -> acts.onSignIn?.let { Button(stringResource(R.string.coach_sign_in), it, size = ButtonSize.Small) }
         is TalkItem.Routines -> MadeRoutines(item.made, acts.onRoutine)
-        is TalkItem.SavedNote -> SavedNote(item.note)
+        is TalkItem.SavedNote -> SavedNote(item.note, acts.onNote)
         is TalkItem.MadeMovement -> MadeMovement(item.made)
         is TalkItem.Proposed -> acts.proposals.run { ProposalCard(item.proposal, reader, isWorkoutOpen, this.acts) }
         is TalkItem.GoneProposals -> Column { repeat(item.count) { QuietProposalLine(stringResource(R.string.proposal_is_gone)) } }
@@ -198,11 +198,14 @@ private fun MadeRoutines(made: List<Made.OfRoutine>, onOpen: ((String) -> Unit)?
 }
 
 @Composable
-private fun MadeSymbol(symbol: Int) = Icon(painterResource(symbol), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+private fun MadeSymbol(symbol: Int, modifier: Modifier = Modifier) =
+    Icon(painterResource(symbol), contentDescription = null, modifier, MaterialTheme.colorScheme.primary)
 
 @Composable
-private fun SavedNote(note: Note) {
-    MadeCard(Design.drawable.sticky_note_2, stringResource(R.string.saved_a_note)) {
+private fun SavedNote(note: Note, onOpen: ((Note) -> Unit)?) {
+    val open = onOpen?.let { { it(note) } }
+
+    MadeCard(Design.drawable.sticky_note_2, stringResource(R.string.saved_a_note), open) {
         Text(note.title, style = MaterialTheme.typography.titleMedium)
         if (note.body.isNotBlank()) QuietWords(note.body)
     }
@@ -219,19 +222,24 @@ private fun MadeMovement(made: Made.OfMovement) {
 }
 
 @Composable
-private fun MadeCard(symbol: Int, title: String, what: @Composable () -> Unit) {
+private fun MadeCard(symbol: Int, title: String, onOpen: (() -> Unit)? = null, what: @Composable () -> Unit) {
     val colours = MaterialTheme.colorScheme
 
     Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = colours.surfaceContainerLow, contentColor = colours.onSurface) {
         Row(
-            Modifier.padding(Space.side).semantics(mergeDescendants = true) {},
+            Modifier
+                .then(if (onOpen == null) Modifier else Modifier.clickable(role = Role.Button, onClick = onOpen))
+                .padding(Space.side)
+                .semantics(mergeDescendants = true) {},
             Arrangement.spacedBy(Space.line),
+            Alignment.CenterVertically,
         ) {
-            MadeSymbol(symbol)
-            Column(verticalArrangement = Arrangement.spacedBy(Space.hair)) {
+            MadeSymbol(symbol, Modifier.align(Alignment.Top))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.hair)) {
                 Text(title, style = MaterialTheme.typography.titleMedium)
                 what()
             }
+            if (onOpen != null) Icon(painterResource(Design.drawable.chevron_right), contentDescription = null, Modifier.size(20.dp))
         }
     }
 }

@@ -873,5 +873,19 @@
     "name": "no_target",
     "iphone": "change-field.no-target",
     "why": "The iPhone’s catalog keeps this one under a name: a routine asks nothing of the movement yet."
+  },
+  {
+    "android": "That note is no longer here.",
+    "iphone": "That set is no longer here.",
+    "why": "The iPhone’s editor closes with its note. Here what was typed stays in sight.",
+    "words": {
+      "bn": "এই নোটটা আর এখানে নেই।",
+      "de": "Diese Notiz ist nicht mehr da.",
+      "es": "Esa nota ya no está aquí.",
+      "fr": "Cette note n’est plus là.",
+      "id": "Catatan itu sudah tidak ada di sini.",
+      "pt-BR": "Essa nota não está mais aqui.",
+      "ru": "Этой заметки здесь больше нет."
+    }
   }
 ]

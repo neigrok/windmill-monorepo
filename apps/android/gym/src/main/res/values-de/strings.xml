@@ -3,9 +3,11 @@
     <string name="a_connected_tool">Ein verbundenes Tool</string>
     <string name="a_removal">eine Entfernung</string>
     <string name="add">Hinzufügen</string>
+    <string name="add_a_note">Notiz hinzufügen</string>
     <string name="add_movement">Übung hinzufügen</string>
     <string name="add_set">Satz hinzufügen</string>
     <string name="added_to_plan">Hinzugefügt</string>
+    <string name="agents_read_notes">Jeder Agent, den du mit Training verbindest, kann sie auch lesen.</string>
     <string name="all_movements">Alle Übungen</string>
     <string name="all_there_is">Alle</string>
     <string name="already_added">Bereits hinzugefügt</string>
@@ -94,6 +96,8 @@
     </plurals>
     <string name="default_in_a_row">Standard</string>
     <string name="default_rest">Standard</string>
+    <string name="delete_coach_note">Notiz löschen</string>
+    <string name="delete_coach_note_question">Diese Notiz löschen?</string>
     <string name="delete_conversation">Unterhaltung löschen</string>
     <string name="delete_conversation_question">Diese Unterhaltung löschen?</string>
     <string name="delete_routine">Routine löschen</string>
@@ -242,7 +246,11 @@
     <string name="not_in_plan">nicht im Plan</string>
     <string name="not_started">Nicht gestartet</string>
     <string name="note">Notiz</string>
+    <string name="note_is_gone">Diese Notiz ist nicht mehr da.</string>
+    <string name="note_on_goal">Wofür ich trainiere</string>
+    <string name="note_on_manner">Wie ich angesprochen werden möchte</string>
     <string name="note_too_long">Diese Notiz ist zu lang. Kürze sie, um zu speichern.</string>
+    <string name="notes">Notizen</string>
     <string name="nothing_logged">Nichts eingetragen</string>
     <string name="nothing_logged_yet">Noch nichts eingetragen</string>
     <string name="notification_off">Mitteilung aus</string>
@@ -383,6 +391,7 @@
     <string name="target">Vorgabe</string>
     <string name="target_at_load">%1$s × %2$s mit %3$s</string>
     <string name="targets">Vorgaben</string>
+    <string name="ten_notes_of_ten">10 von 10 Notizen. Lösche eine, um eine neue hinzuzufügen.</string>
     <string name="the_log">Protokoll</string>
     <string name="the_six">Die sechs</string>
     <string name="this_workout">Dieses Training</string>

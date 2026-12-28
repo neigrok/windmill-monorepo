@@ -1,4 +1,4 @@
-package works.windmill.gym.coach.proposal
+package works.windmill.gym.coach
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -10,16 +10,6 @@ import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
 import works.windmill.gym.Gym
 import works.windmill.gym.GymRoom
-import works.windmill.gym.coach.Coach
-import works.windmill.gym.coach.CoachWork
-import works.windmill.gym.coach.ComesTo
-import works.windmill.gym.coach.ConversationRow
-import works.windmill.gym.coach.Made
-import works.windmill.gym.coach.Proposal
-import works.windmill.gym.coach.TalkFake
-import works.windmill.gym.coach.TalksFake
-import works.windmill.gym.coach.answer
-import works.windmill.gym.coach.question
 import works.windmill.gym.routines.PlanLine
 import works.windmill.gym.routines.ProgramFake
 import works.windmill.gym.routines.ProgramWork
@@ -30,7 +20,7 @@ import works.windmill.gym.workout.WorkoutWork
 import works.windmill.gym.workout.Workouts
 
 // The gym with a conversation, "Big talk", that made these proposals. What a connected tool proposed stands in none.
-class ProposalRig(proposals: List<Proposal>, tools: List<Proposal> = emptyList(), private val isTraining: Boolean = false) {
+class CoachRig(proposals: List<Proposal>, tools: List<Proposal> = emptyList(), private val isTraining: Boolean = false) {
     private val legs = Routine("legs", "Legs", listOf(PlanLine("back-squat", List(3) { SetTarget(5, 100.0) }), PlanLine("leg-curl")))
     private val arms = Routine("arms", "Arms", listOf(PlanLine("dumbbell-press"), PlanLine("chin-up")))
     private val program = ProgramFake(listOf(legs, arms))

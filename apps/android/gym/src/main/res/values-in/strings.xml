@@ -3,9 +3,11 @@
     <string name="a_connected_tool">Alat yang terhubung</string>
     <string name="a_removal">penghapusan</string>
     <string name="add">Tambah</string>
+    <string name="add_a_note">Tambah catatan</string>
     <string name="add_movement">Tambah gerakan</string>
     <string name="add_set">Tambah set</string>
     <string name="added_to_plan">Ditambahkan</string>
+    <string name="agents_read_notes">Agen apa pun yang kamu hubungkan ke Gym juga bisa membacanya.</string>
     <string name="all_movements">Semua gerakan</string>
     <string name="all_there_is">Semua</string>
     <string name="already_added">Sudah ditambahkan</string>
@@ -84,6 +86,8 @@
     </plurals>
     <string name="default_in_a_row">bawaan</string>
     <string name="default_rest">Bawaan</string>
+    <string name="delete_coach_note">Hapus catatan</string>
+    <string name="delete_coach_note_question">Hapus catatan ini?</string>
     <string name="delete_conversation">Hapus percakapan</string>
     <string name="delete_conversation_question">Hapus percakapan ini?</string>
     <string name="delete_routine">Hapus rutinitas</string>
@@ -226,7 +230,11 @@
     <string name="not_in_plan">tidak ada di rencana</string>
     <string name="not_started">Belum dimulai</string>
     <string name="note">Catatan</string>
+    <string name="note_is_gone">Catatan itu sudah tidak ada di sini.</string>
+    <string name="note_on_goal">Tujuan latihanku</string>
+    <string name="note_on_manner">Gaya bicara yang aku mau</string>
     <string name="note_too_long">Catatan ini terlalu panjang. Persingkat untuk menyimpan.</string>
+    <string name="notes">Catatan</string>
     <string name="nothing_logged">Tidak ada yang dicatat</string>
     <string name="nothing_logged_yet">Belum ada yang dicatat</string>
     <string name="notification_off">Notifikasi mati</string>
@@ -361,6 +369,7 @@
     <string name="target">Target</string>
     <string name="target_at_load">%1$s × %2$s dengan %3$s</string>
     <string name="targets">Target</string>
+    <string name="ten_notes_of_ten">10 dari 10 catatan. Hapus satu untuk menambah yang lain.</string>
     <string name="the_log">Log</string>
     <string name="the_six">Enam utama</string>
     <string name="this_workout">Latihan ini</string>
