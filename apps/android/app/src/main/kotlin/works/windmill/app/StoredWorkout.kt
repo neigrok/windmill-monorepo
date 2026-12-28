@@ -12,11 +12,11 @@ import works.windmill.core.HeldGym
 import works.windmill.core.Library
 import works.windmill.core.LineRevision
 import works.windmill.core.LoggedSet as StoredSet
-import works.windmill.core.NewSet as TypedSet
 import works.windmill.core.PersonalRecord
 import works.windmill.core.PlanOffer
 import works.windmill.core.Rack
 import works.windmill.core.RackMovement
+import works.windmill.core.RackSet
 import works.windmill.core.Receipt as StoredReceipt
 import works.windmill.core.ReceiptMovement
 import works.windmill.core.RecordKind as StoredKind
@@ -63,10 +63,8 @@ class StoredWorkout(private val held: HeldGym, private val writes: GymWrites) : 
 
     override suspend fun start(routine: String?) = write { it.startWorkout(held, routine) }
 
-    override suspend fun log(workout: String, set: NewSet) = write {
-        val lift = set.lift
-        it.logSet(held, workout, TypedSet(set.movement, set.number.toUInt(), lift.loadKg, lift.reps.toUInt()))
-    }
+    override suspend fun log(workout: String, set: NewSet, movesOn: Boolean) =
+        write { it.logSet(held, workout, rackSet(set), movesOn) }
 
     override suspend fun fix(workout: String, opened: LoggedSet, lift: Lift, note: String) = write {
         it.correctSet(held, workout, opened.id, values(opened.lift, opened.note), values(lift, note))
@@ -90,8 +88,8 @@ class StoredWorkout(private val held: HeldGym, private val writes: GymWrites) : 
 
     override suspend fun keepMovement(change: MovementChange) = write { it.saveMovement(held, typedMovement(change)) }
 
-    override suspend fun keepPlace(workout: String, place: Place) =
-        edit(workout, WorkoutEdit.StandAt(place.movement, place.isHidden))
+    override suspend fun keepPlace(workout: String, place: Place, dialled: NewSet?) =
+        edit(workout, WorkoutEdit.StandAt(place.movement, place.isHidden, dialled?.let(::rackSet)))
 
     override suspend fun finish(workout: String) = write { it.finishWorkout(held, workout) }
 
@@ -103,6 +101,9 @@ class StoredWorkout(private val held: HeldGym, private val writes: GymWrites) : 
         write { it.editWorkout(held, workout, edit, made?.let(::madeMovement)) }
 
     private suspend fun write(call: (Device) -> GymAnswer) = writes.write(call, ::workoutRefusal)
+
+    private fun rackSet(set: NewSet) =
+        RackSet(set.movement, set.number.toUInt(), set.lift.loadKg, set.lift.reps.toUInt())
 
     private fun values(lift: Lift, note: String) = SetValues(lift.loadKg, lift.reps.toUInt(), note)
 }
@@ -129,6 +130,7 @@ private fun shownWorkout(rack: Rack) = Workout(
     rack.routineName,
     Instant.ofEpochMilli(rack.startedAtMs),
     rack.restingSinceMs?.let(Instant::ofEpochMilli),
+    Instant.ofEpochMilli(rack.closesAtMs),
     rack.movements.map(::shownMovement),
     Place(rack.selected, rack.isHidden),
 )

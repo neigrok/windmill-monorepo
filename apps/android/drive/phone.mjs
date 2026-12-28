@@ -53,15 +53,21 @@ export async function open(page, extras = '') {
 
 // What stands on the screen, as TalkBack would find it: its words, and where each is.
 export function screen() {
+  for (let tries = 0; tries < 5; tries += 1) {
+    const parts = screenAtRest();
+    if (parts !== null) return parts;
+  }
+  throw new Error('the screen has not come to rest');
+}
+
+// The same by one look, or nothing where the screen moved for as long as Android waits.
+export function screenAtRest() {
   const file = '/sdcard/windmill.xml';
   const attribute = (node, name) => new RegExp(`${name}="([^"]*)"`).exec(node)[1];
 
   // While something on the screen still moves Android writes nothing, and what it wrote before is of another screen.
-  let written = '';
-  for (let tries = 0; tries < 5 && !written; tries += 1) {
-    written = phone(`rm -f ${file}; uiautomator dump ${file} >/dev/null 2>&1; cat ${file} 2>/dev/null || true`);
-  }
-  if (!written) throw new Error('the screen has not come to rest');
+  const written = phone(`rm -f ${file}; uiautomator dump ${file} >/dev/null 2>&1; cat ${file} 2>/dev/null || true`);
+  if (!written) return null;
 
   return [...written.matchAll(/<node [^>]*>/g)].flatMap(([node]) => {
     const [left, top, right, bottom] = attribute(node, 'bounds').match(/\d+/g).map(Number);

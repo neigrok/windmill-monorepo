@@ -1,3 +1,5 @@
+use device_account::phone_file::PhoneFile;
+use device_account::workout_notice::WorkoutNotice;
 use device_gym::acts::GymAct;
 use device_gym::errors::Refused;
 use device_gym::picture::GymPicture;
@@ -129,6 +131,19 @@ impl Device {
         })
     }
 
+    // Where the phone cannot say what its person wanted of the notification, it is as if they had said nothing.
+    pub fn workout_notice(&self) -> (WorkoutNotice, Turn) {
+        let call = CallName::new("phone.workout_notice");
+        let (notice, turn) = self.phone.ask(call, PhoneFile::workout_notice);
+
+        (notice.unwrap_or_default(), turn)
+    }
+
+    pub fn keep_workout_notice(&self, notice: &WorkoutNotice) -> Turn {
+        let call = CallName::new("phone.keep_workout_notice");
+        self.phone.ask(call, |phone| phone.keep_workout_notice(notice)).1
+    }
+
     fn in_workout(
         &self,
         call: CallName,
@@ -147,6 +162,7 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::{env, fs, process};
 
+    use device_gym::workout::rack_set::RackSet;
     use device_kit::store::DataPlace;
     use product_gym::errors::RecordRef;
     use product_gym::ids::MovementId;
@@ -209,8 +225,8 @@ mod tests {
 
         let squat = MovementId::new("back-squat").unwrap();
         let logged = |reps: i64| {
-            let set = NewSet::new(squat.clone(), 1, HeldLoad::ZERO, reps);
-            phone.device.log_set(&gym, id.clone(), set)
+            let set = RackSet::typed(squat.clone(), 1, HeldLoad::ZERO, reps);
+            phone.device.log_set(&gym, id.clone(), set.map(NewSet::new))
         };
         assert_eq!(logged(0), refused(Refused::SetReps));
         assert_eq!(logged(5), written());

@@ -107,6 +107,8 @@ on while the phone sleeps, beside the phone's count of its own starts, which it 
   had been chosen and stays in the file until a person chooses again.
 - **Shell** (`shell.rs`): whether the introduction was seen, the appearance and the last room, read in one reading, and
   out of them where the app opens. The rest of what D-10 puts here joins with the steps that write it.
+- **WorkoutNotice** (`workout_notice.rs`): whether a person was asked for the workout's notification, which happens in one
+  workout alone, and the workout whose notification they swiped away.
 - **ShutDoor** (`shut_door.rs`): that signed-out AI was answered `anonymous_ai_unavailable`, by the day of UTC and the
   build it was answered to. While both are the same nobody asks again (D-21).
 
@@ -207,17 +209,20 @@ and a read is told its moment.
 - **WorkoutStart** (`start.rs`) freezes the routine's plan into the workout. **WorkoutEnding** (`ending.rs`) finishes it or
   discards one that is over. One workout is open at a time.
 - **SetBook** (`sets.rs`): a set logged, corrected or deleted. A set's id and its instant are made in the turn that writes
-  it. A `NewSet` holds the number the rack showed and is refused where another one waits by now, **so a double tap logs one
-  set**. A `SetFix` is over the set as its form was opened, and a load it leaves alone is not judged again.
+  it. A `NewSet` holds the `RackSet` (`rack_set.rs`) that was shown, with its number, and is refused where another one waits
+  by now, **so a double tap logs one set**. Logged from the notification or the tile it moves the walk on, to the next
+  movement that is not done; on the rack the person turns the page. A `SetFix` is over the set as its form was opened, and a load it leaves alone is not judged again.
 - **PlanChange** (`plan.rs`): the plan of the workout under a person's edits, over the plan they saw; the edits' own rules
   are `product_gym`'s `PlanRevision`. **WorkoutEdit** (`edit.rs`) names them by their movement, over the line as the person saw
   it, and moves the walk in the same turn. A movement that is made for it is written by the same gesture: both are kept,
   or neither.
 - **Walk** (`walk.rs`): the phone's own row of one workout: the order of its movements, the one the person is at, whether
-  they have hidden the workout, and the plan it started with, kept from the first change. Moving a movement changes the walk alone and never the plan. A walk
+  they have hidden the workout, the numbers they have dialled for the set that waits, and the plan it started with, kept from
+  the first change. The dialled numbers are there so that the notification logs what the rack shows, and go with their set. Moving a movement changes the walk alone and never the plan. A walk
   that is missing or not readable leaves the plan's own order. The next start forgets it.
 - **OpenWorkout** (`open.rs`): what the rack shows: the sets still to lift with what is aimed at, what the next one starts
-  from, by `product_gym`'s `Prefill`, and whether a movement's line may still change.
+  from, by the walk's dialled numbers or `product_gym`'s `Prefill`, whether a movement's line may still change, and when the
+  workout closes by itself.
 - **WorkoutReceipt** (`receipt.rs`): what was lifted, beside the plan or the last time, the record, and what became of the
   plan. `PlanKeeping` saves that plan into the routine through `RoutineSave`, only while the routine stands as the workout
   started from it. Signed out no routine has a revision, so the phone compares it with the plan its walk kept.

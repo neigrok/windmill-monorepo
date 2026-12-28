@@ -109,7 +109,7 @@ class DeviceTest {
             assertEquals(written, device.startWorkout(device.program(), id))
             val workout = device.rack().workout
             fun logged(number: UInt, reps: UInt = 5u) =
-                device.logSet(device.program(), workout, NewSet("back-squat", number, loadKg = 82.5, reps))
+                device.logSet(device.program(), workout, RackSet("back-squat", number, loadKg = 82.5, reps), movesOn = false)
             assertEquals(listOf(written, written), listOf(logged(number = 1u), logged(number = 2u)))
             assertEquals(GymEnd.Refused(GymRefusal.OtherSet("back-squat")), logged(number = 2u).end)
             assertEquals(GymEnd.Refused(GymRefusal.Reps), logged(number = 3u, reps = 0u).end)
@@ -117,7 +117,7 @@ class DeviceTest {
             val press = checkNotNull(device.mintMovementId(device.program()).id)
             val made = MadeMovement(press, "Big press", MovementPattern.PRESS, MovementLoading.PAIR_OF_DUMBBELLS)
             assertEquals(written, device.editWorkout(device.program(), workout, WorkoutEdit.Add(press), made))
-            val hidden = WorkoutEdit.StandAt("pull-up", isHidden = true)
+            val hidden = WorkoutEdit.StandAt("pull-up", isHidden = true, RackSet("pull-up", 1u, loadKg = -20.0, reps = 6u))
             assertEquals(written, device.editWorkout(device.program(), workout, hidden, made = null))
 
             val open = GymEnd.Refused(GymRefusal.WorkoutOpen(workout))
@@ -138,13 +138,16 @@ class DeviceTest {
             )
             assertEquals(expected, walked)
             assertEquals(listOf(SetAhead(3u, aim = null)), rack.movements.first().ahead)
-            assertEquals(NextSet(loadKg = 82.5, reps = 5u), rack.movements.first().next)
+            assertEquals(
+                listOf(NextSet(loadKg = 82.5, reps = 5u), NextSet(loadKg = -20.0, reps = 6u)),
+                rack.movements.take(2).map { it.next },
+            )
 
             val shown = device.program()
-            assertEquals(written, device.logSet(shown, workout, NewSet("pull-up", 1u, loadKg = -20.0, reps = 8u)))
+            assertEquals(written, device.logSet(shown, workout, RackSet("pull-up", 1u, loadKg = -20.0, reps = 8u), movesOn = true))
             assertEquals(written, device.finishWorkout(device.program(), workout))
             assertEquals(WorkoutState.NoneOpen, device.program().workout())
-            val late = device.logSet(shown, workout, NewSet("pull-up", 2u, loadKg = 0.0, reps = 8u))
+            val late = device.logSet(shown, workout, RackSet("pull-up", 2u, loadKg = 0.0, reps = 8u), movesOn = true)
             assertEquals(GymEnd.Refused(GymRefusal.WorkoutFinished(workout)), late.end)
 
             val receipt = (device.receipt(workout).state as ReceiptState.Ended).receipt

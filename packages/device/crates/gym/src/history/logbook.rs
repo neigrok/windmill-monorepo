@@ -4,6 +4,7 @@ use std::sync::Arc;
 use product_gym::body::WeighIn;
 use product_gym::ids::MovementId;
 use product_gym::movement::Movement;
+use product_gym::routine::Routine;
 use product_gym::time::EpochMillis;
 use product_gym::workout::NotedWorkout;
 
@@ -11,6 +12,7 @@ use crate::catalogue::Catalogue;
 use crate::errors::Unreadable;
 use crate::history::weigh_ins::WeighIns;
 use crate::records::GymView;
+use crate::routines::Routines;
 
 // Every workout and every weigh-in that one reading of the gym found. Nothing is worked out of them until a screen asks, so a set is logged as fast beside a long log as beside a short one.
 #[derive(Clone, Debug, PartialEq)]
@@ -61,6 +63,17 @@ impl Logbook {
     // The moment it was read at.
     pub fn now(&self) -> EpochMillis {
         self.now
+    }
+
+    // The routine a person trained last, of those they still have.
+    pub fn last_trained<'r>(&self, routines: &'r Routines) -> Option<&'r Routine> {
+        let trained = self.workouts.iter().filter_map(|noted| {
+            let routine = routines.find(noted.workout().routine()?)?;
+            Some((noted.workout(), routine))
+        });
+        let last = trained.max_by(|(left, _), (right, _)| left.compare_start(right));
+
+        last.map(|(_, routine)| routine)
     }
 
     // The movements a person most likely looks for: those trained in the most of the latest workouts, then the openers.
